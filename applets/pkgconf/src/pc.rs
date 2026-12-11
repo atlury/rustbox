@@ -201,40 +201,42 @@ pub(super) fn parse(
     budget: &mut usize,
 ) -> Result<Package, String> {
     let source = core::str::from_utf8(bytes).map_err(|_| "non-UTF-8 .pc metadata")?;
-    let mut joined = String::new();
+    let mut joined = String::with_capacity(source.len());
     let mut continued = false;
-    for line in source.split_inclusive('\n') {
+    for raw in source.split_inclusive('\n') {
+        let newline = raw.ends_with('\n');
+        let line = raw
+            .strip_suffix("\r\n")
+            .or_else(|| raw.strip_suffix('\n'))
+            .unwrap_or(raw);
         let line = if continued {
             line.trim_start_matches([' ', '\t'])
         } else {
             line
         };
-        if let Some(prefix) = line
-            .strip_suffix("\\\r\n")
-            .or_else(|| line.strip_suffix("\\\n"))
-        {
-            joined.push_str(prefix);
-            continued = true;
-        } else {
-            joined.push_str(line);
-            continued = false;
+        let mut escaped = false;
+        for c in line.chars() {
+            if c == '#' {
+                if !escaped {
+                    break;
+                }
+                joined.pop();
+            }
+            joined.push(c);
+            escaped = c == '\\' && !escaped;
+        }
+        continued = newline && escaped;
+        if continued {
+            joined.pop();
+        } else if newline {
+            joined.push('\n');
         }
     }
-    let source = joined;
     let mut vars = BTreeMap::new();
     let mut fields = Vec::new();
     let mut variable_order = BTreeMap::new();
-    for (line_no, line) in source.lines().enumerate() {
-        let mut escaped = false;
-        let end = line
-            .bytes()
-            .position(|b| {
-                let comment = b == b'#' && !escaped;
-                escaped = b == b'\\' && !escaped;
-                comment
-            })
-            .unwrap_or(line.len());
-        let line = line[..end].trim();
+    for (line_no, line) in joined.lines().enumerate() {
+        let line = line.trim();
         if line.is_empty() {
             continue;
         }
@@ -351,6 +353,25 @@ mod tests {
         assert!(parse(input, "/pc", &vars, None, &mut 8).is_err());
         let recursive = b"Name: p\nDescription: x\nVersion: 1\nx=${y}\ny=${x}\n";
         assert!(parse(recursive, "/pc", &vars, None, &mut 2048).is_err());
+    }
+
+    #[test]
+    fn expansion_charges_utf8_bytes_and_reuses_the_cache_at_the_depth_limit() {
+        let defs = BTreeMap::from([("a".into(), "é".into())]);
+        let mut cache = BTreeMap::new();
+        let mut budget = 6;
+        assert_eq!(
+            expand("${a}${a}", &defs, &mut cache, &mut Vec::new(), &mut budget).unwrap(),
+            "éé"
+        );
+        assert_eq!(budget, 0);
+        let mut path = alloc::vec![String::from("parent"); 64];
+        assert_eq!(
+            expand("${a}${missing}", &defs, &mut cache, &mut path, &mut 2).unwrap(),
+            "é"
+        );
+        assert!(expand("${a}", &defs, &mut cache, &mut path, &mut 1).is_err());
+        assert!(expand("${a}", &defs, &mut BTreeMap::new(), &mut path, &mut 2).is_err());
     }
 }
 

@@ -97,10 +97,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
-| pkgconf and pkg-config (one executable) | 235,264 | 209,952 |
+| pkgconf and pkg-config (one executable) | 235,616 | 210,288 |
 | objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,557,664 | 4,689,288 |
-| Total executable bytes without objdump | 1,903,200 | 1,704,272 |
+| Total executable bytes with objdump | 6,558,016 | 4,689,624 |
+| Total executable bytes without objdump | 1,903,552 | 1,704,608 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -229,6 +229,36 @@ On each architecture, the Rust driver compared the installed tool and pkgconf 1.
 | x86_64 | 235,264 | `32b18df7b976e51ce9187c6524b49f20074eb60646599fdc9476a7de4dee3750` |
 
 The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild queries and produced 1,309 modules, 1,191 device trees and an `Image` with SHA-256 `cedab37be013915f9f54fe5d9d14331d97b41fd4fb3795372853c62956ab0e49`. The parser, expansion, filesystem lookup and final flag rendering remain open in the whole-resolver proof.
+
+#### Raw package metadata and graph inputs
+
+A comment ending in a backslash used to consume the following dependency declaration. For example, `probe=ok # ignored\` followed by `Requires: missing` made `--exists` succeed. The parser now ends the comment at its physical newline. It also keeps a quoted hash as a literal and distinguishes an even run of backslashes from a line continuation. Rustbox accepts LF and CRLF continuations with indentation and operators without surrounding spaces. The Rust driver checks these extended forms against the Rustbox model. [Parser](applets/pkgconf/src/pc.rs) · [Executable tests](tests/pkgconf.rs)
+
+Lean checks the following properties of the executable metadata model. A successful expansion has a finite derivation from the original definitions and seed values, and its UTF-8 byte length fits the shared budget after nested lookups. The dependency parser accepts exactly its token grammar. Each graph edge has an ordered source field, expanded value and parsed request. For a fixed list of installed package candidates, the model checks direct and virtual version constraints, preserves dependency order, and rejects selected conflicts. [Metadata proof](proofs/PkgMetadata.lean)
+
+The model starts with UTF-8 files in search order, prepared variable overrides and an available per-file expansion budget. It parses all supplied candidates. The installed resolver discovers and reads candidates on demand and also validates flag quoting. Full Rust refinement, filesystem selection, global resource accounting and flag rendering remain open. Focused Charon extraction succeeded for the production `expand` and `requirements` functions on AArch64. Aeneas stopped on Rust string-pattern operations, including `rsplit_once` in `requirements`.
+
+Both installed executables passed 137 observations each. These covered 26 raw-metadata fixtures, 104 graph status and ordered-trace checks across shared and static queries with and without a variable override, and 33 exact variable values. The earlier 2,048 graph observations per architecture also passed. Reproduce with Lean 4.36.0 and the standalone Rust driver on Linux:
+
+```sh
+proofdir=$(mktemp -d)
+export LEAN_PATH="$proofdir"
+for m in PkgTraversal PkgProvides PkgVersion PkgMetadata; do
+    lean -o "$proofdir/$m.olean" "proofs/$m.lean" || exit 1
+done
+rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
+"$proofdir/pkgconf-tests" --metadata-certificate "$PKGCONF" "$REFERENCE" "$proofdir/Observed.lean" &&
+    lean "$proofdir/Observed.lean"
+```
+
+The nine original ATF suites passed 116/123 with the original search roots. Both architectures passed 608 upstream fixture checks, the four Kconfig scripts and the UBSan-linked libelf/libcrypto consumer. On x86_64 all five Rust unit tests passed ASan and Valgrind, with zero Valgrind errors or lost bytes. A 240-second black-box AFL++ run compared comments, escape parity, versions, flags and providers against pkgconf 1.8.1 in 952 executions with zero saved crashes or hangs. TLC rechecked search, discovery and audit with 208, 130 and 286 distinct states respectively.
+
+| Installed executable | Stripped bytes | SHA-256 |
+| --- | ---: | --- |
+| AArch64 | 210,288 | `18a968786bc6c79962e593e0948c54419a015d9f77330353535e4da2be4a76b5` |
+| x86_64 | 235,616 | `d7895f17366584d2d388b508401785420b4278744ac4d0497692c933d31f2ca1` |
+
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded package queries and produced 1,309 modules and 1,191 device trees. The kernel `Image` SHA-256 was `08550b8f284bfa66e633c6b425e1a1aa4bc2f122cfece7a79b8a13241fed9ef9`. The configuration, `System.map` and `Module.symvers` matched the preceding build byte for byte.
 
 ### Archive indexing, ELF inspection and rewriting
 

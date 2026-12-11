@@ -870,6 +870,35 @@ fn version_certificate(bin: &Path, oracle: &Path, output: &Path) {
     fs::remove_dir_all(db).unwrap();
 }
 
+fn graph_nodes(output: &Output, names: &[&str]) -> Option<Vec<usize>> {
+    match output.status.code() {
+        Some(0) => {
+            let mut nodes = std::str::from_utf8(&output.stdout)
+                .unwrap()
+                .lines()
+                .filter_map(|line| line.strip_suffix(" [fontname=Sans fontsize=8]"))
+                .filter(|line| line.starts_with('"') && !line.contains(" -- "))
+                .map(|line| line.strip_prefix('"').unwrap().strip_suffix('"').unwrap());
+            assert_eq!(nodes.next(), Some("virtual:world"));
+            Some(
+                nodes
+                    .map(|node| {
+                        names
+                            .iter()
+                            .position(|name| *name == node)
+                            .unwrap_or_else(|| panic!("unexpected graph node {node}"))
+                    })
+                    .collect(),
+            )
+        }
+        Some(1) => {
+            assert!(output.stdout.is_empty());
+            None
+        }
+        other => panic!("unexpected graph status {other:?}"),
+    }
+}
+
 // Record the order emitted by the installed executable and its failure status.
 // Lean checks each observation against resolve, which has a general correctness theorem.
 fn graph_certificate(bin: &Path, output: &Path) {
@@ -917,37 +946,158 @@ fn graph_certificate(bin: &Path, output: &Path) {
             }
             let depth = format!("--maximum-traverse-depth={}", fuel + 1);
             let result = run(bin, &["--digraph", &depth, "g0"], &dir, &[]);
-            let observed = match result.status.code() {
-                Some(0) => {
-                    let body = std::str::from_utf8(&result.stdout).unwrap();
-                    let nodes: Vec<_> = body
-                        .lines()
-                        .filter_map(|line| line.strip_suffix(" [fontname=Sans fontsize=8]"))
-                        .filter(|name| name.starts_with('"') && !name.contains(" -- "))
-                        .collect();
-                    assert_eq!(nodes.first(), Some(&r#""virtual:world""#));
-                    let ids: Vec<usize> = nodes[1..]
-                        .iter()
-                        .map(|name| match *name {
-                            r#""g0""# => 0,
-                            r#""g1""# => 1,
-                            r#""g2""# => 2,
-                            _ => panic!("unexpected node {name}"),
-                        })
-                        .collect();
-                    format!("some {ids:?}")
-                }
-                Some(1) => {
-                    assert!(result.stdout.is_empty());
-                    "none".into()
-                }
-                s => panic!("unexpected status {s:?}"),
-            };
+            let observed = graph_nodes(&result, &["g0", "g1", "g2"])
+                .map_or_else(|| "none".into(), |ids| format!("some {ids:?}"));
             writeln!(cert, "example : resolve (db {mask} {missing} {conflict}) {fuel} [0] = {observed} := by decide").unwrap();
         }
     }
     fs::remove_dir_all(dir).unwrap();
 }
+// Capture raw .pc text, successful variable expansion and ordered graph visits.
+// The Lean checker parses the same text from scratch.
+fn metadata_certificate(bin: &Path, oracle: &Path, output: &Path) {
+    let dir = env::temp_dir().join(format!("rustbox-metadata-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut cert = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .unwrap();
+    writeln!(
+        cert,
+        "import PkgMetadata\nopen PkgMetadata\nset_option maxRecDepth 10000"
+    )
+    .unwrap();
+    let packages = [
+        ("root", ""),
+        ("dep", ""),
+        ("impl", "Provides: api = 1A\n"),
+        ("helper", ""),
+        ("hidden", ""),
+    ];
+    let header = "Name: package\nDescription: graph\nVersion: 1.2\n";
+    for (name, tail) in packages {
+        fs::write(dir.join(format!("{name}.pc")), format!("{header}{tail}")).unwrap();
+    }
+    // Only compare the reference in profiles where its expansion and validation
+    // contracts match Rustbox. Every case is checked against the Lean model.
+    let cases = [
+        ("a=dep\nprobe=${a}\nRequires: ${probe} >= 01.2\n", true),
+        (
+            "a=de\\\r\n  p\nprobe=${a}\nRequires: ${probe}, api = 1a # comment\n",
+            false,
+        ),
+        (
+            "major=1\nminor=2\nfloor=${major}.${minor}\nprobe=${floor}\nRequires: dep >= ${floor}\n",
+            true,
+        ),
+        (
+            "Requires: dep\nRequires.private: helper\nRequires.internal: hidden\n",
+            true,
+        ),
+        ("Requires: dep, dep\nRequires: api = 1a\n", true),
+        ("Requires: root, dep\n", true),
+        ("Requires: dep\nConflicts: dep > 1\n", true),
+        ("Requires.private: missing\n", true),
+        ("Requires: api\nConflicts: api = 1A\n", true),
+        ("probe=left${undefined}right\n", true),
+        ("a=été\nprobe=${a}:${a}\n", true),
+        ("a=old\na=new\nprobe=${a}\n", true),
+        ("probe=${later}\nlater=dep\nRequires: ${probe}\n", false),
+        ("a=one\nprobe=$$${a}-$x-$\n", false),
+        ("probe=left\\#right # discarded\n", true),
+        ("probe=left\\\\#discarded\n", true),
+        ("probe=ok # ignored\\\nRequires: missing\n", true),
+        ("probe=value\\\\\nRequires: missing\n", true),
+        ("probe=de\\\n  p\nRequires: ${probe}\n", true),
+        ("Requires: dep>=1,api=1a\n", false),
+        ("Requires: dep >=\n", false),
+        ("Requires: dep >< 1\n", false),
+        ("Requires: ../dep\n", false),
+        ("a=${b}\nb=${a}\nprobe=${a}\n", false),
+        ("unreferenced=${unreferenced}\n", false),
+        ("probe=${unterminated\n", false),
+    ];
+    writeln!(
+        cert,
+        "private def seed : Bindings := [(\"pcfiledir\", {:?})]",
+        dir.to_str().unwrap()
+    )
+    .unwrap();
+    for (i, (tail, differential)) in cases.into_iter().enumerate() {
+        let raw = format!("{header}{tail}");
+        fs::write(dir.join("root.pc"), &raw).unwrap();
+        let files = packages.map(|(name, _)| {
+            let text = fs::read_to_string(dir.join(format!("{name}.pc"))).unwrap();
+            format!("({name:?}, {text:?})")
+        });
+        writeln!(
+            cert,
+            "private def files{i} : Files := [{}]",
+            files.join(", ")
+        )
+        .unwrap();
+        for override_a in [false, true] {
+            let mut options = Vec::new();
+            if override_a {
+                options.push("--define-variable=a=dep");
+            }
+            let seed = if override_a {
+                "((\"a\", \"dep\") :: seed)"
+            } else {
+                "seed"
+            };
+            let mut checked_value = false;
+            for private in [false, true] {
+                let mut args = options.clone();
+                if private {
+                    args.push("--static");
+                }
+                args.extend(["--digraph", "root"]);
+                let out = run(bin, &args, &dir, &[]);
+                let observed = match graph_nodes(&out, &packages.map(|(name, _)| name)) {
+                    Some(ids) => {
+                        assert_eq!(ids.first(), Some(&0));
+                        if !checked_value {
+                            let mut args = options.clone();
+                            args.extend(["--variable=probe", "root"]);
+                            let value = run(bin, &args, &dir, &[]);
+                            assert!(value.status.success());
+                            if differential {
+                                let reference = run(oracle, &args, &dir, &[]);
+                                assert_eq!(
+                                    value.status.code(),
+                                    reference.status.code(),
+                                    "case {i}"
+                                );
+                                assert_eq!(value.stdout, reference.stdout, "case {i}");
+                            }
+                            let value = std::str::from_utf8(&value.stdout)
+                                .unwrap()
+                                .strip_suffix('\n')
+                                .unwrap();
+                            writeln!(cert, "#guard ((parse {:?} {seed} 1048576).map (fun p => (p.2.lookup \"probe\").getD \"\")) == some {value:?}",raw).unwrap();
+                            checked_value = true;
+                        }
+                        format!("some {ids:?}")
+                    }
+                    None => "none".into(),
+                };
+                if differential {
+                    let reference = run(oracle, &args, &dir, &[]);
+                    assert_eq!(
+                        out.status.code(),
+                        reference.status.code(),
+                        "case {i}, {args:?}"
+                    );
+                }
+                writeln!(cert, "#guard query files{i} {seed} 1048576 64 {private} false [⟨\"root\", .any, \"\"⟩] == {observed}").unwrap();
+            }
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn main() {
     if env::args()
         .next()
@@ -957,6 +1107,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, oracle, output] = args.as_slice()
+        && mode == "--metadata-certificate"
+    {
+        metadata_certificate(Path::new(bin), Path::new(oracle), Path::new(output));
+        return;
+    }
     if let [mode, bin, oracle, output] = args.as_slice()
         && mode == "--version-certificate"
     {
@@ -983,6 +1139,23 @@ fn main() {
     fs::create_dir(&dir).unwrap();
     if let [seed] = rest {
         let bytes = fs::read(seed).unwrap();
+        let slash_run = |i| "\\".repeat(usize::from(bytes.get(i).copied().unwrap_or(0) % 6));
+        fixture(&dir, "leaf", "");
+        let dep = if bytes.len() % 2 == 0 {
+            "leaf"
+        } else {
+            "missing"
+        };
+        fixture(
+            &dir,
+            "lines",
+            &format!(
+                "probe=pre{}#value{}\nRequires: {dep}",
+                slash_run(0),
+                slash_run(1)
+            ),
+        );
+        compare(&bin, &oracle, &dir, &["--variable=probe", "lines"], &[]);
         let parts = |v: &[u8]| {
             v.iter()
                 .take(20)
