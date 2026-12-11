@@ -35,4 +35,14 @@ theorem directory_record_progress {remaining reclen : Nat}
     remaining - reclen < remaining ∧ reclen + (remaining - reclen) = remaining := by
   omega
 
+
+-- The dirless seccomp write block starts at relative instruction zero.
+-- The optional audit descriptor adds one comparison before deny and allow.
+theorem ordinary_write_jumps (extra : Nat) (h : extra ≤ 1) :
+    2 + 1 + (2 + extra) = 5 + extra ∧
+    3 + 1 + (1 + extra) = 5 + extra ∧
+    0 + 1 + (5 + extra) = 6 + extra ∧ 5 + extra < 256 := by omega
+
+theorem audit_fd_jumps : 4 + 1 + 1 = 6 ∧ 4 + 1 = 5 := by decide
+
 end PkgLookup

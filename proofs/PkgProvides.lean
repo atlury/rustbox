@@ -52,4 +52,14 @@ theorem matches_reference (request offer : Op) (ord : Ordering) :
     accepts request offer ord = ((row request)[col offer]!).testBit (bit ord) := by
   cases request <;> cases offer <;> cases ord <;> decide
 
+-- This array expression is compiled into the real resolver by Rust's include!.
+-- Check the exact file, including row order, against the proven reference rows.
+def tableSource : String :=
+  "[\n" ++ String.join ([any, eq, ne, lt, le, gt, ge].map fun op =>
+    "    [" ++ String.intercalate ", " ((row op).map toString) ++ "],\n") ++ "]\n"
+
+set_option maxRecDepth 8192 in
+theorem production_table : (include_str "../applets/pkgconf/src/provider_table.in") = tableSource := by
+  decide
+
 end PkgProvides

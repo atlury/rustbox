@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only pkg-config queries for Linux host tools and cross builds.
+//! Confined pkg-config queries for Linux host tools and cross builds.
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
 mod fragment;
+mod inspect;
 mod pc;
+use inspect::inspection;
+mod personality;
 use alloc::borrow::Cow;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -12,10 +15,11 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use core::fmt::Write;
 use fragment::Flags;
 use pc::{Dep, Package, check_ver};
 use rustbox_sys::{
-    metadata::{SearchDirs, setting},
+    metadata::{AuditLog, SearchDirs, setting},
     write_fd,
 };
 
@@ -23,11 +27,39 @@ use rustbox_sys::{
 const TRIPLET: &str = "x86_64-linux-gnu";
 #[cfg(target_arch = "aarch64")]
 const TRIPLET: &str = "aarch64-linux-gnu";
-// Minimum command interface used by PKG_PROG_PKG_CONFIG and PKG_CHECK_MODULES.
-const INTERFACE_VERSION: &str = "0.9.0";
+// The compatibility version used by pkgconf 1.8.1 configuration probes.
+const INTERFACE_VERSION: &str = "1.8.1";
 
 #[derive(Default)]
 struct Options {
+    help: bool,
+    about: bool,
+    tool_version: bool,
+    minimum: Option<String>,
+    relocate: Option<String>,
+    debug: bool,
+    no_cache: bool,
+    short_errors: bool,
+    dont_relocate: bool,
+    requires: bool,
+    requires_private: bool,
+    variables: bool,
+    path: bool,
+    uninstalled: bool,
+    no_uninstalled: bool,
+    ignore_conflicts: bool,
+    env_only: bool,
+    validate: bool,
+    errors_stdout: bool,
+    shared: bool,
+    digraph: bool,
+    simulate: bool,
+    env: Option<String>,
+    personality: Option<String>,
+    dump_personality: bool,
+    log: Option<String>,
+    depth: Option<usize>,
+    prefix_var: Option<String>,
     list: bool,
     list_names: bool,
     no_provides: bool,
@@ -67,18 +99,45 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             names.push(arg);
             continue;
         }
-        let (key, attached) = arg
+        let (spelling, attached) = arg
             .split_once('=')
             .map_or((arg, None), |(k, v)| (k, Some(v)));
+        // getopt_long_only accepts a single dash and an unambiguous prefix.
+        let prefix = spelling
+            .strip_prefix("--")
+            .or_else(|| spelling.strip_prefix('-'))
+            .unwrap_or(spelling);
+        let mut candidates = include_str!("help.txt")
+            .split_ascii_whitespace()
+            .filter_map(|w| w.strip_prefix("--"))
+            .map(|w| w.split_once('=').map_or(w, |(key, _)| key))
+            .filter(|w| w.starts_with(prefix));
+        let first = candidates
+            .next()
+            .ok_or_else(|| format!("unsupported pkg-config option {spelling}"))?;
+        let key = if first == prefix || candidates.clone().any(|w| w == prefix) {
+            prefix
+        } else if candidates.next().is_none() {
+            first
+        } else {
+            return Err(format!("pkgconf: ambiguous option -- {prefix}"));
+        };
         let needs_value = matches!(
             key,
-            "--variable"
-                | "--define-variable"
-                | "--atleast-version"
-                | "--max-version"
-                | "--exact-version"
-                | "--fragment-filter"
-                | "--with-path"
+            "variable"
+                | "define-variable"
+                | "atleast-version"
+                | "max-version"
+                | "exact-version"
+                | "fragment-filter"
+                | "with-path"
+                | "env"
+                | "personality"
+                | "log-file"
+                | "maximum-traverse-depth"
+                | "prefix-variable"
+                | "relocate"
+                | "atleast-pkgconfig-version"
         );
         let value = if needs_value {
             Some(match attached {
@@ -93,41 +152,76 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             None
         };
         match (key, value) {
-            ("--define-prefix", _) => o.define_prefix = true,
-            ("--dont-define-prefix", _) => o.define_prefix = false,
-            ("--msvc-syntax", _) => o.msvc = true,
-            ("--internal-cflags", _) => o.internal = true,
-            ("--pure", _) => o.pure = true,
-            ("--fragment-filter", Some(v)) => o.filter = Some(v.into()),
-            ("--list-all", _) => o.list = true,
-            ("--list-package-names", _) => o.list_names = true,
-            ("--no-provides", _) => o.no_provides = true,
-            ("--print-provides", _) => o.print_provides = true,
-            ("--exists", _) => o.exists = true,
-            ("--static", _) => o.static_link = true,
-            ("--shared", _) => o.static_link = false,
-            ("--modversion", _) => o.version = true,
-            ("--cflags", _) => o.flags = 3,
-            ("--cflags-only-I", _) => o.flags |= 1,
-            ("--cflags-only-other", _) => o.flags |= 2,
-            ("--libs", _) => o.libs = 7,
-            ("--libs-only-L", _) => o.libs |= 1,
-            ("--libs-only-l", _) => o.libs |= 2,
-            ("--libs-only-other", _) => o.libs |= 4,
-            ("--keep-system-cflags", _) => o.keep_i = true,
-            ("--keep-system-libs", _) => o.keep_l = true,
-            ("--silence-errors", _) => o.errors = Some(false),
-            ("--print-errors", _) => o.errors = Some(true),
-            ("--variable", Some(v)) => o.variable = Some(v.into()),
-            ("--with-path", Some(v)) => o.dirs.extend(paths(v)),
-            ("--define-variable", Some(v)) => {
+            ("help", _) => o.help = true,
+            ("about", _) => o.about = true,
+            ("version", _) => o.tool_version = true,
+            ("relocate", Some(v)) => {
+                o.relocate = Some(v.into());
+                return Ok(o);
+            }
+            ("atleast-pkgconfig-version", Some(v)) if !v.is_empty() => o.minimum = Some(v.into()),
+            ("debug", _) => o.debug = true,
+            ("short-errors", _) => o.short_errors = true,
+            ("no-cache", _) => o.no_cache = true,
+            ("dont-relocate-paths", _) => o.dont_relocate = true,
+            ("print-requires", _) => o.requires = true,
+            ("print-requires-private", _) => o.requires_private = true,
+            ("print-variables", _) => o.variables = true,
+            ("path", _) => o.path = true,
+            ("digraph", _) => o.digraph = true,
+            ("simulate", _) => o.simulate = true,
+            ("env-only", _) => o.env_only = true,
+            ("ignore-conflicts", _) => o.ignore_conflicts = true,
+            ("validate", _) => {
+                o.validate = true;
+                o.errors_stdout = true;
+            }
+            ("errors-to-stdout", _) => o.errors_stdout = true,
+            ("uninstalled", _) => o.uninstalled = true,
+            ("no-uninstalled", _) => o.no_uninstalled = true,
+            ("dump-personality", _) => o.dump_personality = true,
+            ("env", Some(v)) if v.bytes().all(|c| c.is_ascii_alphanumeric()) => {
+                o.env = Some(v.into())
+            }
+            ("personality", Some(v)) => o.personality = Some(v.into()),
+            ("prefix-variable", Some(v)) => o.prefix_var = Some(v.into()),
+            ("log-file", Some(v)) => o.log = Some(v.into()),
+            ("maximum-traverse-depth", Some(v)) => o.depth = depth(v)?,
+            ("define-prefix", _) => o.define_prefix = true,
+            ("dont-define-prefix", _) => o.define_prefix = false,
+            ("msvc-syntax", _) => o.msvc = true,
+            ("internal-cflags", _) => o.internal = true,
+            ("pure", _) => o.pure = true,
+            ("fragment-filter", Some(v)) => o.filter = Some(v.into()),
+            ("list-all", _) => o.list = true,
+            ("list-package-names", _) => o.list_names = true,
+            ("no-provides", _) => o.no_provides = true,
+            ("print-provides", _) => o.print_provides = true,
+            ("exists", _) => o.exists = true,
+            ("static", _) => o.static_link = true,
+            ("shared", _) => o.shared = true,
+            ("modversion", _) => o.version = true,
+            ("cflags", _) => o.flags = 3,
+            ("cflags-only-I", _) => o.flags |= 1,
+            ("cflags-only-other", _) => o.flags |= 2,
+            ("libs", _) => o.libs = 7,
+            ("libs-only-L", _) => o.libs |= 1,
+            ("libs-only-l", _) => o.libs |= 2,
+            ("libs-only-other", _) => o.libs |= 4,
+            ("keep-system-cflags", _) => o.keep_i = true,
+            ("keep-system-libs", _) => o.keep_l = true,
+            ("silence-errors", _) => o.errors = Some(false),
+            ("print-errors", _) => o.errors = Some(true),
+            ("variable", Some(v)) => o.variable = Some(v.into()),
+            ("with-path", Some(v)) => o.dirs.extend(paths(v)),
+            ("define-variable", Some(v)) => {
                 let (k, v) = v.split_once('=').ok_or("expected NAME=VALUE")?;
                 o.definitions.insert(k.into(), v.into());
             }
-            ("--atleast-version" | "--max-version" | "--exact-version", Some(v)) => {
+            ("atleast-version" | "max-version" | "exact-version", Some(v)) => {
                 let op = match key {
-                    "--atleast-version" => ">=",
-                    "--max-version" => "<=",
+                    "atleast-version" => ">=",
+                    "max-version" => "<=",
                     _ => "=",
                 };
                 o.constraint = Some((op.into(), v.into()));
@@ -135,16 +229,23 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             _ => return Err(format!("unsupported pkg-config option {arg}")),
         }
     }
-    o.roots = pc::requirements(names.into_iter(), true)?;
-    if o.roots.is_empty() && !o.list && !o.list_names {
+    if o.help || o.about || o.tool_version || o.minimum.is_some() {
+        return Ok(o);
+    }
+    o.roots = match pc::requirements(names.into_iter(), true) {
+        Ok(names) => names,
+        Err(_) if o.exists && o.errors != Some(true) => rustbox_sys::stream::exit(1),
+        Err(e) => return Err(e),
+    };
+    if o.roots.is_empty() && !o.list && !o.list_names && !o.dump_personality {
         return Err("no packages specified".into());
     }
-    for dep in &mut o.roots {
-        if dep.constraint.is_none() {
-            dep.constraint.clone_from(&o.constraint);
-        }
-    }
     Ok(o)
+}
+
+fn depth(s: &str) -> Result<Option<usize>, String> {
+    let d: isize = s.parse().map_err(|_| "invalid traversal depth")?;
+    Ok((d > 0).then_some(d as usize))
 }
 
 fn paths(s: &str) -> impl Iterator<Item = String> + '_ {
@@ -162,13 +263,15 @@ struct Entry {
 #[derive(Clone, Copy, Default)]
 struct Visit {
     id: usize,
+    uninstalled: bool,
     private: bool,
     internal: bool,
 }
 
 #[derive(Default)]
 struct Walk {
-    path: Vec<usize>,
+    path: Vec<(usize, bool)>,
+    skip_internal: bool,
     visits: Vec<Visit>,
     steps: usize,
     private_flags: bool,
@@ -176,23 +279,37 @@ struct Walk {
 struct Graph<'a> {
     roots: &'a [String],
     files: SearchDirs,
+    no_cache: bool,
+    short_errors: bool,
+    trace_fd: Option<i32>,
+    warn_fd: Option<i32>,
     definitions: &'a BTreeMap<String, String>,
     entries: Vec<Entry>,
     catalog: Option<Vec<usize>>,
     budget: usize,
     uninstalled: bool,
-    define_prefix: bool,
+    prefix_var: Option<&'a str>,
+    depth: Option<usize>,
+    ignore_conflicts: bool,
+    audit: Option<AuditLog>,
     no_provides: bool,
 }
 
 impl Graph<'_> {
     fn load(&mut self, dir: usize, file: &str, scanning: bool) -> Result<Option<usize>, String> {
-        if let Some(id) = self
-            .entries
-            .iter()
-            .position(|e| e.dir == dir && e.file == file)
+        if !self.no_cache
+            && let Some(id) = self
+                .entries
+                .iter()
+                .position(|e| e.dir == dir && e.file == file)
         {
             return Ok(Some(id));
+        }
+        if let Some(fd) = self.trace_fd {
+            write_fd(
+                fd,
+                format!("pkgconf: lookup {}/{file}\n", self.roots[dir]).as_bytes(),
+            )?;
         }
         let read = self.files.read(dir, file, &mut self.budget);
         let package = match read {
@@ -208,7 +325,7 @@ impl Graph<'_> {
                     &bytes,
                     &self.roots[dir],
                     self.definitions,
-                    self.define_prefix,
+                    self.prefix_var,
                     &mut left,
                 );
                 self.budget -= limit - left;
@@ -221,6 +338,9 @@ impl Graph<'_> {
             Err(_) if scanning && self.budget != 0 => return Ok(None),
             Err(e) => return Err(format!("{file}: {e}")),
         };
+        if let (Some(fd), Some(line)) = (self.warn_fd, package.version_warning) {
+            write_fd(fd, format!("{}/{file}:{line}: warning: malformed version field with whitespace, trimming to [{}]\n",self.roots[dir],package.version).as_bytes())?;
+        }
         let id = self.entries.len();
         if id >= 1024 {
             return Err("package graph exceeds 1024 entries".into());
@@ -246,9 +366,25 @@ impl Graph<'_> {
         Ok(())
     }
 
-    fn resolve(&mut self, dep: &Dep) -> Result<usize, String> {
+    fn resolve_from(&mut self, dep: &Dep, parent: Option<usize>) -> Result<usize, String> {
         let name = &dep.name;
-        let explicit = name.rsplit_once('/');
+        if let Some(id) = self
+            .entries
+            .iter()
+            .position(|e| e.dir == usize::MAX && e.file.eq_ignore_ascii_case(name))
+        {
+            if dep
+                .constraint
+                .as_ref()
+                .is_none_or(|(op, v)| check_ver(INTERFACE_VERSION, op, v))
+            {
+                return Ok(id);
+            }
+            return Err(format!("incompatible {name} interface version"));
+        }
+        let explicit = name
+            .rsplit_once('/')
+            .or_else(|| name.ends_with(".pc").then_some((".", name.as_str())));
         let components = |c: &&str| !c.is_empty() && *c != ".";
         for (dir, base) in self.roots.iter().enumerate() {
             if let Some((parent, _)) = explicit
@@ -278,7 +414,9 @@ impl Graph<'_> {
                     if let Some((op, v)) = &dep.constraint
                         && !check_ver(version, op, v)
                     {
-                        return Err(format!("{name} {op} {v} required, found {version}"));
+                        return Err(format!(
+                            "Package dependency requirement '{name} {op} {v}' could not be satisfied.\nPackage '{name}' has version '{version}', required version is '{op} {v}'"
+                        ));
                     }
                     return Ok(id);
                 }
@@ -298,7 +436,21 @@ impl Graph<'_> {
                 }
             }
         }
-        Err(format!("package {name} was not found"))
+        let parent = parent.map_or("virtual:world", |i| {
+            self.entries[i]
+                .file
+                .strip_suffix(".pc")
+                .unwrap_or(&self.entries[i].file)
+        });
+        if let Some(log) = &mut self.audit {
+            log.write(format!("{name} NOT-FOUND\n").as_bytes())?;
+        }
+        let mut msg = String::new();
+        if !self.short_errors {
+            writeln!(msg, "Package {name} was not found in the pkg-config search path.\nPerhaps you should add the directory containing `{name}.pc'\nto the PKG_CONFIG_PATH environment variable").unwrap();
+        }
+        write!(msg, "Package '{name}', required by '{parent}', not found").unwrap();
+        Err(msg)
     }
 
     // Visit each acyclic route, since a repeated private dependency can carry
@@ -314,8 +466,30 @@ impl Graph<'_> {
         if walk.steps > 65536 {
             return Err("package traversal limit exceeded".into());
         }
-        let id = self.resolve(dep)?;
-        if walk.path.contains(&id) {
+        let id = self.resolve_from(dep, walk.path.last().map(|&(id, _)| id))?;
+        let found = &self.entries[id];
+        // A directly opened .pc operand has a distinct package identity in
+        // pkgconf. A dependency may revisit that file once by package name.
+        let explicit = dep.name.ends_with(".pc");
+        if walk.path.iter().any(|&(p, was_explicit)| {
+            explicit == was_explicit
+                && (p == id
+                    || (self.no_cache
+                        && self.entries[p].dir == found.dir
+                        && self.entries[p].file == found.file))
+        }) {
+            return Ok(());
+        }
+        if let Some(log) = &mut self.audit {
+            let e = &self.entries[id];
+            let name = e.file.strip_suffix(".pc").unwrap_or(&e.file);
+            let rule = dep
+                .constraint
+                .as_ref()
+                .map_or_else(String::new, |(op, v)| format!("{op} {v} "));
+            log.write(format!("{name} {rule}[{}]\n", e.package.version).as_bytes())?;
+        }
+        if self.depth.is_some_and(|d| walk.path.len() + 1 >= d) {
             return Ok(());
         }
         if walk.path.len() >= 64 {
@@ -323,10 +497,12 @@ impl Graph<'_> {
         }
         walk.visits.push(Visit {
             id,
+            uninstalled: self.uninstalled
+                && self.entries[id].file.strip_suffix("-uninstalled.pc") == Some(dep.name.as_str()),
             private: walk.private_flags,
             internal,
         });
-        walk.path.push(id);
+        walk.path.push((id, explicit));
         for i in 0..self.entries[id].package.public.len() {
             let child = self.entries[id].package.public[i].clone();
             self.visit(&child, private, internal, walk)?;
@@ -337,19 +513,32 @@ impl Graph<'_> {
             walk.private_flags = true;
             for i in 0..self.entries[id].package.private.len() {
                 let (child, hidden) = self.entries[id].package.private[i].clone();
-                self.visit(&child, private, internal || hidden, walk)?;
+                if !(walk.skip_internal && hidden) {
+                    self.visit(&child, private, internal || hidden, walk)?;
+                }
             }
             walk.private_flags = false;
         }
         walk.path.pop();
         Ok(())
     }
-    fn order(&mut self, roots: &[Dep], private: bool) -> Result<Vec<Visit>, String> {
-        let mut walk = Walk::default();
+    fn order(
+        &mut self,
+        roots: &[Dep],
+        private: bool,
+        skip_internal: bool,
+    ) -> Result<Vec<Visit>, String> {
+        let mut walk = Walk {
+            skip_internal,
+            ..Walk::default()
+        };
         for d in roots {
             self.visit(d, private, false, &mut walk)?;
         }
         let post = walk.visits;
+        if self.ignore_conflicts {
+            return Ok(post);
+        }
         let seen: BTreeSet<_> = post.iter().map(|v| v.id).collect();
         for &id in &seen {
             for conflict in &self.entries[id].package.conflicts {
@@ -389,17 +578,74 @@ fn rooted<'a>(path: &'a str, root: &str) -> Cow<'a, str> {
     Cow::Owned(format!("{root}{path}"))
 }
 
+fn normalize_path(value: Cow<'_, str>) -> Cow<'_, str> {
+    if !value.starts_with('/') || !value.contains("//") {
+        return value;
+    }
+    let mut previous = false;
+    Cow::Owned(
+        value
+            .chars()
+            .filter(|&c| {
+                let repeated = previous && c == '/';
+                previous = c == '/';
+                !repeated
+            })
+            .collect(),
+    )
+}
+
 fn query(o: &mut Options) -> Result<String, String> {
-    let arch_lib = format!("/usr/lib/{TRIPLET}");
-    let defaults = format!(
-        "/usr/local/lib/{TRIPLET}/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig:{arch_lib}/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
-    );
+    let profile = personality::Personality::load(o.personality.as_deref())?;
+    if o.dump_personality {
+        return Ok(profile.dump());
+    }
+    let system_paths = |setting: &core::ffi::CStr, defaults| -> Result<Vec<String>, String> {
+        Ok(rustbox_sys::metadata::setting(setting)?.map_or(defaults, |s| paths(&s).collect()))
+    };
+    let native = personality::Personality::load(None)?;
+    let builtins = ["pkg-config", "pkgconf"]
+        .into_iter()
+        .map(|name| {
+            let keys = ["pc_path", "pc_system_includedirs", "pc_system_libdirs"];
+            let mut vars: BTreeMap<String, String> = keys
+                .into_iter()
+                .zip([
+                    native.dirs.join(":"),
+                    native.includes.join(":"),
+                    native.libraries.join(":"),
+                ])
+                .map(|(k, v)| (k.into(), v))
+                .collect();
+            vars.extend(o.definitions.clone());
+            Entry {
+                dir: usize::MAX,
+                file: name.into(),
+                package: Package {
+                    title: name.into(),
+                    version: INTERFACE_VERSION.into(),
+                    var_names: keys.into_iter().map(String::from).collect(),
+                    vars,
+                    ..Package::default()
+                },
+            }
+        })
+        .collect();
+    if o.env_only {
+        o.dirs.clear();
+    }
     if let Some(p) = setting(c"PKG_CONFIG_PATH")? {
         o.dirs.extend(paths(&p));
     }
-    o.dirs
-        .extend(paths(&setting(c"PKG_CONFIG_LIBDIR")?.unwrap_or(defaults)));
-    let root = setting(c"PKG_CONFIG_SYSROOT_DIR")?.unwrap_or_default();
+    if !o.env_only {
+        o.dirs
+            .extend(system_paths(c"PKG_CONFIG_LIBDIR", profile.dirs)?);
+    }
+    o.static_link = (o.static_link || profile.static_link) && !o.shared;
+    o.pure |= profile.pure;
+    let root = setting(c"PKG_CONFIG_SYSROOT_DIR")?
+        .or(profile.root)
+        .unwrap_or_default();
     o.definitions
         .entry("pc_sysrootdir".into())
         .or_insert_with(|| {
@@ -411,29 +657,70 @@ fn query(o: &mut Options) -> Result<String, String> {
         });
     o.keep_i |= setting(c"PKG_CONFIG_ALLOW_SYSTEM_CFLAGS")?.is_some();
     o.keep_l |= setting(c"PKG_CONFIG_ALLOW_SYSTEM_LIBS")?.is_some();
-    let sys_i: Vec<_> = paths(
-        &setting(c"PKG_CONFIG_SYSTEM_INCLUDE_PATH")?.unwrap_or_else(|| "/usr/include".into()),
-    )
-    .collect();
-    let sys_l: Vec<_> = paths(
-        &setting(c"PKG_CONFIG_SYSTEM_LIBRARY_PATH")?.unwrap_or_else(|| {
-            format!("/usr/lib:/lib:/usr/lib64:/lib64:{arch_lib}:/lib/{TRIPLET}")
-        }),
-    )
-    .collect();
+    o.definitions.entry("pc_top_builddir".into()).or_insert(
+        setting(c"PKG_CONFIG_TOP_BUILD_DIR")?.unwrap_or_else(|| "$(top_builddir)".into()),
+    );
+    let mut sys_i = system_paths(c"PKG_CONFIG_SYSTEM_INCLUDE_PATH", profile.includes)?;
+    let mut sys_l = system_paths(c"PKG_CONFIG_SYSTEM_LIBRARY_PATH", profile.libraries)?;
+    for name in [c"CPATH", c"C_INCLUDE_PATH", c"CPLUS_INCLUDE_PATH"] {
+        if let Some(value) = setting(name)? {
+            sys_i.extend(paths(&value));
+        }
+    }
+    if let Some(value) = setting(c"LIBRARY_PATH")? {
+        sys_l.extend(paths(&value));
+    }
+    let fdo = setting(c"PKG_CONFIG_FDO_SYSROOT_RULES")?.is_some()
+        || (!root.is_empty() && setting(c"DESTDIR")?.as_deref() == Some(root.as_str()));
     o.pure |= setting(c"PKG_CONFIG_PURE_DEPGRAPH")?.is_some();
-    let uninstalled = setting(c"PKG_CONFIG_DISABLE_UNINSTALLED")?.is_none();
-    let files = SearchDirs::pin(&o.dirs, o.list || o.list_names || !o.no_provides)?;
+    o.msvc |= setting(c"PKG_CONFIG_MSVC_SYNTAX")?.is_some();
+    o.ignore_conflicts |= setting(c"PKG_CONFIG_IGNORE_CONFLICTS")?.is_some();
+    if let Some(value) = setting(c"PKG_CONFIG_MAXIMUM_TRAVERSE_DEPTH")? {
+        o.depth = depth(&value)?;
+    }
+    if setting(c"PKG_CONFIG_DEBUG_SPEW")?.is_some() {
+        o.errors = Some(true);
+    }
+    let uninstalled = !o.no_uninstalled && setting(c"PKG_CONFIG_DISABLE_UNINSTALLED")?.is_none();
+    let audit = if o.list || o.list_names {
+        None
+    } else {
+        o.log
+            .take()
+            .or(setting(c"PKG_CONFIG_LOG")?)
+            .as_deref()
+            .map(AuditLog::open)
+            .transpose()?
+    };
+    let files = SearchDirs::pin(
+        &o.dirs,
+        o.list || o.list_names || !o.no_provides,
+        audit.as_ref(),
+    )?;
+    o.dont_relocate |= setting(c"PKG_CONFIG_DONT_RELOCATE_PATHS")?.is_some();
     let mut g = Graph {
+        no_cache: o.no_cache,
+        short_errors: o.short_errors,
+        warn_fd: ((o.debug || o.validate) && o.errors != Some(false))
+            .then_some(if o.errors_stdout { 1 } else { 2 }),
+        trace_fd: (o.debug && o.errors != Some(false)).then_some(if o.errors_stdout {
+            1
+        } else {
+            2
+        }),
         roots: &o.dirs,
         files,
         definitions: &o.definitions,
-        entries: Vec::new(),
+        entries: builtins,
         catalog: None,
         no_provides: o.no_provides,
         budget: 16 << 20,
         uninstalled,
-        define_prefix: o.define_prefix,
+        audit,
+        depth: o.depth,
+        ignore_conflicts: o.ignore_conflicts,
+        prefix_var: (o.define_prefix && setting(c"PKG_CONFIG_DONT_DEFINE_PREFIX")?.is_none())
+            .then(|| o.prefix_var.as_deref().unwrap_or("prefix")),
     };
     if o.list || o.list_names {
         use core::fmt::Write;
@@ -455,57 +742,102 @@ fn query(o: &mut Options) -> Result<String, String> {
         }
         return Ok(output);
     }
-    let private = o.static_link || o.flags != 0 || o.libs == 0;
-    let order = g.order(&o.roots, private)?;
-    if o.exists || o.constraint.is_some() {
-        return Ok(String::new());
-    }
-    if o.print_provides || o.version || o.variable.is_some() {
-        let mut vals = Vec::new();
-        for dep in &o.roots {
-            let id = g.resolve(dep)?;
-            let e = &g.entries[id];
-            let p = &e.package;
-            if o.print_provides {
-                for offer in &p.provides {
-                    vals.push(match &offer.constraint {
-                        Some((op, v)) => format!("{} {op} {v}", offer.name),
-                        None => offer.name.clone(),
-                    });
-                }
-                vals.push(format!(
-                    "{} = {}",
-                    e.file.strip_suffix(".pc").unwrap_or(&e.file),
-                    p.version
-                ));
-            } else {
-                vals.push(match &o.variable {
-                    None => p.version.clone(),
-                    Some(k) => rooted(p.vars.get(k).map_or("", String::as_str), &root).into_owned(),
-                });
+    if let Some((op, want)) = &o.constraint {
+        g.no_provides = true;
+        for d in &o.roots {
+            let plain = Dep {
+                name: d.name.clone(),
+                constraint: None,
+            };
+            let id = g.resolve_from(&plain, None)?;
+            if check_ver(&g.entries[id].package.version, op, want) {
+                return Ok(String::new());
             }
         }
-        return Ok(format!(
-            "{}\n",
-            vals.join(if o.version || o.print_provides {
-                "\n"
-            } else {
-                " "
-            })
-        ));
+        return Err("package version constraint was not satisfied".into());
+    }
+    let info = o.version
+        || o.path
+        || o.variables
+        || o.print_provides
+        || o.requires
+        || o.requires_private
+        || o.variable.is_some()
+        || o.digraph
+        || o.simulate;
+    let private = o.static_link
+        || o.exists
+        || (!info && o.flags | o.libs == 0 && !o.uninstalled && !o.validate && o.env.is_none());
+    if o.simulate {
+        // Upstream simulates the full graph before applying the query depth.
+        let depth = g.depth.take();
+        let simulated = g.order(&o.roots, private, false)?;
+        inspect::simulation(&o.roots, &g.entries, &simulated)?;
+        g.depth = depth;
+        o.flags = 0;
+        o.libs = 0;
+    }
+    let order = g.order(&o.roots, private, false)?;
+    if o.validate {
+        return Ok(String::new());
+    }
+    if o.uninstalled {
+        if g.audit.is_some() {
+            g.order(&o.roots, private, false)?;
+            g.order(&o.roots, private, false)?;
+        }
+        if order.iter().any(|v| v.uninstalled) {
+            return Ok(String::new());
+        }
+        rustbox_sys::stream::exit(1);
+    }
+    if info && o.env.is_none() {
+        for (selected, with_private) in [
+            (o.print_provides, private),
+            (o.digraph, private),
+            (o.version, private),
+            (o.path, private),
+            (o.variables, private),
+            (o.variable.is_some(), private),
+            (o.requires, private),
+            (o.requires_private, true),
+        ] {
+            if selected && (g.audit.is_some() || with_private != private || g.no_cache) {
+                g.order(&o.roots, with_private, false)?;
+            }
+        }
+        return inspection(o, &mut g, &order, if fdo { "" } else { &root });
     }
     let mut out = String::new();
     for (libs, mask, system) in [(false, o.flags, &sys_i), (true, o.libs, &sys_l)] {
         if mask == 0 {
             continue;
         }
-        let public_order;
-        let names = if libs && private && !o.static_link {
-            public_order = g.order(&o.roots, false)?;
-            &public_order
+        let collect_private = o.static_link || (!libs && o.env.is_none());
+        let changed = collect_private != private;
+        let separate_passes = g.audit.is_some() || g.no_cache;
+        let verified;
+        let names = if changed || separate_passes {
+            verified = g.order(&o.roots, collect_private, false).inspect_err(|_| {
+                // Validation completed. pkgconf terminates an unsuccessful flag line.
+                if o.env.is_none() {
+                    let _ = write_fd(1, b"\n");
+                }
+            })?;
+            &verified
         } else {
             &order
         };
+        let collected;
+        let names = if separate_passes {
+            collected = g.order(&o.roots, collect_private, !libs && !o.internal)?;
+            &collected
+        } else {
+            names
+        };
+        if separate_passes && !libs && o.static_link && !o.pure {
+            g.order(&o.roots, collect_private, !o.internal)?;
+        }
         let mut flags = Flags::default();
         for v in names {
             let p = &g.entries[v.id].package;
@@ -523,47 +855,97 @@ fn query(o: &mut Options) -> Result<String, String> {
                 flags.extend(&g.entries[v.id].package.private_cflags, true)?;
             }
         }
-        flags.render(&mut out, libs, o, system, &root)?;
+        if let Some(env) = &o.env {
+            let mut value = String::new();
+            flags.render(&mut value, libs, o, system, &root)?;
+            if !value.is_empty() {
+                let name = if libs { "LIBS" } else { "CFLAGS" };
+                let size = out.len()
+                    + env.len()
+                    + name.len()
+                    + 6
+                    + value.len()
+                    + 3 * value.bytes().filter(|&b| b == b'\'').count();
+                if size > 16 << 20 {
+                    return Err("package output exceeds 16 MiB".into());
+                }
+                write!(out, "{env}_{name}='").unwrap();
+                // Preserve literal quotes through the assignment's outer shell quoting.
+                for part in value.split_inclusive('\'') {
+                    out.push_str(part);
+                    if part.ends_with('\'') {
+                        out.push_str("\\''");
+                    }
+                }
+                out.push_str(" '\n");
+            }
+        } else {
+            flags.render(&mut out, libs, o, system, &root)?;
+        }
     }
-    if o.flags | o.libs != 0 {
+    if o.env.is_none() && o.flags | o.libs != 0 {
+        if !out.is_empty() {
+            out.push(' ');
+        }
         out.push('\n');
+    }
+    if out.len() > 16 << 20 {
+        return Err("package output exceeds 16 MiB".into());
     }
     Ok(out)
 }
 
-pub fn run(args: &[&[u8]]) -> Result<(), String> {
-    const HELP: &[u8] = b"usage: pkg-config [--exists|--modversion|--variable=NAME|--print-provides|--cflags|--libs] [--static] [--no-provides] PACKAGE...\n       pkg-config --list-all|--list-package-names\nflag output: --pure --internal-cflags --fragment-filter=TYPES --msvc-syntax\n";
-    if args == [b"--version".as_slice()] {
-        return write_fd(1, concat!(env!("CARGO_PKG_VERSION"), "\n").as_bytes());
-    }
-    if args == [b"--help".as_slice()] {
-        return write_fd(1, HELP);
-    }
-    let minimum = match args {
-        [b"--atleast-pkgconfig-version", v] => Some(*v),
-        [arg] => arg.strip_prefix(b"--atleast-pkgconfig-version="),
-        _ => None,
-    };
-    if let Some(minimum) = minimum {
-        let version = core::str::from_utf8(minimum).map_err(|_| "invalid version")?;
-        if version.is_empty() {
-            return Err("missing version".into());
+fn relocate(path: &[u8]) -> Result<(), String> {
+    let mut out = Vec::with_capacity(path.len() + 1);
+    for &b in path {
+        if b != b'/' || out.last() != Some(&b'/') {
+            out.push(b);
         }
-        if !check_ver(INTERFACE_VERSION, ">=", version) {
+    }
+    out.push(b'\n');
+    write_fd(1, &out)
+}
+
+pub fn run(args: &[&[u8]]) -> Result<(), String> {
+    let mut opts = parse_args(args)?;
+    if let Some(path) = &opts.relocate {
+        return relocate(path.as_bytes());
+    }
+    if opts.about {
+        return write_fd(1, concat!("Rustbox pkgconf ", env!("CARGO_PKG_VERSION"), " (GPL-3.0-or-later)\nIncludes ISC-licensed fragment parsing from oxidized-pkg-config.\n").as_bytes());
+    }
+    if opts.tool_version {
+        return write_fd(1, format!("{INTERFACE_VERSION}\n").as_bytes());
+    }
+    if opts.help {
+        return write_fd(1, include_bytes!("help.txt"));
+    }
+    if let Some(minimum) = &opts.minimum {
+        if !check_ver(INTERFACE_VERSION, ">=", minimum) {
             rustbox_sys::stream::exit(1);
         }
         return Ok(());
     }
-    let mut opts = parse_args(args)?;
     match query(&mut opts) {
         Ok(output) => write_fd(1, output.as_bytes()),
         Err(_)
-            if !opts
-                .errors
-                .unwrap_or(!opts.exists && opts.constraint.is_none()) =>
+            if !opts.errors.unwrap_or(
+                opts.flags != 0
+                    || opts.libs != 0
+                    || opts.debug
+                    || opts.validate
+                    || opts.variables
+                    || opts.version
+                    || opts.list
+                    || opts.list_names,
+            ) =>
         {
             rustbox_sys::stream::exit(1)
         }
-        Err(e) => Err(format!("pkgconf: {e}")),
+        Err(e) if opts.errors_stdout => {
+            write_fd(1, format!("{e}\n").as_bytes())?;
+            rustbox_sys::stream::exit(1)
+        }
+        Err(e) => Err(e),
     }
 }

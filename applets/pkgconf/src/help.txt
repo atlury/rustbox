@@ -1,0 +1,23 @@
+usage: pkgconf [OPTIONS] PACKAGE...
+       pkgconf --list-all | --list-package-names
+
+Query package metadata
+  --exists  --modversion  --path  --uninstalled  --validate
+  --variable=NAME  --print-variables  --print-provides
+  --print-requires  --print-requires-private  --simulate  --digraph
+  --atleast-version=V  --max-version=V  --exact-version=V
+
+Select build flags
+  --cflags  --cflags-only-I  --cflags-only-other  --internal-cflags
+  --libs  --libs-only-L  --libs-only-l  --libs-only-other
+  --static  --shared  --pure  --keep-system-cflags  --keep-system-libs
+  --fragment-filter=TYPES  --msvc-syntax  --env=PREFIX
+
+Configure lookup and output
+  --with-path=DIR  --env-only  --no-provides  --no-uninstalled  --no-cache
+  --ignore-conflicts  --maximum-traverse-depth=N  --define-variable=NAME=VALUE
+  --define-prefix  --dont-define-prefix  --prefix-variable=NAME
+  --relocate=PATH  --dont-relocate-paths
+  --personality=FILE  --dump-personality  --log-file=FILE
+  --debug  --print-errors  --short-errors  --silence-errors  --errors-to-stdout
+  --help  --about  --version  --atleast-pkgconfig-version=V

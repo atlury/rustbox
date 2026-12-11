@@ -23,7 +23,7 @@ pub(super) fn confine(
     proc_fds: Option<&Fd>,
     build_root: Option<&Fd>,
 ) -> Result<(), String> {
-    restrict(dirs, proc_fds, build_root, None, None, &[], false)
+    restrict(dirs, proc_fds, build_root, None, None, &[], false, None)
 }
 
 pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Result<(), String> {
@@ -35,6 +35,7 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
         None,
         &[],
         false,
+        None,
     )
 }
 
@@ -47,11 +48,12 @@ pub(super) fn for_streams(inputs: &[Fd], root: Option<&Fd>) -> Result<(), String
         Some(inputs),
         root.map_or(&[], core::slice::from_ref),
         false,
+        None,
     )
 }
 
-pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool) -> Result<(), String> {
-    restrict(&[], None, None, None, Some(dirs), dirs, enumerate)
+pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(dirs), dirs, enumerate, audit)
 }
 
 fn restrict(
@@ -62,6 +64,7 @@ fn restrict(
     inputs: Option<&[Fd]>,
     lookup_dirs: &[Fd],
     enumerate: bool,
+    audit: Option<i32>,
 ) -> Result<(), String> {
     let handled = (TRUNCATE << 1) - 1;
     let fd = unsafe {
@@ -129,6 +132,7 @@ fn restrict(
         inputs.is_some(),
         lookup_dirs,
         enumerate,
+        audit,
     )
 }
 
@@ -144,6 +148,7 @@ fn filter(
     streams: bool,
     lookup_dirs: &[Fd],
     enumerate: bool,
+    audit: Option<i32>,
 ) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
@@ -222,12 +227,18 @@ fn filter(
         ]);
     }
     if dirs.is_empty() {
-        // Empty output set: inherited stdout/stderr and anonymous allocator mappings only.
+        // Without output directories, writes need stdout, stderr, or the pinned audit log.
+        let extra = u8::from(audit.is_some());
         code.extend([
-            ins(EQUAL, 0, 5, libc::SYS_write as u32),
+            ins(EQUAL, 0, 5 + extra, libc::SYS_write as u32),
             ins(LOAD, 0, 0, 16),
-            ins(EQUAL, 2, 0, 1),
-            ins(EQUAL, 1, 0, 2),
+            ins(EQUAL, 2 + extra, 0, 1),
+            ins(EQUAL, 1 + extra, 0, 2),
+        ]);
+        if let Some(fd) = audit {
+            code.push(ins(EQUAL, 1, 0, fd as u32));
+        }
+        code.extend([
             deny,
             allow,
             ins(EQUAL, 0, 4, libc::SYS_mmap as u32),

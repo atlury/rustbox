@@ -16,7 +16,14 @@ fn normalized(out: &Output) -> Vec<u8> {
 fn run(bin: &Path, args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Output {
     let mut c = Command::new(bin);
     for (k, _) in env::vars_os() {
-        if k.to_string_lossy().starts_with("PKG_CONFIG_") {
+        if k.to_string_lossy().starts_with("PKG_CONFIG_")
+            || matches!(
+                k.to_str(),
+                Some(
+                    "LIBRARY_PATH" | "CPATH" | "C_INCLUDE_PATH" | "CPLUS_INCLUDE_PATH" | "DESTDIR"
+                )
+            )
+        {
             c.env_remove(k);
         }
     }
@@ -218,6 +225,227 @@ Libs: -L${prefix}/lib -framework Core -framework Audio -Wl,--start-group -lx -ly
         );
         assert!(Command::new(db.join("paired")).status().unwrap().success());
     }
+}
+
+fn command_profiles(bin: &Path, oracle: &Path, dir: &Path) {
+    let db = dir.join("profiles");
+    fs::create_dir(&db).unwrap();
+    fixture(
+        &db,
+        "top",
+        "p=1\nq=2\np=3\nRequires: dep >= 1\nRequires.private: helper\nLibs: -ltop\nCflags: -DTOP",
+    );
+    fixture(&db, "dep", "Libs: -ldep");
+    fixture(&db, "dep-uninstalled", "Libs: -ldev");
+    fixture(&db, "helper", "Cflags: -DPRIVATE");
+    fixture(&db, "incompatible", "Requires: dep\nConflicts: dep");
+    for args in [
+        &["--print-requires", "top"][..],
+        &["--print-requires-private", "top"],
+        &["--print-variables", "--define-variable=extra=3", "top"],
+        &["--path", "--modversion", "top", "dep"],
+        &["--exists", "--modversion", "top"],
+        &["--validate", "top"],
+        &["--digraph", "top"],
+        &["--simulate", "top"],
+        &["--simulate", "--maximum-traverse-depth=1", "top"],
+        &["--simulate", "--env=TEST", "--libs", "top"],
+        &["--simulate", "--validate", "top"],
+        &["--simulate", "missing"],
+        &["--uninstalled", "top"],
+        &["--no-uninstalled", "--uninstalled", "top"],
+        &["--uninstalled", "dep-uninstalled"],
+        &["--no-uninstalled", "--libs", "top"],
+        &["--ignore-conflicts", "--exists", "incompatible"],
+        &["--env-only", "--exists", "top"],
+        &["--maximum-traverse-depth=1", "--libs", "top"],
+        &["--maximum-traverse-depth=2", "--libs", "top"],
+        &["--env=TEST", "--libs", "top"],
+        &["--relocate=//sdk//dir/../lib//"],
+    ] {
+        compare(bin, oracle, &db, args, &[]);
+    }
+    fixture(
+        &db,
+        "paths",
+        "prefix=/usr\nCflags: -I/rb/inc\nLibs: -L/rb/lib",
+    );
+    for key in ["CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH"] {
+        compare(
+            bin,
+            oracle,
+            &db,
+            &["--cflags", "paths"],
+            &[(key, "/rb/inc")],
+        );
+        compare(
+            bin,
+            oracle,
+            &db,
+            &["--keep-system-cflags", "--cflags", "paths"],
+            &[(key, "/rb/inc")],
+        );
+    }
+    compare(
+        bin,
+        oracle,
+        &db,
+        &["--libs", "paths"],
+        &[("LIBRARY_PATH", "/rb/lib")],
+    );
+    for dest in ["/sdk", "/stage"] {
+        compare(
+            bin,
+            oracle,
+            &db,
+            &["--variable=prefix", "paths"],
+            &[("DESTDIR", dest), ("PKG_CONFIG_SYSROOT_DIR", "/sdk")],
+        );
+    }
+    for args in [
+        &["--no-cache", "--libs", "top"][..],
+        &["--version"],
+        &["--modv", "top"],
+        &["-libs", "top"],
+        &["--print-re", "top"],
+        &["--maximum-traverse-depth=2", "--libs", "top"],
+        &["--print-variables", "pkg-config"],
+        &["--path", "pkgconf"],
+        &["--atleast-version=1.8", "pkgconf"],
+        &["--atleast-version=1.5", "dep", "pkgconf"],
+    ] {
+        compare(bin, oracle, &db, args, &[]);
+    }
+    for f in ["--short-errors", "--errors-to-stdout"] {
+        let args = ["--exists", "--print-errors", f, "missing"];
+        let left = run(bin, &args, &db, &[]);
+        let right = run(oracle, &args, &db, &[]);
+        assert_eq!(
+            (left.status.code(), left.stdout, left.stderr),
+            (right.status.code(), right.stdout, right.stderr)
+        );
+    }
+    let args = ["--exists", "--silence-errors", "missing"];
+    let settings = [("PKG_CONFIG_DEBUG_SPEW", "1")];
+    let a = run(bin, &args, &db, &settings);
+    let b = run(oracle, &args, &db, &settings);
+    assert_eq!((a.status.code(), a.stderr), (b.status.code(), b.stderr));
+    fixture(&db, "builddir", "work=${pc_top_builddir}/obj");
+    for settings in [&[][..], &[("PKG_CONFIG_TOP_BUILD_DIR", "/build")][..]] {
+        compare(bin, oracle, &db, &["--variable=work", "builddir"], settings);
+    }
+    fixture(&db, "quoted", r#"Libs: "-L/opt/O'Brien SDK""#);
+    let flags = run(bin, &["--libs", "quoted"], &db, &[]);
+    let assignment = run(bin, &["--env=SDK", "--libs", "quoted"], &db, &[]);
+    assert!(flags.status.success() && assignment.status.success());
+    let shell = Command::new("sh")
+        .args([
+            "-c",
+            &format!(
+                "{}printf '%s\\n' \"$SDK_LIBS\"",
+                String::from_utf8(assignment.stdout).unwrap()
+            ),
+        ])
+        .output()
+        .unwrap();
+    assert!(shell.status.success());
+    assert_eq!(shell.stdout, flags.stdout);
+    let trace = run(bin, &["--debug", "--libs", "top"], &db, &[]);
+    assert!(trace.status.success() && String::from_utf8_lossy(&trace.stderr).contains("top.pc"));
+    fixture(&db, "one", "Requires: two\nLibs: -lone");
+    fixture(&db, "two", "Requires: one\nLibs: -ltwo");
+    let file = db.join("one.pc");
+    for root in ["one", file.to_str().unwrap()] {
+        compare(bin, oracle, &db, &["--libs", root], &[]);
+    }
+    let audit = dir.join("audit");
+    let logopt = format!("--log-file={}", audit.display());
+    for tool in [oracle, bin] {
+        let out = run(tool, &[&logopt, "--exists", "top"], &db, &[]);
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let log = fs::read_to_string(&audit).unwrap();
+        assert_eq!(log, "top [1.2]\ndep-uninstalled >= 1 [1.2]\nhelper [1.2]\n");
+    }
+    for args in [
+        &["--modversion", "top"][..],
+        &["--cflags", "top"],
+        &["--libs", "top"],
+        &["--print-requires-private", "top"],
+        &["--static", "--libs", "top"],
+        &["--exists", "missing"],
+    ] {
+        let read_log = |exe: &Path| {
+            let result = run(
+                exe,
+                args,
+                &db,
+                &[("PKG_CONFIG_LOG", audit.to_str().unwrap())],
+            );
+            (result.status.code(), fs::read_to_string(&audit).unwrap())
+        };
+        assert_eq!(read_log(bin), read_log(oracle), "{args:?}");
+    }
+    let link = dir.join("log-link");
+    symlink(&audit, &link).unwrap();
+    let original = fs::read(&audit).unwrap();
+    assert!(
+        !run(
+            bin,
+            &["--exists", "dep"],
+            &db,
+            &[("PKG_CONFIG_LOG", link.to_str().unwrap())]
+        )
+        .status
+        .success()
+    );
+    assert_eq!(fs::read(&audit).unwrap(), original);
+    {
+        let locked = fs::File::open(&audit).unwrap();
+        locked.lock().unwrap();
+        assert!(
+            !run(bin, &[&logopt, "--exists", "top"], &db, &[])
+                .status
+                .success()
+        );
+        assert_eq!(fs::read(&audit).unwrap(), original);
+    }
+    let hard = dir.join("log-hardlink");
+    fs::hard_link(&audit, &hard).unwrap();
+    assert!(
+        !run(bin, &[&logopt, "--exists", "top"], &db, &[])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(&hard).unwrap(), original);
+    let outside_profile = dir.join("outside.personality");
+    fs::write(&outside_profile, "Triplet: forbidden\n").unwrap();
+    let profile_link = db.join("escape.personality");
+    symlink(&outside_profile, &profile_link).unwrap();
+    assert!(
+        !run(
+            bin,
+            &[
+                &format!("--personality={}", profile_link.display()),
+                "--dump-personality"
+            ],
+            &db,
+            &[]
+        )
+        .status
+        .success()
+    );
+    let profile = dir.join("target.personality");
+    fs::write(&profile, format!("Triplet: fixture\nSysrootDir: /sdk\nDefaultSearchPaths: {}\nSystemIncludePaths: /inc:/include\nSystemLibraryPaths: /lib\n", db.display())).unwrap();
+    compare(
+        bin,
+        oracle,
+        &db,
+        &[
+            &format!("--personality={}", profile.display()),
+            "--dump-personality",
+        ],
+        &[],
+    );
 }
 
 fn discovery(bin: &Path, oracle: &Path, dir: &Path) {
@@ -473,6 +701,84 @@ fn kernel(args: &[String]) {
     fs::remove_dir_all(record_dir).unwrap();
 }
 
+// Record the order emitted by the installed executable and its failure status.
+// Lean checks each observation against resolve, which has a general correctness theorem.
+fn graph_certificate(bin: &Path, output: &Path) {
+    let dir = env::temp_dir().join(format!("rustbox-graph-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut cert = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .unwrap();
+    writeln!(cert, "import PkgTraversal\nopen PkgTraversal").unwrap();
+    writeln!(
+        cert,
+        r#"private def db (mask missing conflict : Nat) : Database Nat where
+  lookup := fun id => if id < missing then some id else none
+  needs := fun id => (List.range 3).filter (fun j => mask.testBit (3*id+j))
+  conflicts := fun p q => conflict == 1 && p == 1 && q == 2"#
+    )
+    .unwrap();
+    for mask in 0u16..512 {
+        for profile in 0..4 {
+            let missing = if profile == 1 { 2 } else { 3 };
+            let conflict = u8::from(profile == 2);
+            let fuel = if profile == 3 { mask as usize % 3 } else { 3 };
+            for i in 0..3 {
+                let name = format!("g{i}");
+                if i == missing {
+                    fs::remove_file(dir.join(format!("{name}.pc"))).unwrap();
+                    continue;
+                }
+                let deps: Vec<_> = (0..3)
+                    .filter(|j| mask & (1 << (3 * i + j)) != 0)
+                    .map(|j| format!("g{j}"))
+                    .collect();
+                let conflicts = if conflict == 1 && i == 1 {
+                    "Conflicts: g2"
+                } else {
+                    ""
+                };
+                fixture(
+                    &dir,
+                    &name,
+                    &format!("Requires: {}\n{conflicts}", deps.join(" ")),
+                );
+            }
+            let depth = format!("--maximum-traverse-depth={}", fuel + 1);
+            let result = run(bin, &["--digraph", &depth, "g0"], &dir, &[]);
+            let observed = match result.status.code() {
+                Some(0) => {
+                    let body = std::str::from_utf8(&result.stdout).unwrap();
+                    let nodes: Vec<_> = body
+                        .lines()
+                        .filter_map(|line| line.strip_suffix(" [fontname=Sans fontsize=8]"))
+                        .filter(|name| name.starts_with('"') && !name.contains(" -- "))
+                        .collect();
+                    assert_eq!(nodes.first(), Some(&r#""virtual:world""#));
+                    let ids: Vec<usize> = nodes[1..]
+                        .iter()
+                        .map(|name| match *name {
+                            r#""g0""# => 0,
+                            r#""g1""# => 1,
+                            r#""g2""# => 2,
+                            _ => panic!("unexpected node {name}"),
+                        })
+                        .collect();
+                    format!("some {ids:?}")
+                }
+                Some(1) => {
+                    assert!(result.stdout.is_empty());
+                    "none".into()
+                }
+                s => panic!("unexpected status {s:?}"),
+            };
+            writeln!(cert, "example : resolve (db {mask} {missing} {conflict}) {fuel} [0] = {observed} := by decide").unwrap();
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
 fn main() {
     if env::args()
         .next()
@@ -482,6 +788,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, output] = args.as_slice()
+        && mode == "--graph-certificate"
+    {
+        graph_certificate(Path::new(bin), Path::new(output));
+        return;
+    }
     if args.first().map(String::as_str) == Some("--kernel") {
         kernel(&args[1..]);
         return;
@@ -535,6 +847,29 @@ fn main() {
         );
         let dep = format!("virtual {} {}", ops[req % 6], req % 9);
         compare(&bin, &oracle, &dir, &["--exists", &dep], &[]);
+        fixture(
+            &dir,
+            "root",
+            &format!("Requires: a, {dep}\nRequires.private: flags\nLibs: -lroot"),
+        );
+        let selector = [
+            "--simulate",
+            "--digraph",
+            "--print-requires",
+            "--print-requires-private",
+            "--path",
+            "--modversion",
+            "--validate",
+        ][req % 7];
+        let depth = format!("--maximum-traverse-depth={}", offer % 4 + 1);
+        compare(&bin, &oracle, &dir, &[selector, &depth, "root"], &[]);
+        compare(
+            &bin,
+            &oracle,
+            &dir,
+            &["--env=SDK", "--cflags", "flags"],
+            &[],
+        );
         fs::remove_dir_all(&dir).unwrap();
         return;
     }
@@ -553,6 +888,7 @@ fn main() {
             }
         }
     }
+    command_profiles(&alias, &oracle, &dir);
     discovery(&alias, &oracle, &dir);
     if let Some(db) = env::var_os("PKGCONF_UPSTREAM_TESTS") {
         upstream_flags(&alias, &oracle, Path::new(&db));

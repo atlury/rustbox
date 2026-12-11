@@ -86,42 +86,33 @@ pub(super) struct Dep {
 }
 
 impl Dep {
-    // pkgconf 1.8 tests both endpoints when the requested and advertised
-    // constraints have opposite directions. Its provider table requires a version
-    // on the offer, even for an unconstrained query.
     pub fn accepts(&self, offer: &Dep) -> bool {
         if self.name != offer.name {
             return false;
         }
-        let Some((p, have)) = &offer.constraint else {
+        // Both operator lists are in the order checked by proofs/PkgProvides.lean.
+        const OPS: [&str; 7] = ["", "=", "!=", "<", "<=", ">", ">="];
+        const TABLE: [[u8; 7]; 7] = include!("provider_table.in");
+        let rule = |dep: &Dep| match &dep.constraint {
+            Some((op, _)) => OPS.iter().position(|known| *known == op),
+            None => Some(0),
+        };
+        let (Some(req), Some(given)) = (rule(self), rule(offer)) else {
             return false;
         };
-        let Some((q, want)) = &self.constraint else {
-            return true;
+        fn version(d: &Dep) -> Option<&str> {
+            d.constraint.as_ref().map(|(_, v)| v.as_str())
+        }
+        let order = match (version(self), version(offer)) {
+            (Some(a), Some(b)) => vercmp(a, b),
+            _ => Ordering::Equal,
         };
-        let (q, p) = (q.as_str(), p.as_str());
-        if q == "=" {
-            return check_ver(want, p, have);
-        }
-        if p == "=" {
-            return check_ver(have, q, want);
-        }
-        let complement = |op| match op {
-            "<" => ">=",
-            ">" => "<=",
-            "<=" => ">",
-            ">=" => "<",
-            "!=" => "=",
-            _ => "!=",
+        let mask = match order {
+            Ordering::Less => 1,
+            Ordering::Equal => 2,
+            Ordering::Greater => 4,
         };
-        if q == "!=" {
-            return check_ver(want, complement(p), have);
-        }
-        if p == "!=" {
-            return check_ver(have, complement(q), want);
-        }
-        check_ver(want, p, have)
-            && (p.starts_with(q.as_bytes()[0] as char) || check_ver(have, q, want))
+        TABLE[req][given] & mask != 0
     }
 }
 
@@ -204,6 +195,8 @@ pub(super) struct Package {
     pub description: String,
     pub provides: Vec<Dep>,
     pub version: String,
+    pub version_warning: Option<usize>,
+    pub var_names: Vec<String>,
     pub vars: BTreeMap<String, String>,
     pub public: Vec<Dep>,
     pub private: Vec<(Dep, bool)>,
@@ -268,14 +261,34 @@ pub(super) fn parse(
     bytes: &[u8],
     dir: &str,
     definitions: &BTreeMap<String, String>,
-    define_prefix: bool,
+    prefix_var: Option<&str>,
     budget: &mut usize,
 ) -> Result<Package, String> {
     let source = core::str::from_utf8(bytes).map_err(|_| "non-UTF-8 .pc metadata")?;
-    let source = source.replace("\\\r\n", "").replace("\\\n", "");
+    let mut joined = String::new();
+    let mut continued = false;
+    for line in source.split_inclusive('\n') {
+        let line = if continued {
+            line.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        };
+        if let Some(prefix) = line
+            .strip_suffix("\\\r\n")
+            .or_else(|| line.strip_suffix("\\\n"))
+        {
+            joined.push_str(prefix);
+            continued = true;
+        } else {
+            joined.push_str(line);
+            continued = false;
+        }
+    }
+    let source = joined;
     let mut vars = BTreeMap::new();
     let mut fields = Vec::new();
-    for line in source.lines() {
+    let mut variable_order = BTreeMap::new();
+    for (line_no, line) in source.lines().enumerate() {
         let mut escaped = false;
         let end = line
             .bytes()
@@ -294,12 +307,20 @@ pub(super) fn parse(
         };
         let (key, value) = (line[..i].trim(), line[i + 1..].trim());
         if line.as_bytes()[i] == b'=' {
+            variable_order.insert(key, line_no);
             vars.insert(key.into(), value.into());
         } else {
-            fields.push((key, value));
+            fields.push((key, value, line_no + 1));
         }
     }
     let mut p = Package::default();
+    let mut names: Vec<_> = variable_order.into_iter().collect();
+    names.sort_unstable_by_key(|(_, line)| core::cmp::Reverse(*line));
+    p.var_names
+        .extend(names.into_iter().map(|(key, _)| key.into()));
+    if !vars.contains_key("pcfiledir") {
+        p.var_names.push("pcfiledir".into());
+    }
     p.vars.insert("pcfiledir".into(), dir.into());
     for (key, value) in definitions {
         *budget = budget
@@ -310,21 +331,23 @@ pub(super) fn parse(
             })?;
         p.vars.insert(key.clone(), value.clone());
     }
-    if define_prefix && vars.contains_key("prefix") {
+    if let Some(prefix_var) = prefix_var
+        && vars.contains_key(prefix_var)
+    {
         // Linux pkgconf 1.8 derives the prefix two directories above pkgconfig.
         let dir = dir.trim_end_matches('/');
         if let Some(parent) = dir.strip_suffix("/pkgconfig")
             && let Some((prefix, _)) = parent.rsplit_once('/')
         {
             p.vars.insert(
-                "prefix".into(),
+                prefix_var.into(),
                 if prefix.is_empty() { "/" } else { prefix }.into(),
             );
         }
     }
     let mut stack = Vec::new();
     let mut description = false;
-    for (key, raw) in fields {
+    for (key, raw, line) in fields {
         let val = expand(raw, &vars, &mut p.vars, &mut stack, budget)?;
         match key.to_ascii_lowercase().as_str() {
             "name" => p.title = val,
@@ -333,7 +356,13 @@ pub(super) fn parse(
                 p.description = val
             }
             "provides" => p.provides.extend(dependencies(&val)?),
-            "version" => p.version = val,
+            "version" => {
+                p.version = val;
+                if let Some(i) = p.version.find([' ', '\t']) {
+                    p.version.truncate(i);
+                    p.version_warning = Some(line);
+                }
+            }
             "requires" => p.public.extend(dependencies(&val)?),
             "requires.internal" | "requires.private" => {
                 let internal = key.eq_ignore_ascii_case("requires.internal");
@@ -380,11 +409,21 @@ mod tests {
     fn expansions_and_flag_boundaries() {
         let vars = BTreeMap::from([("root".into(), "/override".into())]);
         let input = b"Name: pkg\nDescription: x\nVersion: 1\nroot=/old\ninc=${root}/sub dir\nCflags: -I'${inc}'\n";
-        let p = parse(input, "/pc", &vars, false, &mut 2048).unwrap();
+        let p = parse(input, "/pc", &vars, None, &mut 2048).unwrap();
         assert_eq!(p.cflags.as_slice(), ["-I/override/sub dir"]);
         assert_eq!(p.vars["inc"], "/override/sub dir");
-        assert!(parse(input, "/pc", &vars, false, &mut 8).is_err());
+        assert!(parse(input, "/pc", &vars, None, &mut 8).is_err());
         let recursive = b"Name: p\nDescription: x\nVersion: 1\nx=${y}\ny=${x}\n";
-        assert!(parse(recursive, "/pc", &vars, false, &mut 2048).is_err());
+        assert!(parse(recursive, "/pc", &vars, None, &mut 2048).is_err());
+    }
+}
+
+impl core::fmt::Display for Dep {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.name)?;
+        if let Some((op, version)) = &self.constraint {
+            write!(f, " {op} {version}")?;
+        }
+        Ok(())
     }
 }

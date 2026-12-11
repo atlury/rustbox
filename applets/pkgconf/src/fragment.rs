@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: ISC
 // Tokenization and typed flag handling adapted from oxidized-pkg-config.
 // Copyright (c) 2026 Niclas Overby. See LICENSE-ISC.
-use super::{BTreeMap, BTreeSet, Options, String, Vec, rooted};
+use super::{BTreeMap, BTreeSet, Options, String, Vec, normalize_path, rooted};
 use alloc::borrow::Cow;
 
 pub(super) fn words(input: &str) -> Result<Vec<String>, String> {
@@ -213,6 +213,11 @@ impl<'a> Flags<'a> {
             }
             if let Some(path) = path {
                 let path = rooted(path, root);
+                let path = if opts.dont_relocate {
+                    path
+                } else {
+                    normalize_path(path)
+                };
                 if !keep
                     && system
                         .iter()

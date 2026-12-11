@@ -28,7 +28,9 @@ Standalone AWK may reuse the startup, allocator and confined stream ABI for name
 
 Standalone `bc` may reuse the same Linux startup, allocator and confined stream interface on both architectures. It reads program text from explicitly named inputs and stdin. The program and its `read()` builtin share the stdin cursor. Its only outputs are stdout and stderr. This reuses the existing syscall permissions.
 
-Standalone `pkgconf` and the `pkg-config` link may reuse the Linux startup, allocator and confined read interface. The applet reads its supported `PKG_CONFIG_*` settings, pins the selected search directories, and resolves single-component `.pc` names beneath them. It inspects the pinned inode before opening a regular file for reading. Results go to stdout and diagnostics to stderr. For package listing and virtual provider lookup it may enumerate immediate entries of the pinned directories. The seccomp filter restricts `getdents64` to those descriptors. Search-only directories still support named lookups. The grant excludes filesystem writes.
+Standalone `pkgconf` and the `pkg-config` link may reuse Linux startup, allocation and confined metadata reads. They pin the selected search directories, inspect each inode before reading a regular `.pc` file, and may enumerate immediate entries for listing and virtual providers. Seccomp restricts directory enumeration to the pinned descriptors. Search-only directories support named lookups. In addition to supported `PKG_CONFIG_*` settings, the resolver may read `LIBRARY_PATH`, `CPATH`, `C_INCLUDE_PATH` and `CPLUS_INCLUDE_PATH` for flag filtering, and `DESTDIR` for sysroot comparison.
+
+The caller may name a personality file and an audit log. Personality reads stay beneath the selected parent and are capped at 1 MiB. The audit writer opens a new file exclusively with mode 0600 or pins an existing singly linked regular file, locks it before truncation, and writes at most 16 MiB through that descriptor. The write filter allows stdout, stderr and the optional log descriptor. Package metadata cannot choose the log destination.
 
 The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. The approved scope excludes in-place edits, file I/O requested by scripts, and shell execution. The applet and matching engine must both forbid unsafe code.
 
@@ -89,16 +91,16 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 
 | Static ELF, bytes | x86_64 | AArch64 |
 | --- | ---: | ---: |
-| rustbox-elf (eight command links) | 276,000 | 247,568 |
-| flex | 213,504 | 194,464 |
-| bison | 229,152 | 208,256 |
-| sed and grep (one executable) | 282,848 | 254,672 |
-| awk | 471,552 | 409,056 |
-| bc | 194,528 | 180,000 |
-| pkgconf and pkg-config (one executable) | 192,160 | 174,256 |
-| objdump | 4,654,528 | 2,984,936 |
-| Total executable bytes with objdump | 6,514,272 | 4,653,208 |
-| Total executable bytes without objdump | 1,859,744 | 1,668,272 |
+| rustbox-elf (eight command links) | 276,000 | 247,696 |
+| flex | 213,536 | 194,528 |
+| bison | 229,184 | 208,304 |
+| sed and grep (one executable) | 282,880 | 254,720 |
+| awk | 471,712 | 409,056 |
+| bc | 194,624 | 180,016 |
+| pkgconf and pkg-config (one executable) | 235,104 | 209,824 |
+| objdump | 4,654,464 | 2,985,016 |
+| Total executable bytes with objdump | 6,557,504 | 4,689,160 |
+| Total executable bytes without objdump | 1,903,040 | 1,704,144 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -175,7 +177,7 @@ On x86_64, a 40-second black-box AFL++ run recorded 1,039 executions of the vers
 
 The Linux pkgconf 1.8.1 profile now supports `--list-all`, `--list-package-names`, `--print-provides` and `--no-provides`. Direct package names take precedence. Provider lookup tests the advertised version range and returns the selected package’s own version for `--modversion`. The reference requires a versioned offer to satisfy a virtual lookup. Metadata enumeration stays inside the pinned directories, and each regular file is pinned again before use. The resolver accepts UTF-8 metadata with limits of 64 directories, 1,024 entries, 64 dependency levels, 65,536 traversal steps and 16 MiB for input and expansion. Scanning caps each candidate’s expansion at 1 MiB.
 
-The flag collector handles public, private and internal dependencies, static and pure linking, MSVC output, and fragment type filters. Both targets passed 147 reference comparisons for versioned providers and 608 checks over the 76 files in upstream’s `tests/lib1`. Sorted `--list-package-names` output also matched the reference over 77 packages in the x86_64 library metadata directory and eight in the AArch64 directory. Set `PKGCONF_UPSTREAM_TESTS` to that directory to reproduce the fixture checks. Four fixtures have explicit Rustbox expectations. Detached include operands stay attached during filtering, shell substitutions are escaped, malformed flag quoting fails, and oversized expansion fails. The measured profile covers build flags and virtual package lookup. Other pkgconf 1.8.1 interfaces, including `--print-requires`, `--print-variables`, `--path`, `--validate`, `--digraph` and cross-compilation personalities, remain outside this qualification. A source-level proof of the resolver remains open. [Reference fixture corpus](https://github.com/pkgconf/pkgconf/tree/5436648cd4c890fa1e99be82adc333dad4f50eff/tests/lib1)
+The flag collector handles public, private and internal dependencies, static and pure linking, MSVC output, and fragment type filters. Both targets passed 147 reference comparisons for versioned providers and 608 checks over the 76 files in upstream’s `tests/lib1`. Sorted `--list-package-names` output also matched the reference over 77 packages in the x86_64 library metadata directory and eight in the AArch64 directory. Set `PKGCONF_UPSTREAM_TESTS` to that directory to reproduce the fixture checks. Four fixtures have explicit Rustbox expectations. Detached include operands stay attached during filtering, shell substitutions are escaped, malformed flag quoting fails, and oversized expansion fails. The expanded CLI qualification below covers the additional selectors and personality files. [Reference fixture corpus](https://github.com/pkgconf/pkgconf/tree/5436648cd4c890fa1e99be82adc333dad4f50eff/tests/lib1)
 
 TLC explored 130 states of the discovery and replacement model. Lean checks the directory-record progress bound and the descriptor-filter jump targets. The virtual-provider decision matches the measured reference table for every pair of operators and all three possible endpoint orderings. [Provider proof](proofs/PkgProvides.lean) A 40-second black-box AFL++ run logged 158 executions comparing package versions, quoted flags and virtual providers, with zero saved mismatches or hangs. Valgrind reported zero errors, zero definitely lost bytes and 64 possibly lost bytes across four unit tests. AddressSanitizer passed all four. Both architectures passed the UBSan-linked C consumers, the 12 concurrent replacement trials, the search-only directory test, 114 GNU grep comparisons and 13 GNU strings comparisons per command entry point. The AFL harness used a timeout at shutdown. [Discovery model](proofs/PkgDiscovery.tla) · [Lookup proof](proofs/PkgLookup.lean)
 
@@ -185,6 +187,33 @@ The final provider-aware executables passed two clean Linux 6.12.0 builds with m
 | --- | ---: | --- | --- | --- |
 | x86_64 | 18 | bzImage and 9 modules | `d384c81d20f80c8a2828a4c7e43566860e0a04de4fe2498473a4177f60abae9c` | `b5d27d34439d9b0ecc93ba1d5f46ae857c5e542b0d19abb4dc1dec5fc5d1e1c2` |
 | AArch64 | 16 | Image, 1,309 modules and 1,191 device trees | `81d02d42dfa9c76329d10cf068be08e361f4b357d9ee22f6342a079493ad18b2` | `b30f51212f4bf38eed21dd127a7568a1419eedd50088f1da0d252fffd22da9a7` |
+
+#### Linux pkgconf 1.8.1 CLI and resolver verification
+
+The installed executable recognizes all 58 Linux option names in the full 1.8.1 reference. The Rust differential driver covers requirement and variable queries, explicit-file cycles, dependency graphs, simulation, traversal depth, compiler environment filtering, sysroots, diagnostics, audit logs and explicit cross-compilation personalities. The stripped executable is 235,104 bytes on x86_64 (SHA-256 `c2286cc042f1378ee00590484bf77e07528092e3f0ef8d23ea4b92400346add8`) and 209,824 bytes on AArch64 (`baeaa9800bf92e58d101becbe163e9488d7711036a1ff961bf0e83f41cea500b`). [Driver](tests/pkgconf.rs) · [Upstream CLI](https://github.com/pkgconf/pkgconf/blob/5436648cd4c890fa1e99be82adc333dad4f50eff/cli/main.c)
+
+| Upstream Linux tests | Result |
+| --- | --- |
+| Nine original ATF suites on x86_64 | Reference 123/123, Rustbox 116/123 with the original search roots. |
+| Four cases rerun with their directories pinned | `basic/arbitary_path`, `basic/libs_circular_directpc`, `basic/relocatable` and `regress/pcpath` all passed. The cyclic case checks linker order when a directly opened file is referenced again by package name. |
+| Three intentional differences | `parser/paren_quoting` expects unescaped shell metacharacters. Rustbox escapes them. `regress/malformed_quoting` expects success on malformed quotes. Rustbox reports an error. `regress/billion_laughs` exceeds the expansion budget and fails closed. |
+| Both native architectures | 608 fixture/profile checks, 147 virtual-provider comparisons, 64 four-package dependency graphs, four Linux Kconfig scripts and the UBSan-linked C consumers passed. |
+
+For the ATF comparison, use the pinned upstream test tree with its generated `tests/test_env.sh`. Set its default `pcpath` from the reference executable’s `--variable=pc_path pkg-config`. Put the selected executable first on the test PATH and run each ATF case in a fresh directory. The suites are `basic`, `requires`, `regress`, `parser`, `sysroot`, `conflicts`, `version`, `framework` and `provides`. The four pinned reruns add the current directory, `tests/lib1`, `tests/lib3` and `tests/lib-relocatable/lib/pkgconfig` to `PKG_CONFIG_LIBDIR`.
+
+Personality selection takes an explicit file path. Upstream also searches for triplet-named files implicitly. Rustbox parses `WantDefaultPure` and `WantDefaultStatic` as booleans. Shell assignments from `--env` preserve embedded apostrophes. A Rust regression passes the result through `sh` and compares its value with the direct linker flags. Lean proves round-trip decoding and the exact expansion size for the quoting rule. [Quoting proof](proofs/PkgFragment.lean)
+
+Help, attribution, debug traces and some validation diagnostics use Rustbox text. The CLI version probe reports the 1.8.1 compatibility target. Comprehensive equivalence for arbitrary command combinations and metadata remains unproved. [Upstream test suites](https://github.com/pkgconf/pkgconf/tree/5436648cd4c890fa1e99be82adc333dad4f50eff/tests)
+
+Lean proves that the executable graph specification returns the precise ordered visit trace exactly when every selected dependency resolves and the selected packages have no conflict. The catalog theorem includes direct-file precedence, rejection of an incompatible direct version, and selection of the first eligible virtual provider. It covers arbitrary ordered roots, repeated edges, cycles, lookup failures and depth limits on a fixed database, with the public/private edge selection supplied by the caller and sufficient traversal and byte budgets. Lean also checks the exact 49-byte provider table used by Rust for all 147 operator/ordering combinations. TLC explored 286 distinct states in the two-writer audit model and checked locking, record integrity and termination. The four parser/fragment unit tests passed ASan and Valgrind on x86_64. Valgrind reported zero errors, zero definitely lost bytes and 64 possibly lost bytes. A black-box AFL++ run exercised version, fragment and provider handling for 40 seconds. The expanded harness added graph reports, depth limits and environment output. It ran for 240 seconds and recorded 1,351 executions with zero saved crashes or hangs. Both runs used a timeout to stop the idle forkserver after measurement. [Traversal proof](proofs/PkgTraversal.lean) · [Provider proof](proofs/PkgProvides.lean) · [Audit model](proofs/PkgAudit.tla)
+
+The shared Linux I/O layer passed 114 grep comparisons, 13 strings comparisons through each entry point and 33 AWK comparisons plus confinement checks on each architecture.
+
+The Rust driver ran the installed binary on all 512 directed graphs on three labeled packages. Four profiles exercise ordinary lookup, an absent package, a declared conflict and bounded depth. Lean checked each of the 2,048 observed exit outcomes and ordered node traces per architecture against the proved resolver. To reproduce, compile `tests/pkgconf.rs` on Linux and run it with `--graph-certificate PKGCONF NEW_FILE.lean`. Build `proofs/PkgTraversal.lean` with `lean -o /tmp/PkgTraversal.olean proofs/PkgTraversal.lean`, then run `LEAN_PATH=/tmp lean NEW_FILE.lean` using Lean 4.36.0.
+
+The end-to-end Rust refinement proof remains open. Charon extracted the AArch64 crate. Aeneas could not translate the complete query, parser and graph traversal because of loop exits and unsupported string-pattern and allocation-library operations. The graph theorem takes parsed packages and lookup results as inputs. Proving the Rust parser, expansion, filesystem contract and flag rendering against the specification still requires source-level refinement. A focused extraction translated the version-operator dispatcher only with its version comparison treated as an external function. Including the comparison body failed Aeneas loop-context matching. The external declaration supplies no proof of that operation. To reproduce the attempted whole-crate extraction with hax 0.5.0, run `cargo hax into lean --charon-args='--targets aarch64-unknown-linux-musl'` from `applets/pkgconf` with Charon `nightly-2026.10.31` and Aeneas `build-2b9e3ea`.
+
+The AArch64 release binary above passed a clean Linux 6.12.0 build with module signing enabled. All 16 recorded Kbuild package queries passed, producing the kernel image (SHA-256 `b0399a3d0c02867cba0bf4b27ac721d46e0fad619dbda7d40f755ccfdf306f2b`), 1,309 modules and 1,191 device trees. The configuration, `System.map` and `Module.symvers` matched the preceding qualification byte for byte. This run used the host compiler and OpenSSL. Boot testing and the final integrated x86_64 kernel rebuild remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 
