@@ -32,13 +32,30 @@ impl Matcher {
             }
             let raw = encode(pattern)?;
             let mut source = Vec::with_capacity(raw.len());
-            let mut bytes = raw.into_iter();
+            let mut bytes = raw.into_iter().peekable();
             while let Some(b) = bytes.next() {
                 if b != b'\\' {
                     source.push(b);
                     continue;
                 }
                 match bytes.next() {
+                    Some(c @ (b'0'..=b'7' | b'x')) => {
+                        let hex = c == b'x';
+                        let radix = if hex { 16 } else { 8 };
+                        let mut value = if hex { 0 } else { c - b'0' };
+                        for n in 0..2 {
+                            let Some(d) = bytes.peek().and_then(|b| (*b as char).to_digit(radix))
+                            else {
+                                if hex && n == 0 {
+                                    value = c;
+                                }
+                                break;
+                            };
+                            bytes.next();
+                            value = value.wrapping_mul(radix as u8).wrapping_add(d as u8);
+                        }
+                        source.push(value);
+                    }
                     Some(b't') => source.push(b'\t'),
                     Some(b'n') => source.push(b'\n'),
                     Some(b'r') => source.push(b'\r'),

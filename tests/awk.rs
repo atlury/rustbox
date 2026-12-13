@@ -249,6 +249,14 @@ fn main() {
         );
         cases += 1;
     };
+    compare(
+        &[r#"/^\177ELF\002/{print "elf64"} /^\114\001/{print "pecoff"} /^\376\355\372\317/{print "macho"}"#],
+        b"\x7fELF\x02\0\nL\x01\n\xfe\xed\xfa\xcf\n",
+    );
+    compare(
+        &[r#"BEGIN{print "a"~/\056/, "."~/\056/, "x"~/\x2e/, "\001"~/\1/, "1"~/\1/, "2"~/\062/}"#],
+        b"",
+    );
     for prog in [
         r#"BEGIN{print match("struct s {",/s {/),RLENGTH;print match("aa",/a{2}/),RLENGTH}"#,
         r#"BEGIN{n=0; print "L" ++n, "a" !0}"#,
