@@ -254,7 +254,7 @@ pub(super) fn for_predicate() -> Result<(), String> {
 }
 pub(super) fn for_process(access: super::primitives::Access) -> Result<(), String> {
     use super::primitives::Access;
-    if matches!(access, Access::Mount | Access::Unmount | Access::SwapOn | Access::SwapOff) {
+    if matches!(access, Access::Mount | Access::Unmount | Access::UnmountReadOnly | Access::SwapOn | Access::SwapOff) {
         // Mount operations change the namespace itself. No file opens are
         // needed after loading the table. Allow only the selected operation.
         return filter(&[], None, false, None, false, &[], false, Some(ExtraIo::Process(access)), false, &[]);
@@ -723,6 +723,7 @@ fn filter(
             Some(ExtraIo::Process(access)) => {
                 use super::primitives::Access;
                 let calls: &[libc::c_long] = match access {
+                    Access::UnmountReadOnly => &[libc::SYS_mount_setattr],
                     Access::Tee => &[
                         libc::SYS_write,
                         libc::SYS_ppoll,
@@ -760,7 +761,7 @@ fn filter(
                     Access::Signal => libc::SYS_kill,
                     Access::SetHostname => libc::SYS_sethostname,
                     Access::Mount => libc::SYS_mount,
-                    Access::Unmount => libc::SYS_umount2,
+                    Access::Unmount | Access::UnmountReadOnly => libc::SYS_umount2,
                     Access::SwapOn => libc::SYS_swapon,
                     Access::SwapOff => libc::SYS_swapoff,
                     Access::SyncAll => libc::SYS_sync,

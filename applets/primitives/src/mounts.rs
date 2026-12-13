@@ -317,24 +317,80 @@ pub fn mount(args: &[&[u8]]) -> Result<(), String> {
 pub fn unmount(args: &[&[u8]]) -> Result<(), String> {
     let p = options(
         args,
-        &[(b'l', b"lazy"), (b'n', b"no-mtab"), (b'v', b"verbose")],
+        &[
+            (b'l', b"lazy"),
+            (b'n', b"no-mtab"),
+            (b'v', b"verbose"),
+            (b'a', b"all"),
+            (b'r', b"read-only"),
+            (b't', b"types"),
+        ],
         false,
-        &[],
+        b"t",
     )?;
-    if p.info(b"umount [-lnv] TARGET...\n")? {
+    if p.info(b"umount [-lnrv] TARGET... | -a [-t TYPES]\n")? {
         return Ok(());
     }
-    if p.operands.is_empty() {
-        return Err("umount: missing target".into());
+    let has = |flag| p.flags.contains(&flag);
+    let mut targets = p.operands;
+    let table;
+    if has(b'a') {
+        if !targets.is_empty() {
+            return Err("umount: unexpected target with -a".into());
+        }
+        let types = p.values.last().map(|pair| pair.1);
+        let data = Sys::confine(Access::Env)?
+            .env_file(b"/proc/self/mountinfo")
+            .map_err(|_| "umount: cannot read mountinfo")?;
+        table = read_mounts(&data);
+        if table.is_empty() || table.len() != data.iter().filter(|&&c| c == b'\n').count() {
+            return Err("umount: incomplete mount table".into());
+        }
+        if types.is_some() {
+            let mut seen = alloc::collections::BTreeSet::new();
+            if table.iter().any(|m| !seen.insert(&m.target)) {
+                return Err("umount: ambiguous type selection on stacked mounts".into());
+            }
+        }
+        // Preserve the root and live device, process and kernel interfaces.
+        // Reverse stack order for equal paths, then put children before parents.
+        for m in table.iter().rev() {
+            if !matches!(
+                m.target.as_slice(),
+                b"/" | b"/dev" | b"/dev/pts" | b"/proc" | b"/sys"
+            ) && types.is_none_or(|list| list.split(|&c| c == b',').any(|t| t == m.fstype))
+            {
+                targets.push(&m.target);
+            }
+        }
+        targets.sort_by_key(|t| core::cmp::Reverse(t.iter().filter(|&&c| c == b'/').count()));
+    } else if targets.is_empty() || has(b't') {
+        return Err("umount: expected targets or -a".into());
     }
-    let sys = Sys::confine(Access::Unmount)?;
+    let sys = Sys::confine(if has(b'r') {
+        Access::UnmountReadOnly
+    } else {
+        Access::Unmount
+    })?;
     let mut failed = false;
-    for target in p.operands {
-        if let Err(e) = sys.unmount(target, p.flags.contains(&b'l')) {
-            failed = true;
-            write_fd(2, format!("{e}\n").as_bytes())?;
-        } else if p.flags.contains(&b'v') {
-            line(&[target, b" unmounted"])?;
+    for target in targets {
+        match sys.unmount(target, has(b'l'), has(b'r')) {
+            Err(e) => {
+                failed = true;
+                write_fd(
+                    2,
+                    format!("{e}: {}\n", String::from_utf8_lossy(target)).as_bytes(),
+                )?;
+            }
+            Ok(ro) if has(b'v') => line(&[
+                target,
+                if ro {
+                    b" remounted read-only"
+                } else {
+                    b" unmounted"
+                },
+            ])?,
+            _ => (),
         }
     }
     if failed {

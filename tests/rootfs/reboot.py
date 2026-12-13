@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 
+if not __debug__:sys.exit("assertions required")
 arch, kernel, source, work=sys.argv[1:]
 machine,cpu,console,device={
     'aarch64': ('virt','cortex-a72','ttyAMA0','virtio-blk-device'),
@@ -27,6 +28,8 @@ for stage in range(1,5):
         subprocess.run(cmd,check=True,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,timeout=90)
     log=serial.read_text(errors='replace')
     assert f'RUSTBOX_PERSIST_PASS {stage} signed' in log and 'RUSTBOX_BOOT_FAIL' not in log,serial
+    assert 'unknown short option' not in log and 'WARNING: umount' not in log, serial
+    assert log.count('Unmount helper completed') == 1, serial
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
     versions=[s.strip() for s in log.splitlines() if s.startswith('RUSTBOX_SERVICE_PASS ')]
     assert versions==([f'RUSTBOX_SERVICE_PASS {max(1,stage-1)}'] if stage<4 else []),serial

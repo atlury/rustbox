@@ -49,6 +49,42 @@ pub fn exercise() -> io::Result<()> {
     assert_eq!(fs::read(format!("{to}/file"))?, b"bound");
     run(&["mountpoint", "-q", &to], 0)?;
     run(&["umount", &to, path], 0)?;
+    run(
+        &[
+            "mount",
+            "-t",
+            "tmpfs",
+            "-o",
+            "nosuid,nodev,noexec",
+            "tmpfs",
+            path,
+        ],
+        0,
+    )?;
+    let hold = fs::File::open(path)?;
+    run(&["umount", path], 32)?;
+    let report = run(&["umount", "-rv", path], 0)?;
+    assert_eq!(report, format!("{path} remounted read-only\n"));
+    let flags = run(&["findmnt", "-nr", "-M", path, "-o", "OPTIONS"], 0)?;
+    for option in ["ro", "nosuid", "nodev", "noexec"] {
+        assert!(flags.trim().split(',').any(|v| v == option), "{flags}");
+    }
+    assert_eq!(
+        fs::write(format!("{path}/blocked"), b"no")
+            .unwrap_err()
+            .raw_os_error(),
+        Some(30)
+    );
+    drop(hold);
+    run(&["umount", path], 0)?;
+
+    // A nested child and its parent must both go away, with other types untouched.
+    run(&["mount", "-t", "ramfs", "ramfs", path], 0)?;
+    fs::create_dir(&to)?;
+    run(&["mount", "-t", "ramfs", "ramfs", &to], 0)?;
+    let report = run(&["umount", "-av", "-t", "ramfs"], 0)?;
+    assert_eq!(report, format!("{to} unmounted\n{path} unmounted\n"));
+    run(&["mountpoint", "-q", "/proc"], 0)?;
     run(&["mountpoint", "-q", path], 32)?;
     Ok(())
 }

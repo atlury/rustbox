@@ -43,6 +43,7 @@ pub enum Access {
     SetHostname,
     Mount,
     Unmount,
+    UnmountReadOnly,
     SwapOn,
     SwapOff,
     TerminalName,
@@ -162,7 +163,7 @@ impl Sys {
                 s.cpus = [libc::_SC_NPROCESSORS_ONLN, libc::_SC_NPROCESSORS_CONF]
                     .map(|key| unsafe { libc::sysconf(key) }.max(1) as usize);
             }
-            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount | Access::SwapOn | Access::SwapOff) {
+            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount | Access::UnmountReadOnly | Access::SwapOn | Access::SwapOff) {
                 sandbox::for_process(access)?;
             } else {
                 stream::confine(&[])?;
@@ -264,13 +265,27 @@ impl Sys {
         }
         Ok(())
     }
-    pub fn unmount(&self, target: &[u8], lazy: bool) -> Result<(), String> {
+    /// Returns true if a busy mount was made read-only instead.
+    pub fn unmount(&self, target: &[u8], lazy: bool, readonly: bool) -> Result<bool, String> {
         let target = crate::path(target)?;
         let flags = if lazy { libc::MNT_DETACH } else { 0 };
-        if unsafe { libc::umount2(target.as_ptr(), flags) } != 0 {
+        if unsafe { libc::umount2(target.as_ptr(), flags) } == 0 {
+            return Ok(false);
+        }
+        if !readonly || errno() != libc::EBUSY {
             return Err(crate::failure("umount"));
         }
-        Ok(())
+        // Change only this mount's read-only bit, retaining all other attributes.
+        let attr = libc::mount_attr {
+            attr_set: libc::MOUNT_ATTR_RDONLY, attr_clr: 0, propagation: 0, userns_fd: 0,
+        };
+        if unsafe {
+            libc::syscall(libc::SYS_mount_setattr, libc::AT_FDCWD, target.as_ptr(),
+                0u32, &attr, core::mem::size_of_val(&attr))
+        } != 0 {
+            return Err(crate::failure("remount read-only"));
+        }
+        Ok(true)
     }
     pub fn disk_usage_inputs(sync: bool) -> Result<(Vec<u8>, Paths), String> {
         let reader = stream::named_reader(b"/proc/self/mountinfo")?;

@@ -124,13 +124,10 @@ pub fn perform_pid1_shutdown(reboot: bool) -> ! {
 }
 
 fn run_bounded_umount(timeout: Duration) {
-    if !std::path::Path::new("/bin/umount").exists() {
-        return;
-    }
-    let Ok(child) = std::process::Command::new("/bin/umount")
-        .args(["-a", "-r"])
-        .spawn()
-    else {
+    let Some(tool) = ["/usr/bin/umount", "/bin/umount"].into_iter()
+        .find(|path| std::path::Path::new(path).is_file()) else { return };
+    let Ok(child) = std::process::Command::new(tool).args(["-a", "-r"]).spawn() else {
+        crate::logging::log("  WARNING: umount could not start");
         return;
     };
     let pid = child.id() as i32;
@@ -143,6 +140,11 @@ fn run_bounded_umount(timeout: Duration) {
             match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
                 Ok(reaped) if reaped > 0 => {
                     if reaped == pid {
+                        if status != 0 {
+                            crate::logging::log("  WARNING: umount -a -r failed");
+                        } else {
+                            crate::logging::log("  Unmount helper completed");
+                        }
                         exited = true;
                     }
                 }
