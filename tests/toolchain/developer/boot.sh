@@ -46,15 +46,20 @@ bsdtar --format=newc --uid 0 --gid 0 -cf - -C "$root" . |gzip -1 >>"$out/system.
 log=$out/serial.log
 accel=tcg
 if [[ $cpu == host ]];then accel=hvf;fi
-"qemu-system-$arch" -machine "$machine" -cpu "$cpu" -accel "$accel" -smp 6 -m "$ram" \
-    -nic none -display none -monitor none -serial "file:$log" -no-reboot \
-    -kernel "$kernel" -initrd "$out/system.gz" ${disk[@]+"${disk[@]}"} \
-    -append "console=$console rdinit=/init rustbox.developer=1 lsm=landlock panic=1"
-grep -F "DEVELOPER_PASS $arch-" "$log"
-grep -F 'Unmount helper completed' "$log"
-grep -F 'reboot: Power down' "$log"
-if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
-case $product in
-    math) grep -F 'MATH_PASS ' "$log";;
-    kernel) grep -F 'KERNEL_PASS ' "$log";;
-esac
+# Parse the launch and all checks together. A long build can outlive edits
+# to this driver, and Bash otherwise resumes reading at an old file offset.
+{
+    "qemu-system-$arch" -machine "$machine" -cpu "$cpu" -accel "$accel" -smp 6 -m "$ram" \
+        -nic none -display none -monitor none -serial "file:$log" -no-reboot \
+        -kernel "$kernel" -initrd "$out/system.gz" ${disk[@]+"${disk[@]}"} \
+        -append "console=$console rdinit=/init rustbox.developer=1 lsm=landlock panic=1"
+    grep -F "DEVELOPER_PASS $arch-" "$log"
+    grep -F 'Unmount helper completed' "$log"
+    grep -F 'reboot: Power down' "$log"
+    if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
+    case $product in
+        math) grep -F 'MATH_PASS ' "$log";;
+        kernel) grep -F 'KERNEL_PASS ' "$log";;
+    esac
+    exit 0
+}
