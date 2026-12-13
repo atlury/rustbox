@@ -49,7 +49,11 @@ def tlc(name):
     for suffix in (".tla", ".cfg"):
         shutil.copyfile(src / (name + suffix), work / (name + suffix))
     log = out / (name + ".tlc.log")
-    text = run(work, ["java", "-Xmx1g", "-XX:+UseParallelGC", "-cp", str(jar),
+    # TLC extracts bundled standard modules to java.io.tmpdir.
+    # Concurrent JVMs must not share files while parsing those modules.
+    tmp = work / "tmp"
+    tmp.mkdir()
+    text = run(work, ["java", f"-Djava.io.tmpdir={tmp}", "-Xmx1g", "-XX:+UseParallelGC", "-cp", str(jar),
                       "tlc2.TLC", "-workers", "2", name], log)
     match = re.search(r"([\d,]+) distinct states found, 0 states left on queue", text)
     if "Model checking completed. No error has been found." not in text or not match:
