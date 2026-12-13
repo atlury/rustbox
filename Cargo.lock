@@ -73,6 +73,14 @@ name = "hex"
 version = "0.4.3"
 
 [[package]]
+name = "hifijson"
+version = "0.5.1"
+
+[[package]]
+name = "jaq-core"
+version = "3.1.2"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 
@@ -221,6 +229,7 @@ dependencies = [
  "rustbox-elfedit",
  "rustbox-flex",
  "rustbox-grep",
+ "rustbox-jq",
  "rustbox-nm",
  "rustbox-objdump",
  "rustbox-pkgconf",
@@ -253,6 +262,15 @@ name = "rustbox-init-core"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "rustbox-jq"
+version = "0.1.0"
+dependencies = [
+ "hifijson",
+ "jaq-core",
+ "rustbox-sys",
 ]
 
 [[package]]

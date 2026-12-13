@@ -106,6 +106,10 @@ Each target and profile matched [23 GNU ed sessions](tests/rootfs/editor.py) for
 
 [Cross-reading](tests/rootfs/zip.py) passed on both architectures and profiles with Info-ZIP and Python, including 12 additional DEFLATE boundary lengths in each direction. Three damaged inputs failed without changing the previous target. [Lean](proofs/ZipLayout.lean) proved payload containment given an end bound, checked the complete layout of two six-entry Rustbox archives per install, and rejected modified directory offsets. ZIP added 38,736 bytes on AArch64 and 42,176 on x86_64.
 
+Standalone `jq` uses jaq-core 3.1.2 with a Rustbox value layer, hifijson 0.5.1 and confined input files. Both builds include it (470,320 bytes on AArch64, 547,296 on x86_64). Each installation matched [86 jq 1.7.1 reference sessions](tests/rootfs/json_query.py) on stdout and exit status. They cover selection, updates, objects, arrays, sorting, reduction, program arguments, escaping, missing values and errors. Separate checks covered named files mixed with stdin, all 32 unescaped control characters and 24 exact arithmetic observations. [Lean](proofs/JsonInteger.lean) checked those observations and proved the intermediate bounds for integer operands smaller in magnitude than 2⁵³.
+
+The input limit is 16 MiB total, with 128 nesting levels and a 16 KiB filter. Each file is buffered. The limits do not bound computation or result size. Use trusted filters. Integer literals fit signed 128 bits, with checked integer addition, subtraction, multiplication and remainder. Fractions and division use binary64 with limited range. Wide integer division, arbitrary precision, exact preservation of decimal spelling, module imports, regular expressions, raw input and the full standard library remain outside the qualified profile.
+
 ### Networking
 
 `ip` uses one connected route netlink socket in the caller’s network namespace. It lists links, addresses and main-table unicast routes, changes link state and supports selected address and route additions and deletions. `ss` reports numeric TCP and UDP endpoints from procfs, with a 16 MiB limit per table. No queues, program attribution or socket filter expressions. [Guest checks](tests/rootfs/network.rs) passed on both architectures and profiles without a network adapter. Tests include loopback state, IPv4 and IPv6 addresses, direct routes, duplicate rejection, numeric socket rows, local DNS and hostname-based HTTP. External interfaces and gateways remain untested.
@@ -152,12 +156,12 @@ The [Linux regressions](tests/repair-contracts.py) cover copying and installing 
 
 Both frozen release profiles use local Cargo paths. Counts include the stripped regular executables in `usr/bin` once each. Symlinks, package data and host compiler tools add no bytes to this measurement.
 
-| Linux target | Compact, 15 executables | Full, 16 executables |
+| Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,579,280 | 9,589,432 |
-| x86_64 | 7,606,032 | 12,288,688 |
+| AArch64 | 7,049,600 | 10,059,752 |
+| x86_64 | 8,153,392 | 12,836,048 |
 
-The compact install has 231 entries in `usr/bin`. The full install has 232. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -261,7 +265,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed repositories, hooks and recovery across reboots in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the loopback checks to disposable guest interfaces, gateway routing, redirects and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
-5. Qualify the remaining accounts, JSON and SSH workloads from the catalog. Extend interactive and ZIP coverage as needed. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
+5. Qualify the remaining accounts and SSH workloads from the catalog. Extend interactive, JSON and ZIP coverage as needed. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
 

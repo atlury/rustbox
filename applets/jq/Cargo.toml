@@ -1,0 +1,11 @@
+[package]
+name = "rustbox-jq"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+jaq-core = { path = "../../engines/jaq-core", default-features = false }
+hifijson = { path = "../../engines/hifijson", default-features = false, features = ["alloc"] }

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rustbox-jq = { path = "../../applets/jq", optional = true }
 rustbox-archive = { path = "../../applets/archive", optional = true }
 rustbox-primitives = { path = "../../applets/primitives", optional = true }
 rustbox-pkgconf = { path = "../../applets/pkgconf", optional = true }
@@ -25,6 +26,7 @@ rustbox-bison = { path = "../../applets/bison", optional = true }
 libc = { path = "../../platform/libc", default-features = false }
 
 [features]
+jq = ["dep:rustbox-jq"]
 compress = ["archive"]
 archive = ["dep:rustbox-archive"]
 m4 = ["dep:rustbox-primitives"]
@@ -38,11 +40,18 @@ bc = ["dep:rustbox-bc"]
 awk = ["dep:rustbox-awk"]
 sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
 default = ["compact", "objdump"]
-compact = ["archive", "m4", "encode", "hash", "env", "fs", "text", "elf-tools", "bison", "flex", "sed", "awk", "bc", "pkgconf"]
+compact = ["jq", "archive", "m4", "encode", "hash", "env", "fs", "text", "elf-tools", "bison", "flex", "sed", "awk", "bc", "pkgconf"]
 objdump = ["dep:rustbox-objdump"]
 elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-strings", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
 flex = ["dep:rustbox-flex"]
 bison = ["dep:rustbox-bison"]
+
+[[bin]]
+name = "jq"
+required-features = ["jq"]
+path = "src/bin/jq.rs"
+test = false
+bench = false
 
 [[bin]]
 name = "m4"

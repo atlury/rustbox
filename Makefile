@@ -17,7 +17,7 @@ release:
 install:
 	@test -n "$(BIN_DIR)" || { echo 'set BIN_DIR to the target release directory' >&2; exit 1; }
 	install -d "$(BINDIR)"
-	install -m 755 "$(BIN_DIR)/rust-init" "$(BIN_DIR)/rustbox-archive" "$(BIN_DIR)/rustbox-encode" "$(BIN_DIR)/rustbox-hash" "$(BIN_DIR)/rustbox-env" "$(BIN_DIR)/rustbox-fs" "$(BIN_DIR)/rustbox-text" "$(BIN_DIR)/rustbox-elf" "$(BIN_DIR)/flex" "$(BIN_DIR)/bison" "$(BIN_DIR)/sed" "$(BIN_DIR)/awk" "$(BIN_DIR)/bc" "$(BIN_DIR)/m4" "$(BIN_DIR)/pkgconf" "$(BINDIR)/"
+	install -m 755 "$(BIN_DIR)/rust-init" "$(BIN_DIR)/rustbox-archive" "$(BIN_DIR)/rustbox-encode" "$(BIN_DIR)/rustbox-hash" "$(BIN_DIR)/rustbox-env" "$(BIN_DIR)/rustbox-fs" "$(BIN_DIR)/rustbox-text" "$(BIN_DIR)/rustbox-elf" "$(BIN_DIR)/flex" "$(BIN_DIR)/bison" "$(BIN_DIR)/sed" "$(BIN_DIR)/jq" "$(BIN_DIR)/awk" "$(BIN_DIR)/bc" "$(BIN_DIR)/m4" "$(BIN_DIR)/pkgconf" "$(BINDIR)/"
 	@set -e; for cmd in rustbox-kmod kmod depmod modinfo lsmod insmod modprobe rmmod mkinitramfs lsinitramfs unmkinitramfs rustbox-compress tar cpio zip unzip zipinfo gzip gunzip zcat xz unxz xzcat zstd unzstd zstdcat lz4 lz4c unlz4 lz4cat bzip2 bunzip2 bzcat; do ln -sf rustbox-archive "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in ar nm size ranlib readelf strip objcopy strings; do ln -sf rustbox-elf "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in mount umount fsfreeze fstrim losetup mkswap swapon swapoff findmnt mountpoint lsblk lspci dmesg free vmstat sysctl lsmem lscpu ginstall shred du df dircolors sync mknod mkfifo link unlink pwd pathchk truncate ls dir vdir cp mv ln install rm touch chmod chown chgrp getfacl setfacl chacl getfattr setfattr attr mkdir rmdir mktemp basename dirname readlink realpath stat; do ln -sf rustbox-fs "$(BINDIR)/$$cmd"; done

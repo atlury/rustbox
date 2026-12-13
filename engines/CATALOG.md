@@ -430,3 +430,9 @@ The ELF parser already linked for file identifies native dependencies. The insta
 ### Installed ZIP reader
 
 The archive binary uses [rawzip 0.5.3](rawzip/) from the cached crates.io archive (SHA-256 `ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313`, MIT). Its Rust source is unchanged. The local manifest disables default features, omits example and test targets and forbids unsafe code. The upstream writer requires std. Rustbox shares compcol's existing DEFLATE implementation, rawzip's CRC and time types, and the archive walker with a [ZIP32 writer](../applets/archive/src/archives/zip.rs).
+
+### Installed JSON query engine
+
+* [jaq-core 3.1.2](jaq-core/) (MIT, crate SHA-256 `723ad9253808e95daa2d10ad5b258ac4e65c07003e223e08d1d8734c2942d606`) retains the parser, compiler, core definitions and interpreter. The local manifest removes external dependencies. A typed clone method on the update trait, core LazyCell and OnceCell-backed module storage replace dyn-clone, once_cell and typed-arena. The applet supplies no module reader. The crate archive declares MIT without a standalone license file. The bundled MIT permission text is from hifijson by the same author, Michael Färber.
+* [hifijson 0.5.1](hifijson/) (MIT, crate SHA-256 `5a9dfcf92104a9752d8dbac1879032a51873d7cebcf7e4cb2bdd0513e069440f`) uses alloc only. The local display fix escapes the full C0 range, handles backspace and form feed with the short JSON escapes and emits DEL as a Unicode escape. The upstream threshold used 20 in decimal.
+* Both manifests omit test and unrelated optional dependencies. The [value and command layers](../applets/jq/src/) implement the tested JSON subset. The jaq-json and jaq-std dependency graphs are excluded from this build.

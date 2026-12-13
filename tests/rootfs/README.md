@@ -134,3 +134,7 @@ Record the reference with `python3 tests/rootfs/editor.py /usr/bin/ed ed.json --
 ### ZIP interoperability
 
 Use `python3 tests/rootfs/zip.py --reference fixtures` on a system with Info-ZIP. Transfer the two files in fixtures to each Linux target. With a fresh output directory, run `python3 tests/rootfs/zip.py "$BIN" fixtures out`. Return the two generated archives, run `unzip -t` from Info-ZIP on each and run `lean --run proofs/ZipLayout.lean out/*.zip`.
+
+### JSON filters
+
+Record status and stdout with `python3 tests/rootfs/json_query.py /usr/bin/jq jq.json --record` (jq 1.7.1-apple). Copy the same JSON to each test system and run `python3 tests/rootfs/json_query.py "$BIN/jq" jq.json jq.trace`. Use `lean --run proofs/JsonInteger.lean jq.trace` to check the additional integer arithmetic results.

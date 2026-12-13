@@ -1,0 +1,19 @@
+[package]
+name = "jaq-core"
+version = "3.1.2"
+authors = ["Michael Färber <michael.faerber@gedenkt.at>"]
+edition = "2021"
+license = "MIT"
+readme = "README.md"
+description = "Interpreter for the jaq language"
+repository = "https://github.com/01mf02/jaq"
+keywords = ["json", "query", "jq"]
+categories = ["parser-implementations", "compilers"]
+rust-version = "1.69"
+
+[features]
+default = []
+std = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("arbitrary"))'] }
