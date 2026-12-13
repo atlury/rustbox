@@ -65,7 +65,9 @@ The driver saves configure, build and product logs. [The product checks](glibc-p
 
 ### Recorded runs
 
-The complete driver passed in clean build directories on ARM64 and x86_64, with JOBS=3 and JOBS=18 respectively. Both used the staged Rustbox ELF tools throughout, including installation at a soft limit of 1,024 descriptors. Both compiled the parser with Rustbox Bison. The build and installation probes selected the corresponding new libc and passed static and dynamic checks. The sysroot archives were read back and verified against the installed file hashes and symlink targets, covering 1,397 regular files on ARM64 and 1,404 on x86_64. This tests the restricted PATH with the listed bootstrap dependencies. The upstream glibc test suite and a fully isolated build remain open.
+The reference driver passed in clean build directories on ARM64 and x86_64, with JOBS=3 and JOBS=18 respectively. Clean `--rustbox` builds and installs then passed with JOBS=1 and JOBS=6 respectively. The staged Awk SHA-256 digests were `597299d1019af939f48b1b608c547d6e613d240dc53d17fafddd705abd3bbe1c` on ARM64 and `a12a152d7417ce0e9c00644032d91894f2e4ca0965e88831843f5be8bcb92341` on x86_64. Keep the build manifests with the corresponding sysroots. Generator replays on newer binaries qualify only the named inputs and outputs.
+
+Both architectures passed the same product checks. Both used the staged Rustbox ELF tools throughout, including installation at a soft limit of 1,024 descriptors. Both compiled the parser with Rustbox Bison. The build and installation probes selected the corresponding new libc and passed static and dynamic checks. The sysroot archives were read back and verified against the installed file hashes and symlink targets, covering 1,397 regular files on ARM64 and 1,404 on x86_64. This tests the restricted PATH with the listed bootstrap dependencies. The upstream glibc test suite and a fully isolated build remain open.
 
 ## Lookup, locking and library resolution
 
