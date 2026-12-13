@@ -186,6 +186,7 @@ pub struct Exec<'a> {
     range: Vec<(u8, u64)>,
     replaced: bool,
     append: Vec<usize>,
+    reads: Vec<Operand>,
     regs: Regs,
     /// what is remembered about the pattern space as it is now: told of every change
     occ: Occ,
@@ -267,6 +268,7 @@ impl<'a> Exec<'a> {
         sc: &'a mut Script,
         cfg: Config,
         files: Vec<(Vec<u8>, Operand)>,
+        reads: Vec<Operand>,
         output: i32,
     ) -> Exec<'a> {
         let n = sc.cmds.len();
@@ -307,6 +309,7 @@ impl<'a> Exec<'a> {
             range: vec![(R_INACTIVE, 0); n],
             replaced: false,
             append: Vec::new(),
+            reads,
             regs: Vec::new(),
             occ: Occ::new(),
             last_site: None,
@@ -358,8 +361,26 @@ impl<'a> Exec<'a> {
     fn dump_append(&mut self) {
         self.missing_newline();
         for i in self.append.drain(..) {
-            if let Kind::A(Some(t)) = &self.sc.cmds[i].kind {
-                self.out.put(t);
+            match &self.sc.cmds[i].kind {
+                Kind::A(Some(t)) => self.out.put(t),
+                Kind::Read(index) => {
+                    let input = &self.reads[*index];
+                    // GNU sed treats a missing or unreadable file as empty.
+                    if !matches!(input.regular_size(), Ok(Some(_))) { continue; }
+                    let Ok(file) = input.open() else { continue };
+                    if file.same_regular_stdout().unwrap_or(true) {
+                        die("r input is also the output", 4);
+                    }
+                    let mut buf = [0; 8192];
+                    loop {
+                        match file.read(&mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => self.out.put(&buf[..n]),
+                            Err(e) => die(&e, 4),
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         self.after_write();
@@ -812,7 +833,7 @@ impl<'a> Exec<'a> {
             }
             {
                 match &self.sc.cmds[pc].kind {
-                    Kind::A(_) => self.append.push(pc),
+                    Kind::A(_) | Kind::Read(_) => self.append.push(pc),
                     // (done above, from `h` alone)
                     Kind::Block(_) | Kind::B(_) | Kind::T(_) | Kind::S(_) => unreachable!(),
                     Kind::EndBlock | Kind::Label => {}

@@ -64,7 +64,7 @@ fn options(raw: &[u8]) -> Result<Options, String> {
                 deterministic = true;
                 None
             }
-            b'c' => None,
+            b'c' | b'u' => None,
             _ => return Err("ar: unsupported option".into()),
         };
         if let Some(candidate) = candidate {
@@ -73,6 +73,17 @@ fn options(raw: &[u8]) -> Result<Options, String> {
             }
             operation = Some(candidate);
         }
+    }
+    // The archive writer always emits deterministic headers, so there is
+    // no stored modification time to compare. Match GNU ar's default mode.
+    if raw.contains(&b'u') {
+        if operation != Some(Operation::Replace) || thin {
+            return Err("ar: u requires regular archive replacement".into());
+        }
+        if deterministic {
+            return Err("ar: u is incompatible with D".into());
+        }
+        write_fd(2, b"ar: `u' modifier ignored since `D' is the default (see `U')\n")?;
     }
     Ok(Options {
         operation: operation.ok_or("ar: missing operation")?,

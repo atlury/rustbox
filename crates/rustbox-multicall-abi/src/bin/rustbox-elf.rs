@@ -11,7 +11,7 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
         (&basename, &argv[1..])
     };
     let usage: &[u8] = match *command {
-        b"ar" => b"ar [--build-root DIR] {r|t|m}[cDPisST] [POSITION] ARCHIVE [MEMBER...]\n",
+        b"ar" => b"ar [--build-root DIR] {r|t|m}[cDPisSTu] [POSITION] ARCHIVE [MEMBER...]\n",
         b"nm" => b"nm [-npgDu] [--defined-only] [FILE...]\n",
         b"strings" => b"strings [-adf] [-n LENGTH] [-t d|o|x] [FILE...]\n",
         b"size" => b"size [-Bdt] [FILE...]\n",

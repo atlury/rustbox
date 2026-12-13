@@ -1,9 +1,15 @@
 #define YY_BUF_SIZE 16384
-typedef struct yybuffer {
-  FILE *file;
+#define YY_BUFFER_NEW 0
+#define YY_BUFFER_NORMAL 1
+#define YY_END_OF_BUFFER_CHAR 0
+typedef struct yy_buffer_state {
+  FILE *yy_input_file;
+  char *yy_ch_buf, *yy_buf_pos;
+  size_t yy_buf_size, yy_n_chars;
+  int yy_is_our_buffer, yy_is_interactive, yy_fill_buffer, yy_buffer_status;
   unsigned char *pushed;
   size_t count, capacity;
-  int bol;
+  int yy_at_bol;
 } *YY_BUFFER_STATE;
 YY_BUFFER_STATE yy_create_buffer(FILE *, int);
 void yy_delete_buffer(YY_BUFFER_STATE);
@@ -21,9 +27,9 @@ FILE *yyin, *yyout;
 int yylineno = 1, yyleng, yy_flex_debug;
 char *yytext;
 static size_t yytext_cap;
-static int yy_mode;
-#define BEGIN(state) (yy_mode = (state))
-#define YY_START yy_mode
+static int yy_start, yy_init;
+#define BEGIN(state) (yy_start = (state))
+#define YY_START yy_start
 #define yyterminate() return 0
 #define ECHO                                                                   \
   do {                                                                         \
@@ -50,31 +56,39 @@ static void *yygrow(void *mem, size_t *cap, size_t need) {
   return p;
 }
 YY_BUFFER_STATE yy_create_buffer(FILE *file, int size) {
-  (void)size;
   YY_BUFFER_STATE b = calloc(1, sizeof(*b));
   if (!b)
     yyfatal("out of memory");
-  b->file = file;
-  b->bol = 1;
+  b->yy_input_file = file;
+  b->yy_buf_size = size > 0 ? (size_t)size : YY_BUF_SIZE;
+  b->yy_fill_buffer = 1;
+  b->yy_at_bol = 1;
   return b;
 }
 void yy_delete_buffer(YY_BUFFER_STATE b) {
   if (b) {
     if (yy_current == b)
       yy_current = NULL;
-    free(b->pushed);
+    if (b->yy_is_our_buffer) free(b->yy_ch_buf);
+    if (b->yy_buffer_status != YY_BUFFER_NEW) free(b->pushed);
     free(b);
   }
 }
 void yy_switch_to_buffer(YY_BUFFER_STATE b) {
   yy_buffer_switched = 1;
   yy_current = b;
-  if (b)
-    yyin = b->file;
+  if (b) {
+    if (b->yy_buffer_status == YY_BUFFER_NEW) {
+      b->pushed = NULL;
+      b->count = b->capacity = 0;
+      b->yy_buffer_status = YY_BUFFER_NORMAL;
+    }
+    yyin = b->yy_input_file;
+  }
 }
 void yyrestart(FILE *f) {
   if (!yy_current) yy_switch_to_buffer(yy_create_buffer(f, YY_BUF_SIZE));
-  else { yy_current->file=f; yy_current->count=0; yy_current->bol=1; yyin=f; }
+  else { yy_current->yy_input_file=f; yy_current->count=0; yy_current->yy_n_chars=0; yy_current->yy_fill_buffer=1; yy_current->yy_at_bol=1; yyin=f; }
 }
 void yypush_buffer_state(YY_BUFFER_STATE b) {
   if (!b) return;
@@ -95,14 +109,6 @@ void yypop_buffer_state(void) {
     yy_switch_to_buffer(saved->buffer);
     free(saved);
   }
-}
-static int yyget(void) {
-  if (yy_current->count)
-    return yy_current->pushed[--yy_current->count];
-  int b = fgetc(yy_current->file);
-  if (b == EOF && ferror(yy_current->file))
-    yyfatal("input error");
-  return b;
 }
 static void yyput(unsigned char b) {
   yy_current->pushed =

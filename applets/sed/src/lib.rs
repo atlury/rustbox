@@ -95,6 +95,9 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             }
         }
     }
+    // Only explicit -e arguments may declare extra input operands. Positional
+    // programs and -f scripts keep the original input-only contract.
+    let explicit = !scripts.is_empty() && script_files.is_empty() && suffix.is_none();
     if scripts.is_empty() {
         if inputs.is_empty() {
             return Err("sed: missing script".into());
@@ -108,7 +111,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         return Err("sed: backup must be in the input directory".into());
     }
     let count = script_files.len();
-    let (operands, data) = if suffix.is_none() {
+    let (operands, data) = if suffix.is_none() && !explicit {
         script_files.extend_from_slice(&inputs);
         let mut all = stream::confine(&script_files)?;
         let data = all.split_off(count);
@@ -147,7 +150,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             ere: extended,
             null_data: cfg.delim == 0,
         });
-        parser
+        let script = parser
             .parse_all(&chunks)
             .and_then(|quiet| parser.finish(quiet))
             .map_err(|e| match e {
@@ -157,13 +160,16 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
                 }
                 ParseError::Bad(m) => format!("sed: {m}"),
                 ParseError::Refused(m) => format!("sed: unsupported: {m}"),
-            })
+            })?;
+        if !script.reads.is_empty() && !explicit {
+            return Err("sed: r requires explicit -e scripts without -i".into());
+        }
+        Ok(script)
     };
-    let interpret = |files, fd| -> Result<_, String> {
-        let mut script = compile()?;
+    let interpret = |mut script: rustbox_sedes::script::Script, files, reads, fd| {
         let mut cfg = cfg;
         cfg.quiet |= script.quiet;
-        Ok(Exec::new(&mut script, cfg, files, fd).run())
+        Exec::new(&mut script, cfg, files, reads, fd).run()
     };
     if let Some(suffix) = suffix {
         let mut status = 0;
@@ -185,7 +191,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             let leaf = name.rsplit(|&b| b == b'/').next().unwrap();
             let backup = backup_name(suffix, name, leaf)?;
             match targets.edit(i, backup.as_deref(), |src, fd| {
-                let (quit, bad) = interpret(alloc::vec![(name.to_vec(), src)], fd)?;
+                let (quit, bad) = interpret(compile()?, alloc::vec![(name.to_vec(), src)], Vec::new(), fd);
                 if bad {
                     return Err("sed: edit input failed".into());
                 }
@@ -227,8 +233,20 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         }
         return Ok(());
     }
+    let script = compile()?;
+    // Only literal command-line operands may add pins. File scripts and
+    // in-place workers always compile under their existing confinement.
+    let (data, reads) = if explicit {
+        let mut names = inputs.clone();
+        names.extend(script.reads.iter().map(Vec::as_slice));
+        let mut data = stream::confine(&names)?;
+        let reads = data.split_off(inputs.len());
+        (data, reads)
+    } else {
+        (data, Vec::new())
+    };
     let files = inputs.into_iter().map(|s| s.to_vec()).zip(data).collect();
-    let (quit, bad) = interpret(files, 1)?;
+    let (quit, bad) = interpret(script, files, reads, 1);
     let status = if bad { 2 } else { quit.unwrap_or(0) };
     if status != 0 {
         stream::exit(status);

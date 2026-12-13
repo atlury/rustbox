@@ -201,6 +201,12 @@ impl<'a> Spec<'a> {
                         }
                         spec.modes.push((name, kind == "%s"))
                     }
+                } else if matches!(kind, "%a" | "%o") {
+                    // Traditional lex table capacities. This generator grows
+                    // those tables dynamically within its DFA state budget.
+                    if !names.trim().parse::<usize>().is_ok_and(|n| n > 0) {
+                        return Err(format!("invalid scanner table size for {kind}"));
+                    }
                 } else if !kind.starts_with('%') {
                     spec.defs.insert(kind.into(), names.trim().into());
                 } else {
@@ -222,14 +228,14 @@ impl<'a> Spec<'a> {
                 s = next;
                 continue;
             }
-            if t == "}" {
-                scopes.pop().ok_or("unexpected scanner scope end")?;
-                s = next;
-                continue;
-            }
             if scopes.is_empty() && raw.len() != t.len() && spec.rules.is_empty() {
                 spec.local += raw;
                 spec.local.push('\n');
+                s = next;
+                continue;
+            }
+            if t == "}" {
+                scopes.pop().ok_or("unexpected scanner scope end")?;
                 s = next;
                 continue;
             }
@@ -314,6 +320,7 @@ impl<'a> Spec<'a> {
         );
         c += include_str!("buffer.c.in");
         c += &self.prologue;
+        c += include_str!("input.c.in");
         for (i, (name, _)) in self.modes.iter().enumerate() {
             writeln!(c, "#define {name} {i}").unwrap()
         }
@@ -432,13 +439,13 @@ impl<'a> Spec<'a> {
         )
         .unwrap();
         if !self.noinput {
-            c += "static inline int input(void){int c=yyget();if(c==EOF)return 0;if(YY_TRACK_LINES && c=='\\n')++yylineno;yy_current->bol=c=='\\n';return c;}\n";
+            c += "static inline int input(void){int c=yyget();if(c==EOF)return 0;if(YY_TRACK_LINES && c=='\\n')++yylineno;yy_current->yy_at_bol=c=='\\n';return c;}\n";
         }
         if !self.nounput {
             c += "static inline void unput(int c){yyput((unsigned char)c);if(YY_TRACK_LINES && c=='\\n')--yylineno;}\n";
         }
         c += "#ifndef YY_USER_ACTION\n#define YY_USER_ACTION\n#endif\n";
-        c += "static inline void yyless(int keep){if(keep<0 || keep>yyleng)yyfatal(\"invalid yyless length\"); while(yyleng>keep){unsigned char c=yytext[--yyleng]; yyput(c); if(YY_TRACK_LINES && c=='\\n')--yylineno;} yytext[keep]=0; yy_current->bol=keep?yytext[keep-1]=='\\n':yy_match_bol;}\n";
+        c += "static inline void yyless(int keep){if(keep<0 || keep>yyleng)yyfatal(\"invalid yyless length\"); while(yyleng>keep){unsigned char c=yytext[--yyleng]; yyput(c); if(YY_TRACK_LINES && c=='\\n')--yylineno;} yytext[keep]=0; yy_current->yy_at_bol=keep?yytext[keep-1]=='\\n':yy_match_bol;}\n";
         c += "#ifndef YY_DECL\nint yylex(void);\n#define YY_DECL int yylex(void)\n#endif\nYY_DECL {\n";
         c += &self.local;
         c += include_str!("scanner.c.in");

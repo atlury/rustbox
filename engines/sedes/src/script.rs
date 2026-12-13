@@ -55,6 +55,7 @@ pub enum Kind {
     T(usize),
     TT(usize),
     A(Option<Vec<u8>>),
+    Read(usize),
     I(Option<Vec<u8>>),
     C(Option<Vec<u8>>),
     D,
@@ -93,6 +94,7 @@ pub struct Site {
 }
 
 pub struct Script {
+    pub reads: Vec<Vec<u8>>,
     pub cmds: Vec<Cmd>,
     pub sites: Vec<Site>,
     pub engines: Vec<Regex>,
@@ -358,6 +360,7 @@ pub struct Parser {
     blocks: Vec<usize>,
     labels: Vec<(Vec<u8>, usize)>,
     jumps: Vec<Jump>,
+    reads: Vec<Vec<u8>>,
 }
 
 impl Parser {
@@ -371,6 +374,7 @@ impl Parser {
             blocks: Vec::new(),
             labels: Vec::new(),
             jumps: Vec::new(),
+            reads: Vec::new(),
         }
     }
 
@@ -739,7 +743,20 @@ impl Parser {
                         _ => Kind::X,
                     }
                 }
-                b'r' | b'w' | b'W' => return refuse("file I/O in scripts"),
+                b'r' => {
+                    let first = r.in_nonblank();
+                    if first == EOF || first == b'\n' as i32 {
+                        return bad("missing filename in r command");
+                    }
+                    let start = r.p - 1;
+                    while r.p < r.d.len() && r.d[r.p] != b'\n' {
+                        r.p += 1;
+                    }
+                    let name = &r.d[start..r.p];
+                    self.reads.push(if name == b"-" { b"./-".to_vec() } else { name.to_vec() });
+                    Kind::Read(self.reads.len() - 1)
+                }
+                b'w' | b'W' => return refuse("file I/O in scripts"),
                 b's' => {
                     let slash = r.inchar();
                     let Some(b) = r.match_slash(slash, true) else {
@@ -863,6 +880,7 @@ impl Parser {
         }
         Ok(Script {
             cmds: self.cmds,
+            reads: self.reads,
             sites: self.sites,
             engines: self.engines,
             quiet,

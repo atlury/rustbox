@@ -375,7 +375,7 @@ fn nonterminal(t: &str) -> Result<String, String> {
         Ok(name)
     }
 }
-fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
+fn emit(src: &str, debug: bool, yacc: bool) -> Result<(String, String), String> {
     let mut spec = Spec::default();
     let epilogue = spec.read(src)?;
     let grammar = Grammar::parse_with_eof(&spec.normalized(), None)?;
@@ -407,6 +407,11 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
         write!(hdr, ", {name}={}", codes[name]).unwrap()
     }
     hdr += " };\n";
+    if yacc {
+        for (name, value) in &codes {
+            writeln!(hdr, "#define {name} {value}").unwrap();
+        }
+    }
     if let Some(body) = &spec.union {
         writeln!(hdr, "typedef union YYSTYPE {body} YYSTYPE;").unwrap()
     } else {
@@ -528,13 +533,14 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut output = None;
     let mut header = None;
     let mut defines = false;
+    let mut yacc = false;
     let mut debug = false;
     while let Some(arg) = it.next() {
         match arg {
             b"--help" | b"-h" => {
                 return rustbox_sys::write_fd(
                     1,
-                    b"Usage: bison [-dlt] [-o FILE] [--defines=HEADER] GRAMMAR\n",
+                    b"Usage: bison [-dlty] [-o FILE] [--defines=HEADER] GRAMMAR\n",
                 );
             }
             b"--version" | b"-V" => {
@@ -544,6 +550,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             b"-d" | b"--defines" | b"--header" => defines = true,
             b"-l" | b"--no-lines" => {}
             b"-t" | b"--debug" => debug = true,
+            b"-y" | b"--yacc" => yacc = true,
             a if a.starts_with(b"--defines=") || a.starts_with(b"--header=") => {
                 defines = true;
                 header = Some(a.split_at(a.iter().position(|b| *b == b'=').unwrap() + 1).1)
@@ -566,7 +573,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let name = input.ok_or("bison: missing grammar")?;
     let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
     let default_out = [base.strip_suffix(b".y").unwrap_or(base), b".tab.c"].concat();
-    let out = output.unwrap_or(&default_out);
+    let out = output.unwrap_or(if yacc { b"y.tab.c" } else { &default_out });
     let default_header = [out.strip_suffix(b".c").unwrap_or(out), b".h"].concat();
     let mut destinations = vec![out];
     if defines {
@@ -576,6 +583,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let (c, h) = emit(
         core::str::from_utf8(&src.bytes).map_err(|_| "grammar must be UTF-8")?,
         debug,
+        yacc,
     )?;
     let mut files = vec![c.as_bytes()];
     if defines {

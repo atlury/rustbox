@@ -62,16 +62,18 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 ### Build-tool qualification
 
+[GNU binutils 2.42](tests/toolchain/README.md) built from clean build directories on ARM64 and x86_64 with the full Rustbox install and a restricted PATH. Both runs produced the binutils, GAS and LD targets, assembled and archived a native object, linked it and checked a linker expression. These runs used external Bash, Make, compilers, assembler and linker. Documentation and LTO plugin support remain outside this result. Both installation profiles passed the installed ar and sed regressions on both architectures.
+
 The [Linux regressions](tests/repair-contracts.py) cover copying and installing from `/dev/null`, reading `/dev/urandom` with dd, tee and M4 output to `/dev/stderr`, explicit inherited `/dev/fd/N` pipes with comm, ownership changes, `ln -L`, find at midnight and across mounts, and sort output preservation. Execution wrappers retain caller capabilities subject to Linux exec rules and `no_new_privs`. Chroot keeps its separate descriptor and capability limits. Direct ownership and signal operations keep only the relevant subset. The fallback for missing `fchmodat2` uses an open regular file or directory and still needs a Linux 6.1 run.
 
 Both frozen release profiles use local Cargo paths. Counts include the stripped regular executables in `usr/bin` once each. Symlinks, package data and host compiler tools add no bytes to this measurement.
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,122,864 | 9,128,936 |
-| x86_64 | 7,050,864 | 11,729,104 |
+| AArch64 | 6,138,608 | 9,144,680 |
+| x86_64 | 7,067,728 | 11,745,968 |
 
-The compact install has 181 entries in `usr/bin`. The full install has 182. These totals include `rust-init` at 813,904 bytes on ARM64 and 934,864 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 181 entries in `usr/bin`. The full install has 182. These totals include `rust-init` at 825,008 bytes on ARM64 and 946,800 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -141,7 +143,7 @@ Standalone `pkgconf` and the `pkg-config` link may reuse Linux startup, allocati
 
 The caller may name a personality file and an audit log. Personality reads stay beneath the selected parent and are capped at 1 MiB. The audit writer opens a new file exclusively with mode 0600 or pins an existing singly linked regular file, locks it before truncation, and writes at most 16 MiB through that descriptor. The write filter allows stdout, stderr and the optional log descriptor. Package metadata cannot choose the log destination.
 
-The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. With `-i[SUFFIX]`, the coordinator pins the operand parents and confines publication with Landlock. For each edit it locks the directory, verifies a singly linked regular source, and creates a private temporary file. A child runs the script under Landlock and seccomp. Only a completed edit can replace the source by same-directory rename. Optional same-directory backups retain the original inode. The grant excludes script-directed filesystem access and shell execution. The applet and matching engine must both forbid unsafe code.
+The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. With `-i[SUFFIX]`, the coordinator pins the operand parents and confines publication with Landlock. For each edit it locks the directory, verifies a singly linked regular source, and creates a private temporary file. A child runs the script under Landlock and seccomp. Only a completed edit can replace the source by same-directory rename. Optional same-directory backups retain the original inode. With only explicit `-e` scripts and no in-place editing, literal `r FILE` commands may add pinned inputs before interpretation. Positional scripts, `-f` scripts and in-place edits cannot add these operands. Script-directed writes and shell execution remain excluded. The applet and matching engine must both forbid unsafe code.
 
 For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to confine member reads to it. This permits arm64 KVM thin archives to reference sibling objects. Writes remain confined to the requested archive's directory. The default thin-archive creation mode requires incoming objects to resolve beneath that archive's directory. The archiver uses Linux procfs to obtain the path of the same descriptor from which it reads the object.
 
@@ -161,7 +163,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Run glibc, binutils and GCC release builds under a restricted PATH on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Build glibc and GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 

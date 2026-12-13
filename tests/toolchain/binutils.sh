@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Run on a native Linux target with a clean binutils 2.42 source tree.
+set -euo pipefail
+bin=$(realpath "${1:?staged usr/bin}")
+src=$(realpath "${2:?binutils source}")
+out=${3:?new build directory}
+mkdir "$out"
+cd "$out"
+mkdir bootstrap obj tmp
+for tool in bash sh make gcc cc g++ as ld; do
+    path=/usr/bin/$tool
+    if [[ $tool == sh ]]; then path=/bin/bash; fi
+    test -x "$path"
+    ln -s "$path" "bootstrap/$tool"
+done
+overrides="MANS="
+if [[ ${WITH_INFO:-0} == 1 ]]; then
+    test -x /usr/bin/makeinfo
+    ln -s /usr/bin/makeinfo bootstrap/
+else
+    # Automake's documentation targets are separate from the requested binaries.
+    overrides+=" INFO_DEPS="
+fi
+unset MAKEFLAGS MFLAGS CONFIG_SITE AR AS LD NM RANLIB STRIP OBJDUMP OBJCOPY SED AWK
+export TMPDIR=$PWD/tmp PATH="$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
+export CFLAGS=-Os CXXFLAGS=-Os
+cd obj
+/bin/bash "$src/configure" --disable-werror --disable-nls --disable-gprofng --disable-gdb \
+    --disable-sim --disable-gprof --disable-gold --disable-libctf --disable-debug \
+    --without-zstd --without-debuginfod >../configure.log 2>&1 || { tail -35 ../configure.log; exit 1; }
+make -j"${JOBS:-6}" "MAKEOVERRIDES=$overrides" all-binutils all-gas all-ld >../build.log 2>&1 || {
+    /usr/bin/grep -Ei 'Error [1-9]|error:|denied|not found|unsupported|no such file|no space left|cannot' ../build.log | /usr/bin/tail -30 >&2 || :
+    /usr/bin/tail -20 ../build.log >&2
+    exit 1
+}
+for part in binutils bfd gas ld opcodes; do
+    test -s "$part/po/Makefile"
+    grep -Eq '^(SRC-)?POTFILES =' "$part/po/Makefile"
+done
+for tool in gas/as-new ld/ld-new binutils/{ar,nm-new,objdump,objcopy,strip-new,readelf}; do
+    "$tool" --version >version.txt
+    head -1 version.txt
+done
+printf '.text\n.global start\nstart:\n nop\n' >check.s
+gas/as-new -o check.o check.s
+binutils/ar rcs check.a check.o
+ld/ld-new -e start -o check check.a
+binutils/readelf -h check | grep 'Machine:'
+binutils/nm-new check | grep ' T start$'
+ld/ld-new -e start --defsym test=start+16 -o check2 check.a
+start=$(binutils/nm-new check2 | awk '$3=="start" {print $1}')
+test=$(binutils/nm-new check2 | awk '$3=="test" {print $1}')
+[[ -n $start && -n $test && $((16#$test - 16#$start)) == 16 ]]
+echo "verified --defsym test=start+16"
