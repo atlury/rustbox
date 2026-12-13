@@ -96,6 +96,7 @@ def sort_by(f): [to_entries[] | [(.value | [f]),.key,.value]] | sort | map(.[2])
 pub fn run(args: &[&[u8]]) -> Result {
     let (mut compact, mut raw, mut slurp, mut null, mut status, mut sorted, mut join) =
         (false, false, false, false, false, false, false);
+    let mut lines = false;
     let mut keys = Vec::new();
     let mut values = Vec::new();
     let mut args = args.iter().copied();
@@ -115,6 +116,7 @@ pub fn run(args: &[&[u8]]) -> Result {
             }
             b"--compact-output" => compact = true,
             b"--raw-output" => raw = true,
+            b"--raw-input" => lines = true,
             b"--null-input" => null = true,
             b"--sort-keys" => sorted = true,
             b"--slurp" => slurp = true,
@@ -124,6 +126,7 @@ pub fn run(args: &[&[u8]]) -> Result {
                     match c {
                         b'c' => compact = true,
                         b'r' => raw = true,
+                        b'R' => lines = true,
                         b's' => slurp = true,
                         b'n' => null = true,
                         b'e' => status = true,
@@ -193,9 +196,10 @@ pub fn run(args: &[&[u8]]) -> Result {
     } else {
         let mut all = vec![];
         let mut total = 0;
+        let mut buf = Vec::new();
+        let string = |bytes: &[u8]| V::Str(String::from_utf8_lossy(bytes).as_ref().into());
         for file in inputs {
             let reader = file.open()?;
-            let mut buf = Vec::new();
             let mut chunk = [0; 16384];
             loop {
                 let n = reader.read(&mut chunk)?;
@@ -206,14 +210,34 @@ pub fn run(args: &[&[u8]]) -> Result {
                 if total > 16 << 20 {
                     return Err("input exceeds 16 MiB".into());
                 }
-                buf.extend_from_slice(&chunk[..n]);
+                if lines && !slurp {
+                    // A line may span reads or files. Only LF ends a record.
+                    for part in chunk[..n].split_inclusive(|&b| b == b'\n') {
+                        if let Some(line) = part.strip_suffix(b"\n") {
+                            buf.extend_from_slice(line);
+                            eval(string(&buf))?;
+                            buf.clear();
+                        } else {
+                            buf.extend_from_slice(part);
+                        }
+                    }
+                } else {
+                    buf.extend_from_slice(&chunk[..n]);
+                }
             }
-            let mut lexer = SliceLexer::new(&buf);
-            while let Some(value) = next(&mut lexer).unwrap_or_else(|e| fail(5, &e)) {
-                if slurp { all.push(value) } else { eval(value)? }
+            if !lines {
+                let mut lexer = SliceLexer::new(&buf);
+                while let Some(value) = next(&mut lexer).unwrap_or_else(|e| fail(5, &e)) {
+                    if slurp { all.push(value) } else { eval(value)? }
+                }
+                buf.clear();
             }
         }
-        if slurp {
+        if lines {
+            if slurp || !buf.is_empty() {
+                eval(string(&buf))?
+            }
+        } else if slurp {
             eval(all.into_iter().collect())?
         }
     }

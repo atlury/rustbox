@@ -151,7 +151,7 @@ Use `python3 tests/rootfs/zip.py --reference fixtures` on a system with Info-ZIP
 
 ### JSON filters
 
-Record status and stdout with `python3 tests/rootfs/json_query.py /usr/bin/jq jq.json --record` (jq 1.7.1-apple). Copy the same JSON to each test system and run `python3 tests/rootfs/json_query.py "$BIN/jq" jq.json jq.trace`. Use `lean --run proofs/JsonInteger.lean jq.trace` to check the additional integer arithmetic results.
+Record status and stdout with `python3 tests/rootfs/json_query.py /usr/bin/jq jq.json --record` (jq 1.7.1-apple). Copy the same JSON to each test system and run `python3 tests/rootfs/json_query.py "$BIN/jq" jq.json jq.trace`. Use `lean --run proofs/JsonInteger.lean jq.trace` to check the additional integer arithmetic results. Use `lean --run proofs/JsonLines.lean jq.trace.lines` for raw line lengths. The latter test sends all eight-character patterns of LF and x in a single stream, ending with an unterminated record. The pipe test also requires the first complete line to be readable before EOF.
 
 A persistent ARM64 run caught interleaved serial output from the service and PID 1. The service now assembles a complete console line and writes it before publishing readiness. The verifier still requires an exact version line on stages 1–3 and no version line on stage 4. The interrupted run is excluded. A new matrix passed all 16 cold boots and four offline filesystem checks.
 

@@ -43,6 +43,12 @@ rng=random.Random(2048)
 for _ in range(16):
     a=[rng.randrange(-10000,10000) for i in range(rng.randrange(1,65))]
     add('[sort,unique,add,map(.+3),map(select(.>=0))]',a)
+for data in ('', '\n', '\n\n', 'last', 'one\r\n\ntwo', 'a\0b\n', 'α🙂\n',
+             'x'*16383+'🙂\nend', 'a'*16383+'\n'+'b'*16384+'\n\n'):
+    for opts in ('-Rec', '-Rsec'):
+        samples.append([opts,'.',data])
+samples += [['--raw-input','--compact-output','split("=")','CC=gcc\nLD=ld\n'],
+            ['-Rj','.','x\ny\n'], ['-Rn','.', 'ignored'], ['-R','fromjson | .n','{"n":4}\n']]
 def run(args,stdin):
     return sp.run([tool,*args],input=stdin.encode(),capture_output=True,timeout=6)
 if record:
@@ -82,3 +88,30 @@ else:
         r=run(['-c','.',a,'-',b],'true')
         assert (r.returncode,r.stdout)==(0,b'{"n":2}\ntrue\n{"n":3}\n'),r
         print('two named files and mixed stdin passed')
+        a.write_bytes(b'first\npar')
+        b.write_bytes(b't\r\n\nend')
+        for args,expected in [('-Rr', b'first\npart\r\n\nend\n'), ('-Rsj', a.read_bytes()+b'tial'+b.read_bytes())]:
+            r=run([args,'.',a,'-',b], 'tial' if 's' in args else '')
+            assert (r.returncode,r.stdout)==(0,expected),r
+        a.write_bytes(b'\xf0\x9f')
+        b.write_bytes(b'\x99\x82\n\xff')
+        r=run(['-R','.',a,b],'')
+        assert (r.returncode,r.stdout)==(0,'"🙂"\n"�"\n'.encode()),r
+        print('three raw file boundary checks passed')
+    data=''.join('\n' if m>>i&1 else 'x' for m in range(256) for i in range(8))+'z'
+    r=run(['-R','length'],data)
+    assert r.returncode==0 and list(map(int,r.stdout.splitlines()))==[len(x) for x in data.split('\n')]
+    Path(sys.argv[3]+'.lines').write_bytes(r.stdout)
+    # Wait for a record while the writer still holds the pipe open.
+    import select
+    with sp.Popen([tool,'-Rr','.'],stdin=sp.PIPE,stdout=sp.PIPE) as child:
+        try:
+            child.stdin.write(b'first\nsec')
+            child.stdin.flush()
+            assert select.select([child.stdout],[],[],10)[0]
+            assert child.stdout.readline()==b'first\n'
+            assert child.communicate(b'ond',timeout=10)[0]==b'second\n'
+            assert child.returncode==0
+        finally:
+            if child.poll() is None:child.kill()
+    print('raw input produced a complete record before EOF')
