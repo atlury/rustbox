@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only partition inspection. Validate the entire table before rendering rows.
+//! Validate the entire table before rendering rows or initializing an empty image.
 use super::{
     options,
     stream::{self, Disk},
@@ -243,9 +243,14 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
             parts,
         }
     };
+    validate(&table.parts, sectors)?;
+    Ok(Some(table))
+}
+
+fn validate(parts: &[Part], sectors: u64) -> Result<(), String> {
     let mut ranges = Vec::new();
     let mut container = None;
-    for p in &table.parts {
+    for p in parts {
         if p.start == 0 || p.size == 0 || p.start >= sectors || p.size > sectors - p.start {
             return Err("partition outside disk".into());
         }
@@ -259,7 +264,7 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
         }
     }
     if let Some((lo, hi)) = container {
-        for p in table.parts.iter().filter(|p| !p.extended) {
+        for p in parts.iter().filter(|p| !p.extended) {
             let end = p.start + p.size;
             let invalid = if p.n > 4 {
                 p.start <= lo || end > hi
@@ -275,13 +280,20 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
     if ranges.windows(2).any(|w| w[0].1 > w[1].0) {
         return Err("overlapping partitions".into());
     }
-    Ok(Some(table))
+    Ok(())
 }
 
 pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    if let [b"--part-type", rest @ ..] = args {
+        if cmd == b"sfdisk" {
+            return part_type(rest);
+        }
+    }
     let p = options(
         args,
         &[
+            (b'n', b"no-act"),
+            (b'q', b"quiet"),
             (b'l', b"list"),
             (b'd', b"dump"),
             (b's', b"show-size"),
@@ -292,7 +304,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
     )?;
     let script = cmd == b"sfdisk";
     if p.info(if script {
-        b"sfdisk (-d|-l) IMAGE\n"
+        b"sfdisk (-d|-l) IMAGE | sfdisk [-nq] BLANK-IMAGE < DOS-SCRIPT\nsfdisk --part-type IMAGE NUMBER [TYPE]\n"
     } else {
         b"fdisk (-l [-o COLUMNS]|-s) IMAGE\n"
     })? {
@@ -306,10 +318,13 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         return Err("invalid device name".into());
     }
     let modes: Vec<_> = p.flags.iter().copied().filter(|&v| v != b'o').collect();
+    if script && modes.iter().all(|c| matches!(c, b'n' | b'q')) && p.values.is_empty() {
+        return create(name, modes.contains(&b'n'), modes.contains(&b'q'));
+    }
     let dump = script && modes == b"d";
     let size = !script && modes == b"s";
     if modes != b"l" && (!(dump || size) || !p.values.is_empty()) {
-        return Err("only read-only queries are supported".into());
+        return Err("invalid partition options".into());
     }
     let d = stream::disks(&p.operands)?.pop().ok_or("missing disk")??;
     if size {
@@ -384,4 +399,157 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         }
     }
     write_fd(1, out.as_bytes())
+}
+
+// Require explicit start and size in sectors. No implicit placement or resizing.
+fn create(name: &[u8], dry: bool, quiet: bool) -> Result<(), String> {
+    use rustbox_sys::primitives::{Access, Sys, read_limited};
+    let sys = Sys::confine(Access::Env)?;
+    if sys.is_tty(0) {
+        return Err("expected a DOS script on stdin".into());
+    }
+    let source =
+        read_limited(stream::Reader::stdin(), 8192).map_err(|_| "cannot read partition script")?;
+    let mut lines = core::str::from_utf8(&source)
+        .map_err(|_| "invalid partition script")?
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('#'));
+    if lines.next() != Some("label: dos") {
+        return Err("expected label: dos".into());
+    }
+    let mut h = MBRHeader::new([0; 4]);
+    let mut parts = Vec::new();
+    let mut id = None;
+    let chs = |lba| {
+        mbrman::CHS::from_lba_exact(lba, 1023, 255, 63)
+            .unwrap_or_else(|_| mbrman::CHS::from_bytes(&[254, 255, 255]))
+    };
+    for line in lines {
+        if parts.is_empty() {
+            if let Some(hex) = line.strip_prefix("label-id: 0x") {
+                if id.is_some() || hex.len() != 8 {
+                    return Err("invalid label ID".into());
+                }
+                id = Some(u32::from_str_radix(hex, 16).map_err(|_| "invalid label ID")?);
+                continue;
+            }
+            if matches!(line, "unit: sectors" | "sector-size: 512") {
+                continue;
+            }
+        }
+        let n = parts.len() + 1;
+        let p = h.get_mut(n).ok_or("at most four primaries")?;
+        let mut flags = 0u8;
+        for item in line.split(',').map(str::trim) {
+            let (key, value) = item.split_once('=').unwrap_or((item, ""));
+            let value = value.trim();
+            let flag = match key.trim() {
+                "start" => {
+                    p.starting_lba = value.parse().map_err(|_| "invalid start")?;
+                    1
+                }
+                "size" => {
+                    p.sectors = value.parse().map_err(|_| "invalid size")?;
+                    2
+                }
+                "type" => {
+                    p.sys = u8::from_str_radix(value, 16).map_err(|_| "invalid type")?;
+                    4
+                }
+                "bootable" if item == "bootable" => {
+                    p.boot = 0x80;
+                    8
+                }
+                _ => return Err("unsupported partition field".into()),
+            };
+            if flags & flag != 0 {
+                return Err("repeated partition field".into());
+            }
+            flags |= flag;
+        }
+        if flags & 7 != 7 || !supported(p.sys) {
+            return Err("expected start, size and a supported primary type".into());
+        }
+        let end = p
+            .starting_lba
+            .checked_add(p.sectors.checked_sub(1).ok_or("empty partition")?)
+            .ok_or("partition overflow")?;
+        p.first_chs = chs(p.starting_lba);
+        p.last_chs = chs(end);
+        parts.push(dos(n, p));
+    }
+    if parts.is_empty() {
+        return Err("missing partition".into());
+    }
+    if let Some(id) = id {
+        h.disk_signature = id.to_le_bytes()
+    } else {
+        sys.random_bytes(&mut h.disk_signature)
+            .map_err(|_| "cannot generate disk ID")?;
+    }
+    let bytes = h.to_bytes().map_err(|_| "invalid DOS label")?;
+    let target = stream::LockedDisk::image(name)?;
+    if target.size() % 512 != 0 || target.size() / 512 > 1u64 << 32 {
+        return Err("unsupported image size".into());
+    }
+    validate(&parts, target.size() / 512)?;
+    super::swap::blank(&target)?;
+    if !dry {
+        target.header(&bytes)?;
+    }
+    if !quiet {
+        write_fd(
+            1,
+            if dry {
+                b"Valid DOS layout. Image unchanged.\n"
+            } else {
+                b"DOS partition table written.\n"
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn supported(sys: u8) -> bool {
+    matches!(sys, 0x82 | 0x83 | 0xef | 0xc | 0xb)
+}
+
+fn part_type(args: &[&[u8]]) -> Result<(), String> {
+    let [name, [n @ b'1'..=b'4'], tail @ ..] = args else {
+        return Err("expected image and primary number".into());
+    };
+    let index = usize::from(n - b'0');
+    let get = |d: &Disk| -> Result<u8, String> {
+        let t = read(d)?.ok_or("no partition table")?;
+        if t.label != "dos" || t.parts.iter().any(|p| p.extended) {
+            return Err("expected a primary DOS table".into());
+        }
+        let p = t
+            .parts
+            .iter()
+            .find(|p| p.n == index)
+            .ok_or("unused primary")?;
+        u8::from_str_radix(&p.kind, 16).map_err(|_| "invalid type".into())
+    };
+    match tail {
+        [] => {
+            let disk = stream::disks(&[*name])?.pop().ok_or("missing image")??;
+            write_fd(1, format!("{:2x}\n", get(&disk)?).as_bytes())
+        }
+        [kind] => {
+            let new = core::str::from_utf8(kind)
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+                .filter(|&n| supported(n))
+                .ok_or("unsupported primary type")?;
+            let target = stream::LockedDisk::image(name)?;
+            let old = get(target.disk())?;
+            if !supported(old) {
+                return Err("unsupported primary type".into());
+            }
+            target.primary_type(index, old, new)
+        }
+        _ => Err("unexpected type arguments".into()),
+    }
 }

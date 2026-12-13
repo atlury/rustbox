@@ -79,26 +79,39 @@ impl LockedDisk {
         self.0.read_at(offset, data)
     }
     pub fn header(self, bytes: &[u8]) -> Result<(), String> {
-        self.update(0, bytes)
+        self.replace(0, None, bytes)
     }
     pub fn erase(self, offset: u64, expected: &[u8]) -> Result<(), String> {
-        if expected.is_empty() || expected.len() > 64 {
+        if expected.len() > 64 {
             return Err("invalid signature length".into());
         }
-        let mut check = [0; 64];
-        let check = &mut check[..expected.len()];
-        if self.read_at(offset, check)? != expected.len() || check != expected {
-            return Err("signature changed".into());
+        self.replace(offset, Some(expected), &[0; 64][..expected.len()])
+    }
+    pub fn primary_type(self, index: usize, old: u8, new: u8) -> Result<(), String> {
+        if !(1..=4).contains(&index) {
+            return Err("invalid primary number".into());
         }
-        self.update(offset, &[0; 64][..expected.len()])?;
-        if self.read_at(offset, check)? != expected.len() || check.iter().any(|&b| b != 0) {
-            return Err("signature erase did not persist".into());
+        self.replace(450 + 16 * (index - 1) as u64, Some(&[old]), &[new])
+    }
+    fn replace(self, offset: u64, old: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
+        if bytes.is_empty() || bytes.len() > 65536 {
+            return Err("invalid disk update".into());
+        }
+        let mut check = alloc::vec![0; bytes.len()];
+        if self.read_at(offset, &mut check)? != bytes.len()
+            || old.map_or_else(|| check.iter().any(|&b| b != 0), |before| check != before)
+        {
+            return Err("disk contents changed".into());
+        }
+        self.update(offset, bytes)?;
+        if self.read_at(offset, &mut check)? != bytes.len() || check != bytes {
+            return Err("disk readback failed".into());
         }
         Ok(())
     }
     fn update(&self, offset: u64, bytes: &[u8]) -> Result<(), String> {
         let fd = self.0.0.descriptor();
-        if bytes.len() > 65536 || bytes.len() as u64 > self.size().saturating_sub(offset) {
+        if bytes.len() as u64 > self.size().saturating_sub(offset) {
             return Err("invalid header size".into());
         }
         let n = unsafe { libc::pwrite(fd, bytes.as_ptr().cast(), bytes.len(), offset as i64) };

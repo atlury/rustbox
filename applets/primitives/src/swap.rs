@@ -95,15 +95,7 @@ fn make(args: &[&[u8]]) -> Result<(), String> {
     if !(10..=u32::MAX as u64).contains(&pages) {
         return Err("unsupported swap extent".into());
     }
-    let mut buf = vec![0; 65536];
-    let mut at = 0;
-    while at < disk.size() {
-        let n = disk.read_at(at, &mut buf)?;
-        if n == 0 || buf[..n].iter().any(|&b| b != 0) {
-            return Err("expected an all-zero swap area".into());
-        }
-        at += n as u64;
-    }
+    let mut buf = blank(&disk)?;
     buf[1024..1028].copy_from_slice(&1u32.to_le_bytes());
     buf[1028..1032].copy_from_slice(&((pages - 1) as u32).to_le_bytes());
     buf[1036..1052].copy_from_slice(&uuid);
@@ -121,4 +113,18 @@ fn make(args: &[&[u8]]) -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+/// One shared pass over the entire target before writing a new header.
+pub(super) fn blank(disk: &stream::LockedDisk) -> Result<alloc::vec::Vec<u8>, String> {
+    let mut buf = vec![0; 65536];
+    let mut at = 0;
+    while at < disk.size() {
+        let n = disk.read_at(at, &mut buf)?;
+        if n == 0 || buf[..n].iter().any(|&b| b != 0) {
+            return Err("expected an all-zero target".into());
+        }
+        at += n as u64;
+    }
+    Ok(buf)
 }

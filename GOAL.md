@@ -78,7 +78,9 @@ Mounting requires existing authority and an explicit filesystem type or bind ope
 
 [Wipefs checks](tests/rootfs/wipefs.py) passed 17 listing comparisons, eight whole-image comparisons with util-linux and 31 preservation checks on each target and profile. [Lean](proofs/WipeExtent.lean) checks the observed changed intervals and proves preservation outside a modeled interval. The shared probe supports listing and dry runs. Erasure requires one recognized ext2/3/4 or swap signature on a singly linked regular image without a recognized partition table. An advisory lock, recheck and synced readback do not provide crash recovery or exclude other writers. Use offline copies only. Unknown formats and damaged metadata may evade detection.
 
-`fdisk -l`, `fdisk -s`, `sfdisk -l`, `sfdisk -d` and `blkid` share a read-only partition reader in the same binary as `file`. The [tests](tests/rootfs/partitions.py) passed 58 commands per profile and architecture, including comparisons with util-linux on DOS, extended DOS and GPT images. [Lean](proofs/PartitionBounds.lean) checked 63 additional observed sector layouts for each install. Only 512-byte logical sectors are supported. GPT requires both headers and matching entry arrays. Interactive editing, writing, repair, hybrid labels, native 4K sectors and physical device qualification remain open.
+`fdisk -l`, `fdisk -s`, `sfdisk -l`, `sfdisk -d` and `blkid` share a read-only partition reader in the same binary as `file`. The [tests](tests/rootfs/partitions.py) passed 58 commands per profile and architecture, including comparisons with util-linux on DOS, extended DOS and GPT images. [Lean](proofs/PartitionBounds.lean) checked 63 additional observed sector layouts for each install. Only 512-byte logical sectors are supported. GPT requires both headers and matching entry arrays. Interactive editing, GPT and extended table writes, repair, hybrid labels, native 4K sectors and physical device qualification remain open.
+
+`sfdisk` also initializes one to four primary DOS partitions on a blank regular image and queries or changes a supported primary type. The [write tests](tests/rootfs/partition-create.py) compare four entire images, dumps, dry runs and type changes with independent expected outcomes, including 27 unchanged refusals and a generated disk ID path per target and profile. Lean checked 63 additional raw sector observations per install against the same bounds used for reading. [Script limits](tests/rootfs/README.md#partition-tables) include explicit sector counts, an advisory lock and no recovery from interrupted writes.
 
 `lsblk` reads the live partition list, sysfs attributes and the shared mount table. [Inventory checks](tests/rootfs/lsblk.py) passed six util-linux comparisons, two rejection cases and size checks for five ARM64 and eight x86_64 devices in both installs. This covers flat and raw output, device selection, parent names, geometry, read-only and removable flags, and mount targets on the tested virtual disks. Empty devices, device mapper and RAID topology, tree decoration and udev metadata remain unqualified.
 
@@ -122,8 +124,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,395,984 | 9,406,136 |
-| x86_64 | 7,387,600 | 12,070,224 |
+| AArch64 | 6,403,392 | 9,413,544 |
+| x86_64 | 7,395,888 | 12,078,512 |
 
 The compact install has 216 entries in `usr/bin`. The full install has 217. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -227,7 +229,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed repositories, hooks and recovery across reboots in disposable guests.
-3. Complete the outstanding storage and process workloads, including partition editing, nsenter and unshare. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
+3. Complete the outstanding storage and process workloads, including further partition editing, nsenter and unshare. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Qualify network configuration and source fetching, including DNS, HTTP and HTTPS, with local test services and verified source archives. Record external dependencies and keep optional providers out of core footprint totals.
 5. Qualify the interactive tools, accounts, editors, ZIP, JSON and SSH workloads from the catalog. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
