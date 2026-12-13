@@ -375,7 +375,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     if inputs.is_empty() {
         inputs.push(b"a.out");
     }
-    rustbox_sys::each_elf(&inputs, |name, data| {
+    rustbox_sys::rewrite::elf_reports(&inputs, |name, data| {
         if decode {
             return disassemble(name, data, &sections);
         }

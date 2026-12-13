@@ -8,7 +8,7 @@ The active workspace resolves every release dependency by local path. Rustbox ma
 
 ## Installed build helpers
 
-The installed `sed` binary dispatches `grep`, `diff`, `diff3`, `sdiff`, `patch` and `cmp`. A [local profile of diffy 0.5.2](diffy/) uses `alloc::collections::BTreeMap` and has no external dependencies. Normal, unified, side-by-side and three-way output share its edit scripts. Three-way reports and merges use the same base-coordinate grouping so GNU’s default conflict behavior is consistent. Unified application uses the upstream parser and hunk matcher with a strict single-patch entry point, then the existing Rustbox atomic output code. Kbuild ignore patterns reuse grep regex compilation. Streaming byte comparison uses the existing operand readers.
+The installed `sed` binary dispatches `grep`, `diff`, `diff3`, `sdiff`, `patch` and `cmp`. A [local profile of diffy 0.5.2](diffy/) uses `alloc::collections::BTreeMap` and has no external dependencies. Normal, unified, side-by-side and three-way output share its edit scripts. Three-way reports and merges use the same base-coordinate grouping so GNU’s default conflict behavior is consistent. Unified application uses the upstream parser and hunk matcher with complete single-file and prefix-consuming entry points. Recursive comparison reuses the pinned tree reader. Batch patching locks parent directories in inode order, validates and stages each change and uses the existing Rustbox temporary-file publisher. Kbuild ignore patterns reuse grep regex compilation. Streaming byte comparison uses the existing operand readers.
 
 During selection, the two-file normal diff build measured the following stripped executable sizes. These figures precede the other comparison commands.
 

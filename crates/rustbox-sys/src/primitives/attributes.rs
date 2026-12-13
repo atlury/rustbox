@@ -82,7 +82,7 @@ fn list(pin: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
     })?;
     dir_entries(fd.0)
 }
-pub(super) fn dir_entries(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+pub(crate) fn dir_entries(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
     directory_records(fd, false)
 }
 pub(super) fn directory_records(fd: i32, include_dots: bool) -> Result<Vec<(Vec<u8>, u8)>, i32> {

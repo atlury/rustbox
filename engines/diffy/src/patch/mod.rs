@@ -132,10 +132,17 @@ impl<'a> Patch<'a, [u8]> {
         parse::parse_bytes(s)
     }
 
+    /// Consume one complete change, using hunk counts to find the next header.
+    pub fn prefix_bytes(s: &'a [u8]) -> Option<(Self, &'a [u8])> {
+        let (result, used) = parse::parse_one(s, parse::ParseOpts::default());
+        let change = result.ok().filter(|p| used > 0 && !p.hunks().is_empty())?;
+        Some((change, &s[used..]))
+    }
+
     /// Require the entire input to describe one patch.
     pub fn single_bytes(s: &'a [u8]) -> Option<Self> {
-        let (result, used) = parse::parse_one(s, parse::ParseOpts::default());
-        result.ok().filter(|p| used == s.len() && !p.hunks().is_empty())
+        let (change, tail) = Self::prefix_bytes(s)?;
+        tail.is_empty().then_some(change)
     }
 }
 

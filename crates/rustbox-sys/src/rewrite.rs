@@ -1,5 +1,7 @@
 //! Atomic publication of an ELF or archive transform in its pinned output directory.
 use super::*;
+mod patch;
+pub use patch::{Change, patch_files};
 use alloc::ffi::CString;
 
 pub struct MemberReader<'a>(&'a Fd);
@@ -218,6 +220,29 @@ pub fn each(
     } else {
         Ok(())
     }
+}
+
+/// Independent reports can run in ordered, separately confined batches.
+/// Stateful consumers such as size totals must keep using each_elf directly.
+pub fn elf_reports(
+    paths: &[&[u8]],
+    report: impl Fn(&[u8], &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut limit = MaybeUninit::uninit();
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } != 0 {
+        return Err(failure("read descriptor limit"));
+    }
+    // Leave space for stdio, inherited pipe operands and the confinement setup.
+    let count = (unsafe { limit.assume_init() }.rlim_cur as usize / 2).clamp(1, 512);
+    if paths.len() <= count {
+        return each_elf(paths, report);
+    }
+    for group in paths.chunks(count) {
+        if child(|| each_elf(group, &report))? != 0 {
+            return Err("ELF report failed".into());
+        }
+    }
+    Ok(())
 }
 
 fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {

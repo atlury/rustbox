@@ -35,3 +35,22 @@ pub use patch::Line;
 pub use patch::ParsePatchError;
 pub use patch::Patch;
 pub use patch::PatchFormatter;
+
+/// Format byte paths for diff headers and the corresponding patch parser.
+pub fn quote_path(name: &[u8]) -> alloc::borrow::Cow<'_, [u8]> {
+    use alloc::{borrow::Cow, string::String};
+    use core::fmt::Write;
+    if !name.iter().any(|&b| !b.is_ascii_graphic() || utils::byte_needs_quoting(b)) {
+        return Cow::Borrowed(name);
+    }
+    let mut out = String::from("\"");
+    for &b in name {
+        if b.is_ascii() {
+            utils::fmt_escaped_byte(&mut out, b).unwrap();
+        } else {
+            write!(out, "\\{b:03o}").unwrap();
+        }
+    }
+    out.push('"');
+    Cow::Owned(out.into_bytes())
+}

@@ -46,7 +46,7 @@ The driver puts Rustbox first in PATH and adds only Bash (also as sh), Make, Pyt
 
 The build uses `--prefix=/usr --disable-werror --without-selinux` and silent Make rules. `-U_FORTIFY_SOURCE` lets glibc control fortification on compilers that inject a distribution default. Optional documentation and translation tools may be absent. The driver stages `make install` under the build directory in `sysroot` and uses `LINGUAS=` to omit message catalogs. The upstream testsuite and a fully isolated rootfs remain open.
 
-The installation step raises the shell's soft descriptor limit to 8,192 when needed. The hard limit must allow this. Rustbox opens ELF operands before processing them, and the upstream stub-header rule can pass more than 1,024 files in one invocation. Recreate the build directory after a failed attempt. Make can retain empty intermediate files even when installation reports success.
+Rustbox now partitions independent objdump reports into ordered child processes, each using at most half the soft descriptor limit for operands, capped at 512. The original 1,024-descriptor limit can stay in effect for installation. The helper test compares 2,048 reports in order using a limit of 32. Recreate the build directory after a failed attempt. Make can retain empty intermediate files even when installation reports success.
 
 ### What the checks establish
 
@@ -63,3 +63,7 @@ ARM64 used the staged tools for a clean build. After expanding objdump to suppor
 ## Lookup, locking and library resolution
 
 Run `python3 tests/toolchain/helpers.py "$stage/usr/bin" helpers.trace` with Python assertions enabled, host Debian or Ubuntu which, util-linux flock, glibc ldd, Make and a C compiler. Compare one or more traces with `lean --run proofs/BuildHelpers.lean helpers.trace`. Run TLC with `proofs/FlockWait.tla` and `proofs/FlockWait.cfg`. The model assumes fair scheduling of a clock and two exclusive commands. Shared lock compatibility is checked against Linux and the Lean specification.
+
+## Recursive diff and unified patch sets
+
+Run `python3 tests/toolchain/trees.py "$stage/usr/bin" tree.trace` with GNU diff and patch installed. Then run `lean --run proofs/PatchBatch.lean tree.trace` and TLC on `proofs/PatchBatch.tla` with its matching configuration. The four producer and consumer combinations cover spaces, header-like content, missing final newlines, dry runs, creations, deletions, reversal and executable mode preservation. GNU epoch labels are tested in UTC. Rejection tests check file identities as well as contents. A four-writer race exercises serialization, and interruption is tested before publication.

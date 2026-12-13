@@ -35,10 +35,6 @@ make -s -j"${JOBS:-4}" BISON=bison >../build.log 2>&1 || {
 }
 bash "$check" .. >../products.log 2>&1 || { cat ../products.log >&2; exit 1; }
 cat ../products.log
-# The ELF reader pins all inputs before processing the stubs in each subdirectory.
-if [[ $(ulimit -Sn) != unlimited ]] && (( $(ulimit -Sn) < 8192 )); then
-    ulimit -Sn 8192
-fi
 mkdir ../sysroot
 make -s -j"${JOBS:-4}" LINGUAS= BISON=bison DESTDIR="$PWD/../sysroot" install >../install.log 2>&1 || {
     tail -25 ../install.log >&2

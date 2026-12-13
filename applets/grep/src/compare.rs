@@ -39,6 +39,8 @@ fn emit(prefix: &[u8], line: &[u8]) -> Result<(), String> {
 pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
     let opts = Options::default();
     let mut ignore = Vec::new();
+    let flags = args;
+    let (mut recursive, mut absent) = (false, false);
     let mut brief = false;
     let mut context = None;
     let mut labels = Vec::new();
@@ -48,7 +50,20 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
                 args = rest;
                 break;
             }
-            b"-u" | b"--unified" => context = Some(3),
+            b"--recursive" => recursive = true,
+            b"--new-file" => absent = true,
+            b"--unified" => context = Some(3),
+            _ if arg.starts_with(b"-")
+                && arg.len() > 1
+                && arg[1..].iter().all(|b| b"ruNq".contains(b)) =>
+            {
+                recursive |= arg.contains(&b'r');
+                absent |= arg.contains(&b'N');
+                brief |= arg.contains(&b'q');
+                if arg.contains(&b'u') {
+                    context = Some(3);
+                }
+            }
             b"-U" | b"--label" | b"-L" => {
                 let (&v, tail) = rest.split_first().ok_or("missing argument")?;
                 if arg == b"-U" {
@@ -76,113 +91,232 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
     let [a, b] = args else {
         return Err("expected two files".into());
     };
-    if context.is_some_and(|n| n > 1 << 18) || labels.len() > 2 || context.is_some() && !ignore.is_empty() {
+    if context.is_some_and(|n| n > 1 << 18)
+        || labels.len() > 2
+        || context.is_some() && !ignore.is_empty()
+    {
         return Err("unsupported context or option combination".into());
+    }
+    if recursive && (!labels.is_empty() || !ignore.is_empty()) {
+        return Err("recursive labels and filters unsupported".into());
+    }
+    let mut compare =
+        |a: &[u8], b: &[u8], left: Vec<u8>, right: Vec<u8>, missing: Option<usize>| {
+            if left == right {
+                return Ok(0);
+            }
+            let binary = left.contains(&0) || right.contains(&0);
+            let report = || {
+                for s in [
+                    if brief {
+                        b"Files ".as_slice()
+                    } else {
+                        b"Binary files "
+                    },
+                    a,
+                    b" and ",
+                    b,
+                    b" differ\n",
+                ] {
+                    write_fd(1, s)?;
+                }
+                Ok(1)
+            };
+            if binary || (brief && ignore.is_empty()) {
+                return report();
+            }
+            for data in [&left, &right] {
+                if data.split_inclusive(|&b| b == b'\n').nth(1 << 18).is_some() {
+                    return Err("too many lines".into());
+                }
+            }
+            let (mut occ, mut regs) = (Occ::new(), Regs::new());
+            let mut status = 0;
+            let patch = DiffOptions::new()
+                .set_context_len(context.unwrap_or(0))
+                .create_patch_bytes(&left, &right);
+            if context.is_some() {
+                for (i, prefix) in [b"--- ", b"+++ "].iter().enumerate() {
+                    let name = if Some(i) == missing {
+                        b"/dev/null".as_slice()
+                    } else {
+                        labels.get(i).copied().unwrap_or([a, b][i])
+                    };
+                    if name.iter().any(|b| matches!(*b, b'\r' | b'\n' | b'\t')) {
+                        return Err("invalid patch label".into());
+                    }
+                    write_fd(1, *prefix)?;
+                    if labels.get(i).is_some() {
+                        write_fd(1, name)?;
+                    } else {
+                        write_fd(1, &diffy::quote_path(name))?;
+                    }
+                    write_fd(1, b"\n")?;
+                }
+                for h in patch.hunks() {
+                    write_fd(
+                        1,
+                        format!("@@ -{} +{} @@\n", h.old_range(), h.new_range()).as_bytes(),
+                    )?;
+                    for line in h.lines() {
+                        match line {
+                            Line::Context(l) => emit(b" ", l)?,
+                            Line::Delete(l) => emit(b"-", l)?,
+                            Line::Insert(l) => emit(b"+", l)?,
+                        }
+                    }
+                }
+                return Ok(1);
+            }
+            for hunk in patch.hunks() {
+                let (old, new) = (hunk.old_range(), hunk.new_range());
+                // -I suppresses a whole change only when every affected line matches.
+                if hunk.lines().iter().all(|line| {
+                    let line = match line {
+                        Line::Context(_) => return true,
+                        Line::Insert(s) | Line::Delete(s) => s,
+                    };
+                    let line = line.strip_suffix(b"\n").unwrap_or(line);
+                    ignore
+                        .iter_mut()
+                        .any(|pat| opts.find(pat, line, 0, &mut occ, &mut regs).is_some())
+                }) {
+                    continue;
+                }
+                if brief {
+                    return report();
+                }
+                status = 1;
+                let op = if old.is_empty() {
+                    'a'
+                } else if new.is_empty() {
+                    'd'
+                } else {
+                    'c'
+                };
+                write_fd(1, format!("{}{op}{}\n", range(old), range(new)).as_bytes())?;
+                let mut separator = op == 'c';
+                for line in hunk.lines() {
+                    match line {
+                        Line::Delete(s) => emit(b"< ", s)?,
+                        Line::Insert(s) => {
+                            if separator {
+                                write_fd(1, b"---\n")?;
+                                separator = false;
+                            }
+                            emit(b"> ", s)?;
+                        }
+                        Line::Context(_) => return Err("unexpected context".into()),
+                    }
+                }
+            }
+            Ok(status)
+        };
+    if recursive {
+        use stream::SearchInput::{Directory, File};
+        let (_, inputs, roots) = stream::search_inputs(&[], args, true)?;
+        match inputs.as_slice() {
+            [Directory(_), Directory(_)] => {
+                return tree(
+                    &roots,
+                    [a, b],
+                    absent,
+                    if brief {
+                        None
+                    } else {
+                        Some(&flags[..flags.len() - 2])
+                    },
+                    compare,
+                );
+            }
+            [File(x), File(y)] => return compare(a, b, load(x)?, load(y)?, None),
+            _ => return Err("expected two files or two directories".into()),
+        }
+    }
+    if absent {
+        return Err("new-file mode requires recursive comparison".into());
     }
     let inputs = stream::confine(args)?;
     if *a == b"-" && a == b {
         return Ok(0);
     }
-    let (left, right) = (load(&inputs[0])?, load(&inputs[1])?);
-    if left == right {
-        return Ok(0);
+    compare(a, b, load(&inputs[0])?, load(&inputs[1])?, None)
+}
+
+fn join(dir: &[u8], leaf: &[u8]) -> Vec<u8> {
+    let mut result = dir.to_vec();
+    if !dir.is_empty() && !dir.ends_with(b"/") {
+        result.push(b'/');
     }
-    let binary = left.contains(&0) || right.contains(&0);
-    let report = || {
-        for s in [
-            if brief {
-                b"Files ".as_slice()
-            } else {
-                b"Binary files "
-            },
-            a,
-            b" and ",
-            b,
-            b" differ\n",
-        ] {
-            write_fd(1, s)?;
-        }
-        Ok(1)
-    };
-    if binary || (brief && ignore.is_empty()) {
-        return report();
-    }
-    for data in [&left, &right] {
-        if data.split_inclusive(|&b| b == b'\n').nth(1 << 18).is_some() {
-            return Err("too many lines".into());
-        }
-    }
-    let (mut occ, mut regs) = (Occ::new(), Regs::new());
+    result.extend_from_slice(leaf);
+    result
+}
+
+fn tree(
+    roots: &stream::SearchRoots,
+    names: [&[u8]; 2],
+    absent: bool,
+    flags: Option<&[&[u8]]>,
+    mut compare: impl FnMut(&[u8], &[u8], Vec<u8>, Vec<u8>, Option<usize>) -> Result<i32, String>,
+) -> Result<i32, String> {
+    let mut pending = alloc::vec![(Vec::new(), [Some(true); 2])];
     let mut status = 0;
-    let patch = DiffOptions::new()
-        .set_context_len(context.unwrap_or(0))
-        .create_patch_bytes(&left, &right);
-    if context.is_some() {
-        for (i, prefix) in [b"--- ", b"+++ "].iter().enumerate() {
-            let name = labels.get(i).copied().unwrap_or(args[i]);
-            if name.iter().any(|b| matches!(*b, b'\r' | b'\n' | b'\t')) {
-                return Err("invalid patch label".into());
-            }
-            write_fd(1, *prefix)?;
-            write_fd(1, name)?;
-            write_fd(1, b"\n")?;
-        }
-        for h in patch.hunks() {
-            write_fd(
-                1,
-                format!("@@ -{} +{} @@\n", h.old_range(), h.new_range()).as_bytes(),
-            )?;
-            for line in h.lines() {
-                match line {
-                    Line::Context(l) => emit(b" ", l)?,
-                    Line::Delete(l) => emit(b"-", l)?,
-                    Line::Insert(l) => emit(b"+", l)?,
-                }
-            }
-        }
-        return Ok(1);
-    }
-    for hunk in patch.hunks() {
-        let (old, new) = (hunk.old_range(), hunk.new_range());
-        // -I suppresses a whole change only when every affected line matches.
-        if hunk.lines().iter().all(|line| {
-            let line = match line {
-                Line::Context(_) => return true,
-                Line::Insert(s) | Line::Delete(s) => s,
+    while let Some((rel, kinds)) = pending.pop() {
+        let missing = kinds.iter().position(Option::is_none);
+        if !absent && let Some(i) = missing {
+            let split = rel.iter().rposition(|&b| b == b'/');
+            let (parent, leaf) = match split {
+                Some(n) => (join(names[1 - i], &rel[..n]), &rel[n + 1..]),
+                None => (names[1 - i].to_vec(), rel.as_slice()),
             };
-            let line = line.strip_suffix(b"\n").unwrap_or(line);
-            ignore
-                .iter_mut()
-                .any(|pat| opts.find(pat, line, 0, &mut occ, &mut regs).is_some())
-        }) {
+            for part in [b"Only in ".as_slice(), &parent, b": ", leaf, b"\n"] {
+                write_fd(1, part)?;
+            }
+            status = 1;
             continue;
         }
-        if brief {
-            return report();
-        }
-        status = 1;
-        let op = if old.is_empty() {
-            'a'
-        } else if new.is_empty() {
-            'd'
-        } else {
-            'c'
-        };
-        write_fd(1, format!("{}{op}{}\n", range(old), range(new)).as_bytes())?;
-        let mut separator = op == 'c';
-        for line in hunk.lines() {
-            match line {
-                Line::Delete(s) => emit(b"< ", s)?,
-                Line::Insert(s) => {
-                    if separator {
-                        write_fd(1, b"---\n")?;
-                        separator = false;
-                    }
-                    emit(b"> ", s)?;
-                }
-                Line::Context(_) => return Err("unexpected context".into()),
+        if kinds.contains(&Some(true)) {
+            if kinds.contains(&Some(false)) {
+                return Err("file and directory types differ".into());
             }
+            let mut entries = alloc::collections::BTreeMap::new();
+            for i in 0..2 {
+                if kinds[i].is_none() {
+                    continue;
+                }
+                for (name, dir) in roots.children(i, if rel.is_empty() { b"." } else { &rel })? {
+                    entries.entry(name).or_insert([None; 2])[i] = Some(dir);
+                }
+            }
+            pending.extend(
+                entries
+                    .into_iter()
+                    .rev()
+                    .map(|(leaf, kind)| (join(&rel, &leaf), kind)),
+            );
+            continue;
         }
+        let read = |i| {
+            if missing == Some(i) {
+                Ok(Vec::new())
+            } else {
+                load(&roots.regular(i, &rel)?)
+            }
+        };
+        let (left, right) = (read(0)?, read(1)?);
+        if left == right {
+            continue;
+        }
+        let [a, b] = names.map(|n| join(n, &rel));
+        if let Some(flags) = flags {
+            write_fd(1, b"diff")?;
+            for s in flags.iter().copied().chain([a.as_slice(), b.as_slice()]) {
+                write_fd(1, b" ")?;
+                write_fd(1, &diffy::quote_path(s))?;
+            }
+            write_fd(1, b"\n")?;
+        }
+        status |= compare(&a, &b, left, right, missing)?;
     }
     Ok(status)
 }
@@ -340,7 +474,7 @@ pub(super) fn patch(mut args: &[&[u8]]) -> Result<i32, String> {
             b"--dry-run" => dry = true,
             b"-s" | b"--quiet" | b"--silent" => quiet = true,
             b"-R" | b"--reverse" => reverse = true,
-            b"-u" | b"--unified" => {}
+            b"-u" | b"--unified" | b"-t" | b"--batch" => {}
             b"-p" | b"--strip" | b"-i" | b"--input" | b"-o" | b"--output" => {
                 let (&v, tail) = rest.split_first().ok_or("missing argument")?;
                 match arg {
@@ -363,6 +497,9 @@ pub(super) fn patch(mut args: &[&[u8]]) -> Result<i32, String> {
     let data = load(&stream::Operand::explicit(
         input.or(args.get(1).copied()).unwrap_or(b"-"),
     ))?;
+    if args.is_empty() && output.is_none() {
+        return patch_tree(&data, dry, quiet, reverse, strip);
+    }
     let parsed = diffy::Patch::single_bytes(&data).ok_or("expected one complete unified patch")?;
     let reversed;
     let change = if reverse {
@@ -374,29 +511,26 @@ pub(super) fn patch(mut args: &[&[u8]]) -> Result<i32, String> {
     if [change.original(), change.modified()].contains(&Some(b"/dev/null".as_slice())) {
         return Err("file creation and deletion unsupported".into());
     }
-    let name = if let Some(&path) = args.first() {
-        path
-    } else {
-        let raw = change.original().ok_or("missing original filename")?;
-        // Never follow a directory chosen by untrusted patch headers.
-        let mut parts = raw.split(|&c| c == b'/');
-        let leaf = match strip {
-            Some(n) => parts.nth(n).filter(|_| parts.next().is_none()),
-            None => parts.next_back(),
+    let name = match args.first() {
+        Some(&path) => path,
+        None => {
+            let leaf = patch_name(change.original(), strip)?;
+            if leaf.contains(&b'/') {
+                return Err("supply an explicit input for nested -o".into());
+            }
+            leaf
         }
-        .ok_or("supply an explicit target path")?;
-        if matches!(leaf, b"" | b"." | b"..") {
-            return Err("invalid patch filename".into());
-        }
-        leaf
     };
     let out = output.unwrap_or(name);
-    let apply = |base: &[u8]| diffy::apply_bytes(base, change).map_err(|_| String::from("hunk failed"));
+    let apply =
+        |base: &[u8]| diffy::apply_bytes(base, change).map_err(|_| String::from("hunk failed"));
     let result = if dry || out == b"-" {
         let files = stream::confine(&[name])?;
         apply(&load(&files[0])?).and_then(|v| if dry { Ok(()) } else { write_fd(1, &v) })
     } else {
-        rustbox_sys::rewrite::file(name, out, false, |base, _| apply(base).map(|data| (data, false)))
+        rustbox_sys::rewrite::file(name, out, false, |base, _| {
+            apply(base).map(|data| (data, false))
+        })
     };
     match result {
         Err(e) if e == "hunk failed" => {
@@ -406,13 +540,148 @@ pub(super) fn patch(mut args: &[&[u8]]) -> Result<i32, String> {
         Err(e) => Err(e),
         Ok(()) => {
             if !quiet && out != b"-" {
-                write_fd(1, if dry { b"checking file " } else { b"patching file " })?;
+                write_fd(
+                    1,
+                    if dry {
+                        b"checking file "
+                    } else {
+                        b"patching file "
+                    },
+                )?;
                 write_fd(1, name)?;
                 write_fd(1, b"\n")?;
             }
             Ok(0)
         }
     }
+}
+
+fn patch_name(raw: Option<&[u8]>, strip: Option<usize>) -> Result<&[u8], String> {
+    let raw = raw.ok_or("missing patch header")?;
+    if raw.starts_with(b"/")
+        || raw
+            .split(|&c| c == b'/')
+            .any(|s| s == b".." || s.is_empty())
+    {
+        return Err("invalid patch path".into());
+    }
+    let mut rest = raw;
+    if let Some(n) = strip {
+        for _ in 0..n {
+            let pos = rest
+                .iter()
+                .position(|&c| c == b'/')
+                .ok_or("too few path components")?;
+            rest = &rest[pos + 1..];
+        }
+    } else if let Some(i) = rest.iter().rposition(|&c| c == b'/') {
+        rest = &rest[i + 1..];
+    }
+    if matches!(rest, b"" | b".") {
+        return Err("invalid patch filename".into());
+    }
+    Ok(rest)
+}
+
+fn patch_tree(
+    mut data: &[u8],
+    dry: bool,
+    quiet: bool,
+    reverse: bool,
+    strip: Option<usize>,
+) -> Result<i32, String> {
+    use rustbox_sys::rewrite::{Change, patch_files};
+    let mut parsed = Vec::new();
+    let mut epochs = Vec::new();
+    while !data.is_empty() {
+        // Only consume recognised unified diff metadata between changes.
+        while !data.starts_with(b"--- ") {
+            let end = data
+                .iter()
+                .position(|&b| b == b'\n')
+                .ok_or("incomplete patch header")?
+                + 1;
+            let line = &data[..end];
+            if !(line.starts_with(b"diff ")
+                || line.starts_with(b"index ")
+                || line.starts_with(b"Index: ")
+                || line.starts_with(b"====")
+                || line == b"new file mode 100644\n"
+                || line.starts_with(b"deleted file mode ")
+                || line == b"\n")
+            {
+                return Err("unsupported patch metadata".into());
+            }
+            data = &data[end..];
+        }
+        let (patch, rest) = diffy::Patch::prefix_bytes(data).ok_or("invalid unified patch")?;
+        // GNU diff -N in UTC represents a missing file by an epoch label.
+        // Require an empty range on that side as well as the timestamp.
+        let mut headers = data.split(|&b| b == b'\n');
+        let mut epoch = || {
+            headers.next().is_some_and(|s| {
+                s.ends_with(b"\t1970-01-01 00:00:00.000000000 +0000")
+                    || s.ends_with(b"\t1970-01-01 00:00:00 +0000")
+            })
+        };
+        let (old, new) = (epoch(), epoch());
+        epochs.push(if reverse { (new, old) } else { (old, new) });
+        parsed.push(patch);
+        data = rest;
+    }
+    if parsed.is_empty() {
+        return Err("empty patch".into());
+    }
+    let reversed;
+    let changes = if reverse {
+        reversed = parsed.iter().map(diffy::Patch::reverse).collect::<Vec<_>>();
+        &reversed
+    } else {
+        &parsed
+    };
+    let null = Some(b"/dev/null".as_slice());
+    let mut files = Vec::new();
+    for (patch, (old, new)) in changes.iter().zip(epochs) {
+        let (a, b) = (patch.original(), patch.modified());
+        let create = a == null || old && patch.hunks().iter().all(|h| h.old_range().is_empty());
+        let delete = b == null || new && patch.hunks().iter().all(|h| h.new_range().is_empty());
+        if create && delete {
+            return Err("both patch endpoints absent".into());
+        }
+        files.push(if create {
+            (patch_name(b, strip)?, Change::Create)
+        } else if delete {
+            (patch_name(a, strip)?, Change::Delete)
+        } else {
+            let name = patch_name(a, strip)?;
+            patch_name(b, strip)?;
+            (name, Change::Replace)
+        });
+    }
+    match patch_files(&files, dry, |i, base| {
+        diffy::apply_bytes(base, &changes[i]).map_err(|_| String::from("hunk failed"))
+    }) {
+        Err(e) if e == "hunk failed" => {
+            write_fd(2, b"patch: hunk failed\n")?;
+            return Ok(1);
+        }
+        result => result?,
+    }
+    if !quiet {
+        for (name, _) in files {
+            write_fd(
+                1,
+                if dry {
+                    b"checking file "
+                } else {
+                    b"patching file "
+                },
+            )?;
+            write_fd(1, name)?;
+            write_fd(1, b"\n")?;
+        }
+    }
+    Ok(0)
 }
 
 fn offset(r: HunkRange) -> usize {

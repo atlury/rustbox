@@ -108,7 +108,11 @@ with tempfile.TemporaryDirectory() as work:
     try:
         resource.setrlimit(resource.RLIMIT_NOFILE, (32, hard))
         run("rm", *paths)
+        objects = ["unit.o", "unit.so"] * 1024
+        sections = run("objdump", "-h", *objects)
+        assert sections == run("objdump", "-h", "unit.o", "unit.so") * 1024
+        run("objdump", "-h", *objects[:31], "absent", ok=False)
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
     assert not any(p.exists() for p in paths)
-    print("2048 files removed with a 32-descriptor soft limit")
+    print("2048 removals and 2048 ordered ELF reports with a 32-descriptor soft limit")

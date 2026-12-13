@@ -348,6 +348,40 @@ pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, Str
 }
 
 impl SearchRoots {
+    /// Relative children for a two-root comparison. Reject special files
+    /// instead of reporting two trees equal after silently skipping them.
+    pub fn children(&self, root: usize, rel: &[u8]) -> Result<Vec<(Vec<u8>, bool)>, String> {
+        let dir = self.0.get(root).ok_or("invalid search root")?;
+        let listing = tree_open(dir, rel, libc::O_DIRECTORY | libc::O_RDONLY)?;
+        super::primitives::attributes::dir_entries(listing.0)
+            .map_err(|e| alloc::format!("enumerate directory: Linux errno {e}"))?
+            .into_iter().map(|(name, kind)| {
+                let directory = match kind {
+                    libc::DT_REG => false,
+                    libc::DT_DIR => true,
+                    libc::DT_UNKNOWN => {
+                        let pin = tree_open(&listing, &name, libc::O_PATH | libc::O_NOFOLLOW)?;
+                        match stat(pin.0)?.st_mode & libc::S_IFMT {
+                            libc::S_IFREG => false,
+                            libc::S_IFDIR => true,
+                            _ => return Err("unsupported tree entry".into()),
+                        }
+                    }
+                    _ => return Err("unsupported tree entry".into()),
+                };
+                Ok((name, directory))
+            }).collect()
+    }
+
+    pub fn regular(&self, root: usize, rel: &[u8]) -> Result<Operand, String> {
+        let dir = self.0.get(root).ok_or("invalid search root")?;
+        let pin = tree_open(dir, rel, libc::O_PATH | libc::O_NOFOLLOW)?;
+        if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+            return Err("expected regular tree input".into());
+        }
+        Ok(Operand(Ok(Some(pin))))
+    }
+
     /// Walk from the original root descriptor on every lookup, including after
     /// a directory rename. Never open a discovered FIFO, device or symlink.
     pub fn walk(
@@ -428,7 +462,7 @@ impl SearchRoots {
     }
 }
 
-fn tree_open(dir: &Fd, rel: &[u8], flags: i32) -> Result<Fd, String> {
+pub(super) fn tree_open(dir: &Fd, rel: &[u8], flags: i32) -> Result<Fd, String> {
     let mut how: libc::open_how = unsafe { core::mem::zeroed() };
     how.flags = (flags | libc::O_CLOEXEC) as u64;
     how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;

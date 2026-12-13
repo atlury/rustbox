@@ -64,7 +64,7 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed into private staging directories on both architectures. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. ARM64 built with Rustbox ELF tools. On x86_64 the first build used GNU readelf, objdump and objcopy. Reconfiguring with Rustbox produced the same `config.h`, and relinking with Rustbox section processing produced an identical `libc.so`. Both installs used Rustbox ELF tools. One clean x86_64 run with those tools throughout remains open.
 
-The glibc runs used a restricted PATH with external Bash, Make, a native compiler toolchain and Python 3. GNU Awk was supplied separately. Configure checked the GNU Bison banner, then Make generated the parser with Rustbox Bison. The real plural grammar matched the reference on 16 expressions per target. Installation omitted translated catalogs and used a soft descriptor limit of 8,192. The [driver](tests/toolchain/glibc.sh) checks the staged linker scripts because Make can silently accept a failed pipeline.
+The glibc runs used a restricted PATH with external Bash, Make, a native compiler toolchain and Python 3. GNU Awk was supplied separately. Configure checked the GNU Bison banner, then Make generated the parser with Rustbox Bison. The real plural grammar matched the reference on 16 expressions per target. Installation omitted translated catalogs. The first installs raised the descriptor limit to 8,192. Ordered batches now let objdump process 2,048 reports at a limit of 32 on both targets. A clean ARM64 build and install passed with the default 1,024. The [driver](tests/toolchain/glibc.sh) checks the staged linker scripts because Make can silently accept a failed pipeline.
 
 [GNU binutils 2.42](tests/toolchain/README.md) built from clean build directories on ARM64 and x86_64 with the full Rustbox install and a restricted PATH. Both runs produced the binutils, GAS and LD targets, assembled and archived a native object, linked it and checked a linker expression. These runs used external Bash, Make, compilers, assembler and linker. Documentation and LTO plugin support remain outside this result. Both installation profiles passed the installed ar and sed regressions on both architectures.
 
@@ -74,8 +74,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,176,992 | 9,185,800 |
-| x86_64 | 7,115,152 | 11,796,464 |
+| AArch64 | 6,201,424 | 9,211,576 |
+| x86_64 | 7,145,360 | 11,828,016 |
 
 The compact install has 184 entries in `usr/bin`. The full install has 185. These totals include `rust-init` at 824,248 bytes on ARM64 and 946,032 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -90,11 +90,13 @@ The compact install has 184 entries in `usr/bin`. The full install has 185. Thes
 | `ldd` | Native ELF64 dependencies through the system loader in listing mode. Inputs up to 128 MiB. Tested with glibc and native static Rustbox binaries. Custom interpreters are rejected. Musl dynamic loading awaits a matching guest. |
 | `getopt` | The archived parser runs under rustbox-env. Six comparisons cover quoting, optional arguments, long options, the test exit status and legacy invocation. |
 | `cmp` | Streaming byte comparisons with quiet, list, skip and length options. |
-| `diff`, `sdiff`, `diff3` | Normal and unified text changes, Kbuild ignore patterns, side-by-side display, three-way reports and merges. Text comparisons accept at most 16 MiB and 262,144 lines per input. Directory diff and interactive merge remain outside this profile. |
-| `patch` | Single existing file, unified format, dry run, reversal, stdout or same-directory atomic publication. An inferred destination must be a leaf. Supply the target explicitly for subdirectories. Creation, deletion, multifile patches and fuzzy context matching remain unsupported. |
+| `diff`, `sdiff`, `diff3` | Normal and unified text changes, Kbuild ignore patterns, side-by-side display, three-way reports and merges. Text comparisons accept at most 16 MiB and 262,144 lines per input. Recursive comparison supports regular files and directories, brief output and treating missing tree entries as empty. Special entries, directory filters and interactive merge remain outside this profile. |
+| `patch` | Unified patches support dry runs, reversal, explicit single-file output and multi-file `-p1` updates, creation and deletion under existing directories. Header paths must stay relative. Repeated targets, symlink traversal, mode changes and fuzzy context matching are unsupported. Publication is atomic per file. A failure during publication can leave a prefix applied. |
 | `find`, `xargs` | Byte paths, predicates, traversal, print actions, deletion, subprocess execution, argument grouping, NUL input, bounded parallelism and child exit outcomes. Descendant lookup stays beneath a pinned root. Find crosses mounts by default and honors `-xdev`. The read-only listing policy applies to searches without process, deletion or file-output actions. The action paths and the index writer have separate access needs. |
 | `locate`, `updatedb` | GNU LOCATE02 byte records and C-locale matching. Use `updatedb -U /absolute/root -o /path/to/index` and `locate -d /path/to/index PATTERN`. Updates require explicit local roots, publish a private file and limit the encoded database to 128 MiB. Other database formats remain unsupported. |
 | `file` | Build-focused ELF, archives, Linux images and DTB classification. This implementation has a signature table and bounded probes. It does not interpret the libmagic database. |
+
+[Tree checks](tests/toolchain/trees.py) passed 55 commands plus four competing writers and an interrupted waiter on each architecture and profile. GNU and Rustbox each applied and reversed patches from both producers. [Lean](proofs/PatchBatch.lean) checked 21 resulting tree masks per installation. [TLC](proofs/PatchBatch.tla) checked 96 states with ordered parent locks, validation and publication failures. The model covers cooperating writers. It does not prove rollback across files or arbitrary filesystem races.
 
 The [helper tests](tests/toolchain/helpers.py) passed 278 commands per architecture and profile. They include a parallel Make recipe, descriptor lifetime, conflicts and an executable with a private shared library found through `$ORIGIN`. [Lean](proofs/BuildHelpers.lean) checked 44 ordered lookup and lock observations per installation and proved delay bounds. [TLC](proofs/FlockWait.tla) checked mutual exclusion, timeout finality and progress in 955 states for two timed exclusive jobs with fair scheduling. Neither check proves the full implementation.
 
@@ -175,7 +177,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver in clean directories, close the remaining bootstrap dependencies and the ELF descriptor limit, and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including multi-file patch handling where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver on x86_64, close the remaining bootstrap dependencies and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 

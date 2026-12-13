@@ -304,7 +304,7 @@ fn hunk_lines<'a, T: Text + ?Sized>(
         // Check if hunk is complete
         let hunk_complete = old_count >= expected_old && new_count >= expected_new;
 
-        let line = if line.starts_with("@") {
+        let line = if line.starts_with("@") || (hunk_complete && line.starts_with("--- ")) {
             break;
         } else if no_newline_context {
             // After `\ No newline at end of file` on a context line,
