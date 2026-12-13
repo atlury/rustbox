@@ -28,7 +28,7 @@ grep RUSTBOX_ZPK_PASS "$work/boot-log/serial.log"
 grep RUSTBOX_MOUNT_PASS "$work/boot-log/serial.log"
 ```
 
-This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. Only the two synthetic text packages use the guest's unsigned fixture path. Transactions disable package scripts and network access. Production repository signatures, persistent storage, service hooks and recovery need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
+This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. The generator uses OpenSSL to create a disposable RSA test key and independently verify the two SHA-256 signatures. Only the public key enters the guest. The service runs zpk verify and installs both fixtures without an untrusted-package override. Transactions disable package scripts and network access. Production repository signatures, service hooks and interrupted transactions need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
 
 The image builder supplies an fstab only in the guest. PID 1 mounts tmpfs with an escaped target and ordered access flags. The probe checks the kernel's live mount table, mode, writes, duplicate suppression, noauto, unmount, mount by type and a same-device bind. Do not invoke the guest probe on a running host.
 
@@ -79,7 +79,7 @@ e2fsck -fn "$work/boots/guest.raw"
 dumpe2fs -h "$work/boots/guest.raw" | grep 'Filesystem state'
 ```
 
-The first boot installs 1.0 under /zpk-probe. The second checks the payload and database owner before upgrading to 2.0. The third checks both again before removing the package. The fourth checks absence of the file and package record. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and unsigned test fixtures. Never use it as a production root.
+The first boot installs 1.0 under /zpk-probe. The second checks the payload and database owner before upgrading to 2.0. The third checks both again before removing the package. The fourth checks absence of the file and package record. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
 
 ## Process launch settings
 

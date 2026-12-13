@@ -25,7 +25,7 @@ for stage in range(1,5):
     with serial.open('wb') as out:
         subprocess.run(cmd,check=True,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,timeout=90)
     log=serial.read_text(errors='replace')
-    assert f'RUSTBOX_PERSIST_PASS {stage}' in log and 'RUSTBOX_BOOT_FAIL' not in log,serial
+    assert f'RUSTBOX_PERSIST_PASS {stage} signed' in log and 'RUSTBOX_BOOT_FAIL' not in log,serial
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
     assert 'reboot: Power down' in log,serial
     print(arch,stage,'passed and powered off',flush=True)

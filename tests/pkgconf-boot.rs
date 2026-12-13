@@ -87,7 +87,7 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
     }
     if Path::new("/expect-zpk").exists() {
         zpk::exercise(0)?;
-        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS 1.0 2.0 removed")?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS signed 1.0 2.0 removed")?;
     }
     if Path::new("/expect-mounts").exists() {
         mounts::exercise()?;
@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
             let result=std::panic::catch_unwind(||zpk::exercise(stage));
             match result {
-                Ok(Ok(()))=>writeln!(console,"RUSTBOX_PERSIST_PASS {stage}")?,
+                Ok(Ok(()))=>writeln!(console,"RUSTBOX_PERSIST_PASS {stage} signed")?,
                 err=>writeln!(console,"{FAIL} stage {stage} {err:?}")?,
             }
             Command::new("/usr/bin/rust-init").arg("poweroff").status()?;

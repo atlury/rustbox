@@ -1,8 +1,10 @@
-"""Two script-free offline APK fixtures for the disposable rust-init guest."""
+"""Two signed, script-free offline APK fixtures for the disposable rust-init guest."""
 import gzip
 import hashlib
 import io
 from pathlib import Path
+from subprocess import run, PIPE, DEVNULL
+from tempfile import TemporaryDirectory
 import sys
 import tarfile
 
@@ -17,8 +19,23 @@ def archive(name, data):
 
 dest = Path(sys.argv[1])
 dest.mkdir(parents=True, exist_ok=True)
-for v in (1, 2):
-    data = archive("usr/share/rustbox/version", f"{v}\n".encode())
-    control = (f"pkgname = rb-test\npkgver = {v}.0-r0\narch = noarch\nsize = 2\n"
-               f"pkgdesc = Rustbox guest probe\ndatahash = {hashlib.sha256(data).hexdigest()}\n")
-    (dest/f"rb-test-{v}.0-r0.apk").write_bytes(archive(".PKGINFO", control.encode()) + data)
+# One disposable test key per generation. Only its public half enters the guest.
+with TemporaryDirectory() as tmp:
+    private = Path(tmp)/'test.pem'
+    public = dest/'rustbox-test.rsa.pub'
+    run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048',
+         '-out',private],stderr=DEVNULL,check=True)
+    run(['openssl','pkey','-in',private,'-pubout','-out',public],check=True)
+    for v in (1, 2):
+        data = archive("usr/share/rustbox/version", f"{v}\n".encode())
+        control = (f"pkgname = rb-test\npkgver = {v}.0-r0\narch = noarch\nsize = 2\n"
+                   f"pkgdesc = Rustbox guest probe\ndatahash = {hashlib.sha256(data).hexdigest()}\n")
+        encoded = archive(".PKGINFO", control.encode())
+        signature = run(['openssl','dgst','-sha256','-sign',private],
+                        input=encoded,stdout=PIPE,check=True).stdout
+        proof = Path(tmp)/'test.sig'
+        proof.write_bytes(signature)
+        run(['openssl','dgst','-sha256','-verify',public,'-signature',proof],
+            input=encoded,check=True)
+        signed = archive(".SIGN.RSA256."+public.name, signature)
+        (dest/f"rb-test-{v}.0-r0.apk").write_bytes(signed + encoded + data)

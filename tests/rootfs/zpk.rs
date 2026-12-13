@@ -27,13 +27,17 @@ pub fn exercise(boot: u8) -> io::Result<()> {
             return Err(io::Error::other(format!(
                 "zpk {args:?} failed with {} {}",
                 output.status,
-                String::from_utf8_lossy(&output.stderr)
+                String::from_utf8_lossy(&output.stderr).to_string()
+                    + &String::from_utf8_lossy(&output.stdout)
             )));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     };
     if boot < 2 {
         run(&["add", "--initdb"])?;
+        let key = Path::new(root).join("etc/apk/keys/rustbox-test.rsa.pub");
+        fs::create_dir_all(key.parent().unwrap())?;
+        fs::copy("/packages/rustbox-test.rsa.pub", key)?;
     }
     let file = "/usr/share/rustbox/version";
     let installed = Path::new(root).join(file.trim_start_matches('/'));
@@ -51,8 +55,8 @@ pub fn exercise(boot: u8) -> io::Result<()> {
             continue;
         }
         let package = format!("/packages/rb-test-{v}.0-r0.apk");
-        // Only these unsigned, locally generated text fixtures are accepted here.
-        run(&["--allow-untrusted", "add", "--upgrade", &package])?;
+        run(&["verify", &package])?;
+        run(&["add", "--upgrade", &package])?;
         inspect(v)?;
     }
     if matches!(boot, 1 | 2) {
