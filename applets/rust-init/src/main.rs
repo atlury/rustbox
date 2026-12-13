@@ -612,7 +612,7 @@ mod tests {
         }
     }
 
-    fn temp_root(name: &str) -> PathBuf {
+    pub(crate) fn temp_root(name: &str) -> PathBuf {
         let mut root = std::env::temp_dir();
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         root.push(format!("rust-init-main-{name}-{}-{}", std::process::id(), nanos));

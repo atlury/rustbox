@@ -18,11 +18,28 @@ mkdir -p tree/{dev,etc,proc,sys,tmp,run}
 cp "$probe" tree/usr/bin/probe
 cp -R "$packages" tree/packages
 touch tree/persistent-test
+mkdir -p tree/{etc,usr/lib}/sysusers.d
+echo 'u masked 202' >tree/usr/lib/sysusers.d/fixture.conf
+cat >tree/etc/sysusers.d/fixture.conf <<'EOF'
+m rbworker builders
+g builders 100
+g rbworker 410
+u rbworker 411 "Build worker" / /bin/false
+u rblog -
+EOF
 cat >tree/etc/init.toml <<'EOF'
 [system]
 boot_mode = "sys"
 [[service]]
+name = "service-account"
+exec = "/usr/bin/probe identity"
+runlevel = "boot"
+user = "rbworker"
+oneshot = true
+
+[[service]]
 name = "persistence"
+depends = ["service-account"]
 exec = "/usr/bin/probe"
 runlevel = "boot"
 oneshot = true

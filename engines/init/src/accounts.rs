@@ -1,0 +1,202 @@
+//! Plan service identities in memory. The caller publishes only a complete plan.
+use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+use core::fmt::Write;
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Accounts {
+    pub passwd: String,
+    pub group: String,
+    pub shadow: String,
+    pub gshadow: String,
+}
+
+fn name(s: &str) -> bool {
+    (1..=32).contains(&s.len())
+        && matches!(s.as_bytes()[0], b'a'..=b'z' | b'A'..=b'Z' | b'_')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn record<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find(|row| row.split(':').next() == Some(key))
+}
+
+fn id(text: &str, key: &str) -> Option<u32> {
+    record(text, key)?.split(':').nth(2)?.parse().ok()
+}
+
+fn ids(text: &str, field: usize) -> Result<BTreeSet<u32>, String> {
+    text.lines()
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        .map(|row| {
+            row.split(':')
+                .nth(field)
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| "malformed account ID".into())
+        })
+        .collect()
+}
+
+fn member(text: &mut String, group: &str, user: &str) -> Result<(), String> {
+    let row = record(text, group).ok_or("unknown group")?;
+    let members = row.rsplit(':').next().unwrap_or("");
+    if !members.split(',').any(|m| m == user) {
+        let offset = text
+            .lines()
+            .take_while(|s| *s != row)
+            .map(|s| s.len() + 1)
+            .sum::<usize>()
+            + row.len();
+        let sep = if members.is_empty() { "" } else { "," };
+        text.insert_str(offset, &format!("{sep}{user}"));
+    }
+    Ok(())
+}
+
+impl Accounts {
+    pub fn plan(mut self, declarations: &str) -> Result<Self, String> {
+        // A malformed input database must not be mistaken for a free slot.
+        for (text, fields) in [
+            (&self.passwd, 7),
+            (&self.group, 4),
+            (&self.shadow, 9),
+            (&self.gshadow, 4),
+        ] {
+            let mut seen = BTreeSet::new();
+            if text.contains(['\r', '\0']) {
+                return Err("invalid database byte".into());
+            }
+            for row in text
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            {
+                if row.split(':').count() != fields
+                    || row.starts_with(':')
+                    || !seen.insert(row.split(':').next())
+                {
+                    return Err("malformed account record".into());
+                }
+            }
+        }
+        let mut users = ids(&self.passwd, 2)?;
+        let mut groups = ids(&self.group, 2)?;
+        groups.extend(ids(&self.passwd, 3)?);
+        let mut resumed = Vec::new();
+        let mut pending = Vec::new();
+        for line in declarations
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        {
+            let fields = crate::parse_exec_argv(line)?;
+            if fields.len() < 2
+                || !name(&fields[1])
+                || fields
+                    .iter()
+                    .any(|s| s.contains(':') || s.chars().any(char::is_control))
+            {
+                return Err("invalid service account field".into());
+            }
+            let key = &fields[1];
+            let user = match fields[0].as_str() {
+                "u" if fields.len() <= 6 => true,
+                "g" if fields.len() <= 3 => false,
+                "m" if fields.len() == 3 && name(&fields[2]) => {
+                    pending.push(fields);
+                    continue;
+                }
+                _ => return Err("unsupported service account declaration".into()),
+            };
+            let field = |i: usize| fields.get(i).map(String::as_str).filter(|s| *s != "-");
+            let requested = field(2)
+                .map(|s| s.parse::<u32>())
+                .transpose()
+                .map_err(|_| "invalid service ID")?;
+            if matches!(requested, Some(0 | u32::MAX)) {
+                return Err("reserved service ID".into());
+            }
+            let comment = field(3).unwrap_or("");
+            let home = field(4).unwrap_or("/");
+            let shell = field(5).unwrap_or("/sbin/nologin");
+            for path in [home, shell] {
+                if !path.starts_with('/') || path.split('/').any(|part| part == "..") {
+                    return Err("invalid service path".into());
+                }
+            }
+            let table = if user { &self.passwd } else { &self.group };
+            if record(table, key).is_some() {
+                let actual = id(table, key).ok_or("malformed service ID")?;
+                if requested.is_some_and(|v| v != actual) {
+                    return Err("conflicting service ID".into());
+                }
+                continue;
+            }
+            let primary = id(&self.group, key);
+            if matches!(primary, Some(0 | u32::MAX)) {
+                return Err("reserved primary group".into());
+            }
+            let available =
+                |n| (!user || !users.contains(&n)) && (primary.is_some() || !groups.contains(&n));
+            let n = if let Some(n) = requested {
+                if !available(n) {
+                    return Err("service ID already assigned".into());
+                }
+                n
+            } else {
+                primary
+                    .filter(|n| (100..=999).contains(n) && available(*n))
+                    .or_else(|| (100..=999).find(|&v| available(v)))
+                    .ok_or("no free system ID")?
+            };
+            if primary.is_none() {
+                groups.insert(n);
+                let locked = format!("{key}:!::");
+                match record(&self.gshadow, key) {
+                    None => append(&mut self.gshadow, &locked),
+                    Some(row) if row.starts_with(&locked) => resumed.push(key.clone()),
+                    _ => return Err("conflicting group shadow record".into()),
+                }
+                append(&mut self.group, &format!("{key}:x:{n}:"));
+            }
+            if user {
+                let locked = format!("{key}:!:0:0:99999:7:::");
+                match record(&self.shadow, key) {
+                    None => append(&mut self.shadow, &locked),
+                    Some(row) if row == locked => (),
+                    _ => return Err("conflicting user shadow record".into()),
+                }
+                users.insert(n);
+                let gid = primary.unwrap_or(n);
+                append(
+                    &mut self.passwd,
+                    &format!("{key}:x:{n}:{gid}:{comment}:{home}:{shell}"),
+                );
+            }
+        }
+        for fields in pending {
+            let (u, g) = (&fields[1], &fields[2]);
+            if id(&self.passwd, u).is_none() || id(&self.group, g).is_none() {
+                return Err("unknown service account or group".into());
+            }
+            member(&mut self.group, g, u)?;
+            if record(&self.gshadow, g).is_some() {
+                member(&mut self.gshadow, g, u)?;
+            }
+        }
+        // A staged group shadow from a prior boot must agree with the planned members.
+        for key in resumed {
+            let members = |text| record(text, &key).and_then(|r| r.rsplit(':').next());
+            if members(&self.group) != members(&self.gshadow) {
+                return Err("conflicting group membership".into());
+            }
+        }
+        Ok(self)
+    }
+}
+
+fn append(text: &mut String, row: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let _ = writeln!(text, "{row}");
+}

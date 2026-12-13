@@ -1,238 +1,193 @@
-/// sysusers.d equivalent — create system users and groups at boot.
-///
-/// Reads /etc/sysusers.d/*.conf
-/// Format (simplified subset of systemd-sysusers):
-///   u myuser 500 "My Service User" /var/lib/myuser /sbin/nologin
-///   g mygroup 500
-///   m myuser mygroup    # add user to group
+//! Local system identities are prepared before services start. The boot root is trusted.
+use crate::syscall;
+use rustbox_init_core::accounts::Accounts;
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
+        io::AsRawFd,
+    },
+    path::{Path, PathBuf},
+};
 
 pub fn process_sysusers() {
-    let dirs = ["/etc/sysusers.d", "/usr/lib/sysusers.d"];
+    if let Err(e) = provision(Path::new("/")) {
+        crate::logging::log(&format!("  WARNING: sysusers: {e}"));
+    }
+}
 
-    for dir in &dirs {
-        let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        let mut files: Vec<String> = entries.flatten()
-            .filter(|e| e.path().extension().is_some_and(|x| x == "conf"))
-            .map(|e| e.path().to_string_lossy().to_string())
-            .collect();
-        files.sort();
+fn read(path: &Path) -> io::Result<(String, Option<fs::Metadata>)> {
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(syscall::O_NOFOLLOW | syscall::O_NONBLOCK)
+        .open(path)
+    {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((String::new(), None)),
+        result => result?,
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(io::Error::other(
+            "expected a single-link regular account file",
+        ));
+    }
+    let mut text = String::new();
+    file.take((1 << 20) + 1).read_to_string(&mut text)?;
+    if text.len() > 1 << 20 {
+        return Err(io::Error::other("account file exceeds 1 MiB"));
+    }
+    Ok((text, Some(meta)))
+}
 
-        for file in files {
-            if let Ok(text) = std::fs::read_to_string(&file) {
-                for line in text.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-                    if let Err(e) = process_sysuser_line(line) {
-                        crate::logging::log(&format!("  WARNING: sysusers {file}: {e}"));
-                    }
-                }
-            }
+struct Pending(PathBuf);
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.0);
         }
     }
 }
 
-fn process_sysuser_line(line: &str) -> Result<(), String> {
-    // [R4-20] Quote-aware split: handle "multi word comment" as one field
-    let parts = split_sysuser_fields(line);
-    if parts.len() < 2 {
-        return Err("too few fields".into());
+fn provision(root: &Path) -> io::Result<()> {
+    // Local files mask same-named vendor files. Apply in filename order.
+    let mut files = BTreeMap::new();
+    for dir in ["usr/lib/sysusers.d", "etc/sysusers.d"] {
+        let entries = match fs::read_dir(root.join(dir)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            if entry.path().extension().is_some_and(|x| x == "conf") {
+                files.insert(entry.file_name(), entry.path());
+            }
+        }
     }
-
-    let action = parts[0].as_str();
-
-    // [R7-02] Validate names: reject characters that could corrupt passwd/group/shadow
-    let validate_sysuser_name = |name: &str| -> Result<(), String> {
-        if name.is_empty() || name == "-" { return Ok(()); }
-        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-            return Err(format!("invalid sysuser name '{}': must be [a-zA-Z0-9_-]", name));
-        }
-        Ok(())
-    };
-
-    match action {
-        "u" => {
-            // Create user: u name uid "comment" home shell
-            let name = &parts[1];
-            validate_sysuser_name(name)?;
-            let uid = parts.get(2).map(|s| s.as_str()).unwrap_or("-");
-            let comment = parts.get(3).map(|s| s.trim_matches('"')).unwrap_or("");
-            let home = parts.get(4).map(|s| s.as_str()).unwrap_or("/");
-            let shell = parts.get(5).map(|s| s.as_str()).unwrap_or("/sbin/nologin");
-
-            if user_exists(name) {
-                return Ok(());
-            }
-
-            let uid_str = if uid == "-" { String::new() } else { uid.to_string() };
-
-            // Append to /etc/passwd
-            let uid_val = if uid_str.is_empty() {
-                next_uid()
-            } else {
-                uid_str.parse().unwrap_or_else(|_| next_uid())
-            };
-
-            let passwd_line = format!("{name}:x:{uid_val}:{uid_val}:{comment}:{home}:{shell}\n");
-            append_file("/etc/passwd", &passwd_line)?;
-
-            // Also add to /etc/shadow
-            let shadow_line = format!("{name}:!:0:0:99999:7:::\n");
-            append_file("/etc/shadow", &shadow_line)?;
-
-            // Create group with same name/gid
-            if !group_exists(name) {
-                let group_line = format!("{name}:x:{uid_val}:\n");
-                append_file("/etc/group", &group_line)?;
-            }
-
-            // Create home directory
-            if home != "/" && !std::path::Path::new(home).exists() {
-                let _ = std::fs::create_dir_all(home);
-            }
-
-            crate::logging::log(&format!("  Created user '{name}' (uid={uid_val})"));
-        }
-        "g" => {
-            // Create group: g name gid
-            let name = &parts[1];
-            validate_sysuser_name(name)?;
-            let gid = parts.get(2).map(|s| s.as_str()).unwrap_or("-");
-
-            if group_exists(name) {
-                return Ok(());
-            }
-
-            let gid_val = if gid == "-" {
-                next_gid()
-            } else {
-                gid.parse().unwrap_or_else(|_| next_gid())
-            };
-
-            let group_line = format!("{name}:x:{gid_val}:\n");
-            append_file("/etc/group", &group_line)?;
-
-            crate::logging::log(&format!("  Created group '{name}' (gid={gid_val})"));
-        }
-        "m" => {
-            // Add user to group: m user group
-            let user = &parts[1];
-            validate_sysuser_name(user)?;
-            let group = parts.get(2).map(|s| s.as_str()).unwrap_or("");
-            validate_sysuser_name(group)?;
-            if !group.is_empty() {
-                add_user_to_group(user, group)?;
-            }
-        }
-        _ => {}
+    if files.is_empty() {
+        return Ok(());
     }
-
+    let mut declarations = String::new();
+    for file in files.values() {
+        declarations.push_str(&read(file)?.0);
+        declarations.push('\n');
+        if declarations.len() > 1 << 20 {
+            return Err(io::Error::other("sysusers rules exceed 1 MiB"));
+        }
+    }
+    let etc = root.join("etc");
+    let lock = File::open(&etc)?;
+    syscall::flock_exclusive_nonblock(lock.as_raw_fd())?;
+    let mut db = Accounts::default();
+    let mut originals = Vec::new();
+    // Publish locked records and primary groups before making new users visible.
+    for (name, field, mode) in [
+        ("gshadow", &mut db.gshadow, 0o600),
+        ("group", &mut db.group, 0o644),
+        ("shadow", &mut db.shadow, 0o600),
+        ("passwd", &mut db.passwd, 0o644),
+    ] {
+        let path = etc.join(name);
+        let (text, meta) = read(&path)?;
+        originals.push((path, meta, mode, text.len()));
+        *field = text;
+    }
+    let start = db.passwd.len();
+    let plan = db.plan(&declarations).map_err(io::Error::other)?;
+    let homes: Vec<_> = plan.passwd[start..]
+        .lines()
+        .filter_map(|s| s.split(':').nth(5))
+        .filter(|home| *home != "/")
+        .map(|home| root.join(home.trim_start_matches('/')))
+        .collect();
+    let mut pending = Vec::new();
+    for ((path, old, default, len), text) in
+        originals
+            .into_iter()
+            .zip([plan.gshadow, plan.group, plan.shadow, plan.passwd])
+    {
+        // Every change in the planner inserts bytes. Preserve unchanged inode identities.
+        if text.len() == len {
+            continue;
+        }
+        if text.len() > 1 << 20 {
+            return Err(io::Error::other("account file exceeds 1 MiB"));
+        }
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp = path.with_extension(format!("rust-init-{unique}"));
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&temp)?;
+        let temp = Pending(temp);
+        file.write_all(text.as_bytes())?;
+        let mode = if let Some(meta) = old {
+            fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
+            meta.mode() & 0o777
+        } else {
+            default
+        };
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.sync_all()?;
+        pending.push((temp, path));
+    }
+    for home in homes {
+        fs::create_dir_all(home)?;
+    }
+    for (temp, path) in pending {
+        let mut temp = temp;
+        fs::rename(&temp.0, path)?;
+        temp.0.clear();
+        lock.sync_all()?;
+    }
     Ok(())
 }
 
-fn user_exists(name: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string("/etc/passwd") else { return false };
-    text.lines().any(|l| l.split(':').next() == Some(name))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, symlink};
 
-fn group_exists(name: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string("/etc/group") else { return false };
-    text.lines().any(|l| l.split(':').next() == Some(name))
-}
-
-/// [R6-13] UID allocation — errors if range [100, 59999] is exhausted
-fn next_uid() -> u32 {
-    let text = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let max = text.lines()
-        .filter_map(|l| l.split(':').nth(2)?.parse::<u32>().ok())
-        .filter(|&uid| uid >= 100 && uid < 60000)
-        .max()
-        .unwrap_or(499);
-    let next = max + 1;
-    if next >= 60000 {
-        crate::logging::log("  WARNING: UID range exhausted (100-59999), reusing 59999");
-        59999
-    } else {
-        next
+    #[test]
+    fn precedence_modes_and_unchanged_inodes() {
+        let root = crate::tests::temp_root("accounts");
+        let etc = root.join("etc");
+        let src = etc.join("sysusers.d/worker.conf");
+        fs::create_dir_all(root.join("usr/lib/sysusers.d")).unwrap();
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(root.join("usr/lib/sysusers.d/worker.conf"), "u vendor 333").unwrap();
+        fs::write(&src, "u service 123").unwrap();
+        provision(&root).unwrap();
+        let snapshot = || {
+            ["passwd", "group", "shadow", "gshadow"].map(|n| {
+                let f = etc.join(n);
+                let st = f.metadata().unwrap();
+                (st.ino(), st.mode() & 0o777, fs::read_to_string(f).unwrap())
+            })
+        };
+        let original = snapshot();
+        assert_eq!(original[0].2, "service:x:123:123::/:/sbin/nologin\n");
+        assert_eq!([original[2].1, original[3].1], [0o600; 2]);
+        provision(&root).unwrap();
+        assert_eq!(snapshot(), original);
+        fs::write(&src, "u another 456\nu collision 123").unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        let lock = File::open(&etc).unwrap();
+        syscall::flock_exclusive_nonblock(lock.as_raw_fd()).unwrap();
+        fs::write(&src, "u another 456").unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        drop(lock);
+        fs::rename(etc.join("group"), etc.join("old")).unwrap();
+        symlink("old", etc.join("group")).unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        fs::remove_dir_all(root).unwrap();
     }
-}
-
-fn next_gid() -> u32 {
-    let text = std::fs::read_to_string("/etc/group").unwrap_or_default();
-    let max = text.lines()
-        .filter_map(|l| l.split(':').nth(2)?.parse::<u32>().ok())
-        .filter(|&gid| gid >= 100 && gid < 60000)
-        .max()
-        .unwrap_or(499);
-    let next = max + 1;
-    if next >= 60000 {
-        crate::logging::log("  WARNING: GID range exhausted (100-59999), reusing 59999");
-        59999
-    } else {
-        next
-    }
-}
-
-fn add_user_to_group(user: &str, group: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string("/etc/group").map_err(|e| format!("{e}"))?;
-    let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-
-    for line in &mut lines {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 4 && fields[0] == group {
-            let members = fields[3];
-            if !members.split(',').any(|m| m == user) {
-                if members.is_empty() {
-                    // [M-06] Safe handling of missing colon
-                    let colon_pos = match line.rfind(':') {
-                        Some(p) => p,
-                        None => continue,
-                    };
-                    *line = format!("{}:{}", &line[..colon_pos], user);
-                } else {
-                    line.push(',');
-                    line.push_str(user);
-                }
-            }
-            break;
-        }
-    }
-
-    std::fs::write("/etc/group", lines.join("\n") + "\n")
-        .map_err(|e| format!("write /etc/group: {e}"))
-}
-
-/// [R4-20] Quote-aware field splitter for sysusers.d lines.
-/// Handles: u myuser 500 "My Service User" /home/myuser /sbin/nologin
-fn split_sysuser_fields(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-
-    for ch in line.chars() {
-        if ch == '"' {
-            in_quotes = !in_quotes;
-        } else if ch.is_whitespace() && !in_quotes {
-            if !current.is_empty() {
-                fields.push(current.clone());
-                current.clear();
-            }
-        } else {
-            current.push(ch);
-        }
-    }
-    if !current.is_empty() {
-        fields.push(current);
-    }
-    fields
-}
-
-fn append_file(path: &str, content: &str) -> Result<(), String> {
-    use std::io::Write;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true).append(true).open(path)
-        .map_err(|e| format!("open {path}: {e}"))?;
-    f.write_all(content.as_bytes())
-        .map_err(|e| format!("write {path}: {e}"))
 }

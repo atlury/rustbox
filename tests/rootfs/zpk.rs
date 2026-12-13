@@ -6,6 +6,29 @@ use std::{
     process::Command,
 };
 
+fn accounts() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let service = fs::symlink_metadata("/tmp/rb-identity")?;
+    assert!(service.is_file());
+    assert_eq!((service.uid(), service.gid()), (411,410));
+    let mut report = format!("RBACCT {} {}", service.uid(), service.gid());
+    for (name, mode, text) in [
+        ("passwd", 0o644, "rbworker:x:411:410:Build worker:/:/bin/false\nrblog:x:101:101::/:/sbin/nologin\n"),
+        ("group", 0o644, "builders:x:100:rbworker\nrbworker:x:410:\nrblog:x:101:\n"),
+        ("shadow", 0o600, "rbworker:!:0:0:99999:7:::\nrblog:!:0:0:99999:7:::\n"),
+        ("gshadow", 0o600, "builders:!::rbworker\nrbworker:!::\nrblog:!::\n"),
+    ] {
+        let path = format!("/etc/{name}");
+        let st = fs::symlink_metadata(&path)?;
+        assert!(st.is_file());
+        assert_eq!((st.mode() & 0o777, st.uid(), st.gid()), (mode,0,0));
+        assert_eq!(fs::read_to_string(path)?, text);
+        report.push_str(&format!(" {}", st.ino()));
+    }
+    let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+    console.write_all(format!("\n{report}\n").as_bytes())
+}
+
 fn observed(version: u8) -> io::Result<()> {
     let expected = version.to_string();
     for _ in 0..250 {
@@ -33,6 +56,7 @@ pub fn exercise(boot: u8) -> io::Result<()> {
             fs::read_to_string("/sys/block/vda/serial")?.trim(),
             "RBPERSIST"
         );
+        accounts()?;
         let version = Path::new("/run/rb-service");
         if matches!(boot, 2 | 3) {
             observed(boot - 1)?;

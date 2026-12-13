@@ -198,6 +198,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let [cmd]=args.as_slice() && matches!(cmd.as_str(),"namespaces"|"hold-namespaces") {
         return Ok(namespaces::report(cmd=="hold-namespaces")?);
     }
+    if args == ["identity"] && cfg!(target_os = "linux") {
+        use std::os::unix::fs::MetadataExt;
+        assert!(Path::new("/persistent-test").is_file());
+        let file = fs::File::create_new("/tmp/rb-identity")?;
+        let identity = file.metadata()?;
+        assert_eq!((identity.uid(), identity.gid()), (411,410));
+        return Ok(());
+    }
     if let [command,version]=args.as_slice() && command=="record" && cfg!(target_os="linux"){
         assert!(Path::new("/persistent-test").is_file());
         assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");

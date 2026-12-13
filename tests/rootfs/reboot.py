@@ -16,6 +16,7 @@ work.mkdir()
 image=work/'guest.raw'
 assert Path(source).is_file() and Path(source).stat().st_size==64<<20
 shutil.copyfile(source,image)
+identity=None
 for stage in range(1,5):
     serial=work/f'stage{stage}.log'
     cmd=[f'qemu-system-{arch}','-machine',machine,'-cpu',cpu,'-accel','tcg',
@@ -31,6 +32,11 @@ for stage in range(1,5):
     assert 'unknown short option' not in log and 'WARNING: umount' not in log, serial
     assert log.count('Unmount helper completed') == 1, serial
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
+    accounts=[line.split()[1:] for line in log.splitlines() if line.startswith("RBACCT ")]
+    assert len(accounts)==1 and accounts[0][:2]==['411','410'],serial
+    assert len(accounts[0])==6 and len(set(accounts[0][2:]))==4,serial
+    if identity is None:identity=accounts[0]
+    assert accounts[0]==identity and 'WARNING: sysusers' not in log,serial
     versions=[s.strip() for s in log.splitlines() if s.startswith('RUSTBOX_SERVICE_PASS ')]
     assert versions==([f'RUSTBOX_SERVICE_PASS {max(1,stage-1)}'] if stage<4 else []),serial
     assert 'reboot: Power down' in log,serial
