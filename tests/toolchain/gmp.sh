@@ -60,6 +60,8 @@ cmp actual expected
 test "$(wc -l <actual)" = 178
 if grep -vEx 'PASS|SKIP' actual;then exit 1;fi
 uniq -c actual
+# Preserve directory-qualified identities for an independent Automake comparison.
+awk '$1 == ":test-result:" {name = FILENAME; sub(/\.trs$/, "", name); print "GMP_RESULT", name, $2}' tests/*.trs tests/*/*.trs
 gcc -O2 -Wl,-Map,probe.map "$bundle/gcc-probe.c" -o probe
 grep -Fq "$root/usr/lib64/libc.a(" probe.map
 grep -Fq "$(gcc -print-libgcc-file-name)(" probe.map
