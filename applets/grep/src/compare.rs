@@ -524,7 +524,9 @@ pub(super) fn patch(mut args: &[&[u8]]) -> Result<i32, String> {
     let out = output.unwrap_or(name);
     let apply =
         |base: &[u8]| diffy::apply_bytes(base, change).map_err(|_| String::from("hunk failed"));
-    let result = if dry || out == b"-" {
+    let result = if args.is_empty() {
+        rustbox_sys::rewrite::patch_output(name, (!dry).then_some(out), apply)
+    } else if dry || out == b"-" {
         let files = stream::confine(&[name])?;
         apply(&load(&files[0])?).and_then(|v| if dry { Ok(()) } else { write_fd(1, &v) })
     } else {

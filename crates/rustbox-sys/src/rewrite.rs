@@ -185,13 +185,40 @@ pub fn file(
     thin_members: bool,
     transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
 ) -> Result<(), String> {
+    transform_file(output, thin_members, || {
+        let fd = unsafe { open(path(input)?.as_ptr(), INPUT_FLAGS) };
+        if fd < 0 { return Err(failure("open input")); }
+        Ok(Fd(fd))
+    }, transform)
+}
+
+/// A patch header may only select a regular file beneath the working directory.
+pub fn patch_output(
+    input: &[u8], output: Option<&[u8]>,
+    apply: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<(), String> {
+    let pin = stream::tree_lookup(&pin_directory(b".")?, input, libc::O_PATH)?
+        .ok_or("missing patch input")?;
+    if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err("expected regular patch target".into());
+    }
+    let source = stream::reopen(&pin)?.0.ok_or("missing patch input")?;
+    if let Some(out) = output.filter(|p| *p != b"-") {
+        return transform_file(out, false, || Ok(source), |base, _| apply(base).map(|v| (v, false)));
+    }
+    sandbox::for_streams(&[&pin], None)?;
+    let data = apply(&regular_bytes(&source)?)?;
+    if output.is_some() { write_fd(1, &data)?; }
+    Ok(())
+}
+
+fn transform_file(
+    output: &[u8], thin_members: bool, open_source: impl FnOnce() -> Result<Fd, String>,
+    transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
+) -> Result<(), String> {
     let (parent, base) = output_name(output)?;
     let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
-    let fd = unsafe { open(path(input)?.as_ptr(), INPUT_FLAGS) };
-    if fd < 0 {
-        return Err(failure("open input"));
-    }
-    let source = Fd(fd);
+    let source = open_source()?;
     let (tmp, mut temporary, existing_mode, mask) = prepare_output(&dir, &base)?;
     sandbox::for_rewrite(&dir, thin_members.then_some(&dir), tmp.0)?;
     let (bytes, executable) = transform(&regular_bytes(&source)?, &MemberReader(&dir))?;

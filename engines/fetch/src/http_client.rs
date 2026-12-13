@@ -620,28 +620,25 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         max_bytes: usize,
         budget: &mut ResourceBudget,
     ) -> Result<Vec<u8>, HttpError> {
+        let mut scan = 0;
         loop {
             let avail = &self.buf[self.pos..];
-            if let Some(rel) = avail.windows(4).position(|w| w == b"\r\n\r\n") {
-                let end = self.pos + rel + 4;
-                let block = self.buf[self.pos..end].to_vec();
-                self.pos = end;
-                return Ok(block);
+            // The parser accepts LF as well as CRLF. Stop at the first empty
+            // line even if the next buffered bytes contain another delimiter.
+            while scan < avail.len().min(max_bytes) {
+                if avail[scan] == b'\n' && (avail[..scan].ends_with(b"\n")
+                    || avail[..scan].ends_with(b"\n\r"))
+                {
+                    self.pos += scan + 1;
+                    return Ok(avail[..=scan].to_vec());
+                }
+                scan += 1;
             }
-            if let Some(rel) = avail.windows(2).position(|w| w == b"\n\n") {
-                let end = self.pos + rel + 2;
-                let block = self.buf[self.pos..end].to_vec();
-                self.pos = end;
-                return Ok(block);
-            }
-            if avail.len() > max_bytes {
+            if scan == max_bytes {
                 return Err(HttpError::BudgetExceeded);
             }
             if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
-            }
-            if self.buf.len() - self.pos > max_bytes {
-                return Err(HttpError::BudgetExceeded);
             }
         }
     }
@@ -757,9 +754,12 @@ fn parse_response_head(
     };
 
     let mut headers = Vec::new();
-    for raw_line in lines {
+    while let Some(raw_line) = lines.next() {
         let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         if line.is_empty() {
+            if lines.next() != Some(&[][..]) || lines.next().is_some() {
+                return Err(HttpError::Protocol("invalid response header boundary"));
+            }
             break;
         }
         if headers.len() >= MAX_HTTP_HEADERS || budget.record_entry().is_err() {
@@ -1156,6 +1156,28 @@ mod tests {
         fn write_all(&mut self, data: &[u8]) -> Result<(), HttpError> {
             self.tx.extend_from_slice(data);
             Ok(())
+        }
+    }
+
+    #[test]
+    fn first_blank_line_ends_headers() {
+        for end in [b"\n\r\n".as_slice(), b"\n\n", b"\r\n\r\n", b"\r\n\n"] {
+            let mut wire = b"HTTP/1.1 200 OK\nConnection: close".to_vec();
+            wire.extend_from_slice(end);
+            let cap = wire.len();
+            let body = b"one\n\ntwo\r\n\r\nthree";
+            wire.extend_from_slice(body);
+            for n in 1..=wire.len() {
+                let mut t = SliceTransport { rx: wire.clone(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: n };
+                let mut budget = ResourceBudget::new(1024, 16, 128, 1);
+                let mut got = Vec::new();
+                execute_http11_exchange(&mut t, b"GET / HTTP/1.1\r\n\r\n", false, &mut budget,
+                    |_| Ok(BodyDisposition::Deliver), |data| { got.extend_from_slice(data); Ok(()) }).unwrap();
+                assert_eq!(got, body);
+            }
+            let mut budget = ResourceBudget::new(1024, 16, 128, 1);
+            assert!(parse_response_head(wire[..cap].to_vec(), &mut budget).is_ok());
+            assert!(parse_response_head(wire, &mut budget).is_err());
         }
     }
 

@@ -2100,7 +2100,15 @@ fn parse_ca_pem(pem: &[u8]) -> Vec<X509Cert> {
     certs
 }
 
+// A single terminal dot denotes the DNS root. Compare the same labels for
+// certificate identities, CA subtrees and the name sent on the wire.
+fn dns_labels(name: &[u8]) -> &[u8] {
+    name.strip_suffix(b".").unwrap_or(name)
+}
+
 fn dns_pattern_matches(pattern: &[u8], host: &[u8]) -> bool {
+    let (pattern, host) = (dns_labels(pattern), dns_labels(host));
+    if host.ends_with(b".") || pattern.ends_with(b".") { return false; }
     if pattern.is_empty() || host.is_empty() {
         return false;
     }
@@ -2126,14 +2134,13 @@ fn dns_pattern_matches(pattern: &[u8], host: &[u8]) -> bool {
         if label_count < 2 {
             return false;
         }
-        let host_cmp = host.strip_suffix(b".").unwrap_or(host);
-        let Some(dot_pos) = host_cmp.iter().position(|&b| b == b'.') else {
+        let Some(dot_pos) = host.iter().position(|&b| b == b'.') else {
             return false;
         };
         if dot_pos == 0 {
             return false;
         }
-        return host_cmp[dot_pos + 1..].eq_ignore_ascii_case(rest_pat);
+        return host[dot_pos + 1..].eq_ignore_ascii_case(rest_pat);
     }
     false
 }
@@ -2182,6 +2189,7 @@ fn verify_signature_with_pubkey(
 }
 
 fn dns_name_matches_constraint(host: &[u8], constraint: &[u8]) -> bool {
+    let (host, constraint) = (dns_labels(host), dns_labels(constraint));
     if host.is_empty() {
         return false;
     }
@@ -2247,6 +2255,9 @@ fn check_ca_constraints(
     }
     if issuer.has_name_constraints {
         let check_dns = |name: &[u8]| -> Result<(), TlsError> {
+            if dns_labels(name).is_empty() || dns_labels(name).ends_with(b".") {
+                return Err(TlsError::Certificate("invalid DNS name"));
+            }
             for excl in &issuer.nc_excluded_dns {
                 if dns_name_matches_constraint(name, excl) {
                     return Err(TlsError::Certificate("DNS name matches excluded NameConstraint"));
@@ -2691,16 +2702,18 @@ fn build_client_hello(
     let mut exts = Vec::new();
 
     // SNI (0x0000) - omitted for IP literals per RFC 6066
-    if !config.server_name.is_empty()
-        && parse_ipv4(&config.server_name).is_none()
-        && parse_ipv6(&config.server_name).is_none()
+    let name = dns_labels(&config.server_name);
+    if !config.server_name.is_empty() && (name.is_empty() || name.ends_with(b".")) {
+        return Err(TlsError::InvalidInput);
+    }
+    if !name.is_empty() && parse_ipv4(name).is_none() && parse_ipv6(name).is_none()
     {
-        if config.server_name.len() > 255 {
+        if name.len() > 255 {
             return Err(TlsError::InvalidInput);
         }
         let mut sni_list = Vec::new();
         sni_list.push(0x00); // host_name
-        push_u16_vec_checked(&mut sni_list, &config.server_name)?;
+        push_u16_vec_checked(&mut sni_list, name)?;
         let mut sni_ext = Vec::new();
         push_u16_vec_checked(&mut sni_ext, &sni_list)?;
         exts.extend_from_slice(&0x0000u16.to_be_bytes());
@@ -4535,6 +4548,27 @@ mod tests {
 
         // 7. Empty dNSName excludedSubtree excludes ALL DNS names (RFC 5280 §4.2.1.10)
         assert!(dns_name_matches_constraint(b"any.example.com", b""));
+        let roots = core::slice::from_ref(&root_ok);
+        assert!(verify_cert_chain(core::slice::from_ref(&leaf_ok), roots, b"srv.local.", now).is_ok());
+        let mut issuer = root_ok.clone();
+        issuer.has_name_constraints = true;
+        issuer.nc_excluded_dns.push(b"srv.local".to_vec());
+        let mut leaf = leaf_ok.clone();
+        leaf.sans = vec![SanEntry::Dns(b"api.srv.local.".to_vec())];
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"other.local", true).is_err());
+        leaf.sans = vec![SanEntry::Dns(b"other.local".to_vec())];
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"other.local", true).is_ok());
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"srv.local.", true).is_err());
+        assert!(dns_name_matches_constraint(b"api.SRV.local.", b".srv.local"));
+        assert!(!dns_name_matches_constraint(b"othersrv.local.", b"srv.local"));
+        assert!(dns_pattern_matches(b"srv.local", b"SRV.local."));
+        assert!(dns_pattern_matches(b"*.srv.local", b"api.srv.local."));
+        assert!(!dns_pattern_matches(b"srv.local", b"srv.local.."));
+        let mut cfg = TlsConfig { server_name: b"srv.local.".to_vec(), ..Default::default() };
+        let hello = |cfg: &TlsConfig| build_client_hello(cfg, &[0; 32], &[1; 32], &[2; 32]).unwrap();
+        let absolute = hello(&cfg);
+        cfg.server_name.pop();
+        assert_eq!(absolute, hello(&cfg));
         // Trailing-dot single-label wildcard rejected
         assert!(!dns_pattern_matches(b"*.com.", b"foo.com."));
         // Empty server_name fails closed
