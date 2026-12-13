@@ -55,6 +55,7 @@ mod swap;
 mod volume;
 mod lsblk;
 mod system;
+mod reports;
 mod processes;
 mod scheduler;
 mod blkid;
@@ -203,6 +204,7 @@ fn filter_input(file: &stream::Operand) -> Result<stream::Reader, String> {
 }
 pub fn fs_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
     match command(argv, b"rustbox-fs") {
+        Ok((b"dmesg", args)) if !args.iter().any(|s|s.starts_with(b"-F")||s.starts_with(b"--file"))=>rustbox_sys::Startup::KernelLog,
         Ok((b"fsfreeze" | b"fstrim" | b"losetup" | b"swapon" | b"swapoff", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"mount" | b"umount", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"chown" | b"chgrp" | b"install", _)) => rustbox_sys::Startup::Ownership,
@@ -227,6 +229,8 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-fs")?;
     match name {
+        b"dmesg" => return reports::dmesg(args),
+        b"lspci" => return reports::pci(args),
         b"free" => return system::free(args),
         b"vmstat" => return system::vmstat(args),
         b"sysctl" => return system::sysctl(args),

@@ -253,6 +253,7 @@ The first three candidates below were built from their published locks for both 
 
 | Comparison case | Behavior to examine | Crates and references |
 | --- | --- | --- |
+| Numeric PCI and kernel reports | The installed numeric lspci uses the shared pinned sysfs reader. The pci-ids table would serve name lookup, which remains deferred. The dmesg syslog profile reuses stream inputs and a non-consuming Linux snapshot. The [tests](../tests/rootfs/reports.py) use generated records and direct attribute comparisons. | [Workload coverage](../GOAL.md#system-reports) |
 | Hardware info and power management | Compare `pci-ids` for ID lookup, `smbios-lib` for firmware records and `battery` for power readings. Use sysfs fixtures from both architectures. Inventory reads, firmware writes and power policy require separate decisions. | [pci-ids 0.2.6](https://docs.rs/crate/pci-ids/0.2.6) · [smbios-lib 0.9.4](https://docs.rs/crate/smbios-lib/0.9.4) · [battery 0.7.8](https://docs.rs/crate/battery/0.7.8) |
 | Module management | Reuse the installed ELF and archive engines. Binary indexes, modalias resolution, signed-module enforcement and compressed insertion still need qualification. | [Module commands](../applets/archive/src/kmod.rs) |
 

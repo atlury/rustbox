@@ -84,3 +84,7 @@ The first boot installs 1.0 under /zpk-probe. The second checks the payload and 
 ## Process launch settings
 
 Run `python3 tests/rootfs/scheduler.py "$root/usr/bin" affinity.trace` on Linux with CPUs 0 through 3 available and util-linux commands in /usr/bin. The optional trace requires these four CPUs. Check it with `lean --run proofs/Affinity.lean affinity.trace`. The test inspects only its own PID and changes settings only for child commands. For each nonempty subset of the first four CPUs it observes sched_getaffinity after exec using both a list and a hexadecimal mask.
+
+## PCI and log reports
+
+Run `python3 tests/rootfs/reports.py "$root/usr/bin"` with sysfs and util-linux. The host comparisons use a private syslog-format file. Only the volume guest test checks the kernel ring, by requiring the startup line in two consecutive snapshots.

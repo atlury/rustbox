@@ -592,3 +592,32 @@ pub(super) fn named_reader(name:&[u8])->Result<Reader,String>{Operand(pin_input(
 
 mod storage;
 pub use storage::*;
+
+/// Read a snapshot before applying the ordinary stream parser restrictions.
+/// SYSLOG_ACTION_READ_ALL leaves the kernel's ring and cursor unchanged.
+pub fn kernel_log()->Result<Vec<u8>,String>{
+    let capacity=unsafe{libc::syscall(libc::SYS_syslog,10,core::ptr::null_mut::<u8>(),0)};
+    if capacity<0{return Err(failure("kernel log size"))}
+    if capacity>16<<20{return Err("kernel log exceeds 16 MiB".into())}
+    let mut bytes=alloc::vec![0u8;capacity as usize];
+    let n=unsafe{libc::syscall(libc::SYS_syslog,3,bytes.as_mut_ptr(),capacity)};
+    if n<0{return Err(failure("kernel log snapshot"))}
+    sandbox::for_streams(&[],None)?;
+    bytes.truncate(n as usize);
+    Ok(bytes)
+}
+
+impl SearchRoots {
+    pub fn pci_addresses(&self)->Result<Vec<Vec<u8>>,String>{
+        let dir=self.0.first().ok_or("missing sysfs")?;
+        let d=tree_open(dir,b"bus/pci/devices",libc::O_DIRECTORY|libc::O_RDONLY)?;
+        Ok(super::primitives::attributes::dir_entries(d.0)
+            .map_err(|e|alloc::format!("enumerate PCI: Linux errno {e}"))?
+            .into_iter().map(|(name,_)|name).collect())
+    }
+    pub fn pci_attribute(&self,slot:&str,key:&str)->Result<Reader,String>{
+        let dir=self.0.first().ok_or("missing sysfs")?;
+        let name=alloc::format!("bus/pci/devices/{slot}/{key}");
+        rooted_reader(dir,name.as_bytes())?.ok_or_else(||"missing PCI attribute".into())
+    }
+}

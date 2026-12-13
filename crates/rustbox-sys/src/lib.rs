@@ -34,6 +34,7 @@ pub enum Startup {
     Hostname,
     Mount,
     Niceness,
+    KernelLog,
 }
 
 pub fn init() -> Result<(), String> {

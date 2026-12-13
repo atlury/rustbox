@@ -1339,7 +1339,8 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     // Linux capability ABI v3 takes two sets of 32-bit capability masks.
     let header = [0x20080522u32, 0];
     let mut caps = [0u32; 6];
-    let mask = match operation {
+    let mask:u64 = match operation {
+        super::Startup::KernelLog => 1<<34, // CAP_SYSLOG
         super::Startup::Ordinary => 0,
         super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER
         super::Startup::Signal => 1 << 5, // KILL
@@ -1355,8 +1356,10 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         if unsafe { libc::syscall(libc::SYS_capget, header.as_ptr(), current.as_mut_ptr()) } != 0 {
             return Err(failure("capget"));
         }
-        caps[0] = current[0] & mask;
-        caps[1] = caps[0];
+        for (i,bits) in [(0,mask as u32),(3,(mask>>32) as u32)]{
+            caps[i] = current[i] & bits;
+            caps[i+1] = caps[i];
+        }
     }
     if unsafe { libc::syscall(libc::SYS_capset, header.as_ptr(), caps.as_ptr()) } != 0 {
         return Err(failure("capset"));

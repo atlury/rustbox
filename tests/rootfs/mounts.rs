@@ -139,6 +139,9 @@ pub fn swap() -> io::Result<()> {
 
 pub fn volume() -> io::Result<()> {
     use std::{sync::mpsc, thread, time::Duration};
+    for _ in 0..2 {
+        assert!(check("dmesg", &["-t", "-k"])?.contains("Linux version 6.12"));
+    }
     let image = "/volume.ext4";
     let dir = "/mnt/test";
     assert_eq!(fs::metadata(image)?.len(), 16 << 20);
