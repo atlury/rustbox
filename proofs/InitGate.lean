@@ -31,6 +31,22 @@ theorem cached (fixed live : List Sample) :
     live.foldl observe (fixed.foldl observe ready) =
     (fixed ++ live).foldl observe ready := by simp
 
+-- Polling tracks launch eligibility, even when neither sample has every
+-- optional condition. A transition to blocked requires a missing prerequisite.
+def lost (before after : List Sample) : Prop :=
+  before.foldl observe ready ≠ blocked ∧ after.foldl observe ready = blocked
+
+theorem lost_iff (before after : List Sample) :
+    lost before after ↔
+      (∀ c ∈ before, c.blocking = true → c.met = true) ∧
+      (∃ c ∈ after, c.blocking = true ∧ c.met = false) := by
+  unfold lost
+  have drop : after.foldl observe ready = blocked ↔
+      ¬ after.foldl observe ready ≠ blocked := by simp
+  rw [drop]
+  rw [(criteria before ready).1, (criteria after ready).1]
+  simp
+
 def expected : List UInt8 := (List.range 16).flatMap fun mandatory =>
   (List.range 16).map fun seen =>
     if seen == 15 then 3 else if mandatory &&& seen == mandatory then 1 else 0
