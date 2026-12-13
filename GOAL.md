@@ -94,6 +94,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `losetup`, `fsfreeze` and `fstrim` share the filesystem binary. [Four guest runs](tests/rootfs/mounts.rs) attached a regular ext4 image, checked writable and read-only state, observed a pending writer during freeze and completion after thaw, trimmed a nonzero extent, verified data after remount, rejected a read-only write and checked loop offset, size and detach via sysfs. The freeze check samples the writer after 150 ms. It cannot establish scheduling guarantees. Coverage excludes physical drives, simultaneous loop allocation, automatic cleanup on client failure, partition scanning and bulk trim.
 
+### Interactive and developer tools
+
+`less` and `more` use the text executable, existing UTF-8 width engine, terminal bindings and redirected cat path. [Tests](tests/rootfs/pager.py) on each target and profile passed six redirected byte comparisons and ten private pseudo-terminal sessions. Keys include Space, Enter, b, j, k, g, G, slash, n and q. Search is literal ASCII within displayed rows. The interactive history is bounded to 16 MiB and about one million rows. Window dimensions are sampled at startup. No shell escapes, regex search, job suspension or live resize. An earlier run restored a normalized input speed. The corrected pager preserves the raw control flags and the tests compare the complete terminal state after exit.
+
 ### Networking
 
 `ip` uses one connected route netlink socket in the caller’s network namespace. It lists links, addresses and main-table unicast routes, changes link state and supports selected address and route additions and deletions. `ss` reports numeric TCP and UDP endpoints from procfs, with a 16 MiB limit per table. No queues, program attribution or socket filter expressions. [Guest checks](tests/rootfs/network.rs) passed on both architectures and profiles without a network adapter. Tests include loopback state, IPv4 and IPv6 addresses, direct routes, duplicate rejection, numeric socket rows, local DNS and hostname-based HTTP. External interfaces and gateways remain untested.
@@ -142,10 +146,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,526,568 | 9,536,720 |
-| x86_64 | 7,541,488 | 12,224,112 |
+| AArch64 | 6,528,896 | 9,539,048 |
+| x86_64 | 7,549,648 | 12,232,272 |
 
-The compact install has 225 entries in `usr/bin`. The full install has 226. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 227 entries in `usr/bin`. The full install has 228. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

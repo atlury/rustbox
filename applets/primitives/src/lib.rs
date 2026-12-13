@@ -23,6 +23,7 @@ macro_rules! parse_cli_or_ret {
 }
 
 mod cat;
+mod pager;
 mod comm;
 mod common;
 mod cut;
@@ -341,6 +342,7 @@ pub fn text(argv: &[&[u8]]) -> Result<(), String> {
         (b"factor", args) => factor::run(args),
         (b"shuf", args) => shuf::run(args),
         (b"fmt", args) => fmt::run(args),
+        (name @ (b"less" | b"more"), args) => pager::run(name,args),
         (b"cat", args) => cat::run(args),
         (b"uniq", args) => uniq::run(args),
         (b"comm", args) => comm::run(args),

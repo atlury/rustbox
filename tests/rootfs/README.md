@@ -122,3 +122,7 @@ The test compares stdout and the full published file with the original source. I
 ## Local network in a disposable guest
 
 Use the [guest kernel configuration](../module-tools/README.md#clean-kernel-through-boot), `RUSTBOX_TEST_NETWORK=1` when building the test image, and QEMU with `-nic none`. Require RUSTBOX_NETWORK_PASS in the serial log. The network test changes only guest loopback. It compares link flags with sysfs, binds sockets to added IPv4 and IPv6 addresses, rejects duplicates and bad prefixes, checks both route tables against procfs, then removes the entries. It compares numeric ss rows with private listening, datagram and connected sockets. An in-guest DNS server handles two queries from the staged client, which then fetches an HTTP response by name from the loopback server. Loopback is brought down before completion.
+
+## Paging
+
+On Linux run `python3 tests/rootfs/pager.py "$root/usr/bin"`. The fixture owns a pseudo-terminal, sets its dimensions and compares termios before and after each process. Cases include page and row motion, search and repeat, first and last pages, UTF-8 and control rendering, interruption during the prompt and search, and quitting a still-open input pipe. Redirection is checked against the exact source bytes including all 256 byte values.

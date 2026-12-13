@@ -1,6 +1,7 @@
 //! Linux TCGETS/TCSETS share this layout on x86_64 and AArch64. Linux copies
 //! 19 control bytes. Zero the remaining libc control slots used by stty -g.
 use crate::{Fd, errno, sandbox};
+use alloc::string::String;
 #[repr(C)]
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct TermiosState {
@@ -42,13 +43,17 @@ impl Terminal {
         self.0.as_ref().map_or(0, |f| f.0)
     }
     pub fn state(&self) -> Result<TermiosState, i32> {
+        let mut st = self.raw_state()?;
+        if st.c_cflag & (0x100f << 16) == 0 {
+            st.c_cflag |= (st.c_cflag & 0x100f) << 16;
+        }
+        Ok(st)
+    }
+    fn raw_state(&self) -> Result<TermiosState, i32> {
         let mut st = TermiosState::default();
         if unsafe { libc::ioctl(self.fd(), libc::TCGETS, &raw mut st) } < 0 {
             Err(errno())
         } else {
-            if st.c_cflag & (0x100f << 16) == 0 {
-                st.c_cflag |= (st.c_cflag & 0x100f) << 16;
-            }
             Ok(st)
         }
     }
@@ -103,5 +108,73 @@ impl Terminal {
         } else {
             Ok(())
         }
+    }
+}
+
+use core::sync::atomic::{AtomicBool, Ordering};
+static STOP: AtomicBool = AtomicBool::new(false);
+extern "C" fn stop_pager(_: i32) {
+    STOP.store(true, Ordering::Relaxed)
+}
+
+impl Terminal {
+    /// Keep the control terminal independent from piped document input.
+    pub fn pager(inputs: &[crate::stream::Operand]) -> Result<Self, String> {
+        let fd = unsafe {
+            libc::open(
+                c"/dev/tty".as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOCTTY,
+            )
+        };
+        if fd < 0 {
+            return Err(crate::failure("open controlling terminal"));
+        }
+        let tty = Self(Some(Fd(fd)));
+        let mut action: libc::sigaction = unsafe { core::mem::zeroed() };
+        action.sa_sigaction = stop_pager as *const () as usize;
+        for sig in [
+            libc::SIGINT,
+            libc::SIGQUIT,
+            libc::SIGTERM,
+            libc::SIGHUP,
+            libc::SIGTSTP,
+        ] {
+            if unsafe { libc::sigaction(sig, &action, core::ptr::null_mut()) } < 0 {
+                return Err(crate::failure("pager signals"));
+            }
+        }
+        let pins = inputs
+            .iter()
+            .filter_map(crate::stream::Operand::pin)
+            .collect::<alloc::vec::Vec<_>>();
+        sandbox::for_pager(&pins, fd)?;
+        Ok(tty)
+    }
+    pub fn stopped() -> bool {
+        STOP.load(Ordering::Relaxed)
+    }
+    /// Change only the control terminal, for the duration of one read.
+    pub fn key(&self) -> Result<u8, String> {
+        let saved = self.raw_state().map_err(|_| "cannot read terminal state")?;
+        let mut keys = saved.clone();
+        keys.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ECHONL);
+        keys.c_cc[libc::VMIN] = 0;
+        keys.c_cc[libc::VTIME] = 5;
+        let result = self.set(false, &keys).and_then(|_| {
+            let mut key = 0u8;
+            while !Self::stopped() {
+                let n = unsafe { libc::read(self.fd(), (&raw mut key).cast(), 1) };
+                if n == 1 {
+                    return Ok(key);
+                }
+                if n < 0 && errno() != libc::EINTR {
+                    return Err(errno());
+                }
+            }
+            Ok(b'q')
+        });
+        self.set(false, &saved)
+            .map_err(|_| "cannot restore terminal")?;
+        result.map_err(|_| "cannot read pager command".into())
     }
 }

@@ -140,6 +140,9 @@ pub(super) fn for_listing(dirs: &[&Fd], slot: Option<i32>, search:bool) -> Resul
 pub(super) fn for_wipe(dirs:&[&Fd],files:&[i32],remove:bool)->Result<(),String>{
     restrict(&[],None,None,None,Some(dirs),&[],false,Some(ExtraIo::Wipe{files,remove}),false)
 }
+pub(super) fn for_pager(inputs:&[&Fd],tty:i32)->Result<(),String>{
+    restrict(&[],None,None,None,Some(inputs),&[],false,Some(ExtraIo::Terminal(tty,true)),false)
+}
 pub(super) fn for_terminal(fd:i32,changing:bool)->Result<(),String>{for_simple(ExtraIo::Terminal(fd,changing))}
 pub(super) fn for_resize(parents: &[&Fd], write:bool, entropy:bool, reads:&[&Fd]) -> Result<(), String> {
     restrict(

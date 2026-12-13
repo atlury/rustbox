@@ -383,7 +383,11 @@ impl Reader {
         Ok((input.st_dev, input.st_ino) == (output.st_dev, output.st_ino))
     }
     pub fn read(&self, bytes: &mut [u8]) -> Result<usize, String> {
+        self.read_until(bytes, ||false)
+    }
+    pub fn read_until(&self, bytes:&mut [u8], stopped:impl Fn()->bool) -> Result<usize,String> {
         loop {
+            if stopped(){return Ok(0)}
             let n = unsafe {
                 libc::read(
                     self.0.as_ref().map_or(0, |fd| fd.0),
