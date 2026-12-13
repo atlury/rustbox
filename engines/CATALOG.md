@@ -436,3 +436,19 @@ The archive binary uses [rawzip 0.5.3](rawzip/) from the cached crates.io archiv
 * [jaq-core 3.1.2](jaq-core/) (MIT, crate SHA-256 `723ad9253808e95daa2d10ad5b258ac4e65c07003e223e08d1d8734c2942d606`) retains the parser, compiler, core definitions and interpreter. The local manifest removes external dependencies. A typed clone method on the update trait, core LazyCell and OnceCell-backed module storage replace dyn-clone, once_cell and typed-arena. The applet supplies no module reader. The crate archive declares MIT without a standalone license file. The bundled MIT permission text is from hifijson by the same author, Michael Färber.
 * [hifijson 0.5.1](hifijson/) (MIT, crate SHA-256 `5a9dfcf92104a9752d8dbac1879032a51873d7cebcf7e4cb2bdd0513e069440f`) uses alloc only. The local display fix escapes the full C0 range, handles backspace and form feed with the short JSON escapes and emits DEL as a Unicode escape. The upstream threshold used 20 in decimal.
 * Both manifests omit test and unrelated optional dependencies. The [value and command layers](../applets/jq/src/) implement the tested JSON subset. The jaq-json and jaq-std dependency graphs are excluded from this build.
+
+### util-linux coverage by shared engine
+
+The [util-linux inventory](https://en.wikipedia.org/wiki/Util-linux#Content) used for this check has 133 command names in its Content section, including legacy entries. Excluding the separate Removed content section, 28 names resolve in all four Rustbox installations. These are command matches. [GOAL.md](../GOAL.md#agreed-command-roadmap) describes the tested workloads.
+
+| Executable | Shared code | Installed commands |
+| --- | --- | --- |
+| rustbox-fs | [Mount tables](../applets/primitives/src/mounts.rs), [block inventory](../applets/primitives/src/lsblk.rs) and [storage bindings](../crates/rustbox-sys/src/stream/storage.rs) | mount umount mountpoint findmnt lsblk losetup fsfreeze fstrim |
+| rustbox-fs | [Swap area handling](../applets/primitives/src/swap.rs) | mkswap swapon swapoff |
+| rustbox-fs | [Sysfs snapshots](../applets/primitives/src/system.rs) and kernel logs | lscpu lsmem dmesg |
+| rustbox-env | [Signature probes](../applets/primitives/src/blkid.rs) and [partition tables](../applets/primitives/src/partitions.rs) using mbrman | blkid wipefs fdisk sfdisk |
+| rustbox-env | [Process launch and resource settings](../applets/primitives/src/scheduler.rs) | unshare nsenter taskset chrt ionice prlimit |
+| rustbox-env | Signal, locking and argument parsing | kill flock getopt |
+| rustbox-text | [Terminal pager](../applets/primitives/src/pager.rs) | more |
+
+Candidates for reuse when a consumer needs them include read-only partx output from the partition table, lsfd columns from the [descriptor reader](../crates/rustbox-sys/src/stream/descriptors.rs) and lsns from [process snapshots](../applets/primitives/src/processes.rs) plus namespace inode reads. The three commands remain unimplemented. In particular a namespace launcher does not enumerate namespaces, and a partition listing does not update kernel partition state.
