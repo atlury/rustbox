@@ -87,6 +87,19 @@ cmp history/files history.trace
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC PatchParents)
 ```
 
+## Linux 6.12 userspace headers
+
+Run [headers.sh](headers.sh) in a native build environment. It uses two new output directories. The candidate uses Rustbox and a bootstrap directory with Bash, sh, Make, gcc, cc, as, ld, Perl and Python. The reference uses the normal system path. GNU find, sort, xargs, sha256sum and tar handle independent measurement and packaging after the builds.
+
+```sh
+bash tests/toolchain/headers.sh "$stage/usr/bin" "$source/linux-6.12" "$work/headers"
+mkdir "$work/uapi"
+tar xzf "$work/headers/linux-6.12.0-uapi-$(uname -m).tar.gz" -C "$work/uapi"
+(cd "$work/uapi" && sha256sum -c "$work/headers/uapi.sha256")
+```
+
+The compared paths and bytes matched for 971 ARM64 and 1,000 x86_64 headers. A second clean run reproduced both compressed archives byte for byte. Keep the manifests with their respective architecture. These runs exercise the Linux `headers` target and package its exported .h files. The separate `headers_install` rsync step is outside this check.
+
 ## GCC 14.2.0 and binutils with the resulting C compiler
 
 Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.
