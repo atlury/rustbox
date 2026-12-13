@@ -88,3 +88,9 @@ Run `python3 tests/rootfs/scheduler.py "$root/usr/bin" affinity.trace` on Linux 
 ## PCI and log reports
 
 Run `python3 tests/rootfs/reports.py "$root/usr/bin"` with sysfs and util-linux. The host comparisons use a private syslog-format file. Only the volume guest test checks the kernel ring, by requiring the startup line in two consecutive snapshots.
+
+## Child monitoring and open descriptors
+
+Run `python3 tests/rootfs/watch.py "$root/usr/bin" /usr/bin` with procps watch and a shell available. The test compares invocation counts using a private file, verifies merged output and checks that M4 still observes shell status. The ordinary command mode of watch uses /bin/sh. Use -x for direct execution.
+
+Run `python3 tests/rootfs/descriptors.py "$root/usr/bin"` as an ordinary user with an accessible working directory. It inspects only that Python process. The fixture compares names with os.readlink, including a deleted file with a newline, and verifies that data in the pipe remains unread.

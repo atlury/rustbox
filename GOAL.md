@@ -98,6 +98,10 @@ Both profiles on both targets passed six procps-ng comparisons and four rejectio
 
 The [hardware and log checks](tests/rootfs/reports.py) passed eight dmesg file comparisons with util-linux, a control character escape test, three numeric PCI comparisons and two rejection cases in both profiles. The independent sysfs reader checked ten ARM64 devices and eleven x86_64 devices. The volume boot test reads the Linux version twice from the live kernel log. This covers fixed snapshots up to 16 MiB, severity and facility filters, numeric PCI slots and vendor/device selection. Live follow, log mutation, PCI names and hotplug remain outside this result.
 
+`watch` shares M4 subprocess capture, sleep parsing and command execution. Each installation passed [three run-count comparisons](tests/rootfs/watch.py), five capture and failure checks and the M4 esyscmd check. Output is limited to 1 MiB per invocation. Color, interactive keys and differential highlighting are outside this profile.
+
+`lsof` lists numeric descriptors of explicit PIDs. Seven [same-user selections](tests/rootfs/descriptors.py) passed per installation, including NUL-delimited link text, a deleted file and an unread pipe. It reads link names before sealing the output phase, never opening the referenced files. Kernel permissions still apply. On x86_64 the root-owned fixture returned EACCES after ordinary startup dropped capabilities. This case is unqualified. Memory mappings, socket decoding and general system-wide enumeration remain open.
+
 ### Build-tool qualification
 
 [GNU GCC 14.2.0](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) built and staged the C compiler and target libgcc on both targets. Build-tree and installed probes matched the selected static runtime with the new archive, checked its use in the linker map and ran a C program with 128-bit division. The x86_64 build needed a separate rerun of the product check after correcting the target triple. Both newly built C compilers then built binutils 2.42. Each run verified the compiler path, tool versions, native object and archive, linked symbol and linker expression. On ARM64, rust-init ran the entire sequence and powered the guest down. The restricted PATH explicitly included GNU Awk, Bash, Make and a bootstrap toolchain. Configure probes for ar plugins and some objdump options remain unsupported. Rustbox Awk cannot yet perform the full GCC configure workload. This run omitted multilib, LTO, translations, other languages, multi-stage GCC bootstrap and upstream tests.
@@ -114,10 +118,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,376,280 | 9,386,432 |
-| x86_64 | 7,363,792 | 12,046,416 |
+| AArch64 | 6,387,800 | 9,397,952 |
+| x86_64 | 7,377,840 | 12,060,496 |
 
-The compact install has 213 entries in `usr/bin`. The full install has 214. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 215 entries in `usr/bin`. The full install has 216. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -219,7 +223,9 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
-3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
+3. Complete the outstanding storage and process workloads, including wipefs, partition editing, nsenter and unshare. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
+4. Qualify network configuration and source fetching, including DNS, HTTP and HTTPS, with local test services and verified source archives. Record external dependencies and keep optional providers out of core footprint totals.
+5. Qualify the interactive tools, accounts, editors, ZIP, JSON and SSH workloads from the catalog. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
 

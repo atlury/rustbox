@@ -524,3 +524,88 @@ fn hierarchy(args: &[&[u8]]) -> Result<(), String> {
     }
     write_fd(1, b"\n")
 }
+
+/// Pin the selected proc directories once. Read link text without following
+/// descriptors into a process's files, devices or pipes.
+pub fn descriptors(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[
+            (b'p', b""),
+            (b'd', b""),
+            (b'F', b""),
+            (b'a', b""),
+            (b'n', b""),
+            (b'P', b""),
+        ],
+        false,
+        b"pdF",
+    )?;
+    if p.info(b"lsof -p PIDS [-a -d FDS] [-F pfn] [-nP] (numeric descriptors)\n")? {
+        return Ok(());
+    }
+    let mut pids = Vec::new();
+    let mut fds = Vec::new();
+    let mut fields = None;
+    for (k, v) in p.values {
+        match k {
+            b'p' => pids.extend(ids(v)?),
+            b'd' => fds.extend(ids(v)?),
+            _ if !v.is_empty() && v.iter().all(|c| b"pfn0".contains(c)) => fields = Some(v),
+            _ => return Err("expected fields p, f, n or 0".into()),
+        }
+    }
+    if pids.is_empty()
+        || pids.contains(&0)
+        || !p.operands.is_empty()
+        || !fds.is_empty() && !p.flags.contains(&b'a')
+    {
+        return Err("expected -p PIDS and optional -a -d FDS".into());
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    fds.sort_unstable();
+    let has = |key| fields.is_some_and(|v| v.contains(&key) || v == b"0");
+    let sep = if has(b'0') { 0 } else { b'\n' };
+    let mut previous = 0;
+    for (pid, fd, target) in stream::descriptor_names(&pids, &fds)? {
+        let first = pid != previous;
+        let mut line = Vec::new();
+        if fields.is_some() {
+            if first {
+                line.extend(format!("p{pid}").as_bytes());
+                line.push(sep);
+                if sep == 0 {
+                    line.push(b'\n')
+                }
+            }
+            if has(b'f') || has(b'n') {
+                if has(b'f') {
+                    line.extend(format!("f{fd}").as_bytes());
+                    line.push(sep);
+                }
+                if has(b'n') {
+                    line.push(b'n');
+                    line.extend(if sep == 0 { target } else { clean(&target) });
+                    line.push(sep);
+                }
+                if sep == 0 {
+                    line.push(b'\n')
+                }
+            }
+        } else {
+            if previous == 0 {
+                line.extend(b"PID FD NAME\n")
+            }
+            line.extend(format!("{pid} {fd} ").as_bytes());
+            line.extend(clean(&target));
+            line.push(b'\n');
+        }
+        write_fd(1, &line)?;
+        previous = pid;
+    }
+    if previous == 0 {
+        stream::exit(1)
+    }
+    Ok(())
+}

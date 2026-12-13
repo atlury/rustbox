@@ -621,3 +621,6 @@ impl SearchRoots {
         rooted_reader(dir,name.as_bytes())?.ok_or_else(||"missing PCI attribute".into())
     }
 }
+
+mod descriptors;
+pub use descriptors::descriptor_names;

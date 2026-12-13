@@ -295,3 +295,93 @@ pub fn ldd(args: &[&[u8]]) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub fn watch(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[
+            (b'n', b"interval"),
+            (b'x', b"exec"),
+            (b't', b"no-title"),
+            (b'g', b"chgexit"),
+            (b'q', b"equexit"),
+            (b'e', b"errexit"),
+        ],
+        true,
+        b"nq",
+    )?;
+    if p.info(b"watch [-xtge] [-n SECONDS] [-q CYCLES] COMMAND...\n")? {
+        return Ok(());
+    }
+    let has = |key| p.flags.contains(&key);
+    let value = |key| p.values.iter().rev().find(|v| v.0 == key).map(|v| v.1);
+    if p.operands.is_empty() || has(b'g') && has(b'q') {
+        return Err("expected command and one exit condition".into());
+    }
+    let (s, ns) = rustbox_core::sleep::parse_sleep_duration(value(b'n').unwrap_or(b"2"))
+        .ok_or("invalid interval")?;
+    let delay = Duration::new(s, ns).clamp(Duration::from_millis(100), Duration::from_secs(86400));
+    let cycles = match value(b'q') {
+        Some(v) => core::str::from_utf8(v)
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|n| *n > 0)
+            .ok_or("invalid cycle count")?,
+        None => 0,
+    };
+    let sys = Sys::confine(Access::Env)?;
+    let title = p.operands.join(&b' ');
+    let shell = [b"/bin/sh".as_slice(), b"-c", &title];
+    let command = if has(b'x') { &p.operands[..] } else { &shell };
+    let mut last = None;
+    let mut same = 0u32;
+    loop {
+        let (status, mut frame) = sys
+            .watch_frame(command)
+            .map_err(|e| format!("watch command: Linux errno {e}"))?;
+        if sys.is_tty(1) {
+            write_fd(1, b"\x1b[H\x1b[2J")?;
+        }
+        let clean = |bytes: &mut [u8]| {
+            for b in bytes {
+                if b.is_ascii_control() && !matches!(*b, b'\n' | b'\t') {
+                    *b = b'?'
+                }
+            }
+        };
+        if !has(b't') {
+            let mut header =
+                format!("Every {}.{:03}s: ", delay.as_secs(), delay.subsec_millis()).into_bytes();
+            header.extend(&title);
+            clean(&mut header);
+            header.extend(b"\n\n");
+            write_fd(1, &header)?;
+        }
+        clean(&mut frame);
+        write_fd(1, &frame)?;
+        if status != 0 && has(b'e') {
+            stream::exit(if status > 255 {
+                128 + (status >> 8)
+            } else {
+                status
+            })
+        }
+        if let Some(prev) = &last {
+            if &frame == prev {
+                same = same.saturating_add(1)
+            } else if has(b'g') {
+                return Ok(());
+            } else {
+                same = 0
+            }
+            if cycles > 0 && same >= cycles {
+                return Ok(());
+            }
+        }
+        if cycles > 0 || has(b'g') {
+            last = Some(frame)
+        }
+        sys.nanosleep(delay.as_secs(), delay.subsec_nanos())
+            .map_err(|_| "cannot sleep")?;
+    }
+}
