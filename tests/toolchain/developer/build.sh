@@ -53,6 +53,14 @@ make -j3 CC=gcc CFLAGS="-O2 -pthread"
 test "$(./gcc-probe)" = 14.2.0
 test "$(./glibc-probe)" = 2.39
 test "$(./static)" = 2.39
+cat >condition.c <<'SRC'
+#include <pthread.h>
+static pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
+int main(void) { return pthread_cond_destroy(&cond); }
+SRC
+gcc -Werror -pthread condition.c -o condition
+./condition
+echo PTHREAD_INIT_PASS
 ldd ./glibc-probe
 if ldd ./static >static.log 2>&1;then exit 1;fi
 grep -F 'not a native dynamic executable' static.log

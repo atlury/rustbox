@@ -19,6 +19,11 @@ tools=$release/gcc-14.2.0-binutils-2.42-$arch.tar.gz
 tar xf "$tools" -C gcc-tools target gcc-probe.c glibc-probe.c
 # Extract directly so GCC's aliases and the target binutils share their inodes.
 tar xf "$tools" -C root --strip-components 1 gcc/usr/local binutils/usr/local
+# The original C compiler ran fixincludes on the bootstrap host's libc.
+# On ARM64 its condition initializer conflicts with the glibc 2.39 headers.
+if [[ ! -x root/usr/local/bin/g++ ]]; then
+    rm -f "root/usr/local/lib/gcc/$(cat gcc-tools/target)/14.2.0/include-fixed/pthread.h"
+fi
 # UAPI includes distinct xt_MARK.h and xt_mark.h. Never unpack these on a
 # case-insensitive staging volume. Consume the same members for tar and newc.
 cp "$release/linux-6.12.0-uapi-$arch.tar.gz" uapi.tar.gz

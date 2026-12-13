@@ -22,6 +22,9 @@ tools = members(release / f"gcc-14.2.0-binutils-2.42-{arch}.tar.gz")
 for name, entry in tools.items():
     if name.startswith(("gcc/usr/local/", "binutils/usr/local/")):
         want[name.split("/", 1)[1]] = entry
+triple = tools["target"][1].decode().strip()
+if "usr/local/bin/g++" not in want:
+    want.pop(f"usr/local/lib/gcc/{triple}/14.2.0/include-fixed/pthread.h", None)
 want.update(members(release / f"linux-6.12.0-uapi-{arch}.tar.gz"))
 for name, entry in members(release / f"glibc-2.39-{arch}-sysroot.tar.gz").items():
     if name.startswith(("usr/include/", "usr/lib64/", "lib64/", "lib/ld-linux-")) or name in ("usr/bin/ld.so", "sbin/ldconfig"):
@@ -34,7 +37,6 @@ def external(src, dst):
 
 
 if native:
-    triple = tools["target"][1].decode().strip()
     for tool in "as ld ld.bfd ar nm objdump objcopy strip readelf".split():
         for prefix in ("usr/local/bin", f"usr/local/{triple}/bin"):
             dest = f"{prefix}/{tool}"
