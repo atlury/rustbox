@@ -1,5 +1,37 @@
 # Rustbox engines
 
+## Verify the local source tree
+
+Cargo uses local path dependencies for the Rustbox release. Engine imports live here, Linux libc lives in platform/libc and the shared crates and ABI adapters live in crates. The formatter also includes two tracked uutils modules directly. The counts below include Rustbox's own packages. Bash, Make, the Rust toolchain and the separately staged zpk provider are outside this Cargo graph.
+
+To check a committed revision, start with Rust 1.99.0 and both Linux musl targets available. Run this from the repository root. The export contains only tracked build inputs and the strict compiler wrapper. It excludes backup, any previous build products and the local Cargo cache.
+
+```sh
+set -eu
+work=$(mktemp -d)
+git archive HEAD .cargo/config.toml Cargo.lock Cargo.toml Makefile applets crates engines platform \
+    tests/archive-codecs/strict.py | tar xf - -C "$work"
+(
+    cd "$work"
+    export RUSTUP_TOOLCHAIN=1.99.0 CARGO_HOME="$work/empty" CARGO_TARGET_DIR="$work/target"
+    export RUSTC_WRAPPER="$work/tests/archive-codecs/strict.py"
+    export RUSTBOX_LLVM_LIB="$(rustc --print sysroot)/lib"
+    mkdir "$CARGO_HOME"
+    for arch in aarch64 x86_64; do
+        for profile in full compact; do
+            with_objdump=1
+            if [ "$profile" = compact ]; then with_objdump=0; fi
+            make release install TARGET="$arch-unknown-linux-musl" WITH_OBJDUMP="$with_objdump" \
+                DESTDIR="$work/$arch/$profile"
+            test ! -e "$CARGO_HOME/registry"
+            test ! -e "$CARGO_HOME/git"
+        done
+    done
+)
+```
+
+The full graph contains 56 packages, including 32 engine packages. Compact contains 51, including 28 engine packages. Omitting objdump drops its applet and the four binbun packages. The two architectures select the same packages in each profile.
+
 | Consumer | Engine and provenance | Rustbox changes |
 | --- | --- | --- |
 | Flex | [redfa 0.0.3](https://crates.io/crates/redfa/0.0.3) | Uses `core` and `alloc`. The minimizer tracks visited states with a `BTreeSet`, removing the `bit-set` dependency. |
