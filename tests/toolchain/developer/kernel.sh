@@ -5,7 +5,16 @@ case ${1:-} in
     --archive) test -s kernel/Makefile ;;
     "") [[ $(</sys/block/vda/serial) == RBKERNEL && $(</sys/block/vda/size) == 131072 ]]
         echo KERNEL_EXTRACT
-        tar xzf kernel.tar.gz ;;
+        if [[ -d parts ]]; then
+            for part in parts/*.tar.gz; do
+                echo "KERNEL_PART $part"
+                tar xzf "$part"
+            done
+            for manifest in parts/check.*; do sha256sum --quiet -c "$manifest"; done
+            echo "KERNEL_SOURCES_PASS $(cat parts/check.* | wc -l)"
+        else
+            tar xzf kernel.tar.gz
+        fi ;;
     *) exit 2 ;;
 esac
 export JOBS=${JOBS:-6}

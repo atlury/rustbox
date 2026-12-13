@@ -49,6 +49,10 @@ lean --run proofs/ModuleLifetime.lean "$work/rebuilt"/*/serial.log
 
 The replay reads the original full and compact guest fixtures, replaces their module trees with the new build, compares each newc entry against the expected content and mode, and uses the new kernel for four isolated disk and swap boots. Use the serial logs and GOAL.md for the scope that actually passed.
 
+For x86_64 use the libelf-enabled developer stage below. The driver sets SMP with NR_CPUS=8, allows six hours for the one-shot service and splits the trusted source archive into smaller gzip tar inputs on the host. The guest runs Rustbox tar and sha256sum on each group before Make. The collector expects the tested Linux 6.12 tree with 86,618 regular files. This only checks regular file contents against the supplied archive. Verify the input separately.
+
+For a larger configuration set `EXTENDED_MODULES=1` for both boot.sh and reboot.sh. Pass `--extended` after the output directory to collect.py. [The additional config](../../module-tools/extended.config) selects filesystem, network and block drivers. The collector checks the 26 module paths and the requested configuration. In both configurations it checks the exact modules.order membership and verifies transitive dependencies and loading order against the modules' own direct depends fields. Extended replay replaces the guest test executable as well as the modules and requires the Linux musl Rust target and Lean. It checks a three-level chain through modprobe, lsmod, /proc/modules and sysfs under the new kernel. Keep the separate namespace and FAT trace checks above.
+
 ## Separate x86_64 build in an isolated Linux environment
 
 This path measures the staged tools in a Linux container. Track it separately from a guest build. Use a fresh workspace, read-only /usr containing only the staged compiler, libraries and applets, no network and an empty writable /opt. For a merged /usr tree, stage the contents of lib64 in usr/lib64, sbin in usr/sbin and use the relative libgcc_s.so.1 target ../local/lib64/libgcc_s.so.1 there. The builder uses the container's /etc and kernel. The guest checks above run with their own PID 1.

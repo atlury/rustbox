@@ -123,6 +123,43 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
                     "RUSTBOX_DEPENDENCY_PASS fat msdos vfat"
                 )?;
             }
+            if Path::new("/lib/modules/6.12.0/kernel/net/bridge/bridge.ko").is_file() {
+                let names = ["llc", "stp", "bridge"];
+                let plan = run("modprobe", &["--show-depends", "bridge"])?;
+                let order: Vec<_> = plan.lines().map(|l| {
+                    Path::new(l.strip_prefix("insmod ").unwrap()).file_stem().unwrap()
+                }).collect();
+                assert_eq!(order, names);
+                let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+                for (cmd, name) in [
+                    ("modprobe", "bridge"),
+                    ("rmmod", "llc"),
+                    ("rmmod", "stp"),
+                    ("modprobe", "bridge"),
+                    ("rmmod", "bridge"),
+                    ("rmmod", "llc"),
+                    ("modprobe", "stp"),
+                    ("rmmod", "stp"),
+                    ("rmmod", "llc"),
+                    ("rmmod", "llc"),
+                ] {
+                    let ok = query(cmd, &[name])?.status.success();
+                    let listed = run("lsmod", &[])?;
+                    let raw = fs::read_to_string("/proc/modules")?;
+                    let bits = names.map(|m| {
+                        let present = |s: &str| s.lines().any(|l| l.split_whitespace().next() == Some(m));
+                        assert_eq!(present(&listed), present(&raw));
+                        assert_eq!(present(&raw), Path::new("/sys/module").join(m).exists());
+                        u8::from(present(&raw))
+                    });
+                    for i in 1..3 {
+                        let holders = Path::new("/sys/module").join(names[i - 1]).join("holders");
+                        assert_eq!(holders.join(names[i]).exists(), bits[i] == 1);
+                    }
+                    let [a, b, c] = bits;
+                    writeln!(console, "RBCHAIN {cmd} {name} {} {a}{b}{c}", u8::from(ok))?;
+                }
+            }
             run("modprobe", &[key])?;
             assert!(present()?);
             run("rmmod", &[key])?;

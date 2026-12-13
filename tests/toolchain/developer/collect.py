@@ -7,7 +7,35 @@ import sys
 import tarfile
 
 
-def products(arch, run, output, *, from_archive=False):
+def dependencies(files, base):
+    # ELF modinfo contains the direct edges. modules.dep must contain each
+    # transitive provider once in reverse loading order.
+    modules = {p[len(base)+1:]: b for p, b in files.items() if p.endswith(".ko")}
+    order = files[base + "/modules.order"].decode().splitlines()
+    assert len(order) == len(modules) and set(order) == modules.keys()
+    by_name = {Path(p).stem.replace("-", "_"): p for p in modules}
+    direct = {}
+    for path, data in modules.items():
+        names, = re.findall(rb"\0depends=([^\0]*)\0", data)
+        direct[path] = {by_name[n] for n in names.decode().split(",") if n}
+    rows = files[base + "/modules.dep"].decode().splitlines()
+    assert len(rows) == len(order)
+    seen = set()
+    for row in rows:
+        path, deps = row.split(":")
+        needed = {path}
+        chain = [path, *deps.split()]
+        assert len(set(chain)) == len(chain), row
+        for item in chain:
+            assert item in needed, row
+            needed.remove(item)
+            needed.update(direct[item])
+        assert not needed and path not in seen, row
+        seen.add(path)
+    assert seen == modules.keys()
+
+
+def products(arch, run, output, *, from_archive=False, extended=False):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
     if from_archive:
@@ -16,11 +44,24 @@ def products(arch, run, output, *, from_archive=False):
         assert f"DEVELOPER_PASS {arch}-" in log and "DEVELOPER_FAIL" not in log
         assert "Unmount helper completed" in log and "reboot: Power down" in log
         kernel = "KERNEL_BUILD" in log
+    assert kernel or not extended
     if kernel:
+        if arch == "x86_64" and not from_archive:
+            assert "OBJTOOL_LIBELF_PASS" in log
+            assert re.findall(r"^KERNEL_SOURCES_PASS (\d+)$", log, re.M) == ["86618"]
         device, length, name = "kernel", 64, "kernel-out.tar.gz"
         assert "KBUILD_PRODUCTS_PASS" in log and "KBUILD_PASS " in log
         base = "lib/modules/6.12.0"
         modules = ("drivers/block/brd", "drivers/net/dummy", "fs/fat/fat", "fs/fat/vfat", "fs/fat/msdos")
+        if extended:
+            modules += (
+                "drivers/block/nbd", "drivers/net/macvlan", "drivers/net/macvtap",
+                "drivers/net/tun", "drivers/net/tap", "drivers/net/veth",
+                "drivers/net/virtio_net", "drivers/net/net_failover", "net/core/failover",
+                "net/802/p8022", "net/802/psnap", "net/802/stp", "net/8021q/8021q",
+                "net/llc/llc", "net/bridge/bridge", "lib/dim/dimlib", "fs/exfat/exfat",
+                "fs/nls/nls_cp850", "fs/nls/nls_ascii", "fs/nls/nls_iso8859-15", "fs/nls/nls_utf8",
+            )
         indexes = ("alias", "builtin", "builtin.modinfo", "dep", "order", "softdep", "symbols")
         names = {"kernel", "config"} | {f"{base}/kernel/{m}.ko" for m in modules}
         names.update(f"{base}/modules.{index}" for index in indexes)
@@ -54,6 +95,12 @@ def products(arch, run, output, *, from_archive=False):
             files[path] = blob
     assert files.keys() == names, files.keys() ^ names
     if kernel:
+        dependencies(files, base)
+        if extended:
+            config = Path(__file__).resolve().parents[2] / "module-tools/extended.config"
+            for line in config.read_text().splitlines():
+                if line.startswith("CONFIG_"):
+                    assert line.encode() in files["config"].splitlines(), line
         image = "arm64/boot/Image" if arch == "aarch64" else "x86/boot/bzImage"
         checks = {"kernel": "obj/arch/" + image, "config": "obj/.config"}
         checks.update({p: "root/" + p for p in names if p.endswith((".ko", "modules.dep"))})
@@ -71,5 +118,6 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("enable Python assertions")
     arch, run, output, *args = sys.argv[1:]
-    assert args in ([], ["--archive"])
-    products(arch, Path(run), Path(output), from_archive=bool(args))
+    assert args in ([], ["--archive"], ["--extended"])
+    products(arch, Path(run), Path(output), from_archive="--archive" in args,
+             extended="--extended" in args)

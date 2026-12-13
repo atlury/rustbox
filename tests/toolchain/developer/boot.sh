@@ -22,18 +22,29 @@ mkdir -p "$root/etc" "$root/work"
 dev=$(cd "$dev" && pwd)
 cp "$dev/gcc-tools"/{target,gcc-probe.c,glibc-probe.c,uapi.sha256} "$root/work/"
 cp "$dir/build.sh" "$root/"
-sed 's/20m/120m/' "$dir/../guest/init.toml" >"$root/etc/init.toml"
+timeout=120m
 if [[ -n ${5:-} && ${5##*/} == kernel.tar.gz ]]; then
     product=kernel
     ram=8192
     size=64
-    cp "$dir/kernel.sh" "$dir"/../../module-tools/{guest.sh,guest-products.sh,guest.config} "$5" "$root/work/"
+    cp "$dir/kernel.sh" "$dir"/../../module-tools/{guest.sh,guest-products.sh,guest.config} "$root/work/"
+    if [[ ${EXTENDED_MODULES:-0} == 1 ]]; then
+        cat "$dir/../../module-tools/extended.config" >>"$root/work/guest.config"
+    fi
+    if [[ $arch == x86_64 ]]; then
+        timeout=360m
+        python3 -B "$dir/source-parts.py" "$5" "$root/work/parts"
+        printf '%s\n' CONFIG_SMP=y CONFIG_NR_CPUS=8 >>"$root/work/guest.config"
+    else
+        cp "$5" "$root/work/"
+    fi
 elif [[ -n ${5:-} ]]; then
     product=math
     size=16
     cp "$dir/math.sh" "$root/work/"
     cp "$5"/{mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz,gmp-6.3.0.tar.xz} "$root/work/"
 fi
+sed "s/20m/$timeout/" "$dir/../guest/init.toml" >"$root/etc/init.toml"
 if [[ -n $product ]]; then
     serial=RBMATH
     if [[ $product == kernel ]];then serial=RBKERNEL;fi
@@ -59,7 +70,12 @@ if [[ $cpu == host ]];then accel=hvf;fi
     if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
     case $product in
         math) grep -F 'MATH_PASS ' "$log";;
-        kernel) grep -F 'KERNEL_PASS ' "$log";;
+        kernel)
+            if [[ $arch == x86_64 ]]; then
+                grep -F 'OBJTOOL_LIBELF_PASS' "$log"
+                grep -F 'KERNEL_SOURCES_PASS ' "$log"
+            fi
+            grep -F 'KERNEL_PASS ' "$log";;
     esac
     exit 0
 }
