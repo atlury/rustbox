@@ -43,16 +43,16 @@ An earlier ARM64 guest completed four cold boots with zero ext4 timestamps. Offl
 
 The three engines share byte-oriented streaming I/O. [Compression](engines/compression/src/lib.rs) uses compcol 0.8.3, the alloc-only zrip codecs, and Linux legacy LZ4 framing. [Tar](engines/tar/src/lib.rs) uses ferrotape 0.1.1 for decoding and ustar/PAX headers with a GNU writer for long names and links. [CPIO](engines/cpio/src/lib.rs) reads newc and crc, writes newc and preserves Unix filename bytes. The [command layer](applets/archive/src) reuses the Linux Files interface, including pinned extraction directories, deferred symlinks and same-directory publication for regular files.
 
-Both profiles install one executable, `rustbox-archive`. All 27 command names link directly to it. The `rustbox-compress` dispatcher accepts every command below. The `rustbox-kmod` and `kmod` links select module commands only.
+Both profiles install one executable, `rustbox-archive`. All 30 commands below and three dispatch links resolve directly to it. The `rustbox-compress` dispatcher accepts every command below. The `rustbox-kmod` and `kmod` links select module commands only.
 
 | Family | Installed commands |
 | --- | --- |
-| Archives | tar, cpio |
+| Archives | tar, cpio, zip, unzip, zipinfo |
 | Initramfs | mkinitramfs, lsinitramfs, unmkinitramfs |
 | Kernel modules | depmod, modinfo, lsmod, insmod, modprobe, rmmod |
 | Compression | gzip, gunzip, zcat, bzip2, bunzip2, bzcat, xz, unxz, xzcat, lz4, lz4c, unlz4, lz4cat, zstd, unzstd, zstdcat |
 
-To build just this executable use `cargo build --release -p rustbox-generator-abi --no-default-features --features archive --target <triple>`. The `compress` feature also enables `archive`. The combined executable measures 936,088 bytes on AArch64 and 1,108,544 bytes on x86_64.
+To build just this executable use `cargo build --release -p rustbox-generator-abi --no-default-features --features archive --target <triple>`. The `compress` feature also enables `archive`. The combined executable measures 975,576 bytes on AArch64 and 1,152,160 bytes on x86_64.
 
 - `mkinitramfs [-c none|gzip|xz|lz4|zstd] [--console] [-o IMAGE] ROOT` archives an explicit staged root. Gzip is the default. The console option requires a dev directory without a console entry. `lsinitramfs [-l] IMAGE` and `unmkinitramfs IMAGE EXISTING_DIR` accept an uncompressed early archive followed by a compressed archive. Extraction refuses device nodes, including the synthesized console.
 
@@ -158,6 +158,10 @@ The [hardware and log checks](tests/rootfs/reports.py) passed eight dmesg file c
 
 The [combined toolchain check](tests/toolchain/README.md#combined-consumer) compiled and archived a joint consumer and linked it both dynamically and statically with the installed glibc sysroot and GCC runtime. Both forms passed on ARM64 with the fresh compiler and binutils. Both passed on x86_64 with the earlier compiler and binutils. The check uses explicit tool, header and library paths. The compiler still runs on bootstrap userspace.
 
+[Installed binutils and relocated toolchain checks](tests/toolchain/README.md#installed-and-relocated-tools) passed on ARM64. A first installation attempted to regenerate manuals and ignored missing Perl tools. The corrected installation omits documentation and rejects ignored errors. The packaged C compiler, binutils, Linux headers and glibc sysroot built the 15-source zlib library included in binutils 2.42, ran its example and passed both directions of minigzip and Rustbox gzip interchange.
+
+[The packaged compiler also built static GMP 6.3.0](tests/toolchain/README.md#static-gmp-build-with-the-packaged-c-compiler) in an isolated 8 GiB ARM64 guest with the in-tree init. Its upstream suite passed 177 tests and skipped t-addaddmul. Test records matched the Automake counts. This run used the declared Awk loader query helper for configure and a read root at each test directory for the computed log inputs. Rustbox M4 generated the assembly. The host environment supplied Bash, Make and the libraries needed to run the compiler. The earlier GMP tests using external GCC are recorded separately below.
+
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
 
 [Awk generator replay](tests/toolchain/awk_generators.py) subsequently ran eight glibc 2.39 scripts on both architectures and profiles. The system rules and version list matched GNU Awk 5.3.0 exactly. Tunable enum and initializer pairs, whole POSIX macro blocks and module mappings agreed modulo iteration order. Replaying the same x86_64 build inputs on both targets reproduced `Versions.def`, `Versions.all` and `abi-versions.h` byte for byte, and all `Versions.mk` assignments. [Two additional generator checks](tests/toolchain/awk_outputs.py) match the dependency sort, all 22 files and the version assignments against GNU Awk. Both installations on each target also preserved unchanged output timestamps and rejected a concurrent edit. [Native build input replay](tests/toolchain/glibc-replay.py) matched the actual dependency rules, version definitions, assignments and 22 files on each architecture.
@@ -175,7 +179,7 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 | AArch64 | 7,149,840 | 10,159,992 |
 | x86_64 | 8,277,840 | 12,960,496 |
 
-The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 851,336 bytes on ARM64 and 979,152 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

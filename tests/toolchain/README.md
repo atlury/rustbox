@@ -142,11 +142,36 @@ The [combined check](combined.sh) compiles the probes with the installed gcc, ex
 
 The fresh ARM64 guest passed these checks. On x86_64 the earlier compiler and binutils also passed against the new glibc sysroot. These results do not qualify a multistage compiler bootstrap.
 
+### Installed and relocated tools
+
+Use the same GCC installation and binutils build as above. The [installation driver](binutils-installed.sh) stages install-binutils, install-gas and install-ld in a second private DESTDIR. An earlier ARM64 attempt let Automake try to regenerate manual pages. Missing Perl and pod2man caused errors that Make ignored. The driver rejects ignored errors and missing commands. It clears both man_MANS and MANS and omits Info pages. Eight programs must report version 2.42, and assembling, archiving and linking the symbol-offset fixture again must reproduce the original binary.
+
+```sh
+bash tests/toolchain/binutils-installed.sh "$stage/usr/bin" "$work/tools" "$work/bin-install"
+bash tests/toolchain/combined.sh "$stage/usr/bin" "$work/staged" "$work/bin-install" \
+    "$work/rb/sysroot" "$work/compiler/probe.c" "$work/rb/probe.c" "$work/installed" --installed
+bash tests/toolchain/bundle.sh "$work/staged" "$work/bin-install" "$work/compiler/probe.c" \
+    "$work/rb/probe.c" "$work/bundle"
+mkdir "$work/relocated"
+tar xzf "$work/bundle/tools.tar.gz" -C "$work/relocated"
+(cd "$work/relocated" && sha256sum -c --quiet SHA256SUMS && \
+    bash combined.sh "$stage/usr/bin" gcc binutils "$work/rb/sysroot" \
+    gcc-probe.c glibc-probe.c joined --installed)
+bash tests/toolchain/zlib.sh "$stage/usr/bin" "$work/relocated" "$work/rb/sysroot" \
+    "$source/binutils-2.42" "$work/zlib" "$work/uapi"
+```
+
+Use absolute paths for stage, work and source. The [bundle script](bundle.sh) is a host packaging operation. The local archive carries both installation trees, a file manifest, the compiler triple and the combined check. The Linux headers, glibc sysroot and Rustbox are separate inputs. The tools themselves require a compatible bootstrap host, its dynamic loader and libraries including GMP, MPFR and MPC. Do not count them toward the base Rustbox size. The separate C programs use the newly built target runtime.
+
+The [zlib check](zlib.sh) uses external Make and Bash with the 15 library sources and two test programs in binutils 2.42. It uses explicit include directories and startup files, checks the selected assembler and linker, inspects static link maps, strips both programs and runs test/example.c. Both directions of the gzip interchange must reproduce every byte of libz.a. This is a dedicated make recipe for zlib 1.2.12. It excludes zlib configure and its full testsuite.
+
+Run `python3 tests/rootfs/release.py "$release" --toolchain` for the local distribution archives. Use gcc-14.2.0-binutils-2.42-ARCH.tar.gz and linux-6.12.0-uapi-ARCH.tar.gz alongside the base release and ARCH/uapi.sha256 from the independent reference build. The checker compares all file hashes, both runtime archive headers, executable modes and ELF machine IDs.
+
 ### Disposable ARM64 run
 
 The ARM64 run used Linux 6.12.0, the in-tree rust-init, Debian 13 bootstrap tools, eight vCPUs, 12 GiB RAM and a memory-backed root. It reached the compiler, installation and binutils success markers and powered down. The source tarballs were checked against the GNU project release SHA-512 files. The GCC 14.2.0 tar.xz digest begins with `932bdef0cda94bac` and the binutils 2.42 tar.xz digest begins with `155f3ba14cd22010`.
 
-To reproduce in an isolated build guest, place the full installation under /full/aarch64, a Debian arm64 build environment under /usr with /bin and /lib links, the staged rustbox-fs as /usr/bin/umount and the development packages under /deps/usr. Include gcc.sh, gcc-awk.sh, gcc-products.sh, gcc-installed.sh and binutils.sh from this directory under /tests/toolchain, [the service](guest/build.sh) at /build.sh, [the configuration](guest/init.toml) at /etc/init.toml and both release tarballs at /. To include the combined consumer add combined.sh under /tests/toolchain, the glibc probe source at /glibc-probe.c and a gzip tar of the staged glibc tree at /sysroot.tar.gz. Require a line starting with COMBINED_PASS when using this option. Preserve executable bits. Package that directory as a Linux initramfs. The service is exclusively for an expendable VM and requests poweroff after the build. Keep the bootstrap environment and test configuration out of distributed Rustbox rootfs archives.
+To reproduce in an isolated build guest, place the full installation under /full/aarch64, a Debian arm64 build environment under /usr with /bin and /lib links, the staged rustbox-fs as /usr/bin/umount and the development packages under /deps/usr. Include gcc.sh, gcc-awk.sh, gcc-products.sh, gcc-installed.sh and binutils.sh from this directory under /tests/toolchain, [the service](guest/build.sh) at /build.sh, [the configuration](guest/init.toml) at /etc/init.toml and both release tarballs at /. To test binutils installation as well, include binutils-installed.sh in that directory. To include the combined consumer add combined.sh under /tests/toolchain, the glibc probe source at /glibc-probe.c and a gzip tar of the staged glibc tree at /sysroot.tar.gz. Require a line starting with COMBINED_PASS when using this option. Preserve executable bits. Package that directory as a Linux initramfs. The service is exclusively for an expendable VM and requests poweroff after the build. Keep the bootstrap environment and test configuration out of distributed Rustbox rootfs archives.
 
 ```sh
 qemu-system-aarch64 -machine virt -accel hvf -cpu host -smp 8 -m 12288 \
@@ -178,3 +203,16 @@ GAWK_SOURCE="$GAWK54_SRC" ./awk-test "$BIN/awk" "$GAWK54_SRC/gawk"
 ```
 
 The generator comparison uses GNU Awk 5.3.0 and the installed GNU sort. For the full interpreter comparison build [GNU Awk 5.4.1](https://ftp.gnu.org/gnu/gawk/gawk-5.4.1.tar.xz) with the same configure flags listed above. The archive digest was `07f6f7342b7febe4313fc2c2542ad93d64fe20ad8717200109f105a826f5fd37`. The ARM64 reference build needed a serial retry under memory pressure. The older reference disagreed on shifts by 64 and 65 bits with both the previous and current Rustbox executables.
+
+### Static GMP build with the packaged C compiler
+
+Use a fresh work directory and the inputs from the relocated zlib test. Use GMP 6.3.0 with source tar.xz SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Keep gcc-awk.sh beside gmp.sh.
+
+```sh
+JOBS=6 bash tests/toolchain/gmp.sh "$stage/usr/bin" "$work/relocated" "$work/rb/sysroot" \
+    "$work/uapi" "$source/gmp-6.3.0" "$work/gmp"
+```
+
+The [driver](gmp.sh) pins the new assembler and linker, selects the packaged startup files with -B, selects only the supplied C headers, and uses static linking. It selects Rustbox M4, reuses the libtool loader query helper and declares the current test directory as an Awk build root for Automake's computed .trs and .log inputs. It compares per-test results against the report totals and requires all 178 results. A separate link map checks the glibc and libgcc archives.
+
+An earlier configure completed with an Awk diagnostic. Another run built the library but failed to report the suite without the test log inputs. A later memory-constrained attempt lost cc1 after 125 reported results. These runs are excluded. An isolated ARM64 guest with 8 GiB RAM and the in-tree PID 1 passed 177 tests with the upstream t-addaddmul skip, unmounted and powered off.

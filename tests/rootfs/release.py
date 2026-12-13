@@ -59,6 +59,14 @@ def check(root, arch, machine):
         base = members(root / f"rustbox-{profile}-{arch}.tar.gz")
         stage = members(root / f"rustbox-{extended}-{arch}.tar.gz")
         release[profile] = base
+        commands = {k: v for k, v in base.items() if k.startswith("usr/bin/")}
+        sizes = {k.removeprefix("usr/bin/"): len(data) for k, (mode, data) in commands.items()
+                 if stat.S_ISREG(mode)}
+        links = sum(stat.S_ISLNK(mode) and target == b"rustbox-archive"
+                    for mode, target in commands.values())
+        assert links == 33
+        print(arch, profile, len(commands), "bin entries,", len(sizes), "executables,",
+              sum(sizes.values()), "bytes, PID 1", sizes["rust-init"], "archive", sizes["rustbox-archive"])
         assert stage.keys() - base.keys() == {
             "usr/bin/zpk", "etc/apk/protected_paths.d/10-rustbox-services.list"
         }
@@ -91,5 +99,39 @@ def check(root, arch, machine):
     print(arch, len(actual), "glibc files and links matched")
 
 
-for arch, machine in [("aarch64", 183), ("x86_64", 62)]:
-    check(Path(sys.argv[1]), arch, machine)
+def check_toolchain(root, arch, machine):
+    headers = members(root / f"linux-6.12.0-uapi-{arch}.tar.gz")
+    oracle = (root / arch / "uapi.sha256").read_text()
+    tools = members(root / f"gcc-14.2.0-binutils-2.42-{arch}.tar.gz")
+    manifest = tools.pop("SHA256SUMS")[1].decode()
+    for tree, sums in [(headers, oracle), (tools, manifest)]:
+        expected = {}
+        for row in sums.splitlines():
+            digest, name = row.split("  ", 1)
+            assert name not in expected
+            expected[name] = digest
+        assert all(stat.S_ISREG(mode) for mode, _ in tree.values())
+        assert {k: hashlib.sha256(v[1]).hexdigest() for k, v in tree.items()} == expected
+    assert headers["usr/include/linux/limits.h"][1]
+    assert all(n.startswith("usr/include/") and n.endswith(".h") for n in headers)
+    target = tools["target"][1].decode().strip()
+    assert target.startswith(arch + "-") and target.endswith("-linux-gnu")
+    for lib in ("libgcc.a", "libgcc_eh.a"):
+        assert tools[f"gcc/usr/local/lib/gcc/{target}/14.2.0/{lib}"][1].startswith(b"!<arch>\n")
+    binaries = ["gcc/usr/local/bin/gcc", f"gcc/usr/local/libexec/gcc/{target}/14.2.0/cc1"]
+    for name in "as ld ar nm objcopy objdump strip readelf ranlib".split():
+        binaries.append("binutils/usr/local/bin/" + name)
+    for path in binaries:
+        mode, data = tools[path]
+        assert mode & 0o111 and data[:6] == b"\x7fELF\x02\x01", path
+        assert int.from_bytes(data[18:20], "little") == machine, path
+    print(arch, len(headers), "Linux headers and", len(tools), "toolchain files matched")
+
+
+if __name__ == "__main__":
+    if sys.argv[2:] not in ([], ["--toolchain"]):
+        raise SystemExit("usage: release.py DIR [--toolchain]")
+    for arch, machine in [("aarch64", 183), ("x86_64", 62)]:
+        check(Path(sys.argv[1]), arch, machine)
+        if sys.argv[2:]:
+            check_toolchain(Path(sys.argv[1]), arch, machine)

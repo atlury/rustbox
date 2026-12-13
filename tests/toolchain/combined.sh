@@ -3,7 +3,14 @@
 set -euo pipefail
 stage=$(realpath "${1:?Rustbox bin}")
 cc=$(realpath "${2:?GCC DESTDIR}")/usr/local/bin/gcc
-tools=$(realpath "${3:?binutils build}")/obj
+tools=$(realpath "${3:?binutils build or installation}")
+if [[ ${8:-} == --installed ]]; then
+    tools=$tools/usr/local/bin
+    assembler=$tools/as linker=$tools/ld ar=$tools/ar readelf=$tools/readelf
+else
+    assembler=$tools/obj/gas/as-new linker=$tools/obj/ld/ld-new
+    ar=$tools/obj/binutils/ar readelf=$tools/obj/binutils/readelf
+fi
 root=$(realpath "${4:?glibc sysroot}")
 gcc_probe=$(realpath "${5:?GCC probe.c}")
 libc_probe=$(realpath "${6:?glibc probe.c}")
@@ -19,8 +26,8 @@ target=$("$cc" -dumpmachine)
 for file in "$runtime" "$eh"; do
     test "$file" -ef "${cc%/bin/gcc}/lib/gcc/$target/14.2.0/${file##*/}"
 done
-ln -s "$tools/gas/as-new" as
-ln -s "$tools/ld/ld-new" ld
+ln -s "$assembler" as
+ln -s "$linker" ld
 driver=("$cc" -B"$PWD/" -nostdinc -isystem "$("$cc" -print-file-name=include)" -isystem "$root/usr/include")
 for tool in as ld; do test "$("${driver[@]}" -print-prog-name="$tool")" -ef "$tool"; done
 cat >main.c <<'SRC'
@@ -33,7 +40,7 @@ SRC
 "${driver[@]}" -O2 -c main.c
 "${driver[@]}" -O2 -Dmain=gcc_probe -c "$gcc_probe" -o compiler.o
 "${driver[@]}" -O2 -Dmain=libc_probe -c "$libc_probe" -o threads.o
-"$tools/binutils/ar" rcs probes.a compiler.o threads.o
+"$ar" rcs probes.a compiler.o threads.o
 common=(-nostdlib -no-pie "$lib/crt1.o" "$lib/crti.o" main.o probes.a)
 "${driver[@]}" "${common[@]}" -Wl,-Map,dynamic.map,--dynamic-linker,"$loader" \
     "$root/lib64/libc.so.6" "$lib/libc_nonshared.a" -Wl,--as-needed "$loader" "$runtime" "$lib/crtn.o" -o dynamic
@@ -41,7 +48,7 @@ common=(-nostdlib -no-pie "$lib/crt1.o" "$lib/crti.o" main.o probes.a)
     "$lib/libc.a" "$runtime" "$eh" -Wl,--end-group "$lib/crtn.o" -o static
 for mode in dynamic static; do
     grep -Fq "$runtime(" "$mode.map"
-    "$tools/binutils/readelf" -l "$mode" >"$mode.elf"
+    "$readelf" -l "$mode" >"$mode.elf"
 done
 grep -F "Requesting program interpreter: $loader" dynamic.elf
 if grep INTERP static.elf; then exit 1; fi

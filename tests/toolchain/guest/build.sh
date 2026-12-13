@@ -34,4 +34,9 @@ if [[ -f /sysroot.tar.gz ]]; then
     mkdir sysroot
     /full/aarch64/usr/bin/tar xzf /sysroot.tar.gz -C sysroot
     bash -x /tests/toolchain/combined.sh /full/aarch64/usr/bin gcc-install bin1 sysroot gcc1/probe.c /glibc-probe.c combined
+    if [[ -f /tests/toolchain/binutils-installed.sh ]]; then
+        JOBS=8 bash /tests/toolchain/binutils-installed.sh /full/aarch64/usr/bin bin1 bin-install
+        bash /tests/toolchain/combined.sh /full/aarch64/usr/bin gcc-install bin-install sysroot gcc1/probe.c /glibc-probe.c installed --installed
+        echo INSTALLED_CONSUMER_PASS
+    fi
 fi
