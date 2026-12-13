@@ -79,7 +79,7 @@ impl RunningService {
         let now = std::time::Instant::now();
         Self {
             config: config.clone(),
-            conditions: Default::default(),
+            conditions: config.condition.as_deref().map(crate::condition::Conditions::new).unwrap_or_default(),
             notify_socket: None,
             listen_fd: None,
             log_in_fd: None,
@@ -208,8 +208,13 @@ impl RunningService {
     }
 
     pub fn retry_in_ms(&self, now: std::time::Instant) -> Option<u64> {
-        (self.state == ServiceState::Starting && self.pid.is_none()
-            && !self.manually_stopped && self.config.socket.is_none()).then(|| {
+        if self.state != ServiceState::Starting || self.pid.is_some() || self.manually_stopped {
+            return None;
+        }
+        if matches!(self.pending_action, PendingAction::Restart) {
+            return self.conditions.current.can_start().then_some(0);
+        }
+        (self.config.socket.is_none() && self.conditions.current.all_met()).then(|| {
             rustbox_init_core::poll_millis(std::time::Duration::from_secs(self.current_delay)
                 .saturating_sub(now.duration_since(self.last_start)))
         })
@@ -533,7 +538,8 @@ impl RunningService {
 
         if matches!(self.pending_action, PendingAction::RecheckConditions) {
             self.pending_action = PendingAction::None;
-            self.state = if !self.manually_stopped && self.conditions.current.all_met() {
+            self.state = if !self.manually_stopped && self.config.socket.is_none()
+                && self.conditions.current.can_start() {
                 ServiceState::Pending
             } else {
                 ServiceState::Stopped
@@ -561,8 +567,7 @@ impl RunningService {
         }
 
         if matches!(self.pending_action, PendingAction::Restart) {
-            self.pending_action = PendingAction::None;
-            self.current_delay = 0;
+            // Keep the manual request distinct from policy retries until launch.
             self.state = ServiceState::Starting;
             return true;
         }

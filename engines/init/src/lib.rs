@@ -12,7 +12,7 @@ use alloc::{
 };
 use core::time::Duration;
 
-/// A missing nonblocking condition permits initial launch but delays retries.
+/// A missing nonblocking condition permits launch and manual restart but delays automatic retries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gate {
     #[default]

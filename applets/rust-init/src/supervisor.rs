@@ -188,9 +188,6 @@ impl Supervisor {
         }
 
         let mut rs = RunningService::new(svc);
-        if let Some(spec) = &svc.condition {
-            rs.conditions = crate::condition::Conditions::new(spec);
-        }
         rs.order_index = order_index;
         rs.state = ServiceState::Pending;
         rs.manually_stopped = false;
@@ -396,9 +393,13 @@ impl Supervisor {
 
     /// Unified launch path for DAG starts, socket activation, and manual `start`/`restart`.
     fn launch_registered_service(&mut self, name: &str) -> Result<(), String> {
-        let Some(cfg) = self.services.get(name).map(|s| &s.config) else {
+        let Some(service) = self.services.get(name) else {
             return Err(format!("unknown service '{name}'"));
         };
+        if !service.conditions.current.can_start() {
+            return Err(format!("conditions unmet for '{name}'"));
+        }
+        let cfg = &service.config;
         if let Some(conflict) = self.find_active_conflict(cfg) {
             if let Some(svc) = self.services.get_mut(name) {
                 svc.state = ServiceState::Failed;
@@ -439,6 +440,10 @@ impl Supervisor {
         let Some(svc) = self.services.get_mut(name) else {
             return Err(format!("unknown service '{name}'"));
         };
+        if matches!(svc.pending_action, PendingAction::Restart) {
+            svc.pending_action = PendingAction::None;
+            svc.current_delay = svc.config.restart_delay;
+        }
         svc.listen_fd = listen_fd;
         svc.log_in_fd = log_in;
         svc.log_out_fd = log_out;
@@ -970,11 +975,12 @@ impl Supervisor {
 
         let Some(svc) = self.services.get_mut(name) else { return };
         let ran_long = svc.last_start.elapsed() >= Duration::from_secs(1);
+        let recheck = matches!(svc.pending_action, PendingAction::RecheckConditions);
         let should_restart = svc.handle_exit(exit_code);
-        if svc.config.socket.is_some() && !svc.manually_stopped
-            && (exit_code == 0 || svc.config.restart != "never")
+        if svc.config.socket.is_some() && !svc.manually_stopped && !should_restart
+            && (recheck || exit_code == 0 || svc.config.restart != "never")
         {
-            let delay = if ran_long && exit_code == 0 {
+            let delay = if recheck || ran_long && exit_code == 0 {
                 Duration::ZERO
             } else {
                 svc.increase_delay()
@@ -1000,12 +1006,6 @@ impl Supervisor {
     fn apply_notify_events(&mut self, events: Vec<crate::notify::NotifyEvent>) {
         let self_pid = std::process::id();
         for event in events {
-            if event.ready {
-                if let Some(svc) = self.services.get_mut(&event.service_name) {
-                    svc.mark_ready();
-                    self.status_dirty = true;
-                }
-            }
             if let Some(pid) = event.main_pid {
                 if pid <= 2 || pid > i32::MAX as u32 || pid == self_pid {
                     crate::logging::log(&format!(
@@ -1025,49 +1025,29 @@ impl Supervisor {
                     ));
                     continue;
                 }
-                let expected_uid = self.services.get(&event.service_name).and_then(|s| {
-                    resolve_service_credentials(&s.config.user, &s.config.group)
-                        .ok()
-                        .flatten()
-                        .map(|(uid, _)| uid)
-                });
-                if let Some(uid) = expected_uid {
-                    if proc_real_uid(pid) != Some(uid) {
-                        crate::logging::log(&format!(
-                            "  WARNING: rejecting MAINPID={} for '{}' (UID mismatch)",
-                            pid, event.service_name
-                        ));
-                        continue;
-                    }
+                let Some(svc) = self.services.get_mut(&event.service_name) else { continue };
+                if !can_adopt(svc, pid) {
+                    crate::logging::log(&format!("  Rejecting MAINPID={pid} for '{}'", event.service_name));
+                    continue;
                 }
-
-                if crate::syscall::process_exists(pid as i32) {
-                    if let Some(svc) = self.services.get_mut(&event.service_name) {
-                        if svc.pid != Some(pid) {
-                            svc.pid = Some(pid);
-                            svc.adopted_mainpid = true;
-                            self.status_dirty = true;
-                            let pid_path = format!("/run/{}.pid", svc.config.name);
-                            let _ = std::fs::remove_file(&pid_path);
-                            let _ = std::fs::OpenOptions::new()
-                                .create_new(true)
-                                .write(true)
-                                .open(&pid_path)
-                                .and_then(|mut f| {
-                                    use std::io::Write;
-                                    f.write_all(pid.to_string().as_bytes())
-                                });
-                            crate::logging::log(&format!(
-                                "  Service '{}' adopted MAINPID {}",
-                                event.service_name, pid
-                            ));
-                        }
-                    }
-                } else {
-                    crate::logging::log(&format!(
-                        "  WARNING: ignoring MAINPID={} for '{}' (process not present)",
-                        pid, event.service_name
-                    ));
+                if svc.pid != Some(pid) {
+                    svc.pid = Some(pid);
+                    svc.adopted_mainpid = true;
+                    self.status_dirty = true;
+                    let pid_path = format!("/run/{}.pid", svc.config.name);
+                    let _ = std::fs::remove_file(&pid_path);
+                    let _ = std::fs::OpenOptions::new().create_new(true).write(true)
+                        .open(&pid_path).and_then(|mut f| {
+                            use std::io::Write;
+                            f.write_all(pid.to_string().as_bytes())
+                        });
+                    crate::logging::log(&format!("  Service '{}' adopted MAINPID {pid}", event.service_name));
+                }
+            }
+            if event.ready {
+                if let Some(svc) = self.services.get_mut(&event.service_name) {
+                    svc.mark_ready();
+                    self.status_dirty = true;
                 }
             }
         }
@@ -1420,9 +1400,7 @@ impl Supervisor {
                 any_file_logged_running = true;
             }
             if let Some(rem) = svc.retry_in_ms(now) {
-                if svc.conditions.current.all_met() {
-                    clamp(rem.max(10));
-                }
+                clamp(rem.max(10));
             }
             if svc.state == ServiceState::Starting {
                 if let Some(d) = svc.start_deadline {
@@ -1702,7 +1680,7 @@ impl Supervisor {
         for name in cond_stop {
             if let Some(svc) = self.services.get_mut(&name) {
                 if let Some(pid) = svc.pid {
-                    if !svc.manually_stopped && !matches!(svc.pending_action, PendingAction::RecheckConditions) {
+                    if !svc.manually_stopped && matches!(svc.pending_action, PendingAction::None) {
                         crate::logging::log(&format!(
                             "  Condition unmet for '{}', stopping (PID {})",
                             name, pid
@@ -1727,7 +1705,7 @@ impl Supervisor {
                 svc.dep_wait_since = None;
                 if svc.pid.is_none()
                     && svc.config.socket.is_none()
-                    && svc.state != ServiceState::Pending
+                    && !matches!(svc.state, ServiceState::Pending | ServiceState::Starting)
                 {
                     crate::logging::log(&format!("  Condition met for '{}', scheduling", name));
                     svc.state = ServiceState::Pending;
@@ -1742,7 +1720,7 @@ impl Supervisor {
         let to_restart: Vec<String> = self
             .services
             .iter()
-            .filter(|(_, s)| s.retry_in_ms(now) == Some(0) && s.conditions.current.all_met())
+            .filter(|(_, s)| s.retry_in_ms(now) == Some(0))
             .map(|(n, _)| n.clone())
             .collect();
 
@@ -2130,14 +2108,40 @@ fn has_log_cycle(
     true
 }
 
-fn proc_real_uid(pid: u32) -> Option<u32> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("Uid:") {
-            return rest.split_whitespace().next()?.parse::<u32>().ok();
-        }
-    }
-    None
+fn status_field<'a>(status: &'a str, key: &str) -> Option<&'a str> {
+    status.lines().find_map(|s| s.strip_prefix(key)).map(str::trim)
+}
+
+// PID 1 must be able to reap the new process. ChildSetup starts each service
+// in its own session, so unrelated children of the same user do not qualify.
+fn eligible_child(status: &str, pid: u32, parent: u32, uid: u32, sid: u32) -> bool {
+    let number = |key| status_field(status, key)?.split_whitespace().next()?.parse::<u32>().ok();
+    let Some(ids) = status_field(status, "Uid:") else { return false };
+    let mut ids = ids.split_whitespace();
+    number("Tgid:") == Some(pid) && number("PPid:") == Some(parent)
+        && number("NSsid:") == Some(sid)
+        && status_field(status, "State:").and_then(|s| s.as_bytes().first())
+            .is_some_and(|c| !matches!(c, b'Z' | b'X' | b'x'))
+        && (0..4).all(|_| ids.next().and_then(|s| s.parse().ok()) == Some(uid))
+        && ids.next().is_none()
+}
+
+fn can_adopt(svc: &RunningService, pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(current) = svc.pid else { return false };
+    let uid = match resolve_service_credentials(&svc.config.user, &svc.config.group) {
+        Ok(Some((uid, _))) => uid,
+        Ok(None) => match std::fs::metadata("/proc/self") {
+            Ok(m) => m.uid(),
+            Err(_) => return false,
+        },
+        Err(_) => return false,
+    };
+    let read = |id| std::fs::read_to_string(format!("/proc/{id}/status"));
+    let Ok(old) = read(current) else { return false };
+    let Some(sid) = status_field(&old, "NSsid:").and_then(|s| s.split_whitespace().next()?.parse().ok())
+        else { return false };
+    read(pid).is_ok_and(|s| eligible_child(&s, pid, std::process::id(), uid, sid))
 }
 
 fn wait_selfpipe_or_sleep(timeout_ms: i32) {
@@ -2265,7 +2269,7 @@ mod tests {
         let mut cfg = svc("recover");
         cfg.exec = "/bin/sleep 5".into();
         cfg.restart = "never".into();
-        cfg.condition = Some(format!("path/{}", marker.display()));
+        cfg.condition = Some(format!("!cmdline/absent_marker,path/{}", marker.display()));
         std::fs::File::create_new(&marker).unwrap();
         sup.schedule_boot(&[cfg], true);
         sup.advance_dag();
@@ -2361,6 +2365,18 @@ mod tests {
     }
 
     #[test]
+    fn mainpid_requires_live_child_in_service_session() {
+        let valid = "State:\tS (sleeping)\nTgid:\t57\nPPid:\t1\nUid:\t4 4 4 4\nNSsid:\t53\n";
+        let ok = |s: &str| super::eligible_child(s, 57, 1, 4, 53);
+        assert!(ok(valid));
+        for (old, new) in [("4 4 4 4", "4 0 4 4"), ("4 4 4 4", "4 4 0 4"),
+            ("4 4 4 4", "4 4 4 0"), ("S (sleeping)", "Z (zombie)"), ("53", "51"),
+            ("PPid:\t1", "PPid:\t2"), ("57", "58"), ("4 4 4 4", "4")] {
+            assert!(!ok(&valid.replace(old, new)));
+        }
+    }
+
+    #[test]
     fn apply_notify_events_adopts_valid_child_mainpid_and_rejects_unsafe_pids() {
         let mut sup = Supervisor::new();
         let cfg = svc("notifyd");
@@ -2400,6 +2416,8 @@ mod tests {
         }
 
         sup.services.remove("other");
+        // The test launcher and its direct child share a session.
+        sup.services.get_mut("notifyd").unwrap().pid = Some(std::process::id());
         sup.apply_notify_events(vec![NotifyEvent {
             service_name: "notifyd".into(),
             ready: true,
@@ -2561,6 +2579,48 @@ mod tests {
     fn idle_supervisor_sleeps_indefinitely_without_polling() {
         let sup = Supervisor::new();
         assert_eq!(sup.next_poll_timeout_ms(None), -1);
+    }
+
+    #[test]
+    fn manual_restart_and_condition_loss() {
+        crate::signal::setup_signal_handlers();
+        for socket in [false, true] {
+            let mut sup = Supervisor::new();
+            let dir = std::env::temp_dir().join(format!("restart-{}", std::process::id()));
+            let mut cfg = svc("restart_test");
+            cfg.exec = "/bin/sleep 30".into();
+            cfg.restart = "never".into();
+            cfg.condition = Some(format!("!cmdline/absent_marker,path/{}", dir.display()));
+            if socket { cfg.socket = Some(format!("unix:{}.sock", dir.display())); }
+            sup.register_scheduled_service(&cfg);
+            let name = &cfg.name;
+            assert!(sup.request_start_service(name).is_err());
+            std::fs::File::create_new(&dir).unwrap();
+            sup.poll_conditions();
+            sup.request_start_service(name).unwrap();
+            let pid = sup.services[name].pid.unwrap();
+            sup.request_restart_service(name).unwrap();
+            let reap = |s: &mut Supervisor| {
+                for _ in 0..500 {
+                    s.reap_children();
+                    if s.services[name].pid.is_none() { return; }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                panic!("did not reap service");
+            };
+            reap(&mut sup);
+            sup.process_pending_restarts();
+            assert_ne!(sup.services[name].pid.unwrap(), pid);
+            assert_eq!(sup.services[name].listen_fd.is_some(), socket);
+            std::fs::remove_file(&dir).unwrap();
+            sup.poll_conditions();
+            assert_eq!(sup.services[name].state, ServiceState::Stopping);
+            reap(&mut sup);
+            assert_eq!(sup.services[name].state, ServiceState::Stopped);
+            let mut listeners = 0;
+            sup.sockets.prepare_poll(Instant::now(), |_, _| listeners += 1);
+            assert_eq!(listeners, usize::from(socket));
+        }
     }
 
     #[test]

@@ -35,13 +35,20 @@ pub fn ensure_index(release: &str) {
     }
 }
 
+fn module_args(line: &str) -> Option<Vec<String>> {
+    let line = line.split(['#', ';']).next()?.trim();
+    let args = rustbox_init_core::parse_exec_argv(line).ok()?;
+    args.first().is_some_and(|s| !s.is_empty() && !s.starts_with('-')).then_some(args)
+}
+
 fn load(modules: &[String]) {
     if modules.is_empty() { return; }
     if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
         ensure_index(release.trim());
     }
     for module in modules {
-        if !std::process::Command::new("/sbin/modprobe").arg(module).status().is_ok_and(|s| s.success()) {
+        let Some(args) = module_args(module) else { continue };
+        if !std::process::Command::new("/sbin/modprobe").args(args).status().is_ok_and(|s| s.success()) {
             crate::logging::log(&format!("  Could not load module: {module}"));
         }
     }
@@ -144,6 +151,11 @@ mod tests {
     use super::*;
     #[test]
     fn early_names() {
+        assert_eq!(module_args(" loop max_loop=8 max_part=4 # disks").unwrap(),
+            ["loop", "max_loop=8", "max_part=4"]);
+        assert_eq!(module_args("test name='a b'").unwrap(), ["test", "name=a b"]);
+        assert!(module_args(" -r loop").is_none());
+        assert!(module_args("  ; comment").is_none());
         let mut list = Vec::new();
         from_cmdline(&mut list, "modules=loop,loop,-n,foo/bar console=ttyS0 modules=ext4");
         assert_eq!(list, ["loop", "ext4"]);

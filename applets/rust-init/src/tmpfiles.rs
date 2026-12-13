@@ -49,49 +49,49 @@ fn process_tmpfile_line(line: &str) -> Result<(), String> {
     let age = parts.get(5).unwrap_or(&"-");
     let arg = parts.get(6).unwrap_or(&"");
 
-    // [R2-19] Helper to apply chown via raw syscall
-    let apply_chown = |path: &str, user: &str, group: &str| {
-        let uid = lookup_name_id("/etc/passwd", user).unwrap_or(0);
-        let gid = lookup_name_id("/etc/group", group).unwrap_or(0);
-        if uid != 0 || gid != 0 {
-            // [R6-10] Skip chown if path contains null bytes (would chown wrong path)
-            let Ok(c_path) = std::ffi::CString::new(path) else { return };
-            let _ = crate::syscall::chown_path(&c_path, uid, gid);
-        }
-    };
-
     match action {
-        "d" | "D" => {
-            std::fs::create_dir_all(path).map_err(|e| format!("mkdir {path}: {e}"))?;
-            if let Ok(m) = u32::from_str_radix(mode, 8) {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(m));
+        "d" | "D" | "f" | "F" => {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, fchown};
+            let uid = lookup_name_id("/etc/passwd", user)?;
+            let gid = lookup_name_id("/etc/group", group)?;
+            let dir = matches!(action, "d" | "D");
+            let mut opts = std::fs::OpenOptions::new();
+            opts.custom_flags(crate::syscall::O_NOFOLLOW | crate::syscall::O_NONBLOCK);
+            if dir {
+                std::fs::create_dir_all(path).map_err(|e| format!("mkdir {path}: {e}"))?;
+                opts.read(true);
+            } else {
+                if let Some(parent) = std::path::Path::new(path).parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| format!("mkdir {path}: {e}"))?;
                 }
+                opts.write(true).create_new(true).mode(0o600);
             }
-            apply_chown(path, user, group);
+            let (mut file, fresh) = match opts.open(path) {
+                Ok(file) => (file, !dir),
+                Err(e) if !dir && e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let file = opts.create_new(false).open(path).map_err(|e| format!("open {path}: {e}"))?;
+                    (file, false)
+                }
+                Err(e) => return Err(format!("open {path}: {e}")),
+            };
+            let meta = file.metadata().map_err(|e| e.to_string())?;
+            if !(if dir { meta.is_dir() } else { meta.is_file() }) {
+                return Err(format!("wrong tmpfile type: {path}"));
+            }
+            if fresh || action == "F" {
+                use std::io::Write;
+                file.set_len(0).and_then(|_| file.write_all(arg.as_bytes()))
+                    .map_err(|e| format!("write {path}: {e}"))?;
+            }
+            fchown(&file, uid, gid).map_err(|e| format!("chown {path}: {e}"))?;
+            if let Ok(m) = u32::from_str_radix(mode, 8) {
+                file.set_permissions(std::fs::Permissions::from_mode(m))
+                    .map_err(|e| format!("chmod {path}: {e}"))?;
+            }
             // D = also clean old files
             if action == "D" && *age != "-" {
                 if let Some(max_age) = crate::timer::parse_duration(age) {
                     clean_old_files(path, max_age);
-                }
-            }
-        }
-        "f" | "F" => {
-            // Create empty file (or truncate if F)
-            if let Some(parent) = std::path::Path::new(path).parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if action == "F" || !std::path::Path::new(path).exists() {
-                std::fs::write(path, arg.as_bytes())
-                    .map_err(|e| format!("create {path}: {e}"))?;
-            }
-            if let Ok(m) = u32::from_str_radix(mode, 8) {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(m));
                 }
             }
         }
@@ -120,17 +120,17 @@ fn process_tmpfile_line(line: &str) -> Result<(), String> {
 }
 
 /// [R2-19] Look up uid/gid by name from passwd/group
-fn lookup_name_id(db_path: &str, name: &str) -> Option<u32> {
-    if name == "-" || name == "root" { return Some(0); }
-    let text = std::fs::read_to_string(db_path).ok()?;
-    for line in text.lines() {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 3 && fields[0] == name {
-            return fields[2].parse().ok();
-        }
-    }
-    // Try parsing as numeric
-    name.parse().ok()
+fn lookup_name_id(db_path: &str, name: &str) -> Result<Option<u32>, String> {
+    if name == "-" { return Ok(None); }
+    if name == "root" { return Ok(Some(0)); }
+    let id = name.parse().ok().or_else(|| {
+        std::fs::read_to_string(db_path).ok()?.lines().find_map(|line| {
+            let mut fields = line.split(':');
+            if fields.next()? != name { return None; }
+            fields.nth(1)?.parse().ok()
+        })
+    });
+    id.filter(|n| *n != u32::MAX).map(Some).ok_or_else(|| format!("unknown owner or group: {name}"))
 }
 
 /// Remove files in directory older than max_age
@@ -153,4 +153,21 @@ fn clean_old_files(dir: &str, max_age: std::time::Duration) {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn tmpfiles_ownership_and_contents() {
+    use std::os::unix::fs::MetadataExt;
+    let path = std::env::temp_dir().join(format!("tmpfiles-{}", std::process::id()));
+    let root = std::fs::metadata("/proc/self").unwrap().uid() == 0;
+    let owner = if root { "410 411" } else { "- -" };
+    for (action, data, want) in [("f", "first", "first"), ("f", "second", "first"), ("F", "new", "new")] {
+        process_tmpfile_line(&format!("{action} {} 0640 {owner} - {data}", path.display())).unwrap();
+        let meta = path.metadata().unwrap();
+        if root { assert_eq!((meta.uid(), meta.gid()), (410, 411)); }
+        assert_eq!(meta.mode() & 0o777, 0o640);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
+    }
+    std::fs::remove_file(path).unwrap();
 }

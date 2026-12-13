@@ -1,8 +1,7 @@
 /// Runtime condition monitoring for reactive service management.
 ///
 /// Conditions are typed predicates that are polled each supervision cycle.
-/// When all conditions for a service are met, it is started.
-/// When any condition becomes unmet, the service is stopped.
+/// Loss of a required condition stops the service. Recovery permits launch.
 ///
 /// Condition types:
 ///   pid/<name>          — true when /run/<name>.pid exists
@@ -13,7 +12,7 @@
 ///   cmdline/<pattern>   — true when /proc/cmdline contains pattern (static, checked once)
 ///
 /// Prefix `!` makes a condition non-blocking: the service starts without
-/// waiting for it at boot, but still reacts to transitions at runtime.
+/// waiting for it at boot or on manual restart. Automatic retries wait for it.
 use rustbox_init_core::Gate;
 
 const COND_DIR: &str = "/run/rust-init/cond";
@@ -157,12 +156,12 @@ impl Conditions {
     }
 
     pub fn poll(&mut self) -> Option<bool> {
-        let previous = self.current.all_met();
+        let previous = self.current.can_start();
         self.current = self.fixed;
         for c in &self.dynamic {
             self.current.observe(c.blocking, c.check());
         }
-        let ready = self.current.all_met();
+        let ready = self.current.can_start();
         (ready != previous).then_some(ready)
     }
 }
@@ -195,6 +194,7 @@ mod tests {
         let spec = format!("path/{}", path.display());
         let missing = "cmdline/__rust_init_absent_cmdline_flag__";
         let mut live = Conditions::new(&spec);
+        let mut mixed = Conditions::new(&format!("!{missing},{spec}"));
         let mut blocked = Conditions::new(&format!("{missing},{spec}"));
         let mut optional = Conditions::new(&format!("!{missing},!{spec}"));
         assert!(!live.current.can_start());
@@ -204,6 +204,8 @@ mod tests {
         assert_eq!(live.poll(), None);
         std::fs::File::create_new(&path).unwrap();
         assert_eq!(live.poll(), Some(true));
+        assert_eq!(mixed.poll(), Some(true));
+        assert_eq!(mixed.current, Gate::OptionalMissing);
         assert_eq!(live.poll(), None);
         assert_eq!(blocked.poll(), None);
         assert!(!blocked.current.can_start());
@@ -211,6 +213,7 @@ mod tests {
         assert!(!optional.current.all_met());
         std::fs::remove_file(path).unwrap();
         assert_eq!(live.poll(), Some(false));
+        assert_eq!(mixed.poll(), Some(false));
         assert_eq!(live.poll(), None);
     }
 }

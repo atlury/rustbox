@@ -1,4 +1,4 @@
--- Launch needs every blocking predicate. A retry needs every predicate.
+-- Launch and manual restart need every blocking predicate. An automatic retry needs every predicate.
 import Std
 
 namespace InitGate
