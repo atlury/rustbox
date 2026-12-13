@@ -34,7 +34,7 @@ The full and compact installations on both targets contain **61 of the 70 reques
 | Network and fetching (7/10) | curl wget dig host nslookup ip ss | nft ping nc | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
 | Interactive and developer tools (6/12) | less more ed unzip zip jq | useradd passwd su sudo ssh ssh-keygen | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. PID 1 service account creation is separate from interactive account tools. |
 
-At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in full and 181 in compact. The next 51 names include 50 in this table and zipinfo. Fifty share existing executables. Only jq adds an executable. With the separately compiled partition update, full totals are 10,163,784 regular bytes on ARM64 (+993,768) and 12,963,728 on x86_64 (+1,186,496). Compact totals are 7,153,632 and 8,281,040 bytes respectively. The comparison uses the previous distribution with rustbox-env replaced. It excludes the optional zpk provider, build tools and test data. See the [catalog](engines/CATALOG.md) for upstream sources and the [remaining milestones](#remaining-milestones) for work beyond command availability.
+At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in full and 181 in compact. The next 51 names include 50 in this table and zipinfo. Fifty share existing executables. Only jq adds an executable. After the partition update the refreshed full installations total 10,163,704 regular bytes on ARM64 (+993,688) and 12,963,696 on x86_64 (+1,186,464). Compact totals are 7,153,552 and 8,281,008 bytes respectively. The [util-linux cross-check](engines/CATALOG.md#util-linux-coverage-by-shared-engine) matched 28 names across three executables. It excludes the optional zpk provider, build tools and test data. See the [catalog](engines/CATALOG.md) for upstream sources and the [remaining milestones](#remaining-milestones) for work beyond command availability.
 
 ### PID 1 and kernel modules
 
@@ -224,10 +224,12 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,150,992 | 10,161,144 |
-| x86_64 | 8,278,672 | 12,961,328 |
+| AArch64 | 7,153,552 | 10,163,704 |
+| x86_64 | 8,281,008 | 12,963,696 |
 
 The [release check](tests/rootfs/release.py) compared the command layout across architectures and checked both PID 1 links. Each release archive now matches a fresh install of its own Cargo profile. Comparing against the separate installations caught equal-sized binaries from the full profile in two preliminary compact packages, jq on ARM64 and rustbox-archive on x86_64. The corrected compact packages passed the corresponding 108 jq comparisons or 184 archive checks. All four corrected installations passed the disk and swap guest tests, including local UDP delivery. The two preliminary packages are excluded. The checker rejected 16 altered entries across the four installations. Fresh extractions of both kernel archives booted their full and compact images with the included driver. The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 850,472 bytes on ARM64 and 977,968 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+
+The four refreshed packages passed independent archive and installation comparisons. The first boot archives had Darwin symlink permissions on usr/bin links. Rebuilding with Linux link modes passed the release check, including the glibc and toolchain manifests. Eight disk and swap boots passed under the preceding five-module kernels, including 62 namespace and 12 module observations per boot. The corresponding development stages matched 2,391 entries and 171,190,234 regular bytes on ARM64 and 2,361 entries and 169,021,647 regular bytes on x86_64. Both passed the native compiler probe under the five-module kernels. The earlier 20 service recovery boots replaced only rustbox-env in the preceding installation.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -318,7 +320,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 66 modules. TLC 2.19 checked 32 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 68 modules. TLC 2.19 checked 33 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ## Part 3 — Command families and engine selection
 
