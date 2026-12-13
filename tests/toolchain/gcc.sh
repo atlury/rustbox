@@ -51,7 +51,7 @@ if [[ ${GCC_BOOTSTRAP:-0} == 1 ]]; then
     [[ ${WITH_CXX:-0} == 1 ]]
     bootstrap=(--enable-bootstrap --without-build-config)
     flags='-Os -g0 -pipe'
-    targets=(bootstrap "BOOT_CFLAGS=$flags" "CFLAGS_FOR_TARGET=$flags" "CXXFLAGS_FOR_TARGET=$flags")
+    targets=(bootstrap "STAGE1_CFLAGS=$CFLAGS" "BOOT_CFLAGS=$flags" "CFLAGS_FOR_TARGET=$flags" "CXXFLAGS_FOR_TARGET=$flags")
 fi
 /bin/bash "$src/configure" "${bootstrap[@]}" "${languages[@]}" --disable-multilib \
     --disable-nls --disable-werror --enable-checking=release --without-isl --disable-lto \

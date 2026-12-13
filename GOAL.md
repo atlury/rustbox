@@ -242,6 +242,12 @@ A [fresh ARM64 guest](tests/toolchain/developer/README.md#rebuild-gcc-with-the-i
 
 Both builds used the restricted C and C++ profile with bootstrap disabled. The development image includes Bash, Make, libtinfo and some original binutils components. These results do not establish reproducibility, three-stage bootstrap or x86_64 C++ qualification.
 
+### Linux rebuilt by the guest's second GCC installation
+
+The ARM64 developer guest booted with its own glibc, eight rebuilt binutils programs and the second C/C++ installation. It checked the GCC and binutils manifests before compiling the extended Linux 6.12.0 configuration. The 35 SHA-256 digests matched the preceding run with the initial C-only compiler, including all 26 modules, seven index files, the configuration and kernel `8784a67ae4f82b9ed5069b8013fedf7a530db57ae9770465da698b51fa63d46c`. The builder used the tools preceding the archive CPU change. The new kernel booted the subsequent full and compact installations twice each with the updated module and tmpfiles checks. Lean matched 10 dependency, 12 module lifetime and 62 namespace observations per boot. The kernel still uses a selected test configuration.
+
+The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream stage-one default uses debug symbols and the original ar writer rejected outputs above 256 MiB. The [bootstrap profile](tests/toolchain/developer/README.md#three-stage-bootstrap) now passes the single-stage flags explicitly for stage one. A three-stage pass requires the later object comparison and installation checks as well.
+
 ### Streaming archive CPU limits
 
 An emulated x86_64 guest lost tar to SIGKILL while unpacking the verified GCC 14.2 release. Its original archive applet imposed a 120-second CPU ceiling. Archive and compression commands now inherit the caller's CPU limits. The [live pipe checks](tests/archive-codecs/limits.sh) observed tar preserving soft and hard limits of 260/321 and 10/35 seconds, gzip preserving 260/321, cat retaining 120/120 and all retaining 8 GiB of address space. Both architectures passed. The preceding ARM64 tar reported 120/120 instead of 260/321. These observations alone cannot identify the cause of the original signal.
