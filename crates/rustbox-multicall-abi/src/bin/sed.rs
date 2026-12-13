@@ -5,6 +5,11 @@ rustbox_generator_abi::standalone!(
     argv | args | {
         match args[0].rsplit(|&b| b == b'/').next() {
             Some(b"sed") => rustbox_sed::run(&args[1..]),
+            Some(b"diff3") => rustbox_grep::diff3(&args[1..]),
+            Some(b"sdiff") => rustbox_grep::sdiff(&args[1..]),
+            Some(b"patch") => rustbox_grep::patch(&args[1..]),
+            Some(b"cmp") => rustbox_grep::cmp(&args[1..]),
+            Some(b"diff") => rustbox_grep::diff(&args[1..]),
             Some(b"grep") => rustbox_grep::run(&args[1..]),
             _ => Err("unknown text applet".into()),
         }

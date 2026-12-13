@@ -123,19 +123,7 @@ fn close_output(tmp: Fd) -> Result<(), String> {
     Ok(())
 }
 
-pub fn file(
-    input: &[u8],
-    output: &[u8],
-    thin_members: bool,
-    transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
-) -> Result<(), String> {
-    let (parent, base) = output_name(output)?;
-    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
-    let fd = unsafe { open(path(input)?.as_ptr(), INPUT_FLAGS) };
-    if fd < 0 {
-        return Err(failure("open input"));
-    }
-    let source = Fd(fd);
+fn prepare_output<'a>(dir: &'a Fd, base: &CString) -> Result<(Fd, Temporary<'a>, Option<u32>, u32), String> {
     let out = unsafe {
         libc::openat(
             dir.0,
@@ -161,7 +149,7 @@ pub fn file(
     unsafe {
         libc::umask(mask);
     }
-    let (tmp, mut temporary) = new_output(&dir)?;
+    let (tmp, temporary) = new_output(dir)?;
     if let Some(fd) = existing {
         let st = stat(fd.0)?;
         let ts = stat(tmp.0)?;
@@ -172,6 +160,35 @@ pub fn file(
         }
     }
     // Apply access bits only after writing. A private temp may contain sensitive input.
+    Ok((tmp, temporary, existing_mode, mask))
+}
+
+pub(super) fn sorted(output: &[u8], write: impl FnOnce(&Fd, i32) -> Result<(), String>) -> Result<(), String> {
+    let (parent, base) = output_name(output)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let (tmp, mut temporary, existing, mask) = prepare_output(&dir, &base)?;
+    write(&dir, tmp.0)?;
+    if unsafe { libc::fchmod(tmp.0, existing.unwrap_or(0o666 & !mask)) } != 0 {
+        return Err(failure("set sort output mode"));
+    }
+    close_output(tmp)?;
+    temporary.publish(&base)
+}
+
+pub fn file(
+    input: &[u8],
+    output: &[u8],
+    thin_members: bool,
+    transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
+) -> Result<(), String> {
+    let (parent, base) = output_name(output)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let fd = unsafe { open(path(input)?.as_ptr(), INPUT_FLAGS) };
+    if fd < 0 {
+        return Err(failure("open input"));
+    }
+    let source = Fd(fd);
+    let (tmp, mut temporary, existing_mode, mask) = prepare_output(&dir, &base)?;
     sandbox::for_rewrite(&dir, thin_members.then_some(&dir), tmp.0)?;
     let (bytes, executable) = transform(&regular_bytes(&source)?, &MemberReader(&dir))?;
     write_fd(tmp.0, &bytes)?;
@@ -324,11 +341,7 @@ impl EditTargets {
         {
             return Err(failure("preserve edit ownership"));
         }
-        let mut fds = [0; 2];
-        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-            return Err(failure("edit result pipe"));
-        }
-        let (rx, tx) = (Fd(fds[0]), Fd(fds[1]));
+        let (rx,tx)=pipe().map_err(|_|failure("edit result pipe"))?;
         let code = child(|| {
             if unsafe { libc::dup2(fd, 0) } < 0 || unsafe { libc::dup2(tx.0, 1) } < 0 {
                 return Err(failure("connect editor"));
@@ -421,4 +434,41 @@ impl Temporary<'_> {
         self.published = true;
         Ok(())
     }
+}
+
+pub(crate) fn pipe() -> Result<(Fd,Fd),i32> {
+    let mut fds=[0;2];
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return Err(crate::errno());
+    }
+    Ok((Fd(fds[0]),Fd(fds[1])))
+}
+
+/// Publish a private index only after the complete walk and encoding succeed.
+/// A failed update must leave any previous database usable.
+pub fn private_index(output:&[u8],magic:&[u8],bytes:&[u8])->Result<(),String>{
+    let (parent,base)=output_name(output)?;
+    let dir=locked_dir(libc::AT_FDCWD,&path(parent)?)?;
+    match crate::paths::Paths(()).pin(output,false){
+        Ok(old)=>{
+            let st=replaceable_raw_index(&old)?;
+            if st.st_size!=0 {
+                let reader=stream::reopen(&old.0)?;
+                let mut header=alloc::vec![0;magic.len()];
+                if reader.read(&mut header)?!=magic.len() || header!=magic{return Err("existing file is not a locate index".into());}
+            }
+        }
+        Err(libc::ENOENT)=>(),
+        Err(_)=>return Err(failure("inspect locate index")),
+    }
+    let (tmp,mut entry)=new_output(&dir)?;
+    sandbox::for_rewrite(&dir,None,tmp.0)?;
+    write_fd(tmp.0,bytes)?;
+    close_output(tmp)?;
+    entry.publish(&base)
+}
+fn replaceable_raw_index(old:&crate::paths::Inode)->Result<libc::stat,String>{
+    let st=old.metadata().map_err(|_|failure("stat index"))?;
+    if st.st_mode & libc::S_IFMT!=libc::S_IFREG || st.st_nlink!=1{return Err("expected unshared regular index".into());}
+    replaceable_raw(stream::reopen(&old.0)?.descriptor())
 }

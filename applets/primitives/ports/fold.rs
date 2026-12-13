@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::vec::Vec;
+use rustbox_core::diag::{format_error, format_version};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
+use rustbox_core::mcel::{Mcel, scan_mcel};
+use rustbox_core::quote::quote_locale;
+use rustbox_sys::primitives::Sys;
+
+use crate::common::{
+    coalesce_digit_opt_arg, current_locale, emit_stderr, gnu_help, stream_mb_files,
+    write_stdout_checked,
+};
+
+const TAB_WIDTH: usize = 8;
+const ERANGE: i32 = 34;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CountMode {
+    Columns,
+    Bytes,
+    Characters,
+}
+
+const SPECS: [OptSpec<'static>; 14] = [
+    OptSpec::flag("bytes", b'b'),
+    OptSpec::flag("characters", b'c'),
+    OptSpec::flag("spaces", b's'),
+    OptSpec::req("width", b'w'),
+    OptSpec::short_opt(b'0'),
+    OptSpec::short_opt(b'1'),
+    OptSpec::short_opt(b'2'),
+    OptSpec::short_opt(b'3'),
+    OptSpec::short_opt(b'4'),
+    OptSpec::short_opt(b'5'),
+    OptSpec::short_opt(b'6'),
+    OptSpec::short_opt(b'7'),
+    OptSpec::short_opt(b'8'),
+    OptSpec::short_opt(b'9'),
+];
+
+const HELP_BODY: &[u8] = concat!(
+    " [OPTION]... [FILE]...\n",
+    "Wrap input lines in each FILE, writing to standard output.\n\n",
+    "With no FILE, or when FILE is -, read standard input.\n\n",
+    "Mandatory arguments to long options are mandatory for short options too.\n",
+    "  -b, --bytes\n",
+    "         count bytes rather than columns\n",
+    "  -c, --characters\n",
+    "         count characters rather than columns\n",
+    "  -s, --spaces\n",
+    "         break after blanks, or in words greater than WIDTH\n",
+    "  -w, --width=WIDTH\n",
+    "         use WIDTH columns instead of 80\n",
+)
+.as_bytes();
+
+fn parse_width(raw: &[u8]) -> Result<usize, i32> {
+    let mut i = 0;
+    while i < raw.len() && raw[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let rest = &raw[i..];
+    if rest.is_empty() || rest[0] == b'-' {
+        return Err(0);
+    }
+    let digits = rest.strip_prefix(b"+").unwrap_or(rest);
+    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
+        return Err(0);
+    }
+    let max_width = usize::MAX - TAB_WIDTH - 1;
+    let mut val = 0usize;
+    for &b in digits {
+        let Some(next) = val
+            .checked_mul(10)
+            .and_then(|v| v.checked_add(usize::from(b - b'0')))
+        else {
+            return Err(ERANGE);
+        };
+        val = next;
+    }
+    if val < 1 || val > max_width {
+        return Err(ERANGE);
+    }
+    Ok(val)
+}
+
+fn adjust_column(col: usize, g: Mcel, mode: CountMode, last_width: &mut usize) -> usize {
+    if mode == CountMode::Bytes {
+        return col + g.len;
+    }
+    match g.ch {
+        Some('\x08') => col.saturating_sub(*last_width),
+        Some('\r') => 0,
+        Some('\t') => col + (TAB_WIDTH - col % TAB_WIDTH),
+        _ => {
+            *last_width = if mode == CountMode::Characters {
+                1
+            } else {
+                g.width
+            };
+            col + *last_width
+        }
+    }
+}
+
+pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
+    let locale = current_locale(sys);
+    let parsed = parse_cli_or_ret!(
+        program_name,
+        args,
+        &SPECS,
+        GetoptMode::Permute,
+        locale,
+        1,
+        sys
+    );
+
+    let mut width = 80usize;
+    let mut mode = CountMode::Columns;
+    let mut break_spaces = false;
+
+    let mut scratch = Vec::new();
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Option { val, .. } if val == b'b' as i32 => mode = CountMode::Bytes,
+            OptEvent::Option { val, .. } if val == b'c' as i32 => mode = CountMode::Characters,
+            OptEvent::Option { val, .. } if val == b's' as i32 => break_spaces = true,
+            OptEvent::Option { val, arg } => {
+                let raw = coalesce_digit_opt_arg(val, b'w', arg, &mut scratch);
+                match parse_width(raw) {
+                    Ok(w) => width = w,
+                    Err(errno) => {
+                        let mut msg = Vec::from(&b"invalid number of columns: "[..]);
+                        msg.extend_from_slice(&quote_locale(raw, locale));
+                        let err_opt = if errno != 0 { Some(errno) } else { None };
+                        emit_stderr(sys, &format_error(program_name, err_opt, &msg));
+                        return 1;
+                    }
+                }
+            }
+            OptEvent::Help => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &gnu_help(program_name, HELP_BODY, b"", "fold"),
+                    1,
+                );
+            }
+            OptEvent::Version => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &format_version("fold", &["David MacKenzie"]),
+                    1,
+                );
+            }
+        }
+    }
+
+    let mut col = 0usize;
+    let mut line_started = false;
+    let mut last_width = 0usize;
+    let mut line_out: Vec<u8> = Vec::new();
+    let res = stream_mb_files(
+        program_name,
+        &parsed.operands,
+        locale,
+        false,
+        sys,
+        |chunk, out, sys| {
+            let Some((buf, limit)) = chunk else {
+                if !line_out.is_empty() {
+                    out.extend_from_slice(&line_out);
+                    line_out.clear();
+                }
+                col = 0;
+                last_width = 0;
+                line_started = false;
+                return Ok(0);
+            };
+            let mut pos = 0usize;
+            while pos < limit {
+                if !break_spaces && buf[pos] == b'\n' {
+                    let mut end = pos + 1;
+                    while end < limit && buf[end] == b'\n' {
+                        end += 1;
+                    }
+                    out.extend_from_slice(&buf[pos..end]);
+                    col = 0;
+                    last_width = 0;
+                    line_started = false;
+                    pos = end;
+                    if out.len() >= 8192 {
+                        write_stdout_checked(sys, program_name, out, 1)?;
+                        out.clear();
+                    }
+                    continue;
+                }
+                if !break_spaces && col < width && buf[pos] >= 0x20 && buf[pos] < 0x7f {
+                    let max_take = (limit - pos).min(width - col);
+                    let mut end = pos;
+                    while end < pos + max_take && buf[end] >= 0x20 && buf[end] < 0x7f {
+                        end += 1;
+                    }
+                    if end > pos {
+                        out.extend_from_slice(&buf[pos..end]);
+                        col += end - pos;
+                        line_started = true;
+                        last_width = 1;
+                        pos = end;
+                        if out.len() >= 8192 {
+                            write_stdout_checked(sys, program_name, out, 1)?;
+                            out.clear();
+                        }
+                        continue;
+                    }
+                }
+                if buf[pos] == b'\n' {
+                    if !line_out.is_empty() {
+                        out.extend_from_slice(&line_out);
+                        line_out.clear();
+                    }
+                    out.push(b'\n');
+                    col = 0;
+                    line_started = false;
+                    pos += 1;
+                    continue;
+                }
+                let g = scan_mcel(&buf[pos..limit], locale);
+                let g_bytes = &buf[pos..pos + g.len];
+                pos += g.len;
+
+                loop {
+                    col = adjust_column(col, g, mode, &mut last_width);
+                    if col > width {
+                        if break_spaces {
+                            let mut scan_i = 0usize;
+                            let mut break_end = 0usize;
+                            while scan_i < line_out.len() {
+                                let g2 = scan_mcel(&line_out[scan_i..], locale);
+                                scan_i += g2.len;
+                                if g2.is_sep {
+                                    break_end = scan_i;
+                                }
+                            }
+                            if break_end > 0 {
+                                push_bytes!(out, &line_out[..break_end], b'\n');
+                                line_out.drain(..break_end);
+                                col = 0;
+                                let mut re_i = 0usize;
+                                while re_i < line_out.len() {
+                                    let g2 = scan_mcel(&line_out[re_i..], locale);
+                                    col = adjust_column(col, g2, mode, &mut last_width);
+                                    re_i += g2.len;
+                                }
+                                continue;
+                            }
+                        }
+                        if break_spaces {
+                            if line_out.is_empty() {
+                                line_out.extend_from_slice(g_bytes);
+                                break;
+                            }
+                            push_bytes!(out, &line_out, b'\n');
+                            line_out.clear();
+                            col = 0;
+                            continue;
+                        } else if line_started {
+                            out.push(b'\n');
+                            line_started = false;
+                            col = 0;
+                            continue;
+                        } else {
+                            line_started = true;
+                            out.extend_from_slice(g_bytes);
+                            break;
+                        }
+                    }
+                    if break_spaces {
+                        line_out.extend_from_slice(g_bytes);
+                    } else {
+                        line_started = true;
+                        out.extend_from_slice(g_bytes);
+                    }
+                    break;
+                }
+                if out.len() >= 8192 {
+                    write_stdout_checked(sys, program_name, out, 1)?;
+                    out.clear();
+                }
+            }
+            Ok(pos)
+        },
+    );
+    match res {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(code) => code,
+    }
+}

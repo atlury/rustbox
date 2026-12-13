@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::stream::Reader;
+use alloc::{boxed::Box, string::String, vec::Vec};
+
+/// Keep lookahead per open input. The returned record excludes its delimiter.
+pub(super) trait Input {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, String>;
+}
+impl Input for Reader {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+        Reader::read(self, buf)
+    }
+}
+pub(super) struct Records<R = Reader> {
+    reader: R,
+    buf: Box<[u8; 8192]>,
+    start: usize,
+    end: usize,
+}
+impl<R: Input> Records<R> {
+    pub fn new(reader: R) -> Self {
+        Self {
+            reader,
+            buf: Box::new([0; 8192]),
+            start: 0,
+            end: 0,
+        }
+    }
+    /// A successful unterminated record consumes the buffer and reaches EOF.
+    pub fn has_buffered_record(&self, delimiter: u8) -> bool {
+        self.buf[self.start..self.end].contains(&delimiter)
+    }
+    pub fn terminated(&self) -> bool {
+        self.end != 0
+    }
+    pub fn next(&mut self, delim: u8, record: &mut Vec<u8>) -> Result<bool, String> {
+        record.clear();
+        loop {
+            if self.start == self.end {
+                self.end = self.reader.read(&mut self.buf[..])?;
+                self.start = 0;
+                if self.end == 0 {
+                    return Ok(!record.is_empty());
+                }
+            }
+            let bytes = &self.buf[self.start..self.end];
+            let stop = bytes.iter().position(|&b| b == delim);
+            let n = stop.unwrap_or(bytes.len());
+            record
+                .try_reserve(n)
+                .map_err(|_| "record exceeds available memory")?;
+            record.extend_from_slice(&bytes[..n]);
+            self.start += n;
+            if stop.is_some() {
+                self.start += 1;
+                return Ok(true);
+            }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "hex"
+version = "0.4.3"
+edition = "2018"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[features]
+alloc = []
+default = []
+std = ["alloc"]
+
+[lints.rust]
+unexpected_cfgs = {level = "warn", check-cfg = ['cfg(feature, values("simd-unsafe", "serde"))']}

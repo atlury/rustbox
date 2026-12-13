@@ -1,0 +1,32 @@
+[package]
+name          = "compcol"
+version       = "0.8.3"
+edition       = "2024"
+# Edition 2024 stabilised in Rust 1.85 and the code uses `let chains`
+# (Rust 1.88); 1.95 matches the MSRV of our other crates.
+rust-version  = "1.95"
+description   = "A no_std collection of compression algorithms behind a uniform streaming trait, gated per-algorithm by Cargo features."
+license       = "MIT"
+repository    = "https://github.com/KarpelesLab/compcol"
+documentation = "https://docs.rs/compcol"
+readme        = "README.md"
+keywords      = ["compression", "no_std", "embedded"]
+categories    = ["compression", "no-std"]
+
+publish = false
+[features]
+default = []
+alloc = []
+deflate = []
+gzip = ["deflate"]
+lzma = ["alloc"]
+xz = ["lzma", "bcj", "delta"]
+bcj = ["alloc"]
+delta = ["alloc"]
+zstd = ["alloc"]
+lz4 = ["alloc"]
+bzip2 = ["alloc"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values(any()))'] }

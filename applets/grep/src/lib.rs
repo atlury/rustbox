@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 mod glob;
+mod compare;
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use rustbox_sedes::{
@@ -438,11 +439,35 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
 }
 
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
-    match execute(args) {
+    finish("grep", execute(args))
+}
+
+pub fn sdiff(args:&[&[u8]])->Result<(),String>{
+     finish("sdiff",compare::sdiff(args))
+}
+
+pub fn diff3(args:&[&[u8]])->Result<(),String>{
+     finish("diff3",compare::diff3(args))
+}
+
+pub fn patch(args:&[&[u8]])->Result<(),String>{
+     finish("patch",compare::patch(args))
+}
+
+pub fn cmp(args: &[&[u8]]) -> Result<(), String> {
+    finish("cmp",compare::cmp(args))
+}
+
+pub fn diff(args: &[&[u8]]) -> Result<(), String> {
+    finish("diff", compare::execute(args))
+}
+
+fn finish(name: &str, result: Result<i32, String>) -> Result<(), String> {
+    match result {
         Ok(0) => Ok(()),
         Ok(status) => stream::exit(status),
         Err(e) => {
-            let _ = write_fd(2, format!("grep: {e}\n").as_bytes());
+            let _ = write_fd(2, format!("{name}: {e}\n").as_bytes());
             stream::exit(2)
         }
     }

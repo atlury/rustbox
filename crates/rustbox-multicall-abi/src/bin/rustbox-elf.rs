@@ -45,14 +45,4 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -> libc::c_int {
-    // musl's CRT supplies argc valid argument strings.
-    unsafe { rustbox_generator_abi::enter(argc, argv, dispatch) }
-}
-
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    let _ = rustbox_sys::write_fd(2, b"rustbox-elf: internal error\n");
-    unsafe { libc::_exit(101) }
-}
+rustbox_generator_abi::standalone!(argv dispatch, b"rustbox-elf: internal error\n");

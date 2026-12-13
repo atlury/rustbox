@@ -1,0 +1,111 @@
+command	list	local source or disposition	engine family	installed dispatcher
+[	Wikipedia + GNU 9.12	applets/primitives/ports/test_applet.rs	file and string predicates	rustbox-env
+arch	Wikipedia + GNU 9.12	applets/primitives/ports/uname_arch.rs	kernel identity	rustbox-env
+b2sum	Wikipedia + GNU 9.12	applets/primitives/ports/b2sum.rs	digest generation and verification	rustbox-hash
+base32	Wikipedia + GNU 9.12	applets/primitives/ports/base64.rs	base encoding alphabets and wrapping	rustbox-encode
+base64	Wikipedia + GNU 9.12	applets/primitives/ports/base64.rs	base encoding alphabets and wrapping	rustbox-encode
+basename	Wikipedia + GNU 9.12	applets/primitives/src/path.rs	lexical path components	rustbox-fs
+basenc	Wikipedia + GNU 9.12	applets/primitives/ports/base64.rs	base encoding alphabets and wrapping	rustbox-encode
+cat	Wikipedia + GNU 9.12	applets/primitives/src/cat.rs	byte transfer and output fanout	rustbox-text
+chcon	Wikipedia + GNU 9.12	excluded (SELinux)	excluded	—
+chgrp	Wikipedia + GNU 9.12	applets/primitives/ports/chgrp.rs	account lookup and ownership changes	rustbox-fs
+chmod	Wikipedia + GNU 9.12	applets/primitives/ports/chmod.rs	symbolic and octal mode parsing	rustbox-fs
+chown	Wikipedia + GNU 9.12	applets/primitives/ports/chown.rs	account lookup and ownership changes	rustbox-fs
+chroot	Wikipedia + GNU 9.12	applets/primitives/ports/chroot.rs	process root change	rustbox-env
+cksum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+comm	Wikipedia + GNU 9.12	applets/primitives/src/comm.rs	sorted record merge	rustbox-text
+coreutils	GNU 9.12	excluded (master dispatcher)	excluded	—
+cp	Wikipedia + GNU 9.12	applets/primitives/ports/cp.rs	copy with metadata preservation	rustbox-fs
+csplit	Wikipedia + GNU 9.12	applets/primitives/src/csplit.rs	suffix generation and output splitting	rustbox-text
+cut	Wikipedia + GNU 9.12	applets/primitives/src/cut.rs	field and byte selection	rustbox-text
+date	Wikipedia + GNU 9.12	applets/primitives/ports/date.rs	calendar and timezone evaluation	rustbox-env
+dd	Wikipedia + GNU 9.12	applets/primitives/ports/dd.rs	block copying and conversion	rustbox-text
+df	Wikipedia + GNU 9.12	applets/primitives/ports/df.rs	filesystem space counters	rustbox-fs
+dir	Wikipedia + GNU 9.12	applets/primitives/ports/ls.rs	directory listing and display	rustbox-fs
+dircolors	Wikipedia + GNU 9.12	applets/primitives/ports/dircolors.rs	listing color configuration	rustbox-fs
+dirname	Wikipedia + GNU 9.12	applets/primitives/src/path.rs	lexical path components	rustbox-fs
+du	Wikipedia + GNU 9.12	applets/primitives/ports/du.rs	directory block accounting	rustbox-fs
+echo	Wikipedia + GNU 9.12	applets/primitives/ports/echo.rs	escape and quoted output	rustbox-text
+env	Wikipedia + GNU 9.12	applets/primitives/ports/env.rs	environment records	rustbox-env
+expand	Wikipedia + GNU 9.12	applets/primitives/ports/expand.rs	multibyte tab stops	rustbox-text
+expr	Wikipedia + GNU 9.12	applets/primitives/ports/expr.rs	integer and pattern expressions	rustbox-env
+factor	Wikipedia + GNU 9.12	applets/primitives/src/factor.rs	integer factorization	rustbox-text
+false	Wikipedia + GNU 9.12	applets/primitives/ports/true_false.rs	constant exit status	rustbox-env
+fmt	Wikipedia + GNU 9.12	applets/primitives/src/fmt.rs	paragraph formatting	rustbox-text
+fold	Wikipedia + GNU 9.12	applets/primitives/ports/fold.rs	display-width folding	rustbox-text
+groups	Wikipedia + GNU 9.12	applets/primitives/ports/groups.rs	user and group lookup	rustbox-env
+head	Wikipedia + GNU 9.12	applets/primitives/src/ends.rs	record prefix and suffix selection	rustbox-text
+hostid	Wikipedia + GNU 9.12	applets/primitives/src/hostid.rs	host identifier	rustbox-env
+hostname	GNU 9.12	applets/primitives/src/lib.rs	host name	rustbox-env
+id	Wikipedia + GNU 9.12	applets/primitives/ports/id.rs	user and group lookup	rustbox-env
+install	Wikipedia + GNU 9.12	applets/primitives/ports/install.rs	copy with metadata preservation	rustbox-fs
+join	Wikipedia + GNU 9.12	applets/primitives/src/join.rs	sorted record merge	rustbox-text
+kill	GNU 9.12	applets/primitives/ports/kill.rs	signal delivery	rustbox-env
+libstdbuf.so	GNU 9.12	excluded (stdio preload helper)	excluded	—
+link	Wikipedia + GNU 9.12	applets/primitives/ports/link.rs	hard and symbolic link creation	rustbox-fs
+ln	Wikipedia + GNU 9.12	applets/primitives/ports/ln.rs	hard and symbolic link creation	rustbox-fs
+logname	Wikipedia + GNU 9.12	applets/primitives/src/login.rs	login records	rustbox-env
+ls	Wikipedia + GNU 9.12	applets/primitives/ports/ls.rs	directory listing and display	rustbox-fs
+md5sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+mkdir	Wikipedia + GNU 9.12	applets/primitives/ports/mkdir.rs	directory creation	rustbox-fs
+mkfifo	Wikipedia + GNU 9.12	applets/primitives/ports/mkfifo.rs	special inode creation	rustbox-fs
+mknod	Wikipedia + GNU 9.12	applets/primitives/ports/mknod.rs	special inode creation	rustbox-fs
+mktemp	Wikipedia + GNU 9.12	applets/primitives/ports/mktemp.rs	exclusive temporary name creation	rustbox-fs
+mv	Wikipedia + GNU 9.12	applets/primitives/ports/mv.rs	copy with metadata preservation	rustbox-fs
+nice	Wikipedia + GNU 9.12	applets/primitives/ports/nice.rs	scheduling priority	rustbox-env
+nl	Wikipedia + GNU 9.12	applets/primitives/ports/nl.rs	record numbering	rustbox-text
+nohup	Wikipedia + GNU 9.12	applets/primitives/ports/nohup.rs	hangup signal handling	rustbox-env
+nproc	Wikipedia + GNU 9.12	applets/primitives/ports/nproc.rs	available processor counting	rustbox-env
+numfmt	Wikipedia + GNU 9.12	applets/primitives/ports/numfmt.rs	quantity scaling	rustbox-text
+od	Wikipedia + GNU 9.12	applets/primitives/src/od.rs	object representation formatting	rustbox-text
+paste	Wikipedia + GNU 9.12	applets/primitives/src/paste.rs	parallel record iteration	rustbox-text
+pathchk	Wikipedia + GNU 9.12	applets/primitives/ports/pathchk.rs	path constraint checks	rustbox-fs
+pinky	Wikipedia + GNU 9.12	applets/primitives/src/sessions.rs	login records	rustbox-env
+pr	Wikipedia + GNU 9.12	applets/primitives/src/pr.rs	page formatting	rustbox-text
+printenv	Wikipedia + GNU 9.12	applets/primitives/ports/printenv.rs	environment records	rustbox-env
+printf	Wikipedia + GNU 9.12	applets/primitives/ports/printf.rs	escape and quoted output	rustbox-text
+ptx	Wikipedia + GNU 9.12	applets/primitives/src/ptx.rs	permuted index	rustbox-text
+pwd	Wikipedia + GNU 9.12	applets/primitives/ports/pwd.rs	canonical path resolution	rustbox-fs
+readlink	Wikipedia + GNU 9.12	applets/primitives/src/resolve.rs	canonical path resolution	rustbox-fs
+realpath	Wikipedia + GNU 9.12	applets/primitives/src/resolve.rs	canonical path resolution	rustbox-fs
+rm	Wikipedia + GNU 9.12	applets/primitives/ports/rm.rs	entry removal	rustbox-fs
+rmdir	Wikipedia + GNU 9.12	applets/primitives/ports/rmdir.rs	entry removal	rustbox-fs
+runcon	Wikipedia + GNU 9.12	excluded (SELinux)	excluded	—
+seq	Wikipedia + GNU 9.12	applets/primitives/ports/seq.rs	numeric sequence generation	rustbox-text
+sha1sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+sha224sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+sha256sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+sha384sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+sha512sum	Wikipedia + GNU 9.12	applets/primitives/ports/cksum.rs	digest generation and verification	rustbox-hash
+shred	Wikipedia + GNU 9.12	applets/primitives/ports/shred.rs	file overwrite passes	rustbox-fs
+shuf	Wikipedia + GNU 9.12	applets/primitives/src/shuf.rs	random selection	rustbox-text
+sleep	Wikipedia + GNU 9.12	applets/primitives/ports/sleep.rs	duration parsing and sleep	rustbox-env
+sort	Wikipedia + GNU 9.12	applets/primitives/src/sort.rs	external record sort	rustbox-text
+split	Wikipedia + GNU 9.12	applets/primitives/ports/split.rs	suffix generation and output splitting	rustbox-text
+stat	Wikipedia + GNU 9.12	applets/primitives/src/stat.rs	inode and filesystem metadata reporting	rustbox-fs
+stdbuf	Wikipedia + GNU 9.12	excluded (stdio preload helper)	excluded	—
+stty	Wikipedia + GNU 9.12	applets/primitives/ports/stty.rs	terminal attributes	rustbox-env
+sum	Wikipedia + GNU 9.12	applets/primitives/src/sum.rs	digest generation and verification	rustbox-hash
+sync	Wikipedia + GNU 9.12	applets/primitives/ports/sync.rs	filesystem synchronization	rustbox-fs
+tac	Wikipedia + GNU 9.12	applets/primitives/ports/tac.rs	reverse record scanning	rustbox-text
+tail	Wikipedia + GNU 9.12	applets/primitives/src/ends.rs	record prefix and suffix selection	rustbox-text
+tee	Wikipedia + GNU 9.12	applets/primitives/ports/tee.rs	byte transfer and output fanout	rustbox-text
+test	Wikipedia + GNU 9.12	applets/primitives/ports/test_applet.rs	file and string predicates	rustbox-env
+timeout	Wikipedia + GNU 9.12	applets/primitives/ports/timeout.rs	deadline and child process management	rustbox-env
+touch	Wikipedia + GNU 9.12	applets/primitives/ports/touch.rs	timestamp updates	rustbox-fs
+tr	Wikipedia + GNU 9.12	applets/primitives/src/tr.rs	byte translation and deletion	rustbox-text
+true	Wikipedia + GNU 9.12	applets/primitives/ports/true_false.rs	constant exit status	rustbox-env
+truncate	Wikipedia + GNU 9.12	applets/primitives/ports/truncate.rs	file extent sizing	rustbox-fs
+tsort	Wikipedia + GNU 9.12	applets/primitives/src/tsort.rs	topological sorting	rustbox-text
+tty	Wikipedia + GNU 9.12	applets/primitives/ports/tty.rs	terminal identity	rustbox-env
+uname	Wikipedia + GNU 9.12	applets/primitives/ports/uname_arch.rs	kernel identity	rustbox-env
+unexpand	Wikipedia + GNU 9.12	applets/primitives/ports/unexpand.rs	multibyte tab stops	rustbox-text
+uniq	Wikipedia + GNU 9.12	applets/primitives/src/uniq.rs	adjacent record comparison	rustbox-text
+unlink	Wikipedia + GNU 9.12	applets/primitives/ports/unlink.rs	entry removal	rustbox-fs
+uptime	Wikipedia + GNU 9.12	applets/primitives/src/login.rs	uptime and load	rustbox-env
+users	Wikipedia + GNU 9.12	applets/primitives/src/login.rs	login records	rustbox-env
+vdir	Wikipedia + GNU 9.12	applets/primitives/ports/ls.rs	directory listing and display	rustbox-fs
+wc	Wikipedia + GNU 9.12	applets/primitives/src/wc.rs	record and display-width counting	rustbox-text
+who	Wikipedia + GNU 9.12	applets/primitives/src/sessions.rs	login records	rustbox-env
+whoami	Wikipedia + GNU 9.12	applets/primitives/ports/whoami.rs	user and group lookup	rustbox-env
+yes	Wikipedia + GNU 9.12	applets/primitives/ports/yes.rs	repeated byte output	rustbox-text

@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::format;
+use alloc::vec::Vec;
+use rustbox_core::diag::{
+    Author, append_try_help, format_error, format_quoteaf, format_version_authors,
+};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
+use rustbox_core::quote::quote_locale;
+use rustbox_core::size::{TruncateParseError, TruncateRelMode, parse_truncate_size};
+use rustbox_sys::primitives::{Resize, Sys};
+
+use crate::common::{current_locale, emit_stderr};
+
+const ENOENT: i32 = 2;
+
+const AUTHORS: &[Author] = &[Author {
+    ascii: "Padraig Brady",
+    utf8: "Pádraig Brady",
+}];
+
+const SPECS: [OptSpec<'static>; 4] = [
+    OptSpec::flag("no-create", b'c'),
+    OptSpec::flag("io-blocks", b'o'),
+    OptSpec::req("reference", b'r'),
+    OptSpec::req("size", b's'),
+];
+
+fn help_text(program_name: &[u8]) -> Vec<u8> {
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " OPTION... FILE...\n",
+            "Shrink or extend the size of each FILE to the specified size\n\n",
+            "A FILE argument that does not exist is created.\n\n",
+            "If a FILE is larger than the specified size, the extra data is lost.\n",
+            "If a FILE is shorter, it is extended and the sparse extended part (hole)\n",
+            "reads as zero bytes.\n\n",
+            "Mandatory arguments to long options are mandatory for short options too.\n",
+            "  -c, --no-create        do not create any files\n",
+            "  -o, --io-blocks        treat SIZE as number of IO blocks instead of bytes\n",
+            "  -r, --reference=RFILE  base size on RFILE\n",
+            "  -s, --size=SIZE        set or adjust the file size by SIZE bytes\n",
+        )
+        .as_bytes(),
+        concat!(
+            "\n",
+            "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
+            "Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n",
+            "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n",
+            "SIZE may also be prefixed by one of the following modifying characters:\n",
+            "'+' extend by, '-' reduce by, '<' at most, '>' at least,\n",
+            "'/' round down to multiple of, '%' round up to multiple of.\n",
+        )
+        .as_bytes(),
+        "truncate",
+    )
+}
+
+fn do_ftruncate(
+    fd: i32,
+    fname: &[u8],
+    mut ssize: i64,
+    rsize: i64,
+    rel_mode: TruncateRelMode,
+    block_mode: bool,
+    program_name: &[u8],
+    locale: rustbox_core::locale::LocaleKind,
+    sys: &mut Sys,
+) -> bool {
+    let sb = match sys.fstat_fd(fd) {
+        Ok(st) => st,
+        Err(e) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(e), &format_quoteaf(fname, locale)),
+            );
+            return false;
+        }
+    };
+
+    if block_mode {
+        let blksize = if sb.st_blksize as i64 > 0 {
+            sb.st_blksize as i64
+        } else {
+            512
+        };
+        let ssize0 = ssize;
+        match ssize.checked_mul(blksize) {
+            Some(prod) => ssize = prod,
+            None => {
+                let mut msg = Vec::from(
+                    format!("overflow in {ssize0} * {blksize} byte blocks for file ").as_bytes(),
+                );
+                msg.extend_from_slice(&format_quoteaf(fname, locale));
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                return false;
+            }
+        }
+    }
+
+    let base = if rsize >= 0 { rsize } else { sb.st_size };
+    let Some(nsize) = rustbox_core::size::truncate_length(base, ssize, rel_mode) else {
+        let mut msg = Vec::from(&b"overflow extending size of file "[..]);
+        msg.extend_from_slice(&format_quoteaf(fname, locale));
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        return false;
+    };
+    if let Err(errno) = sys.ftruncate_fd(fd, nsize) {
+        let mut msg = Vec::from(&b"failed to truncate "[..]);
+        push_bytes!(
+            msg,
+            &format_quoteaf(fname, locale),
+            format!(" at {nsize} bytes").as_bytes()
+        );
+        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        return false;
+    }
+
+    true
+}
+
+pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
+    let locale = current_locale(sys);
+    let parsed = parse_cli_or_ret!(
+        program_name,
+        args,
+        &SPECS,
+        GetoptMode::Permute,
+        locale,
+        1,
+        sys
+    );
+
+    let mut no_create = false;
+    let mut block_mode = false;
+    let mut ref_file: Option<&[u8]> = None;
+    let mut got_size = false;
+    let mut size: i64 = 0;
+    let mut rel_mode = TruncateRelMode::Abs;
+
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Option { val, .. } if val == b'c' as i32 => no_create = true,
+            OptEvent::Option { val, .. } if val == b'o' as i32 => block_mode = true,
+            OptEvent::Option { val, arg } if val == b'r' as i32 => ref_file = arg,
+            OptEvent::Option { val, arg } if val == b's' as i32 => {
+                let raw = arg.unwrap_or_default();
+                match parse_truncate_size(raw) {
+                    Ok((sz, rm)) => {
+                        size = sz;
+                        rel_mode = rm;
+                        got_size = true;
+                    }
+                    Err(TruncateParseError::MultipleRelativeModifiers) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(
+                                program_name,
+                                None,
+                                b"multiple relative modifiers specified",
+                            ),
+                        );
+                        let mut t = Vec::new();
+                        append_try_help(&mut t, program_name);
+                        emit_stderr(sys, &t);
+                        return 1;
+                    }
+                    Err(TruncateParseError::DivisionByZero) => {
+                        emit_stderr(sys, &format_error(program_name, None, b"division by zero"));
+                        return 1;
+                    }
+                    Err(TruncateParseError::InvalidNumber | TruncateParseError::Overflow) => {
+                        let trimmed = raw
+                            .iter()
+                            .position(|b| !b.is_ascii_whitespace())
+                            .map_or(&[][..], |p| &raw[p..]);
+                        let num_slice = trimmed
+                            .strip_prefix(b"<")
+                            .or_else(|| trimmed.strip_prefix(b">"))
+                            .or_else(|| trimmed.strip_prefix(b"/"))
+                            .or_else(|| trimmed.strip_prefix(b"%"))
+                            .unwrap_or(trimmed);
+                        let num_trimmed = num_slice
+                            .iter()
+                            .position(|b| !b.is_ascii_whitespace())
+                            .map_or(&[][..], |p| &num_slice[p..]);
+                        let mut msg = Vec::from(&b"Invalid number: "[..]);
+                        msg.extend_from_slice(&quote_locale(num_trimmed, locale));
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                        return 1;
+                    }
+                }
+            }
+            OptEvent::Help => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &help_text(program_name),
+                    1,
+                );
+            }
+            OptEvent::Version => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &format_version_authors("truncate", AUTHORS, locale),
+                    1,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    if ref_file.is_none() && !got_size {
+        let mut msg = Vec::from(&b"you must specify either "[..]);
+        push_bytes!(
+            msg,
+            &quote_locale(b"--size", locale),
+            b" or ",
+            &quote_locale(b"--reference", locale)
+        );
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        let mut t = Vec::new();
+        append_try_help(&mut t, program_name);
+        emit_stderr(sys, &t);
+        return 1;
+    }
+
+    if ref_file.is_some() && got_size && rel_mode == TruncateRelMode::Abs {
+        let mut msg = Vec::from(&b"you must specify a relative "[..]);
+        push_bytes!(
+            msg,
+            &quote_locale(b"--size", locale),
+            b" with ",
+            &quote_locale(b"--reference", locale)
+        );
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        let mut t = Vec::new();
+        append_try_help(&mut t, program_name);
+        emit_stderr(sys, &t);
+        return 1;
+    }
+
+    if block_mode && !got_size {
+        let mut msg = quote_locale(b"--io-blocks", locale);
+        push_bytes!(
+            msg,
+            b" was specified but ",
+            &quote_locale(b"--size", locale),
+            b" was not"
+        );
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        let mut t = Vec::new();
+        append_try_help(&mut t, program_name);
+        emit_stderr(sys, &t);
+        return 1;
+    }
+
+    if parsed.operands.is_empty() {
+        emit_stderr(
+            sys,
+            &format_error(program_name, None, b"missing file operand"),
+        );
+        let mut t = Vec::new();
+        append_try_help(&mut t, program_name);
+        emit_stderr(sys, &t);
+        return 1;
+    }
+
+    let mut rsize: i64 = -1;
+    if let Some(rf) = ref_file {
+        let sb = match Sys::reference_stat(rf, true) {
+            Ok(s) => s,
+            Err(errno) => {
+                let mut msg = Vec::from(&b"cannot stat "[..]);
+                msg.extend_from_slice(&format_quoteaf(rf, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return 1;
+            }
+        };
+        let file_size = if sb.st_mode & 0o170000 == 0o100000 {
+            Ok(sb.st_size)
+        } else {
+            Err(22)
+        };
+        match file_size {
+            Ok(sz) if sz >= 0 => {
+                if !got_size {
+                    size = sz;
+                } else {
+                    rsize = sz;
+                }
+            }
+            Ok(_) | Err(_) => {
+                let err_code = file_size.err().unwrap_or(0);
+                let mut msg = Vec::from(&b"cannot get the size of "[..]);
+                msg.extend_from_slice(&format_quoteaf(rf, locale));
+                emit_stderr(sys, &format_error(program_name, Some(err_code), &msg));
+                return 1;
+            }
+        }
+    }
+
+    let mut errors = false;
+    let mut targets = match Resize::prepare(&parsed.operands, !no_create) {
+        Ok(targets) => targets,
+        Err(e) => {
+            emit_stderr(sys, e.as_bytes());
+            return 1;
+        }
+    };
+    for (index, &fname) in parsed.operands.iter().enumerate() {
+        match targets.descriptor(index) {
+            Err(errno) => {
+                if !(no_create && errno == ENOENT) {
+                    let mut msg = Vec::from(&b"cannot open "[..]);
+                    push_bytes!(msg, &format_quoteaf(fname, locale), b" for writing");
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    errors = true;
+                }
+            }
+            Ok(fd) => {
+                if !do_ftruncate(
+                    fd,
+                    fname,
+                    size,
+                    rsize,
+                    rel_mode,
+                    block_mode,
+                    program_name,
+                    locale,
+                    sys,
+                ) {
+                    errors = true;
+                }
+            }
+        }
+    }
+    if let Err(e) = targets.finish() {
+        emit_stderr(sys, &format_error(program_name, Some(e), b"close output"));
+        return 1;
+    }
+    if errors { 1 } else { 0 }
+}

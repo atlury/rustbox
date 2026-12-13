@@ -1,0 +1,14 @@
+[package]
+name = "rustbox-archive"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustbox-primitive-core = { path = "../../engines/primitive-core" }
+rustbox-compression = { path = "../../engines/compression" }
+rustbox-tar = { path = "../../engines/tar" }
+rustbox-cpio = { path = "../../engines/cpio" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+libc = { path = "../../platform/libc", default-features = false }

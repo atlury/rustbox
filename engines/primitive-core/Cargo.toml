@@ -1,0 +1,12 @@
+[package]
+name = "rustbox-primitive-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+base64 = { path = "../base64", default-features = false, features = ["alloc"] }
+hex = { path = "../hex", default-features = false, features = ["alloc"] }
+sha2-const = { path = "../sha2-const", default-features = false }
+crc = { path = "../crc", default-features = false }

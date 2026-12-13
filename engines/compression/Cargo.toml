@@ -1,0 +1,13 @@
+[package]
+name = "rustbox-compression"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustbox-primitive-core = { path = "../../engines/primitive-core" }
+compcol = { path = "../compcol", default-features = false, features = ["gzip", "xz", "bzip2", "zstd", "lz4"] }
+zrip-core = { path = "../zrip-core", default-features = false, features = ["alloc"] }
+zrip-decode = { path = "../zrip-decode", default-features = false, features = ["alloc"] }
+zrip-encode = { path = "../zrip-encode", default-features = false, features = ["alloc"] }

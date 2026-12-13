@@ -8,3 +8,4 @@ publish = false
 [dependencies]
 rustbox-sedes = { path = "../../engines/sedes" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
+diffy = { path = "../../engines/diffy", default-features = false }

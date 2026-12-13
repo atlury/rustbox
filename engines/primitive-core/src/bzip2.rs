@@ -1,0 +1,539 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Clean-room `#![no_std]` Bzip2 block decompression, and CRC-32.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+const BZ_RUNA: usize = 0;
+const BZ_RUNB: usize = 1;
+const BZ_N_GROUPS: usize = 6;
+const BZ_G_SIZE: usize = 50;
+const BZ_MAX_ALPHA_SIZE: usize = 258;
+const BZ_MAX_CODE_LEN: usize = 20;
+
+const BLOCK_HEADER_MAGIC: u64 = 0x3141_5926_5359;
+const STREAM_END_MAGIC: u64 = 0x1772_4538_5090;
+
+#[rustfmt::skip]
+const BZ2_RAND_NUMS: [u16; 512] = [
+    619, 720, 127, 481, 931, 816, 813, 233, 566, 247, 985, 724, 205, 454, 863, 491,
+    741, 242, 949, 214, 733, 859, 335, 708, 621, 574, 73, 654, 730, 472, 419, 436,
+    278, 496, 867, 210, 399, 680, 480, 51, 878, 465, 811, 169, 869, 675, 611, 697,
+    867, 561, 862, 687, 507, 283, 482, 129, 807, 591, 733, 623, 150, 238, 59, 379,
+    684, 877, 625, 169, 643, 105, 170, 607, 520, 932, 727, 476, 693, 425, 174, 647,
+    73, 122, 335, 530, 442, 853, 695, 249, 445, 515, 909, 545, 703, 919, 874, 474,
+    882, 500, 594, 612, 641, 801, 220, 162, 819, 984, 589, 513, 495, 799, 161, 604,
+    958, 533, 221, 400, 386, 867, 600, 782, 382, 596, 414, 171, 516, 375, 682, 485,
+    911, 276, 98, 553, 163, 354, 666, 933, 424, 341, 533, 870, 227, 730, 475, 186,
+    263, 647, 537, 686, 600, 224, 469, 68, 770, 919, 190, 373, 294, 822, 808, 206,
+    184, 943, 795, 384, 383, 461, 404, 758, 839, 887, 715, 67, 618, 276, 204, 918,
+    873, 777, 604, 560, 951, 160, 578, 722, 79, 804, 96, 409, 713, 940, 652, 934,
+    970, 447, 318, 353, 859, 672, 112, 785, 645, 863, 803, 350, 139, 93, 354, 99,
+    820, 908, 609, 772, 154, 274, 580, 184, 79, 626, 630, 742, 653, 282, 762, 623,
+    680, 81, 927, 626, 789, 125, 411, 521, 938, 300, 821, 78, 343, 175, 128, 250,
+    170, 774, 972, 275, 999, 639, 495, 78, 352, 126, 857, 956, 358, 619, 580, 124,
+    737, 594, 701, 612, 669, 112, 134, 694, 363, 992, 809, 743, 168, 974, 944, 375,
+    748, 52, 600, 747, 642, 182, 862, 81, 344, 805, 988, 739, 511, 655, 814, 334,
+    249, 515, 897, 955, 664, 981, 649, 113, 974, 459, 893, 228, 433, 837, 553, 268,
+    926, 240, 102, 654, 459, 51, 686, 754, 806, 760, 493, 403, 415, 394, 687, 700,
+    946, 670, 656, 610, 738, 392, 760, 799, 887, 653, 978, 321, 576, 617, 626, 502,
+    894, 679, 243, 440, 680, 879, 194, 572, 640, 724, 926, 56, 204, 700, 707, 151,
+    457, 449, 797, 195, 791, 558, 945, 679, 297, 59, 87, 824, 713, 663, 412, 693,
+    342, 606, 134, 108, 571, 364, 631, 212, 174, 643, 304, 329, 343, 97, 430, 751,
+    497, 314, 983, 374, 822, 928, 140, 206, 73, 263, 980, 736, 876, 478, 430, 305,
+    170, 514, 364, 692, 829, 82, 855, 953, 676, 246, 369, 970, 294, 750, 807, 827,
+    150, 790, 288, 923, 804, 378, 215, 828, 592, 281, 565, 555, 710, 82, 896, 831,
+    547, 261, 524, 462, 293, 465, 502, 56, 661, 821, 976, 991, 658, 869, 905, 758,
+    745, 193, 768, 550, 608, 933, 378, 286, 215, 979, 792, 961, 61, 688, 793, 644,
+    986, 403, 106, 366, 905, 644, 372, 567, 466, 434, 645, 210, 389, 550, 919, 135,
+    780, 773, 635, 389, 707, 100, 626, 958, 165, 504, 920, 176, 193, 713, 857, 265,
+    203, 50, 668, 108, 645, 990, 626, 197, 510, 357, 358, 850, 858, 364, 936, 638,
+];
+
+const fn build_bz2_crc_table() -> [u32; 256] {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut c = (i as u32) << 24;
+        let mut bit = 0usize;
+        while bit < 8 {
+            if (c & 0x8000_0000) != 0 {
+                c = (c << 1) ^ 0x04c1_1db7;
+            } else {
+                c <<= 1;
+            }
+            bit += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+}
+
+const BZ2_CRC_TABLE: [u32; 256] = build_bz2_crc_table();
+
+/// Update running bzip2 MSB-first CRC-32 state with one byte (initial state `0xffff_ffff`).
+#[inline]
+pub const fn bzip2_crc32_step(crc: u32, b: u8) -> u32 {
+    (crc << 8) ^ BZ2_CRC_TABLE[((crc >> 24) as u8 ^ b) as usize]
+}
+
+/// Compute complete bzip2 block CRC-32 over uncompressed block bytes.
+pub fn bzip2_crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in data {
+        crc = bzip2_crc32_step(crc, b);
+    }
+    !crc
+}
+
+/// Combine a bzip2 stream CRC with the next decoded/encoded block CRC.
+#[inline]
+pub const fn bzip2_combine_crc(stream_crc: u32, block_crc: u32) -> u32 {
+    stream_crc.rotate_left(1) ^ block_crc
+}
+
+/// Maximum post-RLE1 block size for compression level `level` clamped to `[1, 9]`.
+#[inline]
+pub const fn bzip2_block_limit(level: u8) -> usize {
+    let lvl = if level < 1 {
+        1
+    } else if level > 9 {
+        9
+    } else {
+        level as usize
+    };
+    lvl * 100_000 - 19
+}
+
+// ---------- MSB-First Bitstream Reader / Writer ----------
+
+struct MsbReader<'a> {
+    src: &'a [u8],
+    byte_pos: usize,
+    bit_buf: u64,
+    bit_cnt: u8,
+}
+
+impl<'a> MsbReader<'a> {
+    fn new(src: &'a [u8]) -> Self {
+        Self {
+            src,
+            byte_pos: 0,
+            bit_buf: 0,
+            bit_cnt: 0,
+        }
+    }
+
+    #[inline]
+    fn read_bits(&mut self, n: u8) -> Result<u32, &'static str> {
+        while self.bit_cnt < n {
+            let byte = *self
+                .src
+                .get(self.byte_pos)
+                .ok_or("unexpected end of bzip2 stream")?;
+            self.bit_buf = (self.bit_buf << 8) | u64::from(byte);
+            self.byte_pos += 1;
+            self.bit_cnt += 8;
+        }
+        self.bit_cnt -= n;
+        Ok(((self.bit_buf >> self.bit_cnt) & ((1u64 << n) - 1)) as u32)
+    }
+
+    fn read_u48(&mut self) -> Result<u64, &'static str> {
+        let hi = self.read_bits(24)? as u64;
+        let lo = self.read_bits(24)? as u64;
+        Ok((hi << 24) | lo)
+    }
+
+    fn read_u32(&mut self) -> Result<u32, &'static str> {
+        self.read_bits(32)
+    }
+}
+
+// ---------- Canonical Huffman Decoder Table ----------
+
+struct BzHuffTable {
+    min_len: usize,
+    max_len: usize,
+    limit: [i32; BZ_MAX_CODE_LEN + 2],
+    base: [i32; BZ_MAX_CODE_LEN + 2],
+    perm: [u16; BZ_MAX_ALPHA_SIZE],
+}
+
+impl BzHuffTable {
+    fn from_lengths(lengths: &[u8], alpha_size: usize) -> Result<Self, &'static str> {
+        let mut min_len = BZ_MAX_CODE_LEN;
+        let mut max_len = 0usize;
+        for &l in &lengths[..alpha_size] {
+            let lu = l as usize;
+            if lu == 0 || lu > BZ_MAX_CODE_LEN {
+                return Err("invalid bzip2 Huffman code length");
+            }
+            if lu < min_len {
+                min_len = lu;
+            }
+            if lu > max_len {
+                max_len = lu;
+            }
+        }
+
+        let mut perm = [0u16; BZ_MAX_ALPHA_SIZE];
+        let mut pp = 0usize;
+        for len in min_len..=max_len {
+            for (sym, &l) in lengths[..alpha_size].iter().enumerate() {
+                if l as usize == len {
+                    perm[pp] = sym as u16;
+                    pp += 1;
+                }
+            }
+        }
+
+        let mut base = [0i32; BZ_MAX_CODE_LEN + 2];
+        let mut limit = [0i32; BZ_MAX_CODE_LEN + 2];
+        for &l in &lengths[..alpha_size] {
+            base[(l as usize) + 1] += 1;
+        }
+        for i in 1..=(BZ_MAX_CODE_LEN + 1) {
+            base[i] += base[i - 1];
+        }
+
+        let mut vec_val = 0i32;
+        for i in min_len..=max_len {
+            vec_val += base[i + 1] - base[i];
+            limit[i] = vec_val - 1;
+            vec_val <<= 1;
+        }
+        for i in (min_len + 1)..=max_len {
+            base[i] = ((limit[i - 1] + 1) << 1) - base[i];
+        }
+
+        Ok(Self {
+            min_len,
+            max_len,
+            limit,
+            base,
+            perm,
+        })
+    }
+
+    #[inline]
+    fn decode(&self, r: &mut MsbReader<'_>) -> Result<usize, &'static str> {
+        let mut zn = self.min_len;
+        let mut zvec = r.read_bits(zn as u8)? as i32;
+        while zvec > self.limit[zn] {
+            zn += 1;
+            if zn > self.max_len {
+                return Err("invalid bzip2 Huffman symbol");
+            }
+            zvec = (zvec << 1) | (r.read_bits(1)? as i32);
+        }
+        let idx = zvec - self.base[zn];
+        if idx < 0 || (idx as usize) >= BZ_MAX_ALPHA_SIZE {
+            return Err("bzip2 Huffman index out of range");
+        }
+        Ok(self.perm[idx as usize] as usize)
+    }
+}
+
+// ---------- Decompression ----------
+
+fn decode_single_stream(
+    src: &[u8],
+    out: &mut Vec<u8>,
+    budget: &mut crate::limits::ResourceBudget,
+    max_out: usize,
+) -> Result<usize, &'static str> {
+    if src.len() < 4 || &src[..3] != b"BZh" || !(b'1'..=b'9').contains(&src[3]) {
+        return Err("not a bzip2 stream");
+    }
+    let block_size_100k = (src[3] - b'0') as usize;
+    let max_block = block_size_100k * 100_000;
+    let mut r = MsbReader::new(&src[4..]);
+    let mut calc_stream_crc = 0u32;
+    let mut last_accounted_in = 0usize;
+
+    loop {
+        let magic = r.read_u48()?;
+        if magic == STREAM_END_MAGIC {
+            let stored_stream_crc = r.read_u32()?;
+            if stored_stream_crc != calc_stream_crc {
+                return Err("bzip2 stream CRC mismatch");
+            }
+            // read_bits leaves at most seven padding bits in the last byte consumed.
+            return Ok(4 + r.byte_pos);
+        }
+        if magic != BLOCK_HEADER_MAGIC {
+            return Err("invalid bzip2 block header magic");
+        }
+
+        let stored_block_crc = r.read_u32()?;
+        let randomized = r.read_bits(1)? != 0;
+        let orig_ptr = r.read_bits(24)? as usize;
+
+        // Decode 16x16 symbol presence bitmap
+        let in_use_16 = r.read_bits(16)?;
+        let mut in_use_syms = Vec::new();
+        for i in 0..16u32 {
+            if (in_use_16 & (1u32 << (15 - i))) != 0 {
+                let row = r.read_bits(16)?;
+                for j in 0..16u32 {
+                    if (row & (1u32 << (15 - j))) != 0 {
+                        in_use_syms.push((i * 16 + j) as u8);
+                    }
+                }
+            }
+        }
+        if in_use_syms.is_empty() {
+            return Err("empty bzip2 symbol map");
+        }
+        let alpha_size = in_use_syms.len() + 2;
+        let eob_sym = in_use_syms.len() + 1;
+
+        let n_groups = r.read_bits(3)? as usize;
+        if !(2..=BZ_N_GROUPS).contains(&n_groups) {
+            return Err("invalid bzip2 Huffman group count");
+        }
+        let n_selectors = r.read_bits(15)? as usize;
+        if n_selectors == 0 {
+            return Err("zero bzip2 selectors");
+        }
+
+        let mut pos_mtf: [u8; BZ_N_GROUPS] = [0, 1, 2, 3, 4, 5];
+        let mut selectors = Vec::with_capacity(n_selectors.min(32768));
+        for _ in 0..n_selectors {
+            let mut j = 0usize;
+            while r.read_bits(1)? != 0 {
+                j += 1;
+                if j >= n_groups {
+                    return Err("bzip2 selector MTF out of range");
+                }
+            }
+            let tmp = pos_mtf[j];
+            for k in (1..=j).rev() {
+                pos_mtf[k] = pos_mtf[k - 1];
+            }
+            pos_mtf[0] = tmp;
+            selectors.push(tmp);
+        }
+
+        let mut tables = Vec::with_capacity(n_groups);
+        let mut lengths = [0u8; BZ_MAX_ALPHA_SIZE];
+        for _ in 0..n_groups {
+            let mut curr = r.read_bits(5)? as i32;
+            for len_slot in lengths.iter_mut().take(alpha_size) {
+                if !(1..=20).contains(&curr) {
+                    return Err("bzip2 Huffman length out of range");
+                }
+                while r.read_bits(1)? != 0 {
+                    if r.read_bits(1)? != 0 {
+                        curr -= 1;
+                    } else {
+                        curr += 1;
+                    }
+                    if !(1..=20).contains(&curr) {
+                        return Err("bzip2 Huffman delta length out of range");
+                    }
+                }
+                *len_slot = curr as u8;
+            }
+            tables.push(BzHuffTable::from_lengths(&lengths, alpha_size)?);
+        }
+
+        // Decode RLE2 + inverse MTF into BWT last column `L`
+        let mut mtf = in_use_syms;
+        let mut l_col = Vec::new();
+        let mut group_no = 0usize;
+        let mut group_pos = 0usize;
+        let mut cur_table = selectors.first().copied().unwrap_or(0) as usize;
+
+        let mut next_sym = |rd: &mut MsbReader<'_>| -> Result<usize, &'static str> {
+            if group_pos == 0 {
+                if group_no >= selectors.len() {
+                    return Err("bzip2 selector exhausted");
+                }
+                cur_table = selectors[group_no] as usize;
+                group_no += 1;
+                group_pos = BZ_G_SIZE;
+            }
+            group_pos -= 1;
+            tables[cur_table].decode(rd)
+        };
+
+        let mut pending_sym = next_sym(&mut r)?;
+        while pending_sym != eob_sym {
+            if pending_sym == BZ_RUNA || pending_sym == BZ_RUNB {
+                let mut run_len = 0usize;
+                let mut weight = 1usize;
+                loop {
+                    if pending_sym == BZ_RUNA {
+                        run_len = run_len.saturating_add(weight);
+                    } else if pending_sym == BZ_RUNB {
+                        run_len = run_len.saturating_add(weight.saturating_mul(2));
+                    } else {
+                        break;
+                    }
+                    if l_col.len().saturating_add(run_len) > max_block {
+                        return Err("bzip2 block exceeds declared block size");
+                    }
+                    weight <<= 1;
+                    pending_sym = next_sym(&mut r)?;
+                }
+                l_col.resize(l_col.len() + run_len, mtf[0]);
+            } else {
+                let idx = pending_sym - 1;
+                if idx >= mtf.len() {
+                    return Err("bzip2 MTF index out of bounds");
+                }
+                let ch = mtf[idx];
+                mtf.copy_within(0..idx, 1);
+                mtf[0] = ch;
+                if l_col.len() >= max_block {
+                    return Err("bzip2 block exceeds declared block size");
+                }
+                l_col.push(ch);
+                pending_sym = next_sym(&mut r)?;
+            }
+        }
+
+        let n = l_col.len();
+        if n > 0 && orig_ptr >= n {
+            return Err("bzip2 orig_ptr out of bounds");
+        }
+
+        // Inverse BWT via cumulative frequency table + inverted LF mapping
+        let mut counts = [0u32; 256];
+        for &b in &l_col {
+            counts[b as usize] += 1;
+        }
+        let mut cftab = [0u32; 256];
+        let mut sum = 0u32;
+        for i in 0..256 {
+            cftab[i] = sum;
+            sum += counts[i];
+        }
+        let mut inv = vec![0u32; n];
+        for (i, &b) in l_col.iter().enumerate() {
+            let pos = cftab[b as usize] as usize;
+            cftab[b as usize] += 1;
+            // At most 900,000 rows. One word holds the next row and its output byte.
+            inv[pos] = ((i as u32) << 8) | u32::from(b);
+        }
+        drop(l_col);
+
+        // Walk inverse BWT + optional de-randomization + RLE1 decode + block CRC
+        let mut block_crc = 0xffff_ffffu32;
+        let mut t_pos = orig_ptr;
+        let mut rle_prev: Option<u8> = None;
+        let mut rle_run = 0usize;
+        let mut rand_t_pos = 0usize;
+        let mut rand_to_go = if randomized {
+            (BZ2_RAND_NUMS[0] as usize).saturating_sub(2)
+        } else {
+            0
+        };
+
+        let mut block_out_accounted = out.len();
+        let cur_in = 4 + r.byte_pos;
+        let in_delta = cur_in.saturating_sub(last_accounted_in) as u64;
+        last_accounted_in = cur_in;
+        if in_delta > 0 {
+            budget
+                .record_io_and_check_ratio(in_delta, 0)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+        }
+
+        let mut i = 0usize;
+        while i < n {
+            let entry = inv[t_pos];
+            t_pos = (entry >> 8) as usize;
+            let mut ch = entry as u8;
+            if randomized {
+                if rand_to_go == 0 {
+                    ch ^= 1;
+                    rand_t_pos = (rand_t_pos + 1) & 511;
+                    rand_to_go = (BZ2_RAND_NUMS[rand_t_pos] as usize).saturating_sub(1);
+                } else {
+                    rand_to_go -= 1;
+                }
+            }
+
+            let (value, count) = if rle_run == 4 {
+                let prev = rle_prev.unwrap_or(0);
+                rle_run = 0;
+                rle_prev = None;
+                (prev, ch as usize)
+            } else {
+                if Some(ch) == rle_prev {
+                    rle_run += 1;
+                } else {
+                    rle_prev = Some(ch);
+                    rle_run = 1;
+                }
+                (ch, 1)
+            };
+            if count > max_out - out.len() {
+                return Err("bzip2 output exceeds item size limit");
+            }
+            for _ in 0..count {
+                out.push(value);
+                block_crc = bzip2_crc32_step(block_crc, value);
+            }
+            if out.len() - block_out_accounted >= 16_384 {
+                let delta = (out.len() - block_out_accounted) as u64;
+                block_out_accounted = out.len();
+                budget
+                    .record_io_and_check_ratio(0, delta)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            }
+            i += 1;
+        }
+        if out.len() > block_out_accounted {
+            let delta = (out.len() - block_out_accounted) as u64;
+            budget
+                .record_io_and_check_ratio(0, delta)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+        }
+        if rle_run == 4 {
+            return Err("truncated bzip2 RLE1 run count");
+        }
+
+        let final_block_crc = !block_crc;
+        if final_block_crc != stored_block_crc {
+            return Err("bzip2 block CRC mismatch");
+        }
+        calc_stream_crc = bzip2_combine_crc(calc_stream_crc, final_block_crc);
+    }
+}
+
+/// Decompress one or more concatenated bzip2 streams (`BZh1`..`BZh9`) under an
+/// explicit manifest `ResourceBudget` (N78).
+pub fn bzip2_decompress_with_budget(
+    src: &[u8],
+    budget: &mut crate::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
+    let max_out = usize::try_from(budget.max_item_bytes).unwrap_or(usize::MAX);
+    bzip2_decompress_to_limit(src, budget, max_out)
+}
+
+/// Decode concatenated streams with one output ceiling and a shared expansion-ratio budget.
+pub fn bzip2_decompress_to_limit(
+    src: &[u8],
+    budget: &mut crate::limits::ResourceBudget,
+    max_out: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if src.is_empty() {
+        return Err("empty input");
+    }
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos < src.len() {
+        let consumed = decode_single_stream(&src[pos..], &mut out, budget, max_out)?;
+        pos += consumed;
+        if pos < src.len() && !src[pos..].starts_with(b"BZh") {
+            return Err("trailing garbage after bzip2 stream");
+        }
+    }
+    Ok(out)
+}

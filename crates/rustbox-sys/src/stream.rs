@@ -4,14 +4,133 @@ use super::{Fd, errno, failure, path, sandbox, stat};
 use alloc::{string::String, vec::Vec};
 
 pub struct Operand(Result<Option<Fd>, String>);
-pub struct Reader(Option<Fd>);
+pub struct Reader(pub(crate) Option<Fd>);
 
-pub struct BuildRoot(Fd);
+pub(crate) fn file_reader(name: &[u8]) -> Result<Reader, i32> {
+    let pin = pin_file(name)?;
+    let st = super::stat_raw(pin.0)?;
+    if st.st_mode & libc::S_IFMT == libc::S_IFDIR {
+        return Err(libc::EISDIR);
+    }
+    Operand(check_input_type(pin, &st)).open().map_err(|_| libc::EACCES)
+}
+
+pub struct BuildRoot(pub(super) Fd);
 
 pub fn confine(names: &[&[u8]]) -> Result<Vec<Operand>, String> {
     confine_with_root(names, None).map(|(operands, _)| operands)
 }
 
+/// Scratch inodes have no directory entries and disappear on the last close.
+pub struct SortScratch([Fd; 2]);
+#[derive(Clone, Copy)]
+pub enum ScratchSide {
+    First,
+    Second,
+}
+impl SortScratch {
+    pub fn read_at(&self, side: ScratchSide, offset: i64, buf: &mut [u8]) -> Result<usize, String> {
+        loop {
+            // SAFETY: buf is writable for buf.len() bytes and we own the descriptor.
+            let n = unsafe {
+                libc::pread(
+                    self.0[side as usize].0,
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    offset,
+                )
+            };
+            if n >= 0 {
+                return Ok(n as usize);
+            }
+            if errno() != libc::EINTR {
+                return Err(failure("read sort scratch"));
+            }
+        }
+    }
+    pub fn write_at(
+        &self,
+        side: ScratchSide,
+        offset: &mut i64,
+        mut bytes: &[u8],
+    ) -> Result<(), String> {
+        while !bytes.is_empty() {
+            // SAFETY: bytes is live and the descriptor is an owned temporary inode.
+            let n = unsafe {
+                libc::pwrite(
+                    self.0[side as usize].0,
+                    bytes.as_ptr().cast(),
+                    bytes.len(),
+                    *offset,
+                )
+            };
+            if n < 0 && errno() == libc::EINTR {
+                continue;
+            }
+            if n <= 0 {
+                return Err(failure("write sort scratch"));
+            }
+            *offset = offset
+                .checked_add(n as i64)
+                .ok_or("sort scratch offset overflow")?;
+            bytes = &bytes[n as usize..];
+        }
+        Ok(())
+    }
+}
+
+/// Opening scratch can fail on a read-only rootfs. In-memory sorting still works.
+pub fn sort_inputs(
+    names: &[&[u8]],
+    directory: &[u8],
+) -> Result<(Vec<Operand>, Result<SortScratch, String>), String> {
+    prepare_sort(names, directory, None, None)
+}
+
+type SortInputs = (Vec<Operand>, Result<SortScratch, String>);
+pub fn sort_output(
+    names: &[&[u8]], directory: &[u8], output: Option<&[u8]>,
+    run: impl FnOnce(SortInputs, i32) -> Result<(), String>
+) -> Result<(), String> {
+    if let Some(name) = output {
+        super::rewrite::sorted(name, |dir, fd| {
+            run(prepare_sort(names, directory, Some(dir), Some(fd))?, fd)
+        })
+    } else {
+        run(sort_inputs(names, directory)?, 1)
+    }
+}
+
+fn prepare_sort(names: &[&[u8]], directory: &[u8], dir: Option<&Fd>, temp: Option<i32>) -> Result<SortInputs, String> {
+    let operands: Vec<_> = names.iter().map(|name| Operand(pin_input(name))).collect();
+    let pins: Vec<_> = operands.iter().filter_map(Operand::pin).collect();
+    let scratch = super::pin_directory(directory).and_then(|dir| {
+        let open = || {
+            // O_EXCL with O_TMPFILE also prohibits linking the inode into the directory.
+            let fd = unsafe {
+                libc::openat(
+                    dir.0,
+                    c".".as_ptr(),
+                    libc::O_TMPFILE | libc::O_EXCL | libc::O_RDWR | libc::O_CLOEXEC,
+                    0o600 as libc::mode_t as libc::c_uint,
+                )
+            };
+            // Some overlay filesystems lack O_TMPFILE. An anonymous memory
+            // file has the same last-close lifetime and no pathname.
+            let fd = if fd < 0 && errno() == libc::EOPNOTSUPP {
+                unsafe { libc::syscall(libc::SYS_memfd_create, c"sort".as_ptr(), libc::MFD_CLOEXEC) as i32 }
+            } else { fd };
+            if fd < 0 {
+                Err(failure("open sort scratch"))
+            } else {
+                Ok(Fd(fd))
+            }
+        };
+        Ok(SortScratch([open()?, open()?]))
+    });
+    sandbox::for_sort(&pins, scratch.as_ref().ok().map(|s| &s.0), dir, temp)?;
+    Ok((operands, scratch))
+}
 pub fn confine_with_root(
     names: &[&[u8]],
     root: Option<&[u8]>,
@@ -22,34 +141,49 @@ pub fn confine_with_root(
     sandbox::for_streams(&pins, root.as_ref())?;
     Ok((operands, root.map(BuildRoot)))
 }
+/// GNU utmp iteration treats a missing database as empty. A dash is a literal filename here.
+pub fn login_records(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
+    let file = login_database(name)?;
+    let pins: Vec<_> = file.iter().filter_map(Operand::pin).collect();
+    if live { sandbox::for_sessions(&pins)?; } else { sandbox::for_streams(&pins, None)?; }
+    Ok(file)
+}
+pub fn login_database(name: &[u8]) -> Result<Option<Operand>, String> {
+    let file = match pin_file(name) {
+        Ok(fd) => Some(Operand(Ok(check_input(fd)?))),
+        Err(libc::ENOENT) => None,
+        Err(e) => return Err(alloc::format!("pin login database: Linux errno {e}")),
+    };
+    Ok(file)
+}
 fn pin_input(name: &[u8]) -> Result<Option<Fd>, String> {
     if name == b"-" {
         return Ok(None);
     }
-    let name = path(name)?;
+    check_input(pin_file(name).map_err(|e| alloc::format!("pin input: Linux errno {e}"))?)
+}
+fn pin_file(name: &[u8]) -> Result<Fd, i32> {
+    let name = alloc::ffi::CString::new(name).map_err(|_| libc::EINVAL)?;
     let raw = unsafe { libc::open(name.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
-    if raw < 0 {
-        return Err(failure("pin input"));
-    }
-    let fd = Fd(raw);
+    if raw < 0 { Err(errno()) } else { Ok(Fd(raw)) }
+}
+fn check_input(fd: Fd) -> Result<Option<Fd>, String> {
     let st = stat(fd.0)?;
+    check_input_type(fd, &st)
+}
+fn anonymous_pipe(fd: &Fd) -> bool {
+    let mut fs = core::mem::MaybeUninit::zeroed();
+    const PIPEFS_MAGIC: libc::c_long = 0x50495045;
+    unsafe { libc::fstatfs(fd.0, fs.as_mut_ptr()) == 0 && fs.assume_init().f_type as libc::c_long == PIPEFS_MAGIC }
+}
+fn check_input_type(fd: Fd, st: &libc::stat) -> Result<Option<Fd>, String> {
     match st.st_mode & libc::S_IFMT {
         libc::S_IFREG => {}
         libc::S_IFCHR if st.st_rdev == libc::makedev(1, 3) => {}
         libc::S_IFIFO => {
-            // Landlock path rules cannot name an anonymous pipe. Only
-            // the inherited stdin pipe already has read authority.
-            if fd.0 != 0
-                && stat(0).is_ok_and(|stdin| (stdin.st_dev, stdin.st_ino) == (st.st_dev, st.st_ino))
-            {
-                let mut fs = core::mem::MaybeUninit::uninit();
-                if unsafe { libc::fstatfs(fd.0, fs.as_mut_ptr()) } != 0 {
-                    return Err(failure("inspect input filesystem"));
-                }
-                const PIPEFS_MAGIC: libc::c_long = 0x50495045;
-                if unsafe { fs.assume_init() }.f_type as libc::c_long == PIPEFS_MAGIC {
-                    return Ok(None);
-                }
+            if stat(0).is_ok_and(|stdin| (stdin.st_dev, stdin.st_ino) == (st.st_dev, st.st_ino))
+                && anonymous_pipe(&fd) {
+                return Ok(None);
             }
         }
         _ => return Err("expected a regular file, FIFO or null device".into()),
@@ -103,22 +237,50 @@ pub fn search_inputs(
 }
 
 impl Operand {
+    pub fn explicit(name:&[u8])->Self {Self(pin_input(name))}
     pub(super) fn stdin() -> Self {
         Self(Ok(None))
     }
-    fn pin(&self) -> Option<&Fd> {
-        self.0.as_ref().ok()?.as_ref()
+    pub(crate) fn pin(&self) -> Option<&Fd> {
+        let fd = self.0.as_ref().ok()?.as_ref()?;
+        // An inherited anonymous pipe has no filesystem path for a Landlock rule.
+        if stat(fd.0).is_ok_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFIFO) && anonymous_pipe(fd) {
+            return None;
+        }
+        Some(fd)
+    }
+    /// Size of a pinned regular input, without connecting to a FIFO.
+    pub fn regular_size(&self) -> Result<Option<u64>, String> {
+        let fd = self
+            .0
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .map_or(0, |pin| pin.0);
+        let st = stat(fd)?;
+        Ok((st.st_mode & libc::S_IFMT == libc::S_IFREG).then_some(st.st_size.max(0) as u64))
     }
     pub fn open(&self) -> Result<Reader, String> {
         match self.0.as_ref().map_err(Clone::clone)? {
             Some(pin) => reopen(pin),
-            None => Ok(Reader(None)),
+            None => Ok(Reader::stdin()),
         }
     }
 }
 impl Reader {
+    pub fn stdin() -> Self { Self(None) }
+    pub fn modified(&self)->Result<(i64,i64),String>{let st=stat(self.descriptor())?;Ok((st.st_mtime,st.st_mtime_nsec))}
     pub(super) fn descriptor(&self) -> i32 {
         self.0.as_ref().map_or(0, |fd| fd.0)
+    }
+    /// Detect a regular input aliased to stdout, including through a hard link.
+    pub fn same_regular_stdout(&self) -> Result<bool, String> {
+        let output = stat(1)?;
+        if output.st_mode & libc::S_IFMT != libc::S_IFREG {
+            return Ok(false);
+        }
+        let input = stat(self.descriptor())?;
+        Ok((input.st_dev, input.st_ino) == (output.st_dev, output.st_ino))
     }
     pub fn read(&self, bytes: &mut [u8]) -> Result<usize, String> {
         loop {
@@ -311,3 +473,5 @@ pub fn edit_script(name: &[u8]) -> Result<Vec<u8>, String> {
     let fd = reader.descriptor();
     super::read_bytes(fd, 64 << 20, "script exceeds 64 MiB", &stat(fd)?)
 }
+
+pub(super) fn named_reader(name:&[u8])->Result<Reader,String>{Operand(pin_input(name)).open()}

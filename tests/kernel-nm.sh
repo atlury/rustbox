@@ -60,12 +60,12 @@ for file in empty truncated huge missing; do
     case "$file" in
         empty) : > "$file" ;;
         truncated) head -c 63 ./-symbols >"$file" ;;
-        huge) truncate -s 268435457 "$file" ;;
+        huge) truncate -s 4294967297 "$file" ;;
     esac
     if ./nm -n "$file" >actual 2>err; then exit 1; fi
     test ! -s actual
     test -s err
-    if [ "$file" = huge ]; then grep -Fq 'ELF exceeds 256 MiB' err; fi
+    if [ "$file" = huge ]; then grep -Fq 'ELF exceeds 4 GiB' err; fi
 done
 if ./nm --unknown ./-symbols >actual 2>err; then exit 1; fi
 test ! -s actual

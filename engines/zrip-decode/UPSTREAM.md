@@ -1,0 +1,1 @@
+zrip-decode-0.8.25 from crates.io, SHA-256 `a201ece37017d826bc04ea96fd049400a0feb37aae496af44f7ba1721d3828c9`. Only the source modules in the alloc-only build, readme and MIT license are included. The local manifest uses the offline path graph.

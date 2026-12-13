@@ -36,6 +36,163 @@ pub(super) fn confine(
     )
 }
 
+pub(super) fn for_files(
+    job: super::primitives::Job,
+    src: &[&Fd],
+    dst: &[&Fd],
+    reads: &[&Fd],
+    proc_fd: i32,
+) -> Result<(), String> {
+    use super::primitives::Job;
+    let rules = ruleset()?;
+    let add = |f: &Fd, access: u64| -> Result<(), String> {
+        if access == 0 {
+            return Ok(());
+        }
+        let rule = PathBeneath {
+            parent: f.0,
+            access,
+        };
+        if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } < 0 {
+            Err(failure("confine file operand"))
+        } else {
+            Ok(())
+        }
+    };
+    const REFER: u64 = 1 << 13;
+    const REMOVE: u64 = (1 << 4) | (1 << 5);
+    for f in reads {
+        let dir = super::stat(f.0)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+        add(f, READ_FILE | if dir { READ_DIR } else { 0 })?;
+    }
+    for f in src {
+        add(
+            f,
+            match job {
+                Job::Move => REFER | REMOVE,
+                Job::Link | Job::Copy => REFER,
+                Job::Install | Job::Compress | Job::Extract => 0,
+            },
+        )?;
+    }
+    for f in dst {
+        let access = match job {
+            Job::Link => REFER | REMOVE | MAKE_REG | (1 << 12) | READ_DIR,
+            Job::Install | Job::Compress => {
+                READ_DIR | READ_FILE | WRITE | MAKE_REG | TRUNCATE | REMOVE | (1 << 7) | REFER
+            }
+            Job::Extract => READ_DIR | READ_FILE | WRITE | MAKE_REG | REMOVE | (1 << 7) | (1 << 12) | REFER,
+            Job::Copy | Job::Move => ((TRUNCATE << 1) - 1) & !1,
+        };
+        add(f, access)?;
+    }
+    seal(&rules)?;
+    drop(rules);
+    let roots = src
+        .iter()
+        .chain(dst)
+        .chain(reads)
+        .copied()
+        .collect::<alloc::vec::Vec<_>>();
+    filter(
+        &[],
+        None,
+        false,
+        None,
+        true,
+        &[],
+        false,
+        Some(ExtraIo::Files(job, proc_fd)),
+        false,
+        &roots,
+    )
+}
+pub(super) fn for_attributes(op: super::primitives::AttrOp) -> Result<(), String> {
+    for_simple(ExtraIo::Attrs(op))
+}
+pub(super) fn for_removal(parents: &[&Fd], trees: &[Fd]) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(parents),
+        trees,
+        false,
+        Some(ExtraIo::Remove),
+        true,
+    )
+}
+pub(super) fn for_listing(dirs: &[&Fd], slot: Option<i32>, search:bool) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(dirs),
+        &[],
+        false,
+        Some(ExtraIo::Listing(slot,search)),
+        false,
+    )
+}
+pub(super) fn for_wipe(dirs:&[&Fd],files:&[i32],remove:bool)->Result<(),String>{
+    restrict(&[],None,None,None,Some(dirs),&[],false,Some(ExtraIo::Wipe{files,remove}),false)
+}
+pub(super) fn for_terminal(fd:i32,changing:bool)->Result<(),String>{for_simple(ExtraIo::Terminal(fd,changing))}
+pub(super) fn for_resize(parents: &[&Fd], write:bool, entropy:bool, reads:&[&Fd]) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(parents),
+        &[],
+        false,
+        Some(ExtraIo::Resize{write,entropy,reads}),
+        false,
+    )
+}
+pub(super) fn for_touch(op: super::primitives::AttrOp, parents: &[&Fd]) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(parents),
+        &[],
+        false,
+        Some(ExtraIo::Attrs(op)),
+        false,
+    )
+}
+pub(super) fn for_entries(op: super::primitives::EntryOp, dirs: &[&Fd]) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(dirs),
+        &[],
+        false,
+        Some(ExtraIo::Entries(op)),
+        false,
+    )
+}
+pub(super) fn for_split(dir: &Fd, proc_fd: i32, cleanup: bool) -> Result<(), String> {
+    restrict(
+        core::slice::from_ref(dir),
+        None,
+        None,
+        None,
+        None,
+        &[],
+        false,
+        Some(ExtraIo::Pieces(proc_fd,cleanup)),
+        false,
+    )
+}
+
 pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Result<(), String> {
     restrict(
         core::slice::from_ref(dir),
@@ -64,6 +221,66 @@ pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), Strin
     )
 }
 
+pub(super) fn for_timeout(child: i32, monitor: i32, group: bool) -> Result<(), String> {
+    for_simple(ExtraIo::Timeout { child, monitor, group })
+}
+pub(super) fn for_resolver(fds:[i32;6])->Result<(),String> {
+    for_simple(ExtraIo::Resolver(fds))
+}
+pub(super) fn for_sessions(inputs: &[&Fd]) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(inputs), &[], false, Some(ExtraIo::Sessions), false)
+}
+pub(super) fn for_paths() -> Result<(), String> {
+    for_simple(ExtraIo::Paths)
+}
+pub(super) fn for_predicate() -> Result<(), String> {
+    for_simple(ExtraIo::Predicate)
+}
+pub(super) fn for_process(access: super::primitives::Access) -> Result<(), String> {
+    for_simple(ExtraIo::Process(access))
+}
+fn for_simple(extra: ExtraIo) -> Result<(), String> {
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(&[]),
+        &[],
+        false,
+        Some(extra),
+        false,
+    )
+}
+
+pub(super) fn for_sort(inputs: &[&Fd], files: Option<&[Fd; 2]>, dir: Option<&Fd>, temp: Option<i32>) -> Result<(), String> {
+    restrict(
+        dir.map_or(&[], core::slice::from_ref), None, None, temp, Some(inputs), &[], false,
+        files.map(|f| ExtraIo::Sort([f[0].0, f[1].0])), false,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum ExtraIo<'a> {
+    Listing(Option<i32>,bool),
+    Resize{write:bool,entropy:bool,reads:&'a [&'a Fd]},
+    Wipe{files:&'a [i32],remove:bool},
+    Terminal(i32,bool),
+    Files(super::primitives::Job, i32),
+    Remove,
+    Attrs(super::primitives::AttrOp),
+    Entries(super::primitives::EntryOp),
+    Pieces(i32,bool),
+    Process(super::primitives::Access),
+    Predicate,
+    Timeout { child: i32, monitor: i32, group: bool },
+    Sessions,
+    Resolver([i32;6]),
+    Paths,
+    Audit(i32),
+    Sort([i32; 2]),
+}
+
 pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
     restrict(
         &[],
@@ -73,7 +290,7 @@ pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> 
         Some(&dirs.iter().collect::<alloc::vec::Vec<_>>()),
         dirs,
         enumerate,
-        audit,
+        audit.map(ExtraIo::Audit),
         false,
     )
 }
@@ -129,7 +346,7 @@ fn restrict(
     inputs: Option<&[&Fd]>,
     lookup_dirs: &[Fd],
     enumerate: bool,
-    audit: Option<i32>,
+    extra_io: Option<ExtraIo<'_>>,
     trees: bool,
 ) -> Result<(), String> {
     let rules = ruleset()?;
@@ -156,16 +373,47 @@ fn restrict(
             return Err(failure("landlock_add_read_rule"));
         }
     }
-    let files = inputs
-        .unwrap_or_default()
-        .iter()
-        .copied()
-        .map(|fd| (fd, READ_FILE));
-    let roots = lookup_dirs
-        .iter()
-        .filter(|_| trees)
-        .map(|fd| (fd, READ_FILE | READ_DIR));
-    for (input, access) in files.chain(roots) {
+    let files = inputs.unwrap_or_default().iter().copied().map(|fd| {
+        (
+            fd,
+            match extra_io {
+                Some(ExtraIo::Wipe{..}) => MAKE_REG | (1 << 5),
+                Some(ExtraIo::Remove) => (1 << 4) | (1 << 5),
+                Some(ExtraIo::Listing(..)) => READ_DIR,
+                Some(ExtraIo::Resize{..}) => MAKE_REG | WRITE | TRUNCATE,
+                Some(ExtraIo::Attrs(super::primitives::AttrOp::Touch(_))) => MAKE_REG | WRITE,
+                Some(ExtraIo::Entries(op)) => {
+                    use super::primitives::EntryOp::*;
+                    match op {
+                        MakeDir => 1 << 7,
+                        Fifo => 1 << 10,
+                        BlockNode => 1 << 11,
+                        CharNode => 1 << 6,
+                        RemoveDir => READ_DIR | (1 << 4),
+                        TempDir => (1 << 7) | (1 << 4),
+                        TempFile => MAKE_REG | WRITE | (1 << 5),
+                        TempName => 0,
+                    }
+                }
+                _ => READ_FILE,
+            },
+        )
+    });
+    let roots = lookup_dirs.iter().filter(|_| trees).map(|fd| {
+        (
+            fd,
+            if matches!(extra_io, Some(ExtraIo::Remove)) {
+                READ_DIR | (1 << 4) | (1 << 5)
+            } else {
+                READ_FILE | READ_DIR
+            },
+        )
+    });
+    let reads=match extra_io {Some(ExtraIo::Resize{reads,..})=>reads,_=>&[][..]};
+    for (input, access) in files.chain(roots).chain(reads.iter().map(|&fd|(fd,READ_FILE))) {
+        if access == 0 {
+            continue;
+        }
         let rule = PathBeneath {
             access,
             parent: input.0,
@@ -176,7 +424,7 @@ fn restrict(
     }
     for dir in dirs {
         let rule = PathBeneath {
-            access: WRITE | MAKE_REG | TRUNCATE | (if temp.is_some() { 1 << 5 } else { 0 }),
+            access: WRITE | MAKE_REG | TRUNCATE | (if temp.is_some() || matches!(extra_io, Some(ExtraIo::Pieces(_,true))) { 1 << 5 } else { 0 }),
             parent: dir.0,
         };
         if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
@@ -193,8 +441,9 @@ fn restrict(
         inputs.is_some(),
         lookup_dirs,
         enumerate,
-        audit,
+        extra_io,
         trees,
+        inputs.unwrap_or_default(),
     )
 }
 
@@ -210,8 +459,9 @@ fn filter(
     streams: bool,
     lookup_dirs: &[Fd],
     enumerate: bool,
-    audit: Option<i32>,
+    extra_io: Option<ExtraIo<'_>>,
     trees: bool,
+    input_pins: &[&Fd],
 ) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
@@ -229,6 +479,67 @@ fn filter(
     ];
     let deny = ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
     let allow = ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW);
+    if matches!(
+        extra_io,
+        Some(ExtraIo::Attrs(_) | ExtraIo::Files(..) | ExtraIo::Listing(..))
+    ) {
+        // Reserve the low read-only page used for immutable syscall arguments.
+        let empty = super::primitives::attributes::empty_path() as usize;
+        for (nr, flag) in [
+            (libc::SYS_mmap, libc::MAP_FIXED),
+            (libc::SYS_mremap, libc::MREMAP_FIXED),
+        ] {
+            code.extend([
+                ins(EQUAL, 0, 4, nr as u32),
+                ins(LOAD, 0, 0, 40),
+                ins(0x45, 0, 1, flag as u32),
+                deny,
+                ins(LOAD, 0, 0, 0),
+            ]);
+        }
+        for nr in [libc::SYS_munmap, libc::SYS_mremap, libc::SYS_madvise] {
+            code.extend([
+                ins(EQUAL, 0, 6, nr as u32),
+                ins(LOAD, 0, 0, 20),
+                ins(0x25, 3, 0, 0),
+                ins(LOAD, 0, 0, 16),
+                ins(0x25, 1, 0, empty as u32),
+                deny,
+                allow,
+            ]);
+        }
+    }
+    if matches!(extra_io, Some(ExtraIo::Files(..) | ExtraIo::Listing(..))) {
+        // Reject alternate resolve flags, absolute lookup roots, and larger open_how extensions.
+        let mut sub = vec![
+            ins(LOAD, 0, 0, 40),
+            ins(EQUAL, 1, 0, size_of::<libc::open_how>() as u32),
+            deny,
+            ins(LOAD, 0, 0, 36),
+            ins(EQUAL, 1, 0, 0),
+            deny,
+            ins(LOAD, 0, 0, 32),
+        ];
+        let how = super::primitives::attributes::LOOKUPS;
+        for i in 0..how.len() {
+            sub.push(ins(
+                EQUAL,
+                (how.len() - i) as u8,
+                0,
+                super::primitives::attributes::lookup_arg(i) as usize as u32,
+            ));
+        }
+        sub.extend([deny, ins(LOAD, 0, 0, 16)]);
+        for fd in input_pins {
+            sub.extend([ins(EQUAL, 0, 1, fd.0 as u32), allow]);
+        }
+        sub.push(deny);
+        code.extend([
+            ins(EQUAL, 1, 0, libc::SYS_openat2 as u32),
+            ins(0x05, 0, 0, sub.len() as u32),
+        ]);
+        code.extend(sub);
+    }
     if let Some(temp) = temp {
         // renameat must use the pinned directory for both names.
         let dir = dirs[0].0 as u32;
@@ -290,7 +601,16 @@ fn filter(
             allow,
         ]);
     }
-    if streams {
+    if matches!(extra_io,Some(ExtraIo::Pieces(_,true))) {
+        code.extend([ins(EQUAL,0,6,libc::SYS_unlinkat as u32),ins(LOAD,0,0,16),
+            ins(EQUAL,0,2,dirs[0].0 as u32),ins(LOAD,0,0,32),ins(EQUAL,1,0,0),deny,allow]);
+    }
+    if streams
+        && !matches!(
+            extra_io,
+            Some(ExtraIo::Process(super::primitives::Access::Dd) | ExtraIo::Files(..) | ExtraIo::Wipe{..})
+        )
+    {
         // Only stdin's shared offset needs restoring after buffered read-ahead.
         code.extend([
             ins(EQUAL, 0, 4, libc::SYS_lseek as u32),
@@ -300,8 +620,454 @@ fn filter(
             allow,
         ]);
     }
+    if let Some(ExtraIo::Sort(fds)) = extra_io {
+                for nr in [libc::SYS_pread64, libc::SYS_pwrite64] {
+                    code.extend([
+                        ins(EQUAL, 0, 5, nr as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(EQUAL, 2, 0, fds[0] as u32),
+                        ins(EQUAL, 1, 0, fds[1] as u32),
+                        deny,
+                        allow,
+                    ]);
+                }
+    }
     if dirs.is_empty() {
         // Without output directories, writes need stdout, stderr, or the pinned audit log.
+        // Sort can access only its two pre-opened anonymous scratch inodes.
+        let audit = match extra_io {
+            Some(ExtraIo::Sort(_)) => None,
+            Some(ExtraIo::Process(access)) => {
+                use super::primitives::Access;
+                let calls: &[libc::c_long] = match access {
+                    Access::Tee => &[
+                        libc::SYS_write,
+                        libc::SYS_ppoll,
+                        #[cfg(target_arch = "x86_64")]
+                        libc::SYS_poll,
+                        libc::SYS_rt_sigreturn,
+                    ],
+                    Access::Dd => &[
+                        libc::SYS_write,
+                        libc::SYS_clock_gettime,
+                        libc::SYS_lseek,
+                        libc::SYS_ftruncate,
+                        libc::SYS_fadvise64,
+                        libc::SYS_fdatasync,
+                        libc::SYS_fsync,
+                        libc::SYS_rt_sigreturn,
+                    ],
+                    _ => &[],
+                };
+                for &nr in calls {
+                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow])
+                }
+                if matches!(access, Access::Dd) {
+                    code.extend([
+                        ins(EQUAL, 0, 5, libc::SYS_fcntl as u32),
+                        ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 2, 0, libc::F_SETFL as u32),
+                        ins(EQUAL, 1, 0, libc::F_GETFL as u32),
+                        deny,
+                        allow,
+                    ]);
+                }
+                let nr = match access {
+                    Access::Tee | Access::Dd => libc::SYS_read,
+                    Access::Signal => libc::SYS_kill,
+                    Access::SetHostname => libc::SYS_sethostname,
+                    Access::SyncAll => libc::SYS_sync,
+                    Access::SyncFile => libc::SYS_fsync,
+                    Access::SyncData => libc::SYS_fdatasync,
+                    Access::SyncFs => libc::SYS_syncfs,
+                    Access::Sleep => libc::SYS_nanosleep,
+                    super::primitives::Access::Uname => libc::SYS_uname,
+                    _ => return Err("unexpected process operation".into()),
+                };
+                code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                None
+            }
+            Some(ExtraIo::Timeout { child, monitor, group }) => {
+                for nr in [libc::SYS_clock_gettime, libc::SYS_rt_sigtimedwait,
+                    libc::SYS_rt_sigaction, libc::SYS_rt_sigprocmask] {
+                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                }
+                let targets = [child, monitor, -monitor];
+                for (nr, targets) in [
+                    (libc::SYS_wait4, &targets[..1]),
+                    (libc::SYS_kill, &targets[..if group { 3 } else { 2 }])
+                ] {
+                    code.push(ins(EQUAL, 0, targets.len() as u8 + 3, nr as u32));
+                    code.push(ins(LOAD, 0, 0, 16));
+                    for (i, target) in targets.iter().enumerate() {
+                        code.push(ins(EQUAL, (targets.len() - i) as u8, 0, *target as u32));
+                    }
+                    code.extend([deny, allow]);
+                }
+                None
+            }
+            Some(ExtraIo::Resolver(fds)) => {
+                // send() is sendto() with no destination. A packet can only go
+                // to a socket's preconnected address, even under a raw syscall.
+                let fds: alloc::vec::Vec<_> = fds.into_iter().filter(|&fd|fd>=0).collect();
+                let n = fds.len() as u8;
+                code.extend([ins(EQUAL,0,9+n,libc::SYS_sendto as u32),
+                    ins(LOAD,0,0,48),ins(EQUAL,1,0,0),deny,
+                    ins(LOAD,0,0,52),ins(EQUAL,1,0,0),deny,ins(LOAD,0,0,16)]);
+                for (i,fd) in fds.iter().enumerate() {
+                    code.push(ins(EQUAL,n-i as u8,0,*fd as u32));
+                }
+                code.extend([deny,allow]);
+                code.extend([ins(EQUAL,0,1,libc::SYS_clock_gettime as u32),allow]);
+                None
+            }
+            Some(ExtraIo::Sessions) => {
+                code.extend([ins(EQUAL, 0, 4, libc::SYS_kill as u32),
+                    ins(LOAD, 0, 0, 24), ins(EQUAL, 1, 0, 0), deny, allow]);
+                None
+            }
+            Some(ExtraIo::Predicate) => {
+                code.extend([ins(EQUAL, 0, 1, libc::SYS_faccessat2 as u32), allow]);
+                None
+            }
+            Some(ExtraIo::Paths) => {
+                for nr in [
+                    libc::SYS_readlinkat,
+                    libc::SYS_getcwd,
+                    libc::SYS_statx,
+                    libc::SYS_fstatfs,
+                ] {
+                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                }
+                None
+            }
+            Some(ExtraIo::Audit(fd)) => Some(fd),
+            Some(ExtraIo::Files(job, _)) => {
+                use super::primitives::Job;
+                let data = job != Job::Link;
+                for nr in [
+                    libc::SYS_getcwd,
+                    libc::SYS_getdents64,
+                    libc::SYS_readlinkat,
+                    libc::SYS_renameat2,
+                    libc::SYS_unlinkat,
+                ] {
+                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                }
+                if job == Job::Compress {
+                    // GNU libc registers restartable sequences for each new worker.
+                    #[cfg(target_env = "gnu")]
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_rseq as u32), allow]);
+                    for nr in [libc::SYS_rt_sigprocmask, libc::SYS_rt_sigaction, libc::SYS_gettid,
+                               libc::SYS_set_robust_list, libc::SYS_sigaltstack] {
+                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    }
+                    let flags = libc::CLONE_VM | libc::CLONE_FS | libc::CLONE_FILES |
+                        libc::CLONE_SIGHAND | libc::CLONE_THREAD | libc::CLONE_SYSVSEM |
+                        libc::CLONE_SETTLS | libc::CLONE_PARENT_SETTID | libc::CLONE_CHILD_CLEARTID;
+                    code.extend([
+                        ins(EQUAL, 0, 5, libc::SYS_clone as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(EQUAL, 2, 0, flags as u32),
+                        ins(EQUAL, 1, 0, (flags | libc::CLONE_DETACHED) as u32),
+                        deny, allow,
+                        // Let libc fall back to the restricted clone call.
+                        ins(EQUAL, 0, 1, libc::SYS_clone3 as u32),
+                        ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32),
+                        ins(EQUAL, 0, 10, libc::SYS_mprotect as u32),
+                        ins(LOAD, 0, 0, 20),
+                        ins(0x25, 3, 0, 0),
+                        ins(LOAD, 0, 0, 16),
+                        ins(0x25, 1, 0, super::primitives::attributes::empty_path() as usize as u32),
+                        deny,
+                        ins(LOAD, 0, 0, 32),
+                        ins(EQUAL, 2, 0, libc::PROT_NONE as u32),
+                        ins(EQUAL, 1, 0, (libc::PROT_READ | libc::PROT_WRITE) as u32),
+                        deny, allow,
+                    ]);
+                }
+                if !matches!(job, Job::Install | Job::Compress) {
+                    for nr in [libc::SYS_linkat, libc::SYS_symlinkat] {
+                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    }
+                }
+                if data {
+                    for nr in [
+                        libc::SYS_mkdirat,
+                        libc::SYS_faccessat2,
+                        libc::SYS_lseek,
+                        libc::SYS_umask,
+                        libc::SYS_write,
+                    ] {
+                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    }
+                    for nr in [
+                        libc::SYS_fchmod,
+                        libc::SYS_fchown,
+                        libc::SYS_ftruncate,
+                        libc::SYS_flistxattr,
+                        libc::SYS_fgetxattr,
+                        libc::SYS_fsetxattr,
+                        libc::SYS_fremovexattr,
+                    ] {
+                        code.extend([
+                            ins(EQUAL, 0, 4, nr as u32),
+                            ins(LOAD, 0, 0, 16),
+                            ins(0x35, 1, 0, 3),
+                            deny,
+                            allow,
+                        ]);
+                    }
+                    code.extend([
+                        ins(EQUAL, 0, 8, libc::SYS_utimensat as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(0x35, 0, 4, 3),
+                        ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 0, 2, 0),
+                        ins(LOAD, 0, 0, 28),
+                        ins(EQUAL, 1, 0, 0),
+                        deny,
+                        allow,
+                    ]);
+                    if !matches!(job, Job::Install | Job::Compress | Job::Extract) {
+                        code.extend([
+                            ins(EQUAL, 0, 1, libc::SYS_mknodat as u32),
+                            allow,
+                            ins(EQUAL, 0, 4, libc::SYS_ioctl as u32),
+                            ins(LOAD, 0, 0, 24),
+                            ins(EQUAL, 1, 0, 0x40049409),
+                            deny,
+                            allow,
+                        ]);
+                    }
+                }
+                None
+            }
+            Some(ExtraIo::Listing(slot,search)) => {
+                use super::primitives::attributes::{attr_path, empty_path};
+                for (nr, offset, ptr) in [
+                    (libc::SYS_statx, 24, empty_path()),
+                    (libc::SYS_readlinkat, 24, empty_path()),
+                    (libc::SYS_faccessat2, 24, empty_path()),
+                    (libc::SYS_getxattr, 16, attr_path()),
+                    (libc::SYS_listxattr, 16, attr_path()),
+                ] {
+                    if nr==libc::SYS_faccessat2 && !search {continue;}
+                    if slot.is_none() && nr != libc::SYS_statx && !(search && matches!(nr,libc::SYS_readlinkat|libc::SYS_faccessat2)) { continue; }
+                    code.extend([
+                        ins(EQUAL, 0, 6, nr as u32),
+                        ins(LOAD, 0, 0, offset + 4),
+                        ins(EQUAL, 0, 2, 0),
+                        ins(LOAD, 0, 0, offset),
+                        ins(EQUAL, 1, 0, ptr as usize as u32),
+                        deny,
+                        allow,
+                    ]);
+                }
+                if let Some(slot) = slot {
+                code.extend([
+                    ins(EQUAL, 0, 4, libc::SYS_dup3 as u32),
+                    ins(LOAD, 0, 0, 24),
+                    ins(EQUAL, 1, 0, slot as u32),
+                    deny,
+                    allow,
+                    ]);
+                }
+                code.extend([
+                    ins(EQUAL, 0, 4, libc::SYS_getdents64 as u32),
+                    ins(LOAD, 0, 0, 16),
+                    ins(0x35, 1, 0, 3),
+                    deny,
+                    allow,
+                ]);
+                None
+            }
+            Some(ExtraIo::Terminal(fd,changing)) => {
+                let mut requests=vec![libc::TCGETS as u32,libc::TIOCGWINSZ as u32];
+                if changing {requests.extend([libc::TCSETS as u32,libc::TCSETSW as u32,libc::TIOCSWINSZ as u32]);}
+                let n=requests.len() as u8;
+                code.extend([ins(EQUAL,0,n+6,libc::SYS_ioctl as u32),ins(LOAD,0,0,16),
+                    ins(EQUAL,1,0,fd as u32),deny,ins(LOAD,0,0,24)]);
+                for (i,r) in requests.into_iter().enumerate(){code.push(ins(EQUAL,n-i as u8,0,r));}
+                code.extend([deny,allow]);None
+            }
+            Some(ExtraIo::Wipe{files,remove}) => {
+                // Match each descriptor together with its operation. A failed
+                // descriptor match reloads the syscall number for the next rule.
+                let mut one_fd = |nr:libc::c_long, fd:i32| {
+                    code.extend([ins(EQUAL,0,4,nr as u32),ins(LOAD,0,0,16),
+                        ins(EQUAL,0,1,fd as u32),allow,ins(LOAD,0,0,0)]);
+                };
+                for &fd in files {
+                    for nr in [libc::SYS_lseek,libc::SYS_write,libc::SYS_fdatasync,libc::SYS_fsync] {one_fd(nr,fd);}
+                    if remove {one_fd(libc::SYS_ftruncate,fd);}
+                }
+                for dir in input_pins {one_fd(libc::SYS_fsync,dir.0);}
+                code.extend([ins(EQUAL,0,1,libc::SYS_getrandom as u32),allow]);
+                for dir in input_pins {
+                    for (nr,arg,flags) in [(libc::SYS_unlinkat,32,0),(libc::SYS_newfstatat,40,libc::AT_SYMLINK_NOFOLLOW as u32)] {
+                        code.extend([ins(EQUAL,0,6,nr as u32),ins(LOAD,0,0,16),ins(EQUAL,0,3,dir.0 as u32),
+                            ins(LOAD,0,0,arg),ins(EQUAL,0,1,flags),allow,ins(LOAD,0,0,0)]);
+                    }
+                    code.extend([ins(EQUAL,0,8,libc::SYS_renameat2 as u32),ins(LOAD,0,0,16),ins(EQUAL,0,5,dir.0 as u32),
+                        ins(LOAD,0,0,32),ins(EQUAL,0,3,dir.0 as u32),ins(LOAD,0,0,48),
+                        ins(EQUAL,0,1,libc::RENAME_NOREPLACE as u32),allow,ins(LOAD,0,0,0)]);
+                }
+                None
+            }
+            Some(ExtraIo::Resize{write,entropy,..}) => {
+                if entropy {code.extend([ins(EQUAL,0,1,libc::SYS_getrandom as u32),allow]);}
+                if write {
+                    code.extend([ins(EQUAL,0,4,libc::SYS_write as u32),ins(LOAD,0,0,16),
+                        ins(EQUAL,0,1,0),deny,allow]);
+                }
+                code.extend([
+                    ins(EQUAL, 0, 4, libc::SYS_ftruncate as u32),
+                    ins(LOAD, 0, 0, 16),
+                    ins(0x35, 1, 0, 3),
+                    deny,
+                    allow,
+                ]);
+                None
+            }
+            Some(ExtraIo::Remove) => {
+                for nr in [
+                    libc::SYS_getdents64,
+                    libc::SYS_unlinkat,
+                    libc::SYS_faccessat2,
+                ] {
+                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                }
+                None
+            }
+            Some(ExtraIo::Attrs(op)) => {
+                use super::primitives::AttrOp::*;
+                // All data and metadata handles above stderr were pinned before sealing.
+                // No subsequent path opens, fd duplication, or mmap of a file is allowed.
+                let fd_only = |code: &mut alloc::vec::Vec<sock_filter>, nr: libc::c_long| {
+                    code.extend([
+                        ins(EQUAL, 0, 4, nr as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(0x35, 1, 0, 3),
+                        deny,
+                        allow,
+                    ]);
+                };
+                if matches!(op, Mode | Acl) { fd_only(&mut code, libc::SYS_fchmod); }
+                for nr in [libc::SYS_fgetxattr, libc::SYS_flistxattr] {
+                    if matches!(op, Read | Xattr | Acl) {
+                        fd_only(&mut code, nr);
+                    }
+                }
+                if matches!(op, Xattr | Acl) {
+                    for nr in [libc::SYS_fsetxattr, libc::SYS_fremovexattr] {
+                        fd_only(&mut code, nr);
+                    }
+                }
+                // *at calls accept only the immutable empty string on the protected page.
+                let empty = super::primitives::attributes::empty_path() as u64;
+                if let Touch(stdout) = op {
+                    code.extend([
+                        ins(EQUAL, 0, 3, libc::SYS_utimensat as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(EQUAL, 0, 1, 2),
+                        deny,
+                        ins(LOAD, 0, 0, 0),
+                    ]);
+                    for parent in input_pins {
+                        // The other metadata handles are operands. Parents grant creation only.
+                        code.extend([
+                            ins(EQUAL, 0, 3, libc::SYS_utimensat as u32),
+                            ins(LOAD, 0, 0, 16),
+                            ins(EQUAL, 0, 1, parent.0 as u32),
+                            deny,
+                            ins(LOAD, 0, 0, 0),
+                        ]);
+                    }
+                    code.push(ins(LOAD, 0, 0, 0));
+                    let min_fd = if stdout { 1 } else { 3 };
+                    code.extend([
+                        ins(EQUAL, 0, 9, libc::SYS_utimensat as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(0x35, 5, 0, 0x80000000),
+                        ins(0x35, 0, 4, min_fd),
+                        ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 0, 2, empty as u32),
+                        ins(LOAD, 0, 0, 28),
+                        ins(EQUAL, 1, 0, 0),
+                        deny,
+                        allow,
+                    ]);
+                }
+                for nr in [
+                    matches!(op, Mode | Acl).then_some(452),
+                    matches!(op, Owner).then_some(libc::SYS_fchownat),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    code.extend([
+                        ins(EQUAL, 0, 9, nr as u32),
+                        ins(LOAD, 0, 0, 16),
+                        ins(0x35, 5, 0, 0x80000000),
+                        ins(0x35, 0, 4, 3),
+                        ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 0, 2, empty as u32),
+                        ins(LOAD, 0, 0, 28),
+                        ins(EQUAL, 1, 0, (empty >> 32) as u32),
+                        deny,
+                        allow,
+                    ]);
+                }
+                code.extend([
+                    ins(EQUAL, 0, 4, libc::SYS_read as u32),
+                    ins(LOAD, 0, 0, 16),
+                    ins(EQUAL, 1, 0, 0),
+                    deny,
+                    allow,
+                ]);
+                None
+            }
+            Some(ExtraIo::Entries(op)) => {
+                use super::primitives::EntryOp::*;
+                if matches!(op, MakeDir | TempDir) {
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_mkdirat as u32), allow]);
+                }
+                if matches!(op, Fifo | BlockNode | CharNode) {
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_mknodat as u32), allow]);
+                }
+                if matches!(op, MakeDir | Fifo | BlockNode | CharNode) {
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_umask as u32), allow]);
+                }
+                if matches!(op, TempFile | TempDir | TempName) {
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_getrandom as u32), allow]);
+                }
+                if matches!(op, RemoveDir) {
+                    code.extend([ins(EQUAL, 0, 1, libc::SYS_getdents64 as u32), allow]);
+                }
+                if matches!(op, RemoveDir | TempDir | TempFile) {
+                    code.extend([
+                        ins(EQUAL, 0, 4, libc::SYS_unlinkat as u32),
+                        ins(LOAD, 0, 0, 32),
+                        ins(
+                            EQUAL,
+                            1,
+                            0,
+                            if matches!(op, TempFile) {
+                                0
+                            } else {
+                                libc::AT_REMOVEDIR as u32
+                            },
+                        ),
+                        deny,
+                        allow,
+                    ]);
+                }
+                None
+            }
+            Some(ExtraIo::Pieces(..)) => return Err("missing output directory".into()),
+            None => None,
+        };
         let extra = u8::from(audit.is_some());
         code.extend([
             ins(EQUAL, 0, 5 + extra, libc::SYS_write as u32),
@@ -351,7 +1117,101 @@ fn filter(
     // Generators only open their pinned outputs. Archive construction may
     // additionally open regular inputs read-only after confinement.
     code.extend([ins(EQUAL, 1, 0, libc::SYS_openat as u32), deny]);
-    if streams {
+    if let Some(ExtraIo::Files(job, proc_fd)) = extra_io {
+        if job != super::primitives::Job::Link {
+            code.extend([
+                ins(LOAD, 0, 0, 32),
+                ins(EQUAL, 0, 1, super::primitives::entries::EXCLUSIVE as u32),
+                allow,
+            ]);
+        }
+        let pin = libc::O_PATH | libc::O_CLOEXEC;
+        let flags = libc::O_NONBLOCK | libc::O_CLOEXEC;
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 6, 0, pin as u32),
+            ins(EQUAL, 5, 0, (pin | libc::O_NOFOLLOW) as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 0, 4, proc_fd as u32),
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 1, 0, flags as u32),
+            ins(EQUAL, 0, 1, (flags | libc::O_WRONLY) as u32),
+            allow,
+            deny,
+        ]);
+    } else if matches!(extra_io, Some(ExtraIo::Remove)) {
+        use super::primitives::removal::{DIR, PIN};
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 2, 0, PIN as u32),
+            ins(EQUAL, 1, 0, DIR as u32),
+            deny,
+            allow,
+        ]);
+    } else if matches!(
+        extra_io,
+        Some(ExtraIo::Resize{..} | ExtraIo::Attrs(super::primitives::AttrOp::Touch(_)))
+    ) {
+        if let Some(ExtraIo::Resize{reads,..})=extra_io && !reads.is_empty(){
+            code.extend([ins(LOAD,0,0,32),ins(EQUAL,0,1,libc::O_CLOEXEC as u32),allow]);
+        }
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 1, 0, super::primitives::entries::EXCLUSIVE as u32),
+            deny,
+            ins(LOAD, 0, 0, 16),
+        ]);
+        for p in input_pins {
+            code.extend([ins(EQUAL, 0, 1, p.0 as u32), allow]);
+        }
+        code.push(deny);
+    } else if matches!(extra_io, Some(ExtraIo::Attrs(_) | ExtraIo::Listing(..))) {
+        code.push(deny);
+    } else if let Some(ExtraIo::Entries(op)) = extra_io {
+        use super::primitives::{
+            EntryOp::*,
+            entries::{DIRECTORY, EXCLUSIVE},
+        };
+        code.push(ins(LOAD, 0, 0, 32));
+        for flags in match op {
+            MakeDir => &[DIRECTORY | libc::O_NOFOLLOW][..],
+            RemoveDir => &[
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            ][..],
+            TempFile => &[EXCLUSIVE][..],
+            TempName => &[libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC][..],
+            TempDir | Fifo | BlockNode | CharNode => &[][..],
+        } {
+            code.extend([ins(EQUAL, 0, 1, *flags as u32), allow]);
+        }
+        code.push(deny);
+    } else if let Some(ExtraIo::Pieces(proc_fd,_)) = extra_io {
+        use super::primitives::split::{CREATE, PIN, REOPEN};
+        code.extend([
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 0, 5, dirs[0].0 as u32),
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 2, 0, PIN as u32),
+            ins(EQUAL, 1, 0, CREATE as u32),
+            deny,
+            allow,
+            ins(EQUAL, 0, 2, proc_fd as u32),
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 1, 0, REOPEN as u32),
+            deny,
+            allow,
+        ]);
+    } else if matches!(extra_io, Some(ExtraIo::Paths | ExtraIo::Predicate)) {
+        let pin = (libc::O_PATH | libc::O_CLOEXEC) as u32;
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 2, 0, pin),
+            ins(EQUAL, 1, 0, pin | libc::O_NOFOLLOW as u32),
+            deny,
+            allow,
+        ]);
+    } else if streams {
         code.extend([
             ins(LOAD, 0, 0, 32),
             ins(EQUAL, 0, 1, libc::O_CLOEXEC as u32),
@@ -395,11 +1255,29 @@ fn filter(
     Ok(())
 }
 
-pub(super) fn drop_caps() -> Result<(), String> {
+pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     // Linux capability ABI v3 takes two sets of 32-bit capability masks.
     let header = [0x20080522u32, 0];
-    let empty = [0u32; 6];
-    if unsafe { libc::syscall(libc::SYS_capset, header.as_ptr(), empty.as_ptr()) } != 0 {
+    let mut caps = [0u32; 6];
+    let mask = match operation {
+        super::Startup::Ordinary => 0,
+        super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER
+        super::Startup::Signal => 1 << 5, // KILL
+        // Exec wrappers inherit the caller's existing authority.
+        super::Startup::Execute | super::Startup::Niceness => return Ok(()),
+        super::Startup::ChangeRoot => (1 << 18) | (1 << 7) | (1 << 6), // SYS_CHROOT, SETUID, SETGID
+        super::Startup::DeviceNode => 1 << 27, // CAP_MKNOD
+        super::Startup::Hostname => 1 << 21, // CAP_SYS_ADMIN for sethostname
+    };
+    if mask != 0 {
+        let mut current = [0u32; 6];
+        if unsafe { libc::syscall(libc::SYS_capget, header.as_ptr(), current.as_mut_ptr()) } != 0 {
+            return Err(failure("capget"));
+        }
+        caps[0] = current[0] & mask;
+        caps[1] = caps[0];
+    }
+    if unsafe { libc::syscall(libc::SYS_capset, header.as_ptr(), caps.as_ptr()) } != 0 {
         return Err(failure("capset"));
     }
     Ok(())

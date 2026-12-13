@@ -1,0 +1,5 @@
+[compcol-0.8.3](https://crates.io/crates/compcol/0.8.3) from crates.io. SHA-256 `bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc`.
+
+Only the source files used by the default-off Linux archive trial, licenses and README are included. The local change to src/xz/mod.rs chains the upstream x86 or ARM64 BCJ encoder before LZMA2, writes the two-filter header and checksums the original bytes. The local manifest limits the feature graph to the selected modules. See tests/archive-codecs/Cargo.lock for the independent trial.
+
+The local LZ4 frame configuration and block parser accept a decode-speed preference. In the optimal parser each match adds one byte to the estimated cost when enabled. Default cost and output framing are unchanged. The heuristic does not guarantee a speedup for any given input.

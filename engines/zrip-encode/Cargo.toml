@@ -1,0 +1,17 @@
+[package]
+name = "zrip-encode"
+version = "0.10.11"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+alloc = ["zrip-core/alloc"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values(any()))'] }
+
+[dependencies]
+zrip-core = { path = "../zrip-core", default-features = false }

@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::format;
+use alloc::vec::Vec;
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
+use rustbox_core::locale::LocaleKind;
+use rustbox_core::quote::quote_locale;
+use rustbox_core::signal::{SIGTERM, sig2str};
+use rustbox_core::sleep::parse_sleep_duration_locale;
+use rustbox_sys::primitives::{Sys, TimeoutOutcome};
+
+use crate::common::{current_locale, emit_stderr, locale_decimal_point, parse_sig_or_err};
+
+const EXIT_TIMEDOUT: i32 = 124;
+const EXIT_CANCELED: i32 = 125;
+const EXIT_CANNOT_INVOKE: i32 = 126;
+const EXIT_ENOENT: i32 = 127;
+
+const SPECS: [OptSpec<'static>; 5] = [
+    OptSpec::flag("foreground", b'f'),
+    OptSpec::req("kill-after", b'k'),
+    OptSpec::flag("preserve-status", b'p'),
+    OptSpec::req("signal", b's'),
+    OptSpec::flag("verbose", b'v'),
+];
+
+const AUTHORS: [Author; 1] = [Author {
+    ascii: "Padraig Brady",
+    utf8: "P\u{00e1}draig Brady",
+}];
+
+fn help_text(program_name: &[u8]) -> Vec<u8> {
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]... DURATION COMMAND [ARG]...\n",
+            "Start COMMAND, and kill it if still running after DURATION.\n\n",
+            "Mandatory arguments to long options are mandatory for short options too.\n",
+            "  -f, --foreground\n",
+            "         when not running timeout directly from a shell prompt,\n",
+            "         allow COMMAND to read from the TTY and get TTY signals;\n",
+            "         in this mode, children of COMMAND will not be timed out\n",
+            "  -k, --kill-after=DURATION\n",
+            "         also send a KILL signal if COMMAND is still running\n",
+            "         this long after the initial signal was sent\n",
+            "  -p, --preserve-status\n",
+            "         exit with the same status as COMMAND,\n",
+            "         even when the command times out\n",
+            "  -s, --signal=SIGNAL\n",
+            "         specify the signal to be sent on timeout;\n",
+            "         SIGNAL may be a name like 'HUP' or a number;\n",
+            "         see 'kill -l' for a list of signals\n",
+            "  -v, --verbose\n",
+            "         diagnose to standard error any signal sent upon timeout\n",
+        )
+        .as_bytes(),
+        concat!(
+            "\n",
+            "DURATION is a floating point number with an optional suffix:\n",
+            "'s' for seconds (the default), 'm' for minutes, 'h' for hours or 'd' for days.\n",
+            "A duration of 0 disables the associated timeout.\n\n",
+            "Upon timeout, send the TERM signal to COMMAND, if no other SIGNAL specified.\n",
+            "The TERM signal kills any process that does not block or catch that signal.\n",
+            "It may be necessary to use the KILL signal, since this signal can't be caught.\n\n",
+            "Exit status:\n",
+            "  124  if COMMAND times out, and --preserve-status is not specified\n",
+            "  125  if the timeout command itself fails\n",
+            "  126  if COMMAND is found but cannot be invoked\n",
+            "  127  if COMMAND cannot be found\n",
+            "  137  if COMMAND (or timeout itself) is sent the KILL (9) signal (128+9)\n",
+            "  -    the exit status of COMMAND otherwise\n",
+        )
+        .as_bytes(),
+        "timeout",
+    )
+}
+
+fn parse_duration_arg(
+    program_name: &[u8],
+    raw: &[u8],
+    dec_pt: u8,
+    locale: LocaleKind,
+    sys: &mut Sys,
+) -> Option<Option<(u64, u32)>> {
+    match parse_sleep_duration_locale(raw, dec_pt) {
+        Some((0, 0)) => Some(None),
+        Some((s, ns)) => Some(Some((s, ns))),
+        None => {
+            let mut msg = Vec::from(&b"invalid time interval "[..]);
+            msg.extend_from_slice(&quote_locale(raw, locale));
+            let mut full = format_error(program_name, None, &msg);
+            append_try_help(&mut full, program_name);
+            emit_stderr(sys, &full);
+            None
+        }
+    }
+}
+
+fn format_verbose_signal(
+    program_name: &[u8],
+    sig: i32,
+    command: &[u8],
+    locale: LocaleKind,
+) -> Vec<u8> {
+    let signame = if sig == 0 {
+        b"0".to_vec()
+    } else {
+        sig2str(sig).unwrap_or_else(|| format!("{sig}").into_bytes())
+    };
+    let mut msg = Vec::from(&b"sending signal "[..]);
+    push_bytes!(
+        msg,
+        &signame,
+        b" to command ",
+        &quote_locale(command, locale)
+    );
+    format_error(program_name, None, &msg)
+}
+
+pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
+    let locale = current_locale(sys);
+    let parsed = parse_cli_or_ret!(
+        program_name,
+        args,
+        &SPECS,
+        GetoptMode::StopAtFirstNonOpt,
+        locale,
+        EXIT_CANCELED,
+        sys
+    );
+
+    let dec_pt = locale_decimal_point(sys);
+    let mut foreground = false;
+    let mut kill_after: Option<(u64, u32)> = None;
+    let mut preserve_status = false;
+    let mut term_signal = SIGTERM;
+    let mut verbose = false;
+
+    for ev in &parsed.events {
+        match ev {
+            OptEvent::Help => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &help_text(program_name),
+                    EXIT_CANCELED,
+                );
+            }
+            OptEvent::Version => {
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &format_version_authors("timeout", &AUTHORS, locale),
+                    EXIT_CANCELED,
+                );
+            }
+            OptEvent::Option { val, arg } => match *val as u8 {
+                b'f' => foreground = true,
+                b'k' => {
+                    let Some(ka) =
+                        parse_duration_arg(program_name, arg.unwrap_or(b""), dec_pt, locale, sys)
+                    else {
+                        return EXIT_CANCELED;
+                    };
+                    kill_after = ka;
+                }
+                b'p' => preserve_status = true,
+                b's' => {
+                    let Some(sig) =
+                        parse_sig_or_err(program_name, arg.unwrap_or(b""), locale, true, sys)
+                    else {
+                        return EXIT_CANCELED;
+                    };
+                    term_signal = sig;
+                }
+                b'v' => verbose = true,
+                _ => {}
+            },
+        }
+    }
+
+    if parsed.operands.len() < 2 {
+        let mut out = Vec::new();
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return EXIT_CANCELED;
+    }
+
+    let Some(timeout_dur) =
+        parse_duration_arg(program_name, parsed.operands[0], dec_pt, locale, sys)
+    else {
+        return EXIT_CANCELED;
+    };
+
+    let cmd_argv = &parsed.operands[1..];
+    let command = cmd_argv[0];
+    match sys.run_with_timeout(
+        cmd_argv,
+        timeout_dur,
+        kill_after,
+        term_signal,
+        foreground,
+        |sig| {
+            if verbose {
+                let _ =
+                    sys.write_stderr(&format_verbose_signal(program_name, sig, command, locale));
+            }
+        },
+    ) {
+        TimeoutOutcome::ExecFailed(errno) => {
+            let mut msg = Vec::from(&b"failed to run command "[..]);
+            msg.extend_from_slice(&quote_locale(command, locale));
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            if errno == 2 {
+                EXIT_ENOENT
+            } else {
+                EXIT_CANNOT_INVOKE
+            }
+        }
+        TimeoutOutcome::ForkFailed(errno) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"fork system call failed"),
+            );
+            EXIT_CANCELED
+        }
+        TimeoutOutcome::WaitFailed(errno) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"error waiting for command"),
+            );
+            EXIT_CANCELED
+        }
+        TimeoutOutcome::Exited { timed_out, code } => {
+            if timed_out && !preserve_status {
+                EXIT_TIMEDOUT
+            } else {
+                code
+            }
+        }
+        TimeoutOutcome::Signaled {
+            timed_out,
+            sig,
+            coredump,
+        } => {
+            if coredump {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, None, b"the monitored command dumped core"),
+                );
+            }
+            if timed_out && sig == 9 {
+                preserve_status = true;
+            }
+            if timed_out && !preserve_status {
+                EXIT_TIMEDOUT
+            } else {
+                128 + sig
+            }
+        }
+    }
+}

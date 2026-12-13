@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "base32"
+version = "1.0.0-rc.1"
+
+[[package]]
+name = "base64"
+version = "0.23.1"
+
+[[package]]
 name = "binbun-aarch64"
 version = "0.1.0"
 dependencies = [
@@ -30,12 +38,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "compcol"
+version = "0.8.3"
+
+[[package]]
+name = "crc"
+version = "3.4.0"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+
+[[package]]
+name = "diffy"
+version = "0.5.2"
+
+[[package]]
 name = "elf"
 version = "0.8.0"
 
 [[package]]
+name = "ferrotape"
+version = "0.1.1"
+
+[[package]]
 name = "generator-source"
 version = "0.1.0"
+
+[[package]]
+name = "hex"
+version = "0.4.3"
 
 [[package]]
 name = "libc"
@@ -44,6 +79,10 @@ version = "0.2.191"
 [[package]]
 name = "lilytub-lalr"
 version = "0.1.17"
+
+[[package]]
+name = "md5"
+version = "0.8.1"
 
 [[package]]
 name = "redfa"
@@ -55,6 +94,18 @@ version = "0.1.0"
 dependencies = [
  "rustbox-core",
  "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-archive"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustbox-compression",
+ "rustbox-cpio",
+ "rustbox-primitive-core",
+ "rustbox-sys",
+ "rustbox-tar",
 ]
 
 [[package]]
@@ -87,10 +138,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustbox-compression"
+version = "0.1.0"
+dependencies = [
+ "compcol",
+ "rustbox-primitive-core",
+ "zrip-core",
+ "zrip-decode",
+ "zrip-encode",
+]
+
+[[package]]
 name = "rustbox-core"
 version = "0.1.0"
 dependencies = [
  "elf",
+]
+
+[[package]]
+name = "rustbox-cpio"
+version = "0.1.0"
+dependencies = [
+ "rustbox-primitive-core",
 ]
 
 [[package]]
@@ -117,6 +186,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "rustbox-ar",
+ "rustbox-archive",
  "rustbox-awk",
  "rustbox-bc",
  "rustbox-bison",
@@ -126,6 +196,7 @@ dependencies = [
  "rustbox-nm",
  "rustbox-objdump",
  "rustbox-pkgconf",
+ "rustbox-primitives",
  "rustbox-readelf",
  "rustbox-sed",
  "rustbox-size",
@@ -137,6 +208,7 @@ dependencies = [
 name = "rustbox-grep"
 version = "0.1.0"
 dependencies = [
+ "diffy",
  "rustbox-sedes",
  "rustbox-sys",
 ]
@@ -164,6 +236,30 @@ name = "rustbox-pkgconf"
 version = "0.1.0"
 dependencies = [
  "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-primitive-core"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "crc",
+ "hex",
+ "sha2-const",
+]
+
+[[package]]
+name = "rustbox-primitives"
+version = "0.1.0"
+dependencies = [
+ "base32",
+ "crc",
+ "elf",
+ "md5",
+ "rustbox-core",
+ "rustbox-primitive-core",
+ "rustbox-sys",
+ "sha2-const",
 ]
 
 [[package]]
@@ -210,4 +306,34 @@ name = "rustbox-sys"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "rustbox-tar"
+version = "0.1.0"
+dependencies = [
+ "ferrotape",
+ "rustbox-primitive-core",
+]
+
+[[package]]
+name = "sha2-const"
+version = "0.1.3"
+
+[[package]]
+name = "zrip-core"
+version = "0.14.7"
+
+[[package]]
+name = "zrip-decode"
+version = "0.8.25"
+dependencies = [
+ "zrip-core",
+]
+
+[[package]]
+name = "zrip-encode"
+version = "0.10.11"
+dependencies = [
+ "zrip-core",
 ]

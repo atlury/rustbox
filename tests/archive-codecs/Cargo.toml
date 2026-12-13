@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "rustbox-archive-trial"
+version = "0.0.0"
+edition = "2024"
+publish = false
+build = "../../crates/rustbox-multicall-abi/build.rs"
+
+[[bin]]
+name = "codec"
+path = "codec.rs"
+
+[[bin]]
+name = "archive"
+path = "archive.rs"
+
+[features]
+default = ["compcol/zstd"]
+split = ["dep:zrip"]
+small-xz = []
+
+[dependencies]
+compcol = { version = "=0.8.3", default-features = false, features = ["gzip", "bzip2", "xz", "lz4"] }
+zrip = { version = "=0.8.35", default-features = false, features = ["alloc"], optional = true }
+ferrotape = { version = "=0.1.1", default-features = false }
+cpio_reader = { version = "=0.1.2", default-features = false }
+libc = { path = "../../platform/libc", default-features = false }
+rustbox-generator-abi = { path = "../../crates/rustbox-multicall-abi", default-features = false }
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

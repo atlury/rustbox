@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::{options, stream, write_fd};
+use alloc::{collections::VecDeque, string::String};
+
+fn count(raw: &[u8]) -> Result<usize, String> {
+    let end = raw
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(raw.len());
+    if end == 0 {
+        return Err("missing count".into());
+    }
+    let mut value = 0usize;
+    for b in &raw[..end] {
+        value = value.saturating_mul(10).saturating_add((b - b'0') as usize);
+    }
+    let multiplier = match &raw[end..] {
+        b"" => 1,
+        b"b" => 512,
+        [unit, rest @ ..] => {
+            let exp = b"KMGTPEZYRQ"
+                .iter()
+                .position(|&u| u == unit.to_ascii_uppercase())
+                .filter(|_| unit.is_ascii_uppercase() || matches!(unit, b'k' | b'm'))
+                .ok_or("invalid count suffix")?;
+            let base: usize = match rest {
+                b"" | b"iB" => 1024,
+                b"B" => 1000,
+                _ => return Err("invalid count suffix".into()),
+            };
+            base.saturating_pow(exp as u32 + 1)
+        }
+    };
+    Ok(value.saturating_mul(multiplier))
+}
+
+// Copy or skip the first N units. Preserve read-ahead on shared seekable stdin.
+fn prefix(
+    reader: &stream::Reader,
+    mut n: usize,
+    delim: Option<u8>,
+    skip: bool,
+) -> Result<(), String> {
+    let mut buf = [0; 16384];
+    while n > 0 || skip {
+        let want = if delim.is_none() && !skip {
+            n.min(buf.len())
+        } else {
+            buf.len()
+        };
+        let len = reader.read(&mut buf[..want])?;
+        if len == 0 {
+            break;
+        }
+        let bytes = &buf[..len];
+        let mut used = n.min(len);
+        if let Some(delim) = delim {
+            used = 0;
+            while used < len && n > 0 {
+                if bytes[used] == delim {
+                    n -= 1;
+                }
+                used += 1;
+            }
+        } else {
+            n -= used;
+        }
+        if skip {
+            write_fd(1, &bytes[used..])?;
+        } else {
+            write_fd(1, &bytes[..used])?;
+            if used < len {
+                reader.rewind_stdin(len - used);
+            }
+        }
+    }
+    Ok(())
+}
+
+// Retain the last N units in a sliding buffer. For records, an unterminated
+// final record counts once; a delimiter at EOF does not start another record.
+fn suffix(
+    reader: &stream::Reader,
+    limit: usize,
+    delim: Option<u8>,
+    emit_old: bool,
+) -> Result<(), String> {
+    if limit == 0 {
+        return if emit_old {
+            prefix(reader, 0, None, true)
+        } else {
+            Ok(())
+        };
+    }
+    let mut pending = VecDeque::new();
+    let mut units = 0usize;
+    let mut at_start = true;
+    let mut buf = [0; 16384];
+    loop {
+        let len = reader.read(&mut buf)?;
+        if len == 0 {
+            break;
+        }
+        pending
+            .try_reserve(len)
+            .map_err(|_| "input exceeds available memory")?;
+        pending.extend(&buf[..len]);
+        let release = if let Some(delim) = delim {
+            for &byte in &buf[..len] {
+                if at_start {
+                    units += 1;
+                }
+                at_start = byte == delim;
+            }
+            let mut release = 0;
+            if units > limit {
+                for &byte in &pending {
+                    release += 1;
+                    if byte == delim {
+                        units -= 1;
+                        if units == limit {
+                            break;
+                        }
+                    }
+                }
+            }
+            release
+        } else {
+            pending.len().saturating_sub(limit)
+        };
+        if emit_old {
+            write_front(&pending, release)?;
+        }
+        pending.drain(..release);
+    }
+    if !emit_old {
+        write_front(&pending, pending.len())?;
+    }
+    Ok(())
+}
+
+fn write_front(bytes: &VecDeque<u8>, len: usize) -> Result<(), String> {
+    let (a, b) = bytes.as_slices();
+    let first = len.min(a.len());
+    write_fd(1, &a[..first])?;
+    write_fd(1, &b[..len - first])
+}
+
+pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
+    let head = name == b"head";
+    let mut n = 10;
+    let mut special = false;
+    let mut records = true;
+    if let Some(first) = args.first().and_then(|a| a.strip_prefix(b"-"))
+        && !first.is_empty()
+        && first.iter().all(u8::is_ascii_digit)
+    {
+        n = count(first)?;
+        args = &args[1..];
+    }
+    let mut opt = options(
+        args,
+        &[
+            (b'n', b"lines"),
+            (b'c', b"bytes"),
+            (b'q', b"quiet"),
+            (b'q', b"silent"),
+            (b'v', b"verbose"),
+            (b'z', b"zero-terminated"),
+        ],
+        false,
+        b"nc",
+    )?;
+    if opt.info(if head {
+        b"head [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
+    } else {
+        b"tail [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
+    })? {
+        return Ok(());
+    }
+    for &(key, raw) in &opt.values {
+        records = key == b'n';
+        special = raw.starts_with(if head { b"-" } else { b"+" });
+        n = count(
+            raw.strip_prefix(b"+")
+                .or_else(|| raw.strip_prefix(b"-"))
+                .unwrap_or(raw),
+        )?;
+        if !head && special {
+            n = n.saturating_sub(1);
+        }
+    }
+    if !head && !special && n == 0 {
+        stream::confine(&[])?;
+        return Ok(());
+    }
+    let delim = records.then_some(if opt.flags.contains(&b'z') { 0 } else { b'\n' });
+    let header = opt
+        .flags
+        .iter()
+        .rev()
+        .find(|&&f| matches!(f, b'q' | b'v'))
+        .map_or(opt.operands.len() > 1, |&f| f == b'v');
+    if opt.operands.is_empty() {
+        opt.operands.push(b"-");
+    }
+    let files = stream::confine(&opt.operands)?;
+    let mut failed = false;
+    let mut prior = false;
+    for (path, file) in opt.operands.iter().zip(files) {
+        let reader = match super::filter_input(&file) {
+            Ok(r) => r,
+            Err(e) => {
+                for b in [name, b": ", path, b": ", e.as_bytes(), b"\n"] {
+                    write_fd(2, b)?;
+                }
+                failed = true;
+                continue;
+            }
+        };
+        if header {
+            if prior {
+                write_fd(1, b"\n")?;
+            }
+            let label = if *path == b"-" {
+                b"standard input"
+            } else {
+                *path
+            };
+            for b in [
+                b"==> ".as_slice(),
+                &super::quote::shell(label, true),
+                b" <==\n",
+            ] {
+                write_fd(1, b)?;
+            }
+            prior = true;
+        }
+        if head != special {
+            prefix(&reader, n, delim, !head)?;
+        } else {
+            suffix(&reader, n, delim, head)?;
+        }
+    }
+    if failed {
+        stream::exit(1);
+    }
+    Ok(())
+}

@@ -2,9 +2,12 @@
 #![no_std]
 extern crate alloc;
 pub mod metadata;
+pub mod paths;
+pub mod primitives;
 pub mod rewrite;
-pub mod stream;
 mod sandbox;
+pub mod stream;
+pub mod workers;
 use alloc::{ffi::CString, format, string::String, vec::Vec};
 use core::mem::MaybeUninit;
 use libc::{c_int, close, fstat, open, read, write};
@@ -19,7 +22,26 @@ fn path(s: &[u8]) -> Result<CString, String> {
     CString::new(s).map_err(|_| "NUL in file name".into())
 }
 
+#[derive(Clone, Copy)]
+pub enum Startup {
+    Ordinary,
+    Execute,
+    Ownership,
+    Signal,
+    DeviceNode,
+    ChangeRoot,
+    Hostname,
+    Niceness,
+}
+
 pub fn init() -> Result<(), String> {
+    init_for(Startup::Ordinary)
+}
+
+pub fn init_for(operation: Startup) -> Result<(), String> {
+    init_args(operation, &[])
+}
+pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
     // Reject a secure exec or differing real, effective, or saved credentials.
     let (mut r, mut e, mut s) = (0, 0, 0);
     if unsafe { libc::getauxval(libc::AT_SECURE) } != 0
@@ -35,11 +57,36 @@ pub fn init() -> Result<(), String> {
     if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
         return Err(failure("no_new_privs"));
     }
-    if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) } != 0 {
-        return Err(failure("close_range"));
+    // Command wrappers pass caller-owned descriptors (including Make's jobserver)
+    // through exec. Keep the descriptor boundary for a change of root.
+    if !matches!(operation, Startup::Execute | Startup::Niceness) {
+        close_extra_fds(if matches!(operation, Startup::Ordinary) { args } else { &[] })?;
     }
-    sandbox::drop_caps()?;
-    // Bound grammar expansion and table construction, including dependencies.
+    sandbox::limit_caps(operation)?;
+    if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot) {
+        limit_resources()?;
+    }
+    init_stdio(operation)
+}
+fn close_extra_fds(args: &[&[u8]]) -> Result<(), String> {
+    // Preserve only explicitly named inherited pipe inputs for Bash <(...).
+    let mut pipes = args.iter().filter_map(|name| {
+        let digits = name.strip_prefix(b"/dev/fd/")?;
+        let fd = core::str::from_utf8(digits).ok()?.parse::<i32>().ok()?;
+        (fd >= 3 && stat_raw(fd).ok()?.st_mode & libc::S_IFMT == libc::S_IFIFO).then_some(fd as u32)
+    }).collect::<Vec<_>>();
+    pipes.sort_unstable();
+    pipes.dedup();
+    let mut first = 3;
+    for last in pipes.into_iter().chain(core::iter::once(u32::MAX)) {
+        if first < last && unsafe { libc::syscall(libc::SYS_close_range, first, last - 1, 0u32) } != 0 {
+            return Err(failure("close_range"));
+        }
+        first = last.saturating_add(1);
+    }
+    Ok(())
+}
+fn limit_resources() -> Result<(), String> {
     for (resource, bound) in [
         (libc::RLIMIT_AS, 8 * 1024 * 1024 * 1024),
         (libc::RLIMIT_CPU, 120),
@@ -57,12 +104,18 @@ pub fn init() -> Result<(), String> {
             return Err(failure("setrlimit"));
         }
     }
+    Ok(())
+}
+fn init_stdio(operation: Startup) -> Result<(), String> {
     for fd in 0..3 {
         if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
             let n = unsafe {
                 open(
                     c"/dev/null".as_ptr(),
-                    if fd == 0 {
+                    // Reserve a closed stdout without silently accepting writes.
+                    if fd == 1 && matches!(operation, Startup::Execute) {
+                        libc::O_PATH | libc::O_CLOEXEC
+                    } else if fd == 0 {
                         libc::O_RDONLY
                     } else {
                         libc::O_WRONLY
@@ -83,20 +136,27 @@ impl Drop for Fd {
     }
 }
 fn stat(fd: c_int) -> Result<libc::stat, String> {
-    let mut st = MaybeUninit::uninit();
+    stat_raw(fd).map_err(|e| format!("fstat: Linux errno {e}"))
+}
+fn stat_raw(fd: c_int) -> Result<libc::stat, i32> {
+    // Start with defined storage across the uninstrumented libc boundary.
+    let mut st = MaybeUninit::zeroed();
     if unsafe { fstat(fd, st.as_mut_ptr()) } != 0 {
-        return Err(failure("fstat"));
+        return Err(errno());
     }
     Ok(unsafe { st.assume_init() })
 }
-pub fn write_fd(fd: c_int, mut bytes: &[u8]) -> Result<(), String> {
+pub fn write_fd(fd: c_int, bytes: &[u8]) -> Result<(), String> {
+    write_all(fd, bytes).map_err(|e| format!("write: Linux errno {e}"))
+}
+fn write_all(fd: c_int, mut bytes: &[u8]) -> Result<(), i32> {
     while !bytes.is_empty() {
         let n = unsafe { write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n < 0 && errno() == libc::EINTR {
             continue;
         }
         if n <= 0 {
-            return Err(failure("write"));
+            return Err(if n == 0 { libc::EIO } else { errno() });
         }
         bytes = &bytes[n as usize..];
     }
