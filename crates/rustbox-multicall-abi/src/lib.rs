@@ -12,6 +12,9 @@ struct Musl;
 // SAFETY: all allocations use the same thread-safe POSIX allocator.
 unsafe impl GlobalAlloc for Musl {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.align() <= core::mem::align_of::<libc::max_align_t>() {
+            return unsafe { libc::malloc(layout.size()) }.cast();
+        }
         let mut p: *mut c_void = ptr::null_mut();
         // POSIX alignment is a power of two and a multiple of pointer size.
         let alignment = layout.align().max(size_of::<*mut c_void>());

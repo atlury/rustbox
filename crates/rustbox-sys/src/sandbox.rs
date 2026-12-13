@@ -496,6 +496,105 @@ fn ins(code: u16, jt: u8, jf: u8, k: u32) -> sock_filter {
     sock_filter { code, jt, jf, k }
 }
 
+enum BpfBstOp {
+    JeqAllow { k: u32, jf_miss: bool },
+    JgeRight { k: u32, right_idx: usize },
+}
+
+fn build_allow_bst(nrs: &[u32], ops: &mut alloc::vec::Vec<BpfBstOp>) {
+    match nrs.len() {
+        0 => {}
+        1 => ops.push(BpfBstOp::JeqAllow {
+            k: nrs[0],
+            jf_miss: true,
+        }),
+        2 => {
+            ops.push(BpfBstOp::JeqAllow {
+                k: nrs[0],
+                jf_miss: false,
+            });
+            ops.push(BpfBstOp::JeqAllow {
+                k: nrs[1],
+                jf_miss: true,
+            });
+        }
+        len => {
+            let mid = len / 2;
+            let jge_pos = ops.len();
+            ops.push(BpfBstOp::JgeRight {
+                k: nrs[mid],
+                right_idx: 0,
+            });
+            build_allow_bst(&nrs[..mid], ops);
+            let right_idx = ops.len();
+            ops[jge_pos] = BpfBstOp::JgeRight {
+                k: nrs[mid],
+                right_idx,
+            };
+            let right = &nrs[mid + 1..];
+            ops.push(BpfBstOp::JeqAllow {
+                k: nrs[mid],
+                jf_miss: right.is_empty(),
+            });
+            if !right.is_empty() {
+                build_allow_bst(right, ops);
+            }
+        }
+    }
+}
+
+/// Compile a deduplicated, sorted set of unconditional-allow syscall numbers into
+/// an O(log2 K) balanced `BPF_JGE` binary search tree preserving accumulator `A` on miss.
+fn emit_allow_tree(
+    code: &mut alloc::vec::Vec<sock_filter>,
+    allow_nrs: &mut alloc::vec::Vec<u32>,
+) -> Result<(), String> {
+    const EQUAL: u16 = 0x15;
+    const JGE: u16 = 0x35;
+    const JA: u16 = 0x05;
+    const RET: u16 = 0x06;
+    allow_nrs.sort_unstable();
+    allow_nrs.dedup();
+    if allow_nrs.is_empty() {
+        return Ok(());
+    }
+    if allow_nrs.len() <= 2 {
+        for &nr in allow_nrs.iter() {
+            code.push(ins(EQUAL, 0, 1, nr));
+            code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));
+        }
+        return Ok(());
+    }
+    let mut ops = alloc::vec::Vec::with_capacity(allow_nrs.len() * 2);
+    build_allow_bst(allow_nrs, &mut ops);
+    let m = ops.len();
+    let miss_idx = m;
+    let allow_idx = m + 1;
+    if allow_idx > u8::MAX as usize {
+        return Err("seccomp allow tree exceeds 8-bit jump span".into());
+    }
+    for (i, op) in ops.into_iter().enumerate() {
+        match op {
+            BpfBstOp::JeqAllow { k, jf_miss } => {
+                let jt = (allow_idx - (i + 1)) as u8;
+                let jf = if jf_miss {
+                    (miss_idx - (i + 1)) as u8
+                } else {
+                    0
+                };
+                code.push(ins(EQUAL, jt, jf, k));
+            }
+            BpfBstOp::JgeRight { k, right_idx } => {
+                let jt = (right_idx - (i + 1)) as u8;
+                code.push(ins(JGE, jt, 0, k));
+            }
+        }
+    }
+    code.push(ins(JA, 0, 0, 1));
+    code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));
+    Ok(())
+}
+
 fn filter(
     dirs: &[Fd],
     proc_fds: Option<&Fd>,
@@ -524,6 +623,41 @@ fn filter(
     ];
     let deny = ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
     let allow = ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW);
+    let uncond_read = !matches!(extra_io, Some(ExtraIo::Attrs(_)));
+    let uncond_write = !dirs.is_empty()
+        || matches!(
+            extra_io,
+            Some(
+                ExtraIo::Process(super::primitives::Access::Tee | super::primitives::Access::Dd)
+            )
+        )
+        || matches!(
+            extra_io,
+            Some(ExtraIo::Files(job, _))
+                if !matches!(
+                    job,
+                    super::primitives::Job::Inspect
+                        | super::primitives::Job::Insert
+                        | super::primitives::Job::Unload
+                        | super::primitives::Job::Link
+                )
+        );
+    // Hoist the top unconditional hot-path syscalls immediately after architecture validation.
+    if uncond_read {
+        code.extend([ins(EQUAL, 0, 1, libc::SYS_read as u32), allow]);
+    }
+    if uncond_write {
+        code.extend([ins(EQUAL, 0, 1, libc::SYS_write as u32), allow]);
+    }
+    for hot in [
+        libc::SYS_close,
+        libc::SYS_fstat,
+        libc::SYS_brk,
+        libc::SYS_futex,
+    ] {
+        code.extend([ins(EQUAL, 0, 1, hot as u32), allow]);
+    }
+    let mut allow_nrs = alloc::vec::Vec::with_capacity(32);
     if matches!(
         extra_io,
         Some(ExtraIo::Attrs(_) | ExtraIo::Files(..) | ExtraIo::Listing(..))
@@ -689,7 +823,7 @@ fn filter(
             code.push(ins(EQUAL,n-i as u8,0,*fd as u32));
         }
         code.extend([deny,allow]);
-        code.extend([ins(EQUAL,0,1,libc::SYS_clock_gettime as u32),allow]);
+        allow_nrs.push(libc::SYS_clock_gettime as u32);
     }
     if dirs.is_empty() {
         // Without output directories, writes need stdout, stderr, or the pinned audit log.
@@ -749,7 +883,7 @@ fn filter(
                     _ => &[],
                 };
                 for &nr in calls {
-                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow])
+                    allow_nrs.push(nr as u32);
                 }
                 if matches!(access, Access::Dd) {
                     code.extend([
@@ -777,13 +911,13 @@ fn filter(
                     super::primitives::Access::Uname => libc::SYS_uname,
                     _ => return Err("unexpected process operation".into()),
                 };
-                code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                allow_nrs.push(nr as u32);
                 None
             }
             Some(ExtraIo::Timeout { child, monitor, group }) => {
                 for nr in [libc::SYS_clock_gettime, libc::SYS_rt_sigtimedwait,
                     libc::SYS_rt_sigaction, libc::SYS_rt_sigprocmask] {
-                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    allow_nrs.push(nr as u32);
                 }
                 let targets = [child, monitor, -monitor];
                 for (nr, targets) in [
@@ -806,7 +940,7 @@ fn filter(
                 None
             }
             Some(ExtraIo::Predicate) => {
-                code.extend([ins(EQUAL, 0, 1, libc::SYS_faccessat2 as u32), allow]);
+                allow_nrs.push(libc::SYS_faccessat2 as u32);
                 None
             }
             Some(ExtraIo::Paths) => {
@@ -816,7 +950,7 @@ fn filter(
                     libc::SYS_statx,
                     libc::SYS_fstatfs,
                 ] {
-                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    allow_nrs.push(nr as u32);
                 }
                 None
             }
@@ -852,15 +986,15 @@ fn filter(
                     libc::SYS_renameat2,
                     libc::SYS_unlinkat,
                 ] {
-                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    allow_nrs.push(nr as u32);
                 }
                 if job == Job::Compress {
                     // GNU libc registers restartable sequences for each new worker.
                     #[cfg(target_env = "gnu")]
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_rseq as u32), allow]);
+                    allow_nrs.push(libc::SYS_rseq as u32);
                     for nr in [libc::SYS_rt_sigprocmask, libc::SYS_rt_sigaction, libc::SYS_gettid,
                                libc::SYS_set_robust_list, libc::SYS_sigaltstack] {
-                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                        allow_nrs.push(nr as u32);
                     }
                     let flags = libc::CLONE_VM | libc::CLONE_FS | libc::CLONE_FILES |
                         libc::CLONE_SIGHAND | libc::CLONE_THREAD | libc::CLONE_SYSVSEM |
@@ -888,7 +1022,7 @@ fn filter(
                 }
                 if !matches!(job, Job::Install | Job::Compress) {
                     for nr in [libc::SYS_linkat, libc::SYS_symlinkat] {
-                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                        allow_nrs.push(nr as u32);
                     }
                 }
                 if data {
@@ -897,9 +1031,8 @@ fn filter(
                         libc::SYS_faccessat2,
                         libc::SYS_lseek,
                         libc::SYS_umask,
-                        libc::SYS_write,
                     ] {
-                        code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                        allow_nrs.push(nr as u32);
                     }
                     for nr in [
                         libc::SYS_fchmod,
@@ -930,9 +1063,8 @@ fn filter(
                         allow,
                     ]);
                     if !matches!(job, Job::Install | Job::Compress | Job::Extract) {
+                        allow_nrs.push(libc::SYS_mknodat as u32);
                         code.extend([
-                            ins(EQUAL, 0, 1, libc::SYS_mknodat as u32),
-                            allow,
                             ins(EQUAL, 0, 4, libc::SYS_ioctl as u32),
                             ins(LOAD, 0, 0, 24),
                             ins(EQUAL, 1, 0, 0x40049409),
@@ -1003,7 +1135,7 @@ fn filter(
                     if remove {one_fd(libc::SYS_ftruncate,fd);}
                 }
                 for dir in input_pins {one_fd(libc::SYS_fsync,dir.0);}
-                code.extend([ins(EQUAL,0,1,libc::SYS_getrandom as u32),allow]);
+                allow_nrs.push(libc::SYS_getrandom as u32);
                 for dir in input_pins {
                     for (nr,arg,flags) in [(libc::SYS_unlinkat,32,0),(libc::SYS_newfstatat,40,libc::AT_SYMLINK_NOFOLLOW as u32)] {
                         code.extend([ins(EQUAL,0,6,nr as u32),ins(LOAD,0,0,16),ins(EQUAL,0,3,dir.0 as u32),
@@ -1016,7 +1148,7 @@ fn filter(
                 None
             }
             Some(ExtraIo::Resize{write,entropy,..}) => {
-                if entropy {code.extend([ins(EQUAL,0,1,libc::SYS_getrandom as u32),allow]);}
+                if entropy {allow_nrs.push(libc::SYS_getrandom as u32);}
                 if write {
                     code.extend([ins(EQUAL,0,4,libc::SYS_write as u32),ins(LOAD,0,0,16),
                         ins(EQUAL,0,1,0),deny,allow]);
@@ -1036,7 +1168,7 @@ fn filter(
                     libc::SYS_unlinkat,
                     libc::SYS_faccessat2,
                 ] {
-                    code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+                    allow_nrs.push(nr as u32);
                 }
                 None
             }
@@ -1131,19 +1263,19 @@ fn filter(
             Some(ExtraIo::Entries(op)) => {
                 use super::primitives::EntryOp::*;
                 if matches!(op, MakeDir | TempDir) {
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_mkdirat as u32), allow]);
+                    allow_nrs.push(libc::SYS_mkdirat as u32);
                 }
                 if matches!(op, Fifo | BlockNode | CharNode) {
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_mknodat as u32), allow]);
+                    allow_nrs.push(libc::SYS_mknodat as u32);
                 }
                 if matches!(op, MakeDir | Fifo | BlockNode | CharNode) {
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_umask as u32), allow]);
+                    allow_nrs.push(libc::SYS_umask as u32);
                 }
                 if matches!(op, TempFile | TempDir | TempName) {
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_getrandom as u32), allow]);
+                    allow_nrs.push(libc::SYS_getrandom as u32);
                 }
                 if matches!(op, RemoveDir) {
-                    code.extend([ins(EQUAL, 0, 1, libc::SYS_getdents64 as u32), allow]);
+                    allow_nrs.push(libc::SYS_getdents64 as u32);
                 }
                 if matches!(op, RemoveDir | TempDir | TempFile) {
                     code.extend([
@@ -1168,19 +1300,20 @@ fn filter(
             Some(ExtraIo::Pieces(..)) => return Err("missing output directory".into()),
             None => None,
         };
-        let extra = u8::from(audit.is_some());
-        code.extend([
-            ins(EQUAL, 0, 5 + extra, libc::SYS_write as u32),
-            ins(LOAD, 0, 0, 16),
-            ins(EQUAL, 2 + extra, 0, 1),
-            ins(EQUAL, 1 + extra, 0, 2),
-        ]);
-        if let Some(fd) = audit {
-            code.push(ins(EQUAL, 1, 0, fd as u32));
+        if !uncond_write {
+            let extra = u8::from(audit.is_some());
+            code.extend([
+                ins(EQUAL, 0, 5 + extra, libc::SYS_write as u32),
+                ins(LOAD, 0, 0, 16),
+                ins(EQUAL, 2 + extra, 0, 1),
+                ins(EQUAL, 1 + extra, 0, 2),
+            ]);
+            if let Some(fd) = audit {
+                code.push(ins(EQUAL, 1, 0, fd as u32));
+            }
+            code.extend([deny, allow]);
         }
         code.extend([
-            deny,
-            allow,
             ins(EQUAL, 0, 4, libc::SYS_mmap as u32),
             ins(LOAD, 0, 0, 40),
             ins(0x45, 1, 0, libc::MAP_ANONYMOUS as u32), // BPF_JSET
@@ -1188,32 +1321,23 @@ fn filter(
             allow,
         ]);
     } else {
-        for nr in [
-            libc::SYS_write,
-            libc::SYS_ftruncate,
-            libc::SYS_flock,
-            libc::SYS_lseek,
-            libc::SYS_mmap,
-        ] {
-            code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
-        }
+        allow_nrs.extend([
+            libc::SYS_writev as u32,
+            libc::SYS_ftruncate as u32,
+            libc::SYS_flock as u32,
+            libc::SYS_lseek as u32,
+            libc::SYS_mmap as u32,
+        ]);
     }
-    for nr in [
-        libc::SYS_read,
-        libc::SYS_close,
-        libc::SYS_fstat,
-        libc::SYS_brk,
-        libc::SYS_mremap,
-        libc::SYS_munmap,
-        libc::SYS_madvise,
-        libc::SYS_futex,
-        libc::SYS_exit,
-        libc::SYS_exit_group,
-        libc::SYS_rt_sigreturn,
-    ] {
-        code.push(ins(EQUAL, 0, 1, nr as u32));
-        code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));
-    }
+    allow_nrs.extend([
+        libc::SYS_mremap as u32,
+        libc::SYS_munmap as u32,
+        libc::SYS_madvise as u32,
+        libc::SYS_exit as u32,
+        libc::SYS_exit_group as u32,
+        libc::SYS_rt_sigreturn as u32,
+    ]);
+    emit_allow_tree(&mut code, &mut allow_nrs)?;
     // Generators only open their pinned outputs. Archive construction may
     // additionally open regular inputs read-only after confinement.
     code.extend([ins(EQUAL, 1, 0, libc::SYS_openat as u32), deny]);

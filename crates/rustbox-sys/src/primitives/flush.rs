@@ -1,7 +1,7 @@
 //! Flush only the descriptors pinned for this invocation.
 use super::Access;
 use crate::{Fd, errno, path, sandbox};
-use alloc::{format, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 pub enum Flush {
     All,
     File,
@@ -23,8 +23,7 @@ pub fn flush(mode: Flush, names: &[&[u8]]) -> Result<Vec<Result<(), i32>>, Strin
             if !matches!(st.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFDIR) {
                 return Err(libc::EINVAL);
             }
-            let proc =
-                path(format!("/proc/self/fd/{}", pin.0).as_bytes()).map_err(|_| libc::EINVAL)?;
+            let proc = crate::proc_fd_cstr(pin.0);
             let mut fd = unsafe { libc::open(proc.as_ptr(), flags | libc::O_RDONLY) };
             if fd < 0 {
                 let first = errno();

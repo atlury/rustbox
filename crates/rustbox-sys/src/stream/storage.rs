@@ -24,7 +24,7 @@ fn disk_target(name: &[u8]) -> Result<(Fd, bool), String> {
 pub fn swap(name: &[u8], enable: bool, priority: Option<u16>) -> Result<(), String> {
     use crate::primitives::Access;
     let (pin, _) = disk_target(name)?;
-    let name = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
+    let name = crate::proc_fd_cstr(pin.0);
     sandbox::for_process(if enable {
         Access::SwapOn
     } else {
@@ -58,7 +58,7 @@ impl LockedDisk {
         if block && image {
             return Err("writes require a regular image".into());
         }
-        let name = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
+        let name = crate::proc_fd_cstr(pin.0);
         let raw =
             unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC | libc::O_EXCL) };
         if raw < 0 {
@@ -248,7 +248,7 @@ pub fn loop_device(
         {
             return Err("invalid loop image or range".into());
         }
-        let file = path(alloc::format!("/proc/self/fd/{}", pin.0.0).as_bytes())?;
+        let file = crate::proc_fd_cstr(pin.0.0);
         let mode = if readonly {
             libc::O_RDONLY
         } else {

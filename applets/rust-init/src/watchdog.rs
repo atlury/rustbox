@@ -51,8 +51,9 @@ fn keepalive_interval(timeout_secs: i32) -> Duration {
 /// if the event loop ever stalls, `/dev/watchdog` stops receiving keepalives
 /// and resets the hardware.
 pub fn setup_hardware_watchdog() {
-    if std::fs::read_to_string("/proc/cmdline")
-        .is_ok_and(|s| s.split_whitespace().any(|a| a == "rust-init.watchdog=off"))
+    if crate::boot::kernel_cmdline()
+        .split_whitespace()
+        .any(|a| a == "rust-init.watchdog=off")
     {
         crate::logging::log("Watchdog explicitly disabled by kernel command line");
         return;

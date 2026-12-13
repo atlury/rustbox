@@ -632,7 +632,7 @@ pub(super) fn tree_lookup(dir: &Fd, rel: &[u8], flags: i32) -> Result<Option<Fd>
 }
 
 pub(super) fn reopen(pin: &Fd) -> Result<Reader, String> {
-    let name = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
+    let name = crate::proc_fd_cstr(pin.0);
     let raw = unsafe {
         libc::syscall(
             libc::SYS_openat,

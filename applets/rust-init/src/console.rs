@@ -50,8 +50,7 @@ pub fn parse_consoles_from(cmdline: &str) -> Vec<String> {
 /// `tty0` is mapped to `/dev/tty1` so `setsid()` + `TIOCSCTTY` acquires a real VT
 /// with signal forwarding (`Ctrl+C`) and job control instead of `/dev/console`.
 pub fn detect_interactive_tty() -> String {
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    select_interactive_tty(&cmdline, |path| Path::new(path).exists())
+    select_interactive_tty(crate::boot::kernel_cmdline(), |path| Path::new(path).exists())
 }
 
 pub fn select_interactive_tty<F>(cmdline: &str, mut exists: F) -> String

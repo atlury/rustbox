@@ -91,6 +91,7 @@ pub fn perform_pid1_shutdown(reboot: bool) -> ! {
     crate::syscall::sync_filesystems();
 
     crate::logging::log("  Unmounting filesystems...");
+    crate::logging::release_for_shutdown();
     run_bounded_umount(Duration::from_secs(5));
     let _ = crate::syscall::remount_root_ro();
     crate::watchdog::force_pet();
@@ -225,13 +226,17 @@ fn wait_poll(timeout_ms: i32) {
 }
 
 /// [C-02] Send signal to all processes except PID 1 and kernel threads.
-/// Falls back to `kill(-1, sig)` (which Linux guarantees skips PID 1) if `/proc` is unavailable.
+/// As PID 1, `kill(-1, sig)` atomically signals every user process in the namespace
+/// while Linux guarantees PID 1 and kernel threads (`PF_KTHREAD`) are never signaled,
+/// closing any fork-during-`/proc`-scan race. Non-PID-1 test invocations fall back to `/proc`.
 fn signal_all_except_self(sig: i32) {
     let my_pid = std::process::id();
+    if my_pid == 1 {
+        let _ = crate::syscall::kill_process(-1, sig);
+        return;
+    }
+
     let Ok(entries) = std::fs::read_dir("/proc") else {
-        if my_pid == 1 {
-            let _ = crate::syscall::kill_process(-1, sig);
-        }
         return;
     };
 
@@ -239,7 +244,7 @@ fn signal_all_except_self(sig: i32) {
         let name = entry.file_name().to_string_lossy().to_string();
         let Ok(pid) = name.parse::<u32>() else { continue };
 
-        // Skip PID 1 (us), PID 0 (kernel), and kernel threads (PID 2 = kthreadd)
+        // Skip PID 1, PID 0 (kernel), kernel threads (PID 2 = kthreadd), and ourselves.
         if pid <= 2 || pid == my_pid || pid > i32::MAX as u32 {
             continue;
         }

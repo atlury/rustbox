@@ -33,7 +33,7 @@ pub struct Files<'a> {
     job: Job,
     sealed: bool,
     ancestors: bool,
-    source_pins: Vec<(Vec<u8>, Inode)>,
+    source_pins: Vec<(Vec<u8>, Vec<u8>, Inode)>,
     inputs: Vec<Slot>,
     outputs: Vec<Slot>,
     suffix: Vec<u8>,
@@ -267,7 +267,7 @@ impl<'a> Files<'a> {
                 if let Ok(pin) = self.paths().pin(p, true) {
                     let st = pin.metadata().map_err(|_| "cannot inspect file operand")?;
                     if matches!(st.st_mode & libc::S_IFMT, libc::S_IFDIR | libc::S_IFREG) || null_device(&st) {
-                        self.source_pins.push((p.to_vec(), pin))
+                        self.source_pins.push((p.to_vec(), clean(p), pin))
                     }
                 }
             }
@@ -278,7 +278,7 @@ impl<'a> Files<'a> {
         let reads = self
             .source_pins
             .iter()
-            .map(|(_, p)| &p.0)
+            .map(|(_, _, p)| &p.0)
             .collect::<Vec<_>>();
         super::attributes::pin_page(None, self.job == Job::Extract)?;
         sandbox::for_files(self.job, &ip, &op, &reads, self.proc.0)?;
@@ -296,8 +296,8 @@ impl<'a> Files<'a> {
             }
         }
         if !write || self.job == Job::Move {
-            for (path, pin) in &self.source_pins {
-                if let Some(child) = under(&p, &clean(path))
+            for (_, cleaned, pin) in &self.source_pins {
+                if let Some(child) = under(&p, cleaned)
                     && !child.is_empty()
                     && within(child)
                 {
@@ -343,7 +343,7 @@ impl<'a> Files<'a> {
         if !self.sealed {
             return Sys::reference_stat(p, follow);
         }
-        if follow && let Some((_, pin)) = self.source_pins.iter().find(|(n, _)| n == p) {
+        if follow && let Some((_, _, pin)) = self.source_pins.iter().find(|(n, _, _)| n == p) {
             return pin.metadata();
         }
         match self.slot(p, false) {
@@ -372,7 +372,7 @@ impl<'a> Files<'a> {
         super::attributes::dir_entries(fd.0)
     }
     fn data(&self, p: &[u8], write: bool, regular: bool) -> Result<Fd, i32> {
-        if !write && let Some((_, pin)) = self.source_pins.iter().find(|(n, _)| n == p) {
+        if !write && let Some((_, _, pin)) = self.source_pins.iter().find(|(n, _, _)| n == p) {
             return self.reopen_data(pin, false, regular);
         }
         let pin = self.inode(p, true, write)?;
@@ -388,7 +388,7 @@ impl<'a> Files<'a> {
                 libc::EINVAL
             });
         }
-        let n = c(alloc::format!("{}", pin.0.0).as_bytes())?;
+        let n = crate::fd_num_cstr(pin.0.0);
         let flags = libc::O_NONBLOCK
             | libc::O_CLOEXEC
             | if write && regular {

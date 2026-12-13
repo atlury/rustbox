@@ -218,6 +218,21 @@ pub fn pipe2_flags(flags: c_int) -> io::Result<(RawFd, RawFd)> {
     Ok((fds[0], fds[1]))
 }
 
+pub fn inotify_open_nonblock_cloexec() -> io::Result<RawFd> {
+    unsafe { cvt(inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) }
+}
+
+pub fn inotify_watch_dir_triggers(fd: RawFd, path: &str) -> io::Result<c_int> {
+    let c_path = CString::new(path).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    unsafe {
+        cvt(inotify_add_watch(
+            fd,
+            c_path.as_ptr(),
+            IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE,
+        ))
+    }
+}
+
 fn open_raw(path: &CStr, flags: c_int) -> io::Result<RawFd> {
     unsafe { cvt(open(path.as_ptr(), flags, 0 as mode_t)) }
 }

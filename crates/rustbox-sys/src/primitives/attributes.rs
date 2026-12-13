@@ -59,7 +59,7 @@ fn handle(base: i32, p: &[u8], follow: bool, op: AttrOp) -> Result<Handle, i32> 
     let data = if matches!(op, AttrOp::Read | AttrOp::Xattr | AttrOp::Acl | AttrOp::Mode)
         && matches!(typ, libc::S_IFDIR | libc::S_IFREG)
     {
-        let proc = cstr(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
+        let proc = crate::proc_fd_cstr(pin.0);
         opened(unsafe {
             libc::open(
                 proc.as_ptr(),
@@ -253,10 +253,11 @@ pub(super) fn lookup_page(slot: Option<i32>, extraction: bool, search: bool) -> 
             }
         }
         if let Some(fd) = slot {
-            let name = alloc::format!("/proc/self/fd/{fd}");
+            let name = crate::proc_fd_cstr(fd);
+            let nb = name.as_bytes_no_nul();
             // The zeroed page supplies the terminator. open_how templates end before byte 128.
             unsafe {
-                core::ptr::copy_nonoverlapping(name.as_ptr(), p.cast::<u8>().add(128), name.len())
+                core::ptr::copy_nonoverlapping(nb.as_ptr(), p.cast::<u8>().add(128), nb.len())
             };
         }
         if unsafe { libc::mprotect(p, 256, libc::PROT_READ) } < 0 {
