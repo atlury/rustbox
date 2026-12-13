@@ -1,0 +1,57 @@
+#!/bin/bash
+# Assemble an isolated development root from trusted local release products.
+set -euo pipefail
+export COPYFILE_DISABLE=1
+arch=${1:?architecture}
+release=$(cd "${2:?verified release}" && pwd)
+seed=$(cd "${3:?external tools tree}" && pwd)
+math=$(cd "${4:?math library tree or seed}" && pwd)
+case $arch in aarch64|x86_64) ;; *) exit 2;; esac
+mkdir "${5:?new staging directory}"
+cd "$5"
+mkdir root gcc-tools
+tar xf "$release/rustbox-rootfs-$arch.tar.gz" -C root
+tools=$release/gcc-14.2.0-binutils-2.42-$arch.tar.gz
+tar xf "$tools" -C gcc-tools target gcc-probe.c glibc-probe.c
+# Extract directly so GCC's aliases and the target binutils share their inodes.
+tar xf "$tools" -C root --strip-components 1 gcc/usr/local binutils/usr/local
+# UAPI includes distinct xt_MARK.h and xt_mark.h. Never unpack these on a
+# case-insensitive staging volume. Consume the same members for tar and newc.
+cp "$release/linux-6.12.0-uapi-$arch.tar.gz" uapi.tar.gz
+cp "$release/$arch/uapi.sha256" gcc-tools/
+# The header tar contains files only. The kernel needs explicit newc parents.
+bsdtar -tf uapi.tar.gz | while IFS= read -r file; do
+    dir=root/${file%/*}
+    [[ -d $dir ]] || mkdir -p "$dir"
+done
+mkdir -p root/{lib,lib64,root,proc,sys,tmp,run,var/tmp,etc,usr/local}
+chmod 1777 root/{tmp,var/tmp}
+parts=(usr/include usr/lib64 lib64 usr/bin/ld.so sbin/ldconfig)
+if [[ $arch == aarch64 ]]; then parts+=(lib/ld-linux-aarch64.so.1); fi
+tar xf "$release/glibc-2.39-$arch-sysroot.tar.gz" -C root "${parts[@]}"
+cp "$seed"/usr/bin/{bash,make} root/usr/bin/
+cp "$seed/lib/$arch-linux-gnu/libtinfo.so.6" root/lib64/
+# The rebuilt libraries use the upstream libtool install path in DT_RPATH.
+mkdir -p root/opt/math/lib
+for lib in libgmp.so.10 libmpfr.so.6 libmpc.so.3; do
+    src=$math/lib/$arch-linux-gnu/$lib
+    if [[ $math == "$seed" ]]; then
+        cp "$src" root/lib64/
+    else
+        cp "$src" root/opt/math/lib/
+        ln -s "../opt/math/lib/$lib" "root/lib64/$lib"
+    fi
+done
+cd root
+ln -s usr/bin bin
+ln -s lib64 usr/lib
+ln -s bash usr/bin/sh
+for name in gcc cpp as ld; do ln -s "../local/bin/$name" "usr/bin/$name"; done
+ln -s gcc usr/bin/cc
+ln -s ../usr/local/lib64/libgcc_s.so.1 lib64/libgcc_s.so.1
+test -x usr/bin/ld.so
+test -x usr/bin/gcc
+test -s usr/include/stdio.h
+test -L usr/bin/ldd
+cd ..
+bsdtar --uid 0 --gid 0 -czf developer.tar.gz -C root . "@$PWD/uapi.tar.gz"

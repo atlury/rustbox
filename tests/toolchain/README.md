@@ -209,6 +209,10 @@ GAWK_SOURCE="$GAWK54_SRC" ./awk-test "$BIN/awk" "$GAWK54_SRC/gawk"
 
 The generator comparison uses GNU Awk 5.3.0 and the installed GNU sort. For the full interpreter comparison build [GNU Awk 5.4.1](https://ftp.gnu.org/gnu/gawk/gawk-5.4.1.tar.xz) with the same configure flags listed above. The archive digest was `07f6f7342b7febe4313fc2c2542ad93d64fe20ad8717200109f105a826f5fd37`. The ARM64 reference build needed a serial retry under memory pressure. The older reference disagreed on shifts by 64 and 65 bits with both the previous and current Rustbox executables.
 
+### Native development root
+
+[Build and boot a development root](developer/README.md) from the separate archives. This tests compiler lookup, startup objects, shared libraries and the installed header trees with ordinary Makefile rules under PID 1. The scripts also rebuild the compiler's three math libraries and support a fresh Linux build in a separate run.
+
 ### Static GMP build with the packaged C compiler
 
 Use a fresh work directory and the inputs from the relocated zlib test. Use GMP 6.3.0 with source tar.xz SHA-256 `a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898`. Keep gcc-awk.sh beside gmp.sh.

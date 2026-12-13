@@ -19,15 +19,22 @@ if [[ $arch == arm64 ]]; then
     printf '%s\n' CONFIG_RTC_HCTOSYS=y CONFIG_RTC_DRV_PL031=y CONFIG_RTC_DRV_CMOS=y >>arm64.config
     cfg=$PWD/arm64.config
 fi
-for cmd in bash sh make gcc cc as ld perl python3;do
+tools=(bash sh make gcc cc as ld)
+if [[ ${4:-} == --developer ]]; then
+    [[ $bin == /usr/bin && ! -e /usr/bin/perl && ! -e /usr/bin/python3 ]]
+else
+    tools+=(perl python3)
+fi
+for cmd in "${tools[@]}";do
     path=/usr/bin/$cmd
     if [[ $cmd == sh ]];then path=/bin/bash;fi
     test -x "$path"
-    ln -s "$path" bootstrap/"$cmd"
+    if [[ ${4:-} != --developer ]]; then ln -s "$path" bootstrap/"$cmd"; fi
     echo "$cmd $path"
 done
 unset MAKEFLAGS KBUILD_OUTPUT KCONFIG_CONFIG KBUILD_KCONFIG KCONFIG_DEFCONFIG_LIST
 export PATH="$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash TMPDIR="$PWD/tmp"
+if [[ ${4:-} == --developer ]]; then export PATH="$bin";fi
 export KBUILD_BUILD_USER=rustbox KBUILD_BUILD_HOST=linux KBUILD_BUILD_TIMESTAMP='Sun Dec 13 00:00:00 UTC 2026'
 make_kernel() {
     make -C "$src" O="$PWD/obj" ARCH="$arch" SHELL=/bin/bash -j"${JOBS:-3}" \

@@ -1,0 +1,60 @@
+#!/bin/bash
+# Host driver for bsdtar and QEMU. Add the automated probe to a copy of the staged tree.
+set -euo pipefail
+export COPYFILE_DISABLE=1
+dir=$(cd "$(dirname "$0")" && pwd)
+arch=${1:?architecture}
+kernel=${2:?Linux kernel image}
+dev=${3:?development stage}
+out=${4:?fresh run directory}
+disk=()
+ram=3072
+product=
+case $arch in
+    aarch64) machine=virt cpu=cortex-a72 console=ttyAMA0 device=virtio-blk-device
+        if [[ ${HVF:-0} == 1 ]];then cpu=host;fi;;
+    x86_64) machine=q35 cpu=max console=ttyS0 device=virtio-blk-pci;;
+    *) exit 2;;
+esac
+mkdir "$out"
+root=$out/overlay
+mkdir -p "$root/etc" "$root/work"
+dev=$(cd "$dev" && pwd)
+cp "$dev/gcc-tools"/{target,gcc-probe.c,glibc-probe.c,uapi.sha256} "$root/work/"
+cp "$dir/build.sh" "$root/"
+sed 's/20m/120m/' "$dir/../guest/init.toml" >"$root/etc/init.toml"
+if [[ -n ${5:-} && ${5##*/} == kernel.tar.gz ]]; then
+    product=kernel
+    ram=8192
+    size=64
+    cp "$dir/kernel.sh" "$dir"/../../module-tools/{guest.sh,guest-products.sh,guest.config} "$5" "$root/work/"
+elif [[ -n ${5:-} ]]; then
+    product=math
+    size=16
+    cp "$dir/math.sh" "$root/work/"
+    cp "$5"/{mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz,gmp-6.3.0.tar.xz} "$root/work/"
+fi
+if [[ -n $product ]]; then
+    serial=RBMATH
+    if [[ $product == kernel ]];then serial=RBKERNEL;fi
+    dd if=/dev/zero of="$out/$product.raw" bs=1048576 count="$size" 2>/dev/null
+    disk=(-drive "if=none,id=result,format=raw,file=$out/$product.raw" -device "$device,drive=result,serial=$serial")
+fi
+printf '#mtree\ndev type=dir mode=0755 uid=0 gid=0\ndev/console type=char mode=0600 uid=0 gid=0 device=native,5,1\n' >"$out/console.mtree"
+bsdtar --format=newc --uid 0 --gid 0 -cf - "@$out/console.mtree" -C "$dev/root" . "@$dev/uapi.tar.gz" |gzip -1 >"$out/system.gz"
+bsdtar --format=newc --uid 0 --gid 0 -cf - -C "$root" . |gzip -1 >>"$out/system.gz"
+log=$out/serial.log
+accel=tcg
+if [[ $cpu == host ]];then accel=hvf;fi
+"qemu-system-$arch" -machine "$machine" -cpu "$cpu" -accel "$accel" -smp 6 -m "$ram" \
+    -nic none -display none -monitor none -serial "file:$log" -no-reboot \
+    -kernel "$kernel" -initrd "$out/system.gz" ${disk[@]+"${disk[@]}"} \
+    -append "console=$console rdinit=/init rustbox.developer=1 lsm=landlock panic=1"
+grep -F "DEVELOPER_PASS $arch-" "$log"
+grep -F 'Unmount helper completed' "$log"
+grep -F 'reboot: Power down' "$log"
+if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
+case $product in
+    math) grep -F 'MATH_PASS ' "$log";;
+    kernel) grep -F 'KERNEL_PASS ' "$log";;
+esac
