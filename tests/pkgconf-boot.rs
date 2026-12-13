@@ -156,8 +156,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(Path::new("/persistent-test").is_file());
         assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
         assert!(matches!(version.as_str(),"1"|"2"));
-        fs::File::create_new("/run/rb-service")?.write_all(version.as_bytes())?;
-        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?,"RUSTBOX_SERVICE_PASS {version}")?;
+        // Finish the serial record before the observer can request shutdown.
+        // Formatting directly into the console lets PID 1 split the record.
+        let mut ready = fs::File::create_new("/run/rb-service")?;
+        let marker = format!("\nRUSTBOX_SERVICE_PASS {version}\n");
+        fs::OpenOptions::new().write(true).open("/dev/console")?.write_all(marker.as_bytes())?;
+        ready.write_all(version.as_bytes())?;
         return Ok(())
     }
     if args.is_empty() && cfg!(target_os = "linux") {
@@ -170,7 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
             let result=std::panic::catch_unwind(||zpk::exercise(stage));
             match result {
-                Ok(Ok(()))=>writeln!(console,"RUSTBOX_PERSIST_PASS {stage} signed")?,
+                Ok(Ok(()))=>console.write_all(format!("\nRUSTBOX_PERSIST_PASS {stage} signed\n").as_bytes())?,
                 err=>writeln!(console,"{FAIL} stage {stage} {err:?}")?,
             }
             Command::new("/usr/bin/rust-init").arg("poweroff").status()?;
@@ -178,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let result = std::panic::catch_unwind(probe);
         match result {
-            Ok(Ok(detail)) => writeln!(console, "{PASS} {detail}")?,
+            Ok(Ok(detail)) => console.write_all(format!("\n{PASS} {detail}\n").as_bytes())?,
             Ok(Err(error)) => writeln!(console, "{FAIL} {error}")?,
             Err(error) => writeln!(console, "{FAIL} {:?}", error.downcast_ref::<String>())?,
         }
