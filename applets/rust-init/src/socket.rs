@@ -7,7 +7,6 @@
 /// 4. Applies cooldown backoff on activation failure to prevent 100% CPU busy-spins.
 
 use std::collections::HashMap;
-use std::io;
 use std::net::TcpListener;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixListener;
@@ -169,14 +168,4 @@ impl SocketManager {
             };
         }
     }
-}
-
-/// Duplicate a socket fd to fd 3 for the child process.
-/// 100% async-signal-safe (zero heap allocations, zero mutex locks) for `pre_exec`.
-pub fn prepare_socket_fd(listener_fd: i32) -> io::Result<()> {
-    crate::syscall::dup2_inheritable(listener_fd, 3)?;
-    if listener_fd != 3 {
-        crate::syscall::close_fd(listener_fd)?;
-    }
-    Ok(())
 }

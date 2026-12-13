@@ -867,7 +867,11 @@ impl Supervisor {
         let mut reaped_any = false;
         loop {
             let mut status: i32 = 0;
-            let result = unsafe { sys_waitpid(-1, &mut status, crate::syscall::WNOHANG) };
+            let result = match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
+                Ok(pid) => pid,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
             if result <= 0 {
                 break;
             }
@@ -2169,17 +2173,10 @@ impl Supervisor {
 /// Spawn `rust-init commit` asynchronously in a child process so slow hooks / SD card
 /// `tar`/`sync` never block PID 1 or starve `/dev/watchdog`.
 fn spawn_commit_child() -> Result<u32, String> {
-    use std::os::unix::process::CommandExt;
-    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("/sbin/rust-init"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("/usr/bin/rust-init"));
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("commit");
-    unsafe {
-        cmd.pre_exec(|| {
-            crate::syscall::reset_child_signals();
-            let _ = crate::syscall::create_session();
-            Ok(())
-        });
-    }
+    crate::syscall::ChildSetup::default().apply(&mut cmd);
     cmd.spawn()
         .map(|c| c.id())
         .map_err(|e| format!("spawn commit failed: {e}"))
@@ -2239,14 +2236,6 @@ fn wait_selfpipe_or_sleep(timeout_ms: i32) {
     } else {
         std::thread::sleep(Duration::from_millis(clamped.clamp(10, 100) as u64));
     }
-}
-
-/// [C-01, H-07] waitpid with actual status capture via raw syscall
-unsafe fn sys_waitpid(pid: i32, status: *mut i32, options: i32) -> i32 {
-    if status.is_null() {
-        return -1;
-    }
-    unsafe { crate::syscall::wait_for_pid(pid, &mut *status, options).unwrap_or(-1) }
 }
 
 /// [L-07] Raw kill syscall — doesn't depend on /bin/kill existing

@@ -64,19 +64,10 @@ fn spawn_rescue_shell(
     shell: &str,
     tty_cstr: Option<&std::ffi::CString>,
 ) -> std::io::Result<std::process::Child> {
-    use std::os::unix::process::CommandExt;
-
     if let Some(tty) = tty_cstr {
-        let tty_owned = tty.clone();
         let mut cmd = std::process::Command::new(shell);
         cmd.arg("-l");
-        unsafe {
-            cmd.pre_exec(move || {
-                crate::syscall::reset_child_signals();
-                crate::syscall::attach_controlling_tty(&tty_owned)?;
-                Ok(())
-            });
-        }
+        crate::syscall::ChildSetup { tty: Some(tty.clone()), ..Default::default() }.apply(&mut cmd);
         if let Ok(child) = cmd.spawn() {
             return Ok(child);
         }
@@ -85,13 +76,7 @@ fn spawn_rescue_shell(
     // Fallback if opening the TTY device fails: keep inherited stdio so admin isn't locked out.
     let mut cmd = std::process::Command::new(shell);
     cmd.arg("-l");
-    unsafe {
-        cmd.pre_exec(|| {
-            crate::syscall::reset_child_signals();
-            let _ = crate::syscall::create_session();
-            Ok(())
-        });
-    }
+    crate::syscall::ChildSetup::default().apply(&mut cmd);
     cmd.spawn()
 }
 

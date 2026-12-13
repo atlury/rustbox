@@ -10,32 +10,6 @@
 /// on_boot = "5m"            # 5 minutes after boot
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use std::os::raw::{c_char, c_int, c_long};
-
-#[cfg(target_env = "musl")]
-type TimeT = i64;
-#[cfg(not(target_env = "musl"))]
-type TimeT = c_long;
-
-#[repr(C)]
-struct Tm {
-    tm_sec: c_int,
-    tm_min: c_int,
-    tm_hour: c_int,
-    tm_mday: c_int,
-    tm_mon: c_int,
-    tm_year: c_int,
-    tm_wday: c_int,
-    tm_yday: c_int,
-    tm_isdst: c_int,
-    tm_gmtoff: c_long,
-    tm_zone: *const c_char,
-}
-
-unsafe extern "C" {
-    fn time(t: *mut TimeT) -> TimeT;
-    fn localtime_r(timep: *const TimeT, result: *mut Tm) -> *mut Tm;
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimerConfig {
@@ -198,17 +172,7 @@ fn run_timer(config: &TimerConfig) {
         None
     };
 
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        cmd.pre_exec(move || {
-            crate::syscall::reset_child_signals();
-            let _ = crate::syscall::create_session();
-            if let Some((uid, gid)) = need_creds {
-                crate::syscall::drop_privileges(uid, gid)?;
-            }
-            Ok(())
-        });
-    }
+    crate::syscall::ChildSetup { credentials: need_creds, ..Default::default() }.apply(&mut cmd);
 
     // [R4-05] spawn() instead of status() — don't block the supervision loop.
     // The child is reaped by reap_children() in the supervision loop.
@@ -240,7 +204,7 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     let Ok(target_min) = min_s.parse::<u64>() else { return false };
 
     let (current_hour, current_min) = if local_time {
-        match local_clock_hm() {
+        match crate::syscall::local_clock_hm() {
             Some(hm) => hm,
             None => return false,
         }
@@ -262,30 +226,6 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     }
 
     false
-}
-
-fn local_clock_hm() -> Option<(u64, u64)> {
-    let mut now: TimeT = 0;
-    let mut tm = Tm {
-        tm_sec: 0,
-        tm_min: 0,
-        tm_hour: 0,
-        tm_mday: 0,
-        tm_mon: 0,
-        tm_year: 0,
-        tm_wday: 0,
-        tm_yday: 0,
-        tm_isdst: 0,
-        tm_gmtoff: 0,
-        tm_zone: std::ptr::null(),
-    };
-    unsafe {
-        time(&mut now);
-        if localtime_r(&now, &mut tm).is_null() {
-            return None;
-        }
-    }
-    Some((tm.tm_hour as u64, tm.tm_min as u64))
 }
 
 /// Parse a duration string: "5m", "1h", "30s", "1d"

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 #[cfg(not(target_os = "linux"))]
 compile_error!("rust-init currently supports Linux only");
 
@@ -23,7 +25,7 @@ mod logrotate;
 mod notify;
 mod setup;
 mod disk;
-mod syscall;
+use rustbox_init_abi as syscall;
 
 use std::env;
 use std::process;

@@ -68,12 +68,9 @@ pub fn setup_hardware_watchdog() {
                 return;
             }
         };
-        let mut timeout = seconds("RUST_INIT_WATCHDOG_TIMEOUT", 60) as i32;
-        // Linux watchdog UAPI ioctl numbers for ARM64 and amd64 (WDIOC_SETTIMEOUT / WDIOC_GETTIMEOUT).
-        if crate::syscall::ioctl_ptr_mut(device.as_raw_fd(), 0xc004_5706, &mut timeout).is_err() {
-            timeout = 0;
-            let _ = crate::syscall::ioctl_ptr_mut(device.as_raw_fd(), 0x8004_5707, &mut timeout);
-        }
+        let timeout = crate::syscall::watchdog_timeout(
+            device.as_raw_fd(), seconds("RUST_INIT_WATCHDOG_TIMEOUT", 60) as i32,
+        );
         let interval = keepalive_interval(timeout);
         let healthy = device.write_all(b"1").is_ok();
         let now = Instant::now();

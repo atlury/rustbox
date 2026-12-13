@@ -1,138 +1,22 @@
-use std::ffi::{CString, c_void};
+//! Linux runtime for the standalone PID 1. Commands pass data, never pre-exec callbacks.
+#![cfg(target_os = "linux")]
+use libc::*;
+pub use libc::{
+    MS_NODEV, MS_NOEXEC, MS_NOSUID, O_CLOEXEC, O_NONBLOCK, POLLERR, POLLHUP, POLLIN, POLLNVAL,
+    SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2,
+    WNOHANG, pollfd as PollFd, ucred as PeerCred,
+};
+use std::ffi::{CStr, CString};
 use std::io;
-use std::os::raw::{c_char, c_int, c_long, c_short, c_uint, c_ulong};
-use std::os::unix::io::RawFd;
-
-pub const LOCK_EX: c_int = 2;
-pub const LOCK_NB: c_int = 4;
-pub const POLLIN: c_short = 0x0001;
-pub const POLLERR: c_short = 0x0008;
-pub const POLLHUP: c_short = 0x0010;
-pub const POLLNVAL: c_short = 0x0020;
-pub const WNOHANG: c_int = 1;
-
-const F_GETFD: c_int = 1;
-const F_SETFD: c_int = 2;
-const F_GETFL: c_int = 3;
-const F_SETFL: c_int = 4;
-const F_DUPFD_CLOEXEC: c_int = 1030;
-const FD_CLOEXEC: c_int = 1;
-const SIG_SETMASK: c_int = 2;
-const SOL_SOCKET: c_int = 1;
-const SO_PEERCRED: c_int = 17;
-
-pub const MS_RDONLY: c_ulong = 1;
-pub const MS_NOSUID: c_ulong = 2;
-pub const MS_NODEV: c_ulong = 4;
-pub const MS_NOEXEC: c_ulong = 8;
-pub const MS_REMOUNT: c_ulong = 32;
-
-pub const O_RDONLY: c_int = 0;
-pub const O_RDWR: c_int = 2;
-pub const O_NOCTTY: c_int = 0x100;
-pub const O_NONBLOCK: c_int = 0x800;
-pub const O_NOFOLLOW: c_int = 0x20000;
-pub const O_CLOEXEC: c_int = 0x80000;
-
-pub const TIOCSCTTY: u32 = 0x540E;
-
-pub const SIGHUP: c_int = 1;
-pub const SIGINT: c_int = 2;
-pub const SIGQUIT: c_int = 3;
-pub const SIGKILL: c_int = 9;
-pub const SIGUSR1: c_int = 10;
-pub const SIGUSR2: c_int = 12;
-pub const SIGPIPE: c_int = 13;
-pub const SIGTERM: c_int = 15;
-pub const SIGCHLD: c_int = 17;
-pub const SIGCONT: c_int = 18;
-pub const SIGTSTP: c_int = 20;
-pub const SIGTTIN: c_int = 21;
-pub const SIGTTOU: c_int = 22;
-
-pub const SIG_DFL: usize = 0;
-
-const LINUX_REBOOT_CMD_RESTART: c_int = 0x0123_4567;
-const LINUX_REBOOT_CMD_HALT: c_int = 0xcdef_0123_u32 as c_int;
-const LINUX_REBOOT_CMD_CAD_OFF: c_int = 0x0000_0000;
-const LINUX_REBOOT_CMD_POWER_OFF: c_int = 0x4321_fedc;
-
-#[cfg(target_env = "musl")]
-type IoctlRequest = c_int;
-#[cfg(not(target_env = "musl"))]
-type IoctlRequest = c_ulong;
-
-#[repr(C)]
-pub struct PollFd {
-    pub fd: c_int,
-    pub events: c_short,
-    pub revents: c_short,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PeerCred {
-    pub pid: c_int,
-    pub uid: c_uint,
-    pub gid: c_uint,
-}
+use std::os::fd::RawFd;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RebootMode {
     Restart,
     PowerOff,
     Halt,
-}
-
-unsafe extern "C" {
-    fn __errno_location() -> *mut c_int;
-    fn kill(pid: c_int, sig: c_int) -> c_int;
-    fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
-    fn setgroups(size: usize, list: *const c_uint) -> c_int;
-    fn setgid(gid: c_uint) -> c_int;
-    fn setuid(uid: c_uint) -> c_int;
-    fn flock(fd: c_int, operation: c_int) -> c_int;
-    fn sync();
-    // libc's reboot(3) wrapper supplies the Linux magic arguments. Declaring
-    // the four-argument raw syscall ABI here would call the same symbol with
-    // the wrong C ABI and make shutdown fail despite compiling successfully.
-    fn reboot(cmd: c_int) -> c_int;
-    fn sethostname(name: *const c_char, len: usize) -> c_int;
-    fn chown(path: *const c_char, owner: c_uint, group: c_uint) -> c_int;
-    fn poll(fds: *mut PollFd, nfds: usize, timeout: c_int) -> c_int;
-    fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
-    fn dup3(oldfd: c_int, newfd: c_int, flags: c_int) -> c_int;
-    fn close(fd: c_int) -> c_int;
-    fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
-    fn getsockopt(
-        sockfd: c_int,
-        level: c_int,
-        optname: c_int,
-        optval: *mut c_void,
-        optlen: *mut c_uint,
-    ) -> c_int;
-    fn isatty(fd: c_int) -> c_int;
-    fn mount(
-        source: *const c_char,
-        target: *const c_char,
-        filesystemtype: *const c_char,
-        mountflags: c_ulong,
-        data: *const c_void,
-    ) -> c_int;
-    fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
-    fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
-    fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
-    fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
-    fn ioctl(fd: c_int, request: IoctlRequest, ...) -> c_int;
-    fn setsid() -> c_int;
-    fn getpid() -> c_int;
-    fn tcsetpgrp(fd: c_int, pgrp: c_int) -> c_int;
-    fn signal(sig: c_int, handler: usize) -> usize;
-    fn sigprocmask(how: c_int, set: *const u64, oldset: *mut u64) -> c_int;
-    fn pause() -> c_int;
-    fn fork() -> c_int;
-    fn _exit(status: c_int) -> !;
-    fn umask(mask: c_uint) -> c_uint;
 }
 
 #[inline]
@@ -170,10 +54,10 @@ pub fn process_exists(pid: i32) -> bool {
 }
 
 pub fn wait_for_pid(pid: i32, status: &mut i32, options: i32) -> io::Result<i32> {
-    unsafe { cvt(waitpid(pid, status as *mut i32, options)).map(|v| v as i32) }
+    unsafe { cvt(waitpid(pid, status, options)) }
 }
 
-pub fn drop_privileges(uid: u32, gid: u32) -> io::Result<()> {
+fn drop_privileges(uid: u32, gid: u32) -> io::Result<()> {
     unsafe {
         cvt(setgroups(0, std::ptr::null()))?;
         cvt(setgid(gid))?;
@@ -212,7 +96,7 @@ pub fn chown_path(path: &CString, owner: u32, group: u32) -> io::Result<()> {
 }
 
 pub fn poll_fds(fds: &mut [PollFd], timeout_ms: i32) -> io::Result<i32> {
-    unsafe { cvt(poll(fds.as_mut_ptr(), fds.len(), timeout_ms)).map(|v| v as i32) }
+    unsafe { cvt(poll(fds.as_mut_ptr(), fds.len() as _, timeout_ms)) }
 }
 
 /// Query kernel-verified Unix domain socket peer credentials (`SO_PEERCRED`).
@@ -242,7 +126,7 @@ pub fn peer_credentials(fd: RawFd) -> io::Result<PeerCred> {
     Ok(cred)
 }
 
-pub fn dup2_to(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
+fn dup2_to(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
     unsafe { cvt(dup2(oldfd, newfd)).map(|_| ()) }
 }
 
@@ -253,7 +137,7 @@ pub fn dup3_cloexec(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
     unsafe { cvt(dup3(oldfd, newfd, O_CLOEXEC)).map(|_| ()) }
 }
 
-pub fn dup_cloexec_min(oldfd: RawFd, min_fd: RawFd) -> io::Result<RawFd> {
+fn dup_cloexec_min(oldfd: RawFd, min_fd: RawFd) -> io::Result<RawFd> {
     unsafe { cvt(fcntl(oldfd, F_DUPFD_CLOEXEC, min_fd)) }
 }
 
@@ -261,7 +145,7 @@ pub fn fd_is_open(fd: RawFd) -> bool {
     unsafe { fcntl(fd, F_GETFD) != -1 }
 }
 
-pub fn clear_cloexec(fd: RawFd) -> io::Result<()> {
+fn clear_cloexec(fd: RawFd) -> io::Result<()> {
     unsafe {
         let flags = cvt(fcntl(fd, F_GETFD))?;
         cvt(fcntl(fd, F_SETFD, flags & !FD_CLOEXEC)).map(|_| ())
@@ -270,7 +154,7 @@ pub fn clear_cloexec(fd: RawFd) -> io::Result<()> {
 
 /// Duplicate `oldfd` onto `newfd` and guarantee `FD_CLOEXEC` is cleared on `newfd`
 /// even when `oldfd == newfd` (where POSIX `dup2` is a no-op).
-pub fn dup2_inheritable(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
+fn dup2_inheritable(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
     if oldfd == newfd {
         clear_cloexec(newfd)
     } else {
@@ -301,7 +185,16 @@ pub fn mount_fs(
     let data_ptr = c_data
         .as_ref()
         .map_or(std::ptr::null(), |s| s.as_ptr() as *const c_void);
-    unsafe { cvt(mount(c_src.as_ptr(), c_tgt.as_ptr(), c_fst.as_ptr(), flags, data_ptr)).map(|_| ()) }
+    unsafe {
+        cvt(mount(
+            c_src.as_ptr(),
+            c_tgt.as_ptr(),
+            c_fst.as_ptr(),
+            flags,
+            data_ptr,
+        ))
+        .map(|_| ())
+    }
 }
 
 pub fn remount_root_ro() -> io::Result<()> {
@@ -325,8 +218,8 @@ pub fn pipe2_flags(flags: c_int) -> io::Result<(RawFd, RawFd)> {
     Ok((fds[0], fds[1]))
 }
 
-pub fn open_raw(path: &CString, flags: c_int) -> io::Result<RawFd> {
-    unsafe { cvt(open(path.as_ptr(), flags)) }
+fn open_raw(path: &CStr, flags: c_int) -> io::Result<RawFd> {
+    unsafe { cvt(open(path.as_ptr(), flags, 0 as mode_t)) }
 }
 
 pub fn read_raw(fd: RawFd, buf: &mut [u8]) -> io::Result<usize> {
@@ -344,17 +237,35 @@ pub fn write_raw_nonblock(fd: RawFd, buf: &[u8]) {
     }
 }
 
-/// Pass `arg` as `c_ulong` so variadic `ioctl(2)` receives a cleanly zero-extended
-/// machine-word argument on 64-bit targets (`x86_64`, `aarch64`, `riscv64`).
-pub fn ioctl_ulong(fd: RawFd, req: u32, arg: c_ulong) -> io::Result<c_int> {
-    unsafe { cvt(ioctl(fd, req as IoctlRequest, arg)) }
+/// Both watchdog operations take an in/out pointer to a single Linux int.
+pub fn watchdog_timeout(fd: RawFd, mut seconds: c_int) -> c_int {
+    const SET: u32 = 0xc004_5706;
+    const GET: u32 = 0x8004_5707;
+    unsafe {
+        if ioctl(fd, SET as _, &mut seconds as *mut c_int) < 0 {
+            seconds = 0;
+            if ioctl(fd, GET as _, &mut seconds as *mut c_int) < 0 {
+                return 0;
+            }
+        }
+    }
+    seconds
 }
 
-pub fn ioctl_ptr_mut(fd: RawFd, req: u32, arg: *mut c_int) -> io::Result<c_int> {
-    unsafe { cvt(ioctl(fd, req as IoctlRequest, arg)) }
+pub fn local_clock_hm() -> Option<(u64, u64)> {
+    let mut local = std::mem::MaybeUninit::<tm>::uninit();
+    // localtime_r initializes the result on success and borrows no caller data.
+    unsafe {
+        let now = time(std::ptr::null_mut());
+        if now == -1 || localtime_r(&now, local.as_mut_ptr()).is_null() {
+            return None;
+        }
+        let t = local.assume_init();
+        Some((t.tm_hour as u64, t.tm_min as u64))
+    }
 }
 
-pub fn create_session() -> io::Result<c_int> {
+fn create_session() -> io::Result<c_int> {
     unsafe { cvt(setsid()) }
 }
 
@@ -365,7 +276,7 @@ pub fn create_session() -> io::Result<c_int> {
 /// and symlinks are refused, verifies `isatty(fd) == 1` BEFORE wiring stdio (preventing
 /// root-privileged opens of non-TTY device nodes like `/dev/sda` or `/dev/shm/*`), then
 /// clears `O_NONBLOCK` for normal interactive terminal reads.
-pub fn attach_controlling_tty(tty_path: &CString) -> io::Result<()> {
+fn attach_controlling_tty(tty_path: &CString) -> io::Result<()> {
     let _ = create_session();
     let fd = open_raw(tty_path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_NOFOLLOW)?;
     if unsafe { isatty(fd) } != 1 {
@@ -378,7 +289,9 @@ pub fn attach_controlling_tty(tty_path: &CString) -> io::Result<()> {
             let _ = fcntl(fd, F_SETFL, fl & !O_NONBLOCK);
         }
     }
-    let _ = ioctl_ulong(fd, TIOCSCTTY, 1);
+    unsafe {
+        ioctl(fd, TIOCSCTTY, 1 as c_ulong);
+    }
     dup2_inheritable(fd, 0)?;
     dup2_inheritable(fd, 1)?;
     dup2_inheritable(fd, 2)?;
@@ -389,16 +302,6 @@ pub fn attach_controlling_tty(tty_path: &CString) -> io::Result<()> {
         let _ = tcsetpgrp(0, getpid());
     }
     Ok(())
-}
-
-/// Redirect stdin to `/dev/null` in a child process (zero heap allocations).
-pub fn redirect_stdin_devnull(devnull: &CString) {
-    if let Ok(fd) = open_raw(devnull, O_RDONLY) {
-        let _ = dup2_inheritable(fd, 0);
-        if fd != 0 {
-            let _ = close_fd(fd);
-        }
-    }
 }
 
 pub fn install_signal_handler(sig: c_int, handler: extern "C" fn(c_int)) -> io::Result<()> {
@@ -412,15 +315,17 @@ pub fn install_signal_handler(sig: c_int, handler: extern "C" fn(c_int)) -> io::
 
 /// Clear any inherited blocked-signal mask (`sigprocmask(SIG_SETMASK, empty)`).
 pub fn unblock_all_signals() {
-    let empty_mask = [0u64; 16]; // 128-byte Linux sigset_t (glibc & musl)
+    let mut empty_mask = std::mem::MaybeUninit::<sigset_t>::uninit();
     unsafe {
-        let _ = sigprocmask(SIG_SETMASK, empty_mask.as_ptr(), std::ptr::null_mut());
+        if sigemptyset(empty_mask.as_mut_ptr()) == 0 {
+            sigprocmask(SIG_SETMASK, empty_mask.as_ptr(), std::ptr::null_mut());
+        }
     }
 }
 
 /// Reset PID 1's custom signal handlers and signal mask back to defaults before exec.
 /// Safe in `pre_exec` (async-signal-safe, zero allocations).
-pub fn reset_child_signals() {
+fn reset_child_signals() {
     for sig in [
         SIGHUP, SIGINT, SIGQUIT, SIGUSR1, SIGUSR2, SIGPIPE, SIGTERM, SIGCHLD, SIGTSTP, SIGTTIN,
         SIGTTOU,
@@ -441,11 +346,8 @@ pub fn set_umask(mask: u32) {
 /// Ensure standard file descriptors 0, 1, 2 are open without clobbering any
 /// already-open descriptor, so later pipes/sockets never occupy 0, 1, or 2.
 pub fn ensure_stdio_fds() {
-    let Ok(devnull) = CString::new("/dev/null") else {
-        return;
-    };
     loop {
-        let Ok(fd) = open_raw(&devnull, O_RDWR | O_NOCTTY) else {
+        let Ok(fd) = open_raw(c"/dev/null", O_RDWR | O_NOCTTY) else {
             break;
         };
         if fd > 2 {
@@ -481,48 +383,88 @@ pub fn park_forever() -> ! {
     }
 }
 
-/// Linux RESTART2 is a raw four-argument syscall; libc reboot(3) cannot pass
-/// the Raspberry Pi firmware command. Native 64-bit targets only.
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
+/// libc reboot(3) has no argument for the Raspberry Pi firmware command.
 pub fn reboot_tryboot() -> io::Result<()> {
-    unsafe extern "C" {
-        fn syscall(number: c_long, ...) -> c_long;
-    }
-    #[cfg(target_arch = "aarch64")]
-    let number: c_long = 142;
-    #[cfg(target_arch = "x86_64")]
-    let number: c_long = 169;
     let rc = unsafe {
         syscall(
-            number,
-            0xfee1_dead_u32 as c_long,
-            672_274_793_u32 as c_long,
-            0xa1b2_c3d4_u32 as c_long,
-            b"0 tryboot\0".as_ptr() as c_long,
+            SYS_reboot,
+            LINUX_REBOOT_MAGIC1,
+            LINUX_REBOOT_MAGIC2,
+            LINUX_REBOOT_CMD_RESTART2,
+            c"0 tryboot".as_ptr(),
         )
     };
-    if rc == -1 {
-        Err(io::Error::last_os_error())
-    } else {
+    cvt(rc as c_int).map(|_| ())
+}
+
+/// All allocations and command parsing happen before fork.
+#[derive(Default)]
+pub struct ChildSetup {
+    pub tty: Option<CString>,
+    pub input: Option<RawFd>,
+    pub output: Option<RawFd>,
+    pub socket: Option<RawFd>,
+    pub notify: Option<(RawFd, RawFd)>,
+    pub credentials: Option<(u32, u32)>,
+}
+
+impl ChildSetup {
+    pub fn apply(self, cmd: &mut Command) {
+        // SAFETY: the captured data is owned. The child only configures signals,
+        // descriptors and credentials with allocation-free platform operations.
+        unsafe {
+            cmd.pre_exec(move || self.prepare());
+        }
+    }
+
+    fn prepare(&self) -> io::Result<()> {
+        reset_child_signals();
+        if let Some(tty) = &self.tty {
+            attach_controlling_tty(tty)?;
+        } else {
+            create_session()?;
+            if let Some(fd) = self.input {
+                dup2_inheritable(fd, 0)?;
+            }
+            if let Some(fd) = self.output {
+                dup2_inheritable(fd, 1)?;
+                dup2_inheritable(fd, 2)?;
+            }
+        }
+        let mut socket = self.socket;
+        let mut notify = self.notify;
+        // Move sources out of the way before either destination is replaced.
+        if let (Some(listener), Some((writer, target))) = (socket, notify) {
+            if listener == target {
+                socket = Some(dup_cloexec_min(listener, 3)?);
+            }
+            if writer == 3 {
+                notify = Some((dup_cloexec_min(writer, 3)?, target));
+            }
+        }
+        if let Some(listener) = socket {
+            dup2_inheritable(listener, 3)?;
+            if listener != 3 {
+                close_fd(listener)?;
+            }
+        }
+        if let Some((writer, target)) = notify {
+            dup2_inheritable(writer, target)?;
+        }
+        if let Some((uid, gid)) = self.credentials {
+            drop_privileges(uid, gid)?;
+        }
         Ok(())
     }
-}
-#[cfg(not(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
-pub fn reboot_tryboot() -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "Pi tryboot requires Linux",
-    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        O_CLOEXEC, O_NOCTTY, O_RDWR, attach_controlling_tty, close_fd, ioctl_ptr_mut, open_raw,
+        ChildSetup, O_CLOEXEC, O_NOCTTY, O_RDWR, attach_controlling_tty, close_fd, open_raw,
     };
     use std::ffi::CString;
     use std::os::raw::c_int;
-    use std::os::unix::process::CommandExt;
 
     #[test]
     fn attach_controlling_tty_rejects_non_tty_devices() {
@@ -539,9 +481,8 @@ mod tests {
         };
         let mut unlock: c_int = 0;
         let mut pty_num: c_int = -1;
-        // TIOCSPTLCK = 0x40045431, TIOCGPTN = 0x80045430 on Linux x86_64/aarch64/riscv64
-        if ioctl_ptr_mut(master, 0x4004_5431, &mut unlock).is_err()
-            || ioctl_ptr_mut(master, 0x8004_5430, &mut pty_num).is_err()
+        if unsafe { libc::ioctl(master, libc::TIOCSPTLCK, &mut unlock as *mut c_int) } < 0
+            || unsafe { libc::ioctl(master, libc::TIOCGPTN, &mut pty_num as *mut c_int) } < 0
             || pty_num < 0
         {
             let _ = close_fd(master);
@@ -553,23 +494,24 @@ mod tests {
             return;
         }
         let slave_cstr = CString::new(slave_path.as_str()).unwrap();
-        let out_file = std::env::temp_dir().join(format!(
-            "rust-init-pty-test-{}.txt",
-            std::process::id()
-        ));
+        let out_file =
+            std::env::temp_dir().join(format!("rust-init-pty-test-{}.txt", std::process::id()));
 
         use std::os::unix::fs::MetadataExt;
         let device = std::fs::metadata(&slave_path).unwrap().rdev();
         let mut cmd = std::process::Command::new("/bin/sh");
-        cmd.args(["-c", r#"test -t 0 && test -t 1 && test -t 2 &&
-            read -r stat < /proc/$$/stat && printf '%s\n' "$stat" > "$1""#, "tty-probe"])
-            .arg(&out_file);
-        unsafe {
-            cmd.pre_exec(move || {
-                super::reset_child_signals();
-                attach_controlling_tty(&slave_cstr)
-            });
+        cmd.args([
+            "-c",
+            r#"test -t 0 && test -t 1 && test -t 2 &&
+            read -r stat < /proc/$$/stat && printf '%s\n' "$stat" > "$1""#,
+            "tty-probe",
+        ])
+        .arg(&out_file);
+        ChildSetup {
+            tty: Some(slave_cstr),
+            ..Default::default()
         }
+        .apply(&mut cmd);
         let status = cmd.status().unwrap();
         let _ = close_fd(master);
 
@@ -582,7 +524,11 @@ mod tests {
         let cols: Vec<&str> = rest.split_whitespace().collect();
         assert_eq!(pid, cols[2], "child must be PGID leader");
         assert_eq!(pid, cols[3], "child must be SID leader");
-        assert_eq!(device, cols[4].parse::<u64>().unwrap(), "wrong controlling PTY");
+        assert_eq!(
+            device,
+            cols[4].parse::<u64>().unwrap(),
+            "wrong controlling PTY"
+        );
         assert_eq!(pid, cols[5], "child must be the foreground process group");
     }
 }

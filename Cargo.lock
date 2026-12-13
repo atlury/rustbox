@@ -91,6 +91,9 @@ version = "0.0.3"
 [[package]]
 name = "rust-init"
 version = "1.0.2"
+dependencies = [
+ "rustbox-init-abi",
+]
 
 [[package]]
 name = "rustbox-ar"
@@ -216,6 +219,13 @@ dependencies = [
  "diffy",
  "rustbox-sedes",
  "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-init-abi"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ use crate::config::{ServiceConfig, is_valid_service_name};
 use std::ffi::CString;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::RawFd;
-use std::os::unix::process::CommandExt;
+use crate::syscall::ChildSetup;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServicePhase {
@@ -217,7 +217,6 @@ impl RunningService {
 
         let need_creds = resolve_service_credentials(&self.config.user, &self.config.group)
             .map_err(|error| format!("service '{}': {error}", self.config.name))?;
-        let devnull = CString::new("/dev/null").unwrap();
         let log_out_fd = self.log_out_fd;
 
         let mut command = std::process::Command::new(&parts[0]);
@@ -228,21 +227,8 @@ impl RunningService {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
-        unsafe {
-            command.pre_exec(move || {
-                crate::syscall::reset_child_signals();
-                let _ = crate::syscall::create_session();
-                crate::syscall::redirect_stdin_devnull(&devnull);
-                if let Some(fd) = log_out_fd {
-                    crate::syscall::dup2_inheritable(fd, 1)?;
-                    crate::syscall::dup2_inheritable(fd, 2)?;
-                }
-                if let Some((uid, gid)) = need_creds {
-                    crate::syscall::drop_privileges(uid, gid)?;
-                }
-                Ok(())
-            });
-        }
+        command.stdin(std::process::Stdio::null());
+        ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
 
         match command.spawn() {
             Ok(child) => {
@@ -313,7 +299,6 @@ impl RunningService {
             None => None,
         };
 
-        let devnull = CString::new("/dev/null").unwrap();
         let log_in_fd = if tty_cstr.is_none() { self.log_in_fd } else { None };
         let log_out_fd = if tty_cstr.is_none() { self.log_out_fd } else { None };
 
@@ -364,53 +349,13 @@ impl RunningService {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
-        // 100% async-signal-safe pre_exec: zero heap allocations, zero locks.
-        unsafe {
-            command.pre_exec(move || {
-                crate::syscall::reset_child_signals();
-
-                if let Some(ref tty) = tty_cstr {
-                    crate::syscall::attach_controlling_tty(tty)?;
-                } else {
-                    let _ = crate::syscall::create_session();
-                    if let Some(in_fd) = log_in_fd {
-                        crate::syscall::dup2_inheritable(in_fd, 0)?;
-                    } else {
-                        crate::syscall::redirect_stdin_devnull(&devnull);
-                    }
-                    if let Some(out_fd) = log_out_fd {
-                        crate::syscall::dup2_inheritable(out_fd, 1)?;
-                        crate::syscall::dup2_inheritable(out_fd, 2)?;
-                    }
-                }
-
-                // Safely place socket activation fd (3) and notification-fd without clobbering.
-                let mut sock_opt = child_sock;
-                let mut notify_opt = child_notify;
-                if let (Some(sock_fd), Some((wr_fd, target_fd))) = (sock_opt, notify_opt) {
-                    if sock_fd == target_fd {
-                        let moved = crate::syscall::dup_cloexec_min(sock_fd, 3)?;
-                        sock_opt = Some(moved);
-                    }
-                    if wr_fd == 3 {
-                        let moved = crate::syscall::dup_cloexec_min(wr_fd, 3)?;
-                        notify_opt = Some((moved, target_fd));
-                    }
-                }
-                if let Some(sock_fd) = sock_opt {
-                    crate::socket::prepare_socket_fd(sock_fd)?;
-                }
-                if let Some((wr_fd, target_fd)) = notify_opt {
-                    crate::syscall::dup2_inheritable(wr_fd, target_fd)?;
-                }
-
-                // [H-04, R2-10] Credential drop: setgroups → setgid → setuid
-                if let Some((uid, gid)) = need_creds {
-                    crate::syscall::drop_privileges(uid, gid)?;
-                }
-                Ok(())
-            });
+        if tty_cstr.is_none() && log_in_fd.is_none() {
+            command.stdin(std::process::Stdio::null());
         }
+        ChildSetup {
+            tty: tty_cstr, input: log_in_fd, output: log_out_fd, socket: child_sock,
+            notify: child_notify, credentials: need_creds,
+        }.apply(&mut command);
 
         let spawn_result = command.spawn();
 
@@ -506,7 +451,6 @@ impl RunningService {
 
         let need_creds = resolve_service_credentials(&self.config.user, &self.config.group)
             .map_err(|error| format!("service '{}': {error}", self.config.name))?;
-        let devnull = CString::new("/dev/null").unwrap();
         let log_out_fd = self.log_out_fd;
 
         let mut command = std::process::Command::new(&parts[0]);
@@ -519,21 +463,8 @@ impl RunningService {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
-        unsafe {
-            command.pre_exec(move || {
-                crate::syscall::reset_child_signals();
-                let _ = crate::syscall::create_session();
-                crate::syscall::redirect_stdin_devnull(&devnull);
-                if let Some(fd) = log_out_fd {
-                    crate::syscall::dup2_inheritable(fd, 1)?;
-                    crate::syscall::dup2_inheritable(fd, 2)?;
-                }
-                if let Some((uid, gid)) = need_creds {
-                    crate::syscall::drop_privileges(uid, gid)?;
-                }
-                Ok(())
-            });
-        }
+        command.stdin(std::process::Stdio::null());
+        ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
 
         match command.spawn() {
             Ok(child) => {

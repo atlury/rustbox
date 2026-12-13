@@ -8,7 +8,7 @@ target=$arch-unknown-linux-musl
 work=$(mktemp -d)
 stage=$work/stage
 make release install TARGET="$target" DESTDIR="$stage" WITH_OBJDUMP=1
-cargo test --frozen --target "$target" -p rust-init -- --test-threads=1
+cargo test --frozen --target "$target" -p rust-init -p rustbox-init-abi -- --test-threads=1
 python3 tests/module-tools/installed.py "$stage/usr/bin" >"$work/modules"
 lean +leanprover/lean4:v4.36.0 --run proofs/ModuleOrder.lean "$work/modules"
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC ModuleOrder)
