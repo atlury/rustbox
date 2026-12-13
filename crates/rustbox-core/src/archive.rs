@@ -1,6 +1,7 @@
 //! Deterministic GNU thin archives used by Kbuild.
 use alloc::{string::String, vec::Vec};
 
+pub const MAX_BYTES: usize = 1 << 30;
 const MAGIC: &[u8] = b"!<thin>\n";
 const EMPTY: &[u8] = b"!<arch>\n";
 
@@ -43,7 +44,7 @@ fn payload<'a>(data: &'a [u8], at: &mut usize, size: usize) -> Result<&'a [u8], 
 
 pub fn parse(data: &[u8]) -> Result<Archive, String> {
     let mut members = Vec::new();
-    let start = walk(data, |_, name, size, contents| {
+    let start = walk(data, &mut |_, name, size, contents| {
         members
             .try_reserve(1)
             .map_err(|_| "archive member table exceeds memory budget")?;
@@ -61,9 +62,9 @@ pub fn parse(data: &[u8]) -> Result<Archive, String> {
 }
 
 // Return the first byte after the leading GNU map. All subsequent member bytes can be preserved.
-fn walk(
-    data: &[u8],
-    mut visit: impl FnMut(usize, &[u8], u64, Option<&[u8]>) -> Result<(), String>,
+pub fn walk<'a>(
+    data: &'a [u8],
+    visit: &mut dyn FnMut(usize, &'a [u8], u64, Option<&'a [u8]>) -> Result<(), String>,
 ) -> Result<usize, String> {
     let regular = data.starts_with(EMPTY);
     if !regular && !data.starts_with(MAGIC) {
@@ -172,9 +173,11 @@ fn header(out: &mut Vec<u8>, name: &[u8], size: u64, special: bool) -> Result<()
     Ok(())
 }
 
-pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result<Vec<u8>, String> {
+/// Validate and encode every header before modifying the output.
+/// Keep each regular member in its original allocation.
+pub fn write(members: Vec<Member>, symbols: &[IndexName], indexed: bool) -> Result<Vec<Vec<u8>>, String> {
     if members.is_empty() {
-        return Ok(EMPTY.to_vec());
+        return Ok(alloc::vec![EMPTY.to_vec()]);
     }
     let mut table = Vec::new();
     let regular = members[0].contents.is_some();
@@ -182,7 +185,7 @@ pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result
     references
         .try_reserve_exact(members.len())
         .map_err(|_| "archive member table exceeds memory budget")?;
-    for member in members {
+    for member in &members {
         if member.contents.is_some() != regular {
             return Err("cannot mix regular and thin archive members".into());
         }
@@ -220,7 +223,7 @@ pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result
         .ok_or("archive layout overflow")?;
     let mut offsets = Vec::with_capacity(members.len());
     let mut total = members_at;
-    for member in members {
+    for member in &members {
         offsets.push(total);
         let len = member.contents.as_ref().map_or(0, Vec::len);
         total = total
@@ -228,11 +231,14 @@ pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result
             .and_then(|n| n.checked_add(len))
             .ok_or("archive layout overflow")?;
     }
-    if total > 256 * 1024 * 1024 {
-        return Err("archive output exceeds 256 MiB".into());
+    if total > MAX_BYTES {
+        return Err("archive output exceeds 1 GiB".into());
     }
+    let mut chunks = Vec::new();
+    chunks.try_reserve_exact(if regular { 2 * members.len() + 1 } else { 1 })
+        .map_err(|_| "archive member table exceeds memory budget")?;
     let mut out = Vec::new();
-    out.try_reserve_exact(total)
+    out.try_reserve_exact(if regular { members_at + 60 } else { total })
         .map_err(|_| "archive output exceeds memory budget")?;
     out.extend_from_slice(if regular { EMPTY } else { MAGIC });
     if indexed {
@@ -243,7 +249,7 @@ pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result
         table.resize(stored_table_bytes, b'\n');
         out.extend_from_slice(&table);
     }
-    for (member, reference) in members.iter().zip(references) {
+    for (member, reference) in members.into_iter().zip(references) {
         let mut name = Vec::new();
         if let Some(offset) = reference {
             name.push(b'/');
@@ -256,14 +262,21 @@ pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result
             name.push(b'/');
         }
         header(&mut out, &name, member.size, false)?;
-        if let Some(contents) = &member.contents {
-            out.extend_from_slice(contents);
-            if contents.len() % 2 != 0 {
+        if let Some(contents) = member.contents {
+            if member.size != contents.len() as u64 {
+                return Err("archive member changed size".into());
+            }
+            chunks.push(core::mem::take(&mut out));
+            chunks.push(contents);
+            if member.size % 2 != 0 {
                 out.push(b'\n');
             }
         }
     }
-    Ok(out)
+    if !out.is_empty() {
+        chunks.push(out);
+    }
+    Ok(chunks)
 }
 
 fn emit_index(
@@ -300,7 +313,7 @@ pub fn reindex(
     let mut offsets = Vec::new();
     let mut size = 4usize;
     let mut has_object = false;
-    let body = walk(data, |offset, name, _, contents| {
+    let body = walk(data, &mut |offset, name, _, contents| {
         let external;
         let bytes = if let Some(bytes) = contents {
             bytes
@@ -347,13 +360,13 @@ pub fn edit_members(
     }
     let mut cursor = 0;
     let mut out = Vec::new();
-    let map_end = walk(data, |offset, _, size, contents| {
+    let map_end = walk(data, &mut |offset, _, size, contents| {
         let input = contents.ok_or("missing regular member payload")?;
         let bytes = edit(input)?;
         if out
             .len()
             .checked_add(bytes.len() + offset - cursor + 60)
-            .is_none_or(|n| n > 1 << 30)
+            .is_none_or(|n| n > MAX_BYTES)
         {
             return Err("edited archive exceeds 1 GiB".into());
         }

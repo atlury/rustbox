@@ -4,12 +4,10 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 use rustbox_core::{
-    archive::{self, Archive, IndexName, Member},
+    archive::{self, Archive, IndexName, Member, MAX_BYTES as LIMIT},
     symbols::archive_index_names,
 };
 use rustbox_sys::{ArchiveSession, archive_session, write_fd};
-
-const LIMIT: usize = 256 * 1024 * 1024;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Operation {
@@ -194,8 +192,7 @@ fn write_archive(
     } else {
         Vec::new()
     };
-    let data = archive::write(&members, &symbols, indexed)?;
-    session.write(&data)
+    session.write(archive::write(members, &symbols, indexed)?)
 }
 
 fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(), String> {
@@ -224,8 +221,12 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
     // original members even for r, keeping new archives linear in input size.
     let original = if options.operation == Operation::Append { 0 } else { archive.members.len() };
     let mut replaceable = alloc::vec![true; original];
+    let mut remaining = LIMIT;
     for &operand in operands {
         for member in incoming(&session, operand, options.thin)? {
+            if let Some(bytes) = &member.contents {
+                remaining = remaining.checked_sub(bytes.len()).ok_or("ar: members exceed 1 GiB")?;
+            }
             if let Some(position) = archive.members[..original]
                 .iter()
                 .enumerate()
@@ -307,32 +308,30 @@ fn move_before(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result
 /// Extract ordinary archive members in a fresh build directory. Validate
 /// every name and the entire archive before creating the first output.
 fn extract(args: &[&[u8]]) -> Result<(), String> {
-    use rustbox_sys::primitives::{Pieces, read_contents};
+    use rustbox_sys::primitives::{Pieces, read_limited};
     let (&input, selected) = args.split_first().ok_or("ar: missing archive")?;
     let (reader, directory) = Pieces::contexts(input, b"", true)?;
-    let bytes = read_contents(reader).map_err(|_| "ar: cannot read archive within 128 MiB")?;
+    let bytes = read_limited(reader, LIMIT).map_err(|_| "ar: cannot read archive within 1 GiB")?;
     if !bytes.starts_with(b"!<arch>\n") {
         return Err("ar: extraction requires a regular GNU archive".into());
     }
-    let archive = archive::parse(&bytes)?;
     let mut names = alloc::collections::BTreeSet::new();
-    for member in &archive.members {
-        let name = member.name.as_slice();
+    let mut files = Vec::new();
+    archive::walk(&bytes, &mut |_, name, _, contents| {
         if matches!(name, b"" | b"." | b"..") || name.len() > 255
             || name.contains(&0) || name.contains(&b'/') || !names.insert(name)
         {
             return Err("ar: extraction requires distinct leaf names".into());
         }
-    }
+        if selected.is_empty() || selected.contains(&name) {
+            files.push((name, contents.ok_or("ar: missing member data")?));
+        }
+        Ok(())
+    })?;
     if selected.iter().any(|name| !names.contains(name)) {
         return Err("ar: member not found".into());
     }
-    for member in &archive.members {
-        let name = member.name.as_slice();
-        if !selected.is_empty() && !selected.contains(&name) {
-            continue;
-        }
-        let data = member.contents.as_deref().ok_or("ar: missing member data")?;
+    for (name, data) in files {
         let file = directory.create_new(name)?;
         let id = file.identity()?;
         if let Err(e) = file.write(data).and_then(|_| file.finish()) {
@@ -346,26 +345,28 @@ fn extract(args: &[&[u8]]) -> Result<(), String> {
 fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
     let (&input, selected) = args.split_first().ok_or("ar: missing archive")?;
     let data = if let Some(root) = root {
-        rustbox_sys::rooted_input(input, root)?
+        rustbox_sys::rooted_input(input, root, LIMIT)?
     } else {
         rustbox_sys::elf_input(input)?
     };
-    let archive = archive::parse(&data)?;
     let mut output = Vec::new();
-    for member in archive.members {
-        let name = if member.contents.is_some() {
-            member.name
+    archive::walk(&data, &mut |_, name, _, contents| {
+        let display;
+        let name = if contents.is_some() {
+            name
         } else {
-            if root.is_none() && member.name.split(|&b| b == b'/').any(|p| p == b"..") {
+            if root.is_none() && name.split(|&b| b == b'/').any(|p| p == b"..") {
                 return Err("ar: parent paths are forbidden in thin archives".into());
             }
-            display_name(input, &member.name)
+            display = display_name(input, name);
+            &display
         };
-        if selected.is_empty() || selected.contains(&name.as_slice()) {
-            output.extend_from_slice(&name);
+        if selected.is_empty() || selected.contains(&name) {
+            output.extend_from_slice(name);
             output.push(b'\n');
         }
-    }
+        Ok(())
+    })?;
     write_fd(1, &output)
 }
 

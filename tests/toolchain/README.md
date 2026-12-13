@@ -103,6 +103,16 @@ tar xzf "$work/headers/linux-6.12.0-uapi-$(uname -m).tar.gz" -C "$work/uapi"
 
 The compared paths and bytes matched for 971 ARM64 and 1,000 x86_64 headers. A second clean run reproduced both compressed archives byte for byte. Keep the manifests with their respective architecture. These runs exercise the Linux `headers` target and package its exported .h files. The separate `headers_install` rsync step is outside this check.
 
+## Large regular archives
+
+Run [large-ar.sh](large-ar.sh) from a fresh directory on the target Linux system. Provide an absolute path to the installed Rustbox bin directory. The test uses gcc from PATH. Set GNU_AR to the absolute path of GNU ar when available.
+
+```sh
+GNU_AR=/usr/bin/ar bash "$checkout/tests/toolchain/large-ar.sh" "$stage/usr/bin"
+```
+
+The script pads a real relocatable object to 256 MiB plus one byte. It creates and lists a library under a 400 MiB virtual memory limit, links and runs a caller, rebuilds the index, links again and compares both extracted members. The optional GNU check compares entire libraries before and after rejection of an input larger than 1 GiB. The test also covers smaller indexed thin and regular archives.
+
 ## GCC 14.2.0 and binutils with the resulting C compiler
 
 Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.

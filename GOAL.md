@@ -248,6 +248,14 @@ The ARM64 developer guest booted with its own glibc, eight rebuilt binutils prog
 
 The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream stage-one default uses debug symbols and the original ar writer rejected outputs above 256 MiB. The [bootstrap profile](tests/toolchain/developer/README.md#three-stage-bootstrap) now passes the single-stage flags explicitly for stage one. A three-stage pass requires the later object comparison and installation checks as well.
 
+### GCC static library size
+
+[The writer](crates/rustbox-core/src/archive.rs) validates a GNU archive up to 1 GiB, prepares its headers and sends existing payload allocations to the locked output in order. The list and extract operations borrow payloads from the input buffer. Existing archives still require a complete read. Writes to an already opened output remain in place. Validation errors precede truncation, but an I/O failure during a write can leave a partial archive.
+
+[Both Linux targets](tests/toolchain/README.md#large-regular-archives) created and listed a regular library under a 400 MiB address-space limit, ran the linked consumer before and after ranlib, extracted both objects and rejected an oversized operand. ARM64 produced 268,438,506 bytes and x86_64 produced 268,438,570 bytes. On x86_64 the archive matched GNU ar byte for byte, including after the rejected replacement. The [differential driver](tests/kernel-ar.rs) also passed its 32 concurrent-update rounds, 64 generated selections and two synthetic GNU thin fixtures on x86_64. These tests use padded objects. They do not by themselves qualify a debug GCC build.
+
+[Lean](proofs/ElfLayout.lean) proved that grouping each odd payload's padding with the next header preserves all regular archive bytes, and that each next header is aligned, strictly later and within 32 bits under the size bound. The proof assumes correct headers. The shared parser reduced the full ELF executable from 276,672 to 275,488 bytes on ARM64 and from 312,448 to 309,408 on x86_64.
+
 ### Streaming archive CPU limits
 
 An emulated x86_64 guest lost tar to SIGKILL while unpacking the verified GCC 14.2 release. Its original archive applet imposed a 120-second CPU ceiling. Archive and compression commands now inherit the caller's CPU limits. The [live pipe checks](tests/archive-codecs/limits.sh) observed tar preserving soft and hard limits of 260/321 and 10/35 seconds, gzip preserving 260/321, cat retaining 120/120 and all retaining 8 GiB of address space. Both architectures passed. The preceding ARM64 tar reported 120/120 instead of 260/321. These observations alone cannot identify the cause of the original signal.
@@ -281,7 +289,7 @@ The four refreshed packages passed independent archive and installation comparis
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
-| `ar`, `rm` | Quick append keeps duplicate members. Extraction accepts regular archives up to 128 MiB with distinct leaf names and creates new files only. It does not restore modes. Removal shares one directory descriptor per parent spelling. |
+| `ar`, `rm` | Quick append keeps duplicate members. Extraction accepts regular archives up to 1 GiB with distinct leaf names and creates new files only. It does not restore modes. Removal shares one directory descriptor per parent spelling. |
 | `readelf`, `objcopy` | GNU property notes and AArch64 variant PCS dynamic tags. Response files up to 1 MiB support literal `-R SECTION` pairs for the section rewrite. |
 | `bison`, `grep` | Pure parsers with simple parameter declarations, symbol prefixes and expected conflict counts for glibc plural expressions. Pure parsers with locations remain unsupported. Grep reports byte offsets for full lines and individual matches. |
 | `egrep`, `fgrep`, `gawk`, `ginstall` | Reuse grep extended and fixed modes, the existing AWK language and install. The gawk name does not imply all GNU extensions. |

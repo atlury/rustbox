@@ -274,7 +274,7 @@ fn pin_directory(name: &[u8]) -> Result<Fd, String> {
     }
 }
 
-pub fn rooted_input(name: &[u8], root: &[u8]) -> Result<Vec<u8>, String> {
+pub fn rooted_input(name: &[u8], root: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let root = pin_directory(root)?;
     sandbox::confine(&[], None, Some(&root))?;
     let fd = unsafe {
@@ -290,7 +290,7 @@ pub fn rooted_input(name: &[u8], root: &[u8]) -> Result<Vec<u8>, String> {
         return Err(failure("open rooted archive"));
     }
     let fd = Fd(fd);
-    read_bytes(fd.0, 256 << 20, "archive exceeds 256 MiB", &stat(fd.0)?)
+    read_bytes(fd.0, limit, "archive exceeds input limit", &stat(fd.0)?)
 }
 
 fn read_bytes(fd: i32, limit: usize, too_large: &str, st: &libc::stat) -> Result<Vec<u8>, String> {
@@ -575,7 +575,7 @@ impl ArchiveSession {
         }
         let size = usize::try_from(st.st_size).map_err(|_| "archive input too large")?;
         if size > limit {
-            return Err("archive input exceeds 256 MiB".into());
+            return Err("archive input exceeds size limit".into());
         }
         let mut bytes = Vec::new();
         bytes
@@ -594,7 +594,7 @@ impl ArchiveSession {
                 break;
             }
             if bytes.len() + count as usize > limit {
-                return Err("archive input exceeds 256 MiB".into());
+                return Err("archive input exceeds size limit".into());
             }
             bytes
                 .try_reserve(count as usize)
@@ -607,14 +607,16 @@ impl ArchiveSession {
         })
     }
 
-    pub fn write(self, bytes: &[u8]) -> Result<(), String> {
+    pub fn write(self, chunks: Vec<Vec<u8>>) -> Result<(), String> {
         if unsafe { libc::ftruncate(self.output.0, 0) } != 0 {
             return Err(failure("truncate archive output"));
         }
         if unsafe { libc::lseek(self.output.0, 0, libc::SEEK_SET) } < 0 {
             return Err(failure("seek archive output"));
         }
-        write_fd(self.output.0, bytes)?;
+        for bytes in chunks {
+            write_fd(self.output.0, &bytes)?;
+        }
         let fd = self.output.0;
         core::mem::forget(self.output);
         if unsafe { close(fd) } != 0 {
