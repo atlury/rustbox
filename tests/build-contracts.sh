@@ -18,6 +18,10 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 printf new >new
 printf old >old
+caps=$(/usr/bin/grep '^CapEff:' /proc/self/status)
+if [[ ${caps##*$'\t'} =~ ^0+$ ]]; then
+    echo 'Caller has no effective capabilities. Run with a nonzero mask to detect unintended drops.' >&2
+fi
 observe() {
     if [[ ! -e $1 && ! -L $1 ]]; then printf absent
     elif [[ -f $1 && ! -L $1 ]] && cmp -s "$1" ../new; then printf new
@@ -77,6 +81,10 @@ for route in link group; do
         actual=$("${cmd[@]}" /bin/bash -c "$check" 9<<<inherited 2>err)
         if [[ $actual == "$expected" ]]; then result=preserved; else result=changed; fi
         printf '%s %s %s\n' "$route" "$tool" "$result"
+        # Use the same host reader in both processes, independent of Rustbox grep startup.
+        actual=$("${cmd[@]}" /usr/bin/grep '^CapEff:' /proc/self/status 2>err)
+        if [[ $actual == "$caps" ]]; then result=preserved; else result=changed; fi
+        printf '%s %s capabilities %s\n' "$route" "$tool" "$result"
     done
 done
 # Real pipe jobserver on GNU Make 4.3 and 4.4.

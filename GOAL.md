@@ -47,8 +47,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 14 executables | Full, 15 executables |
 | --- | ---: | ---: |
-| AArch64 | 5,231,144 | 8,237,216 |
-| x86_64 | 6,020,672 | 10,698,880 |
+| AArch64 | 5,231,064 | 8,237,136 |
+| x86_64 | 6,020,480 | 10,698,688 |
 
 The compact install has 164 directory entries. The full install has 165. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -67,7 +67,7 @@ Run the Python checks with the installed bin directory as their first argument. 
 
 The [kernel driver](tests/kernel-awk.rs) supports `SOURCE FRESH_OUTPUT BIN_DIR --prepare` and `SOURCE FRESH_OUTPUT BIN_DIR --vmlinux`. Its restricted PATH contains the staged installation and explicit Bash, sh, Make, cc, gcc, as and ld links. Linux 6.12.0 completed default configuration, preparation and scripts on both targets. AArch64 also linked an `allnoconfig` kernel and passed the ELF machine check. Absolute host paths, libraries and bootstrap tools remain available. Boot, full rootfs isolation and self-hosting remain open.
 
-The [contract harness](tests/build-contracts.sh) produces a trace for `lean --run proofs/BuildContracts.lean TRACE`. Both 177-row traces passed. [Destination](proofs/Destination.tla) models shared-target publication. [Locate](proofs/Locate.lean) proves prefix reconstruction, invalid-prefix rejection and signed-delta arithmetic. [Xargs](proofs/Xargs.tla) models four jobs and two workers, including fatal completion while a peer runs. TLC checked 672 and 155 distinct states respectively. These results cover the stated models. Full Rust refinement and instrumentation qualification remain open.
+The [contract harness](tests/build-contracts.sh) produces a trace for `lean --run proofs/BuildContracts.lean TRACE`. Both profiles on both architectures passed all 185 rows per trace. The harness compares the effective capabilities reported by the same host reader directly and through `env`, `nice`, `nohup` and `timeout`, via both command links and the dispatcher. The test used a nonzero caller mask. Lean rejected the pre-fix trace for `nice`. [Destination](proofs/Destination.tla) models shared-target publication. [Locate](proofs/Locate.lean) proves prefix reconstruction, invalid-prefix rejection and signed-delta arithmetic. [Xargs](proofs/Xargs.tla) models four jobs and two workers, including fatal completion while a peer runs. TLC checked 672 and 155 distinct states respectively. These results cover the stated models. Full Rust refinement and instrumentation qualification remain open.
 
 ### Standalone M4
 

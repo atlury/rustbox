@@ -110,7 +110,7 @@ def trace : List String := Id.run do
           let out := expected tool reject "new" (if kind == "missing" then "absent" else "old")
           rows := rows ++ [s!"{route} {name} {kind} [{suffix}] {out.status} {out.source.getD "absent"} {out.destination}"]
     for name in ["env", "nice", "nohup", "timeout"] do
-      rows := rows ++ [s!"{route} {name} preserved"]
+      rows := rows ++ [s!"{route} {name} preserved", s!"{route} {name} capabilities preserved"]
   return rows ++ ["jobserver preserved"]
 
 end BuildContracts

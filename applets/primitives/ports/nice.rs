@@ -234,10 +234,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
 
-    if sys.drop_exec_caps().is_err() {
-        emit_stderr(sys, b"nice: cannot drop scheduling capability\n");
-        return EXIT_CANCELED;
-    }
     let cmd_argv = &args[i..];
     let err = sys.execvp(cmd_argv[0], cmd_argv);
     let status = if err == 2 {
