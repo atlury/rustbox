@@ -80,3 +80,7 @@ dumpe2fs -h "$work/boots/guest.raw" | grep 'Filesystem state'
 ```
 
 The first boot installs 1.0 under /zpk-probe. The second checks the payload and database owner before upgrading to 2.0. The third checks both again before removing the package. The fourth checks absence of the file and package record. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and unsigned test fixtures. Never use it as a production root.
+
+## Process launch settings
+
+Run `python3 tests/rootfs/scheduler.py "$root/usr/bin" affinity.trace` on Linux with CPUs 0 through 3 available and util-linux commands in /usr/bin. The optional trace requires these four CPUs. Check it with `lean --run proofs/Affinity.lean affinity.trace`. The test inspects only its own PID and changes settings only for child commands. For each nonempty subset of the first four CPUs it observes sched_getaffinity after exec using both a list and a hexadecimal mask.

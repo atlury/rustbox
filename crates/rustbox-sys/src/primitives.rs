@@ -1,5 +1,6 @@
 //! Linux interfaces for the ported core commands.
 mod timeout;
+pub mod scheduler;
 mod locking;
 pub use locking::{Lock, LockMode};
 pub use timeout::TimeoutOutcome;
