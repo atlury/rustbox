@@ -34,7 +34,14 @@ The runs used these source archives. The checksums record the inputs tested.
 | [glibc-2.39.tar.xz](https://ftp.gnu.org/gnu/libc/glibc-2.39.tar.xz) | `f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926` |
 | [gawk-5.3.0.tar.xz](https://ftp.gnu.org/gnu/gawk/gawk-5.3.0.tar.xz) | `ca9c16d3d11d0ff8c69d79dc0b47267e1329a69b39b799895604ed447d3ca90b` |
 
-Build GNU Awk separately with the host tools. Its path can also be supplied as the fourth argument, which defaults to `/usr/bin/gawk`.
+For a build using Rustbox Awk and Bison, use the following commands. GNU Awk is needed only for the independent replay and the earlier reference route. The [wrapper](glibc-awk.sh) declares a read root for gen-sorted.awk and one extra input plus 22 outputs for versions.awk. A [temporary configure copy](glibc-configure.py) accepts the actual Rustbox version strings at the two GNU banner checks. Keep the source tree unchanged. These adaptations are specific to 2.39.
+
+```sh
+JOBS=2 bash tests/toolchain/glibc.sh "$stage/usr/bin" "$src/glibc-2.39" "$work/rb" --rustbox
+python3 tests/toolchain/glibc-replay.py "$src/gawk-5.3.0/gawk" "$src/glibc-2.39" "$work/rb/obj"
+```
+
+For the reference route, build GNU Awk separately with the host tools. Its path can also be supplied as the fourth argument, which defaults to `/usr/bin/gawk`.
 
 ```sh
 (cd "$src/gawk-5.3.0" && ./configure --disable-nls --disable-extensions --without-readline && make -j8)
@@ -42,7 +49,7 @@ Build GNU Awk separately with the host tools. Its path can also be supplied as t
 
 ### Bootstrap dependencies
 
-The driver puts Rustbox first in PATH and adds only Bash (also as sh), Make, Python 3, gcc, cc, g++, as and ld. Host headers, compiler internals, libraries and absolute paths remain accessible. GNU Awk runs by absolute path. The version and dependency scripts need features such as output pipes and `asorti` beyond the current Rustbox AWK profile. Configure checks the GNU Bison version banner using `/usr/bin/bison`. Make overrides this with the staged Rustbox generator. The product check verifies its output in `intl/plural.c`.
+The driver puts Rustbox first in PATH and adds only Bash (also as sh), Make, Python 3, gcc, cc, g++, as and ld. Host headers, compiler internals, libraries and absolute paths remain accessible. The reference route runs GNU Awk by absolute path and checks the GNU Bison version banner using `/usr/bin/bison`. Both routes use the staged Rustbox Bison for Make. The product check verifies its output in `intl/plural.c`.
 
 The build uses `--prefix=/usr --disable-werror --without-selinux` and silent Make rules. `-U_FORTIFY_SOURCE` lets glibc control fortification on compilers that inject a distribution default. Optional documentation and translation tools may be absent. The driver stages `make install` under the build directory in `sysroot` and uses `LINGUAS=` to omit message catalogs. The upstream testsuite and a fully isolated rootfs remain open.
 
@@ -109,11 +116,14 @@ The acceleration flag above is for Apple Silicon. The one-shot service uses a 20
 
 ### glibc generator replay
 
-Use a private copy of the glibc 2.39 source tree and copy `Versions.v` and `soversions.i` from the x86_64 build's obj directory to its top level. Their respective SHA-256 digests were `7e256175e327ad7724c182fcde6a9fdd70c7a45c4a78f13a7e1dce663c3b121a` and `8dd532c3d7259443a532b5be507858f20bdbd611e313baed7668083d23ec0957`. Both targets consumed the same inputs.
+Use a private copy of the glibc 2.39 source tree and copy `Versions.v`, `soversions.i` and `Versions.all` from the x86_64 build's obj directory to its top level. Their respective SHA-256 digests were `7e256175e327ad7724c182fcde6a9fdd70c7a45c4a78f13a7e1dce663c3b121a`, `8dd532c3d7259443a532b5be507858f20bdbd611e313baed7668083d23ec0957` and `ea18270fe0f2fe75c480618969d56a4c1373c2492dd185707c78fef7e90a5cc2`. Both targets consumed the same inputs.
 
 ```sh
 python3 tests/toolchain/awk_generators.py "$BIN" "$GAWK53" "$SRC" awk.trace
 lean --run proofs/AwkSort.lean awk.trace
+python3 tests/toolchain/awk_outputs.py "$BIN/awk" "$GAWK53" "$SRC" outputs.trace
+lean --run proofs/AwkOutputs.lean outputs.trace
+(cd proofs && java -cp "$TLA_JAR" tlc2.TLC AwkOutputs)
 rustc --edition 2024 -O tests/awk.rs -o awk-test
 GAWK_SOURCE="$GAWK54_SRC" ./awk-test "$BIN/awk" "$GAWK54_SRC/gawk"
 ```

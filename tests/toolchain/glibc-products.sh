@@ -2,7 +2,7 @@
 # Run after make, retaining the restricted PATH and an independent reference for section names.
 set -euo pipefail
 cd "${1:?build directory}"
-if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^objdump:|^objcopy:|^readelf:' configure.log build.log; then
+if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^awk:|^bison:|^objdump:|^objcopy:|^readelf:' configure.log build.log; then
     echo 'unexpected build diagnostic' >&2
     exit 1
 fi

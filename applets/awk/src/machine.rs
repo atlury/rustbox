@@ -57,6 +57,7 @@ pub struct Interp {
     had_input: bool,
     files: Files,
     input: Option<Lines>,
+    pub generated: crate::generated::Generated,
     sort_pipe: Option<(String, crate::sort::Pipe)>,
     getline_files: BTreeMap<String, Lines>,
     matcher: Matcher,
@@ -104,6 +105,7 @@ impl Interp {
             nextfile: false,
             match_start: 0,
             match_len: 0,
+            generated: Default::default(),
             sort_pipe: None,
             getline_files: BTreeMap::new(),
         }
@@ -159,8 +161,8 @@ impl Interp {
         }
         let result = self.run_end();
         self.phase(result)?;
-        if let Some((_, pipe)) = self.sort_pipe.take() {
-            pipe.flush()?;
+        if let Some((name, pipe)) = self.sort_pipe.take() {
+            self.generated.flush(&name, pipe)?;
         }
         Ok(self.exit_code.unwrap_or(0))
     }
@@ -538,12 +540,16 @@ impl Interp {
             Some(Redir::Trunc(e) | Redir::Append(e)) => match self.eval(e)?.to_str()?.as_str() {
                 "/dev/stdout" => 1,
                 "/dev/stderr" => 2,
-                _ => return Err("output redirection outside stdout/stderr".into()),
+                name if matches!(redir, Some(Redir::Trunc(_))) => {
+                    return self.generated.append(name, &encode(&s)?);
+                }
+                _ => return Err("append redirection outside stdout/stderr".into()),
             },
             Some(Redir::Pipe(e)) => {
                 let name = self.eval(e)?.to_str()?;
                 if self.sort_pipe.is_none() {
-                    let pipe = crate::sort::Pipe::new(&name)?;
+                    let command = name.split_once(" > ").map_or(name.as_str(), |p| p.0);
+                    let pipe = crate::sort::Pipe::new(command)?;
                     self.sort_pipe = Some((name.clone(), pipe));
                 }
                 let (_, pipe) = self.sort_pipe.as_mut().filter(|(k, _)| k == &name)
@@ -1235,19 +1241,27 @@ impl Interp {
                 self.match_len = m.map_or(-1, |(lo, hi)| (hi - lo) as isize);
                 Ok(Value::num(self.match_start as f64))
             }
+            "system" if args.len() == 1 => {
+                let cmd = self.eval(&args[0])?.to_str()?;
+                Ok(Value::num(
+                    if self.generated.operation(&self.files, &cmd)? {
+                        0.0
+                    } else {
+                        1.0
+                    },
+                ))
+            }
             "close" if args.len() == 1 => {
                 let path = self.eval(&args[0])?.to_str()?;
                 if self.sort_pipe.as_ref().is_some_and(|(name, _)| name == &path)
-                    && let Some((_, pipe)) = self.sort_pipe.take()
+                    && let Some((name, pipe)) = self.sort_pipe.take()
                 {
-                    pipe.flush()?;
+                    self.generated.flush(&name, pipe)?;
                     return Ok(Value::num(0.0));
                 }
-                Ok(Value::num(if self.getline_files.remove(&path).is_some() {
-                    0.0
-                } else {
-                    -1.0
-                }))
+                let input = self.getline_files.remove(&path).is_some();
+                let output = self.generated.close(&path);
+                Ok(Value::num(if input || output { 0.0 } else { -1.0 }))
             }
             "asort" | "asorti" => self.builtin_asort(name, args),
             "and" | "or" | "xor" | "lshift" | "rshift" | "compl" => {
@@ -1357,7 +1371,11 @@ impl Interp {
         } else if kind == "file" {
             let path = self.eval(&src)?.to_str()?;
             if !self.getline_files.contains_key(&path) {
-                let Ok(reader) = self.files.open(&path) else {
+                let Ok(reader) = self
+                    .generated
+                    .read(&path)
+                    .map_or_else(|| self.files.open(&path), Ok)
+                else {
                     return Ok(Value::num(-1.0));
                 };
                 self.getline_files.insert(path.clone(), reader);

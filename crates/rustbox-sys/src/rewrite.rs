@@ -2,7 +2,7 @@
 use super::*;
 mod patch;
 mod editor;
-pub use editor::Editor;
+pub use editor::{Editor, generate};
 pub use patch::{Change, patch_files};
 use alloc::ffi::CString;
 
@@ -248,6 +248,10 @@ pub fn elf_reports(
 }
 
 fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
+    worker(1, work)
+}
+
+fn worker(error_status: i32, work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
     let pid = unsafe { libc::fork() };
     if pid < 0 {
         return Err(failure("start file worker"));
@@ -255,7 +259,7 @@ fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
     if pid == 0 {
         if let Err(e) = work() {
             let _ = write_fd(2, format!("{e}\n").as_bytes());
-            stream::exit(1);
+            stream::exit(error_status);
         }
         stream::exit(0);
     }

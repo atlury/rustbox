@@ -212,6 +212,14 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
 }
 
 pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), String> {
+    generator_streams(inputs, root, None)
+}
+
+pub(super) fn generator_streams(
+    inputs: &[&Fd],
+    root: Option<&Fd>,
+    sink: Option<i32>,
+) -> Result<(), String> {
     restrict(
         &[],
         None,
@@ -220,7 +228,7 @@ pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), Strin
         Some(inputs),
         root.map_or(&[], core::slice::from_ref),
         false,
-        None,
+        sink.map(ExtraIo::Audit),
         false,
     )
 }

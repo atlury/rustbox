@@ -4,6 +4,7 @@
 #[macro_use]
 extern crate alloc;
 mod format;
+mod generated;
 mod io;
 mod machine;
 mod matcher;
@@ -23,6 +24,8 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
     let mut scripts = Vec::new();
     let mut assigns = Vec::new();
     let mut root = None;
+    let mut extra = Vec::new();
+    let mut outputs = Vec::new();
     while let Some(&opt) = args.peek() {
         if opt == b"--" {
             args.next();
@@ -33,8 +36,18 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
             return Ok(0);
         }
         if opt == b"--help" {
-            write_fd(1,b"usage: awk [--build-root DIR] [-F sep] [-v var=value] [-f program] [program] [file ...]\n")?;
+            write_fd(1,b"usage: awk [--build-root DIR] [--input FILE] [--generate FILE] [-F sep] [-v var=value] [-f program] [program] [file ...]\n")?;
             return Ok(0);
+        }
+        if matches!(opt, b"--input" | b"--generate") {
+            args.next();
+            let name = args.next().ok_or("missing generator operand")?;
+            if opt == b"--input" {
+                extra.push(name)
+            } else {
+                outputs.push(name)
+            }
+            continue;
         }
         if opt == b"--build-root" {
             args.next();
@@ -76,36 +89,48 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
             .copied()
             .filter(|b| machine::operand_assign(&decode(b)).is_none()),
     );
-    let (pinned, root) = stream::confine_with_root(&names, root)?;
-    let files = Files {
-        named: names
-            .into_iter()
-            .zip(pinned)
-            .map(|(n, p)| (decode(n), p))
-            .collect(),
-        root,
-    };
-    for file in scripts {
-        let mut lines = files.open(&decode(file))?;
-        let mut terminator = String::new();
-        while let Some(line) = lines.record(Some(b'\n'), &mut terminator)? {
-            program.push_str(&line);
-            program.push('\n')
+    names.extend(extra);
+    rustbox_sys::rewrite::generate(&names, root, &outputs, |pinned, root| {
+        let files = Files {
+            named: names
+                .iter()
+                .copied()
+                .zip(pinned)
+                .map(|(n, p)| (decode(n), p))
+                .collect(),
+            root,
+        };
+        for file in scripts {
+            let mut lines = files.open(&decode(file))?;
+            let mut terminator = String::new();
+            while let Some(line) = lines.record(Some(b'\n'), &mut terminator)? {
+                program.push_str(&line);
+                program.push('\n')
+            }
         }
-    }
-    let (funcs, Program::Rules(rules)) = parse_full(&program)?;
-    let mut machine = Interp::new(funcs, rules, files);
-    machine.set_args(
-        "awk",
-        &operands.iter().map(|s| decode(s)).collect::<Vec<_>>(),
-    )?;
-    for (key, val) in assigns {
-        machine.set_var(
-            &key,
-            Value::Scalar(Scalar::from_input(value::unescape(&val))),
-        )?
-    }
-    machine.run()
+        let (funcs, Program::Rules(rules)) = parse_full(&program)?;
+        let mut machine = Interp::new(funcs, rules, files);
+        machine.set_args(
+            "awk",
+            &operands.iter().map(|s| decode(s)).collect::<Vec<_>>(),
+        )?;
+        for (key, val) in assigns {
+            machine.set_var(
+                &key,
+                Value::Scalar(Scalar::from_input(value::unescape(&val))),
+            )?
+        }
+        machine.generated = generated::Generated::new(&outputs)?;
+        let status = machine.run()?;
+        Ok((
+            status,
+            if status == 0 {
+                machine.generated.finish()?
+            } else {
+                vec![]
+            },
+        ))
+    })
 }
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let status = execute(args).unwrap_or_else(|e| {

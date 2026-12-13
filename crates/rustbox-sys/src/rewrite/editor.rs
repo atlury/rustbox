@@ -14,6 +14,9 @@ impl Editor {
         let (parent, name) = output_name(pathname)?;
         let dir = pin_directory(parent)?;
         sandbox::edit_directories(core::slice::from_ref(&dir))?;
+        Self::read(dir, name)
+    }
+    fn read(dir: Fd, name: CString) -> Result<(Self, Vec<u8>), String> {
         let before = patch::identity(&dir, &name)?;
         let data = if let Some(st) = before {
             if st.st_mode & libc::S_IFMT != libc::S_IFREG {
@@ -88,4 +91,112 @@ impl Editor {
         self.stamp = Some(stamp(saved));
         Ok(())
     }
+}
+
+/// The generator can send bytes only, in operand order. No paths cross
+/// the worker boundary. A failed generator never publishes any output.
+pub fn generate(
+    inputs: &[&[u8]],
+    root: Option<&[u8]>,
+    names: &[&[u8]],
+    run: impl FnOnce(
+        Vec<stream::Operand>,
+        Option<stream::BuildRoot>,
+    ) -> Result<(i32, Vec<Option<Vec<u8>>>), String>,
+) -> Result<i32, String> {
+    if names.is_empty() {
+        let (files, root) = stream::confine_with_root(inputs, root)?;
+        return Ok(run(files, root)?.0);
+    }
+    if names.len() > 64 {
+        return Err("too many generator outputs".into());
+    }
+    let mut dirs = Vec::new();
+    let mut entries = Vec::new();
+    let mut unique = alloc::collections::BTreeSet::new();
+    for path in names {
+        let (parent, name) = output_name(path)?;
+        let dir = pin_directory(parent)?;
+        let st = stat(dir.0)?;
+        if !unique.insert((st.st_dev, st.st_ino, name.clone())) {
+            return Err("duplicate generator output".into());
+        }
+        let initial = patch::identity(&dir, &name)?.map(stamp);
+        dirs.push(dir);
+        entries.push((name, initial));
+    }
+    let raw = unsafe {
+        libc::syscall(
+            libc::SYS_memfd_create,
+            c"generator".as_ptr(),
+            libc::MFD_CLOEXEC,
+        )
+    } as i32;
+    if raw < 0 {
+        return Err(failure("generator result storage"));
+    }
+    let result = Fd(raw);
+    const LIMIT: usize = 16 << 20;
+    let status = worker(2, || {
+        let (files, root) = stream::generator_inputs(inputs, root, Some(raw))?;
+        let (status, out) = run(files, root)?;
+        if status != 0 {
+            stream::exit(status)
+        }
+        if out.len() != names.len() {
+            return Err("missing generator result".into());
+        }
+        for data in out {
+            let len = data.as_ref().map_or(u32::MAX, |v| v.len() as u32);
+            write_fd(raw, &len.to_le_bytes())?;
+            if let Some(bytes) = data {
+                write_fd(raw, &bytes)?
+            }
+        }
+        Ok(())
+    })?;
+    if status != 0 {
+        return Ok(status);
+    }
+    if unsafe { libc::lseek(raw, 0, libc::SEEK_SET) } < 0 {
+        return Err(failure("rewind generator results"));
+    }
+    let data = read_bytes(
+        raw,
+        LIMIT + 4 * names.len(),
+        "generated files exceed 16 MiB",
+        &stat(raw)?,
+    )?;
+    drop(result);
+    sandbox::edit_directories(&dirs)?;
+    let mut bytes = data.as_slice();
+    let mut changes = Vec::new();
+    for (dir, (name, initial)) in dirs.into_iter().zip(entries) {
+        let (n, rest) = bytes
+            .split_first_chunk::<4>()
+            .ok_or("missing generator record")?;
+        bytes = rest;
+        let len = u32::from_le_bytes(*n);
+        if len == u32::MAX {
+            continue;
+        }
+        let (new, rest) = bytes
+            .split_at_checked(len as usize)
+            .ok_or("incomplete generator record")?;
+        bytes = rest;
+        let (file, old) = Editor::read(dir, name)?;
+        if file.stamp != initial {
+            return Err("output changed during generation".into());
+        }
+        if initial.is_none() || old != new {
+            changes.push((file, new))
+        }
+    }
+    if !bytes.is_empty() {
+        return Err("excess generator results".into());
+    }
+    for (mut file, data) in changes {
+        file.save(data)?
+    }
+    Ok(0)
 }

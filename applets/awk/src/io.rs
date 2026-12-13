@@ -26,23 +26,43 @@ impl Files {
                 .open(&encode(name)?)?
         };
         Ok(Lines {
-            reader,
+            reader: Source::File(reader),
             buf: Box::new([0; 8192]),
             start: 0,
             end: 0,
         })
     }
 }
+enum Source {
+    File(Reader),
+    Memory(alloc::vec::IntoIter<u8>),
+}
 pub struct Lines {
-    reader: Reader,
+    reader: Source,
     buf: Box<[u8; 8192]>,
     start: usize,
     end: usize,
 }
 impl Lines {
+    pub fn memory(bytes: Vec<u8>) -> Self {
+        Self {
+            reader: Source::Memory(bytes.into_iter()),
+            buf: Box::new([0; 8192]),
+            start: 0,
+            end: 0,
+        }
+    }
     fn fill(&mut self) -> Result<bool, String> {
         if self.start == self.end {
-            self.end = self.reader.read(&mut *self.buf)?;
+            self.end = match &mut self.reader {
+                Source::File(reader) => reader.read(&mut *self.buf)?,
+                Source::Memory(bytes) => {
+                    let n = self.buf.len().min(bytes.len());
+                    self.buf[..n].copy_from_slice(&bytes.as_slice()[..n]);
+                    let _ = bytes.by_ref().take(n).count();
+                    n
+                }
+            };
             self.start = 0;
         }
         Ok(self.start < self.end)

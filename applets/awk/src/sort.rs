@@ -1,7 +1,6 @@
 //! In-process C-locale sort for Awk output pipes. No subprocess or shell.
 use alloc::{string::String, vec::Vec};
 use rustbox_primitive_core::sort_key::Order;
-use rustbox_sys::write_fd;
 
 pub struct Pipe {
     order: Order,
@@ -58,7 +57,7 @@ impl Pipe {
         self.data.extend_from_slice(data);
         Ok(())
     }
-    pub fn flush(self) -> Result<(), String> {
+    pub fn flush(self, mut send: impl FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
         if self.data.is_empty() {
             return Ok(());
         }
@@ -77,10 +76,10 @@ impl Pipe {
             out.extend_from_slice(row);
             out.push(b'\n');
             if out.len() >= 32768 {
-                write_fd(1, &out)?;
+                send(&out)?;
                 out.clear()
             }
         }
-        write_fd(1, &out)
+        send(&out)
     }
 }

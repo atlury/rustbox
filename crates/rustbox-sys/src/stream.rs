@@ -184,10 +184,18 @@ pub fn confine_with_root(
     names: &[&[u8]],
     root: Option<&[u8]>,
 ) -> Result<(Vec<Operand>, Option<BuildRoot>), String> {
+    generator_inputs(names, root, None)
+}
+
+pub(super) fn generator_inputs(
+    names: &[&[u8]],
+    root: Option<&[u8]>,
+    sink: Option<i32>,
+) -> Result<(Vec<Operand>, Option<BuildRoot>), String> {
     let root = root.map(super::pin_directory).transpose()?;
     let operands: Vec<_> = names.iter().map(|name| Operand(pin_input(name))).collect();
     let pins: Vec<_> = operands.iter().filter_map(Operand::pin).collect();
-    sandbox::for_streams(&pins, root.as_ref())?;
+    sandbox::generator_streams(&pins, root.as_ref(), sink)?;
     Ok((operands, root.map(BuildRoot)))
 }
 /// GNU utmp iteration treats a missing database as empty. A dash is a literal filename here.
@@ -417,12 +425,33 @@ pub fn exit(status: i32) -> ! {
 }
 
 impl BuildRoot {
+    pub fn matches_type(&self, name: &[u8], directory: bool) -> Result<bool, String> {
+        let Some(pin) = rooted_pin(&self.0, name)? else {
+            return Ok(false);
+        };
+        Ok(stat(pin.0)?.st_mode & libc::S_IFMT
+            == if directory {
+                libc::S_IFDIR
+            } else {
+                libc::S_IFREG
+            })
+    }
     pub fn open(&self, name: &[u8]) -> Result<Reader, String> {
         rooted_reader(&self.0, name)?.ok_or_else(|| "pin build input: Linux errno 2".into())
     }
 }
 
 pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, String> {
+    let Some(pin) = rooted_pin(dir, name)? else {
+        return Ok(None);
+    };
+    if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err("expected a regular build input".into());
+    }
+    reopen(&pin).map(Some)
+}
+
+fn rooted_pin(dir: &Fd, name: &[u8]) -> Result<Option<Fd>, String> {
     // Pin without opening a device or FIFO. Resolve the entire lookup under
     // the selected root even when a directory is concurrently renamed.
     let mut how: libc::open_how = unsafe { core::mem::zeroed() };
@@ -443,12 +472,7 @@ pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, Str
         }
         return Err(failure("pin build input"));
     }
-    let pin = Fd(raw as i32);
-    if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
-        return Err("expected a regular build input".into());
-    }
-    // Reopen the verified inode while its descriptor is still owned.
-    reopen(&pin).map(Some)
+    Ok(Some(Fd(raw as i32)))
 }
 
 impl SearchRoots {

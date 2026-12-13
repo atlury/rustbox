@@ -2,7 +2,7 @@
 # Use the installed linker script, headers, start files, libraries and loader.
 set -euo pipefail
 cd "${1:?build directory}"
-if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^objdump:' install.log; then
+if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^awk:|^bison:|^objdump:' install.log; then
     echo 'unexpected installation diagnostic' >&2
     exit 1
 fi
