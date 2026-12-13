@@ -436,7 +436,7 @@ interval = "2h"
         assert_eq!(cfg.hostname, "testbox");
         assert!(cfg.services.iter().any(|svc| svc.name == "inline"));
         assert!(cfg.services.iter().any(|svc| svc.name == "demo" && svc.exec == "/usr/bin/demo-override"));
-        assert!(cfg.timers.iter().any(|t| t.name == "sync" && t.interval == "2h"));
+        assert!(cfg.timers.iter().any(|t| t.name == "sync" && t.interval == Some(std::time::Duration::from_secs(7200))));
     }
 
     #[test]

@@ -2033,23 +2033,7 @@ impl Supervisor {
         }
 
         // 3. Sync timers without wiping unchanged timers' `boot_time` / `last_run`.
-        let new_timers = cfg
-            .timers
-            .iter()
-            .map(|t| crate::timer::TimerConfig {
-                name: t.name.clone(),
-                exec: t.exec.clone(),
-                interval: crate::timer::parse_duration(&t.interval),
-                calendar: if t.calendar.is_empty() {
-                    None
-                } else {
-                    Some(t.calendar.clone())
-                },
-                on_boot: crate::timer::parse_duration(&t.on_boot),
-                user: t.user.clone(),
-            })
-            .collect();
-        self.timers.sync_configs(new_timers);
+        self.timers.sync_configs(cfg.timers);
 
         self.parallel = cfg.parallel;
         self.auto_reload = cfg.auto_reload;

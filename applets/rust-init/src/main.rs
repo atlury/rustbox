@@ -291,15 +291,8 @@ fn run_init() -> ! {
     sup.schedule_boot(&cfg.services, cfg.parallel);
 
     // Register timers from config
-    for t in &cfg.timers {
-        sup.add_timer(timer::TimerConfig {
-            name: t.name.clone(),
-            exec: t.exec.clone(),
-            interval: timer::parse_duration(&t.interval),
-            calendar: if t.calendar.is_empty() { None } else { Some(t.calendar.clone()) },
-            on_boot: timer::parse_duration(&t.on_boot),
-            user: t.user.clone(),
-        });
+    for timer in cfg.timers {
+        sup.add_timer(timer);
     }
 
     logging::log(&format!(

@@ -27,13 +27,13 @@ pub struct Config {
     pub timers: Vec<TimerEntry>,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TimerEntry {
     pub name: String,
     pub exec: String,
-    pub interval: String,
+    pub interval: Option<Duration>,
     pub calendar: String,
-    pub on_boot: String,
+    pub on_boot: Option<Duration>,
     pub user: String,
 }
 
@@ -258,10 +258,7 @@ pub fn parse_config(text: &str, mut warn: impl FnMut(core::fmt::Arguments<'_>)) 
                 "auto_reload" => cfg.auto_reload = val == "true",
                 _ => {}
             },
-            "modules" => match key {
-                "load" => cfg.modules = parse_string_array(val),
-                _ => {}
-            },
+            "modules" if key == "load" => cfg.modules = parse_string_array(val),
             "commit" => match key {
                 "include" => cfg.commit_include = parse_string_array(val),
                 "exclude" => cfg.commit_exclude = parse_string_array(val),
@@ -391,9 +388,9 @@ pub fn parse_config(text: &str, mut warn: impl FnMut(core::fmt::Arguments<'_>)) 
                     match key {
                         "name" => t.name = val.into(),
                         "exec" => t.exec = val.into(),
-                        "interval" => t.interval = val.into(),
+                        "interval" => t.interval = parse_duration(val),
                         "calendar" => t.calendar = val.into(),
-                        "on_boot" => t.on_boot = val.into(),
+                        "on_boot" => t.on_boot = parse_duration(val),
                         "user" => t.user = val.into(),
                         _ => {}
                     }
@@ -403,16 +400,11 @@ pub fn parse_config(text: &str, mut warn: impl FnMut(core::fmt::Arguments<'_>)) 
         }
     }
 
-    // Flush the final section.
-    if let Some(t) = current_timer {
-        if !t.name.is_empty() {
-            cfg.timers.push(t);
-        }
+    if let Some(timer) = current_timer.filter(|t| !t.name.is_empty()) {
+        cfg.timers.push(timer);
     }
-    if let Some(svc) = current_service {
-        if !svc.name.is_empty() {
-            cfg.services.push(svc);
-        }
+    if let Some(svc) = current_service.filter(|s| !s.name.is_empty()) {
+        cfg.services.push(svc);
     }
 
     // [M2] Reject any TOML service with an invalid/traversal/control-char name.
@@ -505,20 +497,12 @@ pub fn parse_exec_argv(exec: &str) -> Result<Vec<String>, String> {
 /// Parse a duration string: "5m", "1h", "30s", "1d"
 pub fn parse_duration(s: &str) -> Option<Duration> {
     let s = s.trim();
-    if s.is_empty() {
-        return None;
-    }
-
-    let (num_s, multiplier) = if s.ends_with('d') {
-        (&s[..s.len() - 1], 86400)
-    } else if s.ends_with('h') {
-        (&s[..s.len() - 1], 3600)
-    } else if s.ends_with('m') {
-        (&s[..s.len() - 1], 60)
-    } else if s.ends_with('s') {
-        (&s[..s.len() - 1], 1)
-    } else {
-        (s, 1) // assume seconds
+    let (num_s, multiplier) = match s.as_bytes().last()? {
+        b'd' => (&s[..s.len() - 1], 86_400),
+        b'h' => (&s[..s.len() - 1], 3_600),
+        b'm' => (&s[..s.len() - 1], 60),
+        b's' => (&s[..s.len() - 1], 1),
+        _ => (s, 1),
     };
 
     num_s
@@ -527,4 +511,31 @@ pub fn parse_duration(s: &str) -> Option<Duration> {
         .filter(|n| *n > 0)
         .and_then(|n| n.checked_mul(multiplier))
         .map(Duration::from_secs)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Wakeup<'a> {
+    InMillis(u64),
+    Calendar(&'a str),
+    Dormant,
+}
+
+impl TimerEntry {
+    /// One-shot timers take precedence. Periodic timers run immediately
+    /// on registration. Round up positive delays to avoid early firing.
+    pub fn wakeup(&self, uptime: Duration, since_last: Option<Duration>) -> Wakeup<'_> {
+        let delay = if let Some(boot) = self.on_boot {
+            if since_last.is_some() {
+                return Wakeup::Dormant;
+            }
+            boot.saturating_sub(uptime)
+        } else if let Some(interval) = self.interval {
+            interval.saturating_sub(since_last.unwrap_or(interval))
+        } else if !self.calendar.is_empty() {
+            return Wakeup::Calendar(&self.calendar);
+        } else {
+            return Wakeup::Dormant;
+        };
+        Wakeup::InMillis(delay.as_nanos().div_ceil(1_000_000).min(u64::MAX as u128) as u64)
+    }
 }

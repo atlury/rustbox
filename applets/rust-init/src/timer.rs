@@ -12,21 +12,13 @@
 pub use rustbox_init_core::parse_duration;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TimerConfig {
-    pub name: String,
-    pub exec: String,
-    pub interval: Option<Duration>,    // periodic
-    pub calendar: Option<String>,       // daily at HH:MM
-    pub on_boot: Option<Duration>,      // once, N after boot
-    pub user: String,
-}
+pub use rustbox_init_core::TimerEntry as TimerConfig;
+use rustbox_init_core::Wakeup;
 
 #[derive(Debug)]
 pub struct TimerEntry {
     pub config: TimerConfig,
     pub last_run: Option<Instant>,
-    pub boot_run_done: bool,
 }
 
 pub struct TimerManager {
@@ -47,12 +39,10 @@ impl TimerManager {
         self.timers.push(TimerEntry {
             config,
             last_run: None,
-            boot_run_done: false,
         });
     }
 
-    /// Sync timer definitions on reload while preserving `boot_time`, `last_run`, and
-    /// `boot_run_done` for unchanged timers so reloads do not re-fire `on_boot`/`interval` jobs.
+    /// Keep the last run of unchanged timers across reloads.
     pub fn sync_configs(&mut self, new_configs: Vec<TimerConfig>) {
         let mut old: std::collections::HashMap<String, TimerEntry> = self
             .timers
@@ -74,70 +64,30 @@ impl TimerManager {
     /// Compute monotonic milliseconds until the next timer could become due,
     /// or `None` if no timers are configured (enabling polling-free sleep).
     pub fn next_wakeup_ms(&self) -> Option<u64> {
-        if self.timers.is_empty() {
-            return None;
-        }
         let now = Instant::now();
-        let mut best: Option<u64> = None;
-
-        for entry in &self.timers {
-            let wait_ms = if let Some(on_boot) = entry.config.on_boot {
-                if entry.boot_run_done {
-                    continue;
-                }
-                let elapsed = now.duration_since(self.boot_time);
-                on_boot.saturating_sub(elapsed).as_millis() as u64
-            } else if let Some(interval) = entry.config.interval {
-                match entry.last_run {
-                    Some(last) => interval
-                        .saturating_sub(now.duration_since(last))
-                        .as_millis() as u64,
-                    None => 0,
-                }
-            } else if entry.config.calendar.is_some() {
-                15_000
-            } else {
-                continue;
-            };
-
-            best = Some(match best {
-                Some(cur) => cur.min(wait_ms),
-                None => wait_ms,
-            });
-        }
-
-        best
+        let uptime = now.duration_since(self.boot_time);
+        self.timers.iter().filter_map(|entry| {
+            match entry.config.wakeup(uptime, entry.last_run.map(|t| now.duration_since(t))) {
+                Wakeup::InMillis(ms) => Some(ms),
+                Wakeup::Calendar(_) => Some(15_000),
+                Wakeup::Dormant => None,
+            }
+        }).min()
     }
 
-    /// Check all timers and run those that are due.
-    /// Called from the supervision loop.
     pub fn tick(&mut self) {
         let now = Instant::now();
-
+        let uptime = now.duration_since(self.boot_time);
         for entry in &mut self.timers {
-            let should_run = if let Some(on_boot) = entry.config.on_boot {
-                // on_boot: run once after specified delay
-                !entry.boot_run_done && now.duration_since(self.boot_time) >= on_boot
-            } else if let Some(interval) = entry.config.interval {
-                // interval: periodic
-                match entry.last_run {
-                    Some(last) => now.duration_since(last) >= interval,
-                    None => true, // First run
-                }
-            } else if let Some(ref calendar) = entry.config.calendar {
-                // calendar: daily at HH:MM
-                check_calendar(calendar, entry.last_run)
-            } else {
-                false
+            let should_run = match entry.config.wakeup(uptime, entry.last_run.map(|t| now.duration_since(t))) {
+                Wakeup::InMillis(ms) => ms == 0,
+                Wakeup::Calendar(spec) => check_calendar(spec, entry.last_run),
+                Wakeup::Dormant => false,
             };
-
             if should_run {
                 crate::logging::log(&format!("  Timer '{}' firing", entry.config.name));
                 run_timer(&entry.config);
                 entry.last_run = Some(now);
-                if entry.config.on_boot.is_some() {
-                    entry.boot_run_done = true;
-                }
             }
         }
     }
@@ -158,19 +108,12 @@ fn run_timer(config: &TimerConfig) {
     let mut cmd = std::process::Command::new(&parts[0]);
     cmd.args(&parts[1..]);
 
-    let need_creds = if !config.user.is_empty() {
-        match lookup_timer_uid_gid(&config.user) {
-            Some(creds) => Some(creds),
-            None => {
-                crate::logging::log(&format!(
-                    "  Timer '{}': unknown user '{}', refusing to run as root",
-                    config.name, config.user
-                ));
-                return;
-            }
+    let need_creds = match crate::service::resolve_service_credentials(&config.user, "") {
+        Ok(creds) => creds,
+        Err(error) => {
+            crate::logging::log(&format!("  Timer '{}': {error}", config.name));
+            return;
         }
-    } else {
-        None
     };
 
     crate::syscall::ChildSetup { credentials: need_creds, ..Default::default() }.apply(&mut cmd);
@@ -227,20 +170,6 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     }
 
     false
-}
-
-/// Look up UID and GID for timer user
-fn lookup_timer_uid_gid(user: &str) -> Option<(u32, u32)> {
-    let text = std::fs::read_to_string("/etc/passwd").ok()?;
-    for line in text.lines() {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 4 && fields[0] == user {
-            let uid = fields[2].parse().ok()?;
-            let gid = fields[3].parse().ok()?;
-            return Some((uid, gid));
-        }
-    }
-    None
 }
 
 #[cfg(test)]

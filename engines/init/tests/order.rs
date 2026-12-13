@@ -86,3 +86,66 @@ fn sections_and_environment_replacement() {
         [("A".into(), "1".into()), ("B".into(), "2".into())]
     );
 }
+
+#[test]
+fn timer_boundaries() {
+    use Wakeup::*;
+    use std::time::Duration as D;
+    let mut timer = TimerEntry::default();
+    assert_eq!(timer.wakeup(D::ZERO, None), Dormant);
+    timer.interval = Some(D::from_secs(1));
+    assert_eq!(timer.wakeup(D::ZERO, None), InMillis(0));
+    assert_eq!(
+        timer.wakeup(D::ZERO, Some(D::from_nanos(999_999_999))),
+        InMillis(1)
+    );
+    assert_eq!(timer.wakeup(D::ZERO, Some(D::from_secs(1))), InMillis(0));
+    timer.on_boot = Some(D::MAX);
+    assert_eq!(timer.wakeup(D::ZERO, None), InMillis(u64::MAX));
+    assert_eq!(timer.wakeup(D::MAX, None), InMillis(0));
+    assert_eq!(timer.wakeup(D::MAX, Some(D::ZERO)), Dormant);
+    assert_eq!(parse_duration("18446744073709551615d"), None);
+}
+
+#[test]
+fn timer_observations() {
+    use std::fmt::Write;
+    use std::time::Duration;
+    let times = [
+        Duration::ZERO,
+        Duration::from_nanos(1),
+        Duration::from_nanos(999999),
+        Duration::from_millis(1),
+        Duration::from_nanos(1000001),
+        Duration::from_secs(1),
+        Duration::from_millis(u64::MAX - 1),
+        Duration::from_millis(u64::MAX),
+        Duration::from_millis(u64::MAX) + Duration::from_nanos(1),
+        Duration::MAX,
+    ];
+    let mut trace = String::new();
+    for deadline in times {
+        let boot = TimerEntry {
+            on_boot: Some(deadline),
+            ..Default::default()
+        };
+        let periodic = TimerEntry {
+            interval: Some(deadline),
+            ..Default::default()
+        };
+        for elapsed in times {
+            let Wakeup::InMillis(ms) = boot.wakeup(elapsed, None) else {
+                panic!()
+            };
+            assert_eq!(
+                periodic.wakeup(Duration::ZERO, Some(elapsed)),
+                Wakeup::InMillis(ms)
+            );
+            assert_eq!(ms == 0, deadline <= elapsed);
+            writeln!(trace, "{} {} {ms}", deadline.as_nanos(), elapsed.as_nanos()).unwrap();
+        }
+    }
+    if let Some(path) = std::env::var_os("TIMER_TRACE") {
+        std::fs::write(path, trace).unwrap();
+    }
+}

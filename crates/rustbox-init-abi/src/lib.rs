@@ -346,10 +346,7 @@ pub fn set_umask(mask: u32) {
 /// Ensure standard file descriptors 0, 1, 2 are open without clobbering any
 /// already-open descriptor, so later pipes/sockets never occupy 0, 1, or 2.
 pub fn ensure_stdio_fds() {
-    loop {
-        let Ok(fd) = open_raw(c"/dev/null", O_RDWR | O_NOCTTY) else {
-            break;
-        };
+    while let Ok(fd) = open_raw(c"/dev/null", O_RDWR | O_NOCTTY) {
         if fd > 2 {
             let _ = close_fd(fd);
             break;
