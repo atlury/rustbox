@@ -45,7 +45,8 @@ for lib in libgmp.so.10 libmpfr.so.6 libmpc.so.3;do
     ln -s "../$lib" "/opt/math/lib/$target/${lib%.*}"
 done
 echo GCC_EXTRACT
-tar xf gcc-14.2.0.tar.xz
+TIMEFORMAT='GCC_EXTRACT_SECONDS real=%R user=%U sys=%S'
+time tar xf gcc-14.2.0.tar.xz
 echo GCC_BUILD
 bash gcc.sh /usr/bin gcc-14.2.0 build /opt/math --rustbox
 echo GCC_INSTALL

@@ -25,6 +25,7 @@ fn path(s: &[u8]) -> Result<CString, String> {
 #[derive(Clone, Copy)]
 pub enum Startup {
     Ordinary,
+    Archive,
     Execute,
     Ownership,
     Signal,
@@ -64,11 +65,11 @@ pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
     // Command wrappers pass caller-owned descriptors (including Make's jobserver)
     // through exec. Keep the descriptor boundary for a change of root.
     if !matches!(operation, Startup::Execute | Startup::Niceness) {
-        close_extra_fds(if matches!(operation, Startup::Ordinary) { args } else { &[] })?;
+        close_extra_fds(if matches!(operation, Startup::Ordinary | Startup::Archive) { args } else { &[] })?;
     }
     sandbox::limit_caps(operation)?;
     if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot) {
-        limit_resources()?;
+        limit_resources(operation)?;
     }
     init_stdio(operation)
 }
@@ -90,11 +91,16 @@ fn close_extra_fds(args: &[&[u8]]) -> Result<(), String> {
     }
     Ok(())
 }
-fn limit_resources() -> Result<(), String> {
+fn limit_resources(operation: Startup) -> Result<(), String> {
     for (resource, bound) in [
         (libc::RLIMIT_AS, 8 * 1024 * 1024 * 1024),
         (libc::RLIMIT_CPU, 120),
     ] {
+        // Streaming archive jobs inherit the caller's CPU budget, including
+        // finite limits. Input size alone does not bound decompression time.
+        if resource == libc::RLIMIT_CPU && matches!(operation, Startup::Archive) {
+            continue;
+        }
         let mut limit = libc::rlimit {
             rlim_cur: 0,
             rlim_max: 0,

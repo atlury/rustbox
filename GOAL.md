@@ -242,6 +242,12 @@ A [fresh ARM64 guest](tests/toolchain/developer/README.md#rebuild-gcc-with-the-i
 
 Both builds used the restricted C and C++ profile with bootstrap disabled. The development image includes Bash, Make, libtinfo and some original binutils components. These results do not establish reproducibility, three-stage bootstrap or x86_64 C++ qualification.
 
+### Streaming archive CPU limits
+
+An emulated x86_64 guest lost tar to SIGKILL while unpacking the verified GCC 14.2 release. Its original archive applet imposed a 120-second CPU ceiling. Archive and compression commands now inherit the caller's CPU limits. The [live pipe checks](tests/archive-codecs/limits.sh) observed tar preserving soft and hard limits of 260/321 and 10/35 seconds, gzip preserving 260/321, cat retaining 120/120 and all retaining 8 GiB of address space. Both architectures passed. The preceding ARM64 tar reported 120/120 instead of 260/321. These observations alone cannot identify the cause of the original signal.
+
+Each full and compact installation passed 184 archive checks, including the 2,343-member GMP release. The x86_64 checks used GNU tar. The ARM64 developer guest used its own CPython with Python tarfile checks for the long member and host tarfile references for GMP names and configure. Neither run used external cpio. The strict frozen builds used 7,161,824 compact and 10,172,008 full bytes on ARM64 and 8,292,464 compact and 12,975,120 full bytes on x86_64. The increase was 64 and 224 bytes respectively. No applets or dependencies were added.
+
 ### PID 1 boot regressions
 
 The [boot driver](tests/toolchain/developer/reboot.sh) ran four fresh boots per architecture with the repaired in-tree rust-init. ARM64 used the earlier 26-module guest build and x86_64 the earlier five-module isolated build. Both full and compact passed disk and swap cases. PID 1 loaded brd with two non-default parameters and an inline comment. The [probe](tests/pkgconf-boot.rs) read both parameter values and 24,690 sectors from sysfs. It checked numeric owners, group IDs, modes, preservation with f and replacement with F under /run. The same eight boots passed the signed zpk fixture, network, mounts and volume checks. Lean matched 62 namespace and 12 module lifetime observations on every boot, plus 10 dependency observations per ARM64 boot. These fixtures reuse the packaged zpk provider and test data.

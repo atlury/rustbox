@@ -1363,7 +1363,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     let mask:u64 = match operation {
         super::Startup::Network => 1 << 12, // CAP_NET_ADMIN
         super::Startup::KernelLog => 1<<34, // CAP_SYSLOG
-        super::Startup::Ordinary => 0,
+        super::Startup::Ordinary | super::Startup::Archive => 0,
         super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER
         super::Startup::Signal => 1 << 5, // KILL
         // Exec wrappers inherit the caller's existing authority.
