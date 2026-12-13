@@ -18,6 +18,8 @@ image=work/'guest.raw'
 assert Path(source).is_file() and Path(source).stat().st_size==64<<20
 shutil.copyfile(source,image)
 identity=None
+override=os.getenv("RUSTBOX_TEST_OVERRIDE")=="1"
+inode=None
 requests={}
 repository=os.environ.get("RUSTBOX_TEST_REPOSITORY","")
 assert repository in ("","1","reboot")
@@ -60,7 +62,17 @@ for step in steps:
     if identity is None:identity=accounts[0]
     assert accounts[0]==identity and 'WARNING: sysusers' not in log,serial
     versions=[s.strip() for s in log.splitlines() if s.startswith('RUSTBOX_SERVICE_PASS ')]
-    assert versions==([f'RUSTBOX_SERVICE_PASS {max(1,stage-1)}'] if stage<4 else []),serial
+    source="local-" if override and stage>1 else ""
+    assert versions==([f'RUSTBOX_SERVICE_PASS {source}{max(1,stage-1)}'] if stage<4 else []),serial
+    configs=[s for s in log.splitlines() if s.startswith("RBCONFIG ")]
+    if override:
+        if inode is None:
+            inode=int(configs[0].split()[1])
+            assert inode>0,serial
+        count=3 if stage==2 and repository!="reboot" else 2 if stage in (2,3) else 1
+        assert configs==[f"RBCONFIG {inode}"]*count,serial
+    else:
+        assert not configs,serial
     assert 'reboot: Power down' in log,serial
     # Kernel clock initialization matters even on a clean poweroff. Without
     # PL031 the ARM guest wrote deletion times at the Unix epoch.

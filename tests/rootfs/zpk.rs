@@ -148,6 +148,14 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         }
         Ok(())
     };
+    let local = boot != 0 && Path::new("/expect-override").is_file();
+    let admin = Path::new("/etc/rust-init/services/rb-service.toml");
+    const OVERRIDE: &str = r#"[[service]]
+name = "rb-service"
+runlevel = "sysinit"
+exec = "/usr/bin/probe record local"
+oneshot = true
+"#;
     let record = || -> io::Result<()> {
         if boot != 0 {
             let value = match fs::read_to_string(&installed) {
@@ -157,7 +165,15 @@ pub fn exercise(boot: u8) -> io::Result<()> {
             };
             let enabled = u8::from(marker.try_exists()?);
             let count = fs::read_to_string("/rb-hooks")?.lines().count();
-            let line = format!("\nRBPKG {} {enabled} {count}\n", value.trim());
+            let mut line = format!("\nRBPKG {} {enabled} {count}\n", value.trim());
+            if local && (boot > 1 || enabled == 1) {
+                use std::os::unix::fs::MetadataExt;
+                let meta = fs::symlink_metadata(admin)?;
+                assert!(meta.is_file() && !admin.with_extension("toml.apk-new").try_exists()?);
+                assert_eq!((meta.uid(), meta.gid(), meta.mode() & 0o7777), (0, 0, 0o640));
+                assert_eq!(fs::read_to_string(admin)?, OVERRIDE);
+                line.push_str(&format!("RBCONFIG {}\n", meta.ino()));
+            }
             fs::OpenOptions::new()
                 .write(true)
                 .open("/dev/console")?
@@ -230,6 +246,13 @@ pub fn exercise(boot: u8) -> io::Result<()> {
                 assert!(!Path::new("/run/rb-service").try_exists()?);
                 toggle("enable")?;
                 observed(1)?;
+                if local {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::create_dir_all(admin.parent().unwrap())?;
+                    let mut file = fs::File::create_new(admin)?;
+                    file.write_all(OVERRIDE.as_bytes())?;
+                    file.set_permissions(fs::Permissions::from_mode(0o640))?;
+                }
                 record()?;
             }
         }

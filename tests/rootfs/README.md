@@ -93,6 +93,12 @@ lean --run proofs/PackageBoot.lean "$work/boots"
 
 The first boot installs 1.0 on the test disk with no automatic enablement. An explicit rust-init enable triggers a live reload and the service writes its version to /run. The second boot checks version 1, the payload and database owner before upgrading to 2.0. The third checks version 2 before disabling and removing the package. The fourth checks absence of the service, enablement marker, payload and package record. The serial logs must contain exactly one service marker per boot for the sequence 1, 1, 2 and none on boot four. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access stays disabled. These disks include the target builder’s external Bash and shared libraries. The signed local repositories are selected by path in /etc/apk/repositories. The driver installs by name, makes the second archive temporarily unavailable, requires upgrade to fail and checks the original owner, payload, unit and running version before retry. The two package scripts record the installed versions after install and upgrade. The final hook log must contain exactly `post-install rb-test 1.0-r0 1` followed by `post-upgrade rb-test 2.0-r0 2`. Lean compares the serial observations with a model of package version, service enablement, hook count and startup. Power loss during publication remains untested. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
 
+### Administrator service overrides
+
+Set `RUSTBOX_TEST_OVERRIDE=1` for both persistent.sh and reboot.py. Combine with the recovery and repository reboot options below for five cold boots. Rebuild the probe first. Use `lean --run proofs/PackageBoot.lean --override "$work/boots"` for this mode.
+
+After the first live start the probe creates /etc/rust-init/services/rb-service.toml with mode 0640. Its command reads the installed payload and reports local-1 or local-2. The package command reports its own version directly. A short download, reboot and retry must leave the local definition in effect while the package-owned unit updates to version 2. The probe checks the local bytes, mode and owner and reports the inode at each subsequent package observation. After disablement and removal the final boot must retain the file without launching the service. The driver and Lean both require the original inode throughout. This tests an orderly shutdown after a transfer failure. It does not simulate a power cut during disk writes.
+
 ### Service recovery
 
 Set `RUSTBOX_TEST_RECOVERY=1` for both persistent.sh and reboot.py with a freshly compiled probe. This also works with the interrupted repository mode below. On each boot the supervisor launches a test service as rbworker. That service records its PID and exits with status 17. The replacement records a second PID and waits for shutdown. The observer checks the record owners, absence of the old process, replacement process name and parent. After the boot run use `lean --run proofs/InitRetry.lean --boots "$work/boots"/stage*.log` and include interrupt.log for the five-boot mode. This checks the supervisor's reported delay and lifecycle order against the recorded PIDs.
@@ -182,7 +188,7 @@ Run `python3 tests/rootfs/sampling.py "$root/usr/bin" /usr samples.trace` with p
 
 ### Service identities
 
-For a separate AddressSanitizer check on the ARM64 Mac host, use the following command with the test toolchain. The 14 portable init-core tests passed with rustc 1.99.0. This excludes Linux-only code, including fstab and the PID 1 platform bindings.
+For a separate AddressSanitizer check on the ARM64 Mac host, use the following command with the test toolchain. The 16 portable init-core tests passed with rustc 1.99.0. This excludes Linux-only code, including fstab and the PID 1 platform bindings.
 
 ```sh
 RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zsanitizer=address -Cdebuginfo=1" \

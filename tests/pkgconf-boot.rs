@@ -280,11 +280,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let [command,version]=args.as_slice() && command=="record" && cfg!(target_os="linux"){
         assert!(Path::new("/persistent-test").is_file());
         assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
-        assert!(matches!(version.as_str(),"1"|"2"));
+        let local = version == "local";
+        let payload;
+        let version = if local {
+            assert!(Path::new("/expect-override").is_file());
+            payload = fs::read_to_string("/usr/share/rustbox/version")?;
+            payload.trim()
+        } else {
+            version.as_str()
+        };
+        assert!(matches!(version,"1"|"2"));
         // Finish the serial record before the observer can request shutdown.
         // Formatting directly into the console lets PID 1 split the record.
         let mut ready = fs::File::create_new("/run/rb-service")?;
-        let marker = format!("\nRUSTBOX_SERVICE_PASS {version}\n");
+        let source = if local { "local-" } else { "" };
+        let marker = format!("\nRUSTBOX_SERVICE_PASS {source}{version}\n");
         fs::OpenOptions::new().write(true).open("/dev/console")?.write_all(marker.as_bytes())?;
         ready.write_all(version.as_bytes())?;
         return Ok(())

@@ -18,6 +18,7 @@ mkdir -p tree/{dev,etc,proc,sys,tmp,run}
 cp "$probe" tree/usr/bin/probe
 cp -R "$packages" tree/packages
 touch tree/persistent-test
+if [[ ${RUSTBOX_TEST_OVERRIDE:-0} == 1 ]]; then touch tree/expect-override; fi
 if [[ ${RUSTBOX_TEST_REPOSITORY:-} == 1 || ${RUSTBOX_TEST_REPOSITORY:-} == reboot ]]; then touch tree/test-repository; fi
 mkdir -p tree/{etc,usr/lib}/sysusers.d
 echo 'u masked 202' >tree/usr/lib/sysusers.d/fixture.conf
