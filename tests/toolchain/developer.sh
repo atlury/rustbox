@@ -6,22 +6,37 @@ arch=${1:?architecture}
 release=$(cd "${2:?verified release}" && pwd)
 seed=$(cd "${3:?external tools tree}" && pwd)
 math=$(cd "${4:?math library tree or seed}" && pwd)
-if [[ -n ${6:-} ]]; then
-    [[ $arch == x86_64 ]]
-    elf=$(cd "$6" && pwd)
-fi
+out=${5:?new staging directory}
+shift 5
 case $arch in aarch64|x86_64) ;; *) exit 2;; esac
-mkdir "${5:?new staging directory}"
-cd "$5"
+elf=
+compiler=
+if (( $# )) && [[ $1 != --gcc ]]; then
+    if [[ -n $1 ]]; then
+        [[ $arch == x86_64 ]]
+        elf=$(cd "$1" && pwd)
+    fi
+    shift
+fi
+if (( $# )); then
+    [[ $# == 2 && $1 == --gcc ]]
+    compiler=$(cd "$2" && pwd)
+fi
+mkdir "$out"
+cd "$out"
 mkdir root gcc-tools
 tar xf "$release/rustbox-rootfs-$arch.tar.gz" -C root
 tools=$release/gcc-14.2.0-binutils-2.42-$arch.tar.gz
 tar xf "$tools" -C gcc-tools target gcc-probe.c glibc-probe.c
 # Extract directly so GCC's aliases and the target binutils share their inodes.
-tar xf "$tools" -C root --strip-components 1 gcc/usr/local binutils/usr/local
-# The original C compiler ran fixincludes on the bootstrap host's libc.
-# On ARM64 its condition initializer conflicts with the glibc 2.39 headers.
-if [[ ! -x root/usr/local/bin/g++ ]]; then
+if [[ -n $compiler ]]; then
+    tar xf "$tools" -C root --strip-components 1 binutils/usr/local
+    tar xf "$compiler/gcc-out.tar.gz" -C root usr/local
+    cp "$compiler/gcc.sha256" gcc-tools/
+else
+    tar xf "$tools" -C root --strip-components 1 gcc/usr/local binutils/usr/local
+    # The original compiler ran fixincludes on the bootstrap host's libc.
+    # On ARM64 its condition initializer conflicts with the glibc 2.39 headers.
     rm -f "root/usr/local/lib/gcc/$(cat gcc-tools/target)/14.2.0/include-fixed/pthread.h"
 fi
 # UAPI includes distinct xt_MARK.h and xt_mark.h. Never unpack these on a
@@ -38,7 +53,7 @@ chmod 1777 root/{tmp,var/tmp}
 parts=(usr/include usr/lib64 lib64 usr/bin/ld.so sbin/ldconfig)
 if [[ $arch == aarch64 ]]; then parts+=(lib/ld-linux-aarch64.so.1); fi
 tar xf "$release/glibc-2.39-$arch-sysroot.tar.gz" -C root "${parts[@]}"
-if [[ -n ${6:-} ]]; then
+if [[ -n $elf ]]; then
     cp "$elf"/include/{libelf.h,gelf.h} root/usr/include/
     cp "$elf/lib/libelf.so.1" root/lib64/
     ln -s ../../lib64/libelf.so.1 root/usr/lib64/libelf.so
@@ -61,6 +76,12 @@ ln -s usr/bin bin
 ln -s lib64 usr/lib
 ln -s bash usr/bin/sh
 for name in gcc cpp as ld; do ln -s "../local/bin/$name" "usr/bin/$name"; done
+if [[ -n $compiler ]]; then
+    for name in g++ c++; do ln -s "../local/bin/$name" "usr/bin/$name"; done
+    ln -s ../usr/local/lib64/libstdc++.so.6 lib64/libstdc++.so.6
+    test -x usr/bin/g++
+    test -s lib64/libstdc++.so.6
+fi
 ln -s gcc usr/bin/cc
 ln -s ../usr/local/lib64/libgcc_s.so.1 lib64/libgcc_s.so.1
 test -x usr/bin/ld.so

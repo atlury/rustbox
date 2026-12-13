@@ -25,6 +25,9 @@ cp "$dir/build.sh" "$root/"
 if [[ -f $dev/gcc-tools/binutils.sha256 ]]; then
     cp "$dev/gcc-tools/binutils.sha256" "$root/work/"
 fi
+if [[ -f $dev/gcc-tools/gcc.sha256 ]]; then
+    cp "$dev/gcc-tools/gcc.sha256" "$dir/probe.cc" "$root/work/"
+fi
 timeout=120m
 if [[ -n ${5:-} && ${5##*/} == kernel.tar.gz ]]; then
     product=kernel
@@ -54,8 +57,13 @@ elif [[ -n ${5:-} && ${5##*/} == gcc-14.2.0.tar.xz ]]; then
     timeout=1440m
     cp "$dir"/../gcc{,-awk,-installed,-products}.sh "$dir/gcc-build.sh" "$5" "$root/work/"
     cp "${6:?math sources}"/{gmp-6.3.0.tar.xz,mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz} "$root/work/"
-    mkdir -p "$root/opt"
-    cp -R "${7:?C++ seed}" "$root/opt/cxx"
+    if [[ -f $root/work/gcc.sha256 ]]; then
+        [[ $# == 6 ]] || { echo "native GCC rebuild takes no C++ seed" >&2; exit 2; }
+    else
+        mkdir -p "$root/opt"
+        cp -R "${7:?C++ seed}" "$root/opt/cxx"
+        cp "$dir/probe.cc" "$root/work/"
+    fi
 elif [[ -n ${5:-} && ${5##*/} == Python-3.14.7.tgz ]]; then
     product=python
     size=64

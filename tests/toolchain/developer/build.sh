@@ -29,7 +29,26 @@ if [[ -f binutils.sha256 ]]; then
     done
     echo BINUTILS_REPLAY_PASS
 fi
-for tool in /usr/bin/{make,bash,gcc,as,ld} "$(gcc -print-prog-name=cc1)";do
+tools=(/usr/bin/{make,bash,gcc,as,ld} "$(gcc -print-prog-name=cc1)")
+if [[ -f gcc.sha256 ]]; then
+    test ! -e /opt/cxx
+    test -s gcc.sha256
+    (cd / && sha256sum -c --quiet /work/gcc.sha256)
+    sha256sum gcc.sha256
+    for driver in gcc g++; do
+        test "/usr/bin/$driver" -ef "/usr/local/bin/$driver"
+        test "$("$driver" -dumpmachine)" = "$target"
+    done
+    cc1plus=$(g++ -print-prog-name=cc1plus)
+    test "$cc1plus" -ef "/usr/local/libexec/gcc/$target/14.2.0/cc1plus"
+    tools+=(/usr/bin/g++ "$cc1plus")
+    g++ -O2 -pthread probe.cc -o cxx-probe
+    ld.so --list ./cxx-probe >deps
+    grep -F 'libstdc++.so.6 => /lib64/libstdc++.so.6 ' deps
+    test "$(./cxx-probe)" = 3
+    echo GCC_REPLAY_PASS
+fi
+for tool in "${tools[@]}"; do
     ld.so --list "$tool" >deps
     echo "LOADER $tool"
     cat deps
@@ -40,7 +59,7 @@ for tool in /usr/bin/{make,bash,gcc,as,ld} "$(gcc -print-prog-name=cc1)";do
     test -s deps.names
     cmp listed.names deps.names
     grep -q 'libc.so.6 => /lib64/libc.so.6 ' deps
-    if [[ $tool == */cc1 ]]; then
+    if [[ $tool == */cc1 || $tool == */cc1plus ]]; then
         for lib in libgmp.so.10 libmpfr.so.6 libmpc.so.3; do grep -Fq "$lib => /lib64/$lib " deps;done
     fi
 done

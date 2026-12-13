@@ -1,5 +1,6 @@
 """Compare a local developer archive against the selected release and bootstrap inputs."""
 from pathlib import Path
+import hashlib
 import stat
 import sys
 import tarfile
@@ -10,6 +11,10 @@ from release import members
 if not __debug__:
     sys.exit("enable Python assertions")
 arch, release, seed, math, archive, *objtool = sys.argv[1:]
+compiler = None
+if len(objtool) >= 2 and objtool[-2] == "--gcc":
+    compiler = Path(objtool.pop())
+    objtool.pop()
 native = None
 if len(objtool) >= 2 and objtool[-2] == "--binutils":
     native = Path(objtool.pop()) / "tools"
@@ -20,10 +25,18 @@ release = Path(release)
 want = members(release / f"rustbox-rootfs-{arch}.tar.gz")
 tools = members(release / f"gcc-14.2.0-binutils-2.42-{arch}.tar.gz")
 for name, entry in tools.items():
-    if name.startswith(("gcc/usr/local/", "binutils/usr/local/")):
+    if name.startswith("binutils/usr/local/") or (not compiler and name.startswith("gcc/usr/local/")):
         want[name.split("/", 1)[1]] = entry
 triple = tools["target"][1].decode().strip()
-if "usr/local/bin/g++" not in want:
+if compiler:
+    gcc = members(compiler / "gcc-out.tar.gz")
+    assert all(p.startswith("usr/local/") and p not in want for p in gcc)
+    assert f"usr/local/libexec/gcc/{triple}/14.2.0/cc1plus" in gcc
+    sums = [f"{hashlib.sha256(data).hexdigest()}  {path}"
+            for path, (mode, data) in sorted(gcc.items()) if stat.S_ISREG(mode)]
+    assert sums == (compiler / "gcc.sha256").read_text().splitlines()
+    want.update(gcc)
+else:
     want.pop(f"usr/local/lib/gcc/{triple}/14.2.0/include-fixed/pthread.h", None)
 want.update(members(release / f"linux-6.12.0-uapi-{arch}.tar.gz"))
 for name, entry in members(release / f"glibc-2.39-{arch}-sysroot.tar.gz").items():
@@ -51,6 +64,10 @@ links = {"bin": "usr/bin", "usr/bin/sh": "bash", "usr/bin/cc": "gcc", "usr/lib":
          "lib64/libgcc_s.so.1": "../usr/local/lib64/libgcc_s.so.1"}
 for tool in ("gcc", "cpp", "as", "ld"):
     links[f"usr/bin/{tool}"] = f"../local/bin/{tool}"
+if compiler:
+    links["lib64/libstdc++.so.6"] = "../usr/local/lib64/libstdc++.so.6"
+    for tool in ("g++", "c++"):
+        links[f"usr/bin/{tool}"] = f"../local/bin/{tool}"
 if objtool:
     elf = Path(objtool[0])
     for header in ("libelf.h", "gelf.h"):

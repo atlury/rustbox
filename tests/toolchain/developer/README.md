@@ -138,3 +138,25 @@ python3 -B "$t/developer/collect.py" "$arch" "$work/gcc" "$work/compiler"
 ```
 
 The [guest](gcc-build.sh) checks the four source digests, generates gmp.h for the native ABI and uses the source headers for MPFR and MPC. It matches the C compiler's non-PIE default when using the Debian seed. The normal GCC driver runs with WITH_CXX=1 and bootstrap disabled. Installed C and C++ probes check compiler paths, the libgcc archive and the loaded libstdc++ path. The C++ program sorts in a thread and throws and catches a value. Only installed usr/local files go to gcc-out.tar.gz. The collector checks the disk and archive hashes, individual digests, link destinations and ELF architecture. This is a single build with an external seed. Rebuilding GCC from that result in a fresh guest remains a separate qualification.
+
+## Rebuild GCC with the installed compiler
+
+Use the collected compiler in a fresh developer root. The stage takes the whole GCC installation from gcc-out.tar.gz and retains binutils from the toolchain package. Apply the eight guest-built replacements as before. For an x86_64 guest with libelf, add its prefix before the first option to both developer.sh and verify.py.
+
+```sh
+stage_compiler() {
+    bash "$t/developer.sh" "$arch" "$release" "$seed" "$work/math" "$work/$2-base" --gcc "$work/$1" &&
+    bash "$t/developer/replace-tools.sh" "$work/$2-base" "$work/tools" "$work/$2" &&
+    python3 -B "$t/developer/verify.py" "$arch" "$release" "$seed" "$work/math" \
+        "$work/$2/developer.tar.gz" --binutils "$work/tools" --gcc "$work/$1"
+}
+stage_compiler compiler native
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/native" "$work/rebuild" \
+    "$sources/gcc-14.2.0.tar.xz" "$sources"
+python3 -B "$t/developer/collect.py" "$arch" "$work/rebuild" "$work/compiler2" --gcc "$work/compiler"
+stage_compiler compiler2 native2
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/native2" "$work/replay2"
+grep GCC_REPLAY_PASS "$work/replay2/serial.log"
+```
+
+The guest verifies each installed compiler file, runs the [C++ test](probe.cc) and checks the loaded runtime before building. It rejects a leftover /opt/cxx. The collector ties the run to the input manifest, checks the entire output against the guest hashes and compares both installations for paths, modes and links. It reports how many regular files stayed byte-identical. A successful rebuild alone does not establish reproducible binaries or a three-stage GCC bootstrap.

@@ -76,14 +76,24 @@ def sysroot(arch, log, data, output, release, interpreter):
     print(arch, len(sums), "guest file hashes and", len(links), "link targets matched")
 
 
-def compiler(arch, machine, log, data, output, name):
+def compiler(arch, machine, log, data, output, name, previous):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
     from release import members
     target = {"aarch64": "aarch64-unknown-linux-gnu", "x86_64": "x86_64-pc-linux-gnu"}[arch]
-    for line in ("PTHREAD_INIT_PASS", "GCC_SEED_PASS", "GCC_BUILD", "GCC_INSTALL", "GCC_CXX_PASS",
+    lines = log.splitlines()
+    if previous:
+        manifest = (previous / "gcc.sha256").read_bytes()
+        digest = hashlib.sha256(manifest).hexdigest()
+        assert manifest and lines.count(f"{digest}  gcc.sha256") == 1
+        assert lines.count("GCC_REPLAY_PASS") == 1 and "GCC_SEED_PASS" not in lines
+        stage = "GCC_NATIVE_BUILD"
+    else:
+        assert "GCC_REPLAY_PASS" not in lines and "GCC_NATIVE_BUILD" not in lines
+        stage = "GCC_SEED_PASS"
+    for line in ("PTHREAD_INIT_PASS", stage, "GCC_BUILD", "GCC_INSTALL", "GCC_CXX_PASS",
                  "gcc-14.2.0.tar.xz: OK", "gmp-6.3.0.tar.xz: OK", "mpfr-4.1.0.tar.bz2: OK",
                  "mpc-1.2.1.tar.gz: OK", f"installed compiler and runtime passed for {target}"):
-        assert log.splitlines().count(line) == 1, line
+        assert lines.count(line) == 1, line
     files = members(fileobj=io.BytesIO(data))
     sums = []
     for path, (mode, content) in sorted(files.items()):
@@ -96,6 +106,18 @@ def compiler(arch, machine, log, data, output, name):
             assert content[:6] == b"\x7fELF\x02\x01" and int.from_bytes(content[18:20], "little") == machine
         sums.append(f"{hashlib.sha256(content).hexdigest()}  {path}")
     assert sums == sorted(re.findall(r"^[0-9a-f]{64}  usr/local/.+$", log, re.M), key=lambda x: x[66:])
+    if previous:
+        before = members(previous / name)
+        assert files.keys() == before.keys(), files.keys() ^ before.keys()
+        old = []
+        for path, (mode, content) in sorted(before.items()):
+            assert mode == files[path][0], path
+            if stat.S_ISLNK(mode):
+                assert content == files[path][1], path
+            else:
+                old.append(f"{hashlib.sha256(content).hexdigest()}  {path}")
+        assert old == manifest.decode().splitlines()
+        print(arch, sum(a == b for a, b in zip(old, sums)), "unchanged file hashes from previous GCC")
     for path in ("bin/gcc", "bin/g++", *(f"libexec/gcc/{target}/14.2.0/{cc}" for cc in ("cc1", "cc1plus"))):
         mode, content = files["usr/local/" + path]
         assert mode & 0o111 and content.startswith(b"\x7fELF")
@@ -108,7 +130,7 @@ def compiler(arch, machine, log, data, output, name):
     print(arch, len(sums), "compiler hashes matched,", len(files) - len(sums), "links")
 
 
-def products(arch, run, output, *, from_archive=False, extended=False, glibc=None):
+def products(arch, run, output, *, from_archive=False, extended=False, glibc=None, previous=None):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
     if from_archive:
@@ -123,6 +145,7 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
     gcc = not from_archive and "GCC_BUILD" in log.splitlines()
     assert sum((kernel, tools, python, gcc, bool(glibc))) <= 1
     assert kernel or not extended
+    assert gcc or not previous
     if kernel:
         if arch == "x86_64" and not from_archive:
             assert "OBJTOOL_LIBELF_PASS" in log
@@ -174,7 +197,7 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
         data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
     if gcc:
-        return compiler(arch, machine, log, data, output, name)
+        return compiler(arch, machine, log, data, output, name, previous)
     if glibc:
         return sysroot(arch, log, data, output, *glibc)
     files = {}
@@ -222,6 +245,9 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("enable Python assertions")
     arch, run, output, *args = sys.argv[1:]
-    assert args in ([], ["--archive"], ["--extended"]) or (len(args) == 3 and args[0] == "--glibc")
+    assert (args in ([], ["--archive"], ["--extended"]) or (len(args) == 3 and args[0] == "--glibc")
+            or (len(args) == 2 and args[0] == "--gcc"))
     products(arch, Path(run), Path(output), from_archive="--archive" in args,
-             extended="--extended" in args, glibc=list(map(Path, args[1:])))
+             extended="--extended" in args,
+             glibc=list(map(Path, args[1:])) if "--glibc" in args else None,
+             previous=Path(args[1]) if "--gcc" in args else None)

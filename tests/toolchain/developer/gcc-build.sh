@@ -11,8 +11,12 @@ a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.
 feced2d430dd5a97805fa289fed3fc8ff2b094c02d05287fd6133e7f1f0ec926  mpfr-4.1.0.tar.bz2
 17503d2c395dfcf106b622dc142683c1199431d095367c6aacba6eec30340459  mpc-1.2.1.tar.gz
 SUMS
-test ! -e /usr/bin/g++
-cat >/usr/bin/g++ <<'SEED'
+if [[ -f gcc.sha256 ]]; then
+    test ! -e /opt/cxx
+    echo GCC_NATIVE_BUILD
+else
+    test ! -e /usr/bin/g++
+    cat >/usr/bin/g++ <<'SEED'
 #!/bin/bash
 export LD_LIBRARY_PATH=/opt/cxx
 # Match the native C driver's non-PIE default when linking build generators.
@@ -21,24 +25,11 @@ exec /opt/cxx/driver -no-pie -fno-pie -fno-use-linker-plugin -B/opt/cxx/ -B/usr/
     -nostdinc++ -isystem /opt/cxx/headers -isystem /opt/cxx/target \
     -isystem /opt/cxx/headers/backward -static-libstdc++ -static-libgcc "$@"
 SEED
-chmod +x /usr/bin/g++
-cat >probe.cc <<'SRC'
-#include <algorithm>
-#include <vector>
-#include <iostream>
-#include <thread>
-int main() {
-    std::vector<int> v{3,1,2};
-    std::thread t([&]{std::sort(v.begin(), v.end());});
-    t.join();
-    if (v != std::vector<int>{1,2,3}) return 1;
-    try { throw v.at(2); }
-    catch (int n) { std::cout << n << '\n'; }
-}
-SRC
-g++ -O1 -pthread probe.cc -o seed
-test "$(./seed)" = 3
-echo GCC_SEED_PASS
+    chmod +x /usr/bin/g++
+    g++ -O1 -pthread probe.cc -o seed
+    test "$(./seed)" = 3
+    echo GCC_SEED_PASS
+fi
 # Generate gmp.h for the installed ABI. The other two headers ship ready to use.
 mkdir -p /opt/math/include "/opt/math/lib/$target"
 tar xf gmp-6.3.0.tar.xz
