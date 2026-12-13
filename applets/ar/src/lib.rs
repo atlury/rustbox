@@ -14,6 +14,8 @@ const LIMIT: usize = 256 * 1024 * 1024;
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Operation {
     Replace,
+    Append,
+    Extract,
     Move,
     List,
 }
@@ -38,6 +40,8 @@ fn options(raw: &[u8]) -> Result<Options, String> {
     for &flag in raw {
         let candidate = match flag {
             b'r' => Some(Operation::Replace),
+            b'q' => Some(Operation::Append),
+            b'x' => Some(Operation::Extract),
             b'm' => Some(Operation::Move),
             b't' => Some(Operation::List),
             b's' => {
@@ -195,6 +199,9 @@ fn write_archive(
 }
 
 fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(), String> {
+    if options.thin && options.operation == Operation::Append {
+        return Err("ar: quick append requires a regular archive".into());
+    }
     if options.thin && (!options.full_names || !options.deterministic || options.index.is_none()) {
         return Err("ar: replacement requires the deterministic Kbuild thin profile".into());
     }
@@ -213,11 +220,13 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
     }
     // GNU ar matches each original occurrence at most once. Repeated new
     // operands therefore remain repeated members in their command order.
-    let mut replaceable = alloc::vec![true; archive.members.len()];
+    // Quick append never replaces an existing member. Limit the search to
+    // original members even for r, keeping new archives linear in input size.
+    let original = if options.operation == Operation::Append { 0 } else { archive.members.len() };
+    let mut replaceable = alloc::vec![true; original];
     for &operand in operands {
         for member in incoming(&session, operand, options.thin)? {
-            if let Some(position) = archive
-                .members
+            if let Some(position) = archive.members[..original]
                 .iter()
                 .enumerate()
                 .position(|(index, current)| replaceable[index] && current.name == member.name)
@@ -226,7 +235,6 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
                 replaceable[position] = false;
             } else {
                 archive.members.push(member);
-                replaceable.push(false);
             }
         }
     }
@@ -296,6 +304,45 @@ fn move_before(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result
     write_archive(session, remaining, indexed)
 }
 
+/// Extract ordinary archive members in a fresh build directory. Validate
+/// every name and the entire archive before creating the first output.
+fn extract(args: &[&[u8]]) -> Result<(), String> {
+    use rustbox_sys::primitives::{Pieces, read_contents};
+    let (&input, selected) = args.split_first().ok_or("ar: missing archive")?;
+    let (reader, directory) = Pieces::contexts(input, b"", true)?;
+    let bytes = read_contents(reader).map_err(|_| "ar: cannot read archive within 128 MiB")?;
+    if !bytes.starts_with(b"!<arch>\n") {
+        return Err("ar: extraction requires a regular GNU archive".into());
+    }
+    let archive = archive::parse(&bytes)?;
+    let mut names = alloc::collections::BTreeSet::new();
+    for member in &archive.members {
+        let name = member.name.as_slice();
+        if matches!(name, b"" | b"." | b"..") || name.len() > 255
+            || name.contains(&0) || name.contains(&b'/') || !names.insert(name)
+        {
+            return Err("ar: extraction requires distinct leaf names".into());
+        }
+    }
+    if selected.iter().any(|name| !names.contains(name)) {
+        return Err("ar: member not found".into());
+    }
+    for member in &archive.members {
+        let name = member.name.as_slice();
+        if !selected.is_empty() && !selected.contains(&name) {
+            continue;
+        }
+        let data = member.contents.as_deref().ok_or("ar: missing member data")?;
+        let file = directory.create_new(name)?;
+        let id = file.identity()?;
+        if let Err(e) = file.write(data).and_then(|_| file.finish()) {
+            directory.remove(name, id)?;
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
     let (&input, selected) = args.split_first().ok_or("ar: missing archive")?;
     let data = if let Some(root) = root {
@@ -329,10 +376,14 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     };
     let (&flags, rest) = args.split_first().ok_or("ar: missing options")?;
     let options = options(flags)?;
+    if options.operation == Operation::Extract && (root.is_some() || flags.strip_prefix(b"-").unwrap_or(flags) != b"x") {
+        return Err("ar: extraction requires plain x".into());
+    }
     match options.operation {
-        Operation::Replace => replace(rest, &options, root),
+        Operation::Replace | Operation::Append => replace(rest, &options, root),
         Operation::Move => move_before(rest, &options, root),
         Operation::List => list(rest, root),
+        Operation::Extract => extract(rest),
     }
 }
 

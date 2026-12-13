@@ -9,6 +9,11 @@ use lilytub_lalr::{Action, Grammar};
 #[derive(Default)]
 struct Spec {
     prologue: String,
+    after_union: String,
+    pure: bool,
+    parse_params: Vec<(String, String)>,
+    lex_params: Vec<String>,
+    expect: Option<usize>,
     union: Option<String>,
     locations: bool,
     types: BTreeMap<String, String>,
@@ -67,13 +72,42 @@ impl Spec {
             }
             if let Some(rest) = s.strip_prefix("%{") {
                 let (c, tail) = rest.split_once("%}").ok_or("unterminated prologue")?;
-                self.prologue += c;
-                self.prologue.push('\n');
+                let section = if self.union.is_none() { &mut self.prologue } else { &mut self.after_union };
+                section.push_str(c);
+                section.push('\n');
                 s = tail;
                 continue;
             }
             let directive = token(&mut s)?;
             match directive {
+                "%define" if token(&mut s)? == "api.pure" => {
+                    self.pure = match next_decl(&mut s)? {
+                        None | Some("true" | "full") => true,
+                        Some("false") => false,
+                        _ => return Err("invalid api.pure declaration".into()),
+                    };
+                }
+                "%expect" if self.expect.is_none() => {
+                    self.expect = Some(token(&mut s)?.parse().map_err(|_| "invalid %expect count")?);
+                }
+                "%parse-param" | "%lex-param" | "%param" => {
+                    let param = token(&mut s)?;
+                    let decl = param.strip_prefix('{').and_then(|v| v.strip_suffix('}'))
+                        .ok_or("expected a braced parameter declaration")?.trim();
+                    let name = decl.rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                        .next().unwrap_or_default();
+                    if !identifier(name) || decl == name || !decl.bytes().all(|b|
+                        b.is_ascii_alphanumeric() || b.is_ascii_whitespace() || b == b'_' || b == b'*')
+                    {
+                        return Err("expected a named scalar or pointer parameter".into());
+                    }
+                    if directive != "%lex-param" {
+                        self.parse_params.push((decl.into(), name.into()));
+                    }
+                    if directive != "%parse-param" {
+                        self.lex_params.push(name.into());
+                    }
+                }
                 "%locations" => self.locations = true,
                 "%union" => self.union = Some(token(&mut s)?.into()),
                 "%start" => {
@@ -317,7 +351,7 @@ impl Spec {
         }
         if let Some(distance) = required_history.filter(|d| *d != 0) {
             return Ok(format!(
-                "if(top<{distance}){{yyerror(\"semantic reference before parser stack\");goto cleanup;}} {out}"
+                "if(top<{distance}){{YYREPORT(\"semantic reference before parser stack\");goto cleanup;}} {out}"
             ));
         }
         Ok(out)
@@ -375,12 +409,37 @@ fn nonterminal(t: &str) -> Result<String, String> {
         Ok(name)
     }
 }
-fn emit(src: &str, debug: bool, yacc: bool) -> Result<(String, String), String> {
+fn identifier(s: &str) -> bool {
+    !s.is_empty() && !s.as_bytes()[0].is_ascii_digit()
+        && s.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric())
+}
+
+fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(String, String), String> {
     let mut spec = Spec::default();
     let epilogue = spec.read(src)?;
     let grammar = Grammar::parse_with_eof(&spec.normalized(), None)?;
     let tables = lilytub_lalr::build(&grammar);
-    let mut hdr = String::from(
+    if let Some(expected) = spec.expect {
+        if tables.conflicts.len() != expected
+            || tables.conflicts.iter().any(|c| c.contains("reduce/reduce conflict"))
+        {
+            return Err(format!("expected {expected} shift/reduce conflicts, found {} conflicts", tables.conflicts.len()));
+        }
+    }
+    if spec.pure && spec.locations {
+        return Err("pure parsers with locations are unsupported".into());
+    }
+    let mut hdr = String::new();
+    if let Some(prefix) = prefix {
+        if !identifier(prefix) {
+            return Err("invalid parser name prefix".into());
+        }
+        for suffix in ["parse", "lex", "error", "debug", "char", "nerrs", "lval", "lloc"] {
+            writeln!(hdr, "#define yy{suffix} {prefix}{suffix}").unwrap();
+        }
+    }
+    let mut c = hdr.clone();
+    hdr.push_str(
         "#ifndef RUSTBOX_YYTOKENTYPE\n#define RUSTBOX_YYTOKENTYPE\nenum yytokentype { YYEMPTY=-2, YYEOF=0, YYerror=256, YYUNDEF=257",
     );
     let mut codes = BTreeMap::new();
@@ -420,13 +479,34 @@ fn emit(src: &str, debug: bool, yacc: bool) -> Result<(String, String), String> 
     if spec.locations {
         hdr += "#if !defined YYLTYPE && !defined YYLTYPE_IS_DECLARED\ntypedef struct YYLTYPE { int first_line, first_column, last_line, last_column; } YYLTYPE;\n#define YYLTYPE_IS_DECLARED 1\n#define YYLTYPE_IS_TRIVIAL 1\n#endif\nextern YYLTYPE yylloc;\n";
     }
-    hdr += "extern YYSTYPE yylval;\nint yyparse(void);\n#endif\n";
-    let mut c = spec.prologue.clone();
+    let mut params = String::new();
+    let mut errors = String::new();
+    for (decl, name) in &spec.parse_params {
+        if !params.is_empty() {
+            params += ", ";
+        }
+        params += decl;
+        write!(errors, "{name}, ").unwrap();
+    }
+    if params.is_empty() {
+        params += "void";
+    }
+    if spec.pure {
+        spec.lex_params.insert(0, "&yylval".into());
+    } else {
+        hdr += "extern YYSTYPE yylval;\n";
+    }
+    writeln!(hdr, "int yyparse({params});\n#endif").unwrap();
+    let prefix_len = c.len();
+    c += &spec.prologue;
     c += "\n#include <stdlib.h>\n#include <stdint.h>\n";
-    c += &hdr;
+    c += &hdr[prefix_len..];
+    c += &spec.after_union;
+    writeln!(c, "#define YYPURE {}\n#define YYPARAMS {params}\n#define YYREAD() yylex({})\n#define YYREPORT(msg) yyerror({errors}msg)",
+        u8::from(spec.pure), spec.lex_params.join(", ")).unwrap();
     writeln!(
         c,
-        "#ifndef YYDEBUG\n#define YYDEBUG {}\n#endif\nint yydebug, yynerrs; YYSTYPE yylval;",
+        "#ifndef YYDEBUG\n#define YYDEBUG {}\n#endif\nint yydebug;",
         u8::from(debug)
     )
     .unwrap();
@@ -533,6 +613,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut output = None;
     let mut header = None;
     let mut defines = false;
+    let mut prefix = None;
     let mut yacc = false;
     let mut debug = false;
     while let Some(arg) = it.next() {
@@ -540,13 +621,16 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             b"--help" | b"-h" => {
                 return rustbox_sys::write_fd(
                     1,
-                    b"Usage: bison [-dlty] [-o FILE] [--defines=HEADER] GRAMMAR\n",
+                    b"Usage: bison [-dlty] [-p PREFIX] [-o FILE] [--defines=HEADER] GRAMMAR\n",
                 );
             }
             b"--version" | b"-V" => {
                 return rustbox_sys::write_fd(1, b"bison (Rustbox LALR generator) 0.1.0\n");
             }
             b"-o" | b"--output" => output = Some(it.next().ok_or("missing output filename")?),
+            b"-p" | b"--name-prefix" => prefix = Some(it.next().ok_or("missing name prefix")?),
+            a if a.starts_with(b"--name-prefix=") => prefix = Some(&a[14..]),
+            a if a.starts_with(b"-p") => prefix = Some(&a[2..]),
             b"-d" | b"--defines" | b"--header" => defines = true,
             b"-l" | b"--no-lines" => {}
             b"-t" | b"--debug" => debug = true,
@@ -584,6 +668,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         core::str::from_utf8(&src.bytes).map_err(|_| "grammar must be UTF-8")?,
         debug,
         yacc,
+        prefix.map(core::str::from_utf8).transpose().map_err(|_| "invalid prefix")?,
     )?;
     let mut files = vec![c.as_bytes()];
     if defines {

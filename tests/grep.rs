@@ -78,6 +78,14 @@ fn main() {
         cases += 1;
     };
     for opts in [
+        &["-ob", "U"][..], &["-nbo", "U"], &["--byte-offset", "U"], &["-bv", "U"],
+        &["-bc", "U"], &["-boE", "U+"], &["-Hnbo", "a", "a", "b"],
+    ] {
+        check(opts, b":iUUiU\n\nno match\nU");
+    }
+    let long = [vec![b'.'; 16383], b"UU\nU".to_vec()].concat();
+    check(&["-nob", "U"], &long);
+    for opts in [
         &["-r", "outside-only", "sub"][..],
         &["-r", "--include=ordered", "order", "sub"],
         &["-r", "--include=Makefile", "^LDLIBS", "sub"][..],

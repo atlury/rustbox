@@ -1,18 +1,25 @@
 //! Pin explicit parents and descend only through verified directory handles.
 use super::Sys;
 use crate::{Fd, errno, sandbox};
-use alloc::{collections::BTreeMap, ffi::CString, string::String, vec::Vec};
+use alloc::{rc::Rc, collections::BTreeMap, ffi::CString, string::String, vec::Vec};
 
 pub const AT_FDCWD: i32 = libc::AT_FDCWD;
 pub(crate) const DIR: i32 = libc::O_DIRECTORY | libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 pub(crate) const PIN: i32 = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 
-pub(crate) struct Removal(BTreeMap<Vec<u8>, Result<(Fd, CString), i32>>);
+pub(crate) struct Removal(BTreeMap<Vec<u8>, Result<(Rc<Fd>, CString), i32>>);
 pub(super) fn part(p: &[u8]) -> Result<(Fd, CString), i32> {
+    part_with(p, |parent| crate::pin_directory(parent).map_err(|_| errno()))
+}
+
+fn part_with<'a, D: core::borrow::Borrow<Fd>>(
+    p: &'a [u8],
+    pin: impl FnOnce(&'a [u8]) -> Result<D, i32>,
+) -> Result<(D, CString), i32> {
     let end = p.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
     if end == 0 && !p.is_empty() {
         return Ok((
-            crate::pin_directory(b"/").map_err(|_| errno())?,
+            pin(b"/")?,
             CString::from(c"."),
         ));
     }
@@ -23,10 +30,10 @@ pub(super) fn part(p: &[u8]) -> Result<(Fd, CString), i32> {
         .map_or((b".".as_slice(), stripped), |i| {
             (&stripped[..=i], &stripped[i + 1..])
         });
-    let dir = crate::pin_directory(parent).map_err(|_| errno())?;
+    let dir = pin(parent)?;
     let leaf = CString::new(leaf).map_err(|_| libc::EINVAL)?;
     if end != p.len() {
-        let s = crate::stat(open(dir.0, &leaf, PIN)?.0).map_err(|_| errno())?;
+        let s = crate::stat(open(dir.borrow().0, &leaf, PIN)?.0).map_err(|_| errno())?;
         if s.st_mode & libc::S_IFMT != libc::S_IFDIR {
             return Err(libc::ENOTDIR);
         }
@@ -41,8 +48,14 @@ impl Sys {
     pub fn remove_inputs(&mut self, paths: &[&[u8]], enumerate: bool) -> Result<(), String> {
         let mut entries = BTreeMap::new();
         let mut trees = Vec::new();
+        // A large expansion such as rm *.os needs one pin per parent spelling.
+        let mut dirs = BTreeMap::new();
         for &p in paths {
-            let entry = part(p);
+            let entry = part_with(p, |parent| {
+                dirs.entry(parent)
+                    .or_insert_with(|| crate::pin_directory(parent).map(Rc::new).map_err(|_| errno()))
+                    .clone()
+            });
             if enumerate
                 && let Ok((dir, leaf)) = &entry
                 && let Ok(fd) = open(dir.0, leaf, PIN | libc::O_DIRECTORY)
@@ -51,10 +64,7 @@ impl Sys {
             }
             entries.insert(p.to_vec(), entry);
         }
-        let parents = entries
-            .values()
-            .filter_map(|e| e.as_ref().ok().map(|v| &v.0))
-            .collect::<Vec<_>>();
+        let parents = dirs.values().filter_map(|d| d.as_ref().ok().map(Rc::as_ref)).collect::<Vec<_>>();
         sandbox::for_removal(&parents, &trees)?;
         self.removal = Some(Removal(entries));
         Ok(())

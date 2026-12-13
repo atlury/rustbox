@@ -385,6 +385,10 @@ fn clock(resolution: bool) -> Result<(i64, i64), i32> {
     Ok((ts.tv_sec, ts.tv_nsec))
 }
 pub fn read_contents(reader: stream::Reader) -> Result<Vec<u8>, i32> {
+    read_limited(reader, 128 << 20)
+}
+
+pub fn read_limited(reader: stream::Reader, limit: usize) -> Result<Vec<u8>, i32> {
     let mut data = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
@@ -392,7 +396,7 @@ pub fn read_contents(reader: stream::Reader) -> Result<Vec<u8>, i32> {
         if n == 0 {
             return Ok(data);
         }
-        if data.len() + n > 128 << 20 {
+        if n > limit - data.len() {
             return Err(libc::EFBIG);
         }
         data.extend_from_slice(&buf[..n]);

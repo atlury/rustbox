@@ -20,7 +20,13 @@ YYLTYPE yylloc;
 } while (0)
 #endif
 #endif
-int yychar;
+#if !YYPURE
+int yychar, yynerrs;
+YYSTYPE yylval;
+#endif
+#define YYERRCODE YYUNDEF
+#define YYABORT do { top -= yylen[rule]; goto cleanup; } while (0)
+#define YYACCEPT do { result = 0; YYABORT; } while (0)
 #define yyclearin (yychar = YYEMPTY)
 #define YYERROR do { ++yynerrs; top-=yylen[rule]; goto yyrecover; } while (0)
 static int yylookup(const struct yyentry *entries, const int *offsets,
@@ -30,7 +36,11 @@ static int yylookup(const struct yyentry *entries, const int *offsets,
       return entries[i].v;
   return fallback;
 }
-int yyparse(void) {
+int yyparse(YYPARAMS) {
+#if YYPURE
+  int yychar, yynerrs;
+  YYSTYPE yylval = {0};
+#endif
   size_t top = 0, cap = 128;
   struct yyframe *stack = calloc(cap, sizeof(*stack)), next;
   int tok = -1, recovering = 0, result = 1;
@@ -40,7 +50,7 @@ int yyparse(void) {
   yynerrs = 0;
   yychar = YYEMPTY;
   if (!stack) {
-    yyerror("memory exhausted");
+    YYREPORT("memory exhausted");
     return 2;
   }
 #if YYLOCATIONS
@@ -51,7 +61,7 @@ int yyparse(void) {
     YYTRACE("Entering state %d\n", state);
     if (yyaoff[state] != yyaoff[state + 1] || !action) {
       if (yychar == YYEMPTY) {
-        yychar = yylex();
+        yychar = YYREAD();
         if (yychar <= 0) yychar = YYEOF;
       }
       tok = yytranslate(yychar);
@@ -71,7 +81,7 @@ int yyparse(void) {
     if (!action) {
       if (!recovering) {
         ++yynerrs;
-        yyerror("syntax error");
+        YYREPORT("syntax error");
       }
 #if YYLOCATIONS
       error_start = yylloc;
@@ -140,7 +150,7 @@ int yyparse(void) {
     stack[++top] = next;
   }
 exhausted:
-  yyerror("memory exhausted");
+  YYREPORT("memory exhausted");
   result = 2;
 cleanup:
   if (yychar != YYEMPTY)

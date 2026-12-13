@@ -11,14 +11,14 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
         (&basename, &argv[1..])
     };
     let usage: &[u8] = match *command {
-        b"ar" => b"ar [--build-root DIR] {r|t|m}[cDPisSTu] [POSITION] ARCHIVE [MEMBER...]\n",
+        b"ar" => b"ar [--build-root DIR] {r|q|t|m}[cDPisSTu] [POSITION] ARCHIVE [MEMBER...]\nar x ARCHIVE [MEMBER...]  (new files only)\n",
         b"nm" => b"nm [-npgDu] [--defined-only] [FILE...]\n",
         b"strings" => b"strings [-adf] [-n LENGTH] [-t d|o|x] [FILE...]\n",
         b"size" => b"size [-Bdt] [FILE...]\n",
-        b"readelf" => b"readelf [-hSlserdW] [--dyn-syms] [-x SECTION] [-p SECTION] FILE...\n",
+        b"readelf" => b"readelf [-hSlserdnW] [--dyn-syms] [-x SECTION] [-p SECTION] FILE...\n",
         b"ranlib" => b"ranlib [-D|-U] [-t] ARCHIVE...\n",
         b"strip" => b"strip [-s|-g] [-R SECTION] [-o OUTPUT] FILE...\n",
-        b"objcopy" => b"objcopy [-S|-g] [-R SECTION] [-j SECTION -O binary] [--prefix-symbols=PREFIX] [--prefix-alloc-sections=PREFIX] INPUT [OUTPUT]\n",
+        b"objcopy" => b"objcopy @REMOVE_LIST INPUT OUTPUT\nobjcopy [-S|-g] [-R SECTION] [-j SECTION -O binary] [--prefix-symbols=PREFIX] [--prefix-alloc-sections=PREFIX] INPUT [OUTPUT]\n",
         _ => return Err("rustbox-elf: unknown archive or ELF tool".into()),
     };
     if matches!(args, [b"--help"]) {

@@ -34,6 +34,7 @@ struct Options<'a> {
     dynsyms: bool,
     relocs: bool,
     dynamic: bool,
+    notes: bool,
 }
 pub fn run(args: &[&[u8]]) -> Result<()> {
     let mut opt = Options::default();
@@ -79,6 +80,7 @@ pub fn run(args: &[&[u8]]) -> Result<()> {
             }
             b"--relocs" => b"r",
             b"--dynamic" => b"d",
+            b"--notes" => b"n",
             b"--wide" => b"W",
             [b'-', tail @ ..] => tail,
             _ => return Err("readelf: unsupported option".into()),
@@ -96,6 +98,7 @@ pub fn run(args: &[&[u8]]) -> Result<()> {
                 b's' => opt.symbols = true,
                 b'r' => opt.relocs = true,
                 b'd' => opt.dynamic = true,
+                b'n' => opt.notes = true,
                 b'W' => (),
                 _ => return Err("readelf: unsupported option".into()),
             }
@@ -108,6 +111,7 @@ pub fn run(args: &[&[u8]]) -> Result<()> {
             || opt.symbols
             || opt.dynsyms
             || opt.relocs
+            || opt.notes
             || opt.dynamic
             || !opt.dump.is_empty())
     {
@@ -247,6 +251,57 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
         for idx in 0..headers.len() {
             let s = headers.get(idx).map_err(err)?;
             let name = section_name(s.sh_name)?;
+            if o.notes && s.sh_type == SHT_NOTE {
+                use elf::note::Note;
+                let (bytes, compression) = file.section_data(&s).map_err(err)?;
+                if compression.is_some() || !matches!(s.sh_addralign, 1 | 2 | 4 | 8) {
+                    return Err("unsupported ELF note layout".into());
+                }
+                emit(b"\nDisplaying notes found in: ")?;
+                emit(name)?;
+                emit(b"\n")?;
+                let mut pos = 0;
+                while pos < bytes.len() {
+                    let note = Note::parse_at(h.endianness, h.class, s.sh_addralign.max(4) as usize,
+                        &mut pos, bytes).map_err(err)?;
+                    match note {
+                        Note::GnuAbiTag(t) => emit(format!(" GNU NT_GNU_ABI_TAG OS {} ABI {}.{}.{}", t.os, t.major, t.minor, t.subminor).as_bytes())?,
+                        Note::GnuBuildId(id) => {
+                            emit(b" GNU NT_GNU_BUILD_ID Build ID: ")?;
+                            for byte in id.0 {
+                                emit(format!("{byte:02x}").as_bytes())?;
+                            }
+                        }
+                        Note::Unknown(n) if n.name == ELF_NOTE_GNU && n.n_type == NT_GNU_PROPERTY_TYPE_0 => {
+                            emit(b" GNU NT_GNU_PROPERTY_TYPE_0")?;
+                            let align = if wide { 8 } else { 4 };
+                            let mut i = 0;
+                            while i < n.desc.len() {
+                                let kind = h.endianness.parse_u32_at(&mut i, n.desc).map_err(err)?;
+                                let len = h.endianness.parse_u32_at(&mut i, n.desc).map_err(err)? as usize;
+                                let end = i + len;
+                                let value = n.desc.get(i..end).ok_or("truncated GNU property")?;
+                                if h.e_machine == EM_AARCH64 && kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND {
+                                    if len != 4 { return Err("invalid AArch64 feature property".into()); }
+                                    let flags = h.endianness.parse_u32_at(&mut 0, value).map_err(err)?;
+                                    emit(b" AArch64 feature:")?;
+                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_BTI != 0 { emit(b" BTI")?; }
+                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_PAC != 0 { emit(b" PAC")?; }
+                                } else {
+                                    emit(format!(" property {kind:#x} ({len} bytes)").as_bytes())?;
+                                }
+                                i = end.next_multiple_of(align);
+                                if i > n.desc.len() { return Err("truncated GNU property padding".into()); }
+                            }
+                        }
+                        Note::Unknown(n) => {
+                            emit(n.name.strip_suffix(&[0]).unwrap_or(n.name))?;
+                            emit(format!(" unknown note type {:#x} ({} bytes)", n.n_type, n.desc.len()).as_bytes())?;
+                        }
+                    }
+                    emit(b"\n")?;
+                }
+            }
             for (slot, &(hex, key)) in o.dump.iter().enumerate() {
                 let number = core::str::from_utf8(key)
                     .ok()
@@ -380,7 +435,10 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                 for entry in table {
                     let tag = entry.d_tag;
                     let v = entry.d_val();
-                    let label = text(d_tag_to_str(tag));
+                    let label = match (h.e_machine, tag) {
+                        (EM_AARCH64, DT_AARCH64_VARIANT_PCS) => "AARCH64_VARIANT_PCS",
+                        _ => text(d_tag_to_str(tag)),
+                    };
                     emit(format!(" {tag:#018x} ({label}) ").as_bytes())?;
                     if matches!(tag, DT_NEEDED | DT_SONAME | DT_RPATH | DT_RUNPATH) {
                         let category = match tag {

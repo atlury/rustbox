@@ -50,7 +50,9 @@ pub enum Note<'data> {
 }
 
 impl<'data> Note<'data> {
-    fn parse_at<E: EndianParse>(
+    /// Read one note, exposing malformed input errors to callers that need
+    /// to distinguish a failed parse from the end of a note sequence.
+    pub fn parse_at<E: EndianParse>(
         endian: E,
         _class: Class,
         align: usize,

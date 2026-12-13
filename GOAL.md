@@ -19,7 +19,7 @@ To stage prebuilt files use `make install BIN_DIR=target/<triple>/release DESTDI
 
 The `strings` link reads C-locale printable runs from stdin or named inputs through the confined stream interface. The default scans all bytes. The `-d` path shares the ELF section reader for initialized allocated sections. The tested options cover minimum length, decimal/octal/hexadecimal offsets and file prefixes. The Rust driver `tests/strings.rs` compares both the installed link and `rustbox-elf strings` with GNU strings on each architecture. With VMLINUX set to a linked kernel, the driver also compares the complete raw and allocated-section output with GNU. Both modes matched on a 52,395,592-byte x86_64 kernel and a 154,833,840-byte AArch64 kernel. Wide-character encodings and Unicode rendering remain outside this profile.
 
-The full installation includes a standalone `objdump`. The compact profile omits that executable. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+The full installation includes a standalone `objdump`. The compact profile omits that executable. Only `objdump` links the instruction decoders. It supports `-d`, section selection with `-j` section rows with `-h` and file format, architecture and entry address with `-f`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
 ### PID 1 and kernel modules
 
@@ -62,6 +62,10 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 ### Build-tool qualification
 
+[GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed into private staging directories on both architectures. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. ARM64 built with Rustbox ELF tools. On x86_64 the first build used GNU readelf, objdump and objcopy. Reconfiguring with Rustbox produced the same `config.h`, and relinking with Rustbox section processing produced an identical `libc.so`. Both installs used Rustbox ELF tools. One clean x86_64 run with those tools throughout remains open.
+
+The glibc runs used a restricted PATH with external Bash, Make, a native compiler toolchain and Python 3. GNU Awk was supplied separately. Configure checked the GNU Bison banner, then Make generated the parser with Rustbox Bison. The real plural grammar matched the reference on 16 expressions per target. Installation omitted translated catalogs and used a soft descriptor limit of 8,192. The [driver](tests/toolchain/glibc.sh) checks the staged linker scripts because Make can silently accept a failed pipeline.
+
 [GNU binutils 2.42](tests/toolchain/README.md) built from clean build directories on ARM64 and x86_64 with the full Rustbox install and a restricted PATH. Both runs produced the binutils, GAS and LD targets, assembled and archived a native object, linked it and checked a linker expression. These runs used external Bash, Make, compilers, assembler and linker. Documentation and LTO plugin support remain outside this result. Both installation profiles passed the installed ar and sed regressions on both architectures.
 
 The [Linux regressions](tests/repair-contracts.py) cover copying and installing from `/dev/null`, reading `/dev/urandom` with dd, tee and M4 output to `/dev/stderr`, explicit inherited `/dev/fd/N` pipes with comm, ownership changes, `ln -L`, find at midnight and across mounts, and sort output preservation. Execution wrappers retain caller capabilities subject to Linux exec rules and `no_new_privs`. Chroot keeps its separate descriptor and capability limits. Direct ownership and signal operations keep only the relevant subset. The fallback for missing `fchmodat2` uses an open regular file or directory and still needs a Linux 6.1 run.
@@ -70,13 +74,16 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,138,608 | 9,144,680 |
-| x86_64 | 7,067,728 | 11,745,968 |
+| AArch64 | 6,161,208 | 9,170,016 |
+| x86_64 | 7,095,888 | 11,777,232 |
 
 The compact install has 181 entries in `usr/bin`. The full install has 182. These totals include `rust-init` at 824,248 bytes on ARM64 and 946,032 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
+| `ar`, `rm` | Quick append keeps duplicate members. Extraction accepts regular archives up to 128 MiB with distinct leaf names and creates new files only. It does not restore modes. Removal shares one directory descriptor per parent spelling. |
+| `readelf`, `objcopy` | GNU property notes and AArch64 variant PCS dynamic tags. Response files up to 1 MiB support literal `-R SECTION` pairs for the section rewrite. |
+| `bison`, `grep` | Pure parsers with simple parameter declarations, symbol prefixes and expected conflict counts for glibc plural expressions. Pure parsers with locations remain unsupported. Grep reports byte offsets for full lines and individual matches. |
 | `egrep`, `fgrep`, `gawk`, `ginstall` | Reuse grep extended and fixed modes, the existing AWK language and install. The gawk name does not imply all GNU extensions. |
 | `getopt` | The archived parser runs under rustbox-env. Six comparisons cover quoting, optional arguments, long options, the test exit status and legacy invocation. |
 | `cmp` | Streaming byte comparisons with quiet, list, skip and length options. |
@@ -163,7 +170,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Build glibc and GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver in clean directories, close the remaining bootstrap dependencies and the ELF descriptor limit, and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 

@@ -86,6 +86,15 @@ impl Pieces {
         Ok(())
     }
     pub fn open(&self, name: &[u8]) -> Result<Piece, String> {
+        self.create(name, true)
+    }
+
+    /// Archive members are untrusted names. Never reopen a preexisting leaf.
+    pub fn create_new(&self, name: &[u8]) -> Result<Piece, String> {
+        self.create(name, false)
+    }
+
+    fn create(&self, name: &[u8], replace: bool) -> Result<Piece, String> {
         let leaf = self.leaf(name)?;
         let new = unsafe {
             libc::syscall(
@@ -99,6 +108,9 @@ impl Pieces {
         let fd = if new >= 0 {
             Fd(new)
         } else {
+            if !replace {
+                return Err(failure("create new output"));
+            }
             if errno() != libc::EEXIST {
                 return Err(failure("create split output"));
             }

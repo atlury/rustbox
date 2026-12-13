@@ -24,6 +24,7 @@ struct Options {
     count: bool,
     list_if_matched: Option<bool>,
     number: bool,
+    byte_offset: bool,
     text: bool,
     filenames: Option<bool>,
     limit: Option<u64>,
@@ -143,12 +144,12 @@ fn records(
     }
 }
 
-fn print_line(prefix: Option<&[u8]>, number: Option<u64>, line: &[u8]) -> Result<(), String> {
+fn print_line(prefix: Option<&[u8]>, number: Option<u64>, offset: Option<u64>, line: &[u8]) -> Result<(), String> {
     if let Some(name) = prefix {
         write_fd(1, name)?;
         write_fd(1, b":")?;
     }
-    if let Some(n) = number {
+    for n in number.into_iter().chain(offset) {
         write_fd(1, format!("{n}:").as_bytes())?;
     }
     write_fd(1, line)?;
@@ -165,10 +166,19 @@ fn search(
 ) -> Result<u64, String> {
     let mut regs = Regs::new();
     let mut number = 0;
+    let mut next = 0u64;
     let mut count = 0;
     if o.limit != Some(0) {
         records(reader, !o.text, |line, binary| {
             number += 1;
+            let start = next;
+            next = start.checked_add(line.len() as u64 + 1).ok_or("input too large")?;
+            let print = |lo: usize, hi| print_line(
+                prefix,
+                o.number.then_some(number),
+                o.byte_offset.then_some(start + lo as u64),
+                &line[lo..hi],
+            );
             occ.changed();
             let mut from = 0;
             let mut selected = false;
@@ -199,7 +209,7 @@ fn search(
                     break;
                 }
                 if hi > lo {
-                    print_line(prefix, o.number.then_some(number), &line[lo..hi])?;
+                    print(lo, hi)?;
                 }
                 from = if hi > lo { hi } else { lo + 1 };
             }
@@ -215,7 +225,7 @@ fn search(
                     return Ok(true);
                 }
                 if !o.only && !o.count {
-                    print_line(prefix, o.number.then_some(number), line)?;
+                    print(0, line.len())?;
                 }
                 if o.limit == Some(count) {
                     return Ok(true);
@@ -227,10 +237,10 @@ fn search(
     if !o.quiet {
         if let Some(want_match) = o.list_if_matched {
             if (count != 0) == want_match {
-                print_line(None, None, name)?;
+                print_line(None, None, None, name)?;
             }
         } else if o.count {
-            print_line(prefix, None, format!("{count}").as_bytes())?;
+            print_line(prefix, None, None, format!("{count}").as_bytes())?;
         }
     }
     Ok(count)
@@ -256,12 +266,16 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
         }
         match arg {
             b"--help" => {
-                write_fd(1,b"grep [-EFGacinovqlLHhrwx] [--include=GLOB] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
+                write_fd(1,b"grep [-EFGabcinovqlLHhrwx] [--include=GLOB] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
                 return Ok(0);
             }
             b"--version" => {
                 write_fd(1, b"Rustbox grep 0.1.0\n")?;
                 return Ok(0);
+            }
+            b"--byte-offset" => {
+                o.byte_offset = true;
+                continue;
             }
             b"--recursive" => {
                 recursive = true;
@@ -290,6 +304,7 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
                 }
                 b'r' => recursive = true,
                 b'a' => o.text = true,
+                b'b' => o.byte_offset = true,
                 b'i' => o.ignore_case = true,
                 b'v' => o.invert = true,
                 b'x' => o.whole = true,

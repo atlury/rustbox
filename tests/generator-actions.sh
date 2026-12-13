@@ -135,7 +135,36 @@ for b in bison "$bison"; do
     cmp expected actual
 done
 
-for directive in '%define api.pure full' '%parse-param {int x}' '%lex-param {int x}' \
+cat >pure.y <<'Y'
+%{
+#include <stdio.h>
+static int yylex(int *, int *);
+static void yyerror(int *x, const char *s) { (void)x; puts(s); }
+%}
+%define api.pure full
+%parse-param {int *x}
+%lex-param {int *x}
+%token VALUE
+%%
+s: VALUE { if ($1 == 0) YYABORT; x[1] = $1 + 3; };
+%%
+static int yylex(int *v, int *x) {
+    if (*x < 0) return 0;
+    *v = *x;
+    *x = -1;
+    return VALUE;
+}
+int main(void) {
+    int a[] = {4, 0}, b[] = {0, 0};
+    return yyparse(a) || a[1] != 7 || yyparse(b) != 1 || b[1] != 0;
+}
+Y
+for b in bison "$bison"; do
+    "$b" -p unit_ -o pure.c pure.y
+    ${CC:-cc} ${CFLAGS:--O1} pure.c -o pure
+    ./pure
+done
+for directive in '%define api.value.type {int}' '%locations %define api.pure full' \
                  '%code requires {typedef int x;}' '%code provides {int f(void);}'; do
     printf '%s\n%%%%\ns: ;\n' "$directive" >feature.y
     if "$bison" -o feature.c feature.y 2>err; then exit 1; fi

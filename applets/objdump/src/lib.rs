@@ -153,13 +153,16 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     Ok(())
 }
 
-fn relocations(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), String> {
+enum Report {
+    Relocations,
+    Sections,
+    File,
+}
+
+fn report(path: &[u8], bytes: &[u8], selected: &[&[u8]], mode: Report) -> Result<(), String> {
     use rustbox_core::symbols::{section_index, table, table_indices};
     let file = rustbox_core::read_elf(bytes)?;
     let parse = |error: elf::ParseError| error.to_string();
-    let (headers, names) = file.section_headers_with_strtab().map_err(parse)?;
-    let headers = headers.ok_or("objdump: missing sections")?;
-    let names = names.ok_or("objdump: missing section names")?;
     let word = if file.ehdr.class == elf::file::Class::ELF64 {
         8
     } else {
@@ -179,6 +182,18 @@ fn relocations(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     write_fd(1, b":     file format ")?;
     write_fd(1, format.as_bytes())?;
     write_fd(1, b"\n")?;
+    if matches!(mode, Report::File) {
+        let arch = match file.ehdr.e_machine {
+            EM_386 => "i386",
+            EM_X86_64 if word == 4 => "i386:x64-32",
+            EM_X86_64 => "i386:x86-64",
+            _ => "aarch64",
+        };
+        return write_fd(1, alloc::format!("architecture: {arch}\nstart address 0x{:0digits$x}\n", file.ehdr.e_entry).as_bytes());
+    }
+    let (headers, names) = file.section_headers_with_strtab().map_err(parse)?;
+    let headers = headers.ok_or("objdump: missing sections")?;
+    let names = names.ok_or("objdump: missing section names")?;
     for section in selected {
         if !headers.iter().any(|h| {
             names
@@ -187,6 +202,42 @@ fn relocations(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
         }) {
             return Err("objdump: requested section not found".into());
         }
+    }
+    if matches!(mode, Report::Sections) {
+        write_fd(1, b"\nSections:\nIdx Name Size VMA LMA File off Algn\n")?;
+        let mut index = 0;
+        for h in headers {
+            if matches!(h.sh_type, SHT_NULL | SHT_SYMTAB | SHT_SYMTAB_SHNDX)
+                || (h.sh_flags & u64::from(SHF_ALLOC) == 0
+                    && matches!(h.sh_type, SHT_REL | SHT_RELA | SHT_STRTAB))
+            {
+                continue;
+            }
+            let name = names.get_raw(h.sh_name as usize).map_err(parse)?;
+            if selected.is_empty() || selected.contains(&name) {
+                let align = h.sh_addralign.max(1);
+                if !align.is_power_of_two() {
+                    return Err("objdump: invalid section alignment".into());
+                }
+                let mut lma = h.sh_addr;
+                if h.sh_flags & u64::from(SHF_ALLOC) != 0 && let Some(segments) = file.segments() {
+                    for p in segments {
+                        if p.p_type == PT_LOAD && let Some(off) = h.sh_addr.checked_sub(p.p_vaddr)
+                            && off < p.p_memsz && h.sh_size <= p.p_memsz - off
+                        {
+                            lma = p.p_paddr.checked_add(off).ok_or("objdump: load address overflow")?;
+                            break;
+                        }
+                    }
+                }
+                write_fd(1, alloc::format!("{index:3} ").as_bytes())?;
+                write_fd(1, name)?;
+                write_fd(1, alloc::format!(" {:08x} {:0digits$x} {:0digits$x} {:08x} 2**{}\n",
+                    h.sh_size, h.sh_addr, lma, h.sh_offset, align.trailing_zeros()).as_bytes())?;
+            }
+            index += 1;
+        }
+        return Ok(());
     }
     let mut line = Vec::new();
     let mut field = String::new();
@@ -291,13 +342,15 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
                 concat!("Rustbox objdump ", env!("CARGO_PKG_VERSION"), "\n").as_bytes(),
             );
         }
-        [b"--help"] => return write_fd(1, b"objdump -d|-r [-j SECTION] [-M intel] [FILE...]\n"),
+        [b"--help"] => return write_fd(1, b"objdump -d|-r|-h|-f [-j SECTION] [-M intel] [FILE...]\n"),
         _ => (),
     }
     let mut inputs = Vec::new();
     let mut sections = Vec::new();
     let mut decode = false;
     let mut relocs = false;
+    let mut headers = false;
+    let mut file = false;
     let mut options = true;
     let mut args = args.iter().copied();
     while let Some(arg) = args.next() {
@@ -305,6 +358,8 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             b"--" if options => options = false,
             b"-d" | b"--disassemble" if options => decode = true,
             b"-r" | b"--reloc" if options => relocs = true,
+            b"-f" | b"--file-headers" if options => file = true,
+            b"-h" | b"--section-headers" | b"--headers" if options => headers = true,
             b"-j" | b"--section" if options => {
                 sections.push(args.next().ok_or("objdump: expected section")?)
             }
@@ -314,18 +369,18 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             _ => inputs.push(arg),
         }
     }
-    if decode == relocs {
-        return Err("usage: objdump -d|-r [-j SECTION] [FILE...]".into());
+    if decode as u8 + relocs as u8 + headers as u8 + file as u8 != 1 || (file && !sections.is_empty()) {
+        return Err("usage: objdump -d|-r|-h|-f [-j SECTION] [FILE...]".into());
     }
     if inputs.is_empty() {
         inputs.push(b"a.out");
     }
     rustbox_sys::each_elf(&inputs, |name, data| {
-        if relocs {
-            relocations(name, data, &sections)
-        } else {
-            disassemble(name, data, &sections)
+        if decode {
+            return disassemble(name, data, &sections);
         }
+        let mode = if file { Report::File } else if headers { Report::Sections } else { Report::Relocations };
+        report(name, data, &sections, mode)
     })
 }
 
@@ -360,7 +415,7 @@ mod tests {
             .unwrap();
         let header = elf.ehdr.e_shoff as usize + ordinal * usize::from(elf.ehdr.e_shentsize);
         let selected: &[&[u8]] = &[b".data"];
-        relocations(b"input.o", &bytes, selected).unwrap();
+        report(b"input.o", &bytes, selected, Report::Relocations).unwrap();
         // ELF64 sh_link, sh_entsize and the symbol-index half of Elf64_Rela.r_info.
         for (offset, value) in [
             (header + 40, 0u32),
@@ -369,7 +424,7 @@ mod tests {
         ] {
             let mut bad = bytes.clone();
             bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(relocations(b"input.o", &bad, selected).is_err());
+            assert!(report(b"input.o", &bad, selected, Report::Relocations).is_err());
         }
     }
 }
