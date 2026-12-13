@@ -33,17 +33,32 @@ theorem six (a b c d e f t : Nat) (pos : 0 < t) (sum : a+b+c+d+e+f = t) :
     omega
   exact ⟨Nat.le_of_mul_le_mul_left scaled.1 pos,Nat.le_of_mul_le_mul_left scaled.2 pos⟩
 
+-- Counters are reset to the current snapshot even when a tick regresses.
+theorem two_intervals (a b c : Nat) (ab : a ≤ b) (bc : b ≤ c) :
+    (b - a) + (c - b) = c - a := by omega
+
+theorem reset (a b c : Nat) (ab : b < a) :
+    (b - a) + (c - b) = c - b := by omega
+
 end CpuShares
 
 -- Consume complete reports from the installed commands.
 def main (paths : List String) : IO Unit := do
-  if paths.isEmpty then throw <| IO.userError "missing vmstat output"
-  for path in paths do
+  let series := paths.head? == some "--series"
+  let files := if series then paths.drop 1 else paths
+  if files.isEmpty then throw <| IO.userError "missing vmstat output"
+  for path in files do
     let lines := (← IO.FS.readFile path).trimAscii.toString.splitOn "\n"
-    let [_,_,data] := lines | throw <| IO.userError "expected one report"
-    let some fields := ((data.splitOn " ").filter (· != "")).mapM String.toNat?
-      | throw <| IO.userError "invalid counter"
-    let p := fields.drop 12
-    unless p.length == 6 && 97 ≤ p.sum && p.sum ≤ 103 && p.all (· ≤ 100) do
-      throw <| IO.userError s!"invalid CPU shares in {path}"
-    IO.println s!"{path} passed"
+    let rows ← if series then do
+        unless lines.length == 4 do throw <| IO.userError "expected four samples"
+        pure lines
+      else do
+        let [_,_,data] := lines | throw <| IO.userError "expected one report"
+        pure [data]
+    for data in rows do
+      let some fields := ((data.splitOn " ").filter (· != "")).mapM String.toNat?
+        | throw <| IO.userError "invalid counter"
+      let p := fields.drop 12
+      unless p.length == 6 && 97 ≤ p.sum && p.sum ≤ 103 && p.all (· ≤ 100) do
+        throw <| IO.userError s!"invalid CPU shares in {path}"
+    IO.println s!"{path} passed {rows.length} reports"

@@ -70,6 +70,13 @@ pub fn confine(names: &[&[u8]]) -> Result<Vec<Operand>, String> {
     confine_with_root(names, None).map(|(operands, _)| operands)
 }
 
+/// Timed reports reopen the same pinned procfs files at each sample.
+pub fn samples(names: &[&[u8]]) -> Result<Vec<Operand>, String> {
+    let inputs: Vec<_> = names.iter().map(|name| Operand(pin_input(name))).collect();
+    sandbox::for_samples(&inputs.iter().filter_map(Operand::pin).collect::<Vec<_>>())?;
+    Ok(inputs)
+}
+
 /// Scratch inodes have no directory entries and disappear on the last close.
 pub struct SortScratch([Fd; 2]);
 #[derive(Clone, Copy)]

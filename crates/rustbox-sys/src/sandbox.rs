@@ -211,6 +211,10 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
     )
 }
 
+pub(super) fn for_samples(inputs: &[&Fd]) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(inputs), &[], false,
+        Some(ExtraIo::Process(super::primitives::Access::Sleep)), false)
+}
 pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), String> {
     generator_streams(inputs, root, None)
 }

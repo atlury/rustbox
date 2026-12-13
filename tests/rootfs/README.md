@@ -150,3 +150,7 @@ A persistent ARM64 run caught interleaved serial output from the service and PID
 Run `python3 tests/rootfs/release.py "$release"` in the repository. The release directory contains the rustbox-{full,compact,rootfs,smallroot}-ARCH.tar.gz files, linux-6.12.0-ARCH.tar.gz with full.cpio.gz and compact.cpio.gz, glibc-2.39-ARCH-sysroot.tar.gz, and ARCH/{sysroot.sha256,symlinks.txt} from each installed glibc tree. The checker reads trusted local archives in memory.
 
 Each newc image must carry the corresponding staged files and links, including zpk and its protection rules. The checker compares contents, modes, ELF machine, the five matching modules and modules.dep. Linux symlinks have mode 0777 even when the Darwin staging tree records 0755. Guest-only fixtures, configuration and the probe are additional entries. The glibc checks compare all regular file bytes including hardlinked files and every symlink target. These checks complement the actual boots.
+
+### Timed procfs reports
+
+Run `python3 tests/rootfs/sampling.py "$root/usr/bin" /usr samples.trace` with procps-ng free and vmstat installed under /usr/bin. Run `lean --run proofs/CpuShares.lean --series samples.trace` on the host. The test compares free headings and blank lines, checks counts and minimum elapsed times, excludes an extra final sleep, bounds vmstat interval rates with independent kernel snapshots and checks invalid requests. It samples the same pinned files each time. Concurrent changes between file reads, hotplug and monitoring beyond the tested intervals remain unqualified.

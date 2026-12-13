@@ -63,6 +63,37 @@ fn memory(info: &str, key: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("missing {key}"))
 }
 
+fn positive(bytes: &[u8]) -> Result<u32, String> {
+    core::str::from_utf8(bytes)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "expected positive integer".into())
+}
+
+// None means keep sampling until interrupted. No final sleep for finite counts.
+fn samples(
+    names: &[&[u8]],
+    delay: (u64, u32),
+    count: Option<u64>,
+    mut report: impl FnMut(&[stream::Operand], u64) -> Result<(), String>,
+) -> Result<(), String> {
+    use rustbox_sys::primitives::{Access, Sys};
+    if count == Some(1) {
+        return report(&stream::confine(names)?, 0);
+    }
+    let sys = Sys::confine(Access::Env)?;
+    let inputs = stream::samples(names)?;
+    for i in 0..count.unwrap_or(u64::MAX) {
+        if i > 0 {
+            sys.nanosleep(delay.0, delay.1)
+                .map_err(|_| "cannot wait for sample")?;
+        }
+        report(&inputs, i)?;
+    }
+    Ok(())
+}
+
 pub fn free(args: &[&[u8]]) -> Result<(), String> {
     let p = options(
         args,
@@ -74,11 +105,13 @@ pub fn free(args: &[&[u8]]) -> Result<(), String> {
             (b'h', b"human"),
             (b't', b"total"),
             (b'w', b"wide"),
+            (b's', b"seconds"),
+            (b'c', b"count"),
         ],
         false,
-        &[],
+        b"sc",
     )?;
-    if p.info(b"free [-bkmgh] [-tw]\n")? {
+    if p.info(b"free [-bkmgh] [-tw] [-s SECONDS] [-c COUNT]\n")? {
         return Ok(());
     }
     if !p.operands.is_empty() {
@@ -89,9 +122,36 @@ pub fn free(args: &[&[u8]]) -> Result<(), String> {
     if format.next().is_some() {
         return Err("conflicting memory units".into());
     }
-    let inputs = stream::confine(&[b"/proc/meminfo"])?;
-    let info = text(inputs[0].open()?)?;
-    let get = |key| memory(&info, key);
+    let mut count = (!p.flags.contains(&b's')).then_some(1);
+    let mut delay = (1, 0);
+    for &(key, v) in &p.values {
+        if key == b'c' {
+            count = Some(u64::from(positive(v)?));
+        } else {
+            let prefixed;
+            let value = if v.starts_with(b".") {
+                prefixed = [b"0".as_slice(), v].concat();
+                &prefixed[..]
+            } else {
+                v
+            };
+            let (s, ns) = rustbox_core::tz_datetime::parse_epoch_seconds(value)
+                .filter(|&d| d > (0, 0))
+                .ok_or("invalid interval")?;
+            delay = (s as u64, ns as u32);
+        }
+    }
+    samples(&[b"/proc/meminfo"], delay, count, |inputs, i| {
+        let info = text(inputs[0].open()?)?;
+        if i > 0 {
+            write_fd(1, b"\n")?;
+        }
+        free_report(&info, unit, &p.flags)
+    })
+}
+
+fn free_report(info: &str, unit: u8, flags: &[u8]) -> Result<(), String> {
+    let get = |key| memory(info, key);
     let total = get("MemTotal:")?;
     let available = get("MemAvailable:")?;
     let free = get("MemFree:")?;
@@ -101,7 +161,7 @@ pub fn free(args: &[&[u8]]) -> Result<(), String> {
     let swapped = swap.saturating_sub(spare);
     let buffers = get("Buffers:")?;
     let cache = get("Cached:")?.saturating_add(get("SReclaimable:")?);
-    let wide = p.flags.contains(&b'w');
+    let wide = flags.contains(&b'w');
     let mut out = String::new();
     let mut mem = alloc::vec![total, used, free, get("Shmem:")?];
     if wide {
@@ -141,7 +201,7 @@ pub fn free(args: &[&[u8]]) -> Result<(), String> {
     };
     row("Mem:", &mem);
     row("Swap:", &[swap, swapped, spare]);
-    if p.flags.contains(&b't') {
+    if flags.contains(&b't') {
         row(
             "Total:",
             &[
@@ -462,16 +522,65 @@ fn counter<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
 
 pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
     use rustbox_sys::primitives::{Access, Sys};
-    let p = options(args, &[(b'f', b"forks"), (b's', b"stats")], false, b"")?;
-    if p.info(b"vmstat [-f|-s] (single report)\n")? {
+    let p = options(
+        args,
+        &[
+            (b'f', b"forks"),
+            (b's', b"stats"),
+            (b'n', b"one-header"),
+            (b'y', b"no-first"),
+        ],
+        false,
+        b"",
+    )?;
+    if p.info(b"vmstat [-f|-s] | [-n] [-y] [DELAY [COUNT]]\n")? {
         return Ok(());
     }
-    if !p.operands.is_empty() || p.flags.len() > 1 {
+    let special = p.flags.iter().any(|k| matches!(k, b'f' | b's'));
+    let skip = u64::from(p.flags.contains(&b'y'));
+    if special && (!p.operands.is_empty() || p.flags.len() != 1) {
         return Err("expected one report".into());
     }
+    let (delay, count) = match p.operands.as_slice() {
+        [] if skip == 0 => (1, Some(1)),
+        [d] => (positive(d)?, None),
+        [d, n] => (positive(d)?, Some(u64::from(positive(n)?) + skip)),
+        _ => return Err("expected delay and optional count".into()),
+    };
     let page = Sys::confine(Access::Env)?.page_size() as u128;
-    let tree = KernelTree::open(b"/proc")?;
-    let stat = tree.read("stat")?;
+    let mut previous = ([0; 10], [0; 7]);
+    samples(
+        &[
+            b"/proc/stat",
+            b"/proc/meminfo",
+            b"/proc/vmstat",
+            b"/proc/uptime",
+        ],
+        (delay.into(), 0),
+        count,
+        |inputs, i| {
+            let header =
+                i == skip || (!p.flags.contains(&b'n') && i >= skip && (i - skip) % 20 == 0);
+            vm_report(inputs, &p.flags, page, &mut previous, i >= skip, header)
+        },
+    )
+}
+
+fn delta<const N: usize>(last: &mut [u128; N], now: [u128; N]) -> [u128; N] {
+    let before = core::mem::replace(last, now);
+    core::array::from_fn(|i| now[i].saturating_sub(before[i]))
+}
+
+fn vm_report(
+    inputs: &[stream::Operand],
+    flags: &[u8],
+    page: u128,
+    previous: &mut ([u128; 10], [u128; 7]),
+    emit: bool,
+    header: bool,
+) -> Result<(), String> {
+    let read = |i: usize| text(inputs[i].open()?);
+    let stat = read(0)?;
     let val = |s: &str| {
         s.parse::<u64>()
             .map(u128::from)
@@ -484,12 +593,12 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
             .unwrap_or(""))
     };
     let forks = number("processes")?;
-    if p.flags.contains(&b'f') {
+    if flags.contains(&b'f') {
         return write_fd(1, format!("{forks:13} forks\n").as_bytes());
     }
-    let info = tree.read("meminfo")?;
+    let info = read(1)?;
     let mem = |key| memory(&info, key).map(|n| n / 1024);
-    let vm = tree.read("vmstat")?;
+    let vm = read(2)?;
     let count = |key| val(counter(&vm, key)?);
     let (total, free, buff, cache) = (
         mem("MemTotal:")?,
@@ -512,7 +621,7 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
         *n = val(ticks.next().ok_or("missing CPU time")?)?;
     }
     let mut out = String::new();
-    if p.flags.contains(&b's') {
+    if flags.contains(&b's') {
         for (n, label) in [
             (total, "total memory"),
             (total.saturating_sub(mem("MemAvailable:")?), "used memory"),
@@ -554,7 +663,7 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
             let _ = writeln!(out, "{n:13} {label}");
         }
     } else {
-        let uptime = tree.read("uptime")?;
+        let uptime = read(3)?;
         let (secs, frac) = uptime
             .split_ascii_whitespace()
             .next()
@@ -563,7 +672,16 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
         if frac.len() != 2 {
             return Err("expected centiseconds".into());
         }
-        let elapsed = (val(secs)? * 100 + val(frac)?).max(1);
+        let cpu = delta(&mut previous.0, cpu);
+        let now = val(secs)? * 100 + val(frac)?;
+        let [elapsed, si, so, pi, po, intr, ctxt] =
+            delta(&mut previous.1, [now, si, so, pi, po, intr, ctxt]);
+        if !emit {
+            return Ok(());
+        }
+        if elapsed == 0 {
+            return Err("no elapsed time".into());
+        }
         let rate = |n: u128| (100 * n + elapsed / 2) / elapsed;
         // Guest ticks are already included in the first two fields.
         let sum = cpu[..8].iter().sum::<u128>().max(1);
@@ -572,7 +690,9 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
         let gu = guest + gnice;
         let r = number("procs_running")?.saturating_sub(1);
         let b = number("procs_blocked")?;
-        out.push_str("procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n");
+        if header {
+            out.push_str("procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n");
+        }
         let _ = writeln!(
             out,
             "{r:2} {b:2} {used:6} {free:6} {buff:6} {cache:6} {:4} {:4} {:5} {:5} {:4} {:4} {:2} {:2} {:2} {:2} {:2} {:2}",
