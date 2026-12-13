@@ -6,7 +6,12 @@ bin=$(realpath "${1:?full staged usr/bin}")
 src=$(realpath "${2:?GCC 14.2.0 source}")
 out=${3:?new output directory}
 deps=$(realpath "${4:-/usr}")
-gawk=$(realpath "${5:?GNU Awk executable}")
+if [[ ${5:-} == --rustbox ]]; then
+    gawk=${verify%/*}/gcc-awk.sh
+    export RUSTBOX_GCC_BIN=$bin
+else
+    gawk=$(realpath "${5:?GNU Awk executable or --rustbox}")
+fi
 test -x "$gawk"
 machine=$(gcc -dumpmachine)
 for tool in awk sed grep ar ranlib nm objdump readelf; do test -x "$bin/$tool"; done
@@ -37,4 +42,12 @@ cd obj
 make -j"${JOBS:-3}" all-gcc all-target-libgcc >../build.log 2>&1 || {
     /usr/bin/tail -30 ../build.log >&2; exit 1;
 }
+if [[ ${5:-} == --rustbox ]]; then
+    test -s gcc/Make-hooks && test -s gcc/option-includes.mk || exit 1
+    cat gcc/Make-hooks gcc/option-includes.mk | sort -u >../insertions
+    sort -u gcc/Makefile >../expanded
+    comm -23 ../insertions ../expanded >../omitted
+    if test -s ../omitted; then head ../omitted; exit 1; fi
+    if grep -E '^(g?awk|rustbox-awk):|command not found' ../build.log;then exit 1;fi
+fi
 bash "$verify" ..

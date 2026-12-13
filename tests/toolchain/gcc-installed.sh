@@ -6,6 +6,7 @@ work=$(realpath "${2:?completed GCC build}")
 dest=$(realpath -m "${3:?new install root}")
 mkdir "$dest"
 cd "$work"
+export RUSTBOX_GCC_BIN=$bin
 export TMPDIR="$work/tmp" PATH="$work/bootstrap:$bin" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
 unset MAKEFLAGS MFLAGS
 target=$(obj/gcc/xgcc -B"$work/obj/gcc/" -dumpmachine)

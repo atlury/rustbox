@@ -89,15 +89,15 @@ cmp history/files history.trace
 
 ## GCC 14.2.0 and binutils with the resulting C compiler
 
-Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools, GNU Awk 5.3.0, and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.
+Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.
 
 ```sh
-JOBS=8 bash tests/toolchain/gcc.sh "$stage/usr/bin" "$source/gcc-14.2.0" "$work/compiler" "$prefix" "$gawk"
+JOBS=8 bash tests/toolchain/gcc.sh "$stage/usr/bin" "$source/gcc-14.2.0" "$work/compiler" "$prefix" --rustbox
 JOBS=8 bash tests/toolchain/gcc-installed.sh "$stage/usr/bin" "$work/compiler" "$work/staged"
 JOBS=8 bash tests/toolchain/binutils.sh "$stage/usr/bin" "$source/binutils-2.42" "$work/tools" "$work/compiler"
 ```
 
-The first driver builds all-gcc and all-target-libgcc for C only, without the three-stage bootstrap, LTO, multilib or translations. It uses a restricted PATH with explicit Bash, Make, gcc, cc, g++, as, ld and GNU Awk. The compiler and configure scripts retain access to distribution paths, headers and libraries. Configure probes for ar plugin support and some objdump modes still fail. The build uses ordinary objects. Full isolation, upstream testsuites, other languages and complete self-hosting remain open.
+The first driver builds all-gcc and all-target-libgcc for C only, without the three-stage bootstrap, LTO, multilib or translations. It uses a restricted PATH with explicit Bash, Make, gcc, cc, g++, as and ld. Both awk and gawk invoke the staged Rustbox Awk via [a wrapper](gcc-awk.sh). For a reference run replace `--rustbox` with an absolute path to GNU Awk 5.3.0. The compiler and configure scripts retain access to distribution paths, headers and libraries. Configure probes for ar plugin support and some objdump modes still fail. The build uses ordinary objects. Full isolation, upstream testsuites, other languages and complete self-hosting remain open.
 
 [The product check](gcc-products.sh) gets the target triple from the newly built driver, validates the generated language hooks and checks which libgcc.a the new driver selects. It links a C program using static libgcc and checks its linker map for archive member use. The program exercises 128-bit division and prints the compiler version. To repeat the checks on an existing tree use `bash tests/toolchain/gcc-products.sh "$work/compiler"` with the same staged tools on PATH. The binutils driver accepts the GCC work directory as its fourth argument. It verifies that gcc selects cc1 there, then runs the ordinary binutils product checks. Host g++ remains available.
 
@@ -105,13 +105,13 @@ The [installation check](gcc-installed.sh) stages install-gcc and install-target
 
 The x86_64 Ubuntu run used a GCC 13 bootstrap compiler. The initial product check looked under the bootstrap target triple. The new compiler reported x86_64-pc-linux-gnu instead. The corrected product check ran separately on the completed build, then the installation check passed with a fresh DESTDIR. A fresh binutils build selected the new cc1 from the GCC build directory. All eight tool version checks, the native assembly, archive, link and symbol probes, and the 16-byte symbol-offset check passed. The Ubuntu build supplied CPPFLAGS and LDFLAGS. The driver also sets CPATH and LIBRARY_PATH for the separate dependency prefix used on ARM64.
 
-A Rustbox-only Awk attempt produced an incomplete gcc/Makefile. GCC's generated config.status uses getline to read Make-hooks via a computed pathname. The current confined Awk requires an explicit build root for that read. Other probes use system() and regex features beyond the current Awk profile. An experiment reading Make-hooks with `awk --build-root .` succeeded, but does not qualify the whole build.
+An earlier attempt produced an incomplete gcc/Makefile. GCC's generated config.status uses getline for two computed paths. The wrapper declares only Make-hooks and option-includes.mk when both exist. The driver requires both files to be nonempty, checks every distinct line in the generated Makefile and rejects Awk errors and missing commands in the build log. The ARM64 guest passed the full sequence with this wrapper. A successful Make exit alone does not establish these properties.
 
 ### Disposable ARM64 run
 
 The ARM64 run used Linux 6.12.0, the in-tree rust-init, Debian 13 bootstrap tools, eight vCPUs, 12 GiB RAM and a memory-backed root. It reached the compiler, installation and binutils success markers and powered down. The source tarballs were checked against the GNU project release SHA-512 files. The GCC 14.2.0 tar.xz digest begins with `932bdef0cda94bac` and the binutils 2.42 tar.xz digest begins with `155f3ba14cd22010`.
 
-To reproduce in an isolated build guest, place the full installation under /full/aarch64, a Debian arm64 build environment under /usr with /bin and /lib links, GNU Awk at /gawk-5.3.0/gawk and the development packages under /deps/usr. Include gcc.sh, gcc-products.sh, gcc-installed.sh and binutils.sh from this directory under /tests/toolchain, [the service](guest/build.sh) at /build.sh, [the configuration](guest/init.toml) at /etc/init.toml and both release tarballs at /. Preserve executable bits. Package that directory as a Linux initramfs. The service is exclusively for an expendable VM and requests poweroff after the build. Keep the bootstrap environment and test configuration out of distributed Rustbox rootfs archives.
+To reproduce in an isolated build guest, place the full installation under /full/aarch64, a Debian arm64 build environment under /usr with /bin and /lib links, the staged rustbox-fs as /usr/bin/umount and the development packages under /deps/usr. Include gcc.sh, gcc-awk.sh, gcc-products.sh, gcc-installed.sh and binutils.sh from this directory under /tests/toolchain, [the service](guest/build.sh) at /build.sh, [the configuration](guest/init.toml) at /etc/init.toml and both release tarballs at /. Preserve executable bits. Package that directory as a Linux initramfs. The service is exclusively for an expendable VM and requests poweroff after the build. Keep the bootstrap environment and test configuration out of distributed Rustbox rootfs archives.
 
 ```sh
 qemu-system-aarch64 -machine virt -accel hvf -cpu host -smp 8 -m 12288 \
@@ -120,6 +120,8 @@ qemu-system-aarch64 -machine virt -accel hvf -cpu host -smp 8 -m 12288 \
   -append 'console=ttyAMA0 rdinit=/full/aarch64/usr/bin/rust-init lsm=landlock panic=1' \
   </dev/null >"$log" 2>&1
 grep -F GCC_GUEST_PASS "$log"
+grep -F GCC_INSTALL_PASS "$log"
+grep -F 'Unmount helper completed' "$log"
 grep -F BINUTILS_GUEST_PASS "$log"
 grep -F 'reboot: Power down' "$log"
 ```
