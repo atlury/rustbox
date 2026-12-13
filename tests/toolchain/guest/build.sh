@@ -23,6 +23,8 @@ else
  echo GCC_GUEST_FAIL
  exit 1
 fi
+JOBS=8 bash -x /tests/toolchain/gcc-installed.sh /full/aarch64/usr/bin gcc1 gcc-install
+echo GCC_INSTALL_PASS
 tar xf /binutils-2.42.tar.xz
 JOBS=8 bash /tests/toolchain/binutils.sh /full/aarch64/usr/bin binutils-2.42 bin1 gcc1
 echo BINUTILS_GUEST_PASS
