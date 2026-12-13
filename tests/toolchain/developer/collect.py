@@ -76,6 +76,38 @@ def sysroot(arch, log, data, output, release, interpreter):
     print(arch, len(sums), "guest file hashes and", len(links), "link targets matched")
 
 
+def compiler(arch, machine, log, data, output, name):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
+    from release import members
+    target = {"aarch64": "aarch64-unknown-linux-gnu", "x86_64": "x86_64-pc-linux-gnu"}[arch]
+    for line in ("PTHREAD_INIT_PASS", "GCC_SEED_PASS", "GCC_BUILD", "GCC_INSTALL", "GCC_CXX_PASS",
+                 "gcc-14.2.0.tar.xz: OK", "gmp-6.3.0.tar.xz: OK", "mpfr-4.1.0.tar.bz2: OK",
+                 "mpc-1.2.1.tar.gz: OK", f"installed compiler and runtime passed for {target}"):
+        assert log.splitlines().count(line) == 1, line
+    files = members(fileobj=io.BytesIO(data))
+    sums = []
+    for path, (mode, content) in sorted(files.items()):
+        assert path.startswith("usr/local/") and ".." not in Path(path).parts, path
+        if stat.S_ISLNK(mode):
+            dest = content.decode()
+            assert "/" not in dest and str(Path(path).with_name(dest)) in files, path
+            continue
+        if content.startswith(b"\x7fELF"):
+            assert content[:6] == b"\x7fELF\x02\x01" and int.from_bytes(content[18:20], "little") == machine
+        sums.append(f"{hashlib.sha256(content).hexdigest()}  {path}")
+    assert sums == sorted(re.findall(r"^[0-9a-f]{64}  usr/local/.+$", log, re.M), key=lambda x: x[66:])
+    for path in ("bin/gcc", "bin/g++", *(f"libexec/gcc/{target}/14.2.0/{cc}" for cc in ("cc1", "cc1plus"))):
+        mode, content = files["usr/local/" + path]
+        assert mode & 0o111 and content.startswith(b"\x7fELF")
+    for path in ("lib64/libstdc++.a", "lib64/libstdc++.so.6", "include/c++/14.2.0/vector",
+                 f"lib/gcc/{target}/14.2.0/libgcc.a"):
+        assert files["usr/local/" + path][1], path
+    output.mkdir()
+    (output / name).write_bytes(data)
+    (output / "gcc.sha256").write_text("\n".join(sums) + "\n")
+    print(arch, len(sums), "compiler hashes matched,", len(files) - len(sums), "links")
+
+
 def products(arch, run, output, *, from_archive=False, extended=False, glibc=None):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
@@ -88,7 +120,8 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
     tools = not from_archive and "BINUTILS_BUILD" in log
     python = not from_archive and "PYTHON_BUILD" in log
     assert bool(glibc) == ("GLIBC_BUILD" in log)
-    assert sum((kernel, tools, python, bool(glibc))) <= 1
+    gcc = not from_archive and "GCC_BUILD" in log.splitlines()
+    assert sum((kernel, tools, python, gcc, bool(glibc))) <= 1
     assert kernel or not extended
     if kernel:
         if arch == "x86_64" and not from_archive:
@@ -110,6 +143,8 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
         indexes = ("alias", "builtin", "builtin.modinfo", "dep", "order", "softdep", "symbols")
         names = {"kernel", "config"} | {f"{base}/kernel/{m}.ko" for m in modules}
         names.update(f"{base}/modules.{index}" for index in indexes)
+    elif gcc:
+        device, length, name = "gcc", 256, "gcc-out.tar.gz"
     elif glibc:
         device, length, name = "glibc", 64, "glibc-out.tar.gz"
     elif python:
@@ -138,6 +173,8 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
         assert len(disk) == length << 20 and not any(disk[int(size):])
         data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
+    if gcc:
+        return compiler(arch, machine, log, data, output, name)
     if glibc:
         return sysroot(arch, log, data, output, *glibc)
     files = {}

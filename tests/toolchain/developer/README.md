@@ -116,3 +116,25 @@ grep OBJTOOL_LIBELF_PASS "$work/probe-elf/serial.log"
 The guest links with -lelf without environment overrides and reads a fresh x86_64 object. This covers libelf consumption independently from the kernel build. The kernel build in the container uses the explicit private prefix.
 
 For either workload copy serial.log and its math.tar.gz or kernel-out.tar.gz to a fresh output directory on the host. Run `python3 -B tests/toolchain/developer/collect.py x86_64 "$run" "$products" --archive`. The archive path checks length, digest, member list and ELF machine type. It does not check guest startup, poweroff or a result disk. The normal collector still requires those checks.
+
+## Build GCC with a temporary C++ seed
+
+The C-only stage lacks the C++ compiler needed to build GCC itself. This test adds a Debian GCC 14 C++ driver, frontend, static C++ library and headers to the disposable guest. The ARM64 run used the guest-built glibc and eight binutils replacements described above. The guest needs 16 GiB RAM and a fresh 256 MiB result disk. Set deb to the root of a matching Debian toolchain and cxx to a fresh seed directory.
+
+```sh
+triple=$arch-linux-gnu
+mkdir "$cxx"
+cp "$deb/usr/bin/$triple-g++-14" "$cxx/driver"
+cp "$deb/usr/libexec/gcc/$triple/14/cc1plus" "$cxx/"
+cp "$deb/usr/lib/gcc/$triple/14/libstdc++.a" "$cxx/"
+cp -R "$deb/usr/include/c++/14" "$cxx/headers"
+cp -R "$deb/usr/include/$triple/c++/14" "$cxx/target"
+for lib in libisl.so.23 libz.so.1 libzstd.so.1; do
+    cp -L "$deb/usr/lib/$triple/$lib" "$cxx/"
+done
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/rebuilt-tools" "$work/gcc" \
+    "$sources/gcc-14.2.0.tar.xz" "$sources" "$cxx"
+python3 -B "$t/developer/collect.py" "$arch" "$work/gcc" "$work/compiler"
+```
+
+The [guest](gcc-build.sh) checks the four source digests, generates gmp.h for the native ABI and uses the source headers for MPFR and MPC. It matches the C compiler's non-PIE default when using the Debian seed. The normal GCC driver runs with WITH_CXX=1 and bootstrap disabled. Installed C and C++ probes check compiler paths, the libgcc archive and the loaded libstdc++ path. The C++ program sorts in a thread and throws and catches a value. Only installed usr/local files go to gcc-out.tar.gz. The collector checks the disk and archive hashes, individual digests, link destinations and ELF architecture. This is a single build with an external seed. Rebuilding GCC from that result in a fresh guest remains a separate qualification.

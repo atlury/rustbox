@@ -40,12 +40,19 @@ if [[ ${5:-} == --rustbox ]]; then
     sed '/sort(record,numrec)/d; s/print record\[i\]/print record[i] | "sort"/' "$gather" >"$RUSTBOX_GATHER"
 fi
 cd obj
-/bin/bash "$src/configure" --disable-bootstrap --enable-languages=c --disable-multilib \
+languages=(--enable-languages=c --disable-libstdcxx)
+targets=(all-gcc all-target-libgcc)
+if [[ ${WITH_CXX:-0} == 1 ]]; then
+    languages=(--enable-languages=c,c++ --disable-libstdcxx-pch)
+    targets+=(all-target-libstdc++-v3)
+fi
+/bin/bash "$src/configure" --disable-bootstrap "${languages[@]}" --disable-multilib \
     --disable-nls --disable-werror --enable-checking=release --without-isl --disable-lto \
     --disable-libsanitizer --disable-libquadmath --disable-libgomp --disable-libssp \
-    --disable-libatomic --disable-libitm --disable-libstdcxx --without-zstd \
+    --disable-libatomic --disable-libitm --without-zstd \
     >../configure.log 2>&1 || { /usr/bin/tail -30 ../configure.log >&2; exit 1; }
-make -j"${JOBS:-3}" all-gcc all-target-libgcc >../build.log 2>&1 || {
+make -j"${JOBS:-3}" "${targets[@]}" >../build.log 2>&1 || {
+    grep -Ei 'error:|Error [1-9]|not found|Linux errno|unsupported option' ../build.log | tail -12 >&2 || :
     /usr/bin/tail -30 ../build.log >&2; exit 1;
 }
 if [[ ${5:-} == --rustbox ]]; then

@@ -47,6 +47,15 @@ elif [[ -n ${5:-} && ${5##*/} == binutils-2.42.tar.xz ]]; then
     ram=6144
     timeout=360m
     cp "$dir/../binutils.sh" "$dir/../binutils-installed.sh" "$dir/binutils-build.sh" "$5" "$root/work/"
+elif [[ -n ${5:-} && ${5##*/} == gcc-14.2.0.tar.xz ]]; then
+    product=gcc
+    size=256
+    ram=16384
+    timeout=1440m
+    cp "$dir"/../gcc{,-awk,-installed,-products}.sh "$dir/gcc-build.sh" "$5" "$root/work/"
+    cp "${6:?math sources}"/{gmp-6.3.0.tar.xz,mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz} "$root/work/"
+    mkdir -p "$root/opt"
+    cp -R "${7:?C++ seed}" "$root/opt/cxx"
 elif [[ -n ${5:-} && ${5##*/} == Python-3.14.7.tgz ]]; then
     product=python
     size=64

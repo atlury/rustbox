@@ -104,3 +104,4 @@ if [[ -f kernel.sh ]]; then bash kernel.sh; fi
 if [[ -f binutils-build.sh ]]; then bash binutils-build.sh; fi
 if [[ -f python-build.sh ]]; then bash python-build.sh; fi
 if [[ -f glibc-build.sh ]]; then bash glibc-build.sh; fi
+if [[ -f gcc-build.sh ]]; then bash gcc-build.sh; fi

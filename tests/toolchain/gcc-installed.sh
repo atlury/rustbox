@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install only the C compiler and libgcc into a new, private staging directory.
+# Stage GCC and libgcc, optionally including the C++ frontend and runtime.
 set -euo pipefail
 bin=$(realpath "${1:?staged Rustbox usr/bin}")
 work=$(realpath "${2:?completed GCC build}")
@@ -15,7 +15,12 @@ target=$(obj/gcc/xgcc -B"$work/obj/gcc/" -dumpmachine)
 src=$(sed -n 's/^srcdir = //p' obj/gcc/Makefile)
 mkdir -p obj/gcc/doc
 cp "$src/doc/gcc.1" obj/gcc/doc/gcc.1
-make -C obj -j"${JOBS:-3}" DESTDIR="$dest" install-gcc install-target-libgcc >install.log 2>&1 || {
+targets=(install-gcc install-target-libgcc)
+if [[ ${WITH_CXX:-0} == 1 ]]; then
+    cp "$src/doc/g++.1" obj/gcc/doc/g++.1
+    targets+=(install-target-libstdc++-v3)
+fi
+make -C obj -j"${JOBS:-3}" DESTDIR="$dest" "${targets[@]}" >install.log 2>&1 || {
     /usr/bin/tail -25 install.log >&2; exit 1;
 }
 prefix=$dest/usr/local
