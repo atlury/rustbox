@@ -58,8 +58,14 @@ elif [[ -n ${5:-} && ${5##*/} == gcc-14.2.0.tar.xz ]]; then
     cp "$dir"/../gcc{,-awk,-installed,-products}.sh "$dir/gcc-build.sh" "$5" "$root/work/"
     cp "${6:?math sources}"/{gmp-6.3.0.tar.xz,mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz} "$root/work/"
     if [[ -f $root/work/gcc.sha256 ]]; then
-        [[ $# == 6 ]] || { echo "native GCC rebuild takes no C++ seed" >&2; exit 2; }
+        if [[ $# == 7 && $7 == --bootstrap ]]; then
+            : >"$root/work/bootstrap.request"
+        elif [[ $# != 6 ]]; then
+            echo "native GCC rebuild takes no C++ seed" >&2
+            exit 2
+        fi
     else
+        [[ $# == 7 && $7 != --bootstrap ]] || { echo "GCC requires an initial C++ seed" >&2; exit 2; }
         mkdir -p "$root/opt"
         cp -R "${7:?C++ seed}" "$root/opt/cxx"
         cp "$dir/probe.cc" "$root/work/"

@@ -76,11 +76,21 @@ def sysroot(arch, log, data, output, release, interpreter):
     print(arch, len(sums), "guest file hashes and", len(links), "link targets matched")
 
 
-def compiler(arch, machine, log, data, output, name, previous):
+def compiler(arch, machine, log, data, output, name, previous, bootstrap):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
     from release import members
     target = {"aarch64": "aarch64-unknown-linux-gnu", "x86_64": "x86_64-pc-linux-gnu"}[arch]
     lines = log.splitlines()
+    marks = [line for line in lines if line.startswith("GCC_BOOTSTRAP_")]
+    if bootstrap:
+        assert previous and len(marks) == 2 and marks[0] == "GCC_BOOTSTRAP_REQUEST"
+        assert lines.count("Comparing stages 2 and 3") == lines.count("Comparison successful.") == 1
+        count, = re.findall(r"^GCC_BOOTSTRAP_PASS +([0-9]+)$", marks[1])
+        count = int(count)
+        assert count >= 500
+        print(arch, count, "matching stage 2 and 3 compiler objects")
+    else:
+        assert not marks
     if previous:
         manifest = (previous / "gcc.sha256").read_bytes()
         digest = hashlib.sha256(manifest).hexdigest()
@@ -130,7 +140,7 @@ def compiler(arch, machine, log, data, output, name, previous):
     print(arch, len(sums), "compiler hashes matched,", len(files) - len(sums), "links")
 
 
-def products(arch, run, output, *, from_archive=False, extended=False, glibc=None, previous=None):
+def products(arch, run, output, *, from_archive=False, extended=False, glibc=None, previous=None, bootstrap=False):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
     if from_archive:
@@ -197,7 +207,7 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
         data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
     if gcc:
-        return compiler(arch, machine, log, data, output, name, previous)
+        return compiler(arch, machine, log, data, output, name, previous, bootstrap)
     if glibc:
         return sysroot(arch, log, data, output, *glibc)
     files = {}
@@ -246,8 +256,8 @@ if __name__ == "__main__":
         sys.exit("enable Python assertions")
     arch, run, output, *args = sys.argv[1:]
     assert (args in ([], ["--archive"], ["--extended"]) or (len(args) == 3 and args[0] == "--glibc")
-            or (len(args) == 2 and args[0] == "--gcc"))
+            or (len(args) == 2 and args[0] in ("--gcc", "--bootstrap")))
     products(arch, Path(run), Path(output), from_archive="--archive" in args,
              extended="--extended" in args,
              glibc=list(map(Path, args[1:])) if "--glibc" in args else None,
-             previous=Path(args[1]) if "--gcc" in args else None)
+             previous=Path(args[1]) if len(args) == 2 else None, bootstrap="--bootstrap" in args)

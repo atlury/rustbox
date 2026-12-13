@@ -14,6 +14,10 @@ SUMS
 if [[ -f gcc.sha256 ]]; then
     test ! -e /opt/cxx
     echo GCC_NATIVE_BUILD
+    if [[ -f bootstrap.request ]]; then
+        export GCC_BOOTSTRAP=1
+        echo GCC_BOOTSTRAP_REQUEST
+    fi
 else
     test ! -e /usr/bin/g++
     cat >/usr/bin/g++ <<'SEED'

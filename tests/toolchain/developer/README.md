@@ -160,3 +160,15 @@ grep GCC_REPLAY_PASS "$work/replay2/serial.log"
 ```
 
 The guest verifies each installed compiler file, runs the [C++ test](probe.cc) and checks the loaded runtime before building. It rejects a leftover /opt/cxx. The collector ties the run to the input manifest, checks the entire output against the guest hashes and compares both installations for paths, modes and links. It reports how many regular files stayed byte-identical. A successful rebuild alone does not establish reproducible binaries or a three-stage GCC bootstrap.
+
+## Three-stage bootstrap
+
+To exercise the upstream GCC bootstrap, supply the same native stage and add the bootstrap argument. The stage already includes a complete C++ compiler.
+
+```sh
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/native" "$work/three" \
+    "$sources/gcc-14.2.0.tar.xz" "$sources" --bootstrap
+python3 -B "$t/developer/collect.py" "$arch" "$work/three" "$work/bootstrapped" --bootstrap "$work/compiler"
+```
+
+This calls make bootstrap with size optimization and no debug information for the later stages and target libraries. It disables GCC's default bootstrap-debug configuration. The driver requires GCC's successful stage comparison and checks the names and SHA-256 digests of at least 500 compiler objects per stage, excluding generated cc*-checksum.o files. The collector requires these results alongside the normal install and runtime checks. This profile still uses the limited C and C++ configuration from [gcc.sh](../gcc.sh).

@@ -42,11 +42,18 @@ fi
 cd obj
 languages=(--enable-languages=c --disable-libstdcxx)
 targets=(all-gcc all-target-libgcc)
+bootstrap=(--disable-bootstrap)
 if [[ ${WITH_CXX:-0} == 1 ]]; then
     languages=(--enable-languages=c,c++ --disable-libstdcxx-pch)
     targets+=(all-target-libstdc++-v3)
 fi
-/bin/bash "$src/configure" --disable-bootstrap "${languages[@]}" --disable-multilib \
+if [[ ${GCC_BOOTSTRAP:-0} == 1 ]]; then
+    [[ ${WITH_CXX:-0} == 1 ]]
+    bootstrap=(--enable-bootstrap --without-build-config)
+    flags='-Os -g0 -pipe'
+    targets=(bootstrap "BOOT_CFLAGS=$flags" "CFLAGS_FOR_TARGET=$flags" "CXXFLAGS_FOR_TARGET=$flags")
+fi
+/bin/bash "$src/configure" "${bootstrap[@]}" "${languages[@]}" --disable-multilib \
     --disable-nls --disable-werror --enable-checking=release --without-isl --disable-lto \
     --disable-libsanitizer --disable-libquadmath --disable-libgomp --disable-libssp \
     --disable-libatomic --disable-libitm --without-zstd \
@@ -55,6 +62,24 @@ make -j"${JOBS:-3}" "${targets[@]}" >../build.log 2>&1 || {
     grep -Ei 'error:|Error [1-9]|not found|Linux errno|unsupported option' ../build.log | tail -12 >&2 || :
     /usr/bin/tail -30 ../build.log >&2; exit 1;
 }
+if [[ ${GCC_BOOTSTRAP:-0} == 1 ]]; then
+    [[ $(<stage_current) == stage3 && $(<stage_last) == stage3 && $(<stage_final) == stage3 ]]
+    test -f compare
+    grep -Fx 'Comparing stages 2 and 3' ../build.log
+    grep -Fx 'Comparison successful.' ../build.log
+    # Upstream skips missing pairs. Compare the compiler object sets as well.
+    for tree in prev-gcc gcc; do
+        (cd "$tree" && find . -type f -name '*.o' ! -name 'cc*-checksum.o' -print0 |
+            xargs -0 sha256sum | sort) >"../$tree.objects"
+    done
+    cmp ../prev-gcc.objects ../gcc.objects || {
+        comm -3 ../prev-gcc.objects ../gcc.objects | head -20
+        exit 1
+    }
+    count=$(wc -l <../gcc.objects)
+    ((count >= 500))
+    echo "GCC_BOOTSTRAP_PASS $count"
+fi
 if [[ ${5:-} == --rustbox ]]; then
     test -s gcc/Make-hooks && test -s gcc/option-includes.mk || exit 1
     cat gcc/Make-hooks gcc/option-includes.mk | sort -u >../insertions
