@@ -86,7 +86,7 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
         }
     }
     if Path::new("/expect-zpk").exists() {
-        zpk::exercise()?;
+        zpk::exercise(0)?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS 1.0 2.0 removed")?;
     }
     if Path::new("/expect-mounts").exists() {
@@ -139,6 +139,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.is_empty() && cfg!(target_os = "linux") {
         let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+        if Path::new("/persistent-test").is_file() {
+            let cmdline=fs::read_to_string("/proc/cmdline")?;
+            let stage=cmdline.split_ascii_whitespace().find_map(|s|s.strip_prefix("rustbox.stage=")).unwrap_or("").parse::<u8>()?;
+            assert!((1..=4).contains(&stage));
+            assert_eq!(fs::read_link("/proc/1/exe")?,fs::canonicalize("/sbin/init")?);
+            assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
+            let result=std::panic::catch_unwind(||zpk::exercise(stage));
+            match result {
+                Ok(Ok(()))=>writeln!(console,"RUSTBOX_PERSIST_PASS {stage}")?,
+                err=>writeln!(console,"{FAIL} stage {stage} {err:?}")?,
+            }
+            Command::new("/usr/bin/rust-init").arg("poweroff").status()?;
+            return Ok(())
+        }
         let result = std::panic::catch_unwind(probe);
         match result {
             Ok(Ok(detail)) => writeln!(console, "{PASS} {detail}")?,

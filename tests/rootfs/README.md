@@ -67,3 +67,16 @@ Use `RUSTBOX_TEST_SWAP=1` on the host boot driver in a separate run from the rea
 ## Loop-backed filesystem
 
 Set `RUSTBOX_TEST_VOLUME=1` for both image.sh and the host boot command. Build the fixture with e2fsprogs or supply a compressed blank 16 MiB ext4 filesystem named loop.ext4.gz in the parent of the new image directory. The guest kernel needs loop, ext4 and discard support. The test attaches only the copy carried inside its own initramfs. It exercises freeze and thaw on that mount, checks trim and read-only behavior, then reuses the same loop number for a 1 MiB mapping at offset 4 KiB. Require RUSTBOX_VOLUME_PASS and the boot marker. The read-only virtio test can run alongside it.
+
+## Persistent root and package state
+
+On Linux with e2fsprogs, build a fresh test disk from the staged root, static guest probe and local package fixtures. Boot a separate copy with QEMU. The host driver uses TCG and the guest kernel must include virtio block, devtmpfs and ext4.
+
+```sh
+tests/rootfs/persistent.sh "$work/root" "$work/probe" "$work/packages" "$work/ext"
+python3 tests/rootfs/reboot.py "$arch" "$kernel" "$work/ext/root.ext4" "$work/boots"
+e2fsck -fn "$work/boots/guest.raw"
+dumpe2fs -h "$work/boots/guest.raw" | grep 'Filesystem state'
+```
+
+The first boot installs 1.0 under /zpk-probe. The second checks the payload and database owner before upgrading to 2.0. The third checks both again before removing the package. The fourth checks absence of the file and package record. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and unsigned test fixtures. Never use it as a production root.

@@ -1,0 +1,31 @@
+"""Boot a copy of the synthetic ext4 test root four times, with no initrd."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+arch, kernel, source, work=sys.argv[1:]
+machine,cpu,console,device={
+    'aarch64': ('virt','cortex-a72','ttyAMA0','virtio-blk-device'),
+    'x86_64': ('q35','max','ttyS0','virtio-blk-pci'),
+}[arch]
+work=Path(work)
+work.mkdir()
+image=work/'guest.raw'
+assert Path(source).is_file() and Path(source).stat().st_size==64<<20
+shutil.copyfile(source,image)
+for stage in range(1,5):
+    serial=work/f'stage{stage}.log'
+    cmd=[f'qemu-system-{arch}','-machine',machine,'-cpu',cpu,'-accel','tcg',
+         '-m','768','-nic','none','-display','none','-monitor','none',
+         '-serial','stdio','-no-reboot','-kernel',kernel,
+         '-drive','if=none,id=root,format=raw,file='+str(image).replace(',',',,'),
+         '-device',device+',drive=root,serial=RBPERSIST',
+         '-append',f'console={console} root=/dev/vda rootwait rw init=/sbin/init lsm=landlock panic=1 rustbox.stage={stage}']
+    with serial.open('wb') as out:
+        subprocess.run(cmd,check=True,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,timeout=90)
+    log=serial.read_text(errors='replace')
+    assert f'RUSTBOX_PERSIST_PASS {stage}' in log and 'RUSTBOX_BOOT_FAIL' not in log,serial
+    assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
+    assert 'reboot: Power down' in log,serial
+    print(arch,stage,'passed and powered off',flush=True)

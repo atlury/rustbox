@@ -64,6 +64,8 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 Supply `ZPK_BIN` to `make install` to stage a separately built zpk-rs at `/usr/bin/zpk`. The [guest test](tests/rootfs/README.md) booted Linux 6.12 on both architectures, verified PID 1, exercised a kernel module and installed, upgraded, queried and removed a local text package. It used a temporary database with scripts and networking disabled. The optional provider adds 3,110,248 bytes on ARM64 and 3,896,888 on x86_64. It uses std and its own locked dependencies, including C libraries. The base Rustbox footprint excludes it. A persistent root and signed repository lifecycle remain open.
 
+[Persistent ext4 qualification](tests/rootfs/README.md#persistent-root-and-package-state) passed four successive cold boots of each full and compact root on ARM64 and x86_64. Linux mounted the virtio disk directly and launched the in-tree /sbin/init. A dedicated test service installed an unsigned local package under /zpk-probe, verified and upgraded it after shutdown, verified and deleted it on a third boot, then confirmed absence after another shutdown. Each stage remounted the root read-only and powered off. Offline e2fsck found all four images clean. These are synthetic service images. Signed repositories, hooks, interrupted transactions, persistent user configuration and an interactive shell remain separate work.
+
 ### Storage and boot
 
 The filesystem executable shares the mountinfo reader with `df` and the fstab parser with PID 1. Both Linux 6.12 guests mounted a tmpfs from fstab, skipped a noauto entry, checked effective flags, remounted via `mount -a` after unmount, and bound a directory on the same device. [Read-only checks](tests/rootfs/mounts.py) passed 31 util-linux comparisons, a live tmpfs listing and five simulated fstab cases on each target. [Lean](proofs/MountOptions.lean) checked 3,375 ordered flag triples per target. These checks cover the option model and the tested observations. General implementation refinement remains open.
@@ -212,7 +214,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 ### Remaining milestones
 
 1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
-2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
+2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 
 ### Core build, filesystem and text primitives
