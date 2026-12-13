@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+mbrman = { path = "../../engines/mbrman", default-features = false }
 rustbox-init-core = { path = "../../engines/init" }
 elf = { path = "../../engines/elf", default-features = false }
 elf-core = { package = "rustbox-core", path = "../../crates/rustbox-core" }

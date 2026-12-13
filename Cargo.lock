@@ -81,6 +81,10 @@ name = "lilytub-lalr"
 version = "0.1.17"
 
 [[package]]
+name = "mbrman"
+version = "0.7.0"
+
+[[package]]
 name = "md5"
 version = "0.8.1"
 
@@ -278,6 +282,7 @@ dependencies = [
  "base32",
  "crc",
  "elf",
+ "mbrman",
  "md5",
  "rustbox-core",
  "rustbox-init-core",

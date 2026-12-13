@@ -22,7 +22,7 @@ install:
 	@set -e; for cmd in ar nm size ranlib readelf strip objcopy strings; do ln -sf rustbox-elf "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in mount umount findmnt mountpoint ginstall shred du df dircolors sync mknod mkfifo link unlink pwd pathchk truncate ls dir vdir cp mv ln install rm touch chmod chown chgrp getfacl setfacl chacl getfattr setfattr attr mkdir rmdir mktemp basename dirname readlink realpath stat; do ln -sf rustbox-fs "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in pr ptx csplit shuf factor fmt tac nl numfmt split expand unexpand fold seq tee dd echo printf yes cat head tail wc tsort paste cut comm uniq sort tr join od; do ln -sf rustbox-text "$(BINDIR)/$$cmd"; done
-	@set -e; for cmd in which flock ldd getopt find xargs locate updatedb file blkid stty who pinky timeout uptime chroot hostid logname users hostname nice nohup kill tty arch groups whoami printenv env date id uname nproc sleep expr test '[' true false; do ln -sf rustbox-env "$(BINDIR)/$$cmd"; done
+	@set -e; for cmd in which flock ldd getopt find xargs locate updatedb file blkid fdisk sfdisk stty who pinky timeout uptime chroot hostid logname users hostname nice nohup kill tty arch groups whoami printenv env date id uname nproc sleep expr test '[' true false; do ln -sf rustbox-env "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in sum cksum b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum; do ln -sf rustbox-hash "$(BINDIR)/$$cmd"; done
 	@set -e; for cmd in basenc base32 base64; do ln -sf rustbox-encode "$(BINDIR)/$$cmd"; done
 	ln -sf awk "$(BINDIR)/gawk"

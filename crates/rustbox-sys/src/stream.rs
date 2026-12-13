@@ -16,7 +16,7 @@ pub(crate) fn file_reader(name: &[u8]) -> Result<Reader, i32> {
 }
 
 /// Regular images and explicitly named block devices only. Never connect to a FIFO.
-pub struct Disk(Reader, u64);
+pub struct Disk(Reader, u64, i32);
 
 impl Disk {
     fn open(name: &[u8]) -> Result<Self, String> {
@@ -28,9 +28,15 @@ impl Disk {
         let input = reopen(&pin)?;
         let end = unsafe { libc::lseek(input.descriptor(), 0, libc::SEEK_END) };
         if end < 0 { return Err(failure("disk size")); }
-        Ok(Self(input, end as u64))
+        let mut unit = 512i32;
+        if st.st_mode & libc::S_IFMT == libc::S_IFBLK
+            && unsafe { libc::ioctl(input.descriptor(), 0x1268, &raw mut unit) } < 0 {
+            return Err(failure("BLKSSZGET"));
+        }
+        Ok(Self(input, end as u64, unit))
     }
     pub fn size(&self) -> u64 { self.1 }
+    pub fn logical_sector(&self) -> i32 { self.2 }
     pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, String> {
         let limit = self.1.saturating_sub(offset).min(buf.len() as u64) as usize;
         let mut done = 0;

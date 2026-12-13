@@ -2,9 +2,10 @@
 //! Probe named images and block devices directly, without a persistent cache.
 use super::{options, stream, write_fd};
 use alloc::{string::String, vec::Vec};
-use rustbox_core::blkid_superblocks::{ProbedSuperblock, blkid_safe_print, probe_all_superblocks};
+use rustbox_core::blkid_superblocks::{blkid_safe_print, probe_all_superblocks};
 
-fn identify(input: &stream::Disk) -> Result<Option<ProbedSuperblock>, String> {
+type Tags = Vec<(&'static [u8], Vec<u8>, bool)>;
+fn identify(input: &stream::Disk) -> Result<Option<Tags>, String> {
     let mut error = None;
     let all = (false, Vec::new());
     let found = probe_all_superblocks(
@@ -30,7 +31,22 @@ fn identify(input: &stream::Disk) -> Result<Option<ProbedSuperblock>, String> {
         write_fd(2, b"blkid: ambiguous signatures\n")?;
         stream::exit(8);
     }
-    Ok(found.into_iter().next())
+    if let Some(sb) = found.into_iter().next() {
+        return Ok(Some(sb.tags));
+    }
+    let Some(t) = super::partitions::read(input)? else {
+        return Ok(None);
+    };
+    let mut tags = Vec::new();
+    if t.id != "00000000" {
+        tags.push((
+            b"PTUUID".as_slice(),
+            t.id.to_ascii_lowercase().into_bytes(),
+            true,
+        ));
+    }
+    tags.push((b"PTTYPE".as_slice(), t.label.as_bytes().to_vec(), true));
+    Ok(Some(tags))
 }
 
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
@@ -83,7 +99,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         let Some(sb) = identify(&input)? else {
             continue;
         };
-        let tags = sb.tags.iter().filter(|(_, _, cache)| has(b'p') || *cache);
+        let tags = sb.iter().filter(|(_, _, cache)| has(b'p') || *cache);
         if let Some((key, want)) = token
             && !tags.clone().any(|(k, v, _)| *k == key && v == want)
         {

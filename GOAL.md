@@ -72,6 +72,8 @@ Mounting requires existing authority and an explicit filesystem type or bind ope
 
 `blkid` shares the existing `file` superblock engine. It reads up to 128 named regular images or block devices without a cache, discovery or device writes. Positioned reads use preopened descriptors. [Image tests](tests/rootfs/blkid.py) cover ext2, ext3, ext4 and swap in both profiles and architectures. Raw block devices and other filesystem families still need independent qualification.
 
+`fdisk -l`, `fdisk -s`, `sfdisk -l`, `sfdisk -d` and `blkid` share a read-only partition reader in the same binary as `file`. The [tests](tests/rootfs/partitions.py) passed 58 commands per profile and architecture, including comparisons with util-linux on DOS, extended DOS and GPT images. [Lean](proofs/PartitionBounds.lean) checked 63 additional observed sector layouts for each install. Only 512-byte logical sectors are supported. GPT requires both headers and matching entry arrays. Interactive editing, writing, repair, hybrid labels, native 4K sectors and physical device qualification remain open.
+
 ### Build-tool qualification
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
@@ -86,10 +88,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,238,920 | 9,249,072 |
-| x86_64 | 7,188,912 | 11,871,568 |
+| AArch64 | 6,260,512 | 9,270,664 |
+| x86_64 | 7,215,312 | 11,897,968 |
 
-The compact install has 189 entries in `usr/bin`. The full install has 190. These totals include `rust-init` at 830,832 bytes on ARM64 and 953,072 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 191 entries in `usr/bin`. The full install has 192. These totals include `rust-init` at 830,832 bytes on ARM64 and 953,072 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
