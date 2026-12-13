@@ -104,13 +104,48 @@ fn check(cmd: &str, args: &[&str]) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+// Use the bytes of the guest block device as an oracle for the CLI tags.
+fn header(device: &str) -> io::Result<[u8; 4096]> {
+    use std::os::unix::fs::{FileExt, FileTypeExt};
+    let file = fs::File::open(device)?;
+    assert!(file.metadata()?.file_type().is_block_device());
+    let mut data = [0; 4096];
+    file.read_exact_at(&mut data, 0)?;
+    Ok(data)
+}
+
+fn tag(device: &str, key: &str, value: &str) -> io::Result<()> {
+    let output = check("blkid", &["-p", "-s", key, "-o", "value", device])?;
+    assert_eq!(output, format!("{value}\n"), "{device} {key}");
+    Ok(())
+}
+
+fn uuid(device: &str, bytes: &[u8]) -> io::Result<()> {
+    let digits = format!("{:032x}", u128::from_be_bytes(bytes.try_into().unwrap()));
+    assert_ne!(digits, "0".repeat(32));
+    tag(
+        device,
+        "UUID",
+        &format!(
+            "{}-{}-{}-{}-{}",
+            &digits[..8],
+            &digits[8..12],
+            &digits[12..16],
+            &digits[16..20],
+            &digits[20..]
+        ),
+    )
+}
+
 pub fn disk() -> io::Result<()> {
     let device = "/dev/vda";
     assert!(Path::new(device).exists(), "no virtio disk");
-    assert_eq!(
-        check("blkid", &["-p", "-s", "PTUUID", "-o", "value", device])?.trim(),
-        "52424f58"
-    );
+    let before = header(device)?;
+    assert_eq!(&before[510..512], &[0x55, 0xaa]);
+    assert_eq!(&before[440..444], &0x52424f58_u32.to_le_bytes());
+    tag(device, "PTUUID", "52424f58")?;
+    tag(device, "PTTYPE", "dos")?;
+    assert_eq!(before, header(device)?);
     assert_eq!(check("fdisk", &["-s", device])?.trim(), "16384");
     assert!(
         check("sfdisk", &["-d", device])?
@@ -138,25 +173,16 @@ pub fn swap() -> io::Result<()> {
     assert_eq!(fs::read_to_string("/sys/block/vda/size")?.trim(), "32768");
     let table = || fs::read_to_string("/proc/swaps");
     assert_eq!(table()?.lines().count(), 1);
-    let run = |name: &str, args: &[&str]| -> io::Result<String> {
-        let o = Command::new(format!("/usr/bin/{name}"))
-            .env_clear()
-            .args(args)
-            .output()?;
-        if !o.status.success() {
-            return Err(io::Error::other(format!(
-                "{name}: {}",
-                String::from_utf8_lossy(&o.stderr)
-            )));
-        }
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    run("mkswap", &["-L", "rb-swap", disk])?;
-    assert_eq!(
-        run("blkid", &["-p", "-s", "LABEL", "-o", "value", disk])?.trim(),
-        "rb-swap"
-    );
-    run("swapon", &["-p", "17", disk])?;
+    check("mkswap", &["-L", "rb-swap", disk])?;
+    let before = header(disk)?;
+    assert_eq!(&before[4086..], b"SWAPSPACE2");
+    assert_eq!(&before[1052..1060], b"rb-swap\0");
+    assert_eq!(&before[1028..1032], &4095_u32.to_le_bytes());
+    uuid(disk, &before[1036..1052])?;
+    tag(disk, "TYPE", "swap")?;
+    tag(disk, "LABEL", "rb-swap")?;
+    assert_eq!(before, header(disk)?);
+    check("swapon", &["-p", "17", disk])?;
     let active = table()?;
     assert_eq!(active.lines().count(), 2);
     let entry: Vec<_> = active
@@ -167,8 +193,8 @@ pub fn swap() -> io::Result<()> {
         .collect();
     assert_eq!(entry[0], disk);
     assert_eq!(entry[4], "17");
-    assert_eq!(run("swapon", &["-s"])?, active);
-    run("swapoff", &[disk])?;
+    assert_eq!(check("swapon", &["-s"])?, active);
+    check("swapoff", &[disk])?;
     assert_eq!(table()?.lines().count(), 1);
     Ok(())
 }
@@ -185,10 +211,11 @@ pub fn volume() -> io::Result<()> {
     let dev = check("losetup", &["--find", "--show", image])?;
     let dev = dev.trim();
     assert!(dev.starts_with("/dev/loop"));
-    assert_eq!(
-        check("blkid", &["-p", "-s", "TYPE", "-o", "value", dev])?.trim(),
-        "ext4"
-    );
+    let before = header(dev)?;
+    assert_eq!(&before[1080..1082], &[0x53, 0xef]);
+    uuid(dev, &before[1128..1144])?;
+    tag(dev, "TYPE", "ext4")?;
+    assert_eq!(before, header(dev)?);
     assert_eq!(check("lsblk", &["-dnro", "RO", dev])?.trim(), "0");
     check("mount", &["-t", "ext4", dev, dir])?;
     fs::write("/mnt/test/before", b"preserved")?;
@@ -217,6 +244,7 @@ pub fn volume() -> io::Result<()> {
     let ro = check("losetup", &["-fr", "--show", image])?;
     let ro = ro.trim();
     assert_eq!(check("lsblk", &["-dnro", "RO", ro])?.trim(), "1");
+    uuid(ro, &before[1128..1144])?;
     check("mount", &["-t", "ext4", "-o", "ro", ro, dir])?;
     assert_eq!(fs::read("/mnt/test/before")?, b"preserved");
     assert_eq!(fs::read("/mnt/test/after")?, b"resumed");
