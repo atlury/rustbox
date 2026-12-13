@@ -1,0 +1,9 @@
+[system]
+boot_mode = "sys"
+
+[[service]]
+name = "toolchain"
+exec = "/build.sh"
+runlevel = "default"
+oneshot = true
+oneshot_timeout = "20m"

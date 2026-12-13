@@ -4,10 +4,22 @@ set -euo pipefail
 bin=$(realpath "${1:?staged usr/bin}")
 src=$(realpath "${2:?binutils source}")
 out=${3:?new build directory}
+newgcc=
+if [[ -n ${4:-} ]]; then
+    tree=$(realpath "$4")/obj
+    triple=$("$tree/gcc/xgcc" -B"$tree/gcc/" -dumpmachine)
+    test -s "$tree/$triple/libgcc/libgcc.a"
+    newgcc=1
+fi
 mkdir "$out"
 cd "$out"
 mkdir bootstrap obj tmp
 for tool in bash sh make gcc cc g++ as ld; do
+    if [[ -n $newgcc && ($tool == gcc || $tool == cc) ]]; then
+        printf '#!/bin/bash\nexec %q -B%q -B%q "$@"\n' "$tree/gcc/xgcc" "$tree/$triple/libgcc/" "$tree/gcc/" >"bootstrap/$tool"
+        chmod +x "bootstrap/$tool"
+        continue
+    fi
     path=/usr/bin/$tool
     if [[ $tool == sh ]]; then path=/bin/bash; fi
     test -x "$path"
@@ -24,6 +36,11 @@ fi
 unset MAKEFLAGS MFLAGS CONFIG_SITE AR AS LD NM RANLIB STRIP OBJDUMP OBJCOPY SED AWK
 export TMPDIR=$PWD/tmp PATH="$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
 export CFLAGS=-Os CXXFLAGS=-Os
+if [[ -n $newgcc ]]; then
+    export CC=gcc CC_FOR_BUILD=gcc
+    test "$(gcc -dumpfullversion -dumpversion)" = 14.2.0
+    gcc -print-prog-name=cc1 | grep -F "$tree/gcc/"
+fi
 cd obj
 /bin/bash "$src/configure" --disable-werror --disable-nls --disable-gprofng --disable-gdb \
     --disable-sim --disable-gprof --disable-gold --disable-libctf --disable-debug \

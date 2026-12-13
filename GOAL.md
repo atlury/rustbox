@@ -82,6 +82,8 @@ Mounting requires existing authority and an explicit filesystem type or bind ope
 
 ### Build-tool qualification
 
+[GNU GCC 14.2.0](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) built the C compiler and target libgcc on ARM64 under rust-init. The test matched the selected static runtime with the new archive, checked its use in the linker map, ran a C program with 128-bit division, then used the new compiler to build binutils 2.42. The binutils product checks and orderly guest shutdown passed. The restricted PATH explicitly included GNU Awk, Bash, Make and a bootstrap toolchain. Configure probes for ar plugins and some objdump options remain unsupported. Rustbox Awk cannot yet perform the full GCC configure workload. This run omitted multilib, LTO, translations, other languages, installation, multi-stage GCC bootstrap and upstream tests.
+
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
 
 The glibc runs used a restricted PATH with external Bash, Make, a native compiler toolchain and Python 3. GNU Awk was supplied separately. Configure checked the GNU Bison banner, then Make generated the parser with Rustbox Bison. The real plural grammar matched the reference on 16 expressions per target. Installation omitted translated catalogs. The first installs raised the descriptor limit to 8,192. Ordered batches now let objdump process 2,048 reports at a limit of 32 on both targets. The clean builds and installs on both targets passed with the default 1,024. The [driver](tests/toolchain/glibc.sh) checks the staged linker scripts because Make can silently accept a failed pipeline.
@@ -197,7 +199,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Finish the restricted GCC and second binutils build on x86_64. Qualify the full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 

@@ -67,3 +67,37 @@ Run `python3 tests/toolchain/helpers.py "$stage/usr/bin" helpers.trace` with Pyt
 ## Recursive diff and unified patch sets
 
 Run `python3 tests/toolchain/trees.py "$stage/usr/bin" tree.trace` with GNU diff and patch installed. Then run `lean --run proofs/PatchBatch.lean tree.trace` and TLC on `proofs/PatchBatch.tla` with its matching configuration. The four producer and consumer combinations cover spaces, header-like content, missing final newlines, dry runs, creations, deletions, reversal and executable mode preservation. GNU epoch labels are tested in UTC. Rejection tests check file identities as well as contents. A four-writer race exercises serialization, and interruption is tested before publication.
+
+## GCC 14.2.0 and binutils with the resulting C compiler
+
+Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools, GNU Awk 5.3.0, and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.
+
+```sh
+JOBS=8 bash tests/toolchain/gcc.sh "$stage/usr/bin" "$source/gcc-14.2.0" "$work/compiler" "$prefix" "$gawk"
+JOBS=8 bash tests/toolchain/binutils.sh "$stage/usr/bin" "$source/binutils-2.42" "$work/tools" "$work/compiler"
+```
+
+The first driver builds all-gcc and all-target-libgcc for C only, without the three-stage bootstrap, LTO, multilib or translations. It uses a restricted PATH with explicit Bash, Make, gcc, cc, g++, as, ld and GNU Awk. The compiler and configure scripts retain access to distribution paths, headers and libraries. Configure probes for ar plugin support and some objdump modes still fail. The build uses ordinary objects. Full isolation, upstream testsuites, GCC installation, other languages and complete self-hosting remain open.
+
+[The product check](gcc-products.sh) gets the target triple from the newly built driver, validates the generated language hooks and checks which libgcc.a the new driver selects. It links a C program using static libgcc and checks its linker map for archive member use. The program exercises 128-bit division and prints the compiler version. To repeat the checks on an existing tree use `bash tests/toolchain/gcc-products.sh "$work/compiler"` with the same staged tools on PATH. The binutils driver accepts the GCC work directory as its fourth argument. It verifies that gcc selects cc1 there, then runs the ordinary binutils product checks. Host g++ remains available.
+
+A Rustbox-only Awk attempt produced an incomplete gcc/Makefile. GCC's generated config.status uses getline to read Make-hooks via a computed pathname. The current confined Awk requires an explicit build root for that read. Other probes use system() and regex features beyond the current Awk profile. An experiment reading Make-hooks with `awk --build-root .` succeeded, but does not qualify the whole build.
+
+### Disposable ARM64 run
+
+The ARM64 run used Linux 6.12.0, the in-tree rust-init, Debian 13 bootstrap tools, eight vCPUs, 12 GiB RAM and a memory-backed root. It reached the compiler and binutils success markers and powered down. The source tarballs were checked against the GNU project release SHA-512 files. The GCC 14.2.0 tar.xz digest begins with `932bdef0cda94bac` and the binutils 2.42 tar.xz digest begins with `155f3ba14cd22010`.
+
+To reproduce in an isolated build guest, place the full installation under /full/aarch64, a Debian arm64 build environment under /usr with /bin and /lib links, GNU Awk at /gawk-5.3.0/gawk and the development packages under /deps/usr. Include the three toolchain scripts from this directory under /tests/toolchain, [the service](guest/build.sh) at /build.sh, [the configuration](guest/init.toml) at /etc/init.toml and both release tarballs at /. Preserve executable bits. Package that directory as a Linux initramfs. The service is exclusively for an expendable VM and requests poweroff after the build. Keep the bootstrap environment and test configuration out of distributed Rustbox rootfs archives.
+
+```sh
+qemu-system-aarch64 -machine virt -accel hvf -cpu host -smp 8 -m 12288 \
+  -display none -nic none -monitor none -serial stdio -no-reboot \
+  -kernel "$kernel" -initrd "$image" \
+  -append 'console=ttyAMA0 rdinit=/full/aarch64/usr/bin/rust-init lsm=landlock panic=1' \
+  </dev/null >"$log" 2>&1
+grep -F GCC_GUEST_PASS "$log"
+grep -F BINUTILS_GUEST_PASS "$log"
+grep -F 'reboot: Power down' "$log"
+```
+
+The acceleration flag above is for Apple Silicon. The one-shot service uses a 20-minute timeout to cover both builds. A slower emulator may need a longer timeout.
