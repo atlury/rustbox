@@ -21,6 +21,7 @@ struct Task {
     comm: Vec<u8>,
     args: Vec<u8>,
     uid: Option<u32>,
+    handle: Option<stream::TaskHandle>,
 }
 fn stat(pid: u32, row: &[u8]) -> Option<Task> {
     let a = row.iter().position(|&c| c == b'(')?;
@@ -56,6 +57,7 @@ fn stat(pid: u32, row: &[u8]) -> Option<Task> {
         comm,
         args: Vec::new(),
         uid: None,
+        handle: None,
     })
 }
 
@@ -119,7 +121,26 @@ fn clean(data: &[u8]) -> Vec<u8> {
 }
 
 pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    if name == b"pstree" {
+        return hierarchy(args);
+    }
     let ps = name == b"ps";
+    let kill = name == b"pkill";
+    let signal = |value: &[u8]| {
+        if value.first().is_some_and(u8::is_ascii_digit) {
+            core::str::from_utf8(value)
+                .ok()?
+                .parse::<i32>()
+                .ok()
+                .filter(|n| (0..=64).contains(n))
+        } else {
+            rustbox_core::signal::operand2sig(value)
+        }
+    };
+    let initial = kill
+        .then(|| args.first()?.strip_prefix(b"-").and_then(signal))
+        .flatten();
+    let args = &args[usize::from(initial.is_some())..];
     let p = if ps {
         options(
             args,
@@ -149,13 +170,16 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                 (b'n', b"newest"),
                 (b'o', b"oldest"),
                 (b'd', b"delimiter"),
+                (129, b"signal"),
             ],
             false,
-            b"Pd",
+            &[b'P', b'd', 129],
         )?
     };
     if p.info(if ps {
         b"ps [-eA] [-p PIDS] [--ppid PIDS] [-C NAME] [-o COLUMNS] [--no-headers]\n"
+    } else if kill {
+        b"pkill [-SIGNAL|--signal SIGNAL] [-xficno] [-P PIDS] [PATTERN]\n"
     } else {
         b"pgrep [-xfilacno] [-P PIDS] [-d SEP] [PATTERN]\n"
     })? {
@@ -163,6 +187,13 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     }
     let has = |key| p.flags.contains(&key);
     let values = |key| p.values.iter().filter(move |v| v.0 == key).map(|v| v.1);
+    if kill && (has(b'l') || has(b'a') || has(b'd')) || !kill && has(129) {
+        return Err("invalid process action".into());
+    }
+    let signum = match values(129).next_back() {
+        Some(s) => signal(s).ok_or("invalid signal")?,
+        None => initial.unwrap_or(rustbox_core::signal::SIGTERM),
+    };
     let mut selected = Vec::new();
     let mut parents = Vec::new();
     for val in values(b'p') {
@@ -225,7 +256,11 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     }
     let sys = Sys::confine(Access::Env)?;
     let (me, uid) = (sys.getpid() as u32, sys.geteuid());
-    let tree = KernelTree::open(b"/proc")?;
+    let tree = if kill {
+        KernelTree(stream::signal_tree(signum)?)
+    } else {
+        KernelTree::open(b"/proc")?
+    };
     let mine =
         ps && selected.is_empty() && parents.is_empty() && !has(b'e') && !has(b'A') && !has(b'C');
     let tty = if mine {
@@ -250,7 +285,18 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         {
             continue;
         }
-        let Some(t) = task(&tree, pid, want_args, want_uid || mine) else {
+        // Pin before observing any selection fields. Even a replacement with
+        // an identical name and start tick cannot inherit this handle.
+        let handle = if kill {
+            match stream::TaskHandle::open(pid) {
+                Ok(fd) => Some(fd),
+                Err(3) => continue,
+                Err(e) => return Err(format!("open task: Linux errno {e}")),
+            }
+        } else {
+            None
+        };
+        let Some(mut t) = task(&tree, pid, want_args, want_uid || mine) else {
             continue;
         };
         if ps {
@@ -276,6 +322,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                 }
             }
         }
+        t.handle = handle;
         tasks.push(t);
     }
     if !ps && (has(b'n') || has(b'o')) {
@@ -284,6 +331,34 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             tasks.reverse();
         }
         tasks.truncate(1);
+    }
+    if kill {
+        let mut sent = 0;
+        for t in &tasks {
+            let handle = t.handle.as_ref().ok_or("missing task handle")?;
+            let Some(now) = task(&tree, t.pid, want_args, false) else {
+                continue;
+            };
+            if now.start != t.start
+                || now.comm != t.comm
+                || now.args != t.args
+                || now.ppid != t.ppid
+            {
+                continue;
+            }
+            match handle.send(signum) {
+                Ok(()) => sent += 1,
+                Err(3) => (),
+                Err(e) => write_fd(2, format!("pkill: {}: Linux errno {e}\n", t.pid).as_bytes())?,
+            }
+        }
+        if has(b'c') {
+            write_fd(1, format!("{sent}\n").as_bytes())?;
+        }
+        if sent == 0 {
+            stream::exit(1);
+        }
+        return Ok(());
     }
     if ps && !has(128) && header.iter().any(|v| !v.is_empty()) {
         write_fd(1, header.join(" ").as_bytes())?;
@@ -347,4 +422,105 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         stream::exit(1)
     }
     Ok(())
+}
+
+// Each stack entry remembers the indentation before its branch. Truncating
+// the shared prefix avoids storing a full line for every level of a chain.
+fn hierarchy(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[
+            (b'A', b"ascii"),
+            (b'c', b"compact-not"),
+            (b'l', b"long"),
+            (b'n', b"numeric-sort"),
+            (b'p', b"show-pids"),
+            (b'T', b"hide-threads"),
+        ],
+        false,
+        b"",
+    )?;
+    if p.info(b"pstree [-AclnpT] [PID]  ASCII, unmerged processes only\n")? {
+        return Ok(());
+    }
+    let root = match p.operands.as_slice() {
+        [] => 1,
+        [s] => match ids(s)?.as_slice() {
+            [pid] if *pid != 0 => *pid,
+            _ => return Err("expected one positive PID".into()),
+        },
+        _ => return Err("expected one PID".into()),
+    };
+    let tree = KernelTree::open(b"/proc")?;
+    let mut rows: Vec<_> = tree
+        .ids("")?
+        .into_iter()
+        .filter_map(|pid| task(&tree, pid, false, false))
+        .collect();
+    let numeric = p.flags.contains(&b'n');
+    rows.sort_unstable_by(|a, b| {
+        a.ppid
+            .cmp(&b.ppid)
+            .then_with(|| {
+                if numeric {
+                    core::cmp::Ordering::Equal
+                } else {
+                    a.comm.cmp(&b.comm)
+                }
+            })
+            .then(a.pid.cmp(&b.pid))
+    });
+    let Some(start) = rows.iter().position(|t| t.pid == root) else {
+        return Ok(());
+    };
+    let mut stack = alloc::vec![(start, 0, b' ')];
+    let mut prefix = Vec::new();
+    while let Some((idx, width, branch)) = stack.pop() {
+        prefix.truncate(width);
+        if branch == b'|' || branch == b'`' {
+            write_fd(1, b"\n")?;
+            write_fd(1, &prefix)?;
+        }
+        if branch != b' ' {
+            write_fd(1, &[branch, b'-'])?;
+            prefix.extend([
+                if branch == b'+' || branch == b'|' {
+                    b'|'
+                } else {
+                    b' '
+                },
+                b' ',
+            ]);
+        }
+        let row = &rows[idx];
+        let mut label = clean(&row.comm);
+        if p.flags.contains(&b'p') {
+            label.extend(format!("({})", row.pid).as_bytes());
+        }
+        write_fd(1, &label)?;
+        let first = rows.partition_point(|r| r.ppid < row.pid);
+        let end = rows.partition_point(|r| r.ppid <= row.pid);
+        if first == end {
+            continue;
+        }
+        write_fd(1, b"-")?;
+        prefix.resize(prefix.len() + label.len() + 1, b' ');
+        for i in (first..end).rev() {
+            // A process may have been reparented during this snapshot.
+            if rows[i].pid == root {
+                return Err("inconsistent process tree".into());
+            }
+            let arm = if first + 1 == end {
+                b'-'
+            } else if i == first {
+                b'+'
+            } else if i + 1 == end {
+                b'`'
+            } else {
+                b'|'
+            };
+            stack.push((i, prefix.len(), arm));
+        }
+    }
+    write_fd(1, b"\n")
 }

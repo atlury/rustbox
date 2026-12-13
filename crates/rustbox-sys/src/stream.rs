@@ -245,6 +245,29 @@ pub enum SearchInput {
 
 pub struct SearchRoots(Vec<Fd>);
 
+/// Pin a process before re-reading its identity. A recycled PID never receives
+/// the signal through this descriptor.
+pub struct TaskHandle(Fd);
+
+pub fn signal_tree(signal: i32) -> Result<SearchRoots, String> {
+    let root = super::pin_directory(b"/proc")?;
+    sandbox::for_task_signal(&root, signal)?;
+    Ok(SearchRoots(alloc::vec![root]))
+}
+
+impl TaskHandle {
+    pub fn open(pid: u32) -> Result<Self, i32> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        if fd < 0 { Err(errno()) } else { Ok(Self(Fd(fd as i32))) }
+    }
+    pub fn send(&self, signal: i32) -> Result<(), i32> {
+        let rc = unsafe {
+            libc::syscall(libc::SYS_pidfd_send_signal, self.0.0, signal, core::ptr::null::<libc::siginfo_t>(), 0)
+        };
+        if rc < 0 { Err(errno()) } else { Ok(()) }
+    }
+}
+
 pub fn search_inputs(
     patterns: &[&[u8]],
     data: &[&[u8]],

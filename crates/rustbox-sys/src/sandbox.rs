@@ -291,6 +291,7 @@ enum ExtraIo<'a> {
     Audit(i32),
     Sort([i32; 2]),
     Disks(&'a [i32]),
+    TaskSignal(i32),
 }
 
 pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
@@ -305,6 +306,10 @@ pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> 
         audit.map(ExtraIo::Audit),
         false,
     )
+}
+
+pub(super) fn for_task_signal(root: &Fd, signal: i32) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(&[]), core::slice::from_ref(root), true, Some(ExtraIo::TaskSignal(signal)), true)
 }
 
 pub(super) fn for_trees(inputs: &[&Fd], roots: &[Fd]) -> Result<(), String> {
@@ -648,6 +653,13 @@ fn filter(
         // Without output directories, writes need stdout, stderr, or the pinned audit log.
         // Sort can access only its two pre-opened anonymous scratch inodes.
         let audit = match extra_io {
+            Some(ExtraIo::TaskSignal(signal)) => {
+                for (nr, arg) in [(libc::SYS_pidfd_open, 0), (libc::SYS_pidfd_send_signal, signal)] {
+                    code.extend([ins(EQUAL, 0, 4, nr as u32), ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 1, 0, arg as u32), deny, allow]);
+                }
+                None
+            }
             Some(ExtraIo::Disks(fds)) => {
                 let n = fds.len() as u8;
                 code.extend([ins(EQUAL, 0, n + 3, libc::SYS_pread64 as u32), ins(LOAD, 0, 0, 16)]);

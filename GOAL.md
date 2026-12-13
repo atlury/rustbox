@@ -82,7 +82,9 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `free`, `lscpu` and `lsmem` use preselected procfs and sysfs inputs. Run `python3 tests/rootfs/system.py "$root/usr/bin"` on Linux. Both profiles on both targets passed six comparisons with util-linux, architecture and online-CPU checks, eight memory-accounting checks and three error cases. The tested CPU columns are CPU, core, socket and online state. The tested memory-block columns are range, size, state, removable and block. These tests cover the live virtual topologies, with no CPU or memory hotplug during capture. The installed `free` needs MemAvailable and supports single snapshots. Repeated sampling, cgroup views, cache hierarchies, NUMA and offline CPU layout are unqualified.
 
-`ps` and `pgrep` share a procfs reader with start-time rechecks for multi-file reads. The [process comparisons](tests/rootfs/processes.py) ran 16 cases per architecture and profile against procps-ng on three test children. Tested fields include PID, parent, session, process group, thread count, effective UID, state, name and command line. Selection covers lists of PIDs, parents, exact and regular-expression matches, counts and oldest/newest. This is a live best-effort view. Processes can exit or change between reads. No BSD-style option sets or full procps formatting.
+`ps`, `pstree`, `pgrep` and `pkill` share a procfs reader with start-time rechecks for multi-file reads. The [process comparisons](tests/rootfs/processes.py) ran 18 cases per architecture and profile against procps-ng on three test children. Tested fields include PID, parent, session, process group, thread count, effective UID, state, name and command line. Selection covers lists of PIDs, parents, exact and regular-expression matches, counts and oldest/newest. This is a live best-effort view. Processes can exit or change between reads. No BSD-style option sets or full procps formatting.
+
+Both profiles on both targets matched two psmisc ASCII process trees exactly. The tree view uses a single indentation buffer and an explicit stack. It shows individual processes, with no thread expansion or repeated subtree folding. The signal test terminated only the selected child. The implementation pins each candidate with a pidfd before reading selection fields and rechecks before delivery. There is no numeric fallback. [TLC](proofs/ProcessSelection.tla) explored 250 states under PID reuse and rejected a numeric-send mutation. It assumes pidfd identity and permits a change of image after rechecking. Full Rust refinement remains open.
 
 ### Build-tool qualification
 
@@ -100,10 +102,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,319,096 | 9,329,248 |
-| x86_64 | 7,290,192 | 11,972,816 |
+| AArch64 | 6,327,264 | 9,337,416 |
+| x86_64 | 7,301,232 | 11,983,888 |
 
-The compact install has 197 entries in `usr/bin`. The full install has 198. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 199 entries in `usr/bin`. The full install has 200. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
