@@ -45,6 +45,19 @@ exec = "/usr/bin/probe"
 runlevel = "boot"
 oneshot = true
 EOF
+if [[ ${RUSTBOX_TEST_RECOVERY:-0} == 1 ]]; then
+    touch tree/expect-recovery
+    cat >>tree/etc/init.toml <<'EOF'
+[[service]]
+name = "recovery"
+exec = "/usr/bin/probe recover"
+user = "rbworker"
+runlevel = "boot"
+restart = "on-failure"
+restart_delay = 1
+restart_max_delay = 1
+EOF
+fi
 truncate -s 64M root.ext4
 mke2fs -q -t ext4 -F -b 4096 -m 0 -d tree root.ext4
 e2fsck -fn root.ext4

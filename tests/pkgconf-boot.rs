@@ -237,6 +237,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let [cmd]=args.as_slice() && matches!(cmd.as_str(),"namespaces"|"hold-namespaces") {
         return Ok(namespaces::report(cmd=="hold-namespaces")?);
     }
+    if args == ["recover"] && cfg!(target_os = "linux") {
+        assert!(Path::new("/expect-recovery").is_file());
+        assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(), "RBPERSIST");
+        let first = Path::new("/tmp/rb-first");
+        let failed = !first.try_exists()?;
+        let path = if failed { first } else { Path::new("/tmp/rb-replacement") };
+        let mut record = fs::File::create_new(path)?;
+        writeln!(record, "{}", std::process::id())?;
+        if failed {
+            std::process::exit(17);
+        }
+        loop { std::thread::park(); }
+    }
     if args == ["identity"] && cfg!(target_os = "linux") {
         use std::os::unix::fs::MetadataExt;
         assert!(Path::new("/persistent-test").is_file());

@@ -49,6 +49,11 @@ for step in steps:
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
     traffic=[s.strip() for s in log.splitlines() if s.startswith("RBHTTP ")]
     assert traffic==requests.get(step if step=="interrupt" else stage,[]),(serial,traffic)
+    if os.getenv("RUSTBOX_TEST_RECOVERY") == "1":
+        retries = [s for s in log.splitlines() if "Service 'recovery' exited" in s]
+        assert len(retries) == 1 and "(status 17), restarting in 1s (attempt 1)" in retries[0], serial
+        row, = [s.split() for s in log.splitlines() if s.startswith("RBRECOVER ")]
+        assert row[3:] == ["411", "410"] and int(row[1]) > 1 and int(row[2]) > 1 and row[1] != row[2], serial
     accounts=[line.split()[1:] for line in log.splitlines() if line.startswith("RBACCT ")]
     assert len(accounts)==1 and accounts[0][:2]==['411','410'],serial
     assert len(accounts[0])==6 and len(set(accounts[0][2:]))==4,serial

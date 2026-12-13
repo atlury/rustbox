@@ -29,6 +29,30 @@ fn accounts() -> io::Result<()> {
     console.write_all(format!("\n{report}\n").as_bytes())
 }
 
+fn recover() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let replacement = Path::new("/tmp/rb-replacement");
+    for _ in 0..500 {
+        if fs::metadata(replacement).is_ok_and(|m| m.len() > 0) { break }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = |path: &Path| -> io::Result<u32> {
+        let stat = fs::symlink_metadata(path)?;
+        assert!(stat.is_file());
+        assert_eq!((stat.uid(), stat.gid()), (411, 410));
+        fs::read_to_string(path)?.trim().parse().map_err(io::Error::other)
+    };
+    let old = pid(Path::new("/tmp/rb-first"))?;
+    let new = pid(replacement)?;
+    assert_ne!(old, new);
+    assert!(!Path::new(&format!("/proc/{old}")).try_exists()?);
+    let status = fs::read_to_string(format!("/proc/{new}/status"))?;
+    assert!(status.lines().any(|s| s == "PPid:\t1"));
+    assert!(status.lines().any(|s| s == "Name:\tprobe"));
+    let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+    console.write_all(format!("\nRBRECOVER {old} {new} 411 410\n").as_bytes())
+}
+
 fn observed(version: u8) -> io::Result<()> {
     let expected = version.to_string();
     for _ in 0..250 {
@@ -57,6 +81,7 @@ pub fn exercise(boot: u8) -> io::Result<()> {
             "RBPERSIST"
         );
         accounts()?;
+        if Path::new("/expect-recovery").is_file() { recover()?; }
         let version = Path::new("/run/rb-service");
         if matches!(boot, 2 | 3) {
             observed(boot - 1)?;
