@@ -45,7 +45,6 @@ pub struct Supervisor {
     sockets: crate::socket::SocketManager,
     timers: crate::timer::TimerManager,
     notify: crate::notify::NotifyManager,
-    conditions: crate::condition::ConditionMonitor,
     ctl_server: Option<crate::signal::ControlServer>,
     /// Persistent supervised log pipes keyed by target logger service name.
     /// Strictly bounded to at most 2 FDs per logger service; kept open across restarts.
@@ -92,7 +91,6 @@ impl Supervisor {
             sockets: crate::socket::SocketManager::new(),
             timers: crate::timer::TimerManager::new(),
             notify: crate::notify::NotifyManager::new(),
-            conditions: crate::condition::ConditionMonitor::new(),
             ctl_server: None,
             log_pipes: HashMap::new(),
             logger_targets: HashMap::new(),
@@ -189,14 +187,10 @@ impl Supervisor {
             return;
         }
 
-        if let Some(ref cond_str) = svc.condition {
-            let conditions = crate::condition::parse_conditions(cond_str);
-            if !conditions.is_empty() {
-                let _ = self.conditions.register(&svc.name, &conditions);
-            }
-        }
-
         let mut rs = RunningService::new(svc);
+        if let Some(spec) = &svc.condition {
+            rs.conditions = crate::condition::Conditions::new(spec);
+        }
         rs.order_index = order_index;
         rs.state = ServiceState::Pending;
         rs.manually_stopped = false;
@@ -402,10 +396,10 @@ impl Supervisor {
 
     /// Unified launch path for DAG starts, socket activation, and manual `start`/`restart`.
     fn launch_registered_service(&mut self, name: &str) -> Result<(), String> {
-        let Some(cfg) = self.services.get(name).map(|s| s.config.clone()) else {
+        let Some(cfg) = self.services.get(name).map(|s| &s.config) else {
             return Err(format!("unknown service '{name}'"));
         };
-        if let Some(conflict) = self.find_active_conflict(&cfg) {
+        if let Some(conflict) = self.find_active_conflict(cfg) {
             if let Some(svc) = self.services.get_mut(name) {
                 svc.state = ServiceState::Failed;
                 svc.dep_wait_since = None;
@@ -460,7 +454,7 @@ impl Supervisor {
                 Ok(())
             }
             Err(e) => {
-                if cfg.socket.is_some() {
+                if svc.config.socket.is_some() {
                     self.sockets.reset_with_backoff(name, svc.increase_delay());
                 }
                 if svc.state != ServiceState::Starting {
@@ -582,17 +576,14 @@ impl Supervisor {
             let mut progressed = false;
 
             for name in pending_names {
-                let Some(cfg) = self.services.get(&name).map(|s| s.config.clone()) else {
-                    continue;
-                };
-
-                // Condition gate: respects non-blocking `!` prefix via `can_start()`.
-                if !self.conditions.can_start(&name) {
+                let Some(svc) = self.services.get(&name) else { continue };
+                if !svc.conditions.current.can_start() {
                     if let Some(svc) = self.services.get_mut(&name) {
                         svc.dep_wait_since = None;
                     }
                     continue;
                 }
+                let cfg = &svc.config;
 
                 // Runlevel barriers:
                 // - `sysinit` (rank 0) runs sequentially in declaration order inside the async loop
@@ -614,7 +605,7 @@ impl Supervisor {
                 }
 
                 // Fail fast on missing / failed / stopped hard dependencies.
-                if let Some(reason) = self.check_hard_dep_failure(&cfg) {
+                if let Some(reason) = self.check_hard_dep_failure(cfg) {
                     crate::logging::log(&format!("  ERROR: service '{name}': {reason}"));
                     if let Some(svc) = self.services.get_mut(&name) {
                         svc.state = ServiceState::Failed;
@@ -668,9 +659,7 @@ impl Supervisor {
                 }
 
                 // Ordering constraints (`after`, `before`, `log_service`).
-                let order_deps = self.dag_ordering_dependencies(&cfg);
-                let order_ready = order_deps
-                    .iter()
+                let order_ready = self.dag_ordering_dependencies(cfg)
                     .all(|dep| self.is_ordering_dep_settled(dep));
 
                 if !order_ready {
@@ -684,10 +673,12 @@ impl Supervisor {
                     {
                         continue;
                     }
-                    let unmet: Vec<String> = order_deps
-                        .into_iter()
-                        .filter(|d| !self.is_ordering_dep_settled(d))
-                        .collect();
+                    let mut unmet = Vec::new();
+                    for d in self.dag_ordering_dependencies(&self.services[&name].config) {
+                        if !self.is_ordering_dep_settled(d) && !unmet.contains(&d) {
+                            unmet.push(d);
+                        }
+                    }
                     crate::logging::log(&format!(
                         "  WARNING: starting '{name}' with unmet ordering constraints after timeout: {unmet:?}"
                     ));
@@ -707,10 +698,10 @@ impl Supervisor {
 
         // 3. Announce boot completion once no runnable (condition-met) Pending services remain.
         if !self.boot_announced && !self.services.is_empty() {
-            let any_runnable_pending = self.services.iter().any(|(n, s)| {
+            let any_runnable_pending = self.services.values().any(|s| {
                 s.state == ServiceState::Pending
                     && !s.manually_stopped
-                    && self.conditions.can_start(n)
+                    && s.conditions.current.can_start()
             });
             if !any_runnable_pending {
                 self.boot_announced = true;
@@ -720,20 +711,20 @@ impl Supervisor {
     }
 
     fn sysinit_barrier_busy(&self) -> bool {
-        self.services.iter().any(|(name, s)| {
+        self.services.values().any(|s| {
             runlevel_rank(&s.config.runlevel) == 0
                 && !s.manually_stopped
-                && self.conditions.can_start(name)
+                && s.conditions.current.can_start()
                 && (s.state == ServiceState::Pending
                     || (s.state == ServiceState::Starting && s.pid.is_some()))
         })
     }
 
     fn boot_oneshot_barrier_busy(&self) -> bool {
-        self.services.iter().any(|(name, s)| {
+        self.services.values().any(|s| {
             runlevel_rank(&s.config.runlevel) == 1
                 && !s.manually_stopped
-                && self.conditions.can_start(name)
+                && s.conditions.current.can_start()
                 && ((s.state == ServiceState::Pending
                     && (s.config.oneshot || s.config.setup_exec.is_some()))
                     || (s.state == ServiceState::Starting
@@ -772,7 +763,7 @@ impl Supervisor {
             Some(svc) => {
                 !matches!(svc.state, ServiceState::Pending | ServiceState::Starting)
                     || (svc.state == ServiceState::Starting && svc.pid.is_none())
-                    || (svc.state == ServiceState::Pending && !self.conditions.can_start(dep))
+                    || (svc.state == ServiceState::Pending && !svc.conditions.current.can_start())
             }
         }
     }
@@ -792,28 +783,12 @@ impl Supervisor {
         None
     }
 
-    fn dag_ordering_dependencies(&self, cfg: &ServiceConfig) -> Vec<String> {
-        let mut deps = Vec::new();
-        let mut seen = HashSet::new();
-
-        for dep in &cfg.after {
-            if seen.insert(dep.clone()) {
-                deps.push(dep.clone());
-            }
-        }
-        if let Some(logger) = self.logger_targets.get(&cfg.name) {
-            if seen.insert(logger.clone()) {
-                deps.push(logger.clone());
-            }
-        }
-        for (other_name, other_svc) in &self.services {
-            if other_svc.config.before.iter().any(|b| b == &cfg.name)
-                && seen.insert(other_name.clone())
-            {
-                deps.push(other_name.clone());
-            }
-        }
-        deps
+    fn dag_ordering_dependencies<'a>(&'a self, cfg: &'a ServiceConfig) -> impl Iterator<Item = &'a String> {
+        cfg.after.iter()
+            .chain(self.logger_targets.get(&cfg.name))
+            .chain(self.services.iter().filter_map(|(name, other)| {
+                other.config.before.contains(&cfg.name).then_some(name)
+            }))
     }
 
     fn unmet_wants_in_dag(&self, name: &str) -> usize {
@@ -1017,7 +992,6 @@ impl Supervisor {
         crate::cgroup::cleanup_cgroup(name);
         self.sockets.unregister(name);
         self.notify.unregister(name);
-        self.conditions.unregister(name);
         self.services.remove(name);
         self.prune_unused_log_pipes();
         self.status_dirty = true;
@@ -1204,8 +1178,8 @@ impl Supervisor {
         }
 
         // 9. Dynamic runtime conditions (skip polling when only static cmdline/ conditions exist).
-        if self.conditions.has_dynamic_conditions()
-            && now.duration_since(self.last_condition_check) >= Duration::from_secs(1)
+        if now.duration_since(self.last_condition_check) >= Duration::from_secs(1)
+            && self.services.values().any(|s| s.conditions.dynamic())
         {
             self.last_condition_check = now;
             self.poll_conditions();
@@ -1414,7 +1388,7 @@ impl Supervisor {
 
         for name in ready_sockets {
             let eligible = self.services.get(&name).is_some_and(|svc| {
-                svc.pid.is_none() && !svc.manually_stopped && self.conditions.can_start(&name)
+                svc.pid.is_none() && !svc.manually_stopped && svc.conditions.current.can_start()
             });
             if !eligible {
                 self.sockets.reset_with_backoff(&name, Duration::from_secs(2));
@@ -1438,12 +1412,15 @@ impl Supervisor {
         let mut any_file_logged_running = false;
 
         // 1. Active per-service deadlines.
-        for (name, svc) in &self.services {
+        for svc in self.services.values() {
+            if svc.conditions.dynamic() {
+                clamp(1_000);
+            }
             if svc.pid.is_some() && svc.config.tty.is_none() && svc.log_out_fd.is_none() {
                 any_file_logged_running = true;
             }
             if let Some(rem) = svc.retry_in_ms(now) {
-                if self.conditions.all_met(name) {
+                if svc.conditions.current.all_met() {
                     clamp(rem.max(10));
                 }
             }
@@ -1486,9 +1463,6 @@ impl Supervisor {
         }
 
         // 4. Optional periodic monitors (only wake if actively needed).
-        if self.conditions.has_dynamic_conditions() {
-            clamp(1_000);
-        }
         if self.auto_reload {
             clamp(2_000);
         }
@@ -1634,10 +1608,10 @@ impl Supervisor {
         if !is_valid_service_name(name) {
             return Err(format!("invalid service name '{name}'"));
         }
-        let Some(cfg_clone) = self.services.get(name).map(|s| s.config.clone()) else {
+        let Some(cfg) = self.services.get(name).map(|s| &s.config) else {
             return Err(format!("unknown service '{name}'"));
         };
-        if let Some(conflict) = self.find_active_conflict(&cfg_clone) {
+        if let Some(conflict) = self.find_active_conflict(cfg) {
             return Err(format!(
                 "cannot start '{name}': conflicts with active service '{conflict}'"
             ));
@@ -1671,10 +1645,10 @@ impl Supervisor {
         if !is_valid_service_name(name) {
             return Err(format!("invalid service name '{name}'"));
         }
-        let Some(cfg_clone) = self.services.get(name).map(|s| s.config.clone()) else {
+        let Some(cfg) = self.services.get(name).map(|s| &s.config) else {
             return Err(format!("unknown service '{name}'"));
         };
-        if let Some(conflict) = self.find_active_conflict(&cfg_clone) {
+        if let Some(conflict) = self.find_active_conflict(cfg) {
             return Err(format!(
                 "cannot restart '{name}': conflicts with active service '{conflict}'"
             ));
@@ -1716,7 +1690,15 @@ impl Supervisor {
     }
 
     fn poll_conditions(&mut self) {
-        let (cond_start, cond_stop) = self.conditions.poll();
+        // Finish the snapshot before signalling any services.
+        let (mut cond_start, mut cond_stop) = (Vec::new(), Vec::new());
+        for (name, svc) in &mut self.services {
+            match svc.conditions.poll() {
+                Some(true) => cond_start.push(name.clone()),
+                Some(false) => cond_stop.push(name.clone()),
+                None => {}
+            }
+        }
         for name in cond_stop {
             if let Some(svc) = self.services.get_mut(&name) {
                 if let Some(pid) = svc.pid {
@@ -1761,7 +1743,7 @@ impl Supervisor {
         let to_restart: Vec<String> = self
             .services
             .iter()
-            .filter(|(n, s)| s.retry_in_ms(now) == Some(0) && self.conditions.all_met(n))
+            .filter(|(_, s)| s.retry_in_ms(now) == Some(0) && s.conditions.current.all_met())
             .map(|(n, _)| n.clone())
             .collect();
 

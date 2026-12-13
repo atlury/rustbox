@@ -12,6 +12,35 @@ use alloc::{
 };
 use core::time::Duration;
 
+/// A missing nonblocking condition permits initial launch but delays retries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gate {
+    #[default]
+    Ready,
+    OptionalMissing,
+    Blocked,
+}
+
+impl Gate {
+    pub fn observe(&mut self, blocking: bool, met: bool) {
+        if !met {
+            if blocking {
+                *self = Self::Blocked;
+            } else if *self == Self::Ready {
+                *self = Self::OptionalMissing;
+            }
+        }
+    }
+
+    pub fn can_start(self) -> bool {
+        self != Self::Blocked
+    }
+
+    pub fn all_met(self) -> bool {
+        self == Self::Ready
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Config {
     pub hostname: String,

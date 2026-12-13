@@ -213,7 +213,7 @@ fn run_init() -> ! {
     modules::load_cmdline_modules();
 
     // Phase 3c: Setup condition trigger directory
-    condition::ConditionMonitor::setup();
+    condition::setup();
 
     // [E1+E2+E3] Phase 3d: Set up EROFS/SquashFS overlay if needed
     if boot_mode == boot::BootMode::Erofs {

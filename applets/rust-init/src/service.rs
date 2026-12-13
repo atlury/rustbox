@@ -25,6 +25,7 @@ pub enum PendingAction {
 #[derive(Debug)]
 pub struct RunningService {
     pub config: ServiceConfig,
+    pub conditions: crate::condition::Conditions,
     /// Runtime-only supervisor state. Keep it separate from the declarative
     /// service environment so reload comparisons remain stable. Explicit
     /// fields avoid allocating a second hash table for every service.
@@ -77,6 +78,7 @@ impl RunningService {
         let now = std::time::Instant::now();
         Self {
             config: config.clone(),
+            conditions: Default::default(),
             notify_socket: None,
             listen_fd: None,
             log_in_fd: None,

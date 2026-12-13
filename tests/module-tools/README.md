@@ -8,7 +8,8 @@ target=$arch-unknown-linux-musl
 work=$(mktemp -d)
 stage=$work/stage
 make release install TARGET="$target" DESTDIR="$stage" WITH_OBJDUMP=1
-RETRY_TRACE="$work/retries" TIMER_TRACE="$work/timers" LOGGER_TRACE="$work/ranks" cargo test --frozen --target "$target" -p rust-init -p rustbox-init-abi -p rustbox-init-core -- --test-threads=1
+GATE_TRACE="$work/gate" RETRY_TRACE="$work/retries" TIMER_TRACE="$work/timers" LOGGER_TRACE="$work/ranks" cargo test --frozen --target "$target" -p rust-init -p rustbox-init-abi -p rustbox-init-core -- --test-threads=1
+lean +leanprover/lean4:v4.36.0 --run proofs/InitGate.lean "$work/gate"
 lean +leanprover/lean4:v4.36.0 --run proofs/InitOrder.lean "$work/ranks"
 lean +leanprover/lean4:v4.36.0 --run proofs/InitTimer.lean "$work/timers"
 lean +leanprover/lean4:v4.36.0 --run proofs/InitRetry.lean "$work/retries"
