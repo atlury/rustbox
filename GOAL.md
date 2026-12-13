@@ -70,6 +70,8 @@ The filesystem executable shares the mountinfo reader with `df` and the fstab pa
 
 Mounting requires existing authority and an explicit filesystem type or bind operation. Device tags require matching /dev/disk links. No unprivileged delegation, filesystem detection, helper programs or mount ownership database. Init accepts UTF-8 fields and requires an external fsck for entries with a positive check pass. The CLI supports selected findmnt columns and selectors, mountpoint queries and unmount by target, including lazy detach. The [guest checks](tests/rootfs/README.md) use disposable memory-backed filesystems.
 
+`blkid` shares the existing `file` superblock engine. It reads up to 128 named regular images or block devices without a cache, discovery or device writes. Positioned reads use preopened descriptors. [Image tests](tests/rootfs/blkid.py) cover ext2, ext3, ext4 and swap in both profiles and architectures. Raw block devices and other filesystem families still need independent qualification.
+
 ### Build-tool qualification
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
@@ -84,10 +86,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,231,384 | 9,241,536 |
-| x86_64 | 7,180,144 | 11,862,800 |
+| AArch64 | 6,238,920 | 9,249,072 |
+| x86_64 | 7,188,912 | 11,871,568 |
 
-The compact install has 188 entries in `usr/bin`. The full install has 189. These totals include `rust-init` at 830,832 bytes on ARM64 and 953,072 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 189 entries in `usr/bin`. The full install has 190. These totals include `rust-init` at 830,832 bytes on ARM64 and 953,072 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

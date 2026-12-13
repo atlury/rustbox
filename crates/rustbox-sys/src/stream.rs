@@ -15,6 +15,47 @@ pub(crate) fn file_reader(name: &[u8]) -> Result<Reader, i32> {
     Operand(check_input_type(pin, &st)).open().map_err(|_| libc::EACCES)
 }
 
+/// Regular images and explicitly named block devices only. Never connect to a FIFO.
+pub struct Disk(Reader, u64);
+
+impl Disk {
+    fn open(name: &[u8]) -> Result<Self, String> {
+        let pin = pin_file(name).map_err(|e| alloc::format!("open disk: Linux errno {e}"))?;
+        let st = stat(pin.0)?;
+        if !matches!(st.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFBLK) {
+            return Err("expected an image or block device".into());
+        }
+        let input = reopen(&pin)?;
+        let end = unsafe { libc::lseek(input.descriptor(), 0, libc::SEEK_END) };
+        if end < 0 { return Err(failure("disk size")); }
+        Ok(Self(input, end as u64))
+    }
+    pub fn size(&self) -> u64 { self.1 }
+    pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, String> {
+        let limit = self.1.saturating_sub(offset).min(buf.len() as u64) as usize;
+        let mut done = 0;
+        while done < limit {
+            let dst = &mut buf[done..limit];
+            let n = unsafe {
+                libc::pread(self.0.descriptor(), dst.as_mut_ptr().cast(), dst.len(), (offset + done as u64) as i64)
+            };
+            if n < 0 && errno() == libc::EINTR { continue; }
+            if n < 0 { return Err(failure("read disk")); }
+            if n == 0 { return Err("short disk read".into()); }
+            done += n as usize;
+        }
+        Ok(done)
+    }
+}
+
+pub fn disks(names: &[&[u8]]) -> Result<Vec<Result<Disk, String>>, String> {
+    if names.len() > 128 { return Err("too many disks".into()); }
+    let inputs: Vec<_> = names.iter().map(|name| Disk::open(name)).collect();
+    let fds: Vec<_> = inputs.iter().flatten().map(|d| d.0.descriptor()).collect();
+    sandbox::for_disks(&fds)?;
+    Ok(inputs)
+}
+
 pub struct BuildRoot(pub(super) Fd);
 
 pub fn confine(names: &[&[u8]]) -> Result<Vec<Operand>, String> {

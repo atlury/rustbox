@@ -246,6 +246,10 @@ pub(super) fn for_process(access: super::primitives::Access) -> Result<(), Strin
     }
     for_simple(ExtraIo::Process(access))
 }
+pub(super) fn for_disks(fds: &[i32]) -> Result<(), String> {
+    if fds.len() > 128 { return Err("too many disks".into()); }
+    for_simple(ExtraIo::Disks(fds))
+}
 fn for_simple(extra: ExtraIo) -> Result<(), String> {
     restrict(
         &[],
@@ -286,6 +290,7 @@ enum ExtraIo<'a> {
     Paths,
     Audit(i32),
     Sort([i32; 2]),
+    Disks(&'a [i32]),
 }
 
 pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
@@ -643,6 +648,15 @@ fn filter(
         // Without output directories, writes need stdout, stderr, or the pinned audit log.
         // Sort can access only its two pre-opened anonymous scratch inodes.
         let audit = match extra_io {
+            Some(ExtraIo::Disks(fds)) => {
+                let n = fds.len() as u8;
+                code.extend([ins(EQUAL, 0, n + 3, libc::SYS_pread64 as u32), ins(LOAD, 0, 0, 16)]);
+                for (i, &fd) in fds.iter().enumerate() {
+                    code.push(ins(EQUAL, n - i as u8, 0, fd as u32));
+                }
+                code.extend([deny, allow]);
+                None
+            }
             Some(ExtraIo::Sort(_)) => None,
             Some(ExtraIo::Process(access)) => {
                 use super::primitives::Access;

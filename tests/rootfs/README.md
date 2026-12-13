@@ -33,3 +33,9 @@ This exercises a new database under `/run`, two local package versions, installe
 The image builder supplies an fstab only in the guest. PID 1 mounts tmpfs with an escaped target and ordered access flags. The probe checks the kernel's live mount table, mode, writes, duplicate suppression, noauto, unmount, mount by type and a same-device bind. Do not invoke the guest probe on a running host.
 
 For the read-only util-linux checks, run `python3 tests/rootfs/mounts.py "$root/usr/bin"` on Linux. To replay the independent option model, run `FSTAB_TRACE="$PWD/fstab.trace" cargo test --frozen -p rustbox-init-core --test order` on the target and `lean --run proofs/MountOptions.lean fstab.trace` on the proof host. The trace covers every ordered triple of 15 options. Lean proves last-setting and preservation rules for individual flags and checks the observations. It does not verify the Rust parser or Linux syscalls for all inputs.
+
+## Filesystem signatures
+
+On a Linux fixture host with e2fsprogs and util-linux, run `python3 tests/rootfs/blkid.py --generate heads`. Transfer that directory to both Linux targets and run `python3 tests/rootfs/blkid.py "$root/usr/bin" heads`. The driver reconstructs sparse test files from the first 128 KiB of each image. It never enables swap or mounts a filesystem.
+
+Both profiles passed 66 util-linux comparisons on each architecture. The checks cover default and low-level probing, output modes, tag and token selection, missing and short files. The independent checks include refusal of a FIFO and unchanged fixture bytes. Rustbox emits the swap last block as in util-linux 2.41.5. Version 2.39.3 omits it. A synthetic 64-bit ext header exercises the high block count in the filesystem size. The test uses the complete block count times block size since the tested util-linux calculation discarded the high word.

@@ -175,6 +175,28 @@ pub struct ProbedSuperblock {
     pub tags: Vec<(&'static [u8], Vec<u8>, bool)>,
 }
 
+pub fn blkid_safe_print(src: &[u8], raw_chars: bool, esc: &[u8]) -> Vec<u8> {
+    let s = c_str_prefix(src);
+    let mut out = Vec::with_capacity(s.len());
+    for &orig in s {
+        let mut ch = orig;
+        if !raw_chars {
+            if ch >= 128 {
+                out.extend_from_slice(b"M-");
+                ch -= 128;
+            }
+            if ch < 32 || ch == 0x7f {
+                out.push(b'^');
+                ch ^= 0x40;
+            } else if esc.contains(&ch) {
+                out.push(b'\\');
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn c_str_prefix(raw: &[u8]) -> &[u8] {
     match raw.iter().position(|&b| b == 0) {
         Some(n) => &raw[..n],
@@ -1515,7 +1537,7 @@ where
                 0
             };
         tb.set_fslastblock(fslastblock);
-        tb.set_fssize(block_size.saturating_mul(u64::from(s_blocks_count)));
+        tb.set_fssize(block_size.saturating_mul(fslastblock));
     };
 
     // Order in superblocks.c: ext4dev, ext4, ext3, ext2, jbd

@@ -51,6 +51,7 @@ mod sort;
 mod shuf;
 mod stat;
 mod mounts;
+mod blkid;
 mod sum;
 mod tr;
 mod tsort;
@@ -334,6 +335,7 @@ pub fn text(argv: &[&[u8]]) -> Result<(), String> {
 
 pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-env")?;
+    if name == b"blkid" { return blkid::run(args); }
     if name == b"ldd" { return helpers::ldd(args); }
     if name == b"which" { return helpers::which(args); }
     if name == b"flock" { return helpers::flock(args); }
