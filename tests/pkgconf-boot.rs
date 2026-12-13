@@ -93,6 +93,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
         mounts::exercise()?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_MOUNT_PASS fstab tmpfs bind")?;
     }
+    if fs::read_to_string("/proc/cmdline")?.split_whitespace().any(|arg| arg == "rustbox.disk=1") {
+        mounts::disk()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_DISK_PASS vda dos 2048 8192")?;
+    }
     let version = query("pkgconf", &["--version"])?;
     assert!(version.status.success());
     assert_eq!(version.stdout, b"1.8.1\n");
@@ -230,6 +234,23 @@ fn boot(
         }
         _ => return Err("unknown target architecture".into()),
     };
+    let disk = env::var_os("RUSTBOX_TEST_DISK").is_some();
+    if disk {
+        // The guest sees a fresh, read-only 16 MiB DOS disk. No host device is attached.
+        let path = work.join("test.raw");
+        let mut image = fs::File::create_new(&path)?;
+        image.set_len(16 << 20)?;
+        let mut sector = [0u8; 512];
+        sector[440..444].copy_from_slice(&0x52424f58u32.to_le_bytes());
+        sector[450] = 0x83;
+        sector[454..458].copy_from_slice(&2048u32.to_le_bytes());
+        sector[458..462].copy_from_slice(&8192u32.to_le_bytes());
+        sector[510..].copy_from_slice(&[0x55, 0xaa]);
+        image.write_all(&sector)?;
+        qemu.arg("-drive")
+            .arg(format!("if=none,id=test,format=raw,readonly=on,file={}", path.display().to_string().replace(',', ",,")))
+            .args(["-device", if arch == "aarch64" { "virtio-blk-device,drive=test" } else { "virtio-blk-pci,drive=test" }]);
+    }
     let serial = work.join("serial.log");
     let mut child = qemu
         .args([
@@ -253,7 +274,7 @@ fn boot(
         .arg(archive)
         .arg("-append")
         .arg(format!(
-            "console={console} rdinit=/init lsm=landlock panic=1"
+            "console={console} rdinit=/init lsm=landlock panic=1 rustbox.disk={}", u8::from(disk)
         ))
         .stdin(Stdio::null())
         .stdout(fs::File::create(&serial)?)

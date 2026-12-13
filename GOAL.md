@@ -76,9 +76,13 @@ Mounting requires existing authority and an explicit filesystem type or bind ope
 
 `lsblk` reads the live partition list, sysfs attributes and the shared mount table. [Inventory checks](tests/rootfs/lsblk.py) passed six util-linux comparisons, two rejection cases and size checks for five ARM64 and eight x86_64 devices in both installs. This covers flat and raw output, device selection, parent names, geometry, read-only and removable flags, and mount targets on the tested virtual disks. Empty devices, device mapper and RAID topology, tree decoration and udev metadata remain unqualified.
 
+Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) on ARM64 and x86_64 under Linux 6.12. The test checks the DOS disk ID, 16 MiB capacity, 4 MiB partition at sector 2,048, read-only flags, device numbers, PID 1 and memory reporting. It attaches only a fresh virtual disk to the guest.
+
 ### System reports
 
 `free`, `lscpu` and `lsmem` use preselected procfs and sysfs inputs. Run `python3 tests/rootfs/system.py "$root/usr/bin"` on Linux. Both profiles on both targets passed six comparisons with util-linux, architecture and online-CPU checks, eight memory-accounting checks and three error cases. The tested CPU columns are CPU, core, socket and online state. The tested memory-block columns are range, size, state, removable and block. These tests cover the live virtual topologies, with no CPU or memory hotplug during capture. The installed `free` needs MemAvailable and supports single snapshots. Repeated sampling, cgroup views, cache hierarchies, NUMA and offline CPU layout are unqualified.
+
+`ps` and `pgrep` share a procfs reader with start-time rechecks for multi-file reads. The [process comparisons](tests/rootfs/processes.py) ran 16 cases per architecture and profile against procps-ng on three test children. Tested fields include PID, parent, session, process group, thread count, effective UID, state, name and command line. Selection covers lists of PIDs, parents, exact and regular-expression matches, counts and oldest/newest. This is a live best-effort view. Processes can exit or change between reads. No BSD-style option sets or full procps formatting.
 
 ### Build-tool qualification
 
@@ -96,10 +100,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,300,448 | 9,310,600 |
-| x86_64 | 7,267,760 | 11,950,416 |
+| AArch64 | 6,319,096 | 9,329,248 |
+| x86_64 | 7,290,192 | 11,972,816 |
 
-The compact install has 195 entries in `usr/bin`. The full install has 196. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 197 entries in `usr/bin`. The full install has 198. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

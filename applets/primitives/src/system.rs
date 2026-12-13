@@ -15,12 +15,12 @@ fn text(input: stream::Reader) -> Result<String, String> {
         .map_err(|_| "invalid kernel text".into())
 }
 
-struct Topology(stream::SearchRoots);
-impl Topology {
-    fn open(root: &[u8]) -> Result<Self, String> {
+pub(super) struct KernelTree(pub(super) stream::SearchRoots);
+impl KernelTree {
+    pub(super) fn open(root: &[u8]) -> Result<Self, String> {
         let (_, inputs, roots) = stream::search_inputs(&[], &[root], true)?;
         if !matches!(&inputs[..], [stream::SearchInput::Directory(0)]) {
-            return Err("sysfs topology unavailable".into());
+            return Err("kernel tree unavailable".into());
         }
         Ok(Self(roots))
     }
@@ -29,7 +29,7 @@ impl Topology {
             .trim()
             .into())
     }
-    fn ids(&self, prefix: &str) -> Result<Vec<u32>, String> {
+    pub(super) fn ids(&self, prefix: &str) -> Result<Vec<u32>, String> {
         let mut ids: Vec<u32> = self
             .0
             .directories(0)?
@@ -44,7 +44,7 @@ impl Topology {
             .collect();
         ids.sort_unstable();
         if ids.is_empty() {
-            return Err("empty sysfs topology".into());
+            return Err("empty kernel tree".into());
         }
         Ok(ids)
     }
@@ -182,7 +182,7 @@ pub fn lsmem(args: &[&[u8]]) -> Result<(), String> {
     }
     let columns = core::str::from_utf8(get(b'o').unwrap_or(b"RANGE,SIZE,STATE,REMOVABLE,BLOCK"))
         .map_err(|_| "invalid columns")?;
-    let root = Topology::open(b"/sys/devices/system/memory")?;
+    let root = KernelTree::open(b"/sys/devices/system/memory")?;
     let unit = u64::from_str_radix(&root.read("block_size_bytes")?, 16)
         .map_err(|_| "invalid memory block size")?;
     if !unit.is_power_of_two() {
@@ -294,7 +294,7 @@ pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
     {
         return Err("invalid lscpu arguments".into());
     }
-    let root = Topology::open(b"/sys/devices/system/cpu")?;
+    let root = KernelTree::open(b"/sys/devices/system/cpu")?;
     let online = root.read("online")?;
     let present = root.read("present")?;
     let list = has(b'e') || has(b'p');

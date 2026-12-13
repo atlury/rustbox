@@ -52,3 +52,42 @@ pub fn exercise() -> io::Result<()> {
     run(&["mountpoint", "-q", path], 32)?;
     Ok(())
 }
+
+pub fn disk() -> io::Result<()> {
+    let check = |cmd: &str, args: &[&str]| -> io::Result<String> {
+        let o = Command::new(format!("/usr/bin/{cmd}"))
+            .env_clear()
+            .args(args)
+            .output()?;
+        if !o.status.success() {
+            return Err(io::Error::other(format!(
+                "{cmd} {args:?} {} {}",
+                o.status,
+                String::from_utf8_lossy(&o.stderr)
+            )));
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let device = "/dev/vda";
+    assert!(Path::new(device).exists(), "no virtio disk");
+    assert_eq!(
+        check("blkid", &["-p", "-s", "PTUUID", "-o", "value", device])?.trim(),
+        "52424f58"
+    );
+    assert_eq!(check("fdisk", &["-s", device])?.trim(), "16384");
+    assert!(
+        check("sfdisk", &["-d", device])?
+            .contains("/dev/vda1 : start=        2048, size=        8192, type=83")
+    );
+    assert_eq!(
+        check("lsblk", &["-bnro", "NAME,SIZE,RO,TYPE", device])?,
+        "vda 16777216 1 disk\nvda1 4194304 1 part\n"
+    );
+    assert_eq!(
+        check("mountpoint", &["-x", device])?,
+        check("lsblk", &["-dnro", "MAJ:MIN", device])?
+    );
+    assert!(check("free", &["-b"])?.contains("Mem:"));
+    assert_eq!(check("ps", &["-p", "1", "-o", "pid="])?.trim(), "1");
+    Ok(())
+}
