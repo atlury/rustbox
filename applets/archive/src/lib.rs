@@ -34,7 +34,7 @@ pub fn startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
         Ok((b"insmod" | b"modprobe" | b"rmmod", args)) if kmod::active(args) => {
             rustbox_sys::Startup::Module
         }
-        Ok((cmd, _)) if !kmod::known(cmd) => rustbox_sys::Startup::Archive,
+        Ok((cmd, _)) if !kmod::known(cmd) => rustbox_sys::Startup::InheritCpu,
         _ => rustbox_sys::Startup::Ordinary,
     }
 }

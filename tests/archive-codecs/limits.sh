@@ -43,5 +43,7 @@ check_limits() (
 check_limits 260 321 260 321 sample.tar tar tf -
 check_limits 10 35 10 35 sample.tar tar tf -
 check_limits 260 321 260 321 sample.gz gzip -dc
+check_limits 260 321 260 321 sample gawk '{print}'
+check_limits 10 35 10 35 sample awk '{print}'
 check_limits 260 321 120 120 sample cat
 echo ARCHIVE_LIMITS_PASS

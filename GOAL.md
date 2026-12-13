@@ -259,9 +259,9 @@ The [local build procedure](engines/README.md#verify-the-local-source-tree) cove
 | Target | Compact bytes, 232 names | Full bytes, 233 names |
 | --- | ---: | ---: |
 | ARM64 | 7,157,712 | 10,167,896 |
-| x86_64 | 8,284,304 | 12,966,960 |
+| x86_64 | 8,284,336 | 12,966,992 |
 
-The table includes the subsequent rust-init rebuild in each of those four roots. Applying enabled definitions in lexical order in [init-core](engines/init/src/lib.rs) removes a deep clone and fixes duplicate package definitions shadowing a local override. The first slot stays in place and the last enabled definition wins. The regression on ARM64 selected the package command at `8cc19d7f` and the local command after the fix. Standalone init dropped from 853,320 to 850,392 bytes on ARM64 and from 982,448 to 977,328 on x86_64. Both Linux guests passed 58 applet tests and 10 init-core order tests each. [InitUnits](proofs/InitUnits.lean) matched 324 selections per architecture. The ARM64 Mac host passed 16 portable init-core tests under AddressSanitizer. The init update changes no other installed executable.
+The table includes the subsequent rust-init and AWK rebuilds in each of those four roots. Applying enabled definitions in lexical order in [init-core](engines/init/src/lib.rs) removes a deep clone and fixes duplicate package definitions shadowing a local override. The first slot stays in place and the last enabled definition wins. The regression on ARM64 selected the package command at `8cc19d7f` and the local command after the fix. Standalone init dropped from 853,320 to 850,392 bytes on ARM64 and from 982,448 to 977,328 on x86_64. Both Linux guests passed 58 applet tests and 10 init-core order tests each. [InitUnits](proofs/InitUnits.lean) matched 324 selections per architecture. The ARM64 Mac host passed 16 portable init-core tests under AddressSanitizer. The init update changes no other installed executable.
 
 The installations after the static library update passed the eight full and compact guest boots, including the PID 1 checks below and the signed zpk, disk or swap, volume, delivery and namespace workloads. ARM64 used the 26-module kernel built with the second guest compiler. x86_64 used the earlier five-module kernel. The current proof run passed 69 Lean modules and 34 TLC models. These installations are local and separate from the published archives.
 
@@ -275,7 +275,9 @@ A separate [ARM64 GCC stage-one run](tests/toolchain/developer/README.md#debug-s
 
 [Lean](proofs/ElfLayout.lean) proved that grouping each odd payload's padding with the next header preserves all regular archive bytes, and that each next header is aligned, strictly later and within 32 bits under the size bound. The proof assumes correct headers. The shared parser reduced the full ELF executable from 276,672 to 275,488 bytes on ARM64 and from 312,448 to 309,408 on x86_64.
 
-### Streaming archive CPU limits
+### Archive and AWK CPU limits
+
+The next x86_64 GCC guest run reached the options.cc generator and stopped with status 137 in gawk. The prior binary reduced a caller budget of 260/321 seconds to 120/120 in a live guest. The signal source was not traced. AWK now shares the archive startup policy for CPU limits. Both Linux guests retained 260/321 seconds through gawk and 10/35 through awk, with the 8 GiB address-space bound unchanged. The same runs checked tar, gzip and cat. The archive binaries matched the previous ones byte for byte. AWK stayed at 465,256 bytes on ARM64 and increased by 32 bytes to 539,904 on x86_64. These checks establish limit inheritance only. The x86_64 compiler build still needs to pass.
 
 An emulated x86_64 guest lost tar to SIGKILL while unpacking the verified GCC 14.2 release. Its original archive applet imposed a 120-second CPU ceiling. Archive and compression commands now inherit the caller's CPU limits. The [live pipe checks](tests/archive-codecs/limits.sh) observed tar preserving soft and hard limits of 260/321 and 10/35 seconds, gzip preserving 260/321, cat retaining 120/120 and all retaining 8 GiB of address space. Both architectures passed. The preceding ARM64 tar reported 120/120 instead of 260/321. The rerun unpacked the same verified GCC tarball with Rustbox tar in 571.951 seconds of guest wall time, using 312.877 user and 258.525 system CPU seconds, and reached compilation. The old ceiling was below the observed CPU time. The original signal was not traced.
 
