@@ -18,7 +18,7 @@ pub enum TimeoutOutcome {
     },
 }
 
-fn clock() -> Result<Duration, i32> {
+pub(super) fn clock() -> Result<Duration, i32> {
     let mut now = MaybeUninit::uninit();
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, now.as_mut_ptr()) } < 0 {
         return Err(errno());
@@ -260,6 +260,16 @@ impl Sys {
         let argv = args.iter().map(|s| s.as_slice()).collect::<alloc::vec::Vec<_>>();
         let file = *argv.first().ok_or(libc::EINVAL)?;
         self.spawn(file, &argv, cwd, input, None)
+    }
+
+    pub fn run_command(&self, argv: &[&[u8]]) -> Result<i32, i32> {
+        let pid = self.spawn(*argv.first().ok_or(libc::EINVAL)?, argv, None, None, None)?;
+        let status = reap(pid, 0)?.ok_or(libc::ECHILD)?;
+        Ok(if libc::WIFEXITED(status) {
+            libc::WEXITSTATUS(status)
+        } else {
+            128 + libc::WTERMSIG(status)
+        })
     }
 
     // Drain before waiting so a child can write more than one pipe buffer.

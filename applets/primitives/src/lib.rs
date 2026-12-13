@@ -29,6 +29,7 @@ mod cut;
 mod csplit;
 mod ends;
 mod fmt;
+mod helpers;
 mod factor;
 mod join;
 mod login;
@@ -206,7 +207,7 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
         Ok((b"kill", _)) => rustbox_sys::Startup::Signal,
         Ok((b"chroot", _)) => rustbox_sys::Startup::ChangeRoot,
         Ok((b"find", args)) if args.iter().any(|a| matches!(*a,b"-exec"|b"-execdir"|b"-ok"|b"-okdir"))=>rustbox_sys::Startup::Execute,
-        Ok((b"xargs" | b"env" | b"nohup" | b"timeout", _)) => rustbox_sys::Startup::Execute,
+        Ok((b"flock" | b"xargs" | b"env" | b"nohup" | b"timeout", _)) => rustbox_sys::Startup::Execute,
         Ok((b"nice", args)) if !args.is_empty() => rustbox_sys::Startup::Niceness,
         _ => rustbox_sys::Startup::Ordinary,
     }
@@ -324,6 +325,9 @@ pub fn text(argv: &[&[u8]]) -> Result<(), String> {
 
 pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-env")?;
+    if name == b"ldd" { return helpers::ldd(args); }
+    if name == b"which" { return helpers::which(args); }
+    if name == b"flock" { return helpers::flock(args); }
     if name == b"who" {return sessions::who(args);}
     if name == b"pinky" {return sessions::pinky(args);}
     if name == b"uptime" { return login::uptime(args); }

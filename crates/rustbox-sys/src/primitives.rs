@@ -1,5 +1,7 @@
 //! Linux interfaces for the ported core commands.
 mod timeout;
+mod locking;
+pub use locking::{Lock, LockMode};
 pub use timeout::TimeoutOutcome;
 mod resolver;
 pub use resolver::DnsPeer;

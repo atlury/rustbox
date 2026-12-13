@@ -59,3 +59,7 @@ The driver saves configure, build and product logs. [The product checks](glibc-p
 ### Recorded runs
 
 ARM64 used the staged tools for a clean build. After expanding objdump to support installation, we regenerated the format and stub files, staged a fresh install, and repeated the product and installation checks. The first x86_64 build used GNU readelf, objdump and objcopy in addition to the bootstrap tools above. A second configure with Rustbox produced an identical `config.h`. A separate copy of the object tree used the new configuration to regenerate the removal list and cleaned object and relink libc through glibc's own Make rules. The resulting shared library matched the original byte for byte. Installation used Rustbox ELF tools. A single clean x86_64 run of the complete driver still needs verification.
+
+## Lookup, locking and library resolution
+
+Run `python3 tests/toolchain/helpers.py "$stage/usr/bin" helpers.trace` with Python assertions enabled, host Debian or Ubuntu which, util-linux flock, glibc ldd, Make and a C compiler. Compare one or more traces with `lean --run proofs/BuildHelpers.lean helpers.trace`. Run TLC with `proofs/FlockWait.tla` and `proofs/FlockWait.cfg`. The model assumes fair scheduling of a clock and two exclusive commands. Shared lock compatibility is checked against Linux and the Lean specification.

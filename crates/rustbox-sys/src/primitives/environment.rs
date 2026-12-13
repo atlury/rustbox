@@ -61,6 +61,25 @@ impl Sys {
             Ok(())
         }
     }
+    /// Iterate the same PATH spellings for command lookup and execution.
+    pub fn candidates<'a>(file: &'a [u8], path: &'a [u8]) -> impl Iterator<Item = Vec<u8>> + 'a {
+        let explicit = file.contains(&b'/');
+        path.split(|&b| b == b':').take(if explicit { 1 } else { usize::MAX }).map(move |dir| {
+            let mut name = Vec::new();
+            if !explicit && !dir.is_empty() {
+                name.extend(dir);
+                name.push(b'/');
+            }
+            name.extend(file);
+            name
+        })
+    }
+    pub fn executable(&self, name: &[u8]) -> bool {
+        self.paths.as_ref().and_then(|p| p.pin(name, true).ok()).is_some_and(|inode| {
+            inode.metadata().is_ok_and(|s| s.st_mode & libc::S_IFMT == libc::S_IFREG)
+                && inode.check_access(libc::X_OK).is_ok()
+        })
+    }
     pub fn execvp_raw_env(&self, file: &[u8], args: &[&[u8]], env: &[&[u8]]) -> i32 {
         if file.is_empty() {
             return libc::ENOENT;
@@ -88,13 +107,7 @@ impl Sys {
             .unwrap_or(b"/bin:/usr/bin");
         let explicit = file.contains(&b'/');
         let mut last = libc::ENOENT;
-        for dir in path.split(|&b| b == b':') {
-            let mut candidate = Vec::new();
-            if !explicit && !dir.is_empty() {
-                candidate.extend(dir);
-                candidate.push(b'/')
-            }
-            candidate.extend(file);
+        for candidate in Self::candidates(file, path) {
             let Ok(exe) = CString::new(candidate) else {
                 return libc::EINVAL;
             };

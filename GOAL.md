@@ -74,10 +74,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,161,208 | 9,170,016 |
-| x86_64 | 7,095,888 | 11,777,232 |
+| AArch64 | 6,176,992 | 9,185,800 |
+| x86_64 | 7,115,152 | 11,796,464 |
 
-The compact install has 181 entries in `usr/bin`. The full install has 182. These totals include `rust-init` at 824,248 bytes on ARM64 and 946,032 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 184 entries in `usr/bin`. The full install has 185. These totals include `rust-init` at 824,248 bytes on ARM64 and 946,032 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -85,6 +85,9 @@ The compact install has 181 entries in `usr/bin`. The full install has 182. Thes
 | `readelf`, `objcopy` | GNU property notes and AArch64 variant PCS dynamic tags. Response files up to 1 MiB support literal `-R SECTION` pairs for the section rewrite. |
 | `bison`, `grep` | Pure parsers with simple parameter declarations, symbol prefixes and expected conflict counts for glibc plural expressions. Pure parsers with locations remain unsupported. Grep reports byte offsets for full lines and individual matches. |
 | `egrep`, `fgrep`, `gawk`, `ginstall` | Reuse grep extended and fixed modes, the existing AWK language and install. The gawk name does not imply all GNU extensions. |
+| `which` | PATH order, regular executable checks, explicit names, duplicate matches, `-a` and `-s`. Empty elements select the current directory. |
+| `flock` | Shared, exclusive and unlock operations on inherited descriptors or named targets. Supports shell and direct commands, no-fork, close-on-exec, conflict status, fractional deadlines and decimal open file description ranges. Timed attempts back off from 1 to 10 ms. Unbounded locks wait in the kernel. |
+| `ldd` | Native ELF64 dependencies through the system loader in listing mode. Inputs up to 128 MiB. Tested with glibc and native static Rustbox binaries. Custom interpreters are rejected. Musl dynamic loading awaits a matching guest. |
 | `getopt` | The archived parser runs under rustbox-env. Six comparisons cover quoting, optional arguments, long options, the test exit status and legacy invocation. |
 | `cmp` | Streaming byte comparisons with quiet, list, skip and length options. |
 | `diff`, `sdiff`, `diff3` | Normal and unified text changes, Kbuild ignore patterns, side-by-side display, three-way reports and merges. Text comparisons accept at most 16 MiB and 262,144 lines per input. Directory diff and interactive merge remain outside this profile. |
@@ -92,6 +95,8 @@ The compact install has 181 entries in `usr/bin`. The full install has 182. Thes
 | `find`, `xargs` | Byte paths, predicates, traversal, print actions, deletion, subprocess execution, argument grouping, NUL input, bounded parallelism and child exit outcomes. Descendant lookup stays beneath a pinned root. Find crosses mounts by default and honors `-xdev`. The read-only listing policy applies to searches without process, deletion or file-output actions. The action paths and the index writer have separate access needs. |
 | `locate`, `updatedb` | GNU LOCATE02 byte records and C-locale matching. Use `updatedb -U /absolute/root -o /path/to/index` and `locate -d /path/to/index PATTERN`. Updates require explicit local roots, publish a private file and limit the encoded database to 128 MiB. Other database formats remain unsupported. |
 | `file` | Build-focused ELF, archives, Linux images and DTB classification. This implementation has a signature table and bounded probes. It does not interpret the libmagic database. |
+
+The [helper tests](tests/toolchain/helpers.py) passed 278 commands per architecture and profile. They include a parallel Make recipe, descriptor lifetime, conflicts and an executable with a private shared library found through `$ORIGIN`. [Lean](proofs/BuildHelpers.lean) checked 44 ordered lookup and lock observations per installation and proved delay bounds. [TLC](proofs/FlockWait.tla) checked mutual exclusion, timeout finality and progress in 955 states for two timed exclusive jobs with fair scheduling. Neither check proves the full implementation.
 
 On **each** Linux target, [build-tools.py](tests/build-tools.py) passed 255 checks, including 32 generated changes applied by both GNU and Rustbox patch. [kernel-diff.py](tests/kernel-diff.py) passed 48 additional comparisons. [locate.py](tests/locate.py) compared the index byte for byte with GNU findutils 4.10.0 `frcode`, verified 28 queries across the two writers and exercised pruning, invalid input and preservation on update failure. The [file coverage check](tests/file-coverage.py) separately measured **10/83** exact descriptions on the file 5.48 fixtures on each target. It returns failure until all descriptions match. The archived hybrid evidence applies to a different build. Full GNU findutils compatibility remains unverified.
 
@@ -170,7 +175,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver in clean directories, close the remaining bootstrap dependencies and the ELF descriptor limit, and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver in clean directories, close the remaining bootstrap dependencies and the ELF descriptor limit, and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including multi-file patch handling where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 
@@ -182,7 +187,7 @@ Implement in kernel-build order and qualify each installed command on AArch64 an
 | --- | --- |
 | `rustbox-fs` | `attr basename chacl chgrp chmod chown cp df dir dircolors dirname du getfacl getfattr ginstall install link ln ls mkdir mkfifo mknod mktemp mv pathchk pwd readlink realpath rm rmdir setfacl setfattr shred stat sync touch truncate unlink vdir` |
 | `rustbox-text` | `cat comm csplit cut dd echo expand factor fmt fold head join nl numfmt od paste pr printf ptx seq shuf sort split tac tail tee tr tsort unexpand uniq wc yes` |
-| `rustbox-env` | `[ arch chroot date env expr false file find getopt groups hostid hostname id kill locate logname nice nohup nproc pinky printenv sleep stty test timeout true tty uname updatedb uptime users who whoami xargs` |
+| `rustbox-env` | `[ arch chroot date env expr false file find flock getopt groups hostid hostname id kill ldd locate logname nice nohup nproc pinky printenv sleep stty test timeout true tty uname updatedb uptime users which who whoami xargs` |
 | `rustbox-hash` | `b2sum cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum sum` |
 | `rustbox-encode` | `base32 base64 basenc` |
 

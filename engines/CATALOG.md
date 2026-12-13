@@ -419,3 +419,9 @@ The active `ls`, `dir` and `vdir` links share the archived listing implementatio
 
 
 The `basenc` entry point shares input handling, wrapping and the local Base32 and Base64 implementations with the two single-format commands. Its Base58 conversion adapts the digit arithmetic from bs58 0.5.1 and keeps variable-length state for the whole input. The other formats use bounded buffers. The uutils frontend served as a CLI reference. The filesystem group’s `dircolors` frontend uses the local byte-pattern matcher with the GNU 9.12 default database. [Base58 license](primitive-core/LICENSE-bs58) · [Encoding comparisons](../tests/basenc.rs) · [Filesystem comparisons](../tests/coreutils-extra.rs)
+
+### Installed build helpers
+
+The [which 8.0.7 interface](https://docs.rs/which/8.0.7/which/) uses standard library paths. The [fs4 1.1.1 synchronous interface](https://docs.rs/fs4/1.1.1/fs4/) targets file objects. The existing Rustbox process engine already iterates native PATH bytes and owns Linux file and process operations. The new links share those operations with env and the permission predicates with test. The archived flock informed the CLI. The current implementation uses monotonic timed retries, the existing child monitor and the Linux platform crate. It does not arm the process alarm.
+
+The ELF parser already linked for file identifies native dependencies. The installed ldd uses a known system loader for resolution and never launches an arbitrary interpreter from the file. The [installed workload](../tests/toolchain/helpers.py) exercises glibc, PATH lookup and contention under Make. The three links together added 15,784 bytes on ARM64 and 19,232 on x86_64 to the full profiles at this step.
