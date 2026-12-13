@@ -267,7 +267,7 @@ impl RunningService {
                 self.ready = false;
                 self.stop_deadline = None;
                 self.last_start = now;
-                self.start_deadline = Some(now + std::time::Duration::from_secs(120));
+                self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(std::time::Duration::from_secs(120)));
                 Ok(())
             }
             Err(e) => {
@@ -439,7 +439,7 @@ impl RunningService {
                 // stay Starting until they signal readiness (or 30s readiness timeout).
                 if self.config.oneshot {
                     self.state = ServiceState::Starting;
-                    self.start_deadline = Some(now + std::time::Duration::from_secs(120));
+                    self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(std::time::Duration::from_secs(120)));
                 } else if needs_readiness {
                     self.state = ServiceState::Starting;
                     self.start_deadline = Some(now + std::time::Duration::from_secs(30));

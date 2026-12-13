@@ -203,3 +203,22 @@ fn ordered_mount_flags() {
         std::fs::write(path, trace).unwrap();
     }
 }
+
+#[test]
+fn oneshot_timeout_is_per_service() {
+    use std::time::Duration;
+    for (val, seconds) in [
+        ("1", Some(1)), ("20m", Some(1200)), ("1h", Some(3600)), ("1d", Some(86400)),
+        ("0", None), ("-1", None), ("never", None), ("4294967296", None),
+        ("18446744073709551615h", None),
+    ] {
+        let mut warnings = 0;
+        let cfg = parse_config(
+            &format!("[[service]]\nname=build\nexec=/build\noneshot_timeout={val}\n[[service]]\nname=check\nexec=/check\n"),
+            |_| warnings += 1,
+        );
+        assert_eq!(cfg.services[0].oneshot_timeout, seconds.map(Duration::from_secs));
+        assert_eq!(cfg.services[1].oneshot_timeout, None);
+        assert_eq!(warnings, usize::from(seconds.is_none()));
+    }
+}

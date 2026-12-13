@@ -45,6 +45,7 @@ pub struct ServiceConfig {
     pub runlevel: String, // sysinit, boot, default
     pub exec: String,
     pub oneshot: bool,
+    pub oneshot_timeout: Option<Duration>, // setup and oneshot, default 120 seconds
     pub restart: String, // always, on-failure, never
     pub depends: Vec<String>,
     pub after: Vec<String>,
@@ -350,6 +351,13 @@ pub fn parse_config(text: &str, mut warn: impl FnMut(core::fmt::Arguments<'_>)) 
                             }
                         }
                         "notify" => svc.notify = val == "true",
+                        "oneshot_timeout" => {
+                            svc.oneshot_timeout = parse_duration(val)
+                                .filter(|d| u32::try_from(d.as_secs()).is_ok());
+                            if svc.oneshot_timeout.is_none() {
+                                warn(format_args!("WARNING: invalid oneshot_timeout '{val}', using 120s"));
+                            }
+                        }
                         "restart_delay" => {
                             svc.restart_delay = val.parse().unwrap_or_else(|_| {
                                 warn(format_args!(
