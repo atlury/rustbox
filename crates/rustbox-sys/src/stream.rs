@@ -270,6 +270,34 @@ impl TaskHandle {
     }
 }
 
+/// Apply one selection to the calling thread immediately before exec.
+/// A single pidfd setns joins all selected namespaces together.
+pub fn namespaces(pid: Option<u32>, selection: &[u8]) -> Result<(), String> {
+    let mut flags = 0;
+    for item in selection {
+        flags |= match item {
+            b'u' => libc::CLONE_NEWUTS,
+            b'i' => libc::CLONE_NEWIPC,
+            b'n' => libc::CLONE_NEWNET,
+            b'm' => libc::CLONE_NEWNS,
+            b'C' => libc::CLONE_NEWCGROUP,
+            _ => return Err("invalid namespace selection".into()),
+        };
+    }
+    if flags == 0 { return Err("empty namespace selection".into()); }
+    if let Some(pid) = pid {
+        let task = TaskHandle::open(pid).map_err(|e| alloc::format!("target PID: Linux errno {e}"))?;
+        if unsafe { libc::setns(task.0.0, flags) } != 0 { return Err(failure("setns")); }
+    } else {
+        if unsafe { libc::unshare(flags) } != 0 { return Err(failure("unshare")); }
+        if flags & libc::CLONE_NEWNS != 0 && unsafe {
+            libc::mount(core::ptr::null(), c"/".as_ptr(), core::ptr::null(),
+                        libc::MS_PRIVATE | libc::MS_REC, core::ptr::null())
+        } != 0 { return Err(failure("make mounts private")); }
+    }
+    Ok(())
+}
+
 pub fn search_inputs(
     patterns: &[&[u8]],
     data: &[&[u8]],

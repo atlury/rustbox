@@ -220,7 +220,7 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
         Ok((b"kill" | b"pkill", _)) => rustbox_sys::Startup::Signal,
         Ok((b"chroot", _)) => rustbox_sys::Startup::ChangeRoot,
         Ok((b"find", args)) if args.iter().any(|a| matches!(*a,b"-exec"|b"-execdir"|b"-ok"|b"-okdir"))=>rustbox_sys::Startup::Execute,
-        Ok((b"watch" | b"taskset" | b"chrt" | b"ionice" | b"prlimit" | b"flock" | b"xargs" | b"env" | b"nohup" | b"timeout", _)) => rustbox_sys::Startup::Execute,
+        Ok((b"watch" | b"unshare" | b"nsenter" | b"taskset" | b"chrt" | b"ionice" | b"prlimit" | b"flock" | b"xargs" | b"env" | b"nohup" | b"timeout", _)) => rustbox_sys::Startup::Execute,
         Ok((b"nice", args)) if !args.is_empty() => rustbox_sys::Startup::Niceness,
         _ => rustbox_sys::Startup::Ordinary,
     }
@@ -356,7 +356,7 @@ pub fn text(argv: &[&[u8]]) -> Result<(), String> {
 pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-env")?;
     if matches!(name,b"fdisk"|b"sfdisk") { return partitions::run(name,args); }
-    if matches!(name,b"taskset"|b"chrt"|b"ionice"|b"prlimit") { return scheduler::run(name,args); }
+    if matches!(name,b"unshare"|b"nsenter"|b"taskset"|b"chrt"|b"ionice"|b"prlimit") { return scheduler::run(name,args); }
     if matches!(name,b"ps"|b"pgrep"|b"pkill"|b"pstree") { return processes::run(name,args); }
     if name == b"wipefs" { return blkid::wipe(args); }
     if name == b"blkid" { return blkid::run(args); }

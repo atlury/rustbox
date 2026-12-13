@@ -104,3 +104,7 @@ A staged install with ZPK_BIN supplies `/etc/apk/protected_paths.d/10-rustbox-se
 ## Filesystem signature removal
 
 Generate the same heads as for blkid. Run `python3 tests/rootfs/wipefs.py "$root/usr/bin" heads wipe.trace` on each Linux target, then `lean --run proofs/WipeExtent.lean wipe.trace`. The test uses only private regular files. It compares every byte against util-linux and an independent expected image, checks unchanged files after refusals, and constructs overlapping swap and ext4 signatures with both valid and damaged ext4 checksums. The trace records actual changed intervals. Keep the swap fixture at the tested 4 KiB page size.
+
+## Namespace launch
+
+In a disposable guest image build enable `RUSTBOX_TEST_NAMESPACES=1` for image.sh. Use a kernel with mount, UTS, IPC, network and cgroup namespaces. Check `RUSTBOX_NAMESPACE_PASS 62` and the boot marker, then run `lean --run proofs/Namespaces.lean serial.log`. The probe compares each launch with the namespace inodes of itself and its own waiting child. It joins that child for the duration of a tmpfs test and verifies the mount never appears in the parent. Both profiles passed on ARM64 and x86_64. These checks require guest privileges and are only intended for the private QEMU fixture.

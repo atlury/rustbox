@@ -17,6 +17,8 @@ const FAIL: &str = "RUSTBOX_BOOT_FAIL";
 mod zpk;
 #[path = "rootfs/mounts.rs"]
 mod mounts;
+#[path = "rootfs/namespaces.rs"]
+mod namespaces;
 
 fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
@@ -89,6 +91,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
         zpk::exercise(0)?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS signed 1.0 2.0 removed")?;
     }
+    if Path::new("/expect-namespaces").exists() {
+        namespaces::exercise()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_NAMESPACE_PASS 62 selections and private mount")?;
+    }
     if Path::new("/expect-mounts").exists() {
         mounts::exercise()?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_MOUNT_PASS fstab tmpfs bind")?;
@@ -137,6 +143,9 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [cmd]=args.as_slice() && matches!(cmd.as_str(),"namespaces"|"hold-namespaces") {
+        return Ok(namespaces::report(cmd=="hold-namespaces")?);
+    }
     if let [command,version]=args.as_slice() && command=="record" && cfg!(target_os="linux"){
         assert!(Path::new("/persistent-test").is_file());
         assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");

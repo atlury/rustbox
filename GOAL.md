@@ -90,6 +90,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `losetup`, `fsfreeze` and `fstrim` share the filesystem binary. [Four guest runs](tests/rootfs/mounts.rs) attached a regular ext4 image, checked writable and read-only state, observed a pending writer during freeze and completion after thaw, trimmed a nonzero extent, verified data after remount, rejected a read-only write and checked loop offset, size and detach via sysfs. The freeze check samples the writer after 150 ms. It cannot establish scheduling guarantees. Coverage excludes physical drives, simultaneous loop allocation, automatic cleanup on client failure, partition scanning and bulk trim.
 
+### Namespace launch
+
+`unshare` and `nsenter -t PID` share the explicit command launcher and support mount, UTS, IPC, network and cgroup selections. New mount trees are made recursively private. The join uses the existing pidfd interface with one Linux setns call. Requires caller authority. There is no implicit shell, user or PID namespace, identity change, persistent namespace file or fork mode. [The disposable guest](tests/rootfs/namespaces.rs) measured every nonempty selection of the five namespaces for both commands, isolated a tmpfs mount and verified child exit and stale target handling. [Lean](proofs/Namespaces.lean) checks all 62 observations against parent and child namespace inodes and proves the selection property for a single distinct pair. The proof does not cover syscall behavior or task lifetime.
+
 ### System reports
 
 `free`, `lscpu` and `lsmem` use preselected procfs and sysfs inputs. Run `python3 tests/rootfs/system.py "$root/usr/bin"` on Linux. Both profiles on both targets passed six comparisons with util-linux, architecture and online-CPU checks, eight memory-accounting checks and three error cases. The tested CPU columns are CPU, core, socket and online state. The tested memory-block columns are range, size, state, removable and block. These tests cover the live virtual topologies, with no CPU or memory hotplug during capture. The installed `free` needs MemAvailable and supports single snapshots. Repeated sampling, cgroup views, cache hierarchies, NUMA and offline CPU layout are unqualified.
@@ -124,10 +128,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,403,392 | 9,413,544 |
-| x86_64 | 7,395,888 | 12,078,512 |
+| AArch64 | 6,405,792 | 9,415,944 |
+| x86_64 | 7,398,512 | 12,081,136 |
 
-The compact install has 216 entries in `usr/bin`. The full install has 217. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 218 entries in `usr/bin`. The full install has 219. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -229,7 +233,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed repositories, hooks and recovery across reboots in disposable guests.
-3. Complete the outstanding storage and process workloads, including further partition editing, nsenter and unshare. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
+3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Qualify network configuration and source fetching, including DNS, HTTP and HTTPS, with local test services and verified source archives. Record external dependencies and keep optional providers out of core footprint totals.
 5. Qualify the interactive tools, accounts, editors, ZIP, JSON and SSH workloads from the catalog. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 

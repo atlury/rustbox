@@ -102,6 +102,43 @@ fn show(words: &[u64], list: bool) -> String {
 
 pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let sys = Sys::confine(Access::Env)?;
+    if matches!(name, b"unshare" | b"nsenter") {
+        let join = name == b"nsenter";
+        let specs: &[OptionSpec] = &[
+            (b'm', b"mount"),
+            (b'u', b"uts"),
+            (b'i', b"ipc"),
+            (b'n', b"net"),
+            (b'C', b"cgroup"),
+            (b't', b"target"),
+        ];
+        let mut p = options(args, if join { specs } else { &specs[..5] }, true, b"t")?;
+        if p.info(if join {
+            b"nsenter -t PID [-muinC] COMMAND [ARG...]\n"
+        } else {
+            b"unshare [-muinC] COMMAND [ARG...]\n"
+        })? {
+            return Ok(());
+        }
+        let target = if join {
+            let [(_, v)] = p.values.as_slice() else {
+                return Err("expected one target PID".into());
+            };
+            let pid = number(v)?;
+            if pid == 0 {
+                return Err("expected positive PID".into());
+            }
+            Some(pid as u32)
+        } else {
+            None
+        };
+        p.flags.retain(|&c| c != b't');
+        if p.flags.is_empty() || p.operands.is_empty() {
+            return Err("expected namespace selection and command".into());
+        }
+        stream::namespaces(target, &p.flags)?;
+        return execute(&sys, &p.operands);
+    }
     if name == b"prlimit" {
         return limits(&sys, args);
     }
