@@ -20,7 +20,8 @@
 use alloc::vec::Vec;
 
 use crate::zstd::encoder_bitwriter::RevBitWriter;
-use crate::zstd::huffman::HUF_MAX_BITS;
+
+const HUF_MAX_BITS: u8 = 11;
 
 /// Per-symbol code-length array. Index = byte value (0..256), value = bit
 /// length of that symbol's Huffman code (`0` = symbol absent).

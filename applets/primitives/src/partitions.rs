@@ -7,8 +7,155 @@ use super::{
 };
 use alloc::{format, string::String, vec, vec::Vec};
 use core::fmt::Write;
-use mbrman::{MBRHeader, MBRPartitionEntry};
 use rustbox_core::byte_io::{read_u32_le as u32le, read_u64_le as u64le};
+use rustbox_core::crc::crc32_ieee;
+
+#[derive(Clone, Copy, Default)]
+struct MbrEntry {
+    boot: u8,
+    first_chs: [u8; 3],
+    sys: u8,
+    last_chs: [u8; 3],
+    starting_lba: u32,
+    sectors: u32,
+}
+
+impl MbrEntry {
+    fn from_bytes(b: &[u8]) -> Result<Self, ()> {
+        if b[0] != 0x00 && b[0] != 0x80 {
+            return Err(());
+        }
+        Ok(Self {
+            boot: b[0],
+            first_chs: [b[1], b[2], b[3]],
+            sys: b[4],
+            last_chs: [b[5], b[6], b[7]],
+            starting_lba: u32le(b, 8),
+            sectors: u32le(b, 12),
+        })
+    }
+    fn to_bytes(self) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        b[0] = self.boot;
+        b[1..4].copy_from_slice(&self.first_chs);
+        b[4] = self.sys;
+        b[5..8].copy_from_slice(&self.last_chs);
+        b[8..12].copy_from_slice(&self.starting_lba.to_le_bytes());
+        b[12..16].copy_from_slice(&self.sectors.to_le_bytes());
+        b
+    }
+    fn is_used(&self) -> bool {
+        self.sys > 0
+    }
+    fn is_active(&self) -> bool {
+        self.boot == 0x80
+    }
+    fn is_extended(&self) -> bool {
+        matches!(self.sys, 0x05 | 0x0f | 0x85 | 0xc5 | 0xd5)
+    }
+}
+
+struct MbrHeader {
+    disk_signature: [u8; 4],
+    entries: [MbrEntry; 4],
+}
+
+impl MbrHeader {
+    fn new(disk_signature: [u8; 4]) -> Self {
+        Self {
+            disk_signature,
+            entries: [MbrEntry::default(); 4],
+        }
+    }
+    fn from_bytes(s: &[u8; 512]) -> Result<Self, ()> {
+        if s[510..] != [0x55, 0xaa] {
+            return Err(());
+        }
+        let mut entries = [MbrEntry::default(); 4];
+        for (i, slot) in entries.iter_mut().enumerate() {
+            *slot = MbrEntry::from_bytes(&s[446 + i * 16..462 + i * 16])?;
+        }
+        let mut disk_signature = [0u8; 4];
+        disk_signature.copy_from_slice(&s[440..444]);
+        Ok(Self {
+            disk_signature,
+            entries,
+        })
+    }
+    fn to_bytes(&self) -> Result<[u8; 512], ()> {
+        let mut out = [0u8; 512];
+        out[440..444].copy_from_slice(&self.disk_signature);
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.boot != 0x00 && e.boot != 0x80 {
+                return Err(());
+            }
+            out[446 + i * 16..462 + i * 16].copy_from_slice(&e.to_bytes());
+        }
+        out[510..].copy_from_slice(&[0x55, 0xaa]);
+        Ok(out)
+    }
+    fn iter(&self) -> impl Iterator<Item = (usize, &MbrEntry)> {
+        self.entries.iter().enumerate().map(|(i, e)| (i + 1, e))
+    }
+    fn get_mut(&mut self, n: usize) -> Option<&mut MbrEntry> {
+        n.checked_sub(1).and_then(|i| self.entries.get_mut(i))
+    }
+    fn ebr_walk(&self) -> EbrWalk {
+        EbrWalk {
+            ext_start: self
+                .entries
+                .iter()
+                .find(|e| e.is_extended())
+                .map(|e| e.starting_lba),
+            rel_lba: 0,
+        }
+    }
+}
+
+struct EbrWalk {
+    ext_start: Option<u32>,
+    rel_lba: u32,
+}
+
+impl EbrWalk {
+    fn next_lba(&self) -> Result<Option<u32>, ()> {
+        match self.ext_start {
+            Some(base) => base.checked_add(self.rel_lba).ok_or(()).map(Some),
+            None => Ok(None),
+        }
+    }
+    fn feed(&mut self, sector: &[u8; 512]) -> Result<Option<MbrEntry>, ()> {
+        let base = self.ext_start.take().ok_or(())?;
+        let abs_lba = base.checked_add(self.rel_lba).ok_or(())?;
+        if sector[510..] != [0x55, 0xaa] {
+            return if self.rel_lba == 0 { Ok(None) } else { Err(()) };
+        }
+        let mut part = MbrEntry::from_bytes(&sector[446..462])?;
+        let next = MbrEntry::from_bytes(&sector[462..478])?;
+        part.starting_lba = part.starting_lba.checked_add(abs_lba).ok_or(())?;
+        if next.starting_lba > 0 && self.rel_lba >= next.starting_lba {
+            return Err(());
+        }
+        self.rel_lba = next.starting_lba;
+        if self.rel_lba != 0 {
+            self.ext_start = Some(base);
+        }
+        Ok(Some(part))
+    }
+}
+
+fn chs_from_lba_255_63(lba: u32) -> [u8; 3] {
+    const HEADS: u32 = 255;
+    const SECTORS: u32 = 63;
+    let cyl = lba / (HEADS * SECTORS);
+    if cyl > 1023 {
+        return [254, 255, 255];
+    }
+    let rem = lba % (HEADS * SECTORS);
+    let head = (rem / SECTORS) as u8;
+    let sect = (rem % SECTORS + 1) as u8;
+    [head, (((cyl >> 8) as u8 & 0x03) << 6) | (sect & 0x3f), cyl as u8]
+}
 
 struct Part {
     n: usize,
@@ -32,7 +179,7 @@ fn sector(d: &Disk, lba: u64) -> Result<[u8; 512], String> {
     Ok(bytes)
 }
 
-fn dos(n: usize, p: &MBRPartitionEntry) -> Part {
+fn dos(n: usize, p: &MbrEntry) -> Part {
     Part {
         n,
         start: p.starting_lba.into(),
@@ -59,7 +206,6 @@ fn guid(bytes: &[u8]) -> String {
 }
 
 fn gpt(d: &Disk) -> Result<Table, String> {
-    static CRC: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
     let end = d.size() / 512 - 1;
     let header = |at, other| -> Result<_, String> {
         let mut h = sector(d, at)?;
@@ -68,7 +214,7 @@ fn gpt(d: &Disk) -> Result<Table, String> {
         if &h[..8] != b"EFI PART"
             || u32le(&h, 8) != 0x10000
             || u32le(&h, 12) != 92
-            || CRC.checksum(&h[..92]) != sum
+            || crc32_ieee(&h[..92]) != sum
             || u64le(&h, 24) != at
             || u64le(&h, 32) != other
         {
@@ -102,7 +248,7 @@ fn gpt(d: &Disk) -> Result<Table, String> {
     if d.read_at(offset * 512, &mut entries)? != entries.len()
         || d.read_at(backup * 512, &mut mirror)? != mirror.len()
         || entries != mirror
-        || CRC.checksum(&entries) != u32le(&h, 88)
+        || crc32_ieee(&entries) != u32le(&h, 88)
     {
         return Err("invalid GPT entry arrays".into());
     }
@@ -191,7 +337,7 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
     if s[510..] != [0x55, 0xaa] {
         return Ok(None);
     }
-    let Ok(h) = MBRHeader::from_bytes(&s) else {
+    let Ok(h) = MbrHeader::from_bytes(&s) else {
         return Ok(None);
     };
     let sectors = d.size() / 512;
@@ -231,13 +377,13 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
             let Some(logical) = walk.feed(&record).map_err(|_| "invalid EBR")? else {
                 break;
             };
-            if !logical.partition.is_used() {
+            if !logical.is_used() {
                 continue;
             }
-            if u64::from(logical.partition.starting_lba) <= at || logical.partition.is_extended() {
+            if u64::from(logical.starting_lba) <= at || logical.is_extended() {
                 return Err("invalid logical partition".into());
             }
-            parts.push(dos(n, &logical.partition));
+            parts.push(dos(n, &logical));
             n += 1;
         }
         Table {
@@ -425,13 +571,10 @@ fn create(name: &[u8], dry: bool, quiet: bool) -> Result<(), String> {
     if lines.next() != Some("label: dos") {
         return Err("expected label: dos".into());
     }
-    let mut h = MBRHeader::new([0; 4]);
+    let mut h = MbrHeader::new([0; 4]);
     let mut parts = Vec::new();
     let mut id = None;
-    let chs = |lba| {
-        mbrman::CHS::from_lba_exact(lba, 1023, 255, 63)
-            .unwrap_or_else(|_| mbrman::CHS::from_bytes(&[254, 255, 255]))
-    };
+    let chs = chs_from_lba_255_63;
     for line in lines {
         if parts.is_empty() {
             if let Some(hex) = line.strip_prefix("label-id: 0x") {

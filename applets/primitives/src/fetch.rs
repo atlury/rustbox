@@ -3,7 +3,11 @@
 use super::{options, stream, write_fd};
 use alloc::{format, string::String, vec, vec::Vec};
 use core::net::IpAddr;
-use rustbox_core::{digest, dns, limits::ResourceBudget};
+use rustbox_core::{
+    digest::{self, Sha256},
+    dns,
+    limits::ResourceBudget,
+};
 use rustbox_fetch::{
     http_client::{
         BodyDisposition, HttpError, HttpTransport, ParsedUrl, RedirectRelation, RequestSpec,
@@ -12,7 +16,6 @@ use rustbox_fetch::{
     tls13::{Tls13ClientStream, TlsConfig, TlsIo},
 };
 use rustbox_sys::primitives::{Access, Sys, WebStream, read_limited};
-use sha2_const::Sha256;
 
 struct Socket(WebStream);
 impl TlsIo for Socket {

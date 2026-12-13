@@ -8,12 +8,9 @@ use crate::{
 use core::num::NonZeroU64;
 
 const END_OF_CENTRAL_DIR_SIGNATURE: u32 = 0x06054b50;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) const END_OF_CENTRAL_DIR_SIGNATURE_BYTES: [u8; 4] =
     END_OF_CENTRAL_DIR_SIGNATURE.to_le_bytes();
-
-#[cfg(feature = "std")]
-mod reader;
 
 // https://github.com/zlib-ng/minizip-ng/blob/55db144e03027b43263e5ebcb599bf0878ba58de/mz_zip.c#L78
 const END_OF_CENTRAL_DIR_MAX_OFFSET: u64 = 1 << 20;

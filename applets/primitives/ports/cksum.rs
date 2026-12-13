@@ -8,9 +8,11 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
+use rustbox_core::crc::{Crc32Cksum, Crc32Ieee};
 use rustbox_core::digest::{
-    append_escaped_filename, append_hex_lower, blake2b, decode_escaped_filename, decode_hex,
-    encode_base64_std, needs_filename_escape, sha1, sha3, sm3,
+    Sha224, Sha256, Sha384, Sha512, append_escaped_filename, append_hex_lower, blake2b,
+    decode_escaped_filename, decode_hex, encode_base64_std, md5, needs_filename_escape, sha1, sha3,
+    sm3,
 };
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
@@ -638,7 +640,7 @@ fn read_chunks(
 fn compute_digest(alg: DigestAlg, bits: usize, reader: Reader) -> Result<(Vec<u8>, u64), i32> {
     macro_rules! sha2 {
         ($kind:ident) => {{
-            let mut ctx = sha2_const::$kind::new();
+            let mut ctx = $kind::new();
             let n = read_chunks(&reader, |bytes| {
                 ctx.update_mut(bytes);
                 Ok(())
@@ -652,33 +654,21 @@ fn compute_digest(alg: DigestAlg, bits: usize, reader: Reader) -> Result<(Vec<u8
         (DigestAlg::Sha256, _) | (DigestAlg::Sha2, 256) => sha2!(Sha256),
         (DigestAlg::Sha384, _) | (DigestAlg::Sha2, 384) => sha2!(Sha384),
         (DigestAlg::Sha512, _) | (DigestAlg::Sha2, 512) => sha2!(Sha512),
-        (DigestAlg::Md5, _) => {
-            let mut ctx = md5::Context::new();
-            let n = read_chunks(&reader, |bytes| {
-                ctx.consume(bytes);
-                Ok(())
-            })?;
-            (ctx.finalize().0.to_vec(), n)
-        }
-        (DigestAlg::Crc | DigestAlg::Crc32b, _) => {
-            const POSIX: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_CKSUM);
-            const IEEE: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-            let mut ctx = if alg == DigestAlg::Crc {
-                POSIX.digest()
-            } else {
-                IEEE.digest()
-            };
+        (DigestAlg::Md5, _) => md5(&mut read)?,
+        (DigestAlg::Crc, _) => {
+            let mut ctx = Crc32Cksum::new();
             let n = read_chunks(&reader, |bytes| {
                 ctx.update(bytes);
                 Ok(())
             })?;
-            if alg == DigestAlg::Crc {
-                let mut remaining = n;
-                while remaining != 0 {
-                    ctx.update(&[remaining as u8]);
-                    remaining >>= 8;
-                }
-            }
+            (ctx.finalize_posix(n).to_be_bytes().to_vec(), n)
+        }
+        (DigestAlg::Crc32b, _) => {
+            let mut ctx = Crc32Ieee::new();
+            let n = read_chunks(&reader, |bytes| {
+                ctx.update(bytes);
+                Ok(())
+            })?;
             (ctx.finalize().to_be_bytes().to_vec(), n)
         }
         (DigestAlg::Bsd | DigestAlg::Sysv, _) => {

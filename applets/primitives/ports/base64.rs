@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::base_encoding::{Base64Decoder, wrap_encoded};
+use rustbox_core::base_encoding::{Base32Decoder, Base64Decoder, encode_base32, wrap_encoded};
 use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
@@ -195,16 +195,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 const Z85: &[u8; 85] =
     b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
 impl Format {
-    fn base32(self) -> Option<&'static base32::Encoding> {
+    fn base32_hex(self) -> Option<bool> {
         match self {
-            Self::Base32 => Some(&base32::RFC4648),
-            Self::Base32Hex => Some(&base32::RFC4648_HEX),
+            Self::Base32 => Some(false),
+            Self::Base32Hex => Some(true),
             _ => None,
         }
     }
     fn encode(self, input: &[u8]) -> Result<Vec<u8>, alloc::string::String> {
-        if let Some(enc) = self.base32() {
-            return Ok(enc.encode(input).into_bytes());
+        if let Some(hex_alpha) = self.base32_hex() {
+            return Ok(encode_base32(input, hex_alpha));
         }
         match self {
             Self::Base64 | Self::Base64Url => {
@@ -401,7 +401,7 @@ fn decode_stream(
     let mut buf = [0; 8192];
     let mut out = Vec::new();
     let mut decoder64 = Base64Decoder::new();
-    let mut decoder32 = Decoder32::default();
+    let mut decoder32 = Base32Decoder::new();
     let mut groups = GroupDecoder::default();
     loop {
         let mut n = 0;
@@ -438,8 +438,8 @@ fn decode_stream(
             n = keep;
         }
         out.clear();
-        let ok = if let Some(enc) = format.base32() {
-            decoder32.feed(enc, &buf[..n], ignore, eof, &mut out)
+        let ok = if let Some(hex_alpha) = format.base32_hex() {
+            decoder32.feed(hex_alpha, &buf[..n], ignore, eof, &mut out)
         } else if matches!(format, Format::Base64 | Format::Base64Url) {
             decoder64.feed(&buf[..n], ignore, &mut out) && (!eof || decoder64.finalize(&mut out))
         } else {
@@ -452,81 +452,5 @@ fn decode_stream(
         if eof {
             return Ok(());
         }
-    }
-}
-
-#[derive(Default)]
-struct Decoder32 {
-    block: [u8; 8],
-    len: usize,
-}
-
-impl Decoder32 {
-    fn feed(
-        &mut self,
-        enc: &base32::Encoding,
-        input: &[u8],
-        ignore: bool,
-        eof: bool,
-        out: &mut Vec<u8>,
-    ) -> bool {
-        for &b in input {
-            if b == b'\n' || (ignore && b != b'=' && !enc.alphabet().contains(&b)) {
-                continue;
-            }
-            // The GNU base32hex decoder translates its alphabet, then passes
-            // remaining bytes through to its RFC 4648 decoder. In strict mode
-            // this gives W through Z their RFC 4648 values.
-            self.block[self.len] = if enc.alphabet()[0] == b'0' {
-                enc.alphabet()
-                    .iter()
-                    .position(|&v| v == b)
-                    .map_or(b, |i| base32::RFC4648.alphabet()[i])
-            } else {
-                b
-            };
-            self.len += 1;
-            if self.len == 8 {
-                self.len = 0;
-                if !self.emit(out) {
-                    return false;
-                }
-            }
-        }
-        if eof && self.len != 0 {
-            if self.block[..self.len].contains(&b'=') {
-                return false;
-            }
-            self.block[self.len..].fill(b'=');
-            return self.emit(out);
-        }
-        true
-    }
-
-    fn emit(&self, out: &mut Vec<u8>) -> bool {
-        let enc = &base32::RFC4648;
-        // GNU emits complete bytes preceding malformed padding or an invalid symbol.
-        let n = self
-            .block
-            .iter()
-            .position(|c| !enc.alphabet().contains(c))
-            .unwrap_or(8);
-        let mut group = self.block;
-        group[n..].fill(enc.alphabet()[0]);
-        let mut decoded = [0; 5];
-        let Ok(text) = core::str::from_utf8(&group) else {
-            return false;
-        };
-        if enc.decode_buf(text, &mut decoded).is_err() {
-            return false;
-        }
-        let bytes = &decoded[..n * 5 / 8];
-        out.extend_from_slice(bytes);
-        if n == 8 {
-            return true;
-        }
-        let mut canonical = [0; 8];
-        enc.encode_buf(bytes, &mut canonical)
-            .is_ok_and(|encoded| encoded == self.block)
     }
 }

@@ -195,97 +195,26 @@ pub fn mode_with_acl(orig_mode: u32, entries: &[PosixAclEntry]) -> u32 {
     (orig_mode & !0o777) | (u << 6) | (g_or_m << 3) | o
 }
 
-const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
-const B64_STD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 pub fn encode_hex_prefixed(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + data.len() * 2);
     out.extend_from_slice(b"0x");
-    for &b in data {
-        out.push(HEX_LOWER[(b >> 4) as usize]);
-        out.push(HEX_LOWER[(b & 0xf) as usize]);
-    }
+    crate::base_encoding::append_hex_lower(&mut out, data);
     out
 }
 
 pub fn decode_hex_bytes(hex: &[u8]) -> Option<Vec<u8>> {
-    if !hex.len().is_multiple_of(2) {
-        return None;
-    }
-    let val = |c: u8| -> Option<u8> {
-        match c {
-            b'0'..=b'9' => Some(c - b'0'),
-            b'a'..=b'f' => Some(c - b'a' + 10),
-            b'A'..=b'F' => Some(c - b'A' + 10),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.chunks_exact(2) {
-        out.push((val(pair[0])? << 4) | val(pair[1])?);
-    }
-    Some(out)
+    crate::base_encoding::decode_hex(hex)
 }
 
 pub fn encode_base64_prefixed(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + data.len().div_ceil(3) * 4);
     out.extend_from_slice(b"0s");
-    for chunk in data.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(B64_STD[((n >> 18) & 63) as usize]);
-        out.push(B64_STD[((n >> 12) & 63) as usize]);
-        out.push(if chunk.len() > 1 {
-            B64_STD[((n >> 6) & 63) as usize]
-        } else {
-            b'='
-        });
-        out.push(if chunk.len() > 2 {
-            B64_STD[(n & 63) as usize]
-        } else {
-            b'='
-        });
-    }
+    crate::base_encoding::append_base64_std(&mut out, data);
     out
 }
 
 pub fn decode_base64_bytes(s: &[u8]) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(4) {
-        return None;
-    }
-    let val = |c: u8| -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity((s.len() / 4) * 3);
-    for chunk in s.chunks_exact(4) {
-        let a = val(chunk[0])? as u32;
-        let b = val(chunk[1])? as u32;
-        let pad1 = chunk[2] == b'=';
-        let pad2 = chunk[3] == b'=';
-        if pad1 && !pad2 {
-            return None;
-        }
-        let c = if pad1 { 0 } else { val(chunk[2])? as u32 };
-        let d = if pad2 { 0 } else { val(chunk[3])? as u32 };
-        let n = (a << 18) | (b << 12) | (c << 6) | d;
-        out.push(((n >> 16) & 0xff) as u8);
-        if !pad1 {
-            out.push(((n >> 8) & 0xff) as u8);
-        }
-        if !pad2 {
-            out.push((n & 0xff) as u8);
-        }
-    }
-    Some(out)
+    crate::base_encoding::decode_base64_exact(s)
 }
 
 /// Quote extended attribute text matching `attr` / `getfattr` `quote()`.

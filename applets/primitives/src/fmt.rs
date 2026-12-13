@@ -2,9 +2,9 @@
 use super::{filter_input, options, records::Records, stream, write_fd};
 use alloc::{string::String, vec::Vec};
 
-#[path = "../../../engines/uutils-0.13.0/fmt/src/linebreak.rs"]
+#[path = "fmt/linebreak.rs"]
 mod linebreak;
-#[path = "../../../engines/uutils-0.13.0/fmt/src/parasplit.rs"]
+#[path = "fmt/parasplit.rs"]
 mod parasplit;
 type FileOrStdReader = Records;
 type IoResult<T> = Result<T, String>;
@@ -31,14 +31,9 @@ impl Output {
 struct FmtOptions {
     crown: bool,
     tagged: bool,
-    mail: bool,
     split_only: bool,
     prefix: Option<Vec<u8>>,
-    xprefix: bool,
-    anti_prefix: Option<Vec<u8>>,
-    xanti_prefix: bool,
     uniform: bool,
-    quick: bool,
     width: usize,
     goal: usize,
     tabwidth: usize,
@@ -99,11 +94,6 @@ pub fn run(args: &[&[u8]]) -> IoResult<()> {
         crown: opts.flags.contains(&b'c') && !opts.flags.contains(&b's'),
         tagged: opts.flags.contains(&b't') && !opts.flags.iter().any(|&b| b == b'c' || b == b's'),
         prefix: val(b'p').map(<[u8]>::to_vec),
-        mail: false,
-        xprefix: false,
-        anti_prefix: None,
-        xanti_prefix: false,
-        quick: false,
     };
     if opts.operands.is_empty() {
         opts.operands.push(b"-");

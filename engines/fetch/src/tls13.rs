@@ -3506,7 +3506,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hex::decode as decode_hex;
+    use rustbox_primitive_core::base_encoding::decode_hex;
 
     #[test]
     fn rfc7748_x25519_vectors() {

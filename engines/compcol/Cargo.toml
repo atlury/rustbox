@@ -14,6 +14,10 @@ keywords      = ["compression", "no_std", "embedded"]
 categories    = ["compression", "no-std"]
 
 publish = false
+
+[dependencies]
+rustbox-primitive-core = { path = "../primitive-core" }
+
 [features]
 default = []
 alloc = []

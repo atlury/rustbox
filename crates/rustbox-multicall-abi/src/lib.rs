@@ -116,3 +116,9 @@ extern "C" fn rust_eh_personality(
 ) -> c_int {
     unsafe { libc::abort() }
 }
+
+#[cfg(all(target_os = "linux", panic = "abort"))]
+#[unsafe(no_mangle)]
+extern "C" fn _Unwind_Resume(_exception: *mut c_void) -> ! {
+    unsafe { libc::abort() }
+}

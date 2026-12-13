@@ -47,12 +47,13 @@
 //! `Flush::Full` also drops the match window so later blocks never reference
 //! pre-flush data.
 
+#![allow(dead_code)]
+
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::error::Error;
 use crate::traits::{Flush, RawEncoder, RawProgress};
-use crate::zstd::dfast::{DfastParams, DoubleFast};
 use crate::zstd::encoder_fse::{
     DEFAULT_LL_ACCURACY_LOG, DEFAULT_LL_COUNTS, DEFAULT_ML_ACCURACY_LOG, DEFAULT_ML_COUNTS,
     DEFAULT_OF_ACCURACY_LOG, DEFAULT_OF_COUNTS, FseEncoder, build_normalised_counts,
@@ -66,7 +67,6 @@ use crate::zstd::encoder_seq::{
     BIT_MASK, LL_BITS, ML_BITS, encode_sequence_count, ll_code, ll_code_fast, ml_code,
     ml_code_fast, of_code,
 };
-use crate::zstd::fast::Fast;
 use crate::zstd::matcher::{MAX_MATCH, MIN_MATCH, MatchFinder};
 
 const MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -169,17 +169,6 @@ pub(crate) struct LevelParams {
     /// the whole block) instead of greedy/lazy. Enabled at high levels where
     /// the extra CPU is acceptable. Mirrors zstd's `btopt`/`btultra`.
     pub optimal: bool,
-    /// Table sizes of the double-fast matcher, which levels 2 and 3 use
-    /// instead of the hash chain.
-    pub dfast: Option<DfastParams>,
-    /// Level 1 and the negative levels use the single-table
-    /// [`crate::zstd::fast`] matcher.
-    pub fast: bool,
-    /// For the levels whose match finders keep every distance within a
-    /// window of their own (`fast` and `dfast`), that window's log2: the
-    /// frame advertises it, so decoders need only that much history.
-    /// `None` for the others, which advertise [`WIDE_WINDOW_LOG`] and stay
-    /// inside it by trimming their history to [`MATCH_WINDOW`].
     pub window_log: Option<u8>,
 }
 
@@ -252,24 +241,10 @@ impl LevelParams {
             // 22 (and clamp-from-above)
             _ => (16384, super::matcher::MAX_MATCH),
         };
-        let fast = level == 1;
-        // libzstd's window sizes for these levels (inputs of unknown or
-        // large size): 512 KiB, 1 MiB, 2 MiB.
         let window_log = match level {
             1 => Some(19),
             2 => Some(20),
             3 => Some(21),
-            _ => None,
-        };
-        let dfast = match level {
-            2 => Some(DfastParams {
-                long_log: 16,
-                short_log: 14,
-            }),
-            3 => Some(DfastParams {
-                long_log: 17,
-                short_log: 16,
-            }),
             _ => None,
         };
         Self {
@@ -279,27 +254,18 @@ impl LevelParams {
             nice_match,
             lazy_search,
             optimal,
-            dfast,
-            fast,
             window_log,
         }
     }
 }
 
 impl LevelParams {
-    /// Whether the level parses with the hash-chain [`MatchFinder`] (the
-    /// fast and double-fast levels have match finders of their own).
     fn uses_chains(&self) -> bool {
-        !self.fast && self.dfast.is_none()
+        true
     }
 
-    /// The hash-chain matcher for this level: an empty one if it isn't used.
     fn new_chain_matcher(&self) -> MatchFinder {
-        if self.uses_chains() {
-            MatchFinder::new(BLOCK_SIZE)
-        } else {
-            MatchFinder::empty()
-        }
+        MatchFinder::new(BLOCK_SIZE)
     }
 
     /// Window_Log the frame header advertises.
@@ -387,16 +353,6 @@ pub struct Encoder {
     /// block can reach into earlier blocks (cross-block matching within the
     /// advertised window). Its chains persist across blocks.
     matcher: MatchFinder,
-    /// The double-fast matcher of the low levels, built on first use (the
-    /// hash-chain `matcher` then stays empty).
-    dfast: Option<DoubleFast>,
-    /// Sequences and literals of the block being compressed by `fast` or
-    /// `dfast`, kept to reuse its allocations.
-    seq_store: SeqStore,
-    /// Per-sequence codes for the entropy stage of those blocks.
-    code_scratch: CodeScratch,
-    /// The single-table matcher of level 1 and below, built on first use.
-    fast: Option<Fast>,
     /// Have we written the frame header yet?
     header_written: bool,
     /// Repeat-offset ring (last three distinct match distances), carried across
@@ -439,10 +395,6 @@ impl Encoder {
             out_buf: Vec::new(),
             out_idx: 0,
             matcher: params.new_chain_matcher(),
-            dfast: None,
-            seq_store: SeqStore::new(),
-            code_scratch: CodeScratch::default(),
-            fast: None,
             header_written: false,
             prev_offsets: [1, 4, 8],
             carry: EntropyCarry::default(),
@@ -533,65 +485,6 @@ impl Encoder {
         let buffer = self.window.as_slice();
         let buf_len = buffer.len();
 
-        if !self.params.uses_chains() {
-            let store = &mut self.seq_store;
-            store.reset(buf_len - start);
-            let mut block_offsets = self.prev_offsets;
-            let tail = if let Some(p) = self.params.dfast {
-                let df = self.dfast.get_or_insert_with(|| DoubleFast::new(p));
-                df.parse(
-                    buffer,
-                    start,
-                    &mut block_offsets,
-                    self.params.max_distance(),
-                    store,
-                )
-            } else {
-                let f = self.fast.get_or_insert_with(Fast::new);
-                f.parse(
-                    buffer,
-                    start,
-                    &mut block_offsets,
-                    self.params.accel,
-                    self.params.max_distance(),
-                    store,
-                )
-            };
-            if store.seqs().is_empty() {
-                return false;
-            }
-            store.add_literals(buffer, tail, buf_len - tail);
-            let carry = compress_fast_block(
-                &mut self.out_buf,
-                last,
-                buf_len - start,
-                store.literals(),
-                store.seqs(),
-                // Level 3 cuts blocks in two where that pays.
-                self.params.level >= 3,
-                &self.carry,
-                &mut self.code_scratch,
-            );
-            return carry.is_some_and(|carry| {
-                self.prev_offsets = block_offsets;
-                self.carry = carry;
-                true
-            });
-        }
-
-        // Pre-index the retained history (`[0, start)`) so cross-block
-        // back-references are findable; each parser then splices in the
-        // *current block's* positions lazily as it advances, preserving the LZ
-        // invariant that the chains never contain positions ahead of the probe.
-        //
-        // The chains persist across blocks (the history prefix is byte-stable
-        // until the window is trimmed), so we only index the positions not
-        // already indexed by earlier blocks — `[inserted_upto, start)`. The old
-        // code re-indexed all of history every block, which is O(history) per
-        // block and quadratic over a stream; this makes it amortised O(input).
-        // `prepare_incremental` keeps the existing chains (rebuilding only on a
-        // head-size change); window trims call `resize_for`, which resets the
-        // high-water so the next block re-indexes from scratch.
         self.matcher.prepare_incremental(buf_len);
         let index_to = start.min(buf_len.saturating_sub(3));
         for i in self.matcher.inserted_upto()..index_to {
@@ -1231,32 +1124,14 @@ impl Encoder {
             // recorded by the same amount (those that fell off are dropped),
             // so the chains stay valid without re-indexing the history.
             self.matcher.rebase(drop);
-            if let Some(df) = &mut self.dfast {
-                df.rebase(drop);
-            }
-            if let Some(f) = &mut self.fast {
-                f.rebase(drop);
-            }
         }
     }
 
-    /// Forget the cross-block match window (a [`Flush::Full`] boundary): the
-    /// next block indexes only bytes given after this point, so none of its
-    /// matches can reach back across it. The cached Huffman table is dropped
-    /// too, so the next block carries its own literal tree.
     fn drop_history(&mut self) {
         debug_assert_eq!(self.pending_len(), 0);
         self.window.clear();
         self.block_start = 0;
-        if self.params.uses_chains() {
-            self.matcher.resize_for(1);
-        }
-        if let Some(df) = &mut self.dfast {
-            df.clear();
-        }
-        if let Some(f) = &mut self.fast {
-            f.clear();
-        }
+        self.matcher.resize_for(1);
         self.carry = EntropyCarry::default();
     }
 
@@ -2598,12 +2473,6 @@ impl RawEncoder for Encoder {
         self.out_buf.clear();
         self.out_idx = 0;
         self.matcher = self.params.new_chain_matcher();
-        if let Some(df) = &mut self.dfast {
-            df.clear();
-        }
-        if let Some(f) = &mut self.fast {
-            f.clear();
-        }
         self.header_written = false;
         self.prev_offsets = [1, 4, 8];
         self.carry = EntropyCarry::default();
