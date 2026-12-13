@@ -157,6 +157,15 @@ A persistent ARM64 run caught interleaved serial output from the service and PID
 
 ### Release archive consistency
 
+Build full and compact installations into separate empty directories. Keep each install paired with its Cargo feature selection. Run the following for both architectures before comparing with the boot images.
+
+```sh
+python3 -B tests/rootfs/release.py --compare-install "$full" "$release/rustbox-full-$arch.tar.gz"
+python3 -B tests/rootfs/release.py --compare-install "$compact" "$release/rustbox-compact-$arch.tar.gz"
+```
+
+The comparison checks the non-directory inventory, file modes and bytes, and symlink targets. It catches a binary copied between profiles even when the executable sizes match.
+
 Run `python3 tests/rootfs/release.py "$release"` in the repository. The release directory contains the rustbox-{full,compact,rootfs,smallroot}-ARCH.tar.gz files, linux-6.12.0-ARCH.tar.gz with full.cpio.gz and compact.cpio.gz, glibc-2.39-ARCH-sysroot.tar.gz, and ARCH/{sysroot.sha256,symlinks.txt} from each installed glibc tree. The checker reads trusted local archives in memory.
 
 Each newc image must carry the corresponding staged files and links, including zpk and its protection rules. The checker compares contents, modes, ELF machine, the five matching modules and modules.dep. Linux symlinks have mode 0777 even when the Darwin staging tree records 0755. Guest-only fixtures, configuration and the probe are additional entries. The glibc checks compare all regular file bytes including hardlinked files and every symlink target. The release checker also requires direct links to an installed executable, the two PID 1 paths, and the same names, command modes and link targets on each architecture. Within an architecture only objdump can be missing in compact. Each profile is compared with its own boot image. Independently compiled binaries of the same name and size can differ in bytes across profiles. These checks complement the actual boots.

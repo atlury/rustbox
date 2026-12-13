@@ -1,6 +1,7 @@
 """Compare staged Linux release archives with the tested newc boot images."""
 import gzip
 import hashlib
+import os
 import posixpath
 from pathlib import Path
 import stat
@@ -48,6 +49,25 @@ def members(path):
                 assert item.isfile() or item.islnk(), name
                 result[name] = stat.S_IFREG | item.mode, archive.extractfile(item).read()
     return result
+
+
+def check_install(root, archive):
+    """Use an independent installation of the same Cargo profile as the oracle."""
+    files = members(archive)
+    assert files
+    for path in root.rglob("*"):
+        name = str(path.relative_to(root))
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            continue
+        assert name in files, name
+        expected, data = files.pop(name)
+        if stat.S_ISLNK(mode):
+            assert stat.S_ISLNK(expected) and os.readlink(path).encode() == data, name
+        else:
+            assert stat.S_ISREG(mode) and expected == mode and path.read_bytes() == data, name
+    assert not files, list(files)
+    print(archive.name, "matched", root)
 
 
 def layout(base):
@@ -151,6 +171,9 @@ def check_toolchain(root, arch, machine):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--compare-install":
+        check_install(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit(0)
     if sys.argv[2:] not in ([], ["--toolchain"]):
         raise SystemExit("usage: release.py DIR [--toolchain]")
     layouts = {}
