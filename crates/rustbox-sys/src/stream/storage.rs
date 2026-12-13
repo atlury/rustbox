@@ -87,6 +87,19 @@ impl LockedDisk {
         }
         self.replace(offset, Some(expected), &[0; 64][..expected.len()])
     }
+    pub fn dos_id(self, before: &[u8; 512], id: u32) -> Result<(), String> {
+        self.replace(440, Some(&before[440..444]), &id.to_le_bytes())
+    }
+    pub fn dos_active(self, before: &[u8; 512], mask: u8) -> Result<(), String> {
+        let mut entries = [0; 64];
+        entries.copy_from_slice(&before[446..510]);
+        for (i, entry) in entries.chunks_exact_mut(16).enumerate() {
+            if entry[4] != 0 {
+                entry[0] = ((mask >> i) & 1) << 7;
+            }
+        }
+        self.replace(446, Some(&before[446..510]), &entries)
+    }
     pub fn primary_type(self, index: usize, old: u8, new: u8) -> Result<(), String> {
         if !(1..=4).contains(&index) {
             return Err("invalid primary number".into());

@@ -284,9 +284,12 @@ fn validate(parts: &[Part], sectors: u64) -> Result<(), String> {
 }
 
 pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
-    if let [b"--part-type", rest @ ..] = args {
-        if cmd == b"sfdisk" {
-            return part_type(rest);
+    if cmd == b"sfdisk" {
+        match args {
+            [b"--part-type", rest @ ..] => return part_type(rest),
+            [b"--disk-id", name, tail @ ..] => return edit(name, tail, true),
+            [b"--activate" | b"-A", name, tail @ ..] => return edit(name, tail, false),
+            _ => {}
         }
     }
     let p = options(
@@ -304,7 +307,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
     )?;
     let script = cmd == b"sfdisk";
     if p.info(if script {
-        b"sfdisk (-d|-l) IMAGE | sfdisk [-nq] BLANK-IMAGE < DOS-SCRIPT\nsfdisk --part-type IMAGE NUMBER [TYPE]\n"
+        b"sfdisk (-d|-l) IMAGE | sfdisk [-nq] BLANK-IMAGE < DOS-SCRIPT\nsfdisk --part-type IMAGE NUMBER [TYPE]\nsfdisk --disk-id IMAGE [0xXXXXXXXX] | --activate IMAGE [NUMBER...|-]\n"
     } else {
         b"fdisk (-l [-o COLUMNS]|-s) IMAGE\n"
     })? {
@@ -515,16 +518,75 @@ fn supported(sys: u8) -> bool {
     matches!(sys, 0x82 | 0x83 | 0xef | 0xc | 0xb)
 }
 
+fn primary(d: &Disk) -> Result<Table, String> {
+    let t = read(d)?.ok_or("no partition table")?;
+    if t.label != "dos" || t.parts.iter().any(|p| p.extended) {
+        return Err("expected a primary DOS table".into());
+    }
+    Ok(t)
+}
+
+fn edit(name: &[u8], args: &[&[u8]], id: bool) -> Result<(), String> {
+    if args.is_empty() {
+        let disk = stream::disks(&[name])?.pop().ok_or("missing image")??;
+        let t = primary(&disk)?;
+        if id {
+            return write_fd(1, format!("0x{}\n", t.id).as_bytes());
+        }
+        for p in t.parts.iter().filter(|p| !p.extra.is_empty()) {
+            write_fd(1, name)?;
+            if name.last().is_some_and(u8::is_ascii_digit) {
+                write_fd(1, b"p")?;
+            }
+            write_fd(1, format!("{}\n", p.n).as_bytes())?;
+        }
+        return Ok(());
+    }
+    let target = stream::LockedDisk::image(name)?;
+    let before = sector(target.disk(), 0)?;
+    let t = primary(target.disk())?;
+    if target.size() % 512 != 0
+        || t.parts.is_empty()
+        || t.parts
+            .iter()
+            .any(|p| !supported(before[450 + (p.n - 1) * 16]))
+    {
+        return Err("unsupported primary table".into());
+    }
+    if id {
+        let [hex] = args else {
+            return Err("expected one disk ID".into());
+        };
+        let new = core::str::from_utf8(hex)
+            .ok()
+            .and_then(|s| s.strip_prefix("0x"))
+            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u32::from_str_radix(s, 16).ok())
+            .ok_or("expected 0xXXXXXXXX")?;
+        return target.dos_id(&before, new);
+    }
+    let mut mask = 0u8;
+    if !matches!(args, [b"-"]) {
+        for arg in args {
+            let [n @ b'1'..=b'4'] = *arg else {
+                return Err("expected a primary number".into());
+            };
+            if !t.parts.iter().any(|p| p.n == usize::from(n - b'0')) {
+                return Err("unused primary".into());
+            }
+            mask |= 1 << (n - b'1');
+        }
+    }
+    target.dos_active(&before, mask)
+}
+
 fn part_type(args: &[&[u8]]) -> Result<(), String> {
     let [name, [n @ b'1'..=b'4'], tail @ ..] = args else {
         return Err("expected image and primary number".into());
     };
     let index = usize::from(n - b'0');
     let get = |d: &Disk| -> Result<u8, String> {
-        let t = read(d)?.ok_or("no partition table")?;
-        if t.label != "dos" || t.parts.iter().any(|p| p.extended) {
-            return Err("expected a primary DOS table".into());
-        }
+        let t = primary(d)?;
         let p = t
             .parts
             .iter()
