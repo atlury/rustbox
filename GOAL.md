@@ -21,6 +21,21 @@ The `strings` link reads C-locale printable runs from stdin or named inputs thro
 
 The full installation includes a standalone `objdump`. The compact profile omits that executable. Only `objdump` links the instruction decoders. It supports `-d`, section selection with `-j` section rows with `-h` and file format, architecture and entry address with `-f`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
+### Agreed command roadmap
+
+The full and compact installations on both targets contain **61 of the 70 requested names** below. Count ed once for the ed or vi choice. Count diff and patch separately. Count aliases once each and exclude dispatcher names. This is an inventory. Completion also requires the actual workload on both architectures.
+
+| Workload | Installed names | Missing names | Tested scope and next check |
+| --- | --- | --- | --- |
+| Kernel modules (6/6) | depmod modinfo lsmod insmod rmmod modprobe | — | [Install and boot](tests/module-tools/README.md) with selected modules. The ARM64 1,309-module metadata check is separate from load tests. |
+| Build helpers (8/8) | egrep fgrep flock getopt which ldd patch diff | — | [Restricted builds and source changes](tests/toolchain/README.md) cover native glibc listing, recursive comparisons and multi-file unified changes. Further real release patches and compiler bootstrap remain open. |
+| Storage and partitions (15/15) | mount umount findmnt lsblk blkid losetup wipefs fstrim fsfreeze swapon swapoff mkswap mountpoint fdisk sfdisk | — | [Private images and guest disks](tests/rootfs/README.md). Primary DOS edits, read-only GPT, limited loop and mount options. |
+| Process and system information (19/19) | ps pgrep pkill pstree free vmstat sysctl watch lsof dmesg lscpu lsmem lspci nsenter unshare taskset chrt ionice prlimit | — | [Process checks](tests/rootfs/processes.py) and [namespace boots](tests/rootfs/namespaces.rs). Read-only sysctl, numeric PCI data and selected namespaces. |
+| Network and fetching (7/10) | curl wget dig host nslookup ip ss | nft ping nc | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
+| Interactive and developer tools (6/12) | less more ed unzip zip jq | useradd passwd su sudo ssh ssh-keygen | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. PID 1 service account creation is separate from interactive account tools. |
+
+At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in full and 181 in compact. The next 51 names include 50 in this table and zipinfo. Fifty share existing executables. Only jq adds an executable. With the separately compiled partition update, full totals are 10,163,784 regular bytes on ARM64 (+993,768) and 12,963,728 on x86_64 (+1,186,496). Compact totals are 7,153,632 and 8,281,040 bytes respectively. The comparison uses the previous distribution with rustbox-env replaced. It excludes the optional zpk provider, build tools and test data. See the [catalog](engines/CATALOG.md) for upstream sources and the [remaining milestones](#remaining-milestones) for work beyond command availability.
+
 ### PID 1 and kernel modules
 
 [The complete rust-init import](applets/rust-init/UPSTREAM.md) builds as a standalone static executable in both profiles. In a staged root, `/init` and `/sbin/init` resolve to `/usr/bin/rust-init`. The source includes the upstream service examples and image scripts. The installer leaves selection of machine-specific services and configuration to the image builder. The maintained PID 1 applet forbids unsafe code. It drains only notification sockets reported readable by poll. One entry holds each service socket, readiness latch and current status. Linux bindings and child setup now live in [rustbox-init-abi](crates/rustbox-init-abi). The [no_std core](engines/init/src/lib.rs) parses configurations, service arguments and durations, decodes child status and computes logger runlevels. Removing `std` from PID 1 and its platform crate remains open.
