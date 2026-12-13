@@ -7,7 +7,7 @@ use super::{
 use alloc::{string::String, vec::Vec};
 use core::{cmp::Ordering, ops::Range};
 use stream::{ScratchSide, SortScratch};
-mod key;
+use rustbox_core::sort_key as key;
 use key::Order;
 pub(crate) use key::filevercmp;
 

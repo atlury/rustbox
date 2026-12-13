@@ -148,6 +148,8 @@ The [hardware and log checks](tests/rootfs/reports.py) passed eight dmesg file c
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
 
+[Awk generator replay](tests/toolchain/awk_generators.py) subsequently ran eight glibc 2.39 scripts on both architectures and profiles. The system rules and version list matched GNU Awk 5.3.0 exactly. Tunable enum and initializer pairs, whole POSIX macro blocks and module mappings agreed modulo iteration order. Replaying the same x86_64 build inputs on both targets reproduced `Versions.def`, `Versions.all` and `abi-versions.h` byte for byte, and all `Versions.mk` assignments. The complete builds below still used GNU Awk. The replay excludes `gen-sorted.awk` directory tests, the file-producing `versions.awk` pipeline, and configure's GNU banner check.
+
 The glibc runs used a restricted PATH with external Bash, Make, a native compiler toolchain and Python 3. GNU Awk was supplied separately. Configure checked the GNU Bison banner, then Make generated the parser with Rustbox Bison. The real plural grammar matched the reference on 16 expressions per target. Installation omitted translated catalogs. The first installs raised the descriptor limit to 8,192. Ordered batches now let objdump process 2,048 reports at a limit of 32 on both targets. The clean builds and installs on both targets passed with the default 1,024. The [driver](tests/toolchain/glibc.sh) checks the staged linker scripts because Make can silently accept a failed pipeline.
 
 [GNU binutils 2.42](tests/toolchain/README.md) built from clean build directories on ARM64 and x86_64 with the full Rustbox install and a restricted PATH. Both runs produced the binutils, GAS and LD targets, assembled and archived a native object, linked it and checked a linker expression. These runs used external Bash, Make, compilers, assembler and linker. Documentation and LTO plugin support remain outside this result. Both installation profiles passed the installed ar and sed regressions on both architectures.
@@ -158,8 +160,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,049,600 | 10,059,752 |
-| x86_64 | 8,153,392 | 12,836,048 |
+| AArch64 | 7,064,960 | 10,075,112 |
+| x86_64 | 8,171,088 | 12,853,744 |
 
 The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -382,6 +384,8 @@ The confined in-place editor and recursive grep passed the Linux 6.12 configurat
 A 65-second x86_64 black-box AFL++ run during development executed 2,097 cases with zero saved crashes or timeouts. AddressSanitizer and Valgrind exercised the filename matcher. A UBSan-instrumented C consumer compiled and ran from edited source on both architectures. Lean checks backup-before-publication and serialized edit histories in the abstract model. TLC explored 34 distinct states for two cooperating writers, including aborts before and after saving the backup. Whole-program refinement, crash durability and a fresh full kernel build are outside these results. [Fuzz driver](tests/text-edit-diff.rs) · [Lean model](proofs/SedEdit.lean) · [TLA+ model](proofs/SedEdit.tla)
 
 ### Standalone AWK qualification
+
+Awk accepts one output pipe at a time for in-process C-locale `sort`. It uses the [same key parser and comparator](engines/primitive-core/src/sort_key.rs) as standalone sort. It accepts `-bdfinrsuV`, `-t` and `-k` with whitespace-separated arguments, buffers at most 16 MiB and 262,144 records, and writes on close or normal interpreter exit. Input pipes, shell commands, filesystem redirection and multiple simultaneous sort pipes remain unsupported. [Lean](proofs/AwkSort.lean) checks stable ordering of 257 observed numeric-key records and the first occurrence of each of 23 keys. Each installation passed five standalone sort and ten Awk pipe comparisons, six rejected forms, and 33 comparisons plus twelve upstream fixtures with GNU Awk 5.4.1. GNU Awk 5.3.0 agreed on the generator cases but returned 1 and 2 on the two oversized shift tests where 5.4.1 and Rustbox returned zero.
 
 The Kbuild profile uses a stripped static Linux executable built with Rust 1.99.0 and the target's musl allocator. The interpreter, parser and C-locale regular-expression engine use safe Rust with `core` and `alloc`. The authorized Linux ABI supplies startup, allocation and confined I/O.
 

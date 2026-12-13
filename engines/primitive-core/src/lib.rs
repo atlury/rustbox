@@ -41,3 +41,4 @@ pub mod blkid_superblocks;
 pub mod bzip2;
 pub mod zlib_cramfs;
 pub mod archive;
+pub mod sort_key;

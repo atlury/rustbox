@@ -57,6 +57,7 @@ pub struct Interp {
     had_input: bool,
     files: Files,
     input: Option<Lines>,
+    sort_pipe: Option<(String, crate::sort::Pipe)>,
     getline_files: BTreeMap<String, Lines>,
     matcher: Matcher,
     depth: u8,
@@ -103,6 +104,7 @@ impl Interp {
             nextfile: false,
             match_start: 0,
             match_len: 0,
+            sort_pipe: None,
             getline_files: BTreeMap::new(),
         }
     }
@@ -157,6 +159,9 @@ impl Interp {
         }
         let result = self.run_end();
         self.phase(result)?;
+        if let Some((_, pipe)) = self.sort_pipe.take() {
+            pipe.flush()?;
+        }
         Ok(self.exit_code.unwrap_or(0))
     }
     fn phase(&mut self, result: Result<(), String>) -> Result<(), String> {
@@ -535,7 +540,16 @@ impl Interp {
                 "/dev/stderr" => 2,
                 _ => return Err("output redirection outside stdout/stderr".into()),
             },
-            Some(Redir::Pipe(_)) => return Err("shell pipes are unavailable".into()),
+            Some(Redir::Pipe(e)) => {
+                let name = self.eval(e)?.to_str()?;
+                if self.sort_pipe.is_none() {
+                    let pipe = crate::sort::Pipe::new(&name)?;
+                    self.sort_pipe = Some((name.clone(), pipe));
+                }
+                let (_, pipe) = self.sort_pipe.as_mut().filter(|(k, _)| k == &name)
+                    .ok_or("close the previous sort pipe first")?;
+                return pipe.append(&encode(&s)?);
+            }
         };
         rustbox_sys::write_fd(fd, &encode(&s)?)
     }
@@ -1223,6 +1237,12 @@ impl Interp {
             }
             "close" if args.len() == 1 => {
                 let path = self.eval(&args[0])?.to_str()?;
+                if self.sort_pipe.as_ref().is_some_and(|(name, _)| name == &path)
+                    && let Some((_, pipe)) = self.sort_pipe.take()
+                {
+                    pipe.flush()?;
+                    return Ok(Value::num(0.0));
+                }
                 Ok(Value::num(if self.getline_files.remove(&path).is_some() {
                     0.0
                 } else {

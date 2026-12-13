@@ -139,6 +139,7 @@ name = "rustbox-awk"
 version = "0.1.0"
 dependencies = [
  "rustbox-awk-syntax",
+ "rustbox-primitive-core",
  "rustbox-sedes",
  "rustbox-sys",
 ]

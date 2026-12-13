@@ -3,7 +3,7 @@ use alloc::{string::String, vec::Vec};
 use core::cmp::Ordering;
 
 #[derive(Default)]
-pub(super) struct Order {
+pub struct Order {
     keys: Vec<KeyField>,
     global: KeyOpts,
     sep: Option<u8>,
@@ -346,7 +346,7 @@ fn verrevcmp(s1: &[u8], s2: &[u8]) -> Ordering {
     }
     Ordering::Equal
 }
-pub(crate) fn filevercmp(a: &[u8], b: &[u8]) -> Ordering {
+pub fn filevercmp(a: &[u8], b: &[u8]) -> Ordering {
     if a.is_empty() {
         return if b.is_empty() {
             Ordering::Equal

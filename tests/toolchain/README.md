@@ -106,3 +106,16 @@ grep -F 'reboot: Power down' "$log"
 ```
 
 The acceleration flag above is for Apple Silicon. The one-shot service uses a 20-minute timeout to cover both builds. A slower emulator may need a longer timeout.
+
+### glibc generator replay
+
+Use a private copy of the glibc 2.39 source tree and copy `Versions.v` and `soversions.i` from the x86_64 build's obj directory to its top level. Their respective SHA-256 digests were `7e256175e327ad7724c182fcde6a9fdd70c7a45c4a78f13a7e1dce663c3b121a` and `8dd532c3d7259443a532b5be507858f20bdbd611e313baed7668083d23ec0957`. Both targets consumed the same inputs.
+
+```sh
+python3 tests/toolchain/awk_generators.py "$BIN" "$GAWK53" "$SRC" awk.trace
+lean --run proofs/AwkSort.lean awk.trace
+rustc --edition 2024 -O tests/awk.rs -o awk-test
+GAWK_SOURCE="$GAWK54_SRC" ./awk-test "$BIN/awk" "$GAWK54_SRC/gawk"
+```
+
+The generator comparison uses GNU Awk 5.3.0 and the installed GNU sort. For the full interpreter comparison build [GNU Awk 5.4.1](https://ftp.gnu.org/gnu/gawk/gawk-5.4.1.tar.xz) with the same configure flags listed above. The archive digest was `07f6f7342b7febe4313fc2c2542ad93d64fe20ad8717200109f105a826f5fd37`. The ARM64 reference build needed a serial retry under memory pressure. The older reference disagreed on shifts by 64 and 65 bits with both the previous and current Rustbox executables.

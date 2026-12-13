@@ -9,3 +9,4 @@ publish = false
 rustbox-awk-syntax = { path = "../../engines/awk" }
 rustbox-sedes = { path = "../../engines/sedes" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
+rustbox-primitive-core = { path = "../../engines/primitive-core" }

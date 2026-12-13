@@ -7,6 +7,7 @@ mod format;
 mod io;
 mod machine;
 mod matcher;
+mod sort;
 mod value;
 use crate::{
     io::{Files, decode, encode},
