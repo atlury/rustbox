@@ -38,6 +38,7 @@ mod m4;
 pub use m4::m4;
 mod sessions;
 mod hostid;
+mod lookup;
 mod od;
 mod paste;
 mod pr;
@@ -368,6 +369,7 @@ pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     if name == b"who" {return sessions::who(args);}
     if name == b"pinky" {return sessions::pinky(args);}
     if name == b"uptime" { return login::uptime(args); }
+    if matches!(name,b"dig"|b"host"|b"nslookup") { return lookup::run(name,args); }
     if name == b"hostid" { return hostid::run(args); }
     if name == b"logname" { return login::logname(args); }
     if name == b"users" { return login::users(args); }

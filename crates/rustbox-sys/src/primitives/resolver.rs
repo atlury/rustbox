@@ -75,6 +75,9 @@ impl DnsPeer {
         Ok(peers)
     }
     pub fn query(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
+        if packet.len() < 12 {
+            return None;
+        }
         if let Some(fd) = &self.udp {
             let mut answer = vec![0u8; 4096];
             if send(fd, packet) == Some(packet.len()) {
@@ -89,6 +92,9 @@ impl DnsPeer {
                 }
             }
         }
+        self.query_tcp(packet)
+    }
+    pub fn query_tcp(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
         // A partial stream exchange cannot safely be reused for another query.
         let fd = self.tcp.take()?;
         let mut frame = Vec::with_capacity(packet.len() + 2);

@@ -126,23 +126,44 @@ pub(super) fn resolve(
     }
     for (name, wire_id) in names.iter().zip(ids.chunks_exact(2)) {
         let id = u16::from_ne_bytes([wire_id[0], wire_id[1]]);
-        let Ok(packet) = dns::encode_dns_query(id, name, qtype) else {
+        for peer in peers.iter_mut() {
+            if let Some((0, records)) =
+                question(name, id, qtype, core::slice::from_mut(peer), false)
+                && records
+                    .iter()
+                    .any(|r| matches!(r.answer, dns::DnsAnswer::A(_) | dns::DnsAnswer::Aaaa(_)))
+            {
+                return Some((
+                    name.clone(),
+                    records.into_iter().map(|r| r.answer).collect(),
+                ));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn question(
+    name: &[u8],
+    id: u16,
+    kind: u16,
+    peers: &mut [DnsPeer],
+    tcp: bool,
+) -> Option<(u8, Vec<dns::Record>)> {
+    let packet = dns::encode_dns_query(id, name, kind).ok()?;
+    for peer in peers {
+        let Some(reply) = (if tcp {
+            peer.query_tcp(&packet)
+        } else {
+            peer.query(&packet)
+        }) else {
             continue;
         };
-        for peer in peers.iter_mut() {
-            let Some(response) = peer.query(&packet) else {
-                continue;
-            };
-            if response.len() < 12 || response[2] & 0x7a != 0 || response[3] & 15 != 0 {
-                continue;
-            }
-            if let Ok(answers) = dns::decode_dns_response_checked(&response, id, name, qtype)
-                && answers
-                    .iter()
-                    .any(|a| matches!(a, dns::DnsAnswer::A(_) | dns::DnsAnswer::Aaaa(_)))
-            {
-                return Some((name.clone(), answers));
-            }
+        if reply.len() >= 12
+            && reply[2] & 0x7a == 0
+            && let Ok(records) = dns::decode_records(&reply, id, name, kind)
+        {
+            return Some((reply[3] & 15, records));
         }
     }
     None

@@ -90,6 +90,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `losetup`, `fsfreeze` and `fstrim` share the filesystem binary. [Four guest runs](tests/rootfs/mounts.rs) attached a regular ext4 image, checked writable and read-only state, observed a pending writer during freeze and completion after thaw, trimmed a nonzero extent, verified data after remount, rejected a read-only write and checked loop offset, size and detach via sysfs. The freeze check samples the writer after 150 ms. It cannot establish scheduling guarantees. Coverage excludes physical drives, simultaneous loop allocation, automatic cleanup on client failure, partition scanning and bulk trim.
 
+### Networking
+
+`dig`, `host` and `nslookup` share the existing `hostid` DNS codec and connected UDP/TCP transport. This avoided installing a second parser such as simple-dns for the same four record types. Single explicit names support A, AAAA, CNAME and PTR, numeric servers on port 53, IPv4/IPv6 reverse queries, truncated UDP fallback and selected TCP options. No general BIND syntax, search list expansion for these three commands, DNSSEC, arbitrary label bytes or complete alias chasing. [Loopback tests](tests/rootfs/dns.py) passed 14 BIND comparisons and 12 independent checks in each profile and architecture. [Lean](proofs/DnsSelection.lean) compared 32 additional observed output sequences per installation with a record selection model. No external DNS traffic or public resolver qualification.
+
 ### Namespace launch
 
 `unshare` and `nsenter -t PID` share the explicit command launcher and support mount, UTS, IPC, network and cgroup selections. New mount trees are made recursively private. The join uses the existing pidfd interface with one Linux setns call. Requires caller authority. There is no implicit shell, user or PID namespace, identity change, persistent namespace file or fork mode. [The disposable guest](tests/rootfs/namespaces.rs) measured every nonempty selection of the five namespaces for both commands, isolated a tmpfs mount and verified child exit and stale target handling. [Lean](proofs/Namespaces.lean) checks all 62 observations against parent and child namespace inodes and proves the selection property for a single distinct pair. The proof does not cover syscall behavior or task lifetime.
@@ -128,10 +132,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,405,792 | 9,415,944 |
-| x86_64 | 7,398,512 | 12,081,136 |
+| AArch64 | 6,418,464 | 9,428,616 |
+| x86_64 | 7,413,520 | 12,096,144 |
 
-The compact install has 218 entries in `usr/bin`. The full install has 219. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 221 entries in `usr/bin`. The full install has 222. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

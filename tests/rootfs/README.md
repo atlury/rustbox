@@ -108,3 +108,7 @@ Generate the same heads as for blkid. Run `python3 tests/rootfs/wipefs.py "$root
 ## Namespace launch
 
 In a disposable guest image build enable `RUSTBOX_TEST_NAMESPACES=1` for image.sh. Use a kernel with mount, UTS, IPC, network and cgroup namespaces. Check `RUSTBOX_NAMESPACE_PASS 62` and the boot marker, then run `lean --run proofs/Namespaces.lean serial.log`. The probe compares each launch with the namespace inodes of itself and its own waiting child. It joins that child for the duration of a tmpfs test and verifies the mount never appears in the parent. Both profiles passed on ARM64 and x86_64. These checks require guest privileges and are only intended for the private QEMU fixture.
+
+## DNS
+
+Run `python3 tests/rootfs/dns.py --bind reference.json` on a host with BIND dig and nslookup in /usr/bin. The reference runs on a temporary high port. Copy the file to the test Linux environment and run `python3 tests/rootfs/dns.py "$root/usr/bin" reference.json dns.trace` where loopback TCP/UDP 53 are free and available to the test user. The driver uses an explicit server on 127.0.0.1. It never replaces the system resolver. The 14 comparisons include IPv4, IPv6, reverse, alias, truncated UDP retry, TCP, TTL, NXDOMAIN and empty answers. Host output is checked independently. Run `lean --run proofs/DnsSelection.lean dns.trace` for 32 combinations of status, owner, alias and requested versus returned address type.

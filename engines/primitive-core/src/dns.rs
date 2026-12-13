@@ -75,11 +75,7 @@ pub fn parse_ipv4(s: &[u8]) -> Option<[u8; 4]> {
             start = i + 1;
         }
     }
-    if octet_idx == 4 {
-        Some(out)
-    } else {
-        None
-    }
+    if octet_idx == 4 { Some(out) } else { None }
 }
 
 fn parse_hex_u16(s: &[u8]) -> Option<u16> {
@@ -381,7 +377,12 @@ fn decode_dns_name(pkt: &[u8], start: usize) -> Result<(Vec<u8>, usize), ()> {
             if !out.is_empty() {
                 out.push(b'.');
             }
-            out.extend_from_slice(&pkt[cur + 1..cur + 1 + llen]);
+            let label = &pkt[cur + 1..cur + 1 + llen];
+            // A dotted name would conflate an embedded dot with a label boundary.
+            if label.contains(&b'.') {
+                return Err(());
+            }
+            out.extend_from_slice(label);
             cur += 1 + llen;
         }
     }
@@ -391,7 +392,10 @@ fn decode_dns_name(pkt: &[u8], start: usize) -> Result<(Vec<u8>, usize), ()> {
 
 /// Decode an RFC 1035 DNS response packet with bounded compression pointer traversal.
 pub fn decode_dns_response(pkt: &[u8], expected_id: u16) -> Result<Vec<DnsAnswer>, ()> {
-    decode_dns_response_inner(pkt, expected_id, None)
+    Ok(decode_dns_response_inner(pkt, expected_id, None)?
+        .into_iter()
+        .map(|r| r.answer)
+        .collect())
 }
 
 /// Decode a DNS response strictly bound to the expected TXID, question name/type, and answer owner chain.
@@ -401,7 +405,22 @@ pub fn decode_dns_response_checked(
     expected_qname: &[u8],
     expected_qtype: u16,
 ) -> Result<Vec<DnsAnswer>, ()> {
-    decode_dns_response_inner(pkt, expected_id, Some((expected_qname, expected_qtype)))
+    Ok(
+        decode_records(pkt, expected_id, expected_qname, expected_qtype)?
+            .into_iter()
+            .map(|r| r.answer)
+            .collect(),
+    )
+}
+
+pub struct Record {
+    pub owner: Vec<u8>,
+    pub ttl: u32,
+    pub answer: DnsAnswer,
+}
+
+pub fn decode_records(pkt: &[u8], id: u16, name: &[u8], kind: u16) -> Result<Vec<Record>, ()> {
+    decode_dns_response_inner(pkt, id, Some((name, kind)))
 }
 
 fn trim_dns_dots(name: &[u8]) -> &[u8] {
@@ -416,7 +435,7 @@ fn decode_dns_response_inner(
     pkt: &[u8],
     expected_id: u16,
     expected_q: Option<(&[u8], u16)>,
-) -> Result<Vec<DnsAnswer>, ()> {
+) -> Result<Vec<Record>, ()> {
     if pkt.len() < 12 {
         return Err(());
     }
@@ -457,7 +476,9 @@ fn decode_dns_response_inner(
         off = next_off + 4;
     }
 
-    if ancount > (pkt.len() - off) / 11 { return Err(()); }
+    if ancount > (pkt.len() - off) / 11 {
+        return Err(());
+    }
     let mut answers = Vec::with_capacity(ancount);
     for _ in 0..ancount {
         let (owner, next_off) = decode_dns_name(pkt, off)?;
@@ -473,15 +494,19 @@ fn decode_dns_response_inner(
         }
         let rdata = &pkt[rdata_off..rdata_off + rdlength];
         let owner_allowed = expected_q.is_none()
-            || valid_owners.iter().any(|allowed| dns_names_eq(&owner, allowed));
+            || valid_owners
+                .iter()
+                .any(|allowed| dns_names_eq(&owner, allowed));
         if rclass == 1 && owner_allowed {
+            let ttl = crate::byte_io::read_u32_be(pkt, next_off + 4);
+            let push = |answer| answers.push(Record { owner, ttl, answer });
             match rtype {
                 QTYPE_A => {
                     if rdlength != 4 {
                         return Err(());
                     }
                     if expected_q.is_none_or(|(_, qt)| qt == QTYPE_A) {
-                        answers.push(DnsAnswer::A([rdata[0], rdata[1], rdata[2], rdata[3]]));
+                        push(DnsAnswer::A([rdata[0], rdata[1], rdata[2], rdata[3]]));
                     }
                 }
                 QTYPE_AAAA => {
@@ -491,7 +516,7 @@ fn decode_dns_response_inner(
                     if expected_q.is_none_or(|(_, qt)| qt == QTYPE_AAAA) {
                         let mut ip = [0u8; 16];
                         ip.copy_from_slice(rdata);
-                        answers.push(DnsAnswer::Aaaa(ip));
+                        push(DnsAnswer::Aaaa(ip));
                     }
                 }
                 QTYPE_CNAME => {
@@ -502,7 +527,7 @@ fn decode_dns_response_inner(
                     if valid_owners.len() < 8 {
                         valid_owners.push(trim_dns_dots(&name).to_vec());
                     }
-                    answers.push(DnsAnswer::Cname(name));
+                    push(DnsAnswer::Cname(name));
                 }
                 QTYPE_PTR => {
                     let (name, end_off) = decode_dns_name(pkt, rdata_off)?;
@@ -510,7 +535,7 @@ fn decode_dns_response_inner(
                         return Err(());
                     }
                     if expected_q.is_none_or(|(_, qt)| qt == QTYPE_PTR) {
-                        answers.push(DnsAnswer::Ptr(name));
+                        push(DnsAnswer::Ptr(name));
                     }
                 }
                 _ => {}
