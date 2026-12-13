@@ -126,3 +126,15 @@ mkdir out
 ```
 
 In that directory on the corresponding Linux target run `python3 check.py run` and `python3 measure.py` with GNU tar, xz and procfs available. Run `python3 check.py verify` with the resulting out directory on the reference host. The measurement driver overwrites its own scratch files in the working directory.
+
+### Extraction permissions and repeated parent lookups
+
+Run these commands on a case-sensitive Linux tmpfs. Pass absolute paths to the old and new tar links in separate installations. The reference is GNU tar at /usr/bin/tar. Run the Lean check on a host with Lean installed.
+
+```sh
+python3 tests/archive-codecs/parents.py "$previous" "$current"
+python3 tests/archive-codecs/parent-modes.py "$current" >parent.trace
+lean --run proofs/ArchiveModes.lean parent.trace
+```
+
+The first test alternates three extractions per binary, compares 2,225 entries with GNU tar and reports child CPU time. It checks data, modes and explicit timestamps. The second compares seven modes per umask, including explicit records before and after the first child. The Lean model checks that implicit permissions never grant masked bits and retain every unmasked permission. It checks explicit records take precedence in both orders. Its trace checker uses subtraction to predict the observed permissions. The model does not cover the actual Rust filesystem operations.

@@ -819,7 +819,9 @@ fn unpack(opt: &Opt) -> Result {
     } else {
         fs.prepare(&src, &[], b"", false, None)?
     }
-    let mask = if opt.permissions { 0 } else { fs.get_umask() };
+    // -p preserves recorded modes. Implicit parents have no recorded mode.
+    let umask = fs.get_umask();
+    let mask = if opt.permissions { 0 } else { umask };
     let mut dirs = BTreeMap::new();
     let mut symlinks = vec![];
     let mut hardlinks = vec![];
@@ -949,9 +951,11 @@ fn unpack(opt: &Opt) -> Result {
         }
         let dst = join(opt.root, &rel);
         for (i, _) in rel.iter().enumerate().filter(|(_, b)| **b == b'/') {
-            let d = join(opt.root, &rel[..i]);
-            if directory(&fs, &d)? {
-                dirs.insert(d, (0o777 & !mask, None));
+            // Pending directory metadata already records parents we created.
+            // Each output still resolves its parent through the pinned root.
+            let d = &dst[..dst.len() - rel.len() + i];
+            if !dirs.contains_key(d) && directory(&fs, d)? {
+                dirs.insert(d.to_vec(), (0o777 & !umask, None));
             }
         }
         let mode = e.mode & !mask & if opt.permissions { 0o7777 } else { 0o777 };
