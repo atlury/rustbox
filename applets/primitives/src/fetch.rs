@@ -13,7 +13,7 @@ use rustbox_fetch::{
         BodyDisposition, HttpError, HttpTransport, ParsedUrl, RedirectRelation, RequestSpec,
         Scheme, build_http11_request, execute_http11_exchange, resolve_redirect_url,
     },
-    tls13::{Tls13ClientStream, TlsConfig, TlsIo},
+    tls13::{Tls13ClientStream, TlsConfig, TlsIo, TlsTrustStore},
 };
 use rustbox_sys::primitives::{Access, Sys, WebStream, read_limited};
 
@@ -149,19 +149,24 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         return Err("CA certificates require HTTPS".into());
     }
     let result = WebStream::publish(out, |fd| {
+        let mut cached_store: Option<TlsTrustStore> = None;
         for hop in 0..=10 {
             let mut random = [0; 64];
             let tls = if url.scheme == Scheme::Https {
                 sys.random_bytes(&mut random)
                     .map_err(|_| "cannot read randomness")?;
-                let roots =
-                    stream::Operand::explicit(ca.unwrap_or(b"/etc/ssl/certs/ca-certificates.crt"));
-                let ca_pem = read_limited(roots.open()?, 4 << 20)
-                    .map_err(|_| "cannot read CA certificates")?;
+                if cached_store.is_none() {
+                    let roots = stream::Operand::explicit(
+                        ca.unwrap_or(b"/etc/ssl/certs/ca-certificates.crt"),
+                    );
+                    let ca_pem = read_limited(roots.open()?, 4 << 20)
+                        .map_err(|_| "cannot read CA certificates")?;
+                    cached_store = Some(TlsTrustStore::from_pem(&ca_pem));
+                }
                 let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
                 Some(TlsConfig {
                     server_name: url.host.clone(),
-                    ca_pem,
+                    ca_pem: Vec::new(),
                     now_unix_sec: now,
                     alpn: vec![b"http/1.1".to_vec()],
                 })
@@ -184,7 +189,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
             let next = WebStream::download(&ips, url.port, fd, |socket| {
                 let mut client = if let Some(tls) = tls {
                     Client::Tls(
-                        Tls13ClientStream::connect(Socket(socket), &tls, &random)
+                        Tls13ClientStream::connect_with_store(Socket(socket), &tls, cached_store.as_ref(), &random)
                             .map_err(|e| format!("TLS: {e:?}"))?,
                     )
                 } else {

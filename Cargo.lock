@@ -104,6 +104,7 @@ version = "0.1.2"
 name = "rustbox-bc"
 version = "0.1.0"
 dependencies = [
+ "rustbox-primitive-core",
  "rustbox-sys",
 ]
 

@@ -5,7 +5,6 @@
 extern crate alloc;
 mod decimal;
 mod parser;
-mod uint;
 use alloc::{collections::BTreeMap, format, rc::Rc, string::String, vec::Vec};
 use core::{cell::RefCell, cmp::Ordering};
 use decimal::*;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::uint::BigUint;
+use rustbox_primitive_core::factor::BigUint;
 use alloc::{format, vec::Vec};
 use core::cmp::Ordering;
 /// Arbitrary-precision fixed-point decimal `(-1)^neg * mag * 10^(-scale)`.
@@ -220,19 +220,29 @@ pub(super) fn dec_pow(
     if a.is_zero() {
         return Ok(BigDec::zero_with_scale(final_scale));
     }
-    if a.scale == 0
-        && a.mag.cmp_num(&BigUint::one()) == Ordering::Greater
+    // Strip trailing fractional zeros (`10^k`) before squaring so `2.0000^100`
+    // doesn't inflate intermediate magnitude by `10^400`.
+    let mut base = a.mag.clone();
+    let mut work_scale = a.scale;
+    while work_scale > 0 {
+        let (q, rem) = base.div_rem_u64(10);
+        if rem != 0 {
+            break;
+        }
+        base = q;
+        work_scale -= 1;
+    }
+    if work_scale == 0
+        && base.cmp_num(&BigUint::one()) == Ordering::Greater
         && abs_e > (max_num_bytes as u64).saturating_mul(8)
     {
         return Err(b"Exponent too large");
     }
-    let exact_scale = a
-        .scale
+    let exact_scale = work_scale
         .checked_mul(abs_e as usize)
         .filter(|s| *s <= max_num_bytes * 2)
         .ok_or(b"Scale too large".as_slice())?;
     let mut mag = BigUint::one();
-    let mut base = a.mag.clone();
     let mut e = abs_e;
     while e > 0 {
         if e & 1 != 0 {
@@ -265,14 +275,10 @@ pub(super) fn dec_sqrt(a: &BigDec, cur_scale: usize) -> Option<BigDec> {
     if a.neg {
         return None;
     }
-    if a.is_zero() {
-        return Some(BigDec::zero());
-    }
-    let one = BigDec::from_i64(1);
-    if dec_cmp(a, &one) == Ordering::Equal {
-        return Some(one);
-    }
     let target = cur_scale.max(a.scale);
+    if a.is_zero() {
+        return Some(BigDec::zero_with_scale(target));
+    }
     let scaled = a.rescale(target * 2);
     let mag = scaled.mag.isqrt();
     Some(BigDec {
