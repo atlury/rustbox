@@ -22,6 +22,9 @@ mkdir -p "$root/etc" "$root/work"
 dev=$(cd "$dev" && pwd)
 cp "$dev/gcc-tools"/{target,gcc-probe.c,glibc-probe.c,uapi.sha256} "$root/work/"
 cp "$dir/build.sh" "$root/"
+if [[ -f $dev/gcc-tools/binutils.sha256 ]]; then
+    cp "$dev/gcc-tools/binutils.sha256" "$root/work/"
+fi
 timeout=120m
 if [[ -n ${5:-} && ${5##*/} == kernel.tar.gz ]]; then
     product=kernel
@@ -38,6 +41,12 @@ if [[ -n ${5:-} && ${5##*/} == kernel.tar.gz ]]; then
     else
         cp "$5" "$root/work/"
     fi
+elif [[ -n ${5:-} && ${5##*/} == binutils-2.42.tar.xz ]]; then
+    product=binutils
+    size=64
+    ram=6144
+    timeout=360m
+    cp "$dir/../binutils.sh" "$dir/../binutils-installed.sh" "$dir/binutils-build.sh" "$5" "$root/work/"
 elif [[ -n ${5:-} ]]; then
     product=math
     size=16
@@ -48,6 +57,7 @@ sed "s/20m/$timeout/" "$dir/../guest/init.toml" >"$root/etc/init.toml"
 if [[ -n $product ]]; then
     serial=RBMATH
     if [[ $product == kernel ]];then serial=RBKERNEL;fi
+    if [[ $product == binutils ]];then serial=RBBINUTILS;fi
     dd if=/dev/zero of="$out/$product.raw" bs=1048576 count="$size" 2>/dev/null
     disk=(-drive "if=none,id=result,format=raw,file=$out/$product.raw" -device "$device,drive=result,serial=$serial")
 fi
@@ -69,6 +79,7 @@ if [[ $cpu == host ]];then accel=hvf;fi
     grep -F 'reboot: Power down' "$log"
     if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
     case $product in
+        binutils) grep -F 'BINUTILS_PASS ' "$log";;
         math) grep -F 'MATH_PASS ' "$log";;
         kernel)
             if [[ $arch == x86_64 ]]; then

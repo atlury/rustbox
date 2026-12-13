@@ -22,6 +22,13 @@ for tool in as ld; do
     head -1 version
     grep -q '2\.42' version
 done
+if [[ -f binutils.sha256 ]]; then
+    (cd /usr/local/bin && sha256sum -c /work/binutils.sha256)
+    for tool in as ld; do
+        test "$(gcc -print-prog-name="$tool")" -ef "/usr/bin/$tool"
+    done
+    echo BINUTILS_REPLAY_PASS
+fi
 for tool in /usr/bin/{make,bash,gcc,as,ld} "$(gcc -print-prog-name=cc1)";do
     ld.so --list "$tool" >deps
     echo "LOADER $tool"
@@ -86,3 +93,4 @@ fi
 echo "DEVELOPER_PASS $target"
 if [[ -f math.sh ]]; then bash math.sh; fi
 if [[ -f kernel.sh ]]; then bash kernel.sh; fi
+if [[ -f binutils-build.sh ]]; then bash binutils-build.sh; fi

@@ -10,6 +10,10 @@ from release import members
 if not __debug__:
     sys.exit("enable Python assertions")
 arch, release, seed, math, archive, *objtool = sys.argv[1:]
+native = None
+if len(objtool) >= 2 and objtool[-2] == "--binutils":
+    native = Path(objtool.pop()) / "tools"
+    objtool.pop()
 assert not objtool or (arch == "x86_64" and len(objtool) == 1)
 assert arch in ("aarch64", "x86_64")
 release = Path(release)
@@ -28,6 +32,14 @@ def external(src, dst):
     assert src.is_file()
     want[dst] = src.stat().st_mode, src.read_bytes()
 
+
+if native:
+    triple = tools["target"][1].decode().strip()
+    for tool in "as ld ld.bfd ar nm objdump objcopy strip readelf".split():
+        for prefix in ("usr/local/bin", f"usr/local/{triple}/bin"):
+            dest = f"{prefix}/{tool}"
+            assert dest in want, dest
+            external(native / ("ld" if tool == "ld.bfd" else tool), dest)
 
 for tool in ("usr/bin/bash", "usr/bin/make"):
     external(Path(seed) / tool, tool)

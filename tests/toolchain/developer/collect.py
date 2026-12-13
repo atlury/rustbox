@@ -44,6 +44,7 @@ def products(arch, run, output, *, from_archive=False, extended=False):
         assert f"DEVELOPER_PASS {arch}-" in log and "DEVELOPER_FAIL" not in log
         assert "Unmount helper completed" in log and "reboot: Power down" in log
         kernel = "KERNEL_BUILD" in log
+    tools = not from_archive and "BINUTILS_BUILD" in log
     assert kernel or not extended
     if kernel:
         if arch == "x86_64" and not from_archive:
@@ -65,6 +66,11 @@ def products(arch, run, output, *, from_archive=False, extended=False):
         indexes = ("alias", "builtin", "builtin.modinfo", "dep", "order", "softdep", "symbols")
         names = {"kernel", "config"} | {f"{base}/kernel/{m}.ko" for m in modules}
         names.update(f"{base}/modules.{index}" for index in indexes)
+    elif tools:
+        assert "verified --defsym test=start+16" in log and "BINUTILS_INSTALL_PASS" in log
+        assert "binutils-2.42.tar.xz: OK" in log
+        device, length, name = "binutils", 64, "binutils-out.tar.gz"
+        names = {"tools/" + t for t in "as ld ar nm objdump objcopy strip readelf".split()}
     else:
         device, length, name = "math", 16, "math.tar.gz"
         assert re.findall(r"^MATH_INSTALLED (.+)$", log, re.M) == ["gmp-6.3.0", "mpfr-4.1.0", "mpc-1.2.1"]
@@ -90,7 +96,12 @@ def products(arch, run, output, *, from_archive=False, extended=False):
             blob = tar.extractfile(item).read()
             if not kernel or path.endswith(".ko"):
                 assert blob[:6] == b"\x7fELF\x02\x01"
-                assert int.from_bytes(blob[16:18], "little") == (1 if kernel else 3)
+                kind = int.from_bytes(blob[16:18], "little")
+                if tools:
+                    assert kind in (2, 3) and item.mode & 0o111 == 0o111
+                    assert f"{hashlib.sha256(blob).hexdigest()}  {path}" in log.splitlines()
+                else:
+                    assert kind == (1 if kernel else 3)
                 assert int.from_bytes(blob[18:20], "little") == machine
             files[path] = blob
     assert files.keys() == names, files.keys() ^ names
@@ -111,6 +122,8 @@ def products(arch, run, output, *, from_archive=False, extended=False):
     for path, blob in sorted(files.items()):
         (output / path).parent.mkdir(parents=True, exist_ok=True)
         (output / path).write_bytes(blob)
+        if tools:
+            (output / path).chmod(0o755)
         print(hashlib.sha256(blob).hexdigest(), path, sep="  ")
 
 

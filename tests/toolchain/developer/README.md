@@ -53,6 +53,21 @@ For x86_64 use the libelf-enabled developer stage below. The driver sets SMP wit
 
 For a larger configuration set `EXTENDED_MODULES=1` for both boot.sh and reboot.sh. Pass `--extended` after the output directory to collect.py. [The additional config](../../module-tools/extended.config) selects filesystem, network and block drivers. The collector checks the 26 module paths and the requested configuration. In both configurations it checks the exact modules.order membership and verifies transitive dependencies and loading order against the modules' own direct depends fields. Extended replay replaces the guest test executable as well as the modules and requires the Linux musl Rust target and Lean. It checks a three-level chain through modprobe, lsmod, /proc/modules and sysfs under the new kernel. Keep the separate namespace and FAT trace checks above.
 
+## Native binutils 2.42
+
+Use the same final stage as for the kernel. The [guest](binutils-build.sh) verifies the release tarball before extracting it. The selected tools use C. Configure uses CXX=no for libtool and MAKEINFO=false with the manual targets excluded. Neither the bootstrap g++ nor the Debian awk adapter is required here. The collector reads the stopped guest’s 64 MiB result disk and checks eight exported executables against the serial hashes and ELF target.
+
+```sh
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/final" "$work/binutils" "$sources/binutils-2.42.tar.xz"
+python3 -B "$t/developer/collect.py" "$arch" "$work/binutils" "$work/tools"
+bash "$t/developer/replace-tools.sh" "$work/final" "$work/tools" "$work/rebuilt-tools"
+python3 -B "$t/developer/verify.py" "$arch" "$release" "$seed" "$work/math" "$work/rebuilt-tools/developer.tar.gz" --binutils "$work/tools"
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/rebuilt-tools" "$work/probe-tools"
+grep BINUTILS_REPLAY_PASS "$work/probe-tools/serial.log"
+```
+
+For a stage with x86_64 libelf, supply the libelf prefix immediately before `--binutils`. Use the rebuilt-tools directory as the next development stage. The replacement script preserves hard links within its private copy, including target aliases and ld.bfd. Command lookup still uses the Rustbox ELF applets in /usr/bin. The guest checks all eight hashes under /usr/local/bin and the assembler and linker paths selected by GCC. Other files, including ranlib in /usr/local/bin, come from the original installation.
+
 ## Separate x86_64 build in an isolated Linux environment
 
 This path measures the staged tools in a Linux container. Track it separately from a guest build. Use a fresh workspace, read-only /usr containing only the staged compiler, libraries and applets, no network and an empty writable /opt. For a merged /usr tree, stage the contents of lib64 in usr/lib64, sbin in usr/sbin and use the relative libgcc_s.so.1 target ../local/lib64/libgcc_s.so.1 there. The builder uses the container's /etc and kernel. The guest checks above run with their own PID 1.

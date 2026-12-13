@@ -6,7 +6,12 @@ src=$(realpath "${2:?binutils source}")
 out=${3:?new build directory}
 awk_wrapper=$(realpath "$(dirname "$0")/gcc-awk.sh")
 newgcc=
-if [[ -n ${4:-} ]]; then
+tools=(bash sh make gcc cc g++ as ld)
+if [[ ${4:-} == --developer ]]; then
+    [[ $bin == /usr/bin && ! -e /usr/bin/g++ && ! -e /usr/bin/perl && ! -e /usr/bin/python3 ]]
+    tools=()
+    export CC=gcc CC_FOR_BUILD=gcc CXX=no MAKEINFO=false
+elif [[ -n ${4:-} ]]; then
     tree=$(realpath "$4")/obj
     triple=$("$tree/gcc/xgcc" -B"$tree/gcc/" -dumpmachine)
     test -s "$tree/$triple/libgcc/libgcc.a"
@@ -15,7 +20,7 @@ fi
 mkdir "$out"
 cd "$out"
 mkdir bootstrap obj tmp
-for tool in bash sh make gcc cc g++ as ld; do
+for tool in "${tools[@]}"; do
     if [[ -n $newgcc && ($tool == gcc || $tool == cc) ]]; then
         printf '#!/bin/bash\nexec %q -B%q -B%q "$@"\n' "$tree/gcc/xgcc" "$tree/$triple/libgcc/" "$tree/gcc/" >"bootstrap/$tool"
         chmod +x "bootstrap/$tool"
@@ -37,8 +42,11 @@ fi
 unset MAKEFLAGS MFLAGS CONFIG_SITE AR AS LD NM RANLIB STRIP OBJDUMP OBJCOPY SED AWK
 export RUSTBOX_GCC_BIN=$bin
 mkdir awk-tools
-for name in awk gawk; do ln -s "$awk_wrapper" "awk-tools/$name"; done
+if [[ ${4:-} != --developer ]]; then
+    for name in awk gawk; do ln -s "$awk_wrapper" "awk-tools/$name"; done
+fi
 export TMPDIR=$PWD/tmp PATH="$PWD/awk-tools:$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
+if [[ ${4:-} == --developer ]]; then export PATH=$bin;fi
 export CFLAGS=-Os CXXFLAGS=-Os
 if [[ -n $newgcc ]]; then
     export CC=gcc CC_FOR_BUILD=gcc
@@ -54,7 +62,7 @@ make -j"${JOBS:-6}" "MAKEOVERRIDES=$overrides" all-binutils all-gas all-ld >../b
     /usr/bin/tail -20 ../build.log >&2
     exit 1
 }
-if grep -E '(g?awk|rustbox-awk): |command not found' ../{build,configure}.log; then exit 1; fi
+if grep -E '(g?awk|rustbox-awk): |command not found|Error [0-9]+ \(ignored\)' ../{build,configure}.log; then exit 1; fi
 for part in binutils bfd gas ld opcodes; do
     test -s "$part/po/Makefile"
     grep -Eq '^(SRC-)?POTFILES =' "$part/po/Makefile"
