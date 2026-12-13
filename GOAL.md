@@ -161,7 +161,9 @@ The ARM64 guest built shared GMP 6.3.0, MPFR 4.1.0 and MPC 1.2.1 using Rustbox u
 
 The ARM64 development guest built a clean Linux 6.12.0 kernel and five modules with GCC 14.2.0 and binutils 2.42. It ran under the in-tree PID 1 with a single PATH directory, no Perl or Python and no shared filesystem or network adapter. The [product checks](tests/module-tools/guest-products.sh) matched all six Flex and Bison command records and the five installed modules. [Replaying the rebuilt kernel](tests/toolchain/developer/reboot.sh) passed the full and compact disk and swap boots. Lean checked 62 namespace selections and 12 module states per boot. This covers a small configuration. The kernel SHA-256 was `7d3e4a6e65f5591fa840c06f3f48a93100937511064a008a80a83f54907ce4f5`.
 
-Booting this kernel with the corrected UAPI, bootstrap math libraries and updated archive executable reproduced all three rebuilt ARM64 library hashes after stripping. The updated development archive matched 2,391 entries with 171,186,554 regular bytes counted once per inode.
+Booting this kernel with the corrected UAPI, bootstrap math libraries and updated archive executable reproduced all three rebuilt ARM64 library hashes after stripping. The updated development archive matched 2,391 entries with 171,186,554 regular bytes counted once per inode. A second complete guest build reproduced all 14 files byte for byte, including the configuration, image, five modules and seven metadata files. The gzip exports differed in size by five bytes. The comparison covers the extracted products.
+
+The latest archive and jq executables passed four more full and compact disk and swap boots on each architecture. ARM64 used the second guest-built kernel. x86_64 used the earlier Ubuntu GCC 13.3 reference kernel. The final ARM64 development archive with the updated jq matched 2,391 files and links and 171,188,538 unique regular bytes, and passed the developer probe under the rebuilt kernel. The isolated x86_64 staging path verified all 86,618 regular input hashes after extracting the Linux source in parts. The single-pass container extraction exited 137. The separate libelf build passed with zlib from binutils, CXX=false and dependency tracking disabled. The first libelf run logged errors and is excluded. These checks do not qualify an x86_64 development kernel rebuild.
 
 [Exported Linux 6.12 headers](tests/toolchain/README.md#linux-612-userspace-headers) are a separate build input alongside glibc. The zlib consumer needs linux/limits.h. Restricted PATH and reference builds matched all 971 ARM64 and 1,000 x86_64 header paths and contents. A repeat build reproduced the two compressed header archives byte for byte.
 
@@ -187,8 +189,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,149,840 | 10,159,992 |
-| x86_64 | 8,277,840 | 12,960,496 |
+| AArch64 | 7,151,856 | 10,162,008 |
+| x86_64 | 8,279,856 | 12,962,512 |
 
 The [release check](tests/rootfs/release.py) compared the command layout across architectures and checked both PID 1 links. The checker rejected 16 altered entries across the four installations. Fresh extractions of both kernel archives booted their full and compact images with the included driver. The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 851,336 bytes on ARM64 and 979,152 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -281,7 +283,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 63 modules. TLC 2.19 checked 31 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 65 modules. TLC 2.19 checked 31 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ## Part 3 — Command families and engine selection
 
