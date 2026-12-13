@@ -1,0 +1,22 @@
+[package]
+publish = false
+edition = "2021"
+name = "fARM64"
+version = "0.1.0"
+license = "MIT"
+description = "A pure-Rust, no_std, zero-heap AArch64 (A64) disassembler."
+
+[features]
+alloc = []
+crypto = []
+default = []
+fmt-gnu = []
+full = ["sme", "sve", "crypto"]
+no-alloc-audit = []
+sme = []
+std = ["alloc"]
+sve = []
+
+[lib]
+name = "fARM64"
+path = "src/lib.rs"

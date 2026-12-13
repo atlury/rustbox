@@ -3,31 +3,8 @@
 version = 4
 
 [[package]]
-name = "binbun-aarch64"
-version = "0.1.0"
-dependencies = [
- "binbun-isa",
-]
-
-[[package]]
-name = "binbun-disasm"
-version = "0.1.0"
-dependencies = [
- "binbun-aarch64",
- "binbun-isa",
- "binbun-x86",
-]
-
-[[package]]
-name = "binbun-isa"
-version = "0.1.0"
-
-[[package]]
 name = "binbun-x86"
 version = "0.1.0"
-dependencies = [
- "binbun-isa",
-]
 
 [[package]]
 name = "compcol"
@@ -43,6 +20,10 @@ version = "0.5.2"
 [[package]]
 name = "elf"
 version = "0.8.0"
+
+[[package]]
+name = "fARM64"
+version = "0.1.0"
 
 [[package]]
 name = "ferrotape"
@@ -258,8 +239,9 @@ dependencies = [
 name = "rustbox-objdump"
 version = "0.1.0"
 dependencies = [
- "binbun-disasm",
+ "binbun-x86",
  "elf",
+ "fARM64",
  "rustbox-core",
  "rustbox-sys",
 ]

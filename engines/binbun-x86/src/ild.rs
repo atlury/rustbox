@@ -8,8 +8,6 @@
 //! stages.
 
 use crate::error::{DecodeError, Mode};
-use crate::fast::Head;
-use crate::generated::handlers::TAILS;
 use crate::generated::ild::{
     DISP_WIDTHS, IMM_WIDTHS, LEGACY_ESCAPES, OPCODES, TABLE_INDEX, WIDTH_ENTER, WIDTH_MAP1_OP78,
     WIDTH_UNSET,
@@ -58,12 +56,10 @@ fn map_exists(space: u8, map: u8) -> bool {
 pub fn decode_length(bytes: &[u8], mode: Mode) -> Result<usize, DecodeError> {
     let mut state = State::default();
     state.load(bytes, mode);
-    let table = state.head();
+    state.head();
     if state.out_of_bytes == 0 {
-        let tail: fn(&mut State) = TAILS
-            .get(table)
-            .map_or(tail_of::<0>, |table| entry(table, state.nominal_opcode));
-        tail(&mut state);
+        let entry = state.opcode_entry();
+        state.tail(entry);
     }
     if state.out_of_bytes != 0 {
         return Err(DecodeError::TooShort);
@@ -71,76 +67,12 @@ pub fn decode_length(bytes: &[u8], mode: Mode) -> Result<usize, DecodeError> {
     DecodeError::from_code(state.error).map_or(Ok(state.pos), Err)
 }
 
-/// [`State::tail`] for the constant entry `ENTRY`: one shared out-of-line
-/// copy per distinct entry, so that opcode handlers stay small.
-#[inline(never)]
-pub fn tail_of<const ENTRY: u16>(state: &mut State) {
-    state.tail_in::<false, false>(ENTRY);
-}
-
-/// [`tail_of`] for a legacy encoding (no VEX, EVEX or XOP prefix, and not
-/// 3DNow!) in 64-bit mode.
-#[inline(never)]
-pub fn tail64_of<const ENTRY: u16>(state: &mut State) {
-    state.tail_in::<true, true>(ENTRY);
-}
 
 impl State {
     /// Index of the current `(MODE, 66, 67, REX.W)` in size tables.
     #[inline]
     pub fn size_point(&self) -> usize {
         self.size_point_in::<false>()
-    }
-
-    /// The fast path's start (`fast.rs`), on a fresh state: what
-    /// [`State::load`] and [`State::head`] set for 64-bit mode, the
-    /// prefixes of `head` and opcode `opcode` of legacy map `map`. The
-    /// bytes stay out of the state (see [`State::fast_tail`]).
-    #[expect(
-        clippy::inline_always,
-        reason = "each opcode's fast path keeps the state in registers"
-    )]
-    #[inline(always)]
-    pub fn fast_start(&mut self, head: Head, map: u8, opcode: u8) {
-        self.max = MAX_LENGTH;
-        self.mode = 2;
-        self.smode = 2;
-        self.p4 = 1;
-        self.tzcnt = 1;
-        self.lzcnt = 1;
-        self.cet = 1;
-        // As `set_legacy` and `set_rex`, without branches.
-        self.osz = head.osz;
-        self.prefix66 = head.osz;
-        self.rep = head.rep;
-        self.ild_f2 = u8::from(head.rep == 2);
-        self.ild_f3 = u8::from(head.rep == 3);
-        self.first_f2f3 = head.rep;
-        self.last_f2f3 = head.rep;
-        let rex = u8::from(head.rex != 0);
-        self.nrexes = rex;
-        self.rex = rex;
-        self.rexw = (head.rex >> 3) & 1;
-        self.rexr = (head.rex >> 2) & 1;
-        self.rexx = (head.rex >> 1) & 1;
-        self.rexb = head.rex & 1;
-        self.nprefixes = u8::from(head.osz | head.rep != 0) + rex;
-        self.map = map;
-        self.nominal_opcode = opcode;
-        self.srm = opcode & 7;
-        self.pos = usize::from(head.end);
-    }
-
-    /// [`State::tail`] for 64-bit mode and a legacy encoding, inline, with
-    /// the bytes in `window` (as `State::buf`) instead of the state: an
-    /// array indexed by a variable would keep the whole state in memory.
-    #[expect(
-        clippy::inline_always,
-        reason = "each opcode's fast path keeps the state in registers"
-    )]
-    #[inline(always)]
-    pub fn fast_tail(&mut self, window: &[u8; 32], entry: u16) {
-        self.tail_from::<true, true>(window, entry);
     }
 
     /// [`State::size_point`], for 64-bit mode if `MODE64` (whatever the

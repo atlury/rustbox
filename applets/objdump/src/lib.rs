@@ -7,48 +7,100 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use binbun_disasm::{Arch, Decoder, x86::Mode};
+use binbun_x86::Mode;
 use core::fmt::Write;
 use elf::{abi::*, endian::EndianParse};
+use fARM64::{
+    Decoder as ArmDecoder, DecoderOptions, Instruction as ArmInsn,
+    format::{Formatter, GnuFormatter},
+};
 use rustbox_sys::write_fd;
 
+#[derive(Clone, Copy)]
+enum Arch {
+    AArch64,
+    X86(Mode),
+}
+
+fn emit_raw_bytes(raw: &[u8], out: &mut String) -> Result<(), String> {
+    out.push_str("\t.byte ");
+    for (i, b) in raw.iter().enumerate() {
+        if i != 0 {
+            out.push_str(", ");
+        }
+        write!(out, "0x{b:02x}").map_err(|_| "objdump: formatting data")?;
+    }
+    out.push('\n');
+    Ok(())
+}
+
 fn render(arch: Arch, bytes: &[u8], base: u64, code: bool, out: &mut String) -> Result<(), String> {
-    let mut decoder = Decoder::new(arch, bytes, base);
-    let mut offset = 0;
-    while offset < bytes.len() {
-        let address = base + offset as u64;
-        let insn = if code {
-            decoder.next().and_then(|(_, item)| item.ok())
-        } else {
-            None
-        };
-        let end = if code {
-            decoder.offset().min(bytes.len())
-        } else {
-            (offset + 4).min(bytes.len())
-        };
-        write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
-        let raw = &bytes[offset..end];
-        for b in raw {
-            write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
-        }
-        if let Some(insn) = insn {
-            writeln!(out, "\t{insn}").map_err(|_| "objdump: formatting instruction")?;
-        } else {
-            out.push_str("\t.byte ");
-            for (i, b) in raw.iter().enumerate() {
-                if i != 0 {
-                    out.push_str(", ");
+    match arch {
+        Arch::AArch64 => {
+            let fmt = GnuFormatter::new();
+            let mut insn = ArmInsn::default();
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let address = base + offset as u64;
+                let end = (offset + 4).min(bytes.len());
+                let raw = &bytes[offset..end];
+                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
+                for b in raw {
+                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
                 }
-                write!(out, "0x{b:02x}").map_err(|_| "objdump: formatting data")?;
+                if code && raw.len() == 4 {
+                    let mut dec = ArmDecoder::new(raw, address, DecoderOptions::NONE);
+                    dec.decode_into(&mut insn);
+                    if !insn.is_invalid() {
+                        out.push('\t');
+                        fmt.format(&insn, out);
+                        out.push('\n');
+                    } else {
+                        emit_raw_bytes(raw, out)?;
+                    }
+                } else {
+                    emit_raw_bytes(raw, out)?;
+                }
+                if out.len() >= 16384 {
+                    write_fd(1, out.as_bytes())?;
+                    out.clear();
+                }
+                offset = end;
             }
-            out.push('\n');
         }
-        if out.len() >= 16384 {
-            write_fd(1, out.as_bytes())?;
-            out.clear();
+        Arch::X86(mode) => {
+            let mut decoder = binbun_x86::Decoder::new(bytes, mode, base);
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let address = base + offset as u64;
+                let insn = if code {
+                    decoder.next().and_then(|(_, item)| item.ok())
+                } else {
+                    None
+                };
+                let end = if code {
+                    decoder.offset().min(bytes.len())
+                } else {
+                    (offset + 4).min(bytes.len())
+                };
+                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
+                let raw = &bytes[offset..end];
+                for b in raw {
+                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
+                }
+                if let Some(insn) = insn {
+                    writeln!(out, "\t{}", insn.intel(address))
+                        .map_err(|_| "objdump: formatting instruction")?;
+                } else {
+                    emit_raw_bytes(raw, out)?;
+                }
+                if out.len() >= 16384 {
+                    write_fd(1, out.as_bytes())?;
+                    out.clear();
+                }
+                offset = end;
+            }
         }
-        offset = end;
     }
     Ok(())
 }
