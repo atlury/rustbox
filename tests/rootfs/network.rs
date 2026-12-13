@@ -19,7 +19,71 @@ fn ip(args: &[&str], pass: bool) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+fn gateway() -> io::Result<()> {
+    let dev = "dummy0";
+    assert!(fs::metadata("/sys/class/net/dummy0").is_ok());
+    ip(&["link", "set", dev, "up"], true)?;
+    for (af, local, gw, dst, table, prefix, hop) in [
+        (
+            "-4",
+            "192.0.2.18/24",
+            "192.0.2.1",
+            "203.0.113.0/24",
+            "route",
+            "007100CB",
+            "010200C0",
+        ),
+        (
+            "-6",
+            "2001:db8:4::18/64",
+            "2001:db8:4::1",
+            "2001:db8:5::/64",
+            "ipv6_route",
+            "20010db8000500000000000000000000",
+            "20010db8000400000000000000000001",
+        ),
+    ] {
+        let addr = |op| ip(&[af, "addr", op, local, "dev", dev], true);
+        let route = |op, pass| ip(&[af, "route", op, dst, "via", gw, "dev", dev], pass);
+        let check = |present| -> io::Result<()> {
+            let listing = ip(&[af, "route", "show", "dev", dev], true)?;
+            assert_eq!(
+                listing
+                    .lines()
+                    .any(|l| l == format!("{dst} via {gw} dev {dev}")),
+                present,
+                "{listing}"
+            );
+            let rows = fs::read_to_string(format!("/proc/net/{table}"))?;
+            let found = rows.lines().any(|row| {
+                let has = |s: &str| row.split_whitespace().any(|v| v.eq_ignore_ascii_case(s));
+                has(dev) && has(prefix) && has(hop)
+            });
+            assert_eq!(found, present, "{rows}");
+            Ok(())
+        };
+        addr("add")?;
+        check(false)?;
+        route("add", true)?;
+        route("add", false)?;
+        check(true)?;
+        route("del", true)?;
+        check(false)?;
+        addr("del")?;
+    }
+    ip(&["link", "set", dev, "down"], true)?;
+    assert!(Command::new("/bin/rmmod").arg("dummy").status()?.success());
+    assert!(!std::path::Path::new("/sys/class/net/dummy0").exists());
+    writeln!(
+        fs::OpenOptions::new().write(true).open("/dev/console")?,
+        "RUSTBOX_GATEWAY_PASS dummy0 IPv4 IPv6"
+    )
+}
+
 pub fn exercise() -> io::Result<()> {
+    if std::path::Path::new("/expect-modules").exists() {
+        gateway()?;
+    }
     let lo = "/sys/class/net/lo/flags";
     let up = || -> io::Result<bool> {
         Ok(

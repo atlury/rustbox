@@ -28,8 +28,15 @@ for stem in kconfig/lexer genksyms/lex dtc/dtc-lexer;do
 done
 test "$("$bin/modinfo" -b "$PWD/root" -k "$release" -F filename brd)" = "$PWD/$tree/kernel/drivers/block/brd.ko"
 diff -u <(cut -d : -f1 "$tree/modules.dep" | LC_ALL=C sort) <(LC_ALL=C sort "$tree/modules.order")
-cmp obj/drivers/block/brd.ko "$tree/kernel/drivers/block/brd.ko"
-sha256sum obj/.config obj/"$image" "$tree"/modules.dep "$tree"/kernel/drivers/block/brd.ko
+for fs in msdos vfat; do
+    grep -Fx "kernel/fs/fat/$fs.ko: kernel/fs/fat/fat.ko" "$tree/modules.dep"
+    test "$("$bin/modinfo" -F depends "$tree/kernel/fs/fat/$fs.ko")" = fat
+done
+sha256sum obj/.config obj/"$image" "$tree"/modules.dep
+while read -r file; do
+    cmp "obj/${file#kernel/}" "$tree/$file"
+    sha256sum "$tree/$file"
+done <"$tree/modules.order"
 mkdir products
 cp obj/.config products/config
 cp "obj/$image" products/kernel

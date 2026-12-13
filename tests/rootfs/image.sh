@@ -28,6 +28,10 @@ if [[ -d $module ]]; then
     cp -a "$module"/{kernel,modules.*} "$tree/"
     test -s "$tree/kernel/drivers/block/brd.ko"
     echo brd >boot/root/etc/modules
+    if [[ -f $tree/kernel/fs/fat/vfat.ko ]]; then
+        printf '%s\n' vfat msdos dummy >>boot/root/etc/modules
+        touch boot/root/expect-modules
+    fi
     echo /lib/modules/6.12.0/kernel/drivers/block/brd.ko >boot/root/module-test
 else
     cp "$module" "$tree/"

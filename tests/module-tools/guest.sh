@@ -37,7 +37,9 @@ make_kernel KCONFIG_ALLCONFIG="$cfg" allnoconfig
 for feature in DEVTMPFS TMPFS CGROUPS BLK_DEV_INITRD RD_GZIP TTY MODULE_UNLOAD MODVERSIONS SECCOMP SECURITY_LANDLOCK VIRTIO_BLK EXT4_FS;do
     grep -qx "CONFIG_$feature=y" obj/.config || { echo "missing $feature";exit 1; }
 done
-grep -qx CONFIG_BLK_DEV_RAM=m obj/.config
+for feature in BLK_DEV_RAM FAT_FS MSDOS_FS VFAT_FS DUMMY; do
+    grep -qx "CONFIG_$feature=m" obj/.config || { echo "missing $feature";exit 1; }
+done
 if [[ $arch == arm64 ]]; then
     grep -qx CONFIG_RTC_DRV_PL031=y obj/.config
     grep -qx CONFIG_RTC_HCTOSYS=y obj/.config

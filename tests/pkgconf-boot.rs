@@ -75,6 +75,52 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
             }
             assert!(!present()?);
             run("depmod", &["-a"])?;
+            if Path::new("/expect-modules").exists() {
+                // Record the exact command results and two kernel views for Lean replay.
+                let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+                let mut observe = |cmd: &str, name: &str, ok: bool| -> io::Result<()> {
+                    let loaded = run("lsmod", &[])?;
+                    let rows = fs::read_to_string("/proc/modules")?;
+                    let selection = |text: &str| {
+                        ["fat", "msdos", "vfat"].map(|m| {
+                            u8::from(text.lines().any(|l| l.split_whitespace().next() == Some(m)))
+                        })
+                    };
+                    let bits = selection(&rows);
+                    assert_eq!(bits, selection(&loaded));
+                    let [f, m, v] = bits;
+                    writeln!(console, "RBMOD {cmd} {name} {} {f} {m} {v}", u8::from(ok))
+                };
+                observe("init", "both", true)?;
+                for fs in ["vfat", "msdos"] {
+                    assert!(Path::new("/sys/module/fat/holders").join(fs).exists());
+                    assert_eq!(run("modinfo", &["-F", "depends", fs])?.trim(), "fat");
+                }
+                for (cmd, name, expected) in [
+                    ("rmmod", "fat", false),
+                    ("rmmod", "vfat", true),
+                    ("rmmod", "fat", false),
+                    ("rmmod", "msdos", true),
+                    ("rmmod", "fat", true),
+                    ("modprobe", "msdos", true),
+                    ("modprobe", "vfat", true),
+                    ("modprobe", "msdos", true),
+                    ("rmmod", "msdos", true),
+                    ("rmmod", "vfat", true),
+                    ("rmmod", "fat", true),
+                ] {
+                    let ok = query(cmd, &[name])?.status.success();
+                    observe(cmd, name, ok)?;
+                    assert_eq!(ok, expected, "{cmd} {name}");
+                }
+                for fs in ["fat", "msdos", "vfat"] {
+                    assert!(!Path::new("/sys/module").join(fs).exists());
+                }
+                writeln!(
+                    fs::OpenOptions::new().write(true).open("/dev/console")?,
+                    "RUSTBOX_DEPENDENCY_PASS fat msdos vfat"
+                )?;
+            }
             run("modprobe", &[key])?;
             assert!(present()?);
             run("rmmod", &[key])?;
