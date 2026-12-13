@@ -101,6 +101,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
         mounts::swap()?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_SWAP_PASS active priority 17 removed")?;
     }
+    if Path::new("/volume.ext4").exists() && Path::new("/expect-mounts").exists() {
+        mounts::volume()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_VOLUME_PASS loop freeze thaw trim remount detach")?;
+    }
     let version = query("pkgconf", &["--version"])?;
     assert!(version.status.success());
     assert_eq!(version.stdout, b"1.8.1\n");
@@ -255,6 +259,7 @@ fn boot(
             .arg(format!("if=none,id=test,format=raw,readonly=on,file={}", path.display().to_string().replace(',', ",,")))
             .args(["-device", if arch == "aarch64" { "virtio-blk-device,drive=test" } else { "virtio-blk-pci,drive=test" }]);
     }
+    let volume = env::var_os("RUSTBOX_TEST_VOLUME").is_some();
     let swap = env::var_os("RUSTBOX_TEST_SWAP").is_some();
     if swap {
         assert!(!disk, "run the writable fixture separately");
@@ -295,13 +300,18 @@ fn boot(
         .spawn()?;
     let deadline = Instant::now() + Duration::from_secs(120);
     let expected = format!(" {arch} {profile}");
-    let result = loop {
+    let result = 'observe: loop {
         let bytes = fs::read(&serial)?;
         let log = String::from_utf8_lossy(&bytes);
         if let Some(line) = log
             .lines()
             .find(|l| l.starts_with(PASS) && l.ends_with(&expected))
         {
+            for (requested,marker) in [(disk,"RUSTBOX_DISK_PASS "), (swap,"RUSTBOX_SWAP_PASS "), (volume,"RUSTBOX_VOLUME_PASS ")] {
+                if requested && !log.lines().any(|l|l.starts_with(marker)) {
+                    break 'observe Err(io::Error::other(format!("missing {marker}")));
+                }
+            }
             println!("{line}");
             break Ok(());
         }

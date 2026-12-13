@@ -250,6 +250,9 @@ pub(super) fn for_disks(fds: &[i32]) -> Result<(), String> {
     if fds.len() > 128 { return Err("too many disks".into()); }
     for_simple(ExtraIo::Disks(fds))
 }
+pub(super) fn for_volume(fd:i32,request:u32)->Result<(),String>{
+    for_simple(ExtraIo::Volume(fd,request))
+}
 pub(super) fn for_swap_header(fd: i32) -> Result<(), String> {
     for_simple(ExtraIo::SwapHeader(fd))
 }
@@ -295,6 +298,7 @@ enum ExtraIo<'a> {
     Sort([i32; 2]),
     Disks(&'a [i32]),
     SwapHeader(i32),
+    Volume(i32,u32),
     TaskSignal(i32),
 }
 
@@ -662,6 +666,12 @@ fn filter(
                     code.extend([ins(EQUAL, 0, 4, nr as u32), ins(LOAD, 0, 0, 24),
                         ins(EQUAL, 1, 0, arg as u32), deny, allow]);
                 }
+                None
+            }
+            Some(ExtraIo::Volume(fd,request)) => {
+                code.extend([ins(EQUAL,0,6,libc::SYS_ioctl as u32),
+                    ins(LOAD,0,0,16), ins(EQUAL,0,2,fd as u32),
+                    ins(LOAD,0,0,24), ins(EQUAL,1,0,request), deny, allow]);
                 None
             }
             Some(ExtraIo::SwapHeader(fd)) => {

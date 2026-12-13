@@ -53,21 +53,22 @@ pub fn exercise() -> io::Result<()> {
     Ok(())
 }
 
+fn check(cmd: &str, args: &[&str]) -> io::Result<String> {
+    let o = Command::new(format!("/usr/bin/{cmd}"))
+        .env_clear()
+        .args(args)
+        .output()?;
+    if !o.status.success() {
+        return Err(io::Error::other(format!(
+            "{cmd} {args:?} {} {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr)
+        )));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
 pub fn disk() -> io::Result<()> {
-    let check = |cmd: &str, args: &[&str]| -> io::Result<String> {
-        let o = Command::new(format!("/usr/bin/{cmd}"))
-            .env_clear()
-            .args(args)
-            .output()?;
-        if !o.status.success() {
-            return Err(io::Error::other(format!(
-                "{cmd} {args:?} {} {}",
-                o.status,
-                String::from_utf8_lossy(&o.stderr)
-            )));
-        }
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    };
     let device = "/dev/vda";
     assert!(Path::new(device).exists(), "no virtio disk");
     assert_eq!(
@@ -133,5 +134,69 @@ pub fn swap() -> io::Result<()> {
     assert_eq!(run("swapon", &["-s"])?, active);
     run("swapoff", &[disk])?;
     assert_eq!(table()?.lines().count(), 1);
+    Ok(())
+}
+
+pub fn volume() -> io::Result<()> {
+    use std::{sync::mpsc, thread, time::Duration};
+    let image = "/volume.ext4";
+    let dir = "/mnt/test";
+    assert_eq!(fs::metadata(image)?.len(), 16 << 20);
+    fs::create_dir(dir)?;
+    let dev = check("losetup", &["--find", "--show", image])?;
+    let dev = dev.trim();
+    assert!(dev.starts_with("/dev/loop"));
+    assert_eq!(
+        check("blkid", &["-p", "-s", "TYPE", "-o", "value", dev])?.trim(),
+        "ext4"
+    );
+    assert_eq!(check("lsblk", &["-dnro", "RO", dev])?.trim(), "0");
+    check("mount", &["-t", "ext4", dev, dir])?;
+    fs::write("/mnt/test/before", b"preserved")?;
+    check("fsfreeze", &["--freeze", dir])?;
+    let (tx, rx) = mpsc::channel();
+    let write = thread::spawn(move || {
+        tx.send(()).unwrap();
+        fs::write("/mnt/test/after", b"resumed")
+    });
+    rx.recv().unwrap();
+    thread::sleep(Duration::from_millis(150));
+    let blocked = !write.is_finished();
+    check("fsfreeze", &["-u", dir])?;
+    write.join().unwrap()?;
+    assert!(blocked);
+    let trimmed = check("fstrim", &["-v", "-m", "4096", dir])?;
+    let n = trimmed
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!(n > 0 && n < 16 << 20);
+    check("umount", &[dir])?;
+    check("losetup", &["-d", dev])?;
+    let ro = check("losetup", &["-fr", "--show", image])?;
+    let ro = ro.trim();
+    assert_eq!(check("lsblk", &["-dnro", "RO", ro])?.trim(), "1");
+    check("mount", &["-t", "ext4", "-o", "ro", ro, dir])?;
+    assert_eq!(fs::read("/mnt/test/before")?, b"preserved");
+    assert_eq!(fs::read("/mnt/test/after")?, b"resumed");
+    assert!(fs::write("/mnt/test/rejected", b"x").is_err());
+    check("umount", &[dir])?;
+    check("losetup", &["-d", ro])?;
+    let id = ro.strip_prefix("/dev/").unwrap();
+    let capacity = || fs::read_to_string(format!("/sys/block/{id}/size"));
+    assert_eq!(capacity()?.trim(), "0");
+    check(
+        "losetup",
+        &["-r", "-o", "4K", "--sizelimit", "1M", ro, image],
+    )?;
+    assert_eq!(capacity()?.trim(), "2048");
+    assert_eq!(
+        fs::read_to_string(format!("/sys/block/{id}/loop/offset"))?.trim(),
+        "4096"
+    );
+    check("losetup", &["-d", ro])?;
+    assert_eq!(capacity()?.trim(), "0");
     Ok(())
 }

@@ -22,6 +22,14 @@ EOF
 mkdir -p boot/root/lib/modules/6.12.0
 cp "$module" boot/root/lib/modules/6.12.0/
 echo "/lib/modules/6.12.0/${module##*/}" >boot/root/module-test
+if [[ ${RUSTBOX_TEST_VOLUME:-0} == 1 ]]; then
+    if [[ -f ../loop.ext4.gz ]]; then
+        gzip -dc ../loop.ext4.gz >boot/root/volume.ext4
+    else
+        truncate -s 16M boot/root/volume.ext4
+        mke2fs -q -t ext4 -F -b 4096 boot/root/volume.ext4
+    fi
+fi
 "$root/usr/bin/mkinitramfs" --console -o root.gz boot/root
 "$root/usr/bin/lsinitramfs" root.gz >entries
 for entry in init dev/console usr/bin/probe sbin/depmod usr/bin/zpk expect-zpk expect-mounts etc/fstab;do

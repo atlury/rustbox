@@ -63,3 +63,7 @@ Run `python3 tests/rootfs/counters.py "$root/usr/bin" /usr` with the reference v
 Run `python3 tests/rootfs/swap.py "$root/usr/bin" swap.trace` on Linux with util-linux and procfs available. The regular-file comparisons run entirely in a private temporary directory. They use the generated UUID as input to util-linux and compare every byte of the images. Run `lean --run proofs/SwapExtent.lean swap.trace` to check the observed signature positions, versions and usable page ranges.
 
 Use `RUSTBOX_TEST_SWAP=1` on the host boot driver in a separate run from the read-only disk check. It creates a fresh 16 MiB image behind a QEMU snapshot. The guest checks the drive serial and capacity and requires an empty swap table before running the write test. Require both RUSTBOX_SWAP_PASS and RUSTBOX_BOOT_PASS. No host swap configuration is used.
+
+## Loop-backed filesystem
+
+Set `RUSTBOX_TEST_VOLUME=1` for both image.sh and the host boot command. Build the fixture with e2fsprogs or supply a compressed blank 16 MiB ext4 filesystem named loop.ext4.gz in the parent of the new image directory. The guest kernel needs loop, ext4 and discard support. The test attaches only the copy carried inside its own initramfs. It exercises freeze and thaw on that mount, checks trim and read-only behavior, then reuses the same loop number for a 1 MiB mapping at offset 4 KiB. Require RUSTBOX_VOLUME_PASS and the boot marker. The read-only virtio test can run alongside it.

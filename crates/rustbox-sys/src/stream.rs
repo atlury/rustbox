@@ -591,4 +591,4 @@ pub fn edit_script(name: &[u8]) -> Result<Vec<u8>, String> {
 pub(super) fn named_reader(name:&[u8])->Result<Reader,String>{Operand(pin_input(name)).open()}
 
 mod storage;
-pub use storage::{SwapTarget, swap};
+pub use storage::*;

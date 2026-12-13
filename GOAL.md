@@ -80,6 +80,8 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `mkswap` scans one pre-sized area in 64 KiB chunks and refuses any nonzero byte. Use an unshared regular file or unused block device. It takes an advisory lock and opens block devices exclusively. Keep other writers away during formatting. A failed write or sync can leave a partial header. No forced overwrite, bad-page scan or automatic activation. The [swap tests](tests/rootfs/swap.py) passed five byte-for-byte util-linux comparisons, ten blkid reads, 16 preservation checks and a summary check per profile and target. [Lean](proofs/SwapExtent.lean) checked all 20 observed version-1 extents. Four disposable guests each activated one 16 MiB virtual disk at priority 17, verified its live entry via `swapon -s` and removed it via `swapoff`. Activation uses an explicit pinned target. Fstab activation and heavy memory pressure remain unqualified.
 
+`losetup`, `fsfreeze` and `fstrim` share the filesystem binary. [Four guest runs](tests/rootfs/mounts.rs) attached a regular ext4 image, checked writable and read-only state, observed a pending writer during freeze and completion after thaw, trimmed a nonzero extent, verified data after remount, rejected a read-only write and checked loop offset, size and detach via sysfs. The freeze check samples the writer after 150 ms. It cannot establish scheduling guarantees. Coverage excludes physical drives, simultaneous loop allocation, automatic cleanup on client failure, partition scanning and bulk trim.
+
 ### System reports
 
 `free`, `lscpu` and `lsmem` use preselected procfs and sysfs inputs. Run `python3 tests/rootfs/system.py "$root/usr/bin"` on Linux. Both profiles on both targets passed six comparisons with util-linux, architecture and online-CPU checks, eight memory-accounting checks and three error cases. The tested CPU columns are CPU, core, socket and online state. The tested memory-block columns are range, size, state, removable and block. These tests cover the live virtual topologies, with no CPU or memory hotplug during capture. The installed `free` needs MemAvailable and supports single snapshots. Repeated sampling, cgroup views, cache hierarchies, NUMA and offline CPU layout are unqualified.
@@ -106,10 +108,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,343,088 | 9,353,240 |
-| x86_64 | 7,321,968 | 12,004,592 |
+| AArch64 | 6,349,688 | 9,359,840 |
+| x86_64 | 7,329,840 | 12,012,464 |
 
-The compact install has 204 entries in `usr/bin`. The full install has 205. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 207 entries in `usr/bin`. The full install has 208. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -209,7 +211,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Finish the restricted GCC and second binutils build on x86_64. Qualify the full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 
