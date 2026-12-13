@@ -1,6 +1,7 @@
 """Compare staged Linux release archives with the tested newc boot images."""
 import gzip
 import hashlib
+import posixpath
 from pathlib import Path
 import stat
 import sys
@@ -49,6 +50,25 @@ def members(path):
     return result
 
 
+def layout(base):
+    # Only direct links are installed, including init and the sbin aliases.
+    entries = {}
+    for name, (mode, data) in base.items():
+        if stat.S_ISLNK(mode):
+            path = "usr/bin/" + posixpath.basename(data.decode())
+            assert posixpath.relpath(path, posixpath.dirname(name)).encode() == data, (name, data)
+            assert path in base, (name, path)
+            dest = base[path][0]
+            assert stat.S_ISREG(dest) and dest & 0o111, (name, path)
+            entries[name] = data
+        else:
+            assert name.startswith("usr/bin/") and stat.S_ISREG(mode) and mode & 0o111, name
+            entries[name] = mode
+    assert entries["init"] == b"usr/bin/rust-init"
+    assert entries["sbin/init"] == b"../usr/bin/rust-init"
+    return entries
+
+
 def check(root, arch, machine):
     kernel = members(root / f"linux-6.12.0-{arch}.tar.gz")
     modules = {k for k in kernel if k.endswith(".ko")}
@@ -58,7 +78,7 @@ def check(root, arch, machine):
     for profile, extended in [("full", "rootfs"), ("compact", "smallroot")]:
         base = members(root / f"rustbox-{profile}-{arch}.tar.gz")
         stage = members(root / f"rustbox-{extended}-{arch}.tar.gz")
-        release[profile] = base
+        release[profile] = layout(base)
         commands = {k: v for k, v in base.items() if k.startswith("usr/bin/")}
         sizes = {k.removeprefix("usr/bin/"): len(data) for k, (mode, data) in commands.items()
                  if stat.S_ISREG(mode)}
@@ -82,8 +102,9 @@ def check(root, arch, machine):
                 assert mode & 0o111 and data[:6] == b"\x7fELF\x02\x01"
                 assert int.from_bytes(data[18:20], "little") == machine, name
         print(arch, profile, len(stage), "entries matched, including modes, links and ELF machine")
-    assert release["full"].keys() - release["compact"].keys() == {"usr/bin/objdump"}
-    assert release["compact"].keys() <= release["full"].keys()
+    full = release["full"].copy()
+    assert full.pop("usr/bin/objdump") == (stat.S_IFREG | 0o755)
+    assert full == release["compact"]
     libc = members(root / f"glibc-2.39-{arch}-sysroot.tar.gz")
     manifest = root / arch
     expected = {}
@@ -97,6 +118,7 @@ def check(root, arch, machine):
               for k, (m, b) in libc.items()}
     assert actual == expected
     print(arch, len(actual), "glibc files and links matched")
+    return release
 
 
 def check_toolchain(root, arch, machine):
@@ -131,7 +153,10 @@ def check_toolchain(root, arch, machine):
 if __name__ == "__main__":
     if sys.argv[2:] not in ([], ["--toolchain"]):
         raise SystemExit("usage: release.py DIR [--toolchain]")
+    layouts = {}
     for arch, machine in [("aarch64", 183), ("x86_64", 62)]:
-        check(Path(sys.argv[1]), arch, machine)
+        layouts[arch] = check(Path(sys.argv[1]), arch, machine)
         if sys.argv[2:]:
             check_toolchain(Path(sys.argv[1]), arch, machine)
+    assert layouts["aarch64"] == layouts["x86_64"]
+    print("Both architectures matched all command modes and link targets")
