@@ -1,5 +1,10 @@
 //! Offline package transaction in a disposable guest only.
-use std::{fs, io, path::Path, process::Command};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::Command,
+};
 
 fn observed(version: u8) -> io::Result<()> {
     let expected = version.to_string();
@@ -46,16 +51,14 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         Ok(())
     };
     let run = |args: &[&str]| -> io::Result<String> {
-        let output = Command::new("/usr/bin/zpk")
+        let mut cmd = Command::new("/usr/bin/zpk");
+        if boot == 0 {
+            cmd.args(["--force-non-repository", "--no-scripts"]);
+        }
+        let output = cmd
             .env_clear()
             .env("PATH", "/usr/bin")
-            .args([
-                "--root",
-                root,
-                "--no-network",
-                "--no-scripts",
-                "--force-non-repository",
-            ])
+            .args(["--root", root, "--no-network"])
             .args(args)
             .output()?;
         if !output.status.success() {
@@ -76,13 +79,41 @@ pub fn exercise(boot: u8) -> io::Result<()> {
     }
     let file = "/usr/share/rustbox/version";
     let installed = Path::new(root).join(file.trim_start_matches('/'));
+    let hooks = |v: u8| -> io::Result<()> {
+        if boot != 0 {
+            let mut expected = String::from("post-install rb-test 1.0-r0 1\n");
+            if v == 2 {
+                expected.push_str("post-upgrade rb-test 2.0-r0 2\n");
+            }
+            assert_eq!(fs::read_to_string("/rb-hooks")?, expected);
+        }
+        Ok(())
+    };
+    let record = || -> io::Result<()> {
+        if boot != 0 {
+            let value = match fs::read_to_string(&installed) {
+                Ok(s) => s,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => "-".into(),
+                Err(e) => return Err(e),
+            };
+            let enabled = u8::from(marker.try_exists()?);
+            let count = fs::read_to_string("/rb-hooks")?.lines().count();
+            let line = format!("\nRBPKG {} {enabled} {count}\n", value.trim());
+            fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/console")?
+                .write_all(line.as_bytes())?;
+        }
+        Ok(())
+    };
     let inspect = |v: u8| -> io::Result<()> {
+        hooks(v)?;
         assert_eq!(fs::read_to_string(&installed)?, format!("{v}\n"));
         assert!(fs::read_to_string(&unit)?.contains(&format!("probe record {v}")));
         assert!(!unit.with_extension("toml.apk-new").try_exists()?);
         let owner = run(&["info", "-W", file])?;
         assert!(owner.contains(&format!("rb-test-{v}.0-r0")), "{owner}");
-        Ok(())
+        record()
     };
     if matches!(boot, 2 | 3) {
         inspect(boot - 1)?;
@@ -91,9 +122,27 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         if boot != 0 && boot != v {
             continue;
         }
-        let package = format!("/packages/rb-test-{v}.0-r0.apk");
+        let package = format!("/packages/{v}/rb-test-{v}.0-r0.apk");
         run(&["verify", &package])?;
-        run(&["add", "--upgrade", &package])?;
+        if boot == 0 {
+            run(&["add", "--upgrade", &package])?;
+        } else {
+            fs::write("/etc/apk/repositories", format!("/packages/{v}\n"))?;
+            if v == 1 {
+                run(&["add", "rb-test"])?;
+            } else {
+                // An indexed but unavailable archive must leave v1 usable.
+                let held = format!("{package}.held");
+                fs::rename(&package, &held)?;
+                let failed = run(&["upgrade"]);
+                fs::rename(&held, &package)?;
+                let error = failed.expect_err("missing update archive");
+                assert!(error.to_string().contains("rb-test"), "{error}");
+                inspect(1)?;
+                observed(1)?;
+                run(&["upgrade"])?;
+            }
+        }
         inspect(v)?;
         if v == 1 {
             assert!(!marker.try_exists()?);
@@ -101,6 +150,7 @@ pub fn exercise(boot: u8) -> io::Result<()> {
                 assert!(!Path::new("/run/rb-service").try_exists()?);
                 toggle("enable")?;
                 observed(1)?;
+                record()?;
             }
         }
         assert_eq!(marker.try_exists()?, boot != 0);
@@ -117,5 +167,6 @@ pub fn exercise(boot: u8) -> io::Result<()> {
     assert!(!installed.try_exists()?);
     assert!(!unit.try_exists()? && !marker.try_exists()?);
     assert!(!run(&["info"])?.contains("rb-test"));
-    Ok(())
+    hooks(2)?;
+    record()
 }

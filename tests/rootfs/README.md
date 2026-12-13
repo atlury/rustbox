@@ -28,7 +28,7 @@ grep RUSTBOX_ZPK_PASS "$work/boot-log/serial.log"
 grep RUSTBOX_MOUNT_PASS "$work/boot-log/serial.log"
 ```
 
-This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. The generator packages a version file and a native service definition. The generator uses OpenSSL to create a disposable RSA test key and independently verify the two SHA-256 signatures. Only the public key enters the guest. The service runs zpk verify and installs both fixtures without an untrusted-package override. Transactions disable package scripts and network access. Production repository signatures, service hooks and interrupted transactions need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
+This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. The generator packages a version file and a native service definition. The generator signs both packages and their separate repository indexes with one disposable RSA key. OpenSSL verifies each RSA/SHA-256 signature. The APK v2 Q1 control identifier is used for index compatibility. Only the public key enters the guest. The service runs zpk verify and installs both fixtures without an untrusted-package override. Transactions disable package scripts and network access. The persistent disk test below exercises the signed local indexes and package scripts. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
 
 The image builder supplies an fstab only in the guest. PID 1 mounts tmpfs with an escaped target and ordered access flags. The probe checks the kernel's live mount table, mode, writes, duplicate suppression, noauto, unmount, mount by type and a same-device bind. Do not invoke the guest probe on a running host.
 
@@ -77,13 +77,17 @@ Set `RUSTBOX_TEST_VOLUME=1` for both image.sh and the host boot command. Build t
 On Linux with e2fsprogs, build a fresh test disk from the staged root, static guest probe and local package fixtures. Boot a separate copy with QEMU. The host driver uses TCG and the guest kernel must include virtio block, devtmpfs and ext4.
 
 ```sh
-tests/rootfs/persistent.sh "$work/root" "$work/probe" "$work/packages" "$work/ext"
+# Stage Bash from the target Linux builder. Keep the shell out of the release.
+tests/rootfs/guest-shell.sh "$work/shell"
+tests/rootfs/persistent.sh "$work/root" "$work/probe" "$work/packages" "$work/ext" "$work/shell"
 python3 tests/rootfs/reboot.py "$arch" "$kernel" "$work/ext/root.ext4" "$work/boots"
 e2fsck -fn "$work/boots/guest.raw"
 dumpe2fs -h "$work/boots/guest.raw" | grep 'Filesystem state'
+debugfs -R 'cat /rb-hooks' "$work/boots/guest.raw"
+lean --run proofs/PackageBoot.lean "$work/boots"
 ```
 
-The first boot installs 1.0 on the test disk with no automatic enablement. An explicit rust-init enable triggers a live reload and the service writes its version to /run. The second boot checks version 1, the payload and database owner before upgrading to 2.0. The third checks version 2 before disabling and removing the package. The fourth checks absence of the service, enablement marker, payload and package record. The serial logs must contain exactly one service marker per boot for the sequence 1, 1, 2 and none on boot four. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
+The first boot installs 1.0 on the test disk with no automatic enablement. An explicit rust-init enable triggers a live reload and the service writes its version to /run. The second boot checks version 1, the payload and database owner before upgrading to 2.0. The third checks version 2 before disabling and removing the package. The fourth checks absence of the service, enablement marker, payload and package record. The serial logs must contain exactly one service marker per boot for the sequence 1, 1, 2 and none on boot four. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access stays disabled. These disks include the target builder’s external Bash and shared libraries. The signed local repositories are selected by path in /etc/apk/repositories. The driver installs by name, makes the second archive temporarily unavailable, requires upgrade to fail and checks the original owner, payload, unit and running version before retry. The two package scripts record the installed versions after install and upgrade. The final hook log must contain exactly `post-install rb-test 1.0-r0 1` followed by `post-upgrade rb-test 2.0-r0 2`. Lean compares the serial observations with a model of package version, service enablement, hook count and startup. Power loss during publication and remote repositories are untested. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
 
 ## Process launch settings
 
@@ -121,7 +125,7 @@ The test compares stdout and the full published file with the original source. I
 
 ## Local network in a disposable guest
 
-Use the [guest kernel configuration](../module-tools/README.md#clean-kernel-through-boot), `RUSTBOX_TEST_NETWORK=1` when building the test image, and QEMU with `-nic none`. Require RUSTBOX_NETWORK_PASS in the serial log. The network test changes only guest loopback. It compares link flags with sysfs, binds sockets to added IPv4 and IPv6 addresses, rejects duplicates and bad prefixes, checks both route tables against procfs, then removes the entries. It compares numeric ss rows with private listening, datagram and connected sockets. An in-guest DNS server handles two queries from the staged client, which then fetches an HTTP response by name from the loopback server. Loopback is brought down before completion.
+Use the [guest kernel configuration](../module-tools/README.md#clean-kernel-through-boot), `RUSTBOX_TEST_NETWORK=1` when building the test image, and QEMU with `-nic none`. Require RUSTBOX_NETWORK_PASS in the serial log. The network test uses guest loopback and, for the five-module image, a dummy interface with no external link. Require RUSTBOX_GATEWAY_PASS in that image. IPv4 and IPv6 routes through a gateway must appear in both the Rustbox listing and the kernel route tables. Duplicate adds must fail, deletion must remove each route, and unloading the dummy driver must remove the device. It compares link flags with sysfs, binds sockets to added IPv4 and IPv6 addresses, rejects duplicates and bad prefixes, checks both route tables against procfs, then removes the entries. It compares numeric ss rows with private listening, datagram and connected sockets. An in-guest DNS server handles two queries from the staged client, which then fetches an HTTP response by name from the loopback server. Loopback is brought down before completion.
 
 ## Paging
 

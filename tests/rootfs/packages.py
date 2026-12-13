@@ -1,4 +1,5 @@
-"""Two signed, script-free offline APK fixtures for the disposable rust-init guest."""
+"""Two signed offline APK repositories for the disposable rust-init guest."""
+import base64
 import gzip
 import hashlib
 import io
@@ -27,6 +28,15 @@ with TemporaryDirectory() as tmp:
     run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048',
          '-out',private],stderr=DEVNULL,check=True)
     run(['openssl','pkey','-in',private,'-pubout','-out',public],check=True)
+    def sign(encoded):
+        signature = run(['openssl','dgst','-sha256','-sign',private],
+                        input=encoded,stdout=PIPE,check=True).stdout
+        proof = Path(tmp)/'test.sig'
+        proof.write_bytes(signature)
+        run(['openssl','dgst','-sha256','-verify',public,'-signature',proof],
+            input=encoded,check=True)
+        return archive(".SIGN.RSA256."+public.name, signature) + encoded
+
     for v in (1, 2):
         service = (f'[[service]]\nname = "rb-service"\nrunlevel = "sysinit"\n'
                    f'exec = "/usr/bin/probe record {v}"\noneshot = true\n').encode()
@@ -34,12 +44,17 @@ with TemporaryDirectory() as tmp:
                        [("etc/rust-init/package/services/rb-service.toml", service)])
         control = (f"pkgname = rb-test\npkgver = {v}.0-r0\narch = noarch\nsize = {2+len(service)}\n"
                    f"pkgdesc = Rustbox guest probe\ndatahash = {hashlib.sha256(data).hexdigest()}\n")
-        encoded = archive(".PKGINFO", control.encode())
-        signature = run(['openssl','dgst','-sha256','-sign',private],
-                        input=encoded,stdout=PIPE,check=True).stdout
-        proof = Path(tmp)/'test.sig'
-        proof.write_bytes(signature)
-        run(['openssl','dgst','-sha256','-verify',public,'-signature',proof],
-            input=encoded,check=True)
-        signed = archive(".SIGN.RSA256."+public.name, signature)
-        (dest/f"rb-test-{v}.0-r0.apk").write_bytes(signed + encoded + data)
+        phase = "post-install" if v == 1 else "post-upgrade"
+        script = (f'#!/bin/sh\nset -eu\ntest -f /persistent-test\n'
+                  f'read version < /usr/share/rustbox/version\n'
+                  f'echo "{phase} $PKG_NAME $PKG_VERSION $version" >> /rb-hooks\n')
+        encoded = archive(".PKGINFO", control.encode(), [("."+phase, script.encode())])
+        package = sign(encoded) + data
+        repo = dest/str(v)
+        repo.mkdir(exist_ok=True)
+        (repo/f"rb-test-{v}.0-r0.apk").write_bytes(package)
+        # The APK v2 control identifier uses Q1. Both signatures use RSA/SHA-256.
+        checksum = "Q1"+base64.b64encode(hashlib.sha1(encoded).digest()).decode()
+        index = (f"C:{checksum}\nP:rb-test\nV:{v}.0-r0\nA:noarch\nS:{len(package)}\n"
+                 f"I:{len(service)+2}\nT:Rustbox guest probe\n\n")
+        (repo/"APKINDEX.tar.gz").write_bytes(sign(archive("APKINDEX",index.encode())))

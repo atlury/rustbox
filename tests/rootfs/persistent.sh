@@ -5,11 +5,15 @@ root=$(realpath "${1:?root with zpk and in-tree PID 1}")
 probe=$(realpath "${2:?native guest probe}")
 packages=$(realpath "${3:?text package fixtures}")
 work=${4:?new work directory}
+shell=$(realpath "${5:?guest-shell.sh output}")
+test -x "$shell/usr/bin/sh"
 test -x "$root/usr/bin/zpk"
 test -x "$root/sbin/init"
 mkdir "$work"
 cd "$work"
 cp -a "$root" tree
+cp -a "$shell/." tree/
+ln -s usr/bin tree/bin
 mkdir -p tree/{dev,etc,proc,sys,tmp,run}
 cp "$probe" tree/usr/bin/probe
 cp -R "$packages" tree/packages
