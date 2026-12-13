@@ -166,7 +166,20 @@ oneshot = true
             let enabled = u8::from(marker.try_exists()?);
             let count = fs::read_to_string("/rb-hooks")?.lines().count();
             let mut line = format!("\nRBPKG {} {enabled} {count}\n", value.trim());
-            if local && (boot > 1 || enabled == 1) {
+            let overridden = local && (boot > 1 || enabled == 1);
+            let list = Command::new("/usr/bin/rust-init").arg("services").output()?;
+            assert!(list.status.success());
+            let text = String::from_utf8(list.stdout).map_err(io::Error::other)?;
+            let rows: Vec<_> = text.lines().map(|row| row.split_whitespace().collect::<Vec<_>>())
+                .filter(|row| row.first() == Some(&"rb-service")).collect();
+            if overridden || value != "-" {
+                let source = if overridden { "override" } else { "package" };
+                let status = if enabled == 1 { "yes" } else { "no" };
+                assert_eq!(rows, [["rb-service", "service", source, status]]);
+            } else {
+                assert!(rows.is_empty());
+            }
+            if overridden {
                 use std::os::unix::fs::MetadataExt;
                 let meta = fs::symlink_metadata(admin)?;
                 assert!(meta.is_file() && !admin.with_extension("toml.apk-new").try_exists()?);

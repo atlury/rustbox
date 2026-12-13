@@ -30,7 +30,7 @@ use rustbox_init_abi as syscall;
 use std::env;
 use std::process;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const PACKAGE_SERVICE_DIR: &str = "/etc/rust-init/package/services";
 const OVERRIDE_SERVICE_DIR: &str = "/etc/rust-init/services";
@@ -381,25 +381,11 @@ fn request_reload_at(trigger: &Path) -> Result<(), String> {
     std::fs::write(trigger, "").map_err(|e| format!("reload: {e}"))
 }
 
-#[derive(Clone, Copy)]
-enum UnitKind {
-    Service,
-    Timer,
-}
-
-impl UnitKind {
-    fn as_str(&self) -> &'static str {
-        match self {
-            Self::Service => "service",
-            Self::Timer => "timer",
-        }
-    }
-}
-
-#[derive(Clone)]
+#[derive(Default)]
 struct UnitInfo {
-    kind: UnitKind,
-    source: &'static str,
+    service: Option<&'static str>,
+    timer: Option<&'static str>,
+    down: bool,
 }
 
 fn cmd_enable_disable(enable: bool, name: Option<&String>) -> Result<(), String> {
@@ -472,83 +458,43 @@ fn cmd_services() -> Result<(), String> {
         Path::new(PACKAGE_SERVICE_DIR),
         Path::new(OVERRIDE_SERVICE_DIR),
     )?;
-    let mut sv_enabled: BTreeMap<String, bool> = BTreeMap::new();
     for svc in config::collect_script_dir_services(Path::new(config::SV_SERVICE_DIR))? {
-        inventory
-            .entry(svc.name.clone())
-            .or_insert(UnitInfo {
-                kind: UnitKind::Service,
-                source: "sv",
-            });
-        sv_enabled.entry(svc.name).or_insert(!svc.disabled_by_default);
+        let info = inventory.entry(svc.name).or_default();
+        if info.service.is_none() {
+            info.service = Some("sv");
+            info.down = svc.disabled_by_default;
+        }
     }
-    let enabled = collect_enabled_markers(Path::new(ENABLED_DIR));
+    let enabled = config::load_enabled_markers(Path::new(ENABLED_DIR));
 
     println!("{:<24} {:<8} {:<10} {}", "NAME", "KIND", "SOURCE", "ENABLED");
     println!("{}", "=".repeat(56));
     for (name, info) in inventory {
-        let is_enabled = if info.source == "sv" {
-            if sv_enabled.get(&name).copied().unwrap_or(false) { "yes" } else { "down" }
-        } else if enabled.iter().any(|item| item == &name) {
-            "yes"
-        } else {
-            "no"
-        };
-        println!("{:<24} {:<8} {:<10} {}", name, info.kind.as_str(), info.source, is_enabled);
+        let state = if enabled.binary_search(&name).is_ok() { "yes" } else { "no" };
+        for (kind, source) in [("service", info.service), ("timer", info.timer)] {
+            let Some(source) = source else { continue };
+            let status = match source {
+                "sv" if info.down => "down",
+                "sv" => "yes",
+                _ => state,
+            };
+            println!("{name:<24} {kind:<8} {source:<10} {status}");
+        }
     }
     Ok(())
 }
 
-fn collect_unit_inventory(package_dir: &Path, override_dir: &Path) -> Result<BTreeMap<String, UnitInfo>, String> {
-    let mut units = BTreeMap::new();
-    load_units_from_dir(package_dir, "package", &mut units)?;
-    load_units_from_dir(override_dir, "override", &mut units)?;
-    Ok(units)
-}
-
-fn load_units_from_dir(
-    dir: &Path,
-    source: &'static str,
-    units: &mut BTreeMap<String, UnitInfo>,
-) -> Result<(), String> {
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("read_dir {}: {e}", dir.display()))?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("toml"))
-        .collect();
-    files.sort();
-
-    for path in files {
-        let cfg = config::load_config(path.to_string_lossy().as_ref())?;
+fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<BTreeMap<String, UnitInfo>, String> {
+    let mut units = BTreeMap::<String, UnitInfo>::new();
+    config::visit_units(package, overrides, &mut |source, cfg| {
         for svc in cfg.services {
-            units.insert(svc.name, UnitInfo { kind: UnitKind::Service, source });
+            units.entry(svc.name).or_default().service = Some(source);
         }
         for timer in cfg.timers {
-            units.insert(timer.name, UnitInfo { kind: UnitKind::Timer, source });
+            units.entry(timer.name).or_default().timer = Some(source);
         }
-    }
-    Ok(())
-}
-
-fn collect_enabled_markers(dir: &Path) -> Vec<String> {
-    if !dir.is_dir() {
-        return Vec::new();
-    }
-    let mut enabled = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            if let Some(name) = entry.file_name().to_str() {
-                if !name.is_empty() {
-                    enabled.push(name.to_string());
-                }
-            }
-        }
-    }
-    enabled.sort();
-    enabled
+    })?;
+    Ok(units)
 }
 
 fn fetch_live_status() -> Result<String, String> {
@@ -582,7 +528,7 @@ fn cmd_ps() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        collect_enabled_markers, collect_unit_inventory, request_reload_at,
+        config::load_enabled_markers, collect_unit_inventory, request_reload_at,
         set_unit_enabled_from,
     };
     use std::path::PathBuf;
@@ -633,6 +579,10 @@ mod tests {
 name = "demo"
 runlevel = "boot"
 exec = "/usr/bin/demo-default"
+[[timer]]
+name = "demo"
+exec = "/usr/bin/demo-timer"
+interval = "1h"
 "#).unwrap();
         std::fs::write(etc.join("demo.toml"), r#"
 [[service]]
@@ -642,7 +592,9 @@ exec = "/usr/bin/demo-override"
 "#).unwrap();
 
         let units = collect_unit_inventory(&pkg, &etc).unwrap();
-        assert_eq!(units.get("demo").map(|u| u.source), Some("override"));
+        assert_eq!(units["demo"].service, Some("override"));
+        assert_eq!(units["demo"].timer, Some("package"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -651,7 +603,7 @@ exec = "/usr/bin/demo-override"
         std::fs::write(root.join("dbus"), "").unwrap();
         std::fs::write(root.join("seatd"), "").unwrap();
 
-        let enabled = collect_enabled_markers(&root);
+        let enabled = load_enabled_markers(&root);
         assert_eq!(enabled, vec!["dbus".to_string(), "seatd".to_string()]);
     }
 

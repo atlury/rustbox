@@ -14,9 +14,9 @@ pub fn load_config(path: &str) -> Result<Config, String> {
 pub fn load_runtime_config(path: &str) -> Result<Config, String> {
     load_runtime_config_with_sv(
         path,
-        Path::new("/etc/rust-init/package/services"),
-        Path::new("/etc/rust-init/services"),
-        Path::new("/etc/rust-init/enabled"),
+        Path::new(crate::PACKAGE_SERVICE_DIR),
+        Path::new(crate::OVERRIDE_SERVICE_DIR),
+        Path::new(crate::ENABLED_DIR),
         &[Path::new(SV_SERVICE_DIR)],
     )
 }
@@ -45,13 +45,7 @@ fn load_runtime_config_with_sv(
     };
     let enabled = load_enabled_markers(enabled_dir);
 
-    for dir in [package_dir, override_dir] {
-        if dir.is_dir() {
-            for path in sorted_toml_files(dir)? {
-                cfg.apply_units(load_config(path.to_string_lossy().as_ref())?, &enabled);
-            }
-        }
-    }
+    visit_units(package_dir, override_dir, &mut |_, file| cfg.apply_units(file, &enabled))?;
 
     // Discover zero-compilation script service directories under `/etc/rust-init/sv/`.
     // Explicit TOML services with the same name take precedence.
@@ -236,6 +230,21 @@ fn resolve_log_symlink(service_dir: &Path, canon_sv: &Path, self_name: &str) -> 
     Some(target_name.to_string())
 }
 
+pub fn visit_units(
+    package: &Path,
+    overrides: &Path,
+    visit: &mut dyn FnMut(&'static str, Config),
+) -> Result<(), String> {
+    for (dir, source) in [(package, "package"), (overrides, "override")] {
+        if dir.is_dir() {
+            for path in sorted_toml_files(dir)? {
+                visit(source, load_config(path.to_string_lossy().as_ref())?);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn sorted_toml_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let entries = std::fs::read_dir(dir)
@@ -251,7 +260,7 @@ fn sorted_toml_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn load_enabled_markers(dir: &Path) -> Vec<String> {
+pub fn load_enabled_markers(dir: &Path) -> Vec<String> {
     if !dir.is_dir() {
         return Vec::new();
     }
