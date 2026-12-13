@@ -185,6 +185,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustbox-fetch"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "hex",
+ "rustbox-primitive-core",
+ "sha2-const",
+]
+
+[[package]]
 name = "rustbox-flex"
 version = "0.1.0"
 dependencies = [
@@ -285,6 +295,7 @@ dependencies = [
  "mbrman",
  "md5",
  "rustbox-core",
+ "rustbox-fetch",
  "rustbox-init-core",
  "rustbox-primitive-core",
  "rustbox-sys",

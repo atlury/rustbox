@@ -5,7 +5,7 @@ mod locking;
 pub use locking::{Lock, LockMode};
 pub use timeout::TimeoutOutcome;
 mod resolver;
-pub use resolver::DnsPeer;
+pub use resolver::{DnsPeer, WebStream};
 mod environment;
 pub use environment::{LoginDevices, LoginHome, NewRoot, Redirect, redirect};
 mod flush;

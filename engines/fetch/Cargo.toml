@@ -1,0 +1,14 @@
+[package]
+name = "rustbox-fetch"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+rustbox-primitive-core = { path = "../primitive-core" }
+sha2-const = { path = "../sha2-const", default-features = false }
+base64 = { path = "../base64", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+hex = { path = "../hex", default-features = false, features = ["alloc"] }

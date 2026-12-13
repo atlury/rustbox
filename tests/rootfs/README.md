@@ -112,3 +112,9 @@ In a disposable guest image build enable `RUSTBOX_TEST_NAMESPACES=1` for image.s
 ## DNS
 
 Run `python3 tests/rootfs/dns.py --bind reference.json` on a host with BIND dig and nslookup in /usr/bin. The reference runs on a temporary high port. Copy the file to the test Linux environment and run `python3 tests/rootfs/dns.py "$root/usr/bin" reference.json dns.trace` where loopback TCP/UDP 53 are free and available to the test user. The driver uses an explicit server on 127.0.0.1. It never replaces the system resolver. The 14 comparisons include IPv4, IPv6, reverse, alias, truncated UDP retry, TCP, TTL, NXDOMAIN and empty answers. Host output is checked independently. Run `lean --run proofs/DnsSelection.lean dns.trace` for 32 combinations of status, owner, alias and requested versus returned address type.
+
+## Local source downloads
+
+Run `cargo test --frozen -p rustbox-fetch --lib` on each Linux target. Run `python3 tests/rootfs/fetch.py "$root/usr/bin" source.tar.gz fetch.trace` in an isolated working directory with Python ssl, openssl and localhost mapped to loopback. Then run `lean --run proofs/FetchPublication.lean fetch.trace`. The tested input was the crates.io archive of simple-dns 0.13.1, SHA-256 `8aea2b78df6bbe38fb98d2c8140ada65fb63a314246a0c38626140dd21c69ff7`. This is test data only. The temporary directory contains one-use certificates and keys and is removed after the test.
+
+The test compares stdout and the full published file with the original source. It also runs system curl where available. Each transport has a chunked success, digest mismatch, short body and missing resource. A wrong hostname and unrelated trust root must fail without replacing the existing file. The trace records status and file identity. Additional checks cover a missing output, linked files and temporary-file cleanup. Tests use local HTTP/1.1 and OpenSSL TLS 1.3 with the supplied CA. No external servers or host trust-store changes are involved.

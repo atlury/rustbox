@@ -278,6 +278,10 @@ impl Sys {
         self.capture(b"/bin/sh", &[b"sh", b"-c", command], capture, false)
     }
 
+    pub fn lookup_addresses(&self,name:&[u8],v6:bool)->Result<(i32,alloc::vec::Vec<u8>),i32>{
+        self.capture(b"/proc/self/exe",&[b"dig",b"+short",name,if v6 {b"AAAA"}else{b"A"}],true,false)
+    }
+
     pub fn watch_frame(&self, args:&[&[u8]]) -> Result<(i32,alloc::vec::Vec<u8>),i32>{
         self.capture(*args.first().ok_or(libc::EINVAL)?,args,true,true)
     }

@@ -94,6 +94,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `dig`, `host` and `nslookup` share the existing `hostid` DNS codec and connected UDP/TCP transport. This avoided installing a second parser such as simple-dns for the same four record types. Single explicit names support A, AAAA, CNAME and PTR, numeric servers on port 53, IPv4/IPv6 reverse queries, truncated UDP fallback and selected TCP options. No general BIND syntax, search list expansion for these three commands, DNSSEC, arbitrary label bytes or complete alias chasing. [Loopback tests](tests/rootfs/dns.py) passed 14 BIND comparisons and 12 independent checks in each profile and architecture. [Lean](proofs/DnsSelection.lean) compared 32 additional observed output sequences per installation with a record selection model. No external DNS traffic or public resolver qualification.
 
+`curl` and `wget` share a streaming HTTP/1.1 GET engine and the in-tree TLS 1.3 client adapted from the archive. The applets have no certificate verification bypass. They use a supplied PEM or the system CA file, with support for explicit leaf pinning. No CA bundle ships in these profiles. The engine uses shared SHA-2, Base64, DNS, size accounting, subprocess and same-directory publication code. [Loopback checks](tests/rootfs/fetch.py) covered a 65,542-byte source archive with a temporary CA and RSA server certificate. Linux passed 12 engine tests per architecture, and both profiles passed [ten publication observations](proofs/FetchPublication.lean) per target plus link and missing-output checks. Only x86_64 had a system curl reference.
+
+Scope is one URL, no redirect following, proxies or URL credentials. Use `wget -O FILE` or `curl -o FILE` and optional `--sha256 HEX` to check a named output before publication. stdout can contain a partial body on failure. The item budget is 4 GiB, and the socket timeout applies per operation. No crash durability, public PKI qualification, independent cryptographic audit or full TLS refinement is claimed. The optional zpk provider uses its own transport.
+
 ### Namespace launch
 
 `unshare` and `nsenter -t PID` share the explicit command launcher and support mount, UTS, IPC, network and cgroup selections. New mount trees are made recursively private. The join uses the existing pidfd interface with one Linux setns call. Requires caller authority. There is no implicit shell, user or PID namespace, identity change, persistent namespace file or fork mode. [The disposable guest](tests/rootfs/namespaces.rs) measured every nonempty selection of the five namespaces for both commands, isolated a tmpfs mount and verified child exit and stale target handling. [Lean](proofs/Namespaces.lean) checks all 62 observations against parent and child namespace inodes and proves the selection property for a single distinct pair. The proof does not cover syscall behavior or task lifetime.
@@ -132,10 +136,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,418,464 | 9,428,616 |
-| x86_64 | 7,413,520 | 12,096,144 |
+| AArch64 | 6,508,248 | 9,518,400 |
+| x86_64 | 7,520,912 | 12,203,536 |
 
-The compact install has 221 entries in `usr/bin`. The full install has 222. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 223 entries in `usr/bin`. The full install has 224. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

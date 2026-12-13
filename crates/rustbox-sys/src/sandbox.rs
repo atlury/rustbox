@@ -225,6 +225,10 @@ pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), Strin
 pub(super) fn for_timeout(child: i32, monitor: i32, group: bool) -> Result<(), String> {
     for_simple(ExtraIo::Timeout { child, monitor, group })
 }
+pub(super) fn for_download(dir:&Fd, temp:i32, socket:i32)->Result<(),String>{
+    restrict(core::slice::from_ref(dir),None,None,Some(temp),None,&[],false,
+        Some(ExtraIo::Resolver([socket,-1,-1,-1,-1,-1])),false)
+}
 pub(super) fn for_resolver(fds:[i32;6])->Result<(),String> {
     for_simple(ExtraIo::Resolver(fds))
 }
@@ -657,6 +661,20 @@ fn filter(
                     ]);
                 }
     }
+    if let Some(ExtraIo::Resolver(fds)) = extra_io {
+        // send() is sendto() with no destination. A packet can only go
+        // to a socket's preconnected address, even under a raw syscall.
+        let fds: alloc::vec::Vec<_> = fds.into_iter().filter(|&fd|fd>=0).collect();
+        let n = fds.len() as u8;
+        code.extend([ins(EQUAL,0,9+n,libc::SYS_sendto as u32),
+            ins(LOAD,0,0,48),ins(EQUAL,1,0,0),deny,
+            ins(LOAD,0,0,52),ins(EQUAL,1,0,0),deny,ins(LOAD,0,0,16)]);
+        for (i,fd) in fds.iter().enumerate() {
+            code.push(ins(EQUAL,n-i as u8,0,*fd as u32));
+        }
+        code.extend([deny,allow]);
+        code.extend([ins(EQUAL,0,1,libc::SYS_clock_gettime as u32),allow]);
+    }
     if dirs.is_empty() {
         // Without output directories, writes need stdout, stderr, or the pinned audit log.
         // Sort can access only its two pre-opened anonymous scratch inodes.
@@ -764,21 +782,7 @@ fn filter(
                 }
                 None
             }
-            Some(ExtraIo::Resolver(fds)) => {
-                // send() is sendto() with no destination. A packet can only go
-                // to a socket's preconnected address, even under a raw syscall.
-                let fds: alloc::vec::Vec<_> = fds.into_iter().filter(|&fd|fd>=0).collect();
-                let n = fds.len() as u8;
-                code.extend([ins(EQUAL,0,9+n,libc::SYS_sendto as u32),
-                    ins(LOAD,0,0,48),ins(EQUAL,1,0,0),deny,
-                    ins(LOAD,0,0,52),ins(EQUAL,1,0,0),deny,ins(LOAD,0,0,16)]);
-                for (i,fd) in fds.iter().enumerate() {
-                    code.push(ins(EQUAL,n-i as u8,0,*fd as u32));
-                }
-                code.extend([deny,allow]);
-                code.extend([ins(EQUAL,0,1,libc::SYS_clock_gettime as u32),allow]);
-                None
-            }
+            Some(ExtraIo::Resolver(_)) => None,
             Some(ExtraIo::Sessions) => {
                 code.extend([ins(EQUAL, 0, 4, libc::SYS_kill as u32),
                     ins(LOAD, 0, 0, 24), ins(EQUAL, 1, 0, 0), deny, allow]);

@@ -9,7 +9,7 @@ pub struct DnsPeer {
     tcp: Option<Fd>,
 }
 
-fn connect(addr: IpAddr, kind: i32) -> Result<Fd, i32> {
+fn connect(addr: IpAddr, port: u16, kind: i32, seconds: i64) -> Result<Fd, i32> {
     let family = if addr.is_ipv4() {
         libc::AF_INET
     } else {
@@ -21,7 +21,7 @@ fn connect(addr: IpAddr, kind: i32) -> Result<Fd, i32> {
     }
     let fd = Fd(s);
     let limit = libc::timeval {
-        tv_sec: 1,
+        tv_sec: seconds,
         tv_usec: 0,
     };
     for opt in [libc::SO_SNDTIMEO, libc::SO_RCVTIMEO] {
@@ -42,14 +42,14 @@ fn connect(addr: IpAddr, kind: i32) -> Result<Fd, i32> {
         IpAddr::V4(a) => {
             let mut sa: libc::sockaddr_in = unsafe { core::mem::zeroed() };
             sa.sin_family = family as _;
-            sa.sin_port = 53u16.to_be();
+            sa.sin_port = port.to_be();
             sa.sin_addr.s_addr = u32::from_ne_bytes(a.octets());
             unsafe { libc::connect(s, (&raw const sa).cast(), size_of_val(&sa) as _) }
         }
         IpAddr::V6(a) => {
             let mut sa: libc::sockaddr_in6 = unsafe { core::mem::zeroed() };
             sa.sin6_family = family as _;
-            sa.sin6_port = 53u16.to_be();
+            sa.sin6_port = port.to_be();
             sa.sin6_addr.s6_addr = a.octets();
             unsafe { libc::connect(s, (&raw const sa).cast(), size_of_val(&sa) as _) }
         }
@@ -61,8 +61,8 @@ impl DnsPeer {
         let mut peers = Vec::new();
         let mut fds = [-1; 6];
         for (i, &a) in servers.iter().take(3).enumerate() {
-            let udp = connect(a, libc::SOCK_DGRAM).ok();
-            let tcp = connect(a, libc::SOCK_STREAM).ok();
+            let udp = connect(a, 53, libc::SOCK_DGRAM, 1).ok();
+            let tcp = connect(a, 53, libc::SOCK_STREAM, 1).ok();
             if let Some(f) = &udp {
                 fds[2 * i] = f.0;
             }
@@ -137,4 +137,53 @@ fn monotonic() -> Option<i64> {
     let mut t = core::mem::MaybeUninit::uninit();
     (unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, t.as_mut_ptr()) } == 0)
         .then(|| unsafe { t.assume_init() }.tv_sec)
+}
+
+/// One connected stream, prepared before response handling. Named outputs use
+/// the same pinned temporary and successful-completion rename as sort.
+pub struct WebStream(Fd);
+impl WebStream {
+    pub fn download(
+        addresses: &[IpAddr],
+        port: u16,
+        output: Option<&[u8]>,
+        transfer: impl FnOnce(Self, i32) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let socket = addresses
+            .iter()
+            .take(8)
+            .find_map(|&a| connect(a, port, libc::SOCK_STREAM, 10).ok())
+            .ok_or("cannot connect to HTTP server")?;
+        if let Some(name) = output {
+            crate::rewrite::sorted(name, |dir, fd| {
+                sandbox::for_download(dir, fd, socket.0)?;
+                transfer(Self(socket), fd)
+            })
+        } else {
+            sandbox::for_resolver([socket.0, -1, -1, -1, -1, -1])?;
+            transfer(Self(socket), 1)
+        }
+    }
+    pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        loop {
+            let n = unsafe { libc::read(self.0.0, buf.as_mut_ptr().cast(), buf.len()) };
+            if n >= 0 {
+                return Ok(n as usize);
+            }
+            if errno() != libc::EINTR {
+                return Err(errno());
+            }
+        }
+    }
+    pub fn write_all(&mut self, mut data: &[u8]) -> Result<(), i32> {
+        while !data.is_empty() {
+            match send(&self.0, data) {
+                Some(0) => return Err(libc::EIO),
+                Some(n) => data = &data[n..],
+                None if errno() == libc::EINTR => continue,
+                None => return Err(errno()),
+            }
+        }
+        Ok(())
+    }
 }
