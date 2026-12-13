@@ -1,4 +1,4 @@
-//! Offline package transaction in a disposable guest only.
+//! Signed package transaction in a disposable guest only.
 use std::{
     fs,
     io::{self, Write},
@@ -65,6 +65,10 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         }
         "/"
     };
+    let remote = matches!(boot, 1 | 2) && Path::new("/test-repository").is_file();
+    if remote {
+        assert!(Command::new("/bin/ip").args(["link","set","lo","up"]).status()?.success());
+    }
     let unit = Path::new(root).join("etc/rust-init/package/services/rb-service.toml");
     let marker = Path::new(root).join("etc/rust-init/enabled/rb-service");
     let toggle = |verb: &str| -> io::Result<()> {
@@ -79,10 +83,16 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         if boot == 0 {
             cmd.args(["--force-non-repository", "--no-scripts"]);
         }
+        if remote && (matches!(args[0], "update" | "upgrade") || args == ["add", "rb-test"]) {
+            // Only for the synthetic loopback fixture in QEMU with -nic none.
+            cmd.args(["--allow-insecure", "--timeout", "5"]);
+        } else {
+            cmd.arg("--no-network");
+        }
         let output = cmd
             .env_clear()
             .env("PATH", "/usr/bin")
-            .args(["--root", root, "--no-network"])
+            .args(["--root", root])
             .args(args)
             .output()?;
         if !output.status.success() {
@@ -150,6 +160,27 @@ pub fn exercise(boot: u8) -> io::Result<()> {
         run(&["verify", &package])?;
         if boot == 0 {
             run(&["add", "--upgrade", &package])?;
+        } else if remote {
+            let transfer = |cut, args: &[&str]| crate::repository::transfer(v, cut, || run(args));
+            let args = fs::read_to_string("/proc/cmdline")?;
+            let mode = args.split_ascii_whitespace().find_map(|a| a.strip_prefix("rustbox.transfer="));
+            if mode != Some("retry") {
+                transfer(false, &["update"])??;
+            }
+            if v == 1 {
+                transfer(false, &["add", "rb-test"])??;
+            } else {
+                if mode != Some("retry") {
+                    let error = transfer(true, &["upgrade"])?.expect_err("short upgrade");
+                    assert!(error.to_string().contains("rb-test"), "{error}");
+                    inspect(1)?;
+                    observed(1)?;
+                    if mode == Some("interrupt") {
+                        return Ok(());
+                    }
+                }
+                transfer(false, &["upgrade"])??;
+            }
         } else {
             fs::write("/etc/apk/repositories", format!("/packages/{v}\n"))?;
             if v == 1 {

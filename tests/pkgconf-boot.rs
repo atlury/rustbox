@@ -15,6 +15,8 @@ const PASS: &str = "RUSTBOX_BOOT_PASS";
 const FAIL: &str = "RUSTBOX_BOOT_FAIL";
 #[path = "rootfs/zpk.rs"]
 mod zpk;
+#[path = "rootfs/repository.rs"]
+mod repository;
 #[path = "rootfs/mounts.rs"]
 mod mounts;
 #[path = "rootfs/namespaces.rs"]

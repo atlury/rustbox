@@ -1,5 +1,6 @@
-"""Boot a copy of the synthetic ext4 test root four times, with no initrd."""
+"""Boot a copy of the synthetic ext4 test root with no initrd."""
 from pathlib import Path
+import os
 import shutil
 import struct
 import subprocess
@@ -17,14 +18,28 @@ image=work/'guest.raw'
 assert Path(source).is_file() and Path(source).stat().st_size==64<<20
 shutil.copyfile(source,image)
 identity=None
-for stage in range(1,5):
-    serial=work/f'stage{stage}.log'
+requests={}
+repository=os.environ.get("RUSTBOX_TEST_REPOSITORY","")
+assert repository in ("","1","reboot")
+if repository:
+    # version, complete indexes, interrupted packages, complete packages
+    requests={1:["RBHTTP 1 1 0 0","RBHTTP 1 0 0 1"],
+              2:["RBHTTP 2 1 0 0","RBHTTP 2 0 1 0","RBHTTP 2 0 0 1"]}
+steps=["stage1","stage2","stage3","stage4"]
+if repository=="reboot":
+    steps.insert(1,"interrupt")
+    requests["interrupt"],requests[2]=requests[2][:2],requests[2][2:]
+for step in steps:
+    stage=2 if step=="interrupt" else int(step[-1])
+    serial=work/f'{step}.log'
     cmd=[f'qemu-system-{arch}','-machine',machine,'-cpu',cpu,'-accel','tcg',
          '-m','768','-nic','none','-display','none','-monitor','none',
          '-serial','stdio','-no-reboot','-kernel',kernel,
          '-drive','if=none,id=root,format=raw,file='+str(image).replace(',',',,'),
          '-device',device+',drive=root,serial=RBPERSIST',
          '-append',f'console={console} root=/dev/vda rootwait rw init=/sbin/init lsm=landlock panic=1 rustbox.stage={stage}']
+    if repository=="reboot" and stage==2:
+        cmd[-1]+=" rustbox.transfer="+("interrupt" if step=="interrupt" else "retry")
     with serial.open('wb') as out:
         subprocess.run(cmd,check=True,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,timeout=90)
     log=serial.read_text(errors='replace')
@@ -32,6 +47,8 @@ for stage in range(1,5):
     assert 'unknown short option' not in log and 'WARNING: umount' not in log, serial
     assert log.count('Unmount helper completed') == 1, serial
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
+    traffic=[s.strip() for s in log.splitlines() if s.startswith("RBHTTP ")]
+    assert traffic==requests.get(step if step=="interrupt" else stage,[]),(serial,traffic)
     accounts=[line.split()[1:] for line in log.splitlines() if line.startswith("RBACCT ")]
     assert len(accounts)==1 and accounts[0][:2]==['411','410'],serial
     assert len(accounts[0])==6 and len(set(accounts[0][2:]))==4,serial
@@ -47,5 +64,5 @@ for stage in range(1,5):
         mounted,written=struct.unpack('<II',disk.read(8))
     assert mounted and written,(serial,mounted,written)
     with (work/'timestamps.log').open('a') as f:
-        print(stage,mounted,written,file=f)
-    print(arch,stage,'passed and powered off',flush=True)
+        print(step,mounted,written,file=f)
+    print(arch,step,'passed and powered off',flush=True)
