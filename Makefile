@@ -38,3 +38,6 @@ endif
 ifeq ($(WITH_OBJDUMP),1)
 	install -m 755 "$(BIN_DIR)/objdump" "$(BINDIR)/"
 endif
+ifneq ($(strip $(ZPK_BIN)),)
+	install -m 755 "$(ZPK_BIN)" "$(BINDIR)/zpk"
+endif

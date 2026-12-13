@@ -60,6 +60,10 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 [Lean](proofs/Archive.lean) checks 16 observed offsets per install. The [release MIR translator](tests/archive-codecs/refine.py) verifies five functions against [separate specifications](proofs/ArchiveSpec.lean) on both targets. The [publication](proofs/ArchivePublish.tla) and [worker](proofs/ArchiveWorkers.tla) models passed TLC over 226 and 53 distinct states. Linux checked, ASan and MSan engine tests passed on both targets. Valgrind reported zero errors and zero bytes in use at exit on x86_64. UBSan and gcov cover the independent C consumer. Full implementation refinement, general concurrency proofs and rr replay remain open. The x86_64 virtual CPU was unsupported by the available rr recorder.
 
+### Package provider
+
+Supply `ZPK_BIN` to `make install` to stage a separately built zpk-rs at `/usr/bin/zpk`. The [guest test](tests/rootfs/README.md) booted Linux 6.12 on both architectures, verified PID 1, exercised a kernel module and installed, upgraded, queried and removed a local text package. It used a temporary database with scripts and networking disabled. The optional provider adds 3,110,248 bytes on ARM64 and 3,896,888 on x86_64. It uses std and its own locked dependencies, including C libraries. The base Rustbox footprint excludes it. A persistent root and signed repository lifecycle remain open.
+
 ### Build-tool qualification
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed into private staging directories on both architectures. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. ARM64 built with Rustbox ELF tools. On x86_64 the first build used GNU readelf, objdump and objcopy. Reconfiguring with Rustbox produced the same `config.h`, and relinking with Rustbox section processing produced an identical `libc.so`. Both installs used Rustbox ELF tools. One clean x86_64 run with those tools throughout remains open.
@@ -178,7 +182,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 ### Remaining milestones
 
 1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Repeat the complete glibc driver on x86_64, close the remaining bootstrap dependencies and run upstream tests. Build GCC under a restricted PATH, then repeat the binutils build with the new toolchain on both architectures. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
-2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
+2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Exercise signed packages, hooks and recovery across reboots in disposable guests.
 3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
 
 ### Core build, filesystem and text primitives

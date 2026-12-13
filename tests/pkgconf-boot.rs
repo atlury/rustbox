@@ -13,6 +13,8 @@ use std::{
 
 const PASS: &str = "RUSTBOX_BOOT_PASS";
 const FAIL: &str = "RUSTBOX_BOOT_FAIL";
+#[path = "rootfs/zpk.rs"]
+mod zpk;
 
 fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
@@ -80,6 +82,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
                 "RUSTBOX_MODULE_PASS {key}"
             )?;
         }
+    }
+    if Path::new("/expect-zpk").exists() {
+        zpk::exercise()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS 1.0 2.0 removed")?;
     }
     let version = query("pkgconf", &["--version"])?;
     assert!(version.status.success());
