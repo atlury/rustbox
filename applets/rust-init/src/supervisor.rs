@@ -2461,7 +2461,7 @@ mod tests {
         let mut cfg = svc("console");
         cfg.exec = "/sbin/getty tty1".into();
         cfg.restart = "always".into();
-        cfg.env.insert("TERM".into(), "linux".into());
+        cfg.env.push(("TERM".into(), "linux".into()));
 
         let mut running = RunningService::new(&cfg);
         running.notify_socket = Some("/run/rust-init/notify/console".into());

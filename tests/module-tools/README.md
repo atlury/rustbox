@@ -8,13 +8,14 @@ target=$arch-unknown-linux-musl
 work=$(mktemp -d)
 stage=$work/stage
 make release install TARGET="$target" DESTDIR="$stage" WITH_OBJDUMP=1
-cargo test --frozen --target "$target" -p rust-init -p rustbox-init-abi -- --test-threads=1
+LOGGER_TRACE="$work/ranks" cargo test --frozen --target "$target" -p rust-init -p rustbox-init-abi -p rustbox-init-core -- --test-threads=1
+lean +leanprover/lean4:v4.36.0 --run proofs/InitOrder.lean "$work/ranks"
 python3 tests/module-tools/installed.py "$stage/usr/bin" >"$work/modules"
 lean +leanprover/lean4:v4.36.0 --run proofs/ModuleOrder.lean "$work/modules"
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC ModuleOrder)
 ```
 
-The Python test needs a C compiler, GNU grep and util-linux getopt. It uses data-only ELF fixtures, inspects the resulting metadata and checks dry runs. It never inserts those objects. All four installations passed 49 checks each. Linux ran 50 rust-init tests per architecture. The Lean checker reads real dependency and dry-run output for a four-node diamond. TLC explored 81 distinct states of two overlapping requests with possible failures. These checks cover that graph and its model. General Rust refinement remains open.
+The Python test needs a C compiler, GNU grep and util-linux getopt. It uses data-only ELF fixtures, inspects the resulting metadata and checks dry runs. It never inserts those objects. All four installations passed 49 checks each. Linux ran 48 init applet tests, two platform tests and three core integration tests per architecture. InitOrder checks the 41,472 observed ranks for each architecture against reachability over three vertices. The separate long-chain test covers 128 producers and the default logger. The Lean checker reads real dependency and dry-run output for a four-node diamond. TLC explored 81 distinct states of two overlapping requests with possible failures. These checks cover that graph and its model. General Rust refinement remains open.
 
 ## Kbuild
 

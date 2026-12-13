@@ -9,4 +9,5 @@ repository = "https://github.com/atlury/rustbox"
 description = "Minimal Rust init system — PID 1 + service supervisor + overlay commit"
 
 [dependencies]
+rustbox-init-core = { path = "../../engines/init" }
 rustbox-init-abi = { path = "../../crates/rustbox-init-abi" }

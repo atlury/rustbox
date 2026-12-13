@@ -93,6 +93,7 @@ name = "rust-init"
 version = "1.0.2"
 dependencies = [
  "rustbox-init-abi",
+ "rustbox-init-core",
 ]
 
 [[package]]
@@ -223,6 +224,13 @@ dependencies = [
 
 [[package]]
 name = "rustbox-init-abi"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "rustbox-init-core"
 version = "0.1.0"
 dependencies = [
  "libc",

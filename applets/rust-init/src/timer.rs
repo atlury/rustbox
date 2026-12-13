@@ -9,6 +9,7 @@
 /// # OR
 /// on_boot = "5m"            # 5 minutes after boot
 
+pub use rustbox_init_core::parse_duration;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,31 +227,6 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     }
 
     false
-}
-
-/// Parse a duration string: "5m", "1h", "30s", "1d"
-pub fn parse_duration(s: &str) -> Option<Duration> {
-    let s = s.trim();
-    if s.is_empty() { return None; }
-
-    let (num_s, multiplier) = if s.ends_with('d') {
-        (&s[..s.len()-1], 86400)
-    } else if s.ends_with('h') {
-        (&s[..s.len()-1], 3600)
-    } else if s.ends_with('m') {
-        (&s[..s.len()-1], 60)
-    } else if s.ends_with('s') {
-        (&s[..s.len()-1], 1)
-    } else {
-        (s, 1) // assume seconds
-    };
-
-    num_s
-        .parse::<u64>()
-        .ok()
-        .filter(|n| *n > 0)
-        .and_then(|n| n.checked_mul(multiplier))
-        .map(Duration::from_secs)
 }
 
 /// Look up UID and GID for timer user

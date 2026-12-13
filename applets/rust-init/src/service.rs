@@ -5,6 +5,7 @@ use std::ffi::CString;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::RawFd;
 use crate::syscall::ChildSetup;
+pub use rustbox_init_core::{decode_wait_status, parse_exec_argv};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServicePhase {
@@ -579,16 +580,6 @@ impl RunningService {
     }
 }
 
-/// Decode Linux waitpid(2) status into `(exit_code, term_sig)`.
-pub fn decode_wait_status(status: i32) -> (i32, i32) {
-    if (status & 0x7f) == 0 {
-        (((status >> 8) & 0xff) as i32, 0)
-    } else {
-        let sig = status & 0x7f;
-        (128 + sig, sig)
-    }
-}
-
 /// Open per-service log file with 0640 permissions, falling back to RAM (`/run/rust-init/log`)
 /// on read-only root filesystems.
 fn attach_fallback_log_stdio(command: &mut std::process::Command, name: &str) {
@@ -621,56 +612,6 @@ fn open_log_file_with_ram_fallback(name: &str) -> Option<std::fs::File> {
         .mode(0o640)
         .open(&fallback)
         .ok()
-}
-
-pub(crate) fn parse_exec_argv(exec: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut chars = exec.chars().peekable();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut started = false;
-
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\'' if !in_double => {
-                started = true;
-                in_single = !in_single;
-            }
-            '"' if !in_single => {
-                started = true;
-                in_double = !in_double;
-            }
-            '\\' if !in_single => {
-                started = true;
-                if let Some(next) = chars.next() {
-                    current.push(next);
-                } else {
-                    current.push('\\');
-                }
-            }
-            c if c.is_whitespace() && !in_single && !in_double => {
-                if started {
-                    out.push(std::mem::take(&mut current));
-                    started = false;
-                }
-            }
-            _ => {
-                started = true;
-                current.push(ch);
-            }
-        }
-    }
-
-    if in_single || in_double {
-        return Err("unterminated quote in exec".into());
-    }
-
-    if started {
-        out.push(current);
-    }
-
-    Ok(out)
 }
 
 /// [H-04] Look up UID and GID for a username and optional group from `/etc/passwd` & `/etc/group`.
