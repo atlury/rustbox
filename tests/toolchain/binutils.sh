@@ -4,6 +4,7 @@ set -euo pipefail
 bin=$(realpath "${1:?staged usr/bin}")
 src=$(realpath "${2:?binutils source}")
 out=${3:?new build directory}
+awk_wrapper=$(realpath "$(dirname "$0")/gcc-awk.sh")
 newgcc=
 if [[ -n ${4:-} ]]; then
     tree=$(realpath "$4")/obj
@@ -34,7 +35,10 @@ else
     overrides+=" INFO_DEPS="
 fi
 unset MAKEFLAGS MFLAGS CONFIG_SITE AR AS LD NM RANLIB STRIP OBJDUMP OBJCOPY SED AWK
-export TMPDIR=$PWD/tmp PATH="$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
+export RUSTBOX_GCC_BIN=$bin
+mkdir awk-tools
+for name in awk gawk; do ln -s "$awk_wrapper" "awk-tools/$name"; done
+export TMPDIR=$PWD/tmp PATH="$PWD/awk-tools:$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
 export CFLAGS=-Os CXXFLAGS=-Os
 if [[ -n $newgcc ]]; then
     export CC=gcc CC_FOR_BUILD=gcc
@@ -50,6 +54,7 @@ make -j"${JOBS:-6}" "MAKEOVERRIDES=$overrides" all-binutils all-gas all-ld >../b
     /usr/bin/tail -20 ../build.log >&2
     exit 1
 }
+if grep -E '(g?awk|rustbox-awk): |command not found' ../{build,configure}.log; then exit 1; fi
 for part in binutils bfd gas ld opcodes; do
     test -s "$part/po/Makefile"
     grep -Eq '^(SRC-)?POTFILES =' "$part/po/Makefile"

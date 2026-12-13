@@ -33,6 +33,12 @@ export CFLAGS="-O0 -g0 -pipe" CXXFLAGS="-O0 -g0 -pipe"
 # Recursive GCC rules replace CPPFLAGS when building host generators.
 export CPATH="$deps/include:$deps/include/$machine" LIBRARY_PATH="$deps/lib/$machine"
 export CPPFLAGS="-I$deps/include -I$deps/include/$machine" LDFLAGS="-L$deps/lib/$machine"
+if [[ ${5:-} == --rustbox ]]; then
+    gather=$src/gcc/opt-gather.awk
+    test "$(sha256sum <"$gather" | cut -d ' ' -f1)" = 2306c1df09e984c35cec3918c7d58df9949d7ea7a80d3e7332d732129882c7a1
+    export RUSTBOX_GATHER=$PWD/bootstrap/opt-gather.awk
+    sed '/sort(record,numrec)/d; s/print record\[i\]/print record[i] | "sort"/' "$gather" >"$RUSTBOX_GATHER"
+fi
 cd obj
 /bin/bash "$src/configure" --disable-bootstrap --enable-languages=c --disable-multilib \
     --disable-nls --disable-werror --enable-checking=release --without-isl --disable-lto \
@@ -48,6 +54,7 @@ if [[ ${5:-} == --rustbox ]]; then
     sort -u gcc/Makefile >../expanded
     comm -23 ../insertions ../expanded >../omitted
     if test -s ../omitted; then head ../omitted; exit 1; fi
-    if grep -E '^(g?awk|rustbox-awk):|command not found' ../build.log;then exit 1;fi
+    grep -qx 'libbacktrace_cv_sys_filetype=elf64' libbacktrace/config.log
+    if grep -E '(g?awk|rustbox-awk): |command not found|could not determine output file type' ../{build,configure}.log; then exit 1; fi
 fi
 bash "$verify" ..

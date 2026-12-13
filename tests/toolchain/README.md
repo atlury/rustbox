@@ -11,7 +11,7 @@ bash tests/toolchain/binutils.sh "$stage/usr/bin" "$source/binutils-2.42" "$work
 
 The installed tests run 70 commands per profile. They compare deterministic `ar cru` output, reject incompatible modifiers without changing the archive, and check deferred `sed -e` reads against GNU sed. Cases include binary data, missing files, repeated reads and early termination. Separate checks cover unsupported scripts and output aliasing.
 
-The build puts the full install first in PATH. A second directory provides only Bash (also as sh), Make, gcc, cc, g++, as and ld. Native compilers can use their own internal tools and absolute paths remain available. This exercises restricted command lookup on a host with development headers and libraries. Full rootfs isolation remains open.
+The build puts the Awk wrapper and full install first in PATH. A separate directory provides only Bash (also as sh), Make, gcc, cc, g++, as and ld. Native compilers can use their own internal tools and absolute paths remain available. This exercises restricted command lookup on a host with development headers and libraries. Full rootfs isolation remains open.
 
 The default run omits manuals and Info pages. Configure probes for makeinfo and ar plugin support may fail. The build uses ordinary objects without LTO. Set `WITH_INFO=1` to supply host makeinfo for a separate run. See [binutils.sh](binutils.sh) for optional components disabled in this profile.
 
@@ -105,7 +105,16 @@ The [installation check](gcc-installed.sh) stages install-gcc and install-target
 
 The x86_64 Ubuntu run used a GCC 13 bootstrap compiler. The initial product check looked under the bootstrap target triple. The new compiler reported x86_64-pc-linux-gnu instead. The corrected product check ran separately on the completed build, then the installation check passed with a fresh DESTDIR. A fresh binutils build selected the new cc1 from the GCC build directory. All eight tool version checks, the native assembly, archive, link and symbol probes, and the 16-byte symbol-offset check passed. The Ubuntu build supplied CPPFLAGS and LDFLAGS. The driver also sets CPATH and LIBRARY_PATH for the separate dependency prefix used on ARM64.
 
-An earlier attempt produced an incomplete gcc/Makefile. GCC's generated config.status uses getline for two computed paths. The wrapper declares only Make-hooks and option-includes.mk when both exist. The driver requires both files to be nonempty, checks every distinct line in the generated Makefile and rejects Awk errors and missing commands in the build log. The ARM64 guest passed the full sequence with this wrapper. A successful Make exit alone does not establish these properties.
+An earlier attempt produced an incomplete gcc/Makefile. GCC's generated config.status uses getline for two computed paths. The wrapper declares only Make-hooks and option-includes.mk when both exist. The driver requires both files to be nonempty, checks every distinct line in the generated Makefile and rejects Awk errors and missing commands in the build log. The driver checks diagnostics anywhere on a line because parallel Make jobs can combine their messages. It requires libbacktrace to detect ELF64. The ARM64 guest passed the compiler, install and binutils checks with these gates.
+
+The first x86_64 run lost the option generator with status 137. Its container reported zero OOM kills and the ordinary applet CPU limit is 120 seconds. The script uses insertion sort. The driver now checks the original GCC 14.2.0 generator digest and makes a temporary copy using Rustbox Awk's in-process sort on its output records. The source tree stays unchanged. Libtool also attempts to run a shell from Awk when /etc/ld.so.conf contains include lines. The Bash wrapper implements only that precise libtool query with the Debian /etc/ld.so.conf.d/*.conf include and staged cat. Other include patterns fail. No general system() support is implied.
+
+Replay the actual option files in command order, including all .opt.urls files, with the [comparison driver](gcc-replay.sh). Supply the file arguments from the gawk command in build.log. Both architectures matched GNU Awk 5.3.0 byte for byte on the x86_64 set of 32 inputs. The 4,521 records totalled 461,127 bytes with SHA-256 `a3d8a62c5645969f27677e62194b0d0295ec4d6f4a0453230f84c2f1f063b367`. Both interpreters identified the staged Awk as ELF64 using libbacktrace's script.
+
+```sh
+bash tests/toolchain/gcc-replay.sh "$stage/usr/bin/awk" "$gawk" "$work/compiler/bootstrap/opt-gather.awk" \
+    "$source/gcc-14.2.0/libbacktrace/filetype.awk" "$source/gcc-14.2.0/gcc/opt-gather.awk" "${inputs[@]}"
+```
 
 ### Disposable ARM64 run
 

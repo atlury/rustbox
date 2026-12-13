@@ -7,6 +7,7 @@ dest=$(realpath -m "${3:?new install root}")
 mkdir "$dest"
 cd "$work"
 export RUSTBOX_GCC_BIN=$bin
+if [[ -f bootstrap/opt-gather.awk ]]; then export RUSTBOX_GATHER=$work/bootstrap/opt-gather.awk; fi
 export TMPDIR="$work/tmp" PATH="$work/bootstrap:$bin" LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
 unset MAKEFLAGS MFLAGS
 target=$(obj/gcc/xgcc -B"$work/obj/gcc/" -dumpmachine)

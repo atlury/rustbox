@@ -148,7 +148,7 @@ The [hardware and log checks](tests/rootfs/reports.py) passed eight dmesg file c
 
 ### Build-tool qualification
 
-[GNU GCC 14.2.0](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) built and staged the C compiler and target libgcc on both targets. Build-tree and installed probes matched the selected static runtime with the new archive, checked its use in the linker map and ran a C program with 128-bit division. The x86_64 build needed a separate rerun of the product check after correcting the target triple. Both newly built C compilers then built binutils 2.42. Each run verified the compiler path, tool versions, native object and archive, linked symbol and linker expression. On ARM64, rust-init ran the entire sequence and powered the guest down. The initial restricted PATH builds supplied GNU Awk, Bash, Make and a bootstrap toolchain. The five-module ARM64 guest repeated the full sequence with Rustbox Awk, declaring the two extra configure inputs explicitly. Rustbox umount completed before poweroff. Configure probes for ar plugins and some objdump options remain unsupported. This run omitted multilib, LTO, translations, other languages, multi-stage GCC bootstrap and upstream tests.
+[GNU GCC 14.2.0](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) built and staged the C compiler and target libgcc on both targets. Build-tree and installed probes matched the selected static runtime with the new archive, checked its use in the linker map and ran a C program with 128-bit division. The x86_64 build needed a separate rerun of the product check after correcting the target triple. Both newly built C compilers then built binutils 2.42. Each run verified the compiler path, tool versions, native object and archive, linked symbol and linker expression. On ARM64, rust-init ran the entire sequence and powered the guest down. The initial restricted PATH builds supplied GNU Awk, Bash, Make and a bootstrap toolchain. The five-module ARM64 guest repeated the full sequence with Rustbox Awk, declaring the two extra configure inputs explicitly. Rustbox umount completed before poweroff. A subsequent ARM64 run passed stricter configure and install checks with a temporary version of the option generator using the in-process sort. The [build driver](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) also adapts one Debian libtool loader query in Bash. The earlier x86_64 run using Rustbox Awk ended with status 137 in the option generator. Both targets matched the original GNU Awk output on the x86_64 option inputs after the change. Configure probes for ar plugins and some objdump options remain unsupported. This run omitted multilib, LTO, translations, other languages, multi-stage GCC bootstrap and upstream tests.
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
 
@@ -164,8 +164,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,125,048 | 10,135,200 |
-| x86_64 | 8,245,936 | 12,928,624 |
+| AArch64 | 7,125,192 | 10,135,344 |
+| x86_64 | 8,246,256 | 12,928,944 |
 
 The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
