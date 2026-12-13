@@ -1188,12 +1188,11 @@ where
     } else {
         vs_fat32_length
     };
-    let fat_size = fat_length.saturating_mul(u32::from(fats));
+    let fat_size = fat_length.checked_mul(u32::from(fats))?;
     let dir_size =
         (u32::from(dir_entries) * 32).saturating_add(u32::from(sector_size) - 1) / u32::from(sector_size);
-    let overhead = u32::from(reserved)
-        .saturating_add(fat_size)
-        .saturating_add(dir_size);
+    let start_data_sect = u32::from(reserved).checked_add(fat_size)?;
+    let overhead = start_data_sect.checked_add(dir_size)?;
     if sect_count < overhead {
         return None;
     }
@@ -1255,11 +1254,10 @@ where
         version = Some(if cluster_count < 0xFF4 { b"FAT12" } else { b"FAT16" });
     } else if vs_fat32_length != 0 {
         let buf_size = u32::from(cluster_size) * u32::from(sector_size);
-        let start_data_sect = u32::from(reserved) + fat_size;
-        let entries = ((u64::from(vs_fat32_length) * u64::from(sector_size)) / 4) as u32;
+        let entries = u64::from(vs_fat32_length) * u64::from(sector_size) / 4;
         let mut next = u32_le(&sec, 0x2c);
         let mut maxloop = 100u32;
-        while next >= 2 && next < entries && maxloop > 0 {
+        while next >= 2 && u64::from(next) < entries && maxloop > 0 {
             maxloop -= 1;
             let next_sect_off = u64::from(next - 2) * u64::from(cluster_size);
             let next_off = (u64::from(start_data_sect) + next_sect_off) * u64::from(sector_size);
@@ -2116,30 +2114,34 @@ where
     let mut tb = TagBuilder::default();
     let cl_sz = (sec_sz as u64) << spc_shift;
     let mut cl = root_cl;
-    let mut off = ((u64::from(ch_off) + (u64::from(cl - 2) << spc_shift)) << bps_shift) as u64;
-    for _ in 0..((256 * 1024 * 1024) / 32) {
-        let mut ent = [0u8; 32];
-        if read_buf(read_at, off, &mut ent) < 32 || ent[0] == 0 {
-            break;
-        }
-        if ent[0] == 0x83 {
-            let blen = (usize::from(ent[1]) * 2).min(22);
-            tb.set_utf8label(&ent[2..2 + blen], UlEncoding::Utf16Le);
-            break;
-        }
-        off += 32;
-        if cl_sz != 0 && (off % cl_sz) == 0 {
-            let fat_entry_off = (u64::from(fat_off) << bps_shift) + u64::from(cl) * 4;
-            let mut nxt = [0u8; 4];
-            if read_buf(read_at, fat_entry_off, &mut nxt) < 4 {
-                break;
+    // Count from the cluster heap, which need not be cluster-aligned.
+    // Brent's cycle check needs one saved cluster and no extra FAT reads.
+    let mut anchor = cl;
+    let mut buf = [0u8; 4096];
+    'chain: for step in 1..=(256 << 20) / cl_sz {
+        let base = (u64::from(ch_off) << bps_shift) + u64::from(cl - 2) * cl_sz;
+        let mut pos = 0;
+        while pos < cl_sz {
+            let len = (cl_sz - pos).min(buf.len() as u64) as usize;
+            let n = read_buf(read_at, base + pos, &mut buf[..len]);
+            for ent in buf[..n].chunks_exact(32) {
+                if ent[0] == 0 { break 'chain; }
+                if ent[0] == 0x83 {
+                    let blen = (usize::from(ent[1]) * 2).min(22);
+                    tb.set_utf8label(&ent[2..2 + blen], UlEncoding::Utf16Le);
+                    break 'chain;
+                }
             }
-            cl = u32_le(&nxt, 0);
-            if !(2..=0x0fff_fff6).contains(&cl) {
-                break;
-            }
-            off = (u64::from(ch_off) + (u64::from(cl - 2) << spc_shift)) << bps_shift;
+            if n < len { break 'chain; }
+            pos += len as u64;
         }
+        let index = u64::from(cl) * 4;
+        if index >= u64::from(fat_len) << bps_shift { break; }
+        let mut next = [0; 4];
+        if read_buf(read_at, (u64::from(fat_off) << bps_shift) + index, &mut next) != 4 { break; }
+        cl = u32::from_le_bytes(next);
+        if cl < 2 || cl - 2 >= cl_cnt || cl >= 0xffff_fff7 || cl == root_cl || cl == anchor { break; }
+        if (step + 1).is_power_of_two() { anchor = cl; }
     }
 
     let vsn = &sb[100..104];
@@ -2200,4 +2202,62 @@ where
         tb.set_fssize(u64_le(&sb, 0x24).saturating_mul(bs));
     }
     Some(tb.finish(b"filesystem", b"f2fs", 0x400, b"\x10\x20\xf5\xf2".to_vec(), false))
+}
+
+#[cfg(test)]
+mod fat_tests {
+    use super::*;
+
+    #[test]
+    fn unaligned_heap_label_and_cycle() {
+        let mut disk = vec![0u8; 29 * 512];
+        disk[..11].copy_from_slice(b"\xeb\x76\x90EXFAT   ");
+        disk[510..512].copy_from_slice(&[0x55, 0xaa]);
+        disk[108..111].copy_from_slice(&[9, 1, 1]);
+        for (at, v) in [(80, 24u32), (84, 1), (88, 25), (92, 2), (96, 2),
+                        (24 * 512 + 8, 3), (24 * 512 + 12, 2)] {
+            disk[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let mut sum = 0u32;
+        for (i, &byte) in disk[..11 * 512].iter().enumerate() {
+            if matches!(i, 106 | 107 | 112) { continue; }
+            sum = sum.rotate_right(1).wrapping_add(u32::from(byte));
+        }
+        for bytes in disk[11 * 512..12 * 512].chunks_exact_mut(4) {
+            bytes.copy_from_slice(&sum.to_le_bytes());
+        }
+        disk[25 * 512..].fill(0x85);
+        for at in [None, Some(26 * 512), Some(28 * 512)] {
+            if let Some(i) = at {
+                disk[i..i + 4].copy_from_slice(&[0x83, 1, b'Q', 0]);
+            }
+            let mut reads = 0;
+            let result = probe_exfat(disk.len() as u64, &[], &mut |off, out| {
+                reads += 1;
+                assert!(reads <= 8);
+                out.copy_from_slice(&disk[off as usize..off as usize + out.len()]);
+                out.len()
+            }).unwrap();
+            if let Some(i) = at {
+                assert_eq!(result.label, b"Q");
+                disk[i..i + 4].fill(0x85);
+            } else {
+                assert!(result.label.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn fat32_overhead_must_fit() {
+        let mut boot = [0; 512];
+        boot[11..17].copy_from_slice(&[0, 2, 1, 1, 0, 1]);
+        boot[21] = 0xf8;
+        boot[32..40].fill(0xff);
+        boot[82..90].copy_from_slice(b"FAT32   ");
+        assert!(probe_vfat(512, &[], &mut |offset, out| {
+            assert_eq!(offset, 0);
+            out.copy_from_slice(&boot);
+            out.len()
+        }).is_none());
+    }
 }

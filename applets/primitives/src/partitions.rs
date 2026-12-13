@@ -214,9 +214,10 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
             .find(|p| p.extended)
             .map(|p| p.start..p.start + p.size);
         let mut walk = h.ebr_walk();
-        let mut n = 5;
+        let (mut n, mut records) = (5, 0);
         while let Some(lba) = walk.next_lba().map_err(|_| "invalid EBR link")? {
-            if n > 4096 {
+            records += 1;
+            if records > 4092 {
                 return Err("too many logical partitions".into());
             }
             let at = u64::from(lba);
@@ -230,6 +231,9 @@ pub(super) fn read(d: &Disk) -> Result<Option<Table>, String> {
             let Some(logical) = walk.feed(&record).map_err(|_| "invalid EBR")? else {
                 break;
             };
+            if !logical.partition.is_used() {
+                continue;
+            }
             if u64::from(logical.partition.starting_lba) <= at || logical.partition.is_extended() {
                 return Err("invalid logical partition".into());
             }

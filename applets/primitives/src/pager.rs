@@ -57,6 +57,8 @@ impl Document {
                         self.col += 1;
                     }
                 } else if g.ch.is_none_or(char::is_control) {
+                    // A UTF-8 C1 control denotes one character, e.g. U+0085 is M-^E.
+                    let c = g.ch.map_or(c, |ch| ch as u8);
                     let size = if c < 128 {
                         2
                     } else if matches!(c, 160..=254) {
@@ -69,8 +71,6 @@ impl Document {
                     }
                     cat::cat_show_byte(true, c, &mut self.text);
                     self.col += size;
-                    i += 1;
-                    continue;
                 } else {
                     if self.col + g.width > self.width {
                         self.newline()

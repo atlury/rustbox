@@ -41,9 +41,11 @@ with tempfile.TemporaryDirectory() as tmp:
     Path('text').write_bytes(data)
     Path('bytes').write_bytes(bytes(range(256))*257)
     Path('short').write_bytes('café\t日\n'.encode()+b'\x1b[31m\x01\n')
+    Path('c1').write_bytes(b'A\xc2\x80B\xc2\x85C\xc2\x9fD\n')
     more=b'--More--'
     end=b'(END)'
     for tool in ['less','more']:
+        page(tool,['-F','c1'],[(b'M-^_D',[b'AM-^@BM-^ECM-^_D'],None)])
         for args,expected in [([],data),(['-'],data),(['text','bytes'],data+Path('bytes').read_bytes())]:
             r=sp.run([root/tool,*args],input=data,capture_output=True,timeout=4)
             assert r.returncode==0 and r.stdout==expected,(r.returncode,r.stderr)
@@ -56,4 +58,4 @@ with tempfile.TemporaryDirectory() as tmp:
     page('less',['text'],[(more,[],b'/'),(b'/',[],signal.SIGTERM)])
     page('less',['-F','short'],[(b'^A',['café'.encode(),'日'.encode(),b'^[[31m'],None)])
     page('more',['text'],[(more,[],b' '),(more,[],b' '),(more,[],b' '),(b'row15',[],None)])
-    print('6 redirected byte comparisons and 10 private terminal sessions passed')
+    print('6 redirected byte comparisons and 12 private terminal sessions passed')

@@ -69,6 +69,7 @@ fn natives() -> impl Iterator<Item = native::Fun<Data>> {
         ("has", v(1), |(mut c, x)| {
             bome(match (x, c.pop_var()) {
                 (V::Object(m), V::Str(k)) => Ok(m.iter().any(|p| p.0 == *k).into()),
+                (V::Array(_), V::Wide(_)) => Ok(false.into()),
                 (V::Array(a), V::Num(n)) => {
                     Ok((n >= 0. && n < a.len() as f64 && n as usize as f64 == n).into())
                 }

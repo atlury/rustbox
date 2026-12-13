@@ -334,7 +334,7 @@ fn format_conv(
         }
         b'c' => {
             let ch = match val {
-                Value::Scalar(s) if s.numval => char::from_u32(s.n as u32).unwrap_or('\0'),
+                Value::Scalar(s) if s.numval => char::from((s.n % 256.0) as i16 as u8),
                 _ => sstr(val, convfmt).chars().next().unwrap_or('\0'),
             };
             let body = ch.to_string();

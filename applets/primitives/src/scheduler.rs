@@ -379,6 +379,8 @@ fn limits(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
                 .and_then(|n| n.try_into().ok())
                 .ok_or_else(|| "invalid resource limit".into())
             };
+            let spec = spec.strip_prefix(b"=").unwrap_or(spec);
+            if spec.is_empty() { return Err("invalid resource limit".into()); }
             let mut pair = spec.splitn(2, |&b| b == b':');
             let first = pair.next().unwrap_or_default();
             let new = [

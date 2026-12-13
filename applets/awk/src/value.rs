@@ -263,7 +263,7 @@ pub fn unescape(s: &str) -> String {
     while i < b.len() {
         if b[i] != b'\\' {
             let l = utf8_len(b[i]);
-            out.push_str(core::str::from_utf8(&b[i..i + l]).unwrap_or(""));
+            out.push_str(&s[i..i + l]);
             i += l;
             continue;
         }
@@ -314,12 +314,9 @@ pub fn unescape(s: &str) -> String {
             }
             // unknown escapes keep the letter, like gawk
             other => {
-                let l = utf8_len(other);
-                if l == 1 {
-                    out.push(other as char);
-                } else {
-                    i += l - 1;
-                }
+                let start = i - 1;
+                i = start + utf8_len(other);
+                out.push_str(&s[start..i]);
             }
         }
     }

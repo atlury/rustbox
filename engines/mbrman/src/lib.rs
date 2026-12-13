@@ -7,6 +7,7 @@
            yourself and how to use the reader and writer in async code."
 )]
 #![no_std]
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 #[cfg(feature = "alloc")]

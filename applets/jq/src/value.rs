@@ -151,6 +151,8 @@ impl V {
     fn int(&self) -> Res<isize> {
         match self {
             Num(n) if *n == (*n as isize) as f64 => Ok(*n as isize),
+            // Preserve which end of the sequence the index lies beyond.
+            Wide(n) => Ok((*n).clamp(isize::MIN as i128, isize::MAX as i128) as isize),
             _ => Err(err("expected integer")),
         }
     }
@@ -414,7 +416,7 @@ impl ValT for V {
     fn index(self, i: &Self) -> Res {
         Ok(match (&self, i) {
             (Null, _) => Null,
-            (Array(a), Num(_)) => position(i.int()?, a.len())
+            (Array(a), Num(_) | Wide(_)) => position(i.int()?, a.len())
                 .and_then(|j| a.get(j))
                 .cloned()
                 .unwrap_or_default(),
@@ -491,7 +493,7 @@ impl ValT for V {
                     pairs.push((k.to_string(), v?))
                 }
             }
-            (Array(a), Num(_)) => {
+            (Array(a), Num(_) | Wide(_)) => {
                 let v = Rc::make_mut(a);
                 let j = position(i.int()?, v.len())
                     .filter(|&j| j < 1 << 20)
