@@ -76,6 +76,10 @@ Mounting requires existing authority and an explicit filesystem type or bind ope
 
 `lsblk` reads the live partition list, sysfs attributes and the shared mount table. [Inventory checks](tests/rootfs/lsblk.py) passed six util-linux comparisons, two rejection cases and size checks for five ARM64 and eight x86_64 devices in both installs. This covers flat and raw output, device selection, parent names, geometry, read-only and removable flags, and mount targets on the tested virtual disks. Empty devices, device mapper and RAID topology, tree decoration and udev metadata remain unqualified.
 
+### System reports
+
+`free`, `lscpu` and `lsmem` use preselected procfs and sysfs inputs. Run `python3 tests/rootfs/system.py "$root/usr/bin"` on Linux. Both profiles on both targets passed six comparisons with util-linux, architecture and online-CPU checks, eight memory-accounting checks and three error cases. The tested CPU columns are CPU, core, socket and online state. The tested memory-block columns are range, size, state, removable and block. These tests cover the live virtual topologies, with no CPU or memory hotplug during capture. The installed `free` needs MemAvailable and supports single snapshots. Repeated sampling, cgroup views, cache hierarchies, NUMA and offline CPU layout are unqualified.
+
 ### Build-tool qualification
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed from clean build directories on both architectures with Rustbox ELF tools throughout. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. Packaged sysroots matched 1,397 regular file hashes on ARM64 and 1,404 on x86_64. All archived links resolved within the sysroots.
@@ -90,10 +94,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,278,744 | 9,288,896 |
-| x86_64 | 7,238,768 | 11,921,424 |
+| AArch64 | 6,300,448 | 9,310,600 |
+| x86_64 | 7,267,760 | 11,950,416 |
 
-The compact install has 192 entries in `usr/bin`. The full install has 193. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 195 entries in `usr/bin`. The full install has 196. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

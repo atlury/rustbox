@@ -395,6 +395,14 @@ pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, Str
 }
 
 impl SearchRoots {
+    pub fn directories(&self, root: usize) -> Result<Vec<Vec<u8>>, String> {
+        let dir = self.0.get(root).ok_or("invalid search root")?;
+        let listing = tree_open(dir, b".", libc::O_DIRECTORY | libc::O_RDONLY)?;
+        let entries = super::primitives::attributes::dir_entries(listing.0)
+            .map_err(|e| alloc::format!("enumerate directory: Linux errno {e}"))?;
+        Ok(entries.into_iter().filter_map(|(name, kind)| (kind == libc::DT_DIR).then_some(name)).collect())
+    }
+
     /// Relative children for a two-root comparison. Reject special files
     /// instead of reporting two trees equal after silently skipping them.
     pub fn children(&self, root: usize, rel: &[u8]) -> Result<Vec<(Vec<u8>, bool)>, String> {

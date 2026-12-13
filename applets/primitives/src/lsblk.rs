@@ -4,7 +4,7 @@ use super::{mounts::append_field, options, ports::df::read_mounts, stream, write
 use alloc::{format, string::String, vec::Vec};
 use rustbox_sys::primitives::read_limited;
 
-fn human(bytes: u64) -> String {
+pub(super) fn human(bytes: u64) -> String {
     let exp = bytes.checked_ilog2().unwrap_or(0) / 10;
     let unit = 1u128 << (exp * 10);
     let tenths = (u128::from(bytes) * 10 + unit / 2) / unit;
