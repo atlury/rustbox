@@ -86,6 +86,8 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 Both profiles on both targets matched two psmisc ASCII process trees exactly. The tree view uses a single indentation buffer and an explicit stack. It shows individual processes, with no thread expansion or repeated subtree folding. The signal test terminated only the selected child. The implementation pins each candidate with a pidfd before reading selection fields and rechecks before delivery. There is no numeric fallback. [TLC](proofs/ProcessSelection.tla) explored 250 states under PID reuse and rejected a numeric-send mutation. It assumes pidfd identity and permits a change of image after rechecking. Full Rust refinement remains open.
 
+Both profiles on both targets passed six procps-ng comparisons and four rejection cases for read-only `sysctl` queries. The three `vmstat` reports cover a single since-boot snapshot, fork count and summary. [The tests](tests/rootfs/counters.py) sample procfs around each run. Rates use uptime in centiseconds, including for context switches. [Lean](proofs/CpuShares.lean) proves the six rounded CPU shares sum to 97 through 103 given consistent positive total ticks. Its checker accepted all four installed reports and rejected a modified guest share of 101. This does not prove Rust parsing or consistent snapshots across multiple kernel reads. Timed sampling, sysctl writes and configuration loading remain open.
+
 ### Build-tool qualification
 
 [GNU GCC 14.2.0](tests/toolchain/README.md#gcc-1420-and-binutils-with-the-resulting-c-compiler) built and staged the C compiler and target libgcc on both targets. Build-tree and installed probes matched the selected static runtime with the new archive, checked its use in the linker map and ran a C program with 128-bit division. The x86_64 build needed a separate rerun of the product check after correcting the target triple. On ARM64, rust-init ran the entire sequence including a binutils 2.42 rebuild with the new compiler. The binutils product checks and orderly guest shutdown passed. The restricted PATH explicitly included GNU Awk, Bash, Make and a bootstrap toolchain. Configure probes for ar plugins and some objdump options remain unsupported. Rustbox Awk cannot yet perform the full GCC configure workload. This run omitted multilib, LTO, translations, other languages, multi-stage GCC bootstrap and upstream tests.
@@ -102,10 +104,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,327,264 | 9,337,416 |
-| x86_64 | 7,301,232 | 11,983,888 |
+| AArch64 | 6,336,456 | 9,346,608 |
+| x86_64 | 7,313,424 | 11,996,080 |
 
-The compact install has 199 entries in `usr/bin`. The full install has 200. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 201 entries in `usr/bin`. The full install has 202. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

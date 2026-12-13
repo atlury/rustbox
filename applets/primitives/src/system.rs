@@ -50,6 +50,19 @@ impl KernelTree {
     }
 }
 
+fn memory(info: &str, key: &str) -> Result<u64, String> {
+    info.lines()
+        .find_map(|l| {
+            l.strip_prefix(key)?
+                .strip_suffix(" kB")?
+                .trim()
+                .parse::<u64>()
+                .ok()?
+                .checked_mul(1024)
+        })
+        .ok_or_else(|| format!("missing {key}"))
+}
+
 pub fn free(args: &[&[u8]]) -> Result<(), String> {
     let p = options(
         args,
@@ -78,18 +91,7 @@ pub fn free(args: &[&[u8]]) -> Result<(), String> {
     }
     let inputs = stream::confine(&[b"/proc/meminfo"])?;
     let info = text(inputs[0].open()?)?;
-    let get = |key: &str| -> Result<u64, String> {
-        info.lines()
-            .find_map(|l| {
-                l.strip_prefix(key)?
-                    .strip_suffix(" kB")?
-                    .trim()
-                    .parse::<u64>()
-                    .ok()?
-                    .checked_mul(1024)
-            })
-            .ok_or_else(|| format!("missing {key}"))
-    };
+    let get = |key| memory(&info, key);
     let total = get("MemTotal:")?;
     let available = get("MemAvailable:")?;
     let free = get("MemFree:")?;
@@ -373,6 +375,219 @@ pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
             "Architecture: {arch}\nCPU(s): {total}\nOn-line CPU(s) list: {online}\nSocket(s): {}\nOnline core(s): {}",
             sockets.len(),
             cores.len()
+        );
+    }
+    write_fd(1, out.as_bytes())
+}
+
+pub fn sysctl(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[(b'n', b"values"), (b'N', b"names"), (b'b', b"binary")],
+        false,
+        b"",
+    )?;
+    if p.info(b"sysctl [-n|-N|-b] NAME... (read only)\n")? {
+        return Ok(());
+    }
+    let flag = |k| p.flags.contains(&k);
+    if p.operands.is_empty() || flag(b'N') && (flag(b'n') || flag(b'b')) {
+        return Err("expected sysctl names and one output format".into());
+    }
+    let tree = KernelTree::open(b"/proc/sys")?;
+    let flip = |path: &mut [u8]| {
+        for c in path {
+            *c = match *c {
+                b'.' => b'/',
+                b'/' => b'.',
+                c => c,
+            };
+        }
+    };
+    let mut failed = false;
+    for key in p.operands {
+        // The first separator selects dotted or slash notation. In dotted
+        // notation a slash stands for a literal dot in an interface name.
+        let mut path = key.to_vec();
+        if path.iter().find(|&&c| c == b'.' || c == b'/') == Some(&b'.') {
+            flip(&mut path);
+        }
+        if path
+            .split(|&c| c == b'/')
+            .any(|s| s.is_empty() || s == b"." || s == b"..")
+            || path.iter().any(|&c| c == b'=' || c.is_ascii_control())
+        {
+            return Err("invalid sysctl key".into());
+        }
+        let input = match tree.0.regular(0, &path) {
+            Ok(f) => f,
+            Err(e) => {
+                write_fd(
+                    2,
+                    format!("sysctl: {}: {e}\n", String::from_utf8_lossy(key)).as_bytes(),
+                )?;
+                failed = true;
+                continue;
+            }
+        };
+        if flag(b'N') {
+            flip(&mut path);
+            write_fd(1, &path)?;
+            write_fd(1, b"\n")?;
+            continue;
+        }
+        let value = read_limited(input.open()?, 1 << 20).map_err(|_| "cannot read sysctl")?;
+        if !flag(b'n') && !flag(b'b') {
+            flip(&mut path);
+            write_fd(1, &path)?;
+            write_fd(1, b" = ")?;
+        }
+        write_fd(1, value.strip_suffix(b"\n").unwrap_or(&value))?;
+        if !flag(b'b') {
+            write_fd(1, b"\n")?;
+        }
+    }
+    if failed {
+        stream::exit(1)
+    }
+    Ok(())
+}
+
+fn counter<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
+    s.lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
+        .map(str::trim)
+        .ok_or_else(|| format!("missing {key}"))
+}
+
+pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
+    use rustbox_sys::primitives::{Access, Sys};
+    let p = options(args, &[(b'f', b"forks"), (b's', b"stats")], false, b"")?;
+    if p.info(b"vmstat [-f|-s] (single report)\n")? {
+        return Ok(());
+    }
+    if !p.operands.is_empty() || p.flags.len() > 1 {
+        return Err("expected one report".into());
+    }
+    let page = Sys::confine(Access::Env)?.page_size() as u128;
+    let tree = KernelTree::open(b"/proc")?;
+    let stat = tree.read("stat")?;
+    let val = |s: &str| {
+        s.parse::<u64>()
+            .map(u128::from)
+            .map_err(|_| String::from("invalid counter"))
+    };
+    let number = |key| {
+        val(counter(&stat, key)?
+            .split_ascii_whitespace()
+            .next()
+            .unwrap_or(""))
+    };
+    let forks = number("processes")?;
+    if p.flags.contains(&b'f') {
+        return write_fd(1, format!("{forks:13} forks\n").as_bytes());
+    }
+    let info = tree.read("meminfo")?;
+    let mem = |key| memory(&info, key).map(|n| n / 1024);
+    let vm = tree.read("vmstat")?;
+    let count = |key| val(counter(&vm, key)?);
+    let (total, free, buff, cache) = (
+        mem("MemTotal:")?,
+        mem("MemFree:")?,
+        mem("Buffers:")?,
+        mem("Cached:")? + mem("SReclaimable:")?,
+    );
+    let (swap, spare) = (mem("SwapTotal:")?, mem("SwapFree:")?);
+    let used = swap.saturating_sub(spare);
+    let (pi, po, si, so) = (
+        count("pgpgin")?,
+        count("pgpgout")?,
+        count("pswpin")?,
+        count("pswpout")?,
+    );
+    let (intr, ctxt) = (number("intr")?, number("ctxt")?);
+    let mut ticks = counter(&stat, "cpu")?.split_ascii_whitespace();
+    let mut cpu = [0u128; 10];
+    for n in &mut cpu {
+        *n = val(ticks.next().ok_or("missing CPU time")?)?;
+    }
+    let mut out = String::new();
+    if p.flags.contains(&b's') {
+        for (n, label) in [
+            (total, "total memory"),
+            (total.saturating_sub(mem("MemAvailable:")?), "used memory"),
+            (mem("Active:")?, "active memory"),
+            (mem("Inactive:")?, "inactive memory"),
+            (free, "free memory"),
+            (buff, "buffer memory"),
+            (cache, "swap cache"),
+            (swap, "total swap"),
+            (used, "used swap"),
+            (spare, "free swap"),
+        ] {
+            let _ = writeln!(out, "{n:13} K {label}");
+        }
+        for (n, label) in cpu.iter().zip([
+            "non-nice user",
+            "nice user",
+            "system",
+            "idle",
+            "IO-wait",
+            "IRQ",
+            "softirq",
+            "stolen",
+            "non-nice guest",
+            "nice guest",
+        ]) {
+            let _ = writeln!(out, "{n:13} {label} cpu ticks");
+        }
+        for (n, label) in [
+            (pi, "K paged in"),
+            (po, "K paged out"),
+            (si, "pages swapped in"),
+            (so, "pages swapped out"),
+            (intr, "interrupts"),
+            (ctxt, "CPU context switches"),
+            (number("btime")?, "boot time"),
+            (forks, "forks"),
+        ] {
+            let _ = writeln!(out, "{n:13} {label}");
+        }
+    } else {
+        let uptime = tree.read("uptime")?;
+        let (secs, frac) = uptime
+            .split_ascii_whitespace()
+            .next()
+            .and_then(|s| s.split_once('.'))
+            .ok_or("missing uptime")?;
+        if frac.len() != 2 {
+            return Err("expected centiseconds".into());
+        }
+        let elapsed = (val(secs)? * 100 + val(frac)?).max(1);
+        let rate = |n: u128| (100 * n + elapsed / 2) / elapsed;
+        // Guest ticks are already included in the first two fields.
+        let sum = cpu[..8].iter().sum::<u128>().max(1);
+        let percent = |n: u128| (100 * n + sum / 2) / sum;
+        let [user, nice, sys, idle, wait, irq, soft, steal, guest, gnice] = cpu;
+        let gu = guest + gnice;
+        let r = number("procs_running")?.saturating_sub(1);
+        let b = number("procs_blocked")?;
+        out.push_str("procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n");
+        let _ = writeln!(
+            out,
+            "{r:2} {b:2} {used:6} {free:6} {buff:6} {cache:6} {:4} {:4} {:5} {:5} {:4} {:4} {:2} {:2} {:2} {:2} {:2} {:2}",
+            rate(si * (page / 1024)),
+            rate(so * (page / 1024)),
+            rate(pi),
+            rate(po),
+            rate(intr),
+            rate(ctxt),
+            percent((user + nice).saturating_sub(gu)),
+            percent(sys + irq + soft),
+            percent(idle),
+            percent(wait),
+            percent(steal),
+            percent(gu)
         );
     }
     write_fd(1, out.as_bytes())

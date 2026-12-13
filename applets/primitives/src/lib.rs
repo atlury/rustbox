@@ -224,6 +224,8 @@ pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-fs")?;
     match name {
         b"free" => return system::free(args),
+        b"vmstat" => return system::vmstat(args),
+        b"sysctl" => return system::sysctl(args),
         b"lsmem" => return system::lsmem(args),
         b"lscpu" => return system::lscpu(args),
         b"lsblk" => return lsblk::run(args),
