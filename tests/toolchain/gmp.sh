@@ -23,12 +23,19 @@ unset MAKEFLAGS MFLAGS GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH CPATH C_INCLUD
 unset CC CFLAGS CXX LDFLAGS CPPFLAGS AS LD NM RANLIB AR CONFIG_SITE
 export PATH="$PWD/bootstrap:$stage" TMPDIR=$PWD/tmp LC_ALL=C SHELL=/bin/bash CONFIG_SHELL=/bin/bash
 inc=$("$gcc" -print-file-name=include)
-cc=("$gcc" -B"$tools/" -B"$root/usr/lib64/" --sysroot="$root" -static -nostdinc -isystem "$inc"
+cc=("$gcc" -B"$tools/" -B"$root/usr/lib64/" --sysroot="$root" -nostdinc -isystem "$inc"
     -isystem "$root/usr/include" -isystem "$uapi/usr/include")
-printf '#!/bin/bash\nexec ' >bootstrap/gcc
-printf '%q ' "${cc[@]}" >>bootstrap/gcc
-printf '"$@"\n' >>bootstrap/gcc
-chmod +x bootstrap/gcc
+driver() {
+    {
+        printf '#!/bin/bash\nexec '
+        printf '%q ' "${cc[@]}" "$@"
+        printf '"$@"\n'
+    } >bootstrap/gcc
+    chmod +x bootstrap/gcc
+}
+# GMP scans the bytes of the double-format probe with od and Awk.
+# Keep configure executables small and bind them to the staged loader.
+driver "-Wl,--dynamic-linker,$root/usr/bin/ld.so" "-Wl,-rpath,$root/lib64"
 for exe in as ld;do test "$(gcc -print-prog-name="$exe")" -ef "$tools/$exe";done
 export M4=$stage/m4 CC=gcc CC_FOR_BUILD=gcc CFLAGS=-O2
 export AR=$tools/ar RANLIB=$tools/ranlib NM=$tools/nm LD=$tools/ld AS=$tools/as
@@ -36,6 +43,8 @@ bash "$src/configure" --disable-shared --disable-cxx --build="$(gcc -dumpmachine
     tail -30 configure.log >&2;exit 1;
 }
 grep -Fx "M4 = $M4" mpn/Makefile
+grep -Fq "checking format of \`double' floating point... IEEE little endian" configure.log
+driver -static
 for goal in all check; do
     args=()
     # Automake computes .trs and .log input names in each test directory.
