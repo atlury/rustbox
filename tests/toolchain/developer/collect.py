@@ -3,6 +3,7 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import stat
 import sys
 import tarfile
 
@@ -35,7 +36,47 @@ def dependencies(files, base):
     assert seen == modules.keys()
 
 
-def products(arch, run, output, *, from_archive=False, extended=False):
+def sysroot(arch, log, data, output, release, interpreter):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
+    from release import members
+    digest = hashlib.sha256((interpreter / "python3").read_bytes()).hexdigest()
+    assert f"{digest}  python3" in log.splitlines()
+    for line in ("Python-3.14.7.tgz: OK", "glibc-2.39.tar.xz: OK",
+                 "dynamic and static pthread and thread-local storage checks passed",
+                 "installed glibc header, linker script, dynamic and static checks passed"):
+        assert log.splitlines().count(line) == 1, line
+    assert re.findall(r"^PASS: (.*)$", log, re.M) == [
+        "string/tst-strlen", "malloc/tst-malloc", "stdlib/tst-bsearch", "stdlib/tst-strtod",
+        "stdio-common/tst-printf", "nptl/tst-mutex1", "nptl/tst-once1", "elf/tst-tls1"]
+    archive = f"glibc-2.39-{arch}-sysroot.tar.gz"
+    before = members(release / archive)
+    after = members(fileobj=io.BytesIO(data))
+    assert before.keys() == after.keys(), before.keys() ^ after.keys()
+    sums, links = [], []
+    for name, (mode, content) in sorted(after.items()):
+        prev, old = before[name]
+        if stat.S_ISLNK(mode):
+            assert stat.S_ISLNK(prev) and old == content, name
+            links.append(f"./{name} {content.decode()}")
+        else:
+            assert prev == mode, name
+            if name.startswith("usr/include/"):
+                assert old == content, name
+            assert old.startswith(b"\x7fELF") == content.startswith(b"\x7fELF"), name
+            if content.startswith(b"\x7fELF"):
+                assert content[:6] == b"\x7fELF\x02\x01"
+                assert int.from_bytes(content[18:20], "little") == {"aarch64": 183, "x86_64": 62}[arch]
+            sums.append(f"{hashlib.sha256(content).hexdigest()}  ./{name}")
+    assert sums == sorted(re.findall(r"^[0-9a-f]{64}  \./.+$", log, re.M), key=lambda x: x[66:])
+    output.mkdir()
+    (output / archive).write_bytes(data)
+    (output / arch).mkdir()
+    for name, lines in (("symlinks.txt", links), ("sysroot.sha256", sums)):
+        (output / arch / name).write_text("\n".join(lines) + "\n")
+    print(arch, len(sums), "guest file hashes and", len(links), "link targets matched")
+
+
+def products(arch, run, output, *, from_archive=False, extended=False, glibc=None):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
     if from_archive:
@@ -45,6 +86,9 @@ def products(arch, run, output, *, from_archive=False, extended=False):
         assert "Unmount helper completed" in log and "reboot: Power down" in log
         kernel = "KERNEL_BUILD" in log
     tools = not from_archive and "BINUTILS_BUILD" in log
+    python = not from_archive and "PYTHON_BUILD" in log
+    assert bool(glibc) == ("GLIBC_BUILD" in log)
+    assert sum((kernel, tools, python, bool(glibc))) <= 1
     assert kernel or not extended
     if kernel:
         if arch == "x86_64" and not from_archive:
@@ -66,6 +110,14 @@ def products(arch, run, output, *, from_archive=False, extended=False):
         indexes = ("alias", "builtin", "builtin.modinfo", "dep", "order", "softdep", "symbols")
         names = {"kernel", "config"} | {f"{base}/kernel/{m}.ko" for m in modules}
         names.update(f"{base}/modules.{index}" for index in indexes)
+    elif glibc:
+        device, length, name = "glibc", 64, "glibc-out.tar.gz"
+    elif python:
+        for line in ("Python-3.14.7.tgz: OK", "Makefile: OK", "config.c: OK",
+                     "PYTHON_CONFIGURED", "PYTHON_GCC_PASS"):
+            assert log.splitlines().count(line) == 1, line
+        device, length, name = "python", 64, "python-out.tar.gz"
+        names = {"python3"}
     elif tools:
         assert "verified --defsym test=start+16" in log and "BINUTILS_INSTALL_PASS" in log
         assert "binutils-2.42.tar.xz: OK" in log
@@ -86,6 +138,8 @@ def products(arch, run, output, *, from_archive=False, extended=False):
         assert len(disk) == length << 20 and not any(disk[int(size):])
         data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
+    if glibc:
+        return sysroot(arch, log, data, output, *glibc)
     files = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         for item in tar:
@@ -97,7 +151,7 @@ def products(arch, run, output, *, from_archive=False, extended=False):
             if not kernel or path.endswith(".ko"):
                 assert blob[:6] == b"\x7fELF\x02\x01"
                 kind = int.from_bytes(blob[16:18], "little")
-                if tools:
+                if tools or python:
                     assert kind in (2, 3) and item.mode & 0o111 == 0o111
                     assert f"{hashlib.sha256(blob).hexdigest()}  {path}" in log.splitlines()
                 else:
@@ -122,7 +176,7 @@ def products(arch, run, output, *, from_archive=False, extended=False):
     for path, blob in sorted(files.items()):
         (output / path).parent.mkdir(parents=True, exist_ok=True)
         (output / path).write_bytes(blob)
-        if tools:
+        if tools or python:
             (output / path).chmod(0o755)
         print(hashlib.sha256(blob).hexdigest(), path, sep="  ")
 
@@ -131,6 +185,6 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("enable Python assertions")
     arch, run, output, *args = sys.argv[1:]
-    assert args in ([], ["--archive"], ["--extended"])
+    assert args in ([], ["--archive"], ["--extended"]) or (len(args) == 3 and args[0] == "--glibc")
     products(arch, Path(run), Path(output), from_archive="--archive" in args,
-             extended="--extended" in args)
+             extended="--extended" in args, glibc=list(map(Path, args[1:])))

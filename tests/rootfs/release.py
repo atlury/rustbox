@@ -35,9 +35,9 @@ def newc(data):
         pos = (pos + size + 3) & ~3
 
 
-def members(path):
+def members(path=None, *, fileobj=None):
     result = {}
-    with tarfile.open(path) as archive:
+    with tarfile.open(path, fileobj=fileobj) as archive:
         for item in archive:
             name = item.name.removeprefix("./")
             if item.isdir():

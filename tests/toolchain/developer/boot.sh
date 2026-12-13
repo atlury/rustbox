@@ -47,6 +47,20 @@ elif [[ -n ${5:-} && ${5##*/} == binutils-2.42.tar.xz ]]; then
     ram=6144
     timeout=360m
     cp "$dir/../binutils.sh" "$dir/../binutils-installed.sh" "$dir/binutils-build.sh" "$5" "$root/work/"
+elif [[ -n ${5:-} && ${5##*/} == Python-3.14.7.tgz ]]; then
+    product=python
+    size=64
+    ram=6144
+    timeout=360m
+    cp "$dir/python-build.sh" "$5" "$root/work/"
+elif [[ -n ${5:-} && ${5##*/} == glibc-2.39.tar.xz ]]; then
+    product=glibc
+    size=64
+    ram=8192
+    timeout=600m
+    cp "$dir"/../glibc{,-awk,-products,-installed}.sh "$dir/../glibc-configure.py" \
+        "$dir/glibc-build.sh" "$5" "${6:?CPython tarball}" "${7:?collected interpreter}/python3" "$root/work/"
+    (cd "$root/work" && shasum -a 256 python3 >python.sha256)
 elif [[ -n ${5:-} ]]; then
     product=math
     size=16
@@ -55,9 +69,7 @@ elif [[ -n ${5:-} ]]; then
 fi
 sed "s/20m/$timeout/" "$dir/../guest/init.toml" >"$root/etc/init.toml"
 if [[ -n $product ]]; then
-    serial=RBMATH
-    if [[ $product == kernel ]];then serial=RBKERNEL;fi
-    if [[ $product == binutils ]];then serial=RBBINUTILS;fi
+    serial=RB$(printf %s "$product" | tr a-z A-Z)
     dd if=/dev/zero of="$out/$product.raw" bs=1048576 count="$size" 2>/dev/null
     disk=(-drive "if=none,id=result,format=raw,file=$out/$product.raw" -device "$device,drive=result,serial=$serial")
 fi
@@ -78,15 +90,10 @@ if [[ $cpu == host ]];then accel=hvf;fi
     grep -F 'Unmount helper completed' "$log"
     grep -F 'reboot: Power down' "$log"
     if grep -F 'DEVELOPER_FAIL' "$log"; then exit 1; fi
-    case $product in
-        binutils) grep -F 'BINUTILS_PASS ' "$log";;
-        math) grep -F 'MATH_PASS ' "$log";;
-        kernel)
-            if [[ $arch == x86_64 ]]; then
-                grep -F 'OBJTOOL_LIBELF_PASS' "$log"
-                grep -F 'KERNEL_SOURCES_PASS ' "$log"
-            fi
-            grep -F 'KERNEL_PASS ' "$log";;
-    esac
+    if [[ $product == kernel && $arch == x86_64 ]]; then
+        grep -F 'OBJTOOL_LIBELF_PASS' "$log"
+        grep -F 'KERNEL_SOURCES_PASS ' "$log"
+    fi
+    if [[ -n $product ]]; then grep -F "${serial#RB}_PASS " "$log"; fi
     exit 0
 }

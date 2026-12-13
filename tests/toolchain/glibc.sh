@@ -6,7 +6,16 @@ bin=$(realpath "${1:?staged usr/bin}")
 src=$(realpath "${2:?glibc 2.39 source}")
 out=${3:?new build directory}
 configure=$src/configure
-if [[ ${4:-} == --rustbox ]]; then
+mode=${4:-}
+tools=(bash sh make python3 gcc cc g++ as ld)
+export GNU_BINUTILS=/usr/bin
+if [[ $mode == --developer ]]; then
+    [[ $bin == /usr/bin && ! -e /usr/bin/python3 && ! -e /usr/bin/g++ ]]
+    tools=()
+    export GNU_BINUTILS=/usr/local/bin
+    mode=--rustbox
+fi
+if [[ $mode == --rustbox ]]; then
     test -x "$bin/awk"
     gawk=${check%/*}/glibc-awk.sh
 else
@@ -17,7 +26,10 @@ for tool in ar bison grep objcopy objdump readelf rm sed; do test -x "$bin/$tool
 mkdir "$out"
 cd "$out"
 mkdir bootstrap obj tmp
-for tool in bash sh make python3 gcc cc g++ as ld; do
+if [[ ${4:-} == --developer ]]; then
+    ln -s "$PWD/../python3" bootstrap/python3
+fi
+for tool in "${tools[@]}"; do
     path=/usr/bin/$tool
     if [[ $tool == sh ]]; then path=/bin/bash; fi
     test -x "$path"
@@ -29,7 +41,7 @@ export TMPDIR=$PWD/tmp PATH="$bin:$PWD/bootstrap" LC_ALL=C SHELL=/bin/bash CONFI
 # The unmodified configure expects GNU banners. Both modes use Rustbox for plural.y.
 export AWK=$gawk BISON=/usr/bin/bison OBJDUMP=objdump OBJCOPY=objcopy READELF=readelf
 config_args=()
-if [[ ${4:-} == --rustbox ]]; then
+if [[ $mode == --rustbox ]]; then
     export BISON="$bin/bison" RUSTBOX_GLIBC_OBJ="$PWD/obj" RUSTBOX_GLIBC_BIN="$bin"
     configure=$PWD/configure
     python3 "${check%/*}/glibc-configure.py" "$src/configure" "$configure"
@@ -42,7 +54,7 @@ cd obj
     tail -25 ../configure.log >&2
     exit 1
 }
-if [[ ${4:-} == --rustbox ]]; then
+if [[ $mode == --rustbox ]]; then
     grep -Fx "AWK = $AWK" config.make
     grep -Fx "BISON = $BISON" config.make
 fi

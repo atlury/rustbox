@@ -2,9 +2,20 @@
 # Run after make, retaining the restricted PATH and an independent reference for section names.
 set -euo pipefail
 cd "${1:?build directory}"
-if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^awk:|^bison:|^objdump:|^objcopy:|^readelf:' configure.log build.log; then
+report=configure.log
+if [[ ${GNU_BINUTILS:-} == /usr/local/bin && ! -e /usr/bin/g++ ]]; then
+    # This C-only guest must fail both optional C++ probes.
+    for level in 11 98; do
+        grep -Fx "checking for g++ option to enable C++$level features... unsupported" configure.log
+    done
+    report=configure.c.log
+    grep -Ev '^checking for g\+\+ option to enable C\+\+(11|98) features\.\.\. unsupported$' configure.log >"$report"
+fi
+if /usr/bin/grep -Ei 'unsupported|not found|cannot |permission denied|: error:|Error [1-9]|Linux errno|^awk:|^bison:|^objdump:|^objcopy:|^readelf:' "$report" build.log; then
     echo 'unexpected build diagnostic' >&2
     exit 1
+else
+    test "$?" = 1
 fi
 case $(uname -m) in
     aarch64) grep -F 'checking for variant PCS support... yes' configure.log ;;
@@ -17,16 +28,16 @@ for file in libc.a libc.so.6 libc_nonshared.a libc_pic.os.clean elf/ld.so elf/rt
 done
 # Check generated files even when a command in an upstream pipeline could fail silently.
 grep -F 'YYREAD() yylex(&yylval, arg)' intl/plural.c
-/usr/bin/objdump -h libc_pic.os | awk '$2 ~ /\.gnu\.glibc-stub\./ { print "-R", $2 }' >../expected.opts
+"${GNU_BINUTILS:-/usr/bin}/objdump" -h libc_pic.os | awk '$2 ~ /\.gnu\.glibc-stub\./ { print "-R", $2 }' >../expected.opts
 cmp ../expected.opts libc_pic.opts
 # Replay the actual section filter and transform with the staged binaries.
 objdump -h libc_pic.os | awk '$2 ~ /\.gnu\.glibc-stub\./ { print "-R", $2 }' >../replay.opts
 cmp ../expected.opts ../replay.opts
 objcopy @../replay.opts libc_pic.os ../replay.os
-/usr/bin/readelf -SW ../replay.os >../replay.sections
+"${GNU_BINUTILS:-/usr/bin}/readelf" -SW ../replay.os >../replay.sections
 if grep -F '.gnu.glibc-stub.' ../replay.sections; then exit 1; fi
 gcc -nostdlib -r ../replay.os -o ../relinked.o
-/usr/bin/objdump -h libc_pic.os.clean >../clean.sections
+"${GNU_BINUTILS:-/usr/bin}/objdump" -h libc_pic.os.clean >../clean.sections
 if grep -F '.gnu.glibc-stub.' ../clean.sections; then exit 1; fi
 cat >../probe.c <<'C'
 #include <gnu/libc-version.h>

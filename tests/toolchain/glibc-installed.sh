@@ -17,7 +17,7 @@ grep -Fx "OUTPUT_FORMAT($format)" "$lib/libc.so"
 grep -Fx "OUTPUT_FORMAT($format)" "$lib/libm.so"
 test -s "$root/usr/include/gnu/stubs.h"
 # GNU objdump supplies an independent list of the stubs in the archive.
-/usr/bin/objdump -h "$lib/libc.a" | awk '$2 ~ /^\.gnu\.glibc-stub\./ {sub(/^\.gnu\.glibc-stub\./, "", $2); print "#define __stub_" $2}' | sort -u >expected.stubs
+"${GNU_BINUTILS:-/usr/bin}/objdump" -h "$lib/libc.a" | awk '$2 ~ /^\.gnu\.glibc-stub\./ {sub(/^\.gnu\.glibc-stub\./, "", $2); print "#define __stub_" $2}' | sort -u >expected.stubs
 grep -h '^#define __stub_' "$root"/usr/include/gnu/stubs-*.h | sort -u >installed.stubs
 test -s expected.stubs
 cmp expected.stubs installed.stubs

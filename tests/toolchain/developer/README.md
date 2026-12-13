@@ -68,6 +68,24 @@ grep BINUTILS_REPLAY_PASS "$work/probe-tools/serial.log"
 
 For a stage with x86_64 libelf, supply the libelf prefix immediately before `--binutils`. Use the rebuilt-tools directory as the next development stage. The replacement script preserves hard links within its private copy, including target aliases and ld.bfd. Command lookup still uses the Rustbox ELF applets in /usr/bin. The guest checks all eight hashes under /usr/local/bin and the assembler and linker paths selected by GCC. Other files, including ranlib in /usr/local/bin, come from the original installation.
 
+## Build glibc and its Python prerequisite under PID 1
+
+Place [Python-3.14.7.tgz](https://www.python.org/ftp/python/3.14.7/Python-3.14.7.tgz) and [glibc-2.39.tar.xz](https://ftp.gnu.org/gnu/libc/glibc-2.39.tar.xz) in `$sources`. Both guests check the CPython archive against SHA-256 `62859805f6fdf25e2bcbf3fa3217801e1996887ca33e6a2af80674bdfa2dbe07`. Use the development stage with the rebuilt binutils above.
+
+```sh
+py=$sources/Python-3.14.7.tgz
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/rebuilt-tools" "$work/python" "$py"
+python3 -B "$t/developer/collect.py" "$arch" "$work/python" "$work/interpreter"
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/rebuilt-tools" "$work/glibc" \
+    "$sources/glibc-2.39.tar.xz" "$py" "$work/interpreter"
+python3 -B "$t/developer/collect.py" "$arch" "$work/glibc" "$work/sysroot" \
+    --glibc "$release" "$work/interpreter"
+```
+
+The [interpreter build](python-build.sh) needs no installed Python. It builds the upstream interpreter with static extension modules for the glibc generators, without pip or test modules. It passes the generated makesetup program to sed as an explicit expression so sed can pin its literal read operand. To regenerate the two expected hashes, run the template preparation in that script on Linux using GNU sed and the original Modules/makesetup. Hash Makefile and config.c after running the generator in the check directory. This exercises a fixed module selection independent of the configure probes.
+
+The [next boot](glibc-build.sh) supplies only the collected interpreter and the upstream Lib directory for Python. The temporary configure copy accepts the Rustbox Awk and Bison banners as in the [restricted build](../README.md#glibc-239). GNU objdump and readelf in /usr/local/bin provide reference results for the Rustbox commands. Check each named upstream test result because Make can succeed after a failed test. The collector checks the installed files against the serial digests and checks paths, modes, symlink targets and header contents against the previous sysroot. The development root retains the previous libc until the new archive is selected for a fresh installation. Neither Python nor its source tree is added to the base packages.
+
 ## Separate x86_64 build in an isolated Linux environment
 
 This path measures the staged tools in a Linux container. Track it separately from a guest build. Use a fresh workspace, read-only /usr containing only the staged compiler, libraries and applets, no network and an empty writable /opt. For a merged /usr tree, stage the contents of lib64 in usr/lib64, sbin in usr/sbin and use the relative libgcc_s.so.1 target ../local/lib64/libgcc_s.so.1 there. The builder uses the container's /etc and kernel. The guest checks above run with their own PID 1.
