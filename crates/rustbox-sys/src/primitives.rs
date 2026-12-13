@@ -5,6 +5,8 @@ mod locking;
 pub use locking::{Lock, LockMode};
 pub use timeout::TimeoutOutcome;
 mod resolver;
+mod rtnetlink;
+pub use rtnetlink::RouteSocket;
 pub use resolver::{DnsPeer, WebStream};
 mod environment;
 pub use environment::{LoginDevices, LoginHome, NewRoot, Redirect, redirect};

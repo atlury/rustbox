@@ -1,6 +1,7 @@
 """Boot a copy of the synthetic ext4 test root four times, with no initrd."""
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -30,4 +31,12 @@ for stage in range(1,5):
     versions=[s.strip() for s in log.splitlines() if s.startswith('RUSTBOX_SERVICE_PASS ')]
     assert versions==([f'RUSTBOX_SERVICE_PASS {max(1,stage-1)}'] if stage<4 else []),serial
     assert 'reboot: Power down' in log,serial
+    # Kernel clock initialization matters even on a clean poweroff. Without
+    # PL031 the ARM guest wrote deletion times at the Unix epoch.
+    with image.open('rb') as disk:
+        disk.seek(1024+44)
+        mounted,written=struct.unpack('<II',disk.read(8))
+    assert mounted and written,(serial,mounted,written)
+    with (work/'timestamps.log').open('a') as f:
+        print(stage,mounted,written,file=f)
     print(arch,stage,'passed and powered off',flush=True)

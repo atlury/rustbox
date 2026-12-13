@@ -31,6 +31,10 @@ The [module commands](applets/archive/src/kmod.rs) share the existing ELF and co
 
 [Linux 6.12.0 qualification](tests/module-tools/README.md) covers the kernel module installation recipe and four QEMU boots. On ARM64 all 1,309 dependency sets matched the reference, along with 10,858 aliases, 6,275 symbols and 15 soft dependencies. The x86_64 build installed nine modules and matched the expected file list. Both profiles booted on both targets. PID 1 indexed the tree and loaded an unsigned in-tree module from `/etc/modules` before launching the test service. The service exercised removal and reinsertion. Signature enforcement remains untested.
 
+[Fresh Linux 6.12.0 guest builds](tests/module-tools/README.md#clean-kernel-through-boot) on both architectures compiled the image and modules, ran modules_install, checked the six saved parser and scanner commands and booted the resulting kernel with its installed brd module and original staged Rustbox commands. The x86_64 build started before the networking commands landed. Both kernel images also passed the later full and compact guest tests. These are restricted PATH builds with external compilers, assemblers, linkers, Bash, Make, Python and Perl. The fresh small configuration has one module. It does not repeat the larger builds or establish self-hosting.
+
+An earlier ARM64 guest completed four cold boots with zero ext4 timestamps. Offline e2fsck found five deleted inodes with zero deletion times. That run failed. After enabling PL031 and RTC_HCTOSYS in a fresh build the kernel logged clock initialization and both profiles passed all four boots with nonzero timestamps. Offline checks of all four final disks were clean.
+
 ### Archives and compression
 
 The three engines share byte-oriented streaming I/O. [Compression](engines/compression/src/lib.rs) uses compcol 0.8.3, the alloc-only zrip codecs, and Linux legacy LZ4 framing. [Tar](engines/tar/src/lib.rs) uses ferrotape 0.1.1 for decoding and ustar/PAX headers with a GNU writer for long names and links. [CPIO](engines/cpio/src/lib.rs) reads newc and crc, writes newc and preserves Unix filename bytes. The [command layer](applets/archive/src) reuses the Linux Files interface, including pinned extraction directories, deferred symlinks and same-directory publication for regular files.
@@ -92,6 +96,8 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 ### Networking
 
+`ip` uses one connected route netlink socket in the caller’s network namespace. It lists links, addresses and main-table unicast routes, changes link state and supports selected address and route additions and deletions. `ss` reports numeric TCP and UDP endpoints from procfs, with a 16 MiB limit per table. No queues, program attribution or socket filter expressions. [Guest checks](tests/rootfs/network.rs) passed on both architectures and profiles without a network adapter. Tests include loopback state, IPv4 and IPv6 addresses, direct routes, duplicate rejection, numeric socket rows, local DNS and hostname-based HTTP. External interfaces and gateways remain untested.
+
 `dig`, `host` and `nslookup` share the existing `hostid` DNS codec and connected UDP/TCP transport. This avoided installing a second parser such as simple-dns for the same four record types. Single explicit names support A, AAAA, CNAME and PTR, numeric servers on port 53, IPv4/IPv6 reverse queries, truncated UDP fallback and selected TCP options. No general BIND syntax, search list expansion for these three commands, DNSSEC, arbitrary label bytes or complete alias chasing. [Loopback tests](tests/rootfs/dns.py) passed 14 BIND comparisons and 12 independent checks in each profile and architecture. [Lean](proofs/DnsSelection.lean) compared 32 additional observed output sequences per installation with a record selection model. No external DNS traffic or public resolver qualification.
 
 `curl` and `wget` share a streaming HTTP/1.1 GET engine and the in-tree TLS 1.3 client adapted from the archive. The applets have no certificate verification bypass. They use a supplied PEM or the system CA file, with support for explicit leaf pinning. No CA bundle ships in these profiles. The engine uses shared SHA-2, Base64, DNS, size accounting, subprocess and same-directory publication code. [Loopback checks](tests/rootfs/fetch.py) covered a 65,542-byte source archive with a temporary CA and RSA server certificate. Linux passed 12 engine tests per architecture, and both profiles passed [ten publication observations](proofs/FetchPublication.lean) per target plus link and missing-output checks. Only x86_64 had a system curl reference.
@@ -136,10 +142,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,508,248 | 9,518,400 |
-| x86_64 | 7,520,912 | 12,203,536 |
+| AArch64 | 6,526,568 | 9,536,720 |
+| x86_64 | 7,541,488 | 12,224,112 |
 
-The compact install has 223 entries in `usr/bin`. The full install has 224. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 225 entries in `usr/bin`. The full install has 226. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -239,10 +245,10 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
+1. Extend the integrated build through boot to larger kernel configurations with multiple dependent modules. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed repositories, hooks and recovery across reboots in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
-4. Qualify network configuration and source fetching, including DNS, HTTP and HTTPS, with local test services and verified source archives. Record external dependencies and keep optional providers out of core footprint totals.
+4. Extend the loopback checks to disposable guest interfaces, gateway routing, redirects and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
 5. Qualify the interactive tools, accounts, editors, ZIP, JSON and SSH workloads from the catalog. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives

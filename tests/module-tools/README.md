@@ -51,3 +51,19 @@ grep '^RUSTBOX_BOOT_PASS ' "$work/result/serial.log"
 ```
 
 The driver boots with no network or host disk. The guest confirms that /proc/1/exe resolves to the installed init and that PID 1 loaded the requested module before starting the probe. It exercises all six module commands, the build aliases and confined pkgconf queries. Both profiles passed on both architectures. The staged tarballs contain only init, sbin and usr. They need a kernel and a machine-specific configuration for deployment.
+
+## Clean kernel through boot
+
+On each native Linux target, start with clean Linux 6.12 sources. Use a full install in a disposable work directory and run from the Rustbox repository.
+
+```sh
+bin=$stage/usr/bin
+bash tests/module-tools/guest.sh "$bin" "$src" "$work/k" >"$work/k.log" 2>&1
+bash tests/module-tools/guest-products.sh "$bin" "$work/k" "$work/k.log"
+```
+
+The build takes the guest fragment through allnoconfig, builds the kernel and modules, then runs modules_install with an explicit staged depmod. PATH contains the staged commands and links to Bash (also sh), Make, GCC (also cc), as, ld, Perl and Python. Host headers, libraries, interpreters invoked by absolute path, GCC internals and the Linux build environment still matter. Linux scripts can change PATH. Full build isolation remains open. The product check rejects missing-command diagnostics, warnings and skipped indexing even if Make returned success. It checks six saved Flex/Bison commands, the installed dependency index and module path, the module bytes and the kernel build outputs.
+
+Use tests/rootfs/image.sh with the same stage, the target probe, and the **directory** `$work/k/products/lib/modules/6.12.0` as the fourth argument. Boot `$work/k/products/kernel` with that initramfs as described in the [rootfs checks](../rootfs/README.md). Only the installed kernel directory and index files enter the image. PID 1 must load brd before the probe removes and reloads it. Require both RUSTBOX_MODULE_PASS brd and RUSTBOX_BOOT_PASS. This small configuration includes one removable block driver. The larger module counts above belong to separate configurations.
+
+For persistent ext4 boots retain PL031 and RTC_HCTOSYS on ARM64. An earlier ARM64 build booted and powered off successfully four times but wrote zero mount and write timestamps. Offline e2fsck found five deleted inodes with zero deletion times. The cold-boot test checks both timestamps at each shutdown. Run e2fsck -fn on the offline image after the final shutdown as well.

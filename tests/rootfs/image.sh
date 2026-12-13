@@ -33,6 +33,10 @@ else
     cp "$module" "$tree/"
     echo "/lib/modules/6.12.0/${module##*/}" >boot/root/module-test
 fi
+if [[ ${RUSTBOX_TEST_NETWORK:-0} == 1 ]]; then
+    touch boot/root/expect-network
+    echo 'nameserver 127.0.0.1' >boot/root/etc/resolv.conf
+fi
 if [[ ${RUSTBOX_TEST_NAMESPACES:-0} == 1 ]]; then
     touch boot/root/expect-namespaces
 fi

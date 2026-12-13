@@ -1344,6 +1344,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     let header = [0x20080522u32, 0];
     let mut caps = [0u32; 6];
     let mask:u64 = match operation {
+        super::Startup::Network => 1 << 12, // CAP_NET_ADMIN
         super::Startup::KernelLog => 1<<34, // CAP_SYSLOG
         super::Startup::Ordinary => 0,
         super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER

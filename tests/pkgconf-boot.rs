@@ -19,6 +19,8 @@ mod zpk;
 mod mounts;
 #[path = "rootfs/namespaces.rs"]
 mod namespaces;
+#[path = "rootfs/network.rs"]
+mod network;
 
 fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
@@ -90,6 +92,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
     if Path::new("/expect-zpk").exists() {
         zpk::exercise(0)?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_ZPK_PASS signed 1.0 2.0 removed")?;
+    }
+    if Path::new("/expect-network").exists() {
+        network::exercise()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_NETWORK_PASS loopback IPv4 IPv6 DNS HTTP")?;
     }
     if Path::new("/expect-namespaces").exists() {
         namespaces::exercise()?;
