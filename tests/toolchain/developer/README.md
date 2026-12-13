@@ -174,3 +174,26 @@ python3 -B "$t/developer/collect.py" "$arch" "$work/three" "$work/bootstrapped" 
 ```
 
 This runs make bootstrap with -O0 -g0 -pipe for stage one and -Os -g0 -pipe for the later stages and target libraries. It disables GCC's default bootstrap-debug configuration. The driver requires GCC's successful stage comparison and checks the names and SHA-256 digests of at least 500 compiler objects per stage, excluding generated cc*-checksum.o files. The collector requires these results alongside the normal install and runtime checks. This profile still uses the limited C and C++ configuration from [gcc.sh](../gcc.sh).
+
+## Debug stage-one archive
+
+The first ARM64 bootstrap failed at libbackend.a when the ar writer limited output to 256 MiB. To test that exact workload independently of the compact bootstrap, use a disposable copy of the GCC guest driver with the current rustbox-elf in /usr/bin. Keep the second guest-built compiler, --enable-bootstrap, --without-build-config and the same release sources. In the build directory produced by gcc.sh, use the following stage-one target and checks in place of the bootstrap, comparison and install steps. Leaving STAGE1_CFLAGS unset selects GCC's upstream -g default.
+
+```sh
+flags='-Os -g0 -pipe'
+make -j6 stage1-bubble "BOOT_CFLAGS=$flags" "CFLAGS_FOR_TARGET=$flags" "CXXFLAGS_FOR_TARGET=$flags"
+[[ $(<stage_current) == stage1 && $(<stage_last) == stage1 ]]
+size=$(stat -c %s gcc/libbackend.a)
+((size > 268435456))
+ar t gcc/libbackend.a >../members
+count=$(wc -l <../members)
+((count >= 300))
+test -x gcc/cc1 && test -x gcc/cc1plus || exit 1
+echo 'int main(void) { return 0; }' >../check.c
+gcc/xgcc -B"$PWD/gcc/" -c ../check.c -o ../check.o
+test -s ../check.o
+echo "GCC_BACKEND_BYTES $size"
+echo "GCC_DEBUG_STAGE1_PASS $count"
+```
+
+Run the checks with Bash and errexit enabled. Require both markers and a clean poweroff. This diagnostic does not produce an installation disk and must stay separate from the compiler collector.
