@@ -239,7 +239,7 @@ pub(super) fn for_predicate() -> Result<(), String> {
 }
 pub(super) fn for_process(access: super::primitives::Access) -> Result<(), String> {
     use super::primitives::Access;
-    if matches!(access, Access::Mount | Access::Unmount) {
+    if matches!(access, Access::Mount | Access::Unmount | Access::SwapOn | Access::SwapOff) {
         // Mount operations change the namespace itself. No file opens are
         // needed after loading the table. Allow only the selected operation.
         return filter(&[], None, false, None, false, &[], false, Some(ExtraIo::Process(access)), false, &[]);
@@ -249,6 +249,9 @@ pub(super) fn for_process(access: super::primitives::Access) -> Result<(), Strin
 pub(super) fn for_disks(fds: &[i32]) -> Result<(), String> {
     if fds.len() > 128 { return Err("too many disks".into()); }
     for_simple(ExtraIo::Disks(fds))
+}
+pub(super) fn for_swap_header(fd: i32) -> Result<(), String> {
+    for_simple(ExtraIo::SwapHeader(fd))
 }
 fn for_simple(extra: ExtraIo) -> Result<(), String> {
     restrict(
@@ -291,6 +294,7 @@ enum ExtraIo<'a> {
     Audit(i32),
     Sort([i32; 2]),
     Disks(&'a [i32]),
+    SwapHeader(i32),
     TaskSignal(i32),
 }
 
@@ -660,6 +664,13 @@ fn filter(
                 }
                 None
             }
+            Some(ExtraIo::SwapHeader(fd)) => {
+                for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync] {
+                    code.extend([ins(EQUAL, 0, 4, call as u32), ins(LOAD, 0, 0, 16),
+                        ins(EQUAL, 1, 0, fd as u32), deny, allow]);
+                }
+                None
+            }
             Some(ExtraIo::Disks(fds)) => {
                 let n = fds.len() as u8;
                 code.extend([ins(EQUAL, 0, n + 3, libc::SYS_pread64 as u32), ins(LOAD, 0, 0, 16)]);
@@ -711,6 +722,8 @@ fn filter(
                     Access::SetHostname => libc::SYS_sethostname,
                     Access::Mount => libc::SYS_mount,
                     Access::Unmount => libc::SYS_umount2,
+                    Access::SwapOn => libc::SYS_swapon,
+                    Access::SwapOff => libc::SYS_swapoff,
                     Access::SyncAll => libc::SYS_sync,
                     Access::SyncFile => libc::SYS_fsync,
                     Access::SyncData => libc::SYS_fdatasync,

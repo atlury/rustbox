@@ -97,6 +97,10 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
         mounts::disk()?;
         writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_DISK_PASS vda dos 2048 8192")?;
     }
+    if fs::read_to_string("/proc/cmdline")?.split_whitespace().any(|arg| arg == "rustbox.swap=1") {
+        mounts::swap()?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_SWAP_PASS active priority 17 removed")?;
+    }
     let version = query("pkgconf", &["--version"])?;
     assert!(version.status.success());
     assert_eq!(version.stdout, b"1.8.1\n");
@@ -251,6 +255,16 @@ fn boot(
             .arg(format!("if=none,id=test,format=raw,readonly=on,file={}", path.display().to_string().replace(',', ",,")))
             .args(["-device", if arch == "aarch64" { "virtio-blk-device,drive=test" } else { "virtio-blk-pci,drive=test" }]);
     }
+    let swap = env::var_os("RUSTBOX_TEST_SWAP").is_some();
+    if swap {
+        assert!(!disk, "run the writable fixture separately");
+        let path=work.join("swap.raw");
+        fs::File::create_new(&path)?.set_len(16<<20)?;
+        let model=if arch=="aarch64" {"virtio-blk-device"} else {"virtio-blk-pci"};
+        qemu.arg("-drive")
+            .arg(format!("if=none,id=swap,format=raw,snapshot=on,file={}",path.display().to_string().replace(',',",,")))
+            .arg("-device").arg(format!("{model},drive=swap,serial=RBTESTSWAP"));
+    }
     let serial = work.join("serial.log");
     let mut child = qemu
         .args([
@@ -274,7 +288,7 @@ fn boot(
         .arg(archive)
         .arg("-append")
         .arg(format!(
-            "console={console} rdinit=/init lsm=landlock panic=1 rustbox.disk={}", u8::from(disk)
+            "console={console} rdinit=/init lsm=landlock panic=1 rustbox.disk={} rustbox.swap={}", u8::from(disk),u8::from(swap)
         ))
         .stdin(Stdio::null())
         .stdout(fs::File::create(&serial)?)

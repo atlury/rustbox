@@ -25,11 +25,13 @@ impl Disk {
         if !matches!(st.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFBLK) {
             return Err("expected an image or block device".into());
         }
-        let input = reopen(&pin)?;
+        Self::measure(reopen(&pin)?, st.st_mode & libc::S_IFMT == libc::S_IFBLK)
+    }
+    fn measure(input: Reader, block: bool) -> Result<Self,String> {
         let end = unsafe { libc::lseek(input.descriptor(), 0, libc::SEEK_END) };
         if end < 0 { return Err(failure("disk size")); }
         let mut unit = 512i32;
-        if st.st_mode & libc::S_IFMT == libc::S_IFBLK
+        if block
             && unsafe { libc::ioctl(input.descriptor(), 0x1268, &raw mut unit) } < 0 {
             return Err(failure("BLKSSZGET"));
         }
@@ -587,3 +589,6 @@ pub fn edit_script(name: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn named_reader(name:&[u8])->Result<Reader,String>{Operand(pin_input(name)).open()}
+
+mod storage;
+pub use storage::{SwapTarget, swap};

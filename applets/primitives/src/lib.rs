@@ -51,6 +51,7 @@ mod sort;
 mod shuf;
 mod stat;
 mod mounts;
+mod swap;
 mod lsblk;
 mod system;
 mod processes;
@@ -200,6 +201,7 @@ fn filter_input(file: &stream::Operand) -> Result<stream::Reader, String> {
 }
 pub fn fs_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
     match command(argv, b"rustbox-fs") {
+        Ok((b"swapon" | b"swapoff", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"mount" | b"umount", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"chown" | b"chgrp" | b"install", _)) => rustbox_sys::Startup::Ownership,
         Ok((b"mknod", _)) => rustbox_sys::Startup::DeviceNode,
@@ -232,6 +234,7 @@ pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
         b"mountpoint" => return mounts::point(args),
         b"findmnt" => return mounts::find(args),
         b"mount" => return mounts::mount(args),
+        b"mkswap" | b"swapon" | b"swapoff" => return swap::run(name,args),
         b"umount" => return mounts::unmount(args),
         _ => (),
     }

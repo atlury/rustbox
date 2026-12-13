@@ -91,3 +91,47 @@ pub fn disk() -> io::Result<()> {
     assert_eq!(check("ps", &["-p", "1", "-o", "pid="])?.trim(), "1");
     Ok(())
 }
+
+pub fn swap() -> io::Result<()> {
+    let disk = "/dev/vda";
+    assert_eq!(
+        fs::read_to_string("/sys/block/vda/serial")?.trim(),
+        "RBTESTSWAP"
+    );
+    assert_eq!(fs::read_to_string("/sys/block/vda/size")?.trim(), "32768");
+    let table = || fs::read_to_string("/proc/swaps");
+    assert_eq!(table()?.lines().count(), 1);
+    let run = |name: &str, args: &[&str]| -> io::Result<String> {
+        let o = Command::new(format!("/usr/bin/{name}"))
+            .env_clear()
+            .args(args)
+            .output()?;
+        if !o.status.success() {
+            return Err(io::Error::other(format!(
+                "{name}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            )));
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    run("mkswap", &["-L", "rb-swap", disk])?;
+    assert_eq!(
+        run("blkid", &["-p", "-s", "LABEL", "-o", "value", disk])?.trim(),
+        "rb-swap"
+    );
+    run("swapon", &["-p", "17", disk])?;
+    let active = table()?;
+    assert_eq!(active.lines().count(), 2);
+    let entry: Vec<_> = active
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split_ascii_whitespace()
+        .collect();
+    assert_eq!(entry[0], disk);
+    assert_eq!(entry[4], "17");
+    assert_eq!(run("swapon", &["-s"])?, active);
+    run("swapoff", &[disk])?;
+    assert_eq!(table()?.lines().count(), 1);
+    Ok(())
+}

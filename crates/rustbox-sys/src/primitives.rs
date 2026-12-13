@@ -40,6 +40,8 @@ pub enum Access {
     SetHostname,
     Mount,
     Unmount,
+    SwapOn,
+    SwapOff,
     TerminalName,
     Signal,
     SyncAll,
@@ -157,7 +159,7 @@ impl Sys {
                 s.cpus = [libc::_SC_NPROCESSORS_ONLN, libc::_SC_NPROCESSORS_CONF]
                     .map(|key| unsafe { libc::sysconf(key) }.max(1) as usize);
             }
-            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount) {
+            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount | Access::SwapOn | Access::SwapOff) {
                 sandbox::for_process(access)?;
             } else {
                 stream::confine(&[])?;
