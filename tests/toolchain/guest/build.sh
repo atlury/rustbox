@@ -30,3 +30,8 @@ echo GCC_INSTALL_PASS
 tar xf /binutils-2.42.tar.xz
 JOBS=8 bash /tests/toolchain/binutils.sh /full/aarch64/usr/bin binutils-2.42 bin1 gcc1
 echo BINUTILS_GUEST_PASS
+if [[ -f /sysroot.tar.gz ]]; then
+    mkdir sysroot
+    /full/aarch64/usr/bin/tar xzf /sysroot.tar.gz -C sysroot
+    bash -x /tests/toolchain/combined.sh /full/aarch64/usr/bin gcc-install bin1 sysroot gcc1/probe.c /glibc-probe.c combined
+fi

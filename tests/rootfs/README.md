@@ -144,3 +144,9 @@ Use `python3 tests/rootfs/zip.py --reference fixtures` on a system with Info-ZIP
 Record status and stdout with `python3 tests/rootfs/json_query.py /usr/bin/jq jq.json --record` (jq 1.7.1-apple). Copy the same JSON to each test system and run `python3 tests/rootfs/json_query.py "$BIN/jq" jq.json jq.trace`. Use `lean --run proofs/JsonInteger.lean jq.trace` to check the additional integer arithmetic results.
 
 A persistent ARM64 run caught interleaved serial output from the service and PID 1. The service now assembles a complete console line and writes it before publishing readiness. The verifier still requires an exact version line on stages 1–3 and no version line on stage 4. The interrupted run is excluded. A new matrix passed all 16 cold boots and four offline filesystem checks.
+
+### Release archive consistency
+
+Run `python3 tests/rootfs/release.py "$release"` in the repository. The release directory contains the rustbox-{full,compact,rootfs,smallroot}-ARCH.tar.gz files, linux-6.12.0-ARCH.tar.gz with full.cpio.gz and compact.cpio.gz, glibc-2.39-ARCH-sysroot.tar.gz, and ARCH/{sysroot.sha256,symlinks.txt} from each installed glibc tree. The checker reads trusted local archives in memory.
+
+Each newc image must carry the corresponding staged files and links, including zpk and its protection rules. The checker compares contents, modes, ELF machine, the five matching modules and modules.dep. Linux symlinks have mode 0777 even when the Darwin staging tree records 0755. Guest-only fixtures, configuration and the probe are additional entries. The glibc checks compare all regular file bytes including hardlinked files and every symlink target. These checks complement the actual boots.
