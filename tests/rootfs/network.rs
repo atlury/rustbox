@@ -2,7 +2,7 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    net::{TcpListener, UdpSocket},
+    net::{IpAddr, TcpListener, UdpSocket},
     process::Command,
     thread,
     time::Duration,
@@ -80,6 +80,27 @@ fn gateway() -> io::Result<()> {
     )
 }
 
+// Both endpoints are local to this isolated guest. Check payload and source
+// address in both directions, independently of the netlink and procfs views.
+fn exchange(addr: IpAddr) -> io::Result<()> {
+    let primary = if addr.is_ipv4() {
+        "127.0.0.1:0"
+    } else {
+        "[::1]:0"
+    };
+    let a = UdpSocket::bind(primary)?;
+    let b = UdpSocket::bind((addr, 0))?;
+    for (tx, rx, data) in [(&a, &b, b"rustbox\0"), (&b, &a, b"reply\0\r\n")] {
+        rx.set_read_timeout(Some(Duration::from_secs(2)))?;
+        assert_eq!(tx.send_to(data, rx.local_addr()?)?, data.len());
+        let mut buf = [0; 32];
+        let (n, peer) = rx.recv_from(&mut buf)?;
+        assert_eq!(peer, tx.local_addr()?);
+        assert_eq!(&buf[..n], data);
+    }
+    Ok(())
+}
+
 pub fn exercise() -> io::Result<()> {
     if std::path::Path::new("/expect-modules").exists() {
         gateway()?;
@@ -102,6 +123,14 @@ pub fn exercise() -> io::Result<()> {
         ("-4", "192.0.2.19/32", "198.51.100.0/24"),
         ("-6", "2001:db8::19/128", "2001:db8:2::/64"),
     ] {
+        let local = addr.split_once('/').unwrap().0.parse::<IpAddr>().unwrap();
+        let absent = || {
+            assert_eq!(
+                UdpSocket::bind((local, 0)).unwrap_err().kind(),
+                io::ErrorKind::AddrNotAvailable
+            )
+        };
+        absent();
         let show = |obj| ip(&[version, obj, "show", "dev", "lo"], true);
         for (obj, value) in [("addr", addr), ("route", dst)] {
             let update = |verb, pass| ip(&[version, obj, verb, value, "dev", "lo"], pass);
@@ -110,13 +139,7 @@ pub fn exercise() -> io::Result<()> {
             update("add", false)?;
             assert!(show(obj)?.contains(value));
             if obj == "addr" {
-                let bind = value
-                    .split_once('/')
-                    .unwrap()
-                    .0
-                    .parse::<std::net::IpAddr>()
-                    .unwrap();
-                let _socket = UdpSocket::bind((bind, 0))?;
+                exchange(local)?;
             } else {
                 let (file, prefix) = if version == "-4" {
                     ("route", "006433C6")
@@ -127,8 +150,13 @@ pub fn exercise() -> io::Result<()> {
             }
             update("del", true)?;
             assert!(!show(obj)?.contains(value));
+            absent();
         }
     }
+    writeln!(
+        fs::OpenOptions::new().write(true).open("/dev/console")?,
+        "RUSTBOX_DELIVERY_PASS loopback UDP IPv4 IPv6 bind exchange unbind"
+    )?;
     ip(&["addr", "add", "127.0.0.1/33", "dev", "lo"], false)?;
     ip(&["route", "add", "192.0.2.1/24", "dev", "lo"], false)?;
     let dns = UdpSocket::bind(("127.0.0.1", 53))?;
