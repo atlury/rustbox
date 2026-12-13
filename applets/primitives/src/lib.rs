@@ -58,7 +58,9 @@ mod wc;
 fn command<'a>(argv: &'a [&'a [u8]], family: &[u8]) -> Result<(&'a [u8], &'a [&'a [u8]]), String> {
     let (invocation, args) = argv.split_first().ok_or("missing command")?;
     let name = invocation.rsplit(|&b| b == b'/').next().unwrap_or_default();
-    if name == family {
+    if name == b"ginstall" && family == b"rustbox-fs" {
+        Ok((b"install", args))
+    } else if name == family {
         let (name, args) = args.split_first().ok_or("missing applet name")?;
         Ok((name, args))
     } else {

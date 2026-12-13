@@ -6,6 +6,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [dependencies]
+elf = { path = "../../engines/elf", default-features = false }
 rustbox-primitive-core = { path = "../../engines/primitive-core" }
 rustbox-compression = { path = "../../engines/compression" }
 rustbox-tar = { path = "../../engines/tar" }

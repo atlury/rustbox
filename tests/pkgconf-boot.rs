@@ -18,7 +18,7 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
     let release = release.trim();
     assert!(release == "6.12" || release.starts_with("6.12."));
-    assert_eq!(fs::read_link("/proc/1/exe")?, Path::new("/init"));
+    assert_eq!(fs::read_link("/proc/1/exe")?, fs::canonicalize("/init")?);
     let query = |name: &str, args: &[&str]| {
         Command::new(format!("/bin/{name}"))
             .env_clear()
@@ -26,6 +26,61 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
             .args(args)
             .output()
     };
+    if Path::new("/expect-rustbox").exists() {
+        let modules = query("lsmod", &[])?;
+        assert!(modules.status.success(), "{:?}", modules.stderr);
+        assert!(modules.stdout.starts_with(b"Module "));
+        assert_eq!(query("gawk", &["BEGIN {print 6*7}"])?.stdout, b"42\n");
+        assert_eq!(
+            query("egrep", &["^Name: (root|leaf)$", "/pc/root.pc"])?.stdout,
+            b"Name: root\n"
+        );
+        assert_eq!(
+            query("fgrep", &["-c", "Version:", "/pc/root.pc"])?.stdout,
+            b"1\n"
+        );
+        assert!(Path::new("/sbin/depmod").is_file());
+        // Only a disposable VM test image contains this marker and kernel fixture.
+        if Path::new("/module-test").exists() {
+            let file = fs::read_to_string("/module-test")?;
+            let file = file.trim();
+            let run = |cmd: &str, args: &[&str]| -> io::Result<String> {
+                let out = query(cmd, args)?;
+                if !out.status.success() {
+                    return Err(io::Error::other(format!(
+                        "{cmd} {args:?}: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    )));
+                }
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            };
+            let module = run("modinfo", &["-F", "name", file])?;
+            let key = module.trim();
+            let present = || -> io::Result<bool> {
+                Ok(run("lsmod", &[])?
+                    .lines()
+                    .any(|row| row.split_whitespace().next() == Some(key)))
+            };
+            if Path::new("/etc/modules").exists() {
+                assert!(present()?, "PID 1 did not load {key}");
+                run("rmmod", &[key])?;
+            }
+            assert!(!present()?);
+            run("depmod", &["-a"])?;
+            run("modprobe", &[key])?;
+            assert!(present()?);
+            run("rmmod", &[key])?;
+            assert!(!present()?);
+            run("insmod", &[file])?;
+            assert!(present()?);
+            run("modprobe", &["-r", key])?;
+            assert!(!present()?);
+            writeln!(
+                fs::OpenOptions::new().write(true).open("/dev/console")?,
+                "RUSTBOX_MODULE_PASS {key}"
+            )?;
+        }
+    }
     let version = query("pkgconf", &["--version"])?;
     assert!(version.status.success());
     assert_eq!(version.stdout, b"1.8.1\n");
@@ -68,22 +123,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    if let [flag, arch, kernel, image, work] = args.as_slice()
+        && flag == "--image"
+    {
+        fs::create_dir(work)?;
+        return boot(
+            arch,
+            Path::new(kernel),
+            Path::new(image),
+            Path::new(work),
+            "confined-query",
+        );
+    }
     let [arch, kernel, init, pkgconf, guest, work, mode] = args.as_slice() else {
         return Err(
-            "ARCH KERNEL RUST_INIT PKGCONF GUEST_DRIVER NEW_DIRECTORY confined|enosys".into(),
+            "ARCH KERNEL RUST_INIT PKGCONF GUEST_DRIVER NEW_DIRECTORY confined|enosys|stage".into(),
         );
     };
-    let kernel = fs::canonicalize(kernel)?;
+
     fs::create_dir(work)?;
     let work = fs::canonicalize(work)?;
     let root = work.join("root");
     for dir in ["bin", "etc", "proc", "sys", "run", "tmp", "pc"] {
         fs::create_dir_all(root.join(dir))?;
     }
-    fs::copy(init, root.join("init"))?;
+    if mode != "stage" {
+        fs::copy(init, root.join("init"))?;
+    }
     fs::copy(guest, root.join("bin/probe"))?;
-    fs::copy(pkgconf, root.join("bin/pkgconf"))?;
-    symlink("pkgconf", root.join("bin/pkg-config"))?;
+    if mode == "stage" {
+        fs::create_dir(root.join("dev"))?;
+        fs::write(root.join("expect-rustbox"), [])?;
+        fs::create_dir(root.join("usr"))?;
+        fs::rename(root.join("bin"), root.join("usr/bin"))?;
+        symlink("usr/bin", root.join("bin"))?;
+    } else {
+        fs::copy(pkgconf, root.join("bin/pkgconf"))?;
+        symlink("pkgconf", root.join("bin/pkg-config"))?;
+    }
     fs::write(
         root.join("etc/init.toml"),
         "[system]\nboot_mode = \"sys\"\n[[service]]\nname = \"pkgconf-probe\"\nexec = \"/bin/probe\"\nrunlevel = \"sysinit\"\noneshot = true\n",
@@ -103,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::write(root.join("expect-enosys"), [])?;
             "missing-landlock-rejected"
         }
+        "stage" => return Ok(()),
         "confined" => "confined-query",
         _ => return Err("unknown Landlock expectation".into()),
     };
@@ -118,8 +196,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .args(["@console.mtree", "-C", "root", "."])
         .status()?;
     assert!(status.success());
+    boot(arch, Path::new(kernel), &archive, &work, profile)
+}
+
+fn boot(
+    arch: &str,
+    kernel: &Path,
+    archive: &Path,
+    work: &Path,
+    profile: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut qemu = Command::new(format!("qemu-system-{arch}"));
-    let console = match arch.as_str() {
+    let console = match arch {
         "aarch64" => {
             qemu.args(["-machine", "virt", "-cpu", "cortex-a72"]);
             "ttyAMA0"

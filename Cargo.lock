@@ -89,6 +89,10 @@ name = "redfa"
 version = "0.0.3"
 
 [[package]]
+name = "rust-init"
+version = "1.0.2"
+
+[[package]]
 name = "rustbox-ar"
 version = "0.1.0"
 dependencies = [
@@ -100,6 +104,7 @@ dependencies = [
 name = "rustbox-archive"
 version = "0.1.0"
 dependencies = [
+ "elf",
  "libc",
  "rustbox-compression",
  "rustbox-cpio",

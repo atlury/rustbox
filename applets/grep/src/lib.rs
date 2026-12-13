@@ -236,8 +236,8 @@ fn search(
     Ok(count)
 }
 
-fn execute(args: &[&[u8]]) -> Result<i32, String> {
-    let mut o = Options::default();
+fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
+    let mut o = Options { syntax, ..Options::default() };
     let mut inline = Vec::new();
     let mut pattern_files = Vec::new();
     let mut recursive = false;
@@ -439,7 +439,11 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
 }
 
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
-    finish("grep", execute(args))
+    finish("grep", execute(args, None))
+}
+
+pub fn alias(args: &[&[u8]], fixed: bool) -> Result<(), String> {
+    finish(if fixed { "fgrep" } else { "egrep" }, execute(args, Some(if fixed { b'F' } else { b'E' })))
 }
 
 pub fn sdiff(args:&[&[u8]])->Result<(),String>{

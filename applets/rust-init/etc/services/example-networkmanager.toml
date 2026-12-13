@@ -1,0 +1,7 @@
+[[service]]
+name = "NetworkManager"
+runlevel = "boot"
+exec = "/usr/bin/NetworkManager --no-daemon"
+restart = "always"
+after = ["loopback", "dbus"]
+wants = ["dbus"]

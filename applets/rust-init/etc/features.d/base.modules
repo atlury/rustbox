@@ -1,0 +1,5 @@
+kernel/fs/fat
+kernel/fs/nls/nls_cp437
+kernel/fs/nls/nls_iso8859-1
+kernel/drivers/block/loop
+kernel/fs/squashfs

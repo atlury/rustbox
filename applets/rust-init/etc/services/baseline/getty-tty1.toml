@@ -1,0 +1,5 @@
+[[service]]
+name = "getty-tty1"
+runlevel = "default"
+exec = "/sbin/getty 38400 tty1"
+restart = "always"

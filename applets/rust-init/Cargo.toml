@@ -1,0 +1,12 @@
+[package]
+name = "rust-init"
+version = "1.0.2"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Rahul Atlury <atlury@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/atlury/rust-init"
+description = "Minimal Rust init system — PID 1 + service supervisor + overlay commit"
+
+# Zero external dependencies — pure Rust + raw Linux syscalls
+[dependencies]

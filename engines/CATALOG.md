@@ -248,13 +248,13 @@ The first three candidates below were built from their published locks for both 
 
 | Family / Commands | Possible packaging | Implementation options | Tier | Probe evidence or outstanding check |
 | --- | --- | --- | --- | --- |
-| **Module Management** (`kmod`, `lsmod`, `modinfo`, `insmod`, `modprobe`, `rmmod`, `depmod`) | Multicall `rustbox-kmod` | **`elf 0.8.0`** + **`miniz_oxide`** + **`lzma-rust2`** + **`zrip`** (all `PASS_STRICT_A1`.) | **A** | Compiler passes apply to the listed configurations. Check each compressed module format. Loading or unloading via `finit_module`/`delete_module` would require a qualified Linux ABI extension. |
+| **Module Management** (`kmod`, `lsmod`, `modinfo`, `insmod`, `modprobe`, `rmmod`, `depmod`) | `rustbox-kmod` link to `rustbox-archive` | `elf 0.8.0` and the installed compression engine | **A/C** | [Checked](../tests/module-tools/README.md) metadata for raw, gzip, XZ and Zstandard files, text indexes during Kbuild and explicit-name loading of uncompressed modules in Linux 6.12 guests. |
 | **Hardware & Power** (`nproc`, `lscpu`, `lspci`, `lsusb`, `lsmem`, `lsscsi`, `dmidecode`, `acpi`, `hdparm`, `rfkill`, `iostat`, `wdctl`, `upower`, `powertop`, `tlp`) | `rustbox-hw`, `rustbox-dmi`, `rustbox-power` | Trim **`pci-ids 0.2.6`** (`su=0`, swap `siphasher`) + native `/sys`, SMBIOS (`/sys/firmware/dmi/tables/`), ACPI & `uevent` readers | **B/C** | `usb-ids 1.2026.6` failed `no_std`; `dmidecode 1.0.2` failed via `uuid` (`su=2`); `acpi 7.0.0-pre2` failed (`su=150`, `log`, `pci_types`). |
 
 | Comparison case | Behavior to examine | Crates and references |
 | --- | --- | --- |
 | Hardware info and power management | Compare `pci-ids` for ID lookup, `smbios-lib` for firmware records and `battery` for power readings. Use sysfs fixtures from both architectures. Inventory reads, firmware writes and power policy require separate decisions. | [pci-ids 0.2.6](https://docs.rs/crate/pci-ids/0.2.6) · [smbios-lib 0.9.4](https://docs.rs/crate/smbios-lib/0.9.4) · [battery 0.7.8](https://docs.rs/crate/battery/0.7.8) |
-| Module management | Evaluate the ELF reader for module sections, plus the exact codec used by the selected modules. Test metadata, dependency resolution and versioning separately from privileged loading. The default-off LZMA configuration below does not expose an XZ reader. | [elf 0.8.0](https://docs.rs/crate/elf/0.8.0) · [miniz_oxide 0.9.1](https://docs.rs/crate/miniz_oxide/0.9.1) · [zrip 0.8.35](https://docs.rs/crate/zrip/0.8.35) |
+| Module management | Reuse the installed ELF and archive engines. Binary indexes, modalias resolution, signed-module enforcement and compressed insertion still need qualification. | [Module commands](../applets/archive/src/kmod.rs) |
 
 ### 8. Storage, Filesystems, Partitions, FUSE3, NTFS, LVM & Cryptsetup
 
@@ -335,7 +335,7 @@ The first three candidates below were built from their published locks for both 
 
 | Comparison case | Behavior to examine | Crates and references |
 | --- | --- | --- |
-| Init and package operations | Existing providers. rust-init owns PID 1, service events and shutdown. zpk-rs owns packages and package integrity. | [Rootfs ownership](../GOAL.md) |
+| Init and package operations | Standalone rust-init owns PID 1, service events and shutdown. The zpk-rs integration remains open. | [In-tree source](../applets/rust-init/UPSTREAM.md) |
 | Shell scripting and scripting keywords | Existing provider. Bash owns syntax, variables, traps, jobs and builtins. Standalone `test`, `true`, `false` and `sleep` can use shared applet logic where an executable is required. | [Bash builtins](https://www.gnu.org/software/bash/manual/html_node/Shell-Builtin-Commands.html) · [uutils](https://uutils.org/coreutils/) |
 | Deprecated, iptables and obsolete | Record compatibility names and identify a real consumer for each trial. Compare the existing IP/netlink, netfilter, text or init provider where its semantics match. Legacy iptables and nftables have differing backend behavior. | [netlink-packet-netfilter 0.4.0](https://docs.rs/crate/netlink-packet-netfilter/0.4.0) · [Netfilter](https://www.netfilter.org/) |
 | Pentesting and named subfamilies | The cowpatty, nmap, hydra, aircrack-ng, Metasploit and John inventories are recorded for scope tracking. Ordinary socket diagnostics and defensive audit/reporting are covered by networking and security. No build-chain dependency was identified. | [Kernel build requirements](https://docs.kernel.org/6.12/process/changes.html) |

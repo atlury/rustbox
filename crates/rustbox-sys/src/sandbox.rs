@@ -71,12 +71,13 @@ pub(super) fn for_files(
             match job {
                 Job::Move => REFER | REMOVE,
                 Job::Link | Job::Copy => REFER,
-                Job::Install | Job::Compress | Job::Extract => 0,
+                Job::Install | Job::Compress | Job::Extract | Job::Inspect | Job::Insert | Job::Unload => 0,
             },
         )?;
     }
     for f in dst {
         let access = match job {
+            Job::Inspect | Job::Insert | Job::Unload => return Err("read-only job has outputs".into()),
             Job::Link => REFER | REMOVE | MAKE_REG | (1 << 12) | READ_DIR,
             Job::Install | Job::Compress => {
                 READ_DIR | READ_FILE | WRITE | MAKE_REG | TRUNCATE | REMOVE | (1 << 7) | REFER
@@ -742,6 +743,27 @@ fn filter(
                 None
             }
             Some(ExtraIo::Audit(fd)) => Some(fd),
+            Some(ExtraIo::Files(job @ (super::primitives::Job::Inspect | super::primitives::Job::Insert | super::primitives::Job::Unload), _)) => {
+                use super::primitives::Job;
+                // Read-only file access. Each active operation gets one additional call.
+                if job == Job::Insert {
+                    code.extend([
+                        ins(EQUAL, 0, 5, libc::SYS_finit_module as u32),
+                        ins(LOAD, 0, 0, 32),
+                        ins(EQUAL, 2, 0, 0),
+                        ins(EQUAL, 1, 0, 4),
+                        deny, allow,
+                    ]);
+                } else if job == Job::Unload {
+                    code.extend([
+                        ins(EQUAL, 0, 3, libc::SYS_delete_module as u32),
+                        ins(LOAD, 0, 0, 24),
+                        ins(EQUAL, 1, 0, libc::O_NONBLOCK as u32),
+                        deny, allow,
+                    ]);
+                }
+                None
+            }
             Some(ExtraIo::Files(job, _)) => {
                 use super::primitives::Job;
                 let data = job != Job::Link;
@@ -1118,7 +1140,8 @@ fn filter(
     // additionally open regular inputs read-only after confinement.
     code.extend([ins(EQUAL, 1, 0, libc::SYS_openat as u32), deny]);
     if let Some(ExtraIo::Files(job, proc_fd)) = extra_io {
-        if job != super::primitives::Job::Link {
+        let read_only = matches!(job, super::primitives::Job::Inspect | super::primitives::Job::Insert | super::primitives::Job::Unload);
+        if !read_only && job != super::primitives::Job::Link {
             code.extend([
                 ins(LOAD, 0, 0, 32),
                 ins(EQUAL, 0, 1, super::primitives::entries::EXCLUSIVE as u32),
@@ -1135,7 +1158,7 @@ fn filter(
             ins(EQUAL, 0, 4, proc_fd as u32),
             ins(LOAD, 0, 0, 32),
             ins(EQUAL, 1, 0, flags as u32),
-            ins(EQUAL, 0, 1, (flags | libc::O_WRONLY) as u32),
+            ins(EQUAL, 0, 1, if read_only { flags } else { flags | libc::O_WRONLY } as u32),
             allow,
             deny,
         ]);
@@ -1266,6 +1289,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         // Exec wrappers inherit the caller's existing authority.
         super::Startup::Execute | super::Startup::Niceness => return Ok(()),
         super::Startup::ChangeRoot => (1 << 18) | (1 << 7) | (1 << 6), // SYS_CHROOT, SETUID, SETGID
+        super::Startup::Module => 1 << 16, // CAP_SYS_MODULE
         super::Startup::DeviceNode => 1 << 27, // CAP_MKNOD
         super::Startup::Hostname => 1 << 21, // CAP_SYS_ADMIN for sethostname
     };

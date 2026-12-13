@@ -10,6 +10,8 @@ rustbox_generator_abi::standalone!(
             Some(b"patch") => rustbox_grep::patch(&args[1..]),
             Some(b"cmp") => rustbox_grep::cmp(&args[1..]),
             Some(b"diff") => rustbox_grep::diff(&args[1..]),
+            Some(b"egrep") => rustbox_grep::alias(&args[1..], false),
+            Some(b"fgrep") => rustbox_grep::alias(&args[1..], true),
             Some(b"grep") => rustbox_grep::run(&args[1..]),
             _ => Err("unknown text applet".into()),
         }

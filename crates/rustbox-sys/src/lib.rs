@@ -29,6 +29,7 @@ pub enum Startup {
     Ownership,
     Signal,
     DeviceNode,
+    Module,
     ChangeRoot,
     Hostname,
     Niceness,

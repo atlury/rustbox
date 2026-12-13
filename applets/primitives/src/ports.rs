@@ -44,6 +44,8 @@ mod tee;
 mod test_applet;
 #[path = "../ports/true_false.rs"]
 mod true_false;
+#[path = "../ports/ul_getopt.rs"]
+mod ul_getopt;
 #[path = "../ports/uname_arch.rs"]
 mod uname_arch;
 #[path = "../ports/unexpand.rs"]
@@ -217,6 +219,7 @@ pub(super) fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
 }
 pub(super) fn environment(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let (access, main): (Access, Main) = match name {
+        b"getopt" => (Access::Output, ul_getopt::run),
         b"nohup" => (Access::Env, nohup::run),
         b"chroot" => (Access::Env, chroot::run),
         b"timeout" => (Access::Env, timeout::run),

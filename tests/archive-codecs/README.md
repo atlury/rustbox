@@ -4,14 +4,14 @@
 
 Build the full or compact profile from [GOAL.md](../../GOAL.md) for each Linux target. Use clean staging directories.
 
-Cargo builds one `rustbox-archive` target. Both profiles install `rustbox-compress` and all 18 command names as direct relative links to that file. The installed driver checks the link targets and invokes both families through both dispatcher names.
+Cargo builds one `rustbox-archive` target. Both profiles install `rustbox-compress` and all 18 archive and compression command names as direct relative links to that file. The installed driver checks the link targets and invokes both families through both dispatcher names. The [module and initramfs checks](../module-tools/README.md) cover nine additional commands in this executable.
 
 | Stripped executable | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: |
-| Full combined | 869,008 | 1,026,976 |
-| Compact combined | 869,008 | 1,026,976 |
+| Full combined | 936,088 | 1,108,544 |
+| Compact combined | 936,088 | 1,108,544 |
 | Previous full pair | 1,484,320 | 1,740,768 |
-| Full installation savings | 615,312 | 713,792 |
+| Difference from previous pair | 548,232 | 632,224 |
 
 Zrip adds trained and raw dictionary support. The original comparison below used isolated probes. See the local source records for [compcol](../../engines/compcol/UPSTREAM.md), [zrip-core](../../engines/zrip-core/UPSTREAM.md), [zrip-encode](../../engines/zrip-encode/UPSTREAM.md) and [zrip-decode](../../engines/zrip-decode/UPSTREAM.md). Each vendor manifest selects only the modules in the offline build.
 

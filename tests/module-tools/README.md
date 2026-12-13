@@ -1,0 +1,49 @@
+# Module, initramfs and PID 1 qualification
+
+Run from the Rustbox workspace root. Use Linux on each target for the installed commands and the init unit tests. The tested targets are aarch64-unknown-linux-musl and x86_64-unknown-linux-musl. Use fresh staging and test directories. Run each profile separately, setting WITH_OBJDUMP to 0 for compact or 1 for full.
+
+```sh
+arch=$(uname -m)
+target=$arch-unknown-linux-musl
+work=$(mktemp -d)
+stage=$work/stage
+make release install TARGET="$target" DESTDIR="$stage" WITH_OBJDUMP=1
+cargo test --frozen --target "$target" -p rust-init -- --test-threads=1
+python3 tests/module-tools/installed.py "$stage/usr/bin" >"$work/modules"
+lean +leanprover/lean4:v4.36.0 --run proofs/ModuleOrder.lean "$work/modules"
+(cd proofs && java -cp "$TLA_JAR" tlc2.TLC ModuleOrder)
+```
+
+The Python test needs a C compiler, GNU grep and util-linux getopt. It uses data-only ELF fixtures, inspects the resulting metadata and checks dry runs. It never inserts those objects. All four installations passed 49 checks each. Linux ran 50 rust-init tests per architecture. The Lean checker reads real dependency and dry-run output for a four-node diamond. TLC explored 81 distinct states of two overlapping requests with possible failures. These checks cover that graph and its model. General Rust refinement remains open.
+
+## Kbuild
+
+Use a disposable Linux environment with an out-of-tree Linux 6.12 build, source symlink, System.map, modules.order and built modules. The script invokes the module installation makefile directly, restricts PATH and sets DEPMOD to the staged binary. GNU Make and Bash are external. A separate reference comparison runs when host depmod is available.
+
+```sh
+bash tests/module-tools/kbuild.sh "$stage/usr/bin" "$KBUILD_OUTPUT"
+```
+
+ARM64 matched the reference for 1,309 dependency sets, 10,858 aliases, 6,275 symbol rows and 15 soft dependencies. On x86_64 all nine module paths matched modules.order. The x86_64 runner lacked a reference depmod. This exercise starts with existing kernel build outputs.
+
+## QEMU
+
+Use a disposable guest with a Linux 6.12.0 kernel and an uncompressed, removable in-tree module from the same build. Choose one without additional loadable dependencies. The tested pairs used crc-ccitt.ko on ARM64 and efivarfs.ko on x86_64. The kernel must support modules, unloading, gzip initramfs, serial output and Landlock. These runs used unsigned modules and logged signature warnings. They leave signature enforcement untested.
+
+Build the static probe and assemble the image on the corresponding Linux target. The image includes a guest-only service, package fixtures and one module listed in /etc/modules. Keep these test images separate from release packages.
+
+```sh
+rustc --edition=2024 -O -C linker=rust-lld -C strip=symbols --target "$target" tests/pkgconf-boot.rs -o "$work/probe"
+bash tests/module-tools/image.sh "$stage" "$work/probe" "$MODULE" >"$work/root.gz"
+```
+
+On the host with qemu-system-aarch64 or qemu-system-x86_64, use the same arch and image and an unused output directory.
+
+```sh
+rustc --edition=2024 -O tests/pkgconf-boot.rs -o "$work/boot"
+"$work/boot" --image "$arch" "$KERNEL" "$work/root.gz" "$work/result"
+grep '^RUSTBOX_MODULE_PASS ' "$work/result/serial.log"
+grep '^RUSTBOX_BOOT_PASS ' "$work/result/serial.log"
+```
+
+The driver boots with no network or host disk. The guest confirms that /proc/1/exe resolves to the installed init and that PID 1 loaded the requested module before starting the probe. It exercises all six module commands, the build aliases and confined pkgconf queries. Both profiles passed on both architectures. The staged tarballs contain only init, sbin and usr. They need a kernel and a machine-specific configuration for deployment.

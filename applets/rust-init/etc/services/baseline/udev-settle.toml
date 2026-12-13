@@ -1,0 +1,6 @@
+[[service]]
+name = "udev-settle"
+runlevel = "boot"
+exec = "/sbin/udevadm settle --timeout=30"
+oneshot = true
+depends = ["udevd"]

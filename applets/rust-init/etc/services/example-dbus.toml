@@ -1,0 +1,5 @@
+[[service]]
+name = "dbus"
+runlevel = "boot"
+exec = "/usr/bin/dbus-broker-launch --scope system --audit"
+restart = "always"

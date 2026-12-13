@@ -7,6 +7,8 @@ use rustbox_tar as tar;
 
 struct Opt<'a> {
     cpio: bool,
+    image: bool,
+    console: bool,
     op: u8,
     file: &'a [u8],
     root: &'a [u8],
@@ -36,12 +38,14 @@ fn number(b: &[u8]) -> Result<u32> {
 pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
     let cpio = match cmd {
         b"tar" => false,
-        b"cpio" => true,
+        b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => true,
         _ => return Err("unknown archive applet".into()),
     };
     let mut opt = Opt {
         cpio,
         op: 0,
+        image: cmd == b"mkinitramfs",
+        console: false,
         file: b"-",
         root: b".",
         names: vec![],
@@ -60,6 +64,9 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
         preserve_time: !cpio,
         permissions: false,
     };
+    if cmd.ends_with(b"initramfs") {
+        return initramfs(cmd, args, opt);
+    }
     let mut auto = false;
     let mut directory = None;
     let mut it = args.iter().copied();
@@ -293,7 +300,9 @@ impl Opt<'_> {
                 fnmatch_noflags(n, p)
             } else {
                 let n = n.strip_suffix(b"/").unwrap_or(n);
-                n == p || p.strip_prefix(n).is_some_and(|suffix| suffix.starts_with(b"/"))
+                n == p
+                    || p.strip_prefix(n)
+                        .is_some_and(|suffix| suffix.starts_with(b"/"))
             };
             if matches {
                 *hit = true;
@@ -348,16 +357,95 @@ fn verbose(e: &Entry) -> Result {
     }
     write_fd(1, b"\n")
 }
+// Build from an explicit staged root. Keep the host's kernel and hooks out of the image.
+fn initramfs<'a>(cmd: &[u8], args: &[&'a [u8]], mut opt: Opt<'a>) -> Result {
+    match (cmd, args) {
+        (b"lsinitramfs", [file]) | (b"lsinitramfs", [b"-l", file]) => {
+            opt.file = file;
+            opt.op = b't';
+            opt.verbose = args.len() == 2;
+        }
+        (b"unmkinitramfs", [file, dir]) => {
+            opt.file = file;
+            opt.root = dir;
+            opt.op = b'x';
+        }
+        (b"mkinitramfs", _) => {
+            opt.op = b'c';
+            opt.reproducible = true;
+            opt.uid = Some(0);
+            opt.gid = Some(0);
+            opt.compression = Some(F::Gzip);
+            let mut it = args.iter().copied();
+            let mut root = None;
+            while let Some(arg) = it.next() {
+                match arg {
+                    b"-o" => opt.file = it.next().ok_or("missing image name")?,
+                    b"--console" => opt.console = true,
+                    b"-c" => {
+                        opt.compression = Some(match it.next() {
+                            Some(b"none") => F::Plain,
+                            Some(b"gzip") => F::Gzip,
+                            Some(b"xz") => F::Xz,
+                            Some(b"zstd") => F::Zstd,
+                            Some(b"lz4") => F::Legacy,
+                            _ => return Err("unsupported initramfs compression".into()),
+                        })
+                    }
+                    _ if arg.starts_with(b"-") || root.is_some() => {
+                        return Err(label(arg, "unexpected argument"));
+                    }
+                    _ => root = Some(arg),
+                }
+            }
+            opt.root = trim(root.ok_or("expected a staged root directory")?);
+            return create(&opt);
+        }
+        _ => return Err("expected IMAGE for listing or IMAGE DIRECTORY for extraction".into()),
+    }
+    unpack(&opt)
+}
+
+fn tree(fs: &Files, root: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let mut todo = vec![Vec::new()];
+    let mut names = Vec::new();
+    let mut bytes = 0;
+    while let Some(dir) = todo.pop() {
+        let path = if dir.is_empty() {
+            root.to_vec()
+        } else {
+            join(root, &dir)
+        };
+        for (leaf, _) in fs.read_dir(&path).map_err(|e| label(&path, err(e)))? {
+            let n = join(&dir, &leaf);
+            bytes += n.len();
+            if names.len() >= 1_000_000 || bytes > 64 << 20 {
+                return Err("image file list limit exceeded".into());
+            }
+            if fs.stat(&join(root, &n), false).map_err(err)?.st_mode & libc::S_IFMT == libc::S_IFDIR
+            {
+                todo.push(n.clone());
+            }
+            names.push(n);
+        }
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
 fn create(opt: &Opt) -> Result {
     let mut sys = Sys::confine(Access::NamedInputs)?;
     let mut fs = Files::new(&mut sys, Job::Install)?;
-    let names = operands(&fs, opt)?;
+    let image = opt.image;
+    let names = if image { vec![] } else { operands(&fs, opt)? };
     let roots: Vec<_> = names
         .iter()
         .filter(|_| !opt.cpio)
         .map(|n| join(opt.root, n))
         .collect();
-    let src = if opt.cpio {
+    let src = if image {
+        vec![opt.root]
+    } else if opt.cpio {
         sources(&names)
     } else {
         roots.iter().map(Vec::as_slice).collect()
@@ -368,39 +456,76 @@ fn create(opt: &Opt) -> Result {
         vec![opt.file.to_vec()]
     };
     fs.prepare(&src, &dst, b"", false, None)?;
+    let names = if image { tree(&fs, opt.root)? } else { names };
+    if opt.console
+        && (!names.iter().any(|p| p == b"dev")
+            || names.iter().any(|p| p == b"dev/console")
+            || fs
+                .stat(&join(opt.root, b"dev"), false)
+                .map_err(err)?
+                .st_mode
+                & libc::S_IFMT
+                != libc::S_IFDIR)
+    {
+        return Err("--console needs a dev directory without an existing console".into());
+    }
     let old = if opt.file == b"-" {
         None
     } else {
         fs.stat(opt.file, false).ok().map(|st| ident(&st))
     };
-    output(&fs, opt.file, true, 0o666 & !fs.get_umask(), None, |fd, _| {
-        let out_id = ident(&fs.fstat_fd(fd).map_err(err)?);
-        let mut count = 0u64;
-        codec::encode(
-            opt.compression.unwrap_or(F::Plain),
-            &codec::Options::default(),
-            &mut |b| write_fd(fd, b),
-            &mut |sink| {
-                let mut send = |b: &[u8]| {
-                    count += b.len() as u64;
-                    sink(b)
-                };
-                walk(&fs, opt, &names, Some(out_id), old, &mut |e, r| {
+    output(
+        &fs,
+        opt.file,
+        true,
+        0o666 & !fs.get_umask(),
+        None,
+        |fd, _| {
+            let out_id = ident(&fs.fstat_fd(fd).map_err(err)?);
+            let mut count = 0u64;
+            codec::encode(
+                opt.compression.unwrap_or(F::Plain),
+                &codec::Options::default(),
+                &mut |b| write_fd(fd, b),
+                &mut |sink| {
+                    let mut send = |b: &[u8]| {
+                        count += b.len() as u64;
+                        sink(b)
+                    };
+                    walk(&fs, opt, &names, Some(out_id), old, &mut |e, r| {
+                        if opt.cpio {
+                            cpio::write(&e, r, &mut send)
+                        } else {
+                            tar::write(opt.fmt, &e, r, &mut send)
+                        }
+                    })?;
                     if opt.cpio {
-                        cpio::write(&e, r, &mut send)
+                        if opt.console {
+                            let e = Entry {
+                                path: b"dev/console".to_vec(),
+                                kind: Kind::Char,
+                                mode: 0o600,
+                                uid: 0,
+                                gid: 0,
+                                mtime: 0,
+                                size: 0,
+                                link: vec![],
+                                device: (0, 0),
+                                ino: names.len() as u64 + 1,
+                                links: 1,
+                                rdev: (5, 1),
+                            };
+                            cpio::write(&e, &mut |_| Ok(0), &mut send)?;
+                        }
+                        cpio::finish(&mut send)?;
                     } else {
-                        tar::write(opt.fmt, &e, r, &mut send)
+                        tar::finish(&mut send)?;
                     }
-                })?;
-                if opt.cpio {
-                    cpio::finish(&mut send)?;
-                } else {
-                    tar::finish(&mut send)?;
-                }
-                sink(&[0; 512][..pad(count, 512)])
-            },
-        )
-    })
+                    sink(&[0; 512][..pad(count, 512)])
+                },
+            )
+        },
+    )
 }
 fn trim(name: &[u8]) -> &[u8] {
     let end = name
@@ -457,10 +582,17 @@ fn walk(
     let mut links = BTreeMap::new();
     let mut seq = 0u64;
     // GNU newc readers need the payload on the last archived name.
+    let base = if opt.cpio && !opt.image {
+        b".".as_slice()
+    } else {
+        opt.root
+    };
     let mut remaining = BTreeMap::new();
     if opt.cpio {
         for n in names {
-            let st = fs.stat(n, false).map_err(|e| label(n, err(e)))?;
+            let st = fs
+                .stat(&join(base, n), false)
+                .map_err(|e| label(n, err(e)))?;
             if st.st_nlink > 1 && st.st_mode & libc::S_IFMT == libc::S_IFREG {
                 remaining.entry(ident(&st)).or_insert((0u64, 0usize)).1 += 1;
             }
@@ -471,7 +603,7 @@ fn walk(
         let mut top = true;
         while let Some(name) = todo.pop() {
             let operand = core::mem::take(&mut top);
-            let p = join(if opt.cpio { b"." } else { opt.root }, &name);
+            let p = join(base, &name);
             let st = fs.stat(&p, false).map_err(|e| label(&p, err(e)))?;
             let id = ident(&st);
             if Some(id) == out_id || Some(id) == old {
@@ -522,7 +654,11 @@ fn walk(
             } else {
                 vec![]
             };
-            let mut size = if kind == Kind::File { st.st_size as u64 } else { 0 };
+            let mut size = if kind == Kind::File {
+                st.st_size as u64
+            } else {
+                0
+            };
             seq += 1;
             let mut ino = seq;
             if kind == Kind::File && st.st_nlink > 1 {
@@ -699,7 +835,10 @@ fn unpack(opt: &Opt) -> Result {
             if first.is_none()
                 && let Some((p, m, t)) = paths.pop()
             {
-                if fs.stat(&p, false).is_ok_and(|s| Some(ident(&s)) == source_id) {
+                if fs
+                    .stat(&p, false)
+                    .is_ok_and(|s| Some(ident(&s)) == source_id)
+                {
                     return Err("member would replace its archive".into());
                 }
                 publish(&fs, &p, !opt.keep, m, t, |_, _| Ok(()))?;
@@ -739,7 +878,10 @@ fn unpack(opt: &Opt) -> Result {
             created.insert(dst);
         }
         for (dst, target) in symlinks.drain(..) {
-            if fs.stat(&dst, false).is_ok_and(|s| Some(ident(&s)) == source_id) {
+            if fs
+                .stat(&dst, false)
+                .is_ok_and(|s| Some(ident(&s)) == source_id)
+            {
                 return Err("link would replace its archive".into());
             }
             stage(
@@ -779,7 +921,10 @@ fn unpack(opt: &Opt) -> Result {
             };
         }
         if e.kind != Kind::Directory && (e.path.ends_with(b"/") || e.path.ends_with(b"/.")) {
-            return Err(label(&e.path, "non-directory member has a directory suffix"));
+            return Err(label(
+                &e.path,
+                "non-directory member has a directory suffix",
+            ));
         }
         let rel = member(&e.path, opt.strip)?;
         if rel.is_empty() {
@@ -831,7 +976,10 @@ fn unpack(opt: &Opt) -> Result {
                     .checked_add(e.size)
                     .filter(|&n| n <= 64 << 30)
                     .ok_or("extraction size limit exceeded")?;
-                if fs.stat(&dst, false).is_ok_and(|s| Some(ident(&s)) == source_id) {
+                if fs
+                    .stat(&dst, false)
+                    .is_ok_and(|s| Some(ident(&s)) == source_id)
+                {
                     return Err("member would replace its archive".into());
                 }
                 publish(&fs, &dst, !opt.keep, mode, time, |fd, _| {
@@ -844,22 +992,29 @@ fn unpack(opt: &Opt) -> Result {
         Ok(())
     };
     if pass {
-        walk(&fs, opt, &names, None, None, &mut |e, data| visit(0, e, data))?;
+        walk(&fs, opt, &names, None, None, &mut |e, data| {
+            visit(0, e, data)
+        })?;
     } else {
         input(&fs, opt.file, |read, _| {
-            codec::decode(opt.compression, &codec::Options::default(), read, &mut |stream| {
-                if opt.cpio {
-                    selected_newc(stream, opt, &mut found, &mut visit)
-                } else {
-                    tar::read(stream, &mut |e, data| {
-                        if opt.selected(&e.path, &mut found) {
-                            visit(0, e, data)
-                        } else {
-                            Ok(())
-                        }
-                    })
-                }
-            })
+            codec::decode(
+                opt.compression,
+                &codec::Options::default(),
+                read,
+                &mut |stream| {
+                    if opt.cpio {
+                        selected_newc(stream, opt, &mut found, &mut visit)
+                    } else {
+                        tar::read(stream, &mut |e, data| {
+                            if opt.selected(&e.path, &mut found) {
+                                visit(0, e, data)
+                            } else {
+                                Ok(())
+                            }
+                        })
+                    }
+                },
+            )
         })?;
     }
     finish(&mut groups, &mut hardlinks, &mut symlinks, &mut created)?;
@@ -891,16 +1046,17 @@ fn selected_newc(
     let mut buffered = 0usize;
     let mut count = 0;
     let mut segment = 0;
-    let flush =
-        |links: &mut BTreeMap<_, Links>, seg, visit: &mut dyn FnMut(u64, Entry, &mut Source) -> Result| {
-            for (_, group) in core::mem::take(links) {
-                for e in group.waiting {
-                    visit(seg, e, &mut |_| Ok(0))?;
-                }
+    let flush = |links: &mut BTreeMap<_, Links>,
+                 seg,
+                 visit: &mut dyn FnMut(u64, Entry, &mut Source) -> Result| {
+        for (_, group) in core::mem::take(links) {
+            for e in group.waiting {
+                visit(seg, e, &mut |_| Ok(0))?;
             }
-            Ok::<_, String>(())
-        };
-    cpio::read_segments(stream, &mut |seg, mut e, data| {
+        }
+        Ok::<_, String>(())
+    };
+    let mut member = |seg, mut e: Entry, data: &mut Source| {
         count += 1;
         if count > 1_000_000 {
             return Err("archive entry limit exceeded".into());
@@ -912,7 +1068,11 @@ fn selected_newc(
         }
         let selected = opt.selected(&e.path, found);
         if opt.names.is_empty() || opt.op == b't' || e.kind != Kind::File || e.links <= 1 {
-            return if selected { visit(seg, e, data) } else { Ok(()) };
+            return if selected {
+                visit(seg, e, data)
+            } else {
+                Ok(())
+            };
         }
         let key = (e.device, e.ino);
         let e_links = e.links;
@@ -969,6 +1129,23 @@ fn selected_newc(
             links.remove(&key);
         }
         Ok(())
-    })?;
+    };
+    if let Some((offset, prefix)) = cpio::read_prefix(stream, &mut member)? {
+        let mut head = prefix.as_slice();
+        let mut rest = |buf: &mut [u8]| {
+            if head.is_empty() {
+                return stream(buf);
+            }
+            let n = head.len().min(buf.len());
+            buf[..n].copy_from_slice(&head[..n]);
+            head = &head[n..];
+            Ok(n)
+        };
+        codec::decode(None, &codec::Options::default(), &mut rest, &mut |tail| {
+            cpio::read_segments(tail, &mut |seg, e, data| {
+                member(offset.checked_add(seg).ok_or("segment overflow")?, e, data)
+            })
+        })?;
+    }
     flush(&mut links, segment, visit)
 }

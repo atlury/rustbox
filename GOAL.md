@@ -8,24 +8,43 @@
 4. Support both ARM64 (AArch64) and x86_64 Linux.
 5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`, and `strings`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family. The standalone batch calculator uses its own decimal engine.
 
-Stage the current executables with `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>`. All eight ELF commands are relative links to `rustbox-elf`.
+Build and stage both workspace packages into fresh directories from the repository root. Replace `aarch64` with `x86_64` for the other target. Each target needs its Rust musl standard library.
+
+```sh
+make release install TARGET=aarch64-unknown-linux-musl DESTDIR="$PWD/target/full-arm"
+make release install TARGET=aarch64-unknown-linux-musl DESTDIR="$PWD/target/compact-arm" WITH_OBJDUMP=0
+```
+
+To stage prebuilt files use `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>` with the matching `WITH_OBJDUMP` setting. All eight ELF commands are relative links to `rustbox-elf`.
 
 The `strings` link reads C-locale printable runs from stdin or named inputs through the confined stream interface. The default scans all bytes. The `-d` path shares the ELF section reader for initialized allocated sections. The tested options cover minimum length, decimal/octal/hexadecimal offsets and file prefixes. The Rust driver `tests/strings.rs` compares both the installed link and `rustbox-elf strings` with GNU strings on each architecture. With VMLINUX set to a linked kernel, the driver also compares the complete raw and allocated-section output with GNU. Both modes matched on a 52,395,592-byte x86_64 kernel and a 154,833,840-byte AArch64 kernel. Wide-character encodings and Unicode rendering remain outside this profile.
 
-The full installation includes a standalone `objdump`. For a smaller image, build with `-p rustbox-generator-abi --no-default-features --features compact` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+The full installation includes a standalone `objdump`. The compact profile omits that executable. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+
+### PID 1 and kernel modules
+
+[The complete rust-init import](applets/rust-init/UPSTREAM.md) builds as a standalone static executable in both profiles. In a staged root, `/init` and `/sbin/init` resolve to `/usr/bin/rust-init`. The source includes the upstream service examples and image scripts. The installer leaves selection of machine-specific services and configuration to the image builder. The imported PID 1 still uses `std` and direct unsafe Linux bindings. Bringing that implementation under the Part 1 restrictions remains open.
+
+The [module commands](applets/archive/src/kmod.rs) share the existing ELF and compression engines. Metadata reads accept .ko, .ko.gz, .ko.xz and .ko.zst with a 128 MiB decoded limit. `depmod` writes UTF-8 text indexes for dependencies, aliases, symbols and soft dependencies. Each file is published atomically. There is no transaction across files. Existing binary indexes block regeneration. Use a tree with text indexes or a fresh tree for Rustbox. `modprobe` loads by explicit name with hard dependencies and recognizes built-ins. Modalias lookup, soft dependency execution, modprobe.d and binary index reading remain open. Loading compressed objects requires kernel support.
+
+[Linux 6.12.0 qualification](tests/module-tools/README.md) covers the kernel module installation recipe and four QEMU boots. On ARM64 all 1,309 dependency sets matched the reference, along with 10,858 aliases, 6,275 symbols and 15 soft dependencies. The x86_64 build installed nine modules and matched the expected file list. Both profiles booted on both targets. PID 1 indexed the tree and loaded an unsigned in-tree module from `/etc/modules` before launching the test service. The service exercised removal and reinsertion. Signature enforcement remains untested.
 
 ### Archives and compression
 
 The three engines share byte-oriented streaming I/O. [Compression](engines/compression/src/lib.rs) uses compcol 0.8.3, the alloc-only zrip codecs, and Linux legacy LZ4 framing. [Tar](engines/tar/src/lib.rs) uses ferrotape 0.1.1 for decoding and ustar/PAX headers with a GNU writer for long names and links. [CPIO](engines/cpio/src/lib.rs) reads newc and crc, writes newc and preserves Unix filename bytes. The [command layer](applets/archive/src) reuses the Linux Files interface, including pinned extraction directories, deferred symlinks and same-directory publication for regular files.
 
-Both profiles install one executable, `rustbox-archive`. All 18 command names and the compatibility name `rustbox-compress` link directly to it. Both dispatcher names accept every command below.
+Both profiles install one executable, `rustbox-archive`. All 27 command names link directly to it. The `rustbox-compress` dispatcher accepts every command below. The `rustbox-kmod` and `kmod` links select module commands only.
 
 | Family | Installed commands |
 | --- | --- |
 | Archives | tar, cpio |
+| Initramfs | mkinitramfs, lsinitramfs, unmkinitramfs |
+| Kernel modules | depmod, modinfo, lsmod, insmod, modprobe, rmmod |
 | Compression | gzip, gunzip, zcat, bzip2, bunzip2, bzcat, xz, unxz, xzcat, lz4, lz4c, unlz4, lz4cat, zstd, unzstd, zstdcat |
 
-To build just this executable use `cargo build --release -p rustbox-generator-abi --no-default-features --features archive --target <triple>`. The `compress` feature also enables `archive`. Combining the two former full-profile executables saves 615,312 bytes on AArch64 and 713,792 bytes on x86_64 compared with the earlier pair.
+To build just this executable use `cargo build --release -p rustbox-generator-abi --no-default-features --features archive --target <triple>`. The `compress` feature also enables `archive`. The combined executable measures 936,088 bytes on AArch64 and 1,108,544 bytes on x86_64.
+
+- `mkinitramfs [-c none|gzip|xz|lz4|zstd] [--console] [-o IMAGE] ROOT` archives an explicit staged root. Gzip is the default. The console option requires a dev directory without a console entry. `lsinitramfs [-l] IMAGE` and `unmkinitramfs IMAGE EXISTING_DIR` accept an uncompressed early archive followed by a compressed archive. Extraction refuses device nodes, including the synthesized console.
 
 - Compression defaults to one thread. `-T2` through `-T8` enable ordered batches of independent 1 MiB frames on all five standard formats. `-T0` uses up to four workers. Legacy LZ4 and decoding are serial. Only the [platform binding](crates/rustbox-sys/src/workers.rs) handles pthread pointers. The applets, three engines and selected codec sources pass the unsafe-code prohibition.
 - XZ defaults to CRC32 and a 256 KiB dictionary and supports `--x86` and `--arm64` branch filters. Zstandard writes checksums by default and accepts `--no-check`. `-D FILE` accepts a trained or raw dictionary up to 8 MiB. Dictionary encoding supports levels 0–4. Levels 5–22 use compcol without dictionaries.
@@ -33,7 +52,7 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 - CPIO supports pass-through copying, absolute source operands and concatenated uncompressed newc or crc archives. Each trailer separates inode groups. Creation collects up to one million names totaling 64 MiB before pinning inputs and streams data on the last name of each hardlink group. Selective reading accepts either payload order and limits pending skipped payloads to 64 MiB. Extraction remains relative to the chosen destination. Mixed compression formats within one initramfs stream remain outside this profile.
 - GNU tar, ustar and PAX share the same filesystem layer with newc. Extraction publishes each completed regular member independently. A later failure can leave earlier members in place. The limits are one million entries and 64 GiB of regular file data for filesystem extraction. The profile supports one tar working directory, permission bits and optional timestamps. Ownership restoration, special-file extraction, ACLs and extended attributes remain open.
 
-[Installed tests](tests/archive-codecs/README.md) passed 186 command checks per ARM64 profile and 184 per x86_64 profile. Both profiles on both targets extracted GMP 6.3.0, matched all 2,343 member names and produced the same 29 externally decoded samples. Before the dispatcher consolidation, Linux 6.12.0 produced ARM64 `Image.gz` and x86_64 `bzImage` with an identical Rustbox newc and gzip initramfs. The builds used minimal 64-bit configurations, a restricted PATH and host compiler, assembler, linker, shell and Make. Boot and a fully isolated self-host remain open.
+[Installed tests](tests/archive-codecs/README.md) passed 186 command checks per ARM64 profile and 184 per x86_64 profile. Both profiles on both targets extracted GMP 6.3.0, matched all 2,343 member names and produced the same 29 externally decoded samples. Before the dispatcher consolidation, Linux 6.12.0 produced ARM64 `Image.gz` and x86_64 `bzImage` with an identical Rustbox newc and gzip initramfs. The builds used minimal 64-bit configurations, a restricted PATH and host compiler, assembler, linker, shell and Make. The later boot tests above use the integrated PID 1. Fully isolated self-hosting remains open.
 
 [Regression checks](tests/repair-contracts.py) passed 87 command invocations per installation as root. [Lean](proofs/ArchiveLinks.lean) independently checked all 15 nonempty name selections for two payload orders, with the same inode number reused across two newc segments. Both Linux 6.12 builds generated byte-identical LZ4 initramfs data through Kbuild's `usr/` target and recovered the marker through Rustbox. This run used the full profile with a restricted PATH and external bootstrap tools.
 
@@ -45,15 +64,17 @@ The [Linux regressions](tests/repair-contracts.py) cover copying and installing 
 
 Both frozen release profiles use local Cargo paths. Counts include the stripped regular executables in `usr/bin` once each. Symlinks, package data and host compiler tools add no bytes to this measurement.
 
-| Linux target | Compact, 14 executables | Full, 15 executables |
+| Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 5,231,064 | 8,237,136 |
-| x86_64 | 6,020,480 | 10,698,688 |
+| AArch64 | 6,122,864 | 9,128,936 |
+| x86_64 | 7,050,864 | 11,729,104 |
 
-The compact install has 164 directory entries. The full install has 165. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 181 entries in `usr/bin`. The full install has 182. These totals include `rust-init` at 813,904 bytes on ARM64 and 934,864 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
+| `egrep`, `fgrep`, `gawk`, `ginstall` | Reuse grep extended and fixed modes, the existing AWK language and install. The gawk name does not imply all GNU extensions. |
+| `getopt` | The archived parser runs under rustbox-env. Six comparisons cover quoting, optional arguments, long options, the test exit status and legacy invocation. |
 | `cmp` | Streaming byte comparisons with quiet, list, skip and length options. |
 | `diff`, `sdiff`, `diff3` | Normal and unified text changes, Kbuild ignore patterns, side-by-side display, three-way reports and merges. Text comparisons accept at most 16 MiB and 262,144 lines per input. Directory diff and interactive merge remain outside this profile. |
 | `patch` | Single existing file, unified format, dry run, reversal, stdout or same-directory atomic publication. An inferred destination must be a leaf. Supply the target explicitly for subdirectories. Creation, deletion, multifile patches and fuzzy context matching remain unsupported. |
@@ -136,15 +157,21 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 4. Use `rust-init` for PID 1 and service supervision and `zpk-rs` as the sole package manager. Route service and package operations through their existing interfaces. Exclude systemd, SELinux, and other package managers from the rootfs and the implementation roadmap.
 5. Track support by verified workload. Record the owning engine or external provider, command aliases, tested behavior, and remaining gaps. A catalog entry is a discovery target. Count it as supported only when its actual consumer passes on both architectures.
 
-### Next release — core build, filesystem and text primitives
+### Remaining milestones
+
+1. Qualify a fresh kernel build through module installation and boot with one staged tool set. Run glibc, binutils and GCC release builds under a restricted PATH on both architectures. Record external bootstrap tools and close observed gaps, including locking, executable lookup and multi-file patch handling where required.
+2. Build a persistent rootfs around rust-init and zpk-rs. Qualify mount and storage tools, procfs and sysfs tools, service startup, shutdown and recovery. Verify package installation and upgrades in a disposable guest.
+3. Qualify networking, DNS and source fetching before interactive administration and GUI work. Track performance, binary size, independent specifications, implementation refinement and failure tests at each step.
+
+### Core build, filesystem and text primitives
 
 Implement in kernel-build order and qualify each installed command on AArch64 and x86_64. Then exercise the glibc, GCC and binutils workloads. Each entry point receives its own operation-specific confinement, including when it shares a binary. The [command inventory](engines/coreutils-sources.tsv) identifies each local implementation and installed dispatcher.
 
 | Binary | Installed command names |
 | --- | --- |
-| `rustbox-fs` | `attr basename chacl chgrp chmod chown cp df dir dircolors dirname du getfacl getfattr install link ln ls mkdir mkfifo mknod mktemp mv pathchk pwd readlink realpath rm rmdir setfacl setfattr shred stat sync touch truncate unlink vdir` |
+| `rustbox-fs` | `attr basename chacl chgrp chmod chown cp df dir dircolors dirname du getfacl getfattr ginstall install link ln ls mkdir mkfifo mknod mktemp mv pathchk pwd readlink realpath rm rmdir setfacl setfattr shred stat sync touch truncate unlink vdir` |
 | `rustbox-text` | `cat comm csplit cut dd echo expand factor fmt fold head join nl numfmt od paste pr printf ptx seq shuf sort split tac tail tee tr tsort unexpand uniq wc yes` |
-| `rustbox-env` | `[ arch chroot date env expr false file find groups hostid hostname id kill locate logname nice nohup nproc pinky printenv sleep stty test timeout true tty uname updatedb uptime users who whoami xargs` |
+| `rustbox-env` | `[ arch chroot date env expr false file find getopt groups hostid hostname id kill locate logname nice nohup nproc pinky printenv sleep stty test timeout true tty uname updatedb uptime users who whoami xargs` |
 | `rustbox-hash` | `b2sum cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum sum` |
 | `rustbox-encode` | `base32 base64 basenc` |
 

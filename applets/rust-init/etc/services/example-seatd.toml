@@ -1,0 +1,5 @@
+[[service]]
+name = "seatd"
+runlevel = "boot"
+exec = "/usr/bin/seatd -g video"
+restart = "always"

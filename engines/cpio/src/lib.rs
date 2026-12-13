@@ -22,6 +22,15 @@ pub fn read(input: &mut Source, visit: &mut Visitor) -> Result {
 
 // Keep synthetic inode numbers local to the archive that assigned them.
 pub fn read_segments(input: &mut Source, visit: &mut dyn FnMut(u64, Entry, &mut Source) -> Result) -> Result {
+    if read_prefix(input, visit)?.is_some() {
+        return Err("expected newc or crc archive".into());
+    }
+    Ok(())
+}
+
+// Stop only at a complete trailer. Return the first four bytes of a non-newc
+// suffix so the initramfs reader can choose a codec without seeking on stdin.
+pub fn read_prefix(input: &mut Source, visit: &mut dyn FnMut(u64, Entry, &mut Source) -> Result) -> Result<Option<(u64,[u8;4])>> {
     let mut segment = 0u64;
     let mut boundary = false;
     loop {
@@ -29,11 +38,14 @@ pub fn read_segments(input: &mut Source, visit: &mut dyn FnMut(u64, Entry, &mut 
         if boundary {
             loop {
                 if !fill(input, &mut h[..4])? {
-                    return Ok(());
+                    return Ok(None);
                 }
                 if h[..4] != [0; 4] {
                     break;
                 }
+            }
+            if &h[..4] != b"0707" {
+                return Ok(Some((segment,[h[0],h[1],h[2],h[3]])));
             }
             exact(input, &mut h[4..])?;
             boundary = false;

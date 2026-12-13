@@ -18,6 +18,9 @@ pub enum Job {
     Move,
     Extract,
     Compress,
+    Inspect,
+    Insert,
+    Unload,
 }
 struct Slot {
     path: Vec<u8>,
@@ -410,6 +413,21 @@ impl<'a> Files<'a> {
             }
             bytes.extend_from_slice(&buf[..n]);
         }
+    }
+    // Only the normal kernel checks are supported. No force or ignore-version flags.
+    pub fn insert_module(&self, path: &[u8], parameters: &[u8], compressed: bool) -> Result<(), i32> {
+        if self.job != Job::Insert || !self.sealed { return Err(libc::EPERM); }
+        let fd = self.data(path, false, true)?;
+        let args = c(parameters)?;
+        let flags = if compressed { 4u32 } else { 0 }; // MODULE_INIT_COMPRESSED_FILE
+        // SAFETY: the pinned regular file and NUL-terminated parameters outlive the call.
+        raw(unsafe { libc::syscall(libc::SYS_finit_module, fd.0, args.as_ptr(), flags) } as i32).map(drop)
+    }
+    pub fn remove_module(&self, name: &[u8]) -> Result<(), i32> {
+        if self.job != Job::Unload || !self.sealed { return Err(libc::EPERM); }
+        let name = c(name)?;
+        // SAFETY: the kernel reads the live CString and receives no force flag.
+        raw(unsafe { libc::syscall(libc::SYS_delete_module, name.as_ptr(), libc::O_NONBLOCK) } as i32).map(drop)
     }
     pub fn open_file_read(&self, p: &[u8]) -> Result<i32, i32> {
         self.data(p, false, true).map(take)

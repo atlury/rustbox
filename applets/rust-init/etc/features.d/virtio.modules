@@ -1,0 +1,2 @@
+kernel/drivers/virtio
+kernel/drivers/block/virtio_blk

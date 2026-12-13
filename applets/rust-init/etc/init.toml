@@ -1,0 +1,168 @@
+# /etc/init.toml — AgentOS default configuration
+# rust-init reads this at boot to configure the system and start services.
+# Package-owned services can also be loaded from:
+#   /etc/rust-init/package/services/*.toml
+# Admin overrides:
+#   /etc/rust-init/services/*.toml
+# Enablement markers:
+#   /etc/rust-init/enabled/<name>
+
+[system]
+hostname = "localhost"
+timezone = "UTC"
+boot_mode = "auto"          # auto | diskless | sys | erofs
+parallel = true              # true = asynchronous event-driven DAG startup (default)
+                             # false = sequential within each runlevel (still event-driven)
+auto_reload = false          # true = watch /etc/init.toml for changes and reload
+                             # false = only reload via: rust-init reload
+
+[modules]
+# Loaded at boot. GPU modules auto-detected from PCI if not listed here.
+load = []
+
+[commit]
+include = ["/etc", "/root", "/var/lib/zpk"]
+exclude = ["/etc/init.d"]
+media = ""                  # auto-detect boot media
+backup_limit = 3
+
+[logging]
+target = "kmsg"             # kmsg | file
+directory = "/var/log"
+
+# ─── Runlevel: sysinit ───────────────────────────────────────────────────────
+# These run first, once, before anything else. All are oneshot.
+
+[[service]]
+name = "mdev"
+runlevel = "sysinit"
+exec = "/sbin/mdev -s"
+oneshot = true
+
+[[service]]
+name = "mdev-hotplug"
+runlevel = "sysinit"
+exec = "/bin/sh -c 'echo /sbin/mdev > /proc/sys/kernel/hotplug'"
+oneshot = true
+depends = ["mdev"]
+
+# sysctl files are applied by PID 1 before service startup.
+
+[[service]]
+name = "hwclock"
+runlevel = "sysinit"
+exec = "/sbin/hwclock -s"
+oneshot = true
+depends = ["mdev"]
+
+[[service]]
+name = "ldconfig"
+runlevel = "sysinit"
+exec = "/sbin/ldconfig"
+oneshot = true
+
+# ─── Runlevel: boot ──────────────────────────────────────────────────────────
+# Networking, logging, core daemons.
+
+[[service]]
+name = "loopback"
+runlevel = "boot"
+exec = "/sbin/ip link set lo up"
+oneshot = true
+
+[[service]]
+name = "syslogd"
+runlevel = "boot"
+exec = "/sbin/syslogd -n"
+restart = "always"
+
+[[service]]
+name = "klogd"
+runlevel = "boot"
+exec = "/sbin/klogd -n"
+restart = "always"
+depends = ["syslogd"]
+
+[[service]]
+name = "network"
+runlevel = "boot"
+exec = "/sbin/udhcpc -i eth0 -s /usr/share/udhcpc/default.script -q -b"
+oneshot = true
+depends = ["loopback"]
+
+# ─── Runlevel: default ───────────────────────────────────────────────────────
+# User services, getty, inference server.
+
+[[service]]
+name = "getty-tty1"
+runlevel = "default"
+exec = "/sbin/getty 38400 tty1"
+restart = "always"
+
+[[service]]
+name = "getty-tty2"
+runlevel = "default"
+exec = "/sbin/getty 38400 tty2"
+restart = "always"
+
+[[service]]
+name = "getty-serial"
+runlevel = "default"
+exec = "/sbin/getty 115200 ttyS0"
+restart = "always"
+condition = "cmdline/console=ttyS0"
+
+# ─── Example: Inference server with runtime conditions ───────────────────────
+# Starts only when network is up AND syslogd is running.
+# If the default route drops, the service is stopped automatically.
+# When the route comes back, it restarts.
+# [[service]]
+# name = "inference"
+# runlevel = "default"
+# exec = "/usr/bin/openvino-server --model /data/models/llm"
+# restart = "on-failure"
+# depends = ["network"]
+# condition = "pid/syslogd,net/route/default"
+# user = "inference"
+# memory_limit = "4G"
+# cpu_limit = "200%"
+
+# ─── Example: Service with non-blocking condition ────────────────────────────
+# The `!` prefix means: start immediately, but react at runtime.
+# NTP starts even without a default route, but stops/restarts as it changes.
+# [[service]]
+# name = "ntpd"
+# runlevel = "default"
+# exec = "/usr/sbin/ntpd -n"
+# restart = "always"
+# condition = "pid/syslogd,!net/route/default"
+
+# ─── Example: User-defined condition ─────────────────────────────────────────
+# Only starts when an operator runs: rust-init cond set gpu-ready
+# Stops if they run: rust-init cond clear gpu-ready
+# [[service]]
+# name = "gpu-monitor"
+# runlevel = "default"
+# exec = "/usr/bin/gpu-monitor"
+# restart = "always"
+# condition = "usr/gpu-ready"
+
+# ─── Example: Socket-activated API server ─────────────────────────────────────
+# [[service]]
+# name = "api-server"
+# runlevel = "default"
+# exec = "/usr/bin/api-server"
+# socket = "0.0.0.0:8080"
+# restart = "on-failure"
+
+# ─── Example: Scheduled model refresh ────────────────────────────────────────
+# [[timer]]
+# name = "model-refresh"
+# exec = "/usr/bin/refresh-models.sh"
+# interval = "6h"
+
+# ─── Example: Log cleanup ────────────────────────────────────────────────────
+# [[timer]]
+# name = "log-cleanup"
+# exec = "/usr/bin/find /var/log -name '*.log.*' -mtime +7 -delete"
+# calendar = "03:00"

@@ -23,7 +23,7 @@ Group path resolution, directory traversal, metadata, copying, and links by oper
 
 Separate byte inspection, file locking, executable resources, and disk-image formats. Reuse the byte reader across hex dump and file identification.
 
-`file`, `flock`, `lslocks`, `lsinitrafs`, `mkinitramfs`, `unmkinitramfs`, `split`, `shred`, `od`,
+`file`, `flock`, `lslocks`, `lsinitramfs`, `mkinitramfs`, `unmkinitramfs`, `split`, `shred`, `od`,
 `hexdump`, `hd`, `xxd`, `wrestool`, `extresso`, `genresscript`, `icotool`, `fincore`, `isosize`,
 `genisoimage`, `isoinfo`, `isodump`, `isovfy`, `devdump`, `fmt`, `truncate`.
 

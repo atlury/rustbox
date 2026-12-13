@@ -1,0 +1,6 @@
+[[service]]
+name = "compositor"
+runlevel = "default"
+exec = "/usr/bin/launch-compositor"
+restart = "always"
+depends = ["udevd"]

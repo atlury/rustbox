@@ -1,0 +1,6 @@
+[[service]]
+name = "udev-trigger"
+runlevel = "boot"
+exec = "/sbin/udevadm trigger --action=add"
+oneshot = true
+depends = ["udevd"]
