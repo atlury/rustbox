@@ -77,13 +77,16 @@ Run `python3 tests/toolchain/helpers.py "$stage/usr/bin" helpers.trace` with Pyt
 
 Run `python3 tests/toolchain/trees.py "$stage/usr/bin" tree.trace` with GNU diff and patch installed. Then run `lean --run proofs/PatchBatch.lean tree.trace` and TLC on `proofs/PatchBatch.tla` with its matching configuration. The four producer and consumer combinations cover spaces, header-like content, missing final newlines, dry runs, creations, deletions, reversal and executable mode preservation. GNU epoch labels are tested in UTC. Rejection tests check file identities as well as contents. A four-writer race exercises serialization, and interruption is tested before publication.
 
-Generate the historical fixture from the local Git objects, then copy the resulting directory to each Linux runner. The two revisions bracket 58 additions to tests/toolchain, tests/module-tools and tests/rootfs. The mode tests use Git-style regular file headers and check both 022 and 077 umasks. Existing directories are locked in device and inode order. Missing ancestors are created parent first, with a nonblocking lock on each new directory. Reversal leaves empty directories. No group rollback is promised after publication starts.
+Generate the historical fixture from the local Git objects, then copy the resulting directory to each Linux runner. The two revisions bracket 58 additions to tests/toolchain, tests/module-tools and tests/rootfs. The update variant uses commits 1bba2037 and 06245e84 and includes snapshots of 16 existing files alongside 13 additions. Both variants check dry-run paths, inode numbers, timestamps and contents before applying and reversing the patch. The mode tests use Git-style regular file headers and check both 022 and 077 umasks. Existing directories are locked in device and inode order. Missing ancestors are created parent first, with a nonblocking lock on each new directory. Reversal leaves empty directories. No group rollback is promised after publication starts.
 
 ```sh
 python3 tests/toolchain/patch_history.py --prepare history
 python3 tests/toolchain/patch_history.py "$stage/usr/bin/patch" history history.trace
 python3 tests/toolchain/patch_modes.py "$stage/usr/bin/patch"
 cmp history/files history.trace
+python3 tests/toolchain/patch_history.py --update update
+python3 tests/toolchain/patch_history.py "$stage/usr/bin/patch" update update.trace
+cmp update/files update.trace
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC PatchParents)
 ```
 
