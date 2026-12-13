@@ -6,6 +6,10 @@ arch=${1:?architecture}
 release=$(cd "${2:?verified release}" && pwd)
 seed=$(cd "${3:?external tools tree}" && pwd)
 math=$(cd "${4:?math library tree or seed}" && pwd)
+if [[ -n ${6:-} ]]; then
+    [[ $arch == x86_64 ]]
+    elf=$(cd "$6" && pwd)
+fi
 case $arch in aarch64|x86_64) ;; *) exit 2;; esac
 mkdir "${5:?new staging directory}"
 cd "$5"
@@ -29,6 +33,11 @@ chmod 1777 root/{tmp,var/tmp}
 parts=(usr/include usr/lib64 lib64 usr/bin/ld.so sbin/ldconfig)
 if [[ $arch == aarch64 ]]; then parts+=(lib/ld-linux-aarch64.so.1); fi
 tar xf "$release/glibc-2.39-$arch-sysroot.tar.gz" -C root "${parts[@]}"
+if [[ -n ${6:-} ]]; then
+    cp "$elf"/include/{libelf.h,gelf.h} root/usr/include/
+    cp "$elf/lib/libelf.so.1" root/lib64/
+    ln -s ../../lib64/libelf.so.1 root/usr/lib64/libelf.so
+fi
 cp "$seed"/usr/bin/{bash,make} root/usr/bin/
 cp "$seed/lib/$arch-linux-gnu/libtinfo.so.6" root/lib64/
 # The rebuilt libraries use the upstream libtool install path in DT_RPATH.

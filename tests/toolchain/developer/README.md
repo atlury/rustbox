@@ -67,4 +67,15 @@ printf '%s\n' CONFIG_SMP=y CONFIG_NR_CPUS=8 >>guest.config
 PATH=/usr/bin:/sbin bash kernel.sh --archive >serial.log 2>&1
 ```
 
+To ship the x86_64 host dependency in the developer package, copy the checked deps/prefix directory out of the builder as `$elf`. Keep the libelf.so.1 and header file modes. Pass it as a sixth argument to both the assembler and verifier.
+
+```sh
+bash "$t/developer.sh" x86_64 "$release" "$seed" "$work/math" "$work/with-elf" "$elf"
+python3 -B "$t/developer/verify.py" x86_64 "$release" "$seed" "$work/math" "$work/with-elf/developer.tar.gz" "$elf"
+bash "$t/developer/boot.sh" x86_64 "$fixture/kernel" "$work/with-elf" "$work/probe-elf"
+grep OBJTOOL_LIBELF_PASS "$work/probe-elf/serial.log"
+```
+
+The guest links with -lelf without environment overrides and reads a fresh x86_64 object. This covers libelf consumption independently from the kernel build. The kernel build in the container uses the explicit private prefix.
+
 For either workload copy serial.log and its math.tar.gz or kernel-out.tar.gz to a fresh output directory on the host. Run `python3 -B tests/toolchain/developer/collect.py x86_64 "$run" "$products" --archive`. The archive path checks length, digest, member list and ELF machine type. It does not check guest startup, poweroff or a result disk. The normal collector still requires those checks.

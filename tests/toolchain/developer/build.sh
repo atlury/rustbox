@@ -49,6 +49,40 @@ test "$(./static)" = 2.39
 ldd ./glibc-probe
 if ldd ./static >static.log 2>&1;then exit 1;fi
 grep -F 'not a native dynamic executable' static.log
+if [[ -f /usr/include/gelf.h ]]; then
+    cat >read-object.c <<'SRC'
+#include <fcntl.h>
+#include <gelf.h>
+#include <string.h>
+#include <unistd.h>
+int main(void) {
+    if (elf_version(EV_CURRENT) == EV_NONE) return 1;
+    int fd = open("input.o", O_RDONLY);
+    if (fd < 0) return 2;
+    Elf *elf = elf_begin(fd, ELF_C_READ, NULL);
+    GElf_Ehdr h;
+    size_t strings;
+    if (!elf || !gelf_getehdr(elf, &h) || h.e_machine != EM_X86_64 ||
+        h.e_type != ET_REL || elf_getshdrstrndx(elf, &strings)) return 3;
+    int code = 0, symbols = 0;
+    for (Elf_Scn *s = NULL; (s = elf_nextscn(elf, s));) {
+        GElf_Shdr sh;
+        if (!gelf_getshdr(s, &sh)) return 4;
+        const char *name = elf_strptr(elf, strings, sh.sh_name);
+        if (!name) return 5;
+        if (!strcmp(name, ".text") && sh.sh_size && (sh.sh_flags & SHF_EXECINSTR)) code++;
+        if (sh.sh_type == SHT_SYMTAB && sh.sh_size) symbols++;
+    }
+    return elf_end(elf) || close(fd) || code != 1 || symbols != 1;
+}
+SRC
+    gcc -c gcc-probe.c -o input.o
+    gcc -Wall -Werror read-object.c -lelf -o read-object
+    ./read-object
+    ld.so --list ./read-object >deps
+    grep -F 'libelf.so.1 => /lib64/libelf.so.1 ' deps
+    echo OBJTOOL_LIBELF_PASS
+fi
 echo "DEVELOPER_PASS $target"
 if [[ -f math.sh ]]; then bash math.sh; fi
 if [[ -f kernel.sh ]]; then bash kernel.sh; fi

@@ -9,7 +9,8 @@ from release import members
 
 if not __debug__:
     sys.exit("enable Python assertions")
-arch, release, seed, math, archive = sys.argv[1:]
+arch, release, seed, math, archive, *objtool = sys.argv[1:]
+assert not objtool or (arch == "x86_64" and len(objtool) == 1)
 assert arch in ("aarch64", "x86_64")
 release = Path(release)
 want = members(release / f"rustbox-rootfs-{arch}.tar.gz")
@@ -36,6 +37,12 @@ links = {"bin": "usr/bin", "usr/bin/sh": "bash", "usr/bin/cc": "gcc", "usr/lib":
          "lib64/libgcc_s.so.1": "../usr/local/lib64/libgcc_s.so.1"}
 for tool in ("gcc", "cpp", "as", "ld"):
     links[f"usr/bin/{tool}"] = f"../local/bin/{tool}"
+if objtool:
+    elf = Path(objtool[0])
+    for header in ("libelf.h", "gelf.h"):
+        external(elf / "include" / header, f"usr/include/{header}")
+    external(elf / "lib/libelf.so.1", "lib64/libelf.so.1")
+    links["usr/lib64/libelf.so"] = "../../lib64/libelf.so.1"
 for lib in ("libgmp.so.10", "libmpfr.so.6", "libmpc.so.3"):
     rebuilt = Path(math) / source / lib
     assert rebuilt.read_bytes() != (Path(seed) / source / lib).read_bytes(), lib
