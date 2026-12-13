@@ -86,6 +86,16 @@ pub fn point(args: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn append_field(row: &mut Vec<u8>, field: &[u8], raw: bool) {
+    for &byte in field {
+        if raw && (byte <= b' ' || byte == b'\\' || byte == 127) {
+            row.extend(format!("\\x{byte:02x}").as_bytes());
+        } else {
+            row.push(byte);
+        }
+    }
+}
+
 pub fn find(args: &[&[u8]]) -> Result<(), String> {
     let p = options(
         args,
@@ -148,14 +158,7 @@ pub fn find(args: &[&[u8]]) -> Result<(), String> {
                         b"FSTYPE" => &m.fstype,
                         _ => &m.options,
                     };
-                    for &byte in field {
-                        if p.flags.contains(&b'r') && (byte <= b' ' || byte == b'\\' || byte == 127)
-                        {
-                            row.extend(format!("\\x{byte:02x}").as_bytes());
-                        } else {
-                            row.push(byte);
-                        }
-                    }
+                    append_field(&mut row, field, p.flags.contains(&b'r'));
                 }
                 b"ID" => row.extend(format!("{}", m.id).as_bytes()),
                 b"MAJ:MIN" => {

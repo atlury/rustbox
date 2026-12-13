@@ -51,6 +51,7 @@ mod sort;
 mod shuf;
 mod stat;
 mod mounts;
+mod lsblk;
 mod blkid;
 mod partitions;
 mod sum;
@@ -220,6 +221,7 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-fs")?;
     match name {
+        b"lsblk" => return lsblk::run(args),
         b"mountpoint" => return mounts::point(args),
         b"findmnt" => return mounts::find(args),
         b"mount" => return mounts::mount(args),
