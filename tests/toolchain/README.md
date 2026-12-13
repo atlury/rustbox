@@ -143,7 +143,7 @@ bash tests/toolchain/combined.sh "$stage/usr/bin" "$work/staged" "$work/tools" \
 
 The [combined check](combined.sh) compiles the probes with the installed gcc, explicit GCC and glibc headers, and the new assembler. The new ar packs them together. The check pins the linker, checks both libgcc maps, reads the program interpreter with the new readelf and verifies the loader selects the installed libc. The static and dynamic executables must each pass the 128-bit division, pthread and thread-local tests and print the expected compiler and library versions. Explicit startup objects and library paths avoid accidental host libraries. The compiler itself still uses the bootstrap host environment.
 
-The fresh ARM64 guest passed these checks. On x86_64 the earlier compiler and binutils also passed against the new glibc sysroot. These results do not qualify a multistage compiler bootstrap.
+Both the ARM64 guest and the x86_64 Linux container passed with freshly built GCC and binutils, including the runs using Rustbox Awk. The fresh x86_64 C and target runtime build took 33 minutes 43 seconds and binutils took 23 minutes 41 seconds under emulation with 12 jobs. These are elapsed times for these particular build environments. These results do not qualify a multistage compiler bootstrap.
 
 ### Installed and relocated tools
 
@@ -169,6 +169,8 @@ Use absolute paths for stage, work and source. The [bundle script](bundle.sh) is
 The [zlib check](zlib.sh) uses external Make and Bash with the 15 library sources and two test programs in binutils 2.42. It uses explicit include directories and startup files, checks the selected assembler and linker, inspects static link maps, strips both programs and runs test/example.c. Both directions of the gzip interchange must reproduce every byte of libz.a. This is a dedicated make recipe for zlib 1.2.12. It excludes zlib configure and its full testsuite.
 
 Run `python3 tests/rootfs/release.py "$release" --toolchain` for the local distribution archives. Use gcc-14.2.0-binutils-2.42-ARCH.tar.gz and linux-6.12.0-uapi-ARCH.tar.gz alongside the base release and ARCH/uapi.sha256 from the independent reference build. The checker compares all file hashes, both runtime archive headers, executable modes and ELF machine IDs.
+
+Both architectures passed the build-tree and installed probes, the relocated archive check and the two zlib consumers. On ARM64 the combined check also ran after transfer from the guest to a separate Linux environment. The archive verification counted 381 toolchain files on ARM64 and 311 on x86_64, including hardlink names and excluding the manifest itself.
 
 ### Disposable ARM64 run
 
