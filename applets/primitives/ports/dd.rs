@@ -1063,12 +1063,17 @@ impl<'a> DdState<'a> {
 
     fn write_output(&mut self, sys: &mut Sys) -> Result<(), i32> {
         let len = self.obs;
-        let tmp = if self.shared_one_buf {
-            self.ibuf.as_ref().unwrap().as_slice()[..len].to_vec()
+        let buf_box = if self.shared_one_buf {
+            self.ibuf.take().unwrap()
         } else {
-            self.obuf.as_ref().unwrap().as_slice()[..len].to_vec()
+            self.obuf.take().unwrap()
         };
-        let (nwritten, errno) = self.iwrite_slice(&tmp, sys);
+        let (nwritten, errno) = self.iwrite_slice(&buf_box.as_slice()[..len], sys);
+        if self.shared_one_buf {
+            self.ibuf = Some(buf_box);
+        } else {
+            self.obuf = Some(buf_box);
+        }
         self.w_bytes += nwritten as u64;
         if nwritten != len {
             let mut msg = Vec::from(&b"writing to "[..]);
@@ -1458,8 +1463,9 @@ impl<'a> DdState<'a> {
             }
 
             if (self.conv & C_TWOBUFS) == 0 {
-                let data = self.ibuf.as_ref().unwrap().as_slice()[..n_bytes_read].to_vec();
-                let (nw, errno) = self.iwrite_slice(&data, sys);
+                let ibuf_box = self.ibuf.take().unwrap();
+                let (nw, errno) = self.iwrite_slice(&ibuf_box.as_slice()[..n_bytes_read], sys);
+                self.ibuf = Some(ibuf_box);
                 self.w_bytes += nw as u64;
                 if nw != n_bytes_read {
                     let mut msg = Vec::from(&b"error writing "[..]);
@@ -1484,7 +1490,7 @@ impl<'a> DdState<'a> {
                 }
             }
 
-            let work: Vec<u8> = if (self.conv & C_SWAB) != 0 {
+            let step_res = if (self.conv & C_SWAB) != 0 {
                 let ib = self.ibuf.as_ref().unwrap().as_slice();
                 let mut v = Vec::with_capacity(n_bytes_read + 1);
                 let mut rem_slice = &ib[..n_bytes_read];
@@ -1508,17 +1514,34 @@ impl<'a> DdState<'a> {
                     v.push(pair[0]);
                 }
                 saved_byte = new_saved;
-                v
+                if (self.conv & C_BLOCK) != 0 {
+                    self.copy_with_block(&v, sys)
+                } else if (self.conv & C_UNBLOCK) != 0 {
+                    self.copy_with_unblock(&v, sys)
+                } else {
+                    self.copy_simple(&v, sys)
+                }
+            } else if !self.shared_one_buf {
+                let ibuf_box = self.ibuf.take().unwrap();
+                let slice = &ibuf_box.as_slice()[..n_bytes_read];
+                let r = if (self.conv & C_BLOCK) != 0 {
+                    self.copy_with_block(slice, sys)
+                } else if (self.conv & C_UNBLOCK) != 0 {
+                    self.copy_with_unblock(slice, sys)
+                } else {
+                    self.copy_simple(slice, sys)
+                };
+                self.ibuf = Some(ibuf_box);
+                r
             } else {
-                self.ibuf.as_ref().unwrap().as_slice()[..n_bytes_read].to_vec()
-            };
-
-            let step_res = if (self.conv & C_BLOCK) != 0 {
-                self.copy_with_block(&work, sys)
-            } else if (self.conv & C_UNBLOCK) != 0 {
-                self.copy_with_unblock(&work, sys)
-            } else {
-                self.copy_simple(&work, sys)
+                let work = self.ibuf.as_ref().unwrap().as_slice()[..n_bytes_read].to_vec();
+                if (self.conv & C_BLOCK) != 0 {
+                    self.copy_with_block(&work, sys)
+                } else if (self.conv & C_UNBLOCK) != 0 {
+                    self.copy_with_unblock(&work, sys)
+                } else {
+                    self.copy_simple(&work, sys)
+                }
             };
             if step_res.is_err() {
                 return 1;
@@ -1553,12 +1576,17 @@ impl<'a> DdState<'a> {
 
         if self.oc != 0 {
             let oc_len = self.oc;
-            let last = if self.shared_one_buf {
-                self.ibuf.as_ref().unwrap().as_slice()[..oc_len].to_vec()
+            let buf_box = if self.shared_one_buf {
+                self.ibuf.take().unwrap()
             } else {
-                self.obuf.as_ref().unwrap().as_slice()[..oc_len].to_vec()
+                self.obuf.take().unwrap()
             };
-            let (nw, errno) = self.iwrite_slice(&last, sys);
+            let (nw, errno) = self.iwrite_slice(&buf_box.as_slice()[..oc_len], sys);
+            if self.shared_one_buf {
+                self.ibuf = Some(buf_box);
+            } else {
+                self.obuf = Some(buf_box);
+            }
             self.w_bytes += nw as u64;
             if nw != 0 {
                 self.w_partial += 1;

@@ -734,6 +734,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
         }
     } else {
+        let mut mount_devs: Option<Vec<Vec<u8>>> = None;
         for &op in &parsed.operands {
             let st = match stat(op) {
                 Ok(s) => s,
@@ -748,20 +749,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             };
             let ftype = st.st_mode & 0o170000;
             if ftype == 0o060000 || ftype == 0o020000 {
+                let m_devs = mount_devs.get_or_insert_with(|| {
+                    mounts
+                        .iter()
+                        .map(|m| canon_dev_path(&m.source, &paths))
+                        .collect()
+                });
                 let canon_op = canon_dev_path(op, &paths);
                 let mut best_match: Option<&MountEntry> = None;
                 let mut best_match_accessible = false;
                 let mut best_match_len = usize::MAX;
                 let mut eclipsed_device = false;
-                for m in &mounts {
-                    let m_dev = canon_dev_path(&m.source, &paths);
-                    if m_dev == canon_op {
+                for (mi, m) in mounts.iter().enumerate() {
+                    let m_dev = &m_devs[mi];
+                    if *m_dev == canon_op {
                         let last_dev = mounts
                             .iter()
-                            .rfind(|x| x.target == m.target)
-                            .map(|le| canon_dev_path(&le.source, &paths));
-                        eclipsed_device =
-                            last_dev.as_deref().is_some_and(|ld| ld != m_dev.as_slice());
+                            .enumerate()
+                            .rfind(|(_, x)| x.target == m.target)
+                            .map(|(li, _)| m_devs[li].as_slice());
+                        eclipsed_device = last_dev.is_some_and(|ld| ld != m_dev.as_slice());
                         let len = m.target.len();
                         if !eclipsed_device && (!best_match_accessible || len < best_match_len) {
                             let this_acc = stat(&m.target).is_ok();

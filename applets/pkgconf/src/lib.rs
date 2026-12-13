@@ -283,6 +283,8 @@ const STEP_LIMIT: usize = 65536;
 
 struct Graph<'a> {
     matches: BTreeMap<(usize, usize), usize>,
+    by_key: BTreeMap<(usize, String), usize>,
+    misses: BTreeSet<(usize, String)>,
     roots: &'a [String],
     files: SearchDirs,
     no_cache: bool,
@@ -303,13 +305,14 @@ struct Graph<'a> {
 
 impl Graph<'_> {
     fn load(&mut self, dir: usize, file: &str, scanning: bool) -> Result<Option<usize>, String> {
-        if !self.no_cache
-            && let Some(id) = self
-                .entries
-                .iter()
-                .position(|e| e.dir == dir && e.file == file)
-        {
-            return Ok(Some(id));
+        if !self.no_cache {
+            let key = (dir, String::from(file));
+            if let Some(&id) = self.by_key.get(&key) {
+                return Ok(Some(id));
+            }
+            if self.trace_fd.is_none() && self.misses.contains(&key) {
+                return Ok(None);
+            }
         }
         if let Some(fd) = self.trace_fd {
             write_fd(
@@ -319,7 +322,12 @@ impl Graph<'_> {
         }
         let read = self.files.read(dir, file, &mut self.budget);
         let package = match read {
-            Ok(None) => return Ok(None),
+            Ok(None) => {
+                if !self.no_cache && self.trace_fd.is_none() {
+                    self.misses.insert((dir, file.into()));
+                }
+                return Ok(None);
+            }
             Ok(Some(bytes)) => {
                 let limit = if scanning {
                     self.budget.min(1 << 20)
@@ -351,10 +359,14 @@ impl Graph<'_> {
         if id >= 1024 {
             return Err("package graph exceeds 1024 entries".into());
         }
+        let fname: String = file.into();
+        if !self.no_cache {
+            self.by_key.insert((dir, fname.clone()), id);
+        }
         self.entries.push(Entry {
             named_object: 0,
             dir,
-            file: file.into(),
+            file: fname,
             package,
         });
         Ok(Some(id))
@@ -755,6 +767,8 @@ fn query(o: &mut Options) -> Result<String, String> {
     o.dont_relocate |= setting(c"PKG_CONFIG_DONT_RELOCATE_PATHS")?.is_some();
     let mut g = Graph {
         matches: BTreeMap::new(),
+        by_key: BTreeMap::new(),
+        misses: BTreeSet::new(),
         no_cache: o.no_cache,
         short_errors: o.short_errors,
         warn_fd: ((o.debug || o.validate) && o.errors != Some(false))

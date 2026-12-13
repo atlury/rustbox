@@ -8,7 +8,7 @@ use rustbox_core::diag::{
 };
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
-use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime};
+use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime_debug};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::primitives::Sys;
 
@@ -1159,7 +1159,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             while let Some(nl) = line_buf.iter().position(|&b| b == b'\n') {
                 let line = line_buf[..nl].to_vec();
                 line_buf.drain(..=nl);
-                let pres = parse_gnu_datetime(&line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
+                let pres = parse_gnu_datetime_debug(&line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), false);
                 if let Ok(p) = pres {
                     let (off, _, abbr) = env_tz.resolve_utc(p.sec);
                     let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
@@ -1200,7 +1200,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
         }
         if !line_buf.is_empty() {
-            let pres = parse_gnu_datetime(&line_buf, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
+            let pres = parse_gnu_datetime_debug(&line_buf, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), false);
             if let Ok(p) = pres {
                 let (off, _, abbr) = env_tz.resolve_utc(p.sec);
                 let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
@@ -1252,7 +1252,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     } else if resolution {
         clock_realtime_res_ns(sys)
     } else if let Some(ds) = date_str {
-        let pres = parse_gnu_datetime(ds, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
+        let pres = parse_gnu_datetime_debug(ds, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), debug_mode);
         match pres {
             Ok(p) => {
                 if debug_mode {

@@ -83,6 +83,7 @@ struct Scan<'a> {
     offset: u64,
     pending: Vec<u8>,
     printing: bool,
+    out: Vec<u8>,
 }
 
 impl<'a> Scan<'a> {
@@ -93,16 +94,25 @@ impl<'a> Scan<'a> {
             offset,
             pending: Vec::new(),
             printing: false,
+            out: Vec::with_capacity(16384),
         }
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        if !self.out.is_empty() {
+            write_fd(1, &self.out)?;
+            self.out.clear();
+        }
+        Ok(())
     }
 
     fn finish(&mut self) -> Result<(), String> {
         self.pending.clear();
         if self.printing {
             self.printing = false;
-            write_fd(1, b"\n")?;
+            self.out.push(b'\n');
         }
-        Ok(())
+        self.flush()
     }
 
     fn feed(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -112,8 +122,8 @@ impl<'a> Scan<'a> {
             let run = &part[..part.len() - usize::from(ended)];
             if !self.printing && run.len() >= self.opts.minimum - self.pending.len() {
                 if self.opts.filename {
-                    write_fd(1, self.name)?;
-                    write_fd(1, b": ")?;
+                    self.out.extend_from_slice(self.name);
+                    self.out.extend_from_slice(b": ");
                 }
                 let start = self.offset - self.pending.len() as u64;
                 if let Some(radix) = self.opts.radix {
@@ -122,14 +132,17 @@ impl<'a> Scan<'a> {
                         b'o' => format!("{start:7o} "),
                         _ => format!("{start:7} "),
                     };
-                    write_fd(1, prefix.as_bytes())?;
+                    self.out.extend_from_slice(prefix.as_bytes());
                 }
-                write_fd(1, &self.pending)?;
+                self.out.extend_from_slice(&self.pending);
                 self.pending.clear();
                 self.printing = true;
             }
             if self.printing {
-                write_fd(1, run)?;
+                self.out.extend_from_slice(run);
+                if self.out.len() >= 16384 {
+                    self.flush()?;
+                }
             } else if !ended {
                 self.pending
                     .try_reserve(run.len())
@@ -137,7 +150,14 @@ impl<'a> Scan<'a> {
                 self.pending.extend_from_slice(run);
             }
             if ended {
-                self.finish()?;
+                self.pending.clear();
+                if self.printing {
+                    self.printing = false;
+                    self.out.push(b'\n');
+                    if self.out.len() >= 16384 {
+                        self.flush()?;
+                    }
+                }
             }
             self.offset += part.len() as u64;
         }

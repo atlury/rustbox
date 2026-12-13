@@ -120,15 +120,19 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     let (headers, names) = file.section_headers_with_strtab().map_err(err)?;
     let headers = headers.ok_or("objdump: missing sections")?;
     let names = names.ok_or("objdump: missing section names")?;
+    let mut scan_budget = 256 * 1024 * 1024usize;
     let mut mappings = BTreeMap::new();
     if matches!(arch, Arch::AArch64)
-        && let Some((table, names)) = file.symbol_table().map_err(err)?
+        && let Some((table, sym_names)) = file.symbol_table().map_err(err)?
     {
         for symbol in table {
             if symbol.st_bind() != STB_LOCAL || symbol.st_symtype() != STT_NOTYPE {
                 continue;
             }
-            let name = names.get_raw(symbol.st_name as usize).map_err(err)?;
+            let name = sym_names.get_raw(symbol.st_name as usize).map_err(err)?;
+            scan_budget = scan_budget
+                .checked_sub(name.len() + 1)
+                .ok_or("ELF name scan exceeds 256 MiB")?;
             let code = match name.split(|&b| b == b'.').next() {
                 Some(b"$d") => false,
                 Some(b"$x") => true,
@@ -147,6 +151,9 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     for i in 0..headers.len() {
         let h = headers.get(i).map_err(err)?;
         let name = names.get_raw(h.sh_name as usize).map_err(err)?;
+        scan_budget = scan_budget
+            .checked_sub(name.len() + 1)
+            .ok_or("ELF name scan exceeds 256 MiB")?;
         let mut wanted = selected.is_empty();
         for (j, item) in selected.iter().enumerate() {
             if *item == name {

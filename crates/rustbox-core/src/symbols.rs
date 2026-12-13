@@ -88,6 +88,7 @@ pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
         .section_headers()
         .ok_or("symbol table without section headers")?;
     let extended = extended_indices(&file, &headers, SHT_SYMTAB, table.len())?;
+    let mut scan_budget = 256 * 1024 * 1024usize;
     let mut result = Vec::new();
     for (ordinal, symbol) in table.into_iter().enumerate() {
         let index = section_index(&file, ordinal, symbol.st_shndx, extended)?;
@@ -104,6 +105,9 @@ pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
             return Err("invalid extended symbol section index".into());
         }
         let name = names.get_raw(symbol.st_name as usize).map_err(parse)?;
+        scan_budget = scan_budget
+            .checked_sub(name.len() + 1)
+            .ok_or("ELF name scan exceeds 256 MiB")?;
         if !name.is_empty() {
             result.push(name);
         }

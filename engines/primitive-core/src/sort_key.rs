@@ -429,6 +429,60 @@ impl Order {
         }
         Ok(order)
     }
+    #[inline]
+    pub fn has_fast_prefix(&self) -> bool {
+        self.keys.is_empty() && !self.global.numeric && !self.global.version
+    }
+
+    #[inline]
+    pub fn prefix_key(&self, a: &[u8]) -> u64 {
+        let ka = if self.global.ignore_blanks_start {
+            unblank(a)
+        } else {
+            a
+        };
+        let mut buf = [0u8; 8];
+        if self.global.fold || self.global.dictionary || self.global.printable {
+            let mut n = 0usize;
+            for &c in ka {
+                if (self.global.dictionary && !(c.is_ascii_alphanumeric() || is_blank(c)))
+                    || (!self.global.dictionary && self.global.printable && !(32..=126).contains(&c))
+                {
+                    continue;
+                }
+                buf[n] = if self.global.fold {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                };
+                n += 1;
+                if n == 8 {
+                    break;
+                }
+            }
+        } else {
+            let take = ka.len().min(8);
+            buf[..take].copy_from_slice(&ka[..take]);
+        }
+        let w = u64::from_be_bytes(buf);
+        if self.global.reverse { !w } else { w }
+    }
+
+    #[inline]
+    pub fn compare_prefixed(
+        &self,
+        a: &[u8],
+        pa: u64,
+        b: &[u8],
+        pb: u64,
+        fast_prefix: bool,
+    ) -> Ordering {
+        if fast_prefix && pa != pb {
+            return pa.cmp(&pb);
+        }
+        self.compare(a, b)
+    }
+
     pub fn compare(&self, a: &[u8], b: &[u8]) -> Ordering {
         let mut ord = Ordering::Equal;
         if self.keys.is_empty() {

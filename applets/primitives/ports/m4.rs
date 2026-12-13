@@ -22,10 +22,20 @@ pub fn m4(argv: &[&[u8]]) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MacroValue {
     Builtin(Builtin),
-    Text(Vec<u8>),
+    Text(Rc<[u8]>),
 }
 
 impl MacroValue {
+    #[inline]
+    fn from_vec(v: Vec<u8>) -> Self {
+        Self::Text(Rc::from(v))
+    }
+
+    #[inline]
+    fn empty_text() -> Self {
+        Self::Text(Rc::from(&[][..]))
+    }
+
     fn text(&self) -> &[u8] {
         match self {
             Self::Text(bytes) => bytes,
@@ -258,6 +268,7 @@ struct M4State {
     sysval: i32,
     regex_cache: Option<(Vec<u8>, Rc<CompiledRegex>)>,
     pending_builtin_token: Option<Builtin>,
+    stdout_err: Option<i32>,
 }
 
 impl M4State {
@@ -324,6 +335,7 @@ impl M4State {
             sysval: 0,
             regex_cache: None,
             pending_builtin_token: None,
+            stdout_err: None,
         };
         for &id in Builtin::ALL {
             if opts.traditional && id.gnu_extension() {
@@ -338,7 +350,7 @@ impl M4State {
         }
         let predefined: &[&[u8]] = if opts.traditional { &[b"unix"] } else { &[b"__gnu__", b"__unix__"] };
         for &name in predefined {
-            s.define(name.to_vec(), MacroValue::Text(Vec::new()));
+            s.define(name.to_vec(), MacroValue::empty_text());
         }
         s
     }
@@ -766,7 +778,7 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut Sys) -> Option<Vec<u8>> {
                 break;
             };
             let rem = &top.bytes[top.pos..];
-            if let Some(rel) = rem.iter().position(|&c| c == lq0 || c == rq0) {
+            if let Some(rel) = rustbox_sedes::bytes::memchr2(lq0, rq0, rem) {
                 let take = &rem[..=rel];
                 let delim = rem[rel];
                 if top.is_file {
@@ -838,7 +850,7 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut Sys) -> Option<Vec<u8>> {
                 break;
             };
             let rem = &top.bytes[top.pos..];
-            if let Some(rel) = rem.iter().position(|&c| c == ec0) {
+            if let Some(rel) = rustbox_sedes::bytes::memchr(ec0, rem) {
                 let take = &rem[..=rel];
                 if top.is_file {
                     advance_file_slice(&mut top.line, &mut top.pending_nl, take);
@@ -1017,7 +1029,7 @@ fn collect_args_stream(
             if let Some(bid) = arg_func.take() {
                 args.push(MacroValue::Builtin(bid));
             } else {
-                args.push(MacroValue::Text(cur));
+                args.push(MacroValue::from_vec(cur));
             }
             cur = Vec::new();
             if closing {
@@ -1923,6 +1935,7 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
             }
             j += 1;
         }
+        const MAX_FMT_SPAN: usize = 1 << 20;
         let mut width: usize = 0;
         if j < fmt.len() && fmt[j] == b'*' {
             j += 1;
@@ -1933,13 +1946,14 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
             arg_idx += 1;
             if wv < 0 {
                 left_align = true;
-                width = (-wv) as usize;
-            } else {
-                width = wv as usize;
             }
+            width = (wv.unsigned_abs() as usize).min(MAX_FMT_SPAN);
         } else {
             while j < fmt.len() && fmt[j].is_ascii_digit() {
-                width = width.saturating_mul(10).saturating_add((fmt[j] - b'0') as usize);
+                width = width
+                    .saturating_mul(10)
+                    .saturating_add((fmt[j] - b'0') as usize)
+                    .min(MAX_FMT_SPAN);
                 j += 1;
             }
         }
@@ -1954,12 +1968,15 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
                     .unwrap_or(0);
                 arg_idx += 1;
                 if pv >= 0 {
-                    prec = Some(pv as usize);
+                    prec = Some((pv as usize).min(MAX_FMT_SPAN));
                 }
             } else {
                 let mut p = 0usize;
                 while j < fmt.len() && fmt[j].is_ascii_digit() {
-                    p = p.saturating_mul(10).saturating_add((fmt[j] - b'0') as usize);
+                    p = p
+                        .saturating_mul(10)
+                        .saturating_add((fmt[j] - b'0') as usize)
+                        .min(MAX_FMT_SPAN);
                     j += 1;
                 }
                 prec = Some(p);
@@ -2365,7 +2382,7 @@ fn dump_definitions(state: &mut M4State, sys: &mut Sys, args: &[MacroValue]) {
         push_bytes!(line, name, b":\t");
         match def {
             MacroValue::Text(u) if state.debug_flags & DBG_Q != 0 => {
-                push_bytes!(line, &state.lquote, u, &state.rquote);
+                push_bytes!(line, &state.lquote, u.as_ref(), &state.rquote);
             }
             MacroValue::Text(u) => line.extend_from_slice(u),
             MacroValue::Builtin(id) => {
@@ -2415,12 +2432,12 @@ fn eval_builtin(
                 return (Vec::new(), None);
             }
             let def = if args.len() < 2 {
-                MacroValue::Text(Vec::new())
+                MacroValue::empty_text()
             } else if let Some(bid) = args[1].builtin() {
                 MacroValue::Builtin(bid)
             } else {
                 state.check_macro_sequence(sys, a0, a1);
-                MacroValue::Text(a1.to_vec())
+                args[1].clone()
             };
             if id == Builtin::Define {
                 state.define(a0.to_vec(), def);
@@ -2456,7 +2473,7 @@ fn eval_builtin(
                 if let Some(top) = state.macros.get(a.text()).and_then(|v| v.last()).cloned() {
                     match top {
                         MacroValue::Text(u) => {
-                            push_bytes!(res, &state.lquote, &u, &state.rquote);
+                            push_bytes!(res, &state.lquote, u.as_ref(), &state.rquote);
                         }
                         MacroValue::Builtin(bid) => {
                             if args.len() != 1 {
@@ -2629,14 +2646,22 @@ fn eval_builtin(
             }
             let from = expand_translit_set(a1);
             let to = expand_translit_set(a2);
+            let mut map = [0u16; 256];
+            for idx in 0..256 {
+                map[idx] = idx as u16;
+            }
+            // First occurrence in `from` wins (matching `.position()`).
+            for (pos, &c) in from.iter().enumerate().rev() {
+                map[c as usize] = match to.get(pos) {
+                    Some(&rep) => u16::from(rep),
+                    None => 256,
+                };
+            }
             let mut out_v = Vec::with_capacity(a0.len());
             for &b in a0 {
-                if let Some(pos) = from.iter().position(|&c| c == b) {
-                    if let Some(&rep) = to.get(pos) {
-                        out_v.push(rep);
-                    }
-                } else {
-                    out_v.push(b);
+                let m = map[b as usize];
+                if m < 256 {
+                    out_v.push(m as u8);
                 }
             }
             (out_v, None)
@@ -3188,13 +3213,18 @@ fn expand_macro_invocation(
         return;
     }
     state.depth += 1;
-    if state.nesting_limit > 0 && state.depth > state.nesting_limit {
+    let eff_limit = if state.nesting_limit == 0 {
+        4096
+    } else {
+        state.nesting_limit.min(4096)
+    };
+    if state.depth > eff_limit {
         let mut msg = b"m4:".to_vec();
         msg.extend_from_slice(&loc_open_file);
         msg.extend_from_slice(
             format!(
                 ":{}: recursion limit of {} exceeded, use -L<N> to change it\n",
-                loc_open_line, state.nesting_limit
+                loc_open_line, eff_limit
             )
             .as_bytes(),
         );
@@ -3288,6 +3318,13 @@ fn process_stream(state: &mut M4State, sys: &mut Sys, out: &mut Vec<u8>) {
             }
             out.clear();
             state.flush_debug_file(sys);
+        } else if out.len() >= 65536 {
+            if state.stdout_err.is_none()
+                && let Err(e) = sys.write_stdout(out)
+            {
+                state.stdout_err = Some(e);
+            }
+            out.clear();
         }
         state.flush_pending_debug(sys);
         if state.exit_requested.is_some() {
@@ -3438,7 +3475,7 @@ fn write_frozen_records(state: &M4State, sys: &mut Sys, fd: i32) -> Result<(), i
     for (name, stack) in &state.macros {
         for def in stack {
             let (tag, body) = match def {
-                MacroValue::Text(text) => (b'T', text.as_slice()),
+                MacroValue::Text(text) => (b'T', text.as_ref()),
                 MacroValue::Builtin(id) => (b'F', id.name()),
             };
             record(tag, name.len() as isize, name, body)?;
@@ -3601,7 +3638,7 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut Sys, path: &[u8]) -> Resul
             }
             b'T' => {
                 state.check_macro_sequence(sys, &s0, &s1);
-                state.pushdef(s0, MacroValue::Text(s1));
+                state.pushdef(s0, MacroValue::from_vec(s1));
             }
             b'F' => {
                 if let Some(bid) = Builtin::from_name(&s1) {
@@ -3899,7 +3936,7 @@ fn run_m4(sys: &mut Sys, args: &[&[u8]]) -> i32 {
         match act {
             CliAction::Define(k, v) => {
                 state.check_macro_sequence(sys, &k, &v);
-                state.define(k, MacroValue::Text(v));
+                state.define(k, MacroValue::from_vec(v));
             }
             CliAction::Undefine(k) => {
                 state.macros.remove(&k);
@@ -3941,7 +3978,10 @@ fn run_m4(sys: &mut Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
-    let written = sys.write_stdout(&out);
+    let written = match state.stdout_err {
+        Some(e) => Err(e),
+        None => sys.write_stdout(&out),
+    };
     if let Some(msg) = &freeze_error {
         emit_stderr(sys, msg);
         state.warning_exit = Some(1);

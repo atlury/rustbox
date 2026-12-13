@@ -3006,22 +3006,33 @@ fn read_xargs_delim_token(
     }
     let mut buf = Vec::new();
     loop {
-        if buf.len() >= 131072 {
+        if reader.pos == reader.end {
+            reader.end = reader.reader.read(&mut reader.buf).map_err(|e| e.into_bytes())?;
+            reader.pos = 0;
+            if reader.end == 0 {
+                *eof_reached = true;
+                if buf.is_empty() {
+                    return Ok(None);
+                }
+                *lineno += 1;
+                return Ok(Some(buf));
+            }
+        }
+        let rem = &reader.buf[reader.pos..reader.end];
+        if let Some(rel) = rustbox_sedes::bytes::memchr(delim, rem) {
+            if buf.len() + rel >= 131072 {
+                return Err(b"xargs: argument exceeds Linux string limit\n".to_vec());
+            }
+            buf.extend_from_slice(&rem[..rel]);
+            reader.pos += rel + 1;
+            *lineno += 1;
+            return Ok(Some(buf));
+        }
+        if buf.len() + rem.len() >= 131072 {
             return Err(b"xargs: argument exceeds Linux string limit\n".to_vec());
         }
-        let Some(c) = reader.byte().map_err(|e| e.into_bytes())? else {
-            *eof_reached = true;
-            if buf.is_empty() {
-                return Ok(None);
-            }
-            *lineno += 1;
-            return Ok(Some(buf));
-        };
-        if c == delim {
-            *lineno += 1;
-            return Ok(Some(buf));
-        }
-        buf.push(c);
+        buf.extend_from_slice(rem);
+        reader.pos = reader.end;
     }
 }
 

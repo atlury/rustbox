@@ -850,20 +850,45 @@ pub fn copy_reg_stream(
 }
 
 pub fn remove_tree(path: &[u8], sys: &mut Files) -> Result<(), i32> {
-    match sys.lstat_kind(path)? {
-        FileKind::Dir => {
-            let entries = sys.read_dir(path)?;
-            for (name, _) in entries {
-                if name == b"." || name == b".." {
-                    continue;
-                }
-                let child = join_path(path, &name);
-                remove_tree(&child, sys)?;
-            }
-            sys.rmdir(path)
-        }
-        FileKind::Symlink | FileKind::Other => sys.unlink(path),
+    let root_st = sys.stat(path, false)?;
+    if (root_st.st_mode & 0o170000) != 0o040000 {
+        return sys.unlink(path);
     }
+    // Iterative post-order directory removal with `d_type` leaf fast-path and `(dev, ino)` cycle guard.
+    let mut stack: Vec<(Vec<u8>, (u64, u64), bool)> =
+        alloc::vec![(path.to_vec(), (root_st.st_dev, root_st.st_ino), false)];
+    let mut active_ancestors: Vec<(u64, u64)> = Vec::new();
+    while let Some((cur, dev_ino, expanded)) = stack.pop() {
+        if expanded {
+            active_ancestors.pop();
+            sys.rmdir(&cur)?;
+            continue;
+        }
+        if active_ancestors.contains(&dev_ino) {
+            return Err(40); // ELOOP
+        }
+        let entries = sys.read_dir(&cur)?;
+        active_ancestors.push(dev_ino);
+        stack.push((cur.clone(), dev_ino, true));
+        for (name, dt) in entries.into_iter().rev() {
+            if name == b"." || name == b".." {
+                continue;
+            }
+            let child = join_path(&cur, &name);
+            // DT_UNKNOWN == 0, DT_DIR == 4
+            if dt != 0 && dt != 4 {
+                sys.unlink(&child)?;
+            } else {
+                let cst = sys.stat(&child, false)?;
+                if (cst.st_mode & 0o170000) == 0o040000 {
+                    stack.push((child, (cst.st_dev, cst.st_ino), false));
+                } else {
+                    sys.unlink(&child)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn check_missing_operands(

@@ -64,11 +64,30 @@ fn aligned(n: usize, a: u64) -> Result<usize> {
         .ok_or_else(|| "ELF alignment overflow".into())
 }
 
-fn selected(list: &[&[u8]], name: &[u8]) -> bool {
-    list.iter().any(|pattern| match pattern.strip_suffix(b"*") {
-        Some(prefix) => name.starts_with(prefix),
-        None => *pattern == name,
-    })
+struct NameFilter<'a> {
+    exact: alloc::collections::BTreeSet<&'a [u8]>,
+    prefixes: Vec<&'a [u8]>,
+}
+
+impl<'a> NameFilter<'a> {
+    fn new(list: &[&'a [u8]]) -> Self {
+        let mut exact = alloc::collections::BTreeSet::new();
+        let mut prefixes = Vec::new();
+        for &pattern in list {
+            match pattern.strip_suffix(b"*") {
+                Some(prefix) => prefixes.push(prefix),
+                None => {
+                    exact.insert(pattern);
+                }
+            }
+        }
+        Self { exact, prefixes }
+    }
+
+    #[inline]
+    fn matches(&self, name: &[u8]) -> bool {
+        self.exact.contains(name) || self.prefixes.iter().any(|p| name.starts_with(p))
+    }
 }
 
 fn binary(
@@ -76,6 +95,8 @@ fn binary(
     sections: &[Section<'_>],
     opt: &Options,
 ) -> Result<Vec<u8>> {
+    let remove_filter = NameFilter::new(&opt.remove);
+    let only_filter = NameFilter::new(&opt.only);
     let mut regions = Vec::new();
     let mut first = u64::MAX;
     let mut last = 0;
@@ -83,8 +104,8 @@ fn binary(
         let h = &s.h;
         if h.sh_flags & SHF_ALLOC as u64 == 0
             || s.bytes.is_empty()
-            || selected(&opt.remove, s.name)
-            || !opt.only.is_empty() && !selected(&opt.only, s.name)
+            || remove_filter.matches(s.name)
+            || !opt.only.is_empty() && !only_filter.matches(s.name)
         {
             continue;
         }
@@ -376,13 +397,14 @@ pub fn convert(data: &[u8], opt: &Options) -> Result<Vec<u8>> {
     {
         return Err("invalid section name table".into());
     }
+    let remove_filter = NameFilter::new(&opt.remove);
     let mut keep = vec![true; sections.len()];
     for (i, s) in sections.iter().enumerate().skip(1) {
         let debug = s.name.starts_with(b".debug")
             || s.name.starts_with(b".zdebug")
             || s.name.starts_with(b".stab")
             || matches!(s.name, b".gdb_index" | b".line");
-        if selected(&opt.remove, s.name)
+        if remove_filter.matches(s.name)
             || (opt.all || opt.debug) && debug
             || opt.all && s.h.sh_type == SHT_SYMTAB
         {

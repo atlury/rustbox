@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{filter_input, parse_options, stream, write_fd};
-use alloc::{format, string::String, vec, vec::Vec};
+use alloc::{string::String, vec::Vec};
 const CHAR_NAME: [&[u8]; 33] = [
     b"nul", b"soh", b"stx", b"etx", b"eot", b"enq", b"ack", b"bel", b"bs", b"ht", b"nl", b"vt",
     b"ff", b"cr", b"so", b"si", b"dle", b"dc1", b"dc2", b"dc3", b"dc4", b"nak", b"syn", b"etb",
@@ -110,47 +110,90 @@ fn size(s: &[u8]) -> Result<u64, String> {
     n.checked_mul(factor)
         .ok_or_else(|| "od: count overflow".into())
 }
-fn address(radix: u8, offset: u64) -> Vec<u8> {
-    match radix {
-        b'd' => format!("{offset:07}").into_bytes(),
-        b'x' => format!("{offset:06x}").into_bytes(),
-        b'o' => format!("{offset:07o}").into_bytes(),
-        _ => Vec::new(),
+#[inline]
+fn fmt_u64_stack(mut val: u64, base: u64, min_digits: usize, buf: &mut [u8; 24]) -> &[u8] {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut pos = 24usize;
+    if val == 0 {
+        pos -= 1;
+        buf[pos] = b'0';
+    } else {
+        while val != 0 {
+            pos -= 1;
+            buf[pos] = HEX[(val % base) as usize];
+            val /= base;
+        }
     }
+    while 24 - pos < min_digits {
+        pos -= 1;
+        buf[pos] = b'0';
+    }
+    &buf[pos..]
 }
+
+fn push_address(out: &mut Vec<u8>, radix: u8, offset: u64) {
+    let mut stack = [0u8; 24];
+    let s = match radix {
+        b'd' => fmt_u64_stack(offset, 10, 7, &mut stack),
+        b'x' => fmt_u64_stack(offset, 16, 6, &mut stack),
+        b'o' => fmt_u64_stack(offset, 8, 7, &mut stack),
+        _ => return,
+    };
+    out.extend_from_slice(s);
+}
+
 impl Format {
-    fn render(&self, data: &[u8], big: bool) -> Vec<u8> {
+    #[inline]
+    fn render_stack<'a>(&self, data: &[u8], big: bool, stack: &'a mut [u8; 24]) -> &'a [u8] {
         let b = data[0];
         if self.code == b'a' {
             return match b & 127 {
-                v @ 0..=32 => CHAR_NAME[v as usize].to_vec(),
-                127 => b"del".to_vec(),
-                v => vec![v],
+                v @ 0..=32 => CHAR_NAME[v as usize],
+                127 => b"del",
+                v => {
+                    stack[0] = v;
+                    &stack[..1]
+                }
             };
         }
         if self.code == b'c' {
             return match b {
-                0 => b"\\0".to_vec(),
-                7..=13 => vec![b'\\', b"abtnvfr"[(b - 7) as usize]],
-                32..=126 => vec![b],
-                _ => format!("{b:03o}").into_bytes(),
+                0 => b"\\0",
+                7..=13 => {
+                    stack[0] = b'\\';
+                    stack[1] = b"abtnvfr"[(b - 7) as usize];
+                    &stack[..2]
+                }
+                32..=126 => {
+                    stack[0] = b;
+                    &stack[..1]
+                }
+                _ => fmt_u64_stack(u64::from(b), 8, 3, stack),
             };
         }
         let mut n = 0u64;
-        for (i, &b) in data.iter().enumerate() {
+        for (i, &byte) in data.iter().enumerate() {
             let pos = if big { self.size - 1 - i } else { i };
-            n |= u64::from(b) << (pos * 8);
+            n |= u64::from(byte) << (pos * 8);
         }
         match self.code {
-            b'x' => format!("{n:0width$x}", width = self.width),
-            b'o' => format!("{n:0width$o}", width = self.width),
-            b'u' => format!("{n}"),
+            b'x' => fmt_u64_stack(n, 16, self.width, stack),
+            b'o' => fmt_u64_stack(n, 8, self.width, stack),
+            b'u' => fmt_u64_stack(n, 10, 1, stack),
             _ => {
                 let shift = 64 - self.size * 8;
-                format!("{}", ((n << shift) as i64) >> shift)
+                let signed = ((n << shift) as i64) >> shift;
+                if signed < 0 {
+                    let digits = fmt_u64_stack(signed.unsigned_abs(), 10, 1, stack);
+                    let len = digits.len();
+                    let start = 24 - len - 1;
+                    stack[start] = b'-';
+                    &stack[start..]
+                } else {
+                    fmt_u64_stack(signed as u64, 10, 1, stack)
+                }
             }
         }
-        .into_bytes()
     }
 }
 struct Display {
@@ -162,8 +205,16 @@ struct Display {
     offset: u64,
     previous: Vec<u8>,
     star: bool,
+    out: Vec<u8>,
 }
 impl Display {
+    fn flush(&mut self) -> Result<(), String> {
+        if !self.out.is_empty() {
+            write_fd(1, &self.out)?;
+            self.out.clear();
+        }
+        Ok(())
+    }
     fn block(&mut self, data: &[u8]) -> Result<(), String> {
         let start = self.offset;
         self.offset = self
@@ -172,7 +223,10 @@ impl Display {
             .ok_or("od: offset overflow")?;
         if !self.verbose && data.len() == self.width && data == self.previous {
             if !self.star {
-                write_fd(1, b"*\n")?;
+                self.out.extend_from_slice(b"*\n");
+                if self.out.len() >= 32768 {
+                    self.flush()?;
+                }
                 self.star = true;
             }
             return Ok(());
@@ -188,13 +242,13 @@ impl Display {
             .map(|f| (self.width / f.size) * (f.width + 1))
             .max()
             .unwrap();
-        let mut out = Vec::new();
+        let mut stack = [0u8; 24];
         for (i, f) in self.formats.iter().enumerate() {
             if i == 0 {
-                out.extend(address(self.radix, start));
+                push_address(&mut self.out, self.radix, start);
             } else {
-                out.resize(
-                    out.len()
+                self.out.resize(
+                    self.out.len()
                         + match self.radix {
                             b'n' => 0,
                             b'x' => 6,
@@ -207,24 +261,27 @@ impl Display {
             let total = max - fields * f.width;
             let pad = |n: usize| ((total as u128 * n as u128) / fields as u128) as usize;
             for (j, bytes) in data.chunks(f.size).enumerate() {
-                let field = f.render(bytes, self.big);
+                let field = f.render_stack(bytes, self.big, &mut stack);
                 let w = f.width + pad(fields - j) - pad(fields - j - 1);
-                out.resize(out.len() + w - field.len(), b' ');
-                out.extend(field);
+                self.out.resize(self.out.len() + w - field.len(), b' ');
+                self.out.extend_from_slice(field);
             }
             if f.trailer {
                 let blank = (self.width - data.len()) / f.size;
-                out.resize(out.len() + blank * f.width + pad(blank), b' ');
-                out.extend_from_slice(b"  >");
-                out.extend(
+                self.out.resize(self.out.len() + blank * f.width + pad(blank), b' ');
+                self.out.extend_from_slice(b"  >");
+                self.out.extend(
                     data.iter()
                         .map(|&b| if (32..=126).contains(&b) { b } else { b'.' }),
                 );
-                out.push(b'<');
+                self.out.push(b'<');
             }
-            out.push(b'\n');
+            self.out.push(b'\n');
         }
-        write_fd(1, &out)
+        if self.out.len() >= 32768 {
+            self.flush()?;
+        }
+        Ok(())
     }
 }
 pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
@@ -341,6 +398,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         offset: skip,
         previous: Vec::new(),
         star: false,
+        out: Vec::with_capacity(32768),
     };
     if opt.operands.is_empty() {
         opt.operands.push(b"-");
@@ -356,6 +414,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         let reader = match filter_input(&file) {
             Ok(r) => r,
             Err(e) => {
+                display.flush()?;
                 for b in [b"od: ".as_slice(), name, b": ", e.as_bytes(), b"\n"] {
                     write_fd(2, b)?;
                 }
@@ -388,16 +447,17 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     if skip != 0 {
+        display.flush()?;
         return Err("od: cannot skip past end of input".into());
     }
     if !block.is_empty() {
         display.block(&block)?;
     }
     if radix != b'n' {
-        let mut end = address(radix, display.offset);
-        end.push(b'\n');
-        write_fd(1, &end)?;
+        push_address(&mut display.out, radix, display.offset);
+        display.out.push(b'\n');
     }
+    display.flush()?;
     if failed {
         stream::exit(1);
     }
