@@ -73,6 +73,25 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
             };
             if Path::new("/etc/modules").exists() {
                 assert!(present()?, "PID 1 did not load {key}");
+                if Path::new("/etc/tmpfiles.d/rustbox-test.conf").exists() {
+                    use std::os::unix::fs::MetadataExt;
+                    for (name, value) in [("rd_nr", "3"), ("rd_size", "12345")] {
+                        let param = format!("/sys/module/{key}/parameters/{name}");
+                        assert_eq!(fs::read_to_string(param)?.trim(), value);
+                    }
+                    assert_eq!(fs::read_to_string("/sys/block/ram0/size")?.trim(), "24690");
+                    for (path, contents, uid, gid, mode) in [
+                        ("/run/preserve", "first", 1234, 2345, 0o640),
+                        ("/run/replace", "new", 3456, 4567, 0o604),
+                    ] {
+                        let file = fs::symlink_metadata(path)?;
+                        assert!(file.is_file());
+                        assert_eq!((file.uid(), file.gid(), file.mode() & 0o7777), (uid, gid, mode));
+                        assert_eq!(fs::read_to_string(path)?, contents);
+                    }
+                    writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?,
+                        "RUSTBOX_INIT_PASS brd parameters and tmpfiles ownership")?;
+                }
                 run("rmmod", &[key])?;
             }
             assert!(!present()?);

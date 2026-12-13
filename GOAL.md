@@ -242,6 +242,10 @@ A [fresh ARM64 guest](tests/toolchain/developer/README.md#rebuild-gcc-with-the-i
 
 Both builds used the restricted C and C++ profile with bootstrap disabled. The development image includes Bash, Make, libtinfo and some original binutils components. These results do not establish reproducibility, three-stage bootstrap or x86_64 C++ qualification.
 
+### PID 1 boot regressions
+
+The [boot driver](tests/toolchain/developer/reboot.sh) ran four fresh boots per architecture with the repaired in-tree rust-init. ARM64 used the earlier 26-module guest build and x86_64 the earlier five-module isolated build. Both full and compact passed disk and swap cases. PID 1 loaded brd with two non-default parameters and an inline comment. The [probe](tests/pkgconf-boot.rs) read both parameter values and 24,690 sectors from sysfs. It checked numeric owners, group IDs, modes, preservation with f and replacement with F under /run. The same eight boots passed the signed zpk fixture, network, mounts and volume checks. Lean matched 62 namespace and 12 module lifetime observations on every boot, plus 10 dependency observations per ARM64 boot. These fixtures reuse the packaged zpk provider and test data.
+
 ### Reported regression checks
 
 [CLI regressions](tests/reported-regressions.sh) ran with the updated rust-init, sed, awk, jq, rustbox-env and rustbox-text from both profiles overlaid on isolated Linux developer guests for each architecture. Cases covered rejected implicit patch symlinks with unchanged output, ordinary output to files and stdout, awk byte conversions, wide jq bounds, short and long prlimit arguments, and an empty signed EBR. Both pagers rendered three UTF-8 C1 controls in private terminals. The x86_64 installations also passed 108 recorded jq comparisons and [12 terminal sessions](tests/rootfs/pager.py) per profile.
