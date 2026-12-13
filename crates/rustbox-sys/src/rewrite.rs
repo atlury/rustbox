@@ -1,6 +1,8 @@
 //! Atomic publication of an ELF or archive transform in its pinned output directory.
 use super::*;
 mod patch;
+mod editor;
+pub use editor::Editor;
 pub use patch::{Change, patch_files};
 use alloc::ffi::CString;
 

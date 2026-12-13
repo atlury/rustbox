@@ -98,6 +98,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 `less` and `more` use the text executable, existing UTF-8 width engine, terminal bindings and redirected cat path. [Tests](tests/rootfs/pager.py) on each target and profile passed six redirected byte comparisons and ten private pseudo-terminal sessions. Keys include Space, Enter, b, j, k, g, G, slash, n and q. Search is literal ASCII within displayed rows. The interactive history is bounded to 16 MiB and about one million rows. Window dimensions are sampled at startup. No shell escapes, regex search, job suspension or live resize. An earlier run restored a normalized input speed. The corrected pager preserves the raw control flags and the tests compare the complete terminal state after exit.
 
+`ed [-s] [FILE]` shares the sed binary and BRE substitution engine. It edits byte lines with numeric, dot, dollar and comma ranges, print, number, append, insert, delete, change, join, substitution and one undo. Only an explicit whole-buffer write to the named file publishes changes. The limit is 16 MiB and 262,144 lines, with a conservative replacement expansion bound. Unsupported commands abort the script. Shell commands, search addresses, global commands and alternate output paths remain out of scope. Directory locking coordinates cooperating writers. Inode and change-time checks detect observed replacements and in-place changes before publication. An uncooperative writer can still race the final check and rename.
+
+Each target and profile matched [23 GNU ed sessions](tests/rootfs/editor.py) for status, stdout and saved bytes, and passed separate mode, unterminated-line, invalid edit, link refusal and concurrent change checks. [Lean](proofs/Editor.lean) proves preservation of both sides of an addressed splice and compared 60 complete on-disk results per install. These checks leave the Rust parser and filesystem refinement open.
+
 ### Networking
 
 `ip` uses one connected route netlink socket in the caller’s network namespace. It lists links, addresses and main-table unicast routes, changes link state and supports selected address and route additions and deletions. `ss` reports numeric TCP and UDP endpoints from procfs, with a 16 MiB limit per table. No queues, program attribution or socket filter expressions. [Guest checks](tests/rootfs/network.rs) passed on both architectures and profiles without a network adapter. Tests include loopback state, IPv4 and IPv6 addresses, direct routes, duplicate rejection, numeric socket rows, local DNS and hostname-based HTTP. External interfaces and gateways remain untested.
@@ -146,10 +150,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,528,896 | 9,539,048 |
-| x86_64 | 7,549,648 | 12,232,272 |
+| AArch64 | 6,540,544 | 9,550,696 |
+| x86_64 | 7,563,856 | 12,246,480 |
 
-The compact install has 227 entries in `usr/bin`. The full install has 228. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 228 entries in `usr/bin`. The full install has 229. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

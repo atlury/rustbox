@@ -126,3 +126,7 @@ Use the [guest kernel configuration](../module-tools/README.md#clean-kernel-thro
 ## Paging
 
 On Linux run `python3 tests/rootfs/pager.py "$root/usr/bin"`. The fixture owns a pseudo-terminal, sets its dimensions and compares termios before and after each process. Cases include page and row motion, search and repeat, first and last pages, UTF-8 and control rendering, interruption during the prompt and search, and quitting a still-open input pipe. Redirection is checked against the exact source bytes including all 256 byte values.
+
+### Scripted editing
+
+Record the reference with `python3 tests/rootfs/editor.py /usr/bin/ed ed.json --record` (GNU ed 1.21.1). Copy that same JSON to each Linux target. Use `python3 tests/rootfs/editor.py "$BIN/ed" ed.json ed.trace` and `lean --run proofs/Editor.lean ed.trace`. The harness preserves the multicall link name and uses a private temporary directory.

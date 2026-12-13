@@ -990,3 +990,65 @@ impl<'a> Exec<'a> {
         (quit, self.input.bad_count != 0)
     }
 }
+
+/// Run only the substitution opcode, without invoking the script interpreter.
+pub(super) fn replace(rows: &mut [Vec<u8>], command: &[u8]) -> Result<(usize, bool), String> {
+    let mut parser = Parser::new(Opts {
+        ere: false,
+        null_data: false,
+    });
+    let mut sc = parser
+        .parse_all(&[command.to_vec()])
+        .and_then(|quiet| parser.finish(quiet))
+        .map_err(|_| "invalid substitution")?;
+    let [cmd] = sc.cmds.as_mut_slice() else {
+        return Err("expected a single substitution".into());
+    };
+    let Kind::S(s) = &mut cmd.kind else {
+        return Err("expected substitution".into());
+    };
+    if sc.sites[s.site].engine.is_none() {
+        return Err("missing expression".into());
+    }
+    // Global matches are disjoint, with at most one empty match per boundary.
+    // Bound literal expansion and repeated captures before growing the output.
+    let (mut literal, mut groups) = (0, 0);
+    for part in &s.rep {
+        match part {
+            Rep::Lit(bytes) => literal += bytes.len(),
+            Rep::Group(_) => groups += 1,
+        }
+    }
+    let global = s.global;
+    let print = core::mem::take(&mut s.print);
+    let cfg = Config {
+        quiet: true,
+        separate: false,
+        unbuffered: false,
+        delim: b'\n',
+        line_len: 70,
+    };
+    let mut exec = Exec::new(&mut sc, cfg, Vec::new(), Vec::new(), 1);
+    let mut last = None;
+    let mut total = 0;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let matches = if global { row.len() + 1 } else { 1 };
+        if literal * matches + groups * row.len() > 16 << 20 {
+            return Err("replacement may exceed 16 MiB".into());
+        }
+        exec.line.buf = core::mem::take(row);
+        exec.line.off = 0;
+        exec.occ.changed();
+        exec.replaced = false;
+        exec.do_subst(0);
+        if exec.replaced {
+            last = Some(i)
+        }
+        total += exec.line.act().len();
+        if total > 16 << 20 || exec.line.act().contains(&b'\n') {
+            return Err("unsupported replacement size or newline".into());
+        }
+        row.extend_from_slice(exec.line.act());
+    }
+    Ok((last.ok_or("no match")?, print))
+}

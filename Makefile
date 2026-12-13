@@ -28,7 +28,7 @@ install:
 	ln -sf awk "$(BINDIR)/gawk"
 	ln -sf pkgconf "$(BINDIR)/pkg-config"
 	ln -sf sed "$(BINDIR)/grep"
-	@set -e; for cmd in egrep fgrep diff cmp diff3 sdiff patch; do ln -sf sed "$(BINDIR)/$$cmd"; done
+	@set -e; for cmd in ed egrep fgrep diff cmp diff3 sdiff patch; do ln -sf sed "$(BINDIR)/$$cmd"; done
 ifneq ($(filter-out /,$(strip $(DESTDIR))),)
 	install -d "$(DESTDIR)/sbin"
 	@set -e; for cmd in depmod modprobe insmod rmmod lsmod modinfo; do ln -sf "../$(patsubst /%,%,$(PREFIX))/bin/rustbox-archive" "$(DESTDIR)/sbin/$$cmd"; done

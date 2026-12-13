@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 mod exec;
+mod ed;
+pub use ed::edit;
 
 use alloc::{format, string::String, vec::Vec};
 use exec::{Config, Exec};

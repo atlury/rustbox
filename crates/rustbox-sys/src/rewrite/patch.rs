@@ -9,7 +9,7 @@ pub enum Change {
     Delete,
 }
 
-fn identity(dir: &Fd, base: &CString) -> Result<Option<libc::stat>, String> {
+pub(super) fn identity(dir: &Fd, base: &CString) -> Result<Option<libc::stat>, String> {
     let mut st = MaybeUninit::uninit();
     if unsafe {
         libc::fstatat(
@@ -24,7 +24,7 @@ fn identity(dir: &Fd, base: &CString) -> Result<Option<libc::stat>, String> {
     } else if errno() == libc::ENOENT {
         Ok(None)
     } else {
-        Err(failure("inspect patch target"))
+        Err(failure("inspect file target"))
     }
 }
 
