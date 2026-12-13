@@ -58,7 +58,7 @@ The driver saves configure, build and product logs. [The product checks](glibc-p
 
 ### Recorded runs
 
-ARM64 used the staged tools for a clean build. After expanding objdump to support installation, we regenerated the format and stub files, staged a fresh install, and repeated the product and installation checks. The first x86_64 build used GNU readelf, objdump and objcopy in addition to the bootstrap tools above. A second configure with Rustbox produced an identical `config.h`. A separate copy of the object tree used the new configuration to regenerate the removal list and cleaned object and relink libc through glibc's own Make rules. The resulting shared library matched the original byte for byte. Installation used Rustbox ELF tools. A single clean x86_64 run of the complete driver still needs verification.
+The complete driver passed in clean build directories on ARM64 and x86_64, with JOBS=3 and JOBS=18 respectively. Both used the staged Rustbox ELF tools throughout, including installation at a soft limit of 1,024 descriptors. Both compiled the parser with Rustbox Bison. The build and installation probes selected the corresponding new libc and passed static and dynamic checks. The sysroot archives were read back and verified against the installed file hashes and symlink targets, covering 1,397 regular files on ARM64 and 1,404 on x86_64. This tests the restricted PATH with the listed bootstrap dependencies. The upstream glibc test suite and a fully isolated build remain open.
 
 ## Lookup, locking and library resolution
 
