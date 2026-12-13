@@ -1,4 +1,4 @@
-"""Read the products of a stopped developer guest from its private result disk."""
+"""Read the products of a stopped developer guest or isolated builder."""
 import hashlib
 import io
 from pathlib import Path
@@ -7,12 +7,15 @@ import sys
 import tarfile
 
 
-def products(arch, run, output):
+def products(arch, run, output, *, from_archive=False):
     machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
-    assert f"DEVELOPER_PASS {arch}-" in log and "DEVELOPER_FAIL" not in log
-    assert "Unmount helper completed" in log and "reboot: Power down" in log
-    kernel = "KERNEL_BUILD" in log
+    if from_archive:
+        kernel = "KBUILD_PRODUCTS_PASS" in log
+    else:
+        assert f"DEVELOPER_PASS {arch}-" in log and "DEVELOPER_FAIL" not in log
+        assert "Unmount helper completed" in log and "reboot: Power down" in log
+        kernel = "KERNEL_BUILD" in log
     if kernel:
         device, length, name = "kernel", 64, "kernel-out.tar.gz"
         assert "KBUILD_PRODUCTS_PASS" in log and "KBUILD_PASS " in log
@@ -27,10 +30,14 @@ def products(arch, run, output):
         names = {f"lib/{arch}-linux-gnu/{x}" for x in ("libgmp.so.10", "libmpfr.so.6", "libmpc.so.3")}
     size, = re.findall(rf"^{device.upper()}_PASS ([0-9]+)$", log, re.M)
     digest, = re.findall(rf"^([a-f0-9]{{64}})  {re.escape(name)}$", log, re.M)
-    disk = (run / (device + ".raw")).read_bytes()
-    assert len(disk) == length << 20 and 0 < int(size) < len(disk)
-    assert not any(disk[int(size):])
-    data = disk[:int(size)]
+    assert 0 < int(size) < length << 20
+    if from_archive:
+        data = (run / name).read_bytes()
+        assert len(data) == int(size)
+    else:
+        disk = (run / (device + ".raw")).read_bytes()
+        assert len(disk) == length << 20 and not any(disk[int(size):])
+        data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
     files = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -63,5 +70,6 @@ def products(arch, run, output):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("enable Python assertions")
-    arch, run, output = sys.argv[1:]
-    products(arch, Path(run), Path(output))
+    arch, run, output, *args = sys.argv[1:]
+    assert args in ([], ["--archive"])
+    products(arch, Path(run), Path(output), from_archive=bool(args))

@@ -1,7 +1,19 @@
 #!/bin/bash
-# Only in the isolated developer guest with a fresh 16 MiB output image.
+# Use only inside a fresh development root. In archive mode no disk is attached.
 set -euo pipefail
-[[ $(</sys/block/vda/serial) == RBMATH && $(</sys/block/vda/size) == 32768 ]]
+case ${1:-} in
+    --archive) [[ ! -e /opt/math && ! -L /opt/math ]] ;;
+    "") [[ $(</sys/block/vda/serial) == RBMATH && $(</sys/block/vda/size) == 32768 ]] ;;
+    *) exit 2 ;;
+esac
+export PATH=/usr/bin:/sbin LC_ALL=C SHELL=/bin/bash
+if [[ ${1:-} == --archive && -f /etc/ld.so.conf ]]; then
+    # Libtool invokes literal awk for Debian's loader includes, ignoring AWK.
+    mkdir tools
+    cp gcc-awk.sh tools/awk
+    chmod +x tools/awk
+    export PATH="$PWD/tools:$PATH" RUSTBOX_GCC_BIN=/usr/bin
+fi
 export CONFIG_SHELL=/bin/bash CC=gcc CFLAGS="-O1 -g0" M4=/usr/bin/m4
 prefix=/opt/math
 for src in gmp-6.3.0 mpfr-4.1.0 mpc-1.2.1;do
@@ -67,6 +79,8 @@ tar czf math.tar.gz -C export lib
 size=$(stat -c %s math.tar.gz)
 ((size > 0 && size < 16777216))
 sha256sum math.tar.gz
-cat math.tar.gz >/dev/vda
-sync
+if [[ ${1:-} != --archive ]]; then
+    cat math.tar.gz >/dev/vda
+    sync
+fi
 echo "MATH_PASS $size"

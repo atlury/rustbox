@@ -48,3 +48,23 @@ lean --run proofs/ModuleLifetime.lean "$work/rebuilt"/*/serial.log
 ```
 
 The replay reads the original full and compact guest fixtures, replaces their module trees with the new build, compares each newc entry against the expected content and mode, and uses the new kernel for four isolated disk and swap boots. Use the serial logs and GOAL.md for the scope that actually passed.
+
+## Separate x86_64 build in an isolated Linux environment
+
+This path measures the staged tools in a Linux container. Track it separately from a guest build. Use a fresh workspace, read-only /usr containing only the staged compiler, libraries and applets, no network and an empty writable /opt. For a merged /usr tree, stage the contents of lib64 in usr/lib64, sbin in usr/sbin and use the relative libgcc_s.so.1 target ../local/lib64/libgcc_s.so.1 there. The builder uses the container's /etc and kernel. The guest checks above run with their own PID 1.
+
+For math, place the three source archives, math.sh and [gcc-awk.sh](../gcc-awk.sh) together in the workspace and run `bash math.sh --archive >serial.log 2>&1`. If /etc/ld.so.conf exists, the adapter handles the precise libtool awk command for Debian's loader includes. Setting AWK alone left an error because libtool also invokes awk by name. Both the configured prefix /opt/math and the workspace need to be fresh.
+
+Linux's x86 objtool build needs libelf headers and a library. The [dependency build](objtool-deps.sh) uses the zlib sources of binutils 2.42 and [elfutils 0.190](https://sourceware.org/elfutils/ftp/0.190/elfutils-0.190.tar.bz2), SHA-256 `8e00a3a9b5f04bc1dc273ae86281d2d26ed412020b391ffcc23198f10231d692`. Check the sources before building. This produces a private copy of libelf for host tools, without installing it in the development root. The script disables optional C++ probes and automake dependency tracking for the one-shot C build.
+
+Start in a separate fresh workspace with these two extracted source directories, the Linux source tree named kernel, the two scripts below and guest.sh, guest-products.sh and guest.config from tests/module-tools. The kernel source should match the input archive before invoking the build. For the SMP configuration run
+
+```sh
+bash objtool-deps.sh binutils-2.42 elfutils-0.190 deps
+export HOSTCFLAGS="-I$PWD/deps/prefix/include"
+export HOSTLDFLAGS="-L$PWD/deps/prefix/lib -Wl,-rpath,$PWD/deps/prefix/lib"
+printf '%s\n' CONFIG_SMP=y CONFIG_NR_CPUS=8 >>guest.config
+PATH=/usr/bin:/sbin bash kernel.sh --archive >serial.log 2>&1
+```
+
+For either workload copy serial.log and its math.tar.gz or kernel-out.tar.gz to a fresh output directory on the host. Run `python3 -B tests/toolchain/developer/collect.py x86_64 "$run" "$products" --archive`. The archive path checks length, digest, member list and ELF machine type. It does not check guest startup, poweroff or a result disk. The normal collector still requires those checks.
