@@ -27,5 +27,7 @@ for stage in range(1,5):
     log=serial.read_text(errors='replace')
     assert f'RUSTBOX_PERSIST_PASS {stage} signed' in log and 'RUSTBOX_BOOT_FAIL' not in log,serial
     assert any('EXT4-fs (vda): re-mounted' in s and ' ro.' in s for s in log.splitlines()),serial
+    versions=[s.strip() for s in log.splitlines() if s.startswith('RUSTBOX_SERVICE_PASS ')]
+    assert versions==([f'RUSTBOX_SERVICE_PASS {max(1,stage-1)}'] if stage<4 else []),serial
     assert 'reboot: Power down' in log,serial
     print(arch,stage,'passed and powered off',flush=True)

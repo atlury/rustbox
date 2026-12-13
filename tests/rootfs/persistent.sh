@@ -20,7 +20,7 @@ boot_mode = "sys"
 [[service]]
 name = "persistence"
 exec = "/usr/bin/probe"
-runlevel = "sysinit"
+runlevel = "boot"
 oneshot = true
 EOF
 truncate -s 64M root.ext4

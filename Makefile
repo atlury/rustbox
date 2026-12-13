@@ -40,4 +40,10 @@ ifeq ($(WITH_OBJDUMP),1)
 endif
 ifneq ($(strip $(ZPK_BIN)),)
 	install -m 755 "$(ZPK_BIN)" "$(BINDIR)/zpk"
+ifneq ($(filter-out /,$(strip $(DESTDIR))),)
+	@set -e; rules="$(DESTDIR)/etc/apk/protected_paths.d/10-rustbox-services.list"; \
+	if [ ! -e "$$rules" ] && [ ! -L "$$rules" ]; then \
+	    mkdir -p "$${rules%/*}"; install -m 644 applets/rust-init/etc/10-rustbox-services.list "$$rules"; \
+	fi
+endif
 endif

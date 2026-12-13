@@ -28,7 +28,7 @@ grep RUSTBOX_ZPK_PASS "$work/boot-log/serial.log"
 grep RUSTBOX_MOUNT_PASS "$work/boot-log/serial.log"
 ```
 
-This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. The generator uses OpenSSL to create a disposable RSA test key and independently verify the two SHA-256 signatures. Only the public key enters the guest. The service runs zpk verify and installs both fixtures without an untrusted-package override. Transactions disable package scripts and network access. Production repository signatures, service hooks and interrupted transactions need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
+This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. The generator packages a version file and a native service definition. The generator uses OpenSSL to create a disposable RSA test key and independently verify the two SHA-256 signatures. Only the public key enters the guest. The service runs zpk verify and installs both fixtures without an untrusted-package override. Transactions disable package scripts and network access. Production repository signatures, service hooks and interrupted transactions need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
 
 The image builder supplies an fstab only in the guest. PID 1 mounts tmpfs with an escaped target and ordered access flags. The probe checks the kernel's live mount table, mode, writes, duplicate suppression, noauto, unmount, mount by type and a same-device bind. Do not invoke the guest probe on a running host.
 
@@ -79,7 +79,7 @@ e2fsck -fn "$work/boots/guest.raw"
 dumpe2fs -h "$work/boots/guest.raw" | grep 'Filesystem state'
 ```
 
-The first boot installs 1.0 under /zpk-probe. The second checks the payload and database owner before upgrading to 2.0. The third checks both again before removing the package. The fourth checks absence of the file and package record. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
+The first boot installs 1.0 on the test disk with no automatic enablement. An explicit rust-init enable triggers a live reload and the service writes its version to /run. The second boot checks version 1, the payload and database owner before upgrading to 2.0. The third checks version 2 before disabling and removing the package. The fourth checks absence of the service, enablement marker, payload and package record. The serial logs must contain exactly one service marker per boot for the sequence 1, 1, 2 and none on boot four. Each boot must log its own stage, the ext4 read-only remount and poweroff. All four profile and architecture combinations passed. Network access and package scripts stay disabled. The base image contains a dedicated one-shot service and signed test fixtures. Never use it as a production root.
 
 ## Process launch settings
 
@@ -94,3 +94,5 @@ Run `python3 tests/rootfs/reports.py "$root/usr/bin"` with sysfs and util-linux.
 Run `python3 tests/rootfs/watch.py "$root/usr/bin" /usr/bin` with procps watch and a shell available. The test compares invocation counts using a private file, verifies merged output and checks that M4 still observes shell status. The ordinary command mode of watch uses /bin/sh. Use -x for direct execution.
 
 Run `python3 tests/rootfs/descriptors.py "$root/usr/bin"` as an ordinary user with an accessible working directory. It inspects only that Python process. The fixture compares names with os.readlink, including a deleted file with a newline, and verifies that data in the pipe remains unread.
+
+A staged install with ZPK_BIN supplies `/etc/apk/protected_paths.d/10-rustbox-services.list` when absent. Its one prefix covers package-owned definitions only. Without it the first persistent upgrade in these tests left the active unit at version 1 and wrote version 2 beside it with the .apk-new suffix. Preserve local overrides in /etc/rust-init/services. Check the effective policy separately if a local rules file exists.

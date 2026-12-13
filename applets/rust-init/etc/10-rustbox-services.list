@@ -1,0 +1,3 @@
+# Definitions managed by the package. Administrator settings live in
+# /etc/rust-init/services and /etc/rust-init/enabled.
+-etc/rust-init/package/services

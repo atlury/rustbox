@@ -8,13 +8,14 @@ from tempfile import TemporaryDirectory
 import sys
 import tarfile
 
-def archive(name, data):
+def archive(name, data, extra=()):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w", format=tarfile.GNU_FORMAT) as t:
-        entry = tarfile.TarInfo(name)
-        entry.size = len(data)
-        entry.mode = 0o644
-        t.addfile(entry, io.BytesIO(data))
+        for path,content in [(name,data),*extra]:
+            entry = tarfile.TarInfo(path)
+            entry.size = len(content)
+            entry.mode = 0o644
+            t.addfile(entry, io.BytesIO(content))
     return gzip.compress(stream.getvalue(), mtime=0)
 
 dest = Path(sys.argv[1])
@@ -27,8 +28,11 @@ with TemporaryDirectory() as tmp:
          '-out',private],stderr=DEVNULL,check=True)
     run(['openssl','pkey','-in',private,'-pubout','-out',public],check=True)
     for v in (1, 2):
-        data = archive("usr/share/rustbox/version", f"{v}\n".encode())
-        control = (f"pkgname = rb-test\npkgver = {v}.0-r0\narch = noarch\nsize = 2\n"
+        service = (f'[[service]]\nname = "rb-service"\nrunlevel = "sysinit"\n'
+                   f'exec = "/usr/bin/probe record {v}"\noneshot = true\n').encode()
+        data = archive("usr/share/rustbox/version", f"{v}\n".encode(),
+                       [("etc/rust-init/package/services/rb-service.toml", service)])
+        control = (f"pkgname = rb-test\npkgver = {v}.0-r0\narch = noarch\nsize = {2+len(service)}\n"
                    f"pkgdesc = Rustbox guest probe\ndatahash = {hashlib.sha256(data).hexdigest()}\n")
         encoded = archive(".PKGINFO", control.encode())
         signature = run(['openssl','dgst','-sha256','-sign',private],

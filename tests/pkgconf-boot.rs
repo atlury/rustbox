@@ -137,6 +137,14 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [command,version]=args.as_slice() && command=="record" && cfg!(target_os="linux"){
+        assert!(Path::new("/persistent-test").is_file());
+        assert_eq!(fs::read_to_string("/sys/block/vda/serial")?.trim(),"RBPERSIST");
+        assert!(matches!(version.as_str(),"1"|"2"));
+        fs::File::create_new("/run/rb-service")?.write_all(version.as_bytes())?;
+        writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?,"RUSTBOX_SERVICE_PASS {version}")?;
+        return Ok(())
+    }
     if args.is_empty() && cfg!(target_os = "linux") {
         let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
         if Path::new("/persistent-test").is_file() {

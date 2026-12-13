@@ -13,6 +13,7 @@ mkdir "$out"
 cd "$out"
 "$probe" "$arch" - - - "$probe" boot stage
 cp -a "$root"/{usr,init,sbin} boot/root/
+cp -a "$root/etc/apk" boot/root/etc/
 cp -R "$fixtures" boot/root/packages
 touch boot/root/expect-zpk boot/root/expect-mounts
 cat >boot/root/etc/fstab <<'EOF'
