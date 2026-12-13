@@ -181,7 +181,37 @@ fn find_middle_snake<T: PartialEq>(
             }
         }
 
-        // TODO: Maybe there's an opportunity to optimize and bail early?
+        // libxdiff heuristic cutoff: above D=512 (2*256), split at the furthest-reaching diagonal
+        // so pathological O(N^2) random/binary inputs complete in bounded time.
+        if d >= 512 {
+            let mut best_k = 0isize;
+            let mut best_score = -1isize;
+            for k in (-d..=d).step_by(2) {
+                let x = vf[k].min(n);
+                let y = ((x as isize - k).max(0) as usize).min(m);
+                let score = (x + y) as isize;
+                if score > best_score {
+                    best_score = score;
+                    best_k = k;
+                }
+            }
+            let x = vf[best_k].min(n).max(usize::from(n > 0 && vf[best_k] == 0));
+            let y = ((x as isize - best_k).clamp(0, m as isize)) as usize;
+            let (x, y) = if (x == 0 && y == 0) || (x == n && y == m) {
+                (n / 2, m / 2)
+            } else {
+                (x, y)
+            };
+            return (
+                2 * d,
+                Snake {
+                    x_start: x,
+                    y_start: y,
+                    x_end: x,
+                    y_end: y,
+                },
+            );
+        }
     }
 
     unreachable!("unable to find a middle snake");
@@ -271,4 +301,15 @@ mod tests {
         let mut vb = V::new(max_d);
         find_middle_snake(a, b, &mut vf, &mut vb);
     }
+}
+
+pub(crate) fn conquer_ranges<'a, 'b, T: PartialEq>(
+    old: Range<'a, [T]>,
+    new: Range<'b, [T]>,
+    solution: &mut Vec<DiffRange<'a, 'b, [T]>>,
+) {
+    let max_d = max_d(old.len(), new.len());
+    let mut vf = V::new(max_d);
+    let mut vb = V::new(max_d);
+    conquer(old, new, &mut vf, &mut vb, solution);
 }

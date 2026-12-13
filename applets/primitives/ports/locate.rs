@@ -3,10 +3,8 @@
 //! relative to the preceding record, then a NUL-terminated byte suffix.
 use super::findutils::Input;
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
-use rustbox_core::{
-    fnmatch_glob::fnmatch_noflags,
-    regex_bre::{RegexSyntax, compile_regex_icase},
-};
+use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use rustbox_sedes::compat::{RegexSyntax, compile_regex_icase};
 use rustbox_sys::{
     primitives::{Access, Sys},
     rewrite, stream, write_fd,

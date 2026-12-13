@@ -1,14 +1,16 @@
-//! GNU sed byte regular expressions in the C locale, from sedes-sed 0.3.0.
+//! Unified RustBox regular expression, sed script, and Hopcroft scanner DFA engine.
 #![no_std]
 #![forbid(unsafe_code)]
+#![allow(dead_code)]
 
 extern crate alloc;
 
+pub mod bytes;
+pub mod compat;
+mod dfa;
 pub mod nfa;
 pub mod parse;
-
-mod bytes;
-mod dfa;
 pub mod regex;
 pub mod runs;
+pub mod scanner;
 pub mod script;

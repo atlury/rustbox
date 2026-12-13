@@ -1,7 +1,6 @@
 use crate::io::{decode, encode};
 use alloc::{
     boxed::Box,
-    collections::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
@@ -12,7 +11,7 @@ use rustbox_sedes::{
 
 #[derive(Default)]
 pub struct Matcher {
-    cache: BTreeMap<(bool, String), Box<Regex>>,
+    cache: Vec<(bool, String, Box<Regex>)>,
     occ: Option<Occ>,
 }
 impl Matcher {
@@ -25,10 +24,18 @@ impl Matcher {
         mode: Mode,
         regs: &mut Regs,
     ) -> Result<bool, String> {
-        let key = (icase, pattern.into());
-        if !self.cache.contains_key(&key) {
-            if self.cache.len() >= 128 {
-                self.cache.clear()
+        let hit = self
+            .cache
+            .iter()
+            .position(|(ic, pat, _)| *ic == icase && pat == pattern);
+        let idx = if let Some(pos) = hit {
+            if pos > 0 {
+                self.cache.swap(0, pos);
+            }
+            0
+        } else {
+            if self.cache.len() >= 64 {
+                self.cache.pop();
             }
             let raw = encode(pattern)?;
             let mut source = Vec::with_capacity(raw.len());
@@ -68,16 +75,12 @@ impl Matcher {
                 }
             }
             let ast = parse::parse_awk(&source, icase)?;
-            self.cache
-                .insert(key.clone(), Box::new(Regex::new(ast, false, icase)));
-        }
+            self.cache.insert(0, (icase, String::from(pattern), Box::new(Regex::new(ast, false, icase))));
+            0
+        };
         let occ = self.occ.get_or_insert_with(Occ::new);
         occ.changed();
-        Ok(self
-            .cache
-            .get_mut(&key)
-            .unwrap()
-            .exec(buf, from, mode, regs, occ))
+        Ok(self.cache[idx].2.exec(buf, from, mode, regs, occ))
     }
     fn span(
         &mut self,

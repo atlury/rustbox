@@ -57,10 +57,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "redfa"
-version = "0.0.3"
-
-[[package]]
 name = "rust-init"
 version = "1.0.2"
 dependencies = [
@@ -166,7 +162,7 @@ name = "rustbox-flex"
 version = "0.1.0"
 dependencies = [
  "generator-source",
- "redfa",
+ "rustbox-sedes",
  "rustbox-sys",
 ]
 
@@ -200,6 +196,7 @@ name = "rustbox-grep"
 version = "0.1.0"
 dependencies = [
  "diffy",
+ "rustbox-primitive-core",
  "rustbox-sedes",
  "rustbox-sys",
 ]
@@ -267,6 +264,7 @@ dependencies = [
  "rustbox-fetch",
  "rustbox-init-core",
  "rustbox-primitive-core",
+ "rustbox-sedes",
  "rustbox-sys",
 ]
 
@@ -290,6 +288,9 @@ dependencies = [
 [[package]]
 name = "rustbox-sedes"
 version = "0.3.0"
+dependencies = [
+ "rustbox-primitive-core",
+]
 
 [[package]]
 name = "rustbox-size"

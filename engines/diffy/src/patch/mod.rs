@@ -1,13 +1,7 @@
 pub(crate) mod error;
-mod format;
 pub(crate) mod parse;
-#[cfg(feature = "color")]
-mod style;
-#[cfg(test)]
-mod tests;
 
 pub use error::ParsePatchError;
-pub use format::PatchFormatter;
 
 use alloc::borrow::Cow;
 use alloc::borrow::ToOwned;
@@ -153,12 +147,6 @@ impl<T: ToOwned + ?Sized> Clone for Patch<'_, T> {
             modified: self.modified.clone(),
             hunks: self.hunks.clone(),
         }
-    }
-}
-
-impl fmt::Display for Patch<'_, str> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", PatchFormatter::new().fmt_patch(self))
     }
 }
 

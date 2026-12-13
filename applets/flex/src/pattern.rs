@@ -1,23 +1,37 @@
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec, vec::Vec};
-use redfa::Regex;
-type R = Regex<u8>;
-fn byte(b: u8) -> R {
-    Regex::Alt(vec![b], vec![])
-}
-fn plus(r: R) -> R {
-    Regex::Cat(vec![r.clone(), Regex::Kleene(Box::new(r))])
-}
+use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+use rustbox_sedes::{
+    parse::{Set, set_add},
+    scanner::ScannerRegex,
+};
+
+type R = ScannerRegex;
+
+const MAX_NEST_DEPTH: usize = 128;
+const MAX_PATTERN_NODES: usize = 16_384;
+
 struct Parser<'a> {
     s: &'a [u8],
     defs: &'a BTreeMap<String, String>,
     depth: usize,
+    nodes: usize,
 }
+
 impl Parser<'_> {
+    fn bump(&mut self, add: usize) -> Result<(), String> {
+        self.nodes = self.nodes.saturating_add(add);
+        if self.nodes > MAX_PATTERN_NODES {
+            Err("scanner pattern exceeds node budget".into())
+        } else {
+            Ok(())
+        }
+    }
+
     fn pop(&mut self) -> Result<u8, String> {
         let (&c, s) = self.s.split_first().ok_or("incomplete scanner pattern")?;
         self.s = s;
         Ok(c)
     }
+
     fn eat(&mut self, b: u8) -> bool {
         if self.s.first() == Some(&b) {
             self.s = &self.s[1..];
@@ -26,6 +40,7 @@ impl Parser<'_> {
             false
         }
     }
+
     fn escape(&mut self) -> Result<u8, String> {
         let c = self.pop()?;
         Ok(match c {
@@ -43,7 +58,7 @@ impl Parser<'_> {
                     if let Some(n) = self.s.first().and_then(|b| char::from(*b).to_digit(16)) {
                         v = (v << 4) | n as u8;
                         self.pop()?;
-                        count += 1
+                        count += 1;
                     } else {
                         break;
                     }
@@ -68,6 +83,7 @@ impl Parser<'_> {
             _ => c,
         })
     }
+
     fn class_byte(&mut self) -> Result<u8, String> {
         if self.eat(b'\\') {
             self.escape()
@@ -75,9 +91,11 @@ impl Parser<'_> {
             self.pop()
         }
     }
+
     fn class(&mut self) -> Result<R, String> {
+        self.bump(1)?;
         let negate = self.eat(b'^');
-        let mut bits = [false; 256];
+        let mut set: Set = [0; 4];
         let mut first = true;
         while first || !self.eat(b']') {
             first = false;
@@ -90,7 +108,7 @@ impl Parser<'_> {
                 let kind = &self.s[2..end];
                 self.s = &self.s[end + 2..];
                 for b in 0..=255u8 {
-                    bits[b as usize] |= match kind {
+                    let hit = match kind {
                         b"blank" => b == b' ' || b == 9,
                         b"space" => b.is_ascii_whitespace() || b == 11,
                         b"digit" => b.is_ascii_digit(),
@@ -105,6 +123,9 @@ impl Parser<'_> {
                         b"print" => b.is_ascii_graphic() || b == b' ',
                         _ => return Err("unsupported POSIX class".into()),
                     };
+                    if hit {
+                        set_add(&mut set, b);
+                    }
                 }
                 continue;
             }
@@ -119,16 +140,15 @@ impl Parser<'_> {
                 return Err("reversed scanner range".into());
             }
             for b in start..=end {
-                bits[b as usize] = true
+                set_add(&mut set, b);
             }
         }
-        Ok(Regex::Alt(
-            (0..=255u8)
-                .filter(|b| bits[*b as usize] != negate)
-                .collect(),
-            vec![],
-        ))
+        if negate {
+            set = [!set[0], !set[1], !set[2], !set[3]];
+        }
+        Ok(ScannerRegex::set(set))
     }
+
     fn repeat_count(&mut self) -> Result<usize, String> {
         let digits = self.s.iter().take_while(|c| c.is_ascii_digit()).count();
         let count = core::str::from_utf8(&self.s[..digits])
@@ -139,6 +159,7 @@ impl Parser<'_> {
         self.s = &self.s[digits..];
         Ok(count)
     }
+
     fn repeat(&mut self, r: R) -> Result<R, String> {
         let min = self.repeat_count()?;
         let max = if self.eat(b',') {
@@ -153,18 +174,20 @@ impl Parser<'_> {
         if !self.eat(b'}') || max.is_some_and(|n| n < min) || (min == 0 && max.unwrap_or(0) == 0) {
             return Err("invalid scanner repetition range".into());
         }
+        self.bump(max.unwrap_or(min + 1))?;
         let mut parts = vec![r.clone(); min];
         match max {
             Some(n) if n > min => {
-                parts.extend(vec![Regex::Alt(vec![], vec![Regex::Empty, r]); n - min])
+                parts.extend(vec![ScannerRegex::opt(r); n - min]);
             }
-            None => parts.push(Regex::Kleene(Box::new(r))),
+            None => parts.push(ScannerRegex::star(r)),
             _ => {}
         }
-        Ok(Regex::Cat(parts))
+        Ok(ScannerRegex::cat(parts))
     }
+
     fn group(&mut self) -> Result<R, String> {
-        if self.depth >= 128 {
+        if self.depth >= MAX_NEST_DEPTH {
             return Err("scanner pattern nesting exceeds 128".into());
         }
         self.depth += 1;
@@ -176,10 +199,15 @@ impl Parser<'_> {
                     break;
                 }
                 self.pop()?;
+                self.bump(1)?;
                 let mut r = match c {
                     b'[' => self.class()?,
-                    b'.' => Regex::Except(vec![b'\n']),
-                    b'\\' => byte(self.escape()?),
+                    b'.' => {
+                        let mut s = [u64::MAX; 4];
+                        s[(b'\n' >> 6) as usize] &= !(1u64 << (b'\n' & 63));
+                        ScannerRegex::Set(s)
+                    }
+                    b'\\' => ScannerRegex::byte(self.escape()?),
                     b'(' => {
                         let r = self.group()?;
                         if !self.eat(b')') {
@@ -190,9 +218,10 @@ impl Parser<'_> {
                     b'"' => {
                         let mut bytes = Vec::new();
                         while !self.eat(b'"') {
-                            bytes.push(byte(self.class_byte()?))
+                            self.bump(1)?;
+                            bytes.push(ScannerRegex::byte(self.class_byte()?));
                         }
-                        Regex::Cat(bytes)
+                        ScannerRegex::cat(bytes)
                     }
                     b'{' => {
                         let end = self
@@ -208,8 +237,10 @@ impl Parser<'_> {
                             s: def.as_bytes(),
                             defs: self.defs,
                             depth: self.depth,
+                            nodes: self.nodes,
                         };
                         let r = child.group()?;
+                        self.nodes = child.nodes;
                         if !child.s.is_empty() {
                             return Err("invalid scanner definition".into());
                         }
@@ -218,10 +249,8 @@ impl Parser<'_> {
                     b'*' | b'+' | b'?' => {
                         return Err("repetition without preceding expression".into());
                     }
-                    _ => byte(c),
+                    _ => ScannerRegex::byte(c),
                 };
-                // A run of ?, +, and * has one of three cardinalities.
-                // Fold it before cloning the operand, including after {m,n}.
                 loop {
                     if self.s.first() == Some(&b'{')
                         && self.s.get(1).is_some_and(u8::is_ascii_digit)
@@ -239,58 +268,62 @@ impl Parser<'_> {
                         }
                         let ops = &self.s[..count];
                         self.s = &self.s[count..];
+                        self.bump(1)?;
                         r = if ops.iter().all(|&op| op == b'+') {
-                            plus(r)
+                            ScannerRegex::plus(r)
                         } else if ops.iter().all(|&op| op == b'?') {
-                            Regex::Alt(vec![], vec![Regex::Empty, r])
+                            ScannerRegex::opt(r)
                         } else {
-                            Regex::Kleene(Box::new(r))
+                            ScannerRegex::star(r)
                         };
                     }
                 }
                 parts.push(r);
             }
-            branches.push(Regex::Cat(parts));
+            branches.push(ScannerRegex::cat(parts));
             if !self.eat(b'|') {
                 break;
             }
         }
         self.depth -= 1;
-        Ok(Regex::Alt(vec![], branches))
+        Ok(ScannerRegex::alt(branches))
     }
 }
+
 fn width(r: &R) -> Option<usize> {
     match r {
-        Regex::Empty => Some(0),
-        Regex::Except(_) => Some(1),
-        Regex::Cat(v) => v.iter().try_fold(0usize, |a, r| a.checked_add(width(r)?)),
-        Regex::Alt(chars, v) => {
-            let mut w = if chars.is_empty() { None } else { Some(1) };
+        ScannerRegex::Empty => Some(0),
+        ScannerRegex::Set(_) => Some(1),
+        ScannerRegex::Cat(v) => v.iter().try_fold(0usize, |a, r| a.checked_add(width(r)?)),
+        ScannerRegex::Alt(v) => {
+            let mut w = None;
             for r in v {
                 let n = width(r)?;
                 if w.is_some_and(|w| w != n) {
                     return None;
                 }
-                w = Some(n)
+                w = Some(n);
             }
             w
         }
-        _ => None,
+        ScannerRegex::Null | ScannerRegex::Star(_) => None,
     }
 }
+
 pub(crate) fn parse(text: &str, defs: &BTreeMap<String, String>) -> Result<(R, usize), String> {
     let mut p = Parser {
         s: text.as_bytes(),
         defs,
         depth: 0,
+        nodes: 0,
     };
     let head = p.group()?;
     let result = if p.eat(b'$') {
-        (Regex::Cat(vec![head, byte(b'\n')]), 1)
+        (ScannerRegex::cat(vec![head, ScannerRegex::byte(b'\n')]), 1)
     } else if p.eat(b'/') {
         let tail = p.group()?;
         let n = width(&tail).ok_or("variable trailing context is unsupported")?;
-        (Regex::Cat(vec![head, tail]), n)
+        (ScannerRegex::cat(vec![head, tail]), n)
     } else {
         (head, 0)
     };

@@ -244,10 +244,6 @@ pub mod token;
 pub use token::Expect;
 
 pub mod ignore;
-#[cfg(feature = "serde")]
-pub mod serde;
-#[cfg(feature = "alloc")]
-pub mod value;
 
 /// Lexing without any need for memory allocation.
 pub trait Lex: token::Lex + num::Lex + str::Lex {}

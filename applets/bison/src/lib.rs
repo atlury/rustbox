@@ -520,53 +520,136 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
         writeln!(c, "case {num}:return {i};").unwrap()
     }
     c += "default:return 2;}}\n";
-    let mut a = Vec::new();
-    let mut g = Vec::new();
-    let mut offsets = vec![0];
-    let mut goff = vec![0];
-    let mut defaults = Vec::new();
-    for state in &tables.states {
+    let ntokens = grammar.terminals.len() as i64;
+    let nstates = tables.states.len();
+    let mut defaults = Vec::with_capacity(nstates);
+    // Collect sparse rows: kind 0 = actions[state] (keys 0..ntokens), kind 1 = gotos[state] (keys ntokens + lhs).
+    let mut rows: Vec<(bool, usize, Vec<(i64, i64)>)> = Vec::new();
+    for (s, state) in tables.states.iter().enumerate() {
         defaults.push(state.default_reduction.map_or(0, |r| -(r as i64) - 1));
-        for (t, entry) in &state.actions {
-            let v = match entry {
-                Action::Shift(n) => *n as i64 + 1,
-                Action::Reduce(r) => -(*r as i64) - 1,
-                Action::Error => 0,
-            };
-            a.push((*t, v));
+        if !state.actions.is_empty() {
+            let entries: Vec<(i64, i64)> = state
+                .actions
+                .iter()
+                .map(|&(t, entry)| {
+                    let v = match entry {
+                        Action::Shift(n) => n as i64 + 1,
+                        Action::Reduce(r) => -(r as i64) - 1,
+                        Action::Error => 0,
+                    };
+                    (i64::from(t), v)
+                })
+                .collect();
+            rows.push((false, s, entries));
         }
-        offsets.push(a.len());
-        for &(n, to) in &state.gotos {
-            g.push((n, i64::from(to)))
+        if !state.gotos.is_empty() {
+            let entries: Vec<(i64, i64)> = state
+                .gotos
+                .iter()
+                .map(|&(n, to)| (ntokens + i64::from(n), i64::from(to)))
+                .collect();
+            rows.push((true, s, entries));
         }
-        goff.push(g.len());
     }
-    fn ints<T: core::fmt::Display>(
+    // Sort densest rows first for Tarjan-Yao greedy displacement packing.
+    rows.sort_by(|a, b| b.2.len().cmp(&a.2.len()));
+
+    let mut yytable: Vec<i64> = Vec::new();
+    let mut yycheck: Vec<i64> = Vec::new();
+    let ninf_sentinel = i64::MIN;
+    let mut pact = vec![ninf_sentinel; nstates];
+    let mut pgoto = vec![ninf_sentinel; nstates];
+    let mut row_cache: BTreeMap<(bool, Vec<(i64, i64)>), i64> = BTreeMap::new();
+    let mut used_bases: alloc::collections::BTreeSet<i64> = alloc::collections::BTreeSet::new();
+
+    for (is_goto, state_idx, entries) in rows {
+        if let Some(&cached_base) = row_cache.get(&(is_goto, entries.clone())) {
+            if is_goto {
+                pgoto[state_idx] = cached_base;
+            } else {
+                pact[state_idx] = cached_base;
+            }
+            continue;
+        }
+        let min_k = entries[0].0;
+        let max_k = entries[entries.len() - 1].0;
+        let mut base = -min_k;
+        'probe: loop {
+            if used_bases.contains(&base) {
+                base += 1;
+                continue 'probe;
+            }
+            let end = (base + max_k) as usize;
+            for &(k, _v) in &entries {
+                let pos = (base + k) as usize;
+                if pos < yycheck.len() && yycheck[pos] != -1 {
+                    base += 1;
+                    continue 'probe;
+                }
+            }
+            if end >= yycheck.len() {
+                yycheck.resize(end + 1, -1);
+                yytable.resize(end + 1, 0);
+            }
+            for &(k, v) in &entries {
+                let pos = (base + k) as usize;
+                yycheck[pos] = k;
+                yytable[pos] = v;
+            }
+            used_bases.insert(base);
+            row_cache.insert((is_goto, entries), base);
+            if is_goto {
+                pgoto[state_idx] = base;
+            } else {
+                pact[state_idx] = base;
+            }
+            break;
+        }
+    }
+    if yytable.is_empty() {
+        yytable.push(0);
+        yycheck.push(-1);
+    }
+    // Choose compact C integer type (int16_t when all values & NINF fit in [-32768, 32767]).
+    let min_base = pact.iter().chain(&pgoto).filter(|&&x| x != ninf_sentinel).copied().min().unwrap_or(0);
+    let max_base = pact.iter().chain(&pgoto).filter(|&&x| x != ninf_sentinel).copied().max().unwrap_or(0);
+    let min_val = yytable.iter().chain(&yycheck).chain(&defaults).copied().min().unwrap_or(0).min(min_base);
+    let max_val = yytable.iter().chain(&yycheck).chain(&defaults).copied().max().unwrap_or(0).max(max_base);
+    let (tbl_ty, yypact_ninf) = if min_val > -32768 && max_val <= 32767 {
+        ("int16_t", -32768i64)
+    } else {
+        ("int32_t", i32::MIN as i64)
+    };
+    for x in pact.iter_mut().chain(&mut pgoto) {
+        if *x == ninf_sentinel {
+            *x = yypact_ninf;
+        }
+    }
+    fn typed_ints<T: core::fmt::Display>(
         out: &mut String,
+        ty: &str,
         name: &str,
         values: impl IntoIterator<Item = T>,
     ) {
-        write!(out, "static const int {name}[]={{").unwrap();
+        write!(out, "static const {ty} {name}[]={{").unwrap();
         for v in values {
             write!(out, "{v},").unwrap()
         }
         out.push_str("};\n")
     }
-    fn pairs(out: &mut String, name: &str, p: &[(u16, i64)]) {
-        write!(out, "static const struct yyentry {name}[]={{").unwrap();
-        for (k, v) in p {
-            write!(out, "{{{k},{v}}},").unwrap()
-        }
-        out.push_str("{0,0}};\n");
-    }
-    c += "struct yyentry {int key,v;};\n";
-    pairs(&mut c, "yyact", &a);
-    pairs(&mut c, "yygoto", &g);
-    ints(&mut c, "yyaoff", offsets);
-    ints(&mut c, "yygoff", goff);
-    ints(&mut c, "yydef", defaults);
-    ints(&mut c, "yylen", grammar.rules.iter().map(|r| r.rhs.len()));
-    ints(&mut c, "yylhs", grammar.rules.iter().map(|r| r.lhs));
+    writeln!(
+        c,
+        "#define YYPACT_NINF ({yypact_ninf})\n#define YYLAST {}",
+        yytable.len()
+    )
+    .unwrap();
+    typed_ints(&mut c, tbl_ty, "yytable", yytable);
+    typed_ints(&mut c, tbl_ty, "yycheck", yycheck);
+    typed_ints(&mut c, tbl_ty, "yypact", pact);
+    typed_ints(&mut c, tbl_ty, "yypgoto", pgoto);
+    typed_ints(&mut c, tbl_ty, "yydef", defaults);
+    typed_ints(&mut c, "uint16_t", "yylen", grammar.rules.iter().map(|r| r.rhs.len()));
+    typed_ints(&mut c, "uint16_t", "yylhs", grammar.rules.iter().map(|r| r.lhs));
     writeln!(c, "#define YYLOCATIONS {}", u8::from(spec.locations)).unwrap();
     c += "struct yyframe {int state,symbol; YYSTYPE value;\n#if YYLOCATIONS\n YYLTYPE loc;\n#endif\n};\n";
     c += "#if YYLOCATIONS\n#define YYLOC_ARG(x) , x\n#else\n#define YYLOC_ARG(x)\n#endif\n";

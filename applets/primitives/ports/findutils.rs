@@ -12,7 +12,7 @@ use rustbox_core::passwd::{
 };
 use rustbox_core::posixtm::days_from_civil;
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
-use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_icase};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::primitives::{FileKind, FileStat, Sys, TimeoutOutcome};
 

@@ -32,9 +32,7 @@ fn next(lexer: &mut SliceLexer) -> Result<Option<V>> {
     let Some(c) = lexer.ws_peek() else {
         return Ok(None);
     };
-    let raw = hifijson::value::parse_bounded(128, c, lexer)
-        .map_err(|_| "invalid JSON or nesting exceeds 128")?;
-    Ok(Some(V::parse(raw).map_err(|e| e.to_string())?))
+    Ok(Some(V::parse_lexer(128, c, lexer)?))
 }
 fn single(data: &[u8]) -> Result<V> {
     let mut lexer = SliceLexer::new(data);
@@ -68,7 +66,7 @@ fn natives() -> impl Iterator<Item = native::Fun<Data>> {
         ("tojson", v(0), |(_, x)| bome(Ok(x.to_string().into()))),
         ("has", v(1), |(mut c, x)| {
             bome(match (x, c.pop_var()) {
-                (V::Object(m), V::Str(k)) => Ok(m.iter().any(|p| p.0 == *k).into()),
+                (V::Object(m), V::Str(k)) => Ok(m.has(&k).into()),
                 (V::Array(_), V::Wide(_)) => Ok(false.into()),
                 (V::Array(a), V::Num(n)) => {
                     Ok((n >= 0. && n < a.len() as f64 && n as usize as f64 == n).into())

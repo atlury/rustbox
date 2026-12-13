@@ -3,7 +3,7 @@
 //! negative offset and retain the last search position across repeated patterns.
 use super::{options, records::Records, write_fd};
 use alloc::{collections::VecDeque, format, string::String, vec::Vec};
-use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::{
     primitives::{Piece, Pieces},
     stream::Reader,

@@ -6,9 +6,10 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::fnmatch_glob::match_posix_class;
-use crate::locale::LocaleKind;
-use crate::mcel::decode_utf8_char;
+use core::cell::RefCell;
+use rustbox_primitive_core::fnmatch_glob::match_posix_class;
+use rustbox_primitive_core::locale::LocaleKind;
+use rustbox_primitive_core::mcel::decode_utf8_char;
 
 const RE_DUP_MAX: usize = 32767;
 
@@ -26,15 +27,6 @@ pub enum RegexSyntax {
     PosixExtendedNewline,
     /// PCRE-compatible subset (lookarounds, non-capturing groups, `\d`/`\D`, lazy quantifiers).
     Perl,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SedRegexOpts {
-    pub extended: bool,
-    pub posix: bool,
-    pub icase: bool,
-    pub multiline: bool,
-    pub delim: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -160,60 +152,14 @@ enum Node {
     },
 }
 
-fn branches_are_fast_byte_dfs(branches: &[Vec<Node>]) -> bool {
-    branches.iter().all(|seq| seq.iter().all(node_is_fast_byte_dfs))
-}
+#[derive(Clone)]
+struct SedesFast(
+    alloc::rc::Rc<RefCell<(crate::regex::Regex, crate::regex::Occ, crate::regex::Regs)>>,
+);
 
-fn node_is_fast_byte_dfs(n: &Node) -> bool {
-    match n {
-        Node::AnchorStart
-        | Node::AnchorEnd
-        | Node::WordBoundary { .. }
-        | Node::WordStart
-        | Node::WordEnd
-        | Node::Backref(_) => true,
-        Node::Match(cm) => cm.is_byte_only(),
-        Node::Group { id, branches } => *id >= 1 && branches_are_fast_byte_dfs(branches),
-        Node::Lookahead { .. } | Node::Lookbehind { .. } => false,
-        Node::Repeat { atom, lazy, .. } => !*lazy && node_is_fast_byte_dfs(atom),
-    }
-}
-
-fn collect_first_matcher(branches: &[Vec<Node>]) -> Option<CharMatcher> {
-    if branches.len() != 1 {
-        return None;
-    }
-    match branches[0].first() {
-        Some(Node::Match(cm)) if cm.is_byte_only() => Some(cm.clone()),
-        Some(Node::Repeat { atom, min, lazy: false, .. }) if *min >= 1 => match atom.as_ref() {
-            Node::Match(cm) if cm.is_byte_only() => Some(cm.clone()),
-            Node::Group { branches: inner, .. } => collect_first_matcher(inner),
-            _ => None,
-        },
-        Some(Node::Group { branches: inner, .. }) => collect_first_matcher(inner),
-        _ => None,
-    }
-}
-
-fn collect_required_bytes_seq(nodes: &[Node], out: &mut Vec<u8>) {
-    for n in nodes {
-        if out.len() >= 4 {
-            return;
-        }
-        match n {
-            Node::Match(CharMatcher::Literal(c)) => {
-                if !out.contains(c) {
-                    out.push(*c);
-                }
-            }
-            Node::Repeat { atom, min, .. } if *min >= 1 => {
-                collect_required_bytes_seq(core::slice::from_ref(atom.as_ref()), out);
-            }
-            Node::Group { branches, .. } if branches.len() == 1 => {
-                collect_required_bytes_seq(&branches[0], out);
-            }
-            _ => {}
-        }
+impl core::fmt::Debug for SedesFast {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("SedesFast")
     }
 }
 
@@ -224,23 +170,14 @@ pub struct CompiledRegex {
     ignore_case: bool,
     multiline: bool,
     delim: u8,
-    fast_byte_dfs: bool,
     literal_fast: Option<Vec<u8>>,
-    anchored_start: bool,
-    first_matcher: Option<CharMatcher>,
-    required_bytes: Vec<u8>,
+    sedes_fast: Option<SedesFast>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct MatchState {
     pos: usize,
     caps: Vec<Option<(usize, usize)>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct MatchState9 {
-    pos: usize,
-    caps: [Option<(usize, usize)>; 9],
 }
 
 #[inline]
@@ -962,7 +899,6 @@ fn build_compiled(
     if parser.pos < pattern.len() {
         return Err(b"Unmatched ) or \\)");
     }
-    let fast_byte_dfs = branches_are_fast_byte_dfs(&branches);
     let literal_fast = if !cfg.ignore_case && branches.len() == 1 {
         let mut lits = Vec::with_capacity(branches[0].len());
         let mut ok = !branches[0].is_empty();
@@ -978,26 +914,33 @@ fn build_compiled(
     } else {
         None
     };
-    let anchored_start = !branches.is_empty()
-        && branches
-            .iter()
-            .all(|b| matches!(b.first(), Some(Node::AnchorStart)));
-    let first_matcher = collect_first_matcher(&branches);
-    let mut required_bytes = Vec::new();
-    if !cfg.ignore_case && branches.len() == 1 {
-        collect_required_bytes_seq(&branches[0], &mut required_bytes);
-    }
+    let sedes_fast = if literal_fast.is_none()
+        && !cfg.utf8_mode
+        && !cfg.is_perl
+        && !cfg.is_gnu_default
+        && parser.next_group == 0
+        && delim == b'\n'
+    {
+        crate::parse::parse(pattern, cfg.is_ere, cfg.ignore_case, !cfg.dot_newline)
+            .ok()
+            .map(|parsed| {
+                SedesFast(alloc::rc::Rc::new(RefCell::new((
+                    crate::regex::Regex::new(parsed, true, cfg.ignore_case),
+                    crate::regex::Occ::new(),
+                    crate::regex::Regs::new(),
+                ))))
+            })
+    } else {
+        None
+    };
     Ok(CompiledRegex {
         branches,
         num_groups: parser.next_group,
         ignore_case: cfg.ignore_case,
         multiline: cfg.multiline,
         delim,
-        fast_byte_dfs,
         literal_fast,
-        anchored_start,
-        first_matcher,
-        required_bytes,
+        sedes_fast,
     })
 }
 
@@ -1036,607 +979,14 @@ pub fn compile_regex_locale(
     build_compiled(pattern, cfg, b'\n')
 }
 
-pub fn compile_sed_regex(
-    pattern: &[u8],
-    opts: SedRegexOpts,
-) -> Result<CompiledRegex, &'static [u8]> {
-    let cfg = ParseConfig {
-        is_ere: opts.extended,
-        is_gnu_default: false,
-        is_perl: false,
-        dot_newline: !opts.multiline,
-        ignore_case: opts.icase,
-        utf8_mode: false,
-        multiline: opts.multiline,
-        posix_strict_dup: opts.posix,
-        sed_mode: true,
-    };
-    build_compiled(pattern, cfg, opts.delim)
-}
-
-// ============================================================================
-// Fast zero-alloc stack-DFS matcher for byte-mode <= 9 capture groups (`sed` + BRE/ERE)
-// ============================================================================
-
-#[inline]
-fn push_unique_state9(out: &mut Vec<MatchState9>, st: MatchState9) {
-    if !out.contains(&st) {
-        out.push(st);
-    }
-}
-
-fn eval_atom_states9(
-    node: &Node,
-    hay: &[u8],
-    st: MatchState9,
-    newline_anchor: bool,
-    delim: u8,
-    ignore_case: bool,
-    out: &mut Vec<MatchState9>,
-) {
-    let pos = st.pos;
-    match node {
-        Node::AnchorStart => {
-            if pos == 0 || (newline_anchor && hay[pos - 1] == delim) {
-                push_unique_state9(out, st);
-            }
-        }
-        Node::AnchorEnd => {
-            if pos == hay.len() || (newline_anchor && hay[pos] == delim) {
-                push_unique_state9(out, st);
-            }
-        }
-        Node::WordBoundary { want_boundary } => {
-            let left = pos > 0 && is_word_byte(hay[pos - 1]);
-            let right = pos < hay.len() && is_word_byte(hay[pos]);
-            if (left != right) == *want_boundary {
-                push_unique_state9(out, st);
-            }
-        }
-        Node::WordStart => {
-            let left = pos > 0 && is_word_byte(hay[pos - 1]);
-            let right = pos < hay.len() && is_word_byte(hay[pos]);
-            if !left && right {
-                push_unique_state9(out, st);
-            }
-        }
-        Node::WordEnd => {
-            let left = pos > 0 && is_word_byte(hay[pos - 1]);
-            let right = pos < hay.len() && is_word_byte(hay[pos]);
-            if left && !right {
-                push_unique_state9(out, st);
-            }
-        }
-        Node::Match(cm) => {
-            if pos < hay.len() && cm.matches_byte(hay[pos]) {
-                let mut ns = st;
-                ns.pos = pos + 1;
-                push_unique_state9(out, ns);
-            }
-        }
-        Node::Group { id, branches } => {
-            let gid = *id;
-            for br in branches {
-                let mut cur = vec![st];
-                for n in br {
-                    let mut next = Vec::new();
-                    for cst in cur {
-                        eval_atom_states9(
-                            n,
-                            hay,
-                            cst,
-                            newline_anchor,
-                            delim,
-                            ignore_case,
-                            &mut next,
-                        );
-                    }
-                    if next.is_empty() {
-                        cur = next;
-                        break;
-                    }
-                    cur = next;
-                }
-                for mut ns in cur {
-                    if gid >= 1 && gid <= ns.caps.len() {
-                        ns.caps[gid - 1] = Some((pos, ns.pos));
-                    }
-                    push_unique_state9(out, ns);
-                }
-            }
-        }
-        Node::Backref(gid) => {
-            if *gid >= 1 && *gid <= st.caps.len() {
-                if let Some((s, e)) = st.caps[*gid - 1] {
-                    let sub = &hay[s..e];
-                    let ok = if ignore_case {
-                        hay.len() - pos >= sub.len()
-                            && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
-                    } else {
-                        hay[pos..].starts_with(sub)
-                    };
-                    if ok {
-                        let mut ns = st;
-                        ns.pos = pos + sub.len();
-                        push_unique_state9(out, ns);
-                    }
-                }
-            }
-        }
-        Node::Repeat { atom, min, max, .. } => {
-            let mut layers: Vec<Vec<MatchState9>> = Vec::new();
-            let mut cur = vec![st];
-            let mut step = 0usize;
-            if *min == 0 {
-                layers.push(cur.clone());
-            }
-            loop {
-                if let Some(mx) = max {
-                    if step >= *mx {
-                        break;
-                    }
-                }
-                let mut next = Vec::new();
-                for &cst in &cur {
-                    eval_atom_states9(
-                        atom,
-                        hay,
-                        cst,
-                        newline_anchor,
-                        delim,
-                        ignore_case,
-                        &mut next,
-                    );
-                }
-                if next.is_empty() {
-                    break;
-                }
-                step += 1;
-                if step >= *min {
-                    layers.push(next.clone());
-                }
-                if next == cur {
-                    if step < *min {
-                        layers.push(next);
-                    }
-                    break;
-                }
-                cur = next;
-            }
-            for layer in layers.into_iter().rev() {
-                for ns in layer {
-                    push_unique_state9(out, ns);
-                }
-            }
-        }
-        Node::Lookahead { .. } | Node::Lookbehind { .. } => {}
-    }
-}
-
-enum Cont<'a> {
-    Done,
-    CloseGroup {
-        gid: usize,
-        group_start: usize,
-        prev_cap: Option<(usize, usize)>,
-        after_nodes: &'a [Node],
-        after_idx: usize,
-        prev: &'a Cont<'a>,
-    },
-}
-
-#[inline]
-fn cont_is_done(nodes: &[Node], idx: usize, mut cont: &Cont<'_>) -> bool {
-    if idx < nodes.len() {
-        return false;
-    }
-    loop {
-        match cont {
-            Cont::Done => return true,
-            Cont::CloseGroup {
-                after_nodes,
-                after_idx,
-                prev,
-                ..
-            } => {
-                if *after_idx < after_nodes.len() {
-                    return false;
-                }
-                cont = prev;
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn dfs_seq9(
-    nodes: &[Node],
-    mut idx: usize,
-    hay: &[u8],
-    mut pos: usize,
-    caps: &mut [Option<(usize, usize)>; 9],
-    cont: &Cont<'_>,
-    newline_anchor: bool,
-    delim: u8,
-    ignore_case: bool,
-    best: &mut Option<MatchState9>,
-) {
-    if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-        return;
-    }
-    while idx >= nodes.len() {
-        match cont {
-            Cont::Done => {
-                if best.is_none_or(|b| pos > b.pos) {
-                    *best = Some(MatchState9 { pos, caps: *caps });
-                }
-                return;
-            }
-            Cont::CloseGroup {
-                gid,
-                group_start,
-                prev_cap,
-                after_nodes,
-                after_idx,
-                prev,
-            } => {
-                if *gid >= 1 && *gid <= caps.len() {
-                    caps[*gid - 1] = Some((*group_start, pos));
-                }
-                dfs_seq9(
-                    after_nodes,
-                    *after_idx,
-                    hay,
-                    pos,
-                    caps,
-                    prev,
-                    newline_anchor,
-                    delim,
-                    ignore_case,
-                    best,
-                );
-                if *gid >= 1 && *gid <= caps.len() {
-                    caps[*gid - 1] = *prev_cap;
-                }
-                return;
-            }
-        }
-    }
-
-    loop {
-        if idx >= nodes.len() {
-            dfs_seq9(
-                nodes,
-                idx,
-                hay,
-                pos,
-                caps,
-                cont,
-                newline_anchor,
-                delim,
-                ignore_case,
-                best,
-            );
-            return;
-        }
-        match &nodes[idx] {
-            Node::AnchorStart => {
-                if pos == 0 || (newline_anchor && hay[pos - 1] == delim) {
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::AnchorEnd => {
-                if pos == hay.len() || (newline_anchor && hay[pos] == delim) {
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::WordBoundary { want_boundary } => {
-                let left = pos > 0 && is_word_byte(hay[pos - 1]);
-                let right = pos < hay.len() && is_word_byte(hay[pos]);
-                if (left != right) == *want_boundary {
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::WordStart => {
-                let left = pos > 0 && is_word_byte(hay[pos - 1]);
-                let right = pos < hay.len() && is_word_byte(hay[pos]);
-                if !left && right {
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::WordEnd => {
-                let left = pos > 0 && is_word_byte(hay[pos - 1]);
-                let right = pos < hay.len() && is_word_byte(hay[pos]);
-                if left && !right {
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::Match(cm) => {
-                if pos < hay.len() && cm.matches_byte(hay[pos]) {
-                    pos += 1;
-                    idx += 1;
-                } else {
-                    return;
-                }
-            }
-            Node::Backref(gid) => {
-                if *gid >= 1 && *gid <= caps.len() {
-                    if let Some((s, e)) = caps[*gid - 1] {
-                        let sub = &hay[s..e];
-                        let ok = if ignore_case {
-                            hay.len() - pos >= sub.len()
-                                && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
-                        } else {
-                            hay[pos..].starts_with(sub)
-                        };
-                        if ok {
-                            pos += sub.len();
-                            idx += 1;
-                            continue;
-                        }
-                    }
-                }
-                return;
-            }
-            Node::Group { id, branches } => {
-                let gid = *id;
-                let prev_cap = if gid >= 1 && gid <= caps.len() {
-                    caps[gid - 1]
-                } else {
-                    None
-                };
-                if branches.len() == 1 && branches[0].len() == 1 {
-                    if let Node::Repeat { atom, min, max, .. } = &branches[0][0] {
-                        if let Node::Match(cm) = atom.as_ref() {
-                            let mut rep_br = 0usize;
-                            while idx + 1 + rep_br < nodes.len()
-                                && matches!(nodes[idx + 1 + rep_br], Node::Backref(bg) if bg == gid)
-                            {
-                                rep_br += 1;
-                            }
-                            if rep_br > 0 {
-                                let max_by_len = (hay.len() - pos) / (1 + rep_br);
-                                let limit = max.map_or(max_by_len, |m| m.min(max_by_len));
-                                let mut avail = 0usize;
-                                while avail < limit && cm.matches_byte(hay[pos + avail]) {
-                                    avail += 1;
-                                }
-                                for k in (*min..=avail).rev() {
-                                    let sub = &hay[pos..pos + k];
-                                    let mut ok = true;
-                                    for r in 0..rep_br {
-                                        let off = pos + k + r * k;
-                                        let slice = &hay[off..off + k];
-                                        let eq = if ignore_case {
-                                            slice.eq_ignore_ascii_case(sub)
-                                        } else {
-                                            slice == sub
-                                        };
-                                        if !eq {
-                                            ok = false;
-                                            break;
-                                        }
-                                    }
-                                    if ok {
-                                        if gid >= 1 && gid <= caps.len() {
-                                            caps[gid - 1] = Some((pos, pos + k));
-                                        }
-                                        dfs_seq9(
-                                            nodes,
-                                            idx + 1 + rep_br,
-                                            hay,
-                                            pos + k * (1 + rep_br),
-                                            caps,
-                                            cont,
-                                            newline_anchor,
-                                            delim,
-                                            ignore_case,
-                                            best,
-                                        );
-                                        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-                                            return;
-                                        }
-                                    }
-                                }
-                                if gid >= 1 && gid <= caps.len() {
-                                    caps[gid - 1] = prev_cap;
-                                }
-                                return;
-                            }
-                        }
-                    }
-                }
-                let next_cont = Cont::CloseGroup {
-                    gid,
-                    group_start: pos,
-                    prev_cap,
-                    after_nodes: nodes,
-                    after_idx: idx + 1,
-                    prev: cont,
-                };
-                for br in branches {
-                    dfs_seq9(
-                        br,
-                        0,
-                        hay,
-                        pos,
-                        caps,
-                        &next_cont,
-                        newline_anchor,
-                        delim,
-                        ignore_case,
-                        best,
-                    );
-                    if gid >= 1 && gid <= caps.len() {
-                        caps[gid - 1] = prev_cap;
-                    }
-                    if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-                        return;
-                    }
-                }
-                return;
-            }
-            Node::Repeat { atom, min, max, .. } => {
-                if let Node::Match(cm) = atom.as_ref() {
-                    let max_steps = max.unwrap_or(hay.len() - pos);
-                    let mut max_k = 0usize;
-                    while max_k < max_steps
-                        && pos + max_k < hay.len()
-                        && cm.matches_byte(hay[pos + max_k])
-                    {
-                        max_k += 1;
-                    }
-                    if max_k < *min {
-                        return;
-                    }
-                    if cont_is_done(nodes, idx + 1, cont) {
-                        pos += max_k;
-                        idx += 1;
-                        continue;
-                    }
-                    let next_match = match nodes.get(idx + 1) {
-                        Some(Node::Match(ncm)) => Some(ncm),
-                        _ => None,
-                    };
-                    for k in (*min..=max_k).rev() {
-                        if let Some(ncm) = next_match {
-                            if pos + k >= hay.len() || !ncm.matches_byte(hay[pos + k]) {
-                                continue;
-                            }
-                        }
-                        dfs_seq9(
-                            nodes,
-                            idx + 1,
-                            hay,
-                            pos + k,
-                            caps,
-                            cont,
-                            newline_anchor,
-                            delim,
-                            ignore_case,
-                            best,
-                        );
-                        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-                            return;
-                        }
-                    }
-                    return;
-                }
-                let init_st = MatchState9 { pos, caps: *caps };
-                let mut layers: Vec<Vec<MatchState9>> = Vec::new();
-                let mut cur = vec![init_st];
-                let mut step = 0usize;
-                if *min == 0 {
-                    layers.push(cur.clone());
-                }
-                loop {
-                    if let Some(mx) = max {
-                        if step >= *mx {
-                            break;
-                        }
-                    }
-                    let mut next = Vec::new();
-                    for &cst in &cur {
-                        eval_atom_states9(
-                            atom,
-                            hay,
-                            cst,
-                            newline_anchor,
-                            delim,
-                            ignore_case,
-                            &mut next,
-                        );
-                    }
-                    if next.is_empty() {
-                        break;
-                    }
-                    step += 1;
-                    if step >= *min {
-                        layers.push(next.clone());
-                    }
-                    if next == cur {
-                        if step < *min {
-                            layers.push(next);
-                        }
-                        break;
-                    }
-                    cur = next;
-                }
-                let saved = *caps;
-                for layer in layers.into_iter().rev() {
-                    for ns in layer {
-                        *caps = ns.caps;
-                        dfs_seq9(
-                            nodes,
-                            idx + 1,
-                            hay,
-                            ns.pos,
-                            caps,
-                            cont,
-                            newline_anchor,
-                            delim,
-                            ignore_case,
-                            best,
-                        );
-                        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-                            return;
-                        }
-                    }
-                }
-                *caps = saved;
-                return;
-            }
-            Node::Lookahead { .. } | Node::Lookbehind { .. } => return,
-        }
-    }
-}
-
-fn match_branches_dfs9(
-    branches: &[Vec<Node>],
-    hay: &[u8],
-    pos: usize,
-    newline_anchor: bool,
-    delim: u8,
-    ignore_case: bool,
-) -> Option<MatchState9> {
-    let mut best: Option<MatchState9> = None;
-    for branch in branches {
-        let mut caps = [None; 9];
-        dfs_seq9(
-            branch,
-            0,
-            hay,
-            pos,
-            &mut caps,
-            &Cont::Done,
-            newline_anchor,
-            delim,
-            ignore_case,
-            &mut best,
-        );
-        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
-            break;
-        }
-    }
-    best
-}
-
 // ============================================================================
 // General multi-state matcher for UTF-8, PCRE lookarounds/lazy, or > 9 groups
 // ============================================================================
 
+const MAX_STATES_PER_STEP: usize = 4096;
+
 fn push_unique_state(out: &mut Vec<MatchState>, st: MatchState) {
-    if !out.contains(&st) {
+    if out.len() < MAX_STATES_PER_STEP && !out.contains(&st) {
         out.push(st);
     }
 }
@@ -1947,130 +1297,27 @@ impl CompiledRegex {
     }
 
     pub fn has_match(&self, hay: &[u8]) -> bool {
+        if let Some(ref lit) = self.literal_fast {
+            return crate::bytes::find(hay, lit).is_some();
+        }
+        if let Some(ref cell) = self.sedes_fast {
+            let (re, occ, regs) = &mut *cell.0.borrow_mut();
+            occ.changed();
+            return re.exec(hay, 0, crate::regex::Mode::Bool, regs, occ);
+        }
         self.find_next_captures(hay, 0, true).is_some()
     }
 
     fn match_at(&self, hay: &[u8], pos: usize, newline_anchor: bool) -> Option<MatchState> {
-        if self.fast_byte_dfs && self.num_groups <= 9 {
-            let st = match_branches_dfs9(
-                &self.branches,
-                hay,
-                pos,
-                newline_anchor,
-                self.delim,
-                self.ignore_case,
-            )?;
-            Some(MatchState {
-                pos: st.pos,
-                caps: st.caps[..self.num_groups].to_vec(),
-            })
-        } else {
-            match_branches_general(
-                &self.branches,
-                hay,
-                pos,
-                newline_anchor,
-                self.delim,
-                self.num_groups,
-                self.ignore_case,
-            )
-        }
-    }
-
-    /// Fast `sed` search returning up to 9 capture groups without heap allocation.
-    pub fn find_next_sed(
-        &self,
-        hay: &[u8],
-        start_from: usize,
-    ) -> Option<(usize, usize, [Option<(usize, usize)>; 9])> {
-        if let Some(ref lit) = self.literal_fast {
-            if start_from + lit.len() > hay.len() {
-                return None;
-            }
-            let first = lit[0];
-            let mut i = start_from;
-            let end_limit = hay.len() - lit.len();
-            while i <= end_limit {
-                if let Some(rel) = hay[i..=end_limit].iter().position(|&b| b == first) {
-                    let p = i + rel;
-                    if &hay[p..p + lit.len()] == lit.as_slice() {
-                        return Some((p, p + lit.len(), [None; 9]));
-                    }
-                    i = p + 1;
-                } else {
-                    break;
-                }
-            }
-            return None;
-        }
-        if !self.required_bytes.is_empty() {
-            let tail = &hay[start_from.min(hay.len())..];
-            for &rb in &self.required_bytes {
-                if !tail.contains(&rb) {
-                    return None;
-                }
-            }
-        }
-        let mut start = start_from;
-        if self.anchored_start {
-            while start <= hay.len() {
-                if start == 0 || (self.multiline && hay[start - 1] == self.delim) {
-                    if let Some(st) = match_branches_dfs9(
-                        &self.branches,
-                        hay,
-                        start,
-                        self.multiline,
-                        self.delim,
-                        self.ignore_case,
-                    ) {
-                        return Some((start, st.pos, st.caps));
-                    }
-                }
-                if !self.multiline || start >= hay.len() {
-                    break;
-                }
-                if let Some(rel) = hay[start..].iter().position(|&b| b == self.delim) {
-                    start = start + rel + 1;
-                } else {
-                    break;
-                }
-            }
-            return None;
-        }
-        if let Some(ref fm) = self.first_matcher {
-            while start < hay.len() {
-                if !fm.matches_byte(hay[start]) {
-                    start += 1;
-                    continue;
-                }
-                if let Some(st) = match_branches_dfs9(
-                    &self.branches,
-                    hay,
-                    start,
-                    self.multiline,
-                    self.delim,
-                    self.ignore_case,
-                ) {
-                    return Some((start, st.pos, st.caps));
-                }
-                start += 1;
-            }
-            return None;
-        }
-        while start <= hay.len() {
-            if let Some(st) = match_branches_dfs9(
-                &self.branches,
-                hay,
-                start,
-                self.multiline,
-                self.delim,
-                self.ignore_case,
-            ) {
-                return Some((start, st.pos, st.caps));
-            }
-            start += 1;
-        }
-        None
+        match_branches_general(
+            &self.branches,
+            hay,
+            pos,
+            newline_anchor,
+            self.delim,
+            self.num_groups,
+            self.ignore_case,
+        )
     }
 
     /// Find the earliest match starting at or after `start_from`, returning `(start, end, captures)`.
@@ -2080,26 +1327,24 @@ impl CompiledRegex {
         start_from: usize,
         newline_anchor: bool,
     ) -> Option<(usize, usize, Vec<Option<(usize, usize)>>)> {
-        if self.fast_byte_dfs && self.num_groups == 0 {
+        if start_from > hay.len() {
+            return None;
+        }
+        if self.num_groups == 0 {
             if let Some(ref lit) = self.literal_fast {
-                if start_from + lit.len() > hay.len() {
+                let rel = crate::bytes::find(&hay[start_from..], lit)?;
+                let p = start_from + rel;
+                return Some((p, p + lit.len(), Vec::new()));
+            }
+            if newline_anchor {
+                if let Some(ref cell) = self.sedes_fast {
+                    let (re, occ, regs) = &mut *cell.0.borrow_mut();
+                    occ.changed();
+                    if re.exec(hay, start_from, crate::regex::Mode::Span, regs, occ) {
+                        return Some((regs[0].0 as usize, regs[0].1 as usize, Vec::new()));
+                    }
                     return None;
                 }
-                let first = lit[0];
-                let mut i = start_from;
-                let end_limit = hay.len() - lit.len();
-                while i <= end_limit {
-                    if let Some(rel) = hay[i..=end_limit].iter().position(|&b| b == first) {
-                        let p = i + rel;
-                        if &hay[p..p + lit.len()] == lit.as_slice() {
-                            return Some((p, p + lit.len(), Vec::new()));
-                        }
-                        i = p + 1;
-                    } else {
-                        break;
-                    }
-                }
-                return None;
             }
         }
         let mut start = start_from;

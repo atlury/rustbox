@@ -8,7 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{ArgMatchError, argmatch};
 use rustbox_core::diag::{append_strerror, format_error, short_program_name};
-use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::{primitives::{Access, Sys, read_contents}, stream::Reader};
 
 use crate::common::{emit_stderr, emit_stdout_exit, write_stdout_checked};

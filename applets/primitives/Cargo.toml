@@ -13,3 +13,4 @@ elf = { path = "../../engines/elf", default-features = false }
 elf-core = { package = "rustbox-core", path = "../../crates/rustbox-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
 rustbox-core = { package = "rustbox-primitive-core", path = "../../engines/primitive-core" }
+rustbox-sedes = { path = "../../engines/sedes" }

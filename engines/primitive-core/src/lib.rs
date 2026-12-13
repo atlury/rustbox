@@ -12,7 +12,6 @@ pub mod getopt;
 pub mod locale;
 pub mod mcel;
 pub mod quote;
-pub mod regex_bre;
 pub mod sleep;
 pub mod wc_core;
 pub mod yes;

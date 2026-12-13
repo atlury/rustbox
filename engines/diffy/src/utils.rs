@@ -75,7 +75,7 @@ pub struct Classifier<'a, T: ?Sized> {
 }
 
 impl<'a, T: ?Sized + Ord> Classifier<'a, T> {
-    fn classify(&mut self, record: &'a T) -> u64 {
+    pub(crate) fn classify(&mut self, record: &'a T) -> u64 {
         match self.unique_ids.entry(record) {
             Entry::Occupied(o) => *o.get(),
             Entry::Vacant(v) => {

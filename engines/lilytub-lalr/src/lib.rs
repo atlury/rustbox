@@ -20,7 +20,6 @@
 
 extern crate alloc;
 use alloc::{borrow::ToOwned, collections::BTreeMap, format, string::String, vec, vec::Vec};
-use core::fmt::Write as _;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum Sym {
@@ -339,8 +338,7 @@ impl<'g> Builder<'g> {
     for (r, rule) in g.rules.iter().enumerate() {
       rules_of[rule.lhs as usize].push(r as u32);
     }
-    // One extra bit for the dummy lookahead used during propagation.
-    let words = (g.terminals.len() + 1).div_ceil(64);
+    let words = g.terminals.len().max(1).div_ceil(64);
     let mut b = Builder {
       g,
       rule_start,
@@ -461,136 +459,158 @@ impl<'g> Builder<'g> {
     states
   }
 
-  /// FIRST of the symbols after position `dot + 1` of `item`'s rule,
-  /// and whether that suffix is nullable.
-  fn first_of_rest(&self, item: u32) -> (Bits, bool) {
-    let rule = &self.g.rules[self.item_rule[item as usize] as usize];
-    let mut bits = vec![0u64; self.words];
-    for sym in &rule.rhs[self.dot_of(item) + 1..] {
-      match *sym {
-        Sym::T(t) => {
-          set_bit(&mut bits, t as usize);
-          return (bits, false);
+  /// Solve F(x) = init(x) U union_{x R y} F(y) via DeRemer-Pennello Tarjan SCC digraph.
+  fn digraph(mut vals: Vec<Bits>, edges: &[Vec<u32>]) -> Vec<Bits> {
+    struct Ctx<'a> {
+      vals: &'a mut [Bits],
+      edges: &'a [Vec<u32>],
+      n: &'a mut [u32],
+      stack: Vec<u32>,
+    }
+    fn traverse(x: usize, ctx: &mut Ctx<'_>) {
+      ctx.stack.push(x as u32);
+      let d = ctx.stack.len() as u32;
+      ctx.n[x] = d;
+      for &y_u32 in &ctx.edges[x] {
+        let y = y_u32 as usize;
+        if ctx.n[y] == 0 {
+          traverse(y, ctx);
         }
-        Sym::N(n) => {
-          union_into(&mut bits, &self.first[n as usize]);
-          if !self.nullable[n as usize] {
-            return (bits, false);
+        if ctx.n[y] < ctx.n[x] {
+          ctx.n[x] = ctx.n[y];
+        }
+        let src = ctx.vals[y].clone();
+        union_into(&mut ctx.vals[x], &src);
+      }
+      if ctx.n[x] == d {
+        let top_val = ctx.vals[x].clone();
+        loop {
+          let z = ctx.stack.pop().unwrap() as usize;
+          ctx.n[z] = u32::MAX;
+          if z == x {
+            break;
           }
+          ctx.vals[z].clone_from(&top_val);
         }
       }
     }
-    (bits, true)
-  }
-
-  /// LR(1) closure of items with lookahead sets.
-  fn lr1_closure(&self, seed: &[(u32, Bits)]) -> Vec<(u32, Bits)> {
-    let mut items: Vec<(u32, Bits)> = seed.to_vec();
-    let mut position: BTreeMap<u32, usize> = items
-      .iter()
-      .enumerate()
-      .map(|(i, (item, _))| (*item, i))
-      .collect();
-    let mut work: Vec<usize> = (0..items.len()).collect();
-    while let Some(i) = work.pop() {
-      let (item, lookahead) = (items[i].0, items[i].1.clone());
-      let Some(Sym::N(n)) = self.next_sym(item) else {
-        continue;
-      };
-      let (mut la, nullable) = self.first_of_rest(item);
-      if nullable {
-        union_into(&mut la, &lookahead);
-      }
-      for &r in &self.rules_of[n as usize] {
-        let target = self.item(r, 0);
-        match position.get(&target) {
-          Some(&j) => {
-            if union_into(&mut items[j].1, &la) {
-              work.push(j);
-            }
-          }
-          None => {
-            position.insert(target, items.len());
-            items.push((target, la.clone()));
-            work.push(items.len() - 1);
-          }
-        }
+    let mut n = vec![0u32; vals.len()];
+    let mut ctx = Ctx {
+      vals: &mut vals,
+      edges,
+      n: &mut n,
+      stack: Vec::new(),
+    };
+    for x in 0..ctx.vals.len() {
+      if ctx.n[x] == 0 {
+        traverse(x, &mut ctx);
       }
     }
-    items
+    vals
   }
 
   fn build(&self) -> Tables {
     let g = self.g;
     let lr0 = self.build_lr0();
-    let dummy = g.terminals.len();
 
-    // Lookahead sets of kernel items, and propagation links.
-    let mut lookaheads: Vec<Vec<Bits>> = lr0
-      .iter()
-      .map(|s| vec![vec![0u64; self.words]; s.kernel.len()])
-      .collect();
-    let mut links: Vec<Vec<Vec<(u32, u32)>>> = lr0
-      .iter()
-      .map(|s| vec![Vec::new(); s.kernel.len()])
-      .collect();
-    for (s, state) in lr0.iter().enumerate() {
-      for (k, &kernel_item) in state.kernel.iter().enumerate() {
-        let mut seed_bits = vec![0u64; self.words];
-        set_bit(&mut seed_bits, dummy);
-        for (item, la) in self.lr1_closure(&[(kernel_item, seed_bits)]) {
-          let Some(sym) = self.next_sym(item) else {
-            continue;
-          };
-          let target_state = state.transitions[&sym];
-          let target_kernel = &lr0[target_state as usize].kernel;
-          let target_index = target_kernel
-            .binary_search(&(item + 1))
-            .expect("kernel item") as u32;
-          let mut spontaneous = la.clone();
-          if has_bit(&la, dummy) {
-            spontaneous[dummy / 64] &= !(1u64 << (dummy % 64));
-            links[s][k].push((target_state, target_index));
+    // DeRemer-Pennello (1982) LALR(1) lookahead computation over nonterminal transitions (p, A).
+    let mut nt_trans: Vec<(u32, u16, u32)> = Vec::new();
+    let mut nt_index: BTreeMap<(u32, u16), u32> = BTreeMap::new();
+    for (p, st) in lr0.iter().enumerate() {
+      for (&sym, &q) in &st.transitions {
+        if let Sym::N(a) = sym {
+          let id = nt_trans.len() as u32;
+          nt_trans.push((p as u32, a, q));
+          nt_index.insert((p as u32, a), id);
+        }
+      }
+    }
+
+    let m = nt_trans.len();
+    // 1. DR(p, A) = { t in T | goto(p, A) shifts t } and READS edges: (p, A) READS (q, B) if nullable(B).
+    let mut dr = vec![vec![0u64; self.words]; m];
+    let mut reads = vec![Vec::new(); m];
+    for (id, &(_p, _a, q)) in nt_trans.iter().enumerate() {
+      for (&sym, &_r) in &lr0[q as usize].transitions {
+        match sym {
+          Sym::T(t) => {
+            set_bit(&mut dr[id], t as usize);
           }
-          union_into(
-            &mut lookaheads[target_state as usize][target_index as usize],
-            &spontaneous,
-          );
+          Sym::N(b) if self.nullable[b as usize] => {
+            if let Some(&target_id) = nt_index.get(&(q, b)) {
+              reads[id].push(target_id);
+            }
+          }
+          Sym::N(_) => {}
         }
       }
     }
-    let mut work: Vec<(u32, u32)> = Vec::new();
-    for (s, state) in lr0.iter().enumerate() {
-      for k in 0..state.kernel.len() {
-        work.push((s as u32, k as u32));
-      }
-    }
-    while let Some((s, k)) = work.pop() {
-      let source = lookaheads[s as usize][k as usize].clone();
-      for &(ts, tk) in &links[s as usize][k as usize] {
-        if union_into(&mut lookaheads[ts as usize][tk as usize], &source) {
-          work.push((ts, tk));
+    let read_sets = Self::digraph(dr, &reads);
+
+    // 2. INCLUDES & LOOKBACK: trace every production A -> beta from p where (p, A) is an NT transition.
+    let mut includes = vec![Vec::new(); m];
+    // Per state s: map rule_id -> lookahead Bits (merges identical rule reductions in state s).
+    let mut state_red_map: Vec<BTreeMap<u32, Vec<u32>>> = vec![BTreeMap::new(); lr0.len()];
+
+    for (id, &(p, a, _q)) in nt_trans.iter().enumerate() {
+      for &rule_id in &self.rules_of[a as usize] {
+        let rhs = &g.rules[rule_id as usize].rhs;
+        let mut path = Vec::with_capacity(rhs.len() + 1);
+        let mut cur = p;
+        path.push(cur);
+        for &sym in rhs {
+          cur = lr0[cur as usize].transitions[&sym];
+          path.push(cur);
+        }
+        // Reduction of `rule_id` in final state `cur` looks back to `(p, A)` (`id`).
+        state_red_map[cur as usize]
+          .entry(rule_id)
+          .or_default()
+          .push(id as u32);
+
+        // Walk rhs backwards while suffix is nullable to record INCLUDES edges.
+        for j in (0..rhs.len()).rev() {
+          match rhs[j] {
+            Sym::T(_) => break,
+            Sym::N(b) => {
+              if let Some(&sub_id) = nt_index.get(&(path[j], b)) {
+                if sub_id != id as u32 {
+                  includes[sub_id as usize].push(id as u32);
+                }
+              }
+              if !self.nullable[b as usize] {
+                break;
+              }
+            }
+          }
         }
       }
+    }
+    let follow_sets = Self::digraph(read_sets, &includes);
+
+    // Also trace rule 0 ($accept -> start $end) from state 0 to mark its reduction on T_END.
+    let mut r0_state = 0u32;
+    for &sym in &g.rules[0].rhs {
+      r0_state = lr0[r0_state as usize].transitions[&sym];
     }
 
     // Actions.
     let mut conflicts = Vec::new();
     let mut states = Vec::with_capacity(lr0.len());
     for (s, state) in lr0.iter().enumerate() {
-      let seed: Vec<(u32, Bits)> = state
-        .kernel
-        .iter()
-        .zip(&lookaheads[s])
-        .map(|(item, la)| (*item, la.clone()))
-        .collect();
       let mut reductions: Vec<(u32, Bits)> = Vec::new();
-      for (item, la) in self.lr1_closure(&seed) {
-        if self.next_sym(item).is_none() {
-          reductions.push((self.item_rule[item as usize], la));
-        }
+      if s as u32 == r0_state {
+        let mut la = vec![0u64; self.words];
+        set_bit(&mut la, T_END as usize);
+        reductions.push((0, la));
       }
-      reductions.sort_by_key(|(rule, _)| *rule);
+      for (&rule_id, lb_list) in &state_red_map[s] {
+        let mut la = vec![0u64; self.words];
+        for &nt_id in lb_list {
+          union_into(&mut la, &follow_sets[nt_id as usize]);
+        }
+        reductions.push((rule_id, la));
+      }
 
       let mut row: Vec<Option<Action>> = vec![None; g.terminals.len()];
       let mut gotos = Vec::new();
@@ -726,110 +746,6 @@ impl<'g> Builder<'g> {
 /// Builds the LALR(1) tables of a grammar.
 pub fn build(grammar: &Grammar) -> Tables {
   Builder::new(grammar).build()
-}
-
-fn rust_string(s: &str) -> String {
-  format!("{s:?}")
-}
-
-/// Generates Rust source defining the parser tables as constants:
-///
-/// * `TERMINALS`, `TERMINAL_DISPLAY`, `NONTERMINALS`: symbol names;
-/// * `RULES`: `(lhs nonterminal, rhs length)` per rule;
-/// * `ACTIONS`: per state, sorted `(terminal, action)` pairs, where a
-///   positive action shifts to state `action - 1`, a negative one reduces
-///   rule `-action - 1`, and zero is an explicit error;
-/// * `DEFAULT_REDUCTIONS`: per state, rule number or -1;
-/// * `GOTOS`: per state, sorted `(nonterminal, state)` pairs.
-pub fn generate_rust(grammar: &Grammar, tables: &Tables) -> String {
-  let mut out = String::new();
-  out.push_str(
-    "// Generated by lilytub-lalr from the LilyPond grammar.  Do not edit.\n\n",
-  );
-  let names = |label: &str, items: &[String], out: &mut String| {
-    let _ = writeln!(out, "pub static {label}: [&str; {}] = [", items.len());
-    for item in items {
-      let _ = writeln!(out, "    {},", rust_string(item));
-    }
-    out.push_str("];\n\n");
-  };
-  names("TERMINALS", &grammar.terminals, &mut out);
-  names("TERMINAL_DISPLAY", &grammar.display, &mut out);
-  names("NONTERMINALS", &grammar.nonterminals, &mut out);
-  let _ = writeln!(
-    out,
-    "pub static RULES: [(u16, u16); {}] = [",
-    grammar.rules.len()
-  );
-  for rule in &grammar.rules {
-    let _ = writeln!(out, "    ({}, {}),", rule.lhs, rule.rhs.len());
-  }
-  out.push_str("];\n\n");
-  let _ = writeln!(
-    out,
-    "pub static ACTIONS: [&[(u16, i32)]; {}] = [",
-    tables.states.len()
-  );
-  for state in &tables.states {
-    out.push_str("    &[");
-    for (t, action) in &state.actions {
-      let code = match action {
-        Action::Shift(s) => *s as i32 + 1,
-        Action::Reduce(r) => -(*r as i32) - 1,
-        Action::Error => 0,
-      };
-      let _ = write!(out, "({t}, {code}), ");
-    }
-    out.push_str("],\n");
-  }
-  out.push_str("];\n\n");
-  let _ = writeln!(
-    out,
-    "pub static DEFAULT_REDUCTIONS: [i32; {}] = [",
-    tables.states.len()
-  );
-  for state in &tables.states {
-    let _ = writeln!(
-      out,
-      "    {},",
-      state.default_reduction.map_or(-1, |r| r as i32)
-    );
-  }
-  out.push_str("];\n\n");
-  let _ = writeln!(
-    out,
-    "pub static GOTOS: [&[(u16, u32)]; {}] = [",
-    tables.states.len()
-  );
-  for state in &tables.states {
-    out.push_str("    &[");
-    for (n, s) in &state.gotos {
-      let _ = write!(out, "({n}, {s}), ");
-    }
-    out.push_str("],\n");
-  }
-  out.push_str("];\n\n");
-  // Named constants for tokens, and a lookup table for character tokens.
-  out.push_str("/// Token numbers of the named terminals.\n#[allow(dead_code)]\npub mod tok {\n");
-  out.push_str("    pub const END_OF_FILE: u16 = 0;\n    pub const ERROR: u16 = 1;\n    pub const UNDEFINED: u16 = 2;\n");
-  let mut chars = vec![T_UNDEF; 128];
-  for (i, name) in grammar.terminals.iter().enumerate().skip(3) {
-    if name.starts_with('\'') {
-      let inner = unquote(name);
-      let mut cs = inner.chars();
-      if let (Some(c), None) = (cs.next(), cs.next())
-        && c.is_ascii()
-      {
-        chars[c as usize] = i as u16;
-      }
-    } else if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-      let _ = writeln!(out, "    pub const {name}: u16 = {i};");
-    }
-  }
-  out.push_str("}\n\n");
-  out.push_str("/// Token number of each ASCII character: its terminal, or `tok::UNDEFINED`.\n");
-  let _ = writeln!(out, "pub static CHAR_TOKENS: [u16; 128] = {chars:?};");
-  out
 }
 
 #[cfg(test)]

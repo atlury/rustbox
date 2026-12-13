@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
-use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::primitives::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};

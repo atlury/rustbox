@@ -9,7 +9,7 @@ use rustbox_core::acl_xattr::{
 };
 use rustbox_core::diag::{append_strerror, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::regex_bre::{RegexSyntax, compile_regex};
+use rustbox_sedes::compat::{RegexSyntax, compile_regex};
 use rustbox_sys::primitives::{AttrOp, Sys};
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};

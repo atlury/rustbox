@@ -5,3 +5,6 @@ edition = "2021"
 license = "MIT"
 publish = false
 description = "Rustbox port of the sedes script parser and byte-regex engine"
+
+[dependencies]
+rustbox-primitive-core = { path = "../primitive-core" }

@@ -6,7 +6,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use rustbox_core::regex_bre::{RegexSyntax, compile_regex_icase};
+use rustbox_sedes::compat::{RegexSyntax, compile_regex_icase};
 use rustbox_sys::primitives::{Access, Sys, read_limited};
 
 struct Task {

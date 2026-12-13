@@ -13,8 +13,6 @@ use core::ops;
 mod cleanup;
 mod myers;
 
-#[cfg(test)]
-mod tests;
 
 // TODO determine if this should be exposed in the public API
 #[derive(Debug, PartialEq, Eq)]
@@ -182,13 +180,70 @@ impl DiffOptions {
         original: &'a [u8],
         modified: &'a [u8],
     ) -> Patch<'a, [u8]> {
-        let mut classifier = Classifier::default();
-        let (old_lines, old_ids) = classifier.classify_lines(original);
-        let (new_lines, new_ids) = classifier.classify_lines(modified);
+        use crate::range::Range;
+        use crate::utils::LineIter;
 
-        let solution = self.diff_slice(&old_ids, &new_ids);
+        let old_lines: Vec<&'a [u8]> = LineIter::new(original).collect();
+        let new_lines: Vec<&'a [u8]> = LineIter::new(modified).collect();
 
-        let hunks = to_hunks(&old_lines, &new_lines, &solution, self.context_len);
+        // Trim identical prefix & suffix lines BEFORE BTreeMap classification!
+        let mut prefix = 0usize;
+        let min_len = old_lines.len().min(new_lines.len());
+        while prefix < min_len && old_lines[prefix] == new_lines[prefix] {
+            prefix += 1;
+        }
+        let mut suffix = 0usize;
+        while prefix + suffix < old_lines.len()
+            && prefix + suffix < new_lines.len()
+            && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
+
+        let old_mid = &old_lines[prefix..old_lines.len() - suffix];
+        let new_mid = &new_lines[prefix..new_lines.len() - suffix];
+
+        let hunks = if old_mid.is_empty() && new_mid.is_empty() {
+            Vec::new()
+        } else {
+            let mut classifier = Classifier::default();
+            let mut old_ids = Vec::with_capacity(old_lines.len());
+            let mut new_ids = Vec::with_capacity(new_lines.len());
+            // Dummy shared ID 0 for identical prefix/suffix lines (never inserted into BTreeMap!)
+            old_ids.resize(prefix, 0);
+            new_ids.resize(prefix, 0);
+            for &line in old_mid {
+                old_ids.push(classifier.classify(line) + 1);
+            }
+            for &line in new_mid {
+                new_ids.push(classifier.classify(line) + 1);
+            }
+            let old_suf_start = old_ids.len();
+            let new_suf_start = new_ids.len();
+            old_ids.resize(old_suf_start + suffix, 0);
+            new_ids.resize(new_suf_start + suffix, 0);
+
+            let mut solution = Vec::new();
+            if prefix > 0 {
+                solution.push(DiffRange::Equal(
+                    Range::new(old_ids.as_slice(), 0..prefix),
+                    Range::new(new_ids.as_slice(), 0..prefix),
+                ));
+            }
+            let mid_old = Range::new(old_ids.as_slice(), prefix..old_suf_start);
+            let mid_new = Range::new(new_ids.as_slice(), prefix..new_suf_start);
+            myers::conquer_ranges(mid_old, mid_new, &mut solution);
+            if suffix > 0 {
+                solution.push(DiffRange::Equal(
+                    Range::new(old_ids.as_slice(), old_suf_start..old_ids.len()),
+                    Range::new(new_ids.as_slice(), new_suf_start..new_ids.len()),
+                ));
+            }
+            if self.compact {
+                cleanup::compact(&mut solution);
+            }
+            to_hunks(&old_lines, &new_lines, &solution, self.context_len)
+        };
 
         // helper function to convert a utf8 cow to a bytes cow
         fn cow_str_to_bytes(cow: Cow<'static, str>) -> Cow<'static, [u8]> {

@@ -3,13 +3,13 @@
 extern crate alloc;
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 use core::fmt::Write;
-use redfa::{Dfa, Regex};
+use rustbox_sedes::scanner::{ScannerRegex, build_minimized_dfa};
 mod pattern;
 
 struct Rule<'a> {
     active: Vec<usize>,
     bol: bool,
-    re: Option<Regex<u8>>,
+    re: Option<ScannerRegex>,
     back: usize,
     action: &'a str,
 }
@@ -353,34 +353,22 @@ impl<'a> Spec<'a> {
                             .map(|re| (i + 1, re.clone()))
                     })
                     .collect();
-                let limit = 65536u32 - entries.len() as u32;
-                let dfa = Dfa::from_derivatives_bounded(
-                    vec![selected.iter().map(|r| r.1.clone()).collect::<Vec<_>>()],
-                    limit,
-                )
-                .ok_or("scanner exceeds 65536 DFA states")?
-                .0
-                .map(|v| {
-                    (
-                        v.iter().all(|r| *r == Regex::Null),
-                        v.iter()
-                            .position(Regex::nullable)
-                            .map_or(0, |i| selected[i].0),
-                    )
-                });
+                let limit = 65536usize.saturating_sub(entries.len());
+                let states = build_minimized_dfa(&selected, limit)
+                    .ok_or("scanner exceeds 65536 DFA states")?;
                 let base = entries.len();
                 starts.push(base);
-                for st in &dfa.states {
-                    rule_ids.push(st.value.1);
+                for st in &states {
+                    rule_ids.push(st.accept);
                     let mut row = [0u32; 256];
                     for (b, k) in row.iter_mut().enumerate() {
-                        let n = *st.by_char.get(&(b as u8)).unwrap_or(&st.default) as usize;
-                        if !dfa.states[n].value.0 {
-                            *k = u32::try_from(base + n + 1)
-                                .map_err(|_| "scanner table too large")?
+                        let t = st.trans[b];
+                        if t != 0 {
+                            *k = u32::try_from(base + t as usize)
+                                .map_err(|_| "scanner table too large")?;
                         }
                     }
-                    entries.push(row)
+                    entries.push(row);
                 }
             }
         }
@@ -403,7 +391,11 @@ impl<'a> Spec<'a> {
             }
             c.push_str("};\n")
         }
-        array(&mut c, "yyclass", ec);
+        c.push_str("static const uint8_t yyclass[]={");
+        for n in ec {
+            write!(c, "{n},").unwrap();
+        }
+        c.push_str("};\n");
         array(&mut c, "yystart", starts);
         array(&mut c, "yyaccept", rule_ids);
         array(&mut c, "yyeofrule", eof);
@@ -412,9 +404,10 @@ impl<'a> Spec<'a> {
             "yyback",
             core::iter::once(0).chain(self.rules.iter().map(|r| r.back)),
         );
+        let step_ty = if entries.len() < 65535 { "uint16_t" } else { "unsigned" };
         writeln!(
             c,
-            "static const unsigned yystep[][{}]={{",
+            "static const {step_ty} yystep[][{}]={{",
             representatives.len()
         )
         .unwrap();
