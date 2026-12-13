@@ -96,3 +96,7 @@ Run `python3 tests/rootfs/watch.py "$root/usr/bin" /usr/bin` with procps watch a
 Run `python3 tests/rootfs/descriptors.py "$root/usr/bin"` as an ordinary user with an accessible working directory. It inspects only that Python process. The fixture compares names with os.readlink, including a deleted file with a newline, and verifies that data in the pipe remains unread.
 
 A staged install with ZPK_BIN supplies `/etc/apk/protected_paths.d/10-rustbox-services.list` when absent. Its one prefix covers package-owned definitions only. Without it the first persistent upgrade in these tests left the active unit at version 1 and wrote version 2 beside it with the .apk-new suffix. Preserve local overrides in /etc/rust-init/services. Check the effective policy separately if a local rules file exists.
+
+## Filesystem signature removal
+
+Generate the same heads as for blkid. Run `python3 tests/rootfs/wipefs.py "$root/usr/bin" heads wipe.trace` on each Linux target, then `lean --run proofs/WipeExtent.lean wipe.trace`. The test uses only private regular files. It compares every byte against util-linux and an independent expected image, checks unchanged files after refusals, and constructs overlapping swap and ext4 signatures with both valid and damaged ext4 checksums. The trace records actual changed intervals. Keep the swap fixture at the tested 4 KiB page size.

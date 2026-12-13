@@ -1,7 +1,7 @@
 //! Linux storage bindings over pinned targets.
 use super::*;
 
-fn swap_target(name: &[u8]) -> Result<(Fd, bool), String> {
+fn disk_target(name: &[u8]) -> Result<(Fd, bool), String> {
     let name = path(name)?;
     let raw = unsafe {
         libc::open(
@@ -10,7 +10,7 @@ fn swap_target(name: &[u8]) -> Result<(Fd, bool), String> {
         )
     };
     if raw < 0 {
-        return Err(failure("pin swap target"));
+        return Err(failure("pin disk target"));
     }
     let pin = Fd(raw);
     let st = stat(pin.0)?;
@@ -23,7 +23,7 @@ fn swap_target(name: &[u8]) -> Result<(Fd, bool), String> {
 
 pub fn swap(name: &[u8], enable: bool, priority: Option<u16>) -> Result<(), String> {
     use crate::primitives::Access;
-    let (pin, _) = swap_target(name)?;
+    let (pin, _) = disk_target(name)?;
     let name = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
     sandbox::for_process(if enable {
         Access::SwapOn
@@ -42,22 +42,34 @@ pub fn swap(name: &[u8], enable: bool, priority: Option<u16>) -> Result<(), Stri
     Ok(())
 }
 
-pub struct SwapTarget(Disk);
-impl SwapTarget {
-    pub fn open(name: &[u8]) -> Result<Self, String> {
-        let (pin, block) = swap_target(name)?;
+pub struct LockedDisk(Disk);
+impl LockedDisk {
+    pub fn swap(name: &[u8]) -> Result<Self, String> {
+        Self::open(name, false)
+    }
+    pub fn image(name: &[u8]) -> Result<Self, String> {
+        Self::open(name, true)
+    }
+    pub fn disk(&self) -> &Disk {
+        &self.0
+    }
+    fn open(name: &[u8], image: bool) -> Result<Self, String> {
+        let (pin, block) = disk_target(name)?;
+        if block && image {
+            return Err("writes require a regular image".into());
+        }
         let name = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
         let raw =
             unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC | libc::O_EXCL) };
         if raw < 0 {
-            return Err(failure("open swap target"));
+            return Err(failure("open disk target"));
         }
         let fd = Fd(raw);
         if unsafe { libc::flock(fd.0, libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(failure("lock swap target"));
+            return Err(failure("lock disk target"));
         }
         let disk = Disk::measure(Reader(Some(fd)), block)?;
-        sandbox::for_swap_header(raw)?;
+        sandbox::for_disk_write(raw)?;
         Ok(Self(disk))
     }
     pub fn size(&self) -> u64 {
@@ -67,19 +79,37 @@ impl SwapTarget {
         self.0.read_at(offset, data)
     }
     pub fn header(self, bytes: &[u8]) -> Result<(), String> {
+        self.update(0, bytes)
+    }
+    pub fn erase(self, offset: u64, expected: &[u8]) -> Result<(), String> {
+        if expected.is_empty() || expected.len() > 64 {
+            return Err("invalid signature length".into());
+        }
+        let mut check = [0; 64];
+        let check = &mut check[..expected.len()];
+        if self.read_at(offset, check)? != expected.len() || check != expected {
+            return Err("signature changed".into());
+        }
+        self.update(offset, &[0; 64][..expected.len()])?;
+        if self.read_at(offset, check)? != expected.len() || check.iter().any(|&b| b != 0) {
+            return Err("signature erase did not persist".into());
+        }
+        Ok(())
+    }
+    fn update(&self, offset: u64, bytes: &[u8]) -> Result<(), String> {
         let fd = self.0.0.descriptor();
-        if bytes.len() > 65536 || bytes.len() as u64 > self.size() {
+        if bytes.len() > 65536 || bytes.len() as u64 > self.size().saturating_sub(offset) {
             return Err("invalid header size".into());
         }
-        let n = unsafe { libc::pwrite(fd, bytes.as_ptr().cast(), bytes.len(), 0) };
+        let n = unsafe { libc::pwrite(fd, bytes.as_ptr().cast(), bytes.len(), offset as i64) };
         if n < 0 {
-            return Err(failure("write swap header"));
+            return Err(failure("write disk header"));
         }
         if n as usize != bytes.len() {
-            return Err("short swap header write".into());
+            return Err("short disk header write".into());
         }
         if unsafe { libc::fsync(fd) } != 0 {
-            return Err(failure("sync swap header"));
+            return Err(failure("sync disk header"));
         }
         Ok(())
     }

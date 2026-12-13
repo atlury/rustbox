@@ -253,8 +253,8 @@ pub(super) fn for_disks(fds: &[i32]) -> Result<(), String> {
 pub(super) fn for_volume(fd:i32,request:u32)->Result<(),String>{
     for_simple(ExtraIo::Volume(fd,request))
 }
-pub(super) fn for_swap_header(fd: i32) -> Result<(), String> {
-    for_simple(ExtraIo::SwapHeader(fd))
+pub(super) fn for_disk_write(fd: i32) -> Result<(), String> {
+    for_simple(ExtraIo::DiskWrite(fd))
 }
 fn for_simple(extra: ExtraIo) -> Result<(), String> {
     restrict(
@@ -297,7 +297,7 @@ enum ExtraIo<'a> {
     Audit(i32),
     Sort([i32; 2]),
     Disks(&'a [i32]),
-    SwapHeader(i32),
+    DiskWrite(i32),
     Volume(i32,u32),
     TaskSignal(i32),
 }
@@ -674,7 +674,7 @@ fn filter(
                     ins(LOAD,0,0,24), ins(EQUAL,1,0,request), deny, allow]);
                 None
             }
-            Some(ExtraIo::SwapHeader(fd)) => {
+            Some(ExtraIo::DiskWrite(fd)) => {
                 for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync] {
                     code.extend([ins(EQUAL, 0, 4, call as u32), ins(LOAD, 0, 0, 16),
                         ins(EQUAL, 1, 0, fd as u32), deny, allow]);

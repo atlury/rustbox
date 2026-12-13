@@ -358,6 +358,7 @@ pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     if matches!(name,b"fdisk"|b"sfdisk") { return partitions::run(name,args); }
     if matches!(name,b"taskset"|b"chrt"|b"ionice"|b"prlimit") { return scheduler::run(name,args); }
     if matches!(name,b"ps"|b"pgrep"|b"pkill"|b"pstree") { return processes::run(name,args); }
+    if name == b"wipefs" { return blkid::wipe(args); }
     if name == b"blkid" { return blkid::run(args); }
     if name == b"ldd" { return helpers::ldd(args); }
     if name == b"which" { return helpers::which(args); }

@@ -90,7 +90,7 @@ fn make(args: &[&[u8]]) -> Result<(), String> {
         .map_err(|_| "cannot generate swap UUID")?;
     uuid[6] = (uuid[6] & 15) | 64;
     uuid[8] = (uuid[8] & 63) | 128;
-    let disk = stream::SwapTarget::open(area)?;
+    let disk = stream::LockedDisk::swap(area)?;
     let pages = disk.size() / page as u64;
     if !(10..=u32::MAX as u64).contains(&pages) {
         return Err("unsupported swap extent".into());
