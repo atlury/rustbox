@@ -520,6 +520,16 @@ pub enum Wakeup<'a> {
     Dormant,
 }
 
+/// Saturating exponential retry. Even a zero cap allows a one-second cooldown.
+pub fn retry_seconds(previous: u64, cap: u64) -> u64 {
+    previous.max(1).saturating_mul(2).min(cap.max(1))
+}
+
+/// Round up at the poll boundary without truncating long durations.
+pub fn poll_millis(delay: Duration) -> u64 {
+    delay.as_nanos().div_ceil(1_000_000).min(u64::MAX as u128) as u64
+}
+
 impl TimerEntry {
     /// One-shot timers take precedence. Periodic timers run immediately
     /// on registration. Round up positive delays to avoid early firing.
@@ -536,6 +546,31 @@ impl TimerEntry {
         } else {
             return Wakeup::Dormant;
         };
-        Wakeup::InMillis(delay.as_nanos().div_ceil(1_000_000).min(u64::MAX as u128) as u64)
+        Wakeup::InMillis(poll_millis(delay))
+    }
+}
+
+/// Readiness is latched per registration. Status replaces the previous text
+/// and valid PID requests are forwarded for runtime ownership checks.
+#[derive(Default)]
+pub struct Notification {
+    pub ready: bool,
+    pub status: Option<String>,
+}
+
+impl Notification {
+    pub fn receive(&mut self, msg: &str) -> (bool, Option<u32>) {
+        let was_ready = self.ready;
+        let mut pid = None;
+        for line in msg.lines() {
+            if line == "READY=1" {
+                self.ready = true;
+            } else if let Some(value) = line.strip_prefix("STATUS=") {
+                self.status = Some(value.chars().take(256).collect());
+            } else if let Some(value) = line.strip_prefix("MAINPID=") {
+                pid = value.trim().parse().ok().or(pid);
+            }
+        }
+        (self.ready && !was_ready, pid)
     }
 }

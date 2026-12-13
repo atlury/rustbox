@@ -461,13 +461,7 @@ impl Supervisor {
             }
             Err(e) => {
                 if cfg.socket.is_some() {
-                    svc.current_delay = svc
-                        .current_delay
-                        .max(1)
-                        .saturating_mul(2)
-                        .min(svc.config.restart_max_delay.max(1));
-                    let backoff = Duration::from_secs(svc.current_delay);
-                    self.sockets.reset_with_backoff(name, backoff);
+                    self.sockets.reset_with_backoff(name, svc.increase_delay());
                 }
                 if svc.state != ServiceState::Starting {
                     self.notify.unregister(name);
@@ -999,44 +993,16 @@ impl Supervisor {
             PendingAction::None | PendingAction::Restart => {}
         }
 
-        let (should_restart, is_socket, ran_long, manually_stopped, restart_policy, socket_backoff) =
-            if let Some(svc) = self.services.get_mut(name) {
-                let ran_long = svc.last_start.elapsed() >= Duration::from_secs(1);
-                let is_socket = svc.config.socket.is_some();
-                let manually_stopped = svc.manually_stopped;
-                let restart_policy = svc.config.restart.clone();
-                let should_restart = svc.handle_exit(exit_code);
-                let socket_backoff = if is_socket {
-                    if exit_code == 0 && ran_long {
-                        Duration::ZERO
-                    } else {
-                        svc.current_delay = svc
-                            .current_delay
-                            .max(1)
-                            .saturating_mul(2)
-                            .min(svc.config.restart_max_delay.max(1));
-                        Duration::from_secs(svc.current_delay)
-                    }
-                } else {
-                    Duration::ZERO
-                };
-                (
-                    should_restart,
-                    is_socket,
-                    ran_long,
-                    manually_stopped,
-                    restart_policy,
-                    socket_backoff,
-                )
-            } else {
-                return;
-            };
-
-        if is_socket && !manually_stopped && (exit_code == 0 || restart_policy != "never") {
+        let Some(svc) = self.services.get_mut(name) else { return };
+        let ran_long = svc.last_start.elapsed() >= Duration::from_secs(1);
+        let should_restart = svc.handle_exit(exit_code);
+        if svc.config.socket.is_some() && !svc.manually_stopped
+            && (exit_code == 0 || svc.config.restart != "never")
+        {
             let delay = if ran_long && exit_code == 0 {
                 Duration::ZERO
             } else {
-                socket_backoff.max(Duration::from_secs(1))
+                svc.increase_delay()
             };
             self.sockets.reset_with_backoff(name, delay);
         }
@@ -1316,14 +1282,14 @@ impl Supervisor {
             }
         }
 
-        for (name, fd) in self.sockets.poll_fds() {
+        let cooldown = self.sockets.prepare_poll(Instant::now(), |name, fd| {
             self.poll_fds.push(crate::syscall::PollFd {
                 fd,
                 events: crate::syscall::POLLIN,
                 revents: 0,
             });
             self.poll_tags.push(PollTag::SocketListener(name));
-        }
+        });
 
         for (name, fd) in self.notify.poll_fds() {
             self.poll_fds.push(crate::syscall::PollFd {
@@ -1345,7 +1311,7 @@ impl Supervisor {
             }
         }
 
-        let timeout_ms = self.next_poll_timeout_ms();
+        let timeout_ms = self.next_poll_timeout_ms(cooldown);
         if self.poll_fds.is_empty() {
             let sleep_ms = if timeout_ms < 0 { 1000 } else { timeout_ms.clamp(10, 1000) };
             std::thread::sleep(Duration::from_millis(sleep_ms as u64));
@@ -1368,7 +1334,7 @@ impl Supervisor {
         let mut reset_selfpipe = false;
         let mut rebind_ctl = false;
         let mut accept_ctl = false;
-        let mut notify_ready = false;
+        let mut notifications = Vec::new();
         let mut broken_notify: Vec<String> = Vec::new();
         let mut ready_sockets: Vec<String> = Vec::new();
         let mut broken_sockets: Vec<String> = Vec::new();
@@ -1403,7 +1369,7 @@ impl Supervisor {
                 }
                 PollTag::NotifySocket(name) => {
                     if has_in {
-                        notify_ready = true;
+                        self.notify.drain(name, &mut notifications);
                     } else if has_err {
                         broken_notify.push(name.clone());
                     }
@@ -1438,9 +1404,8 @@ impl Supervisor {
             self.sockets.unregister(&name);
         }
 
-        if notify_ready {
-            let events = self.notify.poll();
-            self.apply_notify_events(events);
+        if !notifications.is_empty() {
+            self.apply_notify_events(notifications);
         }
 
         for name in ready_notify_pipes {
@@ -1463,7 +1428,7 @@ impl Supervisor {
 
     /// Compute the exact monotonic wait timeout (ms) until the next deadline, or `-1`
     /// (indefinite sleep, zero wakeups) when the system is completely idle.
-    pub(crate) fn next_poll_timeout_ms(&self) -> i32 {
+    fn next_poll_timeout_ms(&self, cooldown: Option<u64>) -> i32 {
         let now = Instant::now();
         let mut wait_ms: Option<u64> = None;
         let mut clamp = |ms: u64| {
@@ -1477,17 +1442,10 @@ impl Supervisor {
             if svc.pid.is_some() && svc.config.tty.is_none() && svc.log_out_fd.is_none() {
                 any_file_logged_running = true;
             }
-            if svc.state == ServiceState::Starting
-                && svc.pid.is_none()
-                && !svc.manually_stopped
-                && svc.config.socket.is_none()
-                && self.conditions.all_met(name)
-            {
-                let delay = Duration::from_secs(svc.current_delay);
-                let rem = delay
-                    .saturating_sub(svc.last_start.elapsed())
-                    .as_millis() as u64;
-                clamp(rem.max(10));
+            if let Some(rem) = svc.retry_in_ms(now) {
+                if self.conditions.all_met(name) {
+                    clamp(rem.max(10));
+                }
             }
             if svc.state == ServiceState::Starting {
                 if let Some(d) = svc.start_deadline {
@@ -1517,7 +1475,7 @@ impl Supervisor {
         }
 
         // 3. Socket cooldowns, timers, hardware watchdog keepalive.
-        if let Some(sock_cd) = self.sockets.next_cooldown_ms() {
+        if let Some(sock_cd) = cooldown {
             clamp(sock_cd.max(10));
         }
         if let Some(timer_ms) = self.timers.next_wakeup_ms() {
@@ -1799,17 +1757,11 @@ impl Supervisor {
     }
 
     fn process_pending_restarts(&mut self) {
+        let now = Instant::now();
         let to_restart: Vec<String> = self
             .services
             .iter()
-            .filter(|(n, s)| {
-                s.state == ServiceState::Starting
-                    && s.pid.is_none()
-                    && !s.manually_stopped
-                    && s.config.socket.is_none()
-                    && s.last_start.elapsed().as_secs() >= s.current_delay
-                    && self.conditions.all_met(n)
-            })
+            .filter(|(n, s)| s.retry_in_ms(now) == Some(0) && self.conditions.all_met(n))
             .map(|(n, _)| n.clone())
             .collect();
 
@@ -2330,7 +2282,7 @@ mod tests {
         assert_eq!(sup.services.get("gated_sys").map(|s| &s.state), Some(&ServiceState::Pending));
         assert!(sup.boot_announced);
         // Static cmdline condition must NOT force 1s polling wakeups when idle!
-        assert_eq!(sup.next_poll_timeout_ms(), -1);
+        assert_eq!(sup.next_poll_timeout_ms(None), -1);
     }
 
     #[test]
@@ -2415,7 +2367,6 @@ mod tests {
                 service_name: "notifyd".into(),
                 ready: false,
                 main_pid: Some(bad_pid),
-                status: None,
             }]);
             assert_eq!(
                 sup.services.get("notifyd").and_then(|s| s.pid),
@@ -2429,7 +2380,6 @@ mod tests {
             service_name: "notifyd".into(),
             ready: true,
             main_pid: Some(valid_pid),
-            status: Some("ready".into()),
         }]);
         assert_eq!(
             sup.services.get("notifyd").and_then(|svc| svc.pid),
@@ -2586,7 +2536,7 @@ mod tests {
     #[test]
     fn idle_supervisor_sleeps_indefinitely_without_polling() {
         let sup = Supervisor::new();
-        assert_eq!(sup.next_poll_timeout_ms(), -1);
+        assert_eq!(sup.next_poll_timeout_ms(None), -1);
     }
 
     #[test]

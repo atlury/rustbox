@@ -21,7 +21,7 @@ struct SocketEntry {
     listener: Listener,
     unix_path: Option<String>,
     started: bool,
-    cooldown_until: Option<Instant>,
+    cooldown: Option<(Instant, Duration)>,
 }
 
 enum Listener {
@@ -81,7 +81,7 @@ impl SocketManager {
                 listener,
                 unix_path,
                 started: false,
-                cooldown_until: None,
+                cooldown: None,
             },
         );
 
@@ -108,32 +108,22 @@ impl SocketManager {
         }
     }
 
-    /// Return `(service_name, raw_fd)` for every registered listener that is not yet
-    /// started and not in failure cooldown, for event-driven `poll(2)`.
-    pub fn poll_fds(&self) -> Vec<(String, i32)> {
-        let now = Instant::now();
-        self.listeners
-            .iter()
-            .filter(|(_, entry)| {
-                !entry.started && entry.cooldown_until.map_or(true, |until| now >= until)
-            })
-            .map(|(name, entry)| (name.clone(), entry.listener.as_raw_fd()))
-            .collect()
-    }
-
-    /// Earliest remaining cooldown (ms) for any listener awaiting re-arming.
-    pub fn next_cooldown_ms(&self) -> Option<u64> {
-        let now = Instant::now();
-        let mut best: Option<u64> = None;
-        for entry in self.listeners.values() {
-            if !entry.started {
-                if let Some(until) = entry.cooldown_until {
-                    let rem = until.saturating_duration_since(now).as_millis() as u64;
-                    best = Some(best.map_or(rem, |b| b.min(rem)));
+    /// Take one snapshot for both the poll set and its deadline. A listener
+    /// that has finished cooling down needs only fd readiness, never a timer.
+    pub fn prepare_poll(&self, now: Instant, mut add: impl FnMut(String, i32)) -> Option<u64> {
+        self.listeners.iter().filter_map(|(name, entry)| {
+            if entry.started {
+                return None;
+            }
+            if let Some((since, delay)) = entry.cooldown {
+                let left = delay.saturating_sub(now.duration_since(since));
+                if !left.is_zero() {
+                    return Some(rustbox_init_core::poll_millis(left));
                 }
             }
-        }
-        best
+            add(name.clone(), entry.listener.as_raw_fd());
+            None
+        }).min()
     }
 
     /// Mark a socket-activated service as triggered after `poll(2)` reported `POLLIN`.
@@ -144,7 +134,7 @@ impl SocketManager {
                     "  Socket activation: connection pending → starting '{service_name}'"
                 ));
                 entry.started = true;
-                entry.cooldown_until = None;
+                entry.cooldown = None;
                 return true;
             }
         }
@@ -161,11 +151,33 @@ impl SocketManager {
     pub fn reset_with_backoff(&mut self, service_name: &str, backoff: Duration) {
         if let Some(entry) = self.listeners.get_mut(service_name) {
             entry.started = false;
-            entry.cooldown_until = if backoff.is_zero() {
-                None
-            } else {
-                Some(Instant::now() + backoff)
-            };
+            entry.cooldown = (!backoff.is_zero()).then(|| (Instant::now(), backoff));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_expiry_arms_listener_without_periodic_wakeups() {
+        let mut sockets = SocketManager::new();
+        sockets.register("unit", "127.0.0.1:0").unwrap();
+        let fd = sockets.get_listener_fd("unit").unwrap();
+        sockets.reset_with_backoff("unit", Duration::MAX);
+        let start = sockets.listeners["unit"].cooldown.unwrap().0;
+        assert_eq!(sockets.prepare_poll(start, |_, _| panic!()), Some(u64::MAX));
+        sockets.reset_with_backoff("unit", Duration::from_secs(2));
+        let start = sockets.listeners["unit"].cooldown.unwrap().0;
+        let end = start + Duration::from_secs(2);
+        assert_eq!(sockets.prepare_poll(end - Duration::from_nanos(1), |_, _| panic!()), Some(1));
+        for now in [end, end + Duration::from_secs(1)] {
+            let mut ready = Vec::new();
+            assert_eq!(sockets.prepare_poll(now, |n, f| ready.push((n, f))), None);
+            assert_eq!(ready, [("unit".into(), fd)]);
+        }
+        assert!(sockets.mark_triggered("unit"));
+        assert_eq!(sockets.prepare_poll(end, |_, _| panic!()), None);
     }
 }

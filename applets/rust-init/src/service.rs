@@ -185,19 +185,40 @@ impl RunningService {
         Ok(())
     }
 
+    pub fn increase_delay(&mut self) -> std::time::Duration {
+        self.current_delay = rustbox_init_core::retry_seconds(
+            self.current_delay, self.config.restart_max_delay,
+        );
+        std::time::Duration::from_secs(self.current_delay)
+    }
+
+    fn schedule_retry(&mut self, stable: bool) {
+        if stable {
+            self.current_delay = self.config.restart_delay;
+            self.restart_count = 0;
+        } else {
+            self.increase_delay();
+            self.restart_count = self.restart_count.saturating_add(1);
+        }
+        // Runtime must not count towards the delay after exit.
+        self.last_start = std::time::Instant::now();
+    }
+
+    pub fn retry_in_ms(&self, now: std::time::Instant) -> Option<u64> {
+        (self.state == ServiceState::Starting && self.pid.is_none()
+            && !self.manually_stopped && self.config.socket.is_none()).then(|| {
+            rustbox_init_core::poll_millis(std::time::Duration::from_secs(self.current_delay)
+                .saturating_sub(now.duration_since(self.last_start)))
+        })
+    }
+
     fn record_spawn_failure(&mut self) {
         if !self.config.oneshot
             && self.config.socket.is_none()
             && self.config.restart == "always"
             && !self.manually_stopped
         {
-            self.restart_count = self.restart_count.saturating_add(1);
-            self.current_delay = self
-                .current_delay
-                .max(1)
-                .saturating_mul(2)
-                .min(self.config.restart_max_delay.max(1));
-            self.last_start = std::time::Instant::now();
+            self.schedule_retry(false);
             self.state = ServiceState::Starting;
         } else {
             self.state = ServiceState::Failed;
@@ -550,19 +571,7 @@ impl RunningService {
         };
 
         if should_restart {
-            self.restart_count = self.restart_count.saturating_add(1);
-
-            if self.last_start.elapsed().as_secs() > 60 {
-                self.current_delay = self.config.restart_delay;
-                self.restart_count = 0;
-            } else {
-                self.current_delay = self
-                    .current_delay
-                    .max(1)
-                    .saturating_mul(2)
-                    .min(self.config.restart_max_delay.max(1));
-            }
-
+            self.schedule_retry(self.last_start.elapsed().as_secs() > 60);
             crate::logging::log(&format!(
                 "  Service '{}' exited (status {}), restarting in {}s (attempt {})",
                 self.config.name, status, self.current_delay, self.restart_count
@@ -662,6 +671,30 @@ fn lookup_gid(group: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{decode_wait_status, parse_exec_argv, resolve_service_credentials};
+
+    #[test]
+    fn retries_wait_from_exit_and_saturate() {
+        use std::time::{Duration, Instant};
+        let mut service = super::RunningService::new(&super::ServiceConfig {
+            name: format!("rust-init-retry-{}", std::process::id()),
+            restart: "always".into(), restart_delay: 2, restart_max_delay: u64::MAX,
+            ..Default::default()
+        });
+        for (runtime, seconds) in [(10, 4), (61, 2)] {
+            service.last_start = Instant::now() - Duration::from_secs(runtime);
+            let before = Instant::now();
+            assert!(service.handle_exit(1));
+            assert!(service.last_start >= before);
+            let end = service.last_start + Duration::from_secs(seconds);
+            assert_eq!(service.retry_in_ms(end - Duration::from_nanos(1)), Some(1));
+            assert_eq!(service.retry_in_ms(end), Some(0));
+        }
+        service.current_delay = u64::MAX;
+        service.record_spawn_failure();
+        assert_eq!(service.retry_in_ms(service.last_start), Some(u64::MAX));
+        service.manually_stopped = true;
+        assert_eq!(service.retry_in_ms(service.last_start), None);
+    }
 
     #[test]
     fn unknown_service_user_does_not_fall_back_to_root() {

@@ -11,10 +11,11 @@ cargo build --frozen --release --target x86_64-unknown-linux-musl -p rust-init
 
 The [workspace installation](../../GOAL.md) places a single static executable in usr/bin and links both init paths in the staged root. The workspace profile uses size optimization, fat LTO, one code generation unit, symbol stripping and panic abort. The applet forbids unsafe code. The [Linux ABI](../../crates/rustbox-init-abi) uses the local libc definitions and handles child setup, signals, terminal I/O and the other Linux calls. Both the executable and its platform crate still use std. Removing that dependency and completing implementation proofs remain open.
 
-The [init engine](../../engines/init/src/lib.rs) uses `core` and `alloc` and forbids unsafe code. It owns configuration parsing, argument splitting, duration parsing, timer deadlines, service names and runlevels, logger promotion and wait status decoding. Configuration discovery, timekeeping and process management remain in the runtime.
+The [init engine](../../engines/init/src/lib.rs) uses `core` and `alloc` and forbids unsafe code. It owns configuration parsing, argument splitting, duration parsing, timer deadlines, restart delays, notification parsing, service names and runlevels, logger promotion and wait status decoding. Configuration discovery, timekeeping and process management remain in the runtime.
 
 ## Changes from the import revision
 
+- Share the retry calculation across spawn failures, exits and socket activation. Count retry delays from exit. Use one monotonic timestamp to decide which listeners need polling and which still need a timeout.
 - Read configuration once and propagate logger start times along the full chain, including chains longer than 16 edges.
 - Decode one level of configuration quoting before parsing service arguments. Preserve internal quotes and empty arguments.
 - Recognize module filenames with optional gzip, XZ and Zstandard suffixes. Generate missing module indexes before loading modules and after mounting a modloop. Preserve packaged indexes. Rustbox needs the text modules.dep file for name lookup.

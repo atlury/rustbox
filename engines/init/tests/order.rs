@@ -149,3 +149,30 @@ fn timer_observations() {
         std::fs::write(path, trace).unwrap();
     }
 }
+
+#[test]
+fn retry_boundaries() {
+    use std::fmt::Write;
+    let values = [0, 1, 2, 3, 60, u64::MAX / 2, 1 << 63, u64::MAX - 1, u64::MAX];
+    let mut trace = String::new();
+    for prev in values {
+        for cap in values {
+            let delay = retry_seconds(prev, cap);
+            assert_eq!(delay as u128, (2 * (prev.max(1) as u128)).min(cap.max(1) as u128));
+            writeln!(trace, "{prev} {cap} {delay}").unwrap();
+        }
+    }
+    if let Some(path) = std::env::var_os("RETRY_TRACE") {
+        std::fs::write(path, trace).unwrap();
+    }
+}
+
+#[test]
+fn notifications_latch_readiness_and_bound_status() {
+    let mut state = Notification::default();
+    assert_eq!(state.receive("READY=10\nMAINPID=-1"), (false, None));
+    assert_eq!(state.receive("READY=1\r\nMAINPID=7\nMAINPID=oops"), (true, Some(7)));
+    assert_eq!(state.receive("READY=1\nMAINPID=9\nMAINPID=11"), (false, Some(11)));
+    state.receive(&format!("STATUS={}", "λ".repeat(257)));
+    assert_eq!(state.status.unwrap(), "λ".repeat(256));
+}

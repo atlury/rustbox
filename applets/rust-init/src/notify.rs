@@ -22,13 +22,10 @@ pub struct NotifyEvent {
     pub service_name: String,
     pub ready: bool,
     pub main_pid: Option<u32>,
-    pub status: Option<String>,
 }
 
 pub struct NotifyManager {
-    sockets: HashMap<String, UnixDatagram>,
-    ready: HashMap<String, bool>,
-    status: HashMap<String, String>,
+    sockets: HashMap<String, (UnixDatagram, rustbox_init_core::Notification)>,
 }
 
 impl Drop for NotifyManager {
@@ -43,8 +40,6 @@ impl NotifyManager {
         let _ = std::fs::set_permissions(NOTIFY_DIR, std::fs::Permissions::from_mode(0o711));
         Self {
             sockets: HashMap::new(),
-            ready: HashMap::new(),
-            status: HashMap::new(),
         }
     }
 
@@ -76,98 +71,44 @@ impl NotifyManager {
         sock.set_nonblocking(true)
             .map_err(|e| format!("set_nonblocking: {e}"))?;
 
-        self.sockets.insert(service_name.to_string(), sock);
-        self.ready.insert(service_name.to_string(), false);
+        self.sockets.insert(service_name.to_string(), (sock, Default::default()));
 
         Ok(sock_path)
     }
 
-    /// Return `(service_name, raw_fd)` of all active notification sockets for `poll(2)`.
-    pub fn poll_fds(&self) -> Vec<(String, RawFd)> {
-        self.sockets
-            .iter()
-            .map(|(name, s)| (name.clone(), s.as_raw_fd()))
-            .collect()
+    pub fn poll_fds(&self) -> impl Iterator<Item = (String, RawFd)> + '_ {
+        self.sockets.iter().map(|(name, (socket, _))| (name.clone(), socket.as_raw_fd()))
     }
 
-    /// Poll all notification sockets (strictly bounded per socket per wakeup to prevent DoS).
-    /// Automatically disconnects any socket sustaining a flood (> MAX_DATAGRAMS_PER_POLL queued).
-    pub fn poll(&mut self) -> Vec<NotifyEvent> {
-        let mut events = Vec::new();
-        let mut flooded = Vec::new();
+    /// Drain only the service reported by poll. The per-socket budget keeps
+    /// a busy sender from monopolizing the supervisor.
+    pub fn drain(&mut self, name: &str, events: &mut Vec<NotifyEvent>) {
+        let Some((sock, state)) = self.sockets.get_mut(name) else { return };
         let mut buf = [0u8; 4096];
-
-        for (name, sock) in &self.sockets {
-            let mut count = 0usize;
-            for _ in 0..MAX_DATAGRAMS_PER_POLL {
-                match sock.recv(&mut buf) {
-                    Ok(n) => {
-                        count += 1;
-                        let msg = String::from_utf8_lossy(&buf[..n]);
-                        let mut event = NotifyEvent {
-                            service_name: name.clone(),
-                            ready: false,
-                            main_pid: None,
-                            status: None,
-                        };
-                        for line in msg.lines() {
-                            if line == "READY=1" {
-                                if !self.ready.get(name).copied().unwrap_or(false) {
-                                    self.ready.insert(name.clone(), true);
-                                    event.ready = true;
-                                    crate::logging::log(&format!(
-                                        "  Service '{}' is ready (notify)",
-                                        name
-                                    ));
-                                }
-                            } else if let Some(status) = line.strip_prefix("STATUS=") {
-                                let trimmed = status.chars().take(256).collect::<String>();
-                                self.status.insert(name.clone(), trimmed.clone());
-                                event.status = Some(trimmed);
-                            } else if let Some(pid) = line.strip_prefix("MAINPID=") {
-                                if let Ok(pid) = pid.trim().parse::<u32>() {
-                                    event.main_pid = Some(pid);
-                                }
-                            }
-                        }
-                        if event.ready || event.main_pid.is_some() || event.status.is_some() {
-                            events.push(event);
-                        }
-                    }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(_) => break,
-                }
+        for _ in 0..MAX_DATAGRAMS_PER_POLL {
+            let Ok(n) = sock.recv(&mut buf) else { return };
+            let (ready, main_pid) = state.receive(&String::from_utf8_lossy(&buf[..n]));
+            if ready {
+                crate::logging::log(&format!("  Service '{name}' is ready (notify)"));
             }
-            if count >= MAX_DATAGRAMS_PER_POLL && sock.recv(&mut buf).is_ok() {
-                flooded.push(name.clone());
+            if ready || main_pid.is_some() {
+                events.push(NotifyEvent { service_name: name.into(), ready, main_pid });
             }
         }
-
-        for name in flooded {
-            crate::logging::log(&format!(
-                "  WARNING: closing flooded NOTIFY_SOCKET for '{name}'"
-            ));
-            self.unregister(&name);
+        if sock.recv(&mut buf).is_ok() {
+            crate::logging::log(&format!("  WARNING: closing flooded NOTIFY_SOCKET for '{name}'"));
+            self.unregister(name);
         }
-
-        events
     }
 
     #[allow(dead_code)]
-    pub fn is_ready(&self, service_name: &str) -> bool {
-        self.ready.get(service_name).copied().unwrap_or(false)
-    }
-
-    #[allow(dead_code)]
-    pub fn get_status(&self, service_name: &str) -> Option<&str> {
-        self.status.get(service_name).map(|s| s.as_str())
+    pub fn get_status(&self, name: &str) -> Option<&str> {
+        self.sockets.get(name)?.1.status.as_deref()
     }
 
     /// Cleanup socket for a stopped service
     pub fn unregister(&mut self, service_name: &str) {
         self.sockets.remove(service_name);
-        self.ready.remove(service_name);
-        self.status.remove(service_name);
         let sock_path = format!("{}/{}", NOTIFY_DIR, service_name);
         let _ = std::fs::remove_file(&sock_path);
     }
@@ -178,5 +119,36 @@ impl NotifyManager {
         for name in names {
             self.unregister(&name);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readiness_is_local_to_the_polled_registration() {
+        let mut manager = NotifyManager { sockets: HashMap::new() };
+        let mut senders = Vec::new();
+        for name in ["a", "b"] {
+            let (rx, tx) = UnixDatagram::pair().unwrap();
+            rx.set_nonblocking(true).unwrap();
+            manager.sockets.insert(name.into(), (rx, Default::default()));
+            tx.send(b"STATUS=busy\nREADY=1").unwrap();
+            senders.push(tx);
+        }
+        let mut events = Vec::new();
+        manager.drain("a", &mut events);
+        assert_eq!(events.len(), 1);
+        assert!(events[0].ready);
+        assert_eq!(manager.get_status("a"), Some("busy"));
+        assert_eq!(manager.get_status("b"), None);
+        senders[0].send(b"READY=1\nSTATUS=idle").unwrap();
+        manager.drain("a", &mut events);
+        assert_eq!(events.len(), 1);
+        assert_eq!(manager.get_status("a"), Some("idle"));
+        manager.drain("b", &mut events);
+        assert_eq!(events[1].service_name, "b");
+        manager.sockets.clear();
     }
 }
