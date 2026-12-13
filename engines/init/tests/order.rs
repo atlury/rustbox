@@ -176,3 +176,30 @@ fn notifications_latch_readiness_and_bound_status() {
     state.receive(&format!("STATUS={}", "λ".repeat(257)));
     assert_eq!(state.status.unwrap(), "λ".repeat(256));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ordered_mount_flags() {
+    use std::fmt::Write;
+    let words = [
+        "ro", "rw", "suid", "nosuid", "dev", "nodev", "exec", "noexec", "user", "nouser", "auto",
+        "noauto", "nofail", "fail", "defaults",
+    ];
+    let mut trace = String::new();
+    for a in words {
+        for b in words {
+            for c in words {
+                let mut opts = fstab::Options::default();
+                opts.extend(format!("{a},{b}").as_bytes());
+                opts.extend(c.as_bytes());
+                assert!(opts.data.is_empty());
+                let mask = opts.flags | ((opts.user as u64) << 4)
+                    | ((opts.noauto as u64) << 5) | ((opts.nofail as u64) << 6);
+                writeln!(trace, "{a} {b} {c} {mask}").unwrap();
+            }
+        }
+    }
+    if let Some(path) = std::env::var_os("FSTAB_TRACE") {
+        std::fs::write(path, trace).unwrap();
+    }
+}

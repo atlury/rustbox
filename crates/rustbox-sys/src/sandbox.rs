@@ -238,6 +238,12 @@ pub(super) fn for_predicate() -> Result<(), String> {
     for_simple(ExtraIo::Predicate)
 }
 pub(super) fn for_process(access: super::primitives::Access) -> Result<(), String> {
+    use super::primitives::Access;
+    if matches!(access, Access::Mount | Access::Unmount) {
+        // Mount operations change the namespace itself. No file opens are
+        // needed after loading the table. Allow only the selected operation.
+        return filter(&[], None, false, None, false, &[], false, Some(ExtraIo::Process(access)), false, &[]);
+    }
     for_simple(ExtraIo::Process(access))
 }
 fn for_simple(extra: ExtraIo) -> Result<(), String> {
@@ -677,6 +683,8 @@ fn filter(
                     Access::Tee | Access::Dd => libc::SYS_read,
                     Access::Signal => libc::SYS_kill,
                     Access::SetHostname => libc::SYS_sethostname,
+                    Access::Mount => libc::SYS_mount,
+                    Access::Unmount => libc::SYS_umount2,
                     Access::SyncAll => libc::SYS_sync,
                     Access::SyncFile => libc::SYS_fsync,
                     Access::SyncData => libc::SYS_fdatasync,
@@ -1291,7 +1299,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         super::Startup::ChangeRoot => (1 << 18) | (1 << 7) | (1 << 6), // SYS_CHROOT, SETUID, SETGID
         super::Startup::Module => 1 << 16, // CAP_SYS_MODULE
         super::Startup::DeviceNode => 1 << 27, // CAP_MKNOD
-        super::Startup::Hostname => 1 << 21, // CAP_SYS_ADMIN for sethostname
+        super::Startup::Hostname | super::Startup::Mount => 1 << 21, // CAP_SYS_ADMIN
     };
     if mask != 0 {
         let mut current = [0u32; 6];

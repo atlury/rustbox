@@ -97,7 +97,7 @@ impl Inode {
                 self.0.0,
                 empty,
                 flags,
-                0xfff_u32,
+                0xfff_u32 | libc::STATX_MNT_ID,
                 st.as_mut_ptr(),
             )
         } != 0

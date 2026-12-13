@@ -25,6 +25,11 @@ Boot the generated archive using the host driver and QEMU. The guest has no netw
 ```sh
 "$work/boot" --image "$arch" "$kernel" "$work/image/root.gz" "$work/boot-log"
 grep RUSTBOX_ZPK_PASS "$work/boot-log/serial.log"
+grep RUSTBOX_MOUNT_PASS "$work/boot-log/serial.log"
 ```
 
 This exercises a new database under `/run`, two local package versions, installed payload and owner checks, removal and a final inventory check. Only the two synthetic text packages use the guest's unsigned fixture path. Transactions disable package scripts and network access. Production repository signatures, persistent storage, service hooks and recovery need separate tests. The probe, test packages and marker are absent from the staged root. Omit `ZPK_BIN` for the base tools alone.
+
+The image builder supplies an fstab only in the guest. PID 1 mounts tmpfs with an escaped target and ordered access flags. The probe checks the kernel's live mount table, mode, writes, duplicate suppression, noauto, unmount, mount by type and a same-device bind. Do not invoke the guest probe on a running host.
+
+For the read-only util-linux checks, run `python3 tests/rootfs/mounts.py "$root/usr/bin"` on Linux. To replay the independent option model, run `FSTAB_TRACE="$PWD/fstab.trace" cargo test --frozen -p rustbox-init-core --test order` on the target and `lean --run proofs/MountOptions.lean fstab.trace` on the proof host. The trace covers every ordered triple of 15 options. Lean proves last-setting and preservation rules for individual flags and checks the observations. It does not verify the Rust parser or Linux syscalls for all inputs.

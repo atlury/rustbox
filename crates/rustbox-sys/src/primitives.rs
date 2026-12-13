@@ -38,6 +38,8 @@ pub enum Access {
     Output,
     Uname,
     SetHostname,
+    Mount,
+    Unmount,
     TerminalName,
     Signal,
     SyncAll,
@@ -155,7 +157,7 @@ impl Sys {
                 s.cpus = [libc::_SC_NPROCESSORS_ONLN, libc::_SC_NPROCESSORS_CONF]
                     .map(|key| unsafe { libc::sysconf(key) }.max(1) as usize);
             }
-            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal) {
+            if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount) {
                 sandbox::for_process(access)?;
             } else {
                 stream::confine(&[])?;
@@ -248,6 +250,22 @@ impl Sys {
         let dir = super::pin_directory(b"/usr/share/zoneinfo").map_err(|_| libc::ENOENT)?;
         let reader = stream::rooted_reader(&dir, name).map_err(|_| libc::EACCES)?.ok_or(libc::ENOENT)?;
         read_contents(reader)
+    }
+    pub fn mount(&self, source: &[u8], target: &[u8], kind: &[u8], flags: u64, data: &[u8]) -> Result<(), String> {
+        let (s, t, k, d) = (crate::path(source)?, crate::path(target)?, crate::path(kind)?, crate::path(data)?);
+        let options = if data.is_empty() { core::ptr::null() } else { d.as_ptr().cast() };
+        if unsafe { libc::mount(s.as_ptr(), t.as_ptr(), k.as_ptr(), flags, options) } != 0 {
+            return Err(crate::failure("mount"));
+        }
+        Ok(())
+    }
+    pub fn unmount(&self, target: &[u8], lazy: bool) -> Result<(), String> {
+        let target = crate::path(target)?;
+        let flags = if lazy { libc::MNT_DETACH } else { 0 };
+        if unsafe { libc::umount2(target.as_ptr(), flags) } != 0 {
+            return Err(crate::failure("umount"));
+        }
+        Ok(())
     }
     pub fn disk_usage_inputs(sync: bool) -> Result<(Vec<u8>, Paths), String> {
         let reader = stream::named_reader(b"/proc/self/mountinfo")?;

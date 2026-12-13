@@ -50,6 +50,7 @@ mod resolve;
 mod sort;
 mod shuf;
 mod stat;
+mod mounts;
 mod sum;
 mod tr;
 mod tsort;
@@ -194,6 +195,7 @@ fn filter_input(file: &stream::Operand) -> Result<stream::Reader, String> {
 }
 pub fn fs_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
     match command(argv, b"rustbox-fs") {
+        Ok((b"mount" | b"umount", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"chown" | b"chgrp" | b"install", _)) => rustbox_sys::Startup::Ownership,
         Ok((b"mknod", _)) => rustbox_sys::Startup::DeviceNode,
         _ => rustbox_sys::Startup::Ordinary,
@@ -215,6 +217,13 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 
 pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-fs")?;
+    match name {
+        b"mountpoint" => return mounts::point(args),
+        b"findmnt" => return mounts::find(args),
+        b"mount" => return mounts::mount(args),
+        b"umount" => return mounts::unmount(args),
+        _ => (),
+    }
     if matches!(
         name,
         b"ln"

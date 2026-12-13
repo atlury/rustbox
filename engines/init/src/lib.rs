@@ -2,6 +2,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+#[cfg(target_os = "linux")]
+pub mod fstab;
 use alloc::{
     string::{String, ToString},
     vec,

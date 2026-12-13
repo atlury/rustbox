@@ -64,6 +64,12 @@ To build just this executable use `cargo build --release -p rustbox-generator-ab
 
 Supply `ZPK_BIN` to `make install` to stage a separately built zpk-rs at `/usr/bin/zpk`. The [guest test](tests/rootfs/README.md) booted Linux 6.12 on both architectures, verified PID 1, exercised a kernel module and installed, upgraded, queried and removed a local text package. It used a temporary database with scripts and networking disabled. The optional provider adds 3,110,248 bytes on ARM64 and 3,896,888 on x86_64. It uses std and its own locked dependencies, including C libraries. The base Rustbox footprint excludes it. A persistent root and signed repository lifecycle remain open.
 
+### Storage and boot
+
+The filesystem executable shares the mountinfo reader with `df` and the fstab parser with PID 1. Both Linux 6.12 guests mounted a tmpfs from fstab, skipped a noauto entry, checked effective flags, remounted via `mount -a` after unmount, and bound a directory on the same device. [Read-only checks](tests/rootfs/mounts.py) passed 31 util-linux comparisons, a live tmpfs listing and five simulated fstab cases on each target. [Lean](proofs/MountOptions.lean) checked 3,375 ordered flag triples per target. These checks cover the option model and the tested observations. General implementation refinement remains open.
+
+Mounting requires existing authority and an explicit filesystem type or bind operation. Device tags require matching /dev/disk links. No unprivileged delegation, filesystem detection, helper programs or mount ownership database. Init accepts UTF-8 fields and requires an external fsck for entries with a positive check pass. The CLI supports selected findmnt columns and selectors, mountpoint queries and unmount by target, including lazy detach. The [guest checks](tests/rootfs/README.md) use disposable memory-backed filesystems.
+
 ### Build-tool qualification
 
 [GNU glibc 2.39](tests/toolchain/README.md#glibc-239) built and installed into private staging directories on both architectures. Static and dynamic pthread and thread-local storage probes passed with both build-tree and installed libraries. The installed headers matched the GNU section-based stub list. ARM64 built with Rustbox ELF tools. On x86_64 the first build used GNU readelf, objdump and objcopy. Reconfiguring with Rustbox produced the same `config.h`, and relinking with Rustbox section processing produced an identical `libc.so`. Both installs used Rustbox ELF tools. One clean x86_64 run with those tools throughout remains open.
@@ -78,10 +84,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,201,424 | 9,211,576 |
-| x86_64 | 7,145,360 | 11,828,016 |
+| AArch64 | 6,231,384 | 9,241,536 |
+| x86_64 | 7,180,144 | 11,862,800 |
 
-The compact install has 184 entries in `usr/bin`. The full install has 185. These totals include `rust-init` at 824,248 bytes on ARM64 and 946,032 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 188 entries in `usr/bin`. The full install has 189. These totals include `rust-init` at 830,832 bytes on ARM64 and 953,072 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |

@@ -159,12 +159,14 @@ impl DfCol {
 }
 
 #[derive(Clone)]
-struct MountEntry {
-    root_len: usize,
-    dev_maj_min: Option<(u32, u32)>,
-    target: Vec<u8>,
-    fstype: Vec<u8>,
-    source: Vec<u8>,
+pub(crate) struct MountEntry {
+    pub(crate) id: u64,
+    pub(crate) options: Vec<u8>,
+    pub(crate) root_len: usize,
+    pub(crate) dev_maj_min: Option<(u32, u32)>,
+    pub(crate) target: Vec<u8>,
+    pub(crate) fstype: Vec<u8>,
+    pub(crate) source: Vec<u8>,
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -293,41 +295,30 @@ fn canon_dev_path(path: &[u8], sys: &Paths) -> Vec<u8> {
         .unwrap_or_else(|| path.to_vec())
 }
 
-fn decode_fstab_octal(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0usize;
-    while i < raw.len() {
-        if raw[i] == b'\\'
-            && i + 3 < raw.len()
-            && (b'0'..=b'3').contains(&raw[i + 1])
-            && (b'0'..=b'7').contains(&raw[i + 2])
-            && (b'0'..=b'7').contains(&raw[i + 3])
-        {
-            let val = ((raw[i + 1] - b'0') << 6) | ((raw[i + 2] - b'0') << 3) | (raw[i + 3] - b'0');
-            out.push(val);
-            i += 4;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    out
-}
+use rustbox_init_core::fstab::decode as decode_fstab_octal;
 
-fn read_mounts(data: &[u8]) -> Vec<MountEntry> {
+pub(crate) fn read_mounts(data: &[u8]) -> Vec<MountEntry> {
     data.split(|&b| b == b'\n')
         .filter_map(|line| {
             let mut fields = line.split(|&b| b == b' ');
-            let (major, minor) = core::str::from_utf8(fields.nth(2)?).ok()?.split_once(':')?;
+            let id = core::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+            let (major, minor) = core::str::from_utf8(fields.nth(1)?).ok()?.split_once(':')?;
             let root_len = decode_fstab_octal(fields.next()?).len();
             let target = decode_fstab_octal(fields.next()?);
+            let mut options = fields.next()?.to_vec();
             fields.find(|f| *f == b"-")?;
+            let fstype = decode_fstab_octal(fields.next()?);
+            let source = decode_fstab_octal(fields.next()?);
+            for option in fields.next()?.split(|&b| b == b',') {
+                if !matches!(option, b"rw" | b"ro") {
+                    options.push(b',');
+                    options.extend_from_slice(option);
+                }
+            }
             Some(MountEntry {
-                root_len,
+                id, options, fstype, source, root_len,
                 dev_maj_min: Some((major.parse().ok()?, minor.parse().ok()?)),
                 target,
-                fstype: decode_fstab_octal(fields.next()?),
-                source: decode_fstab_octal(fields.next()?),
             })
         })
         .collect()

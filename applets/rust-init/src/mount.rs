@@ -91,59 +91,41 @@ fn ensure_dev_stdio_symlinks() {
 
 /// Mount filesystems from /etc/fstab (sys mode only)
 pub fn mount_fstab() -> Result<(), String> {
-    let text = match std::fs::read_to_string("/etc/fstab") {
+    use rustbox_init_core::fstab;
+    let text = match std::fs::read("/etc/fstab") {
         Ok(t) => t,
-        Err(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
     };
-
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 4 {
-            continue;
-        }
-
-        let device = parts[0];
-        let target = parts[1];
-        let fstype = parts[2];
-        let options = parts[3];
-        let pass = parts.get(5).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-
-        if ["proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "cgroup2"].contains(&fstype) {
-            continue;
-        }
-        if fstype == "swap" || target == "none" {
-            continue;
-        }
-        if is_mounted(target) {
-            continue;
-        }
-
-        // fsck if passno > 0
-        if pass > 0 {
-            crate::logging::log(&format!("  fsck {device}..."));
-            let _ = std::process::Command::new("/sbin/fsck")
-                .args(["-a", device])
-                .status();
-        }
-
-        let _ = std::fs::create_dir_all(target);
-
-        let status = std::process::Command::new("/bin/mount")
-            .args(["-t", fstype, "-o", options, device, target])
-            .status();
-
-        match status {
-            Ok(s) if s.success() => crate::logging::log(&format!("  Mounted {device} on {target}")),
-            _ => crate::logging::log(&format!("  WARNING: mount {target} failed")),
+    let mut failed = false;
+    for entry in fstab::entries(&text) {
+        let entry = entry?;
+        if !entry.automatic() { continue; }
+        let source = fstab::source_path(&entry.source)?;
+        let string = |s: Vec<u8>| String::from_utf8(s).map_err(|_| "non-UTF8 fstab field");
+        let (device, target, kind) = (string(source)?, string(entry.target)?, string(entry.kind)?);
+        if is_mounted(&target) { continue; }
+        entry.options.validate()?;
+        let data = string(entry.options.data)?;
+        let result = (|| -> std::io::Result<()> {
+            if entry.pass > 0 {
+                let status = std::process::Command::new("/sbin/fsck").args(["-a", &device]).status()?;
+                if !matches!(status.code(), Some(0 | 1)) {
+                    return Err(std::io::Error::other("filesystem check failed"));
+                }
+            }
+            std::fs::create_dir_all(&target)?;
+            crate::syscall::mount_fs(&device, &target, &kind, entry.options.flags, Some(&data))
+        })();
+        match result {
+            Ok(()) => crate::logging::log(&format!("  Mounted {device} on {target}")),
+            Err(e) => {
+                failed |= !entry.options.nofail;
+                crate::logging::log(&format!("  WARNING: mount {target} failed: {e}"));
+            }
         }
     }
-
-    Ok(())
+    if failed { Err("required fstab mount failed".into()) } else { Ok(()) }
 }
 
 /// Detect whether `path` is already mounted on a different device than its parent.
@@ -166,7 +148,7 @@ fn is_mounted(path: &str) -> bool {
 
 /// [L-04] Check against a cached mounts string
 fn is_mounted_in(path: &str, mounts: &str) -> bool {
-    mounts.lines().any(|line| line.split_whitespace().nth(1) == Some(path))
+    mounts.lines().any(|line| line.split_whitespace().nth(1).is_some_and(|field| rustbox_init_core::fstab::decode(field.as_bytes()) == path.as_bytes()))
 }
 
 #[cfg(test)]

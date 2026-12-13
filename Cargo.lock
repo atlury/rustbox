@@ -280,6 +280,7 @@ dependencies = [
  "elf",
  "md5",
  "rustbox-core",
+ "rustbox-init-core",
  "rustbox-primitive-core",
  "rustbox-sys",
  "sha2-const",

@@ -32,6 +32,7 @@ pub enum Startup {
     Module,
     ChangeRoot,
     Hostname,
+    Mount,
     Niceness,
 }
 

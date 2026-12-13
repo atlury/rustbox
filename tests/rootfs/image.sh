@@ -14,12 +14,16 @@ cd "$out"
 "$probe" "$arch" - - - "$probe" boot stage
 cp -a "$root"/{usr,init,sbin} boot/root/
 cp -R "$fixtures" boot/root/packages
-touch boot/root/expect-zpk
+touch boot/root/expect-zpk boot/root/expect-mounts
+cat >boot/root/etc/fstab <<'EOF'
+tmpfs /mnt/boot\040volume tmpfs size=2m,mode=750,user,nouser,exec,noexec,ro,rw 0 0
+tmpfs /mnt/off tmpfs noauto 0 0
+EOF
 mkdir -p boot/root/lib/modules/6.12.0
 cp "$module" boot/root/lib/modules/6.12.0/
 echo "/lib/modules/6.12.0/${module##*/}" >boot/root/module-test
 "$root/usr/bin/mkinitramfs" --console -o root.gz boot/root
 "$root/usr/bin/lsinitramfs" root.gz >entries
-for entry in init dev/console usr/bin/probe sbin/depmod usr/bin/zpk expect-zpk;do
+for entry in init dev/console usr/bin/probe sbin/depmod usr/bin/zpk expect-zpk expect-mounts etc/fstab;do
     grep -Fxq "$entry" entries
 done

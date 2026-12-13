@@ -100,7 +100,7 @@ mod kill;
 #[path = "../ports/dircolors.rs"]
 mod dircolors;
 #[path = "../ports/df.rs"]
-mod df;
+pub(crate) mod df;
 #[path = "../ports/du.rs"]
 mod du;
 #[path = "../ports/link.rs"]
