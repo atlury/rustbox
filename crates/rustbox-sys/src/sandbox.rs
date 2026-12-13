@@ -365,11 +365,16 @@ fn seal(rules: &Fd) -> Result<(), String> {
 /// Only the publication coordinator retains these directory rights. Script
 /// parsing and execution occur in a child with a second, empty ruleset.
 pub(super) fn edit_directories(dirs: &[Fd]) -> Result<(), String> {
+    edit_tree(dirs, |_| false)
+}
+
+pub(super) fn edit_tree(dirs: &[Fd], mkdir: impl Fn(usize) -> bool) -> Result<(), String> {
     let rules = ruleset()?;
-    for dir in dirs {
+    for (i, dir) in dirs.iter().enumerate() {
+        let directory_ops = if mkdir(i) { (1 << 7) | (1 << 4) } else { 0 };
         let rule = PathBeneath {
             parent: dir.0,
-            access: READ_DIR | READ_FILE | WRITE | MAKE_REG | (1 << 5),
+            access: READ_DIR | READ_FILE | WRITE | MAKE_REG | (1 << 5) | directory_ops,
         };
         if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
             return Err(failure("confine edit directory"));

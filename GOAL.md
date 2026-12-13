@@ -162,8 +162,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,111,472 | 10,121,624 |
-| x86_64 | 8,230,288 | 12,912,944 |
+| AArch64 | 7,120,560 | 10,130,712 |
+| x86_64 | 8,240,560 | 12,923,248 |
 
 The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -179,10 +179,12 @@ The compact install has 232 entries in `usr/bin`. The full install has 233. Thes
 | `getopt` | The archived parser runs under rustbox-env. Six comparisons cover quoting, optional arguments, long options, the test exit status and legacy invocation. |
 | `cmp` | Streaming byte comparisons with quiet, list, skip and length options. |
 | `diff`, `sdiff`, `diff3` | Normal and unified text changes, Kbuild ignore patterns, side-by-side display, three-way reports and merges. Text comparisons accept at most 16 MiB and 262,144 lines per input. Recursive comparison supports regular files and directories, brief output and treating missing tree entries as empty. Special entries, directory filters and interactive merge remain outside this profile. |
-| `patch` | Unified patches support dry runs, reversal, explicit single-file output and multi-file `-p1` updates, creation and deletion under existing directories. Header paths must stay relative. Repeated targets, symlink traversal, mode changes and fuzzy context matching are unsupported. Publication is atomic per file. A failure during publication can leave a prefix applied. |
+| `patch` | Unified patches support dry runs, reversal, explicit single-file output and multi-file `-p1` updates, creation with missing parents and deletion. Tree patches accept Git regular-file modes 100644 and 100755, including mode-only changes. Header paths must stay relative. Repeated targets, symlink traversal, renames, quoted Git paths and fuzzy context matching are unsupported. Publication is atomic per file. A failure during publication can leave a prefix applied. |
 | `find`, `xargs` | Byte paths, predicates, traversal, print actions, deletion, subprocess execution, argument grouping, NUL input, bounded parallelism and child exit outcomes. Descendant lookup stays beneath a pinned root. Find crosses mounts by default and honors `-xdev`. The read-only listing policy applies to searches without process, deletion or file-output actions. The action paths and the index writer have separate access needs. |
 | `locate`, `updatedb` | GNU LOCATE02 byte records and C-locale matching. Use `updatedb -U /absolute/root -o /path/to/index` and `locate -d /path/to/index PATTERN`. Updates require explicit local roots, publish a private file and limit the encoded database to 128 MiB. Other database formats remain unsupported. |
 | `file` | Build-focused ELF, archives, Linux images and DTB classification. This implementation has a signature table and bounded probes. It does not interpret the libmagic database. |
+
+[Historical patch replay](tests/toolchain/patch_history.py) recreated 58 files in three previously absent source directories. Git file hashes and modes matched, including 15 executables. All four installs passed [12 GNU mode comparisons](tests/toolchain/patch_modes.py), eight invalid batches and nested creation tests with two umasks. Reverse deletes the files and leaves the directories. New parent directories become visible before file publication. Ordinary failures attempt to remove newly created empty directories in reverse order. Interruption or concurrent modification can leave directories. [TLC](proofs/PatchParents.tla) checked 30 states for a two-level creation and cleanup model.
 
 [Tree checks](tests/toolchain/trees.py) passed 55 commands plus four competing writers and an interrupted waiter on each architecture and profile. GNU and Rustbox each applied and reversed patches from both producers. [Lean](proofs/PatchBatch.lean) checked 21 resulting tree masks per installation. [TLC](proofs/PatchBatch.tla) checked 96 states with ordered parent locks, validation and publication failures. The model covers cooperating writers. It does not prove rollback across files or arbitrary filesystem races.
 
@@ -265,7 +267,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 
 ### Remaining milestones
 
-1. Extend the integrated build through boot to larger kernel configurations with multiple dependent modules. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including new-directory creation and mode changes in source patches where required.
+1. Extend the integrated build through boot to larger kernel configurations with multiple dependent modules. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including any remaining changes required by real source patches.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise remote signed repositories and interrupted transaction recovery across reboots in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the loopback checks to disposable guest interfaces, gateway routing, redirects and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.

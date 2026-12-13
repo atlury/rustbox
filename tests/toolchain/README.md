@@ -75,6 +75,16 @@ Run `python3 tests/toolchain/helpers.py "$stage/usr/bin" helpers.trace` with Pyt
 
 Run `python3 tests/toolchain/trees.py "$stage/usr/bin" tree.trace` with GNU diff and patch installed. Then run `lean --run proofs/PatchBatch.lean tree.trace` and TLC on `proofs/PatchBatch.tla` with its matching configuration. The four producer and consumer combinations cover spaces, header-like content, missing final newlines, dry runs, creations, deletions, reversal and executable mode preservation. GNU epoch labels are tested in UTC. Rejection tests check file identities as well as contents. A four-writer race exercises serialization, and interruption is tested before publication.
 
+Generate the historical fixture from the local Git objects, then copy the resulting directory to each Linux runner. The two revisions bracket 58 additions to tests/toolchain, tests/module-tools and tests/rootfs. The mode tests use Git-style regular file headers and check both 022 and 077 umasks. Existing directories are locked in device and inode order. Missing ancestors are created parent first, with a nonblocking lock on each new directory. Reversal leaves empty directories. No group rollback is promised after publication starts.
+
+```sh
+python3 tests/toolchain/patch_history.py --prepare history
+python3 tests/toolchain/patch_history.py "$stage/usr/bin/patch" history history.trace
+python3 tests/toolchain/patch_modes.py "$stage/usr/bin/patch"
+cmp history/files history.trace
+(cd proofs && java -cp "$TLA_JAR" tlc2.TLC PatchParents)
+```
+
 ## GCC 14.2.0 and binutils with the resulting C compiler
 
 Use fresh upstream source trees and new output directories on Linux. Supply a full Rustbox install, native build tools, GNU Awk 5.3.0, and the GMP, MPFR and MPC development headers and libraries. The dependency prefix in these examples has include and lib directories with Debian-style multiarch layouts.

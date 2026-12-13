@@ -599,6 +599,10 @@ impl SearchRoots {
 }
 
 pub(super) fn tree_open(dir: &Fd, rel: &[u8], flags: i32) -> Result<Fd, String> {
+    tree_lookup(dir, rel, flags)?.ok_or_else(|| "open search entry: Linux errno 2".into())
+}
+
+pub(super) fn tree_lookup(dir: &Fd, rel: &[u8], flags: i32) -> Result<Option<Fd>, String> {
     let mut how: libc::open_how = unsafe { core::mem::zeroed() };
     how.flags = (flags | libc::O_CLOEXEC) as u64;
     how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
@@ -611,10 +615,12 @@ pub(super) fn tree_open(dir: &Fd, rel: &[u8], flags: i32) -> Result<Fd, String> 
             size_of_val(&how),
         )
     };
-    if fd < 0 {
-        Err(failure("open search entry"))
+    if fd >= 0 {
+        Ok(Some(Fd(fd as i32)))
+    } else if super::errno() == libc::ENOENT {
+        Ok(None)
     } else {
-        Ok(Fd(fd as i32))
+        Err(failure("open search entry"))
     }
 }
 

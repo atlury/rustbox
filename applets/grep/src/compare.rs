@@ -583,6 +583,16 @@ fn patch_name(raw: Option<&[u8]>, strip: Option<usize>) -> Result<&[u8], String>
     Ok(rest)
 }
 
+// Git represents ordinary file modes with one executable bit. Never accept
+// a link, device, or special mode as an instruction to change permissions.
+fn git_mode(raw: &[u8]) -> Result<bool, String> {
+    match raw {
+        b"100644" => Ok(false),
+        b"100755" => Ok(true),
+        _ => Err("unsupported Git file mode".into()),
+    }
+}
+
 fn patch_tree(
     mut data: &[u8],
     dry: bool,
@@ -592,28 +602,79 @@ fn patch_tree(
 ) -> Result<i32, String> {
     use rustbox_sys::rewrite::{Change, patch_files};
     let mut parsed = Vec::new();
-    let mut epochs = Vec::new();
+    let mut files = Vec::new();
     while !data.is_empty() {
-        // Only consume recognised unified diff metadata between changes.
+        let mut header = None;
+        let mut modes = (None, None);
         while !data.starts_with(b"--- ") {
+            if modes != (None, None) && (data.is_empty() || data.starts_with(b"diff ")) {
+                break;
+            }
             let end = data
                 .iter()
                 .position(|&b| b == b'\n')
-                .ok_or("incomplete patch header")?
-                + 1;
+                .ok_or("incomplete patch header")?;
             let line = &data[..end];
-            if !(line.starts_with(b"diff ")
-                || line.starts_with(b"index ")
+            data = &data[end + 1..];
+            if let Some(pair) = line.strip_prefix(b"diff --git ") {
+                header = Some(pair);
+            } else if line.starts_with(b"index ") || line.is_empty() {
+                continue;
+            } else if modes != (None, None) {
+                return Err("unexpected metadata after file mode".into());
+            } else if let Some(mode) = line.strip_prefix(b"old mode ") {
+                let tail = data.strip_prefix(b"new mode ").ok_or("missing new mode")?;
+                let n = tail
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .ok_or("incomplete new mode")?;
+                modes = (Some(git_mode(mode)?), Some(git_mode(&tail[..n])?));
+                data = &tail[n + 1..];
+            } else if let Some(mode) = line.strip_prefix(b"new file mode ") {
+                modes.1 = Some(git_mode(mode)?);
+            } else if let Some(mode) = line.strip_prefix(b"deleted file mode ") {
+                modes.0 = Some(git_mode(mode)?);
+            } else if !(line.starts_with(b"diff ")
                 || line.starts_with(b"Index: ")
-                || line.starts_with(b"====")
-                || line == b"new file mode 100644\n"
-                || line.starts_with(b"deleted file mode ")
-                || line == b"\n")
+                || line.starts_with(b"===="))
             {
                 return Err("unsupported patch metadata".into());
             }
-            data = &data[end..];
         }
+        let declared = if modes == (None, None) {
+            None
+        } else {
+            let pair = header.ok_or("missing Git header")?;
+            // a/path b/path, including identical unquoted paths with spaces.
+            let mid = pair.len() / 2;
+            let a = &pair[..mid];
+            let b = pair.get(mid + 1..).ok_or("invalid Git header")?;
+            if pair[mid] != b' '
+                || !a.starts_with(b"a/")
+                || !b.starts_with(b"b/")
+                || a[2..] != b[2..]
+            {
+                return Err("expected matching Git paths".into());
+            }
+            if reverse {
+                modes = (modes.1, modes.0);
+            }
+            let change = match modes {
+                (None, Some(_)) => Change::Create,
+                (Some(_), None) => Change::Delete,
+                _ => Change::Replace,
+            };
+            let name = patch_name(Some(if change == Change::Create { b } else { a }), strip)?;
+            if !data.starts_with(b"--- ") {
+                if change != Change::Replace || modes.0 == modes.1 {
+                    return Err("expected file contents".into());
+                }
+                parsed.push(None);
+                files.push((name.to_vec(), change, modes.1));
+                continue;
+            }
+            Some((name, change))
+        };
         let (patch, rest) = diffy::Patch::prefix_bytes(data).ok_or("invalid unified patch")?;
         // GNU diff -N in UTC represents a missing file by an epoch label.
         // Require an empty range on that side as well as the timestamp.
@@ -625,41 +686,52 @@ fn patch_tree(
             })
         };
         let (old, new) = (epoch(), epoch());
-        epochs.push(if reverse { (new, old) } else { (old, new) });
-        parsed.push(patch);
-        data = rest;
-    }
-    if parsed.is_empty() {
-        return Err("empty patch".into());
-    }
-    let reversed;
-    let changes = if reverse {
-        reversed = parsed.iter().map(diffy::Patch::reverse).collect::<Vec<_>>();
-        &reversed
-    } else {
-        &parsed
-    };
-    let null = Some(b"/dev/null".as_slice());
-    let mut files = Vec::new();
-    for (patch, (old, new)) in changes.iter().zip(epochs) {
+        let null = Some(b"/dev/null".as_slice());
         let (a, b) = (patch.original(), patch.modified());
         let create = a == null || old && patch.hunks().iter().all(|h| h.old_range().is_empty());
         let delete = b == null || new && patch.hunks().iter().all(|h| h.new_range().is_empty());
+        let (a, b, create, delete) = if reverse {
+            (b, a, delete, create)
+        } else {
+            (a, b, create, delete)
+        };
         if create && delete {
             return Err("both patch endpoints absent".into());
         }
-        files.push(if create {
+        let (name, change) = if create {
             (patch_name(b, strip)?, Change::Create)
         } else if delete {
             (patch_name(a, strip)?, Change::Delete)
         } else {
             let name = patch_name(a, strip)?;
-            patch_name(b, strip)?;
+            let dest = patch_name(b, strip)?;
+            if declared.is_some() && name != dest {
+                return Err("mode patch renames a file".into());
+            }
             (name, Change::Replace)
-        });
+        };
+        if declared.is_some_and(|pair| pair != (name, change)) {
+            return Err("inconsistent Git metadata".into());
+        }
+        files.push((name.to_vec(), change, modes.1));
+        parsed.push(Some(patch));
+        data = rest;
+    }
+    if parsed.is_empty() {
+        return Err("empty patch".into());
     }
     match patch_files(&files, dry, |i, base| {
-        diffy::apply_bytes(base, &changes[i]).map_err(|_| String::from("hunk failed"))
+        let Some(patch) = &parsed[i] else {
+            return Ok(base.to_vec());
+        };
+        let reversed;
+        let patch = if reverse {
+            reversed = patch.reverse();
+            &reversed
+        } else {
+            patch
+        };
+        diffy::apply_bytes(base, patch).map_err(|_| String::from("hunk failed"))
     }) {
         Err(e) if e == "hunk failed" => {
             write_fd(2, b"patch: hunk failed\n")?;
@@ -668,7 +740,7 @@ fn patch_tree(
         result => result?,
     }
     if !quiet {
-        for (name, _) in files {
+        for (name, _, _) in &files {
             write_fd(
                 1,
                 if dry {
