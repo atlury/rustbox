@@ -41,7 +41,7 @@ pub fn combined(argv: &[&[u8]]) -> Result {
     let (cmd, args) = command(argv)?;
     match cmd {
         _ if kmod::known(cmd) => kmod::run(cmd, args),
-        b"tar" | b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => {
+        b"zip" | b"unzip" | b"zipinfo" | b"tar" | b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => {
             archives::run(cmd, args)
         }
         _ => compress::run(cmd, args),

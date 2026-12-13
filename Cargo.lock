@@ -89,6 +89,10 @@ name = "md5"
 version = "0.8.1"
 
 [[package]]
+name = "rawzip"
+version = "0.5.3"
+
+[[package]]
 name = "redfa"
 version = "0.0.3"
 
@@ -114,6 +118,7 @@ version = "0.1.0"
 dependencies = [
  "elf",
  "libc",
+ "rawzip",
  "rustbox-compression",
  "rustbox-cpio",
  "rustbox-primitive-core",

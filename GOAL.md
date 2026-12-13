@@ -102,6 +102,10 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 Each target and profile matched [23 GNU ed sessions](tests/rootfs/editor.py) for status, stdout and saved bytes, and passed separate mode, unterminated-line, invalid edit, link refusal and concurrent change checks. [Lean](proofs/Editor.lean) proves preservation of both sides of an addressed splice and compared 60 complete on-disk results per install. These checks leave the Rust parser and filesystem refinement open.
 
+`zip`, `unzip` and `zipinfo -1` share the archive executable. ZIP32 creation streams stored or DEFLATE payloads, writes a new file or stdout, and accepts `-r`, `-q` and `-0`. Existing archives are refused. Extraction, `-p`, `-t`, `-Z1`, member patterns and `-d` use the rawzip slice reader and the same file publication path as tar. Supply an existing destination directory. Existing files require explicit `-o`. Limits are 128 MiB of archive bytes in memory, 65,534 entries and 4 GiB of selected expanded data. Only regular files and directories are supported. DOS times use UTC and two-second precision. Listing only inspects metadata. Verification of length and CRC precedes each extracted file's publication. A later error can leave earlier files installed.
+
+[Cross-reading](tests/rootfs/zip.py) passed on both architectures and profiles with Info-ZIP and Python, including 12 additional DEFLATE boundary lengths in each direction. Three damaged inputs failed without changing the previous target. [Lean](proofs/ZipLayout.lean) proved payload containment given an end bound, checked the complete layout of two six-entry Rustbox archives per install, and rejected modified directory offsets. ZIP added 38,736 bytes on AArch64 and 42,176 on x86_64.
+
 ### Networking
 
 `ip` uses one connected route netlink socket in the caller’s network namespace. It lists links, addresses and main-table unicast routes, changes link state and supports selected address and route additions and deletions. `ss` reports numeric TCP and UDP endpoints from procfs, with a 16 MiB limit per table. No queues, program attribution or socket filter expressions. [Guest checks](tests/rootfs/network.rs) passed on both architectures and profiles without a network adapter. Tests include loopback state, IPv4 and IPv6 addresses, direct routes, duplicate rejection, numeric socket rows, local DNS and hostname-based HTTP. External interfaces and gateways remain untested.
@@ -150,10 +154,10 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 15 executables | Full, 16 executables |
 | --- | ---: | ---: |
-| AArch64 | 6,540,544 | 9,550,696 |
-| x86_64 | 7,563,856 | 12,246,480 |
+| AArch64 | 6,579,280 | 9,589,432 |
+| x86_64 | 7,606,032 | 12,288,688 |
 
-The compact install has 228 entries in `usr/bin`. The full install has 229. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
+The compact install has 231 entries in `usr/bin`. The full install has 232. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
 | Installed links | Tested behavior and limits |
 | --- | --- |
@@ -257,7 +261,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise signed repositories, hooks and recovery across reboots in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the loopback checks to disposable guest interfaces, gateway routing, redirects and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
-5. Qualify the interactive tools, accounts, editors, ZIP, JSON and SSH workloads from the catalog. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
+5. Qualify the remaining accounts, JSON and SSH workloads from the catalog. Extend interactive and ZIP coverage as needed. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
 

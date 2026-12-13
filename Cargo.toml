@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["engines/redfa", "engines/lilytub-lalr", "engines/sedes", "engines/awk", "applets/*", "crates/*"]
-exclude = ["engines/mbrman", "engines/zrip-core", "engines/zrip-decode", "engines/zrip-encode", "engines/compcol", "engines/ferrotape", "engines/sha2-const","engines/md5","engines/crc","engines/crc-catalog","engines/base64","engines/base32","engines/hex", "backup", "engines/binbun-aarch64", "engines/binbun-disasm", "engines/binbun-isa", "engines/binbun-x86", "engines/elf", "platform/libc"]
+exclude = ["engines/rawzip", "engines/mbrman", "engines/zrip-core", "engines/zrip-decode", "engines/zrip-encode", "engines/compcol", "engines/ferrotape", "engines/sha2-const","engines/md5","engines/crc","engines/crc-catalog","engines/base64","engines/base32","engines/hex", "backup", "engines/binbun-aarch64", "engines/binbun-disasm", "engines/binbun-isa", "engines/binbun-x86", "engines/elf", "platform/libc"]
 
 [profile.dev]
 panic = "abort"

@@ -13,6 +13,7 @@ use rustbox_primitive_core::archive::{Result, Sink, Source, exact, fill};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Plain,
+    Deflate,
     Gzip,
     Xz,
     Bzip2,
@@ -115,6 +116,7 @@ pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> R
     let mut enc: Box<dyn Encoder> = match fmt {
         Plain => return feed(out),
         Legacy => return legacy_encode(out, feed, level.unwrap_or(1), opts.favor_decode),
+        Deflate => Box::new(compcol::deflate::Encoder::new()),
         Gzip => Box::new(gzip::Encoder::with_config(gzip::EncoderConfig { level: level.unwrap_or(6) })),
         Xz => {
             let mut enc = xz::Encoder::with_config(xz::EncoderConfig { level: level.unwrap_or(6) })
@@ -277,6 +279,7 @@ pub fn decode(expected: Option<Format>, opts: &Options, read: &mut Source, consu
         Some(match fmt {
             Plain => return consume(&mut source),
             Legacy => return legacy_decode(&mut source, consume),
+            Deflate => Box::new(compcol::deflate::Decoder::new()),
             Gzip => Box::new(gzip::Decoder::new()),
             Xz => Box::new(xz::Decoder::new()),
             Bzip2 => Box::new(bzip2::Decoder::new()),

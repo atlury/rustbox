@@ -130,3 +130,7 @@ On Linux run `python3 tests/rootfs/pager.py "$root/usr/bin"`. The fixture owns a
 ### Scripted editing
 
 Record the reference with `python3 tests/rootfs/editor.py /usr/bin/ed ed.json --record` (GNU ed 1.21.1). Copy that same JSON to each Linux target. Use `python3 tests/rootfs/editor.py "$BIN/ed" ed.json ed.trace` and `lean --run proofs/Editor.lean ed.trace`. The harness preserves the multicall link name and uses a private temporary directory.
+
+### ZIP interoperability
+
+Use `python3 tests/rootfs/zip.py --reference fixtures` on a system with Info-ZIP. Transfer the two files in fixtures to each Linux target. With a fresh output directory, run `python3 tests/rootfs/zip.py "$BIN" fixtures out`. Return the two generated archives, run `unzip -t` from Info-ZIP on each and run `lean --run proofs/ZipLayout.lean out/*.zip`.

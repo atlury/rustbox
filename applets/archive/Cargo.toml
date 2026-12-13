@@ -13,3 +13,4 @@ rustbox-tar = { path = "../../engines/tar" }
 rustbox-cpio = { path = "../../engines/cpio" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
 libc = { path = "../../platform/libc", default-features = false }
+rawzip = { path = "../../engines/rawzip", default-features = false }

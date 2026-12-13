@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+mod zip;
 use alloc::collections::{BTreeMap, BTreeSet};
 use rustbox_cpio as cpio;
 use rustbox_primitive_core::fnmatch_glob::fnmatch_noflags;
@@ -7,6 +8,7 @@ use rustbox_tar as tar;
 
 struct Opt<'a> {
     cpio: bool,
+    zip: bool,
     image: bool,
     console: bool,
     op: u8,
@@ -37,12 +39,13 @@ fn number(b: &[u8]) -> Result<u32> {
 
 pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
     let cpio = match cmd {
-        b"tar" => false,
+        b"tar" | b"zip" | b"unzip" | b"zipinfo" => false,
         b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => true,
         _ => return Err("unknown archive applet".into()),
     };
     let mut opt = Opt {
         cpio,
+        zip: matches!(cmd, b"zip" | b"unzip" | b"zipinfo"),
         op: 0,
         image: cmd == b"mkinitramfs",
         console: false,
@@ -64,6 +67,9 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
         preserve_time: !cpio,
         permissions: false,
     };
+    if opt.zip {
+        return zip::run(cmd, args, opt);
+    }
     if cmd.ends_with(b"initramfs") {
         return initramfs(cmd, args, opt);
     }
@@ -296,7 +302,7 @@ impl Opt<'_> {
     fn selected(&self, p: &[u8], found: &mut [bool]) -> bool {
         let mut selected = self.names.is_empty();
         for (&n, hit) in self.names.iter().zip(found) {
-            let matches = if self.cpio {
+            let matches = if self.cpio || self.zip {
                 fnmatch_noflags(n, p)
             } else {
                 let n = n.strip_suffix(b"/").unwrap_or(n);
@@ -477,11 +483,19 @@ fn create(opt: &Opt) -> Result {
     output(
         &fs,
         opt.file,
-        true,
+        !opt.zip,
         0o666 & !fs.get_umask(),
         None,
         |fd, _| {
             let out_id = ident(&fs.fstat_fd(fd).map_err(err)?);
+            if opt.zip {
+                let mut writer = zip::Writer::default();
+                let mut out = |bytes: &[u8]| write_fd(fd, bytes);
+                walk(&fs, opt, &names, Some(out_id), old, &mut |entry, read| {
+                    writer.push(entry, read, &mut out, opt.compression)
+                })?;
+                return writer.finish(&mut out);
+            }
             let mut count = 0u64;
             codec::encode(
                 opt.compression.unwrap_or(F::Plain),
@@ -661,7 +675,7 @@ fn walk(
             };
             seq += 1;
             let mut ino = seq;
-            if kind == Kind::File && st.st_nlink > 1 {
+            if !opt.zip && kind == Kind::File && st.st_nlink > 1 {
                 if opt.cpio {
                     let (n, left) = remaining.get_mut(&id).ok_or("hardlink changed")?;
                     if *n == 0 {
@@ -997,6 +1011,9 @@ fn unpack(opt: &Opt) -> Result {
         })?;
     } else {
         input(&fs, opt.file, |read, _| {
+            if opt.zip {
+                return zip::read(read, opt, &mut found, &mut |e, data| visit(0, e, data));
+            }
             codec::decode(
                 opt.compression,
                 &codec::Options::default(),

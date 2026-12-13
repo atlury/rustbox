@@ -2,6 +2,7 @@
 from pathlib import Path
 import json, os, select, subprocess as sp, sys, tempfile
 
+if not __debug__:sys.exit("assertions required")
 tool=Path(sys.argv[1]).absolute()
 ref=Path(sys.argv[2]).resolve()
 record=sys.argv[3:]==['--record']
