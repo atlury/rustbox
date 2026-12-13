@@ -1,6 +1,6 @@
 //! Filesystem discovery and precedence for PID 1 configuration.
 use std::path::{Path, PathBuf};
-pub use rustbox_init_core::{Config, ServiceConfig, TimerEntry, is_valid_service_name,
+pub use rustbox_init_core::{Config, ServiceConfig, is_valid_service_name,
     parse_down_signal, promote_logger_runlevels, runlevel_rank};
 use rustbox_init_core::{default_config, parse_config};
 
@@ -45,11 +45,13 @@ fn load_runtime_config_with_sv(
     };
     let enabled = load_enabled_markers(enabled_dir);
 
-    let mut service_defs = collect_service_defs(package_dir)?;
-    merge_service_defs(&mut service_defs, collect_service_defs(override_dir)?);
-
-    cfg.services = merge_named_services(cfg.services, service_defs.services, &enabled);
-    cfg.timers = merge_named_timers(cfg.timers, service_defs.timers, &enabled);
+    for dir in [package_dir, override_dir] {
+        if dir.is_dir() {
+            for path in sorted_toml_files(dir)? {
+                cfg.apply_units(load_config(path.to_string_lossy().as_ref())?, &enabled);
+            }
+        }
+    }
 
     // Discover zero-compilation script service directories under `/etc/rust-init/sv/`.
     // Explicit TOML services with the same name take precedence.
@@ -234,26 +236,6 @@ fn resolve_log_symlink(service_dir: &Path, canon_sv: &Path, self_name: &str) -> 
     Some(target_name.to_string())
 }
 
-#[derive(Default)]
-struct ServiceDefs {
-    services: Vec<ServiceConfig>,
-    timers: Vec<TimerEntry>,
-}
-
-fn collect_service_defs(dir: &Path) -> Result<ServiceDefs, String> {
-    let mut defs = ServiceDefs::default();
-    if !dir.is_dir() {
-        return Ok(defs);
-    }
-
-    for path in sorted_toml_files(dir)? {
-        let cfg = load_config(path.to_string_lossy().as_ref())?;
-        defs.services.extend(cfg.services);
-        defs.timers.extend(cfg.timers);
-    }
-    Ok(defs)
-}
-
 fn sorted_toml_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let entries = std::fs::read_dir(dir)
@@ -285,69 +267,6 @@ fn load_enabled_markers(dir: &Path) -> Vec<String> {
     }
     names.sort();
     names
-}
-
-fn merge_service_defs(base: &mut ServiceDefs, override_defs: ServiceDefs) {
-    base.services = merge_named_service_defs(base.services.clone(), override_defs.services);
-    base.timers = merge_named_timer_defs(base.timers.clone(), override_defs.timers);
-}
-
-fn merge_named_services(
-    inline: Vec<ServiceConfig>,
-    discovered: Vec<ServiceConfig>,
-    enabled: &[String],
-) -> Vec<ServiceConfig> {
-    let mut merged = inline;
-    for svc in discovered {
-        if enabled.iter().any(|name| name == &svc.name) {
-            replace_or_push_service(&mut merged, svc);
-        }
-    }
-    merged
-}
-
-fn merge_named_timers(
-    inline: Vec<TimerEntry>,
-    discovered: Vec<TimerEntry>,
-    enabled: &[String],
-) -> Vec<TimerEntry> {
-    let mut merged = inline;
-    for timer in discovered {
-        if enabled.iter().any(|name| name == &timer.name) {
-            replace_or_push_timer(&mut merged, timer);
-        }
-    }
-    merged
-}
-
-fn merge_named_service_defs(mut base: Vec<ServiceConfig>, override_defs: Vec<ServiceConfig>) -> Vec<ServiceConfig> {
-    for svc in override_defs {
-        replace_or_push_service(&mut base, svc);
-    }
-    base
-}
-
-fn merge_named_timer_defs(mut base: Vec<TimerEntry>, override_defs: Vec<TimerEntry>) -> Vec<TimerEntry> {
-    for timer in override_defs {
-        replace_or_push_timer(&mut base, timer);
-    }
-    base
-}
-
-fn replace_or_push_service(items: &mut Vec<ServiceConfig>, svc: ServiceConfig) {
-    if let Some(existing) = items.iter_mut().find(|existing| existing.name == svc.name) {
-        *existing = svc;
-    } else {
-        items.push(svc);
-    }
-}
-
-fn replace_or_push_timer(items: &mut Vec<TimerEntry>, timer: TimerEntry) {
-    if let Some(existing) = items.iter_mut().find(|existing| existing.name == timer.name) {
-        *existing = timer;
-    } else {
-        items.push(timer);
-    }
 }
 
 #[cfg(test)]
@@ -423,6 +342,28 @@ exec = "/usr/bin/sync-override"
 interval = "2h"
 "#).unwrap();
 
+        // Write earlier files last to exercise lexical ordering. The local
+        // definition must also win when the package defines a name twice.
+        std::fs::write(pkg.join("a.toml"), r#"
+[[service]]
+name = "demo"
+exec = "/bin/first"
+[[service]]
+name = "sync"
+exec = "/bin/sync"
+[[timer]]
+name = "sync"
+exec = "/bin/first"
+interval = "1h"
+"#).unwrap();
+        std::fs::write(etc.join("a.toml"), r#"
+[[service]]
+name = "demo"
+exec = "/bin/earlier"
+[[service]]
+name = "inline"
+exec = "/bin/disabled"
+"#).unwrap();
         std::fs::write(enabled.join("demo"), "").unwrap();
         std::fs::write(enabled.join("sync"), "").unwrap();
 
@@ -434,9 +375,12 @@ interval = "2h"
         ).unwrap();
 
         assert_eq!(cfg.hostname, "testbox");
-        assert!(cfg.services.iter().any(|svc| svc.name == "inline"));
-        assert!(cfg.services.iter().any(|svc| svc.name == "demo" && svc.exec == "/usr/bin/demo-override"));
-        assert!(cfg.timers.iter().any(|t| t.name == "sync" && t.interval == Some(std::time::Duration::from_secs(7200))));
+        assert_eq!(cfg.services.iter().map(|s| s.exec.as_str()).collect::<Vec<_>>(),
+                   ["/bin/true", "/usr/bin/demo-override", "/bin/sync"]);
+        assert_eq!(cfg.timers.len(), 1);
+        assert_eq!(cfg.timers[0].exec, "/usr/bin/sync-override");
+        assert_eq!(cfg.timers[0].interval, Some(std::time::Duration::from_secs(7200)));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -222,3 +222,71 @@ fn oneshot_timeout_is_per_service() {
         assert_eq!(warnings, usize::from(seconds.is_none()));
     }
 }
+
+#[test]
+fn ordered_units() {
+    // Each position is absent, a, or b. Include two package files with
+    // potentially identical names, then apply the administrator's file.
+    let mut trace = String::new();
+    for code in 0..81 {
+        for mask in 0..4 {
+            let enabled: Vec<_> = ["a", "b"]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, s)| s.to_string())
+                .collect();
+            let mut cfg = Config::default();
+            let mut chosen = Vec::new();
+            for pos in 0..4 {
+                let digit = code / 3usize.pow(pos) % 3;
+                if digit == 0 {
+                    continue;
+                }
+                let name = ["a", "b"][digit - 1].to_string();
+                let exec = format!("{name}{pos}");
+                let mut file = Config::default();
+                file.services.push(ServiceConfig {
+                    name: name.clone(),
+                    exec: exec.clone(),
+                    ..Default::default()
+                });
+                file.timers.push(TimerEntry {
+                    name: name.clone(),
+                    exec: exec.clone(),
+                    ..Default::default()
+                });
+                if pos == 0 {
+                    cfg = file;
+                } else {
+                    cfg.apply_units(file, &enabled);
+                }
+                if pos == 0 || enabled.contains(&name) {
+                    chosen.push((name, exec));
+                }
+            }
+            let services: Vec<_> = cfg.services.iter().map(|s| (&s.name, &s.exec)).collect();
+            assert!(
+                cfg.timers
+                    .iter()
+                    .map(|t| (&t.name, &t.exec))
+                    .eq(services.iter().copied())
+            );
+            let mut names = Vec::new();
+            for (name, _) in &chosen {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            assert!(services.iter().map(|s| s.0).eq(names));
+            for (name, exec) in services {
+                assert_eq!(exec, &chosen.iter().rfind(|(n, _)| n == name).unwrap().1);
+                trace.push_str(exec);
+            }
+            trace.push('\n');
+        }
+    }
+    if let Some(path) = std::env::var_os("UNIT_TRACE") {
+        std::fs::write(path, trace).unwrap();
+    }
+}

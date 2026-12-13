@@ -59,6 +59,28 @@ pub struct Config {
     pub timers: Vec<TimerEntry>,
 }
 
+impl Config {
+    /// Apply one file in precedence order. Markers must be sorted. The first
+    /// enabled occurrence reserves the slot and the last defines its contents.
+    pub fn apply_units(&mut self, file: Self, enabled: &[String]) {
+        fn apply<T>(slots: &mut Vec<T>, units: Vec<T>, enabled: &[String], name: impl Fn(&T) -> &String) {
+            for unit in units {
+                let key = name(&unit);
+                if enabled.binary_search(key).is_err() {
+                    continue;
+                }
+                if let Some(slot) = slots.iter_mut().find(|old| name(old) == key) {
+                    *slot = unit;
+                } else {
+                    slots.push(unit);
+                }
+            }
+        }
+        apply(&mut self.services, file.services, enabled, |s| &s.name);
+        apply(&mut self.timers, file.timers, enabled, |t| &t.name);
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TimerEntry {
     pub name: String,
