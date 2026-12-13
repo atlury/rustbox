@@ -18,6 +18,7 @@ pub enum ServicePhase {
 pub enum PendingAction {
     None,
     Restart,
+    RecheckConditions,
     Remove,
     Replace(Box<ServiceConfig>),
 }
@@ -109,7 +110,7 @@ impl RunningService {
         match &self.pending_action {
             PendingAction::Remove => None,
             PendingAction::Replace(cfg) => Some(cfg.as_ref()),
-            PendingAction::None | PendingAction::Restart => Some(&self.config),
+            PendingAction::None | PendingAction::Restart | PendingAction::RecheckConditions => Some(&self.config),
         }
     }
 
@@ -529,6 +530,16 @@ impl RunningService {
         let pid_path = format!("/run/{}.pid", self.config.name);
         let _ = std::fs::remove_file(&pid_path);
         crate::cgroup::cleanup_cgroup(&self.config.name);
+
+        if matches!(self.pending_action, PendingAction::RecheckConditions) {
+            self.pending_action = PendingAction::None;
+            self.state = if !self.manually_stopped && self.conditions.current.all_met() {
+                ServiceState::Pending
+            } else {
+                ServiceState::Stopped
+            };
+            return false;
+        }
 
         if self.config.oneshot {
             self.pending_action = PendingAction::None;

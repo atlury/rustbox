@@ -965,7 +965,7 @@ impl Supervisor {
                 self.status_dirty = true;
                 return;
             }
-            PendingAction::None | PendingAction::Restart => {}
+            PendingAction::None | PendingAction::Restart | PendingAction::RecheckConditions => {}
         }
 
         let Some(svc) = self.services.get_mut(name) else { return };
@@ -1702,15 +1702,12 @@ impl Supervisor {
         for name in cond_stop {
             if let Some(svc) = self.services.get_mut(&name) {
                 if let Some(pid) = svc.pid {
-                    if !svc.manually_stopped {
+                    if !svc.manually_stopped && !matches!(svc.pending_action, PendingAction::RecheckConditions) {
                         crate::logging::log(&format!(
                             "  Condition unmet for '{}', stopping (PID {})",
                             name, pid
                         ));
-                        svc.manually_stopped = true;
-                        if matches!(svc.pending_action, PendingAction::Restart) {
-                            svc.pending_action = PendingAction::None;
-                        }
+                        svc.pending_action = PendingAction::RecheckConditions;
                         svc.state = ServiceState::Stopping;
                         svc.start_deadline = None;
                         svc.dep_wait_since = None;
@@ -1724,7 +1721,9 @@ impl Supervisor {
         }
         for name in cond_start {
             if let Some(svc) = self.services.get_mut(&name) {
-                svc.manually_stopped = false;
+                if svc.manually_stopped {
+                    continue;
+                }
                 svc.dep_wait_since = None;
                 if svc.pid.is_none()
                     && svc.config.socket.is_none()
@@ -2241,6 +2240,49 @@ mod tests {
         assert!(sup.boot_announced);
 
         sup.stop_all();
+    }
+
+    #[test]
+    fn manual_stop_survives_condition_recovery() {
+        let mut sup = Supervisor::new();
+        let marker = std::env::temp_dir().join(format!("manual-{}", std::process::id()));
+        let mut cfg = oneshot_true("held");
+        cfg.condition = Some(format!("path/{}", marker.display()));
+        sup.schedule_boot(&[cfg], true);
+        sup.request_stop_service("held").unwrap();
+        std::fs::File::create_new(&marker).unwrap();
+        sup.poll_conditions();
+        std::fs::remove_file(marker).unwrap();
+        assert_eq!(sup.services["held"].state, ServiceState::Stopped);
+        assert!(sup.services["held"].manually_stopped);
+    }
+
+    #[test]
+    fn condition_recovers_before_reap() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+        let marker = std::env::temp_dir().join(format!("recover-{}", std::process::id()));
+        let mut cfg = svc("recover");
+        cfg.exec = "/bin/sleep 5".into();
+        cfg.restart = "never".into();
+        cfg.condition = Some(format!("path/{}", marker.display()));
+        std::fs::File::create_new(&marker).unwrap();
+        sup.schedule_boot(&[cfg], true);
+        sup.advance_dag();
+        assert!(sup.services["recover"].pid.is_some());
+        std::fs::remove_file(&marker).unwrap();
+        sup.poll_conditions();
+        assert_eq!(sup.services["recover"].state, ServiceState::Stopping);
+        std::fs::File::create_new(&marker).unwrap();
+        sup.poll_conditions();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while sup.services["recover"].pid.is_some() && Instant::now() < deadline {
+            sup.reap_children();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_file(marker).unwrap();
+        assert!(sup.services["recover"].pid.is_none());
+        assert_eq!(sup.services["recover"].state, ServiceState::Pending);
     }
 
     #[test]
