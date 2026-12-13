@@ -247,7 +247,7 @@ pub fn elf_reports(
     Ok(())
 }
 
-fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
+pub(crate) fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
     worker(1, work)
 }
 

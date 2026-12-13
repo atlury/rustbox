@@ -143,26 +143,59 @@ fn monotonic() -> Option<i64> {
 /// the same pinned temporary and successful-completion rename as sort.
 pub struct WebStream(Fd);
 impl WebStream {
+    pub fn publish(
+        output: Option<&[u8]>,
+        finish: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if let Some(name) = output {
+            crate::rewrite::sorted(name, |dir, fd| {
+                finish(fd)?;
+                sandbox::for_rewrite(dir, None, fd)
+            })
+        } else {
+            finish(1)
+        }
+    }
+
+    /// Each worker has one connected socket and no write access to directories.
+    /// Its stdout carries the final body. Its stderr returns one bounded result
+    /// to the coordinator. Keep each message within Linux PIPE_BUF before wait.
     pub fn download(
         addresses: &[IpAddr],
         port: u16,
-        output: Option<&[u8]>,
-        transfer: impl FnOnce(Self, i32) -> Result<(), String>,
-    ) -> Result<(), String> {
+        fd: i32,
+        transfer: impl FnOnce(Self) -> Result<Option<Vec<u8>>, String>,
+    ) -> Result<Option<Vec<u8>>, String> {
         let socket = addresses
             .iter()
             .take(8)
             .find_map(|&a| connect(a, port, libc::SOCK_STREAM, 10).ok())
             .ok_or("cannot connect to HTTP server")?;
-        if let Some(name) = output {
-            crate::rewrite::sorted(name, |dir, fd| {
-                sandbox::for_download(dir, fd, socket.0)?;
-                transfer(Self(socket), fd)
-            })
-        } else {
+        let (rx, tx) = crate::rewrite::pipe().map_err(|_| "download result pipe")?;
+        let code = crate::rewrite::child(|| {
+            super::redirect(tx.0, 2).map_err(|_| "download result descriptor")?;
+            super::redirect(fd, 1).map_err(|_| "download output descriptor")?;
             sandbox::for_resolver([socket.0, -1, -1, -1, -1, -1])?;
-            transfer(Self(socket), 1)
+            let result = transfer(Self(socket)).map_err(|e| {
+                if e.len() > 2048 { "transfer failed".into() } else { e }
+            })?;
+            match result {
+                None => crate::write_fd(2, &[0]),
+                Some(loc) if (1..=4000).contains(&loc.len()) && !loc.contains(&0) => crate::write_fd(2, &loc),
+                _ => Err("invalid redirect length".into()),
+            }
+        })?;
+        drop(tx);
+        let msg = super::read_limited(crate::stream::Reader(Some(rx)), 4096)
+            .map_err(|_| "invalid download result")?;
+        if code != 0 || msg.is_empty() {
+            return Err(if msg.is_empty() {
+                "download worker failed".into()
+            } else {
+                String::from_utf8_lossy(&msg).trim_end().into()
+            });
         }
+        Ok((msg != [0]).then_some(msg))
     }
     pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         loop {

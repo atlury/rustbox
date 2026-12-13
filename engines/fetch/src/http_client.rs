@@ -269,29 +269,21 @@ impl ParsedUrl {
 }
 
 fn normalize_dot_segments(path: &[u8]) -> Vec<u8> {
-    let trailing_slash = path.len() > 1 && (path.ends_with(b"/") || path.ends_with(b"/.") || path.ends_with(b"/.."));
-    let mut stack: Vec<&[u8]> = Vec::new();
-    for seg in path.split(|&b| b == b'/') {
-        if seg.is_empty() || seg == b"." {
-            continue;
-        }
-        if seg == b".." {
-            stack.pop();
-        } else {
-            stack.push(seg);
+    // Empty segments are meaningful. Only a literal "." or ".." is special.
+    let mut stack = Vec::new();
+    for seg in path[1..].split(|&b| b == b'/') {
+        match seg {
+            b"." => (),
+            b".." => { stack.pop(); }
+            _ => stack.push(seg),
         }
     }
-    let mut out = Vec::new();
+    if path.ends_with(b"/.") || path.ends_with(b"/..") {
+        stack.push(&[]);
+    }
+    let mut out = Vec::with_capacity(path.len());
     out.push(b'/');
-    for (i, seg) in stack.iter().enumerate() {
-        if i > 0 {
-            out.push(b'/');
-        }
-        out.extend_from_slice(seg);
-    }
-    if trailing_slash && !out.ends_with(b"/") {
-        out.push(b'/');
-    }
+    out.extend_from_slice(&stack.join(&b'/'));
     out
 }
 
@@ -323,7 +315,8 @@ pub fn resolve_redirect_url(
         }
     }
 
-    let mut next = if loc.windows(3).any(|w| w == b"://") {
+    let first = loc.split(|b| matches!(*b, b'/' | b'?' | b'#')).next().unwrap_or_default();
+    let mut next = if first.contains(&b':') {
         ParsedUrl::parse(loc)?
     } else if let Some(after_slashes) = loc.strip_prefix(b"//") {
         let mut full = Vec::new();
@@ -376,6 +369,14 @@ pub fn resolve_redirect_url(
         }
     };
 
+    if first.contains(&b':') || loc.starts_with(b"//") {
+        let old_len = next.path_only.len();
+        let mut path = normalize_dot_segments(&next.path_only);
+        next.path_only = path.clone();
+        path.extend_from_slice(&next.path_and_query[old_len..]);
+        next.path_and_query = path;
+    }
+
     let rel = if base.scheme == Scheme::Https && next.scheme == Scheme::Http {
         RedirectRelation::SchemeDowngrade
     } else if base.scheme == next.scheme
@@ -387,8 +388,8 @@ pub fn resolve_redirect_url(
         RedirectRelation::CrossOrigin
     };
 
-    if rel != RedirectRelation::SameOrigin {
-        next.userinfo = None;
+    if next.userinfo.is_some() {
+        return Err(HttpError::InvalidUrl("credentials in redirect"));
     }
     Ok((next, rel))
 }

@@ -236,10 +236,6 @@ pub(super) fn generator_streams(
 pub(super) fn for_timeout(child: i32, monitor: i32, group: bool) -> Result<(), String> {
     for_simple(ExtraIo::Timeout { child, monitor, group })
 }
-pub(super) fn for_download(dir:&Fd, temp:i32, socket:i32)->Result<(),String>{
-    restrict(core::slice::from_ref(dir),None,None,Some(temp),None,&[],false,
-        Some(ExtraIo::Resolver([socket,-1,-1,-1,-1,-1])),false)
-}
 pub(super) fn for_resolver(fds:[i32;6])->Result<(),String> {
     for_simple(ExtraIo::Resolver(fds))
 }

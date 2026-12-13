@@ -6,8 +6,8 @@ use core::net::IpAddr;
 use rustbox_core::{digest, dns, limits::ResourceBudget};
 use rustbox_fetch::{
     http_client::{
-        BodyDisposition, HttpError, HttpTransport, ParsedUrl, RequestSpec, Scheme,
-        build_http11_request, execute_http11_exchange,
+        BodyDisposition, HttpError, HttpTransport, ParsedUrl, RedirectRelation, RequestSpec,
+        Scheme, build_http11_request, execute_http11_exchange, resolve_redirect_url,
     },
     tls13::{Tls13ClientStream, TlsConfig, TlsIo},
 };
@@ -90,6 +90,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
             &[
                 (b'o', b"output"),
                 (b'f', b"fail"),
+                (b'L', b"location"),
                 (b's', b"silent"),
                 (b'S', b"show-error"),
                 (250, b"cacert"),
@@ -99,7 +100,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         false,
         b"oO\xfa\xfb",
     )?;
-    const HELP:&[u8]=b"curl [-fsS] [-o FILE] [--cacert FILE] [--sha256 HEX] URL\nwget [-q] -O FILE [--ca-certificate FILE] [--sha256 HEX] URL\nUse - for stdout. Digest checks require a named output.\n";
+    const HELP:&[u8]=b"curl [-fsSL] [-o FILE] [--cacert FILE] [--sha256 HEX] URL\nwget [-q] -O FILE [--ca-certificate FILE] [--sha256 HEX] URL\nUse - for stdout. Digest checks require a named output.\n";
     if p.info(HELP)? {
         return Ok(());
     }
@@ -136,82 +137,118 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         None
     };
     let sys = Sys::confine(Access::NamedInputs)?;
-    let url = ParsedUrl::parse(raw).map_err(|_| "invalid URL")?;
+    let mut url = ParsedUrl::parse(raw).map_err(|_| "invalid URL")?;
     if url.userinfo.is_some() {
         return Err("URL credentials unsupported".into());
     }
-    let mut random = [0; 64];
-    let tls = if url.scheme == Scheme::Https {
-        sys.random_bytes(&mut random)
-            .map_err(|_| "cannot read randomness")?;
-        let roots = stream::Operand::explicit(ca.unwrap_or(b"/etc/ssl/certs/ca-certificates.crt"));
-        let ca_pem =
-            read_limited(roots.open()?, 4 << 20).map_err(|_| "cannot read CA certificates")?;
-        let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
-        Some(TlsConfig {
-            server_name: url.host.clone(),
-            ca_pem,
-            now_unix_sec: now,
-            alpn: vec![b"http/1.1".to_vec()],
-        })
-    } else {
-        if ca.is_some() {
-            return Err("CA certificates require HTTPS".into());
-        }
-        None
-    };
-    let request = build_http11_request(&RequestSpec {
-        method: b"GET",
-        url: &url,
-        user_agent: b"Rustbox/1",
-        referer: None,
-        basic_auth: None,
-        range_from: None,
-        extra_headers: &[],
-        body: None,
-        default_content_type: None,
-    })
-    .map_err(|_| "invalid request")?;
-    let ips = addresses(&sys, &url.host)?;
-    let result = WebStream::download(&ips, url.port, out, |socket, fd| {
-        let mut client = if let Some(tls) = tls {
-            Client::Tls(
-                Tls13ClientStream::connect(Socket(socket), &tls, &random)
-                    .map_err(|e| format!("TLS: {e:?}"))?,
-            )
-        } else {
-            Client::Plain(socket)
-        };
-        let mut hash = expected.as_ref().map(|_| Sha256::new());
-        let mut budget = ResourceBudget::new(1u64 << 32, 1, 256, 1);
-        execute_http11_exchange(
-            &mut client,
-            &request,
-            false,
-            &mut budget,
-            |head| {
-                if !(200..300).contains(&head.status)
-                    && (wget || p.flags.contains(&b'f') || out.is_some())
-                {
-                    Err(HttpError::HttpStatus(head.status))
+    let follow = wget || p.flags.contains(&b'L');
+    if ca.is_some() && !follow && url.scheme != Scheme::Https {
+        return Err("CA certificates require HTTPS".into());
+    }
+    let result = WebStream::publish(out, |fd| {
+        for hop in 0..=10 {
+            let mut random = [0; 64];
+            let tls = if url.scheme == Scheme::Https {
+                sys.random_bytes(&mut random)
+                    .map_err(|_| "cannot read randomness")?;
+                let roots =
+                    stream::Operand::explicit(ca.unwrap_or(b"/etc/ssl/certs/ca-certificates.crt"));
+                let ca_pem = read_limited(roots.open()?, 4 << 20)
+                    .map_err(|_| "cannot read CA certificates")?;
+                let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
+                Some(TlsConfig {
+                    server_name: url.host.clone(),
+                    ca_pem,
+                    now_unix_sec: now,
+                    alpn: vec![b"http/1.1".to_vec()],
+                })
+            } else {
+                None
+            };
+            let request = build_http11_request(&RequestSpec {
+                method: b"GET",
+                url: &url,
+                user_agent: b"Rustbox/1",
+                referer: None,
+                basic_auth: None,
+                range_from: None,
+                extra_headers: &[],
+                body: None,
+                default_content_type: None,
+            })
+            .map_err(|_| "invalid request")?;
+            let ips = addresses(&sys, &url.host)?;
+            let next = WebStream::download(&ips, url.port, fd, |socket| {
+                let mut client = if let Some(tls) = tls {
+                    Client::Tls(
+                        Tls13ClientStream::connect(Socket(socket), &tls, &random)
+                            .map_err(|e| format!("TLS: {e:?}"))?,
+                    )
                 } else {
-                    Ok(BodyDisposition::Deliver)
+                    Client::Plain(socket)
+                };
+                let mut hash = expected.as_ref().map(|_| Sha256::new());
+                let mut budget = ResourceBudget::new(1u64 << 32, 1, 256, 1);
+                let mut redirect = None;
+                let response = execute_http11_exchange(
+                    &mut client,
+                    &request,
+                    false,
+                    &mut budget,
+                    |head| {
+                        if follow && matches!(head.status, 301 | 302 | 303 | 307 | 308) {
+                            let mut values = head
+                                .headers
+                                .iter()
+                                .filter(|(k, _)| k.eq_ignore_ascii_case(b"location"));
+                            if let Some((_, loc)) = values.next()
+                                && values.next().is_none()
+                            {
+                                redirect = Some(loc.clone());
+                            }
+                            // End this connection at the headers. No intermediate body is delivered.
+                            return Err(HttpError::HttpStatus(head.status));
+                        }
+                        if !(200..300).contains(&head.status)
+                            && (wget || p.flags.contains(&b'f') || out.is_some())
+                        {
+                            Err(HttpError::HttpStatus(head.status))
+                        } else {
+                            Ok(BodyDisposition::Deliver)
+                        }
+                    },
+                    |chunk| {
+                        if let Some(hash) = &mut hash {
+                            hash.update_mut(chunk)
+                        }
+                        write_fd(1, chunk).map_err(|_| HttpError::Io(5))
+                    },
+                );
+                if redirect.is_some() {
+                    return Ok(redirect);
                 }
-            },
-            |chunk| {
-                if let Some(hash) = &mut hash {
-                    hash.update_mut(chunk)
+                response.map_err(|e| format!("HTTP: {e:?}"))?;
+                if let (Some(h), Some(expected)) = (hash, &expected)
+                    && h.finalize().as_slice() != expected
+                {
+                    return Err("SHA-256 mismatch".into());
                 }
-                write_fd(fd, chunk).map_err(|_| HttpError::Io(5))
-            },
-        )
-        .map_err(|e| format!("HTTP: {e:?}"))?;
-        if let (Some(h), Some(expected)) = (hash, expected)
-            && h.finalize().as_slice() != expected
-        {
-            return Err("SHA-256 mismatch".into());
+                Ok(None)
+            })?;
+            let Some(loc) = next else {
+                return Ok(());
+            };
+            if hop == 10 {
+                break;
+            }
+            let (dest, relation) =
+                resolve_redirect_url(&url, &loc).map_err(|_| "invalid redirect")?;
+            if relation == RedirectRelation::SchemeDowngrade {
+                return Err("refusing redirect".into());
+            }
+            url = dest;
         }
-        Ok(())
+        Err("too many redirects".into())
     });
     if result.is_err()
         && (p.flags.contains(&b'q') || p.flags.contains(&b's') && !p.flags.contains(&b'S'))

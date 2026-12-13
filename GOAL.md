@@ -122,7 +122,7 @@ The input limit is 16 MiB total, with 128 nesting levels and a 16 KiB filter. Ea
 
 `curl` and `wget` share a streaming HTTP/1.1 GET engine and the in-tree TLS 1.3 client adapted from the archive. The applets have no certificate verification bypass. They use a supplied PEM or the system CA file, with support for explicit leaf pinning. No CA bundle ships in these profiles. The engine uses shared SHA-2, Base64, DNS, size accounting, subprocess and same-directory publication code. [Loopback checks](tests/rootfs/fetch.py) covered a 65,542-byte source archive with a temporary CA and RSA server certificate. Linux passed 12 engine tests per architecture, and both profiles passed [ten publication observations](proofs/FetchPublication.lean) per target plus link and missing-output checks. Only x86_64 had a system curl reference.
 
-Scope is one URL, no redirect following, proxies or URL credentials. Use `wget -O FILE` or `curl -o FILE` and optional `--sha256 HEX` to check a named output before publication. stdout can contain a partial body on failure. The item budget is 4 GiB, and the socket timeout applies per operation. No crash durability, public PKI qualification, independent cryptographic audit or full TLS refinement is claimed. The optional zpk provider uses its own transport.
+`curl -L` and `wget` follow up to ten HTTP redirects. Each response runs in a separate confined worker. Named outputs are staged once. The final body alone reaches the hash and output. HTTPS downgrades, credentials, multiple Location fields and Location values over 4,000 bytes are rejected. [Lean](proofs/FetchRedirect.lean) checked request counts and file outcomes for 16 redirect cases per profile and architecture. A new TLS connection verifies the redirected hostname against the selected roots. Scope is one initial URL without proxies or URL credentials. Use `wget -O FILE` or `curl -o FILE` and optional `--sha256 HEX` to check a named output before publication. stdout can contain a partial body on failure. The item budget is 4 GiB, and the socket timeout applies per operation. No crash durability, public PKI qualification, independent cryptographic audit or full TLS refinement is claimed. The optional zpk provider uses its own transport.
 
 ### Namespace launch
 
@@ -164,8 +164,8 @@ Both frozen release profiles use local Cargo paths. Counts include the stripped 
 
 | Linux target | Compact, 16 executables | Full, 17 executables |
 | --- | ---: | ---: |
-| AArch64 | 7,120,560 | 10,130,712 |
-| x86_64 | 8,240,560 | 12,923,248 |
+| AArch64 | 7,125,048 | 10,135,200 |
+| x86_64 | 8,245,936 | 12,928,624 |
 
 The compact install has 232 entries in `usr/bin`. The full install has 233. These totals include `rust-init` at 831,152 bytes on ARM64 and 953,712 on x86_64. The [engine catalog](engines/CATALOG.md) records the shared implementations. The additional command profiles below have bounded coverage.
 
@@ -272,7 +272,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Extend the integrated build through boot to larger kernel configurations with multiple dependent modules. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including any remaining changes required by real source patches.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Exercise remote signed repositories and interrupted transaction recovery across reboots in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
-4. Extend the guest interface and routing checks to packet delivery, redirects and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
+4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
 5. Qualify the remaining accounts and SSH workloads from the catalog. Extend interactive, JSON and ZIP coverage as needed. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
