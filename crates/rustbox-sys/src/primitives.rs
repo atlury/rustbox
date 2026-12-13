@@ -184,6 +184,28 @@ impl Sys {
     pub fn checksum_inputs(&mut self, files: &[&[u8]], check: bool) -> Result<(), String> {
         self.pin_inputs(files, if check { Some(b".") } else { None })
     }
+    /// Preserve operand order and continue after a bad file, including across workers.
+    pub fn checksum_reports(
+        &mut self,
+        files: &[&[u8]],
+        check: bool,
+        report: impl Fn(&mut Self, &[&[u8]]) -> i32,
+    ) -> Result<i32, String> {
+        let count = super::rewrite::report_limit()?;
+        if files.len() <= count {
+            self.checksum_inputs(files, check)?;
+            return Ok(report(self, files));
+        }
+        let mut failed = false;
+        for group in files.chunks(count) {
+            let code = super::rewrite::child(|| {
+                self.checksum_inputs(group, check)?;
+                stream::exit(report(self, group))
+            })?;
+            failed |= code != 0;
+        }
+        Ok(i32::from(failed))
+    }
     pub fn checksum_member(&self, name: &[u8]) -> Result<stream::Reader, i32> {
         let root = self.zones.as_ref().ok_or(libc::EACCES)?;
         stream::rooted_reader(&root.0, name)

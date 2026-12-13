@@ -1100,21 +1100,222 @@ pub(crate) fn run_checksum_applet(
         parsed.operands
     };
 
-    if let Err(e) = sys.checksum_inputs(&files, do_check) {
-        emit_stderr(sys, e.as_bytes());
+    if !do_check && do_raw && files.len() > 1 {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"the --raw option is not supported with multiple files",
+            ),
+        );
         return 1;
     }
-    if do_check {
+
+    let report = |sys: &mut Sys, files: &[&[u8]]| {
+        if do_check {
+            let mut ok = true;
+            for &f in files {
+                let is_stdin_checkfile = f == b"-";
+                let label = if is_stdin_checkfile {
+                    b"standard input".as_slice()
+                } else {
+                    f
+                };
+                let mut stream = match sys.reader(f).map(Records::new) {
+                    Ok(s) => s,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(
+                                program_name,
+                                Some(errno),
+                                &quote_shell_escape_colon(f, locale),
+                            ),
+                        );
+                        ok = false;
+                        continue;
+                    }
+                };
+                let mut st = CheckLineState {
+                    is_cksum,
+                    alg,
+                    alg_explicit,
+                    fixed_len_bits: eff_bits,
+                    bsd_reversed: None,
+                };
+                let mut n_misformatted: u64 = 0;
+                let mut n_mismatched: u64 = 0;
+                let mut n_open_or_read: u64 = 0;
+                let mut properly_formatted = false;
+                let mut matched_checksums = false;
+                let mut line_no: u64 = 0;
+                let mut raw_line = Vec::new();
+                let mut read_failed = false;
+
+                loop {
+                    match stream.next(b'\n', &mut raw_line).map_err(|_| 5) {
+                        Ok(true) => {}
+                        Ok(false) => break,
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    program_name,
+                                    Some(errno),
+                                    &quote_shell_escape_colon(f, locale),
+                                ),
+                            );
+                            read_failed = true;
+                            break;
+                        }
+                    }
+                    line_no += 1;
+                    if raw_line.first() == Some(&b'#') {
+                        continue;
+                    }
+                    let line = raw_line.strip_suffix(b"\r").unwrap_or(&raw_line);
+                    if line.is_empty() {
+                        continue;
+                    }
+
+                    let parsed_opt = split_3_check_line(line, &mut st);
+                    let parsed_line = match parsed_opt {
+                        Some(p) if !(is_stdin_checkfile && p.filename == b"-") => p,
+                        _ => {
+                            n_misformatted += 1;
+                            if warn {
+                                let mut msg = quote_shell_escape_colon(label, locale);
+                                push_bytes!(
+                                    msg,
+                                    format!(": {line_no}: improperly formatted ").as_bytes(),
+                                    tag_name(st.alg),
+                                    b" checksum line"
+                                );
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                            }
+                            continue;
+                        }
+                    };
+
+                    properly_formatted = true;
+                    match sys
+                        .checksum_member(&parsed_line.filename)
+                        .and_then(|reader| compute_digest(parsed_line.alg, parsed_line.bits, reader))
+                    {
+                        Ok((got, _)) => {
+                            let is_b64 = is_cksum
+                                && parsed_line.digest_raw.len() == base64_length(parsed_line.bits >> 3);
+                            let matched = if is_b64 {
+                                encode_base64_std(&got) == parsed_line.digest_raw
+                            } else if let Some(h) = decode_hex(&parsed_line.digest_raw) {
+                                h == got
+                            } else {
+                                false
+                            };
+                            if matched {
+                                matched_checksums = true;
+                            } else {
+                                n_mismatched += 1;
+                            }
+                            if !status_only && (!matched || !quiet) {
+                                let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
+                                msg.extend_from_slice(if matched { b": OK\n" } else { b": FAILED\n" });
+                                if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                    drop(stream);
+                                    return code;
+                                }
+                            }
+                        }
+                        Err(errno) => {
+                            if ignore_missing && errno == 2 {
+                                continue;
+                            }
+                            n_open_or_read += 1;
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    program_name,
+                                    Some(errno),
+                                    &quote_shell_escape_colon(&parsed_line.filename, locale),
+                                ),
+                            );
+                            if !status_only {
+                                let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
+                                msg.extend_from_slice(b": FAILED open or read\n");
+                                if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                    drop(stream);
+                                    return code;
+                                }
+                            }
+                        }
+                    }
+                }
+                drop(stream);
+                if read_failed {
+                    ok = false;
+                    continue;
+                }
+
+                if !properly_formatted {
+                    let mut msg = quote_shell_escape_colon(label, locale);
+                    msg.extend_from_slice(b": no properly formatted checksum lines found");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                } else if !status_only {
+                    if n_misformatted != 0 {
+                        let msg = if n_misformatted == 1 {
+                            b"WARNING: 1 line is improperly formatted".to_vec()
+                        } else {
+                            format!("WARNING: {n_misformatted} lines are improperly formatted")
+                                .into_bytes()
+                        };
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                    if n_open_or_read != 0 {
+                        let msg = if n_open_or_read == 1 {
+                            b"WARNING: 1 listed file could not be read".to_vec()
+                        } else {
+                            format!("WARNING: {n_open_or_read} listed files could not be read")
+                                .into_bytes()
+                        };
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                    if n_mismatched != 0 {
+                        let msg = if n_mismatched == 1 {
+                            b"WARNING: 1 computed checksum did NOT match".to_vec()
+                        } else {
+                            format!("WARNING: {n_mismatched} computed checksums did NOT match")
+                                .into_bytes()
+                        };
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                    if ignore_missing && !matched_checksums {
+                        let mut msg = quote_shell_escape_colon(label, locale);
+                        msg.extend_from_slice(b": no file was verified");
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                }
+
+                let file_ok = properly_formatted
+                    && matched_checksums
+                    && n_mismatched == 0
+                    && n_open_or_read == 0
+                    && (!strict || n_misformatted == 0);
+                if !file_ok {
+                    ok = false;
+                }
+            }
+            return i32::from(!ok);
+        }
+
+        let mut out = Vec::new();
         let mut ok = true;
-        for &f in &files {
-            let is_stdin_checkfile = f == b"-";
-            let label = if is_stdin_checkfile {
-                b"standard input".as_slice()
-            } else {
-                f
-            };
-            let mut stream = match sys.reader(f).map(Records::new) {
-                Ok(s) => s,
+        for &f in files {
+            let (digest_bytes, bytes) = match sys
+                .reader(f)
+                .and_then(|reader| compute_digest(alg, eff_bits, reader))
+            {
+                Ok(d) => d,
                 Err(errno) => {
                     emit_stderr(
                         sys,
@@ -1128,292 +1329,93 @@ pub(crate) fn run_checksum_applet(
                     continue;
                 }
             };
-            let mut st = CheckLineState {
-                is_cksum,
+            let is_stdin = f == b"-";
+            if do_raw {
+                out.extend_from_slice(&digest_bytes);
+                continue;
+            }
+            if matches!(
                 alg,
-                alg_explicit,
-                fixed_len_bits: eff_bits,
-                bsd_reversed: None,
-            };
-            let mut n_misformatted: u64 = 0;
-            let mut n_mismatched: u64 = 0;
-            let mut n_open_or_read: u64 = 0;
-            let mut properly_formatted = false;
-            let mut matched_checksums = false;
-            let mut line_no: u64 = 0;
-            let mut raw_line = Vec::new();
-            let mut read_failed = false;
-
-            loop {
-                match stream.next(b'\n', &mut raw_line).map_err(|_| 5) {
-                    Ok(true) => {}
-                    Ok(false) => break,
-                    Err(errno) => {
-                        emit_stderr(
-                            sys,
-                            &format_error(
-                                program_name,
-                                Some(errno),
-                                &quote_shell_escape_colon(f, locale),
-                            ),
-                        );
-                        read_failed = true;
-                        break;
+                DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b
+            ) && !use_tag
+            {
+                let sum = digest_bytes
+                    .iter()
+                    .fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
+                match alg {
+                    DigestAlg::Bsd => {
+                        let blocks = bytes.div_ceil(1024);
+                        out.extend_from_slice(format!("{sum:05} {blocks:5}").as_bytes());
                     }
-                }
-                line_no += 1;
-                if raw_line.first() == Some(&b'#') {
-                    continue;
-                }
-                let line = raw_line.strip_suffix(b"\r").unwrap_or(&raw_line);
-                if line.is_empty() {
-                    continue;
-                }
-
-                let parsed_opt = split_3_check_line(line, &mut st);
-                let parsed_line = match parsed_opt {
-                    Some(p) if !(is_stdin_checkfile && p.filename == b"-") => p,
-                    _ => {
-                        n_misformatted += 1;
-                        if warn {
-                            let mut msg = quote_shell_escape_colon(label, locale);
-                            push_bytes!(
-                                msg,
-                                format!(": {line_no}: improperly formatted ").as_bytes(),
-                                tag_name(st.alg),
-                                b" checksum line"
-                            );
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
-                        }
-                        continue;
+                    DigestAlg::Sysv => {
+                        let blocks = bytes.div_ceil(512);
+                        out.extend_from_slice(format!("{sum} {blocks}").as_bytes());
                     }
-                };
-
-                properly_formatted = true;
-                match sys
-                    .checksum_member(&parsed_line.filename)
-                    .and_then(|reader| compute_digest(parsed_line.alg, parsed_line.bits, reader))
-                {
-                    Ok((got, _)) => {
-                        let is_b64 = is_cksum
-                            && parsed_line.digest_raw.len() == base64_length(parsed_line.bits >> 3);
-                        let matched = if is_b64 {
-                            encode_base64_std(&got) == parsed_line.digest_raw
-                        } else if let Some(h) = decode_hex(&parsed_line.digest_raw) {
-                            h == got
-                        } else {
-                            false
-                        };
-                        if matched {
-                            matched_checksums = true;
-                        } else {
-                            n_mismatched += 1;
-                        }
-                        if !status_only && (!matched || !quiet) {
-                            let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
-                            msg.extend_from_slice(if matched { b": OK\n" } else { b": FAILED\n" });
-                            if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
-                                drop(stream);
-                                return code;
-                            }
-                        }
+                    DigestAlg::Crc | DigestAlg::Crc32b => {
+                        out.extend_from_slice(format!("{sum} {bytes}").as_bytes());
                     }
-                    Err(errno) => {
-                        if ignore_missing && errno == 2 {
-                            continue;
-                        }
-                        n_open_or_read += 1;
-                        emit_stderr(
-                            sys,
-                            &format_error(
-                                program_name,
-                                Some(errno),
-                                &quote_shell_escape_colon(&parsed_line.filename, locale),
-                            ),
-                        );
-                        if !status_only {
-                            let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
-                            msg.extend_from_slice(b": FAILED open or read\n");
-                            if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
-                                drop(stream);
-                                return code;
-                            }
-                        }
-                    }
+                    _ => unreachable!(),
                 }
-            }
-            drop(stream);
-            if read_failed {
-                ok = false;
+                if !is_stdin {
+                    push_bytes!(out, b' ', f);
+                }
+                out.push(delim);
                 continue;
             }
 
-            if !properly_formatted {
-                let mut msg = quote_shell_escape_colon(label, locale);
-                msg.extend_from_slice(b": no properly formatted checksum lines found");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-            } else if !status_only {
-                if n_misformatted != 0 {
-                    let msg = if n_misformatted == 1 {
-                        b"WARNING: 1 line is improperly formatted".to_vec()
-                    } else {
-                        format!("WARNING: {n_misformatted} lines are improperly formatted")
-                            .into_bytes()
-                    };
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                }
-                if n_open_or_read != 0 {
-                    let msg = if n_open_or_read == 1 {
-                        b"WARNING: 1 listed file could not be read".to_vec()
-                    } else {
-                        format!("WARNING: {n_open_or_read} listed files could not be read")
-                            .into_bytes()
-                    };
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                }
-                if n_mismatched != 0 {
-                    let msg = if n_mismatched == 1 {
-                        b"WARNING: 1 computed checksum did NOT match".to_vec()
-                    } else {
-                        format!("WARNING: {n_mismatched} computed checksums did NOT match")
-                            .into_bytes()
-                    };
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                }
-                if ignore_missing && !matched_checksums {
-                    let mut msg = quote_shell_escape_colon(label, locale);
-                    msg.extend_from_slice(b": no file was verified");
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                }
+            let escape = delim == b'\n' && needs_filename_escape(f);
+            if escape {
+                out.push(b'\\');
             }
-
-            let file_ok = properly_formatted
-                && matched_checksums
-                && n_mismatched == 0
-                && n_open_or_read == 0
-                && (!strict || n_misformatted == 0);
-            if !file_ok {
-                ok = false;
-            }
-        }
-        return i32::from(!ok);
-    }
-
-    if do_raw && files.len() > 1 {
-        emit_stderr(
-            sys,
-            &format_error(
-                program_name,
-                None,
-                b"the --raw option is not supported with multiple files",
-            ),
-        );
-        return 1;
-    }
-
-    let mut out = Vec::new();
-    let mut ok = true;
-    for &f in &files {
-        let (digest_bytes, bytes) = match sys
-            .reader(f)
-            .and_then(|reader| compute_digest(alg, eff_bits, reader))
-        {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        Some(errno),
-                        &quote_shell_escape_colon(f, locale),
-                    ),
-                );
-                ok = false;
-                continue;
-            }
-        };
-        let is_stdin = f == b"-";
-        if do_raw {
-            out.extend_from_slice(&digest_bytes);
-            continue;
-        }
-        if matches!(
-            alg,
-            DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b
-        ) && !use_tag
-        {
-            let sum = digest_bytes
-                .iter()
-                .fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
-            match alg {
-                DigestAlg::Bsd => {
-                    let blocks = bytes.div_ceil(1024);
-                    out.extend_from_slice(format!("{sum:05} {blocks:5}").as_bytes());
+            if use_tag {
+                if alg == DigestAlg::Sha2 {
+                    out.extend_from_slice(format!("SHA{eff_bits}").as_bytes());
+                } else {
+                    out.extend_from_slice(tag_name(alg));
+                    if (alg == DigestAlg::Blake2b && eff_bits < 512) || alg == DigestAlg::Sha3 {
+                        out.extend_from_slice(format!("-{eff_bits}").as_bytes());
+                    }
                 }
-                DigestAlg::Sysv => {
-                    let blocks = bytes.div_ceil(512);
-                    out.extend_from_slice(format!("{sum} {blocks}").as_bytes());
+                out.extend_from_slice(b" (");
+                if escape {
+                    append_escaped_filename(&mut out, f);
+                } else {
+                    out.extend_from_slice(f);
                 }
-                DigestAlg::Crc | DigestAlg::Crc32b => {
-                    out.extend_from_slice(format!("{sum} {bytes}").as_bytes());
+                out.extend_from_slice(b") = ");
+                if do_base64 {
+                    out.extend_from_slice(&encode_base64_std(&digest_bytes));
+                } else {
+                    append_hex_lower(&mut out, &digest_bytes);
                 }
-                _ => unreachable!(),
-            }
-            if !is_stdin {
-                push_bytes!(out, b' ', f);
+            } else {
+                if do_base64 {
+                    out.extend_from_slice(&encode_base64_std(&digest_bytes));
+                } else {
+                    append_hex_lower(&mut out, &digest_bytes);
+                }
+                out.push(b' ');
+                out.push(if binary_mode { b'*' } else { b' ' });
+                if escape {
+                    append_escaped_filename(&mut out, f);
+                } else {
+                    out.extend_from_slice(f);
+                }
             }
             out.push(delim);
-            continue;
         }
 
-        let escape = delim == b'\n' && needs_filename_escape(f);
-        if escape {
-            out.push(b'\\');
-        }
-        if use_tag {
-            if alg == DigestAlg::Sha2 {
-                out.extend_from_slice(format!("SHA{eff_bits}").as_bytes());
-            } else {
-                out.extend_from_slice(tag_name(alg));
-                if (alg == DigestAlg::Blake2b && eff_bits < 512) || alg == DigestAlg::Sha3 {
-                    out.extend_from_slice(format!("-{eff_bits}").as_bytes());
-                }
-            }
-            out.extend_from_slice(b" (");
-            if escape {
-                append_escaped_filename(&mut out, f);
-            } else {
-                out.extend_from_slice(f);
-            }
-            out.extend_from_slice(b") = ");
-            if do_base64 {
-                out.extend_from_slice(&encode_base64_std(&digest_bytes));
-            } else {
-                append_hex_lower(&mut out, &digest_bytes);
-            }
-        } else {
-            if do_base64 {
-                out.extend_from_slice(&encode_base64_std(&digest_bytes));
-            } else {
-                append_hex_lower(&mut out, &digest_bytes);
-            }
-            out.push(b' ');
-            out.push(if binary_mode { b'*' } else { b' ' });
-            if escape {
-                append_escaped_filename(&mut out, f);
-            } else {
-                out.extend_from_slice(f);
+        if !out.is_empty() {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                return code;
             }
         }
-        out.push(delim);
-    }
-
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
-        }
-    }
-    i32::from(!ok)
+        i32::from(!ok)
+    };
+    sys.checksum_reports(&files, do_check, report).unwrap_or_else(|e| {
+        emit_stderr(sys, e.as_bytes());
+        1
+    })
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {

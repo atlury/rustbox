@@ -224,18 +224,22 @@ pub fn each(
     }
 }
 
+pub(super) fn report_limit() -> Result<usize, String> {
+    let mut limit = MaybeUninit::uninit();
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } != 0 {
+        return Err(failure("read descriptor limit"));
+    }
+    // Leave space for stdio, inherited pipe operands and the confinement setup.
+    Ok((unsafe { limit.assume_init() }.rlim_cur as usize / 2).clamp(1, 512))
+}
+
 /// Independent reports can run in ordered, separately confined batches.
 /// Stateful consumers such as size totals must keep using each_elf directly.
 pub fn elf_reports(
     paths: &[&[u8]],
     report: impl Fn(&[u8], &[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut limit = MaybeUninit::uninit();
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } != 0 {
-        return Err(failure("read descriptor limit"));
-    }
-    // Leave space for stdio, inherited pipe operands and the confinement setup.
-    let count = (unsafe { limit.assume_init() }.rlim_cur as usize / 2).clamp(1, 512);
+    let count = report_limit()?;
     if paths.len() <= count {
         return each_elf(paths, report);
     }
