@@ -1,4 +1,4 @@
--- This file is checked only with the six altered MIR decisions. Each
+-- This file is checked only with the nine altered MIR decisions. Each
 -- witness must compute a result different from the independent contract.
 theorem wrongUnit : poll 1000000 ≠ InitTimer.delay 1000000 0 := by decide +kernel
 
@@ -20,5 +20,26 @@ theorem missedRestart :
 theorem lostSlash :
     (suffix [47, 116, 115, 101, 100] != .plain) ≠ requiresDir [47, 116, 115, 101, 100] := by
   decide +kernel
+
+private def existing : World where
+  slot := fun p _ => .ok (1,p)
+  lookup := fun _ _ _ => .ok 2
+  pins := []
+  reopen := fun _ _ _ => .ok 4
+  run := fun a => match a with
+    | .create .. => .error 17
+    | _ => .ok 0
+  target := fun _ => .error 22
+  access := fun _ _ => .ok ()
+
+theorem wrongDestination :
+    (rb_rename_flags existing [97] [98] 0).1 ≠ [.rename 2 [97] 2 [98] 0] := by decide +kernel
+
+theorem missedTruncation :
+    (rb_open_create_mode existing [98] 420 true false).1 ≠
+      [.create 2 [98] 524481 420, .truncate 4 0] := by decide +kernel
+
+theorem wrongRemoval :
+    (rb_rmdir existing [98]).1 ≠ [.unlink 2 [98] 512] := by decide +kernel
 
 end InitRelease

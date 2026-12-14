@@ -1,0 +1,318 @@
+open FileEffects
+
+def revIndex (sep : UInt8) : Bytes → Option Nat
+  | [] => none
+  | x :: xs => if x = sep then some xs.length else revIndex sep xs
+
+
+def spelling : Tail → Bytes
+  | .dot => [47, 46]
+  | .slash => [47]
+  | .plain => []
+
+def tailBytes (p : Bytes) := spelling (suffix p.reverse)
+
+-- FILE_MIR
+
+theorem indexBound (sep : UInt8) (xs : Bytes) (i : Nat) (h : revIndex sep xs = some i) :
+    i < xs.length := by
+  induction xs with
+  | nil => simp [revIndex] at h
+  | cons b xs ih =>
+    by_cases same : b = sep
+    · simp [revIndex, same] at h
+      simp [← h]
+    · simp [revIndex, same] at h
+      exact Nat.lt_succ_of_lt (ih h)
+
+theorem splitBare (leaf : Bytes) (bare : 47 ∉ leaf) : splitName leaf = ([46], leaf) := by
+  have noSep : ∀ ys : Bytes, 47 ∉ ys → revIndex 47 ys = none := by
+    intro ys h
+    induction ys with
+    | nil => rfl
+    | cons x xs ih =>
+      simp at h
+      simp [revIndex, Ne.symm h.1, ih h.2]
+  simp [splitName, noSep leaf.reverse (by simpa using bare)]
+
+theorem splitLast (dir leaf : Bytes) (bare : 47 ∉ leaf) (small : dir.length + 1 < 2^64) :
+    splitName (dir ++ 47 :: leaf) = (if dir = [] then [47] else dir, leaf) := by
+  have pos : ∀ ys : Bytes, 47 ∉ ys → revIndex 47 (ys ++ 47 :: dir.reverse) = some dir.length := by
+    intro ys h
+    induction ys with
+    | nil => simp [revIndex]
+    | cons x xs ih =>
+      simp at h
+      simp [revIndex, Ne.symm h.1, ih h.2]
+  unfold splitName
+  rw [List.reverse_append, List.reverse_cons, List.append_assoc, List.singleton_append, pos _ (by simpa using bare)]
+  cases dir with
+  | nil => rfl
+  | cons x xs =>
+    rw [show (x :: xs).length = xs.length + 1 from rfl]
+    simp only [List.length_cons] at small
+    simp [Nat.mod_eq_of_lt small]
+
+-- No index wraps. The name reaching libc is exactly the leaf plus the
+-- significant suffix, including for non-UTF-8 parents and leaves.
+theorem leafAppend (r tail : Bytes) (h : r.length < 2^64) :
+    let leaf := (splitName r).2
+    let start := (2^64 + r.length - leaf.length) % 2^64
+    start ≤ r.length ∧ (r ++ tail).drop start = leaf ++ tail := by
+  have cut : ∃ i ≤ r.length, (splitName r).2 = r.drop i := by
+    unfold splitName
+    cases eq : revIndex 47 r.reverse with
+    | none => exact ⟨0, Nat.zero_le _, by simp⟩
+    | some i =>
+      have hi := indexBound _ _ _ eq
+      rw [List.length_reverse] at hi
+      cases i with
+      | zero => exact ⟨1, by omega, rfl⟩
+      | succ i => exact ⟨i+2, by omega, by simp [Nat.mod_eq_of_lt (show i+2 < 2^64 by omega)]⟩
+  obtain ⟨i, hi, eq⟩ := cut
+  dsimp only
+  rw [eq, List.length_drop, show (2^64 + r.length - (r.length - i)) % 2^64 = i by omega]
+  exact ⟨hi, List.drop_append_of_le_length hi⟩
+
+-- The expected slot contract keeps parent lookup separate from leaf selection.
+def resolveKey (w : World) (p : Bytes) (write : Bool) : R Key :=
+  match w.slot p write with
+  | .error e => .error e
+  | .ok (fd,r) =>
+    let (dir, leaf) := splitName r
+    let tag := ending p.reverse
+    if leaf = [] ∨ leaf = [46] ∨ leaf = [46,46] ∨ tag = .dot then .error 22
+    else match w.lookup fd dir (2097152 + directoryFlag) with
+    | .error e => .error e
+    | .ok parent =>
+      match cstring (leaf ++ spelling tag) with
+      | .error e => .error e
+      | .ok name => .ok (parent, name)
+
+def bounded (w : World) (p : Bytes) (write : Bool) :=
+  p.length < 2^64 ∧ ∀ k, w.slot p write = .ok k → k.2.length < 2^64
+
+private theorem orIte {α : Type} (a b : Prop) [Decidable a] [Decidable b] (x y : α) :
+    (if a ∨ b then x else y) = (if a then x else if b then x else y) := by
+  by_cases h : a <;> simp [h]
+
+theorem entryCorrect (w : World) (p : Bytes) (write : Bool) (h : bounded w p write) :
+    rb_entry w p write = resolveKey w p write := by
+  unfold rb_entry resolveKey tailBytes
+  rw [endingCorrect _ (by simpa using h.1)]
+  cases eq : w.slot p write with
+  | error e => rfl
+  | ok k =>
+    dsimp only
+    rw [(leafAppend k.2 _ (h.2 k eq)).2]
+    generalize splitName k.2 = z
+    obtain ⟨dir, leaf⟩ := z
+    cases ending p.reverse <;> simp [spelling, directoryFlag, orIte]
+
+theorem inodeCorrect (w : World) (p : Bytes) (follow write : Bool) (h : p.length < 2^64) :
+    rb_inode w p follow write =
+      match w.slot p write with
+      | .error e => .error e
+      | .ok k => w.lookup k.1 (k.2 ++ spelling (ending p.reverse))
+          (2097152 + if follow then 0 else noFollowFlag) := by
+  unfold rb_inode tailBytes
+  rw [endingCorrect _ (by simpa using h)]
+  cases w.slot p write <;> cases follow <;> rfl
+
+theorem readlinkCorrect (w : World) (p : Bytes) :
+    rb_readlink w p = (rb_inode w p false false).bind w.target := by
+  unfold rb_readlink
+  cases rb_inode w p false false <;> rfl
+
+theorem accessCorrect (w : World) (p : Bytes) (m : Nat) :
+    rb_euidaccess w p m = (rb_inode w p true false).bind (w.access · m) := by
+  unfold rb_euidaccess
+  cases rb_inode w p true false <;> rfl
+
+theorem openCorrect (w : World) (p : Bytes) :
+    rb_open_file_read w p = rb_data w p false true ∧
+    rb_open_wr_only_existing w p = rb_data w p true true := by
+  constructor <;> rfl
+
+theorem truncateCorrect (w : World) (p : Bytes) (b : Bool) :
+    rb_open_truncate_target w p b = truncateExisting w (rb_data w p true true) := by
+  unfold rb_open_truncate_target truncateExisting
+  cases rb_data w p true true with
+  | error => rfl
+  | ok fd =>
+    dsimp only
+    cases w.run (.truncate fd 0) <;> rfl
+
+theorem createCorrect (w : World) (p : Bytes) (mode : Nat) (trunc excl : Bool) :
+    rb_open_create_mode w p mode trunc excl =
+      create w (rb_entry w p true) (rb_data w p true true) mode trunc excl := by
+  have mask : Nat.land mode 4095 = mode % 4096 := Nat.and_two_pow_sub_one_eq_mod mode 12
+  unfold rb_open_create_mode create withKey
+  rw [mask, truncateCorrect]
+  cases rb_entry w p true with
+  | error => rfl
+  | ok k =>
+    dsimp only
+    cases w.run (.create k.1 k.2 524481 (mode % 4096)) with
+    | ok => rfl
+    | error e =>
+      by_cases existsFile : e = 17 <;> cases trunc <;> cases excl <;>
+        simp [existsFile, rb_open_wr_only_existing, prepend, failed]
+
+theorem mkdirCorrect (w : World) (p : Bytes) (m : Nat) :
+    rb_mkdir w p m = withKey (rb_entry w p true) (fun k => issue w (.mkdir k.1 k.2 m)) := by rfl
+
+theorem removeCorrect (w : World) (fd : Nat) (p : Bytes) (dir : Bool) :
+    rb_unlink_at w fd p dir =
+      if fd = 2^32 - 100 then withKey (rb_entry w p true)
+        (fun k => issue w (.unlink k.1 k.2 (if dir then 512 else 0)))
+      else failed 1 := by
+  cases dir <;> rfl
+
+theorem removeKinds (w : World) (p : Bytes) :
+    rb_unlink w p = rb_unlink_at w (2^32 - 100) p false ∧
+    rb_rmdir w p = rb_unlink_at w (2^32 - 100) p true := by
+  constructor <;> rfl
+
+theorem symlinkCorrect (w : World) (text dst : Bytes) :
+    rb_symlink w text dst = withKey (rb_entry w dst true) (fun k =>
+      match cstring text with
+      | .error e => failed e
+      | .ok s => issue w (.symlink s k.1 k.2)) := by rfl
+
+theorem linkCorrect (w : World) (src dst : Bytes) (follow : Bool) :
+    rb_linkat_follow w src dst follow =
+      pair w (rb_entry w src false) (rb_entry w dst true)
+        (fun a b => .link a.1 a.2 b.1 b.2 (if follow then 1024 else 0)) := by
+  cases follow <;> rfl
+
+theorem renameCorrect (w : World) (src dst : Bytes) (flags : Nat) :
+    rb_rename_flags w src dst flags =
+      pair w (rb_entry w src true) (rb_entry w dst true)
+        (fun a b => .rename a.1 a.2 b.1 b.2 flags) := by rfl
+
+theorem renameKinds (w : World) (s d : Bytes) (no : Bool) :
+    rb_rename_noreplace w s d no = rb_rename_flags w s d (if no then 1 else 0) ∧
+    rb_rename_exchange w s d = rb_rename_flags w s d 2 := by
+  cases no <;> constructor <;> rfl
+
+theorem nodeCorrect (w : World) (p : Bytes) (m dev : Nat) :
+    rb_mknod w p m dev = withKey (rb_entry w p true)
+      (fun k => issue w (.node k.1 k.2 m dev)) ∧
+    rb_mkfifo w p m = rb_mknod w p (4096 ||| m) 0 := by
+  constructor <;> rfl
+
+theorem cstringCorrect (xs : Bytes) :
+    cstring xs = (if 0 ∈ xs then .error 22 else .ok xs) := by rfl
+
+theorem readData (w : World) (p : Bytes) (regular : Bool) :
+    rb_data w p false regular =
+      match w.pins.find? (fun x => x.1 == p) with
+      | some pin => w.reopen pin.2.2 false regular
+      | none => (rb_inode w p true false).bind (w.reopen · false regular) := by
+  unfold rb_data
+  cases w.pins.find? (fun x => x.1 == p) <;> simp only [Bool.false_eq_true, ite_false]
+  cases rb_inode w p true false <;> rfl
+
+theorem writeData (w : World) (p : Bytes) (regular : Bool) :
+    rb_data w p true regular = (rb_inode w p true true).bind (w.reopen · true regular) := by
+  unfold rb_data
+  simp only [ite_true]
+  cases rb_inode w p true true <;> rfl
+
+theorem exclusiveRequest (w : World) (p : Bytes) (mode : Nat) (trunc : Bool) (k : Key)
+    (key : rb_entry w p true = .ok k) :
+    (rb_open_create_mode w p mode trunc true).1 = [.create k.1 k.2 524481 (mode % 4096)] := by
+  rw [createCorrect, key, noFallback]
+
+theorem lookupFailure (w : World) (p : Bytes) (fd : Nat) (r : Bytes) (e : Nat)
+    (size : p.length < 2^64) (slot : w.slot p true = .ok (fd,r))
+    (bad : w.lookup fd (r ++ spelling (ending p.reverse)) 2097152 = .error e) :
+    rb_data w p true true = .error e := by
+  rw [writeData, inodeCorrect w p true true size, slot]
+  simp only [ite_true, Nat.add_zero]
+  rw [bad]
+  rfl
+
+-- Even if initial exclusive creation returns EEXIST, a lookup failure
+-- cannot be followed by any truncate request.
+theorem failedOpenNoTruncate (w : World) (p : Bytes) (mode e : Nat) (trunc excl : Bool)
+    (bad : rb_data w p true true = .error e) (fd n : Nat) :
+    Action.truncate fd n ∉ (rb_open_create_mode w p mode trunc excl).1 := by
+  rw [createCorrect, bad]
+  unfold create withKey
+  cases rb_entry w p true with
+  | error => simp [failed]
+  | ok k =>
+    dsimp only
+    split
+    · simp
+    · split <;> cases trunc <;> simp [failed, prepend, truncateExisting]
+
+theorem dotRejected (w : World) (p : Bytes) (h : bounded w p true)
+    (dot : ending p.reverse = .dot) (mode : Nat) (trunc excl : Bool) (src : Bytes) (flags : Nat) :
+    (rb_open_create_mode w p mode trunc excl).1 = [] ∧ (rb_rename_flags w src p flags).1 = [] := by
+  have rejected : ∃ e, rb_entry w p true = .error e := by
+    rw [entryCorrect w p true h]
+    unfold resolveKey
+    cases w.slot p true <;> simp [dot]
+  obtain ⟨e, he⟩ := rejected
+  rw [createCorrect, renameCorrect, he]
+  cases rb_entry w src true <;> constructor <;> rfl
+
+-- Linux premise for a stable regular destination in the resolved slot.
+-- It concerns only kernel operations on names ending in slash. No premise
+-- constrains requests for the bare name, so erasing the slash is observable.
+def regularDestination (w : World) (base : Nat) (r : Bytes) : Prop :=
+  (∃ e, w.lookup base (r ++ [47]) 2097152 = .error e) ∧
+  ∀ parent, w.lookup base (splitName r).1 (2097152 + directoryFlag) = .ok parent →
+    let name := (splitName r).2 ++ [47]
+    (∀ mode, ∃ e, w.run (.create parent name 524481 mode) = .error e) ∧
+    (∀ a : Key, ∀ flags, ∃ e, w.run (.rename a.1 a.2 parent name flags) = .error e)
+
+theorem directoryOperand (w : World) (p : Bytes) (base : Nat) (r : Bytes) (key : Key)
+    (h : bounded w p true) (slot : w.slot p true = .ok (base,r))
+    (requires : requiresDir p.reverse) (ok : rb_entry w p true = .ok key) :
+    ending p.reverse = .slash ∧
+    w.lookup base (splitName r).1 (2097152 + directoryFlag) = .ok key.1 ∧
+    key.2 = (splitName r).2 ++ [47] := by
+  rw [entryCorrect w p true h] at ok
+  rw [← spelling_preserved] at requires
+  unfold resolveKey at ok
+  rw [slot] at ok
+  dsimp only at ok
+  split at ok
+  · contradiction
+  next valid =>
+    have tag : ending p.reverse = .slash := by
+      cases e : ending p.reverse <;> simp_all
+    rw [tag] at ok
+    split at ok
+    · contradiction
+    next parent hp =>
+      by_cases nul : 0 ∈ (splitName r).2 <;> simp [cstring, spelling, nul] at ok
+      rw [← ok]
+      exact ⟨tag, hp, rfl⟩
+
+theorem regularDestinationRefused (w : World) (p src : Bytes) (base : Nat) (r : Bytes)
+    (h : bounded w p true) (slot : w.slot p true = .ok (base,r))
+    (requires : requiresDir p.reverse) (regular : regularDestination w base r)
+    (mode flags : Nat) (trunc excl : Bool) :
+    refused w (rb_open_create_mode w p mode trunc excl) ∧
+    refused w (rb_rename_flags w src p flags) := by
+  rw [createCorrect, renameCorrect]
+  constructor
+  · apply createRefused
+    intro key ok
+    obtain ⟨tag, hp, name⟩ := directoryOperand w p base r key h slot requires ok
+    obtain ⟨e, bad⟩ := regular.1
+    refine ⟨⟨e, lookupFailure w p base r e h.1 slot ?_⟩, ?_⟩
+    · rw [tag]
+      exact bad
+    · rw [name]
+      exact (regular.2 _ hp).1 _
+  · apply pairRefused
+    intro a key ok
+    obtain ⟨_, hp, name⟩ := directoryOperand w p base r key h slot requires ok
+    rw [name]
+    exact (regular.2 _ hp).2 a flags

@@ -1,4 +1,4 @@
-"""Translate rustc 1.99 release MIR for PID 1 decisions and destination spelling.
+"""Translate rustc 1.99 release MIR for PID 1 and filesystem decisions.
 
 Trust rustc, this reader, derived equality and order, Rust core library contracts,
 valid Rust values, and successful Linux clock samples. Reject other control flow,
@@ -10,6 +10,9 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
+
+sys.dont_write_bytecode = True
+import file_ops
 
 root = Path(__file__).resolve().parents[2]
 used = set()
@@ -396,7 +399,7 @@ def fallback : Nat := {default}
 
 
 
-def generate(core, abi, app, files):
+def generate(arch, core, abi, app, files):
     defs = []
     def emit(sig, *args, **kw):
         defs.append(f"def {sig} := {translate(*args, **kw)}")
@@ -435,7 +438,7 @@ def generate(core, abi, app, files):
          {**service, "const service::RunningService::retry_in_ms::promoted[0]": promoted(app, "retry_in_ms")})
     defs.extend([condition_poll(app), wait_status(core), clocks(abi)])
     terms, suffix = path_suffix(files)
-    return "\n".join(defs) + "\n" + terms, suffix
+    return "\n".join(defs) + "\n" + terms, suffix, file_ops.generate(files, arch, blocks)
 
 
 def compile_mir(arch):
@@ -477,11 +480,11 @@ def inventory(arch, inputs, files):
                         print(path.name, line, int(hit), row.rstrip(), sep="\t", file=table)
                         covered += hit
                         total += 1
-    check(covered == len(used) == 28, (covered, len(used)))
-    print(arch, covered, "functions including three closures checked among", total, "MIR bodies")
+    check(covered == len(used) == 53, (covered, len(used)))
+    print(arch, covered, "functions including six closures checked among", total, "MIR bodies")
 
 
-def regression(core, abi, app, files):
+def regression(arch, core, abi, app, files):
     def replace(text, old, new):
         check(text.count(old) == 1, old)
         return text.replace(old, new)
@@ -503,40 +506,48 @@ def regression(core, abi, app, files):
     begin = files.index("fn ending(")
     end = files.index("\n}", begin)
     files = files[:begin] + replace(files[begin:end], 'const b"/"', 'const b""') + files[end:]
-    return generate(core, abi, app, files)
+    # Send the source name twice, retry creation on ENOENT, and unlink a directory as a file.
+    files = replace(files, "move _20, move _21, move _24, move _25, move _4)",
+                    "move _20, copy _21, move _24, move _21, move _4)")
+    files = replace(files, "((_19 as Err).0: i32)) -> [17: bb14", "((_19 as Err).0: i32)) -> [2: bb14")
+    files = replace(files, "_17 = const 512_i32;", "_17 = const 0_i32;")
+    return generate(arch, core, abi, app, files)
 
 
 def verify(arch, generated, mode=""):
     source = "import Std\n"
-    for name in ("InitGate", "InitRetry", "InitTimer", "InitClock", "BuildContracts"):
+    for name in ("InitGate", "InitRetry", "InitTimer", "InitClock", "BuildContracts", "FileEffects"):
         text = Path(f"proofs/{name}.lean").read_text()
         source += text[text.index("namespace " + name):].split("def main (")[0] + "\n"
     template = Path(__file__).with_name("Refine.lean.in").read_text()
-    functions, suffix = generated
+    functions, suffix, operations = generated
     path = Path(__file__).with_name("Path.lean.in").read_text().replace("-- REVERSE_SUFFIX", suffix)
+    files = Path(__file__).with_name("Files.lean.in").read_text().replace("-- FILE_MIR", operations)
     if mode == "-witness":
         template = template.split("-- RELEASE_MIR")[0] + "-- RELEASE_MIR\n" + path.split("theorem trim")[0]
+        template += files.split("theorem indexBound")[0]
         template += Path(__file__).with_name("Counterexamples.lean.in").read_text()
     else:
-        template = template.replace("end InitRelease", path + "\nend InitRelease")
+        template = template.replace("end InitRelease", path + "\n" + files + "\nend InitRelease")
     source += template.replace("-- RELEASE_MIR", functions)
     names = re.findall(r"^theorem (\w+)", template, re.M)
-    check(len(names) >= (6 if mode == "-witness" else 28) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
+    check(len(names) >= (9 if mode == "-witness" else 56) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
     source += "".join(f"\n#print axioms InitRelease.{name}" for name in names) + "\n"
     proof = out / (arch + mode + ".lean")
     proof.write_text(source)
-    result = sp.run(["lean", str(proof)], capture_output=True, text=True, timeout=120)
+    result = sp.run(["lean", "-j2", "-M1500", str(proof)], capture_output=True, text=True, timeout=120)
     log = proof.with_suffix(".log")
     log.write_text(result.stdout + result.stderr)
     if mode == "-negative":
         # Only failures in the intended theorems count. A syntax error is not a pass.
         bad = set()
-        for line in re.findall(r"\.lean:(\d+):\d+: error: unsolved goals", result.stdout):
+        for line in re.findall(r"\.lean:(\d+):\d+: error: (?:unsolved goals|Tactic .rfl. failed)", result.stdout):
             prefix = "\n".join(source.splitlines()[:int(line)])
             bad.add(re.findall(r"^theorem (\w+)", prefix, re.M)[-1])
-        check(result.returncode == 1 and bad == {"pollCorrect", "deadlines", "sleepCorrect", "changes", "retryCorrect", "endingCorrect"},
-              (bad, log))
-        print(arch, "Lean rejected six altered decisions")
+        expected = {"pollCorrect", "deadlines", "sleepCorrect", "changes", "retryCorrect", "endingCorrect",
+                    "renameCorrect", "createCorrect", "removeCorrect"}
+        check(result.returncode == 1 and bad == expected, (bad, log))
+        print(arch, "Lean rejected nine altered decisions")
         return
     check(result.returncode == 0 and not result.stderr and "warning:" not in result.stdout, log)
     uses = re.findall(r"'InitRelease\.(\w+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", result.stdout)
@@ -566,9 +577,9 @@ if __name__ == "__main__":
             texts = [p.read_text() for p in inputs]
         else:
             texts = list(compile_mir(arch))
-        verify(arch, generate(*texts))
+        verify(arch, generate(arch, *texts))
         if args.full:
             inventory(arch, inputs, files)
-        altered = regression(*texts)
+        altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")
