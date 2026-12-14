@@ -53,12 +53,42 @@ fi
 if [ -e ext ]; then
     [ "$($B/e2label ext)" = wave-label ]
     $B/dumpe2fs -h ext | grep '^Filesystem volume name: wave-label$'
+    cp ext ext-orig
+    if $B/e2label ext 12345678901234567; then exit 1; fi
+    ln -s ext ext-ref
+    if $B/e2label ext-ref bad; then exit 1; fi
+    ln ext shared
+    if $B/e2label ext bad; then exit 1; fi
+    rm shared
+    cmp ext ext-orig
+    $B/e2label ext 0123456789ABCDEF
+    [ "$($B/e2label ext)" = 0123456789ABCDEF ]
+    $B/e2label ext ''
+    [ -z "$($B/e2label ext)" ]
+    $B/e2label ext wave-label
+    cmp ext ext-orig
     echo STORAGE_EXT_PASS
 else
     echo STORAGE_EXT_SKIP
 fi
 if [ -e /loop.ko ] && [ ! -e /dev/loop-control ]; then /bin/busybox insmod /loop.ko; fi
 if [ -e /dev/loop-control ]; then
+    if [ -e ext ]; then
+        busy=$($B/losetup -rf --show "$work/ext")
+        if [ -f /ext4.ko ]; then
+            for m in crc32c_generic crc16 mbcache jbd2 ext4; do insmod "/$m.ko"; done
+            mkdir mounted
+            mount -t ext4 -o ro "$busy" mounted
+        fi
+        if $B/e2label ext bad; then exit 1; fi
+        if $B/e2label "$busy" bad; then exit 1; fi
+        cmp ext ext-orig
+        if [ -d mounted ]; then
+            umount mounted
+            for m in ext4 jbd2 mbcache crc16 crc32c_generic; do rmmod "$m"; done
+        fi
+        $B/losetup -d "$busy"
+    fi
     $B/fallocate -l 2M backing
     $B/mkswap -q -L wave-swap backing
     dev=$($B/losetup -f --show "$work/backing")

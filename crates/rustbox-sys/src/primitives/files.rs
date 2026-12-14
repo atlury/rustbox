@@ -212,6 +212,18 @@ impl<'a> Files<'a> {
     pub fn paths(&self) -> Paths {
         Paths(())
     }
+    /// Grant publication below the directory itself, never its parent.
+    pub fn output_tree(&mut self, root: &[u8]) -> Result<(), String> {
+        if self.sealed || self.job != Job::Extract {
+            return Err("invalid directory grant".into());
+        }
+        let path = clean(root);
+        self.outputs.push(Slot {
+            path: path.clone(), base: path, rel: b".".to_vec(),
+            dir: crate::pin_directory(root)?,
+        });
+        Ok(())
+    }
     pub fn prepare(
         &mut self,
         src: &[&[u8]],

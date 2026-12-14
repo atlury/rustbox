@@ -35,6 +35,7 @@ mod csplit;
 mod ends;
 mod fmt;
 mod helpers;
+mod ldconfig;
 mod factor;
 mod join;
 mod login;
@@ -373,6 +374,7 @@ pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     if matches!(name,b"ps"|b"pgrep"|b"pkill"|b"pstree") { return processes::run(name,args); }
     if name == b"wipefs" { return blkid::wipe(args); }
     if name == b"blkid" { return blkid::run(args); }
+    if name == b"ldconfig" { return ldconfig::run(args); }
     if name == b"ldd" { return helpers::ldd(args); }
     if name == b"which" { return helpers::which(args); }
     if name == b"lsof" { return processes::descriptors(args); }

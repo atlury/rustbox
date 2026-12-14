@@ -8,19 +8,20 @@ The active workspace resolves every release dependency by local path. Rustbox ma
 
 ### Boot and administration expansion
 
-The vendored source directories match the cached crates.io releases. Manifests select the local no_std dependency graph. Upstream licenses are included.
+The table identifies the source releases. The [gimli import notes](gimli/README.md) detail the retained reader modules and exclusions. Manifests select the local no_std dependency graph. Upstream licenses are included.
 
 | Engine | Release | Archive SHA-256 | Use |
 | --- | --- | --- | --- |
+| [gimli](gimli/) | 0.34.0 | `1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10` | Safe read-only subset for DWARF line programs, no dependencies |
 | [croner](croner/) | 5.0.1 | `ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515` | Numeric cron parsing and matching. PID 1 supplies UTC and reaps children. |
 | [sntpc](sntpc/) | 0.11.0 | `294278b134cd7d06d7f22eca970aebe38707864c080f66547f9ad26327534af3` | One connected UDP peer with Linux time samples |
 | [cfg-if](cfg-if/) | 1.0.5 | `4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600` | Sntpc conditional compilation |
 
-The [workload matrix](../GOAL.md#boot-and-administration-expansion) uses three existing executables. Dc shares the decimal calculator. Terminal tools share the pager, byte readers and Linux terminal bindings. Detached signatures reuse the fetch RSA routine, local Ed25519 and existing hashes. The network reports share route netlink and sysfs. PCI and USB names come from local ids files, so numeric-only images pay no embedded table cost.
+The [workload matrix](../GOAL.md#boot-and-administration-expansion) uses four existing executables. Dc shares the decimal calculator. Terminal tools share the pager, byte readers and Linux terminal bindings. Detached signatures reuse the fetch RSA routine, local Ed25519 and existing hashes. The network reports share route netlink and sysfs. PCI and USB names come from local ids files, so numeric-only images pay no embedded table cost.
 
 The ext header reports use the existing superblock probe. Full ext4 directory traversal from ext4-view is unnecessary for these queries. GPT creation shares the partition reader, CRC implementation and byte conversions. The unmodified gpt_disk_io dependency chain required bytemuck. The scoped writer avoids that dependency. [Independent geometry and checksum checks](../tests/rootfs/wave-gpt.py) use Python and util-linux.
 
-The developer image already includes glibc and binutils. Links expose their cache builder and DWARF reader without duplicating them. Hybrid images with BusyBox can select the separate arping and traceroute links. All four commands are external to the safe Rust build. See the [guest checks and limits](../tests/rootfs/README.md#boot-and-administration-expansion).
+The ELF dispatcher now pairs the local ELF reader with gimli. The primitives dispatcher reuses the same ELF reader for SONAMEs. Its cache builder follows the glibc [record layout](https://codebrowser.dev/glibc/glibc/sysdeps/generic/dl-cache.h.html) and [numeric name comparison](https://codebrowser.dev/glibc/glibc/elf/dl-cache.c.html). Offline ext image updates reuse CRC32C and the atomic file writer. Local synchronization stays in Rust. Explicit daemon transfers need a separately staged upstream rsync. Hybrid images with BusyBox can select separate arping and traceroute links. See the [guest checks and limits](../tests/rootfs/README.md#boot-and-administration-expansion).
 
 ### Account and network commands
 
@@ -164,10 +165,10 @@ Packaging names in the tables are design proposals. Comparison cases below each 
 | **ELF & `ar`** (`ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`) | Multicall `rustbox-elf` | **`elf 0.8.0`** + native safe `ar` & ELF writer | **A/C** | `elf 0.8.0` `PASS_STRICT_A1` (0 deps, 12.4k LOC). `object 0.41.1` with defaults off and `read_core,elf` failed the transitive lint in `memchr 2.8.4` on both targets. See the host comparison above. |
 | **Disassembly** (`objdump`) | Standalone `objdump` | **`yaxpeax-x86 2.2.1`** + **`yaxpeax-arm 0.5.0`** *(B/C)* | **B/C** | Both compile `no_std`, but failed A1 (`yaxpeax-x86`: `su=98` + `num_traits`; `yaxpeax-arm`: `su=9` + `num_traits`, `wyz`). Defer to Wave 2/3 or trim. |
 | **Disassembly** (`objdump -d`) | Standalone in the full install, separately selectable by packagers | `binbun-disasm 0.1.0`, defaults off, `x86,aarch64` | Implemented for executable ELF sections | The four-crate decoder graph compiled for both musl targets without unsafe-code lint diagnostics. The stripped Rustbox objdump is 2,984,936 bytes on AArch64 and 4,654,528 bytes on x86_64. The Rust differential checks fixture instruction addresses and mnemonics against GNU, checks A64 inline data, and runs on a real kernel object on each target. x86 uses Intel syntax. Full GNU command and output compatibility remain open. |
-| **Runtime library resolution** (`ldd`, `ldconfig`) | Proposed loader-facing tools | Target runtime loader and its library search/cache rules | Pending | The ELF reader supplies direct `DT_NEEDED` names. The loader resolves the transitive dependency tree. [Linux ldd manual](https://man7.org/linux/man-pages/man1/ldd.1.html) |
-| **Debug information** (`addr2line`, `dwp`) | Candidate separate debug-tools group | Shared ELF input with a DWARF reader or writer | Pending | Address-to-source and debug packaging require DWARF semantics. [GNU addr2line](https://sourceware.org/binutils/docs/binutils/addr2line.html) |
+| **Runtime library resolution** (`ldd`, `ldconfig`) | rustbox-primitives | ELF program headers and glibc native 1.1 cache | Native subset | The ELF reader supplies direct `DT_NEEDED` names. The loader resolves the transitive dependency tree. [Linux ldd manual](https://man7.org/linux/man-pages/man1/ldd.1.html) |
+| **Debug information** (`addr2line`, `dwp`) | rustbox-elf | Shared ELF input and gimli 0.34.0 | Native addr2line subset, dwp pending | Address-to-source and debug packaging require DWARF semantics. [GNU addr2line](https://sourceware.org/binutils/docs/binutils/addr2line.html) |
 | **Macro processor** (`m4`) | Standalone `m4` | Native `no_std` safe GNU `m4` engine | **C** | Installed with the shared `regex_bre` engine. |
-| **External toolchain** (`git`, `perl`, `python3`, `make`, `gcc`, `g++`, `ld`, `ld.so`, `ldconfig`, `autoconf`, `automake`, `cmake`, `nasm`, `checkbashisms`, `fakeroot`) | External providers | — | **EXT** | Build-host possibilities. Only Bash and Make are designated external build tools in [GOAL.md Part 3.1](../GOAL.md#part-3--command-families-and-engine-selection). |
+| **External toolchain** (`git`, `perl`, `python3`, `make`, `gcc`, `g++`, `ld`, `ld.so`, `autoconf`, `automake`, `cmake`, `nasm`, `checkbashisms`, `fakeroot`) | External providers | — | **EXT** | Build-host possibilities. Only Bash and Make are designated external build tools in [GOAL.md Part 3.1](../GOAL.md#part-3--command-families-and-engine-selection). |
 
 | Comparison case | Behavior to examine | Crates and references |
 | --- | --- | --- |

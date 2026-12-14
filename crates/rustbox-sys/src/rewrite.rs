@@ -2,6 +2,7 @@
 use super::*;
 mod patch;
 mod editor;
+pub mod efi;
 pub use editor::{Editor, generate};
 pub use patch::{Change, patch_files};
 use alloc::ffi::CString;

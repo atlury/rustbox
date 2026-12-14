@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Local one-source synchronisation. No receiver protocol or deletion.
+//! Local synchronisation and an explicit external rsync daemon transport.
 // Every file is staged under an exclusive sibling name before publication.
 use super::*;
 use crate::ports::copy_common::{check_same_file, join_path, strip_trailing_slashes_slice};
@@ -89,6 +89,65 @@ fn absolute(fs: &Files, raw: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+// Daemon URLs carry no shell command. Only allow a named module and literal
+// paths. Both operands follow "--" and no switches are forwarded verbatim.
+fn daemon(flags: &[u8], operands: &[&[u8]]) -> Result<(), String> {
+    let [src, dst] = operands else {
+        return Err("daemon transfer requires one source and destination".into());
+    };
+    let (url, local) = match (src.strip_prefix(b"rsync://"), dst.strip_prefix(b"rsync://")) {
+        (Some(url), None) => (url, *dst),
+        (None, Some(url)) => (url, *src),
+        _ => return Err("expected one rsync://HOST[:PORT]/MODULE/PATH".into()),
+    };
+    let url = core::str::from_utf8(url).map_err(|_| "invalid daemon URL")?;
+    let (authority, path) = url.split_once('/').ok_or("missing module")?;
+    let host = if let Some((host, port)) = authority.split_once(':') {
+        if !port.bytes().all(|b| b.is_ascii_digit())
+            || system::positive(port.as_bytes())? > u16::MAX as u32
+        {
+            return Err("invalid port".into());
+        }
+        host
+    } else {
+        authority
+    };
+    let valid = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    if !host
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        || !host.bytes().all(valid)
+        || !path
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        || !path.bytes().all(|c| valid(c) || c == b'/')
+        || path.split('/').any(|s| s == "..")
+        || local.is_empty()
+        || local.contains(&b':')
+        || local.split(|&b| b == b'/').any(|s| s == b"..")
+    {
+        return Err("expected literal daemon and local paths".into());
+    }
+    let mut switches = Vec::new();
+    for &opt in b"rutpnivlcHO" {
+        if flags.contains(&opt) {
+            switches.push([b'-', opt])
+        }
+    }
+    let mut args: Vec<&[u8]> = alloc::vec![b"rsync", b"--safe-links", b"--no-motd"];
+    args.extend(switches.iter().map(|s| s.as_slice()));
+    args.extend_from_slice(&[b"--", src, dst]);
+    linux::rsync_daemon(&args)
+}
+fn inside(path: &[u8], root: &[u8]) -> bool {
+    path == root || root == b"/" || path.strip_prefix(root).is_some_and(|v| v.starts_with(b"/"))
+}
+fn wants_directory(name: &[u8]) -> bool {
+    name.ends_with(b"/") || strip_trailing_slashes_slice(name).ends_with(b"/.") || name == b"."
+}
+
 pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
     let mut p = options(
         args,
@@ -103,57 +162,100 @@ pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
             (b'v', b"verbose"),
             (b'l', b"links"),
             (b'c', b"checksum"),
+            (b'H', b"hard-links"),
+            (b'O', b"omit-dir-times"),
+            (128, b"provider"),
         ],
         false,
         b"",
     )?;
-    if p.info(b"rsync [-arutpnivlc] SOURCE DEST\nLocal only. Archive preserves ordinary permissions, times and safe relative links.\n")?{return Ok(())}
-    let [src, dst] = p.operands.as_slice() else {
-        return Err("expected one local source and destination".into());
-    };
+    if p.info(
+        b"rsync [-arutpnivlcHO] SOURCE... DEST\n\
+        Archive preserves ordinary modes, times and safe relative links.\n\
+        Multiple sources need distinct names without trailing slashes.\n\
+        --provider uses /usr/libexec/rsync with one rsync://HOST[:PORT]/MODULE/PATH and one local path.\n",
+    )? {
+        return Ok(());
+    }
     if p.flags.contains(&b'a') {
         p.flags.extend(b"rtpl")
+    }
+    if p.flags.contains(&128) {
+        if !args
+            .iter()
+            .take_while(|s| **s != b"--")
+            .any(|s| *s == b"--provider")
+        {
+            return Err("spell --provider explicitly".into());
+        }
+        return daemon(&p.flags, &p.operands);
+    }
+    let Some((dst, srcs)) = p.operands.split_last() else {
+        return Err("expected local paths".into());
+    };
+    if srcs.is_empty() {
+        return Err("missing destination".into());
     }
     let mut random = [0; 8];
     sys.random_bytes(&mut random).map_err(errno)?;
     let suffix = format!(".rsync-{:016x}", u64::from_le_bytes(random));
     let mut fs = Files::new(&mut sys, Job::Extract)?;
-    let source = absolute(&fs, src)?;
-    let mut target = absolute(&fs, dst)?;
-    let s = fs.stat(&source, false).map_err(errno)?;
-    let directory = s.st_mode & TYPE == DIR;
-    if directory && !p.flags.contains(&b'r') {
-        return Err("directory requires -r".into());
-    }
-    let wants_directory = |name: &[u8]| {
-        name.ends_with(b"/") || strip_trailing_slashes_slice(name).ends_with(b"/.") || name == b"."
-    };
-    let contents = wants_directory(src);
-    if contents && !directory {
-        return Err("source is not a directory".into());
-    }
-    let dest_dir = existing(&fs, &target)?.is_some_and(|st| st.st_mode & TYPE == DIR);
-    if wants_directory(dst) && !directory && !dest_dir {
+    let root = absolute(&fs, dst)?;
+    let dst_stat = existing(&fs, &root)?;
+    let multi = srcs.len() > 1;
+    let dest_dir = dst_stat.is_some_and(|s| s.st_mode & TYPE == DIR);
+    if multi && dst_stat.is_some() && !dest_dir {
         return Err("expected destination directory".into());
     }
-    if dest_dir && !contents {
-        target = join_path(
-            &target,
-            source
-                .rsplit(|&b| b == b'/')
-                .next()
-                .ok_or("invalid source")?,
-        )
+    let mut sources = Vec::with_capacity(srcs.len());
+    let mut targets = Vec::with_capacity(srcs.len());
+    for &src in srcs {
+        let source = absolute(&fs, src)?;
+        let dir = fs.stat(&source, false).map_err(errno)?.st_mode & TYPE == DIR;
+        if dir && !p.flags.contains(&b'r') {
+            return Err("directory requires -r".into());
+        }
+        let contents = wants_directory(src);
+        if contents && !dir {
+            return Err("source is not a directory".into());
+        }
+        if wants_directory(dst) && !dir && !dest_dir && !multi {
+            return Err("expected destination directory".into());
+        }
+        let target = if (multi || dest_dir) && !contents {
+            join_path(
+                &root,
+                source
+                    .rsplit(|&b| b == b'/')
+                    .next()
+                    .ok_or("invalid source")?,
+            )
+        } else {
+            root.clone()
+        };
+        sources.push(source);
+        targets.push(target);
     }
-    let within = |a: &[u8], b: &[u8]| {
-        a == b || a == b"/" || b.strip_prefix(a).is_some_and(|v| v.starts_with(b"/"))
-    };
-    if within(&source, &target) || within(&target, &source) {
-        return Err("overlapping paths".into());
+    // Reject ambiguous directory merges and all source/output overlaps
+    // before creating even the destination directory.
+    let mut paths = alloc::collections::BTreeSet::new();
+    for d in &targets {
+        if (multi && d == &root)
+            || !paths.insert(d)
+            || sources.iter().any(|s| inside(s, d) || inside(d, s))
+        {
+            return Err("overlapping paths".into());
+        }
     }
+    let create = multi && dst_stat.is_none();
+    let inputs = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
     fs.prepare(
-        &[&source],
-        core::slice::from_ref(&target),
+        &inputs,
+        if create {
+            core::slice::from_ref(&root)
+        } else {
+            &targets
+        },
         suffix.as_bytes(),
         false,
         None,
@@ -162,14 +264,21 @@ pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
         flags: &p.flags,
         suffix: suffix.as_bytes(),
         mask: fs.get_umask(),
+        links: Default::default(),
     };
-    job.visit(&mut fs, &source, &target, 0)
+    if create && !p.flags.contains(&b'n') {
+        fs.mkdir(&root, 0o777 & !job.mask).map_err(errno)?
+    }
+    for (source, dest) in sources.iter().zip(&targets) {
+        job.visit(&mut fs, source, dest, 0)?
+    }
+    Ok(())
 }
-
 struct Sync<'a> {
     flags: &'a [u8],
     suffix: &'a [u8],
     mask: u32,
+    links: alloc::collections::BTreeMap<(u64, u64), (Vec<u8>, Option<FileStat>)>,
 }
 impl Sync<'_> {
     fn visit(
@@ -186,6 +295,11 @@ impl Sync<'_> {
         let s = fs.stat(src, false).map_err(errno)?;
         let d = existing(fs, dest)?;
         let typ = s.st_mode & TYPE;
+        let times = has(b't') && !(typ == DIR && has(b'O'));
+        let group = has(b'H') && typ == REG && s.st_nlink > 1;
+        let key = (s.st_dev, s.st_ino);
+        let leader = self.links.get(&key);
+        let remember = group && leader.is_none();
         if let Some(ref old) = d {
             if check_same_file(&s, old) {
                 return Ok(());
@@ -200,6 +314,9 @@ impl Sync<'_> {
         let mut link = Vec::new();
         let changed = match typ {
             DIR => d.is_none(),
+            REG if let Some((_, inode)) = leader => inode
+                .as_ref()
+                .is_none_or(|first| d.is_none_or(|old| !check_same_file(&old, first))),
             REG => match d {
                 Some(old) if s.st_size == old.st_size => {
                     if has(b'c') {
@@ -228,7 +345,7 @@ impl Sync<'_> {
         } & 0o777;
         let attrs = typ != LINK
             && d.is_some_and(|old| {
-                old.st_mode & 0o777 != mode || has(b't') && mtime(&old) != mtime(&s)
+                old.st_mode & 0o777 != mode || times && mtime(&old) != mtime(&s)
             });
         let dry = has(b'n');
         if (changed || attrs) && (has(b'i') || has(b'v')) {
@@ -236,6 +353,8 @@ impl Sync<'_> {
                 let mut marks = *b"........... ";
                 marks[0] = if !changed {
                     b'.'
+                } else if leader.is_some() {
+                    b'h'
                 } else if typ == REG {
                     b'>'
                 } else {
@@ -254,7 +373,7 @@ impl Sync<'_> {
                         marks[3] = b's'
                     }
                     if typ != LINK && mtime(&old) != mtime(&s) {
-                        marks[4] = if has(b't') { b't' } else { b'T' }
+                        marks[4] = if times { b't' } else { b'T' }
                     }
                     if typ != LINK && old.st_mode & 0o777 != mode {
                         marks[5] = b'p'
@@ -268,7 +387,7 @@ impl Sync<'_> {
             write_fd(1, b"\n")?
         }
         let meta = |fs: &Files, path: &[u8]| -> Result<(), String> {
-            if has(b't') {
+            if times {
                 fs.utimensat_path(None, Some(path), Some([(0, 1073741822), mtime(&s)]), true)
                     .map_err(errno)?
             }
@@ -291,12 +410,14 @@ impl Sync<'_> {
                     depth + 1,
                 )?
             }
-            if !dry && (changed || attrs || has(b't')) {
+            if !dry && (changed || attrs || times) {
                 meta(fs, dest)?
             }
         } else if !dry && (changed || attrs) {
             let tmp = [dest, self.suffix].concat();
-            if typ == REG {
+            if let Some((first, _)) = leader {
+                fs.linkat_follow(first, &tmp, false).map_err(errno)?;
+            } else if typ == REG {
                 let fd = fs
                     .open_create_mode(&tmp, 0o600, false, true)
                     .map_err(errno)?;
@@ -317,7 +438,17 @@ impl Sync<'_> {
                     {
                         return Err("source changed during transfer".into());
                     }
-                    meta(fs, &tmp)?;
+                    if let Some((_, Some(inode))) = leader {
+                        let linked = fs.stat(&tmp, false).map_err(errno)?;
+                        if !check_same_file(&linked, inode)
+                            || linked.st_size != inode.st_size
+                            || mtime(&linked) != mtime(inode)
+                        {
+                            return Err("hard link target changed".into());
+                        }
+                    } else {
+                        meta(fs, &tmp)?;
+                    }
                 }
                 fs.rename_noreplace(&tmp, dest, d.is_none()).map_err(errno)
             };
@@ -325,6 +456,20 @@ impl Sync<'_> {
                 let _ = fs.unlink(&tmp);
                 return Err(e);
             }
+        }
+        if remember {
+            // In a dry run a staged file has no inode yet. Any other
+            // member of this group would need linking to it.
+            let first = if dry && (changed || attrs) {
+                None
+            } else {
+                let first = fs.stat(dest, false).map_err(errno)?;
+                if first.st_mode & TYPE != REG {
+                    return Err("expected regular hard link target".into());
+                }
+                Some(first)
+            };
+            self.links.insert(key, (dest.to_vec(), first));
         }
         Ok(())
     }

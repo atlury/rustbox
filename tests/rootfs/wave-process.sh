@@ -98,5 +98,26 @@ ln -s original unsafe
 if /rb/rsync copied unsafe; then exit 1; fi
 [ "$(cat original)" = initial ]
 if /rb/rsync -a source/ other:dest; then exit 1; fi
+ln copied second
+/rb/rsync -naiH copied second source multi >changes
+grep -q '^hf' changes
+[ ! -e multi ]
+/rb/rsync -aH copied second source multi
+cmp source/nested/file multi/source/nested/file
+[ "$(stat -c %i multi/copied)" = "$(stat -c %i multi/second)" ]
+/rb/rsync -aHi copied second source multi >changes
+[ ! -s changes ]
+echo changed >copied
+/rb/rsync -aH copied second multi
+cmp copied multi/second
+[ "$(stat -c %i multi/copied)" = "$(stat -c %i multi/second)" ]
+if /rb/rsync copied copied collide; then exit 1; fi
+[ ! -e collide ]
+touch -t 200201010101 multi/source
+stamp=$(stat -c %Y multi/source)
+/rb/rsync -aO source multi
+[ "$stamp" = "$(stat -c %Y multi/source)" ]
+if /rb/rsync --provider copied 'rsync://bad;name/files/out'; then exit 1; fi
+if /rb/rsync --provider copied 'rsync://host/files/../out'; then exit 1; fi
 echo WAVE_RSYNC_PASS
 )

@@ -314,3 +314,71 @@ fn configure_loop(number:u32,backing:Option<&[u8]>,readonly:bool,scan:bool,offse
     }
     Ok(fd)
 }
+
+/// Stream a bounded offline image through the same private temporary and
+/// atomic publication path as sort -o. A write lease excludes other open
+/// descriptions, including loop backing files. Never settle for flock alone.
+pub fn relabel_image(
+    name: &[u8],
+    changes: impl FnOnce(&Disk) -> Result<Vec<(u64, [u8; 1024])>, String>,
+) -> Result<(), String> {
+    let (pin, block) = disk_target(name)?;
+    if block {
+        return Err("expected an offline regular image".into());
+    }
+    let before = stat(pin.0)?;
+    drop(pin);
+    let mut lease = None;
+    crate::rewrite::sorted(name, |dir, out| {
+        let parent = stat(dir.0)?;
+        if parent.st_uid != unsafe { libc::geteuid() } || parent.st_mode & 0o022 != 0 {
+            return Err("expected a private image directory".into());
+        }
+        let base = name.rsplit(|&c| c == b'/').next().ok_or("missing image")?;
+        let source = tree_open(dir, base, libc::O_RDWR | libc::O_NONBLOCK)?;
+        let fd = source.0;
+        let st = stat(fd)?;
+        if (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino)
+            || st.st_nlink != 1
+            || st.st_size <= 0
+            || st.st_size > 1 << 30
+            || st.st_mode & 0o022 != 0
+            || unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } != 0
+            || unsafe { libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK as i32) } != 0
+        {
+            return Err("expected a private, unused image of at most 1 GiB".into());
+        }
+        let disk = lease.insert(Disk::measure(Reader(Some(source)), false)?);
+        sandbox::for_relabel(dir, fd, out)?;
+        let mut patches = changes(disk)?.into_iter().peekable();
+        let mut buf = alloc::vec![0;65536];
+        let mut at = 0;
+        while at < disk.size() {
+            let n = disk.read_at(at, &mut buf)?;
+            if n == 0 {
+                return Err("short image".into());
+            }
+            while let Some(&(off, _)) = patches.peek() {
+                if off >= at + n as u64 {
+                    break;
+                }
+                if off < at || off % 1024 != 0 || off + 1024 > at + n as u64 {
+                    return Err("invalid superblock offset".into());
+                }
+                let i = (off - at) as usize;
+                buf[i..i + 1024].copy_from_slice(&patches.next().unwrap().1);
+            }
+            crate::write_fd(out, &buf[..n])?;
+            at += n as u64;
+        }
+        if unsafe { libc::fsync(out) } != 0 {
+            return Err(failure("sync relabeled image"));
+        }
+        if patches.next().is_some() || stat(fd)?.st_nlink != 1
+            || unsafe { libc::fcntl(fd, libc::F_GETLEASE) } != libc::F_WRLCK as i32
+        {
+            return Err("image changed".into());
+        }
+        Ok(())
+    })
+}

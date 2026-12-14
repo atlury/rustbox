@@ -241,3 +241,50 @@ pub fn drop_all(sys: &Sys) -> Result<(), String> {
     }
     Err("unexpected capability mask width".into())
 }
+
+/// Optional daemon transport. Execute only the administrator's installed
+/// provider. No PATH search, script fallback, or inherited transport hooks.
+pub fn rsync_daemon(args: &[&[u8]]) -> Result<(), String> {
+    use crate::paths::Paths;
+    let path = b"/usr/libexec/rsync";
+    let provider = Paths(())
+        .pin(path, false)
+        .map_err(|_| "missing /usr/libexec/rsync provider")?;
+    let st = provider
+        .metadata()
+        .map_err(|_| "cannot stat rsync provider")?;
+    let me = Paths(())
+        .pin(b"/proc/self/exe", true)
+        .and_then(|s| s.metadata())
+        .map_err(|_| "cannot stat current executable")?;
+    if st.st_mode & libc::S_IFMT != libc::S_IFREG
+        || st.st_uid != 0
+        || st.st_mode & 0o022 != 0
+        || (me.st_dev, me.st_ino) == (st.st_dev, st.st_ino)
+    {
+        return Err("expected root-owned external /usr/libexec/rsync".into());
+    }
+    let strings = args
+        .iter()
+        .map(|arg| crate::path(arg))
+        .collect::<Result<Vec<_>, _>>()?;
+    let argv = strings
+        .iter()
+        .map(|s| s.as_ptr())
+        .chain(core::iter::once(core::ptr::null()))
+        .collect::<Vec<_>>();
+    let env = [c"LANG=C".as_ptr(), core::ptr::null()];
+    // The pinned O_PATH descriptor has CLOEXEC. The kernel executes the
+    // selected binary directly, replacing this process and preserving status.
+    unsafe {
+        libc::syscall(
+            libc::SYS_execveat,
+            provider.0.0,
+            c"".as_ptr(),
+            argv.as_ptr(),
+            env.as_ptr(),
+            libc::AT_EMPTY_PATH,
+        )
+    };
+    Err(failure("exec /usr/libexec/rsync"))
+}

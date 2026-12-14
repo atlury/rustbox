@@ -1,6 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod addr2line;
+pub use addr2line::addr2line;
 use alloc::{
     format,
     string::{String, ToString},

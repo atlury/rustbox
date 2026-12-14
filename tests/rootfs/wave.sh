@@ -16,18 +16,22 @@ chmod 755 /
 echo 'root:x:0:0:root:/root:/bin/sh' >/etc/passwd
 printf 'root:x:0:\n' >/etc/group
 /rb/ip link set lo up
-for t in services console extra-console process admin hardware mdev storage gpgv nft links; do
+for t in services console extra-console process efi admin hardware mdev storage gpgv nft links; do
     echo "test $t"
     sh "/wave-$t.sh"
 done
-/sbin/ldconfig /lib64
-/sbin/ldconfig -p | grep 'libc.so.6'
+sh /wave-ldconfig.sh
 /usr/local/bin/addr2line -f -e /usr/local/bin/addr2line 0 >/tmp/sym
 grep -F '??' /tmp/sym
 /rb/nm /wave-clock >/tmp/names
 addr=$(awk '/wave_clock4main/ {print $1;exit}' /tmp/names)
 test -n "$addr"
-/usr/local/bin/addr2line -f -e /wave-clock "0x$addr" | grep 'wave-clock.rs:'
+for mode in -f -afsp; do
+    /usr/local/bin/addr2line "$mode" -e /wave-clock "0x$addr" 0 >/tmp/gnu
+    grep 'wave-clock.rs:' /tmp/gnu
+    /rb/addr2line "$mode" -e /wave-clock "0x$addr" 0 >/tmp/rust
+    cmp /tmp/gnu /tmp/rust || { cat /tmp/rust; exit 1; }
+done
 echo TOOLCHAIN_PASS
 printf '*/5 * * * * echo schedule\n' >/tmp/cron
 /rb/crontab /tmp/cron

@@ -40,7 +40,7 @@ else:
     want.pop(f"usr/local/lib/gcc/{triple}/14.2.0/include-fixed/pthread.h", None)
 want.update(members(release / f"linux-6.12.0-uapi-{arch}.tar.gz"))
 for name, entry in members(release / f"glibc-2.39-{arch}-sysroot.tar.gz").items():
-    if name.startswith(("usr/include/", "usr/lib64/", "lib64/", "lib/ld-linux-")) or name in ("usr/bin/ld.so", "sbin/ldconfig"):
+    if name.startswith(("usr/include/", "usr/lib64/", "lib64/", "lib/ld-linux-")) or name == "usr/bin/ld.so" or (name == "sbin/ldconfig" and name not in want):
         want[name] = entry
 
 
@@ -66,8 +66,14 @@ for alias in ("bin/mount", "bin/umount"):
     if alias in want:
         mode, dest = want.pop(alias)
         assert stat.S_ISLNK(mode) and dest == b"../usr/bin/rustbox-primitives"
-links["usr/bin/ldconfig"] = "../../sbin/ldconfig"
-for tool in ("gcc", "cpp", "as", "ld", "addr2line"):
+for tool, dispatcher, fallback in (("ldconfig", "rustbox-primitives", "../../sbin/ldconfig"),
+                               ("addr2line", "rustbox-elf", "../local/bin/addr2line")):
+    name = "usr/bin/" + tool
+    if name in want:
+        assert stat.S_ISLNK(want[name][0]) and want[name][1].decode() == dispatcher
+    else:
+        links[name] = fallback
+for tool in ("gcc", "cpp", "as", "ld"):
     links[f"usr/bin/{tool}"] = f"../local/bin/{tool}"
 if compiler:
     links["lib64/libstdc++.so.6"] = "../usr/local/lib64/libstdc++.so.6"

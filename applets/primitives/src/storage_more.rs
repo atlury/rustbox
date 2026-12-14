@@ -321,12 +321,18 @@ fn partx(args: &[&[u8]]) -> Result<(), String> {
 fn ext(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let label = name == b"e2label";
     if matches!(args, [b"--help"]) {
-        return write_fd(1, b"e2label IMAGE | dumpe2fs -h IMAGE\n");
+        return write_fd(1, b"e2label IMAGE [LABEL] | dumpe2fs -h IMAGE\n");
     }
     let path = match args {
+        [path, value] if label => {
+            if value.len() > 16 || value.iter().any(u8::is_ascii_control) {
+                return Err("expected up to 16 label bytes without controls".into());
+            }
+            return stream::relabel_image(path, |disk| ext_copies(disk, value));
+        }
         [path] if label => path,
         [b"-h", path] if !label => path,
-        _ => return Err("expected e2label IMAGE or dumpe2fs -h IMAGE".into()),
+        _ => return Err("expected e2label IMAGE [LABEL] or dumpe2fs -h IMAGE".into()),
     };
     let disk = disk(path)?;
     let s = blkid::signatures(&disk, true)?;
@@ -386,4 +392,87 @@ fn ext(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         let _ = writeln!(out, "{k}: {v}");
     }
     write_fd(1, out.as_bytes())
+}
+
+// Ext superblock copies live at group starts except for the primary at 1024.
+// Only accept synchronized copies, standard block groups and known features.
+fn ext_copies(disk: &stream::Disk, label: &[u8]) -> Result<Vec<(u64, [u8; 1024])>, String> {
+    use rustbox_core::crc::crc32c_raw;
+    let found = blkid::signatures(disk, true)?;
+    let [sb] = found.as_slice() else {
+        return Err("expected one filesystem".into());
+    };
+    let mut main = [0; 1024];
+    if !matches!(sb.fs_type, b"ext2" | b"ext3" | b"ext4") || disk.read_at(1024, &mut main)? != 1024
+    {
+        return Err("expected an ext image".into());
+    }
+    let compat = u32le(&main, 92);
+    let incompat = u32le(&main, 96);
+    let ro = u32le(&main, 100);
+    let checksum = ro & 0x400 != 0;
+    let log = u32le(&main, 24);
+    let blocks = u64::from(u32le(&main, 4));
+    let first = u64::from(u32le(&main, 20));
+    let group = u64::from(u32le(&main, 32));
+    if log > 2
+        || u32le(&main, 28) != log
+        || first != u64::from(log == 0)
+        || group != sb.block_size * 8
+        || u64::from(u32le(&main, 36)) != group
+        || blocks <= first
+        || blocks * sb.block_size != disk.size()
+        || u32le(&main, 0x150) != 0
+        || u16le(&main, 58) != 1
+        || u16le(&main, 90) != 0
+        || u32le(&main, 76) != 1
+        // ORPHAN_FILE is compatible. ORPHAN_PRESENT still fails the ro mask.
+        || compat & !0x103c != 0
+        || incompat & !0x22c2 != 0
+        || ro & !0x46b != 0
+        || checksum && main[373] != 1
+        || main[104..120].iter().all(|&b| b == 0)
+    {
+        return Err("unsupported or unclean ext image".into());
+    }
+    let groups = (blocks - first).div_ceil(group);
+    let mut copies = Vec::new();
+    for g in 0..groups {
+        if ro & 1 != 0
+            && g > 1
+            && ![3, 5, 7].into_iter().any(|p| {
+                let mut n = g;
+                while n % p == 0 {
+                    n /= p;
+                }
+                n == 1
+            })
+        {
+            continue;
+        }
+        let offset = if g == 0 {
+            1024
+        } else {
+            (first + g * group) * sb.block_size
+        };
+        let mut data = [0; 1024];
+        if disk.read_at(offset, &mut data)? != 1024
+            || data[..58] != main[..58]
+            || u16le(&data, 58) > 1
+            || data[60..90] != main[60..90]
+            || u64::from(u16le(&data, 90)) != g
+            || data[92..1020] != main[92..1020]
+            || checksum && crc32c_raw(u32::MAX, &data[..1020]) != u32le(&data, 1020)
+        {
+            return Err("inconsistent ext superblock copies".into());
+        }
+        data[120..136].fill(0);
+        data[120..120 + label.len()].copy_from_slice(label);
+        if checksum {
+            let crc = crc32c_raw(u32::MAX, &data[..1020]);
+            data[1020..].copy_from_slice(&crc.to_le_bytes());
+        }
+        copies.push((offset, data));
+    }
+    Ok(copies)
 }

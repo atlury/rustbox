@@ -291,6 +291,11 @@ fn for_simple(extra: ExtraIo) -> Result<(), String> {
     )
 }
 
+pub(super) fn for_relabel(dir: &Fd, source:i32, temp:i32) -> Result<(), String> {
+    restrict(core::slice::from_ref(dir), None, None, Some(temp), Some(&[]), &[], false,
+             Some(ExtraIo::Relabel(source)), false)
+}
+
 pub(super) fn for_sort(inputs: &[&Fd], files: Option<&[Fd; 2]>, dir: Option<&Fd>, temp: Option<i32>) -> Result<(), String> {
     restrict(
         dir.map_or(&[], core::slice::from_ref), None, None, temp, Some(inputs), &[], false,
@@ -317,6 +322,7 @@ enum ExtraIo<'a> {
     Paths,
     Audit(i32),
     Sort([i32; 2]),
+    Relabel(i32),
     Disks(&'a [i32]),
     Allocate(i32,u8),
     DiskWrite(i32),
@@ -817,6 +823,10 @@ fn filter(
         code.extend(sub);
     }
     if let Some(temp) = temp {
+        if let Some(ExtraIo::Relabel(source)) = extra_io {
+            emit_arg_eq(&mut code, libc::SYS_fsync, 16, temp as u32);
+            emit_arg2_eq(&mut code, libc::SYS_fcntl, (16, source as u32), (24, libc::F_GETLEASE as u32));
+        }
         // renameat must use the pinned directory for both names.
         let dir = dirs[0].0 as u32;
         emit_arg_eq(&mut code, libc::SYS_fchmod, 16, temp as u32);
@@ -930,7 +940,7 @@ fn filter(
                 emit_arg_in(&mut code, libc::SYS_pread64, 16, &raw_fds)?;
                 None
             }
-            Some(ExtraIo::Sort(_)) => None,
+            Some(ExtraIo::Sort(_) | ExtraIo::Relabel(_)) => None,
             Some(ExtraIo::Process(access)) => {
                 use super::primitives::Access;
                 let calls: &[libc::c_long] = match access {

@@ -51,7 +51,9 @@ bsdtar -tf uapi.tar.gz | while IFS= read -r file; do
 done
 mkdir -p root/{lib,lib64,root,proc,sys,tmp,run,var/tmp,etc,usr/local}
 chmod 1777 root/{tmp,var/tmp}
-parts=(usr/include usr/lib64 lib64 usr/bin/ld.so sbin/ldconfig)
+parts=(usr/include usr/lib64 lib64 usr/bin/ld.so)
+# Older Rustbox releases need the glibc provider. Preserve native links.
+if [[ ! -L root/sbin/ldconfig ]]; then parts+=(sbin/ldconfig); fi
 if [[ $arch == aarch64 ]]; then parts+=(lib/ld-linux-aarch64.so.1); fi
 tar xf "$release/glibc-2.39-$arch-sysroot.tar.gz" -C root "${parts[@]}"
 if [[ -n $elf ]]; then
@@ -74,8 +76,8 @@ for lib in libgmp.so.10 libmpfr.so.6 libmpc.so.3; do
 done
 cd root
 rustbox_merge_bin .
-ln -s ../../sbin/ldconfig usr/bin/ldconfig
-ln -s ../local/bin/addr2line usr/bin/addr2line
+[[ -L usr/bin/ldconfig ]] || ln -s ../../sbin/ldconfig usr/bin/ldconfig
+[[ -L usr/bin/addr2line ]] || ln -s ../local/bin/addr2line usr/bin/addr2line
 test -x usr/bin/ldconfig
 test -x usr/bin/addr2line
 ln -s lib64 usr/lib

@@ -2,7 +2,7 @@
 
 Start from the verified archives described in the [toolchain tests](../README.md). The host needs Bash, bsdtar, gzip, Python 3 and QEMU. Build the guest for its own architecture. Use `aarch64` or `x86_64` as `arch`. On an Apple Silicon host set `HVF=1` for hardware acceleration of the ARM guest.
 
-The [assembler](../developer.sh) stages the full Rustbox root with zpk, GCC 14.2.0, binutils 2.42, the exported Linux 6.12 UAPI, the glibc 2.39 libraries, headers, loader and ldconfig. Normal command lookup keeps the Rustbox links, including ldd, ar, ranlib, nm, objcopy and strip. GCC and binutils retain their /usr/local trees. A relative usr/lib link selects the 64-bit startup objects. This root supports one ABI at a time.
+The [assembler](../developer.sh) stages the full Rustbox root with zpk, GCC 14.2.0, binutils 2.42, the exported Linux 6.12 UAPI, the glibc 2.39 libraries, headers and loader. Older release archives without native ldconfig and addr2line use glibc and binutils providers. Normal command lookup keeps the Rustbox links, including ldconfig, addr2line, ldd, ar, ranlib, nm, objcopy and strip. GCC and binutils retain their /usr/local trees. A relative usr/lib link selects the 64-bit startup objects. This root supports one ABI at a time.
 
 ## Inputs
 

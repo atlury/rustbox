@@ -46,6 +46,14 @@ impl Sys {
             })
             .collect()
     }
+    /// Enumerate a configuration include directory before sealing the inputs.
+    pub fn include_files(&self, dir: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        let path = crate::path(dir).map_err(|_| libc::EINVAL)?;
+        let raw = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if raw < 0 { return Err(crate::errno()); }
+        let fd = crate::Fd(raw);
+        super::attributes::dir_entries(fd.0)
+    }
     pub fn include_reader(&self, name: &[u8]) -> Result<stream::Reader, i32> {
         stream::file_reader(name)
     }
