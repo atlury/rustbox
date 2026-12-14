@@ -4,7 +4,6 @@ Assume well-typed rustc MIR, successful allocation and the standard contracts
 for slices, Vec, CString, Result, Drop, and descriptor ownership. Paths here
 are forward byte lists. Only calls capable of mutation enter the effect list.
 """
-from pathlib import Path
 import re
 
 
@@ -77,10 +76,6 @@ impl = r"files::<impl at crates/rustbox-sys/src/primitives/files.rs:[^>]*>::"
 def check_pin_search(mir, blocks, graph):
     # The shared executor handles the miss and hit continuations. Collapse
     # only the exact Rust iterator construction, capture and find predicate.
-    source = Path("crates/rustbox-sys/src/primitives/files.rs").read_text()
-    fields, = re.findall(r"pub struct Files<'a> \{\n(.*?)\n}", source, re.S)
-    require(fields.splitlines()[8].strip() == "proc: Fd,", fields)
-    require(fields.splitlines()[4].strip() == "source_pins: Vec<(Vec<u8>, Vec<u8>, Inode)>,", fields)
     loc, = set(re.findall(r"\{closure@crates/rustbox-sys/src/primitives/files.rs:\d+:\d+: \d+:\d+\}", " ".join(graph["bb3"])))
     pred = blocks(mir, impl + r"data::\{closure#0\}\(_1: &mut " + re.escape(loc)
                   + r", _2: &&\(alloc::vec::Vec<u8>, alloc::vec::Vec<u8>, Inode\)\) -> bool")
@@ -280,7 +275,7 @@ def translate(name, graph, lit, arch):
                     method = fn.split("::")[-1]
                     require(args[0] == "w", x)
                     if method == "slot":
-                        val = f"(w.slot {' '.join(args[1:])})"
+                        val = f"(rb_slot w {' '.join(args[1:])})"
                     else:
                         val = f"(rb_{method} {' '.join(args)})"
                         if methods[method][1] == "Report":

@@ -13,6 +13,7 @@ import sys
 
 sys.dont_write_bytecode = True
 import file_ops
+import slot_reader
 
 root = Path(__file__).resolve().parents[2]
 used = set()
@@ -438,7 +439,7 @@ def generate(arch, core, abi, app, files):
          {**service, "const service::RunningService::retry_in_ms::promoted[0]": promoted(app, "retry_in_ms")})
     defs.extend([condition_poll(app), wait_status(core), clocks(abi)])
     terms, suffix = path_suffix(files)
-    return "\n".join(defs) + "\n" + terms, suffix, file_ops.generate(files, arch, blocks)
+    return "\n".join(defs) + "\n" + terms, suffix, slot_reader.generate(files, blocks) + "\n" + file_ops.generate(files, arch, blocks)
 
 
 def compile_mir(arch):
@@ -480,8 +481,8 @@ def inventory(arch, inputs, files):
                         print(path.name, line, int(hit), row.rstrip(), sep="\t", file=table)
                         covered += hit
                         total += 1
-    check(covered == len(used) == 57, (covered, len(used)))
-    print(arch, covered, "functions including six closures checked among", total, "MIR bodies")
+    check(covered == len(used) == 71, (covered, len(used)))
+    print(arch, covered, "functions including thirteen closures checked among", total, "MIR bodies")
 
 
 def regression(arch, core, abi, app, files):
@@ -517,6 +518,16 @@ def regression(arch, core, abi, app, files):
     begin = files.index("fn raw(_1: i32)")
     end = files.index("\n}", begin)
     files = files[:begin] + replace(files[begin:end], "Lt(copy _1, const 0_i32)", "Lt(copy _1, const 1_i32)") + files[end:]
+    begin = files.index("fn clean(")
+    end = files.index("\n}", begin)
+    files = files[:begin] + replace(files[begin:end], "const 46_u8", "const 47_u8") + files[end:]
+    begin = re.search("^fn " + file_ops.impl + "slot[(]", files, re.M).start()
+    end = files.index("\n}", begin)
+    slot = replace(files[begin:end], "Err(const 1_i32)", "Err(const 13_i32)")
+    slot = replace(slot, "_47 = &((*_1).5:", "_47 = &((*_1).6:")
+    files = files[:begin] + slot + files[end:]
+    files = replace(files, "switchInt(copy _26) -> [2: bb27, otherwise: bb31];",
+                    "switchInt(copy _26) -> [20: bb27, otherwise: bb31];")
     return generate(arch, core, abi, app, files)
 
 
@@ -531,13 +542,17 @@ def verify(arch, generated, mode=""):
     files = Path(__file__).with_name("Files.lean.in").read_text().replace("-- FILE_MIR", operations)
     if mode == "-witness":
         template = template.split("-- RELEASE_MIR")[0] + "-- RELEASE_MIR\n" + path.split("theorem trim")[0]
-        template += files.split("theorem indexBound")[0]
+        template += files.split("-- SELECT_PROOFS")[0]
         template += Path(__file__).with_name("Counterexamples.lean.in").read_text()
     else:
+        selection = Path(__file__).with_name("Select.lean.in").read_text()
+        files = files.replace("-- SELECT_PROOFS", selection)
+        parents = Path(__file__).with_name("Parent.lean.in").read_text()
+        files = files.replace("-- PARENT_PROOFS", parents)
         template = template.replace("end InitRelease", path + "\n" + files + "\nend InitRelease")
     source += template.replace("-- RELEASE_MIR", functions)
     names = re.findall(r"^theorem (\w+)", template, re.M)
-    check(len(names) >= (11 if mode == "-witness" else 60) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
+    check(len(names) >= (15 if mode == "-witness" else 80) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
     source += "".join(f"\n#print axioms InitRelease.{name}" for name in names) + "\n"
     proof = out / (arch + mode + ".lean")
     proof.write_text(source)
@@ -551,10 +566,11 @@ def verify(arch, generated, mode=""):
             prefix = "\n".join(source.splitlines()[:int(line)])
             bad.add(re.findall(r"^theorem (\w+)", prefix, re.M)[-1])
         expected = {"pollCorrect", "deadlines", "sleepCorrect", "changes", "retryCorrect", "endingCorrect",
-                    "renameCorrect", "createCorrect", "removeCorrect", "reopenCorrect", "rawCorrect"}
+                    "renameCorrect", "createCorrect", "removeCorrect", "reopenCorrect", "rawCorrect",
+                    "cleanCorrect", "selectCorrect", "missingCorrect", "inputSlotsCorrect"}
         check(result.returncode == 1 and not result.stderr and bad == expected
               and result.stdout.count(": error:") == len(expected), (bad, log))
-        print(arch, "Lean rejected eleven altered decisions")
+        print(arch, "Lean rejected fifteen altered decisions")
         return
     check(result.returncode == 0 and not result.stderr and "warning:" not in result.stdout, log)
     uses = re.findall(r"'InitRelease\.(\w+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", result.stdout)

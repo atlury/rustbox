@@ -19,15 +19,114 @@ inductive Action where
   | node (parent : Nat) (name : Bytes) (mode device : Nat)
   deriving DecidableEq
 
+structure Slot where
+  path : Bytes
+  base : Bytes
+  dir : Nat
+  rel : Bytes
+
+structure Layout where
+  sealed : Bool
+  moving : Bool
+  ancestors : Bool
+  suffix : Bytes
+  outputs : List Slot
+  inputs : List Slot
+
+-- Canonical names are keys only. Keep ".." for the later component check.
+def joinName (a b : Bytes) : Bytes :=
+  if b = [] then a else
+  if a = [] ∨ [47].isSuffixOf a then a ++ b else a ++ [47] ++ b
+
+def canonical (p : Bytes) : Bytes :=
+  let parts := (p.splitOn 47).filter fun part => part != [] && part != [46]
+  let start : Bytes := if [47].isPrefixOf p then [47] else []
+  let name := parts.foldl joinName start
+  if name = [] ∧ p ≠ [] then [46] else name
+
+def strip (p root : Bytes) : Option Bytes :=
+  if root.isPrefixOf p then some (p.drop root.length) else none
+
+def below (p root : Bytes) : Option Bytes :=
+  if p = root then some []
+  else if root = [46] ∧ ¬ [47].isPrefixOf p then some p
+  else if root = [47] then strip p [47]
+  else (strip p root).bind (strip · [47])
+
+def childOK (p : Bytes) : Bool :=
+  decide (¬ [47].isPrefixOf p ∧ [46,46] ∉ p.splitOn 47)
+
+-- The transcript lists directories in the order they were tried.
+-- split is the last-component operation on raw bytes.
+inductive SlotTrace (split : Bytes → Bytes × Bytes) (pin : Bytes → R Nat)
+    (name : Bytes) (parents : Bool) : Bytes → Bytes → List Bytes → R Slot → Prop where
+  | hit {base rest fd} (ok : pin base = .ok fd) (valid : childOK rest = true) :
+      SlotTrace split pin name parents base rest [base] (.ok ⟨name,base,fd,rest⟩)
+  | invalid {base rest fd} (ok : pin base = .ok fd) (bad : childOK rest = false) :
+      SlotTrace split pin name parents base rest [base] (.error 18)
+  | fail {base rest e} (err : pin base = .error e)
+      (stop : parents = false ∨ e ≠ 2 ∨ base = [47] ∨ base = [46]) :
+      SlotTrace split pin name parents base rest [base] (.error e)
+  | climb {base rest trace out} (missing : pin base = .error 2)
+      (enabled : parents = true) (more : base ≠ [47] ∧ base ≠ [46])
+      (next : SlotTrace split pin name parents (split base).1
+        (joinName (split base).2 rest) trace out) :
+      SlotTrace split pin name parents base rest (base :: trace) out
+
+def startSlot (split : Bytes → Bytes × Bytes) (name : Bytes) : Bytes × Bytes :=
+  if name = [46] ∨ name = [47] then (name, [46]) else split name
+
+def numbered (s : Bytes) : Bool :=
+  match strip s [46,126] with
+  | some digits =>
+    [126].isSuffixOf digits && digits.length > 1 &&
+      digits.dropLast.all (fun c => 48 ≤ c && c ≤ 57)
+  | none => false
+
+def backupName (s suffix : Bytes) : Bool :=
+  s != [] && !s.contains 47 && (s == suffix || numbered s)
+
+def relative (s : Slot) (p suffix : Bytes) (parents : Bool) : Option Bytes :=
+  match below p s.path with
+  | some child => if childOK child then some (joinName s.rel child) else none
+  | none =>
+    let parent := if parents && (below s.path p).isSome then
+        (below p s.base).filter (fun x => x != [] && childOK x)
+      else none
+    match strip p s.path with
+    | some ext => if backupName ext suffix then some (s.rel ++ ext) else parent
+    | none => parent
+
+abbrev Pin := Bytes × Bytes × Nat
+
+-- Candidates are ordered. Writes outside Move jobs can only use outputs.
+def candidates (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : List Key :=
+  let name := canonical p
+  let outs := t.outputs.filterMap fun s =>
+    (relative s name t.suffix t.ancestors).map (s.dir, ·)
+  let pinned := pins.filterMap fun pin =>
+    ((below name pin.2.1).filter (fun x => x != [] && childOK x)).map (pin.2.2, ·)
+  let ins := t.inputs.filterMap fun s =>
+    ((below name s.path).filter childOK).map (fun x => (s.dir, joinName s.rel x))
+  if write && !t.moving then outs else outs ++ pinned ++ ins
+
+def select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key :=
+  if !t.sealed then .error 1 else
+  match (candidates t pins p write).head? with
+  | some key => .ok key
+  | none => .error 13
+
 structure World where
-  slot : Bytes → Bool → R Key
+  layout : Layout
   lookup : Nat → Bytes → Nat → R Nat
   target : Nat → R Bytes
   access : Nat → Nat → R Unit
-  pins : List (Bytes × Bytes × Nat)
+  pins : List Pin
   metadata : Nat → R (Nat × Nat)
   procOpen : Nat → Nat → R Nat
   run : Action → R Nat
+
+def World.slot (w : World) := select w.layout w.pins
 
 -- The pair records st_mode and st_rdev. A read may accept /dev/null.
 -- Only a regular-file write request selects O_WRONLY.

@@ -1,0 +1,90 @@
+
+theorem missingCorrect (e : Nat) : rb_missing e = decide (e = 2) := by rfl
+
+theorem retryParentCorrect (parents : Bool) (e : Nat) (base : Bytes) :
+    rb_retryParent parents e base = true ↔
+      parents = true ∧ e = 2 ∧ base ≠ [47] ∧ base ≠ [46] := by
+  unfold rb_retryParent
+  rw [missingCorrect]
+  cases parents <;> simp
+  by_cases h : e = 2
+  · subst e
+    split <;> simp_all
+  · simp [h]
+
+def parentRank (p : Bytes) := if p = [47] ∨ p = [46] then 0 else p.length + 1
+
+theorem parentDecrease (base : Bytes) (more : base ≠ [47] ∧ base ≠ [46]) :
+    parentRank (splitName base).1 < parentRank base := by
+  have pos : 0 < parentRank base := by simp [parentRank, more.1, more.2]
+  unfold splitName
+  cases eq : revIndex 47 base.reverse with
+  | none => simp [parentRank, more.1, more.2]
+  | some i =>
+    have lt := indexBound _ _ _ eq
+    rw [List.length_reverse] at lt
+    cases i with
+    | zero => simp [parentRank, more.1, more.2]
+    | succ i =>
+      simp only [parentRank, List.length_take]
+      split <;> split <;> simp_all <;> omega
+
+-- Each back edge of Slot::new carries a shorter parent rank, including
+-- the transition from a single bare component to the current directory.
+def rb_parents (pin : Bytes → R Nat) (name : Bytes) (parents : Bool)
+    (base rest : Bytes) : List Bytes × R Slot :=
+  match pin base with
+  | .ok dir => ([base], rb_finishSlot name base rest dir)
+  | .error e =>
+    if h : rb_retryParent parents e base then
+      let next := rb_parents pin name parents (splitName base).1 (rb_cat (splitName base).2 rest)
+      (base :: next.1, next.2)
+    else ([base], .error e)
+termination_by parentRank base
+decreasing_by exact parentDecrease base ((retryParentCorrect _ _ _).mp h).2.2
+
+theorem parentTrace (pin : Bytes → R Nat) (name : Bytes) (parents : Bool)
+    (base rest : Bytes) :
+    let report := rb_parents pin name parents base rest
+    SlotTrace splitName pin name parents base rest report.1 report.2 ∧
+      report.1.length ≤ parentRank base + 1 := by
+  rw [rb_parents]
+  cases err : pin base with
+  | ok fd =>
+    unfold rb_finishSlot
+    rw [withinCorrect]
+    cases h : childOK rest
+    · exact ⟨.invalid err h, by simp⟩
+    · exact ⟨.hit err h, by simp⟩
+  | error e =>
+    dsimp only
+    split
+    next h =>
+      obtain ⟨enabled, rfl, more⟩ := (retryParentCorrect _ _ _).mp h
+      rw [catCorrect]
+      obtain ⟨trace, bound⟩ := parentTrace pin name parents (splitName base).1
+        (joinName (splitName base).2 rest)
+      refine ⟨.climb err enabled more trace, ?_⟩
+      simp only [List.length_cons]
+      have lt := parentDecrease base more
+      omega
+    next stop =>
+      rw [retryParentCorrect] at stop
+      exact ⟨.fail err (by grind), by simp⟩
+termination_by parentRank base
+decreasing_by exact parentDecrease base more
+
+def rb_newSlot (pin : Bytes → R Nat) (p : Bytes) (parents : Bool) :=
+  let name := rb_clean p
+  let pair := if name == [47] || name == [46] then (name, [46]) else splitName name
+  rb_parents pin name parents pair.1 pair.2
+
+theorem newSlotCorrect (pin : Bytes → R Nat) (p : Bytes) (parents : Bool) :
+    let pair := startSlot splitName (canonical p)
+    let report := rb_newSlot pin p parents
+    SlotTrace splitName pin (canonical p) parents pair.1 pair.2 report.1 report.2 ∧
+      report.1.length ≤ parentRank pair.1 + 1 := by
+  unfold rb_newSlot
+  rw [cleanCorrect]
+  simp only [Bool.or_eq_true, beq_iff_eq, or_comm (a := canonical p = [47])]
+  exact parentTrace _ _ _ _ _

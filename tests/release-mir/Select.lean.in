@@ -1,0 +1,121 @@
+
+theorem catCorrect (a b : Bytes) : rb_cat a b = joinName a b := by
+  cases a <;> cases b <;> simp [rb_cat, appendPart, joinName] <;> split <;> simp
+
+theorem cleanCorrect (p : Bytes) : rb_clean p = canonical p := by
+  have test : (fun s : Bytes => if s.isEmpty then false else s != [46]) =
+      (fun s => s != [] && s != [46]) := by funext s; cases s <;> simp
+  have loop (xs : List Bytes) (a : Bytes) :
+      (xs.filter fun s => s != [] && s != [46]).foldl (appendPart 47) a =
+      (xs.filter fun s => s != [] && s != [46]).foldl joinName a := by
+    induction xs generalizing a with
+    | nil => rfl
+    | cons x xs ih =>
+      cases x with
+      | nil => simpa using ih a
+      | cons x tail =>
+        have eq : appendPart 47 a (x :: tail) = joinName a (x :: tail) := catCorrect a (x :: tail)
+        simp only [List.filter_cons]
+        split <;> simp only [List.foldl_cons, eq, ih]
+  unfold rb_clean canonical
+  rw [test]
+  dsimp only
+  rw [loop]
+  simp only [List.isEmpty_iff]
+  generalize List.foldl _ _ _ = r
+  cases r <;> simp
+
+theorem underCorrect (p root : Bytes) : rb_under p root = below p root := by
+  unfold rb_under below
+  simp only [beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true, Bool.not_eq_true']
+  cases strip p root <;> simp
+
+theorem withinCorrect (p : Bytes) : rb_within p = childOK p := by
+  unfold rb_within childOK
+  cases [47].isPrefixOf p <;> simp <;> apply Bool.eq_iff_iff.mpr <;> simp
+
+theorem numberedCorrect (p : Bytes) : rb_numbered p = numbered p := by
+  unfold rb_numbered numbered
+  cases strip p [46,126] with
+  | none => rfl
+  | some ds =>
+    dsimp only [Option.bind]
+    cases [126].isSuffixOf ds <;> simp [Option.any]
+    cases ds with
+    | nil => rfl
+    | cons a rest => cases rest <;> simp
+
+theorem backupCorrect (p suffix : Bytes) : rb_backup p suffix = backupName p suffix := by
+  unfold rb_backup backupName
+  rw [numberedCorrect]
+  cases p <;> simp <;> grind
+
+theorem relativeCorrect (s : Slot) (p suffix : Bytes) (parents : Bool) :
+    rb_relative s p suffix parents = relative s p suffix parents := by
+  unfold rb_relative relative
+  simp only [underCorrect, withinCorrect, catCorrect, backupCorrect]
+  cases below p s.path with
+  | some => rfl
+  | none =>
+    have eq (r : Option Bytes) :
+        (match r with
+         | none => none
+         | some x => if x.isEmpty then none else if childOK x then some x else none) =
+          r.filter (fun x => x != [] && childOK x) := by
+      cases r with
+      | none => rfl
+      | some x => cases x <;> simp [Option.filter]
+    rw [eq]
+    cases parents <;> cases strip p s.path <;> simp
+
+theorem pinCorrect (p : Bytes) (pin : Pin) :
+    rb_pin p pin = ((below p pin.2.1).filter (fun x => x != [] && childOK x)).map (pin.2.2, ·) := by
+  unfold rb_pin
+  rw [underCorrect]
+  cases below p pin.2.1 with
+  | none => rfl
+  | some x => cases x <;> simp [Option.filter, withinCorrect] <;> split <;> rfl
+
+theorem inputCorrect (p : Bytes) (s : Slot) :
+    rb_input p s = ((below p s.path).filter childOK).map (fun x => (s.dir, joinName s.rel x)) := by
+  unfold rb_input
+  rw [underCorrect]
+  cases below p s.path with
+  | none => rfl
+  | some x => simp [Option.filter, withinCorrect, catCorrect]
+
+theorem inputSlotsCorrect (t : Layout) : rb_inputSlots t = t.inputs := by rfl
+
+theorem selectCorrect (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) :
+    rb_select t pins p write = select t pins p write := by
+  unfold rb_select select candidates
+  simp only [inputSlotsCorrect, cleanCorrect, relativeCorrect, funext (pinCorrect _), funext (inputCorrect _)]
+  have out (x : Option Bytes) (d : Nat) :
+      (match x with | some a => some (d,a) | none => none) = x.map (d, ·) := by cases x <;> rfl
+  simp only [out]
+  cases t.sealed with
+  | false => rfl
+  | true => cases write <;> cases t.moving <;>
+    simp [List.head?_append, List.head?_filterMap] <;> grind [Option.or]
+
+theorem slotCorrect (w : World) (p : Bytes) (write : Bool) :
+    rb_slot w p write = w.slot p write := selectCorrect _ _ _ _
+
+theorem writeUsesOutput (w : World) (p : Bytes) (k : Key) (fixed : w.layout.moving = false)
+    (found : rb_slot w p true = .ok k) :
+    ∃ s ∈ w.layout.outputs, s.dir = k.1 ∧
+      relative s (canonical p) w.layout.suffix w.layout.ancestors = some k.2 := by
+  rw [slotCorrect] at found
+  unfold World.slot select candidates at found
+  simp only [fixed, Bool.not_false, Bool.and_self, ite_true] at found
+  split at found
+  · contradiction
+  split at found
+  next key eq =>
+    cases found
+    obtain ⟨s, hs, hit⟩ := List.mem_filterMap.mp (List.mem_of_mem_head? eq)
+    refine ⟨s, hs, ?_⟩
+    cases h : relative s (canonical p) w.layout.suffix w.layout.ancestors <;> simp [h] at hit
+    rw [← hit]
+    exact ⟨rfl, rfl⟩
+  · contradiction

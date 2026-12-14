@@ -28,6 +28,15 @@ for route in link group; do
     invoke ln b witness
     invoke cp "$leaf" b
     [[ b -ef witness && $(<witness) == first ]]
+    invoke install -D "$leaf" 'tree//./level/installed'
+    [[ $(<tree/level/installed) == first ]]
+    printf old >tree/level/out
+    invoke cp --backup=numbered "$leaf" tree//level/./out
+    [[ $(<tree/level/out) == first && $(<tree/level/out.~1~) == old ]]
+    invoke cp --backup=numbered "$leaf" tree/level/out
+    [[ $(<tree/level/out.~2~) == first && $(<tree/level/out.~1~) == old ]]
+    if invoke install -D "$leaf" tree/level/out/blocked 2>/dev/null; then exit 1; fi
+    [[ -f tree/level/out && $(<tree/level/out) == first ]]
     printf second >b
     invoke mv --exchange "$leaf" b
     [[ $leaf -ef witness && $(<"$leaf") == second && $(<b) == first ]]

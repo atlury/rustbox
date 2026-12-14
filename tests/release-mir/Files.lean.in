@@ -14,6 +14,8 @@ def tailBytes (p : Bytes) := spelling (suffix p.reverse)
 
 -- FILE_MIR
 
+-- SELECT_PROOFS
+
 theorem indexBound (sep : UInt8) (xs : Bytes) (i : Nat) (h : revIndex sep xs = some i) :
     i < xs.length := by
   induction xs with
@@ -52,6 +54,8 @@ theorem splitLast (dir leaf : Bytes) (bare : 47 ∉ leaf) (small : dir.length + 
     rw [show (x :: xs).length = xs.length + 1 from rfl]
     simp only [List.length_cons] at small
     simp [Nat.mod_eq_of_lt small]
+
+-- PARENT_PROOFS
 
 -- No index wraps. The name reaching libc is exactly the leaf plus the
 -- significant suffix, including for non-UTF-8 parents and leaves.
@@ -99,7 +103,7 @@ private theorem orIte {α : Type} (a b : Prop) [Decidable a] [Decidable b] (x y 
 theorem entryCorrect (w : World) (p : Bytes) (write : Bool) (h : bounded w p write) :
     rb_entry w p write = resolveKey w p write := by
   unfold rb_entry resolveKey tailBytes
-  rw [endingCorrect _ (by simpa using h.1)]
+  rw [slotCorrect, endingCorrect _ (by simpa using h.1)]
   cases eq : w.slot p write with
   | error e => rfl
   | ok k =>
@@ -116,7 +120,7 @@ theorem inodeCorrect (w : World) (p : Bytes) (follow write : Bool) (h : p.length
       | .ok k => w.lookup k.1 (k.2 ++ spelling (ending p.reverse))
           (2097152 + if follow then 0 else noFollowFlag) := by
   unfold rb_inode tailBytes
-  rw [endingCorrect _ (by simpa using h)]
+  rw [slotCorrect, endingCorrect _ (by simpa using h)]
   cases w.slot p write <;> cases follow <;> rfl
 
 theorem readlinkCorrect (w : World) (p : Bytes) :
@@ -342,3 +346,34 @@ theorem regularDestinationRefused (w : World) (p src : Bytes) (base : Nat) (r : 
     obtain ⟨_, hp, name⟩ := directoryOperand w p base r key h slot requires ok
     rw [name]
     exact (regular.2 _ hp).2 a flags
+
+-- No successful resolution is assumed. The first case covers even a
+-- rejected source, where rename reports that error before seeing p.
+theorem noSlotNoMutation (w : World) (p src : Bytes) (e mode flags : Nat) (trunc excl : Bool)
+    (h : bounded w p true) (denied : w.slot p true = .error e) :
+    rb_open_create_mode w p mode trunc excl = failed e ∧
+    refused w (rb_rename_flags w src p flags) ∧ (rb_rename_flags w src p flags).1 = [] := by
+  have bad : rb_entry w p true = .error e := by
+    rw [entryCorrect w p true h]
+    simp [resolveKey, denied]
+  rw [createCorrect, renameCorrect, bad]
+  cases rb_entry w src true <;> simp [create, pair, withKey, failed, refused]
+
+theorem regularOutputSafe (w : World) (p src : Bytes) (h : bounded w p true)
+    (requires : requiresDir p.reverse) (fixed : w.layout.moving = false)
+    (regular : ∀ s ∈ w.layout.outputs, ∀ r,
+      relative s (canonical p) w.layout.suffix w.layout.ancestors = some r →
+        regularDestination w s.dir r)
+    (mode flags : Nat) (trunc excl : Bool) :
+    refused w (rb_open_create_mode w p mode trunc excl) ∧
+    refused w (rb_rename_flags w src p flags) := by
+  cases slot : w.slot p true with
+  | error e =>
+    obtain ⟨creation, rename, _⟩ := noSlotNoMutation w p src e mode flags trunc excl h slot
+    rw [creation]
+    exact ⟨by simp [refused, failed], rename⟩
+  | ok k =>
+    obtain ⟨s, member, dir, hit⟩ := writeUsesOutput w p k fixed (by rw [slotCorrect, slot])
+    have premise := regular s member _ hit
+    rw [dir] at premise
+    exact regularDestinationRefused w p src k.1 k.2 h slot requires premise mode flags trunc excl

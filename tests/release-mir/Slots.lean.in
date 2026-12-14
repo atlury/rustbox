@@ -1,0 +1,95 @@
+open FileEffects
+
+-- cat bb4–16 and clean bb12–23 append to a Vec, with distinct separators.
+def appendPart (sep : UInt8) (a b : Bytes) : Bytes :=
+  (if a.isEmpty then a else if [47].isSuffixOf a then a else a ++ [sep]) ++ b
+
+def rb_cat (a b : Bytes) := if b.isEmpty then a else appendPart $joinSep a b
+
+def rb_clean (p : Bytes) : Bytes :=
+  let start : Bytes := if [47].isPrefixOf p then [$rootSep] else []
+  let parts := (p.splitOn $cleanSep).filter (fun s => if s.isEmpty then false else s != [46])
+  let r := parts.foldl (appendPart $innerSep) start
+  if r.isEmpty then (if p.isEmpty then r else r ++ [$dot]) else r
+
+def rb_under (p root : Bytes) : Option Bytes :=
+  if p == root then some [] else
+  if root == [46] && ![47].isPrefixOf p then some p else
+  if root == [47] then strip p [47] else
+  match strip p root with
+  | none => none
+  | some x => strip x [47]
+
+def rb_within (p : Bytes) : Bool :=
+  if [47].isPrefixOf p then false else !(p.splitOn $parentSep).any (· == [46,46])
+
+-- relative bb16–19 and closures 1 and 2.
+def rb_numbered (p : Bytes) : Bool :=
+  let digits := (strip p [46,126]).bind fun s =>
+    if [126].isSuffixOf s then some s.dropLast else none
+  digits.any fun n => if n.isEmpty then false else n.all (fun c => 48 ≤ c && c ≤ 57)
+
+def rb_backup (ext suffix : Bytes) : Bool :=
+  if ext.isEmpty then false else if ext.contains $backupSep then false
+  else if ext == suffix then true else rb_numbered ext
+
+def rb_relative (s : Slot) (p suffix : Bytes) (parents : Bool) : Option Bytes :=
+  let ancestor := if parents then
+      if (rb_under s.path p).isSome then
+        match rb_under p s.base with
+        | none => none
+        | some r => if r.isEmpty then none else if rb_within r then some r else none
+      else none
+    else none
+  match rb_under p s.path with
+  | some x => if rb_within x then some (rb_cat s.rel x) else none
+  | none => match strip p s.path with
+    | none => ancestor
+    | some ext => if rb_backup ext suffix then some (s.rel ++ ext) else ancestor
+
+def rb_inputSlots (t : Layout) := t.$inputs
+
+-- slot bb5, bb20 and bb41 each consume one iterator until the first hit.
+def rb_pin (p : Bytes) (pin : Pin) : Option Key :=
+  match rb_under p pin.$pinPath with
+  | none => none
+  | some x => if x.isEmpty then none else if rb_within x then some (pin.2.2,x) else none
+
+def rb_input (p : Bytes) (s : Slot) : Option Key :=
+  match rb_under p s.path with
+  | none => none
+  | some x => if rb_within x then some (s.dir, rb_cat s.rel x) else none
+
+def rb_select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key :=
+  if t.sealed then
+    let name := rb_clean p
+    let outputs := t.$outputs.findSome? fun s =>
+      match rb_relative s name t.suffix t.ancestors with
+      | some x => some (s.dir,x)
+      | none => none
+    let pinned := if !write || t.moving then pins.findSome? (rb_pin name) else none
+    let inputs := if !write || t.moving then (rb_inputSlots t).findSome? (rb_input name) else none
+    match outputs with
+    | some k => .ok k
+    | none => match pinned with
+      | some k => .ok k
+      | none => match inputs with
+        | some k => .ok k
+        | none => .error $denied
+  else .error $unsealed
+
+def rb_slot (w : World) := rb_select w.layout w.pins
+
+-- Slot::new bb14–36. The two errno reads observe the same stable failure.
+def rb_missing (e : Nat) := decide (e = $retryErr)
+
+def rb_retryParent (parents : Bool) (e : Nat) (base : Bytes) : Bool :=
+  if parents then
+    if rb_missing e then match base with
+      | [47] | [46] => false
+      | _ => true
+    else false
+  else false
+
+def rb_finishSlot (name base rest : Bytes) (dir : Nat) : R Slot :=
+  if rb_within rest then .ok ⟨name,base,dir,rest⟩ else .error $invalidChild
