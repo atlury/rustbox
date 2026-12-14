@@ -31,6 +31,18 @@ The account applets share [the service identity planner](init/src/accounts.rs), 
 
 [SSH packet handling](../applets/primitives/src/ssh/client.rs) is new Rustbox code. It reuses the fetch engine's X25519 and AES-GCM and the existing Base64 and SHA-256 engines. The limited protocol follows [SSH transport](https://www.rfc-editor.org/rfc/rfc4253), [Curve25519](https://www.rfc-editor.org/rfc/rfc8731), [GCM](https://www.rfc-editor.org/rfc/rfc5647), [authentication](https://www.rfc-editor.org/rfc/rfc4252), [channels](https://www.rfc-editor.org/rfc/rfc4254) and the [OpenSSH key format](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.key). See the [tested scope and limitations](../tests/rootfs/README.md#accounts-loopback-networking-and-ssh).
 
+### Providers for remaining administration workloads
+
+These are candidates for testing. The source checks below do not qualify a new command. Before importing code, check the exact features and transitive dependencies against the safe no_std profile on both targets. Measure the added installed bytes against the current shared engine and keep optional packages separate.
+
+| Workload | Upstream assessment | Proposed integration |
+| --- | --- | --- |
+| getent | [uzers 0.12.2](https://docs.rs/crate/uzers/0.12.2/source/src/base.rs), [etc-passwd 0.2.2](https://docs.rs/crate/etc-passwd/0.2.2/source/src/lib.rs) and [passwd-rs 0.2.0](https://docs.rs/crate/passwd-rs/0.2.0/source/src/lib.rs) import std in library code. | Share the [existing passwd and group lookups](primitive-core/src/passwd.rs) for local files. Use glibc getent for guests requiring NSS. |
+| Login, recovery and account management | [uu_shadow 0.6.0](https://docs.rs/crate/uu_shadow/0.6.0/source/src/bin/shadow-rs.rs) uses std in its command dispatcher. | Test packaged login and sulogin with agetty. Evaluate [shadow](https://github.com/shadow-maint/shadow) for usermod, userdel, groupadd, groupmod, groupdel, pwck, grpck and chage. Keep a single writer policy with [rust-init accounts](init/src/accounts.rs). |
+| pidof and renice | procfs-core 0.18.0 uses std. [uu_renice 0.0.1](https://docs.rs/crate/uu_renice/0.0.1/source/src/renice.rs) uses std and unsafe libc calls. | Share [process selection](../applets/primitives/src/processes.rs) and extend the [niceness binding](../crates/rustbox-sys/src/primitives/environment.rs) beyond the calling process if required. |
+| Filesystem recovery | [ext4-view 1.0.0](https://docs.rs/crate/ext4-view/1.0.0) supports read-only access. | Package [e2fsprogs](https://e2fsprogs.sourceforge.net/) for mke2fs, e2fsck and resize2fs. Test disposable images. |
+| Maintenance and development | Prefer the projects that own the command interfaces. | Test [logrotate](https://github.com/logrotate/logrotate) and run-parts with scheduled jobs. Keep Git, Python, Perl, Autoconf, Automake and CMake in developer packages. |
+
 ## Installed build helpers
 
 The installed `sed` binary dispatches `grep`, `diff`, `diff3`, `sdiff`, `patch` and `cmp`. A [local profile of diffy 0.5.2](diffy/) uses `alloc::collections::BTreeMap` and has no external dependencies. Normal, unified, side-by-side and three-way output share its edit scripts. Three-way reports and merges use the same base-coordinate grouping so GNU’s default conflict behavior is consistent. Unified application uses the upstream parser and hunk matcher with complete single-file and prefix-consuming entry points. Recursive comparison reuses the pinned tree reader. Batch patching locks parent directories in inode order, validates and stages each change and uses the existing Rustbox temporary-file publisher. Kbuild ignore patterns reuse grep regex compilation. Streaming byte comparison uses the existing operand readers.
