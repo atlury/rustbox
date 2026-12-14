@@ -13,7 +13,7 @@ impl Input for Reader {
 }
 pub(super) struct Records<R = Reader> {
     reader: R,
-    buf: Box<[u8; 8192]>,
+    buf: Box<[u8; 65536]>,
     start: usize,
     end: usize,
 }
@@ -21,14 +21,14 @@ impl<R: Input> Records<R> {
     pub fn new(reader: R) -> Self {
         Self {
             reader,
-            buf: Box::new([0; 8192]),
+            buf: Box::new([0; 65536]),
             start: 0,
             end: 0,
         }
     }
     /// A successful unterminated record consumes the buffer and reaches EOF.
     pub fn has_buffered_record(&self, delimiter: u8) -> bool {
-        self.buf[self.start..self.end].contains(&delimiter)
+        rustbox_sedes::bytes::memchr(delimiter, &self.buf[self.start..self.end]).is_some()
     }
     pub fn terminated(&self) -> bool {
         self.end != 0
@@ -44,7 +44,7 @@ impl<R: Input> Records<R> {
                 }
             }
             let bytes = &self.buf[self.start..self.end];
-            let stop = bytes.iter().position(|&b| b == delim);
+            let stop = rustbox_sedes::bytes::memchr(delim, bytes);
             let n = stop.unwrap_or(bytes.len());
             record
                 .try_reserve(n)

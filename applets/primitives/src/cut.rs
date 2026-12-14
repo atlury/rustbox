@@ -174,12 +174,16 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     }
     let files = stream::confine(&opt.operands)?;
     let mut record = Vec::new();
-    let mut output = Vec::new();
+    let mut out_buf = Vec::with_capacity(65536);
     let mut failed = false;
     for (name, file) in opt.operands.iter().zip(files) {
         let mut input = match super::filter_input(&file) {
             Ok(r) => Records::new(r),
             Err(e) => {
+                if !out_buf.is_empty() {
+                    write_fd(1, &out_buf)?;
+                    out_buf.clear();
+                }
                 for part in [b"cut: ".as_slice(), name, b": ", e.as_bytes(), b"\n"] {
                     write_fd(2, part)?;
                 }
@@ -188,48 +192,79 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
             }
         };
         if mode == b'f' && field == delim {
+            if !out_buf.is_empty() {
+                write_fd(1, &out_buf)?;
+                out_buf.clear();
+            }
             same_delimiter(&mut input, &selections, delim, sep, suppress)?;
             continue;
         }
         while input.next(delim, &mut record)? {
-            output.clear();
             if mode == b'f' {
-                if !record.contains(&field) {
+                let Some(first_hit) = rustbox_sedes::bytes::memchr(field, &record) else {
                     if suppress {
                         continue;
                     }
-                    output.extend_from_slice(&record);
-                } else {
-                    let mut spans = selections.iter().peekable();
-                    let mut first = true;
-                    for (i, field) in record.split(|&b| b == field).enumerate() {
-                        let pos = i + 1;
-                        while spans.peek().is_some_and(|s| s.hi < pos) {
-                            spans.next();
-                        }
-                        if spans.peek().is_some_and(|s| s.lo <= pos) {
-                            if !first {
-                                output.extend_from_slice(sep);
-                            }
-                            output.extend_from_slice(field);
-                            first = false;
-                        }
+                    out_buf.extend_from_slice(&record);
+                    out_buf.push(delim);
+                    if out_buf.len() >= 65536 {
+                        write_fd(1, &out_buf)?;
+                        out_buf.clear();
                     }
+                    continue;
+                };
+                let mut spans = selections.iter().peekable();
+                let mut first = true;
+                let mut pos = 1usize;
+                let mut start = 0usize;
+                let mut next_hit = Some(first_hit);
+                loop {
+                    let end = next_hit.map_or(record.len(), |h| start + h);
+                    while spans.peek().is_some_and(|s| s.hi < pos) {
+                        spans.next();
+                    }
+                    let Some(cur_span) = spans.peek() else {
+                        break;
+                    };
+                    if cur_span.lo <= pos {
+                        if !first {
+                            out_buf.extend_from_slice(sep);
+                        }
+                        out_buf.extend_from_slice(&record[start..end]);
+                        first = false;
+                    }
+                    if next_hit.is_none() {
+                        break;
+                    }
+                    start = end + 1;
+                    pos += 1;
+                    next_hit = rustbox_sedes::bytes::memchr(field, &record[start..]);
                 }
             } else {
+                let mut first = true;
                 for r in &selections {
                     if r.lo > record.len() {
                         break;
                     }
-                    if !output.is_empty() && explicit.is_some() {
-                        output.extend_from_slice(sep);
+                    let slice = &record[r.lo - 1..r.hi.min(record.len())];
+                    if !first && !slice.is_empty() && explicit.is_some() {
+                        out_buf.extend_from_slice(sep);
                     }
-                    output.extend_from_slice(&record[r.lo - 1..r.hi.min(record.len())]);
+                    if !slice.is_empty() {
+                        out_buf.extend_from_slice(slice);
+                        first = false;
+                    }
                 }
             }
-            output.push(delim);
-            write_fd(1, &output)?;
+            out_buf.push(delim);
+            if out_buf.len() >= 65536 {
+                write_fd(1, &out_buf)?;
+                out_buf.clear();
+            }
         }
+    }
+    if !out_buf.is_empty() {
+        write_fd(1, &out_buf)?;
     }
     if failed {
         stream::exit(1);

@@ -36,21 +36,21 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,232 | 1,232 | The declared name and every argument in order, including 616 constant-evaluation copies |
-| Direct copies in derived Clone | 715 | 716 | The returned value is the receiver |
-| Derived Eq markers | 345 | 345 | The compiler's marker method returns unit without doing work |
+| Tuple and variant constructors | 1,234 | 1,234 | The declared name and every argument in order, including 617 constant-evaluation copies |
+| Direct copies in derived Clone | 710 | 711 | The returned value is the receiver |
+| Derived Eq markers | 342 | 342 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 180 | 180 | Distinct variants have distinct tags and both operands are compared |
-| Record equality | 123 | 123 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 138 | 138 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 71 | 71 | Each field receives its corresponding default result |
+| Record equality | 122 | 122 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Derived record and enum Clone with fields | 135 | 135 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 70 | 70 | Each field receives its corresponding default result |
 | Derived Hash | 64 | 64 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 657 | 657 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 323 | 323 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 161 | 161 | Return the exact source string |
+| Debug calls | 649 | 649 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Byte literal and ASCII digit tests | 321 | 321 | Equality, inequality and digit classification agree with the source for every byte |
+| Literal messages | 156 | 156 | Return the exact source string |
 | Field projections | 54 | 54 | Select the declared field or tuple position |
-| Nonempty tests | 55 | 55 | Negated emptiness agrees with positive length |
+| Nonempty tests | 56 | 56 | Negated emptiness agrees with positive length |
 | Index increments | 22 | 22 | Addition by one modulo 2⁶⁴ |
-| ASCII lowercase | 12 | 12 | Shift uppercase ASCII letters and preserve every other byte |
+| ASCII lowercase | 8 | 8 | Shift uppercase ASCII letters and preserve every other byte |
 
 The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for eleven cases. They cover argument order, field selection, variant names with and without payloads, equality operands, byte comparisons, increments, messages, clone and default field placement, and hash order. Lean must prove concrete disagreements with the original contracts.
 

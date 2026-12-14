@@ -298,10 +298,41 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         [false; 256]
     };
     let input = filter_input(&pin[0])?;
-    let mut buf = [0; 32768];
+    let mut buf = alloc::boxed::Box::new([0u8; 65536]);
+    if !delete && !squeeze {
+        loop {
+            let n = input.read(&mut buf[..])?;
+            if n == 0 {
+                break;
+            }
+            for b in &mut buf[..n] {
+                *b = map[*b as usize];
+            }
+            write_fd(1, &buf[..n])?;
+        }
+        return Ok(());
+    }
+    if delete && !squeeze {
+        loop {
+            let n = input.read(&mut buf[..])?;
+            if n == 0 {
+                break;
+            }
+            let mut used = 0;
+            for i in 0..n {
+                let b = buf[i];
+                if !deleted[b as usize] {
+                    buf[used] = b;
+                    used += 1;
+                }
+            }
+            write_fd(1, &buf[..used])?;
+        }
+        return Ok(());
+    }
     let mut prev = None;
     loop {
-        let n = input.read(&mut buf)?;
+        let n = input.read(&mut buf[..])?;
         if n == 0 {
             break;
         }

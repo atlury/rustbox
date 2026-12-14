@@ -848,6 +848,10 @@ fn filter(
         // Only stdin's shared offset needs restoring after buffered read-ahead.
         emit_arg_eq(&mut code, libc::SYS_lseek, 16, 0);
     }
+    if streams && !matches!(extra_io, Some(ExtraIo::Sort(_))) {
+        // Owned read-only Reader descriptors (fd >= 3) support offset-free pread64.
+        emit_fd_min(&mut code, libc::SYS_pread64, 3);
+    }
     if let Some(ExtraIo::Sort(fds)) = extra_io {
         let pair = [fds[0] as u32, fds[1] as u32];
         for nr in [libc::SYS_pread64, libc::SYS_pwrite64] {

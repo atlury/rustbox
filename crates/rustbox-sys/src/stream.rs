@@ -426,6 +426,40 @@ impl Reader {
             }
         }
     }
+    /// Return `(st_size, st_blocks)` when this `Reader` owns a regular file (`fd >= 3`).
+    pub fn regular_size_and_blocks(&self) -> Option<(u64, i64)> {
+        let fd = self.0.as_ref()?.0;
+        let st = super::stat_raw(fd).ok()?;
+        if (st.st_mode & libc::S_IFMT) == libc::S_IFREG && st.st_size >= 0 {
+            Some((st.st_size as u64, st.st_blocks as i64))
+        } else {
+            None
+        }
+    }
+    /// Positional read on an owned file descriptor (`fd >= 3`) without mutating file offset.
+    pub fn read_at(&self, offset: u64, mut dst: &mut [u8]) -> Result<usize, String> {
+        let fd = self.0.as_ref().ok_or("cannot pread stdin")?.0;
+        let mut total = 0usize;
+        while !dst.is_empty() {
+            let Ok(off) = i64::try_from(offset.saturating_add(total as u64)) else {
+                break;
+            };
+            // SAFETY: `dst` is writable for `dst.len()` bytes and `fd` is owned by `self`.
+            let n = unsafe { libc::pread(fd, dst.as_mut_ptr().cast(), dst.len(), off) };
+            if n < 0 {
+                if errno() == libc::EINTR {
+                    continue;
+                }
+                return Err(failure("pread"));
+            }
+            if n == 0 {
+                break;
+            }
+            total += n as usize;
+            dst = &mut dst[n as usize..];
+        }
+        Ok(total)
+    }
 }
 pub fn exit(status: i32) -> ! {
     unsafe { libc::_exit(status) }

@@ -641,21 +641,56 @@ impl TzRule {
         }
     }
 
+    pub fn resolve_utc_offset(&self, utc_sec: i64) -> i32 {
+        match &self.kind {
+            TzKind::Utc => 0,
+            TzKind::Fixed { offset, .. } => *offset,
+            TzKind::Posix(ptz) => ptz.resolve_utc(utc_sec).0,
+            TzKind::Tzif {
+                transitions,
+                type_idxs,
+                types,
+                footer,
+            } => {
+                if transitions.is_empty() {
+                    return types.first().map_or(0, |tt| tt.gmtoff);
+                }
+                if utc_sec < transitions[0] {
+                    return types
+                        .iter()
+                        .find(|tt| !tt.isdst)
+                        .or_else(|| types.first())
+                        .map_or(0, |tt| tt.gmtoff);
+                }
+                let last = *transitions.last().unwrap_or(&0);
+                if utc_sec >= last {
+                    if let Some(ptz) = footer {
+                        return ptz.resolve_utc(utc_sec).0;
+                    }
+                }
+                let pos = transitions.partition_point(|&t| t <= utc_sec);
+                let idx = pos.saturating_sub(1).min(type_idxs.len().saturating_sub(1));
+                types.get(usize::from(type_idxs[idx])).map_or(0, |tt| tt.gmtoff)
+            }
+        }
+    }
+
     pub fn local_to_utc(
         &self,
         local_sec: i64,
         dst_hint: Option<bool>,
     ) -> Result<(i64, i32, bool, Vec<u8>), ()> {
-        let (_, _, _) = self.resolve_utc(local_sec);
-        let mut candidate_offsets: Vec<i32> = Vec::new();
+        let mut candidate_offsets = [0i32; 5];
+        let mut n_cand = 0usize;
         for probe_delta in [-86400i64, 0, 86400, -14 * 86400, 14 * 86400] {
-            let (off, _, _) = self.resolve_utc(local_sec.saturating_add(probe_delta));
-            if !candidate_offsets.contains(&off) {
-                candidate_offsets.push(off);
+            let off = self.resolve_utc_offset(local_sec.saturating_add(probe_delta));
+            if !candidate_offsets[..n_cand].contains(&off) {
+                candidate_offsets[n_cand] = off;
+                n_cand += 1;
             }
         }
-        let mut matches: Vec<(i64, i32, bool, Vec<u8>)> = Vec::new();
-        for off in candidate_offsets {
+        let mut matches: Vec<(i64, i32, bool, Vec<u8>)> = Vec::with_capacity(n_cand);
+        for &off in &candidate_offsets[..n_cand] {
             let u = local_sec - i64::from(off);
             let (check_off, isdst, abbr) = self.resolve_utc(u);
             if check_off == off {

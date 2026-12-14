@@ -162,6 +162,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut line_started = false;
     let mut last_width = 0usize;
     let mut line_out: Vec<u8> = Vec::new();
+    let mut last_sep_end = 0usize;
     let res = stream_mb_files(
         program_name,
         &parsed.operands,
@@ -174,6 +175,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     out.extend_from_slice(&line_out);
                     line_out.clear();
                 }
+                last_sep_end = 0;
                 col = 0;
                 last_width = 0;
                 line_started = false;
@@ -221,6 +223,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         out.extend_from_slice(&line_out);
                         line_out.clear();
                     }
+                    last_sep_end = 0;
                     out.push(b'\n');
                     col = 0;
                     line_started = false;
@@ -235,18 +238,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     col = adjust_column(col, g, mode, &mut last_width);
                     if col > width {
                         if break_spaces {
-                            let mut scan_i = 0usize;
-                            let mut break_end = 0usize;
-                            while scan_i < line_out.len() {
-                                let g2 = scan_mcel(&line_out[scan_i..], locale);
-                                scan_i += g2.len;
-                                if g2.is_sep {
-                                    break_end = scan_i;
-                                }
-                            }
-                            if break_end > 0 {
-                                push_bytes!(out, &line_out[..break_end], b'\n');
-                                line_out.drain(..break_end);
+                            if last_sep_end > 0 {
+                                push_bytes!(out, &line_out[..last_sep_end], b'\n');
+                                line_out.drain(..last_sep_end);
+                                last_sep_end = 0;
                                 col = 0;
                                 let mut re_i = 0usize;
                                 while re_i < line_out.len() {
@@ -256,14 +251,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                                 }
                                 continue;
                             }
-                        }
-                        if break_spaces {
                             if line_out.is_empty() {
                                 line_out.extend_from_slice(g_bytes);
+                                if g.is_sep {
+                                    last_sep_end = line_out.len();
+                                }
                                 break;
                             }
                             push_bytes!(out, &line_out, b'\n');
                             line_out.clear();
+                            last_sep_end = 0;
                             col = 0;
                             continue;
                         } else if line_started {
@@ -279,6 +276,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     }
                     if break_spaces {
                         line_out.extend_from_slice(g_bytes);
+                        if g.is_sep {
+                            last_sep_end = line_out.len();
+                        }
                     } else {
                         line_started = true;
                         out.extend_from_slice(g_bytes);

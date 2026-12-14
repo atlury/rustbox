@@ -671,6 +671,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             return Ok(());
         }
+        if let SplitMode::LineBytes(max) = mode {
+            let cap = usize::try_from(max)
+                .unwrap_or(usize::MAX)
+                .min(out.budget.max_item_bytes.min(usize::MAX as u64) as usize);
+            if cap == 0 {
+                return Ok(());
+            }
+            let mut hold: Vec<u8> = Vec::new();
+            let mut pos = 0usize;
+            stream_pieces(&reader, |chunk| {
+                if pos > 0 && (pos >= 65536 || pos * 2 >= hold.len()) {
+                    hold.drain(..pos);
+                    pos = 0;
+                }
+                hold.try_reserve(chunk.len())
+                    .map_err(|_| "insufficient memory")?;
+                hold.extend_from_slice(chunk);
+                while hold.len() - pos >= cap {
+                    let window = &hold[pos..pos + cap];
+                    let len = rustbox_sedes::bytes::memrchr(sep_byte, window)
+                        .map_or(cap, |i| i + 1);
+                    out.complete(sys, &hold[pos..pos + len], elide_empty)?;
+                    pos += len;
+                }
+                Ok(())
+            })?;
+            if pos < hold.len() {
+                out.complete(sys, &hold[pos..], elide_empty)?;
+            }
+            return Ok(());
+        }
         let mut data = Vec::new();
         stream_pieces(&reader, |chunk| {
             if (data.len() + chunk.len()) as u64 > out.budget.max_item_bytes {
@@ -681,23 +712,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             data.extend_from_slice(chunk);
             Ok(())
         })?;
-        if let SplitMode::LineBytes(max) = mode {
-            let cap = usize::try_from(max).unwrap_or(usize::MAX);
-            let mut rest = data.as_slice();
-            while !rest.is_empty() {
-                let len = if rest.len() < cap {
-                    rest.len()
-                } else {
-                    rest[..cap]
-                        .iter()
-                        .rposition(|b| *b == sep_byte)
-                        .map_or(cap, |i| i + 1)
-                };
-                let (piece, next) = rest.split_at(len);
-                out.complete(sys, piece, elide_empty)?;
-                rest = next;
-            }
-        } else if let SplitMode::ChunkBytes(n, selected) | SplitMode::ChunkLines(n, selected) = mode
+        if let SplitMode::ChunkBytes(n, selected) | SplitMode::ChunkLines(n, selected) = mode
         {
             if n as u64 > out.budget.max_entries {
                 return Err("chunk count exceeds limit".into());

@@ -305,10 +305,10 @@ fn load_locale_time_data(sys: &mut Sys) -> Option<LocaleTimeData> {
         .split(|&b| b == b'.' || b == b'@')
         .next()
         .unwrap_or(&raw);
-    let archive = sys.read_file(b"/usr/lib/locale/locale-archive").ok()?;
-    let read_at = |dst:&mut [u8], offset:i64| -> Option<usize> {
-        let suffix = archive.get(usize::try_from(offset).ok()?..)?;
-        let n=dst.len().min(suffix.len()); dst[..n].copy_from_slice(&suffix[..n]); Some(n)
+    let archive_reader = sys.reader(b"/usr/lib/locale/locale-archive").ok()?;
+    let read_at = |dst: &mut [u8], offset: i64| -> Option<usize> {
+        let off = u64::try_from(offset).ok()?;
+        archive_reader.read_at(off, dst).ok()
     };
 
     let res = (|| -> Option<LocaleTimeData> {
@@ -324,32 +324,49 @@ fn load_locale_time_data(sys: &mut Sys) -> Option<LocaleTimeData> {
         if nh_size == 0 || nh_size > 16_384 {
             return None;
         }
-        let mut nh_buf = Vec::new();
-        nh_buf.resize(nh_size * 12, 0);
-        if read_at(&mut nh_buf, nh_off as i64)? != nh_buf.len() {
-            return None;
-        }
-        let mut exact_loff: Option<u32> = None;
-        let mut fallback_loff: Option<u32> = None;
+        // glibc locale/programs/locarchive.c `archive_hashval` open-addressed probe first!
+        let archive_hash = |key: &[u8]| -> u32 {
+            let mut hval = key.len() as u32;
+            for &b in key {
+                hval = hval.rotate_left(9);
+                hval = hval.wrapping_add(u32::from(b));
+            }
+            if hval == 0 { !0 } else { hval }
+        };
         let mut name_buf = [0u8; 128];
-        for i in 0..nh_size {
-            let entry = &nh_buf[i * 12..(i + 1) * 12];
-            let noff = le_u32(&entry[4..8])?;
-            let loff = le_u32(&entry[8..12])?;
-            if noff == 0 {
-                continue;
+        let mut probe_key = |key: &[u8]| -> Option<u32> {
+            let hval = archive_hash(key);
+            let mut idx = (hval as usize) % nh_size;
+            let incr = 1 + ((hval as usize) % (nh_size.saturating_sub(2).max(1)));
+            let mut entry = [0u8; 12];
+            for _ in 0..nh_size {
+                let off = (nh_off + idx * 12) as i64;
+                if read_at(&mut entry, off)? != 12 {
+                    return None;
+                }
+                let eh = le_u32(&entry[0..4])?;
+                let noff = le_u32(&entry[4..8])?;
+                let loff = le_u32(&entry[8..12])?;
+                if eh == 0 {
+                    return None;
+                }
+                if eh == hval && noff != 0 {
+                    let n = read_at(&mut name_buf, i64::from(noff))?;
+                    let cname = name_buf[..n].split(|&b| b == 0).next()?;
+                    if cname == key {
+                        return Some(loff);
+                    }
+                }
+                idx += incr;
+                if idx >= nh_size {
+                    idx -= nh_size;
+                }
             }
-            let n = read_at(&mut name_buf, i64::from(noff))?;
-            let cname = name_buf[..n].split(|&b| b == 0).next()?;
-            if cname == norm.as_slice() || cname == raw.as_slice() {
-                exact_loff = Some(loff);
-                break;
-            }
-            if fallback_loff.is_none() && cname == base {
-                fallback_loff = Some(loff);
-            }
-        }
-        let loff = exact_loff.or(fallback_loff)?;
+            None
+        };
+        let loff = probe_key(&norm)
+            .or_else(|| if norm.as_slice() != raw.as_slice() { probe_key(&raw) } else { None })
+            .or_else(|| if base != raw.as_slice() && base != norm.as_slice() { probe_key(base) } else { None })?;
         let mut rec_pair = [0u8; 8];
         if read_at(&mut rec_pair, i64::from(loff) + 20)? != 8 {
             return None;
@@ -680,9 +697,25 @@ fn format_date_full(
     cal: DateLocaleCal,
     loc_data: Option<&LocaleTimeData>,
 ) -> Vec<u8> {
+    format_date_full_depth(sec, ns, fmt, offset_sec, tz_abbr, cal, loc_data, 0)
+}
+
+fn format_date_full_depth(
+    sec: i64,
+    ns: i64,
+    fmt: &[u8],
+    offset_sec: i32,
+    tz_abbr: &[u8],
+    cal: DateLocaleCal,
+    loc_data: Option<&LocaleTimeData>,
+    depth: usize,
+) -> Vec<u8> {
     let mut out = Vec::new();
+    if depth >= 8 {
+        return out;
+    }
     let mut sink = DateSink::Vec(&mut out);
-    let _ = format_date_to_sink(&mut sink, sec, ns, fmt, offset_sec, tz_abbr, cal, loc_data);
+    let _ = format_date_to_sink_depth(&mut sink, sec, ns, fmt, offset_sec, tz_abbr, cal, loc_data, depth);
     out
 }
 
@@ -741,6 +774,24 @@ fn format_date_to_sink(
     cal: DateLocaleCal,
     loc_data: Option<&LocaleTimeData>,
 ) -> Result<(), i32> {
+    format_date_to_sink_depth(out, sec, ns, fmt, offset_sec, tz_abbr, cal, loc_data, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_date_to_sink_depth(
+    out: &mut DateSink<'_>,
+    sec: i64,
+    ns: i64,
+    fmt: &[u8],
+    offset_sec: i32,
+    tz_abbr: &[u8],
+    cal: DateLocaleCal,
+    loc_data: Option<&LocaleTimeData>,
+    depth: usize,
+) -> Result<(), i32> {
+    if depth >= 8 {
+        return Ok(());
+    }
     let local_sec = sec + i64::from(offset_sec);
     let (year, month, day, hour, min, second) = unix_to_ymd_hms_utc(local_sec);
     let wday = ((local_sec.div_euclid(86400) + 4).rem_euclid(7)) as usize; // 0 = Sun
@@ -893,33 +944,33 @@ fn format_date_to_sink(
             b'z' => format_zone_offset(out, offset_sec, colons, flag, width)?,
             b'Z' => pad_ascii_text(out, tz_abbr, width, flag)?,
             b'F' => {
-                let exp = format_date_full(sec, ns, b"%Y-%m-%d", offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, b"%Y-%m-%d", offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'T' => {
-                let exp = format_date_full(sec, ns, b"%H:%M:%S", offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, b"%H:%M:%S", offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'X' => {
                 let sub = loc_data
                     .and_then(|l| if l.t_fmt.is_empty() { None } else { Some(l.t_fmt.as_slice()) })
                     .unwrap_or(b"%H:%M:%S");
-                let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'R' => {
-                let exp = format_date_full(sec, ns, b"%H:%M", offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, b"%H:%M", offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'D' => {
-                let exp = format_date_full(sec, ns, b"%m/%d/%y", offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, b"%m/%d/%y", offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'x' => {
                 let sub = loc_data
                     .and_then(|l| if l.d_fmt.is_empty() { None } else { Some(l.d_fmt.as_slice()) })
                     .unwrap_or(b"%m/%d/%y");
-                let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'r' => {
@@ -932,7 +983,7 @@ fn format_date_to_sink(
                         }
                     })
                     .unwrap_or(b"%I:%M:%S %p");
-                let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             b'c' => {
@@ -943,7 +994,7 @@ fn format_date_to_sink(
                 } else {
                     b"%a %b %e %H:%M:%S %Y".as_slice()
                 };
-                let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
+                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
             _ => {
@@ -1064,10 +1115,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     if let Err(e) = sys.date_inputs(batch_file, ref_file) {
         emit_stderr(sys, e.as_bytes()); emit_stderr(sys,b"\n"); return 1;
     }
-    let loc_time = if force_gregorian {
-        None
+    let needs_locale_data = if force_gregorian {
+        false
+    } else if let Some(explicit) = parsed
+        .operands
+        .first()
+        .and_then(|op| op.strip_prefix(b"+"))
+        .or(fmt_override)
+    {
+        explicit.windows(2).any(|w| {
+            w[0] == b'%' && matches!(w[1], b'p' | b'c' | b'x' | b'X' | b'r' | b'E' | b'O')
+        }) || explicit.contains(&b'%') && explicit.iter().any(|&b| matches!(b, b'p' | b'c' | b'x' | b'X' | b'r'))
     } else {
+        !resolution
+    };
+    let loc_time = if needs_locale_data {
         load_locale_time_data(sys)
+    } else {
+        None
     };
     let mut cal = if force_gregorian {
         DateLocaleCal::Gregorian
@@ -1153,16 +1218,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
         };
         let mut line_buf = Vec::new();
-        let mut chunk = [0u8; 4096];
+        let mut chunk = [0u8; 16384];
+        let mut out_buf = Vec::with_capacity(8192);
         let mut ok = true;
         loop {
-            while let Some(nl) = line_buf.iter().position(|&b| b == b'\n') {
-                let line = line_buf[..nl].to_vec();
-                line_buf.drain(..=nl);
-                let pres = parse_gnu_datetime_debug(&line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), false);
+            let mut pos = 0usize;
+            while let Some(rel_nl) = rustbox_sedes::bytes::memchr(b'\n', &line_buf[pos..]) {
+                let line = &line_buf[pos..pos + rel_nl];
+                pos += rel_nl + 1;
+                let pres = parse_gnu_datetime_debug(line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), false);
                 if let Ok(p) = pres {
                     let (off, _, abbr) = env_tz.resolve_utc(p.sec);
-                    let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
+                    let mut sink = DateSink::Vec(&mut out_buf);
                     let res = format_date_to_sink(
                         &mut sink,
                         p.sec,
@@ -1173,18 +1240,39 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         cal,
                         loc_time.as_ref(),
                     )
-                    .and_then(|()| sink.push(b'\n'))
-                    .and_then(|()| sink.flush_stdout());
+                    .and_then(|()| sink.push(b'\n'));
                     if let Err(code) = res {
                         drop(reader);
                         return code;
                     }
+                    if out_buf.len() >= 16384 {
+                        if let Err(code) = crate::common::write_stdout_checked(sys, program_name, &out_buf, 1) {
+                            drop(reader);
+                            return code;
+                        }
+                        out_buf.clear();
+                    }
                 } else {
+                    if !out_buf.is_empty() {
+                        if let Err(code) = crate::common::write_stdout_checked(sys, program_name, &out_buf, 1) {
+                            drop(reader);
+                            return code;
+                        }
+                        out_buf.clear();
+                    }
                     let mut msg = Vec::from(&b"invalid date "[..]);
-                    msg.extend_from_slice(&quote_locale(&line, locale));
+                    msg.extend_from_slice(&quote_locale(line, locale));
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     ok = false;
                 }
+            }
+            if pos > 0 {
+                line_buf.drain(..pos);
+            }
+            if line_buf.len() > 1024 * 1024 {
+                drop(reader);
+                emit_stderr(sys, &format_error(program_name, Some(12), b"date line exceeds 1 MiB"));
+                return 1;
             }
             match reader.read(&mut chunk).map_err(|_| 5) {
                 Ok(0) => break,
@@ -1198,6 +1286,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     return 1;
                 }
             }
+        }
+        if !out_buf.is_empty() {
+            if let Err(code) = crate::common::write_stdout_checked(sys, program_name, &out_buf, 1) {
+                drop(reader);
+                return code;
+            }
+            out_buf.clear();
         }
         if !line_buf.is_empty() {
             let pres = parse_gnu_datetime_debug(&line_buf, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok(), false);

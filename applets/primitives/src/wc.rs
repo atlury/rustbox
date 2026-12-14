@@ -1,6 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{options, stream, write_fd};
-use alloc::{format, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
+
+fn count_newlines_swar(bytes: &[u8]) -> u64 {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const NL: u64 = 0x0a0a_0a0a_0a0a_0a0a;
+    let mut count = 0u64;
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        let w = u64::from_ne_bytes(chunk.try_into().unwrap()) ^ NL;
+        let hits = w.wrapping_sub(LO) & !w & HI;
+        count += u64::from(hits.count_ones());
+    }
+    for &b in chunks.remainder() {
+        count += u64::from(b == b'\n');
+    }
+    count
+}
 
 #[derive(Default)]
 struct Counts {
@@ -12,18 +29,31 @@ struct Counts {
 impl Counts {
     fn read(reader: stream::Reader, flags: &[u8]) -> Result<Self, String> {
         let mut c = Counts::default();
+        let scan = flags.iter().any(|k| b"wlL".contains(k));
+        if !scan
+            && let Some((sz, blocks)) = reader.regular_size_and_blocks()
+            && sz > 0
+            && blocks > 0
+        {
+            c.bytes = sz;
+            return Ok(c);
+        }
+        let lines_only = scan && !flags.contains(&b'w') && !flags.contains(&b'L');
         let mut inside = false;
         let mut col = 0;
-        let mut buf = [0; 32768];
-        let scan = flags.iter().any(|k| b"wlL".contains(k));
+        let mut buf = Box::new([0u8; 65536]);
         let width = flags.contains(&b'L');
         loop {
-            let n = reader.read(&mut buf)?;
+            let n = reader.read(&mut buf[..])?;
             if n == 0 {
                 break;
             }
             c.bytes += n as u64;
             if !scan {
+                continue;
+            }
+            if lines_only {
+                c.lines += count_newlines_swar(&buf[..n]);
                 continue;
             }
             for &b in &buf[..n] {

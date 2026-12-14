@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{options, stream, write_fd};
-use alloc::{collections::VecDeque, string::String};
+use alloc::{boxed::Box, collections::VecDeque, string::String};
 
 fn count(raw: &[u8]) -> Result<usize, String> {
     let end = raw
@@ -77,6 +77,29 @@ fn prefix(
     Ok(())
 }
 
+fn read_exact_at(reader: &stream::Reader, mut off: u64, mut dst: &mut [u8]) -> Result<bool, String> {
+    while !dst.is_empty() {
+        let got = reader.read_at(off, dst)?;
+        if got == 0 {
+            return Ok(false);
+        }
+        off += got as u64;
+        dst = &mut dst[got..];
+    }
+    Ok(true)
+}
+
+fn stream_from_offset(reader: &stream::Reader, mut off: u64, buf: &mut [u8]) -> Result<(), String> {
+    loop {
+        let got = reader.read_at(off, buf)?;
+        if got == 0 {
+            return Ok(());
+        }
+        write_fd(1, &buf[..got])?;
+        off += got as u64;
+    }
+}
+
 // Retain the last N units in a sliding buffer. For records, an unterminated
 // final record counts once; a delimiter at EOF does not start another record.
 fn suffix(
@@ -92,12 +115,50 @@ fn suffix(
             Ok(())
         };
     }
+    let mut buf = Box::new([0u8; 65536]);
+    if !emit_old
+        && let Some((size, blocks)) = reader.regular_size_and_blocks()
+        && size > 65536
+        && blocks > 0
+    {
+        if let Some(d) = delim {
+            let mut last = [0u8; 1];
+            if read_exact_at(reader, size - 1, &mut last)? {
+                let mut cur_end = if last[0] == d { size - 1 } else { size };
+                let mut rem = limit;
+                let mut start_off = 0u64;
+                let mut ok = true;
+                while cur_end > 0 && rem > 0 {
+                    let chunk_len = (cur_end.min(buf.len() as u64)) as usize;
+                    let chunk_off = cur_end - chunk_len as u64;
+                    if !read_exact_at(reader, chunk_off, &mut buf[..chunk_len])? {
+                        ok = false;
+                        break;
+                    }
+                    let mut search_end = chunk_len;
+                    while let Some(hit) = rustbox_sedes::bytes::memrchr(d, &buf[..search_end]) {
+                        rem -= 1;
+                        if rem == 0 {
+                            start_off = chunk_off + hit as u64 + 1;
+                            break;
+                        }
+                        search_end = hit;
+                    }
+                    cur_end = chunk_off;
+                }
+                if ok {
+                    return stream_from_offset(reader, start_off, &mut buf[..]);
+                }
+            }
+        } else {
+            return stream_from_offset(reader, size.saturating_sub(limit as u64), &mut buf[..]);
+        }
+    }
     let mut pending = VecDeque::new();
     let mut units = 0usize;
     let mut at_start = true;
-    let mut buf = [0; 16384];
     loop {
-        let len = reader.read(&mut buf)?;
+        let len = reader.read(&mut buf[..])?;
         if len == 0 {
             break;
         }
