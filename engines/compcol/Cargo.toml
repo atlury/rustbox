@@ -22,6 +22,7 @@ rustbox-primitive-core = { path = "../primitive-core" }
 default = []
 alloc = []
 deflate = []
+zlib = ["alloc", "deflate"]
 gzip = ["deflate"]
 lzma = ["alloc"]
 xz = ["lzma", "bcj", "delta"]

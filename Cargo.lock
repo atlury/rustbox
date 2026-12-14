@@ -307,6 +307,7 @@ dependencies = [
 name = "rustbox-readelf"
 version = "0.1.0"
 dependencies = [
+ "compcol",
  "elf",
  "gimli",
  "rustbox-core",

@@ -31,7 +31,12 @@ for mode in -f -afsp; do
     grep 'wave-clock.rs:' /tmp/gnu
     /rb/addr2line "$mode" -e /wave-clock "0x$addr" 0 >/tmp/rust
     cmp /tmp/gnu /tmp/rust || { cat /tmp/rust; exit 1; }
+    /rb/addr2line "$mode" -e /packed-clock "0x$addr" 0 >/tmp/packed
+    cmp /tmp/gnu /tmp/packed
 done
+/usr/local/bin/addr2line -afsp -j .text -e /wave-clock 0 1 >/tmp/gnu
+/rb/addr2line -afsp -j .text -e /packed-clock 0 1 >/tmp/packed
+cmp /tmp/gnu /tmp/packed || { cat /tmp/gnu /tmp/packed; exit 1; }
 echo TOOLCHAIN_PASS
 printf '*/5 * * * * echo schedule\n' >/tmp/cron
 /rb/crontab /tmp/cron

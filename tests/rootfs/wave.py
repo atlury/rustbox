@@ -43,6 +43,8 @@ def populate(root, arch, stage, packages):
     subprocess.run(["rustc", "--edition=2024", "--target", arch+"-unknown-linux-musl",
                     "-C", "linker=rust-lld", "-C", "debuginfo=2", here / "wave-clock.rs",
                     "-o", root / "wave-clock"], check=True)
+    subprocess.run([os.environ.get("LLVM_OBJCOPY", "llvm-objcopy"),
+                    "--compress-debug-sections=zlib", root / "wave-clock", root / "packed-clock"], check=True)
     for f in here.glob("wave-*.sh"):
         shutil.copy(f, root / f.name)
     shutil.copy(here / "wave.sh", root / "init")

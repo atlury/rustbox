@@ -119,5 +119,46 @@ stamp=$(stat -c %Y multi/source)
 [ "$stamp" = "$(stat -c %Y multi/source)" ]
 if /rb/rsync --provider copied 'rsync://bad;name/files/out'; then exit 1; fi
 if /rb/rsync --provider copied 'rsync://host/files/../out'; then exit 1; fi
+# Merge the contents of two sources, their common nested directories,
+# and a named file. Retain hard links across different input roots.
+mkdir -p left/common/deep right/common/deep left/empty
+printf alpha >left/a
+printf beta >left/common/deep/b
+printf gamma >right/common/deep/c
+ln left/a right/hard
+chmod 750 left/common
+chmod 700 right/common
+/rb/rsync -naH left/ right/. copied merged
+[ ! -e merged ]
+/rb/rsync -aH left/ right/. copied merged
+cmp left/common/deep/b merged/common/deep/b
+cmp right/common/deep/c merged/common/deep/c
+cmp copied merged/copied
+[ -d merged/empty ]
+[ "$(stat -c %a merged/common)" = 750 ]
+[ "$(stat -c %i merged/a)" = "$(stat -c %i merged/hard)" ]
+/rb/rsync -aiH left/ right/. copied merged >changes
+[ ! -s changes ]
+/rb/rsync -a left/common right/common grouped
+cmp grouped/common/deep/b left/common/deep/b
+cmp grouped/common/deep/c right/common/deep/c
+# Late collisions must not change earlier files or even create a target.
+before=$(stat -c %i merged/a)
+printf changed >left/a
+printf conflicting >right/common/deep/b
+if /rb/rsync -a left/ right/ merged; then exit 1; fi
+if /rb/rsync -a left/ right/ refused; then exit 1; fi
+[ ! -e refused ]
+rm right/common/deep/b
+mkdir right/common/deep/b
+if /rb/rsync -a left/ right/ merged; then exit 1; fi
+rmdir right/common/deep/b
+ln -s ../copied right/escape
+if /rb/rsync -a left/ right/ merged; then exit 1; fi
+rm right/escape
+if /rb/rsync -a left/ right/ left/nested; then exit 1; fi
+[ ! -e left/nested ]
+[ "$(cat merged/a)" = alpha ]
+[ "$(stat -c %i merged/a)" = "$before" ]
 echo WAVE_RSYNC_PASS
 )

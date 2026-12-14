@@ -12,7 +12,7 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
     };
     let usage: &[u8] = match *command {
         b"ar" => b"ar [--build-root DIR] {r|q|t|m}[cDPisSTu] [POSITION] ARCHIVE [MEMBER...]\nar x ARCHIVE [MEMBER...]  (new files only)\n",
-        b"addr2line" => b"addr2line [-afps] [-e FILE] [ADDRESS...]\n",
+        b"addr2line" => b"addr2line [-afps] [-j SECTION] [-e FILE] [ADDRESS...]\n",
         b"nm" => b"nm [-npgDu] [--defined-only] [FILE...]\n",
         b"strings" => b"strings [-adf] [-n LENGTH] [-t d|o|x] [FILE...]\n",
         b"size" => b"size [-Bdt] [FILE...]\n",

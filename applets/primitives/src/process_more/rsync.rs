@@ -172,7 +172,7 @@ pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
     if p.info(
         b"rsync [-arutpnivlcHO] SOURCE... DEST\n\
         Archive preserves ordinary modes, times and safe relative links.\n\
-        Multiple sources need distinct names without trailing slashes.\n\
+        Source directories ending in / merge their contents. Duplicate files are rejected.\n\
         --provider uses /usr/libexec/rsync with one rsync://HOST[:PORT]/MODULE/PATH and one local path.\n",
     )? {
         return Ok(());
@@ -207,51 +207,47 @@ pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
     if multi && dst_stat.is_some() && !dest_dir {
         return Err("expected destination directory".into());
     }
-    let mut sources = Vec::with_capacity(srcs.len());
+    let mut mapped = Vec::new();
+    let mut named = Vec::new();
     let mut targets = Vec::with_capacity(srcs.len());
     for &src in srcs {
         let source = absolute(&fs, src)?;
         let dir = fs.stat(&source, false).map_err(errno)?.st_mode & TYPE == DIR;
+        let contents = wants_directory(src);
         if dir && !p.flags.contains(&b'r') {
             return Err("directory requires -r".into());
         }
-        let contents = wants_directory(src);
         if contents && !dir {
             return Err("source is not a directory".into());
         }
         if wants_directory(dst) && !dir && !dest_dir && !multi {
             return Err("expected destination directory".into());
         }
-        let target = if (multi || dest_dir) && !contents {
-            join_path(
-                &root,
-                source
-                    .rsplit(|&b| b == b'/')
-                    .next()
-                    .ok_or("invalid source")?,
-            )
+        if (multi || dest_dir) && !contents {
+            targets.push(join_path(&root, leaf(&source)));
+            named.push(source);
         } else {
-            root.clone()
-        };
-        sources.push(source);
-        targets.push(target);
-    }
-    // Reject ambiguous directory merges and all source/output overlaps
-    // before creating even the destination directory.
-    let mut paths = alloc::collections::BTreeSet::new();
-    for d in &targets {
-        if (multi && d == &root)
-            || !paths.insert(d)
-            || sources.iter().any(|s| inside(s, d) || inside(d, s))
-        {
-            return Err("overlapping paths".into());
+            targets.push(root.clone());
+            mapped.push(source);
         }
     }
+    let inputs = mapped
+        .iter()
+        .chain(&named)
+        .map(Vec::as_slice)
+        .collect::<Vec<_>>();
+    if targets
+        .iter()
+        .any(|d| inputs.iter().any(|s| inside(s, d) || inside(d, s)))
+    {
+        return Err("overlapping paths".into());
+    }
     let create = multi && dst_stat.is_none();
-    let inputs = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    targets.sort_unstable();
+    targets.dedup();
     fs.prepare(
         &inputs,
-        if create {
+        if create || !mapped.is_empty() {
             core::slice::from_ref(&root)
         } else {
             &targets
@@ -265,36 +261,94 @@ pub(super) fn run(mut sys: Sys, args: &[&[u8]]) -> Result<(), String> {
         suffix: suffix.as_bytes(),
         mask: fs.get_umask(),
         links: Default::default(),
+        checking: multi,
     };
-    if create && !p.flags.contains(&b'n') {
-        fs.mkdir(&root, 0o777 & !job.mask).map_err(errno)?
+    // For a merge, validate all colliding names, types and links before
+    // writing. Walk again rather than retaining every path in the tree.
+    loop {
+        if mapped.is_empty() {
+            if create && !job.checking && !p.flags.contains(&b'n') {
+                fs.mkdir(&root, 0o777 & !job.mask).map_err(errno)?
+            }
+            job.children(&mut fs, &[], &named, &root, 0)?;
+        } else {
+            job.visit(&mut fs, &mapped, &named, &root, 0)?;
+        }
+        if !job.checking {
+            return Ok(());
+        }
+        job.checking = false;
     }
-    for (source, dest) in sources.iter().zip(&targets) {
-        job.visit(&mut fs, source, dest, 0)?
-    }
-    Ok(())
+}
+fn leaf(path: &[u8]) -> &[u8] {
+    path.rsplit(|&b| b == b'/').next().unwrap_or_default()
 }
 struct Sync<'a> {
     flags: &'a [u8],
     suffix: &'a [u8],
     mask: u32,
+    checking: bool,
     links: alloc::collections::BTreeMap<(u64, u64), (Vec<u8>, Option<FileStat>)>,
 }
 impl Sync<'_> {
+    // Group by byte-preserving destination name. The source index breaks
+    // ties, so merged directories inherit metadata from the first source.
+    fn children(
+        &mut self,
+        fs: &mut Files,
+        dirs: &[Vec<u8>],
+        named: &[Vec<u8>],
+        dest: &[u8],
+        depth: usize,
+    ) -> Result<(), String> {
+        let mut names = Vec::new();
+        for (i, dir) in dirs.iter().enumerate() {
+            names.extend(
+                fs.read_dir(dir)
+                    .map_err(errno)?
+                    .into_iter()
+                    .map(|(name, _)| (name, i)),
+            );
+        }
+        for (i, path) in named.iter().enumerate() {
+            names.push((leaf(path).to_vec(), dirs.len() + i))
+        }
+        names.sort_unstable();
+        let mut children = Vec::new();
+        for group in names.chunk_by(|a, b| a.0 == b.0) {
+            children.clear();
+            for (name, i) in group {
+                children.push(if let Some(parent) = dirs.get(*i) {
+                    join_path(parent, name)
+                } else {
+                    named[*i - dirs.len()].clone()
+                })
+            }
+            self.visit(fs, &children, &[], &join_path(dest, &group[0].0), depth + 1)?
+        }
+        Ok(())
+    }
     fn visit(
         &mut self,
         fs: &mut Files,
-        src: &[u8],
+        sources: &[Vec<u8>],
+        named: &[Vec<u8>],
         dest: &[u8],
         depth: usize,
     ) -> Result<(), String> {
         if depth > 96 {
             return Err("directory nesting too deep".into());
         }
+        let src = &sources[0];
         let has = |k| self.flags.contains(&k);
         let s = fs.stat(src, false).map_err(errno)?;
         let d = existing(fs, dest)?;
         let typ = s.st_mode & TYPE;
+        for other in &sources[1..] {
+            if typ != DIR || fs.stat(other, false).map_err(errno)?.st_mode & TYPE != DIR {
+                return Err("multiple sources for a non-directory".into());
+            }
+        }
         let times = has(b't') && !(typ == DIR && has(b'O'));
         let group = has(b'H') && typ == REG && s.st_nlink > 1;
         let key = (s.st_dev, s.st_ino);
@@ -310,6 +364,9 @@ impl Sync<'_> {
             if has(b'u') && typ == REG && mtime(old) > mtime(&s) {
                 return Ok(());
             }
+        }
+        if self.checking && typ == REG {
+            return Ok(());
         }
         let mut link = Vec::new();
         let changed = match typ {
@@ -336,6 +393,12 @@ impl Sync<'_> {
             }
             _ => return Err("special file or disabled symlink".into()),
         };
+        if self.checking {
+            if typ == DIR {
+                self.children(fs, sources, named, dest, depth)?
+            }
+            return Ok(());
+        }
         let mode = if has(b'p') {
             s.st_mode
         } else if let Some(old) = d {
@@ -400,16 +463,7 @@ impl Sync<'_> {
             if !dry && d.is_none() {
                 fs.mkdir(dest, 0o700).map_err(errno)?
             }
-            let mut names = fs.read_dir(src).map_err(errno)?;
-            names.sort_unstable();
-            for (name, _) in names {
-                self.visit(
-                    fs,
-                    &join_path(src, &name),
-                    &join_path(dest, &name),
-                    depth + 1,
-                )?
-            }
+            self.children(fs, sources, named, dest, depth)?;
             if !dry && (changed || attrs || times) {
                 meta(fs, dest)?
             }
