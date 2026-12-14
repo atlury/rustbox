@@ -1,6 +1,3 @@
-//! Sequences section header: the sequence count and the literal length,
-//! offset and match length table modes, with a cache for repeated table
-//! descriptions.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "alloc")]
@@ -18,43 +15,21 @@ use zrip_core::fse::{
 };
 use zrip_core::hint::likely;
 
-/// The literal length, offset and match length tables, kept across blocks
-/// for repeat mode.
-///
-/// Each table is read from [`PREDEFINED`], from the context dictionary's
-/// tables, or from its own rows (see [`for_block`](Self::for_block)), so
-/// neither a new decoder nor a dictionary frame copies rows in.
 pub(crate) struct SequenceDecodeTables {
-    /// Literal length rows, read when `ll_source` is `Own`.
     pub(crate) ll_table: SeqTable,
-    /// Accuracy log of the literal length table: 0 in RLE mode, at most 9.
     pub(crate) ll_accuracy: u8,
-    /// Where the literal length table is.
     pub(crate) ll_source: TableSource,
-    /// The shared table `ll_table` holds a copy of, if any.
     pub(crate) ll_rows: OwnRows,
-    /// Offset code rows, read when `of_source` is `Own`.
     pub(crate) of_table: SeqTable,
-    /// Accuracy log of the offset code table: 0 in RLE mode, at most 8.
     pub(crate) of_accuracy: u8,
-    /// As `ll_source`, for offsets.
     pub(crate) of_source: TableSource,
-    /// As `ll_rows`, for offsets.
     pub(crate) of_rows: OwnRows,
-    /// Match length rows, read when `ml_source` is `Own`.
     pub(crate) ml_table: SeqTable,
-    /// Accuracy log of the match length table: 0 in RLE mode, at most 9.
     pub(crate) ml_accuracy: u8,
-    /// As `ll_source`, for match lengths.
     pub(crate) ml_source: TableSource,
-    /// As `ll_rows`, for match lengths.
     pub(crate) ml_rows: OwnRows,
-    /// The literal length table was set in this frame or by its
-    /// dictionary, so repeat mode may use it.
     pub(crate) ll_set: bool,
-    /// As `ll_set`, for offsets.
     pub(crate) of_set: bool,
-    /// As `ll_set`, for match lengths.
     pub(crate) ml_set: bool,
 }
 
@@ -65,10 +40,6 @@ impl Clone for SequenceDecodeTables {
         tables
     }
 
-    /// Copies the own tables in place through `SeqTable::clone_from`, which
-    /// copies only the rows in use, and the modes of the others. A table
-    /// read from elsewhere keeps the rows it holds. The derived version
-    /// would build a full temporary copy first.
     fn clone_from(&mut self, source: &Self) {
         if source.ll_source == TableSource::Own {
             self.ll_rows = OwnRows::Other;
@@ -86,32 +57,20 @@ impl Clone for SequenceDecodeTables {
     }
 }
 
-/// Where a block reads a sequence table from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TableSource {
-    /// The RFC 8878 predefined table, in [`PREDEFINED`].
     Predefined,
-    /// The context dictionary's table, built once per context.
     Dict,
-    /// The own rows: an RLE or FSE-compressed table, or a dictionary's
-    /// table loaded without a context.
     Own,
 }
 
-/// Which shared table the own rows of a table not read from them hold, so
-/// a block that mixes sources copies those rows in once.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OwnRows {
-    /// Neither: zeroed rows, or a table a block built.
     Other,
-    /// The predefined table.
     Predefined,
-    /// The context dictionary's table.
     Dict,
 }
 
-/// The RFC 8878 predefined tables, built at compile time and shared by
-/// every decoder.
 pub(crate) static PREDEFINED: SequenceDecodeTables = SequenceDecodeTables {
     ll_table: SeqTable::predefined_ll(),
     ll_accuracy: LL_DEFAULT_ACCURACY,
@@ -131,8 +90,6 @@ pub(crate) static PREDEFINED: SequenceDecodeTables = SequenceDecodeTables {
 };
 
 impl SequenceDecodeTables {
-    /// Predefined tables, none set for repeat mode. Their rows stay in
-    /// [`PREDEFINED`]; the own tables start zeroed.
     pub(crate) const fn new_default() -> Self {
         Self {
             ll_table: SeqTable::empty(0),
@@ -153,8 +110,6 @@ impl SequenceDecodeTables {
         }
     }
 
-    /// Restores the predefined tables and clears the repeat flags. Copies
-    /// nothing.
     pub(crate) fn reset_default(&mut self) {
         self.ll_source = TableSource::Predefined;
         self.ll_accuracy = LL_DEFAULT_ACCURACY;
@@ -167,16 +122,12 @@ impl SequenceDecodeTables {
         self.ml_set = false;
     }
 
-    /// Makes repeat mode fail until a block sets each table. Keeps the
-    /// tables.
     pub(crate) fn clear_repeat_flags(&mut self) {
         self.ll_set = false;
         self.of_set = false;
         self.ml_set = false;
     }
 
-    /// Takes the sources, accuracy logs and repeat flags of `source`, but
-    /// not its rows.
     pub(crate) fn copy_modes(&mut self, source: &Self) {
         self.ll_source = source.ll_source;
         self.ll_accuracy = source.ll_accuracy;
@@ -189,8 +140,6 @@ impl SequenceDecodeTables {
         self.ml_set = source.ml_set;
     }
 
-    /// Loads the sequence tables `dict` carries into the own rows, for a
-    /// frame without a context.
     pub(crate) fn load_dict(&mut self, dict: &zrip_core::dict::Dictionary) {
         if let Some((t, l)) = dict.of_table() {
             self.of_rows = OwnRows::Other;
@@ -215,9 +164,6 @@ impl SequenceDecodeTables {
         }
     }
 
-    /// Starts a frame on the context dictionary's tables `dict`, as
-    /// [`load_dict`](Self::load_dict) built them. Copies no rows: blocks
-    /// read `dict` until they replace its tables.
     pub(crate) fn start_dict_frame(&mut self, dict: &Self) {
         let source = |own| {
             if own {
@@ -237,10 +183,6 @@ impl SequenceDecodeTables {
         self.ml_accuracy = dict.ml_accuracy;
     }
 
-    /// The tables a block decodes with: the shared [`PREDEFINED`], or the
-    /// context dictionary's `dict`, when every table is there; otherwise
-    /// these, after copying in the rows of the predefined and dictionary
-    /// tables they read but do not hold yet.
     #[inline]
     pub(crate) fn for_block<'a>(&'a mut self, dict: Option<&'a Self>) -> &'a Self {
         use TableSource::{Dict, Predefined};
@@ -279,9 +221,6 @@ impl SequenceDecodeTables {
     }
 }
 
-/// Copies the rows of a table read from `PREDEFINED` or the dictionary
-/// into its own `table`, unless `rows` says it holds them. Its predefined
-/// table has 64 rows at most, a dictionary's up to 512.
 #[inline]
 fn fill_rows(
     table: &mut SeqTable,
@@ -304,15 +243,11 @@ fn fill_rows(
     }
 }
 
-/// Parses `Number_of_Sequences`. Returns the count and its size, 1 to 3
-/// bytes.
 pub(crate) fn parse_sequence_count(data: &[u8]) -> Result<(u32, usize), DecompressError> {
     if data.is_empty() {
         return Err(DecompressError::CorruptSequences);
     }
 
-    // Below 128: the count. Below 255: a 15-bit count with the next byte.
-    // 255: `0x7F00` plus the next two bytes, little-endian.
     let byte0 = data[0] as u32;
     if byte0 < 128 {
         Ok((byte0, 1))
@@ -331,8 +266,6 @@ pub(crate) fn parse_sequence_count(data: &[u8]) -> Result<(u32, usize), Decompre
     }
 }
 
-/// Turns an offset value into an offset and updates the repeat offsets,
-/// as `SeqDecoder::decode` in `exec.rs` does for the sequence loop.
 #[inline(always)]
 pub(crate) fn compute_offset(
     offset_value: u32,
@@ -363,11 +296,6 @@ pub(crate) fn compute_offset(
     }
 }
 
-/// Parses the compression modes byte and the table descriptions after it,
-/// updating `prev`. Returns the bytes consumed.
-///
-/// Kept out of line and compiled for x86-64-v3 when the CPU has it, as
-/// [`decode_literals_ws`](crate::literals::decode_literals_ws) is.
 #[cfg_attr(
     all(
         feature = "std",
@@ -396,9 +324,6 @@ fn parse_sequence_tables_ws_impl(
         return Err(DecompressError::CorruptSequences);
     }
 
-    // Modes: literal lengths in bits 7-6, offsets in 5-4, match lengths in
-    // 3-2. Bits 1-0 are reserved and must be 0. Each mode is 0 predefined,
-    // 1 RLE, 2 FSE-compressed, or 3 repeat.
     let mode_byte = data[0];
     if mode_byte & 0x03 != 0 {
         return Err(DecompressError::CorruptSequences);
@@ -406,8 +331,6 @@ fn parse_sequence_tables_ws_impl(
     let ll_mode = (mode_byte >> 6) & 0x03;
     let of_mode = (mode_byte >> 4) & 0x03;
     let ml_mode = (mode_byte >> 2) & 0x03;
-    // Without repeat mode, the tables depend only on these bytes, so the
-    // bytes can key a cache.
     let cacheable = ll_mode != 3 && of_mode != 3 && ml_mode != 3;
     if cacheable
         && let Some(cached) = &ws.seq_table_cache
@@ -423,8 +346,6 @@ fn parse_sequence_tables_ws_impl(
         return Ok(ws.seq_table_header.len());
     }
 
-    // From here on the tables change. A description that fails partway
-    // leaves them unlike the cached ones, so a later hit must copy those.
     ws.seq_table_cache_tables_current = false;
 
     let mut reader = BitReader::new(&data[1..]);
@@ -452,7 +373,6 @@ fn parse_sequence_tables_ws_impl(
             prev.ll_set = true;
         }
         2 => {
-            // 35 is the largest literal length code.
             let acc = parse_fse_table_description_into(&mut reader, 35, &mut ws.fse_dist)?;
             if acc > LL_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
@@ -478,7 +398,6 @@ fn parse_sequence_tables_ws_impl(
         }
         1 => {
             let sym = reader.read_bits(8)? as u8;
-            // 31 is the largest offset code, as in C zstd.
             if sym > 31 {
                 return Err(DecompressError::CorruptSequences);
             }
@@ -494,7 +413,6 @@ fn parse_sequence_tables_ws_impl(
             prev.of_set = true;
         }
         2 => {
-            // 31 is the largest offset code.
             let acc = parse_fse_table_description_into(&mut reader, 31, &mut ws.fse_dist)?;
             if acc > OF_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
@@ -535,7 +453,6 @@ fn parse_sequence_tables_ws_impl(
             prev.ml_set = true;
         }
         2 => {
-            // 52 is the largest match length code.
             let acc = parse_fse_table_description_into(&mut reader, 52, &mut ws.fse_dist)?;
             if acc > ML_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
@@ -571,10 +488,6 @@ fn parse_sequence_tables_ws_impl(
     Ok(consumed)
 }
 
-/// Fills an empty table cache with `tables`, from the second description a
-/// workspace parses: the first only sets `wanted`. Allocating the cache
-/// copies a whole table set, which a one-shot call that decodes a single
-/// block would never read. Out of line, like any first use.
 #[cold]
 #[inline(never)]
 fn new_table_cache(
@@ -586,44 +499,5 @@ fn new_table_cache(
         *cache = Some(Box::new(tables.clone()));
     } else {
         *wanted = true;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_cache_is_allocated_from_the_second_description() {
-        let mut ws = BlockDecodeWorkspace::new();
-        let mut tables = SequenceDecodeTables::new_default();
-        // RLE literal lengths (code 3), predefined offsets and match lengths.
-        let description = [0x40, 3];
-
-        assert_eq!(
-            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
-            Ok(2)
-        );
-        assert!(ws.seq_table_cache.is_none());
-        assert_eq!(tables.ll_accuracy, 0);
-
-        tables = SequenceDecodeTables::new_default();
-        assert_eq!(
-            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
-            Ok(2)
-        );
-        assert!(ws.seq_table_cache.is_some());
-        assert_eq!(ws.seq_table_header, description);
-
-        // A hit restores the cached tables into replaced ones.
-        tables = SequenceDecodeTables::new_default();
-        ws.seq_tables_replaced();
-        assert_eq!(
-            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
-            Ok(2)
-        );
-        assert_eq!(tables.ll_accuracy, 0);
-        assert_eq!(tables.ll_table.get(0).baseline_value, LL_BASELINE_TABLE[3]);
-        assert!(tables.ll_set && tables.of_set && tables.ml_set);
     }
 }

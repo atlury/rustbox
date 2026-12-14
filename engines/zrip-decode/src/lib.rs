@@ -1,7 +1,5 @@
-//! zstd (RFC 8878) push (sans-io) decoder for zrip.
 #![allow(dead_code)]
 #![cfg_attr(not(feature = "std"), no_std)]
-#![cfg_attr(feature = "nightly", feature(optimize_attribute))]
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "alloc")]
@@ -28,9 +26,7 @@ use alloc::boxed::Box;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-use crate::exec::{
-    SequenceOutputScope, decode_execute_sequences_room, decode_execute_single_sequence,
-};
+use crate::exec::{SequenceOutputScope, decode_execute_sequences_room};
 use crate::fast_vec::Literals;
 use crate::sequences::SequenceDecodeTables;
 use zrip_core::error::DecompressError;
@@ -181,52 +177,16 @@ pub(crate) fn decode_sequences_dispatch_room(
     literals: Literals<'_>,
     output: &mut Vec<u8>,
     len: &mut usize,
-    scope: SequenceOutputScope<'_>,
+    scope: SequenceOutputScope,
 ) -> Result<(), DecompressError> {
-    if num_sequences == 1 && *len == output.len() {
-        let result = if scope.history.is_empty() {
-            decode_execute_single_sequence::<false>(
-                seq_data,
-                seq_tables,
-                rep_offsets,
-                literals.as_slice(),
-                output,
-                scope,
-            )
-        } else {
-            decode_execute_single_sequence::<true>(
-                seq_data,
-                seq_tables,
-                rep_offsets,
-                literals.as_slice(),
-                output,
-                scope,
-            )
-        };
-        *len = output.len();
-        return result;
-    }
-    if scope.history.is_empty() {
-        decode_execute_sequences_room::<false>(
-            seq_data,
-            num_sequences,
-            seq_tables,
-            rep_offsets,
-            literals,
-            output,
-            len,
-            scope,
-        )
-    } else {
-        decode_execute_sequences_room::<true>(
-            seq_data,
-            num_sequences,
-            seq_tables,
-            rep_offsets,
-            literals,
-            output,
-            len,
-            scope,
-        )
-    }
+    decode_execute_sequences_room(
+        seq_data,
+        num_sequences,
+        seq_tables,
+        rep_offsets,
+        literals,
+        output,
+        len,
+        scope,
+    )
 }

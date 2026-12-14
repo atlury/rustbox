@@ -1,73 +1,41 @@
-//! Compression and decompression errors.
-
 #![forbid(unsafe_code)]
 
 use core::fmt;
 
-/// Unified error type wrapping both compression and decompression errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZstdError {
-    /// Compression failed.
     Compress(CompressError),
-    /// Decompression failed.
     Decompress(DecompressError),
 }
 
-/// Error returned by compression functions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompressError {
-    /// Output buffer passed to `compress_into` is too small.
     OutputTooSmall,
-    /// Compression level is outside the supported range (-7..=4; -8 runs
-    /// as -7).
     InvalidLevel(i32),
-    /// Dictionary bytes failed to parse.
     InvalidDictionary,
 }
 
-/// Error returned by decompression functions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecompressError {
-    /// Frame magic number is not `0xFD2F_B528`.
     BadMagic,
-    /// Frame descriptor or field sizes are invalid.
     BadFrameHeader,
-    /// Block header contains invalid values.
     BadBlockHeader,
-    /// Block type field is reserved/unknown.
     BadBlockType,
-    /// Literals section is malformed or truncated.
     CorruptLiterals,
-    /// Sequences section is malformed.
     CorruptSequences,
-    /// A block's size field or decoded size exceeds `Block_Maximum_Size`
-    /// (the window, at most 128 KiB).
     BlockTooLarge,
-    /// Sequence offset is invalid (zero or beyond available history).
     InvalidOffset,
-    /// Decoded output size does not match the frame content size field.
     FrameSizeMismatch,
-    /// FSE table description is invalid.
     BadFseTable,
-    /// Huffman weight table is malformed.
     BadHuffmanWeights,
-    /// Huffman bitstream decoding failed.
     BadHuffmanStream,
-    /// Requested window size exceeds the implementation limit.
     WindowTooLarge { requested: u64, max: u64 },
-    /// Decompressed output would exceed the configured size limit.
     OutputTooSmall,
-    /// Content checksum does not match the decompressed data.
     ChecksumMismatch { expected: u32, got: u32 },
-    /// Frame requires dictionary ID `expected`, but `got` was provided.
     DictMismatch { expected: u32, got: u32 },
-    /// Frame requires a dictionary but none was provided.
     DictRequired,
-    /// Dictionary bytes failed to parse.
     InvalidDictionary,
-    /// Input ended before the frame was complete.
     InputExhausted,
-    /// Unexpected trailing bytes after a valid frame.
     ExtraBytes,
 }
 

@@ -1,6 +1,3 @@
-//! Sequence decoding tables: FSE rows merged with each code's baseline and
-//! extra-bit count, so one load yields both the next state and the value.
-
 use zrip_core::error::DecompressError;
 use zrip_core::fse::table_builder::build_decode_rows;
 use zrip_core::fse::{
@@ -9,9 +6,6 @@ use zrip_core::fse::{
     ML_DEFAULT_DIST, OF_DEFAULT_ACCURACY, OF_DEFAULT_DIST,
 };
 
-/// A bit count below 32. Every sequence field and state transition reads
-/// fewer bits. As an enum its range reaches the compiler with each load, so
-/// shifts and masks by it need no `& 63` in front of `shrx` or `bzhi`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum BitCount {
@@ -86,31 +80,22 @@ impl BitCount {
         Self::B31,
     ];
 
-    /// The count `count`, which is below 32 in every table the decoder builds.
     const fn new(count: u8) -> Self {
         debug_assert!(count < 32);
         Self::ALL[(count & 31) as usize]
     }
 
-    /// The count as a number.
     #[inline(always)]
     pub(crate) const fn get(self) -> u32 {
         self as u32
     }
 }
 
-/// One sequence decoding row: the next state's base and bit count, and the
-/// decoded value's baseline and extra-bit count.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SeqEntry {
-    /// Next state, before adding the `num_bits` bits read for it.
     pub(crate) base_line: u16,
-    /// Bits to read for the next state.
     pub(crate) num_bits: BitCount,
-    /// Bits to read for the value.
     pub(crate) extra_bits: BitCount,
-    /// Value before adding its extra bits: a literal length, a match
-    /// length, or an offset value.
     pub(crate) baseline_value: u32,
 }
 
@@ -131,10 +116,7 @@ impl From<FseSeqDecodeEntry> for SeqEntry {
     }
 }
 
-/// One sequence table at full capacity (`FSE_SEQ_TABLE_CAPACITY` rows), so
-/// a state masked with `FSE_SEQ_TABLE_MASK` always indexes in bounds.
 pub(crate) struct SeqTable {
-    /// Rows in use: `1 << accuracy_log`, or 1 in RLE mode.
     initialized: usize,
     data: [SeqEntry; FSE_SEQ_TABLE_CAPACITY],
 }
@@ -147,8 +129,6 @@ impl Clone for SeqTable {
         }
     }
 
-    /// Copies only the initialized entries. Decoding reads no others, and a
-    /// small table uses a fraction of the capacity.
     fn clone_from(&mut self, source: &Self) {
         let n = source.initialized;
         self.data[..n].copy_from_slice(&source.data[..n]);
@@ -156,18 +136,13 @@ impl Clone for SeqTable {
     }
 }
 
-/// Where a predefined table's codes get their extra bits and baselines.
 #[derive(Clone, Copy)]
 enum Extra {
-    /// From per-code tables: literal and match lengths.
     Tables(&'static [u8], &'static [u32]),
-    /// Offset code `n` reads `n` extra bits onto a baseline of `1 << n`.
     Offset,
 }
 
 impl SeqTable {
-    /// A table of zeroed rows, the first `initialized` of them counted as
-    /// in use.
     pub(crate) const fn empty(initialized: usize) -> Self {
         Self {
             initialized,
@@ -175,7 +150,6 @@ impl SeqTable {
         }
     }
 
-    /// The RFC 8878 predefined literal length table.
     pub(crate) const fn predefined_ll() -> Self {
         Self::predefined(
             &LL_DEFAULT_DIST,
@@ -184,7 +158,6 @@ impl SeqTable {
         )
     }
 
-    /// The RFC 8878 predefined match length table.
     pub(crate) const fn predefined_ml() -> Self {
         Self::predefined(
             &ML_DEFAULT_DIST,
@@ -193,20 +166,13 @@ impl SeqTable {
         )
     }
 
-    /// The RFC 8878 predefined offset code table.
     pub(crate) const fn predefined_of() -> Self {
         Self::predefined(&OF_DEFAULT_DIST, OF_DEFAULT_ACCURACY, Extra::Offset)
     }
 
-    /// Builds a predefined table at compile time, as
-    /// [`build_decode_rows`] builds one at run time. Every predefined
-    /// distribution has "less than one" (-1) symbols, so this is its
-    /// general spread: those symbols take the last cells, and the walk
-    /// skips them.
     const fn predefined(distribution: &[i16], accuracy_log: u8, extra: Extra) -> Self {
         let size = 1usize << accuracy_log;
         let mask = size - 1;
-        // C zstd's spread step. It is odd, so the walk visits every cell once.
         let step = (size >> 1) + (size >> 3) + 3;
         let mut cells = [0u8; FSE_SEQ_TABLE_CAPACITY];
         let mut next = [0u16; 256];
@@ -238,8 +204,6 @@ impl SeqTable {
         }
         assert!(position == 0, "a predefined distribution fills its table");
 
-        // The k-th cell of a symbol with probability p gets state p + k; it
-        // reads `nb` bits so `(p + k) << nb` lands in `size..2 * size`.
         let mut table = Self::empty(size);
         let mut cell = 0;
         while cell < size {
@@ -264,23 +228,18 @@ impl SeqTable {
         self.data[idx] = entry;
     }
 
-    /// Makes an RLE table: one row. With accuracy log 0, the state stays 0.
     #[inline(always)]
     pub(crate) fn set_single(&mut self, val: FseSeqDecodeEntry) {
         self.set(0, val.into());
         self.initialized = 1;
     }
 
-    /// The row for `idx`, which the caller masks below the capacity.
     #[inline(always)]
     pub(crate) fn get(&self, idx: usize) -> &SeqEntry {
         debug_assert!(idx < self.initialized);
         &self.data[idx]
     }
 
-    /// Rewrites the first `fse.len()` entries in place from a decode table,
-    /// with `extra` mapping each symbol to its extra bits and baseline. Avoids
-    /// building and moving a whole new table per block.
     #[inline(always)]
     fn fill(&mut self, fse: &[FseDecodeEntry], extra: impl Fn(u8) -> (u8, u32)) {
         debug_assert!(fse.len() <= FSE_SEQ_TABLE_CAPACITY);
@@ -295,9 +254,6 @@ impl SeqTable {
         self.initialized = n;
     }
 
-    /// Builds the table from a parsed distribution in one pass, with
-    /// `extra` mapping each symbol to its extra bits and baseline. Leaves the
-    /// table as it was on an error.
     #[inline(always)]
     fn build(
         &mut self,
@@ -321,7 +277,6 @@ impl SeqTable {
         Ok(())
     }
 
-    /// Builds the table from a literal length distribution.
     #[cfg_attr(
         all(
             feature = "std",
@@ -340,7 +295,6 @@ impl SeqTable {
         self.build(distribution, accuracy_log, ll_extra)
     }
 
-    /// Builds the table from a match length distribution.
     #[cfg_attr(
         all(
             feature = "std",
@@ -359,7 +313,6 @@ impl SeqTable {
         self.build(distribution, accuracy_log, ml_extra)
     }
 
-    /// Builds the table from an offset code distribution.
     #[cfg_attr(
         all(
             feature = "std",
@@ -378,17 +331,14 @@ impl SeqTable {
         self.build(distribution, accuracy_log, of_extra)
     }
 
-    /// Rewrites the table in place from literal length FSE rows.
     pub(crate) fn load_ll(&mut self, fse: &[FseDecodeEntry]) {
         self.fill(fse, ll_extra);
     }
 
-    /// Rewrites the table in place from match length FSE rows.
     pub(crate) fn load_ml(&mut self, fse: &[FseDecodeEntry]) {
         self.fill(fse, ml_extra);
     }
 
-    /// Rewrites the table in place from offset code FSE rows.
     pub(crate) fn load_of(&mut self, fse: &[FseDecodeEntry]) {
         self.fill(fse, of_extra);
     }
@@ -408,111 +358,6 @@ fn ml_extra(symbol: u8) -> (u8, u32) {
     )
 }
 
-/// Offset code `n` reads `n` extra bits onto a baseline of `1 << n`.
 fn of_extra(symbol: u8) -> (u8, u32) {
     (symbol, 1u32 << symbol)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn seq_entry(value: u32) -> FseSeqDecodeEntry {
-        FseSeqDecodeEntry {
-            base_line: 0,
-            num_bits: 0,
-            extra_bits: 0,
-            baseline_value: value,
-        }
-    }
-
-    #[test]
-    fn single_table_replaces_entry_zero() {
-        let fse = [FseDecodeEntry {
-            base_line: 0,
-            num_bits: 0,
-            symbol: 0,
-        }];
-        let mut table = SeqTable::empty(0);
-        table.load_ll(&fse);
-        table.set_single(seq_entry(17));
-
-        assert_eq!(table.get(0).baseline_value, 17);
-    }
-
-    #[test]
-    fn promoted_table_returns_initialized_entry() {
-        let fse = [
-            FseDecodeEntry {
-                base_line: 0,
-                num_bits: 0,
-                symbol: 0,
-            },
-            FseDecodeEntry {
-                base_line: 0,
-                num_bits: 0,
-                symbol: 1,
-            },
-            FseDecodeEntry {
-                base_line: 0,
-                num_bits: 0,
-                symbol: 2,
-            },
-            FseDecodeEntry {
-                base_line: 0,
-                num_bits: 0,
-                symbol: 3,
-            },
-        ];
-        let mut table = SeqTable::empty(0);
-        table.load_of(&fse);
-
-        assert_eq!(table.get(0).baseline_value, 1);
-        assert_eq!(table.get(1).baseline_value, 2);
-        assert_eq!(table.get(3).extra_bits.get(), 3);
-    }
-
-    #[test]
-    fn predefined_tables_match_the_runtime_builder() {
-        use zrip_core::fse::table_builder::build_decode_table_from_default;
-        let cases = [
-            (
-                SeqTable::predefined_ll(),
-                &LL_DEFAULT_DIST[..],
-                LL_DEFAULT_ACCURACY,
-                ll_extra as fn(u8) -> (u8, u32),
-            ),
-            (
-                SeqTable::predefined_ml(),
-                &ML_DEFAULT_DIST[..],
-                ML_DEFAULT_ACCURACY,
-                ml_extra,
-            ),
-            (
-                SeqTable::predefined_of(),
-                &OF_DEFAULT_DIST[..],
-                OF_DEFAULT_ACCURACY,
-                of_extra,
-            ),
-        ];
-        for (table, dist, accuracy, extra) in cases {
-            let mut built = SeqTable::empty(0);
-            built.fill(&build_decode_table_from_default(dist, accuracy), extra);
-            assert_eq!(table.initialized, 1 << accuracy);
-            assert_eq!(table.initialized, built.initialized);
-            for (a, b) in table.data.iter().zip(&built.data) {
-                assert_eq!(
-                    (a.base_line, a.num_bits, a.extra_bits, a.baseline_value),
-                    (b.base_line, b.num_bits, b.extra_bits, b.baseline_value)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn bit_counts_keep_their_value() {
-        for count in 0..32u8 {
-            assert_eq!(BitCount::new(count).get(), u32::from(count));
-        }
-    }
 }

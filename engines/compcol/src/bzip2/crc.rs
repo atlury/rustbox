@@ -1,7 +1,5 @@
 #![allow(dead_code)]
 
-//! Bzip2 block & combined-stream CRC-32 delegated to `rustbox_primitive_core::crc`.
-
 use rustbox_primitive_core::crc::Crc32Bzip2;
 
 #[derive(Clone, Copy)]

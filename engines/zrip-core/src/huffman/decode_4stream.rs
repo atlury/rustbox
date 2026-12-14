@@ -1,6 +1,3 @@
-//! The 4-stream Huffman decoder: interleaved fast loops with C zstd's
-//! container layout, then a checked tail per stream.
-
 use crate::bitstream::primitives as bitstream_primitives;
 use crate::bitstream::reader_reverse::ReverseBitReader;
 use crate::error::DecompressError;
@@ -10,10 +7,6 @@ use crate::huffman::{
     PAIR_TABLE_LOG, PAIR_TABLE_SIZE,
 };
 
-/// Decodes the 4-stream section `data` into `output[..output_size]`, one
-/// `output_size.div_ceil(4)`-byte segment per stream, the last shorter.
-/// Fast loops run while every stream has room; `decode_stream_tail`
-/// finishes each.
 #[inline(always)]
 pub(super) fn decode_4_streams_core(
     table: &[HuffmanDecodeEntry],
@@ -28,8 +21,6 @@ pub(super) fn decode_4_streams_core(
         return Err(DecompressError::BadHuffmanStream);
     }
 
-    // Jump table: the sizes of streams 1 to 3, u16 little-endian. Stream 4
-    // takes the rest.
     let s1_size = u16::from_le_bytes([data[0], data[1]]) as usize;
     let s2_size = u16::from_le_bytes([data[2], data[3]]) as usize;
     let s3_size = u16::from_le_bytes([data[4], data[5]]) as usize;
@@ -44,9 +35,6 @@ pub(super) fn decode_4_streams_core(
         return Err(DecompressError::BadHuffmanStream);
     }
 
-    // As C zstd: at least six symbols, so three full segments fit. At six
-    // and nine the fourth segment is empty, and its stream holds only the
-    // end mark.
     let seg = output_size.div_ceil(4);
     if output_size < 6 {
         return Err(DecompressError::BadHuffmanStream);
@@ -67,9 +55,6 @@ pub(super) fn decode_4_streams_core(
     if !(1..=u32::from(MAX_TABLE_LOG)).contains(&tl) {
         return Err(DecompressError::BadHuffmanStream);
     }
-    // The fast rounds take five codes per refill, up to 11 bits each. Deeper
-    // tables, which C zstd accepts and its encoder does not write, decode
-    // every stream with the checked tail.
     if tl > u32::from(FAST_TABLE_LOG) {
         let (out1, rest) = output.split_at_mut(seg);
         let (out2, rest) = rest.split_at_mut(seg);
@@ -79,13 +64,8 @@ pub(super) fn decode_4_streams_core(
         super::decode::decode_stream_tail(table, table_log, &mut r3, out3)?;
         return super::decode::decode_stream_tail(table, table_log, &mut r4, out4);
     }
-    // `shift >= 53` keeps every fast-round index below the 2048-entry table.
-    // The bounds checks stay: they are off the lookup chain, where a mask
-    // would add a cycle per symbol.
     let shift = 64 - tl;
 
-    // The table for the fast rounds, at its fixed size, and its rows on
-    // targets whose fast loop reads them ([`FAST_LOOP_ROWS`]).
     let fixed: &[HuffmanDecodeEntry; DECODE_TABLE_SIZE] = table
         .first_chunk()
         .ok_or(DecompressError::BadHuffmanStream)?;
@@ -96,26 +76,9 @@ pub(super) fn decode_4_streams_core(
         &[0; DECODE_TABLE_SIZE]
     };
 
-    // Output decoded so far in each segment.
     let mut done = [0usize; 4];
 
-    // The fast rounds use C zstd's layout and bounds. Each stream is a
-    // left-aligned container `b` with a sentinel bit: a load sets bit 0, and
-    // each symbol shifts the container left by its length, so the next code
-    // is always the top `tl` bits and `trailing_zeros` is the number of bits
-    // consumed since the load. A round reads at most 62 bits after a load, so
-    // the sentinel never reaches the top 11 bits.
-    //
-    // Positions `a` are absolute in `data`, and a reload may read bytes of
-    // the stream before, as C zstd's loop does: a stream's container is then
-    // partly outside it, but its unread bits are not, unless the data is
-    // corrupt. A round moves a stream back at most 7 bytes. So rounds stay
-    // inside `data` while stream 1, the lowest, is 7 bytes per round from
-    // the start, and every stream is at or above the one before it.
-    // `rebase` checks afterwards that no stream read bits below its start.
     if r1.data.len() >= 8 && r2.data.len() >= 8 && r3.data.len() >= 8 && r4.data.len() >= 8 {
-        // Every stream has at least 8 bytes, so each container is a full
-        // load with at most 8 bits consumed.
         let mut a1 = s1_start + r1.ptr;
         let mut a2 = s2_start + r2.ptr;
         let mut a3 = s3_start + r3.ptr;
@@ -133,9 +96,6 @@ pub(super) fn decode_4_streams_core(
             }};
         }
 
-        // Rounds every stream can run: by its output room, and by stream 1's
-        // distance from the start of `data`. Zero once the streams are out of
-        // order, which only corrupt data does.
         let rounds_for = |done: &[usize; 4], room: usize, a: [usize; 4]| -> usize {
             if !(a[0] <= a[1] && a[1] <= a[2] && a[2] <= a[3]) {
                 return 0;
@@ -148,19 +108,9 @@ pub(super) fn decode_4_streams_core(
             by_output.min(a[0] / 7)
         };
 
-        // Two-symbol rounds: four lookups per stream (at most 44 bits after a
-        // load that leaves at most seven consumed), each storing both bytes of
-        // its row and advancing by its count. A round may touch the
-        // `PAIR_WINDOW` bytes after the stream's output; they stay inside its
-        // segment, where the next round or the end overwrites them.
         const PAIR_SHIFT: u32 = 64 - PAIR_TABLE_LOG as u32;
         const PAIR_WINDOW: usize = 10;
         if let Some(pairs) = pairs {
-            // One stream's round: reload, then four lookups, each storing
-            // both bytes of its row at the stream's offset in its window and
-            // advancing by the row's count. Stream by stream, so one window
-            // and offset are live at a time: interleaved, the four streams
-            // decode at half the speed in native builds.
             macro_rules! pair_round {
                 ($b:expr, $a:expr, $out:expr, $d:expr) => {{
                     reload!($b, $a);
@@ -196,8 +146,6 @@ pub(super) fn decode_4_streams_core(
             }
         }
 
-        // Five-symbol rounds. All four streams advance together, so each
-        // takes the same number of fixed-size chunks of its segment.
         loop {
             let rounds = rounds_for(&done, 5, [a1, a2, a3, a4]);
             if rounds == 0 {
@@ -221,11 +169,6 @@ pub(super) fn decode_4_streams_core(
                 reload!(b2, a2);
                 reload!(b3, a3);
                 reload!(b4, a4);
-                // Symbol by symbol across the streams, so the four lookup
-                // chains interleave and each symbol is stored at once.
-                // A row ([`super::decode::build_row_table`]) is one load:
-                // the container shifts by the whole row, whose low byte is
-                // the code length, and the high byte is the symbol.
                 macro_rules! symbol {
                     ($b:expr, $c:expr, $i:expr) => {{
                         if FAST_LOOP_ROWS {
@@ -261,7 +204,6 @@ pub(super) fn decode_4_streams_core(
     let (out2, rest) = rest.split_at_mut(seg);
     let (out3, out4) = rest.split_at_mut(seg);
 
-    /// Whether a refill can load eight bytes inside the stream.
     #[inline(always)]
     fn can_refill_fast(bits_consumed: u32, ptr: usize, data_len: usize) -> bool {
         let byte_shift = (bits_consumed >> 3) as usize;
@@ -270,8 +212,6 @@ pub(super) fn decode_4_streams_core(
             .is_some_and(|end| end <= data_len)
     }
 
-    // Each stream on its own with checked lookups, five symbols per refill,
-    // until it is too close to its start or end; the tail does the rest.
     #[inline(always)]
     fn finish_fast(
         table: &[HuffmanDecodeEntry],
@@ -304,7 +244,6 @@ pub(super) fn decode_4_streams_core(
         o_idx
     }
 
-    // One loop, so the inlined tail code exists once.
     let readers = [&mut r1, &mut r2, &mut r3, &mut r4];
     let outs = [out1, out2, out3, out4];
     for ((r, out), d) in readers.into_iter().zip(outs).zip(done) {
@@ -315,10 +254,6 @@ pub(super) fn decode_4_streams_core(
     Ok(())
 }
 
-/// Puts a stream's fast-round state back into its reader: the container
-/// `b` as loaded at absolute position `a` in the section, for the stream
-/// that starts at `start`. A container that reaches below the stream's
-/// start moves up to it; the bits below the start must still be unread.
 #[inline(always)]
 fn rebase(r: &mut ReverseBitReader, b: u64, a: usize, start: usize) -> Result<(), DecompressError> {
     let consumed = b.trailing_zeros();
@@ -333,8 +268,6 @@ fn rebase(r: &mut ReverseBitReader, b: u64, a: usize, start: usize) -> Result<()
         r.ptr = 0;
         r.bits_consumed = consumed + below as u32;
     }
-    // `a + 8` stays within the stream: positions only move down from its
-    // last eight bytes.
     r.container = bitstream_primitives::read_u64_le_unaligned(r.data, r.ptr);
     Ok(())
 }

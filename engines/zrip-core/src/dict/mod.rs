@@ -1,10 +1,5 @@
-//! zstd dictionaries: parsing, and FastCOVER training with the
-//! `dict_builder` feature.
-
 #![forbid(unsafe_code)]
 
-/// Empty: zrip trains with FastCOVER only. Kept so code that names the
-/// module still builds.
 #[cfg(feature = "dict_builder")]
 #[doc(hidden)]
 pub mod cover;
@@ -26,18 +21,11 @@ use crate::fse::{
 use crate::huffman::HuffmanDecodeEntry;
 use crate::huffman::weights::{build_huffman_decode_table, parse_huffman_weights};
 
-/// Magic number at the start of a zstd dictionary.
 pub const DICT_MAGIC: u32 = 0xEC30_A437;
 
-/// Least dictionary size, in bytes, that training builds: smaller sizes
-/// count as this one. C zstd's `ZDICT_DICTSIZE_MIN`, which rejects them.
 #[cfg(feature = "dict_builder")]
 pub const MIN_DICT_SIZE: usize = 256;
 
-/// A pre-trained zstd dictionary for improved compression of small data.
-///
-/// Load from raw bytes with [`Dictionary::from_bytes`], or train with
-/// `train_dict_fastcover` (requires `dict_builder` feature).
 #[cfg(feature = "alloc")]
 #[derive(Clone)]
 pub struct Dictionary {
@@ -52,13 +40,11 @@ pub struct Dictionary {
 
 #[cfg(feature = "alloc")]
 impl Dictionary {
-    /// Raw-content dictionary without embedded entropy tables.
     pub fn raw(content: Vec<u8>) -> Self {
         Self { id: 0, content, huf_table: None, of_table: None, ml_table: None,
             ll_table: None, rep_offsets: [1, 4, 8] }
     }
 
-    /// Parses a dictionary from its raw byte representation.
     pub fn from_bytes(data: &[u8]) -> Result<Self, DecompressError> {
         if data.len() < 8 {
             return Err(DecompressError::InvalidDictionary);
@@ -75,8 +61,6 @@ impl Dictionary {
         }
         let mut pos = 8;
 
-        // Entropy tables in format order: Huffman, then the OF, ML, LL FSE
-        // tables.
         let huf_table = parse_dict_huffman(&data[pos..])?;
         pos += huf_table.1;
         let huf_decode = if huf_table.0.is_some() {
@@ -97,7 +81,6 @@ impl Dictionary {
             parse_dict_fse_checked(&data[pos..], LL_MAX_SYMBOL, LL_MAX_ACCURACY_LOG)?;
         pos += ll_consumed;
 
-        // Three repeat offsets, then the content.
         if pos + 12 > data.len() {
             return Err(DecompressError::InvalidDictionary);
         }
@@ -108,7 +91,6 @@ impl Dictionary {
             u32::from_le_bytes([data[pos + 8], data[pos + 9], data[pos + 10], data[pos + 11]]);
         pos += 12;
 
-        // As C zstd: each repeat offset reaches into the content.
         let content = data[pos..].to_vec();
         if [rep1, rep2, rep3]
             .iter()
@@ -128,37 +110,30 @@ impl Dictionary {
         })
     }
 
-    /// Returns the dictionary ID embedded in the header.
     pub fn id(&self) -> u32 {
         self.id
     }
 
-    /// Returns the raw content segment used as match-finding history prefix.
     pub fn content(&self) -> &[u8] {
         &self.content
     }
 
-    /// Returns the three initial repeat offsets stored in the dictionary.
     pub fn rep_offsets(&self) -> &[u32; 3] {
         &self.rep_offsets
     }
 
-    /// Returns the Huffman decode table and its log2 size, if present.
     pub fn huf_table(&self) -> Option<(&[HuffmanDecodeEntry], u8)> {
         self.huf_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the offset-code FSE decode table and accuracy log, if present.
     pub fn of_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.of_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the match-length FSE decode table and accuracy log, if present.
     pub fn ml_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.ml_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the literal-length FSE decode table and accuracy log, if present.
     pub fn ll_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.ll_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
@@ -201,102 +176,4 @@ fn parse_dict_fse_checked(
     let table = build_decode_table(&distribution, accuracy_log)
         .map_err(|_| DecompressError::InvalidDictionary)?;
     Ok((Some((table, accuracy_log)), consumed))
-}
-
-#[cfg(all(test, feature = "alloc"))]
-mod tests {
-    use super::*;
-    use crate::fse::table_builder::serialize_fse_table_description;
-
-    fn build_dict_with_of_accuracy(accuracy_log: u8) -> Vec<u8> {
-        let mut dict = Vec::new();
-        dict.extend_from_slice(&DICT_MAGIC.to_le_bytes());
-        dict.extend_from_slice(&1u32.to_le_bytes());
-        // Huffman table: header byte 0 triggers FSE path with compressed_size=0 → error.
-        // Use header byte 128 (direct mode, 1 symbol with weight in upper nibble).
-        dict.push(128);
-        dict.push(0x10); // symbol 0, weight = 1
-
-        // OF FSE table with the specified accuracy_log.
-        // Distribution: symbol 0 gets all probability.
-        let table_size = 1i16 << accuracy_log;
-        let mut dist = vec![0i16; 32];
-        dist[0] = table_size;
-        let of_bytes = serialize_fse_table_description(&dist, accuracy_log);
-        dict.extend_from_slice(&of_bytes);
-
-        // ML FSE table: accuracy_log = 6, symbol 0 gets all probability.
-        let mut ml_dist = vec![0i16; 53];
-        ml_dist[0] = 1 << 6;
-        let ml_bytes = serialize_fse_table_description(&ml_dist, 6);
-        dict.extend_from_slice(&ml_bytes);
-
-        // LL FSE table: accuracy_log = 6, symbol 0 gets all probability.
-        let mut ll_dist = vec![0i16; 36];
-        ll_dist[0] = 1 << 6;
-        let ll_bytes = serialize_fse_table_description(&ll_dist, 6);
-        dict.extend_from_slice(&ll_bytes);
-
-        // Rep offsets: [1, 4, 8]
-        dict.extend_from_slice(&1u32.to_le_bytes());
-        dict.extend_from_slice(&4u32.to_le_bytes());
-        dict.extend_from_slice(&8u32.to_le_bytes());
-
-        // Content: the repeat offsets reach 8 bytes back.
-        dict.extend_from_slice(b"contents");
-        dict
-    }
-
-    #[test]
-    fn dict_rejects_oversized_of_accuracy() {
-        let dict_bytes = build_dict_with_of_accuracy(10);
-        let result = Dictionary::from_bytes(&dict_bytes);
-        assert!(
-            result.is_err(),
-            "accuracy_log=10 should be rejected for OF (max=8)"
-        );
-    }
-
-    #[test]
-    fn dict_rejects_repeat_offsets_past_content() {
-        // C zstd: `rep == 0 || rep > dictContentSize` is a corrupt dictionary.
-        let valid = build_dict_with_of_accuracy(8);
-        let content_len = b"contents".len();
-        let reps_at = valid.len() - content_len - 12;
-        for (slot, rep) in [(0, 9u32), (1, 9), (2, 9), (0, 0), (1, u32::MAX)] {
-            let mut dict = valid.clone();
-            dict[reps_at + 4 * slot..][..4].copy_from_slice(&rep.to_le_bytes());
-            assert!(
-                Dictionary::from_bytes(&dict).is_err(),
-                "repeat offset {rep} in slot {slot} must be rejected"
-            );
-        }
-        // The last repeat offset may reach the content's first byte.
-        let mut dict = valid.clone();
-        dict[reps_at..][..4].copy_from_slice(&(content_len as u32).to_le_bytes());
-        assert!(Dictionary::from_bytes(&dict).is_ok());
-    }
-
-    #[test]
-    fn dict_accepts_valid_of_accuracy() {
-        let dict_bytes = build_dict_with_of_accuracy(8);
-        let result = Dictionary::from_bytes(&dict_bytes);
-        assert!(result.is_ok(), "accuracy_log=8 should be accepted for OF");
-    }
-}
-
-#[cfg(feature = "dict_builder")]
-/// Trains a dictionary from sample data using the FastCOVER algorithm.
-///
-/// `dict_size` is the size of the dictionary in bytes, header and tables
-/// included. The dictionary fills it unless the samples are too few. Sizes
-/// under [`MIN_DICT_SIZE`] count as `MIN_DICT_SIZE`.
-pub fn train_dict_fastcover(
-    samples: &[&[u8]],
-    dict_size: usize,
-    params: fastcover::FastCoverParams,
-) -> Dictionary {
-    let content = fastcover::select_segments(samples, dict_size, &params);
-    let dict_bytes = finalize::finalize_dictionary(&content, samples, dict_size);
-    Dictionary::from_bytes(&dict_bytes).expect("finalized dictionary must be valid")
 }

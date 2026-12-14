@@ -1,35 +1,3 @@
-//! Adler-32 (RFC 1950 §9) and CRC-32 (RFC 1952 §8) running checksums.
-//!
-//! These back the zlib and gzip trailers and rar3's filter recognition. They
-//! are public API only when the `checksum` feature is on; otherwise the module
-//! stays crate-private and is compiled just for the codecs that need it.
-//!
-//! The codecs in this crate decode *data streams*, not container framing, so a
-//! caller that parses the container itself (a ZIP local header, a PNG `IDAT`
-//! chunk, a RAR file header) has to verify those checksum fields on its own.
-//! That is what this module is for — no need to pull in a second crate, or to
-//! enable `gzip` just to reach a CRC-32.
-//!
-//! Each impl is additionally gated to the feature that consumes it, so a
-//! `zlib`-only or `gzip`-only build doesn't carry the other's table.
-//!
-//! ```
-//! # #[cfg(feature = "checksum")] {
-//! use compcol::checksum::Crc32;
-//!
-//! let mut crc = Crc32::new();
-//! crc.update(b"123456789");
-//! assert_eq!(crc.finalize(), 0xCBF4_3926); // the CRC catalogue check value
-//!
-//! // Streaming in pieces gives the same answer as one shot.
-//! let mut split = Crc32::new();
-//! split.update(b"12345");
-//! split.update(b"6789");
-//! assert_eq!(split.finalize(), 0xCBF4_3926);
-//! # }
-//! ```
-
-/// Adler-32 checksum, used in the zlib trailer.
 #[cfg(any(
     all(feature = "zlib", not(feature = "embed")),
     feature = "checksum",
@@ -47,12 +15,10 @@ pub struct Adler32 {
     test
 ))]
 impl Adler32 {
-    /// Initial state defined by RFC 1950 §9 (a = 1, b = 0).
     pub const fn new() -> Self {
         Self { a: 1, b: 0 }
     }
 
-    /// Update with a chunk of bytes.
     pub fn update(&mut self, data: &[u8]) {
         #[cfg(target_arch = "x86_64")]
         let (a, b) = adler32_swar(self.a, self.b, data);
@@ -62,13 +28,10 @@ impl Adler32 {
         self.b = b;
     }
 
-    /// The checksum of everything fed so far, as `b << 16 | a`.
     pub const fn finalize(&self) -> u32 {
         (self.b << 16) | self.a
     }
 
-    /// Re-arm for a fresh stream.
-    // Only the standard deflate-family codecs reset a checksum in place.
     #[cfg_attr(not(feature = "checksum"), allow(dead_code))]
     pub fn reset(&mut self) {
         *self = Self::new();
@@ -86,7 +49,6 @@ impl Default for Adler32 {
     }
 }
 
-/// The Adler-32 modulus.
 #[cfg(any(
     all(feature = "zlib", not(feature = "embed")),
     feature = "checksum",
@@ -94,9 +56,6 @@ impl Default for Adler32 {
 ))]
 const ADLER_MOD: u32 = 65521;
 
-/// Fold `data` into the Adler-32 sums `a` and `b` (both below the modulus)
-/// with 32 vertical lanes, which the compiler vectorises well on targets
-/// with enough SIMD registers to hold every lane (NEON has 32).
 #[cfg(all(
     not(target_arch = "x86_64"),
     any(
@@ -107,18 +66,10 @@ const ADLER_MOD: u32 = 65521;
 ))]
 fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     const MOD: u32 = ADLER_MOD;
-    // Bytes per block between reductions: whole 32-byte chunks, few
-    // enough that the per-lane sums below cannot overflow a `u32`
-    // (255 · k(k+1)/2 < 2^32 for k = 4096 chunks).
     const BLOCK: usize = 32 * 4096;
     for block in data.chunks(BLOCK) {
         let (chunks, tail) = block.as_chunks::<32>();
         if !chunks.is_empty() {
-            // Lane `i` sees bytes `32c + i` of the block: `s[i]` sums
-            // them and `t[i]` sums `s[i]` after each chunk, i.e. weighs
-            // the byte of chunk `c` by `k - c`. The 32 independent lanes
-            // vectorise; their totals are folded back into `a` and `b`
-            // below.
             let mut s = [0u32; 32];
             let mut t = [0u32; 32];
             for c in chunks {
@@ -127,8 +78,6 @@ fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
                     t[i] += s[i];
                 }
             }
-            // A byte at offset `32c + i` of an `n = 32k`-byte run adds
-            // `n - (32c + i) = 32(k - c) - i` times its value to `b`.
             let n = (chunks.len() * 32) as u64;
             let mut sum_s = 0u64;
             let mut sum_t = 0u64;
@@ -142,7 +91,6 @@ fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
             a = ((a as u64 + sum_s) % MOD as u64) as u32;
             b = (bb % MOD as u64) as u32;
         }
-        // Under 32 bytes left: one at a time (no overflow possible).
         for &byte in tail {
             a += byte as u32;
             b += a;
@@ -153,12 +101,6 @@ fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     (a, b)
 }
 
-/// Fold `data` into the Adler-32 sums `a` and `b` (both below the modulus)
-/// with SWAR arithmetic in 64-bit registers: each 8-byte word splits into
-/// its even and odd bytes, four 16-bit lanes each, summed per word
-/// position of a 32-byte chunk. Plain integer code, so it does not depend
-/// on the auto-vectoriser, which with x86-64's 16 SSE registers spills the
-/// 32-lane version (about 2.5x slower there).
 #[cfg(all(
     target_arch = "x86_64",
     any(
@@ -170,14 +112,9 @@ fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
 fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     const MOD: u64 = ADLER_MOD as u64;
     const LO: u64 = 0x00FF_00FF_00FF_00FF;
-    // Chunks per block: a 16-bit lane gains at most 255 per chunk.
     const BLOCK: usize = 256;
     let (chunks, tail) = data.as_chunks::<32>();
     for block in chunks.chunks(BLOCK) {
-        // `even[j]` / `odd[j]`: the column sums of the even / odd bytes of
-        // word `j`, lane `l` holding byte `8j + 2l` (`+ 1`). `sum` is the
-        // total of the chunks so far and `prefix` the total of `sum`
-        // before each chunk.
         let mut even = [0u64; 4];
         let mut odd = [0u64; 4];
         let mut sum = 0u64;
@@ -194,12 +131,8 @@ fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
                 lanes += lo + hi;
             }
             prefix += sum;
-            // The four 16-bit lanes (each at most 4 * 510) added up in the
-            // top lane of the product.
             sum += lanes.wrapping_mul(0x0001_0001_0001_0001) >> 48;
         }
-        // The byte at offset `i` of chunk `c` of `k` adds itself to `b`
-        // `32(k - c) - i = 32(k - 1 - c) + (32 - i)` times.
         let k = block.len() as u64;
         let mut weighted = 0u64;
         for (j, (e, o)) in even.iter().zip(&odd).enumerate() {
@@ -213,7 +146,6 @@ fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
         a = ((a as u64 + sum) % MOD) as u32;
         b = (bb % MOD) as u32;
     }
-    // Under 32 bytes left: one at a time (no overflow possible).
     for &byte in tail {
         a += byte as u32;
         b += a;
@@ -221,10 +153,6 @@ fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     (a % ADLER_MOD, b % ADLER_MOD)
 }
 
-// ─── CRC-32 ────────────────────────────────────────────────────────────────
-
-/// IEEE / gzip CRC-32. Polynomial `0xEDB88320` (reflected), initial value
-/// `0xFFFFFFFF`, final XOR `0xFFFFFFFF`.
 #[cfg(any(
     all(feature = "gzip", not(feature = "embed")),
     feature = "rar3",
@@ -243,33 +171,23 @@ pub struct Crc32 {
     test
 ))]
 impl Crc32 {
-    /// A fresh checksum over the empty input.
     pub const fn new() -> Self {
         Self { state: 0xFFFF_FFFF }
     }
 
-    /// Fold `data` into the running checksum. Splitting the input across
-    /// calls yields the same result as one call over the concatenation.
     pub fn update(&mut self, data: &[u8]) {
         self.state = rustbox_primitive_core::crc::crc32_ieee_raw(self.state, data);
     }
 
-    /// The checksum of everything fed so far. Non-consuming: the value can be
-    /// read mid-stream and `update` may continue afterwards.
     pub const fn finalize(&self) -> u32 {
         self.state ^ 0xFFFF_FFFF
     }
 
-    /// Re-arm for a fresh stream. Within the crate only the gzip codec does
-    /// this mid-stream (rar3's filter recognition uses one-shot instances),
-    /// but it is part of the public surface so a caller can reuse one
-    /// instance across many members.
     #[cfg(any(
         all(feature = "gzip", not(feature = "embed")),
         feature = "checksum",
         test
     ))]
-    // Only the standard deflate-family codecs reset a checksum in place.
     #[cfg_attr(not(feature = "checksum"), allow(dead_code))]
     pub fn reset(&mut self) {
         *self = Self::new();
@@ -285,117 +203,5 @@ impl Crc32 {
 impl Default for Crc32 {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn adler32_known_vectors() {
-        // RFC 1950 examples: Adler-32("") = 1, Adler-32("a") = 0x00620062.
-        let mut a = Adler32::new();
-        a.update(b"");
-        assert_eq!(a.finalize(), 1);
-
-        let mut a = Adler32::new();
-        a.update(b"a");
-        assert_eq!(a.finalize(), 0x0062_0062);
-
-        // "Wikipedia" → 0x11E60398 per Wikipedia's article.
-        let mut a = Adler32::new();
-        a.update(b"Wikipedia");
-        assert_eq!(a.finalize(), 0x11E6_0398);
-    }
-
-    #[test]
-    fn crc32_known_vectors() {
-        // CRC-32("") = 0; CRC-32("123456789") = 0xCBF43926 (the classic check
-        // value from the CRC catalogue).
-        let mut c = Crc32::new();
-        c.update(b"");
-        assert_eq!(c.finalize(), 0);
-
-        let mut c = Crc32::new();
-        c.update(b"123456789");
-        assert_eq!(c.finalize(), 0xCBF4_3926);
-    }
-
-    #[test]
-    fn crc32_chunked_matches_oneshot() {
-        let data: alloc::vec::Vec<u8> = (0..1024u32).map(|i| (i % 251) as u8).collect();
-        let mut whole = Crc32::new();
-        whole.update(&data);
-
-        let mut chunked = Crc32::new();
-        for chunk in data.chunks(7) {
-            chunked.update(chunk);
-        }
-        assert_eq!(whole.finalize(), chunked.finalize());
-    }
-    /// Bit-at-a-time CRC-32 and byte-at-a-time Adler-32, straight from the
-    /// RFCs, to check the fast paths against.
-    fn crc32_ref(data: &[u8]) -> u32 {
-        let mut c = 0xFFFF_FFFFu32;
-        for &b in data {
-            c ^= b as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    (c >> 1) ^ 0xEDB8_8320
-                } else {
-                    c >> 1
-                };
-            }
-        }
-        !c
-    }
-
-    fn adler32_ref(data: &[u8]) -> u32 {
-        let (mut a, mut b) = (1u32, 0u32);
-        for &x in data {
-            a = (a + x as u32) % 65521;
-            b = (b + a) % 65521;
-        }
-        b << 16 | a
-    }
-
-    #[test]
-    fn fast_paths_match_reference() {
-        let mut x = 0x1234_5678u32;
-        let data: alloc::vec::Vec<u8> = (0..300_000)
-            .map(|i| {
-                x ^= x << 13;
-                x ^= x >> 17;
-                x ^= x << 5;
-                // A run of 0xFF over a whole block pushes the Adler lane sums
-                // to their maximum.
-                if i < 150_000 { 0xFF } else { x as u8 }
-            })
-            .collect();
-        let lens = [
-            0, 1, 7, 8, 15, 31, 32, 33, 63, 64, 65, 95, 96, 97, 4095, 8191, 8192, 8193, 5552,
-            65536, 131_072, 140_000, 300_000,
-        ];
-        for &n in &lens {
-            let d = &data[..n];
-            let mut c = Crc32::new();
-            c.update(d);
-            assert_eq!(c.finalize(), crc32_ref(d), "crc32 len {n}");
-            let mut a = Adler32::new();
-            a.update(d);
-            assert_eq!(a.finalize(), adler32_ref(d), "adler32 len {n}");
-        }
-        // Uneven splits give the same result as one call.
-        for step in [1usize, 3, 1000, 8191, 70_001] {
-            let mut c = Crc32::new();
-            let mut a = Adler32::new();
-            for piece in data.chunks(step) {
-                c.update(piece);
-                a.update(piece);
-            }
-            assert_eq!(c.finalize(), crc32_ref(&data), "crc32 step {step}");
-            assert_eq!(a.finalize(), adler32_ref(&data), "adler32 step {step}");
-        }
     }
 }

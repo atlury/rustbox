@@ -26,10 +26,6 @@ name = "fARM64"
 version = "0.1.0"
 
 [[package]]
-name = "ferrotape"
-version = "0.1.1"
-
-[[package]]
 name = "generator-source"
 version = "0.1.0"
 
@@ -48,13 +44,6 @@ version = "0.2.191"
 [[package]]
 name = "lilytub-lalr"
 version = "0.1.17"
-
-[[package]]
-name = "rawzip"
-version = "0.5.3"
-dependencies = [
- "rustbox-primitive-core",
-]
 
 [[package]]
 name = "rust-init"
@@ -89,7 +78,6 @@ version = "0.1.0"
 dependencies = [
  "elf",
  "libc",
- "rawzip",
  "rustbox-compression",
  "rustbox-cpio",
  "rustbox-primitive-core",
@@ -331,7 +319,6 @@ dependencies = [
 name = "rustbox-tar"
 version = "0.1.0"
 dependencies = [
- "ferrotape",
  "rustbox-primitive-core",
 ]
 

@@ -1,5 +1,3 @@
-//! zstd encoder of [zrip](https://crates.io/crates/zrip): levels -7 to 22,
-//! Fast, DFast, Lazy, and Optimal match finders, block encoder, and push API.
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(feature = "nightly", feature(optimize_attribute))]
 #![forbid(unsafe_code)]

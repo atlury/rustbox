@@ -1,4 +1,3 @@
-//! One-pass frame compression (`compress_core`) shared with [`EncodeState`](crate::frame_state::EncodeState).
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
@@ -14,8 +13,6 @@ use zrip_core::error::CompressError;
 use zrip_core::frame::MAX_BLOCK_SIZE;
 use zrip_core::xxhash::{Xxh64State, xxh64};
 
-/// Largest input that matches against the dictionary's content by concatenating
-/// the dictionary prefix in front of the input.
 pub(crate) const PREFIX_MATCH_LIMIT: usize = 1 << 20;
 
 #[allow(clippy::too_many_arguments)]
