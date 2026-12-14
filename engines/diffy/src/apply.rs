@@ -2,15 +2,12 @@ use crate::patch::Hunk;
 use crate::patch::Line;
 use crate::patch::Patch;
 use crate::utils::LineIter;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp;
 use core::fmt;
 use core::iter;
 
-/// An error returned when [`apply`]ing a `Patch` fails
-///
-/// [`apply`]: fn.apply.html
+/// An error returned when [`apply_bytes`] cannot apply a patch.
 #[derive(Debug)]
 pub struct ApplyError(usize);
 
@@ -55,57 +52,14 @@ impl<T: ?Sized> Clone for ImageLine<'_, T> {
     }
 }
 
-/// Apply a `Patch` to a base image
+/// Apply a patch to a byte buffer.
 ///
 /// ```
-/// use diffy::Patch;
-/// use diffy::apply;
-///
-/// let s = "\
-/// --- a/ideals
-/// +++ b/ideals
-/// @@ -1,4 +1,6 @@
-///  First:
-///      Life before death,
-///      strength before weakness,
-///      journey before destination.
-/// +Second:
-/// +    I will protect those who cannot protect themselves.
-/// ";
-///
-/// let patch = Patch::from_str(s).unwrap();
-///
-/// let base_image = "\
-/// First:
-///     Life before death,
-///     strength before weakness,
-///     journey before destination.
-/// ";
-///
-/// let expected = "\
-/// First:
-///     Life before death,
-///     strength before weakness,
-///     journey before destination.
-/// Second:
-///     I will protect those who cannot protect themselves.
-/// ";
-///
-/// assert_eq!(apply(base_image, &patch).unwrap(), expected);
+/// let text = b"--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n";
+/// let patch = diffy::Patch::from_bytes(text).unwrap();
+/// assert_eq!(diffy::apply_bytes(b"old\n", &patch).unwrap(), b"new\n");
+/// assert!(diffy::apply_bytes(b"other\n", &patch).is_err());
 /// ```
-pub fn apply(base_image: &str, patch: &Patch<'_, str>) -> Result<String, ApplyError> {
-    let mut image: Vec<_> = LineIter::new(base_image)
-        .map(ImageLine::Unpatched)
-        .collect();
-
-    for (i, hunk) in patch.hunks().iter().enumerate() {
-        apply_hunk(&mut image, hunk).map_err(|_| ApplyError(i + 1))?;
-    }
-
-    Ok(image.into_iter().map(ImageLine::into_inner).collect())
-}
-
-/// Apply a non-utf8 `Patch` to a base image
 ///
 /// # Examples
 ///

@@ -18,40 +18,7 @@ pub(crate) fn byte_needs_quoting(b: u8) -> bool {
     b < 0x20 || b == 0x7f || b == b'"' || b == b'\\'
 }
 
-/// Writes one byte in its escaped form to an [`io::Write`] sink.
-///
-/// Named escapes are used where git defines them (`\a`, `\b`,
-/// `\t`, `\n`, `\v`, `\f`, `\r`, `\\`, `\"`). Other bytes that
-/// require quoting are emitted as 3-digit octal (`\NNN`).
-/// Non-special bytes are written through unchanged.
-#[cfg(test)]
-pub(crate) fn write_escaped_byte<W: std::io::Write>(w: &mut W, b: u8) -> std::io::Result<()> {
-    match b {
-        b'\x07' => w.write_all(b"\\a"),
-        b'\x08' => w.write_all(b"\\b"),
-        b'\t' => w.write_all(b"\\t"),
-        b'\n' => w.write_all(b"\\n"),
-        b'\x0b' => w.write_all(b"\\v"),
-        b'\x0c' => w.write_all(b"\\f"),
-        b'\r' => w.write_all(b"\\r"),
-        b'"' => w.write_all(b"\\\""),
-        b'\\' => w.write_all(b"\\\\"),
-        b if b < 0x20 || b == 0x7f => {
-            let buf = [
-                b'\\',
-                b'0' + (b >> 6),
-                b'0' + ((b >> 3) & 7),
-                b'0' + (b & 7),
-            ];
-            w.write_all(&buf)
-        }
-        _ => w.write_all(&[b]),
-    }
-}
-
-/// Writes one byte in its escaped form to a [`fmt::Write`] sink.
-///
-/// Same logic as [`write_escaped_byte`] but for [`fmt::Write`].
+/// Write a diff filename byte using git's named or octal escapes.
 pub(crate) fn fmt_escaped_byte(f: &mut impl core::fmt::Write, b: u8) -> core::fmt::Result {
     match b {
         b'\x07' => f.write_str("\\a"),

@@ -11,8 +11,6 @@ use core::ops;
 
 use crate::utils::byte_needs_quoting;
 use crate::utils::fmt_escaped_byte;
-#[cfg(test)]
-use crate::utils::write_escaped_byte;
 
 const NO_NEWLINE_AT_EOF: &str = "\\ No newline at end of file";
 
@@ -77,20 +75,6 @@ impl<'a, T: ToOwned + ?Sized> Patch<'a, T> {
             modified: self.original.clone(),
             hunks,
         }
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
-impl<T: AsRef<[u8]> + ToOwned + ?Sized> Patch<'_, T> {
-    /// Convert a `Patch` into bytes
-    ///
-    /// This is the equivalent of the `to_string` function but for
-    /// potentially non-utf8 patches.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        PatchFormatter::new().write_patch_into(self, &mut bytes).unwrap();
-        bytes
     }
 }
 
@@ -166,27 +150,6 @@ where
 
 #[derive(PartialEq, Eq)]
 struct Filename<'a, T: ToOwned + ?Sized>(Cow<'a, T>);
-
-#[cfg(test)]
-impl<T: ToOwned + AsRef<[u8]> + ?Sized> Filename<'_, T> {
-    fn needs_to_be_escaped_bytes(&self) -> bool {
-        self.0.as_ref().as_ref().iter().any(|b| byte_needs_quoting(*b))
-    }
-
-    fn write_into<W: std::io::Write>(&self, mut w: W) -> std::io::Result<()> {
-        if self.needs_to_be_escaped_bytes() {
-            w.write_all(b"\"")?;
-            for &b in self.0.as_ref().as_ref() {
-                write_escaped_byte(&mut w, b)?;
-            }
-            w.write_all(b"\"")?;
-        } else {
-            w.write_all(self.0.as_ref().as_ref())?;
-        }
-
-        Ok(())
-    }
-}
 
 impl<T: ToOwned + ?Sized> AsRef<T> for Filename<'_, T> {
     fn as_ref(&self) -> &T {
