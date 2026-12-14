@@ -1,5 +1,11 @@
 # Rustbox goal
 
+## Delivery order
+
+1. Complete the boot, toolchain and applet workloads below one step at a time. Keep both release builds, focused regression tests and checks with real consumers active. Record exactly which workload passed on each target.
+2. Stabilize interfaces, remove duplication and optimize the installed size and performance of the completed groups.
+3. Resume comprehensive Rust-to-Lean refinement, model checking, differential fuzzing, instrumentation and final end-to-end qualification on the stabilized code. Preserve existing checks and evidence throughout.
+
 ## Part 1 — Architecture and delivery
 
 1. Build modern, lightweight Linux tools from first principles. Use an event-driven architecture to deliver BeOS-inspired responsiveness, reliable multitasking, and a clean interface.
@@ -52,7 +58,7 @@ MAINPID adoption requires a live child of the supervisor, matching thread group 
 
 Each architecture passed 75 init, platform and engine tests. An initial ARM64 signal test missed its 500 ms deadline, leaving a reload for the next service test. Both cases failed that run. The unchanged suite passed on rerun. The signal test passed 32 isolated invocations on each target. The cause of the delay remains unconfirmed. The 14 portable init-core tests also passed under AddressSanitizer on the ARM64 Mac host. Linux PID 1 and its platform bindings were outside that sanitizer run. A service may set `oneshot_timeout = "20m"` for setup and one-shot commands. Positive durations up to 4,294,967,295 seconds are accepted. Omitted or invalid values keep the 120-second default. The ARM64 compiler service exceeded two minutes, completed its build and requested shutdown successfully under the longer deadline. [InitOrder](proofs/InitOrder.lean) compares observed logger assignments for all 13,824 three-service combinations of destinations, initial ranks and disabled flags against a path-based specification. Its theorems cover preservation of disabled ranks and absence of delays in the specification. The production algorithm also passed a 129-service chain. [InitTimer](proofs/InitTimer.lean) proves when the specified delay reaches zero, its upper bound, rounding within the representable range and monotonicity in elapsed time. The Rust engine matched 100 deadline cases per target. [InitRetry](proofs/InitRetry.lean) proves capped exponential retry bounds and checks 81 observed pairs on each architecture. Retries count from exit. [InitSocket](proofs/InitSocket.tla) models the single snapshot used to choose between an active listener and a pending cooldown. TLC checked 87 states. Tests cover the last nanosecond of a cooldown, an idle listener after expiry, and the longest representable delay. A general refinement proof remains open.
 
-The [module commands](applets/archive/src/kmod.rs) share the existing ELF and compression engines. Metadata reads accept .ko, .ko.gz, .ko.xz and .ko.zst with a 128 MiB decoded limit. `depmod` writes UTF-8 text indexes for dependencies, aliases, symbols and soft dependencies. Each file is published atomically. There is no transaction across files. Existing binary indexes block regeneration. Use a tree with text indexes or a fresh tree for Rustbox. `modprobe` loads by explicit name with hard dependencies and recognizes built-ins. Modalias lookup, soft dependency execution, modprobe.d and binary index reading remain open. Loading compressed objects requires kernel support.
+The [module commands](applets/archive/src/kmod.rs) share the existing ELF and compression engines. Metadata reads accept .ko, .ko.gz, .ko.xz and .ko.zst with a 128 MiB decoded limit. `depmod` writes UTF-8 text indexes for dependencies, aliases, symbols and soft dependencies. Each file is published atomically. There is no transaction across files. Existing binary indexes block regeneration. Use a tree with text indexes or a fresh tree for Rustbox. `modprobe` loads by explicit name with hard dependencies and recognizes built-ins. When no built-in or explicit name matches, modprobe searches modules.alias using the shared byte glob engine. Use -R or --resolve-alias to list names, -D to show the dependency plan, or a normal invocation to load the matches. The separate modules.symbols table, soft dependency execution, modprobe.d and binary index reading remain open. Loading compressed objects requires kernel support.
 
 [Linux 6.12.0 qualification](tests/module-tools/README.md) covers the kernel module installation recipe and four QEMU boots. On ARM64 all 1,309 dependency sets matched the reference, along with 10,858 aliases, 6,275 symbols and 15 soft dependencies. The x86_64 build installed nine modules and matched the expected file list. Both profiles booted on both targets. PID 1 indexed the tree and loaded an unsigned in-tree module from `/etc/modules` before launching the test service. The service exercised removal and reinsertion. Signature enforcement remains untested.
 
@@ -252,7 +258,11 @@ The ARM64 developer guest booted with its own glibc, eight rebuilt binutils prog
 
 The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream stage-one default uses debug symbols and the original ar writer rejected outputs above 256 MiB. The [bootstrap profile](tests/toolchain/developer/README.md#three-stage-bootstrap) now passes the single-stage flags explicitly for stage one. A three-stage pass requires the later object comparison and installation checks as well.
 
-### Current local installations
+### Module alias update
+
+Both strict release profiles use the [archive group's existing glob engine](engines/primitive-core/src/fnmatch_glob.rs) for module aliases. Only rustbox-archive changed relative to each matching profile below. It grew by 3,232 bytes on ARM64 and 5,248 bytes on x86_64. ARM64 totals are 5,336,896 bytes compact and 5,977,488 full. x86_64 totals are 6,362,984 and 7,054,000 bytes respectively. The number of commands and executables stayed the same.
+
+### Pre-alias installation baseline
 
 Code revision `ed1099a9` includes the [GNU symbol version fix](tests/kernel-nm.rs), packed decoders and standalone no_std PID 1. These Linux musl totals count each regular executable in usr/bin once, excluding zpk, Bash, Make and compilers. Full has 234 names and 13 executables. Compact omits objdump and has 233 names and 12 executables. Run the [installation and size checks](engines/README.md#verify-the-local-source-tree) with the strict wrapper.
 
@@ -434,7 +444,7 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The frozen release builds each emit 16,161 MIR bodies including generated code and dependencies.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The frozen release builds at the last full refinement run (`b02dc3c2`) each emitted 16,161 MIR bodies including generated code and dependencies. These counts predate the module alias change.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
@@ -472,7 +482,7 @@ The [build contracts](proofs/BuildContracts.lean) matched 185 executable observa
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Extend the signed loopback repository test to HTTPS and interrupted writes in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
-5. Qualify the remaining accounts and SSH workloads from the catalog. Extend interactive, JSON and ZIP coverage as needed. Continue performance measurements, independent specifications, implementation refinement and failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
+5. Qualify the remaining accounts and SSH workloads from the catalog. Extend interactive, JSON and ZIP coverage as needed. Record size changes, expected behavior and focused failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
 

@@ -63,6 +63,31 @@ with tempfile.TemporaryDirectory() as tmp:
     order=run("modprobe","--show-depends","-d",tmp,"-S","6.12.0","a")
     loaded=[Path(line.split(" ",1)[1]).name.split(".")[0] for line in order.decode().splitlines()]
     assert loaded in (["d","c","b","a"],["d","b","c","a"]),loaded
+    tree_args = ("-d", tmp, "-S", "6.12.0")
+    assert run("modprobe", "-R", *tree_args, "test:a") == b"a\n"
+    assert run("modprobe", "-D", *tree_args, "test:a") == order
+    aliases = tree/"modules.alias"
+    generated = aliases.read_bytes()
+    aliases.write_bytes(generated + b"""alias a b
+alias device:[0-9]?* b
+alias device:7* c
+alias device:* b
+alias pair b
+alias pair d
+alias broken b
+alias broken missing
+""")
+    assert run("modprobe", "-R", *tree_args, "a") == b"a\n"
+    assert run("modprobe", "--resolve-alias", *tree_args, "device:71") == b"b\nc\n"
+    assert run("modprobe", "-R", *tree_args, "device:x") == b"b\n"
+    plan = run("modprobe", "-D", *tree_args, "device:71")
+    assert [Path(p.split()[1]).name for p in plan.decode().splitlines()] == ["d.ko.zst","b.ko.gz","c.ko.xz"]
+    pair = run("modprobe", "-D", *tree_args, "pair", "key=1").decode().splitlines()
+    assert [line.split("/")[-1] for line in pair] == ["d.ko.zst key=1", "b.ko.gz key=1"]
+    assert not run("modprobe", "-R", "-r", *tree_args, "test:a", status=1)
+    for key in ("broken", "unmatched"):
+        assert not run("modprobe", "-D", *tree_args, key, status=1)
+    aliases.write_bytes(generated)
     print("load",*loaded)
     for line in dep.read_text().splitlines():
         print(" ".join(x.split(".")[0] for x in line.split()))

@@ -6,6 +6,7 @@ use alloc::{
     string::ToString,
 };
 use elf::{ElfBytes, abi::*, endian::AnyEndian};
+use rustbox_primitive_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_sys::stream;
 
 type Object<'a> = ElfBytes<'a, AnyEndian>;
@@ -127,16 +128,46 @@ fn lsmod(args: &[&[u8]]) -> Result {
     Ok(())
 }
 
-fn lookup<'a>(index: &'a str, key: &str) -> Result<(&'a str, &'a str)> {
-    let (path, deps) = index
+fn lookup<'a>(index: &'a str, key: &str) -> Result<Option<(&'a str, &'a str)>> {
+    let Some((path, deps)) = index
         .lines()
         .filter_map(|l| l.split_once(':'))
         .find(|(p, _)| stem(p).is_some_and(|s| eq_mod_name(s, key)))
-        .ok_or("module not found")?;
+    else {
+        return Ok(None);
+    };
     if !valid_path(path) || !deps.split_ascii_whitespace().all(valid_path) {
         return Err("bad module dependency path".into());
     }
-    Ok((path, deps))
+    Ok(Some((path, deps)))
+}
+
+// Match the original modalias bytes. Only module names fold '-' into '_'.
+// Resolve every match before the first insertion, preserving index order.
+fn aliases<'a>(index: &'a str, table: &str, key: &[u8]) -> Result<Vec<(&'a str, &'a str)>> {
+    let mut matches = Vec::new();
+    for line in table.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        if fields.next() != Some("alias") {
+            continue;
+        }
+        let pattern = fields.next().ok_or("missing alias pattern")?;
+        if !fnmatch_noflags(pattern.as_bytes(), key) {
+            continue;
+        }
+        let module = fields.next().ok_or("missing alias target")?;
+        if fields.next().is_some() {
+            return Err("invalid module alias".into());
+        }
+        let entry = lookup(index, module)?.ok_or("missing alias target")?;
+        if !matches.contains(&entry) {
+            matches.push(entry);
+        }
+    }
+    if matches.is_empty() {
+        return Err("module not found".into());
+    }
+    Ok(matches)
 }
 fn info(fs: &Files, path: &[u8], field: Option<&[u8]>, end: u8) -> Result {
     let data = read(fs, path, true)?;
@@ -208,12 +239,8 @@ fn modinfo(args: &[&[u8]]) -> Result {
     };
     for p in files {
         if by_name(&p) {
-            info(
-                &fs,
-                &join(&dir, lookup(text(&index)?, text(p)?)?.0.as_bytes()),
-                field,
-                end,
-            )?;
+            let (path, _) = lookup(text(&index)?, text(p)?)?.ok_or("module not found")?;
+            info(&fs, &join(&dir, path.as_bytes()), field, end)?;
         } else {
             info(&fs, p, field, end)?;
         }
@@ -582,7 +609,8 @@ pub(super) fn active(args: &[&[u8]]) -> bool {
         && !args.iter().any(|a| {
             matches!(
                 *a,
-                b"-n" | b"--dry-run" | b"-D" | b"--show-depends" | b"--version" | b"-V" | b"--help"
+                b"-n" | b"--dry-run" | b"-D" | b"--show-depends" | b"-R" | b"--resolve-alias"
+                    | b"--version" | b"-V" | b"--help"
             )
         })
 }
@@ -617,6 +645,7 @@ fn manage(cmd: &[u8], args: &[&[u8]]) -> Result {
     let mut sys = Sys::confine(Access::NamedInputs)?;
     let mut base = b"/".as_slice();
     let (mut release, mut dry, mut verbose, mut remove) = (None, false, false, cmd == b"rmmod");
+    let mut resolve = false;
     let mut it = args.iter().copied();
     let module = loop {
         let a = it.next().ok_or("missing module")?;
@@ -627,6 +656,10 @@ fn manage(cmd: &[u8], args: &[&[u8]]) -> Result {
                 verbose = true;
             }
             b"-v" | b"--verbose" => verbose = true,
+            b"-R" | b"--resolve-alias" if cmd == b"modprobe" => {
+                dry = true;
+                resolve = true;
+            }
             b"-r" | b"--remove" if cmd == b"modprobe" => remove = true,
             b"-d" | b"--dirname" if cmd == b"modprobe" => base = it.next().ok_or("missing root")?,
             b"-S" | b"--set-version" if cmd == b"modprobe" => {
@@ -637,6 +670,9 @@ fn manage(cmd: &[u8], args: &[&[u8]]) -> Result {
             _ => break a,
         }
     };
+    if resolve && (remove || it.len() != 0) {
+        return Err("expected one alias".into());
+    }
     if !dry && (!active(args) || base != b"/" || release.is_some()) {
         return Err("alternate trees require --dry-run".into());
     }
@@ -703,16 +739,39 @@ fn manage(cmd: &[u8], args: &[&[u8]]) -> Result {
             .lines()
             .any(|l| stem(l).is_some_and(|s| eq_mod_name(s, mod_str)))
     {
-        if verbose {
+        if resolve {
+            write_fd(1, format!("{}\n", name(mod_str)).as_bytes())?;
+        } else if verbose {
             write_fd(1, format!("builtin {}\n", name(mod_str)).as_bytes())?;
         }
         return Ok(());
     }
     let bytes = read(&fs, &join(&dir, b"modules.dep"), false)?;
     let index = text(&bytes)?;
-    let (target, deps) = lookup(index, mod_str)?;
-    for dep in deps.split_ascii_whitespace().rev() {
-        insert(&join(&dir, dep.as_bytes()), b"")?;
+    let direct = lookup(index, mod_str)?;
+    let indirect;
+    let targets = if direct.is_some() {
+        direct.as_slice()
+    } else {
+        let table = read(&fs, &join(&dir, b"modules.alias"), false)?;
+        indirect = aliases(index, text(&table)?, module)?;
+        &indirect
+    };
+    let mut loaded = BTreeSet::new();
+    for &(target, deps) in targets {
+        if resolve {
+            let key = stem(target).ok_or("bad module name")?;
+            write_fd(1, format!("{}\n", name(key)).as_bytes())?;
+            continue;
+        }
+        let providers = deps.split_ascii_whitespace().rev();
+        for path in providers.chain(core::iter::once(target)) {
+            if targets.len() == 1 || loaded.insert(path) {
+                let requested = path == target || targets.iter().any(|&(p, _)| p == path);
+                let opts = if requested { params.as_slice() } else { b"" };
+                insert(&join(&dir, path.as_bytes()), opts)?;
+            }
+        }
     }
-    insert(&join(&dir, target.as_bytes()), &params)
+    Ok(())
 }
