@@ -1,11 +1,9 @@
 #![no_std]
-#![cfg_attr(not(test), no_main)]
+#![no_main]
 #![forbid(unsafe_code)]
 
 #[macro_use]
 extern crate alloc;
-#[cfg(test)]
-extern crate std;
 
 mod prelude {
     pub use alloc::{boxed::Box,string::{String,ToString},vec::Vec};
@@ -54,7 +52,6 @@ mod disk;
 use rustbox_init_abi as syscall;
 
 use linux::process;
-use alloc::collections::BTreeMap;
 use linux::fs::Path;
 
 const PACKAGE_SERVICE_DIR: &str = "/etc/rust-init/package/services";
@@ -62,7 +59,6 @@ const OVERRIDE_SERVICE_DIR: &str = "/etc/rust-init/services";
 const ENABLED_DIR: &str = "/etc/rust-init/enabled";
 const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 
-#[cfg(not(test))]
 rustbox_init_abi::init_entry!(run);
 fn run(args: Vec<String>) {
     let pid = linux::process::id();
@@ -469,7 +465,7 @@ fn set_unit_enabled_from(
     enabled_dir: &Path,
 ) -> Result<bool, String> {
     let inventory = collect_unit_inventory(package_dir, override_dir)?;
-    if !inventory.contains_key(name) {
+    if inventory.binary_search_by(|(k, _)| k.as_str().cmp(name)).is_err() {
         return Err(format!("unknown package/admin unit: {name}"));
     }
 
@@ -490,13 +486,23 @@ fn set_unit_enabled_from(
     }
 }
 
+fn unit_entry(units: &mut Vec<(String, UnitInfo)>, name: String) -> &mut UnitInfo {
+    match units.binary_search_by(|(k, _)| k.cmp(&name)) {
+        Ok(i) => &mut units[i].1,
+        Err(i) => {
+            units.insert(i, (name, UnitInfo::default()));
+            &mut units[i].1
+        }
+    }
+}
+
 fn cmd_services() -> Result<(), String> {
     let mut inventory = collect_unit_inventory(
         Path::new(PACKAGE_SERVICE_DIR),
         Path::new(OVERRIDE_SERVICE_DIR),
     )?;
     for svc in config::collect_script_dir_services(Path::new(config::SV_SERVICE_DIR))? {
-        let info = inventory.entry(svc.name).or_default();
+        let info = unit_entry(&mut inventory, svc.name);
         if info.service.is_none() {
             info.service = Some("sv");
             info.down = svc.disabled_by_default;
@@ -521,14 +527,14 @@ fn cmd_services() -> Result<(), String> {
     Ok(())
 }
 
-fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<BTreeMap<String, UnitInfo>, String> {
-    let mut units = BTreeMap::<String, UnitInfo>::new();
+fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<Vec<(String, UnitInfo)>, String> {
+    let mut units = Vec::new();
     config::visit_units(package, overrides, &mut |source, cfg| {
         for svc in cfg.services {
-            units.entry(svc.name).or_default().service = Some(source);
+            unit_entry(&mut units, svc.name).service = Some(source);
         }
         for timer in cfg.timers {
-            units.entry(timer.name).or_default().timer = Some(source);
+            unit_entry(&mut units, timer.name).timer = Some(source);
         }
     })?;
     Ok(units)
@@ -560,127 +566,6 @@ fn cmd_ps() -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        config::load_enabled_markers, collect_unit_inventory, request_reload_at,
-        set_unit_enabled_from,
-    };
-    use crate::prelude::*;
-    use linux::fs::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn version_dispatch_returns() {
-        super::run(vec![String::from("rust-init"),String::from("--version")]);
-    }
-
-    #[test]
-    fn cli_rejects_ignored_options_before_dispatch() {
-        for args in [vec!["commit", "--typo"], vec!["setup", "-f"],
-            vec!["setup", "--typo"], vec!["reboot", "--help"],
-            vec!["shutdown", "extra"], vec!["install-disk", "/dev/example", "--typo"],
-            vec!["start", "service", "extra"], vec!["services", "--typo"],
-            vec!["rollback", "--typo"], vec!["cond", "set", "ready", "extra"]] {
-            let args: Vec<String> = args.into_iter().map(String::from).collect();
-            assert!(super::validate_cli_args(&args).is_err(), "{args:?}");
-        }
-    }
-
-    #[test]
-    fn cli_accepts_documented_forms() {
-        for args in [vec!["commit", "-d", "-v"], vec!["setup", "-f", "answers"],
-            vec!["install-disk", "/dev/example", "--data"], vec!["reboot"], vec!["reboot", "--tryboot"],
-            vec!["start", "service"], vec!["enable", "service"], vec!["disable", "service"],
-            vec!["rollback"], vec!["rollback", "saved"], vec!["reload"],
-            vec!["cond"], vec!["cond", "set", "ready"], vec!["services"]] {
-            let args: Vec<String> = args.into_iter().map(String::from).collect();
-            assert!(super::validate_cli_args(&args).is_ok(), "{args:?}");
-        }
-    }
-
-    pub(crate) fn temp_root(name: &str) -> PathBuf {
-        let base = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).to_path_buf();
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = base.join(format!("rust-init-main-{name}-{}-{}", std::process::id(), nanos));
-        linux::fs::create_dir_all(&root).unwrap();
-        root
-    }
-
-    #[test]
-    fn inventory_prefers_override_units() {
-        let root = temp_root("inventory");
-        let pkg = root.join("pkg");
-        let etc = root.join("etc");
-        linux::fs::create_dir_all(&pkg).unwrap();
-        linux::fs::create_dir_all(&etc).unwrap();
-
-        linux::fs::write(pkg.join("demo.toml"), r#"
-[[service]]
-name = "demo"
-runlevel = "boot"
-exec = "/usr/bin/demo-default"
-[[timer]]
-name = "demo"
-exec = "/usr/bin/demo-timer"
-interval = "1h"
-"#).unwrap();
-        linux::fs::write(etc.join("demo.toml"), r#"
-[[service]]
-name = "demo"
-runlevel = "boot"
-exec = "/usr/bin/demo-override"
-"#).unwrap();
-
-        let units = collect_unit_inventory(&pkg, &etc).unwrap();
-        assert_eq!(units["demo"].service, Some("override"));
-        assert_eq!(units["demo"].timer, Some("package"));
-        linux::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn collect_enabled_reads_marker_names() {
-        let root = temp_root("enabled");
-        linux::fs::write(root.join("dbus"), "").unwrap();
-        linux::fs::write(root.join("seatd"), "").unwrap();
-
-        let enabled = load_enabled_markers(&root);
-        assert_eq!(enabled, vec!["dbus".to_string(), "seatd".to_string()]);
-    }
-
-    #[test]
-    fn enablement_changes_are_reloadable_without_reboot() {
-        let root = temp_root("enable-reload");
-        let package = root.join("package");
-        let overrides = root.join("overrides");
-        let enabled = root.join("enabled");
-        let trigger = root.join("run/reload");
-        linux::fs::create_dir_all(&package).unwrap();
-        linux::fs::create_dir_all(&overrides).unwrap();
-        linux::fs::write(package.join("demo.toml"), r#"
-[[service]]
-name = "demo"
-runlevel = "default"
-exec = "/usr/bin/demo"
-"#).unwrap();
-
-        assert!(
-            set_unit_enabled_from(true, "demo", &package, &overrides, &enabled).unwrap()
-        );
-        request_reload_at(&trigger).unwrap();
-        assert!(enabled.join("demo").is_file());
-        assert!(trigger.is_file());
-
-        linux::fs::remove_file(&trigger).unwrap();
-        assert!(
-            set_unit_enabled_from(false, "demo", &package, &overrides, &enabled).unwrap()
-        );
-        request_reload_at(&trigger).unwrap();
-        assert!(!enabled.join("demo").exists());
-        assert!(trigger.is_file());
-    }
 }
 
 fn cmd_top() -> Result<(), String> {

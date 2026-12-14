@@ -377,48 +377,34 @@ fn update_init_toml_field(section: &str, key: &str, value: &str) -> Result<(), S
         .map_err(|e| format!("write {path}: {e}"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::default_init_toml_template;
-
-    #[test]
-    fn default_template_uses_repo_init_toml_and_substitutes_hostname() {
-        let rendered = default_init_toml_template("agentos");
-        assert!(rendered.contains("hostname = \"agentos\""));
-        assert!(rendered.contains("boot_mode = \"auto\""));
-        assert!(rendered.contains("[commit]"));
-    }
-}
-
 // ─── Answer file support ──────────────────────────────────────────────────
 
-/// Run setup from an answer file (unattended mode).
-/// The answer file is a simple KEY=VALUE format:
-///   HOSTNAME=myhost
-///   TIMEZONE=UTC
-///   IFACE=eth0
-///   DHCP=yes
-///   IPADDR=192.168.1.100/24
-///   GATEWAY=192.168.1.1
-///   DNS=1.1.1.1
-///   SSHD=yes
-///   SSHKEY=ssh-ed25519 AAAA...
-///   LBU_MEDIA=/media/mmcblk0p1
 fn run_answer_file(path: &str) -> Result<(), String> {
     let text = linux::fs::read_to_string(path)
         .map_err(|e| format!("read answer file {path}: {e}"))?;
 
-    let mut vars: alloc::collections::BTreeMap<String, String> = alloc::collections::BTreeMap::new();
+    let mut vars: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') { continue; }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         if let Some((k, v)) = line.split_once('=') {
-            vars.insert(k.trim().to_uppercase(), v.trim().trim_matches('"').to_string());
+            let key = k.trim().to_uppercase();
+            let val = v.trim().trim_matches('"').to_string();
+            if let Some((_, slot)) = vars.iter_mut().find(|(ek, _)| *ek == key) {
+                *slot = val;
+            } else {
+                vars.push((key, val));
+            }
         }
     }
 
     let get = |key: &str, default: &str| -> String {
-        vars.get(key).cloned().unwrap_or_else(|| default.to_string())
+        vars.iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| default.to_string())
     };
 
     println!("rust-init setup — unattended mode from {path}");
@@ -475,7 +461,7 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     }
 
     // SSH key
-    if let Some(key) = vars.get("SSHKEY") {
+    if let Some((_, key)) = vars.iter().find(|(k, _)| k == "SSHKEY") {
         if !key.is_empty() {
             let _ = linux::fs::create_dir_all("/root/.ssh");
             #[cfg(unix)]

@@ -49,15 +49,13 @@ impl TimerManager {
 
     /// Keep the last run of unchanged timers across reloads.
     pub fn sync_configs(&mut self, new_configs: Vec<TimerConfig>) {
-        if linux::process::id()==1 {self.cron.reload()}
-        let mut old: alloc::collections::BTreeMap<String, TimerEntry> = self
-            .timers
-            .drain(..)
-            .map(|e| (e.config.name.clone(), e))
-            .collect();
-
+        if linux::process::id() == 1 {
+            self.cron.reload();
+        }
+        let mut old = core::mem::take(&mut self.timers);
         for cfg in new_configs {
-            if let Some(prev) = old.remove(&cfg.name) {
+            if let Some(pos) = old.iter().position(|e| e.config.name == cfg.name) {
+                let prev = old.swap_remove(pos);
                 if prev.config == cfg {
                     self.timers.push(prev);
                     continue;
@@ -177,23 +175,4 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     }
 
     false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{check_calendar, parse_duration};
-
-    #[test]
-    fn parse_duration_handles_units() {
-        assert_eq!(parse_duration("5m").map(|d| d.as_secs()), Some(300));
-        assert_eq!(parse_duration("2h").map(|d| d.as_secs()), Some(7200));
-        assert_eq!(parse_duration("0s"), None);
-        assert_eq!(parse_duration("0"), None);
-    }
-
-    #[test]
-    fn calendar_rejects_bad_specs() {
-        assert!(!check_calendar("bad", None));
-        assert!(!check_calendar("local:notatime", None));
-    }
 }

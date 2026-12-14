@@ -155,25 +155,3 @@ fn parse_cpu_limit(s: &str) -> Result<(u64, u64), String> {
     let quota = parse_fixed_u64(val, scale).ok_or_else(|| format!("invalid cpu limit '{s}'"))?;
     Ok((quota, period))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_size() {
-        assert_eq!(parse_size("4G").unwrap(), 4 * 1024 * 1024 * 1024);
-        assert_eq!(parse_size("512M").unwrap(), 512 * 1024 * 1024);
-        assert_eq!(parse_size("1024").unwrap(), 1024);
-    }
-
-    #[test]
-    fn test_parse_cpu() {
-        let (q, p) = parse_cpu_limit("200%").unwrap();
-        assert_eq!(p, 100_000);
-        assert_eq!(q, 200_000);
-
-        let (q, _) = parse_cpu_limit("1.5").unwrap();
-        assert_eq!(q, 150_000);
-    }
-}

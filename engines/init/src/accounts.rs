@@ -1,5 +1,5 @@
 //! Plan service identities in memory. The caller publishes only a complete plan.
-use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 use core::fmt::Write;
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -25,16 +25,27 @@ fn id(text: &str, key: &str) -> Option<u32> {
     record(text, key)?.split(':').nth(2)?.parse().ok()
 }
 
-fn ids(text: &str, field: usize) -> Result<BTreeSet<u32>, String> {
-    text.lines()
-        .filter(|s| !s.is_empty() && !s.starts_with('#'))
-        .map(|row| {
-            row.split(':')
-                .nth(field)
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| "malformed account ID".into())
-        })
-        .collect()
+fn set_insert<T: Ord>(v: &mut Vec<T>, x: T) -> bool {
+    match v.binary_search(&x) {
+        Ok(_) => false,
+        Err(i) => {
+            v.insert(i, x);
+            true
+        }
+    }
+}
+
+fn ids(text: &str, field: usize) -> Result<Vec<u32>, String> {
+    let mut out = Vec::new();
+    for row in text.lines().filter(|s| !s.is_empty() && !s.starts_with('#')) {
+        let v = row
+            .split(':')
+            .nth(field)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| String::from("malformed account ID"))?;
+        set_insert(&mut out, v);
+    }
+    Ok(out)
 }
 
 fn member(text: &mut String, group: &str, user: &str) -> Result<(), String> {
@@ -56,10 +67,11 @@ fn member(text: &mut String, group: &str, user: &str) -> Result<(), String> {
 impl Accounts {
     pub fn free_login_id(&self) -> Result<u32, String> {
         let mut used = ids(&self.passwd, 2)?;
-        used.extend(ids(&self.passwd, 3)?);
-        used.extend(ids(&self.group, 2)?);
+        for id in ids(&self.passwd, 3)?.into_iter().chain(ids(&self.group, 2)?) {
+            set_insert(&mut used, id);
+        }
         (1000..=60000)
-            .find(|id| !used.contains(id))
+            .find(|id| used.binary_search(id).is_err())
             .ok_or("no free login ID".into())
     }
 
@@ -71,7 +83,7 @@ impl Accounts {
             (&self.shadow, 9),
             (&self.gshadow, 4),
         ] {
-            let mut seen = BTreeSet::new();
+            let mut seen = Vec::new();
             if text.contains(['\r', '\0']) {
                 return Err("invalid database byte".into());
             }
@@ -81,7 +93,7 @@ impl Accounts {
             {
                 if row.split(':').count() != fields
                     || row.starts_with(':')
-                    || !seen.insert(row.split(':').next())
+                    || !set_insert(&mut seen, row.split(':').next().unwrap_or(""))
                 {
                     return Err("malformed account record".into());
                 }
@@ -89,7 +101,9 @@ impl Accounts {
         }
         let mut users = ids(&self.passwd, 2)?;
         let mut groups = ids(&self.group, 2)?;
-        groups.extend(ids(&self.passwd, 3)?);
+        for id in ids(&self.passwd, 3)? {
+            set_insert(&mut groups, id);
+        }
         let mut resumed = Vec::new();
         let mut pending = Vec::new();
         for line in declarations
@@ -144,8 +158,10 @@ impl Accounts {
             if matches!(primary, Some(0 | u32::MAX)) {
                 return Err("reserved primary group".into());
             }
-            let available =
-                |n| (!user || !users.contains(&n)) && (primary.is_some() || !groups.contains(&n));
+            let available = |n| {
+                (!user || users.binary_search(&n).is_err())
+                    && (primary.is_some() || groups.binary_search(&n).is_err())
+            };
             let n = if let Some(n) = requested {
                 if !available(n) {
                     return Err("service ID already assigned".into());
@@ -158,7 +174,7 @@ impl Accounts {
                     .ok_or("no free system ID")?
             };
             if primary.is_none() {
-                groups.insert(n);
+                set_insert(&mut groups, n);
                 let locked = format!("{key}:!::");
                 match record(&self.gshadow, key) {
                     None => append(&mut self.gshadow, &locked),
@@ -174,7 +190,7 @@ impl Accounts {
                     Some(row) if row == locked => (),
                     _ => return Err("conflicting user shadow record".into()),
                 }
-                users.insert(n);
+                set_insert(&mut users, n);
                 let gid = primary.unwrap_or(n);
                 append(
                     &mut self.passwd,

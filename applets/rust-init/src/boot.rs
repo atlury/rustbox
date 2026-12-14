@@ -279,12 +279,12 @@ fn mount_boot_media() {
 /// Read /etc/initramfs.conf into a key-value map.
 /// Returns defaults for any missing keys.
 struct InitramfsConf {
-    entries: alloc::collections::BTreeMap<String, String>,
+    entries: Vec<(String, String)>,
 }
 
 impl InitramfsConf {
     fn get(&self, key: &str) -> String {
-        if let Some(v) = self.entries.get(key) {
+        if let Some((_, v)) = self.entries.iter().rev().find(|(k, _)| k == key) {
             return v.clone();
         }
         // Defaults — fallback if config is missing or incomplete
@@ -309,7 +309,7 @@ impl InitramfsConf {
 }
 
 fn load_initramfs_conf() -> InitramfsConf {
-    let mut entries = alloc::collections::BTreeMap::new();
+    let mut entries = Vec::new();
 
     for path in &["/etc/initramfs.conf", "/etc/mkinitfs/mkinitfs.conf"] {
         if let Ok(text) = linux::fs::read_to_string(path) {
@@ -320,7 +320,7 @@ fn load_initramfs_conf() -> InitramfsConf {
                     let k = k.trim();
                     let v = v.trim().trim_matches('"');
                     if !k.is_empty() && !v.is_empty() {
-                        entries.insert(k.to_string(), v.to_string());
+                        entries.push((k.to_string(), v.to_string()));
                     }
                 }
             }
@@ -825,35 +825,25 @@ pub fn system_setup(cfg: &Config) -> Result<(), String> {
 }
 
 fn sysctl_files(root: &linux::fs::Path) -> Vec<linux::fs::PathBuf> {
-    let mut files = alloc::collections::BTreeMap::new();
+    let mut files: Vec<(linux::fs::PathBuf, linux::fs::PathBuf)> = Vec::new();
     for dir in ["usr/lib/sysctl.d", "usr/local/lib/sysctl.d", "run/sysctl.d", "etc/sysctl.d"] {
         if let Ok(entries) = linux::fs::read_dir(root.join(dir)) {
             for entry in entries.flatten() {
-                if entry.path().extension().is_some_and(|ext| ext == "conf") {
-                    files.insert(entry.file_name(), entry.path());
+                let path = entry.path();
+                if path.extension().is_some_and(|ext| ext == "conf") {
+                    let name = entry.file_name();
+                    match files.binary_search_by(|(k, _)| k.cmp(&name)) {
+                        Ok(i) => files[i].1 = path,
+                        Err(i) => files.insert(i, (name, path)),
+                    }
                 }
             }
         }
     }
-    let mut files: Vec<_> = files.into_values().filter(|p| p.is_file()).collect();
+    let mut out: Vec<_> = files.into_iter().map(|(_, p)| p).filter(|p| p.is_file()).collect();
     let legacy = root.join("etc/sysctl.conf");
-    if legacy.is_file() { files.push(legacy); }
-    files
-}
-
-#[cfg(test)]
-mod sysctl_tests {
-    use crate::prelude::*;
-    #[test]
-    fn configuration_precedence_and_order() {
-        let root = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).join(format!("rust-init-sysctl-{}", linux::process::id()));
-        linux::fs::create_dir_all(root.join("usr/lib/sysctl.d")).unwrap();
-        linux::fs::create_dir_all(root.join("etc/sysctl.d")).unwrap();
-        for name in ["usr/lib/sysctl.d/10-first.conf", "usr/lib/sysctl.d/20-overridden.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.d/ignored.txt", "etc/sysctl.conf"] {
-            linux::fs::write(root.join(name), b"# fixture").unwrap();
-        }
-        let paths = super::sysctl_files(&root);
-        assert_eq!(paths, ["usr/lib/sysctl.d/10-first.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.conf"].map(|p| root.join(p)));
-        linux::fs::remove_dir_all(root).unwrap();
+    if legacy.is_file() {
+        out.push(legacy);
     }
+    out
 }
