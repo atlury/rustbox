@@ -2,6 +2,8 @@
 
 The catalog records engine selections and open alternatives. The command inventory groups 36 categories and 33 subsections. The tables below group related operations so competing crates, adaptations, native implementations and external providers can be compared on the same workload. Flex and Bison already have a qualified Linux 6.12 Kbuild workload on x86_64 and AArch64. Bash, Make, rust-init and zpk-rs retain their documented roles. [Command inventory](../COMMAND-FAMILIES.md) · [Project goals and ABI exceptions](../GOAL.md)
 
+[Release size, line inventory and optimization experiments](OPTIMIZATION.md)
+
 ## Locally maintained sources
 
 The active workspace resolves every release dependency by local path. Rustbox maintains the ELF reader in `engines/elf` (0.8.0), the four disassembly crates in `engines/binbun-*` (0.1.0), and the Linux ABI bindings in `platform/libc` (0.2.191). Flex, Bison, sed and AWK already have local engine sources. Edit these directories directly. Each import retains its upstream notices, and the previous registry lockfile at commit `35259705` records the six original archive checksums. The full release build for AArch64 and x86_64 passed with an initially empty Cargo cache and `--frozen`.
