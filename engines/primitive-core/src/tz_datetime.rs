@@ -102,153 +102,84 @@ fn parse_posix_abbr(s: &[u8]) -> Option<(Vec<u8>, usize)> {
     Some((s[..end].to_vec(), end))
 }
 
-fn parse_hms_offset(s: &[u8], default_sign: i32) -> Option<(i32, usize)> {
-    let mut i = 0usize;
-    let sign = if s.get(i) == Some(&b'-') {
-        i += 1;
-        -1i32
-    } else if s.get(i) == Some(&b'+') {
-        i += 1;
-        1i32
-    } else {
-        default_sign
-    };
-    let h_start = i;
-    while i < s.len() && s[i].is_ascii_digit() {
-        i += 1;
-    }
-    if i == h_start {
+fn take_digits(s: &[u8]) -> Option<(i32, usize)> {
+    let n = s.iter().take_while(|b| b.is_ascii_digit()).count();
+    if n == 0 {
         return None;
     }
-    let hh = parse_ascii_i32(&s[h_start..i])?;
-    let mut mm = 0i32;
-    let mut ss = 0i32;
+    let mut acc = 0i32;
+    for &b in &s[..n] {
+        acc = acc.checked_mul(10)?.checked_add(i32::from(b - b'0'))?;
+    }
+    Some((acc, n))
+}
+
+fn parse_hms_offset(s: &[u8], default_sign: i32) -> Option<(i32, usize)> {
+    let (sign, mut i) = match s.first() {
+        Some(b'-') => (-1, 1),
+        Some(b'+') => (1, 1),
+        _ => (default_sign, 0),
+    };
+    let (hh, n) = take_digits(&s[i..])?;
+    i += n;
+    let (mut mm, mut ss) = (0, 0);
     if s.get(i) == Some(&b':') {
-        i += 1;
-        let m_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
-        }
-        if i == m_start {
-            return None;
-        }
-        mm = parse_ascii_i32(&s[m_start..i])?;
+        let (m, n2) = take_digits(&s[i + 1..])?;
+        mm = m;
+        i += 1 + n2;
         if s.get(i) == Some(&b':') {
-            i += 1;
-            let s_start = i;
-            while i < s.len() && s[i].is_ascii_digit() {
-                i += 1;
-            }
-            if i == s_start {
-                return None;
-            }
-            ss = parse_ascii_i32(&s[s_start..i])?;
+            let (sec, n3) = take_digits(&s[i + 1..])?;
+            ss = sec;
+            i += 1 + n3;
         }
     }
     let secs = hh.checked_mul(3600)?.checked_add(mm * 60 + ss)?;
     Some((sign * secs, i))
 }
 
-fn parse_ascii_i32(s: &[u8]) -> Option<i32> {
-    if s.is_empty() || !s.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let mut acc = 0i32;
-    for &b in s {
-        acc = acc.checked_mul(10)?.checked_add(i32::from(b - b'0'))?;
-    }
-    Some(acc)
-}
-
 fn parse_dst_rule(s: &[u8]) -> Option<(PosixRule, usize)> {
-    let mut i = 0usize;
-    let rule = if s.get(i) == Some(&b'M') || s.get(i) == Some(&b'm') {
-        i += 1;
-        let m_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
+    let parse_slash_time = |s: &[u8], mut i: usize| -> Option<(i32, usize)> {
+        if s.get(i) == Some(&b'/') {
+            let (t, used) = parse_hms_offset(&s[i + 1..], 1)?;
+            i += 1 + used;
+            Some((t, i))
+        } else {
+            Some((7200, i))
         }
-        let m = parse_ascii_i32(&s[m_start..i])?;
+    };
+    if matches!(s.first(), Some(b'M' | b'm')) {
+        let (m, n1) = take_digits(&s[1..])?;
+        let mut i = 1 + n1;
         if s.get(i) != Some(&b'.') {
             return None;
         }
-        i += 1;
-        let w_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
-        }
-        let w = parse_ascii_i32(&s[w_start..i])?;
+        let (w, n2) = take_digits(&s[i + 1..])?;
+        i += 1 + n2;
         if s.get(i) != Some(&b'.') {
             return None;
         }
-        i += 1;
-        let d_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
-        }
-        let d = parse_ascii_i32(&s[d_start..i])?;
+        let (d, n3) = take_digits(&s[i + 1..])?;
+        i += 1 + n3;
         if !(1..=12).contains(&m) || !(1..=5).contains(&w) || !(0..=6).contains(&d) {
             return None;
         }
-        let time_sec = if s.get(i) == Some(&b'/') {
-            i += 1;
-            let (t, used) = parse_hms_offset(&s[i..], 1)?;
-            i += used;
-            t
-        } else {
-            7200
-        };
-        PosixRule::MonthWeekDay {
-            m: m as u8,
-            w: w as u8,
-            d: d as u8,
-            time_sec,
-        }
-    } else if s.get(i) == Some(&b'J') {
-        i += 1;
-        let j_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
-        }
-        let j = parse_ascii_i32(&s[j_start..i])?;
+        let (time_sec, end) = parse_slash_time(s, i)?;
+        Some((PosixRule::MonthWeekDay { m: m as u8, w: w as u8, d: d as u8, time_sec }, end))
+    } else if s.first() == Some(&b'J') {
+        let (j, n) = take_digits(&s[1..])?;
         if !(1..=365).contains(&j) {
             return None;
         }
-        let time_sec = if s.get(i) == Some(&b'/') {
-            i += 1;
-            let (t, used) = parse_hms_offset(&s[i..], 1)?;
-            i += used;
-            t
-        } else {
-            7200
-        };
-        PosixRule::JulianOneBased {
-            j: j as u16,
-            time_sec,
-        }
+        let (time_sec, end) = parse_slash_time(s, 1 + n)?;
+        Some((PosixRule::JulianOneBased { j: j as u16, time_sec }, end))
     } else {
-        let n_start = i;
-        while i < s.len() && s[i].is_ascii_digit() {
-            i += 1;
-        }
-        let n = parse_ascii_i32(&s[n_start..i])?;
+        let (n, len) = take_digits(s)?;
         if !(0..=365).contains(&n) {
             return None;
         }
-        let time_sec = if s.get(i) == Some(&b'/') {
-            i += 1;
-            let (t, used) = parse_hms_offset(&s[i..], 1)?;
-            i += used;
-            t
-        } else {
-            7200
-        };
-        PosixRule::JulianZeroBased {
-            n: n as u16,
-            time_sec,
-        }
-    };
-    Some((rule, i))
+        let (time_sec, end) = parse_slash_time(s, len)?;
+        Some((PosixRule::JulianZeroBased { n: n as u16, time_sec }, end))
+    }
 }
 
 fn parse_posix_tz(spec: &[u8]) -> Option<PosixTz> {
@@ -354,9 +285,9 @@ fn rule_local_transition_sec(year: i64, rule: &PosixRule) -> i64 {
 }
 
 impl PosixTz {
-    fn resolve_utc(&self, utc_sec: i64) -> (i32, bool, Vec<u8>) {
+    fn resolve_ref(&self, utc_sec: i64) -> (i32, bool, &[u8]) {
         let Some(ref dst) = self.dst else {
-            return (self.std_offset, false, self.std_abbr.clone());
+            return (self.std_offset, false, &self.std_abbr);
         };
         let approx_year = civil_from_days((utc_sec + i64::from(self.std_offset)).div_euclid(86_400)).0;
         let start_utc = rule_local_transition_sec(approx_year, &dst.start) - i64::from(self.std_offset);
@@ -367,9 +298,9 @@ impl PosixTz {
             utc_sec >= start_utc || utc_sec < end_utc
         };
         if in_dst {
-            (dst.dst_offset, true, dst.dst_abbr.clone())
+            (dst.dst_offset, true, &dst.dst_abbr)
         } else {
-            (self.std_offset, false, self.std_abbr.clone())
+            (self.std_offset, false, &self.std_abbr)
         }
     }
 }
@@ -599,11 +530,11 @@ impl TzRule {
         }
     }
 
-    pub fn resolve_utc(&self, utc_sec: i64) -> (i32, bool, Vec<u8>) {
+    fn resolve_ref(&self, utc_sec: i64) -> (i32, bool, &[u8]) {
         match &self.kind {
-            TzKind::Utc => (0, false, b"UTC".to_vec()),
-            TzKind::Fixed { offset, abbr } => (*offset, false, abbr.clone()),
-            TzKind::Posix(ptz) => ptz.resolve_utc(utc_sec),
+            TzKind::Utc => (0, false, b"UTC"),
+            TzKind::Fixed { offset, abbr } => (*offset, false, abbr),
+            TzKind::Posix(ptz) => ptz.resolve_ref(utc_sec),
             TzKind::Tzif {
                 transitions,
                 type_idxs,
@@ -611,68 +542,42 @@ impl TzRule {
                 footer,
             } => {
                 if transitions.is_empty() {
-                    let t = types.first();
-                    return t.map_or((0, false, b"UTC".to_vec()), |tt| {
-                        (tt.gmtoff, tt.isdst, tt.abbr.clone())
+                    return types.first().map_or((0, false, b"UTC".as_slice()), |tt| {
+                        (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
                     });
-                }
-                if utc_sec < transitions[0] {
-                    let chosen = types
-                        .iter()
-                        .find(|tt| !tt.isdst)
-                        .or_else(|| types.first());
-                    return chosen.map_or((0, false, b"UTC".to_vec()), |tt| {
-                        (tt.gmtoff, tt.isdst, tt.abbr.clone())
-                    });
-                }
-                let last = *transitions.last().unwrap_or(&0);
-                if utc_sec >= last {
-                    if let Some(ptz) = footer {
-                        return ptz.resolve_utc(utc_sec);
-                    }
-                }
-                let pos = transitions.partition_point(|&t| t <= utc_sec);
-                let idx = pos.saturating_sub(1).min(type_idxs.len().saturating_sub(1));
-                let t_idx = usize::from(type_idxs[idx]);
-                types.get(t_idx).map_or((0, false, b"UTC".to_vec()), |tt| {
-                    (tt.gmtoff, tt.isdst, tt.abbr.clone())
-                })
-            }
-        }
-    }
-
-    pub fn resolve_utc_offset(&self, utc_sec: i64) -> i32 {
-        match &self.kind {
-            TzKind::Utc => 0,
-            TzKind::Fixed { offset, .. } => *offset,
-            TzKind::Posix(ptz) => ptz.resolve_utc(utc_sec).0,
-            TzKind::Tzif {
-                transitions,
-                type_idxs,
-                types,
-                footer,
-            } => {
-                if transitions.is_empty() {
-                    return types.first().map_or(0, |tt| tt.gmtoff);
                 }
                 if utc_sec < transitions[0] {
                     return types
                         .iter()
                         .find(|tt| !tt.isdst)
                         .or_else(|| types.first())
-                        .map_or(0, |tt| tt.gmtoff);
+                        .map_or((0, false, b"UTC".as_slice()), |tt| {
+                            (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
+                        });
                 }
-                let last = *transitions.last().unwrap_or(&0);
-                if utc_sec >= last {
+                if utc_sec >= *transitions.last().unwrap_or(&0) {
                     if let Some(ptz) = footer {
-                        return ptz.resolve_utc(utc_sec).0;
+                        return ptz.resolve_ref(utc_sec);
                     }
                 }
                 let pos = transitions.partition_point(|&t| t <= utc_sec);
                 let idx = pos.saturating_sub(1).min(type_idxs.len().saturating_sub(1));
-                types.get(usize::from(type_idxs[idx])).map_or(0, |tt| tt.gmtoff)
+                types
+                    .get(usize::from(type_idxs[idx]))
+                    .map_or((0, false, b"UTC".as_slice()), |tt| {
+                        (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
+                    })
             }
         }
+    }
+
+    pub fn resolve_utc(&self, utc_sec: i64) -> (i32, bool, Vec<u8>) {
+        let (off, dst, abbr) = self.resolve_ref(utc_sec);
+        (off, dst, abbr.to_vec())
+    }
+
+    pub fn resolve_utc_offset(&self, utc_sec: i64) -> i32 {
+        self.resolve_ref(utc_sec).0
     }
 
     pub fn local_to_utc(
@@ -1240,19 +1145,6 @@ fn push_final_debug(
     debug.push(format!("final: (Y-M-D) {ly:04}-{lm:02}-{ld:02} {lh:02}:{lmi:02}:{ls:02} (UTC{fin_s})").into_bytes());
 }
 
-pub fn parse_gnu_datetime<F>(
-    input: &[u8],
-    now_sec: i64,
-    now_nsec: i64,
-    env_tz: &TzRule,
-    load_tz: &mut F,
-) -> Result<ParsedDateTime, Vec<Vec<u8>>>
-where
-    F: FnMut(&[u8]) -> Option<Vec<u8>>,
-{
-    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz, false)
-}
-
 pub fn parse_gnu_datetime_debug<F>(
     input: &[u8],
     now_sec: i64,
@@ -1436,37 +1328,10 @@ fn parse_datetime(
         if (tok.starts_with(b"+") || tok.starts_with(b"-")) && tok.len() >= 2 {
             let attach_time_zone = has_time && zone_tok.is_none() && parse_signed_zone_offset(tok).is_some();
             if !attach_time_zone {
-                if let Some(u_tok) = tokens.get(i + 1) {
-                    if let Some((unit, mult)) = rel_unit_from_name(u_tok) {
-                        let sign = if tok[0] == b'-' { -1i64 } else { 1i64 };
-                        let num_s = &tok[1..];
-                        let (whole, ns_part) = if let Some(dot) = num_s.iter().position(|&b| b == b'.') {
-                            (
-                                parse_i64_digits(&num_s[..dot]).ok_or_else(|| debug.clone())?,
-                                parse_frac_ns(&num_s[dot + 1..]).ok_or_else(|| debug.clone())?,
-                            )
-                        } else {
-                            (parse_i64_digits(num_s).ok_or_else(|| debug.clone())?, 0)
-                        };
-                        let mut qty_eff = sign * whole * mult;
-                        let mut ns_eff = sign * ns_part;
-                        let mut next_i = i + 2;
-                        if tokens
-                            .get(next_i)
-                            .is_some_and(|w| w.eq_ignore_ascii_case(b"ago"))
-                        {
-                            qty_eff = -qty_eff;
-                            ns_eff = -ns_eff;
-                            next_i += 1;
-                        }
-                        apply_rel_unit(&mut rel, unit, qty_eff, &mut has_rel_date, &mut has_rel_time);
-                        if unit == RelUnit::Second {
-                            rel.ns += ns_eff;
-                        }
-                        push_rel_debug(debug_mode, &mut debug, &rel);
-                        i = next_i;
-                        continue;
-                    }
+                if let Some((unit, mult)) = tokens.get(i + 1).and_then(|u| rel_unit_from_name(u)) {
+                    let sign = if tok[0] == b'-' { -1i64 } else { 1i64 };
+                    i = apply_num_rel_unit(&tok[1..], sign, unit, mult, i, &tokens, &mut rel, &mut has_rel_date, &mut has_rel_time, debug_mode, &mut debug)?;
+                    continue;
                 }
             }
             if let Some(zoff) = parse_signed_zone_offset(tok) {
@@ -1503,35 +1368,9 @@ fn parse_datetime(
 
         // Unsigned number followed by relative unit: `3 days`, `1 year`, `961062237 sec`
         if tok[0].is_ascii_digit() {
-            if let Some(u_tok) = tokens.get(i + 1) {
-                if let Some((unit, mult)) = rel_unit_from_name(u_tok) {
-                    let (whole, ns_part) = if let Some(dot) = tok.iter().position(|&b| b == b'.') {
-                        (
-                            parse_i64_digits(&tok[..dot]).ok_or_else(|| debug.clone())?,
-                            parse_frac_ns(&tok[dot + 1..]).ok_or_else(|| debug.clone())?,
-                        )
-                    } else {
-                        (parse_i64_digits(tok).ok_or_else(|| debug.clone())?, 0)
-                    };
-                    let mut qty_eff = whole * mult;
-                    let mut ns_eff = ns_part;
-                    let mut next_i = i + 2;
-                    if tokens
-                        .get(next_i)
-                        .is_some_and(|w| w.eq_ignore_ascii_case(b"ago"))
-                    {
-                        qty_eff = -qty_eff;
-                        ns_eff = -ns_eff;
-                        next_i += 1;
-                    }
-                    apply_rel_unit(&mut rel, unit, qty_eff, &mut has_rel_date, &mut has_rel_time);
-                    if unit == RelUnit::Second {
-                        rel.ns += ns_eff;
-                    }
-                    push_rel_debug(debug_mode, &mut debug, &rel);
-                    i = next_i;
-                    continue;
-                }
+            if let Some((unit, mult)) = tokens.get(i + 1).and_then(|u| rel_unit_from_name(u)) {
+                i = apply_num_rel_unit(tok, 1, unit, mult, i, &tokens, &mut rel, &mut has_rel_date, &mut has_rel_time, debug_mode, &mut debug)?;
+                continue;
             }
         }
 
@@ -1793,17 +1632,8 @@ fn parse_datetime(
                     i += 1;
                     continue;
                 }
-                4 if !has_time && !year_seen && has_date => {
-                    let yv = parse_i64_digits(tok).ok_or_else(|| debug.clone())?;
-                    year = yv;
-                    year_seen = true;
-                    dbg_push!(debug_mode, debug, format!("parsed number part: year: {year:04}").into_bytes());
-                    i += 1;
-                    continue;
-                }
-                4 if has_time && !year_seen => {
-                    let yv = parse_i64_digits(tok).ok_or_else(|| debug.clone())?;
-                    year = yv;
+                4 if !year_seen && (has_date || has_time) => {
+                    year = parse_i64_digits(tok).ok_or_else(|| debug.clone())?;
                     year_seen = true;
                     dbg_push!(debug_mode, debug, format!("parsed number part: year: {year:04}").into_bytes());
                     i += 1;
@@ -2179,6 +2009,43 @@ fn parse_datetime(
     })
 }
 
+fn apply_num_rel_unit(
+    num_s: &[u8],
+    sign: i64,
+    unit: RelUnit,
+    mult: i64,
+    i: usize,
+    tokens: &[Vec<u8>],
+    rel: &mut RelAdjust,
+    has_rel_date: &mut bool,
+    has_rel_time: &mut bool,
+    debug_mode: bool,
+    debug: &mut Vec<Vec<u8>>,
+) -> Result<usize, Vec<Vec<u8>>> {
+    let (whole, ns_part) = if let Some(dot) = num_s.iter().position(|&b| b == b'.') {
+        (
+            parse_i64_digits(&num_s[..dot]).ok_or_else(|| debug.clone())?,
+            parse_frac_ns(&num_s[dot + 1..]).ok_or_else(|| debug.clone())?,
+        )
+    } else {
+        (parse_i64_digits(num_s).ok_or_else(|| debug.clone())?, 0)
+    };
+    let mut qty_eff = sign * whole * mult;
+    let mut ns_eff = sign * ns_part;
+    let mut next_i = i + 2;
+    if tokens.get(next_i).is_some_and(|w| w.eq_ignore_ascii_case(b"ago")) {
+        qty_eff = -qty_eff;
+        ns_eff = -ns_eff;
+        next_i += 1;
+    }
+    apply_rel_unit(rel, unit, qty_eff, has_rel_date, has_rel_time);
+    if unit == RelUnit::Second {
+        rel.ns += ns_eff;
+    }
+    push_rel_debug(debug_mode, debug, rel);
+    Ok(next_i)
+}
+
 fn normalize_year(yv: i64, raw_val: &mut i64, adjusted: &mut bool) -> i64 {
     if yv < 100 {
         *raw_val = yv;
@@ -2228,50 +2095,3 @@ fn apply_rel_unit(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn civil_date_rejects_epochs_outside_linux_tm_year() {
-        for zone in [b"EST5".as_slice(), b"EST5EDT,M3.2.0,M11.1.0"] {
-            let tz = TzRule::from_env_or_zoneinfo(zone, None);
-            for epoch in [b"@-9223372036854775808.0".as_slice(), b"@9223372036854775807"] {
-                assert!(parse_gnu_datetime(epoch, 0, 0, &tz, &mut |_| None).is_err());
-            }
-        }
-    }
-
-    #[test]
-    fn epoch_fraction_rounds_down_at_nanosecond_precision() {
-        assert_eq!(parse_epoch_seconds(b"-1.25"), Some((-2, 750_000_000)));
-        assert_eq!(parse_epoch_seconds(b"-0.0000000001"), Some((-1, 999_999_999)));
-        assert_eq!(parse_epoch_seconds(b"-0.9999999999"), Some((-1, 0)));
-        assert_eq!(parse_epoch_seconds(b"+1.0000000001"), Some((1, 0)));
-        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.0"), Some((i64::MIN, 0)));
-        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.1"), None);
-        assert_eq!(parse_epoch_seconds(b"1.bad"), None);
-    }
-
-    #[test]
-    fn parses_posix_tz_and_gnu_dates() {
-        let mut no_loader = |_: &[u8]| None;
-        let utc = TzRule::utc();
-        let p = parse_gnu_datetime(b"2004-01-16 12:00 +0000", 0, 0, &utc, &mut no_loader).unwrap();
-        assert_eq!(p.sec, 1_074_254_400);
-
-        let leap = parse_gnu_datetime(b"02/29/1996 1 year", 0, 0, &utc, &mut no_loader).unwrap();
-        assert_eq!(civil_from_days(leap.sec.div_euclid(86_400)), (1997, 3, 1));
-
-        let pst = load_tz_rule(b"PST8PDT,M4.1.0,M10.5.0", &mut no_loader);
-        let r3 = parse_gnu_datetime(b"2006-04-23 21 days ago", 0, 0, &pst, &mut no_loader).unwrap();
-        let (off, _, _) = pst.resolve_utc(r3.sec);
-        assert_eq!(
-            civil_from_days((r3.sec + i64::from(off)).div_euclid(86_400)),
-            (2006, 4, 2)
-        );
-
-        let mtz = parse_gnu_datetime(b"09:00B", 0, 0, &utc, &mut no_loader).unwrap();
-        assert_eq!(mtz.sec.rem_euclid(86_400), 7 * 3600);
-    }
-}

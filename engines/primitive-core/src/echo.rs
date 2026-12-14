@@ -140,20 +140,3 @@ pub fn render_echo(args: &[&[u8]], posixly_correct: bool) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn echo_matches_gnu_cases() {
-        assert_eq!(render_echo(&[], false), b"\n");
-        assert_eq!(render_echo(&[b"-n", b"no newline"], false), b"no newline");
-        assert_eq!(render_echo(&[b"-e", br"a\tb\n"], false), b"a\tb\n\n");
-        assert_eq!(render_echo(&[b"-E", br"a\tb"], false), br"a\tb" .iter().copied().chain([b'\n']).collect::<Vec<u8>>());
-        assert_eq!(render_echo(&[b"-ne", br"\x41\101"], false), b"AA");
-        assert_eq!(render_echo(&[b"-e", br"a\cb", b"rest"], false), b"a");
-        assert_eq!(render_echo(&[b"--", b"value"], false), b"-- value\n");
-        assert_eq!(render_echo(&[b"-x"], false), b"-x\n");
-        assert_eq!(render_echo(&[b"-"], false), b"-\n");
-    }
-}

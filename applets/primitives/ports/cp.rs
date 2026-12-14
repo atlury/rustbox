@@ -2,11 +2,7 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
-use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape_always;
@@ -16,13 +12,14 @@ use super::copy_common::{
     BackupType, CopyRegParams, DerefMode, InteractiveMode, ReflinkMode, SameFileOpts, SparseMode,
     UPDATE_ENTRIES, UpdateMode, check_backup_not_src, check_missing_operands,
     check_not_just_created, check_not_just_created_symlink, check_same_file, copy_attr_and_mode,
-    copy_reg_stream, find_backup_path, is_newer_or_same_mtime, join_path, make_backup,
-    prompt_overwrite, record_just_created, resolve_backup_suffix, resolve_backup_type,
-    same_dir_entry, same_file_ok, strip_trailing_slashes_slice, target_path_for,
+    copy_reg_stream, emit_pair_err, emit_path_err, emit_verbose_arrow, find_backup_path,
+    is_newer_or_same_mtime, join_path, make_backup, prompt_overwrite, record_just_created,
+    resolve_backup_suffix, resolve_backup_type, same_dir_entry, same_file_ok,
+    split_parent_and_base, strip_trailing_slashes_slice, target_path_for,
 };
 use crate::common::{
-    BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_stderr, is_posixly_correct,
-    write_stdout_checked,
+    BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_err, emit_stderr,
+    emit_stdout_exit, err_try_help, gnu_help, is_posixly_correct, match_opt, write_stdout_checked,
 };
 
 const AUTHORS: [Author; 3] = [
@@ -127,133 +124,73 @@ const SPECS: &[OptSpec<'static>] = &[
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut tail = Vec::new();
     push_bytes!(
-        out,
-        b"Usage: ",
+        tail,
+        b"\nATTR_LIST is a comma-separated list of attributes. Attributes are 'mode' for\n\
+permissions (including any ACL and xattr permissions), 'ownership' for user\n\
+and group, 'timestamps' for file timestamps, 'links' for hard links, 'context'\n\
+for security context, 'xattr' for extended attributes, and 'all' for all\n\
+attributes.\n\n\
+By default, sparse SOURCE files are detected by a crude heuristic and the\n\
+corresponding DEST file is made sparse as well.  That is the behavior\n\
+selected by --sparse=auto.  Specify --sparse=always to create a sparse DEST\n\
+file whenever the SOURCE file contains a long enough sequence of zero bytes.\n\
+Use --sparse=never to inhibit creation of sparse files.\n",
+        UPDATE_PARAMETERS_NOTE,
+        b"\nBy default or with --reflink=auto, cp will try a lightweight copy, where the\n\
+data blocks are copied only when modified, falling back to a standard copy\n\
+if this is not possible.  With --reflink[=always] cp will fail if CoW is not\n\
+supported, while --reflink=never ensures a standard copy is performed.\n",
+        BACKUP_SUFFIX_NOTE,
+        b"\nAs a special case, cp makes a backup of SOURCE when the force and backup\n\
+options are given and SOURCE and DEST are the same name for an existing,\n\
+regular file.\n"
+    );
+    gnu_help(
         program_name,
-        b" [OPTION]... [-T] SOURCE DEST\n  or:  ",
-        program_name,
-        b" [OPTION]... SOURCE... DIRECTORY\n  or:  ",
-        program_name
-    );
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... -t DIRECTORY SOURCE...\n",
-            "Copy SOURCE to DEST, or multiple SOURCE(s) to DIRECTORY.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "  -a, --archive\n",
-            "         same as -dR --preserve=all\n",
-            "      --attributes-only\n",
-            "         don't copy the file data, just the attributes\n",
-            "      --backup[=CONTROL]\n",
-            "         make a backup of each existing destination file\n",
-            "  -b\n",
-            "         like --backup but does not accept an argument\n",
-            "      --copy-contents\n",
-            "         copy contents of special files when recursive\n",
-            "  -d\n",
-            "         same as --no-dereference --preserve=links\n",
-            "      --debug\n",
-            "         explain how a file is copied.  Implies -v\n",
-            "  -f, --force\n",
-            "         if an existing destination file cannot be opened, remove it and try\n",
-            "         again (this option is ignored when the -n option is also used)\n",
-            "  -i, --interactive\n",
-            "         prompt before overwrite (overrides a previous -n option)\n",
-            "  -H\n",
-            "         follow command-line symbolic links in SOURCE\n",
-            "  -L, --dereference\n",
-            "         always follow symbolic links in SOURCE\n",
-            "  -P, --no-dereference\n",
-            "         never follow symbolic links in SOURCE\n",
-            "      --keep-directory-symlink\n",
-            "         follow existing symlinks to directories\n",
-            "  -l, --link\n",
-            "         hard link files instead of copying\n",
-            "  -n, --no-clobber\n",
-            "         (deprecated) silently skip existing files.  See also --update\n",
-            "  -p\n",
-            "         same as --preserve=mode,ownership,timestamps\n",
-            "      --preserve[=ATTR_LIST]\n",
-            "         preserve the specified attributes\n",
-            "      --no-preserve=ATTR_LIST\n",
-            "         don't preserve the specified attributes\n",
-            "      --parents\n",
-            "         use full source file name under DIRECTORY\n",
-            "  -R, -r, --recursive\n",
-            "         copy directories recursively\n",
-            "      --reflink[=WHEN]\n",
-            "         control clone/CoW copies. See below\n",
-            "      --remove-destination\n",
-            "         remove each existing destination file before attempting to open it\n",
-            "         (contrast with --force)\n",
-            "      --sparse=WHEN\n",
-            "         control creation of sparse files. See below\n",
-            "      --strip-trailing-slashes\n",
-            "         remove any trailing slashes from each SOURCE argument\n",
-            "  -s, --symbolic-link\n",
-            "         make symbolic links instead of copying\n",
-            "  -S, --suffix=SUFFIX\n",
-            "         override the usual backup suffix\n",
-            "  -t, --target-directory=DIRECTORY\n",
-            "         copy all SOURCE arguments into DIRECTORY\n",
-            "  -T, --no-target-directory\n",
-            "         treat DEST as a normal file\n",
-            "      --update[=UPDATE]\n",
-            "         control which existing files are updated;\n",
-            "         UPDATE={all,none,none-fail,older(default)}\n",
-            "  -u\n",
-            "         equivalent to --update[=older].  See below\n",
-            "  -v, --verbose\n",
-            "         explain what is being done\n",
-            "  -x, --one-file-system\n",
-            "         stay on this file system\n",
-            "  -Z\n",
-            "         set SELinux security context of destination file to default type\n",
-            "      --context[=CTX]\n",
-            "         like -Z, or if CTX is specified then set the\n",
-            "         SELinux or SMACK security context to CTX\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
-        concat!(
-            "\nATTR_LIST is a comma-separated list of attributes. Attributes are 'mode' for\n",
-            "permissions (including any ACL and xattr permissions), 'ownership' for user\n",
-            "and group, 'timestamps' for file timestamps, 'links' for hard links, 'context'\n",
-            "for security context, 'xattr' for extended attributes, and 'all' for all\n",
-            "attributes.\n",
-            "\nBy default, sparse SOURCE files are detected by a crude heuristic and the\n",
-            "corresponding DEST file is made sparse as well.  That is the behavior\n",
-            "selected by --sparse=auto.  Specify --sparse=always to create a sparse DEST\n",
-            "file whenever the SOURCE file contains a long enough sequence of zero bytes.\n",
-            "Use --sparse=never to inhibit creation of sparse files.\n",
-        )
-        .as_bytes(),
-    );
-    out.extend_from_slice(UPDATE_PARAMETERS_NOTE);
-    out.extend_from_slice(
-        concat!(
-            "\nBy default or with --reflink=auto, cp will try a lightweight copy, where the\n",
-            "data blocks are copied only when modified, falling back to a standard copy\n",
-            "if this is not possible.  With --reflink[=always] cp will fail if CoW is not\n",
-            "supported, while --reflink=never ensures a standard copy is performed.\n",
-        )
-        .as_bytes(),
-    );
-    out.extend_from_slice(BACKUP_SUFFIX_NOTE);
-    out.extend_from_slice(
-        concat!(
-            "\nAs a special case, cp makes a backup of SOURCE when the force and backup\n",
-            "options are given and SOURCE and DEST are the same name for an existing,\n",
-            "regular file.\n",
-        )
-        .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "cp");
-    out
+        b" [OPTION]... [-T] SOURCE DEST\n\
+  or:  @PROG@ [OPTION]... SOURCE... DIRECTORY\n\
+  or:  @PROG@ [OPTION]... -t DIRECTORY SOURCE...\n\
+Copy SOURCE to DEST, or multiple SOURCE(s) to DIRECTORY.\n\n\
+Mandatory arguments to long options are mandatory for short options too.\n\
+  -a, --archive\n         same as -dR --preserve=all\n\
+      --attributes-only\n         don't copy the file data, just the attributes\n\
+      --backup[=CONTROL]\n         make a backup of each existing destination file\n\
+  -b\n         like --backup but does not accept an argument\n\
+      --copy-contents\n         copy contents of special files when recursive\n\
+  -d\n         same as --no-dereference --preserve=links\n\
+      --debug\n         explain how a file is copied.  Implies -v\n\
+  -f, --force\n         if an existing destination file cannot be opened, remove it and try\n         again (this option is ignored when the -n option is also used)\n\
+  -i, --interactive\n         prompt before overwrite (overrides a previous -n option)\n\
+  -H\n         follow command-line symbolic links in SOURCE\n\
+  -L, --dereference\n         always follow symbolic links in SOURCE\n\
+  -P, --no-dereference\n         never follow symbolic links in SOURCE\n\
+      --keep-directory-symlink\n         follow existing symlinks to directories\n\
+  -l, --link\n         hard link files instead of copying\n\
+  -n, --no-clobber\n         (deprecated) silently skip existing files.  See also --update\n\
+  -p\n         same as --preserve=mode,ownership,timestamps\n\
+      --preserve[=ATTR_LIST]\n         preserve the specified attributes\n\
+      --no-preserve=ATTR_LIST\n         don't preserve the specified attributes\n\
+      --parents\n         use full source file name under DIRECTORY\n\
+  -R, -r, --recursive\n         copy directories recursively\n\
+      --reflink[=WHEN]\n         control clone/CoW copies. See below\n\
+      --remove-destination\n         remove each existing destination file before attempting to open it\n         (contrast with --force)\n\
+      --sparse=WHEN\n         control creation of sparse files. See below\n\
+      --strip-trailing-slashes\n         remove any trailing slashes from each SOURCE argument\n\
+  -s, --symbolic-link\n         make symbolic links instead of copying\n\
+  -S, --suffix=SUFFIX\n         override the usual backup suffix\n\
+  -t, --target-directory=DIRECTORY\n         copy all SOURCE arguments into DIRECTORY\n\
+  -T, --no-target-directory\n         treat DEST as a normal file\n\
+      --update[=UPDATE]\n         control which existing files are updated;\n         UPDATE={all,none,none-fail,older(default)}\n\
+  -u\n         equivalent to --update[=older].  See below\n\
+  -v, --verbose\n         explain what is being done\n\
+  -x, --one-file-system\n         stay on this file system\n\
+  -Z\n         set SELinux security context of destination file to default type\n\
+      --context[=CTX]\n         like -Z, or if CTX is specified then set the\n         SELinux or SMACK security context to CTX\n",
+        &tail,
+        "cp",
+    )
 }
 
 #[allow(clippy::struct_excessive_bools)]
@@ -291,6 +228,48 @@ struct CpOpts {
     umask: u32,
 }
 
+impl CpOpts {
+    #[allow(clippy::too_many_arguments)]
+    fn finish_attrs(
+        &self,
+        src: &[u8],
+        src_st: &FileStat,
+        dst: &[u8],
+        new_dst: bool,
+        omitted: u32,
+        extra: bool,
+        cur_mode: u32,
+        follow: bool,
+        explicit_no_preserve: bool,
+        program_name: &[u8],
+        locale: LocaleKind,
+        sys: &mut Files,
+    ) -> bool {
+        copy_attr_and_mode(
+            src,
+            src_st,
+            dst,
+            new_dst,
+            omitted,
+            extra,
+            cur_mode,
+            self.umask,
+            follow,
+            self.preserve_ownership,
+            self.preserve_timestamps,
+            self.preserve_mode,
+            explicit_no_preserve,
+            self.preserve_xattr,
+            self.require_preserve_xattr,
+            self.require_preserve,
+            false,
+            program_name,
+            locale,
+            sys,
+        )
+    }
+}
+
 fn apply_preserve_attr(
     opts: &mut CpOpts,
     raw: &[u8],
@@ -299,13 +278,9 @@ fn apply_preserve_attr(
     locale: LocaleKind,
     sys: &mut Files,
 ) -> Result<(), ()> {
-    let flag_name = if val {
-        b"--preserve".as_slice()
-    } else {
-        b"--no-preserve".as_slice()
-    };
+    let flag_name: &[u8] = if val { b"--preserve" } else { b"--no-preserve" };
     for part in raw.split(|&b| b == b',') {
-        match argmatch(part, &PRESERVE_ENTRIES) {
+        match match_opt(part, flag_name, &PRESERVE_ENTRIES, program_name, locale, sys) {
             Ok(PreserveAttr::Mode) => {
                 opts.preserve_mode = val;
                 opts.explicit_no_preserve_mode = !val;
@@ -329,20 +304,7 @@ fn apply_preserve_attr(
                     opts.require_preserve_xattr = false;
                 }
             }
-            Err(err) => {
-                emit_stderr(
-                    sys,
-                    &format_argmatch_error(
-                        program_name,
-                        flag_name,
-                        part,
-                        &PRESERVE_ENTRIES,
-                        err,
-                        locale,
-                    ),
-                );
-                return Err(());
-            }
+            Err(_) => return Err(()),
         }
     }
     Ok(())
@@ -352,6 +314,12 @@ struct DirAttr {
     dst_path: Vec<u8>,
     src_st: FileStat,
     restore_mode: Option<u32>,
+}
+
+fn emit_not_dir(sys: &mut Files, prog: &[u8], path: &[u8], locale: LocaleKind) {
+    let mut msg = quote_shell_escape_always(path, locale);
+    msg.extend_from_slice(b" exists but is not a directory");
+    emit_stderr(sys, &format_error(prog, None, &msg));
 }
 
 fn make_dir_parents_private(
@@ -371,26 +339,21 @@ fn make_dir_parents_private(
     let Some(last_slash) = r.iter().rposition(|&b| b == b'/') else {
         return Some(Vec::new());
     };
-    let rel_parent = &r[..last_slash];
-    let dst_reldir = join_path(dst_arg, rel_parent);
+    let dst_reldir = join_path(dst_arg, &r[..last_slash]);
     let need_attr_check = opts.preserve_ownership || opts.preserve_mode || opts.preserve_timestamps;
-    if sys.stat(&dst_reldir, true).is_ok() && !need_attr_check {
-        return Some(Vec::new());
-    }
     if let Ok(st) = sys.stat(&dst_reldir, true) {
+        if !need_attr_check {
+            return Some(Vec::new());
+        }
         if (st.st_mode & 0o170000) != 0o040000 {
-            let mut msg = quote_shell_escape_always(&dst_reldir, locale);
-            msg.extend_from_slice(b" exists but is not a directory");
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+            emit_not_dir(sys, program_name, &dst_reldir, locale);
             return None;
         }
-        // Check if parent exists completely as dirs; still collect attrs if preserve_* is active.
     }
 
     let mut attrs: Vec<DirAttr> = Vec::new();
     let leading_slashes = clean_src.len() - r.len();
     let mut cur_rel_end = 0usize;
-    let mut new_dst_seen = false;
     while cur_rel_end <= last_slash {
         while cur_rel_end < last_slash && r[cur_rel_end] == b'/' {
             cur_rel_end += 1;
@@ -407,27 +370,24 @@ fn make_dir_parents_private(
 
         let existing_dst_st = sys.stat(&dst_prefix, true);
         let missing_dir = existing_dst_st.is_err();
-        if missing_dir || opts.preserve_ownership || opts.preserve_mode || opts.preserve_timestamps
-        {
+        if missing_dir || need_attr_check {
             let src_st = match sys.stat(src_prefix, true) {
                 Ok(s) if (s.st_mode & 0o170000) == 0o040000 => s,
-                Ok(_) => {
-                    let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src_prefix, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(20), &msg));
-                    return None;
-                }
-                Err(errno) => {
-                    let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src_prefix, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                other => {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"failed to get attributes of ",
+                        src_prefix,
+                        Some(other.err().unwrap_or(20)),
+                        locale,
+                    );
                     return None;
                 }
             };
 
             let mut restore_mode = None;
             if missing_dir {
-                new_dst_seen = true;
                 let omitted = src_st.st_mode
                     & if opts.preserve_ownership {
                         0o077
@@ -441,19 +401,21 @@ fn make_dir_parents_private(
                 } else {
                     src_st.st_mode
                 };
-                let mkdir_mode = raw_mode & 0o7777 & !omitted;
-                if let Err(errno) = sys.mkdir(&dst_prefix, mkdir_mode) {
-                    let mut msg = Vec::from(&b"cannot make directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(&dst_prefix, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                if let Err(errno) = sys.mkdir(&dst_prefix, raw_mode & 0o7777 & !omitted) {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"cannot make directory ",
+                        &dst_prefix,
+                        Some(errno),
+                        locale,
+                    );
                     return None;
                 }
                 if opts.verbose {
-                    emit_verbose_line(verbose_out, src_prefix, &dst_prefix, None, locale);
+                    emit_verbose_arrow(verbose_out, b"", src_prefix, b" -> ", &dst_prefix, None, locale);
                 }
-                let Ok(cur_st) = sys.stat(&dst_prefix, false) else {
-                    return None;
-                };
+                let cur_st = sys.stat(&dst_prefix, false).ok()?;
                 if !opts.preserve_mode {
                     let om_adj = omitted & !opts.umask;
                     if (om_adj & !cur_st.st_mode) != 0 || (cur_st.st_mode & 0o700) != 0o700 {
@@ -463,36 +425,32 @@ fn make_dir_parents_private(
                 let accessible = (cur_st.st_mode & 0o7777) | 0o700;
                 if (cur_st.st_mode & 0o7777) != accessible {
                     if let Err(errno) = sys.chmod_path(&dst_prefix, accessible) {
-                        let mut msg = Vec::from(&b"setting permissions for "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(&dst_prefix, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        emit_path_err(
+                            sys,
+                            program_name,
+                            b"setting permissions for ",
+                            &dst_prefix,
+                            Some(errno),
+                            locale,
+                        );
                         return None;
                     }
                 }
-            } else if let Ok(ds) = existing_dst_st {
-                if (ds.st_mode & 0o170000) != 0o040000 {
-                    let mut msg = quote_shell_escape_always(&dst_prefix, locale);
-                    msg.extend_from_slice(b" exists but is not a directory");
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return None;
-                }
+            } else if existing_dst_st.is_ok_and(|ds| (ds.st_mode & 0o170000) != 0o040000) {
+                emit_not_dir(sys, program_name, &dst_prefix, locale);
+                return None;
             }
             attrs.push(DirAttr {
                 dst_path: dst_prefix,
                 src_st,
                 restore_mode,
             });
-        } else if let Ok(ds) = existing_dst_st {
-            if (ds.st_mode & 0o170000) != 0o040000 {
-                let mut msg = quote_shell_escape_always(&dst_prefix, locale);
-                msg.extend_from_slice(b" exists but is not a directory");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return None;
-            }
+        } else if existing_dst_st.is_ok_and(|ds| (ds.st_mode & 0o170000) != 0o040000) {
+            emit_not_dir(sys, program_name, &dst_prefix, locale);
+            return None;
         }
         cur_rel_end = seg_end + 1;
     }
-    let _ = new_dst_seen;
     Some(attrs)
 }
 
@@ -515,30 +473,36 @@ fn re_protect_parents(
                 ]),
                 false,
             ) {
-                let mut msg = Vec::from(&b"failed to preserve times for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&item.dst_path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to preserve times for ",
+                    &item.dst_path,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
             }
         }
         if opts.preserve_ownership {
-            match sys.chown_path(
+            if let Err(errno) = sys.chown_path(
                 &item.dst_path,
                 Some(item.src_st.st_uid),
                 Some(item.src_st.st_gid),
                 false,
             ) {
-                Ok(()) => {}
-                Err(errno) => {
-                    if sys.geteuid() == 0 || !matches!(errno, 1 | 13 | 22) {
-                        let mut msg = Vec::from(&b"failed to preserve ownership for "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(&item.dst_path, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                        ok = false;
-                    } else {
-                        let _ =
-                            sys.chown_path(&item.dst_path, None, Some(item.src_st.st_gid), false);
-                    }
+                if sys.geteuid() == 0 || !matches!(errno, 1 | 13 | 22) {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"failed to preserve ownership for ",
+                        &item.dst_path,
+                        Some(errno),
+                        locale,
+                    );
+                    ok = false;
+                } else {
+                    let _ = sys.chown_path(&item.dst_path, None, Some(item.src_st.st_gid), false);
                 }
             }
         }
@@ -569,9 +533,14 @@ fn re_protect_parents(
             }
         } else if let Some(m) = item.restore_mode {
             if let Err(errno) = sys.chmod_path(&item.dst_path, m) {
-                let mut msg = Vec::from(&b"failed to preserve permissions for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&item.dst_path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to preserve permissions for ",
+                    &item.dst_path,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
             }
         }
@@ -579,6 +548,7 @@ fn re_protect_parents(
     ok
 }
 
+#[derive(Default)]
 struct CopyState {
     seen_links: BTreeMap<(u64, u64), Vec<u8>>,
     copied_dirs: BTreeMap<(u64, u64), Vec<u8>>,
@@ -612,19 +582,13 @@ fn copy_one(
     let src_st = match sys.stat(src, follow) {
         Ok(st) => st,
         Err(errno) => {
-            let mut msg = Vec::from(&b"cannot stat "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(sys, program_name, b"cannot stat ", src, Some(errno), locale);
             return false;
         }
     };
 
-    if opts.one_fs {
-        if let Some(rdev) = root_dev {
-            if src_st.st_dev != rdev {
-                return true;
-            }
-        }
+    if opts.one_fs && root_dev.is_some_and(|rdev| src_st.st_dev != rdev) {
+        return true;
     }
 
     let ftype = src_st.st_mode & 0o170000;
@@ -632,9 +596,14 @@ fn copy_one(
     let is_symlink = ftype == 0o120000;
 
     if is_dir && !opts.recursive {
-        let mut msg = Vec::from(&b"-r not specified; omitting directory "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-        emit_stderr(sys, &format_error(program_name, None, &msg));
+        emit_path_err(
+            sys,
+            program_name,
+            b"-r not specified; omitting directory ",
+            src,
+            None,
+            locale,
+        );
         return false;
     }
 
@@ -650,30 +619,19 @@ fn copy_one(
     let mut new_dst = false;
     let mut have_dst_lstat = false;
 
-    if opts.update != UpdateMode::None && opts.update != UpdateMode::NoneFail {
-        match sys.stat(dst, !use_lstat) {
-            Ok(st) => {
-                dst_existing = Some(st);
-                have_dst_lstat = use_lstat;
-            }
-            Err(2) => new_dst = true,
-            Err(40) if !use_lstat && opts.force => {}
-            Err(errno) => {
-                let mut msg = Vec::from(&b"cannot stat "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                return false;
-            }
+    let ignore_stat_err = matches!(opts.update, UpdateMode::None | UpdateMode::NoneFail);
+    match sys.stat(dst, !use_lstat) {
+        Ok(st) => {
+            dst_existing = Some(st);
+            have_dst_lstat = use_lstat;
         }
-    } else {
-        match sys.stat(dst, !use_lstat) {
-            Ok(st) => {
-                dst_existing = Some(st);
-                have_dst_lstat = use_lstat;
-            }
-            Err(2) => new_dst = true,
-            Err(_) => {}
+        Err(2) => new_dst = true,
+        Err(40) if !ignore_stat_err && !use_lstat && opts.force => {}
+        Err(errno) if !ignore_stat_err => {
+            emit_path_err(sys, program_name, b"cannot stat ", dst, Some(errno), locale);
+            return false;
         }
+        Err(_) => {}
     }
 
     let same_opts = SameFileOpts {
@@ -688,18 +646,32 @@ fn copy_one(
     let mut earlier_file: Option<Vec<u8>> = None;
     let mut backup_note: Option<Vec<u8>> = None;
 
+    let emit_skipped = |verbose_out: &mut Vec<u8>| {
+        if opts.debug {
+            push_bytes!(
+                verbose_out,
+                b"skipped ",
+                &quote_shell_escape_always(dst, locale),
+                b'\n'
+            );
+        }
+    };
+
     if let Some(ref dst_st) = dst_existing {
-        if opts.update != UpdateMode::None && opts.update != UpdateMode::NoneFail {
+        if !ignore_stat_err {
             let (sf_ok, ret_now) = same_file_ok(src, &src_st, dst, dst_st, &same_opts, sys);
             if !sf_ok {
-                let mut msg = quote_shell_escape_always(src, locale);
-                push_bytes!(
-                    msg,
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"",
+                    src,
                     b" and ",
-                    &quote_shell_escape_always(dst, locale),
-                    b" are the same file"
+                    dst,
+                    b" are the same file",
+                    None,
+                    locale,
                 );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
                 return false;
             }
             if ret_now {
@@ -715,40 +687,23 @@ fn copy_one(
                     return false;
                 }
                 if opts.verbose {
-                    emit_verbose_line(verbose_out, prev, dst, None, locale);
+                    emit_verbose_arrow(verbose_out, b"", prev, b" -> ", dst, None, locale);
                 }
                 return true;
-            } else {
-                state.seen_links.insert(key, dst.to_vec());
             }
-            if opts.debug {
-                push_bytes!(
-                    verbose_out,
-                    b"skipped ",
-                    &quote_shell_escape_always(dst, locale),
-                    b'\n'
-                );
-            }
+            state.seen_links.insert(key, dst.to_vec());
+            emit_skipped(verbose_out);
             return true;
         }
 
         if !is_dir {
             match opts.update {
                 UpdateMode::None => {
-                    if opts.debug {
-                        push_bytes!(
-                            verbose_out,
-                            b"skipped ",
-                            &quote_shell_escape_always(dst, locale),
-                            b'\n'
-                        );
-                    }
+                    emit_skipped(verbose_out);
                     return true;
                 }
                 UpdateMode::NoneFail => {
-                    let mut msg = Vec::from(&b"not replacing "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    emit_path_err(sys, program_name, b"not replacing ", dst, None, locale);
                     return false;
                 }
                 _ => {
@@ -763,14 +718,7 @@ fn copy_one(
                             sys,
                         )
                     {
-                        if opts.debug {
-                            verbose_out.extend_from_slice(b"skipped ");
-                            push_bytes!(
-                                verbose_out,
-                                &quote_shell_escape_always(dst, locale),
-                                b'\n'
-                            );
-                        }
+                        emit_skipped(verbose_out);
                         return false;
                     }
                 }
@@ -779,24 +727,32 @@ fn copy_one(
 
         let dst_is_dir_entry = (dst_st.st_mode & 0o170000) == 0o040000;
         if is_dir != dst_is_dir_entry && opts.backup_type == BackupType::None {
-            let mut msg = Vec::from(if is_dir {
-                &b"cannot overwrite non-directory "[..]
-            } else {
-                &b"cannot overwrite directory "[..]
-            });
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            msg.extend_from_slice(if is_dir {
-                b" with directory "
-            } else {
-                b" with non-directory "
-            });
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+            emit_pair_err(
+                sys,
+                program_name,
+                if is_dir {
+                    b"cannot overwrite non-directory "
+                } else {
+                    b"cannot overwrite directory "
+                },
+                dst,
+                if is_dir {
+                    b" with directory "
+                } else {
+                    b" with non-directory "
+                },
+                src,
+                b"",
+                None,
+                locale,
+            );
             return false;
         }
 
-        if !dst_is_dir_entry && is_cli && opts.backup_type != BackupType::Numbered {
-            if !check_not_just_created(
+        if !dst_is_dir_entry
+            && is_cli
+            && opts.backup_type != BackupType::Numbered
+            && !check_not_just_created(
                 dst_st,
                 dst,
                 src,
@@ -805,9 +761,9 @@ fn copy_one(
                 program_name,
                 locale,
                 sys,
-            ) {
-                return false;
-            }
+            )
+        {
+            return false;
         }
 
         if !dst_is_dir_entry && opts.backup_type != BackupType::None {
@@ -856,29 +812,19 @@ fn copy_one(
                 }
                 Err(2) => new_dst = true,
                 Err(errno) => {
-                    let mut msg = Vec::from(&b"cannot remove "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_path_err(sys, program_name, b"cannot remove ", dst, Some(errno), locale);
                     return false;
                 }
             }
         }
     }
 
-    if is_cli && opts.backup_type == BackupType::None {
-        let should_check = have_dst_lstat || sys.lstat_kind(dst) == Ok(FileKind::Symlink);
-        if should_check
-            && !check_not_just_created_symlink(
-                dst,
-                src,
-                &state.created_set,
-                program_name,
-                locale,
-                sys,
-            )
-        {
-            return false;
-        }
+    if is_cli
+        && opts.backup_type == BackupType::None
+        && (have_dst_lstat || sys.lstat_kind(dst) == Ok(FileKind::Symlink))
+        && !check_not_just_created_symlink(dst, src, &state.created_set, program_name, locale, sys)
+    {
+        return false;
     }
 
     let mut inserted_copied_dir_key: Option<(u64, u64)> = None;
@@ -910,38 +856,45 @@ fn copy_one(
     if let Some(prev) = earlier_file {
         if is_dir {
             if same_dir_entry(src, &prev, sys) {
-                let mut msg = Vec::from(&b"cannot copy a directory, "[..]);
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(&state.top_src, locale),
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"cannot copy a directory, ",
+                    &state.top_src,
                     b", into itself, ",
-                    &quote_shell_escape_always(&state.top_dst, locale)
+                    &state.top_dst,
+                    b"",
+                    None,
+                    locale,
                 );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
                 state.copy_into_self = true;
                 if let Some(bkp) = backup_note {
                     let _ = sys.rename_noreplace(&bkp, dst, false);
                 }
                 return false;
-            } else if same_dir_entry(dst, &prev, sys) {
-                let mut msg = Vec::from(&b"warning: source directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&state.top_src, locale));
-                msg.extend_from_slice(b" specified more than once");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return true;
-            } else if matches!(opts.deref, DerefMode::Always)
-                || (is_cli && opts.deref == DerefMode::CliArgs)
-            {
-                // Allowed via symlinks with -RL / -RH; proceed into dir check.
-            } else {
-                let mut msg = Vec::from(&b"will not create hard link "[..]);
+            }
+            if same_dir_entry(dst, &prev, sys) {
+                let mut msg = b"warning: source directory ".to_vec();
                 push_bytes!(
                     msg,
-                    &quote_shell_escape_always(dst, locale),
-                    b" to directory ",
-                    &quote_shell_escape_always(&prev, locale)
+                    &quote_shell_escape_always(&state.top_src, locale),
+                    b" specified more than once"
                 );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
+                return true;
+            }
+            if opts.deref != DerefMode::Always && !(is_cli && opts.deref == DerefMode::CliArgs) {
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"will not create hard link ",
+                    dst,
+                    b" to directory ",
+                    &prev,
+                    b"",
+                    None,
+                    locale,
+                );
                 if let Some(bkp) = backup_note {
                     let _ = sys.rename_noreplace(&bkp, dst, false);
                 }
@@ -950,21 +903,32 @@ fn copy_one(
         } else {
             let _ = sys.unlink(dst);
             if let Err(errno) = sys.linkat_follow(&prev, dst, follow) {
-                let mut msg = Vec::from(&b"cannot create hard link "[..]);
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(dst, locale),
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"cannot create hard link ",
+                    dst,
                     b" to ",
-                    &quote_shell_escape_always(&prev, locale)
+                    &prev,
+                    b"",
+                    Some(errno),
+                    locale,
                 );
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 if let Some(bkp) = backup_note {
                     let _ = sys.rename_noreplace(&bkp, dst, false);
                 }
                 return false;
             }
             if opts.verbose {
-                emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
+                emit_verbose_arrow(
+                    verbose_out,
+                    b"",
+                    src,
+                    b" -> ",
+                    dst,
+                    backup_note.as_deref(),
+                    locale,
+                );
             }
             if is_cli {
                 record_just_created(&mut state.created_set, dst, sys);
@@ -974,7 +938,15 @@ fn copy_one(
     }
 
     if opts.verbose && !is_dir {
-        emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
+        emit_verbose_arrow(
+            verbose_out,
+            b"",
+            src,
+            b" -> ",
+            dst,
+            backup_note.as_deref(),
+            locale,
+        );
     }
 
     let rollback = |sys: &mut Files,
@@ -1005,9 +977,14 @@ fn copy_one(
 
     if is_dir {
         if state.ancestors.contains(&(src_st.st_dev, src_st.st_ino)) {
-            let mut msg = Vec::from(&b"cannot copy cyclic symbolic link "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"cannot copy cyclic symbolic link ",
+                src,
+                None,
+                locale,
+            );
             rollback(
                 sys,
                 state,
@@ -1026,11 +1003,15 @@ fn copy_one(
         let mut cur_dir_mode = dst_existing.as_ref().map_or(0, |d| d.st_mode);
 
         if created {
-            let init_mode = dst_mode_bits & !omitted_permissions;
-            if let Err(errno) = sys.mkdir(dst, init_mode) {
-                let mut msg = Vec::from(&b"cannot create directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            if let Err(errno) = sys.mkdir(dst, dst_mode_bits & !omitted_permissions) {
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot create directory ",
+                    dst,
+                    Some(errno),
+                    locale,
+                );
                 rollback(
                     sys,
                     state,
@@ -1045,9 +1026,14 @@ fn copy_one(
                 if (ds.st_mode & 0o700) != 0o700 {
                     restore_dst_mode = true;
                     if let Err(errno) = sys.chmod_path(dst, (ds.st_mode & 0o7777) | 0o700) {
-                        let mut msg = Vec::from(&b"setting permissions for "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        emit_path_err(
+                            sys,
+                            program_name,
+                            b"setting permissions for ",
+                            dst,
+                            Some(errno),
+                            locale,
+                        );
                         rollback(
                             sys,
                             state,
@@ -1066,7 +1052,7 @@ fn copy_one(
                 }
             }
             if opts.verbose {
-                emit_verbose_line(verbose_out, src, dst, None, locale);
+                emit_verbose_arrow(verbose_out, b"", src, b" -> ", dst, None, locale);
             }
         } else {
             omitted_permissions = 0;
@@ -1074,36 +1060,37 @@ fn copy_one(
 
         let mut ok = true;
         if !(opts.one_fs && root_dev.is_some_and(|r| r != src_st.st_dev)) {
-            let child_opts_deref = if opts.deref == DerefMode::CliArgs {
-                DerefMode::Never
-            } else {
-                opts.deref
-            };
             let entries = match sys.read_dir(src) {
                 Ok(e) => e,
                 Err(errno) => {
-                    let mut msg = Vec::from(&b"cannot open directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"cannot open directory ",
+                        src,
+                        Some(errno),
+                        locale,
+                    );
                     return false;
                 }
             };
             state.ancestors.push((src_st.st_dev, src_st.st_ino));
-            let mut child_opts = CpOpts {
-                deref: child_opts_deref,
+            let child_opts = CpOpts {
+                deref: if opts.deref == DerefMode::CliArgs {
+                    DerefMode::Never
+                } else {
+                    opts.deref
+                },
                 backup_suffix: opts.backup_suffix.clone(),
                 ..*opts
             };
-            let _ = &child_opts;
             for (name, _) in entries {
                 if name == b"." || name == b".." {
                     continue;
                 }
-                let child_src = join_path(src, &name);
-                let child_dst = join_path(dst, &name);
                 if !copy_one(
-                    &child_src,
-                    &child_dst,
+                    &join_path(src, &name),
+                    &join_path(dst, &name),
                     false,
                     root_dev.or(Some(src_st.st_dev)),
                     &child_opts,
@@ -1120,11 +1107,10 @@ fn copy_one(
                     break;
                 }
             }
-            let _ = &mut child_opts;
             state.ancestors.pop();
         }
 
-        if !copy_attr_and_mode(
+        if !opts.finish_attrs(
             src,
             &src_st,
             dst,
@@ -1132,16 +1118,8 @@ fn copy_one(
             omitted_permissions,
             restore_dst_mode,
             cur_dir_mode,
-            opts.umask,
             follow,
-            opts.preserve_ownership,
-            opts.preserve_timestamps,
-            opts.preserve_mode,
             opts.explicit_no_preserve_mode,
-            opts.preserve_xattr,
-            opts.require_preserve_xattr,
-            opts.require_preserve,
-            false,
             program_name,
             locale,
             sys,
@@ -1153,14 +1131,7 @@ fn copy_one(
 
     if opts.symbolic_link {
         if !src.starts_with(b"/") {
-            let dst_parent = match strip_trailing_slashes_slice(dst)
-                .iter()
-                .rposition(|&b| b == b'/')
-            {
-                Some(0) => &b"/"[..],
-                Some(p) => &dst[..p],
-                None => b".",
-            };
+            let (dst_parent, _) = split_parent_and_base(dst);
             if let (Ok(dot_st), Ok(par_st)) = (sys.stat(b".", true), sys.stat(dst_parent, true)) {
                 if !check_same_file(&dot_st, &par_st) {
                     let mut msg = quote_shell_escape_always(dst, locale);
@@ -1180,20 +1151,21 @@ fn copy_one(
             }
         }
         let mut sym_res = sys.symlink(src, dst);
-        if sym_res == Err(17) && opts.force {
-            if sys.unlink(dst).is_ok() {
-                sym_res = sys.symlink(src, dst);
-            }
+        if sym_res == Err(17) && opts.force && sys.unlink(dst).is_ok() {
+            sym_res = sys.symlink(src, dst);
         }
         if let Err(errno) = sym_res {
-            let mut msg = Vec::from(&b"cannot create symbolic link "[..]);
-            push_bytes!(
-                msg,
-                &quote_shell_escape_always(dst, locale),
+            emit_pair_err(
+                sys,
+                program_name,
+                b"cannot create symbolic link ",
+                dst,
                 b" to ",
-                &quote_shell_escape_always(src, locale)
+                src,
+                b"",
+                Some(errno),
+                locale,
             );
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             rollback(
                 sys,
                 state,
@@ -1210,9 +1182,8 @@ fn copy_one(
     }
 
     if opts.hard_link {
-        let replace = opts.force || opts.interactive == InteractiveMode::AskUser;
         let mut link_res = sys.linkat_follow(src, dst, follow);
-        if link_res == Err(17) && replace {
+        if link_res == Err(17) && (opts.force || opts.interactive == InteractiveMode::AskUser) {
             match sys.unlink(dst) {
                 Ok(()) => {
                     if opts.verbose {
@@ -1230,14 +1201,17 @@ fn copy_one(
             }
         }
         if let Err(errno) = link_res {
-            let mut msg = Vec::from(&b"cannot create hard link "[..]);
-            push_bytes!(
-                msg,
-                &quote_shell_escape_always(dst, locale),
+            emit_pair_err(
+                sys,
+                program_name,
+                b"cannot create hard link ",
+                dst,
                 b" to ",
-                &quote_shell_escape_always(src, locale)
+                src,
+                b"",
+                Some(errno),
+                locale,
             );
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             rollback(
                 sys,
                 state,
@@ -1257,9 +1231,14 @@ fn copy_one(
         let tgt = match sys.readlink(src) {
             Ok(t) => t,
             Err(errno) => {
-                let mut msg = Vec::from(&b"cannot read symbolic link "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot read symbolic link ",
+                    src,
+                    Some(errno),
+                    locale,
+                );
                 rollback(
                     sys,
                     state,
@@ -1271,15 +1250,18 @@ fn copy_one(
             }
         };
         let mut sym_res = sys.symlink(&tgt, dst);
-        if sym_res == Err(17) && opts.force {
-            if sys.unlink(dst).is_ok() {
-                sym_res = sys.symlink(&tgt, dst);
-            }
+        if sym_res == Err(17) && opts.force && sys.unlink(dst).is_ok() {
+            sym_res = sys.symlink(&tgt, dst);
         }
         if let Err(errno) = sym_res {
-            let mut msg = Vec::from(&b"cannot create symbolic link "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"cannot create symbolic link ",
+                dst,
+                Some(errno),
+                locale,
+            );
             rollback(
                 sys,
                 state,
@@ -1292,7 +1274,7 @@ fn copy_one(
         if is_cli {
             record_just_created(&mut state.created_set, dst, sys);
         }
-        return copy_attr_and_mode(
+        return opts.finish_attrs(
             src,
             &src_st,
             dst,
@@ -1300,15 +1282,7 @@ fn copy_one(
             0,
             false,
             0o777,
-            opts.umask,
             false,
-            opts.preserve_ownership,
-            opts.preserve_timestamps,
-            opts.preserve_mode,
-            false,
-            opts.preserve_xattr,
-            opts.require_preserve_xattr,
-            opts.require_preserve,
             false,
             program_name,
             locale,
@@ -1317,13 +1291,11 @@ fn copy_one(
     }
 
     if ftype == 0o100000 || opts.copy_as_regular {
-        let create_raw = dst_mode_bits;
-        let open_base = create_raw & !omitted_permissions;
+        let open_base = dst_mode_bits & !omitted_permissions;
         let temp_w = opts.preserve_xattr && sys.geteuid() != 0 && (open_base & 0o200) == 0;
-        let open_mode = if temp_w { open_base | 0o200 } else { open_base };
         let params = CopyRegParams {
             data_copy_required,
-            open_mode,
+            open_mode: if temp_w { open_base | 0o200 } else { open_base },
             sparse: opts.sparse,
             reflink: opts.reflink,
             unlink_after_fail: opts.force,
@@ -1333,7 +1305,7 @@ fn copy_one(
             debug: opts.debug,
             expected_src_dev_ino: Some((src_st.st_dev, src_st.st_ino)),
         };
-        let res = match copy_reg_stream(
+        let Ok(res) = copy_reg_stream(
             src,
             dst,
             new_dst,
@@ -1343,53 +1315,7 @@ fn copy_one(
             locale,
             sys,
             verbose_out,
-        ) {
-            Ok(r) => r,
-            Err(()) => {
-                rollback(
-                    sys,
-                    state,
-                    inserted_copied_dir_key,
-                    inserted_link_key,
-                    backup_note.as_deref(),
-                );
-                return false;
-            }
-        };
-        if is_cli {
-            record_just_created(&mut state.created_set, dst, sys);
-        }
-        let eff_src_st = &res.src_stat_updated;
-        return copy_attr_and_mode(
-            src,
-            eff_src_st,
-            dst,
-            res.new_dst,
-            omitted_permissions,
-            temp_w,
-            res.dst_mode_now,
-            opts.umask,
-            follow,
-            opts.preserve_ownership,
-            opts.preserve_timestamps,
-            opts.preserve_mode,
-            opts.explicit_no_preserve_mode,
-            opts.preserve_xattr,
-            opts.require_preserve_xattr,
-            opts.require_preserve,
-            false,
-            program_name,
-            locale,
-            sys,
-        );
-    }
-
-    if ftype == 0o010000 {
-        let mode = dst_mode_bits & !omitted_permissions;
-        if let Err(errno) = sys.mkfifo(dst, mode) {
-            let mut msg = Vec::from(&b"cannot create fifo "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        ) else {
             rollback(
                 sys,
                 state,
@@ -1398,29 +1324,20 @@ fn copy_one(
                 backup_note.as_deref(),
             );
             return false;
-        }
+        };
         if is_cli {
             record_just_created(&mut state.created_set, dst, sys);
         }
-        let cur = sys.stat(dst, false).map_or(mode, |s| s.st_mode);
-        return copy_attr_and_mode(
+        return opts.finish_attrs(
             src,
-            &src_st,
+            &res.src_stat_updated,
             dst,
-            true,
+            res.new_dst,
             omitted_permissions,
-            false,
-            cur,
-            opts.umask,
+            temp_w,
+            res.dst_mode_now,
             follow,
-            opts.preserve_ownership,
-            opts.preserve_timestamps,
-            opts.preserve_mode,
             opts.explicit_no_preserve_mode,
-            opts.preserve_xattr,
-            opts.require_preserve_xattr,
-            opts.require_preserve,
-            false,
             program_name,
             locale,
             sys,
@@ -1428,10 +1345,24 @@ fn copy_one(
     }
 
     let mode = dst_mode_bits & !omitted_permissions;
-    if let Err(errno) = sys.mknod(dst, ftype | mode, src_st.st_rdev) {
-        let mut msg = Vec::from(&b"cannot create special file "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+    let create_res = if ftype == 0o010000 {
+        sys.mkfifo(dst, mode)
+    } else {
+        sys.mknod(dst, ftype | mode, src_st.st_rdev)
+    };
+    if let Err(errno) = create_res {
+        emit_path_err(
+            sys,
+            program_name,
+            if ftype == 0o010000 {
+                b"cannot create fifo "
+            } else {
+                b"cannot create special file "
+            },
+            dst,
+            Some(errno),
+            locale,
+        );
         rollback(
             sys,
             state,
@@ -1445,7 +1376,7 @@ fn copy_one(
         record_just_created(&mut state.created_set, dst, sys);
     }
     let cur = sys.stat(dst, false).map_or(mode, |s| s.st_mode);
-    copy_attr_and_mode(
+    opts.finish_attrs(
         src,
         &src_st,
         dst,
@@ -1453,44 +1384,12 @@ fn copy_one(
         omitted_permissions,
         false,
         cur,
-        opts.umask,
         follow,
-        opts.preserve_ownership,
-        opts.preserve_timestamps,
-        opts.preserve_mode,
         opts.explicit_no_preserve_mode,
-        opts.preserve_xattr,
-        opts.require_preserve_xattr,
-        opts.require_preserve,
-        false,
         program_name,
         locale,
         sys,
     )
-}
-
-fn emit_verbose_line(
-    out: &mut Vec<u8>,
-    src: &[u8],
-    dst: &[u8],
-    backup: Option<&[u8]>,
-    locale: LocaleKind,
-) {
-    push_bytes!(
-        out,
-        &quote_shell_escape_always(src, locale),
-        b" -> ",
-        &quote_shell_escape_always(dst, locale)
-    );
-    if let Some(bkp) = backup {
-        push_bytes!(
-            out,
-            b" (backup: ",
-            &quote_shell_escape_always(bkp, locale),
-            b')'
-        );
-    }
-    out.push(b'\n');
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitives::Sys) -> i32 {
@@ -1556,15 +1455,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                return crate::common::emit_stdout_exit(
+                return emit_stdout_exit(
                     sys,
                     program_name,
                     &format_version_authors("cp", &AUTHORS, locale),
@@ -1637,45 +1531,31 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 PARENTS_VAL => opts.parents = true,
                 x if x == b'R' as i32 || x == b'r' as i32 => opts.recursive = true,
                 REFLINK_VAL => {
-                    let raw = arg.unwrap_or(b"always");
-                    match argmatch(raw, &REFLINK_ENTRIES) {
-                        Ok(r) => opts.reflink = r,
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--reflink",
-                                    raw,
-                                    &REFLINK_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return 1;
-                        }
-                    }
+                    let Ok(r) = match_opt(
+                        arg.unwrap_or(b"always"),
+                        b"--reflink",
+                        &REFLINK_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    opts.reflink = r;
                 }
                 REMOVE_DEST_VAL => opts.remove_dest = true,
                 SPARSE_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &SPARSE_ENTRIES) {
-                        Ok(s) => opts.sparse = s,
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--sparse",
-                                    raw,
-                                    &SPARSE_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return 1;
-                        }
-                    }
+                    let Ok(s) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--sparse",
+                        &SPARSE_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    opts.sparse = s;
                 }
                 STRIP_SLASHES_VAL => opts.strip_slashes = true,
                 x if x == b's' as i32 => opts.symbolic_link = true,
@@ -1685,41 +1565,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 }
                 x if x == b't' as i32 => {
                     if target_directory.is_some() {
-                        emit_stderr(
+                        return emit_err(
                             sys,
-                            &format_error(
-                                program_name,
-                                None,
-                                b"multiple target directories specified",
-                            ),
+                            program_name,
+                            None,
+                            b"multiple target directories specified",
                         );
-                        return 1;
                     }
                     target_directory = arg;
                 }
                 x if x == b'T' as i32 => no_target_directory = true,
                 UPDATE_VAL => {
-                    if let Some(raw) = arg {
-                        match argmatch(raw, &UPDATE_ENTRIES) {
-                            Ok(u) => opts.update = u,
-                            Err(err) => {
-                                emit_stderr(
-                                    sys,
-                                    &format_argmatch_error(
-                                        program_name,
-                                        b"--update",
-                                        raw,
-                                        &UPDATE_ENTRIES,
-                                        err,
-                                        locale,
-                                    ),
-                                );
-                                return 1;
-                            }
-                        }
+                    opts.update = if let Some(raw) = arg {
+                        let Ok(u) =
+                            match_opt(raw, b"--update", &UPDATE_ENTRIES, program_name, locale, sys)
+                        else {
+                            return 1;
+                        };
+                        u
                     } else {
-                        opts.update = UpdateMode::Older;
-                    }
+                        UpdateMode::Older
+                    };
                 }
                 x if x == b'v' as i32 => opts.verbose = true,
                 x if x == b'x' as i32 => opts.one_fs = true,
@@ -1731,71 +1597,51 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     if opts.reflink == ReflinkMode::Auto && opts.sparse == SparseMode::Never {
         opts.reflink = ReflinkMode::Never;
     }
-
     if opts.hard_link && opts.symbolic_link {
-        let mut msg = format_error(
-            program_name,
-            None,
-            b"cannot make both hard and symbolic links",
-        );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
+        return err_try_help(sys, program_name, b"cannot make both hard and symbolic links");
     }
-
     if opts.interactive == InteractiveMode::AlwaysSkip {
         opts.update = UpdateMode::None;
     }
-
     if make_backups && matches!(opts.update, UpdateMode::None | UpdateMode::NoneFail) {
-        let mut msg = format_error(
+        return err_try_help(
+            sys,
             program_name,
-            None,
             b"--backup is mutually exclusive with -n or --update=none-fail",
         );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
     }
-
     if opts.reflink == ReflinkMode::Always && opts.sparse != SparseMode::Auto {
-        let mut msg = format_error(
+        return err_try_help(
+            sys,
             program_name,
-            None,
             b"--reflink can be used only with --sparse=auto",
         );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
     }
 
     if make_backups {
-        match resolve_backup_type(backup_arg, program_name, locale, sys) {
-            Ok(bt) => opts.backup_type = bt,
-            Err(()) => return 1,
-        }
+        let Ok(bt) = resolve_backup_type(backup_arg, program_name, locale, sys) else {
+            return 1;
+        };
+        opts.backup_type = bt;
         opts.backup_suffix = resolve_backup_suffix(suffix_arg, sys);
     }
 
-    opts.deref = deref_opt.unwrap_or_else(|| {
-        if opts.recursive && !opts.hard_link {
-            DerefMode::Never
-        } else {
-            DerefMode::Always
-        }
+    opts.deref = deref_opt.unwrap_or(if opts.recursive && !opts.hard_link {
+        DerefMode::Never
+    } else {
+        DerefMode::Always
     });
     opts.copy_as_regular = !opts.recursive || opts.copy_contents;
 
-    let (dst_is_dir, dst_arg) = match check_missing_operands(
+    let Ok((dst_is_dir, dst_arg)) = check_missing_operands(
         &parsed.operands,
         target_directory,
         no_target_directory,
         program_name,
         locale,
         sys,
-    ) {
-        Ok(x) => x,
-        Err(()) => return 1,
+    ) else {
+        return 1;
     };
 
     let srcs: &[&[u8]] = if target_directory.is_some() {
@@ -1812,10 +1658,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         emit_stderr(sys, b"cp: --parents source contains a parent traversal\n");
         return 1;
     }
-    let dsts = srcs
+    let dsts: Vec<_> = srcs
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, opts.parents))
-        .collect::<Vec<_>>();
+        .collect();
     if let Err(e) = sys.prepare(
         srcs,
         &dsts,
@@ -1827,74 +1673,54 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         return 1;
     }
     if opts.parents && !dst_is_dir {
-        let mut msg = format_error(
+        return err_try_help(
+            sys,
             program_name,
-            None,
             b"with --parents, the destination must be a directory",
         );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
     }
 
     if !dst_is_dir
         && opts.force
         && opts.backup_type != BackupType::None
         && srcs[0] == dst_arg.as_slice()
+        && sys
+            .stat(&dst_arg, true)
+            .is_ok_and(|st| (st.st_mode & 0o170000) == 0o100000)
     {
-        if let Ok(st) = sys.stat(&dst_arg, true) {
-            if (st.st_mode & 0o170000) == 0o100000 {
-                if let Some(bkp_dst) =
-                    find_backup_path(&dst_arg, opts.backup_type, &opts.backup_suffix, sys)
-                {
-                    opts.backup_type = BackupType::None;
-                    let mut state = CopyState {
-                        seen_links: BTreeMap::new(),
-                        copied_dirs: BTreeMap::new(),
-                        seen_cli_files: BTreeMap::new(),
-                        created_set: BTreeSet::new(),
-                        ancestors: Vec::new(),
-                        top_src: srcs[0].to_vec(),
-                        top_dst: bkp_dst.clone(),
-                        copy_into_self: false,
-                    };
-                    let mut first_dir_created = false;
-                    let mut verbose_out = Vec::new();
-                    let ok = copy_one(
-                        srcs[0],
-                        &bkp_dst,
-                        true,
-                        None,
-                        &opts,
-                        program_name,
-                        locale,
-                        sys,
-                        &mut state,
-                        &mut first_dir_created,
-                        &mut verbose_out,
-                    );
-                    if !verbose_out.is_empty() {
-                        if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1)
-                        {
-                            return code;
-                        }
-                    }
-                    return i32::from(!ok);
+        if let Some(bkp_dst) = find_backup_path(&dst_arg, opts.backup_type, &opts.backup_suffix, sys)
+        {
+            opts.backup_type = BackupType::None;
+            let mut state = CopyState {
+                top_src: srcs[0].to_vec(),
+                top_dst: bkp_dst.clone(),
+                ..CopyState::default()
+            };
+            let mut first_dir_created = false;
+            let mut verbose_out = Vec::new();
+            let ok = copy_one(
+                srcs[0],
+                &bkp_dst,
+                true,
+                None,
+                &opts,
+                program_name,
+                locale,
+                sys,
+                &mut state,
+                &mut first_dir_created,
+                &mut verbose_out,
+            );
+            if !verbose_out.is_empty() {
+                if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
+                    return code;
                 }
             }
+            return i32::from(!ok);
         }
     }
 
-    let mut state = CopyState {
-        seen_links: BTreeMap::new(),
-        copied_dirs: BTreeMap::new(),
-        seen_cli_files: BTreeMap::new(),
-        created_set: BTreeSet::new(),
-        ancestors: Vec::new(),
-        top_src: Vec::new(),
-        top_dst: Vec::new(),
-        copy_into_self: false,
-    };
+    let mut state = CopyState::default();
     let mut verbose_out = Vec::new();
     let mut ok = true;
     let check_dup_srcs = dst_is_dir && srcs.len() >= 2;
@@ -1907,8 +1733,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         };
 
         if check_dup_srcs {
-            let cli_follow = opts.deref != DerefMode::Never;
-            if let Ok(sst) = sys.stat(src, cli_follow) {
+            if let Ok(sst) = sys.stat(src, opts.deref != DerefMode::Never) {
                 if (sst.st_mode & 0o170000) != 0o040000 {
                     let entry = state
                         .seen_cli_files
@@ -1917,9 +1742,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                     if opts.backup_type == BackupType::None
                         && entry.iter().any(|prev| same_dir_entry(src, prev, sys))
                     {
-                        let mut msg = Vec::from(&b"warning: source file "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                        msg.extend_from_slice(b" specified more than once");
+                        let mut msg = b"warning: source file ".to_vec();
+                        push_bytes!(
+                            msg,
+                            &quote_shell_escape_always(src, locale),
+                            b" specified more than once"
+                        );
                         emit_stderr(sys, &format_error(program_name, None, &msg));
                         continue;
                     }
@@ -1935,7 +1763,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
             opts.parents,
         );
         let parent_attrs = if opts.parents {
-            match make_dir_parents_private(
+            let Some(a) = make_dir_parents_private(
                 src,
                 &dst_arg,
                 &opts,
@@ -1943,13 +1771,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 locale,
                 sys,
                 &mut verbose_out,
-            ) {
-                Some(a) => Some(a),
-                None => {
-                    ok = false;
-                    continue;
-                }
-            }
+            ) else {
+                ok = false;
+                continue;
+            };
+            Some(a)
         } else {
             None
         };

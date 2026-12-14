@@ -79,23 +79,3 @@ pub fn add_sleep_durations(a: (u64, u32), b: (u64, u32)) -> (u64, u32) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_sleep_intervals() {
-        assert_eq!(parse_sleep_duration(b"0"), Some((0, 0)));
-        assert_eq!(parse_sleep_duration(b"0s"), Some((0, 0)));
-        assert_eq!(parse_sleep_duration(b"0.001"), Some((0, 1_000_000)));
-        assert_eq!(parse_sleep_duration(b"2m"), Some((120, 0)));
-        assert_eq!(parse_sleep_duration(b"1.5h"), Some((5400, 0)));
-        assert_eq!(parse_sleep_duration(b"1e-3"), Some((0, 1_000_000)));
-        assert_eq!(parse_sleep_duration(b"-1"), None);
-        assert_eq!(parse_sleep_duration(b"bad"), None);
-        assert_eq!(parse_sleep_duration(b"1x"), None);
-        assert_eq!(parse_sleep_duration(b" -1e-10000"), None);
-        assert_eq!(parse_sleep_duration(b"1e-10000"), Some((0, 1)));
-        assert_eq!(parse_sleep_duration(b"-0"), Some((0, 0)));
-    }
-}

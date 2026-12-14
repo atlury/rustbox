@@ -126,7 +126,6 @@ pub fn mont_add(out: &mut [u64], a: &[u64], b: &[u64], m: &[u64]) {
     mont_sub_cond(out, carry, m);
 }
 
-/// Absolute difference `out = |a - b|` for equal-length limb slices.
 #[inline]
 pub fn limbs_abs_diff(out: &mut [u64], a: &[u64], b: &[u64]) {
     let k = a.len();

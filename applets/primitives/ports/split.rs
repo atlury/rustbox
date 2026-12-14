@@ -2,9 +2,7 @@
 
 use alloc::vec::Vec;
 use alloc::{string::String, vec};
-use rustbox_core::diag::{
-    Author, append_try_help, format_error, format_extra_operand, format_version_authors,
-};
+use rustbox_core::diag::{Author, format_extra_operand, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::limits::ResourceBudget;
 use rustbox_core::locale::LocaleKind;
@@ -13,7 +11,8 @@ use rustbox_core::size::parse_unsigned_with_suffix_gnu;
 use rustbox_sys::primitives::{Piece, Pieces, Sys};
 
 use crate::common::{
-    current_locale, emit_stderr, gnu_help, is_posixly_correct, write_stdout_checked,
+    current_locale, emit_err, emit_stderr, emit_stdout_exit, err_try_help, gnu_help,
+    is_posixly_correct, write_stdout_checked,
 };
 
 const OPT_ADDITIONAL_SUFFIX: i32 = 256;
@@ -96,30 +95,19 @@ fn parse_u64_strict(s: &[u8]) -> Option<u64> {
 }
 
 fn parse_chunks_spec(raw: &[u8]) -> Option<SplitMode> {
-    let parse_nz = |s: &[u8]| -> Option<usize> {
-        let v = usize::try_from(parse_u64_strict(s)?).ok()?;
-        (v > 0).then_some(v)
+    let nz = |s: &[u8]| usize::try_from(parse_u64_strict(s)?).ok().filter(|&v| v > 0);
+    let kn = |ks: &[u8], ns: &[u8]| -> Option<(usize, usize)> {
+        let (k, n) = (nz(ks)?, nz(ns)?);
+        (k <= n).then_some((n, k))
     };
     let parts: Vec<&[u8]> = raw.split(|&b| b == b'/').collect();
     match parts.as_slice() {
-        [n_s] => Some(SplitMode::ChunkBytes(parse_nz(n_s)?, None)),
-        [b"l", n_s] => Some(SplitMode::ChunkLines(parse_nz(n_s)?, None)),
-        [b"r", n_s] => Some(SplitMode::ChunkRound(parse_nz(n_s)?, None)),
-        [k_s, n_s] => {
-            let k = parse_nz(k_s)?;
-            let n = parse_nz(n_s)?;
-            (k <= n).then_some(SplitMode::ChunkBytes(n, Some(k)))
-        }
-        [b"l", k_s, n_s] => {
-            let k = parse_nz(k_s)?;
-            let n = parse_nz(n_s)?;
-            (k <= n).then_some(SplitMode::ChunkLines(n, Some(k)))
-        }
-        [b"r", k_s, n_s] => {
-            let k = parse_nz(k_s)?;
-            let n = parse_nz(n_s)?;
-            (k <= n).then_some(SplitMode::ChunkRound(n, Some(k)))
-        }
+        [n_s] => Some(SplitMode::ChunkBytes(nz(n_s)?, None)),
+        [b"l", n_s] => Some(SplitMode::ChunkLines(nz(n_s)?, None)),
+        [b"r", n_s] => Some(SplitMode::ChunkRound(nz(n_s)?, None)),
+        [k_s, n_s] => kn(k_s, n_s).map(|(n, k)| SplitMode::ChunkBytes(n, Some(k))),
+        [b"l", k_s, n_s] => kn(k_s, n_s).map(|(n, k)| SplitMode::ChunkLines(n, Some(k))),
+        [b"r", k_s, n_s] => kn(k_s, n_s).map(|(n, k)| SplitMode::ChunkRound(n, Some(k))),
         _ => None,
     }
 }
@@ -153,13 +141,11 @@ impl<'a> SuffixGen<'a> {
             if st.is_empty() {
                 return Err(b"invalid suffix start value");
             }
-            let trimmed = {
-                let nz = st
-                    .iter()
-                    .position(|&b| b != alphabet[0])
-                    .unwrap_or(st.len().saturating_sub(1));
-                &st[nz..]
-            };
+            let nz = st
+                .iter()
+                .position(|&b| b != alphabet[0])
+                .unwrap_or(st.len().saturating_sub(1));
+            let trimmed = &st[nz..];
             if suffix_len.is_some() && trimmed.len() > len {
                 return Err(b"numerical suffix start value is too large for the suffix length");
             }
@@ -171,9 +157,10 @@ impl<'a> SuffixGen<'a> {
             let offset = len - src.len();
             for (i, &ch) in src.iter().enumerate() {
                 let lc = ch.to_ascii_lowercase();
-                let Some(pos) = alphabet.iter().position(|&a| a == lc) else {
-                    return Err(b"invalid suffix start value");
-                };
+                let pos = alphabet
+                    .iter()
+                    .position(|&a| a == lc)
+                    .ok_or(b"invalid suffix start value".as_slice())?;
                 digits[offset + i] = pos;
             }
         }
@@ -210,10 +197,6 @@ impl<'a> SuffixGen<'a> {
         } else {
             self.started = true;
         }
-        Ok(self.render())
-    }
-
-    fn render(&self) -> Vec<u8> {
         let mut name =
             Vec::with_capacity(self.prefix.len() + self.digits.len() + self.add_suffix.len());
         name.extend_from_slice(self.prefix);
@@ -221,7 +204,7 @@ impl<'a> SuffixGen<'a> {
             name.push(self.alphabet[d]);
         }
         name.extend_from_slice(self.add_suffix);
-        name
+        Ok(name)
     }
 }
 
@@ -233,6 +216,7 @@ struct Output<'a> {
     program: &'a [u8],
     budget: ResourceBudget,
 }
+
 impl Output<'_> {
     fn next(&mut self, sys: &mut Sys) -> Result<Piece, String> {
         let name = self
@@ -253,6 +237,7 @@ impl Output<'_> {
             .ok_or("missing output directory")?
             .open(&name)
     }
+
     fn complete(&mut self, sys: &mut Sys, bytes: &[u8], elide: bool) -> Result<(), String> {
         if bytes.is_empty() && elide {
             return Ok(());
@@ -262,6 +247,7 @@ impl Output<'_> {
         file.finish()
     }
 }
+
 fn stream_pieces(
     reader: &rustbox_sys::stream::Reader,
     mut consume: impl FnMut(&[u8]) -> Result<(), String>,
@@ -275,6 +261,7 @@ fn stream_pieces(
         consume(&buf[..n])?;
     }
 }
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let locale = current_locale(sys);
     let mut suffix_len: Option<usize> = None;
@@ -304,27 +291,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     };
 
     for ev in parsed.events {
-        let is_dig = matches!(ev, OptEvent::Option { val, .. } if (b'0' as i32..=b'9' as i32).contains(&val));
-        if !is_dig && in_digits {
+        let is_dig =
+            matches!(ev, OptEvent::Option { val, .. } if (b'0' as i32..=b'9' as i32).contains(&val));
+        if !is_dig {
             in_digits = false;
         }
         match ev {
             OptEvent::Option { val, .. } if (b'0' as i32..=b'9' as i32).contains(&val) => {
                 if mode_opt.is_some() && !in_digits {
-                    let mut err =
-                        format_error(program_name, None, b"cannot split in more than one way");
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
+                    return err_try_help(sys, program_name, b"cannot split in more than one way");
                 }
                 let d = u64::from((val - b'0' as i32) as u8);
                 let prev = if in_digits { digit_acc.unwrap_or(0) } else { 0 };
                 let Some(next) = prev.checked_mul(10).and_then(|v| v.checked_add(d)) else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of lines"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"invalid number of lines");
                 };
                 digit_acc = Some(next);
                 mode_opt = Some(SplitMode::Lines(next));
@@ -332,11 +312,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'a' as i32 => {
                 let Some(n) = parse_u64_strict(a).and_then(|v| usize::try_from(v).ok()) else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid suffix length"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"invalid suffix length");
                 };
                 suffix_len = Some(n);
             }
@@ -346,46 +322,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             } => {
                 if a.contains(&b'/') {
                     let mut msg = b"invalid suffix ".to_vec();
-                    push_bytes!(
-                        msg,
-                        &quote_locale(a, locale),
-                        b", contains directory separator"
-                    );
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return 1;
+                    push_bytes!(msg, &quote_locale(a, locale), b", contains directory separator");
+                    return emit_err(sys, program_name, None, &msg);
                 }
                 add_suffix = a.to_vec();
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'b' as i32 || val == b'C' as i32 => {
                 if mode_opt.is_some() {
-                    let mut err =
-                        format_error(program_name, None, b"cannot split in more than one way");
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
+                    return err_try_help(sys, program_name, b"cannot split in more than one way");
                 }
-                let Ok(sz_u128) = parse_unsigned_with_suffix_gnu(a, b"bEGKkMmPQRTYZ", true, true)
+                let Some(sz) = parse_unsigned_with_suffix_gnu(a, b"bEGKkMmPQRTYZ", true, true)
+                    .ok()
+                    .and_then(|v| u64::try_from(v).ok())
+                    .filter(|&v| v > 0)
                 else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of bytes"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"invalid number of bytes");
                 };
-                let Ok(sz) = u64::try_from(sz_u128) else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of bytes"),
-                    );
-                    return 1;
-                };
-                if sz == 0 {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of bytes"),
-                    );
-                    return 1;
-                }
                 mode_opt = Some(if val == b'b' as i32 {
                     SplitMode::Bytes(sz)
                 } else {
@@ -394,59 +346,39 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'l' as i32 => {
                 if mode_opt.is_some() {
-                    let mut err =
-                        format_error(program_name, None, b"cannot split in more than one way");
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
+                    return err_try_help(sys, program_name, b"cannot split in more than one way");
                 }
                 let Some(n) = parse_u64_strict(a).filter(|&v| v > 0) else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of lines"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"invalid number of lines");
                 };
                 mode_opt = Some(SplitMode::Lines(n));
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'n' as i32 => {
                 if mode_opt.is_some() {
-                    let mut err =
-                        format_error(program_name, None, b"cannot split in more than one way");
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
+                    return err_try_help(sys, program_name, b"cannot split in more than one way");
                 }
                 let Some(cm) = parse_chunks_spec(a) else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"invalid number of chunks"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"invalid number of chunks");
                 };
                 mode_opt = Some(cm);
             }
-            OptEvent::Option { val, .. } if val == b'd' as i32 => {
+            OptEvent::Option { val, arg }
+                if val == b'd' as i32 || val == OPT_NUMERIC_SUFFIXES =>
+            {
                 alphabet = b"0123456789";
-                start_from = None;
+                start_from = if val == OPT_NUMERIC_SUFFIXES {
+                    arg.map(<[u8]>::to_vec)
+                } else {
+                    None
+                };
             }
-            OptEvent::Option {
-                val: OPT_NUMERIC_SUFFIXES,
-                arg,
-            } => {
-                alphabet = b"0123456789";
-                start_from = arg.map(|a| a.to_vec());
-            }
-            OptEvent::Option { val, .. } if val == b'x' as i32 => {
+            OptEvent::Option { val, arg } if val == b'x' as i32 || val == OPT_HEX_SUFFIXES => {
                 alphabet = b"0123456789abcdef";
-                start_from = None;
-            }
-            OptEvent::Option {
-                val: OPT_HEX_SUFFIXES,
-                arg,
-            } => {
-                alphabet = b"0123456789abcdef";
-                start_from = arg.map(|a| a.to_vec());
+                start_from = if val == OPT_HEX_SUFFIXES {
+                    arg.map(<[u8]>::to_vec)
+                } else {
+                    None
+                };
             }
             OptEvent::Option { val, .. } if val == b'e' as i32 => elide_empty = true,
             OptEvent::Option { val, arg: Some(a) } if val == b't' as i32 => {
@@ -455,44 +387,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 } else if a.len() == 1 {
                     a[0]
                 } else if a.is_empty() {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"empty record separator"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"empty record separator");
                 } else {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, None, b"multi-character tab"),
-                    );
-                    return 1;
+                    return emit_err(sys, program_name, None, b"multi-character tab");
                 };
-                if let Some(prev) = sep {
-                    if prev != c {
-                        emit_stderr(
-                            sys,
-                            &format_error(
-                                program_name,
-                                None,
-                                b"multiple separator characters specified",
-                            ),
-                        );
-                        return 1;
-                    }
+                if sep.is_some_and(|prev| prev != c) {
+                    return emit_err(
+                        sys,
+                        program_name,
+                        None,
+                        b"multiple separator characters specified",
+                    );
                 }
                 sep = Some(c);
             }
-            OptEvent::Option { val, .. } if val == b'u' as i32 => { /* Round-robin output always writes each available record fragment. */
-            }
-            OptEvent::Option {
-                val: OPT_VERBOSE, ..
-            } => verbose = true,
-            OptEvent::Help => {
-                return match write_stdout_checked(sys, program_name, &help_text(program_name), 1) {
-                    Ok(()) => 0,
-                    Err(c) => c,
-                };
-            }
+            OptEvent::Option { val: OPT_VERBOSE, .. } => verbose = true,
+            OptEvent::Help => return emit_stdout_exit(sys, program_name, &help_text(program_name), 1),
             OptEvent::Version => {
                 let ver = format_version_authors(
                     "split",
@@ -508,10 +418,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     ],
                     locale,
                 );
-                return match write_stdout_checked(sys, program_name, &ver, 1) {
-                    Ok(()) => 0,
-                    Err(c) => c,
-                };
+                return emit_stdout_exit(sys, program_name, &ver, 1);
             }
             _ => {}
         }
@@ -519,11 +426,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let mode = mode_opt.unwrap_or(SplitMode::Lines(1000));
     if matches!(mode, SplitMode::Lines(0)) {
-        emit_stderr(
-            sys,
-            &format_error(program_name, None, b"invalid number of lines: '0'"),
-        );
-        return 1;
+        return emit_err(sys, program_name, None, b"invalid number of lines: '0'");
     }
     let sep_byte = sep.unwrap_or(b'\n');
 
@@ -537,15 +440,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let in_file = parsed.operands.first().copied().unwrap_or(b"-");
     let prefix = parsed.operands.get(1).copied().unwrap_or(b"x");
 
-    // Auto-ensure suffix length is wide enough for fixed N chunks
     if suffix_len.is_none() && start_from.is_none() {
-        let min_chunks = match mode {
-            SplitMode::ChunkBytes(n, None)
-            | SplitMode::ChunkLines(n, None)
-            | SplitMode::ChunkRound(n, None) => Some(n),
-            _ => None,
-        };
-        if let Some(n) = min_chunks {
+        if let SplitMode::ChunkBytes(n, None)
+        | SplitMode::ChunkLines(n, None)
+        | SplitMode::ChunkRound(n, None) = mode
+        {
             let base = alphabet.len();
             let mut len = 2usize;
             let mut cap = base.saturating_mul(base);
@@ -565,10 +464,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         start_from.as_deref(),
     ) {
         Ok(g) => g,
-        Err(msg) => {
-            emit_stderr(sys, &format_error(program_name, None, msg));
-            return 1;
-        }
+        Err(msg) => return emit_err(sys, program_name, None, msg),
     };
 
     let selected = matches!(
@@ -579,10 +475,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     );
     let (reader, outputs) = match Pieces::inputs(in_file, (!selected).then_some(prefix)) {
         Ok(pair) => pair,
-        Err(e) => {
-            emit_stderr(sys, &format_error(program_name, None, e.as_bytes()));
-            return 1;
-        }
+        Err(e) => return emit_err(sys, program_name, None, e.as_bytes()),
     };
     let mut out = Output {
         generator: sgen,
@@ -647,7 +540,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 for part in bytes.split_inclusive(|&b| b == sep_byte) {
                     if let Some(k) = selected {
                         if k == index + 1 {
-                            sys.write_stdout(part).map_err(|_| "write selected chunk")?
+                            sys.write_stdout(part).map_err(|_| "write selected chunk")?;
                         }
                     } else {
                         if files.len() == index {
@@ -663,7 +556,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             })?;
             if selected.is_none() && !elide_empty {
                 for _ in files.len()..n {
-                    out.next(sys)?.finish()?
+                    out.next(sys)?.finish()?;
                 }
             }
             for f in files {
@@ -690,8 +583,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 hold.extend_from_slice(chunk);
                 while hold.len() - pos >= cap {
                     let window = &hold[pos..pos + cap];
-                    let len = rustbox_sedes::bytes::memrchr(sep_byte, window)
-                        .map_or(cap, |i| i + 1);
+                    let len = rustbox_sedes::bytes::memrchr(sep_byte, window).map_or(cap, |i| i + 1);
                     out.complete(sys, &hold[pos..pos + len], elide_empty)?;
                     pos += len;
                 }
@@ -712,8 +604,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             data.extend_from_slice(chunk);
             Ok(())
         })?;
-        if let SplitMode::ChunkBytes(n, selected) | SplitMode::ChunkLines(n, selected) = mode
-        {
+        if let SplitMode::ChunkBytes(n, selected) | SplitMode::ChunkLines(n, selected) = mode {
             if n as u64 > out.budget.max_entries {
                 return Err("chunk count exceeds limit".into());
             }
@@ -738,15 +629,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         break;
                     }
                 } else {
-                    out.complete(sys, &data[start..pos], elide_empty)?
+                    out.complete(sys, &data[start..pos], elide_empty)?;
                 }
             }
         }
         Ok(())
     })();
     if let Err(e) = result {
-        emit_stderr(sys, &format_error(program_name, None, e.as_bytes()));
-        return 1;
+        return emit_err(sys, program_name, None, e.as_bytes());
     }
     0
 }

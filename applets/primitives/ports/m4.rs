@@ -1748,92 +1748,12 @@ fn operand_error(verb: &[u8], operand: &[u8], err: i32) -> Vec<u8> {
     msg
 }
 
-fn pow2_f64(exp: i32) -> f64 {
-    let mut res = 1.0_f64;
-    if exp >= 0 {
-        for _ in 0..exp.min(1024) {
-            res *= 2.0;
-        }
-    } else {
-        for _ in 0..(-exp).min(1080) {
-            res *= 0.5;
-        }
-    }
-    res
-}
-
-fn parse_m4_f64(s: &[u8]) -> Option<f64> {
-    let t = core::str::from_utf8(s).ok()?.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let (neg, rest) = if let Some(r) = t.strip_prefix('-') {
-        (true, r)
-    } else if let Some(r) = t.strip_prefix('+') {
-        (false, r)
-    } else {
-        (false, t)
-    };
-    let lower = rest.to_ascii_lowercase();
-    if lower == "inf" || lower == "infinity" {
-        return Some(if neg { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if lower == "nan" {
-        return Some(f64::NAN);
-    }
-    if let Some(hex_body) = lower.strip_prefix("0x") {
-        let (mant_str, exp_part) = match hex_body.find('p') {
-            Some(p) => (&hex_body[..p], Some(&hex_body[p + 1..])),
-            None => (hex_body, None),
-        };
-        let mut mant: u64 = 0;
-        let mut frac_nibbles = 0i32;
-        let mut seen_dot = false;
-        let mut seen_digit = false;
-        for b in mant_str.bytes() {
-            if b == b'.' && !seen_dot {
-                seen_dot = true;
-                continue;
-            }
-            let d = match b {
-                b'0'..=b'9' => (b - b'0') as u64,
-                b'a'..=b'f' => (b - b'a' + 10) as u64,
-                _ => return None,
-            };
-            seen_digit = true;
-            if mant < (1u64 << 59) {
-                mant = (mant << 4) | d;
-                if seen_dot {
-                    frac_nibbles += 1;
-                }
-            } else if !seen_dot {
-                frac_nibbles -= 1;
-            }
-        }
-        if !seen_digit {
-            return None;
-        }
-        let exp2 = if let Some(ep) = exp_part {
-            ep.parse::<i32>().ok()?
-        } else {
-            0
-        };
-        let v = (mant as f64) * pow2_f64(exp2 - frac_nibbles * 4);
-        return Some(if neg { -v } else { v });
-    }
-    t.parse::<f64>().ok()
-}
-
-fn format_hex_float(ax: f64, prec: Option<usize>, alt_form: bool, upper: bool) -> Vec<u8> {
+fn format_hex_float_m4(ax: f64, prec: Option<usize>, alt_form: bool, upper: bool) -> Vec<u8> {
     let bits = ax.to_bits();
     let exp_bits = ((bits >> 52) & 0x7ff) as i32;
     let frac = bits & ((1u64 << 52) - 1);
-    let (lead, exp2) = if exp_bits == 0 {
-        if frac == 0 {
-            (0u8, 0i32)
-        } else {
-            (0u8, -1022i32)
-        }
+    let (mut lead_val, exp2) = if exp_bits == 0 {
+        (0u8, if frac == 0 { 0 } else { -1022 })
     } else {
         (1u8, exp_bits - 1023)
     };
@@ -1841,8 +1761,7 @@ fn format_hex_float(ax: f64, prec: Option<usize>, alt_form: bool, upper: bool) -
     for idx in 0..13 {
         nibs[idx] = ((frac >> (48 - idx * 4)) & 0xf) as u8;
     }
-    let mut lead_val = lead;
-    let mut nib_len = if let Some(p) = prec {
+    let nib_len = if let Some(p) = prec {
         let p_clamp = p.min(13);
         if p_clamp < 13 && nibs[p_clamp] >= 8 {
             let mut carry = 1u8;
@@ -1853,105 +1772,60 @@ fn format_hex_float(ax: f64, prec: Option<usize>, alt_form: bool, upper: bool) -
                 nibs[k] = s & 0xf;
                 carry = s >> 4;
             }
-            if carry > 0 {
-                lead_val += 1;
-            }
+            lead_val += carry;
         }
         p
     } else {
-        let mut last = 13usize;
-        while last > 0 && nibs[last - 1] == 0 {
-            last -= 1;
-        }
-        last
+        nibs.iter().rposition(|&d| d != 0).map_or(0, |i| i + 1)
     };
-    let mut out = Vec::new();
-    out.extend_from_slice(if upper { b"0X" } else { b"0x" });
+    let mut out = Vec::from(if upper { &b"0X"[..] } else { &b"0x"[..] });
     out.push(b'0' + lead_val);
     if nib_len > 0 || alt_form {
         out.push(b'.');
         let digits = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
         for idx in 0..nib_len {
-            let d = if idx < 13 { nibs[idx] } else { 0 };
-            out.push(digits[d as usize]);
+            out.push(digits[usize::from(*nibs.get(idx).unwrap_or(&0))]);
         }
-        let _ = &mut nib_len;
     }
     out.push(if upper { b'P' } else { b'p' });
     out.extend_from_slice(format!("{exp2:+}").as_bytes());
     out
 }
 
-fn format_exp_float(ax: f64, prec: usize, alt_form: bool, upper: bool, trim_g: bool) -> Vec<u8> {
-    let raw = if upper {
-        format!("{ax:.prec$E}")
-    } else {
-        format!("{ax:.prec$e}")
-    };
-    let e_ch = if upper { 'E' } else { 'e' };
-    if let Some((mant, exp_s)) = raw.split_once(e_ch) {
-        let exp_val = exp_s.parse::<i32>().unwrap_or(0);
-        let mut m = mant.as_bytes().to_vec();
-        if trim_g && !alt_form && m.contains(&b'.') {
-            while m.last() == Some(&b'0') {
-                m.pop();
-            }
-            if m.last() == Some(&b'.') {
-                m.pop();
-            }
-        } else if alt_form && !m.contains(&b'.') {
-            m.push(b'.');
-        }
-        m.push(if upper { b'E' } else { b'e' });
-        let sign = if exp_val < 0 { b'-' } else { b'+' };
-        m.push(sign);
-        m.extend_from_slice(format!("{:02}", exp_val.abs()).as_bytes());
-        m
-    } else {
-        raw.into_bytes()
-    }
-}
-
 fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]) -> Vec<u8> {
+    use rustbox_core::extfloat80::{ExtFloat80, FloatConv, FloatFormatSpec, format_extfloat, parse_f80};
     let mut out = Vec::new();
-    let mut i = 0usize;
-    let mut arg_idx = 0usize;
+    let (mut i, mut arg_idx) = (0usize, 0usize);
     while i < fmt.len() {
         if fmt[i] != b'%' {
             out.push(fmt[i]);
             i += 1;
             continue;
         }
-        if i + 1 < fmt.len() && fmt[i + 1] == b'%' {
+        if fmt.get(i + 1) == Some(&b'%') {
             out.push(b'%');
             i += 2;
             continue;
         }
         let mut j = i + 1;
-        let mut zero_pad = false;
-        let mut left_align = false;
-        let mut plus_sign = false;
-        let mut space_sign = false;
-        let mut alt_form = false;
-        while j < fmt.len() && matches!(fmt[j], b'-' | b'+' | b' ' | b'#' | b'0') {
+        let (mut zero_pad, mut left_align, mut plus_sign, mut space_sign, mut alt_form) =
+            (false, false, false, false, false);
+        while j < fmt.len() {
             match fmt[j] {
                 b'0' => zero_pad = true,
                 b'-' => left_align = true,
                 b'+' => plus_sign = true,
                 b' ' => space_sign = true,
                 b'#' => alt_form = true,
-                _ => {}
+                _ => break,
             }
             j += 1;
         }
         const MAX_FMT_SPAN: usize = 1 << 20;
         let mut width: usize = 0;
-        if j < fmt.len() && fmt[j] == b'*' {
+        if fmt.get(j) == Some(&b'*') {
             j += 1;
-            let wv = args
-                .get(arg_idx)
-                .and_then(|v| parse_m4_i32(v.text()))
-                .unwrap_or(0);
+            let wv = args.get(arg_idx).and_then(|v| parse_m4_i32(v.text())).unwrap_or(0);
             arg_idx += 1;
             if wv < 0 {
                 left_align = true;
@@ -1959,22 +1833,16 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
             width = (wv.unsigned_abs() as usize).min(MAX_FMT_SPAN);
         } else {
             while j < fmt.len() && fmt[j].is_ascii_digit() {
-                width = width
-                    .saturating_mul(10)
-                    .saturating_add((fmt[j] - b'0') as usize)
-                    .min(MAX_FMT_SPAN);
+                width = width.saturating_mul(10).saturating_add((fmt[j] - b'0') as usize).min(MAX_FMT_SPAN);
                 j += 1;
             }
         }
         let mut prec: Option<usize> = None;
-        if j < fmt.len() && fmt[j] == b'.' {
+        if fmt.get(j) == Some(&b'.') {
             j += 1;
-            if j < fmt.len() && fmt[j] == b'*' {
+            if fmt.get(j) == Some(&b'*') {
                 j += 1;
-                let pv = args
-                    .get(arg_idx)
-                    .and_then(|v| parse_m4_i32(v.text()))
-                    .unwrap_or(0);
+                let pv = args.get(arg_idx).and_then(|v| parse_m4_i32(v.text())).unwrap_or(0);
                 arg_idx += 1;
                 if pv >= 0 {
                     prec = Some((pv as usize).min(MAX_FMT_SPAN));
@@ -1982,53 +1850,24 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
             } else {
                 let mut p = 0usize;
                 while j < fmt.len() && fmt[j].is_ascii_digit() {
-                    p = p
-                        .saturating_mul(10)
-                        .saturating_add((fmt[j] - b'0') as usize)
-                        .min(MAX_FMT_SPAN);
+                    p = p.saturating_mul(10).saturating_add((fmt[j] - b'0') as usize).min(MAX_FMT_SPAN);
                     j += 1;
                 }
                 prec = Some(p);
             }
         }
         if j < fmt.len() && (fmt[j] == b'l' || fmt[j] == b'h') {
-            j += 1;
-            if j < fmt.len() && fmt[j] == b'h' && fmt[j - 1] == b'h' {
-                j += 1;
-            }
+            j += 1 + usize::from(fmt.get(j + 1) == Some(&b'h') && fmt[j] == b'h');
         }
-        if j >= fmt.len() {
-            let msg = format!(
-                "Warning: unrecognized specifier in `{}'",
-                String::from_utf8_lossy(fmt)
-            );
-            state.warn(sys, msg.as_bytes());
+        let warn_unrec = |st: &mut M4State, sys: &mut Sys| {
+            st.warn(sys, format!("Warning: unrecognized specifier in `{}'", String::from_utf8_lossy(fmt)).as_bytes());
+        };
+        let Some(&spec) = fmt.get(j) else {
+            warn_unrec(state, sys);
             break;
-        }
-        let spec = fmt[j];
-        if !matches!(
-            spec,
-            b's' | b'c'
-                | b'd'
-                | b'i'
-                | b'u'
-                | b'x'
-                | b'X'
-                | b'o'
-                | b'f'
-                | b'F'
-                | b'e'
-                | b'E'
-                | b'g'
-                | b'G'
-                | b'a'
-                | b'A'
-        ) {
-            let msg = format!(
-                "Warning: unrecognized specifier in `{}'",
-                String::from_utf8_lossy(fmt)
-            );
-            state.warn(sys, msg.as_bytes());
+        };
+        if !matches!(spec, b's' | b'c' | b'd' | b'i' | b'u' | b'x' | b'X' | b'o' | b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A') {
+            warn_unrec(state, sys);
             i = j + 1;
             continue;
         }
@@ -2036,157 +1875,87 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
         arg_idx += 1;
         let mut non_finite_float = false;
         let rendered: Vec<u8> = match spec {
-            b's' => {
-                if let Some(p) = prec {
-                    val[..p.min(val.len())].to_vec()
-                } else {
-                    val.to_vec()
-                }
-            }
+            b's' => val[..prec.map_or(val.len(), |p| p.min(val.len()))].to_vec(),
             b'c' => vec![parse_m4_i32(val).unwrap_or(0) as u8],
-            b'd' | b'i' => {
-                let v = parse_m4_i32(val).unwrap_or(0);
-                let digits = format!("{}", v.unsigned_abs());
-                let sign = if v < 0 {
-                    Some(b'-')
-                } else if plus_sign {
-                    Some(b'+')
-                } else if space_sign {
-                    Some(b' ')
-                } else {
-                    None
+            b'd' | b'i' | b'u' | b'x' | b'X' | b'o' => {
+                let raw_i = parse_m4_i32(val).unwrap_or(0);
+                let signed = matches!(spec, b'd' | b'i');
+                let u = if signed { raw_i.unsigned_abs() } else { raw_i as u32 };
+                let digits = match spec {
+                    b'x' => format!("{u:x}"),
+                    b'X' => format!("{u:X}"),
+                    b'o' => format!("{u:o}"),
+                    _ => format!("{u}"),
                 };
-                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
-                let mut s = Vec::with_capacity(usize::from(sign.is_some()) + zpad + digits.len());
-                if let Some(ch) = sign {
-                    s.push(ch);
-                }
-                s.resize(s.len() + zpad, b'0');
-                s.extend_from_slice(digits.as_bytes());
-                s
-            }
-            b'u' => {
-                let digits = format!("{}", parse_m4_i32(val).unwrap_or(0) as u32);
-                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
-                let mut s = Vec::with_capacity(zpad + digits.len());
-                s.resize(zpad, b'0');
-                s.extend_from_slice(digits.as_bytes());
-                s
-            }
-            b'x' => {
-                let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let digits = format!("{u:x}");
-                let pref: &[u8] = if alt_form && u != 0 { b"0x" } else { b"" };
-                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
-                let mut s = Vec::with_capacity(pref.len() + zpad + digits.len());
-                s.extend_from_slice(pref);
-                s.resize(s.len() + zpad, b'0');
-                s.extend_from_slice(digits.as_bytes());
-                s
-            }
-            b'X' => {
-                let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let digits = format!("{u:X}");
-                let pref: &[u8] = if alt_form && u != 0 { b"0X" } else { b"" };
-                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
-                let mut s = Vec::with_capacity(pref.len() + zpad + digits.len());
-                s.extend_from_slice(pref);
-                s.resize(s.len() + zpad, b'0');
-                s.extend_from_slice(digits.as_bytes());
-                s
-            }
-            b'o' => {
-                let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let digits = format!("{u:o}");
+                let pref: &[u8] = match spec {
+                    _ if signed && raw_i < 0 => b"-",
+                    _ if signed && plus_sign => b"+",
+                    _ if signed && space_sign => b" ",
+                    b'x' if alt_form && u != 0 => b"0x",
+                    b'X' if alt_form && u != 0 => b"0X",
+                    _ => b"",
+                };
                 let mut zpad = prec.unwrap_or(0).saturating_sub(digits.len());
-                if alt_form && zpad == 0 && digits.as_bytes().first() != Some(&b'0') {
+                if spec == b'o' && alt_form && zpad == 0 && digits.as_bytes().first() != Some(&b'0') {
                     zpad = 1;
                 }
-                let mut s = Vec::with_capacity(zpad + digits.len());
-                s.resize(zpad, b'0');
+                let mut s = Vec::with_capacity(pref.len() + zpad + digits.len());
+                s.extend_from_slice(pref);
+                s.resize(s.len() + zpad, b'0');
                 s.extend_from_slice(digits.as_bytes());
                 s
             }
-            b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
-                let x = parse_m4_f64(val).unwrap_or(0.0);
-                let upper = matches!(spec, b'F' | b'E' | b'G' | b'A');
-                let neg = x.is_sign_negative() && !x.is_nan();
-                let ax = x.abs();
-                let mut s = if x.is_nan() {
-                    non_finite_float = true;
-                    if upper { b"NAN".to_vec() } else { b"nan".to_vec() }
-                } else if x.is_infinite() {
-                    non_finite_float = true;
-                    if upper { b"INF".to_vec() } else { b"inf".to_vec() }
-                } else {
-                    match spec {
-                        b'f' | b'F' => {
-                            let p = prec.unwrap_or(6);
-                            let mut body = format!("{ax:.p$}").into_bytes();
-                            if alt_form && !body.contains(&b'.') {
-                                body.push(b'.');
-                            }
-                            body
-                        }
-                        b'e' | b'E' => format_exp_float(ax, prec.unwrap_or(6), alt_form, upper, false),
-                        b'a' | b'A' => format_hex_float(ax, prec, alt_form, upper),
-                        b'g' | b'G' => {
-                            let p = prec.unwrap_or(6).max(1);
-                            let exp10 = if ax == 0.0 {
-                                0i32
-                            } else {
-                                let es = format!("{ax:.0e}");
-                                es.split_once('e')
-                                    .and_then(|(_, e)| e.parse::<i32>().ok())
-                                    .unwrap_or(0)
-                            };
-                            if exp10 >= -4 && exp10 < p as i32 {
-                                let fp = ((p as i32) - 1 - exp10).max(0) as usize;
-                                let mut body = format!("{ax:.fp$}").into_bytes();
-                                if !alt_form && body.contains(&b'.') {
-                                    while body.last() == Some(&b'0') {
-                                        body.pop();
-                                    }
-                                    if body.last() == Some(&b'.') {
-                                        body.pop();
-                                    }
-                                } else if alt_form && !body.contains(&b'.') {
-                                    body.push(b'.');
-                                }
-                                body
-                            } else {
-                                format_exp_float(ax, p - 1, alt_form, upper, true)
-                            }
-                        }
-                        _ => Vec::new(),
-                    }
-                };
-                if neg {
-                    s.insert(0, b'-');
-                } else if plus_sign {
-                    s.insert(0, b'+');
-                } else if space_sign {
-                    s.insert(0, b' ');
+            _ => {
+                let mut x = parse_f80(val, b'.').map_or(0.0, |p| p.value.0);
+                if x.is_nan() {
+                    x = f64::from_bits(0x7ff8_0000_0000_0000);
                 }
-                s
+                non_finite_float = !x.is_finite();
+                let upper = spec.is_ascii_uppercase();
+                if matches!(spec, b'a' | b'A') && x.is_finite() {
+                    let mut s = format_hex_float_m4(x.abs(), prec, alt_form, upper);
+                    if x.is_sign_negative() {
+                        s.insert(0, b'-');
+                    } else if plus_sign {
+                        s.insert(0, b'+');
+                    } else if space_sign {
+                        s.insert(0, b' ');
+                    }
+                    s
+                } else {
+                    let conv = match spec {
+                        b'f' | b'F' => FloatConv::F,
+                        b'e' | b'E' => FloatConv::E,
+                        b'g' | b'G' => FloatConv::G,
+                        _ => FloatConv::A,
+                    };
+                    format_extfloat(
+                        ExtFloat80(x),
+                        &FloatFormatSpec {
+                            conv,
+                            upper,
+                            left_justify: false,
+                            plus: plus_sign,
+                            space: space_sign,
+                            alt_form,
+                            zero_pad: false,
+                            width: None,
+                            prec,
+                            dec_pt: b'.',
+                        },
+                    )
+                }
             }
-            _ => Vec::new(),
         };
         if rendered.len() < width {
             let pad = width - rendered.len();
             let int_or_float_no_prec = !matches!(spec, b's' | b'c')
                 && (!matches!(spec, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') || prec.is_none());
-            let pad_ch = if zero_pad && !left_align && int_or_float_no_prec && !non_finite_float {
-                b'0'
-            } else {
-                b' '
-            };
+            let pad_ch = if zero_pad && !left_align && int_or_float_no_prec && !non_finite_float { b'0' } else { b' ' };
             if left_align {
                 out.extend_from_slice(&rendered);
                 out.resize(out.len() + pad, b' ');
-            } else if pad_ch == b'0'
-                && rendered.first().is_some_and(|c| matches!(c, b'-' | b'+' | b' '))
-            {
+            } else if pad_ch == b'0' && rendered.first().is_some_and(|c| matches!(c, b'-' | b'+' | b' ')) {
                 out.push(rendered[0]);
                 out.resize(out.len() + pad, b'0');
                 out.extend_from_slice(&rendered[1..]);
@@ -2780,23 +2549,15 @@ fn eval_builtin(
             };
             (format!("{res}").into_bytes(), None)
         }
-        Builtin::Incr => {
+        Builtin::Incr | Builtin::Decr => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
             let Some(v) = parse_numeric_arg(state, sys, call_name, a0) else {
                 return (Vec::new(), None);
             };
-            (format!("{}", v.wrapping_add(1)).into_bytes(), None)
-        }
-        Builtin::Decr => {
-            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
-                return (Vec::new(), None);
-            }
-            let Some(v) = parse_numeric_arg(state, sys, call_name, a0) else {
-                return (Vec::new(), None);
-            };
-            (format!("{}", v.wrapping_sub(1)).into_bytes(), None)
+            let res = if id == Builtin::Incr { v.wrapping_add(1) } else { v.wrapping_sub(1) };
+            (format!("{res}").into_bytes(), None)
         }
         Builtin::Shift => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
@@ -3673,35 +3434,13 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut Sys, path: &[u8]) -> Resul
 }
 
 fn parse_m4_regex_syntax(name: &[u8]) -> Option<RegexSyntax> {
-    if name.eq_ignore_ascii_case(b"emacs")
-        || name.eq_ignore_ascii_case(b"gnu")
-        || name.eq_ignore_ascii_case(b"gnu-m4")
-        || name.eq_ignore_ascii_case(b"default")
-    {
-        Some(RegexSyntax::GnuDefault)
-    } else if name.eq_ignore_ascii_case(b"extended")
-        || name.eq_ignore_ascii_case(b"posix-extended")
-        || name.eq_ignore_ascii_case(b"ere")
-        || name.eq_ignore_ascii_case(b"egrep")
-        || name.eq_ignore_ascii_case(b"posix-egrep")
-        || name.eq_ignore_ascii_case(b"awk")
-        || name.eq_ignore_ascii_case(b"gnu-awk")
-        || name.eq_ignore_ascii_case(b"posix-awk")
-    {
-        Some(RegexSyntax::PosixExtended)
-    } else if name.eq_ignore_ascii_case(b"basic")
-        || name.eq_ignore_ascii_case(b"posix-basic")
-        || name.eq_ignore_ascii_case(b"bre")
-        || name.eq_ignore_ascii_case(b"grep")
-        || name.eq_ignore_ascii_case(b"sed")
-        || name.eq_ignore_ascii_case(b"ed")
-    {
-        Some(RegexSyntax::PosixBasic)
-    } else if name.eq_ignore_ascii_case(b"perl") || name.eq_ignore_ascii_case(b"pcre") {
-        Some(RegexSyntax::Perl)
-    } else {
-        None
-    }
+    const TABLE: &[(&[&[u8]], RegexSyntax)] = &[
+        (&[b"emacs", b"gnu", b"gnu-m4", b"default"], RegexSyntax::GnuDefault),
+        (&[b"extended", b"posix-extended", b"ere", b"egrep", b"posix-egrep", b"awk", b"gnu-awk", b"posix-awk"], RegexSyntax::PosixExtended),
+        (&[b"basic", b"posix-basic", b"bre", b"grep", b"sed", b"ed"], RegexSyntax::PosixBasic),
+        (&[b"perl", b"pcre"], RegexSyntax::Perl),
+    ];
+    TABLE.iter().find(|(names, _)| names.iter().any(|k| name.eq_ignore_ascii_case(k))).map(|&(_, s)| s)
 }
 
 enum CliAction {

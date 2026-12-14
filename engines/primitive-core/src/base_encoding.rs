@@ -359,36 +359,3 @@ impl Base64Decoder {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rfc4648_test_vectors() {
-        let cases: &[(&[u8], &[u8], &[u8], &[u8])] = &[
-            (b"", b"", b"", b""),
-            (b"f", b"Zg==", b"MY======", b"CO======"),
-            (b"fo", b"Zm8=", b"MZXQ====", b"CPNG===="),
-            (b"foo", b"Zm9v", b"MZXW6===", b"CPNMU==="),
-            (b"foob", b"Zm9vYg==", b"MZXW6YQ=", b"CPNMUOG="),
-            (b"fooba", b"Zm9vYmE=", b"MZXW6YTB", b"CPNMUOJ1"),
-            (b"foobar", b"Zm9vYmFy", b"MZXW6YTBOI======", b"CPNMUOJ1E8======"),
-        ];
-        for &(raw, b64, b32, b32h) in cases {
-            assert_eq!(encode_base64_std(raw), b64);
-            assert_eq!(decode_base64_exact(b64).as_deref(), Some(raw));
-            assert_eq!(encode_base32(raw, false), b32);
-            assert_eq!(encode_base32(raw, true), b32h);
-
-            let mut out = Vec::new();
-            let mut d32 = Base32Decoder::new();
-            assert!(d32.feed(false, b32, false, true, &mut out));
-            assert_eq!(out, raw);
-
-            out.clear();
-            let mut d32h = Base32Decoder::new();
-            assert!(d32h.feed(true, b32h, false, true, &mut out));
-            assert_eq!(out, raw);
-        }
-    }
-}

@@ -12,18 +12,24 @@ use rustbox_core::passwd::{
 };
 use rustbox_core::posixtm::days_from_civil;
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
-use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_sys::primitives::{FileKind, FileStat, Sys, TimeoutOutcome};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, emit_stdout_exit, is_posixly_correct, write_stdout_checked,
+};
+use crate::stat::format_mode_string;
+
 const DAY_SECS: i64 = 86_400;
 const NSEC_PER_SEC: i64 = 1_000_000_000;
 
 fn parse_regextype(name: &[u8]) -> Option<RegexSyntax> {
     match name {
         b"findutils-default" | b"emacs" => Some(RegexSyntax::GnuDefault),
-        b"ed" | b"grep" | b"posix-basic" | b"posix-minimal-basic" | b"sed" => Some(RegexSyntax::PosixBasic),
+        b"ed" | b"grep" | b"posix-basic" | b"posix-minimal-basic" | b"sed" => {
+            Some(RegexSyntax::PosixBasic)
+        }
         b"gnu-awk" | b"posix-awk" | b"awk" | b"posix-egrep" | b"egrep" | b"posix-extended" => {
             Some(RegexSyntax::PosixExtended)
         }
@@ -69,6 +75,13 @@ enum NumField {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum GlobKind {
+    Name,
+    Path,
+    LName,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum OutTarget {
     Stdout,
     Stderr,
@@ -83,21 +96,16 @@ enum FindExpr {
     And(Box<FindExpr>, Box<FindExpr>),
     Or(Box<FindExpr>, Box<FindExpr>),
     Comma(Box<FindExpr>, Box<FindExpr>),
-    Name {
-        pat: Vec<u8>,
-        icase: bool,
-    },
-    PathPat {
-        pat: Vec<u8>,
-        icase: bool,
-    },
-    LName {
+    Glob {
+        kind: GlobKind,
         pat: Vec<u8>,
         icase: bool,
     },
     Regex(CompiledRegex),
-    Type(u32),
-    XType(u32),
+    Type {
+        mask: u32,
+        xtype: bool,
+    },
     Empty,
     Prune,
     Quit,
@@ -305,17 +313,10 @@ fn find_err(prog: &[u8], detail: &str) -> Vec<u8> {
 }
 
 fn type_char_bit(c: u8) -> Option<u32> {
-    match c {
-        b'f' => Some(1),
-        b'd' => Some(2),
-        b'l' => Some(4),
-        b'p' => Some(8),
-        b'c' => Some(16),
-        b'b' => Some(32),
-        b's' => Some(64),
-        b'D' => Some(128),
-        _ => None,
-    }
+    b"fdlpcbsD"
+        .iter()
+        .position(|&x| x == c)
+        .map(|i| 1u32 << i)
 }
 
 fn parse_type_mask(pred: &[u8], arg: &[u8], prog: &[u8]) -> Result<u32, Vec<u8>> {
@@ -400,31 +401,22 @@ fn parse_u64_digits(s: &[u8]) -> Option<u64> {
 
 fn parse_num_pred(pred: &[u8], arg: &[u8], prog: &[u8]) -> Result<(CmpKind, u64), Vec<u8>> {
     let (cmp, rest) = parse_cmp_prefix(arg);
-    let Some(val) = parse_u64_digits(rest) else {
-        return Err(find_err(
+    parse_u64_digits(rest).map(|val| (cmp, val)).ok_or_else(|| {
+        find_err(
             prog,
             &format!(
                 "non-numeric argument to {}: {}",
                 String::from_utf8_lossy(pred),
                 String::from_utf8_lossy(arg)
             ),
-        ));
-    };
-    Ok((cmp, val))
+        )
+    })
 }
 
 fn parse_size_pred(arg: &[u8], prog: &[u8]) -> Result<(CmpKind, u64, u64), Vec<u8>> {
-    if arg.is_empty() {
-        return Err(find_err(prog, "Invalid argument `' to -size"));
-    }
+    let bad = || find_err(prog, &format!("Invalid argument `{}' to -size", String::from_utf8_lossy(arg)));
     let (cmp, rest) = parse_cmp_prefix(arg);
-    if rest.is_empty() {
-        return Err(find_err(
-            prog,
-            &format!("Invalid argument `{}' to -size", String::from_utf8_lossy(arg)),
-        ));
-    }
-    let last = *rest.last().unwrap_or(&0);
+    let &last = rest.last().ok_or_else(bad)?;
     let (num_slice, unit) = if last.is_ascii_digit() {
         (rest, 512u64)
     } else {
@@ -435,50 +427,33 @@ fn parse_size_pred(arg: &[u8], prog: &[u8]) -> Result<(CmpKind, u64, u64), Vec<u
             b'k' => 1024,
             b'M' => 1024 * 1024,
             b'G' => 1024 * 1024 * 1024,
-            _ => {
-                return Err(find_err(
-                    prog,
-                    &format!("Invalid argument `{}' to -size", String::from_utf8_lossy(arg)),
-                ));
-            }
+            _ => return Err(bad()),
         };
         (&rest[..rest.len() - 1], u)
     };
-    let Some(val) = parse_u64_digits(num_slice) else {
-        return Err(find_err(
-            prog,
-            &format!("Invalid argument `{}' to -size", String::from_utf8_lossy(arg)),
-        ));
-    };
+    let val = parse_u64_digits(num_slice).ok_or_else(bad)?;
     Ok((cmp, val, unit))
 }
 
 fn parse_perm_pred(arg: &[u8], prog: &[u8]) -> Result<(PermKind, u32, u32), Vec<u8>> {
+    let bad = || find_err(prog, &format!("invalid mode `{}'", String::from_utf8_lossy(arg)));
     if arg.is_empty() {
-        return Err(find_err(prog, "invalid mode `'"));
+        return Err(bad());
     }
     let (kind, mode_str) = if let Some(rest) = arg.strip_prefix(b"-") {
         (PermKind::AtLeast, rest)
     } else if let Some(rest) = arg.strip_prefix(b"/") {
         (PermKind::Any, rest)
     } else if let Some(rest) = arg.strip_prefix(b"+") {
-        // POSIX obsolete `+mode` is invalid if symbolic starts with `+`? Wait: GNU find rejects `+0100`
-        // unless it's a valid symbolic mode like `+x`.
         if rest.first().is_some_and(|b| b.is_ascii_digit()) {
-            return Err(find_err(
-                prog,
-                &format!("invalid mode `{}'", String::from_utf8_lossy(arg)),
-            ));
+            return Err(bad());
         }
         (PermKind::Exact, arg)
     } else {
         (PermKind::Exact, arg)
     };
     if mode_str.is_empty() {
-        return Err(find_err(
-            prog,
-            &format!("invalid mode `{}'", String::from_utf8_lossy(arg)),
-        ));
+        return Err(bad());
     }
     if mode_str.iter().all(|b| matches!(b, b'0'..=b'7')) {
         let mut bits = 0u32;
@@ -486,28 +461,16 @@ fn parse_perm_pred(arg: &[u8], prog: &[u8]) -> Result<(PermKind, u32, u32), Vec<
             bits = (bits << 3) | u32::from(b - b'0');
         }
         if bits > 0o7777 {
-            return Err(find_err(
-                prog,
-                &format!("invalid mode `{}'", String::from_utf8_lossy(arg)),
-            ));
+            return Err(bad());
         }
         return Ok((kind, bits, bits));
     }
-    let Some(changes) = mode_compile(mode_str) else {
-        return Err(find_err(
-            prog,
-            &format!("invalid mode `{}'", String::from_utf8_lossy(arg)),
-        ));
-    };
-    let file_bits = mode_adjust(0, false, 0, &changes) & 0o7777;
-    let dir_bits = mode_adjust(0, true, 0, &changes) & 0o7777;
-    Ok((kind, file_bits, dir_bits))
-}
-
-fn parse_float_str(s: &[u8]) -> Option<f64> {
-    let text = core::str::from_utf8(s).ok()?;
-    let val = text.parse::<f64>().ok()?;
-    Some(val)
+    let changes = mode_compile(mode_str).ok_or_else(bad)?;
+    Ok((
+        kind,
+        mode_adjust(0, false, 0, &changes) & 0o7777,
+        mode_adjust(0, true, 0, &changes) & 0o7777,
+    ))
 }
 
 fn parse_relative_ts(
@@ -525,7 +488,7 @@ fn parse_relative_ts(
         CmpKind::Gt => CmpKind::Lt,
         CmpKind::Eq => CmpKind::Eq,
     };
-    let Some(offset) = parse_float_str(rest) else {
+    let Some(offset) = core::str::from_utf8(rest).ok().and_then(|t| t.parse::<f64>().ok()) else {
         return Err(find_err(
             prog,
             &format!(
@@ -544,7 +507,8 @@ fn parse_relative_ts(
             ),
         ));
     }
-    if offset.is_infinite() {
+    let total_secs = offset * sec_per_unit;
+    if offset.is_infinite() || total_secs.abs() > 4.0e18 {
         return Err(find_err(
             prog,
             &format!(
@@ -558,23 +522,12 @@ fn parse_relative_ts(
     } else {
         origin_sec
     };
-    let total_secs = offset * sec_per_unit;
-    if total_secs.abs() > 4.0e18 {
-        return Err(find_err(
-            prog,
-            &format!(
-                "arithmetic overflow while converting {} to a number of seconds",
-                String::from_utf8_lossy(arg)
-            ),
-        ));
-    }
     let whole_secs = if total_secs >= 0.0 {
         total_secs as i64
     } else {
         -((-total_secs) as i64)
     };
-    let frac = total_secs - (whole_secs as f64);
-    let frac_ns = (frac * 1.0e9) as i64;
+    let frac_ns = ((total_secs - (whole_secs as f64)) * 1.0e9) as i64;
     let mut ref_sec = base_sec.saturating_sub(whole_secs);
     let mut ref_nsec = origin_nsec - frac_ns;
     if ref_nsec < 0 {
@@ -588,82 +541,70 @@ fn parse_relative_ts(
 }
 
 fn parse_iso_timestamp(s: &[u8]) -> Option<(i64, i64)> {
-    // Parse common GNU date formats like "YYYY-MM-DD HH:MM:SS[.NNNNNNNNN][ +/-HHMM|Z]" or "@epoch"
     let mut t = s.trim_ascii();
     if let Some(rest) = t.strip_prefix(b"@") {
-        let (sec_s, ns_s) = if let Some(dot) = rest.iter().position(|&b| b == b'.') {
-            (&rest[..dot], Some(&rest[dot + 1..]))
-        } else {
-            (rest, None)
+        let (sec_s, ns_s) = match rest.iter().position(|&b| b == b'.') {
+            Some(dot) => (&rest[..dot], Some(&rest[dot + 1..])),
+            None => (rest, None),
         };
         let sec = core::str::from_utf8(sec_s).ok()?.parse::<i64>().ok()?;
-        let nsec = if let Some(ns) = ns_s { parse_frac_ns(ns) } else { 0 };
-        return Some((sec, nsec));
+        return Some((sec, ns_s.map_or(0, parse_frac_ns)));
     }
-    // Check timezone suffix at end
     let mut tz_offset_sec: i64 = 0;
     if let Some(rest) = t.strip_suffix(b"Z") {
         t = rest.trim_ascii_end();
-    } else if t.len() >= 5 {
-        let tail = &t[t.len() - 5..];
-        if (tail[0] == b'+' || tail[0] == b'-') && tail[1..5].iter().all(|b| b.is_ascii_digit()) {
-            let hh = i64::from(tail[1] - b'0') * 10 + i64::from(tail[2] - b'0');
-            let mm = i64::from(tail[3] - b'0') * 10 + i64::from(tail[4] - b'0');
-            let off = (hh * 3600) + (mm * 60);
-            tz_offset_sec = if tail[0] == b'+' { off } else { -off };
-            t = t[..t.len() - 5].trim_ascii_end();
-        } else if t.len() >= 6 {
-            let tail6 = &t[t.len() - 6..];
-            if (tail6[0] == b'+' || tail6[0] == b'-')
-                && tail6[3] == b':'
-                && tail6[1..3].iter().all(|b| b.is_ascii_digit())
-                && tail6[4..6].iter().all(|b| b.is_ascii_digit())
+    } else {
+        let parse_tz = |sign: u8, h: &[u8], m: &[u8]| -> Option<i64> {
+            if !matches!(sign, b'+' | b'-')
+                || !h.iter().all(u8::is_ascii_digit)
+                || !m.iter().all(u8::is_ascii_digit)
             {
-                let hh = i64::from(tail6[1] - b'0') * 10 + i64::from(tail6[2] - b'0');
-                let mm = i64::from(tail6[4] - b'0') * 10 + i64::from(tail6[5] - b'0');
-                let off = (hh * 3600) + (mm * 60);
-                tz_offset_sec = if tail6[0] == b'+' { off } else { -off };
-                t = t[..t.len() - 6].trim_ascii_end();
+                return None;
             }
+            let hh = i64::from(h[0] - b'0') * 10 + i64::from(h[1] - b'0');
+            let mm = i64::from(m[0] - b'0') * 10 + i64::from(m[1] - b'0');
+            let off = hh * 3600 + mm * 60;
+            Some(if sign == b'+' { off } else { -off })
+        };
+        if t.len() >= 5
+            && let Some(off) = parse_tz(t[t.len() - 5], &t[t.len() - 4..t.len() - 2], &t[t.len() - 2..])
+        {
+            tz_offset_sec = off;
+            t = t[..t.len() - 5].trim_ascii_end();
+        } else if t.len() >= 6
+            && t[t.len() - 3] == b':'
+            && let Some(off) = parse_tz(t[t.len() - 6], &t[t.len() - 5..t.len() - 3], &t[t.len() - 2..])
+        {
+            tz_offset_sec = off;
+            t = t[..t.len() - 6].trim_ascii_end();
         }
     }
-    let sep = t.iter().position(|&b| b == b' ' || b == b'T');
-    let (date_part, time_part) = match sep {
+    let (date_part, time_part) = match t.iter().position(|&b| b == b' ' || b == b'T') {
         Some(idx) => (&t[..idx], Some(&t[idx + 1..])),
         None => (t, None),
     };
     let mut dp = date_part.split(|&b| b == b'-');
-    let y = core::str::from_utf8(dp.next()?).ok()?.parse::<i64>().ok()?;
-    let m = core::str::from_utf8(dp.next()?).ok()?.parse::<i64>().ok()?;
-    let d = core::str::from_utf8(dp.next()?).ok()?.parse::<i64>().ok()?;
+    let parse_i64 = |opt: Option<&[u8]>| core::str::from_utf8(opt?).ok()?.parse::<i64>().ok();
+    let (y, m, d) = (parse_i64(dp.next())?, parse_i64(dp.next())?, parse_i64(dp.next())?);
     if dp.next().is_some() {
         return None;
     }
     let (hh, mm, ss, nsec) = if let Some(tp) = time_part {
-        let (hms, frac) = if let Some(dot) = tp.iter().position(|&b| b == b'.') {
-            (&tp[..dot], Some(&tp[dot + 1..]))
-        } else {
-            (tp, None)
+        let (hms, frac) = match tp.iter().position(|&b| b == b'.') {
+            Some(dot) => (&tp[..dot], Some(&tp[dot + 1..])),
+            None => (tp, None),
         };
         let mut tps = hms.split(|&b| b == b':');
-        let hh = core::str::from_utf8(tps.next()?).ok()?.parse::<i64>().ok()?;
-        let mm = tps
-            .next()
-            .and_then(|s| core::str::from_utf8(s).ok())
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(0);
-        let ss = tps
-            .next()
-            .and_then(|s| core::str::from_utf8(s).ok())
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(0);
-        let nsec = frac.map(parse_frac_ns).unwrap_or(0);
-        (hh, mm, ss, nsec)
+        (
+            parse_i64(tps.next())?,
+            parse_i64(tps.next()).unwrap_or(0),
+            parse_i64(tps.next()).unwrap_or(0),
+            frac.map_or(0, parse_frac_ns),
+        )
     } else {
         (0, 0, 0, 0)
     };
-    let days = days_from_civil(y, m, d);
-    let epoch = days * DAY_SECS + hh * 3600 + mm * 60 + ss - tz_offset_sec;
+    let epoch = days_from_civil(y, m, d) * DAY_SECS + hh * 3600 + mm * 60 + ss - tz_offset_sec;
     Some((epoch, nsec))
 }
 
@@ -680,7 +621,12 @@ fn parse_frac_ns(frac: &[u8]) -> i64 {
     ns
 }
 
-fn validate_printf_fmt(sys: &mut Sys, fmt: &[u8], opts: &FindOpts, prog: &[u8]) -> Result<(), Vec<u8>> {
+fn validate_printf_fmt(
+    sys: &mut Sys,
+    fmt: &[u8],
+    opts: &FindOpts,
+    prog: &[u8],
+) -> Result<(), Vec<u8>> {
     let mut i = 0usize;
     let mut warned_esc = false;
     while i < fmt.len() {
@@ -693,26 +639,20 @@ fn validate_printf_fmt(sys: &mut Sys, fmt: &[u8], opts: &FindOpts, prog: &[u8]) 
             }
             let c = fmt[i + 1];
             match c {
-                b'a' | b'b' | b'c' | b'f' | b'n' | b'r' | b't' | b'v' | b'\\' => {
-                    i += 2;
-                }
+                b'a' | b'b' | b'c' | b'f' | b'n' | b'r' | b't' | b'v' | b'\\' => i += 2,
                 b'0'..=b'7' => {
                     let mut j = i + 1;
-                    let mut cnt = 0;
-                    while j < fmt.len() && cnt < 3 && matches!(fmt[j], b'0'..=b'7') {
+                    while j < fmt.len() && j < i + 4 && matches!(fmt[j], b'0'..=b'7') {
                         j += 1;
-                        cnt += 1;
                     }
                     i = j;
                 }
                 _ => {
                     if opts.warn && !warned_esc {
-                        let msg = format!(
-                            "{}: warning: unrecognized escape `\\{}'\n",
-                            String::from_utf8_lossy(prog),
-                            c as char
+                        emit_stderr(
+                            sys,
+                            &find_err(prog, &format!("warning: unrecognized escape `\\{}'", c as char)),
                         );
-                        emit_stderr(sys, msg.as_bytes());
                         warned_esc = true;
                     }
                     i += 2;
@@ -754,8 +694,9 @@ fn validate_printf_fmt(sys: &mut Sys, fmt: &[u8], opts: &FindOpts, prog: &[u8]) 
             let spec = fmt[i];
             i += 1;
             match spec {
-                b'a' | b'b' | b'c' | b'd' | b'D' | b'f' | b'g' | b'G' | b'h' | b'H' | b'i' | b'k' | b'l'
-                | b'm' | b'M' | b'n' | b'p' | b'P' | b's' | b't' | b'u' | b'U' | b'y' | b'Y' => {}
+                b'a' | b'b' | b'c' | b'd' | b'D' | b'f' | b'g' | b'G' | b'h' | b'H' | b'i' | b'k'
+                | b'l' | b'm' | b'M' | b'n' | b'p' | b'P' | b's' | b't' | b'u' | b'U' | b'y'
+                | b'Y' => {}
                 b'A' | b'C' | b'T' | b'B' => {
                     if i >= fmt.len() {
                         return Err(find_err(prog, "error: incomplete format directive"));
@@ -785,13 +726,14 @@ fn parse_find_expr(
     let expr = parse_comma(sys, toks, pos, ctx)?;
     if *pos < toks.len() {
         if toks[*pos] == b")" {
-            if !ctx.saw_expr {
-                return Err(find_err(
-                    &ctx.prog,
-                    "invalid expression: expected expression before closing parentheses ')'.",
-                ));
-            }
-            return Err(find_err(&ctx.prog, "invalid expression; you have too many ')'"));
+            return Err(find_err(
+                &ctx.prog,
+                if !ctx.saw_expr {
+                    "invalid expression: expected expression before closing parentheses ')'."
+                } else {
+                    "invalid expression; you have too many ')'"
+                },
+            ));
         }
         return Err(find_err(
             &ctx.prog,
@@ -816,13 +758,17 @@ fn parse_comma(
         if *pos >= toks.len() || toks[*pos] == b")" {
             return Err(find_err(&ctx.prog, "expected an expression after `,'"));
         }
-        let right = parse_or(sys, toks, pos, ctx)?;
-        left = FindExpr::Comma(Box::new(left), Box::new(right));
+        left = FindExpr::Comma(Box::new(left), Box::new(parse_or(sys, toks, pos, ctx)?));
     }
     Ok(left)
 }
 
-fn parse_or(sys: &mut Sys, toks: &[&[u8]], pos: &mut usize, ctx: &mut FindCtx) -> Result<FindExpr, Vec<u8>> {
+fn parse_or(
+    sys: &mut Sys,
+    toks: &[&[u8]],
+    pos: &mut usize,
+    ctx: &mut FindCtx,
+) -> Result<FindExpr, Vec<u8>> {
     let mut left = parse_and(sys, toks, pos, ctx)?;
     while *pos < toks.len() && (toks[*pos] == b"-o" || toks[*pos] == b"-or") {
         let op = toks[*pos];
@@ -833,40 +779,43 @@ fn parse_or(sys: &mut Sys, toks: &[&[u8]], pos: &mut usize, ctx: &mut FindCtx) -
                 &format!("expected an expression after `{}'", String::from_utf8_lossy(op)),
             ));
         }
-        let right = parse_and(sys, toks, pos, ctx)?;
-        left = FindExpr::Or(Box::new(left), Box::new(right));
+        left = FindExpr::Or(Box::new(left), Box::new(parse_and(sys, toks, pos, ctx)?));
     }
     Ok(left)
 }
 
-fn parse_and(sys: &mut Sys, toks: &[&[u8]], pos: &mut usize, ctx: &mut FindCtx) -> Result<FindExpr, Vec<u8>> {
+fn parse_and(
+    sys: &mut Sys,
+    toks: &[&[u8]],
+    pos: &mut usize,
+    ctx: &mut FindCtx,
+) -> Result<FindExpr, Vec<u8>> {
     let mut left = parse_unary(sys, toks, pos, ctx)?;
     while *pos < toks.len() {
         let t = toks[*pos];
-        if t == b"-o" || t == b"-or" || t == b"," || t == b")" {
+        if matches!(t, b"-o" | b"-or" | b"," | b")") {
             break;
         }
         if t == b"-a" || t == b"-and" {
             *pos += 1;
-            if *pos >= toks.len()
-                || toks[*pos] == b")"
-                || toks[*pos] == b","
-                || toks[*pos] == b"-o"
-                || toks[*pos] == b"-or"
-            {
+            if *pos >= toks.len() || matches!(toks[*pos], b")" | b"," | b"-o" | b"-or") {
                 return Err(find_err(
                     &ctx.prog,
                     &format!("expected an expression after `{}'", String::from_utf8_lossy(t)),
                 ));
             }
         }
-        let right = parse_unary(sys, toks, pos, ctx)?;
-        left = FindExpr::And(Box::new(left), Box::new(right));
+        left = FindExpr::And(Box::new(left), Box::new(parse_unary(sys, toks, pos, ctx)?));
     }
     Ok(left)
 }
 
-fn need_arg<'a>(toks: &[&'a [u8]], pos: &mut usize, opt: &[u8], prog: &[u8]) -> Result<&'a [u8], Vec<u8>> {
+fn need_arg<'a>(
+    toks: &[&'a [u8]],
+    pos: &mut usize,
+    opt: &[u8],
+    prog: &[u8],
+) -> Result<&'a [u8], Vec<u8>> {
     let Some(&arg) = toks.get(*pos) else {
         return Err(find_err(
             prog,
@@ -924,13 +873,14 @@ fn parse_unary(
         return Err(find_err(&ctx.prog, "invalid expression; expected `)'"));
     }
     if toks[*pos] == b")" {
-        if !ctx.saw_expr {
-            return Err(find_err(
-                &ctx.prog,
-                "invalid expression: expected expression before closing parentheses ')'.",
-            ));
-        }
-        return Err(find_err(&ctx.prog, "invalid expression; you have too many ')'"));
+        return Err(find_err(
+            &ctx.prog,
+            if !ctx.saw_expr {
+                "invalid expression: expected expression before closing parentheses ')'."
+            } else {
+                "invalid expression; you have too many ')'"
+            },
+        ));
     }
 
     let t = toks[*pos];
@@ -958,7 +908,7 @@ fn parse_unary(
     }
     let prog = ctx.prog.clone();
     match t {
-        b"-true" => Ok(FindExpr::True),
+        b"-true" | b"-noleaf" => Ok(FindExpr::True),
         b"-false" => Ok(FindExpr::False),
         b"-follow" => {
             ctx.opts.follow_mode = FollowMode::Always;
@@ -966,77 +916,56 @@ fn parse_unary(
         }
         b"-daystart" => {
             ctx.opts.daystart = true;
-            let day_rem = ctx.now_sec.rem_euclid(DAY_SECS);
-            ctx.cur_day_start_sec = ctx.now_sec - day_rem;
+            ctx.cur_day_start_sec = ctx.now_sec - ctx.now_sec.rem_euclid(DAY_SECS);
             ctx.cur_day_start_nsec = 0;
             Ok(FindExpr::True)
         }
-        b"-warn" => {
-            ctx.opts.warn = true;
-            Ok(FindExpr::True)
-        }
-        b"-nowarn" => {
-            ctx.opts.warn = false;
+        b"-warn" | b"-nowarn" => {
+            ctx.opts.warn = t == b"-warn";
             Ok(FindExpr::True)
         }
         b"-xdev" | b"-mount" => {
             ctx.opts.xdev = true;
             Ok(FindExpr::True)
         }
-        b"-noleaf" => Ok(FindExpr::True),
-        b"-ignore_readdir_race" => {
-            ctx.opts.ignore_readdir_race = true;
-            Ok(FindExpr::True)
-        }
-        b"-noignore_readdir_race" => {
-            ctx.opts.ignore_readdir_race = false;
+        b"-ignore_readdir_race" | b"-noignore_readdir_race" => {
+            ctx.opts.ignore_readdir_race = t == b"-ignore_readdir_race";
             Ok(FindExpr::True)
         }
         b"-regextype" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let Some(syn) = parse_regextype(arg) else {
-                return Err(find_err(
+            ctx.opts.regex_syntax = parse_regextype(arg).ok_or_else(|| {
+                find_err(
                     &prog,
                     &format!(
                         "Unknown regular expression type {}; valid types are findutils-default, awk, egrep, ed, emacs, gnu-awk, grep, posix-awk, posix-basic, posix-egrep, posix-extended, posix-minimal-basic, sed.",
                         String::from_utf8_lossy(arg)
                     ),
-                ));
-            };
-            ctx.opts.regex_syntax = syn;
+                )
+            })?;
             Ok(FindExpr::True)
         }
         b"-files0-from" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            ctx.opts.files0_from = Some(arg.to_vec());
+            ctx.opts.files0_from = Some(need_arg(toks, pos, t, &prog)?.to_vec());
             Ok(FindExpr::True)
         }
-        b"-mindepth" => {
+        b"-mindepth" | b"-maxdepth" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let Some(n) = parse_u64_digits(arg).map(|v| v as usize) else {
-                return Err(find_err(
+            let n = parse_u64_digits(arg).map(|v| v as usize).ok_or_else(|| {
+                find_err(
                     &prog,
                     &format!(
-                        "Expected a positive decimal integer argument to -mindepth, but got {}",
+                        "Expected a positive decimal integer argument to {}, but got {}",
+                        String::from_utf8_lossy(t),
                         String::from_utf8_lossy(arg)
                     ),
-                ));
-            };
-            ctx.opts.mindepth = Some(n);
-            Ok(FindExpr::True)
-        }
-        b"-maxdepth" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let Some(n) = parse_u64_digits(arg).map(|v| v as usize) else {
-                return Err(find_err(
-                    &prog,
-                    &format!(
-                        "Expected a positive decimal integer argument to -maxdepth, but got {}",
-                        String::from_utf8_lossy(arg)
-                    ),
-                ));
-            };
-            ctx.opts.maxdepth = Some(n);
+                )
+            })?;
+            if t == b"-mindepth" {
+                ctx.opts.mindepth = Some(n);
+            } else {
+                ctx.opts.maxdepth = Some(n);
+            }
             Ok(FindExpr::True)
         }
         b"-depth" | b"-d" => {
@@ -1050,206 +979,146 @@ fn parse_unary(
         }
         b"-prune" => Ok(FindExpr::Prune),
         b"-quit" => Ok(FindExpr::Quit),
-        b"-name" | b"-iname" => {
+        b"-name" | b"-iname" | b"-path" | b"-wholename" | b"-ipath" | b"-iwholename"
+        | b"-lname" | b"-ilname" => {
             let pat = need_arg(toks, pos, t, &prog)?;
-            if ctx.opts.warn && pat.contains(&b'/') && pat != b"/" {
-                let msg = format!(
-                    "{}: warning: `{}' matches against basenames only, but the given pattern contains a slash ('/'), so it will never evaluate to true\n",
-                    String::from_utf8_lossy(&prog),
-                    String::from_utf8_lossy(t)
+            let kind = match t {
+                b"-name" | b"-iname" => GlobKind::Name,
+                b"-lname" | b"-ilname" => GlobKind::LName,
+                _ => GlobKind::Path,
+            };
+            if kind == GlobKind::Name && ctx.opts.warn && pat.contains(&b'/') && pat != b"/" {
+                emit_stderr(
+                    sys,
+                    &find_err(
+                        &prog,
+                        &format!(
+                            "warning: `{}' matches against basenames only, but the given pattern contains a slash ('/'), so it will never evaluate to true",
+                            String::from_utf8_lossy(t)
+                        ),
+                    ),
                 );
-                emit_stderr(sys, msg.as_bytes());
             }
-            Ok(FindExpr::Name {
+            Ok(FindExpr::Glob {
+                kind,
                 pat: pat.to_vec(),
-                icase: t == b"-iname",
-            })
-        }
-        b"-path" | b"-wholename" | b"-ipath" | b"-iwholename" => {
-            let pat = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::PathPat {
-                pat: pat.to_vec(),
-                icase: t == b"-ipath" || t == b"-iwholename",
-            })
-        }
-        b"-lname" | b"-ilname" => {
-            let pat = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::LName {
-                pat: pat.to_vec(),
-                icase: t == b"-ilname",
+                icase: matches!(t, b"-iname" | b"-ipath" | b"-iwholename" | b"-ilname"),
             })
         }
         b"-regex" | b"-iregex" => {
             let pat = need_arg(toks, pos, t, &prog)?;
-            let icase = t == b"-iregex";
-            match compile_regex_icase(pat, ctx.opts.regex_syntax, icase) {
-                Ok(re) => Ok(FindExpr::Regex(re)),
-                Err(e) => Err(find_err(&prog, &String::from_utf8_lossy(e))),
-            }
+            compile_regex_icase(pat, ctx.opts.regex_syntax, t == b"-iregex")
+                .map(FindExpr::Regex)
+                .map_err(|e| find_err(&prog, &String::from_utf8_lossy(e)))
         }
-        b"-type" => {
+        b"-type" | b"-xtype" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::Type(parse_type_mask(t, arg, &prog)?))
-        }
-        b"-xtype" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::XType(parse_type_mask(t, arg, &prog)?))
+            Ok(FindExpr::Type {
+                mask: parse_type_mask(t, arg, &prog)?,
+                xtype: t == b"-xtype",
+            })
         }
         b"-empty" => Ok(FindExpr::Empty),
         b"-readable" => Ok(FindExpr::Access(4)),
         b"-writable" => Ok(FindExpr::Access(2)),
         b"-executable" => Ok(FindExpr::Access(1)),
         b"-size" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let (cmp, val, unit) = parse_size_pred(arg, &prog)?;
+            let (cmp, val, unit) = parse_size_pred(need_arg(toks, pos, t, &prog)?, &prog)?;
             Ok(FindExpr::Size { cmp, val, unit })
         }
         b"-perm" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let (kind, file_bits, dir_bits) = parse_perm_pred(arg, &prog)?;
+            let (kind, file_bits, dir_bits) = parse_perm_pred(need_arg(toks, pos, t, &prog)?, &prog)?;
             Ok(FindExpr::Perm {
                 kind,
                 file_bits,
                 dir_bits,
             })
         }
-        b"-inum" => {
+        b"-inum" | b"-links" | b"-uid" | b"-gid" => {
             let arg = need_arg(toks, pos, t, &prog)?;
             let (cmp, val) = parse_num_pred(t, arg, &prog)?;
-            Ok(FindExpr::Num {
-                field: NumField::Inum,
-                cmp,
-                val,
-            })
+            let field = match t {
+                b"-inum" => NumField::Inum,
+                b"-links" => NumField::Links,
+                b"-uid" => NumField::Uid,
+                _ => NumField::Gid,
+            };
+            Ok(FindExpr::Num { field, cmp, val })
         }
-        b"-links" => {
+        b"-user" | b"-group" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let (cmp, val) = parse_num_pred(t, arg, &prog)?;
-            Ok(FindExpr::Num {
-                field: NumField::Links,
-                cmp,
-                val,
-            })
-        }
-        b"-uid" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let (cmp, val) = parse_num_pred(t, arg, &prog)?;
-            Ok(FindExpr::Num {
-                field: NumField::Uid,
-                cmp,
-                val,
-            })
-        }
-        b"-gid" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let (cmp, val) = parse_num_pred(t, arg, &prog)?;
-            Ok(FindExpr::Num {
-                field: NumField::Gid,
-                cmp,
-                val,
-            })
-        }
-        b"-user" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let uid = if let Some(rec) = lookup_passwd_by_name(&ctx.passwd, arg) {
-                u64::from(rec.uid)
-            } else if let Some(n) = parse_u64_digits(arg).filter(|&v| v <= u64::from(u32::MAX)) {
-                n
+            let is_user = t == b"-user";
+            let resolved = if is_user {
+                lookup_passwd_by_name(&ctx.passwd, arg).map(|r| u64::from(r.uid))
             } else {
+                lookup_group_by_name(&ctx.group_db, arg).map(u64::from)
+            }
+            .or_else(|| parse_u64_digits(arg).filter(|&v| v <= u64::from(u32::MAX)));
+            let Some(val) = resolved else {
+                let label = if is_user {
+                    "user name or UID argument to -user"
+                } else {
+                    "group name or GID argument to -group"
+                };
                 return Err(find_err(
                     &prog,
-                    &format!(
-                        "invalid user name or UID argument to -user: '{}'",
-                        String::from_utf8_lossy(arg)
-                    ),
+                    &format!("invalid {label}: '{}'", String::from_utf8_lossy(arg)),
                 ));
             };
             Ok(FindExpr::Num {
-                field: NumField::Uid,
+                field: if is_user { NumField::Uid } else { NumField::Gid },
                 cmp: CmpKind::Eq,
-                val: uid,
-            })
-        }
-        b"-group" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let gid = if let Some(g) = lookup_group_by_name(&ctx.group_db, arg) {
-                u64::from(g)
-            } else if let Some(n) = parse_u64_digits(arg).filter(|&v| v <= u64::from(u32::MAX)) {
-                n
-            } else {
-                return Err(find_err(
-                    &prog,
-                    &format!(
-                        "invalid group name or GID argument to -group: '{}'",
-                        String::from_utf8_lossy(arg)
-                    ),
-                ));
-            };
-            Ok(FindExpr::Num {
-                field: NumField::Gid,
-                cmp: CmpKind::Eq,
-                val: gid,
+                val,
             })
         }
         b"-nouser" => Ok(FindExpr::NoUser),
         b"-nogroup" => Ok(FindExpr::NoGroup),
         b"-samefile" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let Ok(st) = stat_for_pred(sys, arg, ctx.opts.follow_mode) else {
-                return Err(find_err(
+            let st = stat_for_pred(sys, arg, ctx.opts.follow_mode).map_err(|_| {
+                find_err(
                     &prog,
                     &format!("`{}': No such file or directory", String::from_utf8_lossy(arg)),
-                ));
-            };
+                )
+            })?;
             Ok(FindExpr::SameFile {
                 dev: st.st_dev,
                 ino: st.st_ino,
             })
         }
-        b"-amin" | b"-cmin" | b"-mmin" => {
+        b"-amin" | b"-cmin" | b"-mmin" | b"-atime" | b"-ctime" | b"-mtime" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let field = match t {
-                b"-amin" => TimeField::Atime,
-                b"-cmin" => TimeField::Ctime,
+            let field = match t[1] {
+                b'a' => TimeField::Atime,
+                b'c' => TimeField::Ctime,
                 _ => TimeField::Mtime,
+            };
+            let is_min = t.ends_with(b"min");
+            let (origin_s, origin_ns, unit, adj, window) = if is_min {
+                (ctx.now_sec - 60, ctx.now_nsec, 60.0, false, 60)
+            } else {
+                (
+                    ctx.cur_day_start_sec,
+                    ctx.cur_day_start_nsec,
+                    DAY_SECS as f64,
+                    !ctx.opts.daystart,
+                    DAY_SECS,
+                )
             };
             let (cmp, ref_sec, ref_nsec) =
-                parse_relative_ts(t, arg, ctx.now_sec - 60, ctx.now_nsec, 60.0, false, &prog)?;
+                parse_relative_ts(t, arg, origin_s, origin_ns, unit, adj, &prog)?;
             Ok(FindExpr::TimeCmp {
                 field: Some(field),
                 cmp,
                 ref_sec,
                 ref_nsec,
-                window: 60,
-            })
-        }
-        b"-atime" | b"-ctime" | b"-mtime" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            let field = match t {
-                b"-atime" => TimeField::Atime,
-                b"-ctime" => TimeField::Ctime,
-                _ => TimeField::Mtime,
-            };
-            let (cmp, ref_sec, ref_nsec) = parse_relative_ts(
-                t,
-                arg,
-                ctx.cur_day_start_sec,
-                ctx.cur_day_start_nsec,
-                DAY_SECS as f64,
-                !ctx.opts.daystart,
-                &prog,
-            )?;
-            Ok(FindExpr::TimeCmp {
-                field: Some(field),
-                cmp,
-                ref_sec,
-                ref_nsec,
-                window: DAY_SECS,
+                window,
             })
         }
         b"-used" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let (cmp, ref_sec, ref_nsec) = parse_relative_ts(t, arg, 0, 0, DAY_SECS as f64, false, &prog)?;
+            let (cmp, ref_sec, ref_nsec) =
+                parse_relative_ts(t, arg, 0, 0, DAY_SECS as f64, false, &prog)?;
             Ok(FindExpr::TimeCmp {
                 field: None,
                 cmp,
@@ -1260,12 +1129,12 @@ fn parse_unary(
         }
         b"-newer" | b"-anewer" | b"-cnewer" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            let Ok(st) = stat_for_pred(sys, arg, ctx.opts.follow_mode) else {
-                return Err(find_err(
+            let st = stat_for_pred(sys, arg, ctx.opts.follow_mode).map_err(|_| {
+                find_err(
                     &prog,
                     &format!("`{}': No such file or directory", String::from_utf8_lossy(arg)),
-                ));
-            };
+                )
+            })?;
             let (field, ref_sec, ref_nsec) = match t {
                 b"-anewer" => (TimeField::Atime, st.st_atime, st.st_atime_nsec),
                 b"-cnewer" => (TimeField::Ctime, st.st_ctime, st.st_ctime_nsec),
@@ -1278,7 +1147,7 @@ fn parse_unary(
             })
         }
         _ if t.starts_with(b"-newer") && t.len() == 8 => {
-            let x = match t[6] {
+            let field = match t[6] {
                 b'a' => TimeField::Atime,
                 b'c' => TimeField::Ctime,
                 b'm' => TimeField::Mtime,
@@ -1293,23 +1162,22 @@ fn parse_unary(
             let y = t[7];
             let arg = need_arg(toks, pos, t, &prog)?;
             let (ref_sec, ref_nsec) = if y == b't' {
-                let Some(ts) = parse_iso_timestamp(arg) else {
-                    return Err(find_err(
+                parse_iso_timestamp(arg).ok_or_else(|| {
+                    find_err(
                         &prog,
                         &format!(
                             "I cannot figure out how to interpret `{}' as a date or time",
                             String::from_utf8_lossy(arg)
                         ),
-                    ));
-                };
-                ts
+                    )
+                })?
             } else {
-                let Ok(st) = stat_for_pred(sys, arg, ctx.opts.follow_mode) else {
-                    return Err(find_err(
+                let st = stat_for_pred(sys, arg, ctx.opts.follow_mode).map_err(|_| {
+                    find_err(
                         &prog,
                         &format!("`{}': No such file or directory", String::from_utf8_lossy(arg)),
-                    ));
-                };
+                    )
+                })?;
                 match y {
                     b'a' => (st.st_atime, st.st_atime_nsec),
                     b'c' => (st.st_ctime, st.st_ctime_nsec),
@@ -1326,54 +1194,46 @@ fn parse_unary(
                 }
             };
             Ok(FindExpr::Newer {
-                field: x,
+                field,
                 ref_sec,
                 ref_nsec,
             })
         }
-        b"-print" => Ok(FindExpr::Print {
-            nul: false,
-            file: OutTarget::Stdout,
-        }),
-        b"-print0" => Ok(FindExpr::Print {
-            nul: true,
-            file: OutTarget::Stdout,
-        }),
-        b"-fprint" => {
-            let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(sys, f)?;
-            Ok(FindExpr::Print { nul: false, file: id })
-        }
-        b"-fprint0" => {
-            let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(sys, f)?;
-            Ok(FindExpr::Print { nul: true, file: id })
-        }
-        b"-printf" => {
-            let arg = need_arg(toks, pos, t, &prog)?;
-            validate_printf_fmt(sys, arg, &ctx.opts, &prog)?;
-            Ok(FindExpr::Printf {
-                fmt: arg.to_vec(),
-                file: OutTarget::Stdout,
+        b"-print" | b"-print0" | b"-fprint" | b"-fprint0" => {
+            let file = if t.starts_with(b"-fp") {
+                let f = need_arg(toks, pos, t, &prog)?;
+                ctx.open_out_file(sys, f)?
+            } else {
+                OutTarget::Stdout
+            };
+            Ok(FindExpr::Print {
+                nul: t.ends_with(b"0"),
+                file,
             })
         }
-        b"-fprintf" => {
-            let f = need_arg(toks, pos, t, &prog)?;
+        b"-printf" | b"-fprintf" => {
+            let file_path = (t == b"-fprintf")
+                .then(|| need_arg(toks, pos, t, &prog))
+                .transpose()?;
             let arg = need_arg(toks, pos, t, &prog)?;
             validate_printf_fmt(sys, arg, &ctx.opts, &prog)?;
-            let id = ctx.open_out_file(sys, f)?;
+            let file = match file_path {
+                Some(f) => ctx.open_out_file(sys, f)?,
+                None => OutTarget::Stdout,
+            };
             Ok(FindExpr::Printf {
                 fmt: arg.to_vec(),
-                file: id,
+                file,
             })
         }
-        b"-ls" => Ok(FindExpr::Ls {
-            file: OutTarget::Stdout,
-        }),
-        b"-fls" => {
-            let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(sys, f)?;
-            Ok(FindExpr::Ls { file: id })
+        b"-ls" | b"-fls" => {
+            let file = if t == b"-fls" {
+                let f = need_arg(toks, pos, t, &prog)?;
+                ctx.open_out_file(sys, f)?
+            } else {
+                OutTarget::Stdout
+            };
+            Ok(FindExpr::Ls { file })
         }
         b"-exec" | b"-execdir" | b"-ok" | b"-okdir" => {
             ctx.opts.execute = true;
@@ -1381,11 +1241,11 @@ fn parse_unary(
             let confirm = t == b"-ok" || t == b"-okdir";
             if dir {
                 if let Some(path_val) = sys.env_var(b"PATH") {
-                    let has_relative = path_val.is_empty()
+                    if path_val.is_empty()
                         || path_val
                             .split(|&b| b == b':')
-                            .any(|comp| comp.is_empty() || !comp.starts_with(b"/"));
-                    if has_relative {
+                            .any(|comp| comp.is_empty() || !comp.starts_with(b"/"))
+                    {
                         return Err(find_err(
                             &prog,
                             "The relative path or empty entry is included in the PATH environment variable, which is insecure in combination with the -execdir action of find. Please remove that entry from $PATH",
@@ -1405,11 +1265,10 @@ fn parse_unary(
                     break;
                 }
                 if tok == b"+" && !confirm && argv.last().is_some_and(|a| a.as_slice() == b"{}") {
-                    // Ensure no other argument contains `{}`.
-                    let prior_has_braces = argv[..argv.len() - 1]
+                    if argv[..argv.len() - 1]
                         .iter()
-                        .any(|a| a.windows(2).any(|w| w == b"{}"));
-                    if prior_has_braces {
+                        .any(|a| a.windows(2).any(|w| w == b"{}"))
+                    {
                         return Err(find_err(
                             &prog,
                             "Only one instance of {} is supported with -exec ... +",
@@ -1435,16 +1294,7 @@ fn parse_unary(
                     &format!("missing argument to `{}'", String::from_utf8_lossy(t)),
                 ));
             }
-            if plus {
-                // Verify no embedded `{}` remained in command args.
-                if argv.iter().any(|a| a.windows(2).any(|w| w == b"{}")) {
-                    return Err(find_err(
-                        &prog,
-                        "Only one instance of {} is supported with -exec ... +",
-                    ));
-                }
-            }
-            let batch_id = if plus {
+            let batch_id = plus.then(|| {
                 let id = ctx.exec_batches.len();
                 ctx.exec_batches.push(ExecBatch {
                     argv_tmpl: argv.clone(),
@@ -1452,10 +1302,8 @@ fn parse_unary(
                     pending_paths: Vec::new(),
                     pending_bytes: 0,
                 });
-                Some(id)
-            } else {
-                None
-            };
+                id
+            });
             Ok(FindExpr::Exec {
                 argv,
                 dir,
@@ -1475,10 +1323,9 @@ fn find_relative_p<'a>(path: &'a [u8], root: &[u8]) -> &'a [u8] {
     if path == root {
         return b"";
     }
-    if path.starts_with(root) {
-        let mut rest = &path[root.len()..];
-        while rest.starts_with(b"/") {
-            rest = &rest[1..];
+    if let Some(mut rest) = path.strip_prefix(root) {
+        while let Some(r) = rest.strip_prefix(b"/") {
+            rest = r;
         }
         return rest;
     }
@@ -1489,22 +1336,15 @@ fn find_dirname_h(path: &[u8]) -> Vec<u8> {
     if path.is_empty() {
         return b".".to_vec();
     }
-    let mut end = path.len();
-    // Matches GNU find print.c: remove trailing slashes only when there is a non-slash before index 0?
-    // Wait: `if (pname < s && *(s+1) == '/') *(s+1) = '\0';`
-    let mut s = end;
+    let mut s = path.len();
     while s > 0 && path[s - 1] == b'/' {
         s -= 1;
     }
-    if s > 1 && s < end {
-        end = s;
-    }
+    let end = if s > 1 && s < path.len() { s } else { path.len() };
     let sub = &path[..end];
-    if let Some(sl) = sub.iter().rposition(|&b| b == b'/') {
-        sub[..sl].to_vec()
-    } else {
-        b".".to_vec()
-    }
+    sub.iter()
+        .rposition(|&b| b == b'/')
+        .map_or_else(|| b".".to_vec(), |sl| sub[..sl].to_vec())
 }
 
 fn find_basename_f(path: &[u8]) -> Vec<u8> {
@@ -1518,53 +1358,12 @@ fn find_basename_f(path: &[u8]) -> Vec<u8> {
     while end > 0 && path[end - 1] == b'/' {
         end -= 1;
     }
-    let had_trailing = end < path.len();
     let trimmed = &path[..end];
-    let base = trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed);
-    let mut out = base.to_vec();
-    if had_trailing {
+    let mut out = trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed).to_vec();
+    if end < path.len() {
         out.push(b'/');
     }
     out
-}
-
-fn format_mode_string(mode: u32) -> [u8; 10] {
-    let mut m = [b'-'; 10];
-    m[0] = match mode & 0o170000 {
-        0o040000 => b'd',
-        0o120000 => b'l',
-        0o020000 => b'c',
-        0o060000 => b'b',
-        0o010000 => b'p',
-        0o140000 => b's',
-        _ => b'-',
-    };
-    let bits = [
-        (0o400, b'r'),
-        (0o200, b'w'),
-        (0o100, b'x'),
-        (0o040, b'r'),
-        (0o020, b'w'),
-        (0o010, b'x'),
-        (0o004, b'r'),
-        (0o002, b'w'),
-        (0o001, b'x'),
-    ];
-    for (idx, &(mask, ch)) in bits.iter().enumerate() {
-        if (mode & mask) != 0 {
-            m[idx + 1] = ch;
-        }
-    }
-    if (mode & 0o4000) != 0 {
-        m[3] = if (mode & 0o100) != 0 { b's' } else { b'S' };
-    }
-    if (mode & 0o2000) != 0 {
-        m[6] = if (mode & 0o010) != 0 { b's' } else { b'S' };
-    }
-    if (mode & 0o1000) != 0 {
-        m[9] = if (mode & 0o001) != 0 { b't' } else { b'T' };
-    }
-    m
 }
 
 fn format_field(
@@ -1593,16 +1392,12 @@ fn format_field(
     if left {
         out.extend_from_slice(s);
         out.resize(w, b' ');
-    } else if pad_ch == b'0' && (s.starts_with(b"-") || s.starts_with(b"+")) {
+    } else if pad_ch == b'0' && matches!(s.first(), Some(b'-' | b'+')) {
         out.push(s[0]);
-        for _ in 0..pad {
-            out.push(b'0');
-        }
+        out.resize(pad + 1, b'0');
         out.extend_from_slice(&s[1..]);
     } else {
-        for _ in 0..pad {
-            out.push(pad_ch);
-        }
+        out.resize(pad, pad_ch);
         out.extend_from_slice(s);
     }
     out
@@ -1611,49 +1406,26 @@ fn format_field(
 fn format_find_time_char(sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
     let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(sec);
     let days_since_epoch = sec.div_euclid(DAY_SECS);
-    // 1970-01-01 was Thursday (wday=4).
     let wday = (days_since_epoch + 4).rem_euclid(7);
-    let jan1_days = days_from_civil(y, 1, 1);
-    let yday = days_since_epoch - jan1_days; // 0..365
+    let yday = days_since_epoch - days_from_civil(y, 1, 1);
     let ns_clamped = nsec.clamp(0, 999_999_999);
-    let wday_abbr = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const WDAY_ABBR: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let mon_idx = (m as usize).saturating_sub(1).min(11);
+    let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
     match ch {
         b'@' => format!("{sec}.{ns_clamped:09}0").into_bytes(),
         b'+' => format!("{y:04}-{m:02}-{d:02}+{hh:02}:{mm:02}:{ss:02}.{ns_clamped:09}0").into_bytes(),
         b'H' => format!("{hh:02}").into_bytes(),
-        b'I' => {
-            let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
-            format!("{h12:02}").into_bytes()
-        }
+        b'I' => format!("{h12:02}").into_bytes(),
         b'k' => format!("{hh:2}").into_bytes(),
-        b'l' => {
-            let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
-            format!("{h12:2}").into_bytes()
-        }
+        b'l' => format!("{h12:2}").into_bytes(),
         b'M' => format!("{mm:02}").into_bytes(),
         b'S' => format!("{ss:02}.{ns_clamped:09}0").into_bytes(),
         b'T' => format!("{hh:02}:{mm:02}:{ss:02}.{ns_clamped:09}0").into_bytes(),
         b'X' => format!("{hh:02}:{mm:02}:{ss:02}").into_bytes(),
-        b'p' => {
-            if hh < 12 {
-                b"AM".to_vec()
-            } else {
-                b"PM".to_vec()
-            }
-        }
-        b'P' => {
-            if hh < 12 {
-                b"am".to_vec()
-            } else {
-                b"pm".to_vec()
-            }
-        }
-        b'r' => {
-            let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
-            let ampm = if hh < 12 { "AM" } else { "PM" };
-            format!("{h12:02}:{mm:02}:{ss:02} {ampm}").into_bytes()
-        }
+        b'p' => (if hh < 12 { b"AM" } else { b"PM" }).to_vec(),
+        b'P' => (if hh < 12 { b"am" } else { b"pm" }).to_vec(),
+        b'r' => format!("{h12:02}:{mm:02}:{ss:02} {}", if hh < 12 { "AM" } else { "PM" }).into_bytes(),
         b'R' => format!("{hh:02}:{mm:02}").into_bytes(),
         b'd' => format!("{d:02}").into_bytes(),
         b'e' => format!("{d:2}").into_bytes(),
@@ -1663,29 +1435,18 @@ fn format_find_time_char(sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
         b'm' => format!("{m:02}").into_bytes(),
         b'y' => format!("{:02}", y.rem_euclid(100)).into_bytes(),
         b'Y' => format!("{y:04}").into_bytes(),
-        b'a' | b'A' => wday_abbr[wday as usize].as_bytes().to_vec(),
+        b'a' | b'A' => WDAY_ABBR[wday as usize].as_bytes().to_vec(),
         b'b' | b'h' | b'B' => MONTH_ABBR[mon_idx].to_vec(),
         b'w' => format!("{wday}").into_bytes(),
-        b'u' => {
-            let u = if wday == 0 { 7 } else { wday };
-            format!("{u}").into_bytes()
-        }
-        b'U' => {
-            let week = (yday + 7 - wday) / 7;
-            format!("{week:02}").into_bytes()
-        }
-        b'W' => {
-            let mon_wday = (wday + 6) % 7;
-            let week = (yday + 7 - mon_wday) / 7;
-            format!("{week:02}").into_bytes()
-        }
+        b'u' => format!("{}", if wday == 0 { 7 } else { wday }).into_bytes(),
+        b'U' => format!("{:02}", (yday + 7 - wday) / 7).into_bytes(),
+        b'W' => format!("{:02}", (yday + 7 - ((wday + 6) % 7)) / 7).into_bytes(),
         b's' => format!("{sec}").into_bytes(),
         b'Z' => b"UTC".to_vec(),
         b'c' => format!(
-            "{} {} {:2} {hh:02}:{mm:02}:{ss:02}.{ns_clamped:09}0 {y:04}",
-            wday_abbr[wday as usize],
+            "{} {} {d:2} {hh:02}:{mm:02}:{ss:02}.{ns_clamped:09}0 {y:04}",
+            WDAY_ABBR[wday as usize],
             String::from_utf8_lossy(MONTH_ABBR[mon_idx]),
-            d
         )
         .into_bytes(),
         other => alloc::vec![b'%', other],
@@ -1694,17 +1455,13 @@ fn format_find_time_char(sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
 
 fn resolve_type_y(sys: &Sys, path: &[u8], follow_effective: bool) -> u8 {
     if !follow_effective {
-        if let Ok(st) = sys.stat(path, false) {
-            return mode_to_type_char(st.st_mode);
-        }
-        return b'?';
+        return sys.stat(path, false).map_or(b'?', |st| mode_to_type_char(st.st_mode));
     }
     match sys.stat(path, true) {
         Ok(st) => mode_to_type_char(st.st_mode),
-        Err(40) => b'L', // ELOOP
-        Err(2) | Err(20) => {
-            // Broken symlink?
-            if let Ok(FileKind::Symlink) = sys.lstat_kind(path) {
+        Err(40) => b'L',
+        Err(2 | 20) => {
+            if matches!(sys.lstat_kind(path), Ok(FileKind::Symlink)) {
                 b'N'
             } else {
                 b'?'
@@ -1745,20 +1502,15 @@ fn format_printf(
                 b'0'..=b'7' => {
                     let mut val = 0u8;
                     let mut j = i + 1;
-                    let mut cnt = 0;
-                    while j < fmt.len() && cnt < 3 && matches!(fmt[j], b'0'..=b'7') {
+                    while j < fmt.len() && j < i + 4 && matches!(fmt[j], b'0'..=b'7') {
                         val = val.wrapping_mul(8).wrapping_add(fmt[j] - b'0');
                         j += 1;
-                        cnt += 1;
                     }
                     out.push(val);
                     i = j;
                     continue;
                 }
-                c => {
-                    out.push(b'\\');
-                    out.push(c);
-                }
+                c => push_bytes!(out, b'\\', c),
             }
             i += 2;
             continue;
@@ -1770,9 +1522,7 @@ fn format_printf(
                 i += 1;
                 continue;
             }
-            let mut left = false;
-            let mut plus_sign = false;
-            let mut zero_pad = false;
+            let (mut left, mut plus_sign, mut zero_pad) = (false, false, false);
             while i < fmt.len() {
                 match fmt[i] {
                     b'-' => left = true,
@@ -1783,25 +1533,21 @@ fn format_printf(
                 }
                 i += 1;
             }
-            let mut width: Option<usize> = None;
-            if i < fmt.len() && fmt[i].is_ascii_digit() {
-                let mut w = 0usize;
-                while i < fmt.len() && fmt[i].is_ascii_digit() {
-                    w = w.saturating_mul(10).saturating_add(usize::from(fmt[i] - b'0'));
-                    i += 1;
-                }
-                width = Some(w);
-            }
-            let mut prec: Option<usize> = None;
-            if i < fmt.len() && fmt[i] == b'.' {
+            let scan_num = |fmt: &[u8], i: &mut usize| -> Option<usize> {
+                (*i < fmt.len() && fmt[*i].is_ascii_digit()).then(|| {
+                    let mut v = 0usize;
+                    while *i < fmt.len() && fmt[*i].is_ascii_digit() {
+                        v = v.saturating_mul(10).saturating_add(usize::from(fmt[*i] - b'0'));
+                        *i += 1;
+                    }
+                    v
+                })
+            };
+            let width = scan_num(fmt, &mut i);
+            let prec = (i < fmt.len() && fmt[i] == b'.').then(|| {
                 i += 1;
-                let mut p = 0usize;
-                while i < fmt.len() && fmt[i].is_ascii_digit() {
-                    p = p.saturating_mul(10).saturating_add(usize::from(fmt[i] - b'0'));
-                    i += 1;
-                }
-                prec = Some(p);
-            }
+                scan_num(fmt, &mut i).unwrap_or(0)
+            });
             if i >= fmt.len() {
                 break;
             }
@@ -1873,14 +1619,11 @@ fn format_printf(
                     }
                 }
                 b'y' => alloc::vec![mode_to_type_char(st.st_mode)],
-                b'Y' => {
-                    let ch = if (st.st_mode & 0o170000) == 0o120000 {
-                        resolve_type_y(sys, path, true)
-                    } else {
-                        mode_to_type_char(st.st_mode)
-                    };
-                    alloc::vec![ch]
-                }
+                b'Y' => alloc::vec![if (st.st_mode & 0o170000) == 0o120000 {
+                    resolve_type_y(sys, path, true)
+                } else {
+                    mode_to_type_char(st.st_mode)
+                }],
                 b'a' => format_find_time_char(st.st_atime, st.st_atime_nsec, b'c'),
                 b'c' => format_find_time_char(st.st_ctime, st.st_ctime_nsec, b'c'),
                 b't' => format_find_time_char(st.st_mtime, st.st_mtime_nsec, b'c'),
@@ -1922,23 +1665,17 @@ fn format_ls_line(sys: &Sys, ctx: &FindCtx, path: &[u8], st: &FileStat) -> Vec<u
     let group = lookup_group_by_gid(&ctx.group_db, st.st_gid)
         .map(|r| String::from_utf8_lossy(r).into_owned())
         .unwrap_or_else(|| format!("{}", st.st_gid));
-    let kb = (st.st_blocks + 1) / 2;
-    let (y, m, d, hh, mm, _) = unix_to_ymd_hms_utc(st.st_mtime);
+    let (_, m, d, hh, mm, _) = unix_to_ymd_hms_utc(st.st_mtime);
     let mon = String::from_utf8_lossy(MONTH_ABBR[(m as usize).saturating_sub(1).min(11)]);
-    let _ = y;
     let mut line = format!(
-        "{:>9} {:>4} {} {:>3} {:<8} {:<8} {:>8} {} {:2} {:02}:{:02} ",
+        "{:>9} {:>4} {} {:>3} {:<8} {:<8} {:>8} {mon} {d:2} {hh:02}:{mm:02} ",
         st.st_ino,
-        kb,
+        (st.st_blocks + 1) / 2,
         String::from_utf8_lossy(&mode_str),
         st.st_nlink,
         user,
         group,
         st.st_size,
-        mon,
-        d,
-        hh,
-        mm
     )
     .into_bytes();
     line.extend_from_slice(path);
@@ -1960,7 +1697,7 @@ fn cmp_u64(val: u64, target: u64, cmp: CmpKind) -> bool {
 }
 
 fn cmp_ts(a_sec: i64, a_nsec: i64, b_sec: i64, b_nsec: i64) -> core::cmp::Ordering {
-    a_sec.cmp(&b_sec).then_with(|| a_nsec.cmp(&b_nsec))
+    (a_sec, a_nsec).cmp(&(b_sec, b_nsec))
 }
 
 fn split_execdir_path(path: &[u8]) -> (&[u8], Vec<u8>) {
@@ -1976,10 +1713,9 @@ fn split_execdir_path(path: &[u8]) -> (&[u8], Vec<u8>) {
         return (b"/", b"/".to_vec());
     }
     if let Some(sl) = trimmed.iter().rposition(|&b| b == b'/') {
-        let dir = if sl == 0 { b"/" } else { &trimmed[..sl] };
         let mut arg = b"./".to_vec();
         arg.extend_from_slice(&trimmed[sl + 1..]);
-        (dir, arg)
+        (if sl == 0 { b"/" } else { &trimmed[..sl] }, arg)
     } else {
         let mut arg = b"./".to_vec();
         arg.extend_from_slice(trimmed);
@@ -2025,20 +1761,14 @@ fn flush_exec_batch(sys: &mut Sys, ctx: &mut FindCtx, batch_id: usize) {
         let mut argv = b.argv_tmpl.clone();
         argv.extend(b.pending_paths.drain(..));
         b.pending_bytes = 0;
-        let cwd = b.pending_cwd.take();
-        (argv, cwd)
+        (argv, b.pending_cwd.take())
     };
     ctx.flush_stdout_buf(sys);
-    let outcome = run_find_child(sys, &argv_owned, cwd.as_deref());
-    match outcome {
-        TimeoutOutcome::Exited { code: 0, .. } => {}
-        _ => ctx.exit_status = 1,
-    }
-}
-
-fn flush_all_exec_batches(sys: &mut Sys, ctx: &mut FindCtx) {
-    for id in 0..ctx.exec_batches.len() {
-        flush_exec_batch(sys, ctx, id);
+    if !matches!(
+        run_find_child(sys, &argv_owned, cwd.as_deref()),
+        TimeoutOutcome::Exited { code: 0, .. }
+    ) {
+        ctx.exit_status = 1;
     }
 }
 
@@ -2054,7 +1784,10 @@ fn dtype_to_mode(d_type: u8) -> Option<u32> {
     }
 }
 
-fn fnmatch_icase_fast(pat: &[u8], text: &[u8]) -> bool {
+fn match_glob(pat: &[u8], text: &[u8], icase: bool) -> bool {
+    if !icase {
+        return fnmatch_noflags(pat, text);
+    }
     if pat.len() <= 256 && text.len() <= 256 {
         let mut p_buf = [0u8; 256];
         let mut t_buf = [0u8; 256];
@@ -2066,8 +1799,8 @@ fn fnmatch_icase_fast(pat: &[u8], text: &[u8]) -> bool {
         }
         fnmatch_noflags(&p_buf[..pat.len()], &t_buf[..text.len()])
     } else {
-        let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-        let t_low: Vec<u8> = text.iter().map(|b| b.to_ascii_lowercase()).collect();
+        let p_low: Vec<u8> = pat.iter().map(u8::to_ascii_lowercase).collect();
+        let t_low: Vec<u8> = text.iter().map(u8::to_ascii_lowercase).collect();
         fnmatch_noflags(&p_low, &t_low)
     }
 }
@@ -2082,39 +1815,25 @@ fn stat_with_diag(
     match sys.stat(path, follow_effective) {
         Ok(s) => Some(s),
         Err(e) => {
-            if follow_effective && (e == 2 || e == 20) {
+            if follow_effective && matches!(e, 2 | 20) {
                 if let Ok(lst) = sys.stat(path, false) {
-                    Some(lst)
-                } else {
-                    if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
-                        let msg = format!(
-                            "{}: `{}': No such file or directory\n",
-                            String::from_utf8_lossy(&ctx.prog),
-                            String::from_utf8_lossy(path)
-                        );
-                        ctx.err_msg(sys, msg.as_bytes());
-                    }
-                    None
+                    return Some(lst);
                 }
-            } else if follow_effective && e == 40 {
-                let msg = format!(
-                    "{}: `{}': Too many levels of symbolic links\n",
-                    String::from_utf8_lossy(&ctx.prog),
-                    String::from_utf8_lossy(path)
-                );
-                ctx.err_msg(sys, msg.as_bytes());
-                None
-            } else {
-                if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
-                    let msg = format!(
-                        "{}: `{}': No such file or directory\n",
-                        String::from_utf8_lossy(&ctx.prog),
-                        String::from_utf8_lossy(path)
-                    );
-                    ctx.err_msg(sys, msg.as_bytes());
-                }
-                None
             }
+            if follow_effective && e == 40 {
+                let msg = find_err(
+                    &ctx.prog,
+                    &format!("`{}': Too many levels of symbolic links", String::from_utf8_lossy(path)),
+                );
+                ctx.err_msg(sys, &msg);
+            } else if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
+                let msg = find_err(
+                    &ctx.prog,
+                    &format!("`{}': No such file or directory", String::from_utf8_lossy(path)),
+                );
+                ctx.err_msg(sys, &msg);
+            }
+            None
         }
     }
 }
@@ -2131,6 +1850,41 @@ fn ensure_stat<'a>(
         *st_cache = stat_with_diag(sys, ctx, path, depth, follow_effective);
     }
     st_cache.as_ref()
+}
+
+fn resolve_time_field(
+    sys: &mut Sys,
+    ctx: &mut FindCtx,
+    path: &[u8],
+    depth: usize,
+    follow_effective: bool,
+    st_cache: &mut Option<FileStat>,
+    field: Option<TimeField>,
+) -> Option<(i64, i64)> {
+    if field == Some(TimeField::Btime) {
+        return sys.birth(path, follow_effective);
+    }
+    let st = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)?;
+    match field {
+        Some(TimeField::Atime) => Some((st.st_atime, st.st_atime_nsec)),
+        Some(TimeField::Ctime) => Some((st.st_ctime, st.st_ctime_nsec)),
+        Some(TimeField::Mtime) => Some((st.st_mtime, st.st_mtime_nsec)),
+        Some(TimeField::Btime) => unreachable!(),
+        None => {
+            if cmp_ts(st.st_atime, st.st_atime_nsec, st.st_ctime, st.st_ctime_nsec)
+                == core::cmp::Ordering::Less
+            {
+                return None;
+            }
+            let mut d_sec = st.st_ctime - st.st_atime;
+            let mut d_nsec = st.st_ctime_nsec - st.st_atime_nsec;
+            if d_nsec < 0 {
+                d_nsec += NSEC_PER_SEC;
+                d_sec -= 1;
+            }
+            Some((d_sec, d_nsec))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2166,10 +1920,8 @@ fn eval_find_expr(
         }
         FindExpr::Comma(a, b) => {
             let _ = eval_find_expr(sys, ctx, a, path, root, depth, st_cache, known_mode, follow_effective);
-            if ctx.quit {
-                return false;
-            }
-            eval_find_expr(sys, ctx, b, path, root, depth, st_cache, known_mode, follow_effective)
+            !ctx.quit
+                && eval_find_expr(sys, ctx, b, path, root, depth, st_cache, known_mode, follow_effective)
         }
         FindExpr::Prune => {
             if !ctx.opts.depth_first {
@@ -2188,86 +1940,60 @@ fn eval_find_expr(
             if path == b"." || sys.search_remove(path, st).is_ok() {
                 true
             } else {
-                emit_stderr(
-                    sys,
-                    &find_err(
-                        &ctx.prog,
-                        &format!("cannot delete {}", String::from_utf8_lossy(path)),
-                    ),
-                );
-                ctx.exit_status = 1;
+                let msg = find_err(&ctx.prog, &format!("cannot delete {}", String::from_utf8_lossy(path)));
+                ctx.err_msg(sys, &msg);
                 false
             }
         }
-        FindExpr::Name { pat, icase } => {
-            let base = if !path.is_empty() && path.iter().all(|&b| b == b'/') {
-                b"/".as_slice()
-            } else {
-                let mut end = path.len();
-                while end > 0 && path[end - 1] == b'/' {
-                    end -= 1;
-                }
-                let trimmed = &path[..end];
-                trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed)
-            };
-            if *icase {
-                fnmatch_icase_fast(pat, base)
-            } else {
-                fnmatch_noflags(pat, base)
+        FindExpr::Glob { kind, pat, icase } => match kind {
+            GlobKind::Name => {
+                let base = if !path.is_empty() && path.iter().all(|&b| b == b'/') {
+                    b"/".as_slice()
+                } else {
+                    let mut end = path.len();
+                    while end > 0 && path[end - 1] == b'/' {
+                        end -= 1;
+                    }
+                    let trimmed = &path[..end];
+                    trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed)
+                };
+                match_glob(pat, base, *icase)
             }
-        }
-        FindExpr::PathPat { pat, icase } => {
-            if *icase {
-                fnmatch_icase_fast(pat, path)
-            } else {
-                fnmatch_noflags(pat, path)
+            GlobKind::Path => match_glob(pat, path, *icase),
+            GlobKind::LName => {
+                let mode = st_cache.as_ref().map_or(known_mode, |s| s.st_mode);
+                (mode & 0o170000) == 0o120000
+                    && sys
+                        .readlink(path)
+                        .is_ok_and(|tgt| match_glob(pat, &tgt, *icase))
             }
-        }
-        FindExpr::LName { pat, icase } => {
-            let mode = st_cache.as_ref().map_or(known_mode, |s| s.st_mode);
-            if (mode & 0o170000) != 0o120000 {
-                return false;
-            }
-            let Ok(tgt) = sys.readlink(path) else {
-                return false;
-            };
-            if *icase {
-                fnmatch_icase_fast(pat, &tgt)
-            } else {
-                fnmatch_noflags(pat, &tgt)
-            }
-        }
+        },
         FindExpr::Regex(re) => {
             matches!(re.match_anchored_expr(path), Some((end, _)) if end == path.len())
         }
-        FindExpr::Type(mask) => {
-            let mode = st_cache.as_ref().map_or(known_mode, |s| s.st_mode);
-            let tc = mode_to_type_char(mode);
-            type_char_bit(tc).is_some_and(|b| (mask & b) != 0)
-        }
-        FindExpr::XType(mask) => {
-            let ystat_follow = !follow_effective;
-            let x_mode = match sys.stat(path, ystat_follow) {
-                Ok(s) => s.st_mode,
-                Err(_) if ystat_follow => st_cache.as_ref().map_or(known_mode, |s| s.st_mode),
-                Err(_) => return false,
+        FindExpr::Type { mask, xtype } => {
+            let mode = if *xtype {
+                let ystat_follow = !follow_effective;
+                match sys.stat(path, ystat_follow) {
+                    Ok(s) => s.st_mode,
+                    Err(_) if ystat_follow => st_cache.as_ref().map_or(known_mode, |s| s.st_mode),
+                    Err(_) => return false,
+                }
+            } else {
+                st_cache.as_ref().map_or(known_mode, |s| s.st_mode)
             };
-            let tc = mode_to_type_char(x_mode);
-            type_char_bit(tc).is_some_and(|b| (mask & b) != 0)
+            type_char_bit(mode_to_type_char(mode)).is_some_and(|b| (mask & b) != 0)
         }
         FindExpr::Empty => {
             let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
                 return false;
             };
-            let fmt = st.st_mode & 0o170000;
-            if fmt == 0o100000 {
-                st.st_size == 0
-            } else if fmt == 0o040000 {
-                sys.search_entries(path)
-                    .map(|e| e.iter().all(|(n, _)| n == b"." || n == b".."))
-                    .unwrap_or(false)
-            } else {
-                false
+            match st.st_mode & 0o170000 {
+                0o100000 => st.st_size == 0,
+                0o040000 => sys
+                    .search_entries(path)
+                    .is_ok_and(|e| e.iter().all(|(n, _)| n == b"." || n == b"..")),
+                _ => false,
             }
         }
         FindExpr::Access(mode) => sys.euidaccess(path, *mode as i32).is_ok(),
@@ -2291,8 +2017,11 @@ fn eval_find_expr(
             let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
                 return false;
             };
-            let is_dir = (st.st_mode & 0o170000) == 0o040000;
-            let mask = if is_dir { *dir_bits } else { *file_bits };
+            let mask = if (st.st_mode & 0o170000) == 0o040000 {
+                *dir_bits
+            } else {
+                *file_bits
+            };
             let fmode = st.st_mode & 0o7777;
             match kind {
                 PermKind::Exact => fmode == mask,
@@ -2312,23 +2041,13 @@ fn eval_find_expr(
             };
             cmp_u64(actual, *val, *cmp)
         }
-        FindExpr::NoUser => {
-            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
-                return false;
-            };
-            lookup_passwd_by_uid(&ctx.passwd, st.st_uid).is_none()
-        }
-        FindExpr::NoGroup => {
-            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
-                return false;
-            };
-            lookup_group_by_gid(&ctx.group_db, st.st_gid).is_none()
-        }
+        FindExpr::NoUser => ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
+            .is_some_and(|st| lookup_passwd_by_uid(&ctx.passwd, st.st_uid).is_none()),
+        FindExpr::NoGroup => ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
+            .is_some_and(|st| lookup_group_by_gid(&ctx.group_db, st.st_gid).is_none()),
         FindExpr::SameFile { dev, ino } => {
-            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
-                return false;
-            };
-            st.st_dev == *dev && st.st_ino == *ino
+            ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
+                .is_some_and(|st| st.st_dev == *dev && st.st_ino == *ino)
         }
         FindExpr::TimeCmp {
             field,
@@ -2337,41 +2056,14 @@ fn eval_find_expr(
             ref_nsec,
             window,
         } => {
-            let (ts_sec, ts_nsec) = match field {
-                Some(TimeField::Btime) => match sys.birth(path, follow_effective) {
-                    Some(ts) => ts,
-                    None => return false,
-                },
-                other => {
-                    let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
-                    else {
-                        return false;
-                    };
-                    match other {
-                        Some(TimeField::Atime) => (st.st_atime, st.st_atime_nsec),
-                        Some(TimeField::Ctime) => (st.st_ctime, st.st_ctime_nsec),
-                        Some(TimeField::Mtime) => (st.st_mtime, st.st_mtime_nsec),
-                        Some(TimeField::Btime) => unreachable!(),
-                        None => {
-                            if cmp_ts(st.st_atime, st.st_atime_nsec, st.st_ctime, st.st_ctime_nsec)
-                                == core::cmp::Ordering::Less
-                            {
-                                return false;
-                            }
-                            let mut d_sec = st.st_ctime - st.st_atime;
-                            let mut d_nsec = st.st_ctime_nsec - st.st_atime_nsec;
-                            if d_nsec < 0 {
-                                d_nsec += NSEC_PER_SEC;
-                                d_sec -= 1;
-                            }
-                            (d_sec, d_nsec)
-                        }
-                    }
-                }
+            let Some((ts_sec, ts_nsec)) =
+                resolve_time_field(sys, ctx, path, depth, follow_effective, st_cache, *field)
+            else {
+                return false;
             };
             match cmp {
-                CmpKind::Gt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec) == core::cmp::Ordering::Greater,
-                CmpKind::Lt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec) == core::cmp::Ordering::Less,
+                CmpKind::Gt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec).is_gt(),
+                CmpKind::Lt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec).is_lt(),
                 CmpKind::Eq => {
                     let delta = (ts_sec - *ref_sec) as f64 + ((ts_nsec - *ref_nsec) as f64) / 1.0e9;
                     delta > 0.0 && delta <= (*window as f64)
@@ -2382,39 +2074,20 @@ fn eval_find_expr(
             field,
             ref_sec,
             ref_nsec,
-        } => {
-            let (ts_sec, ts_nsec) = match field {
-                TimeField::Btime => match sys.birth(path, follow_effective) {
-                    Some(ts) => ts,
-                    None => return false,
-                },
-                other => {
-                    let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
-                    else {
-                        return false;
-                    };
-                    match other {
-                        TimeField::Atime => (st.st_atime, st.st_atime_nsec),
-                        TimeField::Ctime => (st.st_ctime, st.st_ctime_nsec),
-                        TimeField::Mtime => (st.st_mtime, st.st_mtime_nsec),
-                        TimeField::Btime => unreachable!(),
-                    }
-                }
-            };
-            cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec) == core::cmp::Ordering::Greater
-        }
+        } => resolve_time_field(
+            sys,
+            ctx,
+            path,
+            depth,
+            follow_effective,
+            st_cache,
+            Some(*field),
+        )
+        .is_some_and(|(ts_sec, ts_nsec)| cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec).is_gt()),
         FindExpr::Print { nul, file } => {
-            let term = if *nul { [0u8] } else { [b'\n'] };
-            if *file == OutTarget::Stdout {
-                ctx.stdout_buf.extend_from_slice(path);
-                ctx.stdout_buf.push(term[0]);
-                if ctx.stdout_buf.len() >= 65536 {
-                    ctx.flush_stdout_buf(sys);
-                }
-            } else {
-                ctx.emit_to_target(sys, *file, path);
-                ctx.emit_to_target(sys, *file, &term);
-            }
+            let term = [if *nul { 0u8 } else { b'\n' }];
+            ctx.emit_to_target(sys, *file, path);
+            ctx.emit_to_target(sys, *file, &term);
             true
         }
         FindExpr::Printf { fmt, file } => {
@@ -2455,9 +2128,8 @@ fn eval_find_expr(
                 };
                 let need_flush = {
                     let b = &ctx.exec_batches[id];
-                    let cwd_changed = *dir && b.pending_cwd.is_some() && b.pending_cwd != cwd_opt;
-                    let too_big = !b.pending_paths.is_empty() && b.pending_bytes + arg_val.len() + 1 > 65_536;
-                    cwd_changed || too_big
+                    (*dir && b.pending_cwd.is_some() && b.pending_cwd != cwd_opt)
+                        || (!b.pending_paths.is_empty() && b.pending_bytes + arg_val.len() + 1 > 65_536)
                 };
                 if need_flush {
                     flush_exec_batch(sys, ctx, id);
@@ -2487,22 +2159,20 @@ fn eval_find_expr(
                 }
                 prompt.extend_from_slice(b" > ? ");
                 emit_stderr(sys, &prompt);
-                let mut buf = [0u8; 64];
-                let mut n = 0usize;
+                let mut first_ch: Option<u8> = None;
                 let mut pos_ch = [0u8; 1];
-                while n < buf.len() {
+                for _ in 0..64 {
                     match sys.read_stdin(&mut pos_ch) {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
-                            buf[n] = pos_ch[0];
-                            n += 1;
+                            first_ch.get_or_insert(pos_ch[0]);
                             if pos_ch[0] == b'\n' {
                                 break;
                             }
                         }
                     }
                 }
-                if n == 0 || !matches!(buf[0], b'y' | b'Y') {
+                if !matches!(first_ch, Some(b'y' | b'Y')) {
                     return false;
                 }
             }
@@ -2535,43 +2205,46 @@ fn walk_find(
         FollowMode::CommandLine => depth == 0,
         FollowMode::Never => false,
     };
-    let (mut st_cache, known_mode) =
-        if depth > 0 && !follow_effective && !ctx.opts.xdev
-            && let Some(m) = dtype_to_mode(hint_dtype)
-        {
-            (None, m)
-        } else {
-            let Some(s) = stat_with_diag(sys, ctx, path, depth, follow_effective) else {
-                return;
-            };
-            let m = s.st_mode;
-            (Some(s), m)
+    let (mut st_cache, known_mode) = if depth > 0
+        && !follow_effective
+        && !ctx.opts.xdev
+        && let Some(m) = dtype_to_mode(hint_dtype)
+    {
+        (None, m)
+    } else {
+        let Some(s) = stat_with_diag(sys, ctx, path, depth, follow_effective) else {
+            return;
         };
+        let m = s.st_mode;
+        (Some(s), m)
+    };
 
     let is_dir = (known_mode & 0o170000) == 0o040000;
     let effective_root_dev = root_dev.or_else(|| st_cache.as_ref().map(|s| s.st_dev));
     let crossed = ctx.opts.xdev
         && root_dev.is_some_and(|d| st_cache.as_ref().is_some_and(|s| d != s.st_dev));
 
-    let loop_detected = is_dir
+    if is_dir
         && follow_effective
         && st_cache
             .as_ref()
-            .is_some_and(|s| ancestors.contains(&(s.st_dev, s.st_ino)));
-    if loop_detected {
-        let msg = format!(
-            "{}: File system loop detected; `{}' is part of the same file system loop as an ancestor.\n",
-            String::from_utf8_lossy(&ctx.prog),
-            String::from_utf8_lossy(path)
+            .is_some_and(|s| ancestors.contains(&(s.st_dev, s.st_ino)))
+    {
+        let msg = find_err(
+            &ctx.prog,
+            &format!(
+                "File system loop detected; `{}' is part of the same file system loop as an ancestor.",
+                String::from_utf8_lossy(path)
+            ),
         );
-        ctx.err_msg(sys, msg.as_bytes());
+        ctx.err_msg(sys, &msg);
         return;
     }
 
-    let min_ok = ctx.opts.mindepth.map(|m| depth >= m).unwrap_or(true);
-    let max_ok = ctx.opts.maxdepth.map(|m| depth <= m).unwrap_or(true);
+    let in_depth = ctx.opts.mindepth.is_none_or(|m| depth >= m)
+        && ctx.opts.maxdepth.is_none_or(|m| depth <= m);
     ctx.pruned = false;
-    if max_ok && !ctx.opts.depth_first && min_ok {
+    if in_depth && !ctx.opts.depth_first {
         eval_find_expr(
             sys,
             ctx,
@@ -2587,8 +2260,7 @@ fn walk_find(
     if ctx.quit {
         return;
     }
-    let can_descend = ctx.opts.maxdepth.map(|m| depth < m).unwrap_or(true) && !ctx.pruned;
-    if is_dir && can_descend && !crossed {
+    if is_dir && ctx.opts.maxdepth.is_none_or(|m| depth < m) && !ctx.pruned && !crossed {
         if let Some(s) = &st_cache {
             ancestors.push((s.st_dev, s.st_ino));
         }
@@ -2622,19 +2294,18 @@ fn walk_find(
                 }
             }
             Err(_) => {
-                let msg = format!(
-                    "{}: `{}': Permission denied\n",
-                    String::from_utf8_lossy(&ctx.prog),
-                    String::from_utf8_lossy(path)
+                let msg = find_err(
+                    &ctx.prog,
+                    &format!("`{}': Permission denied", String::from_utf8_lossy(path)),
                 );
-                ctx.err_msg(sys, msg.as_bytes());
+                ctx.err_msg(sys, &msg);
             }
         }
         if st_cache.is_some() {
             ancestors.pop();
         }
     }
-    if !ctx.quit && max_ok && ctx.opts.depth_first && min_ok {
+    if !ctx.quit && in_depth && ctx.opts.depth_first {
         eval_find_expr(
             sys,
             ctx,
@@ -2653,8 +2324,7 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut i = 0usize;
     let mut follow_mode = FollowMode::Never;
     while i < args.len() {
-        let a = args[i];
-        match a {
+        match args[i] {
             b"-L" => follow_mode = FollowMode::Always,
             b"-P" => follow_mode = FollowMode::Never,
             b"-H" => follow_mode = FollowMode::CommandLine,
@@ -2667,19 +2337,14 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 break;
             }
             b"--help" => {
-                if let Err(c) =
-                    write_stdout_checked(sys, prog, b"Usage: find [-HLP] [PATH...] [EXPRESSION]\n", 1)
-                {
-                    return c;
-                }
-                return 0;
+                return emit_stdout_exit(
+                    sys,
+                    prog,
+                    b"Usage: find [-HLP] [PATH...] [EXPRESSION]\n",
+                    1,
+                );
             }
-            b"--version" => {
-                if let Err(c) = write_stdout_checked(sys, prog, b"find (Rustbox) 0.1.0\n", 1) {
-                    return c;
-                }
-                return 0;
-            }
+            b"--version" => return emit_stdout_exit(sys, prog, b"find (Rustbox) 0.1.0\n", 1),
             _ => break,
         }
         i += 1;
@@ -2728,118 +2393,100 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         prog: prog.to_vec(),
     };
 
+    let default_print = FindExpr::Print {
+        nul: false,
+        file: OutTarget::Stdout,
+    };
     let mut pos = 0usize;
     let expr = if i < args.len() {
         match parse_find_expr(sys, &args[i..], &mut pos, &mut ctx) {
-            Ok(e) => {
-                if !e.has_side_effect() {
-                    FindExpr::And(
-                        Box::new(e),
-                        Box::new(FindExpr::Print {
-                            nul: false,
-                            file: OutTarget::Stdout,
-                        }),
-                    )
-                } else {
-                    e
-                }
-            }
+            Ok(e) if e.has_side_effect() => e,
+            Ok(e) => FindExpr::And(Box::new(e), Box::new(default_print)),
             Err(msg) => {
                 emit_stderr(sys, &msg);
                 return 1;
             }
         }
     } else {
-        FindExpr::Print {
-            nul: false,
-            file: OutTarget::Stdout,
-        }
+        default_print
     };
 
     if let Some(ref f0) = ctx.opts.files0_from {
         if !roots.is_empty() {
-            let msg = format!(
-                "{}: extra operand `{}'\nfile operands cannot be combined with -files0-from\n",
-                String::from_utf8_lossy(prog),
-                String::from_utf8_lossy(&roots[0])
+            emit_stderr(
+                sys,
+                format!(
+                    "{}: extra operand `{}'\nfile operands cannot be combined with -files0-from\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&roots[0])
+                )
+                .as_bytes(),
             );
-            emit_stderr(sys, msg.as_bytes());
             return 1;
         }
         let is_stdin_path = f0.as_slice() == b"-";
-        if ctx.opts.has_ok_action && is_stdin_path {
-            let msg = format!(
-                "{}: option -files0-from reading from standard input cannot be combined with -ok, -okdir\n",
-                String::from_utf8_lossy(prog)
-            );
-            emit_stderr(sys, msg.as_bytes());
-            return 1;
-        }
         if ctx.opts.has_ok_action {
+            if is_stdin_path {
+                emit_stderr(
+                    sys,
+                    &find_err(
+                        prog,
+                        "option -files0-from reading from standard input cannot be combined with -ok, -okdir",
+                    ),
+                );
+                return 1;
+            }
             if let (Ok(st_f), Ok(st_in)) = (sys.stat(f0, true), sys.fstat_fd(0)) {
                 if st_f.st_dev == st_in.st_dev && st_f.st_ino == st_in.st_ino && st_f.st_ino != 0 {
-                    let msg = format!(
-                        "{}: option -files0-from: standard input must not refer to the same file when combined with -ok, -okdir: `{}'\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(f0),
+                    emit_stderr(
+                        sys,
+                        &find_err(
+                            prog,
+                            &format!(
+                                "option -files0-from: standard input must not refer to the same file when combined with -ok, -okdir: `{}'",
+                                String::from_utf8_lossy(f0)
+                            ),
+                        ),
                     );
-                    emit_stderr(sys, msg.as_bytes());
                     return 1;
                 }
             }
         }
-        let data = if f0.as_slice() == b"-" {
-            match sys.env_file(b"-") {
-                Ok(d) => d,
-                Err(_) => return 1,
-            }
-        } else {
-            match sys.env_file(f0) {
-                Ok(d) => d,
-                Err(e) => {
-                    let msg = if e == 21 {
-                        format!(
-                            "{}: `{}': read error: Is a directory\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(f0)
-                        )
-                    } else {
-                        let reason = match e {
-                            13 => "Permission denied",
-                            20 => "Not a directory",
-                            _ => "No such file or directory",
-                        };
-                        format!(
-                            "{}: cannot open `{}' for reading: {}\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(f0),
-                            reason
-                        )
+        let data = match sys.env_file(f0) {
+            Ok(d) => d,
+            Err(_) if is_stdin_path => return 1,
+            Err(e) => {
+                let detail = if e == 21 {
+                    format!("`{}': read error: Is a directory", String::from_utf8_lossy(f0))
+                } else {
+                    let reason = match e {
+                        13 => "Permission denied",
+                        20 => "Not a directory",
+                        _ => "No such file or directory",
                     };
-                    emit_stderr(sys, msg.as_bytes());
-                    return 1;
-                }
+                    format!("cannot open `{}' for reading: {reason}", String::from_utf8_lossy(f0))
+                };
+                emit_stderr(sys, &find_err(prog, &detail));
+                return 1;
             }
         };
         if !data.is_empty() {
             let body = data.strip_suffix(b"\0").unwrap_or(&data);
-            let src_name = if f0.as_slice() == b"-" {
+            let src_name = if is_stdin_path {
                 String::from("(standard input)")
             } else {
                 String::from_utf8_lossy(f0).into_owned()
             };
             for (idx, part) in body.split(|&b| b == 0).enumerate() {
                 if part.is_empty() {
-                    let msg = format!(
-                        "{}: `{}':{}: invalid zero-length file name\n",
-                        String::from_utf8_lossy(prog),
-                        src_name,
-                        idx + 1
+                    let msg = find_err(
+                        prog,
+                        &format!("`{src_name}':{}: invalid zero-length file name", idx + 1),
                     );
-                    ctx.err_msg(sys, msg.as_bytes());
-                    continue;
+                    ctx.err_msg(sys, &msg);
+                } else {
+                    roots.push(part.to_vec());
                 }
-                roots.push(part.to_vec());
             }
         }
     } else if roots.is_empty() {
@@ -2861,7 +2508,9 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
         walk_find(sys, &mut ctx, root, root, 0, 0, &expr, &mut ancestors, None);
     }
-    flush_all_exec_batches(sys, &mut ctx);
+    for id in 0..ctx.exec_batches.len() {
+        flush_exec_batch(sys, &mut ctx, id);
+    }
     ctx.flush_all_out_files(sys);
     ctx.exit_status
 }
@@ -2874,85 +2523,70 @@ enum XargsExcl {
 }
 
 impl XargsExcl {
-    fn long_name(self) -> &'static str {
+    fn names(self) -> (&'static str, &'static str) {
         match self {
-            XargsExcl::MaxArgs => "--max-args",
-            XargsExcl::MaxLines => "--max-lines",
-            XargsExcl::Replace => "--replace",
-        }
-    }
-
-    fn pair_name(self) -> &'static str {
-        match self {
-            XargsExcl::MaxArgs => "--max-args/-n",
-            XargsExcl::MaxLines => "--max-lines/-l",
-            XargsExcl::Replace => "--replace/-I/-i",
+            XargsExcl::MaxArgs => ("--max-args", "--max-args/-n"),
+            XargsExcl::MaxLines => ("--max-lines", "--max-lines/-l"),
+            XargsExcl::Replace => ("--replace", "--replace/-I/-i"),
         }
     }
 }
 
 fn emit_xargs_excl_warn(sys: &mut Sys, prev: XargsExcl, next: XargsExcl) {
-    let msg = format!(
-        "xargs: warning: options {} and {} are mutually exclusive, ignoring previous {} value\n",
-        prev.long_name(),
-        next.pair_name(),
-        prev.long_name()
+    let (pl, _) = prev.names();
+    let (_, np) = next.names();
+    emit_stderr(
+        sys,
+        format!(
+            "xargs: warning: options {pl} and {np} are mutually exclusive, ignoring previous {pl} value\n"
+        )
+        .as_bytes(),
     );
-    emit_stderr(sys, msg.as_bytes());
 }
 
-fn set_xargs_max_args(
+fn set_xargs_excl(
     sys: &mut Sys,
+    mode: XargsExcl,
     n: usize,
+    rep_val: Option<Vec<u8>>,
     max_args: &mut Option<usize>,
     max_lines: &mut Option<usize>,
     replace_str: &mut Option<Vec<u8>>,
 ) {
-    if max_lines.take().is_some() {
-        emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::MaxArgs);
-    }
-    if replace_str.is_some() {
-        if n == 1 {
-            // GNU xargs ignores -n1 when --replace/-I/-i is active (sv.gnu.org/patch/?1500).
-            *max_args = None;
-            return;
+    match mode {
+        XargsExcl::MaxArgs => {
+            if max_lines.take().is_some() {
+                emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::MaxArgs);
+            }
+            if replace_str.is_some() {
+                if n == 1 {
+                    *max_args = None;
+                    return;
+                }
+                *replace_str = None;
+                emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxArgs);
+            }
+            *max_args = Some(n);
         }
-        *replace_str = None;
-        emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxArgs);
+        XargsExcl::MaxLines => {
+            if max_args.take().is_some() {
+                emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::MaxLines);
+            }
+            if replace_str.take().is_some() {
+                emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxLines);
+            }
+            *max_lines = Some(n);
+        }
+        XargsExcl::Replace => {
+            if max_args.take().is_some() {
+                emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::Replace);
+            }
+            if max_lines.take().is_some() {
+                emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::Replace);
+            }
+            *replace_str = rep_val;
+        }
     }
-    *max_args = Some(n);
-}
-
-fn set_xargs_max_lines(
-    sys: &mut Sys,
-    n: usize,
-    max_args: &mut Option<usize>,
-    max_lines: &mut Option<usize>,
-    replace_str: &mut Option<Vec<u8>>,
-) {
-    if max_args.take().is_some() {
-        emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::MaxLines);
-    }
-    if replace_str.take().is_some() {
-        emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxLines);
-    }
-    *max_lines = Some(n);
-}
-
-fn set_xargs_replace(
-    sys: &mut Sys,
-    val: Vec<u8>,
-    max_args: &mut Option<usize>,
-    max_lines: &mut Option<usize>,
-    replace_str: &mut Option<Vec<u8>>,
-) {
-    if max_args.take().is_some() {
-        emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::Replace);
-    }
-    if max_lines.take().is_some() {
-        emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::Replace);
-    }
-    *replace_str = Some(val);
 }
 
 fn is_xargs_blank(b: u8) -> bool {
@@ -2971,10 +2605,17 @@ pub(super) struct Input {
 }
 impl Input {
     pub(super) fn open(name: &[u8]) -> Result<Self, String> {
-        Ok(Self::from_reader(rustbox_sys::stream::Operand::explicit(name).open()?))
+        Ok(Self::from_reader(
+            rustbox_sys::stream::Operand::explicit(name).open()?,
+        ))
     }
     pub(super) fn from_reader(reader: rustbox_sys::stream::Reader) -> Self {
-        Self { reader, buf: [0; 8192], pos: 0, end: 0 }
+        Self {
+            reader,
+            buf: [0; 8192],
+            pos: 0,
+            end: 0,
+        }
     }
     pub(super) fn byte(&mut self) -> Result<Option<u8>, String> {
         if self.pos == self.end {
@@ -2998,6 +2639,29 @@ enum LineState {
     Backslash,
 }
 
+fn push_xargs_byte(buf: &mut Vec<u8>, c: u8, nul_warned: &mut bool, sys: &mut Sys) {
+    if c == 0 {
+        if !*nul_warned {
+            emit_stderr(
+                sys,
+                b"xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n",
+            );
+            *nul_warned = true;
+        }
+    } else {
+        buf.push(c);
+    }
+}
+
+fn unmatched_quote_err(qc: u8) -> Vec<u8> {
+    let kind = if qc == b'"' { "double" } else { "single" };
+    format!(
+        "xargs: unmatched {kind} quote; by default quotes are special to xargs unless you use the -0 option\n"
+    )
+    .into_bytes()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn read_xargs_line_token(
     reader: &mut Input,
     sys: &mut Sys,
@@ -3015,6 +2679,7 @@ fn read_xargs_line_token(
     let mut prevc: Option<u8> = None;
     let mut seen_arg = false;
     let mut buf = Vec::new();
+    let is_eof_tok = |b: &[u8]| eof_str.is_some_and(|eof| !eof.is_empty() && b == eof);
 
     loop {
         if buf.len() >= 131072 {
@@ -3022,25 +2687,11 @@ fn read_xargs_line_token(
         }
         let Some(c) = reader.byte().map_err(|e| e.into_bytes())? else {
             *eof_reached = true;
-            if matches!(state, LineState::Quote(_)) {
-                let q = if let LineState::Quote(qc) = state {
-                    qc
-                } else {
-                    b'\''
-                };
-                let kind = if q == b'"' { "double" } else { "single" };
-                return Err(format!(
-                    "xargs: unmatched {kind} quote; by default quotes are special to xargs unless you use the -0 option\n"
-                )
-                .into_bytes());
+            if let LineState::Quote(qc) = state {
+                return Err(unmatched_quote_err(qc));
             }
-            if !seen_arg && buf.is_empty() {
+            if (!seen_arg && buf.is_empty()) || is_eof_tok(&buf) {
                 return Ok(None);
-            }
-            if let Some(eof) = eof_str {
-                if !eof.is_empty() && buf.as_slice() == eof {
-                    return Ok(None);
-                }
             }
             *lineno += 1;
             *first_on_line = true;
@@ -3057,26 +2708,13 @@ fn read_xargs_line_token(
             }
             LineState::Quote(qc) => {
                 if c == b'\n' {
-                    let kind = if qc == b'"' { "double" } else { "single" };
-                    return Err(format!(
-                        "xargs: unmatched {kind} quote; by default quotes are special to xargs unless you use the -0 option\n"
-                    )
-                    .into_bytes());
+                    return Err(unmatched_quote_err(qc));
                 }
                 if c == qc {
                     state = LineState::Norm;
                     seen_arg = true;
-                    prevc = Some(c);
-                    continue;
-                }
-                if c == 0 && !*nul_warned {
-                    emit_stderr(
-                        sys,
-                        b"xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n",
-                    );
-                    *nul_warned = true;
                 } else {
-                    buf.push(c);
+                    push_xargs_byte(&mut buf, c, nul_warned, sys);
                 }
                 prevc = Some(c);
                 continue;
@@ -3084,25 +2722,15 @@ fn read_xargs_line_token(
             LineState::Backslash => {
                 state = LineState::Norm;
                 seen_arg = true;
-                if c == 0 && !*nul_warned {
-                    emit_stderr(
-                        sys,
-                        b"xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n",
-                    );
-                    *nul_warned = true;
-                } else {
-                    buf.push(c);
-                }
+                push_xargs_byte(&mut buf, c, nul_warned, sys);
                 prevc = Some(c);
                 continue;
             }
             LineState::Norm => {}
         }
 
-        // LineState::Norm
         if c == b'\n' {
-            let prev_blank = prevc.is_some_and(is_xargs_blank);
-            if !prev_blank {
+            if !prevc.is_some_and(is_xargs_blank) {
                 *lineno += 1;
             }
             if buf.is_empty() && !seen_arg {
@@ -3110,47 +2738,26 @@ fn read_xargs_line_token(
                 prevc = Some(c);
                 continue;
             }
-            if let Some(eof) = eof_str {
-                if !eof.is_empty() && buf.as_slice() == eof {
-                    *eof_reached = true;
-                    return Ok(None);
-                }
+            if is_eof_tok(&buf) {
+                *eof_reached = true;
+                return Ok(None);
             }
             *first_on_line = true;
             return Ok(Some(buf));
         }
         seen_arg = true;
         if !replace_mode && is_xargs_blank(c) {
-            if let Some(eof) = eof_str {
-                if !eof.is_empty() && buf.as_slice() == eof {
-                    *eof_reached = true;
-                    return Ok(None);
-                }
+            if is_eof_tok(&buf) {
+                *eof_reached = true;
+                return Ok(None);
             }
             *first_on_line = false;
             return Ok(Some(buf));
         }
         match c {
-            b'\\' => {
-                state = LineState::Backslash;
-                prevc = Some(c);
-                continue;
-            }
-            b'\'' | b'"' => {
-                state = LineState::Quote(c);
-                prevc = Some(c);
-                continue;
-            }
-            0 => {
-                if !*nul_warned {
-                    emit_stderr(
-                        sys,
-                        b"xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n",
-                    );
-                    *nul_warned = true;
-                }
-            }
-            _ => buf.push(c),
+            b'\\' => state = LineState::Backslash,
+            b'\'' | b'"' => state = LineState::Quote(c),
+            _ => push_xargs_byte(&mut buf, c, nul_warned, sys),
         }
         prevc = Some(c);
     }
@@ -3212,37 +2819,42 @@ struct XargsRunner {
 }
 
 impl XargsRunner {
-    fn handle_outcome(sys: &mut Sys, cmd0: &[u8], outcome: TimeoutOutcome, status: &mut i32) -> Option<i32> {
+    fn handle_outcome(
+        sys: &mut Sys,
+        cmd0: &[u8],
+        outcome: TimeoutOutcome,
+        status: &mut i32,
+    ) -> Option<i32> {
         match outcome {
             TimeoutOutcome::Exited { code: 0, .. } => None,
             TimeoutOutcome::Exited { code: 255, .. } => {
-                let msg = format!(
-                    "{}: exited with status 255; aborting\n",
-                    String::from_utf8_lossy(cmd0)
+                emit_stderr(
+                    sys,
+                    format!("{}: exited with status 255; aborting\n", String::from_utf8_lossy(cmd0))
+                        .as_bytes(),
                 );
-                emit_stderr(sys, msg.as_bytes());
                 Some(124)
             }
-            TimeoutOutcome::Exited { .. } => {
+            TimeoutOutcome::Exited { .. }
+            | TimeoutOutcome::ForkFailed(_)
+            | TimeoutOutcome::WaitFailed(_) => {
                 *status = 123;
                 None
             }
             TimeoutOutcome::Signaled { sig, .. } => {
-                let msg = format!("{}: terminated by signal {sig}\n", String::from_utf8_lossy(cmd0));
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(
+                    sys,
+                    format!("{}: terminated by signal {sig}\n", String::from_utf8_lossy(cmd0))
+                        .as_bytes(),
+                );
                 Some(125)
             }
             TimeoutOutcome::ExecFailed(e) => {
-                let rc = if e == 2 { 127 } else { 126 };
                 emit_stderr(
                     sys,
                     format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0)).as_bytes(),
                 );
-                Some(rc)
-            }
-            TimeoutOutcome::ForkFailed(_) | TimeoutOutcome::WaitFailed(_) => {
-                *status = 123;
-                None
+                Some(if e == 2 { 127 } else { 126 })
             }
         }
     }
@@ -3258,7 +2870,6 @@ impl XargsRunner {
                 Ok(true)
             }
             Ok(None) => Ok(false),
-
             Err(_) => {
                 self.running.clear();
                 Err(1)
@@ -3266,25 +2877,14 @@ impl XargsRunner {
         }
     }
 
-    fn drain_nonblocking(&mut self, sys: &mut Sys) -> Result<(), i32> {
-        while !self.running.is_empty() {
-            match self.reap_one(sys, true) {
-                Ok(true) => continue,
-                Ok(false) => break,
-                Err(fatal) => return Err(fatal),
-            }
-        }
-        Ok(())
-    }
-
-    fn finish(mut self, sys: &mut Sys) -> Result<i32, i32> {
+    fn finish(mut self, sys: &mut Sys) -> i32 {
         let mut error = None;
         while !self.running.is_empty() {
             if let Err(e) = self.reap_one(sys, false) {
                 error.get_or_insert(e);
             }
         }
-        error.map_or(Ok(self.status), Err)
+        error.unwrap_or(self.status)
     }
 
     fn finish_with_fatal(self, sys: &mut Sys, fatal: i32) -> i32 {
@@ -3293,14 +2893,17 @@ impl XargsRunner {
     }
 
     fn submit(&mut self, sys: &mut Sys, cmd: &[Vec<u8>]) -> Option<i32> {
-        if let Err(fatal) = self.drain_nonblocking(sys) {
-            return Some(fatal);
+        while !self.running.is_empty() {
+            match self.reap_one(sys, true) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(fatal) => return Some(fatal),
+            }
         }
         while self.max_procs > 0 && self.running.len() >= self.max_procs {
             match self.reap_one(sys, false) {
                 Ok(true) => {}
                 Ok(false) => break,
-
                 Err(fatal) => return Some(fatal),
             }
         }
@@ -3317,7 +2920,7 @@ impl XargsRunner {
                 line.extend_from_slice(b"?...");
                 emit_stderr(sys, &line);
                 match sys.tty_confirm() {
-                    Ok(true) => (),
+                    Ok(true) => {}
                     Ok(false) => return None,
                     Err(_) => return Some(1),
                 }
@@ -3335,14 +2938,12 @@ impl XargsRunner {
                     None
                 }
             }
-
             Err(e) => {
-                let rc = if e == 2 { 127 } else { 126 };
                 emit_stderr(
                     sys,
                     format!("{}: cannot execute\n", String::from_utf8_lossy(&cmd[0])).as_bytes(),
                 );
-                Some(rc)
+                Some(if e == 2 { 127 } else { 126 })
             }
         }
     }
@@ -3358,13 +2959,10 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut replace_str: Option<Vec<u8>> = None;
     let mut eof_str: Option<Vec<u8>> = None;
     let mut arg_file: Option<Vec<u8>> = None;
-    let mut no_run_empty = false;
-    let mut trace = false;
-    let mut interactive = false;
-    let mut exit_if_too_big = false;
-    let mut show_limits = false;
+    let (mut no_run_empty, mut trace, mut interactive, mut exit_if_too_big) =
+        (false, false, false, false);
+    let (mut show_limits, mut open_tty) = (false, false);
     let mut max_procs: Option<usize> = None;
-    let mut open_tty = false;
     let specs = &[
         O::flag("null", b'0'),
         O::flag("no-run-if-empty", b'r'),
@@ -3385,7 +2983,14 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         O::short_req(b'I'),
         O::opt("replace", b'i'),
     ];
-    let opts = match parse_getopt_long(prog, args, specs, GetoptMode::StopAtFirstNonOpt, false, locale) {
+    let opts = match parse_getopt_long(
+        prog,
+        args,
+        specs,
+        GetoptMode::StopAtFirstNonOpt,
+        false,
+        locale,
+    ) {
         Ok(opts) => opts,
         Err(e) => {
             emit_stderr(sys, &e.stderr);
@@ -3393,11 +2998,23 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     };
     for event in opts.events {
-        let (key,arg)=match event{
-            OptEvent::Help=>return write_stdout_checked(sys,prog,b"Usage: xargs [-0oprtx] [-a FILE] [-d DELIM] [-E EOF] [-I TEXT] [-L LINES] [-n COUNT] [-P JOBS] [-s BYTES] [COMMAND [ARG...]]\n",1).err().unwrap_or(0),
-            OptEvent::Version=>return write_stdout_checked(sys,prog,b"xargs (Rustbox) 0.1.0\n",1).err().unwrap_or(0),
-            OptEvent::Option{val:256,..}=>{show_limits=true;continue;},
-            OptEvent::Option{val,arg}=>(val as u8,arg),
+        let (key, arg) = match event {
+            OptEvent::Help => {
+                return emit_stdout_exit(
+                    sys,
+                    prog,
+                    b"Usage: xargs [-0oprtx] [-a FILE] [-d DELIM] [-E EOF] [-I TEXT] [-L LINES] [-n COUNT] [-P JOBS] [-s BYTES] [COMMAND [ARG...]]\n",
+                    1,
+                );
+            }
+            OptEvent::Version => {
+                return emit_stdout_exit(sys, prog, b"xargs (Rustbox) 0.1.0\n", 1);
+            }
+            OptEvent::Option { val: 256, .. } => {
+                show_limits = true;
+                continue;
+            }
+            OptEvent::Option { val, arg } => (val as u8, arg),
         };
         let val = arg.unwrap_or_default();
         match key {
@@ -3421,26 +3038,43 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 delim = Some(*byte);
             }
             b'E' | b'e' => eof_str = arg.filter(|v| !v.is_empty()).map(<[u8]>::to_vec),
-            b'i' | b'I' => set_xargs_replace(
+            b'i' | b'I' => set_xargs_excl(
                 sys,
-                arg.unwrap_or(b"{}").to_vec(),
+                XargsExcl::Replace,
+                0,
+                Some(arg.unwrap_or(b"{}").to_vec()),
                 &mut max_args,
                 &mut max_lines,
                 &mut replace_str,
             ),
             _ => {
-                let n = core::str::from_utf8(arg.unwrap_or(b"1"))
+                let Some(n) = core::str::from_utf8(arg.unwrap_or(b"1"))
                     .ok()
-                    .and_then(|v| v.parse::<usize>().ok());
-                let Some(n) = n.filter(|&n| n != 0 || key == b'P') else {
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .filter(|&n| n != 0 || key == b'P')
+                else {
                     emit_stderr(sys, b"xargs: invalid numeric option\n");
                     return 1;
                 };
                 match key {
-                    b'n' => set_xargs_max_args(sys, n, &mut max_args, &mut max_lines, &mut replace_str),
-                    b'l' | b'L' => {
-                        set_xargs_max_lines(sys, n, &mut max_args, &mut max_lines, &mut replace_str)
-                    }
+                    b'n' => set_xargs_excl(
+                        sys,
+                        XargsExcl::MaxArgs,
+                        n,
+                        None,
+                        &mut max_args,
+                        &mut max_lines,
+                        &mut replace_str,
+                    ),
+                    b'l' | b'L' => set_xargs_excl(
+                        sys,
+                        XargsExcl::MaxLines,
+                        n,
+                        None,
+                        &mut max_args,
+                        &mut max_lines,
+                        &mut replace_str,
+                    ),
                     b's' => max_chars = Some(n),
                     b'P' => max_procs = Some(n),
                     _ => return 1,
@@ -3450,11 +3084,14 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
     if show_limits {
         let env: usize = sys.env_raw_entries().iter().map(|e| e.len() + 1).sum();
-        let msg = format!(
-            "Your environment variables take up {env} bytes\nSize of command buffer we are actually using: {}\n",
-            max_chars.unwrap_or(131072)
+        emit_stderr(
+            sys,
+            format!(
+                "Your environment variables take up {env} bytes\nSize of command buffer we are actually using: {}\n",
+                max_chars.unwrap_or(131072)
+            )
+            .as_bytes(),
         );
-        emit_stderr(sys, msg.as_bytes());
     }
 
     let cmd: Vec<Vec<u8>> = if !opts.operands.is_empty() {
@@ -3463,7 +3100,7 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         alloc::vec![b"echo".to_vec()]
     };
 
-    if replace_str.as_ref().is_some_and(|r| r.is_empty()) {
+    if replace_str.as_ref().is_some_and(Vec::is_empty) {
         emit_stderr(sys, b"xargs: empty replacement string\n");
         return 1;
     }
@@ -3475,7 +3112,6 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     };
 
-    let raw_delim = delim;
     let mut eof_reached = false;
     let mut lineno = 0usize;
     let mut first_on_line = true;
@@ -3502,16 +3138,10 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if let Some(ref rep) = replace_str {
         loop {
-            let line_opt = if let Some(d) = raw_delim {
-                match read_xargs_delim_token(&mut reader, d, &mut eof_reached, &mut lineno) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        emit_stderr(sys, &e);
-                        return runner.finish_with_fatal(sys, 1);
-                    }
-                }
+            let res = if let Some(d) = delim {
+                read_xargs_delim_token(&mut reader, d, &mut eof_reached, &mut lineno)
             } else {
-                match read_xargs_line_token(
+                read_xargs_line_token(
                     &mut reader,
                     sys,
                     true,
@@ -3520,23 +3150,22 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     &mut lineno,
                     &mut first_on_line,
                     &mut nul_warned,
-                ) {
-                    Ok(v) => v,
-                    Err(msg) => {
-                        emit_stderr(sys, &msg);
-                        return runner.finish_with_fatal(sys, 1);
-                    }
-                }
+                )
             };
-            let Some(line) = line_opt else {
-                break;
+            let line = match res {
+                Ok(Some(v)) => v,
+                Ok(None) => break,
+                Err(msg) => {
+                    emit_stderr(sys, &msg);
+                    return runner.finish_with_fatal(sys, 1);
+                }
             };
             let mut argv_owned = Vec::with_capacity(cmd.len());
             for part in &cmd {
                 let mut replaced = Vec::new();
                 let mut k = 0usize;
                 while k < part.len() {
-                    if !rep.is_empty() && part[k..].starts_with(rep) {
+                    if part[k..].starts_with(rep) {
                         if replaced.len().saturating_add(line.len()) > char_limit {
                             emit_stderr(sys, b"xargs: command too long\n");
                             return runner.finish_with_fatal(sys, 1);
@@ -3558,11 +3187,7 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 return runner.finish_with_fatal(sys, fatal);
             }
         }
-        let status = match runner.finish(sys) {
-            Ok(s) => s,
-            Err(fatal) => fatal,
-        };
-        return status;
+        return runner.finish(sys);
     }
 
     let effective_exit_if_too_big = exit_if_too_big || max_lines.is_some();
@@ -3574,16 +3199,10 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     loop {
         let prev_lineno = lineno;
-        let item_opt = if let Some(d) = raw_delim {
-            match read_xargs_delim_token(&mut reader, d, &mut eof_reached, &mut lineno) {
-                Ok(v) => v,
-                Err(e) => {
-                    emit_stderr(sys, &e);
-                    return runner.finish_with_fatal(sys, 1);
-                }
-            }
+        let res = if let Some(d) = delim {
+            read_xargs_delim_token(&mut reader, d, &mut eof_reached, &mut lineno)
         } else {
-            match read_xargs_line_token(
+            read_xargs_line_token(
                 &mut reader,
                 sys,
                 false,
@@ -3592,42 +3211,29 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 &mut lineno,
                 &mut first_on_line,
                 &mut nul_warned,
-            ) {
-                Ok(v) => v,
-                Err(msg) => {
-                    if batch_items > 0 && !effective_exit_if_too_big {
-                        if let Some(fatal) = runner.submit(sys, &batch) {
-                            let _ = fatal;
-                        }
-                    }
-                    emit_stderr(sys, &msg);
-                    return runner.finish_with_fatal(sys, 1);
+            )
+        };
+        let item = match res {
+            Ok(Some(v)) => v,
+            Ok(None) => break,
+            Err(msg) => {
+                if delim.is_none() && batch_items > 0 && !effective_exit_if_too_big {
+                    let _ = runner.submit(sys, &batch);
                 }
-            }
-        };
-        let Some(item) = item_opt else {
-            break;
-        };
-
-        let over_lines = batch_items > 0 && max_lines.is_some_and(|ml| prev_lineno - batch_lines_start >= ml);
-        if over_lines {
-            ran_any = true;
-            if let Some(fatal) = runner.submit(sys, &batch) {
-                return runner.finish_with_fatal(sys, fatal);
-            }
-            batch = cmd.clone();
-            batch_items = 0;
-            cur_bytes = base_bytes;
-            batch_lines_start = prev_lineno;
-        }
-
-        let add_bytes = item.len() + 1;
-        let over_chars = batch_items > 0 && cur_bytes + add_bytes > char_limit;
-        if over_chars {
-            if effective_exit_if_too_big && (max_args.is_some() || max_lines.is_some()) {
-                emit_stderr(sys, b"xargs: argument list too long\n");
+                emit_stderr(sys, &msg);
                 return runner.finish_with_fatal(sys, 1);
             }
+        };
+
+        let over_lines =
+            batch_items > 0 && max_lines.is_some_and(|ml| prev_lineno - batch_lines_start >= ml);
+        let add_bytes = item.len() + 1;
+        let over_chars = !over_lines && batch_items > 0 && cur_bytes + add_bytes > char_limit;
+        if over_chars && effective_exit_if_too_big && (max_args.is_some() || max_lines.is_some()) {
+            emit_stderr(sys, b"xargs: argument list too long\n");
+            return runner.finish_with_fatal(sys, 1);
+        }
+        if over_lines || over_chars {
             ran_any = true;
             if let Some(fatal) = runner.submit(sys, &batch) {
                 return runner.finish_with_fatal(sys, fatal);
@@ -3669,9 +3275,5 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             return runner.finish_with_fatal(sys, fatal);
         }
     }
-    let status = match runner.finish(sys) {
-        Ok(s) => s,
-        Err(fatal) => fatal,
-    };
-    status
+    runner.finish(sys)
 }

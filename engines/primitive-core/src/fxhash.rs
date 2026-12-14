@@ -85,13 +85,6 @@ pub fn fx_hash_one<T: Hash + ?Sized>(val: &T) -> u64 {
     h.finish()
 }
 
-#[inline]
-pub fn fx_hash_bytes(bytes: &[u8]) -> u64 {
-    let mut h = FxHasher::default();
-    h.write(bytes);
-    h.finish()
-}
-
 /// Compact open-addressed power-of-two map backed by contiguous `(u64, K, V)` arena.
 /// Supports `O(1)` lookup/insert/get_mut and deterministic insertion-order iteration!
 pub struct FxMap<K, V> {

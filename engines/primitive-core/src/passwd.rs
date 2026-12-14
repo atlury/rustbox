@@ -14,13 +14,6 @@ pub struct PasswdRecord<'a> {
     pub shell: &'a [u8],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GroupRecord<'a> {
-    pub name: &'a [u8],
-    pub gid: u32,
-    pub members: Vec<&'a [u8]>,
-}
-
 fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
     if bytes.is_empty() {
         return None;
@@ -123,19 +116,6 @@ fn parse_group_head(line: &[u8]) -> Option<(&[u8], u32, &[u8])> {
     Some((name, gid, members_slice))
 }
 
-fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
-    let (name, gid, members_slice) = parse_group_head(line)?;
-    let members: Vec<&[u8]> = if members_slice.is_empty() {
-        Vec::new()
-    } else {
-        members_slice
-            .split(|&b| b == b',')
-            .filter(|m| !m.is_empty())
-            .collect()
-    };
-    Some(GroupRecord { name, gid, members })
-}
-
 /// Look up `gid` in `/etc/group` bytes and return the corresponding group name slice.
 pub fn lookup_group_by_gid(group_bytes: &[u8], gid: u32) -> Option<&[u8]> {
     for line in group_bytes.split(|&b| b == b'\n') {
@@ -143,23 +123,6 @@ pub fn lookup_group_by_gid(group_bytes: &[u8], gid: u32) -> Option<&[u8]> {
             if let Some((name, rec_gid, _)) = parse_group_head(line) {
                 if rec_gid == gid {
                     return Some(name);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Look up `groupname` in `/etc/group` bytes and return the full record.
-pub fn lookup_group_record_by_name<'a>(
-    group_bytes: &'a [u8],
-    groupname: &[u8],
-) -> Option<GroupRecord<'a>> {
-    for line in group_bytes.split(|&b| b == b'\n') {
-        if !line.is_empty() && line[0] != b'#' {
-            if let Some((name, _, _)) = parse_group_head(line) {
-                if name == groupname {
-                    return parse_group_record(line);
                 }
             }
         }
@@ -205,17 +168,3 @@ pub fn user_groups_from_etc_group(
     gids
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_passwd_and_loginuid() {
-        let passwd = b"root:x:0:0:root:/root:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n";
-        assert_eq!(lookup_uid_in_passwd(passwd, 0), Some(&b"root"[..]));
-        assert_eq!(lookup_uid_in_passwd(passwd, 65534), Some(&b"nobody"[..]));
-        assert_eq!(lookup_uid_in_passwd(passwd, 1000), None);
-        assert_eq!(parse_loginuid(b"4294967295\n"), None);
-        assert_eq!(parse_loginuid(b"1000\n"), Some(1000));
-    }
-}

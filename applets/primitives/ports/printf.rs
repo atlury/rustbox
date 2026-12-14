@@ -13,33 +13,27 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::primitives::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, };
+    StdoutBuf, current_locale, emit_stderr, emit_stdout_exit, is_posixly_correct,
+    locale_decimal_point,
+};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" FORMAT [ARGUMENT]...\n  or:  ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " OPTION\n",
-            "Print ARGUMENT(s) according to FORMAT, or execute according to OPTION:\n\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
+    push_bytes!(
+        out,
+        b"Usage: ",
+        program_name,
+        b" FORMAT [ARGUMENT]...\n  or:  ",
+        program_name,
+        b" OPTION\nPrint ARGUMENT(s) according to FORMAT, or execute according to OPTION:\n\n",
+        HELP_OPTION_DESCRIPTION,
+        VERSION_OPTION_DESCRIPTION,
         concat!(
             "\nFORMAT controls the output as in C printf.  Interpreted sequences are:\n\n",
-            "  \\\"      double quote\n",
-            "  \\\\      backslash\n",
-            "  \\a      alert (bell)\n",
-            "  \\b      backspace\n",
-            "  \\c      produce no further output\n",
-            "  \\e      escape\n",
-            "  \\f      form feed\n",
-            "  \\n      new line\n",
-            "  \\r      carriage return\n",
-            "  \\t      horizontal tab\n",
-            "  \\v      vertical tab\n",
+            "  \\\"      double quote\n  \\\\      backslash\n  \\a      alert (bell)\n",
+            "  \\b      backspace\n  \\c      produce no further output\n  \\e      escape\n",
+            "  \\f      form feed\n  \\n      new line\n  \\r      carriage return\n",
+            "  \\t      horizontal tab\n  \\v      vertical tab\n",
             "  \\NNN    byte with octal value NNN (1 to 3 digits)\n",
             "  \\xHH    byte with hexadecimal value HH (1 to 2 digits)\n",
             "  \\uHHHH  Unicode (ISO/IEC 10646) character with hex value HHHH (4 digits)\n",
@@ -75,85 +69,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-struct StdoutBuf<'a, 'b> {
-    sys: &'b mut Sys,
-    program_name: &'a [u8],
-    buf: Vec<u8>,
-}
-
-impl<'a, 'b> StdoutBuf<'a, 'b> {
-    fn new(sys: &'b mut Sys, program_name: &'a [u8]) -> Self {
-        Self {
-            sys,
-            program_name,
-            buf: Vec::with_capacity(8192),
-        }
-    }
-
-    fn flush_chunk(&mut self) -> Result<(), i32> {
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        let res = self.sys.write_stdout(&self.buf);
-        self.buf.clear();
-        if let Err(errno) = res {
-            let msg = format_error(self.program_name, Some(errno), b"write error");
-            let _ = self.sys.write_stderr(&msg);
-            return Err(1);
-        }
-        Ok(())
-    }
-
-    fn push(&mut self, b: u8) -> Result<(), i32> {
-        if self.buf.len() >= 8192 {
-            self.flush_chunk()?;
-        }
-        self.buf.push(b);
-        Ok(())
-    }
-
-    fn extend(&mut self, data: &[u8]) -> Result<(), i32> {
-        let mut off = 0usize;
-        while off < data.len() {
-            let space = 8192usize.saturating_sub(self.buf.len());
-            if space == 0 {
-                self.flush_chunk()?;
-                continue;
-            }
-            let take = (data.len() - off).min(space);
-            self.buf.extend_from_slice(&data[off..off + take]);
-            off += take;
-            if self.buf.len() >= 8192 {
-                self.flush_chunk()?;
-            }
-        }
-        Ok(())
-    }
-
-    fn push_repeated(&mut self, b: u8, mut count: usize) -> Result<(), i32> {
-        const CHUNK_LEN: usize = 4096;
-        let chunk = [b; CHUNK_LEN];
-        while count > 0 {
-            let take = count.min(CHUNK_LEN);
-            self.extend(&chunk[..take])?;
-            count -= take;
-        }
-        Ok(())
-    }
-
-    fn finish(mut self) -> Result<(), i32> {
-        self.flush_chunk()
-    }
-}
-
-fn push_utf8_cp(out: &mut StdoutBuf<'_, '_>, cp: u32) -> Result<(), i32> {
-    if let Some(ch) = char::from_u32(cp) {
-        let mut buf = [0u8; 4];
-        out.extend(ch.encode_utf8(&mut buf).as_bytes())?;
-    }
-    Ok(())
-}
-
 fn hex_val(b: u8) -> Option<u32> {
     match b {
         b'0'..=b'9' => Some(u32::from(b - b'0')),
@@ -174,43 +89,42 @@ fn emit_escape(
         return Ok((i, false));
     }
     let c = fmt[i];
+    if c == b'c' {
+        return Ok((i + 1, true));
+    }
+    if let Some(ch) = match c {
+        b'a' => Some(0x07),
+        b'b' => Some(0x08),
+        b'e' => Some(0x1b),
+        b'f' => Some(0x0c),
+        b'n' => Some(b'\n'),
+        b'r' => Some(b'\r'),
+        b't' => Some(b'\t'),
+        b'v' => Some(0x0b),
+        b'\\' | b'"' => Some(c),
+        _ => None,
+    } {
+        out.push(ch)?;
+        return Ok((i + 1, false));
+    }
     match c {
-        b'a' => { out.push(0x07)?; Ok((i + 1, false)) }
-        b'b' => { out.push(0x08)?; Ok((i + 1, false)) }
-        b'c' => Ok((i + 1, true)),
-        b'e' => { out.push(0x1b)?; Ok((i + 1, false)) }
-        b'f' => { out.push(0x0c)?; Ok((i + 1, false)) }
-        b'n' => { out.push(b'\n')?; Ok((i + 1, false)) }
-        b'r' => { out.push(b'\r')?; Ok((i + 1, false)) }
-        b't' => { out.push(b'\t')?; Ok((i + 1, false)) }
-        b'v' => { out.push(0x0b)?; Ok((i + 1, false)) }
-        b'\\' | b'"' => { out.push(c)?; Ok((i + 1, false)) }
         b'x' => {
-            let mut val = 0u8;
-            let mut k = i + 1;
-            let mut cnt = 0;
-            while k < fmt.len() && cnt < 2 {
-                let Some(d) = hex_val(fmt[k]) else { break; };
+            let (mut val, mut k, mut cnt) = (0u8, i + 1, 0);
+            while k < fmt.len() && cnt < 2 && let Some(d) = hex_val(fmt[k]) {
                 val = (val << 4) | (d as u8);
                 k += 1;
                 cnt += 1;
             }
-            if cnt > 0 {
-                out.push(val)?;
-                Ok((k, false))
-            } else {
-                let msg = format_error(out.program_name, None, b"missing hexadecimal number in escape");
-                let _ = out.sys.write_stderr(&msg);
-                Err(1)
+            if cnt == 0 {
+                emit_stderr(out.sys, &format_error(out.program_name, None, b"missing hexadecimal number in escape"));
+                return Err(1);
             }
+            out.push(val)?;
+            Ok((k, false))
         }
         b'0'..=b'7' => {
-            let mut k = i;
-            if percent_b && fmt[k] == b'0' {
-                k += 1;
-            }
-            let mut val = 0u32;
-            let mut cnt = 0;
+            let mut k = i + usize::from(percent_b && fmt[i] == b'0');
+            let (mut val, mut cnt) = (0u32, 0);
             while k < fmt.len() && cnt < 3 && (b'0'..=b'7').contains(&fmt[k]) {
                 val = val * 8 + u32::from(fmt[k] - b'0');
                 k += 1;
@@ -221,18 +135,14 @@ fn emit_escape(
         }
         b'u' | b'U' => {
             let need = if c == b'u' { 4 } else { 8 };
-            let mut val = 0u32;
-            let mut k = i + 1;
-            let mut cnt = 0;
-            while k < fmt.len() && cnt < need {
-                let Some(d) = hex_val(fmt[k]) else { break; };
+            let (mut val, mut k, mut cnt) = (0u32, i + 1, 0);
+            while k < fmt.len() && cnt < need && let Some(d) = hex_val(fmt[k]) {
                 val = (val << 4) | d;
                 k += 1;
                 cnt += 1;
             }
             if cnt < need {
-                let msg = format_error(out.program_name, None, b"missing hexadecimal number in escape");
-                let _ = out.sys.write_stderr(&msg);
+                emit_stderr(out.sys, &format_error(out.program_name, None, b"missing hexadecimal number in escape"));
                 return Err(1);
             }
             if (0xd800..=0xdfff).contains(&val) || val > 0x10ffff {
@@ -241,11 +151,13 @@ fn emit_escape(
                 } else {
                     format!("invalid universal character name \\U{val:08x}")
                 };
-                let msg = format_error(out.program_name, None, m.as_bytes());
-                let _ = out.sys.write_stderr(&msg);
+                emit_stderr(out.sys, &format_error(out.program_name, None, m.as_bytes()));
                 return Err(1);
             }
-            push_utf8_cp(out, val)?;
+            if let Some(ch) = char::from_u32(val) {
+                let mut buf = [0u8; 4];
+                out.extend(ch.encode_utf8(&mut buf).as_bytes())?;
+            }
             Ok((k, false))
         }
         _ => {
@@ -256,34 +168,21 @@ fn emit_escape(
     }
 }
 
-fn char_constant_value(arg: &[u8], locale: LocaleKind) -> Option<(u32, &[u8])> {
+fn char_constant_value(arg: &[u8], locale: LocaleKind, posix: bool, prog: &[u8], sys: &mut Sys) -> Option<u32> {
     if arg.len() < 2 || (arg[0] != b'\'' && arg[0] != b'"') {
         return None;
     }
     let rest = &arg[1..];
-    match locale {
-        LocaleKind::Utf8 => {
-            if let Some((ch, len)) = decode_utf8_char(rest) {
-                Some((u32::from(ch), &rest[len..]))
-            } else {
-                Some((u32::from(rest[0]), &rest[1..]))
-            }
-        }
-        LocaleKind::Posix | LocaleKind::Iso88591 => Some((u32::from(rest[0]), &rest[1..])),
-    }
-}
-
-fn emit_cfcc_warning(
-    rem: &[u8],
-    posix: bool,
-    program_name: &[u8],
-    sys: &mut Sys,
-) {
+    let (cp, rem) = match locale {
+        LocaleKind::Utf8 => decode_utf8_char(rest).map_or((u32::from(rest[0]), &rest[1..]), |(ch, len)| (u32::from(ch), &rest[len..])),
+        LocaleKind::Posix | LocaleKind::Iso88591 => (u32::from(rest[0]), &rest[1..]),
+    };
     if !rem.is_empty() && !posix {
         let mut msg = Vec::from(&b"warning: "[..]);
         push_bytes!(msg, rem, b": character(s) following character constant have been ignored");
-        emit_stderr(sys, &format_error(program_name, None, &msg));
+        emit_stderr(sys, &format_error(prog, None, &msg));
     }
+    Some(cp)
 }
 
 fn emit_numeric_err(raw: &[u8], msg: &[u8], program_name: &[u8], locale: LocaleKind, sys: &mut Sys) {
@@ -292,17 +191,17 @@ fn emit_numeric_err(raw: &[u8], msg: &[u8], program_name: &[u8], locale: LocaleK
     emit_stderr(sys, &format_error(program_name, None, &full));
 }
 
-fn parse_imax(
+fn parse_c_int_core(
     arg: &[u8],
+    signed: bool,
     posix: bool,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut Sys,
     exit_code: &mut i32,
-) -> (i64, bool) {
-    if let Some((cp, rem)) = char_constant_value(arg, locale) {
-        emit_cfcc_warning(rem, posix, program_name, sys);
-        return (i64::from(cp), false);
+) -> (u128, bool, bool) {
+    if let Some(cp) = char_constant_value(arg, locale, posix, program_name, sys) {
+        return (u128::from(cp), false, false);
     }
     let mut i = 0usize;
     while i < arg.len() && arg[i].is_ascii_whitespace() {
@@ -315,28 +214,20 @@ fn parse_imax(
     } else {
         false
     };
-    let (radix, dig_start) = if arg[i..].starts_with(b"0x") || arg[i..].starts_with(b"0X") {
+    let (radix, mut k) = if arg[i..].starts_with(b"0x") || arg[i..].starts_with(b"0X") {
         (16u128, i + 2)
     } else if arg[i..].starts_with(b"0") {
         (8u128, i)
     } else {
         (10u128, i)
     };
-    let mut val = 0u128;
-    let mut k = dig_start;
-    let mut saw = false;
-    let limit = if neg { (i64::MAX as u128) + 1 } else { i64::MAX as u128 };
-    let mut overflowed = false;
-    while k < arg.len() {
-        let d = match arg[k] {
-            b'0'..=b'9' => u128::from(arg[k] - b'0'),
-            b'a'..=b'f' => u128::from(arg[k] - b'a' + 10),
-            b'A'..=b'F' => u128::from(arg[k] - b'A' + 10),
-            _ => break,
-        };
-        if d >= radix {
-            break;
-        }
+    let limit = if signed {
+        (i64::MAX as u128) + u128::from(neg)
+    } else {
+        u64::MAX as u128
+    };
+    let (mut val, mut saw, mut overflowed) = (0u128, false, false);
+    while k < arg.len() && let Some(d) = hex_val(arg[k]).map(u128::from) && d < radix {
         saw = true;
         match val.checked_mul(radix).and_then(|v| v.checked_add(d)) {
             Some(next) if next <= limit => val = next,
@@ -350,7 +241,7 @@ fn parse_imax(
     if !saw {
         emit_numeric_err(arg, b"expected a numeric value", program_name, locale, sys);
         *exit_code = 1;
-        return (0, false);
+        return (0, false, false);
     }
     if overflowed {
         emit_numeric_err(arg, b"Numerical result out of range", program_name, locale, sys);
@@ -359,12 +250,24 @@ fn parse_imax(
         emit_numeric_err(arg, b"value not completely converted", program_name, locale, sys);
         *exit_code = 1;
     }
+    (val, neg, overflowed)
+}
+
+fn parse_imax(
+    arg: &[u8],
+    posix: bool,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut Sys,
+    exit_code: &mut i32,
+) -> (i64, bool) {
+    let (val, neg, ovf) = parse_c_int_core(arg, true, posix, program_name, locale, sys, exit_code);
     let res = if neg {
         if val > i64::MAX as u128 { i64::MIN } else { -(val as i64) }
     } else {
         val as i64
     };
-    (res, overflowed)
+    (res, ovf)
 }
 
 fn parse_umax(
@@ -375,68 +278,14 @@ fn parse_umax(
     sys: &mut Sys,
     exit_code: &mut i32,
 ) -> u64 {
-    if let Some((cp, rem)) = char_constant_value(arg, locale) {
-        emit_cfcc_warning(rem, posix, program_name, sys);
-        return u64::from(cp);
-    }
-    let mut i = 0usize;
-    while i < arg.len() && arg[i].is_ascii_whitespace() {
-        i += 1;
-    }
-    let neg = if i < arg.len() && (arg[i] == b'+' || arg[i] == b'-') {
-        let n = arg[i] == b'-';
-        i += 1;
-        n
+    let (val, neg, ovf) = parse_c_int_core(arg, false, posix, program_name, locale, sys, exit_code);
+    if ovf {
+        u64::MAX
+    } else if neg {
+        (val as u64).wrapping_neg()
     } else {
-        false
-    };
-    let (radix, dig_start) = if arg[i..].starts_with(b"0x") || arg[i..].starts_with(b"0X") {
-        (16u128, i + 2)
-    } else if arg[i..].starts_with(b"0") {
-        (8u128, i)
-    } else {
-        (10u128, i)
-    };
-    let mut val = 0u128;
-    let mut k = dig_start;
-    let mut saw = false;
-    let mut overflowed = false;
-    while k < arg.len() {
-        let d = match arg[k] {
-            b'0'..=b'9' => u128::from(arg[k] - b'0'),
-            b'a'..=b'f' => u128::from(arg[k] - b'a' + 10),
-            b'A'..=b'F' => u128::from(arg[k] - b'A' + 10),
-            _ => break,
-        };
-        if d >= radix {
-            break;
-        }
-        saw = true;
-        match val.checked_mul(radix).and_then(|v| v.checked_add(d)) {
-            Some(next) if next <= u64::MAX as u128 => val = next,
-            _ => {
-                overflowed = true;
-                val = u64::MAX as u128;
-            }
-        }
-        k += 1;
+        val as u64
     }
-    if !saw {
-        emit_numeric_err(arg, b"expected a numeric value", program_name, locale, sys);
-        *exit_code = 1;
-        return 0;
-    }
-    if overflowed {
-        emit_numeric_err(arg, b"Numerical result out of range", program_name, locale, sys);
-        *exit_code = 1;
-        return u64::MAX;
-    }
-    if k < arg.len() {
-        emit_numeric_err(arg, b"value not completely converted", program_name, locale, sys);
-        *exit_code = 1;
-    }
-    let u = val as u64;
-    if neg { u.wrapping_neg() } else { u }
 }
 
 fn parse_ldbl(
@@ -448,19 +297,13 @@ fn parse_ldbl(
     sys: &mut Sys,
     exit_code: &mut i32,
 ) -> ExtFloat80 {
-    if let Some((cp, rem)) = char_constant_value(arg, locale) {
-        emit_cfcc_warning(rem, posix, program_name, sys);
+    if let Some(cp) = char_constant_value(arg, locale, posix, program_name, sys) {
         return ExtFloat80::from_u64(u64::from(cp));
     }
     let parsed = match parse_f80(arg, dec_pt) {
         Some(p) if p.consumed == arg.len() => Some(p),
-        first => {
-            if dec_pt != b'.' {
-                parse_f80(arg, b'.').or(first)
-            } else {
-                first
-            }
-        }
+        first if dec_pt != b'.' => parse_f80(arg, b'.').or(first),
+        first => first,
     };
     match parsed {
         Some(p) => {
@@ -478,6 +321,7 @@ fn parse_ldbl(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn format_int_field(
     out: &mut StdoutBuf<'_, '_>,
     val: i128,
@@ -497,9 +341,10 @@ fn format_int_field(
     let digits = if abs_v == 0 && prec == Some(0) {
         Vec::new()
     } else {
-        match radix {
-            8 => format!("{abs_v:o}").into_bytes(),
-            16 => if upper { format!("{abs_v:X}") } else { format!("{abs_v:x}") }.into_bytes(),
+        match (radix, upper) {
+            (8, _) => format!("{abs_v:o}").into_bytes(),
+            (16, true) => format!("{abs_v:X}").into_bytes(),
+            (16, false) => format!("{abs_v:x}").into_bytes(),
             _ => format!("{abs_v}").into_bytes(),
         }
     };
@@ -522,53 +367,39 @@ fn format_int_field(
         body_prefix.push(b'0');
     }
     let p_zeros = prec.unwrap_or(0).saturating_sub(digits.len() + body_prefix.len());
-    let body_len = body_prefix.len() + p_zeros + digits.len();
-
-    let w = width.unwrap_or(0);
-    let total = prefix.len() + body_len;
-    let pad = w.saturating_sub(total);
+    let pad = width.unwrap_or(0).saturating_sub(prefix.len() + body_prefix.len() + p_zeros + digits.len());
     if left {
         out.extend(&prefix)?;
         out.extend(&body_prefix)?;
-        out.push_repeated(b'0', p_zeros)?;
+        out.repeat(b'0', p_zeros)?;
         out.extend(&digits)?;
-        out.push_repeated(b' ', pad)?;
+        out.repeat(b' ', pad)
     } else if zero && prec.is_none() {
         out.extend(&prefix)?;
-        out.push_repeated(b'0', pad)?;
+        out.repeat(b'0', pad)?;
         out.extend(&body_prefix)?;
-        out.push_repeated(b'0', p_zeros)?;
-        out.extend(&digits)?;
+        out.repeat(b'0', p_zeros)?;
+        out.extend(&digits)
     } else {
-        out.push_repeated(b' ', pad)?;
+        out.repeat(b' ', pad)?;
         out.extend(&prefix)?;
         out.extend(&body_prefix)?;
-        out.push_repeated(b'0', p_zeros)?;
-        out.extend(&digits)?;
+        out.repeat(b'0', p_zeros)?;
+        out.extend(&digits)
     }
-    Ok(())
 }
 
-fn emit_float_field(
-    out: &mut StdoutBuf<'_, '_>,
-    v: ExtFloat80,
-    spec: FloatFormatSpec,
-) -> Result<(), i32> {
-    let Some(w) = spec.width else {
-        let formatted = format_extfloat(v, &spec);
-        return out.extend(&formatted);
+fn emit_float_field(out: &mut StdoutBuf<'_, '_>, v: ExtFloat80, spec: FloatFormatSpec) -> Result<(), i32> {
+    let Some(w) = spec.width.filter(|&w| w > 4096) else {
+        return out.extend(&format_extfloat(v, &spec));
     };
-    if w <= 4096 {
-        let formatted = format_extfloat(v, &spec);
-        return out.extend(&formatted);
-    }
     let mut bare_spec = spec;
     bare_spec.width = None;
     let formatted = format_extfloat(v, &bare_spec);
     let pad = w.saturating_sub(formatted.len());
     if spec.left_justify {
         out.extend(&formatted)?;
-        out.push_repeated(b' ', pad)?;
+        out.repeat(b' ', pad)
     } else if spec.zero_pad && v.is_finite() {
         let (sign, rest) = if matches!(formatted.first(), Some(b'-' | b'+' | b' ')) {
             (&formatted[..1], &formatted[1..])
@@ -576,13 +407,12 @@ fn emit_float_field(
             (&b""[..], formatted.as_slice())
         };
         out.extend(sign)?;
-        out.push_repeated(b'0', pad)?;
-        out.extend(rest)?;
+        out.repeat(b'0', pad)?;
+        out.extend(rest)
     } else {
-        out.push_repeated(b' ', pad)?;
-        out.extend(&formatted)?;
+        out.repeat(b' ', pad)?;
+        out.extend(&formatted)
     }
-    Ok(())
 }
 
 struct ArgCursor {
@@ -610,7 +440,6 @@ fn get_curr_arg(pos: u8, fmt: &[u8], i: &mut usize, ac: &mut ArgCursor) {
             arg = if overflow { i32::MAX } else { a };
         }
     }
-
     let resolved: isize = if arg > 0 {
         *i = k + 1;
         let idx = (arg - 1) as isize;
@@ -627,7 +456,6 @@ fn get_curr_arg(pos: u8, fmt: &[u8], i: &mut usize, ac: &mut ArgCursor) {
     } else {
         ac.direc_arg
     };
-
     if resolved >= 0 {
         ac.curr_arg = resolved;
         if resolved > ac.end_arg {
@@ -636,23 +464,32 @@ fn get_curr_arg(pos: u8, fmt: &[u8], i: &mut usize, ac: &mut ArgCursor) {
     }
 }
 
+fn parse_inline_bound(fmt: &[u8], i: &mut usize) -> Result<usize, ()> {
+    let mut val = 0u64;
+    while *i < fmt.len() && fmt[*i].is_ascii_digit() {
+        val = val.saturating_mul(10).saturating_add(u64::from(fmt[*i] - b'0'));
+        if val > i32::MAX as u64 {
+            val = (i32::MAX as u64) + 1;
+        }
+        *i += 1;
+    }
+    if val > i32::MAX as u64 { Err(()) } else { Ok(val as usize) }
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let locale = current_locale(sys);
     let posix = is_posixly_correct(sys);
     let dec_pt = locale_decimal_point(sys);
 
-    let mut arg_start = 0usize;
     if args.len() == 1 {
         if args[0] == b"--help" {
-            return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
+            return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
         }
         if args[0] == b"--version" {
-            return crate::common::emit_stdout_exit(sys, program_name, &format_version("printf", &["David MacKenzie"]), 1);
+            return emit_stdout_exit(sys, program_name, &format_version("printf", &["David MacKenzie"]), 1);
         }
     }
-    if args.get(arg_start) == Some(&b"--".as_slice()) {
-        arg_start += 1;
-    }
+    let arg_start = usize::from(args.first() == Some(&b"--".as_slice()));
     if arg_start >= args.len() {
         emit_stderr(sys, &format_missing_operand(program_name));
         return 1;
@@ -664,29 +501,31 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut base = 0usize;
     let mut out = StdoutBuf::new(sys, program_name);
 
+    let fail_flush = |out: &mut StdoutBuf<'_, '_>, msg: &[u8]| -> i32 {
+        let _ = out.flush();
+        emit_stderr(out.sys, &format_error(program_name, None, msg));
+        1
+    };
+
     loop {
-        let mut ac = ArgCursor {
-            curr_arg: -1,
-            curr_s_arg: -1,
-            end_arg: -1,
-            direc_arg: -1,
-        };
+        let mut ac = ArgCursor { curr_arg: -1, curr_s_arg: -1, end_arg: -1, direc_arg: -1 };
         let mut i = 0usize;
         let mut stop_all = false;
 
         while i < fmt.len() {
             if fmt[i] == b'\\' {
-                let (next_i, stop) = match emit_escape(&mut out, fmt, i + 1, false) {
-                    Ok(v) => v,
+                match emit_escape(&mut out, fmt, i + 1, false) {
+                    Ok((next_i, stop)) => {
+                        i = next_i;
+                        if stop {
+                            stop_all = true;
+                            break;
+                        }
+                    }
                     Err(code) => {
-                        let _ = out.flush_chunk();
+                        let _ = out.flush();
                         return code;
                     }
-                };
-                i = next_i;
-                if stop {
-                    stop_all = true;
-                    break;
                 }
                 continue;
             }
@@ -699,7 +538,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             let dir_start = i;
             i += 1;
-            if i < fmt.len() && fmt[i] == b'%' {
+            if fmt.get(i) == Some(&b'%') {
                 if let Err(code) = out.push(b'%') {
                     return code;
                 }
@@ -712,22 +551,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             if fmt.get(i) == Some(&b'b') {
                 i += 1;
                 get_curr_arg(3, fmt, &mut i, &mut ac);
-                let arg = operands.get(base + ac.curr_arg as usize).copied();
-                if let Some(arg_bytes) = arg {
+                if let Some(arg_bytes) = operands.get(base + ac.curr_arg as usize).copied() {
                     let mut k = 0usize;
                     while k < arg_bytes.len() {
                         if arg_bytes[k] == b'\\' {
-                            let (nk, stop) = match emit_escape(&mut out, arg_bytes, k + 1, true) {
-                                Ok(v) => v,
+                            match emit_escape(&mut out, arg_bytes, k + 1, true) {
+                                Ok((nk, stop)) => {
+                                    k = nk;
+                                    if stop {
+                                        stop_all = true;
+                                        break;
+                                    }
+                                }
                                 Err(code) => {
-                                    let _ = out.flush_chunk();
+                                    let _ = out.flush();
                                     return code;
                                 }
-                            };
-                            k = nk;
-                            if stop {
-                                stop_all = true;
-                                break;
                             }
                         } else {
                             if let Err(code) = out.push(arg_bytes[k]) {
@@ -746,40 +585,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             if fmt.get(i) == Some(&b'q') {
                 i += 1;
                 get_curr_arg(3, fmt, &mut i, &mut ac);
-                let arg = operands.get(base + ac.curr_arg as usize).copied();
-                if let Some(arg_bytes) = arg {
-                    if let Err(code) = out.extend(&quote_shell_escape(arg_bytes, locale)) {
-                        return code;
-                    }
+                if let Some(arg_bytes) = operands.get(base + ac.curr_arg as usize).copied()
+                    && let Err(code) = out.extend(&quote_shell_escape(arg_bytes, locale))
+                {
+                    return code;
                 }
                 continue;
             }
 
             let mut ok = [false; 256];
-            for c in b"aAcdeEfFgGiosuxX" {
-                ok[*c as usize] = true;
+            for &c in b"aAcdeEfFgGiosuxX" {
+                ok[c as usize] = true;
             }
-
-            let mut left = false;
-            let mut plus = false;
-            let mut space = false;
-            let mut alt = false;
-            let mut zero = false;
+            let (mut left, mut plus, mut space, mut alt, mut zero) = (false, false, false, false, false);
             while i < fmt.len() {
                 match fmt[i] {
-                    b'I' | b'\'' => {
-                        for c in b"aAceEosxX" {
-                            ok[*c as usize] = false;
-                        }
-                    }
+                    b'I' | b'\'' => for &c in b"aAceEosxX" { ok[c as usize] = false; },
                     b'-' => left = true,
                     b'+' => plus = true,
                     b' ' => space = true,
                     b'#' => {
                         alt = true;
-                        for c in b"cdisu" {
-                            ok[*c as usize] = false;
-                        }
+                        for &c in b"cdisu" { ok[c as usize] = false; }
                     }
                     b'0' => {
                         zero = true;
@@ -792,88 +619,55 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
 
             let mut width: Option<usize> = None;
-            if i < fmt.len() && fmt[i] == b'*' {
+            if fmt.get(i) == Some(&b'*') {
                 i += 1;
                 get_curr_arg(1, fmt, &mut i, &mut ac);
-                let raw_w = operands.get(base + ac.curr_arg as usize).copied();
-                if let Some(rw) = raw_w {
+                if let Some(rw) = operands.get(base + ac.curr_arg as usize).copied() {
                     let (wv, ovf) = parse_imax(rw, posix, program_name, locale, out.sys, &mut exit_code);
                     if ovf || wv < i64::from(i32::MIN) || wv > i64::from(i32::MAX) {
-                        let _ = out.flush_chunk();
                         let mut msg = Vec::from(&b"invalid field width: "[..]);
                         msg.extend_from_slice(&quote_locale(rw, locale));
-                        let err = format_error(program_name, None, &msg);
-                        let _ = out.sys.write_stderr(&err);
-                        return 1;
+                        return fail_flush(&mut out, &msg);
                     }
                     if wv < 0 {
                         left = true;
-                        width = Some((-wv) as usize);
-                    } else {
-                        width = Some(wv as usize);
                     }
+                    width = Some(wv.unsigned_abs() as usize);
                 } else {
                     width = Some(0);
                 }
             } else if i < fmt.len() && fmt[i].is_ascii_digit() {
-                let mut wval = 0u64;
-                while i < fmt.len() && fmt[i].is_ascii_digit() {
-                    wval = wval.saturating_mul(10).saturating_add(u64::from(fmt[i] - b'0'));
-                    if wval > i32::MAX as u64 {
-                        wval = (i32::MAX as u64) + 1;
-                    }
-                    i += 1;
-                }
-                if wval > i32::MAX as u64 {
-                    let _ = out.flush_chunk();
-                    let err = format_error(program_name, None, b"invalid conversion specification");
-                    let _ = out.sys.write_stderr(&err);
-                    return 1;
-                }
-                width = Some(wval as usize);
+                let Ok(w) = parse_inline_bound(fmt, &mut i) else {
+                    return fail_flush(&mut out, b"invalid conversion specification");
+                };
+                width = Some(w);
             }
 
             let mut prec: Option<usize> = None;
-            if i < fmt.len() && fmt[i] == b'.' {
+            if fmt.get(i) == Some(&b'.') {
                 i += 1;
                 ok[b'c' as usize] = false;
-                if i < fmt.len() && fmt[i] == b'*' {
+                if fmt.get(i) == Some(&b'*') {
                     i += 1;
                     get_curr_arg(2, fmt, &mut i, &mut ac);
-                    let raw_p = operands.get(base + ac.curr_arg as usize).copied();
-                    if let Some(rp) = raw_p {
+                    if let Some(rp) = operands.get(base + ac.curr_arg as usize).copied() {
                         let (pv, ovf) = parse_imax(rp, posix, program_name, locale, out.sys, &mut exit_code);
-                        if pv < 0 {
-                            prec = None;
-                        } else if ovf || pv > i64::from(i32::MAX) {
-                            let _ = out.flush_chunk();
-                            let mut msg = Vec::from(&b"invalid precision: "[..]);
-                            msg.extend_from_slice(&quote_locale(rp, locale));
-                            let err = format_error(program_name, None, &msg);
-                            let _ = out.sys.write_stderr(&err);
-                            return 1;
-                        } else {
+                        if pv >= 0 {
+                            if ovf || pv > i64::from(i32::MAX) {
+                                let mut msg = Vec::from(&b"invalid precision: "[..]);
+                                msg.extend_from_slice(&quote_locale(rp, locale));
+                                return fail_flush(&mut out, &msg);
+                            }
                             prec = Some(pv as usize);
                         }
                     } else {
                         prec = Some(0);
                     }
                 } else if i < fmt.len() && fmt[i].is_ascii_digit() {
-                    let mut pval = 0u64;
-                    while i < fmt.len() && fmt[i].is_ascii_digit() {
-                        pval = pval.saturating_mul(10).saturating_add(u64::from(fmt[i] - b'0'));
-                        if pval > i32::MAX as u64 {
-                            pval = (i32::MAX as u64) + 1;
-                        }
-                        i += 1;
-                    }
-                    if pval > i32::MAX as u64 {
-                        let _ = out.flush_chunk();
-                        let err = format_error(program_name, None, b"invalid conversion specification");
-                        let _ = out.sys.write_stderr(&err);
-                        return 1;
-                    }
-                    prec = Some(pval as usize);
+                    let Ok(p) = parse_inline_bound(fmt, &mut i) else {
+                        return fail_flush(&mut out, b"invalid conversion specification");
+                    };
+                    prec = Some(p);
                 } else {
                     prec = Some(0);
                 }
@@ -882,73 +676,41 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             while i < fmt.len() && matches!(fmt[i], b'l' | b'h' | b'L' | b'j' | b'z' | b't') {
                 i += 1;
             }
-            if i >= fmt.len() {
-                let _ = out.flush_chunk();
-                let mut msg = fmt[dir_start..].to_vec();
+            if i >= fmt.len() || !ok[fmt[i] as usize] {
+                let end = (i + 1).min(fmt.len());
+                let mut msg = fmt[dir_start..end].to_vec();
                 msg.extend_from_slice(b": invalid conversion specification");
-                let err = format_error(program_name, None, &msg);
-                let _ = out.sys.write_stderr(&err);
-                return 1;
+                return fail_flush(&mut out, &msg);
             }
             let conv = fmt[i];
-            if !ok[conv as usize] {
-                let _ = out.flush_chunk();
-                let mut msg = fmt[dir_start..=i].to_vec();
-                msg.extend_from_slice(b": invalid conversion specification");
-                let err = format_error(program_name, None, &msg);
-                let _ = out.sys.write_stderr(&err);
-                return 1;
-            }
             i += 1;
 
             get_curr_arg(3, fmt, &mut i, &mut ac);
             let arg_opt = operands.get(base + ac.curr_arg as usize).copied();
 
             let step_res = match conv {
-                b'c' => {
-                    let b = arg_opt.and_then(|s| s.first().copied()).unwrap_or(0);
-                    let w = width.unwrap_or(0);
-                    let pad = w.saturating_sub(1);
-                    if left {
-                        out.push(b).and_then(|()| out.push_repeated(b' ', pad))
+                b'c' | b's' => {
+                    let one = [arg_opt.and_then(|s| s.first().copied()).unwrap_or(0)];
+                    let s: &[u8] = if conv == b'c' {
+                        &one
                     } else {
-                        out.push_repeated(b' ', pad).and_then(|()| out.push(b))
-                    }
-                }
-                b's' => {
-                    let raw_s = arg_opt.unwrap_or(b"");
-                    let s = match prec {
-                        Some(p) => &raw_s[..raw_s.len().min(p)],
-                        None => raw_s,
+                        let raw_s = arg_opt.unwrap_or(b"");
+                        &raw_s[..prec.map_or(raw_s.len(), |p| raw_s.len().min(p))]
                     };
-                    let w = width.unwrap_or(0);
-                    let pad = w.saturating_sub(s.len());
-                    if left {
-                        out.extend(s).and_then(|()| out.push_repeated(b' ', pad))
-                    } else {
-                        out.push_repeated(b' ', pad).and_then(|()| out.extend(s))
-                    }
+                    let pad = width.unwrap_or(0).saturating_sub(s.len());
+                    if left { out.extend(s).and_then(|()| out.repeat(b' ', pad)) } else { out.repeat(b' ', pad).and_then(|()| out.extend(s)) }
                 }
                 b'd' | b'i' => {
-                    let v = match arg_opt {
-                        Some(a) => parse_imax(a, posix, program_name, locale, out.sys, &mut exit_code).0,
-                        None => 0,
-                    };
+                    let v = arg_opt.map_or(0, |a| parse_imax(a, posix, program_name, locale, out.sys, &mut exit_code).0);
                     format_int_field(&mut out, i128::from(v), 10, false, true, left, plus, space, alt, zero, width, prec)
                 }
                 b'u' | b'o' | b'x' | b'X' => {
-                    let v = match arg_opt {
-                        Some(a) => parse_umax(a, posix, program_name, locale, out.sys, &mut exit_code),
-                        None => 0,
-                    };
+                    let v = arg_opt.map_or(0, |a| parse_umax(a, posix, program_name, locale, out.sys, &mut exit_code));
                     let radix = match conv { b'o' => 8, b'x' | b'X' => 16, _ => 10 };
                     format_int_field(&mut out, i128::from(v), radix, conv == b'X', false, left, plus, space, alt, zero, width, prec)
                 }
-                b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
-                    let v = match arg_opt {
-                        Some(a) => parse_ldbl(a, dec_pt, posix, program_name, locale, out.sys, &mut exit_code),
-                        None => ExtFloat80::ZERO,
-                    };
+                _ => {
+                    let v = arg_opt.map_or(ExtFloat80::ZERO, |a| parse_ldbl(a, dec_pt, posix, program_name, locale, out.sys, &mut exit_code));
                     let fc = match conv {
                         b'f' | b'F' => FloatConv::F,
                         b'e' | b'E' => FloatConv::E,
@@ -972,7 +734,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         },
                     )
                 }
-                _ => Ok(()),
             };
             if let Err(code) = step_res {
                 return code;
@@ -985,12 +746,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             return exit_code;
         }
-        let rem_ops = operands.len() - base;
-        let args_used = if ac.end_arg < 0 {
-            0
-        } else {
-            ((ac.end_arg + 1) as usize).min(rem_ops)
-        };
+        let args_used = if ac.end_arg < 0 { 0 } else { ((ac.end_arg + 1) as usize).min(operands.len() - base) };
         base += args_used;
         if args_used == 0 || base >= operands.len() {
             break;

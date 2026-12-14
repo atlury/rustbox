@@ -81,12 +81,8 @@ macro_rules! read_meta_stdin {
 mod acl_tools;
 #[path = "../ports/attr_tools.rs"]
 mod attr_tools;
-#[path = "../ports/chgrp.rs"]
-mod chgrp;
 #[path = "../ports/chmod.rs"]
 mod chmod;
-#[path = "../ports/chown.rs"]
-mod chown;
 #[path = "../ports/chown_common.rs"]
 mod chown_common;
 #[path = "../ports/copy_common.rs"]
@@ -179,8 +175,8 @@ pub(super) fn filesystem(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         b"rm" => rm::run,
         b"touch" => touch::run,
         b"chmod" => chmod::run,
-        b"chown" => chown::run,
-        b"chgrp" => chgrp::run,
+        b"chown" => chown_common::run_chown,
+        b"chgrp" => chown_common::run_chgrp,
         b"getfacl" => acl_tools::run_getfacl,
         b"setfacl" => acl_tools::run_setfacl,
         b"chacl" => acl_tools::run_chacl,
@@ -261,23 +257,14 @@ fn invoke(access: Access, main: Main, name: &[u8], args: &[&[u8]]) -> Result<(),
     Ok(())
 }
 
-#[path = "../ports/b2sum.rs"]
-mod b2sum;
 #[path = "../ports/cksum.rs"]
 mod cksum;
 pub(super) fn hash(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
-    let main: Main = match name {
-        b"cksum" => cksum::run,
-        b"b2sum" => b2sum::run,
-        b"md5sum" => cksum::run_md5sum,
-        b"sha1sum" => cksum::run_sha1sum,
-        b"sha224sum" => cksum::run_sha224sum,
-        b"sha256sum" => cksum::run_sha256sum,
-        b"sha384sum" => cksum::run_sha384sum,
-        b"sha512sum" => cksum::run_sha512sum,
-        _ => return Err("rustbox-hash: unknown applet".into()),
-    };
-    invoke(Access::NamedInputs, main, name, args)
+    match name {
+        b"cksum" | b"b2sum" | b"md5sum" | b"sha1sum" | b"sha224sum" | b"sha256sum"
+        | b"sha384sum" | b"sha512sum" => invoke(Access::NamedInputs, cksum::run_applet, name, args),
+        _ => Err("rustbox-hash: unknown applet".into()),
+    }
 }
 
 #[path = "../ports/base64.rs"]

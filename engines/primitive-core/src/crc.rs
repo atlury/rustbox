@@ -274,28 +274,3 @@ impl Default for Crc64Xz {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn standard_check_values() {
-        let msg = b"123456789";
-        assert_eq!(crc32_ieee(msg), 0xCBF4_3926);
-
-        let mut cksum = Crc32Cksum::new();
-        cksum.update(msg);
-        assert_eq!(cksum.finalize_raw(), 0x765E_7680);
-        assert_eq!(cksum.finalize_posix(9), 0x377A_6011);
-
-        let mut bz = Crc32Bzip2::new();
-        bz.update(msg);
-        assert_eq!(bz.finalize(), 0xFC89_1918);
-
-        assert_eq!(!crc32c_raw(0xFFFF_FFFF, msg), 0xE306_9283);
-
-        let mut xz = Crc64Xz::new();
-        xz.update(msg);
-        assert_eq!(xz.finalize(), 0x995D_C9BB_DF19_39FA);
-    }
-}

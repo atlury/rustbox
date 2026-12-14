@@ -53,9 +53,7 @@ mod od;
 mod paste;
 mod pr;
 mod ptx;
-mod path;
 mod ports;
-mod quote;
 mod records;
 mod resolve;
 mod sort;
@@ -327,9 +325,9 @@ pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     let mut out = Vec::new();
     for operand in opt.operands {
         let value = if basename {
-            path::basename_with_suffix(operand, suffix)
+            rustbox_core::path::basename_with_suffix(operand, suffix)
         } else {
-            path::dirname_bytes(operand)
+            rustbox_core::path::dirname_bytes(operand)
         };
         out.extend_from_slice(value);
         out.push(end);

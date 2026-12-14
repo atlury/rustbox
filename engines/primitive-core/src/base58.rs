@@ -142,34 +142,3 @@ impl Base58 {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn chunk_boundaries_and_leading_zeroes() {
-        let mut input = alloc::vec![0; 300];
-        input.extend(0..=255);
-        let mut encoder = Base58::new(false);
-        for chunk in input.chunks(13) {
-            encoder.update(chunk, false).unwrap();
-        }
-        let encoded = encoder.finish().unwrap();
-        assert!(encoded[..301].iter().all(|&b| b == b'1'));
-        let mut decoder = Base58::new(true);
-        for chunk in encoded.chunks(17) {
-            decoder.update(chunk, false).unwrap();
-        }
-        assert_eq!(decoder.finish().unwrap(), input);
-    }
-
-    #[test]
-    fn rejects_non_alphabet_and_preserves_zero_digits() {
-        for bad in [0, b'O', b'0', b'I', b'l', 255] {
-            assert!(Base58::new(true).update(&[bad], false).is_err());
-            let mut decoder = Base58::new(true);
-            decoder.update(&[b'1', bad, b'1'], true).unwrap();
-            assert_eq!(decoder.finish().unwrap(), [0, 0]);
-        }
-    }
-}

@@ -14,7 +14,10 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::primitives::{AttrOp, FileStat, Sys};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    attr_walk, current_locale, emit_out, emit_path_errno, emit_stderr, is_posixly_correct,
+    write_stdout_checked,
+};
 
 const XATTR_ACL_ACCESS: &[u8] = b"system.posix_acl_access";
 const XATTR_ACL_DEFAULT: &[u8] = b"system.posix_acl_default";
@@ -101,8 +104,6 @@ const SETFACL_SPECS: [OptSpec<'static>; 20] = [
     OptSpec::short_flag(b'?'),
 ];
 
-use crate::common::{attr_walk, emit_out, emit_path_errno};
-
 struct IdTables {
     uid_to_name: BTreeMap<u32, String>,
     name_to_uid: BTreeMap<String, u32>,
@@ -110,79 +111,61 @@ struct IdTables {
     name_to_gid: BTreeMap<String, u32>,
 }
 
+fn load_colon_map(path: &[u8]) -> (BTreeMap<u32, String>, BTreeMap<String, u32>) {
+    let (mut id_to_name, mut name_to_id) = (BTreeMap::new(), BTreeMap::new());
+    if let Ok(data) = Sys::named_read(path) {
+        for line in data.split(|&b| b == b'\n') {
+            let mut it = line.split(|&b| b == b':');
+            if let (Some(nm_b), Some(_), Some(id_b)) = (it.next(), it.next(), it.next())
+                && let Ok(id) = core::str::from_utf8(id_b).unwrap_or("").parse::<u32>()
+            {
+                let nm = String::from_utf8_lossy(nm_b).into_owned();
+                name_to_id.entry(nm.clone()).or_insert(id);
+                id_to_name.entry(id).or_insert(nm);
+            }
+        }
+    }
+    (id_to_name, name_to_id)
+}
+
 fn load_id_tables() -> IdTables {
-    let mut uid_to_name = BTreeMap::new();
-    let mut name_to_uid = BTreeMap::new();
-    let mut gid_to_name = BTreeMap::new();
-    let mut name_to_gid = BTreeMap::new();
-
-    if let Ok(data) = Sys::named_read(b"/etc/passwd") {
-        for line in data.split(|&b| b == b'\n') {
-            let f: Vec<&[u8]> = line.split(|&b| b == b':').collect();
-            if f.len() >= 3 {
-                if let Ok(uid) = core::str::from_utf8(f[2]).unwrap_or("").parse::<u32>() {
-                    let nm = String::from_utf8_lossy(f[0]).into_owned();
-                    name_to_uid.entry(nm.clone()).or_insert(uid);
-                    uid_to_name.entry(uid).or_insert(nm);
-                }
-            }
-        }
-    }
-    if let Ok(data) = Sys::named_read(b"/etc/group") {
-        for line in data.split(|&b| b == b'\n') {
-            let f: Vec<&[u8]> = line.split(|&b| b == b':').collect();
-            if f.len() >= 3 {
-                if let Ok(gid) = core::str::from_utf8(f[2]).unwrap_or("").parse::<u32>() {
-                    let nm = String::from_utf8_lossy(f[0]).into_owned();
-                    name_to_gid.entry(nm.clone()).or_insert(gid);
-                    gid_to_name.entry(gid).or_insert(nm);
-                }
-            }
-        }
-    }
-
-    IdTables {
-        uid_to_name,
-        name_to_uid,
-        gid_to_name,
-        name_to_gid,
-    }
+    let (uid_to_name, name_to_uid) = load_colon_map(b"/etc/passwd");
+    let (gid_to_name, name_to_gid) = load_colon_map(b"/etc/group");
+    IdTables { uid_to_name, name_to_uid, gid_to_name, name_to_gid }
 }
 
 impl IdTables {
     fn user_str(&self, uid: u32, numeric: bool) -> String {
-        if !numeric {
-            if let Some(n) = self.uid_to_name.get(&uid) {
-                return n.clone();
-            }
-        }
-        format!("{uid}")
+        (!numeric).then(|| self.uid_to_name.get(&uid).cloned()).flatten().unwrap_or_else(|| format!("{uid}"))
     }
-
     fn group_str(&self, gid: u32, numeric: bool) -> String {
-        if !numeric {
-            if let Some(n) = self.gid_to_name.get(&gid) {
-                return n.clone();
-            }
-        }
-        format!("{gid}")
+        (!numeric).then(|| self.gid_to_name.get(&gid).cloned()).flatten().unwrap_or_else(|| format!("{gid}"))
     }
-
     fn resolve_uid(&self, s: &str) -> Option<u32> {
-        if let Ok(v) = s.parse::<u32>() {
-            Some(v)
-        } else {
-            self.name_to_uid.get(s).copied()
-        }
+        s.parse::<u32>().ok().or_else(|| self.name_to_uid.get(s).copied())
     }
-
     fn resolve_gid(&self, s: &str) -> Option<u32> {
-        if let Ok(v) = s.parse::<u32>() {
-            Some(v)
-        } else {
-            self.name_to_gid.get(s).copied()
+        s.parse::<u32>().ok().or_else(|| self.name_to_gid.get(s).copied())
+    }
+}
+
+pub(crate) fn strip_abs_display<'a>(
+    prog: &[u8],
+    mut disp: &'a [u8],
+    abs_names: bool,
+    warned_abs: &mut bool,
+    sys: &mut Sys,
+) -> &'a [u8] {
+    if !abs_names && disp.starts_with(b"/") {
+        if !*warned_abs {
+            emit_stderr(sys, format!("{}: Removing leading '/' from absolute path names\n", String::from_utf8_lossy(prog)).as_bytes());
+            *warned_abs = true;
+        }
+        while let Some(rest) = disp.strip_prefix(b"/") {
+            disp = rest;
         }
     }
+    disp
 }
 
 fn read_acls_for_path(
@@ -192,22 +175,21 @@ fn read_acls_for_path(
 ) -> Result<(FileStat, Vec<PosixAclEntry>, Option<Vec<PosixAclEntry>>), i32> {
     let st = sys.attr_stat(path, follow)?;
     let access = match sys.xattr_get(path, XATTR_ACL_ACCESS, follow) {
-        Ok(raw) => match decode_posix_acl_xattr(&raw) {
-            Some(mut entries) => {
-                sort_acl_entries(&mut entries);
-                entries
-            }
-            None => return Err(22),
-        },
+        Ok(raw) => {
+            let mut entries = decode_posix_acl_xattr(&raw).ok_or(22)?;
+            sort_acl_entries(&mut entries);
+            entries
+        }
         Err(61 | 95) => minimal_acl_from_mode(st.st_mode),
         Err(e) => return Err(e),
     };
     let default = if (st.st_mode & 0o170000) == 0o040000 {
         match sys.xattr_get(path, XATTR_ACL_DEFAULT, follow) {
-            Ok(raw) => Some(decode_posix_acl_xattr(&raw).ok_or(22)?).map(|mut e| {
-                sort_acl_entries(&mut e);
-                e
-            }),
+            Ok(raw) => {
+                let mut entries = decode_posix_acl_xattr(&raw).ok_or(22)?;
+                sort_acl_entries(&mut entries);
+                Some(entries)
+            }
             Err(61 | 95) => None,
             Err(e) => return Err(e),
         }
@@ -234,50 +216,36 @@ fn format_acl_standard(
     for e in entries {
         let p = PosixAclEntry::perm_string(e.perm);
         let p_str = core::str::from_utf8(&p).unwrap_or("---");
-        let mut line = String::from(prefix);
-        match e.tag {
-            ACL_USER_OBJ => line.push_str(&format!("user::{p_str}")),
-            ACL_USER => {
-                let u = ids.user_str(e.id, numeric);
-                line.push_str(&format!("user:{u}:{p_str}"));
-            }
-            ACL_GROUP_OBJ => line.push_str(&format!("group::{p_str}")),
-            ACL_GROUP => {
-                let g = ids.group_str(e.id, numeric);
-                line.push_str(&format!("group:{g}:{p_str}"));
-            }
-            ACL_MASK => line.push_str(&format!("mask::{p_str}")),
-            ACL_OTHER => line.push_str(&format!("other::{p_str}")),
+        let body = match e.tag {
+            ACL_USER_OBJ => format!("user::{p_str}"),
+            ACL_USER => format!("user:{}:{p_str}", ids.user_str(e.id, numeric)),
+            ACL_GROUP_OBJ => format!("group::{p_str}"),
+            ACL_GROUP => format!("group:{}:{p_str}", ids.group_str(e.id, numeric)),
+            ACL_MASK => format!("mask::{p_str}"),
+            ACL_OTHER => format!("other::{p_str}"),
             _ => continue,
-        }
-        if !no_eff {
-            if let Some(mv) = m {
-                if matches!(e.tag, ACL_USER | ACL_GROUP_OBJ | ACL_GROUP) {
-                    let eff = acl_effective_perm(e.perm, mv);
-                    if all_eff || eff != e.perm {
-                        let ep = PosixAclEntry::perm_string(eff);
-                        let ep_str = core::str::from_utf8(&ep).unwrap_or("---");
-                        line.push_str(&format!("\t#effective:{ep_str}"));
-                    }
-                }
+        };
+        out.push_str(prefix);
+        out.push_str(&body);
+        if !no_eff && let Some(mv) = m && matches!(e.tag, ACL_USER | ACL_GROUP_OBJ | ACL_GROUP) {
+            let eff = acl_effective_perm(e.perm, mv);
+            if all_eff || eff != e.perm {
+                let ep = PosixAclEntry::perm_string(eff);
+                out.push_str(&format!("\t#effective:{}", core::str::from_utf8(&ep).unwrap_or("---")));
             }
         }
-        out.push_str(&line);
         out.push('\n');
     }
 }
 
 fn tabular_perm_str(perm: u8, mask: Option<u8>, tag: u16) -> String {
-    let raw = PosixAclEntry::perm_string(perm);
-    let mut s = [raw[0], raw[1], raw[2]];
-    if let Some(mv) = mask {
-        if matches!(tag, ACL_USER | ACL_GROUP_OBJ | ACL_GROUP) {
-            let eff = acl_effective_perm(perm, mv);
-            for bit in 0..3 {
-                let b = 4u8 >> bit;
-                if (perm & b) != 0 && (eff & b) == 0 {
-                    s[bit] = s[bit].to_ascii_uppercase();
-                }
+    let mut s = PosixAclEntry::perm_string(perm);
+    if let Some(mv) = mask && matches!(tag, ACL_USER | ACL_GROUP_OBJ | ACL_GROUP) {
+        let eff = acl_effective_perm(perm, mv);
+        for bit in 0..3 {
+            let b = 4u8 >> bit;
+            if (perm & b) != 0 && (eff & b) == 0 {
+                s[bit] = s[bit].to_ascii_uppercase();
             }
         }
     }
@@ -304,14 +272,7 @@ fn format_short_acl(entries: &[PosixAclEntry], ids: &IdTables, numeric: bool) ->
 
 pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let parsed = match parse_getopt_long(
-        prog,
-        args,
-        &GETFACL_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        current_locale(sys),
-    ) {
+    let parsed = match parse_getopt_long(prog, args, &GETFACL_SPECS, GetoptMode::Permute, is_posixly_correct(sys), current_locale(sys)) {
         Ok(p) => p,
         Err(e) => {
             emit_stderr(sys, &e.stderr);
@@ -319,19 +280,10 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     };
 
-    let mut only_access = false;
-    let mut only_default = false;
-    let mut omit_header = false;
-    let mut all_eff = false;
-    let mut no_eff = false;
-    let mut skip_base = false;
-    let mut recursive = false;
-    let mut follow = true;
-    let mut walk_follow = false;
-    let mut tabular = false;
-    let mut numeric = false;
-    let mut abs_names = false;
-    let mut one_fs = false;
+    let (mut only_access, mut only_default, mut omit_header, mut all_eff, mut no_eff, mut skip_base) =
+        (false, false, false, false, false, false);
+    let (mut recursive, mut follow, mut walk_follow, mut tabular, mut numeric, mut abs_names, mut one_fs) =
+        (false, true, false, false, false, false, false);
 
     for ev in parsed.events {
         match ev {
@@ -345,14 +297,8 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 69 => no_eff = true,
                 115 => skip_base = true,
                 82 => recursive = true,
-                76 => {
-                    follow = true;
-                    walk_follow = true;
-                }
-                80 => {
-                    follow = false;
-                    walk_follow = false;
-                }
+                76 => (follow, walk_follow) = (true, true),
+                80 => (follow, walk_follow) = (false, false),
                 116 => tabular = true,
                 110 => numeric = true,
                 112 => abs_names = true,
@@ -365,12 +311,8 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     if parsed.operands.is_empty() {
-        let msg = format!(
-            "Usage: {} [-aceEsRLPtpndvh] file ...\nTry `{} --help' for more information.\n",
-            String::from_utf8_lossy(prog),
-            String::from_utf8_lossy(prog)
-        );
-        emit_stderr(sys, msg.as_bytes());
+        let p = String::from_utf8_lossy(prog);
+        emit_stderr(sys, format!("Usage: {p} [-aceEsRLPtpndvh] file ...\nTry `{p} --help' for more information.\n").as_bytes());
         return 2;
     }
 
@@ -391,46 +333,16 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let ids = load_id_tables();
     let mut out = String::new();
-    let mut had_err = false;
-    let mut warned_abs = false;
+    let (mut had_err, mut warned_abs) = (false, false);
+    let eff_follow = if recursive { walk_follow } else { follow };
 
-    pin_attrs!(
-        sys,
-        &raw_operands.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-        AttrOp::Read,
-        recursive,
-        if recursive { walk_follow } else { follow },
-        walk_follow
-    );
+    pin_attrs!(sys, &raw_operands.iter().map(Vec::as_slice).collect::<Vec<_>>(), AttrOp::Read, recursive, eff_follow, walk_follow);
     for root in raw_operands {
-        let eff_follow = if recursive { walk_follow } else { follow };
         let root_dev = sys.attr_stat(&root, eff_follow).ok().map(|s| s.st_dev);
         let mut paths = Vec::new();
-        had_err |= !attr_walk(
-            sys,
-            prog,
-            &root,
-            recursive,
-            eff_follow,
-            root_dev.filter(|_| one_fs),
-            &mut paths,
-        );
+        had_err |= !attr_walk(sys, prog, &root, recursive, eff_follow, root_dev.filter(|_| one_fs), &mut paths);
         for p in paths {
-            let mut disp: &[u8] = &p;
-            if !abs_names && disp.starts_with(b"/") {
-                if !warned_abs {
-                    let msg = format!(
-                        "{}: Removing leading '/' from absolute path names\n",
-                        String::from_utf8_lossy(prog)
-                    );
-                    emit_stderr(sys, msg.as_bytes());
-                    warned_abs = true;
-                }
-                while let Some(rest) = disp.strip_prefix(b"/") {
-                    disp = rest;
-                }
-            }
-
+            let disp = strip_abs_display(prog, &p, abs_names, &mut warned_abs, sys);
             let (st, access, default_opt) = match read_acls_for_path(sys, &p, eff_follow) {
                 Ok(v) => v,
                 Err(e) => {
@@ -439,12 +351,9 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     continue;
                 }
             };
-
             let show_access = !only_default || only_access;
             let show_default = only_default || !only_access;
-            let is_base =
-                is_minimal_acl(&access) && default_opt.as_ref().is_none_or(|d| d.is_empty());
-            if skip_base && is_base {
+            if skip_base && is_minimal_acl(&access) && default_opt.as_ref().is_none_or(|d| d.is_empty()) {
                 continue;
             }
             if only_default && !only_access && default_opt.as_ref().is_none_or(|d| d.is_empty()) {
@@ -452,25 +361,17 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
 
             if !omit_header {
-                let qdisp = xquote_path(disp, b"\t\n\r");
-                out.push_str(&format!("# file: {}\n", String::from_utf8_lossy(&qdisp)));
+                out.push_str(&format!("# file: {}\n", String::from_utf8_lossy(&xquote_path(disp, b"\t\n\r"))));
                 if !tabular {
-                    out.push_str(&format!(
-                        "# owner: {}\n# group: {}\n",
-                        ids.user_str(st.st_uid, numeric),
-                        ids.group_str(st.st_gid, numeric)
-                    ));
+                    out.push_str(&format!("# owner: {}\n# group: {}\n", ids.user_str(st.st_uid, numeric), ids.group_str(st.st_gid, numeric)));
                 }
             }
 
             if tabular {
-                let amask = mask_of(&access);
-                let dmask = default_opt.as_deref().and_then(mask_of);
+                let (amask, dmask) = (mask_of(&access), default_opt.as_deref().and_then(mask_of));
                 let d_list = default_opt.as_deref().unwrap_or(&[]);
-                let mut rows: Vec<(u16, String, Option<&PosixAclEntry>, Option<&PosixAclEntry>)> =
-                    Vec::new();
-                let mut ai = 0usize;
-                let mut di = 0usize;
+                let mut rows: Vec<(u16, String, Option<&PosixAclEntry>, Option<&PosixAclEntry>)> = Vec::new();
+                let (mut ai, mut di) = (0usize, 0usize);
                 let entry_key = |e: &PosixAclEntry| {
                     let ord = match e.tag {
                         ACL_USER_OBJ => 0u8,
@@ -483,48 +384,27 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     };
                     (ord, e.id)
                 };
-                let entry_name = |e: &PosixAclEntry| -> String {
-                    match e.tag {
-                        ACL_USER_OBJ => ids.user_str(st.st_uid, numeric),
-                        ACL_USER => ids.user_str(e.id, numeric),
-                        ACL_GROUP_OBJ => ids.group_str(st.st_gid, numeric),
-                        ACL_GROUP => ids.group_str(e.id, numeric),
-                        _ => String::new(),
-                    }
+                let entry_name = |e: &PosixAclEntry| match e.tag {
+                    ACL_USER_OBJ => ids.user_str(st.st_uid, numeric),
+                    ACL_USER => ids.user_str(e.id, numeric),
+                    ACL_GROUP_OBJ => ids.group_str(st.st_gid, numeric),
+                    ACL_GROUP => ids.group_str(e.id, numeric),
+                    _ => String::new(),
                 };
                 while ai < access.len() || di < d_list.len() {
-                    let take_a = match (access.get(ai), d_list.get(di)) {
-                        (Some(a), Some(d)) => entry_key(a) <= entry_key(d),
-                        (Some(_), None) => true,
-                        (None, Some(_)) => false,
+                    match (access.get(ai), d_list.get(di)) {
+                        (Some(a), Some(d)) if entry_key(a) == entry_key(d) => {
+                            rows.push((a.tag, entry_name(a), Some(a), Some(d)));
+                            ai += 1;
+                            di += 1;
+                        }
+                        (Some(a), None) => { rows.push((a.tag, entry_name(a), Some(a), None)); ai += 1; }
+                        (Some(a), Some(d)) if entry_key(a) < entry_key(d) => { rows.push((a.tag, entry_name(a), Some(a), None)); ai += 1; }
+                        (_, Some(d)) => { rows.push((d.tag, entry_name(d), None, Some(d))); di += 1; }
                         (None, None) => break,
-                    };
-                    let same = matches!(
-                        (access.get(ai), d_list.get(di)),
-                        (Some(a), Some(d)) if entry_key(a) == entry_key(d)
-                    );
-                    if same {
-                        let a = &access[ai];
-                        let d = &d_list[di];
-                        rows.push((a.tag, entry_name(a), Some(a), Some(d)));
-                        ai += 1;
-                        di += 1;
-                    } else if take_a {
-                        let a = &access[ai];
-                        rows.push((a.tag, entry_name(a), Some(a), None));
-                        ai += 1;
-                    } else {
-                        let d = &d_list[di];
-                        rows.push((d.tag, entry_name(d), None, Some(d)));
-                        di += 1;
                     }
                 }
-                let nw = rows
-                    .iter()
-                    .map(|(_, nm, _, _)| nm.len())
-                    .max()
-                    .unwrap_or(0)
-                    .max(8);
+                let nw = rows.iter().map(|(_, nm, _, _)| nm.len()).max().unwrap_or(0).max(8);
                 for (tag, nm, ae, de) in rows {
                     let tstr = match tag {
                         ACL_USER_OBJ => "USER",
@@ -535,26 +415,16 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         ACL_OTHER => "other",
                         _ => "?",
                     };
-                    let astr = ae.map_or_else(
-                        || String::from("   "),
-                        |e| tabular_perm_str(e.perm, if no_eff { None } else { amask }, e.tag),
-                    );
-                    let dstr = de.map_or_else(
-                        || String::from("   "),
-                        |e| tabular_perm_str(e.perm, if no_eff { None } else { dmask }, e.tag),
-                    );
+                    let astr = ae.map_or_else(|| String::from("   "), |e| tabular_perm_str(e.perm, (!no_eff).then_some(amask).flatten(), e.tag));
+                    let dstr = de.map_or_else(|| String::from("   "), |e| tabular_perm_str(e.perm, (!no_eff).then_some(dmask).flatten(), e.tag));
                     out.push_str(&format!("{tstr:<5}  {nm:<nw$}  {astr:<3}  {dstr:<3}\n"));
                 }
             } else {
                 if show_access {
                     format_acl_standard(&mut out, &access, "", &ids, numeric, all_eff, no_eff);
                 }
-                if show_default {
-                    if let Some(ref d) = default_opt {
-                        format_acl_standard(
-                            &mut out, d, "default:", &ids, numeric, all_eff, no_eff,
-                        );
-                    }
+                if show_default && let Some(ref d) = default_opt {
+                    format_acl_standard(&mut out, d, "default:", &ids, numeric, all_eff, no_eff);
                 }
             }
             out.push('\n');
@@ -564,7 +434,7 @@ pub fn run_getfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     if !out.is_empty() && write_stdout_checked(sys, prog, out.as_bytes(), 1).is_err() {
         return 1;
     }
-    if had_err { 1 } else { 0 }
+    i32::from(had_err)
 }
 
 #[derive(Clone, Debug)]
@@ -575,14 +445,11 @@ struct ParsedAclSpecItem {
     perm: Option<u8>,
     conditional_exec: bool,
 }
+
 impl ParsedAclSpecItem {
     fn permissions(&self, mode: u32) -> u8 {
         let p = self.perm.unwrap_or(0);
-        if self.conditional_exec && mode & 0o170000 != 0o040000 && mode & 0o111 == 0 {
-            p & !1
-        } else {
-            p
-        }
+        if self.conditional_exec && mode & 0o170000 != 0o040000 && mode & 0o111 == 0 { p & !1 } else { p }
     }
 }
 
@@ -605,25 +472,11 @@ fn parse_acl_spec_list(
         } else {
             (default_prefix, &fields[..])
         };
-        if rest.is_empty() {
-            return Err(());
-        }
-        let tag_s = rest[0];
+        let Some(&tag_s) = rest.first() else { return Err(()) };
+        let empty_qualifier = rest.get(1).is_none_or(|x| x.is_empty());
         let tag = match tag_s {
-            "u" | "user" => {
-                if rest.get(1).is_none_or(|x| x.is_empty()) {
-                    ACL_USER_OBJ
-                } else {
-                    ACL_USER
-                }
-            }
-            "g" | "group" => {
-                if rest.get(1).is_none_or(|x| x.is_empty()) {
-                    ACL_GROUP_OBJ
-                } else {
-                    ACL_GROUP
-                }
-            }
+            "u" | "user" => if empty_qualifier { ACL_USER_OBJ } else { ACL_USER },
+            "g" | "group" => if empty_qualifier { ACL_GROUP_OBJ } else { ACL_GROUP },
             "m" | "mask" => ACL_MASK,
             "o" | "other" => ACL_OTHER,
             _ => return Err(()),
@@ -631,44 +484,68 @@ fn parse_acl_spec_list(
         let id = match tag {
             ACL_USER => ids.resolve_uid(rest.get(1).copied().ok_or(())?).ok_or(())?,
             ACL_GROUP => ids.resolve_gid(rest.get(1).copied().ok_or(())?).ok_or(())?,
-            _ => {
-                if rest.len() >= 2 && !rest[1].is_empty() && (rest.len() > 2 || !need_perm) {
-                    return Err(());
-                }
-                ACL_UNDEFINED_ID
-            }
+            _ if rest.len() >= 2 && !rest[1].is_empty() && (rest.len() > 2 || !need_perm) => return Err(()),
+            _ => ACL_UNDEFINED_ID,
         };
-        let mut conditional_exec = false;
-        let perm = if need_perm {
+        let (mut conditional_exec, mut perm) = (false, None);
+        if need_perm {
             let p_str = match rest.len() {
                 2 => rest[1],
                 3 => rest[2],
                 _ => return Err(()),
             };
             conditional_exec = p_str.contains('X') && !p_str.contains('x');
-            Some(PosixAclEntry::parse_perm(p_str.as_bytes()).ok_or(())?)
-        } else {
-            None
-        };
-        items.push(ParsedAclSpecItem {
-            is_default,
-            conditional_exec,
-            tag,
-            id,
-            perm,
-        });
+            perm = Some(PosixAclEntry::parse_perm(p_str.as_bytes()).ok_or(())?);
+        }
+        items.push(ParsedAclSpecItem { is_default, conditional_exec, tag, id, perm });
     }
     Ok(items)
 }
 
 fn upsert_entry(entries: &mut Vec<PosixAclEntry>, entry: PosixAclEntry) {
-    if let Some(ex) = entries
-        .iter_mut()
-        .find(|e| e.tag == entry.tag && e.id == entry.id)
-    {
+    if let Some(ex) = entries.iter_mut().find(|e| e.tag == entry.tag && e.id == entry.id) {
         ex.perm = entry.perm;
     } else {
         entries.push(entry);
+    }
+}
+
+fn finalize_acl_entries(
+    entries: &mut Vec<PosixAclEntry>,
+    base: &[PosixAclEntry],
+    force_mask: Option<bool>,
+    explicit_mask: bool,
+) {
+    for req_tag in [ACL_USER_OBJ, ACL_GROUP_OBJ, ACL_OTHER] {
+        if !entries.iter().any(|e| e.tag == req_tag)
+            && let Some(b) = base.iter().find(|e| e.tag == req_tag)
+        {
+            entries.push(*b);
+        }
+    }
+    sort_acl_entries(entries);
+    let has_named = has_named_acl_entries(entries);
+    if has_named && !entries.iter().any(|e| e.tag == ACL_MASK) {
+        let gperm = entries.iter().find(|e| e.tag == ACL_GROUP_OBJ).map_or(0, |e| e.perm);
+        upsert_entry(entries, PosixAclEntry { tag: ACL_MASK, perm: gperm, id: ACL_UNDEFINED_ID });
+    }
+    let has_mask_now = entries.iter().any(|e| e.tag == ACL_MASK);
+    let should_recalc = match force_mask {
+        Some(true) => has_mask_now || has_named,
+        Some(false) => false,
+        None => !explicit_mask && (has_mask_now || has_named),
+    };
+    if should_recalc {
+        let mval = compute_acl_mask(entries);
+        upsert_entry(entries, PosixAclEntry { tag: ACL_MASK, perm: mval, id: ACL_UNDEFINED_ID });
+    }
+    sort_acl_entries(entries);
+}
+
+fn remove_xattr_ign(sys: &mut Sys, path: &[u8], name: &[u8], follow: bool) -> Result<(), i32> {
+    match sys.xattr_remove(path, name, follow) {
+        Ok(()) | Err(61 | 95) => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
@@ -685,35 +562,19 @@ fn write_acls_for_path(
         let mut sorted = acc.to_vec();
         sort_acl_entries(&mut sorted);
         if is_minimal_acl(&sorted) {
-            match sys.xattr_remove(path, XATTR_ACL_ACCESS, follow) {
-                Ok(()) | Err(61) | Err(95) => {}
-                Err(e) => return Err(e),
-            }
+            remove_xattr_ign(sys, path, XATTR_ACL_ACCESS, follow)?;
             sys.change_mode(path, mode_with_acl(orig_mode, &sorted) & 0o7777, follow)?;
         } else {
-            sys.xattr_set(
-                path,
-                XATTR_ACL_ACCESS,
-                &encode_posix_acl_xattr(&sorted),
-                0,
-                follow,
-            )?;
+            sys.xattr_set(path, XATTR_ACL_ACCESS, &encode_posix_acl_xattr(&sorted), 0, follow)?;
         }
     }
     if remove_default {
-        match sys.xattr_remove(path, XATTR_ACL_DEFAULT, follow) {
-            Ok(()) | Err(61) | Err(95) => {}
-            Err(e) => return Err(e),
-        }
+        remove_xattr_ign(sys, path, XATTR_ACL_DEFAULT, follow)?;
     } else if let Some(def) = default_acl {
         if def.is_empty() {
-            match sys.xattr_remove(path, XATTR_ACL_DEFAULT, follow) {
-                Ok(()) | Err(61) | Err(95) => {}
-                Err(e) => return Err(e),
-            }
+            remove_xattr_ign(sys, path, XATTR_ACL_DEFAULT, follow)?;
         } else {
-            let encoded = encode_posix_acl_xattr(def);
-            sys.xattr_set(path, XATTR_ACL_DEFAULT, &encoded, 0, follow)?;
+            sys.xattr_set(path, XATTR_ACL_DEFAULT, &encode_posix_acl_xattr(def), 0, follow)?;
         }
     }
     Ok(())
@@ -728,27 +589,9 @@ enum SetfaclOp {
     RemoveDefault,
 }
 
-fn ensure_complete_acl(entries: &mut Vec<PosixAclEntry>, base: &[PosixAclEntry]) {
-    for req_tag in [ACL_USER_OBJ, ACL_GROUP_OBJ, ACL_OTHER] {
-        if !entries.iter().any(|e| e.tag == req_tag) {
-            if let Some(b) = base.iter().find(|e| e.tag == req_tag) {
-                entries.push(*b);
-            }
-        }
-    }
-    sort_acl_entries(entries);
-}
-
 pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let parsed = match parse_getopt_long(
-        prog,
-        args,
-        &SETFACL_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        current_locale(sys),
-    ) {
+    let parsed = match parse_getopt_long(prog, args, &SETFACL_SPECS, GetoptMode::Permute, is_posixly_correct(sys), current_locale(sys)) {
         Ok(p) => p,
         Err(e) => {
             emit_stderr(sys, &e.stderr);
@@ -757,35 +600,24 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     };
 
     let mut force_mask: Option<bool> = None;
-    let mut default_flag = false;
-    let mut recursive = false;
-    let mut follow = true;
-    let mut walk_follow = false;
-    let mut test_mode = false;
+    let (mut default_flag, mut recursive, mut follow, mut walk_follow, mut test_mode) =
+        (false, false, true, false, false);
     let mut restore_file: Option<Vec<u8>> = None;
-    let mut raw_ops: Vec<(u8, Vec<u8>)> = Vec::new();
+    let mut raw_ops: Vec<(i32, Vec<u8>)> = Vec::new();
 
     for ev in parsed.events {
         match ev {
             OptEvent::Help => return emit_out(sys, prog, SETFACL_HELP),
             OptEvent::Version => return emit_out(sys, prog, b"setfacl 2.4.0\n"),
             OptEvent::Option { val, arg } => match val {
-                109 | 77 | 120 | 88 | 256 | 257 => {
-                    raw_ops.push((val as u8, arg.unwrap_or(b"").to_vec()));
-                }
-                98 | 107 => raw_ops.push((val as u8, Vec::new())),
+                109 | 77 | 120 | 88 | 256 | 257 => raw_ops.push((val, arg.unwrap_or(b"").to_vec())),
+                98 | 107 => raw_ops.push((val, Vec::new())),
                 258 => force_mask = Some(true),
                 110 => force_mask = Some(false),
                 100 => default_flag = true,
                 82 => recursive = true,
-                76 => {
-                    follow = true;
-                    walk_follow = true;
-                }
-                80 => {
-                    follow = false;
-                    walk_follow = false;
-                }
+                76 => (follow, walk_follow) = (true, true),
+                80 => (follow, walk_follow) = (false, false),
                 259 => restore_file = Some(arg.unwrap_or(b"").to_vec()),
                 260 => test_mode = true,
                 118 | 86 => return emit_out(sys, prog, b"setfacl 2.4.0\n"),
@@ -795,50 +627,35 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
 
-    let ids = load_id_tables();
-
     if restore_file.is_some() {
-        emit_stderr(
-            sys,
-            b"setfacl: restore requires a confined manifest target\n",
-        );
+        emit_stderr(sys, b"setfacl: restore requires a confined manifest target\n");
         return 1;
     }
     if raw_ops.is_empty() || parsed.operands.is_empty() {
-        let msg = format!(
-            "Usage: {} [-bkndRLP] {{ -m|-M|-x|-X ... }} file ...\nTry `{} --help' for more information.\n",
-            String::from_utf8_lossy(prog),
-            String::from_utf8_lossy(prog)
-        );
-        emit_stderr(sys, msg.as_bytes());
+        let p = String::from_utf8_lossy(prog);
+        emit_stderr(sys, format!("Usage: {p} [-bkndRLP] {{ -m|-M|-x|-X ... }} file ...\nTry `{p} --help' for more information.\n").as_bytes());
         return 2;
     }
 
+    let ids = load_id_tables();
     let mut ops: Vec<SetfaclOp> = Vec::new();
     for (kind, payload) in raw_ops {
+        let wrap = |k: i32, items: Vec<ParsedAclSpecItem>| match k {
+            109 | 77 => SetfaclOp::Modify(items),
+            120 | 88 => SetfaclOp::Remove(items),
+            _ => SetfaclOp::Set(items),
+        };
         match kind {
             98 => ops.push(SetfaclOp::RemoveAll),
             107 => ops.push(SetfaclOp::RemoveDefault),
-            109 | 120 | 0 => {
-                let need_p = kind == 109 || kind == 0;
-                let Ok(items) = parse_acl_spec_list(&payload, default_flag, need_p, &ids) else {
-                    let msg = format!(
-                        "{}: Option -{}: Invalid argument near character 1\n",
-                        String::from_utf8_lossy(prog),
-                        kind as char
-                    );
-                    emit_stderr(sys, msg.as_bytes());
+            109 | 120 | 256 => {
+                let Ok(items) = parse_acl_spec_list(&payload, default_flag, kind != 120, &ids) else {
+                    emit_stderr(sys, format!("{}: Option -{}: Invalid argument near character 1\n", String::from_utf8_lossy(prog), (kind as u8) as char).as_bytes());
                     return 2;
                 };
-                if kind == 109 {
-                    ops.push(SetfaclOp::Modify(items));
-                } else if kind == 120 {
-                    ops.push(SetfaclOp::Remove(items));
-                } else {
-                    ops.push(SetfaclOp::Set(items));
-                }
+                ops.push(wrap(kind, items));
             }
-            1 | 77 | 88 => {
+            77 | 88 | 257 => {
                 let data = if payload == b"-" {
                     read_meta_stdin!(sys)
                 } else {
@@ -850,18 +667,11 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         }
                     }
                 };
-                let need_p = kind != 88;
-                let Ok(items) = parse_acl_spec_list(&data, default_flag, need_p, &ids) else {
+                let Ok(items) = parse_acl_spec_list(&data, default_flag, kind != 88, &ids) else {
                     emit_stderr(sys, b"setfacl: Invalid ACL specification in file\n");
                     return 2;
                 };
-                if kind == 77 {
-                    ops.push(SetfaclOp::Modify(items));
-                } else if kind == 88 {
-                    ops.push(SetfaclOp::Remove(items));
-                } else {
-                    ops.push(SetfaclOp::Set(items));
-                }
+                ops.push(wrap(kind, items));
             }
             _ => {}
         }
@@ -869,16 +679,9 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let mut had_err = false;
     let mut test_out = String::new();
-    pin_attrs!(
-        sys,
-        &parsed.operands,
-        if test_mode { AttrOp::Read } else { AttrOp::Acl },
-        recursive,
-        if recursive { walk_follow } else { follow },
-        walk_follow
-    );
+    let eff_follow = if recursive { walk_follow } else { follow };
+    pin_attrs!(sys, &parsed.operands, if test_mode { AttrOp::Read } else { AttrOp::Acl }, recursive, eff_follow, walk_follow);
     for root in parsed.operands {
-        let eff_follow = if recursive { walk_follow } else { follow };
         let mut paths = Vec::new();
         had_err |= !attr_walk(sys, prog, root, recursive, eff_follow, None, &mut paths);
         for p in paths {
@@ -890,20 +693,14 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     continue;
                 }
             };
-            let mut cur_acc = orig_acc.clone();
-            let mut cur_def = orig_def.clone();
-            let mut acc_changed = false;
-            let mut def_changed = false;
-            let mut explicit_mask_acc = false;
-            let mut explicit_mask_def = false;
-            let mut remove_def_flag = false;
+            let (mut cur_acc, mut cur_def) = (orig_acc.clone(), orig_def.clone());
+            let (mut acc_changed, mut def_changed, mut explicit_mask_acc, mut explicit_mask_def, mut remove_def_flag) =
+                (false, false, false, false, false);
 
             for op in &ops {
                 match op {
                     SetfaclOp::RemoveAll => {
-                        cur_acc.retain(|e| {
-                            e.tag == ACL_USER_OBJ || e.tag == ACL_GROUP_OBJ || e.tag == ACL_OTHER
-                        });
+                        cur_acc.retain(|e| matches!(e.tag, ACL_USER_OBJ | ACL_GROUP_OBJ | ACL_OTHER));
                         acc_changed = true;
                         if cur_def.is_some() {
                             cur_def = Some(Vec::new());
@@ -920,33 +717,19 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     }
                     SetfaclOp::Modify(items) => {
                         for it in items {
-                            let entry = PosixAclEntry {
-                                tag: it.tag,
-                                perm: it.permissions(st.st_mode),
-                                id: it.id,
-                            };
+                            let entry = PosixAclEntry { tag: it.tag, perm: it.permissions(st.st_mode), id: it.id };
                             if it.is_default {
                                 if (st.st_mode & 0o170000) != 0o040000 {
                                     had_err = true;
-                                    let msg = format!(
-                                        "{}: {}: Only directories can have default ACLs\n",
-                                        String::from_utf8_lossy(prog),
-                                        String::from_utf8_lossy(&p)
-                                    );
-                                    emit_stderr(sys, msg.as_bytes());
+                                    emit_stderr(sys, format!("{}: {}: Only directories can have default ACLs\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(&p)).as_bytes());
                                     continue;
                                 }
-                                let dvec = cur_def.get_or_insert_with(Vec::new);
-                                if it.tag == ACL_MASK {
-                                    explicit_mask_def = true;
-                                }
-                                upsert_entry(dvec, entry);
+                                explicit_mask_def |= it.tag == ACL_MASK;
+                                upsert_entry(cur_def.get_or_insert_with(Vec::new), entry);
                                 def_changed = true;
                                 remove_def_flag = false;
                             } else {
-                                if it.tag == ACL_MASK {
-                                    explicit_mask_acc = true;
-                                }
+                                explicit_mask_acc |= it.tag == ACL_MASK;
                                 upsert_entry(&mut cur_acc, entry);
                                 acc_changed = true;
                             }
@@ -966,19 +749,10 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         }
                     }
                     SetfaclOp::Set(items) => {
-                        let mut new_acc = Vec::new();
-                        let mut new_def = Vec::new();
+                        let (mut new_acc, mut new_def) = (Vec::new(), Vec::new());
                         for it in items {
-                            let entry = PosixAclEntry {
-                                tag: it.tag,
-                                perm: it.permissions(st.st_mode),
-                                id: it.id,
-                            };
-                            if it.is_default {
-                                new_def.push(entry);
-                            } else {
-                                new_acc.push(entry);
-                            }
+                            let entry = PosixAclEntry { tag: it.tag, perm: it.permissions(st.st_mode), id: it.id };
+                            if it.is_default { new_def.push(entry); } else { new_acc.push(entry); }
                         }
                         if !new_acc.is_empty() {
                             cur_acc = new_acc;
@@ -994,151 +768,49 @@ pub fn run_setfacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
 
             if acc_changed {
-                ensure_complete_acl(&mut cur_acc, &orig_acc);
-                let has_mask = cur_acc.iter().any(|e| e.tag == ACL_MASK);
-                let has_named = has_named_acl_entries(&cur_acc);
-                if has_named && !has_mask {
-                    let gperm = cur_acc
-                        .iter()
-                        .find(|e| e.tag == ACL_GROUP_OBJ)
-                        .map_or(0, |e| e.perm);
-                    upsert_entry(
-                        &mut cur_acc,
-                        PosixAclEntry {
-                            tag: ACL_MASK,
-                            perm: gperm,
-                            id: ACL_UNDEFINED_ID,
-                        },
-                    );
-                }
-                let has_mask_now = cur_acc.iter().any(|e| e.tag == ACL_MASK);
-                let should_recalc = match force_mask {
-                    Some(true) => has_mask_now || has_named,
-                    Some(false) => false,
-                    None => !explicit_mask_acc && (has_mask_now || has_named),
-                };
-                if should_recalc {
-                    let mval = compute_acl_mask(&cur_acc);
-                    upsert_entry(
-                        &mut cur_acc,
-                        PosixAclEntry {
-                            tag: ACL_MASK,
-                            perm: mval,
-                            id: ACL_UNDEFINED_ID,
-                        },
-                    );
-                }
-                sort_acl_entries(&mut cur_acc);
+                finalize_acl_entries(&mut cur_acc, &orig_acc, force_mask, explicit_mask_acc);
             }
-
-            if def_changed {
-                if let Some(ref mut dvec) = cur_def {
-                    if !dvec.is_empty() {
-                        ensure_complete_acl(dvec, &cur_acc);
-                        let has_mask = dvec.iter().any(|e| e.tag == ACL_MASK);
-                        let has_named = has_named_acl_entries(dvec);
-                        if has_named && !has_mask {
-                            let gperm = dvec
-                                .iter()
-                                .find(|e| e.tag == ACL_GROUP_OBJ)
-                                .map_or(0, |e| e.perm);
-                            upsert_entry(
-                                dvec,
-                                PosixAclEntry {
-                                    tag: ACL_MASK,
-                                    perm: gperm,
-                                    id: ACL_UNDEFINED_ID,
-                                },
-                            );
-                        }
-                        let has_mask_now = dvec.iter().any(|e| e.tag == ACL_MASK);
-                        let should_recalc = match force_mask {
-                            Some(true) => has_mask_now || has_named,
-                            Some(false) => false,
-                            None => !explicit_mask_def && (has_mask_now || has_named),
-                        };
-                        if should_recalc {
-                            let mval = compute_acl_mask(dvec);
-                            upsert_entry(
-                                dvec,
-                                PosixAclEntry {
-                                    tag: ACL_MASK,
-                                    perm: mval,
-                                    id: ACL_UNDEFINED_ID,
-                                },
-                            );
-                        }
-                        sort_acl_entries(dvec);
-                    }
-                }
+            if def_changed && let Some(ref mut dvec) = cur_def && !dvec.is_empty() {
+                finalize_acl_entries(dvec, &cur_acc, force_mask, explicit_mask_def);
             }
 
             if test_mode {
-                let acc_s = if acc_changed {
-                    format_short_acl(&cur_acc, &ids, false)
-                } else {
-                    String::from("*")
-                };
+                let acc_s = if acc_changed { format_short_acl(&cur_acc, &ids, false) } else { String::from("*") };
                 let def_s = if remove_def_flag {
                     String::new()
                 } else if def_changed {
-                    cur_def
-                        .as_deref()
-                        .map_or(String::from("*"), |d| format_short_acl(d, &ids, false))
+                    cur_def.as_deref().map_or(String::from("*"), |d| format_short_acl(d, &ids, false))
                 } else {
                     String::from("*")
                 };
-                test_out.push_str(&format!(
-                    "{}: {},{}\n",
-                    String::from_utf8_lossy(&p),
-                    acc_s,
-                    def_s
-                ));
-            } else if acc_changed || def_changed || remove_def_flag {
-                let acc_arg = if acc_changed {
-                    Some(cur_acc.as_slice())
-                } else {
-                    None
-                };
-                let def_arg = if def_changed {
-                    cur_def.as_deref()
-                } else {
-                    None
-                };
-                if let Err(e) = write_acls_for_path(
+                test_out.push_str(&format!("{}: {acc_s},{def_s}\n", String::from_utf8_lossy(&p)));
+            } else if (acc_changed || def_changed || remove_def_flag)
+                && let Err(e) = write_acls_for_path(
                     sys,
                     &p,
                     st.st_mode,
                     eff_follow,
-                    acc_arg,
-                    def_arg,
+                    acc_changed.then_some(cur_acc.as_slice()),
+                    def_changed.then_some(cur_def.as_deref()).flatten(),
                     remove_def_flag,
-                ) {
-                    had_err = true;
-                    emit_path_errno(sys, prog, &p, e);
-                }
+                )
+            {
+                had_err = true;
+                emit_path_errno(sys, prog, &p, e);
             }
         }
     }
 
-    if test_mode
-        && !test_out.is_empty()
-        && write_stdout_checked(sys, prog, test_out.as_bytes(), 1).is_err()
-    {
+    if test_mode && !test_out.is_empty() && write_stdout_checked(sys, prog, test_out.as_bytes(), 1).is_err() {
         return 1;
     }
-    if had_err { 1 } else { 0 }
+    i32::from(had_err)
 }
 
 pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let mut opt_b = false;
-    let mut opt_d = false;
-    let mut opt_cap_r = false;
-    let mut opt_cap_d = false;
-    let mut opt_cap_b = false;
-    let mut opt_l = false;
-    let mut opt_r = false;
+    let (mut opt_b, mut opt_d, mut opt_cap_r, mut opt_cap_d, mut opt_cap_b, mut opt_l, mut opt_r) =
+        (false, false, false, false, false, false, false);
     let mut operands: Vec<&[u8]> = Vec::new();
     let mut stop_opts = false;
 
@@ -1187,15 +859,9 @@ pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     Ok((_, acc, def)) => {
                         let a_s = format_short_acl(&acc, &ids, false);
                         if let Some(d) = def.filter(|v| !v.is_empty()) {
-                            let d_s = format_short_acl(&d, &ids, false);
-                            out.push_str(&format!(
-                                "{} [{}/{}]\n",
-                                String::from_utf8_lossy(&p),
-                                a_s,
-                                d_s
-                            ));
+                            out.push_str(&format!("{} [{a_s}/{}]\n", String::from_utf8_lossy(&p), format_short_acl(&d, &ids, false)));
                         } else {
-                            out.push_str(&format!("{} [{}]\n", String::from_utf8_lossy(&p), a_s));
+                            out.push_str(&format!("{} [{a_s}]\n", String::from_utf8_lossy(&p)));
                         }
                     }
                     Err(e) => {
@@ -1208,7 +874,7 @@ pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         if !out.is_empty() && write_stdout_checked(sys, prog, out.as_bytes(), 1).is_err() {
             return 1;
         }
-        return if had_err { 1 } else { 0 };
+        return i32::from(had_err);
     }
 
     if opt_cap_r || opt_cap_d || opt_cap_b {
@@ -1221,119 +887,58 @@ pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     had_err = true;
                     continue;
                 };
-                let mut acc_slice: Option<Vec<PosixAclEntry>> = None;
-                if opt_cap_r || opt_cap_b {
+                let acc_slice = (opt_cap_r || opt_cap_b).then(|| {
                     let mut trimmed: Vec<PosixAclEntry> = orig_acc
                         .into_iter()
-                        .filter(|e| {
-                            e.tag == ACL_USER_OBJ || e.tag == ACL_GROUP_OBJ || e.tag == ACL_OTHER
-                        })
+                        .filter(|e| matches!(e.tag, ACL_USER_OBJ | ACL_GROUP_OBJ | ACL_OTHER))
                         .collect();
                     sort_acl_entries(&mut trimmed);
-                    acc_slice = Some(trimmed);
-                }
-                if let Err(e) = write_acls_for_path(
-                    sys,
-                    &p,
-                    st.st_mode,
-                    true,
-                    acc_slice.as_deref(),
-                    None,
-                    opt_cap_d || opt_cap_b,
-                ) {
+                    trimmed
+                });
+                if let Err(e) = write_acls_for_path(sys, &p, st.st_mode, true, acc_slice.as_deref(), None, opt_cap_d || opt_cap_b) {
                     had_err = true;
                     emit_path_errno(sys, prog, &p, e);
                 }
             }
         }
-        return if had_err { 1 } else { 0 };
+        return i32::from(had_err);
     }
 
-    let min_ops = if opt_b { 3 } else { 2 };
-    if operands.len() < min_ops {
+    if operands.len() < if opt_b { 3 } else { 2 } {
         emit_stderr(sys, b"chacl: missing argument\n");
         return 1;
     }
 
-    let parse_one = |spec: &[u8]| -> Result<Vec<PosixAclEntry>, ()> {
-        let items = parse_acl_spec_list(spec, false, true, &ids)?;
+    let parse_one = |spec: &[u8], sys: &mut Sys| -> Result<Vec<PosixAclEntry>, i32> {
+        let fail = |sys: &mut Sys| {
+            emit_stderr(sys, format!("{}: {} - Invalid argument\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(spec)).as_bytes());
+            1
+        };
+        let Ok(items) = parse_acl_spec_list(spec, false, true, &ids) else { return Err(fail(sys)) };
         if items.is_empty() {
-            return Err(());
+            return Err(fail(sys));
         }
         let mut entries: Vec<PosixAclEntry> = items
             .into_iter()
-            .map(|it| PosixAclEntry {
-                tag: it.tag,
-                perm: it.perm.unwrap_or(0),
-                id: it.id,
-            })
+            .map(|it| PosixAclEntry { tag: it.tag, perm: it.perm.unwrap_or(0), id: it.id })
             .collect();
         sort_acl_entries(&mut entries);
-        let has_u = entries.iter().any(|e| e.tag == ACL_USER_OBJ);
-        let has_g = entries.iter().any(|e| e.tag == ACL_GROUP_OBJ);
-        let has_o = entries.iter().any(|e| e.tag == ACL_OTHER);
-        if !(has_u && has_g && has_o) {
-            return Err(());
-        }
-        if has_named_acl_entries(&entries) && !entries.iter().any(|e| e.tag == ACL_MASK) {
-            return Err(());
+        let ok_base = [ACL_USER_OBJ, ACL_GROUP_OBJ, ACL_OTHER].into_iter().all(|t| entries.iter().any(|e| e.tag == t));
+        if !ok_base || (has_named_acl_entries(&entries) && !entries.iter().any(|e| e.tag == ACL_MASK)) {
+            return Err(fail(sys));
         }
         Ok(entries)
     };
 
     let (acc_new, def_new, files) = if opt_b {
-        let acc = match parse_one(operands[0]) {
-            Ok(v) => v,
-            Err(()) => {
-                let msg = format!(
-                    "{}: {} - Invalid argument\n",
-                    String::from_utf8_lossy(prog),
-                    String::from_utf8_lossy(operands[0])
-                );
-                emit_stderr(sys, msg.as_bytes());
-                return 1;
-            }
-        };
-        let def = match parse_one(operands[1]) {
-            Ok(v) => v,
-            Err(()) => {
-                let msg = format!(
-                    "{}: {} - Invalid argument\n",
-                    String::from_utf8_lossy(prog),
-                    String::from_utf8_lossy(operands[1])
-                );
-                emit_stderr(sys, msg.as_bytes());
-                return 1;
-            }
-        };
+        let acc = match parse_one(operands[0], sys) { Ok(v) => v, Err(rc) => return rc };
+        let def = match parse_one(operands[1], sys) { Ok(v) => v, Err(rc) => return rc };
         (Some(acc), Some(def), &operands[2..])
     } else if opt_d {
-        let def = match parse_one(operands[0]) {
-            Ok(v) => v,
-            Err(()) => {
-                let msg = format!(
-                    "{}: {} - Invalid argument\n",
-                    String::from_utf8_lossy(prog),
-                    String::from_utf8_lossy(operands[0])
-                );
-                emit_stderr(sys, msg.as_bytes());
-                return 1;
-            }
-        };
+        let def = match parse_one(operands[0], sys) { Ok(v) => v, Err(rc) => return rc };
         (None, Some(def), &operands[1..])
     } else {
-        let acc = match parse_one(operands[0]) {
-            Ok(v) => v,
-            Err(()) => {
-                let msg = format!(
-                    "{}: {} - Invalid argument\n",
-                    String::from_utf8_lossy(prog),
-                    String::from_utf8_lossy(operands[0])
-                );
-                emit_stderr(sys, msg.as_bytes());
-                return 1;
-            }
-        };
+        let acc = match parse_one(operands[0], sys) { Ok(v) => v, Err(rc) => return rc };
         (Some(acc), None, &operands[1..])
     };
 
@@ -1346,19 +951,11 @@ pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 had_err = true;
                 continue;
             };
-            if let Err(e) = write_acls_for_path(
-                sys,
-                &p,
-                st.st_mode,
-                true,
-                acc_new.as_deref(),
-                def_new.as_deref(),
-                false,
-            ) {
+            if let Err(e) = write_acls_for_path(sys, &p, st.st_mode, true, acc_new.as_deref(), def_new.as_deref(), false) {
                 had_err = true;
                 emit_path_errno(sys, prog, &p, e);
             }
         }
     }
-    if had_err { 1 } else { 0 }
+    i32::from(had_err)
 }

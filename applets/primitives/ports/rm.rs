@@ -3,7 +3,6 @@
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{format_error, format_missing_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
@@ -11,8 +10,10 @@ use rustbox_core::path::base_name;
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
 use rustbox_sys::primitives::{AT_FDCWD, FileStat, Sys};
 
+use super::copy_common::{emit_pair_err, emit_path_err, join_path};
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_yesno, write_stdout_checked,
+    current_locale, emit_err, emit_stderr, emit_stdout_exit, gnu_help, is_posixly_correct,
+    match_opt, read_yesno, write_stdout_checked,
 };
 
 const INTERACTIVE_VAL: i32 = 256;
@@ -44,7 +45,7 @@ const INTERACTIVE_ENTRIES: [(&[u8], Interactive); 6] = [
     (b"yes", Interactive::Always),
 ];
 
-const SPECS: [OptSpec<'static>; 13] = [
+const SPECS: [OptSpec<'static>; 12] = [
     OptSpec::flag("force", b'f'),
     OptSpec::long_opt("interactive", INTERACTIVE_VAL),
     OptSpec::long_flag("one-file-system", ONE_FILE_SYSTEM_VAL),
@@ -57,59 +58,34 @@ const SPECS: [OptSpec<'static>; 13] = [
     OptSpec::short_flag(b'i'),
     OptSpec::short_flag(b'I'),
     OptSpec::new("", Some(b'R'), OptArgKind::None, b'r' as i32),
-    OptSpec::long_flag("help", b'h' as i32),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    crate::common::gnu_help(
+    gnu_help(
         program_name,
-        concat!(
-            " [OPTION]... [FILE]...\n",
-            "Remove (unlink) the FILE(s).\n\n",
-            "  -f, --force\n",
-            "         ignore nonexistent files and arguments, never prompt\n",
-            "  -i\n",
-            "         prompt before every removal\n",
-            "  -I\n",
-            "         prompt once before removing more than three files,\n",
-            "         or when removing recursively; less intrusive than -i,\n",
-            "         while still giving protection against most mistakes\n",
-            "      --interactive[=WHEN]\n",
-            "         prompt according to WHEN: never, once (-I), or always (-i);\n",
-            "         without WHEN, prompt always\n",
-            "      --one-file-system\n",
-            "         when removing a hierarchy recursively,\n",
-            "         skip any directory that is on a file system different\n",
-            "         from that of the corresponding command line argument\n",
-            "      --no-preserve-root\n",
-            "         do not treat '/' specially\n",
-            "      --preserve-root[=all]\n",
-            "         do not remove '/' (default);\n",
-            "         with 'all', reject any command line argument\n",
-            "         on a separate device from its parent\n",
-            "  -r, -R, --recursive\n",
-            "         remove directories and their contents recursively\n",
-            "  -d, --dir\n",
-            "         remove empty directories\n",
-            "  -v, --verbose\n",
-            "         explain what is being done\n",
-        )
-        .as_bytes(),
-        concat!(
-            "\n",
-            "By default, rm does not remove directories.  Use the --recursive (-r or -R)\n",
-            "option to remove each listed directory, too, along with all of its contents.\n\n",
-            "Any attempt to remove a file whose last file name component is '.' or '..'\n",
-            "is rejected with a diagnostic.\n\n",
-            "To remove a file whose name starts with a '-', for example '-foo',\n",
-            "use one of these commands:\n",
-            "  @PROG@ -- -foo\n\n",
-            "  @PROG@ ./-foo\n\n",
-            "If you use rm to remove a file, it might be possible to recover\n",
-            "some of its contents, given sufficient expertise and/or time.  For greater\n",
-            "assurance that the contents are unrecoverable, consider using shred(1).\n",
-        )
-        .as_bytes(),
+        b" [OPTION]... [FILE]...\n\
+Remove (unlink) the FILE(s).\n\n\
+  -f, --force\n         ignore nonexistent files and arguments, never prompt\n\
+  -i\n         prompt before every removal\n\
+  -I\n         prompt once before removing more than three files,\n         or when removing recursively; less intrusive than -i,\n         while still giving protection against most mistakes\n\
+      --interactive[=WHEN]\n         prompt according to WHEN: never, once (-I), or always (-i);\n         without WHEN, prompt always\n\
+      --one-file-system\n         when removing a hierarchy recursively,\n         skip any directory that is on a file system different\n         from that of the corresponding command line argument\n\
+      --no-preserve-root\n         do not treat '/' specially\n\
+      --preserve-root[=all]\n         do not remove '/' (default);\n         with 'all', reject any command line argument\n         on a separate device from its parent\n\
+  -r, -R, --recursive\n         remove directories and their contents recursively\n\
+  -d, --dir\n         remove empty directories\n\
+  -v, --verbose\n         explain what is being done\n",
+        b"\nBy default, rm does not remove directories.  Use the --recursive (-r or -R)\n\
+option to remove each listed directory, too, along with all of its contents.\n\n\
+Any attempt to remove a file whose last file name component is '.' or '..'\n\
+is rejected with a diagnostic.\n\n\
+To remove a file whose name starts with a '-', for example '-foo',\n\
+use one of these commands:\n\
+  @PROG@ -- -foo\n\n\
+  @PROG@ ./-foo\n\n\
+If you use rm to remove a file, it might be possible to recover\n\
+some of its contents, given sufficient expertise and/or time.  For greater\n\
+assurance that the contents are unrecoverable, consider using shred(1).\n",
         "rm",
     )
 }
@@ -131,10 +107,6 @@ struct RmOptions {
     verbose: bool,
 }
 
-fn dot_or_dotdot(comp: &[u8]) -> bool {
-    comp == b"." || comp == b".."
-}
-
 fn normalize_rm_arg(mut arg: &[u8]) -> &[u8] {
     while arg.ends_with(b"//") {
         arg = &arg[..arg.len() - 1];
@@ -142,25 +114,10 @@ fn normalize_rm_arg(mut arg: &[u8]) -> &[u8] {
     arg
 }
 
-fn join_child(dir: &[u8], name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(dir.len() + 1 + name.len());
-    out.extend_from_slice(dir);
-    if !dir.ends_with(b"/") {
-        out.push(b'/');
-    }
-    out.extend_from_slice(name);
-    out
-}
-
 fn file_type_label(st: &FileStat) -> &'static [u8] {
     match st.st_mode & 0o170000 {
-        0o100000 => {
-            if st.st_size == 0 {
-                b"regular empty file"
-            } else {
-                b"regular file"
-            }
-        }
+        0o100000 if st.st_size == 0 => b"regular empty file",
+        0o100000 => b"regular file",
         0o040000 => b"directory",
         0o120000 => b"symbolic link",
         0o060000 => b"block special file",
@@ -187,39 +144,22 @@ fn prompt_remove(
     locale: LocaleKind,
     sys: &mut Sys,
 ) -> bool {
-    let mut msg = Vec::from(program_name);
+    let mut msg = program_name.to_vec();
     if descend {
         msg.extend_from_slice(if write_protected {
-            b": descend into write-protected directory ".as_slice()
+            b": descend into write-protected directory "
         } else {
-            b": descend into directory ".as_slice()
+            b": descend into directory "
         });
     } else {
         msg.extend_from_slice(if write_protected {
-            b": remove write-protected ".as_slice()
+            b": remove write-protected "
         } else {
-            b": remove ".as_slice()
+            b": remove "
         });
         push_bytes!(msg, ftype, b' ');
     }
     push_bytes!(msg, &quote_shell_escape_always(path, locale), b"? ");
-    emit_stderr(sys, &msg);
-    read_yesno(sys)
-}
-
-fn prompt_inaccessible_dir(
-    program_name: &[u8],
-    path: &[u8],
-    locale: LocaleKind,
-    sys: &mut Sys,
-) -> bool {
-    let mut msg = Vec::from(program_name);
-    push_bytes!(
-        msg,
-        b": attempt removal of inaccessible directory ",
-        &quote_shell_escape_always(path, locale),
-        b"? "
-    );
     emit_stderr(sys, &msg);
     read_yesno(sys)
 }
@@ -231,12 +171,39 @@ fn emit_cannot_remove(
     locale: LocaleKind,
     sys: &mut Sys,
 ) -> RmStatus {
-    let mut msg = Vec::from(&b"cannot remove "[..]);
-    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+    emit_path_err(
+        sys,
+        program_name,
+        b"cannot remove ",
+        display_path,
+        Some(errno),
+        locale,
+    );
     RmStatus::Error
 }
 
+fn emit_removed_verbose(
+    program_name: &[u8],
+    display_path: &[u8],
+    is_dir: bool,
+    locale: LocaleKind,
+    sys: &mut Sys,
+) -> RmStatus {
+    let mut line = (if is_dir {
+        b"removed directory ".as_slice()
+    } else {
+        b"removed "
+    })
+    .to_vec();
+    push_bytes!(line, &quote_shell_escape_always(display_path, locale), b'\n');
+    if write_stdout_checked(sys, program_name, &line, 1).is_err() {
+        RmStatus::Error
+    } else {
+        RmStatus::Ok
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn excise_entry(
     program_name: &[u8],
     dirfd: i32,
@@ -251,26 +218,13 @@ fn excise_entry(
     match sys.rm_unlink(dirfd, accname, is_dir) {
         Ok(()) => {
             if opts.verbose {
-                let mut line = Vec::from(if is_dir {
-                    &b"removed directory "[..]
-                } else {
-                    &b"removed "[..]
-                });
-                push_bytes!(
-                    line,
-                    &quote_shell_escape_always(display_path, locale),
-                    b'\n'
-                );
-                if write_stdout_checked(sys, program_name, &line, 1).is_err() {
-                    return RmStatus::Error;
-                }
+                emit_removed_verbose(program_name, display_path, is_dir, locale, sys)
+            } else {
+                RmStatus::Ok
             }
-            RmStatus::Ok
         }
+        Err(errno) if opts.ignore_missing_files && nonexistent_file_errno(errno) => RmStatus::Ok,
         Err(errno) => {
-            if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                return RmStatus::Ok;
-            }
             let report_errno = match dnr_errno {
                 Some(e) if matches!(errno, 39 | 21 | 20 | 17) => e,
                 _ => errno,
@@ -327,12 +281,10 @@ fn remove_recursive(
 ) -> RmStatus {
     let st = match sys.rm_stat(dirfd, accname) {
         Ok(s) => s,
-        Err(errno) => {
-            if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                return RmStatus::Ok;
-            }
-            return emit_cannot_remove(program_name, display_path, errno, locale, sys);
+        Err(errno) if opts.ignore_missing_files && nonexistent_file_errno(errno) => {
+            return RmStatus::Ok;
         }
+        Err(errno) => return emit_cannot_remove(program_name, display_path, errno, locale, sys),
     };
 
     let is_dir = (st.st_mode & 0o170000) == 0o040000;
@@ -340,38 +292,51 @@ fn remove_recursive(
     let ftype = file_type_label(&st);
 
     if is_root_arg && is_dir {
-        if dot_or_dotdot(base_name(display_path)) {
-            let mut msg = Vec::from(&b"refusing to remove '.' or '..' directory: skipping "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+        let base = base_name(display_path);
+        if base == b"." || base == b".." {
+            emit_path_err(
+                sys,
+                program_name,
+                b"refusing to remove '.' or '..' directory: skipping ",
+                display_path,
+                None,
+                locale,
+            );
             return RmStatus::Error;
         }
-        if opts.recursive && opts.preserve_root {
-            if let Some((rdev, rino)) = opts.root_dev_ino {
-                if st.st_dev == rdev && st.st_ino == rino {
-                    let mut msg = Vec::from(&b"it is dangerous to operate recursively on "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    emit_stderr(
-                        sys,
-                        &format_error(
-                            program_name,
-                            None,
-                            b"use --no-preserve-root to override this failsafe",
-                        ),
-                    );
-                    return RmStatus::Error;
-                }
-            }
+        if opts.recursive
+            && opts.preserve_root
+            && opts.root_dev_ino == Some((st.st_dev, st.st_ino))
+        {
+            emit_path_err(
+                sys,
+                program_name,
+                b"it is dangerous to operate recursively on ",
+                display_path,
+                None,
+                locale,
+            );
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"use --no-preserve-root to override this failsafe",
+                ),
+            );
+            return RmStatus::Error;
         }
         if opts.preserve_all_root {
-            let parent = join_child(accname, b"..");
+            let parent = join_path(accname, b"..");
             match sys.rm_parent_stat(dirfd, accname) {
                 Ok(pst) if pst.st_dev == st.st_dev => {}
                 Ok(_) => {
-                    let mut msg = Vec::from(&b"skipping "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-                    msg.extend_from_slice(b", since it's on a different device");
+                    let mut msg = b"skipping ".to_vec();
+                    push_bytes!(
+                        msg,
+                        &quote_shell_escape_always(display_path, locale),
+                        b", since it's on a different device"
+                    );
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     emit_stderr(
                         sys,
@@ -380,33 +345,33 @@ fn remove_recursive(
                     return RmStatus::Error;
                 }
                 Err(_) => {
-                    let mut msg = Vec::from(&b"failed to stat "[..]);
-                    push_bytes!(
-                        msg,
-                        &quote_shell_escape_always(&parent, locale),
+                    emit_pair_err(
+                        sys,
+                        program_name,
+                        b"failed to stat ",
+                        &parent,
                         b": skipping ",
-                        &quote_shell_escape_always(accname, locale)
+                        accname,
+                        b"",
+                        None,
+                        locale,
                     );
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
                     return RmStatus::Error;
                 }
             }
         }
     }
 
-    let check_wp = |sys: &mut Sys| -> bool {
-        !is_symlink
-            && opts.interactive != RmInteractive::Never
-            && (opts.interactive == RmInteractive::Always || opts.stdin_tty)
-            && sys.rm_access(dirfd, accname).is_err()
-    };
+    let wp = !is_symlink
+        && opts.interactive != RmInteractive::Never
+        && (opts.interactive == RmInteractive::Always || opts.stdin_tty)
+        && sys.rm_access(dirfd, accname).is_err();
+    let need_prompt = opts.interactive == RmInteractive::Always || wp;
 
     if !is_dir {
-        let wp = check_wp(sys);
-        if opts.interactive == RmInteractive::Always || wp {
-            if !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
-                return RmStatus::Declined;
-            }
+        if need_prompt && !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys)
+        {
+            return RmStatus::Declined;
         }
         return excise_entry(
             program_name,
@@ -425,9 +390,7 @@ fn remove_recursive(
         if !opts.remove_empty_directories {
             return emit_cannot_remove(program_name, display_path, 21, locale, sys);
         }
-        let wp = check_wp(sys);
-        let need_prompt = opts.interactive == RmInteractive::Always || wp;
-        match read_dir_entries(dirfd, accname, &st, sys) {
+        return match read_dir_entries(dirfd, accname, &st, sys) {
             Ok(DirectoryRead::Entries(cfd, entries)) => {
                 let _ = sys.close_fd(cfd);
                 if need_prompt {
@@ -438,7 +401,7 @@ fn remove_recursive(
                         return RmStatus::Declined;
                     }
                 }
-                return excise_entry(
+                excise_entry(
                     program_name,
                     dirfd,
                     accname,
@@ -448,14 +411,23 @@ fn remove_recursive(
                     opts,
                     locale,
                     sys,
-                );
+                )
             }
             Ok(DirectoryRead::PermissionDenied) => {
-                if need_prompt && !prompt_inaccessible_dir(program_name, display_path, locale, sys)
-                {
-                    return RmStatus::Declined;
+                if need_prompt {
+                    let mut msg = program_name.to_vec();
+                    push_bytes!(
+                        msg,
+                        b": attempt removal of inaccessible directory ",
+                        &quote_shell_escape_always(display_path, locale),
+                        b"? "
+                    );
+                    emit_stderr(sys, &msg);
+                    if !read_yesno(sys) {
+                        return RmStatus::Declined;
+                    }
                 }
-                return excise_entry(
+                excise_entry(
                     program_name,
                     dirfd,
                     accname,
@@ -465,40 +437,39 @@ fn remove_recursive(
                     opts,
                     locale,
                     sys,
-                );
+                )
             }
-            Ok(DirectoryRead::Missing) if opts.ignore_missing_files => return RmStatus::Ok,
+            Ok(DirectoryRead::Missing) if opts.ignore_missing_files => RmStatus::Ok,
             Ok(DirectoryRead::Missing) => {
-                return emit_cannot_remove(program_name, display_path, 2, locale, sys);
+                emit_cannot_remove(program_name, display_path, 2, locale, sys)
             }
-            Err(errno) => {
-                return emit_cannot_remove(program_name, display_path, errno, locale, sys);
-            }
-        }
+            Err(errno) => emit_cannot_remove(program_name, display_path, errno, locale, sys),
+        };
     }
 
-    if !is_root_arg && opts.one_file_system {
-        if let Some(rdev) = root_arg_dev {
-            if st.st_dev != rdev {
-                let mut msg = Vec::from(&b"skipping "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-                msg.extend_from_slice(b", since it's on a different device");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return RmStatus::Error;
-            }
-        }
-    }
-
-    let id = (st.st_dev, st.st_ino);
-    if visited.len() >= 512 || visited.contains(&id) {
-        let mut msg = Vec::from(&b"traversal failed: "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+    if !is_root_arg && opts.one_file_system && root_arg_dev.is_some_and(|rdev| st.st_dev != rdev) {
+        let mut msg = b"skipping ".to_vec();
+        push_bytes!(
+            msg,
+            &quote_shell_escape_always(display_path, locale),
+            b", since it's on a different device"
+        );
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return RmStatus::Error;
     }
 
-    let wp = check_wp(sys);
-    let need_prompt = opts.interactive == RmInteractive::Always || wp;
+    let id = (st.st_dev, st.st_ino);
+    if visited.len() >= 512 || visited.contains(&id) {
+        emit_path_err(
+            sys,
+            program_name,
+            b"traversal failed: ",
+            display_path,
+            None,
+            locale,
+        );
+        return RmStatus::Error;
+    }
 
     let (cfd, entries) = match read_dir_entries(dirfd, accname, &st, sys) {
         Ok(DirectoryRead::Entries(fd, entries)) => (fd, entries),
@@ -553,22 +524,12 @@ fn remove_recursive(
     let mut overall = RmStatus::Ok;
     let base_dev = root_arg_dev.unwrap_or(st.st_dev);
     for (name, d_type) in entries {
-        let child_display = join_child(display_path, &name);
+        let child_display = join_path(display_path, &name);
         let child_status = if opts.interactive == RmInteractive::Never && !matches!(d_type, 0 | 4) {
             match sys.rm_unlink(cfd, &name, false) {
                 Ok(()) => {
                     if opts.verbose {
-                        let mut line = Vec::from(&b"removed "[..]);
-                        push_bytes!(
-                            line,
-                            &quote_shell_escape_always(&child_display, locale),
-                            b'\n'
-                        );
-                        if write_stdout_checked(sys, program_name, &line, 1).is_err() {
-                            RmStatus::Error
-                        } else {
-                            RmStatus::Ok
-                        }
+                        emit_removed_verbose(program_name, &child_display, false, locale, sys)
                     } else {
                         RmStatus::Ok
                     }
@@ -606,14 +567,9 @@ fn remove_recursive(
         };
         match child_status {
             RmStatus::Ok => {}
-            RmStatus::Declined => {
-                if overall == RmStatus::Ok {
-                    overall = RmStatus::Declined;
-                }
-            }
-            RmStatus::Error => {
-                overall = RmStatus::Error;
-            }
+            RmStatus::Declined if overall == RmStatus::Ok => overall = RmStatus::Declined,
+            RmStatus::Declined => {}
+            RmStatus::Error => overall = RmStatus::Error,
         }
     }
 
@@ -623,11 +579,9 @@ fn remove_recursive(
     if overall != RmStatus::Ok {
         return overall;
     }
-
     if need_prompt && !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
         return RmStatus::Declined;
     }
-
     excise_entry(
         program_name,
         dirfd,
@@ -646,7 +600,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let parsed = match parse_getopt_long(
         program_name,
         args,
-        &SPECS[..12],
+        &SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         locale,
@@ -705,24 +659,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version(
-                    "rm",
-                    &[
-                        "Paul Rubin",
-                        "David MacKenzie",
-                        "Richard M. Stallman",
-                        "Jim Meyering",
-                    ],
+                return emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &format_version(
+                        "rm",
+                        &[
+                            "Paul Rubin",
+                            "David MacKenzie",
+                            "Richard M. Stallman",
+                            "Jim Meyering",
+                        ],
+                    ),
+                    1,
                 );
-                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'd' as i32 => opts.remove_empty_directories = true,
@@ -744,23 +697,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 x if x == b'r' as i32 => opts.recursive = true,
                 INTERACTIVE_VAL => {
                     let choice = if let Some(raw) = arg {
-                        match argmatch(raw, &INTERACTIVE_ENTRIES) {
-                            Ok(v) => v,
-                            Err(err) => {
-                                emit_stderr(
-                                    sys,
-                                    &format_argmatch_error(
-                                        program_name,
-                                        b"--interactive",
-                                        raw,
-                                        &INTERACTIVE_ENTRIES,
-                                        err,
-                                        locale,
-                                    ),
-                                );
-                                return 1;
-                            }
-                        }
+                        let Ok(v) = match_opt(
+                            raw,
+                            b"--interactive",
+                            &INTERACTIVE_ENTRIES,
+                            program_name,
+                            locale,
+                            sys,
+                        ) else {
+                            return 1;
+                        };
+                        v
                     } else {
                         Interactive::Always
                     };
@@ -783,16 +730,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 }
                 ONE_FILE_SYSTEM_VAL => opts.one_file_system = true,
                 NO_PRESERVE_ROOT_VAL => {
-                    if !args.iter().any(|&a| a == b"--no-preserve-root") {
-                        emit_stderr(
+                    if !args.contains(&b"--no-preserve-root".as_slice()) {
+                        return emit_err(
                             sys,
-                            &format_error(
-                                program_name,
-                                None,
-                                b"you may not abbreviate the --no-preserve-root option",
-                            ),
+                            program_name,
+                            None,
+                            b"you may not abbreviate the --no-preserve-root option",
                         );
-                        return 1;
                     }
                     opts.preserve_root = false;
                 }
@@ -801,10 +745,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         if a == b"all" {
                             opts.preserve_all_root = true;
                         } else {
-                            let mut msg =
-                                Vec::from(&b"unrecognized --preserve-root argument: "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(a, locale));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"unrecognized --preserve-root argument: ",
+                                a,
+                                None,
+                                locale,
+                            );
                             return 1;
                         }
                     }
@@ -829,47 +777,39 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         match Sys::reference_stat(b"/", false) {
             Ok(rst) => opts.root_dev_ino = Some((rst.st_dev, rst.st_ino)),
             Err(errno) => {
-                let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(b"/", locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to get attributes of ",
+                    b"/",
+                    Some(errno),
+                    locale,
+                );
                 return 1;
             }
         }
     }
 
     if prompt_once && (opts.recursive || parsed.operands.len() > 3) {
-        let noun = if parsed.operands.len() == 1 {
-            "argument"
-        } else {
-            "arguments"
-        };
-        let mut p = Vec::from(program_name);
-        if opts.recursive {
-            p.extend_from_slice(
-                format!(": remove {} {noun} recursively? ", parsed.operands.len()).as_bytes(),
-            );
-        } else {
-            p.extend_from_slice(format!(": remove {} {noun}? ", parsed.operands.len()).as_bytes());
-        }
+        let n = parsed.operands.len();
+        let noun = if n == 1 { "argument" } else { "arguments" };
+        let rec = if opts.recursive { " recursively" } else { "" };
+        let mut p = program_name.to_vec();
+        p.extend_from_slice(format!(": remove {n} {noun}{rec}? ").as_bytes());
         emit_stderr(sys, &p);
         if !read_yesno(sys) {
             return 0;
         }
     }
 
-    let paths = parsed
-        .operands
-        .iter()
-        .map(|p| normalize_rm_arg(p))
-        .collect::<Vec<_>>();
+    let paths: Vec<_> = parsed.operands.iter().map(|p| normalize_rm_arg(p)).collect();
     if let Err(e) = sys.remove_inputs(&paths, opts.recursive || opts.remove_empty_directories) {
         emit_stderr(sys, e.as_bytes());
         return 1;
     }
     let mut all_ok = true;
     let mut visited = BTreeSet::new();
-    for &op in &parsed.operands {
-        let display_op = normalize_rm_arg(op);
+    for &display_op in &paths {
         if remove_recursive(
             program_name,
             AT_FDCWD,
@@ -887,5 +827,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
 
-    if all_ok { 0 } else { 1 }
+    i32::from(!all_ok)
 }

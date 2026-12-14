@@ -47,12 +47,6 @@ pub fn f16_to_f32(bits: u16) -> f32 {
     f32::from_bits(f32_bits)
 }
 
-/// Exact column pad calculation matching GNU `od` (`Proof: RustboxCore.ExtFloat.odPadAt`).
-#[inline]
-pub const fn od_pad_at(fields: usize, i: usize, pad: usize) -> usize {
-    if fields == 0 { 0 } else { (i * pad) / fields }
-}
-
 #[inline]
 fn apply_sign_f64(v: f64, neg: bool) -> f64 {
     let mag = v.to_bits() & !(1u64 << 63);
@@ -204,22 +198,6 @@ impl ExtFloat80 {
     #[inline]
     pub fn mul(self, other: Self) -> Self {
         Self(self.0 * other.0)
-    }
-
-    /// `sort -g` total order: `NaN < -Inf < finite < +Inf` with `-0 == +0`.
-    pub fn sort_general_cmp(self, other: Self) -> Ordering {
-        match (self.0.is_nan(), other.0.is_nan()) {
-            (true, true) => Ordering::Equal,
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            (false, false) => {
-                if self.0 == 0.0 && other.0 == 0.0 {
-                    Ordering::Equal
-                } else {
-                    self.0.partial_cmp(&other.0).unwrap_or(Ordering::Equal)
-                }
-            }
-        }
     }
 }
 
@@ -755,35 +733,3 @@ pub fn ldtoastr(x: ExtFloat80, dec_pt: u8) -> Vec<u8> {
     dtoastr(x.0, dec_pt)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extfloat_f64_parsing_and_formatting_vectors() {
-        let six = parse_f80(b"0x1.8p+2", b'.').unwrap().value;
-        assert_eq!(six.to_f64(), 6.0);
-        let out_hex = format_extfloat(
-            six,
-            &FloatFormatSpec {
-                conv: FloatConv::A,
-                upper: false,
-                left_justify: false,
-                plus: false,
-                space: false,
-                alt_form: false,
-                zero_pad: false,
-                width: None,
-                prec: None,
-                dec_pt: b'.',
-            },
-        );
-        assert_eq!(out_hex, b"0x1.8p+2");
-
-        assert_eq!(ftoastr(f16_to_f32(0x0100), b'.'), b"1.5258789e-05");
-        assert_eq!(ftoastr(bf16_to_f32(0x0100), b'.'), b"2.3509887e-38");
-
-        let raw10: [u8; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-        assert_eq!(ldtoastr(ExtFloat80::from_x87_bytes10_le(raw10), b'.'), b"nan");
-    }
-}

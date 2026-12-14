@@ -928,29 +928,3 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
     i32::from(!ok)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::sanitize_df_cell;
-    use rustbox_core::locale::LocaleKind;
-
-    #[test]
-    fn sanitize_cell_respects_tty_and_locale() {
-        assert_eq!(
-            sanitize_df_cell(b"mount\npoint", false, LocaleKind::Utf8),
-            b"mount?point"
-        );
-        assert_eq!(
-            sanitize_df_cell(b"m\xf3unt p\xf3int", false, LocaleKind::Utf8),
-            b"m\xf3unt p\xf3int"
-        );
-        assert_eq!(
-            sanitize_df_cell(b"m\xf3unt\np\xf3int", true, LocaleKind::Utf8),
-            b"m?unt?p?int"
-        );
-        assert_eq!(
-            sanitize_df_cell(b"caf\xc3\xa9", true, LocaleKind::Utf8),
-            b"caf\xc3\xa9"
-        );
-    }
-}

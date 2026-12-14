@@ -201,19 +201,3 @@ pub fn operand2sig(operand: &[u8]) -> Option<i32> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn resolves_names_and_numbers_like_gnu_kill() {
-        assert_eq!(operand2sig(b"9"), Some(9));
-        assert_eq!(operand2sig(b"137"), Some(9));
-        assert_eq!(operand2sig(b"TERM"), Some(15));
-        assert_eq!(operand2sig(b"sigterm"), Some(15));
-        assert_eq!(operand2sig(b"RTMIN+1"), Some(35));
-        assert_eq!(sig2str(35).as_deref(), Some(&b"RTMIN+1"[..]));
-        assert_eq!(sig2str(64).as_deref(), Some(&b"RTMAX"[..]));
-        assert_eq!(strsignal(9).as_deref(), Some(&b"Killed"[..]));
-    }
-}

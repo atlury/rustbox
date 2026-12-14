@@ -2,10 +2,7 @@
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
@@ -14,12 +11,13 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::primitives::{Files, Sys};
 
 use super::copy_common::{
-    BackupType, check_missing_operands, check_not_just_created, copy_reg_bytes, make_backup,
-    record_just_created, resolve_backup_suffix, resolve_backup_type, strip_trailing_slashes_slice,
-    target_path_for,
+    BackupType, check_missing_operands, check_not_just_created, copy_reg_bytes, emit_pair_err,
+    emit_path_err, emit_verbose_arrow, make_backup, record_just_created, resolve_backup_suffix,
+    resolve_backup_type, strip_trailing_slashes_slice, target_path_for,
 };
 use crate::common::{
-    BACKUP_SUFFIX_NOTE, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    BACKUP_SUFFIX_NOTE, current_locale, emit_err, emit_stderr, emit_stdout_exit, err_try_help,
+    gnu_help, is_posixly_correct, write_stdout_checked,
 };
 
 const BACKUP_VAL: i32 = 256;
@@ -28,7 +26,7 @@ const STRIP_PROG_VAL: i32 = 258;
 const PRESERVE_CTX_VAL: i32 = 259;
 const CONTEXT_VAL: i32 = 260;
 
-const SPECS: [OptSpec<'static>; 21] = [
+const SPECS: [OptSpec<'static>; 20] = [
     OptSpec::long_opt("backup", BACKUP_VAL),
     OptSpec::short_flag(b'b'),
     OptSpec::short_flag(b'c'),
@@ -49,92 +47,46 @@ const SPECS: [OptSpec<'static>; 21] = [
     OptSpec::long_flag("preserve-context", PRESERVE_CTX_VAL),
     OptSpec::long_opt("context", CONTEXT_VAL),
     OptSpec::short_flag(b'Z'),
-    OptSpec::long_flag("help", -2),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(
-        out,
-        b"Usage: ",
+    gnu_help(
         program_name,
-        b" [OPTION]... [-T] SOURCE DEST\n  or:  ",
-        program_name,
-        b" [OPTION]... SOURCE... DIRECTORY\n  or:  ",
-        program_name,
-        b" [OPTION]... -t DIRECTORY SOURCE...\n  or:  ",
-        program_name
-    );
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... -d DIRECTORY...\n",
-            "\nThis install program copies files (often just compiled) into destination\n",
-            "locations you choose.  If you want to download and install a ready-to-use\n",
-            "package on a GNU/Linux system, you should instead be using a package manager\n",
-            "like yum(1) or apt-get(1).\n\n",
-            "In the first three forms, copy SOURCE to DEST or multiple SOURCE(s) to\n",
-            "the existing DIRECTORY, while setting permission modes and owner/group.\n",
-            "In the 4th form, create all components of the given DIRECTORY(ies).\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "      --backup[=CONTROL]\n",
-            "         make a backup of each existing destination file\n",
-            "  -b\n",
-            "         like --backup but does not accept an argument\n",
-            "  -c\n",
-            "         (ignored)\n",
-            "  -C, --compare\n",
-            "         compare content of source and destination files,\n",
-            "         and if no change to content, ownership, and permissions,\n",
-            "         do not modify the destination at all\n",
-            "  -d, --directory\n",
-            "         treat all arguments as directory names;\n",
-            "         create all components of the specified directories\n",
-            "  -D\n",
-            "         create all leading components of DEST except the last,\n",
-            "         or all components of --target-directory,\n",
-            "         then copy SOURCE to DEST\n",
-            "      --debug\n",
-            "         explain how a file is copied.  Implies -v\n",
-            "  -g, --group=GROUP\n",
-            "         set group ownership, instead of process' current group\n",
-            "  -m, --mode=MODE\n",
-            "         set permission mode (as in chmod), instead of rwxr-xr-x\n",
-            "  -o, --owner=OWNER\n",
-            "         set ownership (super-user only)\n",
-            "  -p, --preserve-timestamps\n",
-            "         apply access/modification times of SOURCE files\n",
-            "         to corresponding destination files\n",
-            "  -s, --strip\n",
-            "         strip symbol tables\n",
-            "      --strip-program=PROGRAM\n",
-            "         program used to strip binaries\n",
-            "  -S, --suffix=SUFFIX\n",
-            "         override the usual backup suffix\n",
-            "  -t, --target-directory=DIRECTORY\n",
-            "         copy all SOURCE arguments into DIRECTORY\n",
-            "  -T, --no-target-directory\n",
-            "         treat DEST as a normal file\n",
-            "  -v, --verbose\n",
-            "         print the name of each created file or directory\n",
-            "      --preserve-context\n",
-            "         preserve SELinux security context\n",
-            "  -Z\n",
-            "         set SELinux security context of destination file\n",
-            "         and each created directory, to default type\n",
-            "      --context[=CTX]\n",
-            "         like -Z, or if CTX is specified then set the\n",
-            "         SELinux or SMACK security context to CTX\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(
-        out,
-        HELP_OPTION_DESCRIPTION,
-        VERSION_OPTION_DESCRIPTION,
-        BACKUP_SUFFIX_NOTE
-    );
-    append_ancillary_info(&mut out, "install");
-    out
+        b" [OPTION]... [-T] SOURCE DEST\n\
+  or:  @PROG@ [OPTION]... SOURCE... DIRECTORY\n\
+  or:  @PROG@ [OPTION]... -t DIRECTORY SOURCE...\n\
+  or:  @PROG@ [OPTION]... -d DIRECTORY...\n\n\
+This install program copies files (often just compiled) into destination\n\
+locations you choose.  If you want to download and install a ready-to-use\n\
+package on a GNU/Linux system, you should instead be using a package manager\n\
+like yum(1) or apt-get(1).\n\n\
+In the first three forms, copy SOURCE to DEST or multiple SOURCE(s) to\n\
+the existing DIRECTORY, while setting permission modes and owner/group.\n\
+In the 4th form, create all components of the given DIRECTORY(ies).\n\n\
+Mandatory arguments to long options are mandatory for short options too.\n\
+      --backup[=CONTROL]\n         make a backup of each existing destination file\n\
+  -b\n         like --backup but does not accept an argument\n\
+  -c\n         (ignored)\n\
+  -C, --compare\n         compare content of source and destination files,\n         and if no change to content, ownership, and permissions,\n         do not modify the destination at all\n\
+  -d, --directory\n         treat all arguments as directory names;\n         create all components of the specified directories\n\
+  -D\n         create all leading components of DEST except the last,\n         or all components of --target-directory,\n         then copy SOURCE to DEST\n\
+      --debug\n         explain how a file is copied.  Implies -v\n\
+  -g, --group=GROUP\n         set group ownership, instead of process' current group\n\
+  -m, --mode=MODE\n         set permission mode (as in chmod), instead of rwxr-xr-x\n\
+  -o, --owner=OWNER\n         set ownership (super-user only)\n\
+  -p, --preserve-timestamps\n         apply access/modification times of SOURCE files\n         to corresponding destination files\n\
+  -s, --strip\n         strip symbol tables\n\
+      --strip-program=PROGRAM\n         program used to strip binaries\n\
+  -S, --suffix=SUFFIX\n         override the usual backup suffix\n\
+  -t, --target-directory=DIRECTORY\n         copy all SOURCE arguments into DIRECTORY\n\
+  -T, --no-target-directory\n         treat DEST as a normal file\n\
+  -v, --verbose\n         print the name of each created file or directory\n\
+      --preserve-context\n         preserve SELinux security context\n\
+  -Z\n         set SELinux security context of destination file\n         and each created directory, to default type\n\
+      --context[=CTX]\n         like -Z, or if CTX is specified then set the\n         SELinux or SMACK security context to CTX\n",
+        BACKUP_SUFFIX_NOTE,
+        "install",
+    )
 }
 
 fn parse_u32_id(raw: &[u8]) -> Option<u32> {
@@ -170,43 +122,28 @@ fn parse_u32_id(raw: &[u8]) -> Option<u32> {
 }
 
 fn files_have_identical_content(src: &[u8], dst: &[u8], sys: &mut Files) -> bool {
-    let sfd = match sys.open_file_read(src) {
-        Ok(fd) => fd,
-        Err(_) => return false,
+    let Ok(sfd) = sys.open_file_read(src) else {
+        return false;
     };
-    let dfd = match sys.open_file_read(dst) {
-        Ok(fd) => fd,
-        Err(_) => {
-            let _ = sys.close_fd(sfd);
-            return false;
-        }
+    let Ok(dfd) = sys.open_file_read(dst) else {
+        let _ = sys.close_fd(sfd);
+        return false;
     };
-    let mut sbuf = [0u8; 8192];
-    let mut dbuf = [0u8; 8192];
-    let mut soff = 0usize;
-    let mut slen = 0usize;
-    let mut doff = 0usize;
-    let mut dlen = 0usize;
-    let mut s_eof = false;
-    let mut d_eof = false;
+    let (mut sbuf, mut dbuf) = ([0u8; 8192], [0u8; 8192]);
+    let (mut soff, mut slen, mut doff, mut dlen) = (0usize, 0usize, 0usize, 0usize);
+    let (mut s_eof, mut d_eof) = (false, false);
     let same = loop {
         if soff == slen && !s_eof {
             match sys.read_fd(sfd, &mut sbuf) {
                 Ok(0) => s_eof = true,
-                Ok(n) => {
-                    soff = 0;
-                    slen = n;
-                }
+                Ok(n) => (soff, slen) = (0, n),
                 Err(_) => break false,
             }
         }
         if doff == dlen && !d_eof {
             match sys.read_fd(dfd, &mut dbuf) {
                 Ok(0) => d_eof = true,
-                Ok(n) => {
-                    doff = 0;
-                    dlen = n;
-                }
+                Ok(n) => (doff, dlen) = (0, n),
                 Err(_) => break false,
             }
         }
@@ -281,19 +218,15 @@ fn install_mkdir_parents(
                         verbose_out,
                         program_name,
                         b": creating directory ",
-                        &quote_shell_escape_always(&prefix, locale)
+                        &quote_shell_escape_always(&prefix, locale),
+                        b'\n'
                     );
-                    verbose_out.push(b'\n');
                 }
             }
-            Err(17) => {
-                if let Ok(st) = sys.stat(&prefix, true) {
-                    if (st.st_mode & 0o170000) == 0o040000 {
-                        continue;
-                    }
-                }
-                return Err(17);
-            }
+            Err(17)
+                if sys
+                    .stat(&prefix, true)
+                    .is_ok_and(|st| (st.st_mode & 0o170000) == 0o040000) => {}
             Err(e) => return Err(e),
         }
     }
@@ -313,7 +246,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     let parsed = match parse_getopt_long(
         program_name,
         args,
-        &SPECS[..SPECS.len() - 1],
+        &SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         locale,
@@ -344,15 +277,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                return crate::common::emit_stdout_exit(
+                return emit_stdout_exit(
                     sys,
                     program_name,
                     &format_version("install", &["David MacKenzie"]),
@@ -367,7 +295,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                     }
                 }
                 x if x == b'b' as i32 => make_backups = true,
-                x if x == b'c' as i32 => {}
                 x if x == b'C' as i32 => compare_files = true,
                 x if x == b'd' as i32 => dir_arg = true,
                 x if x == b'D' as i32 => create_leading = true,
@@ -384,15 +311,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 }
                 x if x == b't' as i32 => {
                     if target_directory.is_some() {
-                        emit_stderr(
+                        return emit_err(
                             sys,
-                            &format_error(
-                                program_name,
-                                None,
-                                b"multiple target directories specified",
-                            ),
+                            program_name,
+                            None,
+                            b"multiple target directories specified",
                         );
-                        return 1;
                     }
                     target_directory = arg;
                 }
@@ -404,34 +328,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     }
 
     if dir_arg && strip_files {
-        emit_stderr(
+        return emit_err(
             sys,
-            &format_error(
-                program_name,
-                None,
-                b"the strip option may not be used when installing a directory",
-            ),
+            program_name,
+            None,
+            b"the strip option may not be used when installing a directory",
         );
-        return 1;
     }
     if dir_arg && target_directory.is_some() {
-        emit_stderr(
+        return emit_err(
             sys,
-            &format_error(
-                program_name,
-                None,
-                b"target directory not allowed when installing a directory",
-            ),
+            program_name,
+            None,
+            b"target directory not allowed when installing a directory",
         );
-        return 1;
     }
 
     let (mode, compiled_changes) = if let Some(ms) = mode_spec {
         let Some(changes) = mode_compile(ms) else {
-            let mut msg = Vec::from(&b"invalid mode "[..]);
+            let mut msg = b"invalid mode ".to_vec();
             msg.extend_from_slice(&quote_locale(ms, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return 1;
+            return emit_err(sys, program_name, None, &msg);
         };
         (mode_adjust(0, false, 0, &changes) & 0o7777, Some(changes))
     } else {
@@ -449,14 +366,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         );
     }
     if compare_files && strip_files {
-        let mut msg = format_error(
+        return err_try_help(
+            sys,
             program_name,
-            None,
             b"options --compare (-C) and --strip are mutually exclusive",
         );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
     }
     if compare_files && (mode & !0o0777) != 0 {
         emit_stderr(
@@ -472,31 +386,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
 
     let owner_uid = if let Some(ospec) = owner_spec {
         let passwd = Sys::named_read(b"/etc/passwd").unwrap_or_default();
-        if let Some(u) = lookup_passwd_by_name(&passwd, ospec)
+        let Some(u) = lookup_passwd_by_name(&passwd, ospec)
             .map(|e| e.uid)
             .or_else(|| parse_u32_id(ospec))
-        {
-            Some(u)
-        } else {
-            let mut msg = Vec::from(&b"invalid user "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(ospec, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+        else {
+            emit_path_err(sys, program_name, b"invalid user ", ospec, None, locale);
             return 1;
-        }
+        };
+        Some(u)
     } else {
         None
     };
 
     let group_gid = if let Some(gspec) = group_spec {
         let group_db = Sys::named_read(b"/etc/group").unwrap_or_default();
-        if let Some(g) = lookup_group_by_name(&group_db, gspec).or_else(|| parse_u32_id(gspec)) {
-            Some(g)
-        } else {
-            let mut msg = Vec::from(&b"invalid group "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(gspec, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+        let Some(g) = lookup_group_by_name(&group_db, gspec).or_else(|| parse_u32_id(gspec))
+        else {
+            emit_path_err(sys, program_name, b"invalid group ", gspec, None, locale);
             return 1;
-        }
+        };
+        Some(g)
     } else {
         None
     };
@@ -504,14 +413,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     let mut backup_type = BackupType::None;
     let mut backup_suffix = Vec::new();
     if make_backups {
-        match resolve_backup_type(backup_arg, program_name, locale, sys) {
-            Ok(bt) => backup_type = bt,
-            Err(()) => return 1,
-        }
+        let Ok(bt) = resolve_backup_type(backup_arg, program_name, locale, sys) else {
+            return 1;
+        };
+        backup_type = bt;
         backup_suffix = resolve_backup_suffix(suffix_arg, sys);
     }
 
-    let mut verbose_out = Vec::new();
     if strip_files && strip_program.is_some_and(|p| p != b"strip") {
         emit_stderr(
             sys,
@@ -519,20 +427,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         );
         return 1;
     }
+    let mut verbose_out = Vec::new();
     let mut ok = true;
 
     if dir_arg {
         if parsed.operands.is_empty() {
-            let mut out = format_error(program_name, None, b"missing file operand");
-            append_try_help(&mut out, program_name);
-            emit_stderr(sys, &out);
-            return 1;
+            return err_try_help(sys, program_name, b"missing file operand");
         }
-        let dsts = parsed
-            .operands
-            .iter()
-            .map(|p| p.to_vec())
-            .collect::<Vec<_>>();
+        let dsts: Vec<_> = parsed.operands.iter().map(|p| p.to_vec()).collect();
         if let Err(e) = sys.prepare(&[], &dsts, b"", true, None) {
             emit_stderr(sys, e.as_bytes());
             return 1;
@@ -553,9 +455,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 &mut verbose_out,
                 sys,
             ) {
-                let mut msg = Vec::from(&b"cannot create directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot create directory ",
+                    dir,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
                 continue;
             }
@@ -564,9 +471,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 None => 0o755,
             };
             if let Err(errno) = sys.install_metadata(dir, owner_uid, group_gid, target_dir_mode) {
-                let mut msg = Vec::from(&b"cannot set installation metadata of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot set installation metadata of ",
+                    dir,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
             }
         }
@@ -580,49 +492,42 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
 
     let (dst_is_dir, dst_arg, mut tdir_needs_create) = if let Some(tdir) = target_directory {
         if no_target_directory {
-            let mut out = format_error(
+            return err_try_help(
+                sys,
                 program_name,
-                None,
                 b"cannot combine --target-directory (-t) and --no-target-directory (-T)",
             );
-            append_try_help(&mut out, program_name);
-            emit_stderr(sys, &out);
-            return 1;
         }
         if parsed.operands.is_empty() {
-            let mut out = format_error(program_name, None, b"missing file operand");
-            append_try_help(&mut out, program_name);
-            emit_stderr(sys, &out);
-            return 1;
+            return err_try_help(sys, program_name, b"missing file operand");
         }
         match sys.stat(tdir, true) {
             Ok(st) if (st.st_mode & 0o170000) == 0o040000 => (true, tdir.to_vec(), false),
-            Ok(_) => {
-                let mut msg = Vec::from(&b"failed to access "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(20), &msg));
-                return 1;
-            }
             Err(2) if create_leading => (true, tdir.to_vec(), true),
-            Err(errno) => {
-                let mut msg = Vec::from(&b"failed to access "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            other => {
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to access ",
+                    tdir,
+                    Some(other.err().unwrap_or(20)),
+                    locale,
+                );
                 return 1;
             }
         }
     } else {
-        match check_missing_operands(
+        let Ok((is_d, dst)) = check_missing_operands(
             &parsed.operands,
             None,
             no_target_directory,
             program_name,
             locale,
             sys,
-        ) {
-            Ok((is_d, dst)) => (is_d, dst, false),
-            Err(()) => return 1,
-        }
+        ) else {
+            return 1;
+        };
+        (is_d, dst, false)
     };
 
     let srcs: &[&[u8]] = if target_directory.is_some() {
@@ -631,10 +536,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         &parsed.operands[..parsed.operands.len() - 1]
     };
 
-    let dsts = srcs
+    let dsts: Vec<_> = srcs
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, false))
-        .collect::<Vec<_>>();
+        .collect();
     if let Err(e) = sys.prepare(
         srcs,
         &dsts,
@@ -650,17 +555,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         let src_st = match sys.stat(src, true) {
             Ok(st) => st,
             Err(errno) => {
-                let mut msg = Vec::from(&b"cannot stat "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(sys, program_name, b"cannot stat ", src, Some(errno), locale);
                 ok = false;
                 continue;
             }
         };
         if (src_st.st_mode & 0o170000) == 0o040000 {
-            let mut msg = Vec::from(&b"omitting directory "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
+            emit_path_err(sys, program_name, b"omitting directory ", src, None, locale);
             ok = false;
             continue;
         }
@@ -675,9 +576,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 &mut verbose_out,
                 sys,
             ) {
-                let mut msg = Vec::from(&b"cannot create directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_arg, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot create directory ",
+                    &dst_arg,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
                 break;
             }
@@ -685,38 +591,44 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         }
         let dst_path = target_path_for(src, &dst_arg, dst_is_dir, false);
         if create_leading && !dst_is_dir {
-            if let Some(pos) = dst_path.iter().rposition(|&b| b == b'/') {
-                if pos > 0 {
-                    if let Err(errno) = install_mkdir_parents(
-                        &dst_path[..pos],
-                        true,
-                        true,
-                        verbose,
-                        program_name,
-                        locale,
-                        &mut verbose_out,
+            if let Some(pos) = dst_path.iter().rposition(|&b| b == b'/').filter(|&p| p > 0) {
+                if let Err(errno) = install_mkdir_parents(
+                    &dst_path[..pos],
+                    true,
+                    true,
+                    verbose,
+                    program_name,
+                    locale,
+                    &mut verbose_out,
+                    sys,
+                ) {
+                    emit_path_err(
                         sys,
-                    ) {
-                        let mut msg = Vec::from(&b"cannot create directory "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(&dst_path[..pos], locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                        ok = false;
-                        continue;
-                    }
+                        program_name,
+                        b"cannot create directory ",
+                        &dst_path[..pos],
+                        Some(errno),
+                        locale,
+                    );
+                    ok = false;
+                    continue;
                 }
             }
         }
         let dst_lstat = sys.stat(&dst_path, false).ok();
         if let Some(ref dst_st) = dst_lstat {
             if src_st.st_dev == dst_st.st_dev && src_st.st_ino == dst_st.st_ino {
-                let mut msg = quote_shell_escape_always(src, locale);
-                push_bytes!(
-                    msg,
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"",
+                    src,
                     b" and ",
-                    &quote_shell_escape_always(&dst_path, locale),
-                    b" are the same file"
+                    &dst_path,
+                    b" are the same file",
+                    None,
+                    locale,
                 );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
                 ok = false;
                 continue;
             }
@@ -755,9 +667,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                             ]),
                             false,
                         ) {
-                            let mut msg = Vec::from(&b"cannot set timestamps for "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"cannot set timestamps for ",
+                                &dst_path,
+                                Some(errno),
+                                locale,
+                            );
                             ok = false;
                         }
                     }
@@ -783,32 +700,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                         continue;
                     }
                 }
-            } else {
-                if let Err(errno) = sys.unlink(&dst_path) {
-                    if errno != 2 {
-                        let mut msg = Vec::from(&b"cannot remove "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                        ok = false;
-                        continue;
-                    }
-                } else {
-                    removed_existing = true;
+            } else if let Err(errno) = sys.unlink(&dst_path) {
+                if errno != 2 {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"cannot remove ",
+                        &dst_path,
+                        Some(errno),
+                        locale,
+                    );
+                    ok = false;
+                    continue;
                 }
+            } else {
+                removed_existing = true;
             }
         }
-        if copy_reg_bytes(
-            src,
-            &dst_path,
-            0o600,
-            false,
-            false,
-            program_name,
-            locale,
-            sys,
-        )
-        .is_err()
-        {
+        if copy_reg_bytes(src, &dst_path, 0o600, false, false, program_name, locale, sys).is_err() {
             ok = false;
             continue;
         }
@@ -822,21 +731,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                     b'\n'
                 );
             }
-            push_bytes!(
-                verbose_out,
-                &quote_shell_escape_always(src, locale),
+            emit_verbose_arrow(
+                &mut verbose_out,
+                b"",
+                src,
                 b" -> ",
-                &quote_shell_escape_always(&dst_path, locale)
+                &dst_path,
+                bkp_note.as_deref(),
+                locale,
             );
-            if let Some(bkp) = bkp_note {
-                push_bytes!(
-                    verbose_out,
-                    b" (backup: ",
-                    &quote_shell_escape_always(&bkp, locale),
-                    b')'
-                );
-            }
-            verbose_out.push(b'\n');
             if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
                 return code;
             }
@@ -860,18 +763,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 ]),
                 false,
             ) {
-                let mut msg = Vec::from(&b"cannot set timestamps for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"cannot set timestamps for ",
+                    &dst_path,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
                 continue;
             }
         }
         if let Err(errno) = sys.install_metadata(&dst_path, owner_uid, group_gid, mode) {
             let _ = sys.unlink(&dst_path);
-            let mut msg = Vec::from(&b"cannot set installation metadata of "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"cannot set installation metadata of ",
+                &dst_path,
+                Some(errno),
+                locale,
+            );
             ok = false;
         }
     }
@@ -888,17 +801,17 @@ fn strip_installed(sys: &mut Files, path: &[u8]) -> Result<(), alloc::string::St
     let bytes = sys
         .regular_bytes(path)
         .map_err(|_| "install: cannot read strip input")?;
-    let options = elf_core::edit::Options {
-        all: true,
-        ..Default::default()
-    };
-    let bytes = elf_core::edit::convert(&bytes, &options)?;
+    let bytes = elf_core::edit::convert(
+        &bytes,
+        &elf_core::edit::Options {
+            all: true,
+            ..Default::default()
+        },
+    )?;
     let fd = sys
         .open_truncate_target(path, true)
         .map_err(|_| "install: cannot open strip output")?;
-    let write = sys.write_fd(fd, &bytes);
-    let close = sys.close_fd(fd);
-    write
-        .and(close)
+    sys.write_fd(fd, &bytes)
+        .and(sys.close_fd(fd))
         .map_err(|_| "install: cannot write stripped output".into())
 }

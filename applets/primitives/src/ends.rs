@@ -323,7 +323,7 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
             };
             for b in [
                 b"==> ".as_slice(),
-                &super::quote::shell(label, true),
+                &rustbox_core::quote::quote_shell_escape_colon(label, rustbox_core::locale::LocaleKind::Posix),
                 b" <==\n",
             ] {
                 write_fd(1, b)?;

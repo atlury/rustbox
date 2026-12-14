@@ -7,7 +7,7 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::primitives::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct};
+use crate::common::{current_locale, emit_stderr, emit_stdout_exit, is_posixly_correct};
 
 const PARAMETER_EXIT_CODE: i32 = 2;
 const TEST_EXIT_CODE: i32 = 4;
@@ -59,29 +59,40 @@ const SPECS: [OptSpec<'static>; 12] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let short = short_program_name(program_name);
-    let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n");
-    for fmt in [
-        b" %s <optstring> <parameters>\n".as_slice(),
-        b" %s [options] [--] <optstring> <parameters>\n",
-        b" %s [options] -o|--options <optstring> [options] [--] <parameters>\n",
-    ] {
-        let s = core::str::from_utf8(fmt).unwrap_or("");
-        let line = s.replace("%s", &String::from_utf8_lossy(short));
-        out.extend_from_slice(line.as_bytes());
-    }
-    out.extend_from_slice(
-        b"\nParse command options.\n\nOptions:\n -a, --alternative             allow long options starting with single -\n -l, --longoptions <longopts>  the long options to be recognized\n -n, --name <progname>         the name under which errors are reported\n -o, --options <optstring>     the short options to be recognized\n -q, --quiet                   disable error reporting by getopt(3)\n -Q, --quiet-output            no normal output\n -s, --shell <shell>           set quoting conventions to those of <shell>\n -T, --test                    test for getopt(1) version\n -u, --unquoted                do not quote the output\n -U, --unknown                 leave unknown options as they are (implies -q)\n\n -h, --help                    display this help\n -V, --version                 display version\n\nFor more details see getopt(1).\n",
-    );
-    out
+    let short = String::from_utf8_lossy(short_program_name(program_name));
+    format!(
+        "\nUsage:\n \
+         {short} <optstring> <parameters>\n \
+         {short} [options] [--] <optstring> <parameters>\n \
+         {short} [options] -o|--options <optstring> [options] [--] <parameters>\n\n\
+         Parse command options.\n\n\
+         Options:\n \
+         -a, --alternative             allow long options starting with single -\n \
+         -l, --longoptions <longopts>  the long options to be recognized\n \
+         -n, --name <progname>         the name under which errors are reported\n \
+         -o, --options <optstring>     the short options to be recognized\n \
+         -q, --quiet                   disable error reporting by getopt(3)\n \
+         -Q, --quiet-output            no normal output\n \
+         -s, --shell <shell>           set quoting conventions to those of <shell>\n \
+         -T, --test                    test for getopt(1) version\n \
+         -u, --unquoted                do not quote the output\n \
+         -U, --unknown                 leave unknown options as they are (implies -q)\n\n \
+         -h, --help                    display this help\n \
+         -V, --version                 display version\n\n\
+         For more details see getopt(1).\n"
+    )
+    .into_bytes()
 }
 
 fn parse_error(program_name: &[u8], msg: Option<&[u8]>, sys: &mut Sys) -> i32 {
+    let short = short_program_name(program_name);
     if let Some(m) = msg {
-        emit_stderr(sys, &format_ul_warnx(program_name, m));
+        emit_stderr(sys, &[short, b": ", m, b"\n"].concat());
     }
-    emit_stderr(sys, &format_ul_try_help(program_name));
+    emit_stderr(
+        sys,
+        &[b"Try '", short, b" --help' for more information.\n"].concat(),
+    );
     PARAMETER_EXIT_CODE
 }
 
@@ -94,23 +105,24 @@ fn push_normalized(out: &mut Vec<u8>, ctl: &Control, arg: &[u8]) {
     out.push(b'\'');
     for &b in arg {
         if ctl.shell == ShellKind::Tcsh {
-            if b == b'\\' {
-                out.extend_from_slice(b"\\\\");
-                continue;
-            }
-            if b == b'!' {
-                out.extend_from_slice(b"'\\!'");
-                continue;
-            }
-            if b == b'\n' {
-                out.extend_from_slice(b"\\n");
-                continue;
-            }
-            if matches!(b, b' ' | b'\t' | b'\r' | 0x0b | 0x0c) {
-                out.extend_from_slice(b"'\\");
-                out.push(b);
-                out.push(b'\'');
-                continue;
+            match b {
+                b'\\' => {
+                    out.extend_from_slice(b"\\\\");
+                    continue;
+                }
+                b'!' => {
+                    out.extend_from_slice(b"'\\!'");
+                    continue;
+                }
+                b'\n' => {
+                    out.extend_from_slice(b"\\n");
+                    continue;
+                }
+                b' ' | b'\t' | b'\r' | 0x0b | 0x0c => {
+                    push_bytes!(out, b"'\\", b, b'\'');
+                    continue;
+                }
+                _ => {}
             }
         }
         if b == b'\'' {
@@ -123,37 +135,35 @@ fn push_normalized(out: &mut Vec<u8>, ctl: &Control, arg: &[u8]) {
 }
 
 fn find_short(optstr: &[u8], ch: u8) -> Option<TargetArgKind> {
-    if ch == b':' || ch == b'+' || ch == b'-' {
+    if matches!(ch, b':' | b'+' | b'-') {
         return None;
     }
     let pos = optstr.iter().position(|&b| b == ch)?;
-    if optstr.get(pos + 1) == Some(&b':') {
+    Some(if optstr.get(pos + 1) == Some(&b':') {
         if optstr.get(pos + 2) == Some(&b':') {
-            Some(TargetArgKind::Optional)
+            TargetArgKind::Optional
         } else {
-            Some(TargetArgKind::Required)
+            TargetArgKind::Required
         }
     } else {
-        Some(TargetArgKind::None)
-    }
+        TargetArgKind::None
+    })
 }
 
 fn match_long<'a>(longs: &'a [TargetLongOpt], name: &[u8]) -> Result<usize, Option<Vec<&'a [u8]>>> {
     if let Some(i) = longs.iter().position(|o| o.name == name) {
         return Ok(i);
     }
-    let mut matches: Vec<(usize, &[u8])> = Vec::new();
-    for (idx, o) in longs.iter().enumerate() {
-        if o.name.starts_with(name) {
-            matches.push((idx, o.name.as_slice()));
-        }
-    }
-    if matches.len() == 1 {
-        Ok(matches[0].0)
-    } else if matches.len() > 1 {
-        Err(Some(matches.into_iter().map(|(_, n)| n).collect()))
-    } else {
-        Err(None)
+    let matches: Vec<(usize, &[u8])> = longs
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.name.starts_with(name))
+        .map(|(idx, o)| (idx, o.name.as_slice()))
+        .collect();
+    match matches.as_slice() {
+        [(idx, _)] => Ok(*idx),
+        [] => Err(None),
+        _ => Err(Some(matches.into_iter().map(|(_, n)| n).collect())),
     }
 }
 
@@ -165,6 +175,16 @@ fn emit_target_err(ctl: &Control, body: &[u8], sys: &mut Sys) {
     }
 }
 
+fn set_optstr(ctl: &mut Control, raw: &[u8]) {
+    if !raw.starts_with(b"+") && ctl.posixly_correct {
+        let mut s = b"+".to_vec();
+        s.extend_from_slice(raw);
+        ctl.optstr = s;
+    } else {
+        ctl.optstr = raw.to_vec();
+    }
+}
+
 fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut exit_code = 0i32;
     let mut out = Vec::new();
@@ -172,10 +192,8 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let (stop_at_first, return_in_order) = if ctl.optstr.starts_with(b"+") || ctl.posixly_correct {
         (true, false)
-    } else if ctl.optstr.starts_with(b"-") {
-        (false, true)
     } else {
-        (false, false)
+        (false, ctl.optstr.starts_with(b"-"))
     };
 
     let mut idx = 0usize;
@@ -204,8 +222,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
         let single_short_match =
             !is_double_dash && arg.len() == 2 && find_short(&ctl.optstr, arg[1]).is_some();
         if is_double_dash || (ctl.alternative && arg.len() > 1 && !single_short_match) {
-            let prefix_len = if is_double_dash { 2 } else { 1 };
-            let rest = &arg[prefix_len..];
+            let rest = &arg[if is_double_dash { 2 } else { 1 }..];
             let (name, inline) = match rest.iter().position(|&b| b == b'=') {
                 Some(eq) => (&rest[..eq], Some(&rest[eq + 1..])),
                 None => (rest, None),
@@ -217,32 +234,23 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
                         TargetArgKind::None => {
                             if inline.is_some() {
                                 exit_code = 1;
-                                if !is_double_dash {
-                                    let msg = format!(
-                                        "option '-{}' doesn't allow an argument",
-                                        String::from_utf8_lossy(&lo.name)
-                                    );
-                                    emit_target_err(ctl, msg.as_bytes(), sys);
-                                } else {
-                                    let msg = format!(
-                                        "option '--{}' doesn't allow an argument",
-                                        String::from_utf8_lossy(&lo.name)
-                                    );
-                                    emit_target_err(ctl, msg.as_bytes(), sys);
-                                }
+                                let pfx = if is_double_dash { "--" } else { "-" };
+                                let msg = format!(
+                                    "option '{pfx}{}' doesn't allow an argument",
+                                    String::from_utf8_lossy(&lo.name)
+                                );
+                                emit_target_err(ctl, msg.as_bytes(), sys);
                             } else if !ctl.quiet_output {
                                 push_bytes!(out, b" --", &lo.name);
                             }
                         }
                         TargetArgKind::Required => {
-                            let val_opt = if let Some(v) = inline {
-                                Some(v)
-                            } else if idx + 1 < target_args.len() {
-                                idx += 1;
-                                Some(target_args[idx])
-                            } else {
-                                None
-                            };
+                            let val_opt = inline.or_else(|| {
+                                (idx + 1 < target_args.len()).then(|| {
+                                    idx += 1;
+                                    target_args[idx]
+                                })
+                            });
                             if let Some(val) = val_opt {
                                 if !ctl.quiet_output {
                                     push_bytes!(out, b" --", &lo.name);
@@ -281,54 +289,45 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
                     idx += 1;
                     continue;
                 }
-                Err(None) => {
-                    if is_double_dash {
-                        if ctl.ignore_unknown && !ctl.posixly_correct && !ctl.quiet_output {
-                            push_normalized(&mut out, ctl, arg);
-                            if idx + 1 < target_args.len()
-                                && !target_args[idx + 1].starts_with(b"-")
-                            {
-                                idx += 1;
-                                push_normalized(&mut out, ctl, target_args[idx]);
-                            }
+                Err(None) if is_double_dash => {
+                    if ctl.ignore_unknown && !ctl.posixly_correct && !ctl.quiet_output {
+                        push_normalized(&mut out, ctl, arg);
+                        if idx + 1 < target_args.len() && !target_args[idx + 1].starts_with(b"-") {
+                            idx += 1;
+                            push_normalized(&mut out, ctl, target_args[idx]);
                         }
-                        exit_code = 1;
-                        let msg = format!("unrecognized option '{}'", String::from_utf8_lossy(arg));
-                        emit_target_err(ctl, msg.as_bytes(), sys);
-                        idx += 1;
-                        continue;
                     }
-                    // When -a is set and -foo doesn't match a long option, fall through to short options.
+                    exit_code = 1;
+                    let msg = format!("unrecognized option '{}'", String::from_utf8_lossy(arg));
+                    emit_target_err(ctl, msg.as_bytes(), sys);
+                    idx += 1;
+                    continue;
                 }
+                Err(None) => {}
             }
         }
 
-        // Short options in arg[1..]
         let mut pos = 1usize;
         while pos < arg.len() {
             let ch = arg[pos];
             match find_short(&ctl.optstr, ch) {
                 Some(TargetArgKind::None) => {
                     if !ctl.quiet_output {
-                        out.extend_from_slice(b" -");
-                        out.push(ch);
+                        push_bytes!(out, b" -", ch);
                     }
                     pos += 1;
                 }
                 Some(TargetArgKind::Required) => {
                     let rest = &arg[pos + 1..];
-                    let val_opt = if !rest.is_empty() {
-                        Some(rest)
-                    } else if idx + 1 < target_args.len() {
-                        idx += 1;
-                        Some(target_args[idx])
-                    } else {
-                        None
-                    };
+                    let val_opt = (!rest.is_empty()).then_some(rest).or_else(|| {
+                        (idx + 1 < target_args.len()).then(|| {
+                            idx += 1;
+                            target_args[idx]
+                        })
+                    });
                     if let Some(val) = val_opt {
                         if !ctl.quiet_output {
-                            out.extend_from_slice(b" -");
-                            out.push(ch);
+                            push_bytes!(out, b" -", ch);
                             push_normalized(&mut out, ctl, val);
                         }
                     } else {
@@ -339,11 +338,9 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
                     break;
                 }
                 Some(TargetArgKind::Optional) => {
-                    let rest = &arg[pos + 1..];
                     if !ctl.quiet_output {
-                        out.extend_from_slice(b" -");
-                        out.push(ch);
-                        push_normalized(&mut out, ctl, rest);
+                        push_bytes!(out, b" -", ch);
+                        push_normalized(&mut out, ctl, &arg[pos + 1..]);
                     }
                     break;
                 }
@@ -369,12 +366,8 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if !ctl.quiet_output {
         out.extend_from_slice(b" --");
-        for &n in &nonopts {
+        for &n in nonopts.iter().chain(&target_args[idx..]) {
             push_normalized(&mut out, ctl, n);
-        }
-        while idx < target_args.len() {
-            push_normalized(&mut out, ctl, target_args[idx]);
-            idx += 1;
         }
         out.push(b'\n');
         if sys.write_stdout(&out).is_err() {
@@ -401,11 +394,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if args.is_empty() {
         if compatible {
-            return if sys.write_stdout(b" --\n").is_ok() {
-                0
-            } else {
-                3
-            };
+            return if sys.write_stdout(b" --\n").is_ok() { 0 } else { 3 };
         }
         return parse_error(program_name, Some(b"missing optstring argument"), sys);
     }
@@ -413,25 +402,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     if !args[0].starts_with(b"-") || compatible {
         ctl.quote = false;
         let mut s = args[0];
-        while let Some(&b) = s.first() {
-            if b == b'-' || b == b'+' {
-                s = &s[1..];
-            } else {
-                break;
-            }
+        while matches!(s.first(), Some(b'-' | b'+')) {
+            s = &s[1..];
         }
         ctl.optstr = s.to_vec();
         return generate_output(&ctl, &args[1..], sys);
     }
 
-    let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         program_name,
         args,
         &SPECS,
         GetoptMode::StopAtFirstNonOpt,
         true,
-        locale,
+        current_locale(sys),
     ) {
         Ok(p) => p,
         Err(err) => {
@@ -440,60 +424,35 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     };
 
+    let version_bytes = || {
+        [
+            short_program_name(program_name),
+            b" (Rustbox) ",
+            env!("CARGO_PKG_VERSION").as_bytes(),
+            b"\n",
+        ]
+        .concat()
+    };
+
     let mut have_optstr = false;
     for ev in &parsed.events {
         match *ev {
-            OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    3,
-                );
-            }
-            OptEvent::Version => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &format_ul_version(program_name),
-                    3,
-                );
-            }
-            OptEvent::Option { val, arg } => match val {
-                x if x == b'h' as i32 => {
-                    return crate::common::emit_stdout_exit(
-                        sys,
-                        program_name,
-                        &help_text(program_name),
-                        3,
-                    );
-                }
-                x if x == b'V' as i32 => {
-                    return crate::common::emit_stdout_exit(
-                        sys,
-                        program_name,
-                        &format_ul_version(program_name),
-                        3,
-                    );
-                }
-                x if x == b'a' as i32 => ctl.alternative = true,
-                x if x == b'o' as i32 => {
-                    let raw = arg.unwrap_or_default();
-                    if !raw.starts_with(b"+") && ctl.posixly_correct {
-                        let mut s = b"+".to_vec();
-                        s.extend_from_slice(raw);
-                        ctl.optstr = s;
-                    } else {
-                        ctl.optstr = raw.to_vec();
-                    }
+            OptEvent::Help => return emit_stdout_exit(sys, program_name, &help_text(program_name), 3),
+            OptEvent::Version => return emit_stdout_exit(sys, program_name, &version_bytes(), 3),
+            OptEvent::Option { val, arg } => match val as u8 {
+                b'h' => return emit_stdout_exit(sys, program_name, &help_text(program_name), 3),
+                b'V' => return emit_stdout_exit(sys, program_name, &version_bytes(), 3),
+                b'a' => ctl.alternative = true,
+                b'o' => {
+                    set_optstr(&mut ctl, arg.unwrap_or_default());
                     have_optstr = true;
                 }
-                x if x == b'l' as i32 => {
-                    let raw = arg.unwrap_or_default();
-                    for tok in raw.split(|&b| matches!(b, b',' | b' ' | b'\t' | b'\n')) {
-                        if tok.is_empty() {
-                            continue;
-                        }
+                b'l' => {
+                    for tok in arg
+                        .unwrap_or_default()
+                        .split(|&b| matches!(b, b',' | b' ' | b'\t' | b'\n'))
+                        .filter(|t| !t.is_empty())
+                    {
                         let (name, kind) = if let Some(prefix) = tok.strip_suffix(b"::") {
                             (prefix, TargetArgKind::Optional)
                         } else if let Some(prefix) = tok.strip_suffix(b":") {
@@ -514,26 +473,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                         });
                     }
                 }
-                x if x == b'n' as i32 => ctl.name = arg.unwrap_or_default().to_vec(),
-                x if x == b'q' as i32 => ctl.quiet_errors = true,
-                x if x == b'Q' as i32 => ctl.quiet_output = true,
-                x if x == b's' as i32 => {
-                    let s = arg.unwrap_or_default();
-                    if s == b"bash" || s == b"sh" {
-                        ctl.shell = ShellKind::Bash;
-                    } else if s == b"tcsh" || s == b"csh" {
-                        ctl.shell = ShellKind::Tcsh;
-                    } else {
+                b'n' => ctl.name = arg.unwrap_or_default().to_vec(),
+                b'q' => ctl.quiet_errors = true,
+                b'Q' => ctl.quiet_output = true,
+                b's' => match arg.unwrap_or_default() {
+                    b"bash" | b"sh" => ctl.shell = ShellKind::Bash,
+                    b"tcsh" | b"csh" => ctl.shell = ShellKind::Tcsh,
+                    _ => {
                         return parse_error(
                             program_name,
                             Some(b"unknown shell after -s or --shell argument"),
                             sys,
                         );
                     }
-                }
-                x if x == b'T' as i32 => return TEST_EXIT_CODE,
-                x if x == b'u' as i32 => ctl.quote = false,
-                x if x == b'U' as i32 => ctl.ignore_unknown = true,
+                },
+                b'T' => return TEST_EXIT_CODE,
+                b'u' => ctl.quote = false,
+                b'U' => ctl.ignore_unknown = true,
                 _ => return parse_error(program_name, None, sys),
             },
         }
@@ -541,40 +497,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let mut op_start = 0usize;
     if !have_optstr {
-        if parsed.operands.is_empty() {
+        let Some(&raw) = parsed.operands.first() else {
             return parse_error(program_name, Some(b"missing optstring argument"), sys);
-        }
-        let raw = parsed.operands[0];
-        if !raw.starts_with(b"+") && ctl.posixly_correct {
-            let mut s = b"+".to_vec();
-            s.extend_from_slice(raw);
-            ctl.optstr = s;
-        } else {
-            ctl.optstr = raw.to_vec();
-        }
+        };
+        set_optstr(&mut ctl, raw);
         op_start = 1;
     }
 
     generate_output(&ctl, &parsed.operands[op_start..], sys)
-}
-
-fn format_ul_version(name: &[u8]) -> Vec<u8> {
-    [
-        short_program_name(name),
-        b" (Rustbox) ",
-        env!("CARGO_PKG_VERSION").as_bytes(),
-        b"\n",
-    ]
-    .concat()
-}
-fn format_ul_try_help(name: &[u8]) -> Vec<u8> {
-    [
-        b"Try '".as_slice(),
-        short_program_name(name),
-        b" --help' for more information.\n",
-    ]
-    .concat()
-}
-fn format_ul_warnx(name: &[u8], msg: &[u8]) -> Vec<u8> {
-    [short_program_name(name), b": ", msg, b"\n"].concat()
 }
