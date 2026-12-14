@@ -30,11 +30,11 @@ git archive HEAD .cargo/config.toml Cargo.lock Cargo.toml Makefile applets crate
 )
 ```
 
-The full graph contains 56 packages, including 32 engine packages. Compact contains 51, including 28 engine packages. Omitting objdump drops its applet and the four binbun packages. The two architectures select the same packages in each profile.
+The full graph contains 45 packages, including 21 engine packages. Compact contains 42, including 19 engine packages. Omitting objdump drops its applet and the [binbun-x86](binbun-x86/) and [fARM64](farm64/) decoders. The two architectures select the same packages in each profile.
 
 | Consumer | Engine and provenance | Rustbox changes |
 | --- | --- | --- |
-| Flex | [redfa 0.0.3](https://crates.io/crates/redfa/0.0.3) | Uses `core` and `alloc`. The minimizer tracks visited states with a `BTreeSet`, removing the `bit-set` dependency. |
+| Flex | [Shared sedes scanner](sedes/src/scanner.rs) | Builds a byte scanner from multiple rules and minimizes the DFA using Hopcroft partition refinement. |
 | Bison | [lilytub-lalr 0.1.17](https://crates.io/crates/lilytub-lalr/0.1.17) | Uses `core` and `alloc` with ordered maps for symbols and state lookup. Accepts numbered productions and computes LALR tables. |
 
 Both are library targets. Their upstream license and attribution files accompany the source. The allocation exception in the [project goal](../GOAL.md#allocation-exception) applies to both. Their Linux frontends and startup code are outside the engines. Both generators passed the [Linux 6.12 Kbuild workload](../GOAL.md#flex-and-bison-qualification).

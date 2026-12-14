@@ -254,6 +254,24 @@ The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream
 
 ### Current local installations
 
+Merge `4155c1a9` combines `16b76896` and `29eaabe4`. The merged Git tree matched the [frozen release](engines/README.md#verify-the-local-source-tree) and test inputs. All four Linux musl installations built with the strict wrapper and an initially empty Cargo home. Totals count each regular executable in usr/bin once and exclude external zpk, Bash, Make and compilers. Percentages compare with the installations at `16b76896`.
+
+| Target | Compact bytes, 12 executables | Reduction | Full bytes, 13 executables | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| ARM64 | 5,655,304 | 20.99% | 6,760,768 | 33.51% |
+| x86_64 | 6,711,896 | 18.98% | 8,055,776 | 37.87% |
+
+All prior names remain. The five primitive dispatchers now link to `rustbox-primitives`, bringing usr/bin to 233 names in compact and 234 in full. A sample from each family matched through all three entry points on each architecture.
+
+- Both Linux guests passed 180 tests in 35 test binaries, including canonical square roots for scaled zero and one, byte patch round trips and PID 1 log bursts. Both passed the [CLI regressions](tests/reported-regressions.sh) and [CPU limit checks](tests/archive-codecs/limits.sh). The host passed six diffy unit tests and six doctests.
+- Both x86_64 profiles passed [GNU bc comparisons](tests/bc.rs) including 512 arithmetic cases each. Full passed 255 build-tool cases, 48 kernel diff cases and a 262,144-line GNU hunk comparison with patch reconstruction.
+- Both profiles on each architecture passed disk and swap boots and five [persistent package stages](tests/rootfs/README.md) each. PID 1 keeps the kernel log descriptor open and routes bursts above ten records per six seconds to stderr. [InitRetry](proofs/InitRetry.lean) checked all 20 recovery sequences and rejected a changed exit status. The suite passed 70 Lean modules and 34 TLC models. These cover selected properties.
+- The ARM64 developer guest rebuilt the selected Linux 6.12 configuration before the final logging change. All 35 product hashes matched, including 26 modules. The rebuilt products passed four additional disk and swap boots with the final init.
+
+Open targets include a no_std PID 1 and a stripped objdump below 750 KiB with less than 8 KiB of dynamic relocations. ARM64 and x86_64 objdump measured 1,105,464 and 1,343,864 bytes respectively. Only x86_64 had a .rela.dyn section, at 165,312 bytes. Both passed the kernel object smoke test. The previous and merged installations share differences from ARM64 GNU nm on a weak symbol version, x86_64 mawk on regex escapes and x86_64 GNU base32 on decoding. Full toolchain rebuilds and general speedups remain unverified for this merge.
+
+### Pre-optimization installations
+
 The [local build procedure](engines/README.md#verify-the-local-source-tree) covers 56 packages for full and 51 for compact. Cargo reported only path dependencies. The four frozen builds used the strict target wrapper. A second build from a git archive of the tracked release inputs at `0223a879` used a fresh target directory and an empty Cargo home. Both targets matched the prior install on all 241 entries in full and 240 in compact, comparing file bytes, modes and link targets. No registry or Git dependency cache was created. This checks the Rustbox workspace. Bash, Make, the Rust compiler and the external zpk provider are separate inputs. Each profile has the same command set on the two targets. Counts include standalone rust-init and exclude zpk, external build tools and the test probe.
 
 | Target | Compact bytes, 232 names | Full bytes, 233 names |
@@ -263,7 +281,7 @@ The [local build procedure](engines/README.md#verify-the-local-source-tree) cove
 
 The table includes the subsequent rust-init and AWK rebuilds in each of those four roots. Applying enabled definitions in lexical order in [init-core](engines/init/src/lib.rs) removes a deep clone and fixes duplicate package definitions shadowing a local override. The first slot stays in place and the last enabled definition wins. The regression on ARM64 selected the package command at `8cc19d7f` and the local command after the fix. Standalone init dropped from 853,320 to 850,392 bytes on ARM64 and from 982,448 to 977,328 on x86_64. Both Linux guests passed 58 applet tests and 10 init-core order tests each. [InitUnits](proofs/InitUnits.lean) matched 324 selections per architecture. The ARM64 Mac host passed 16 portable init-core tests under AddressSanitizer. The init update changes no other installed executable.
 
-The installations after the static library update passed the eight full and compact guest boots, including the PID 1 checks below and the signed zpk, disk or swap, volume, delivery and namespace workloads. ARM64 used the 26-module kernel built with the second guest compiler. x86_64 used the earlier five-module kernel. The current proof run passed 69 Lean modules and 34 TLC models. These installations are local and separate from the published archives.
+The installations after the static library update passed the eight full and compact guest boots, including the PID 1 checks below and the signed zpk, disk or swap, volume, delivery and namespace workloads. ARM64 used the 26-module kernel built with the second guest compiler. x86_64 used the earlier five-module kernel. That proof run passed 69 Lean modules and 34 TLC models. These installations are local and separate from the published archives.
 
 ### GCC static library size
 
@@ -420,7 +438,7 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 Implement in kernel-build order and qualify each installed command on AArch64 and x86_64. Then exercise the glibc, GCC and binutils workloads. Each entry point receives its own operation-specific confinement, including when it shares a binary. The [command inventory](engines/coreutils-sources.tsv) identifies each local implementation and installed dispatcher.
 
-| Binary | Installed command names |
+| Dispatcher link to `rustbox-primitives` | Installed command names |
 | --- | --- |
 | `rustbox-fs` | `attr basename chacl chgrp chmod chown cp df dir dircolors dirname du getfacl getfattr ginstall install link ln ls mkdir mkfifo mknod mktemp mv pathchk pwd readlink realpath rm rmdir setfacl setfattr shred stat sync touch truncate unlink vdir` |
 | `rustbox-text` | `cat comm csplit cut dd echo expand factor fmt fold head join nl numfmt od paste pr printf ptx seq shuf sort split tac tail tee tr tsort unexpand uniq wc yes` |
