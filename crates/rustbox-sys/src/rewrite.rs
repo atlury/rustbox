@@ -534,3 +534,104 @@ fn replaceable_raw_index(old:&crate::paths::Inode)->Result<libc::stat,String>{
     if st.st_mode & libc::S_IFMT!=libc::S_IFREG || st.st_nlink!=1{return Err("expected unshared regular index".into());}
     replaceable_raw(stream::reopen(&old.0)?.descriptor())
 }
+
+/// SSH material is bounded, regular, never reached via a final symlink.
+pub fn key_input(name: &[u8], private: bool) -> Result<Vec<u8>, String> {
+    let fd = unsafe {
+        open(
+            path(name)?.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+        )
+    };
+    if fd < 0 {
+        return Err(failure("open key file"));
+    }
+    let fd = Fd(fd);
+    let st = stat(fd.0)?;
+    if st.st_mode & libc::S_IFMT != libc::S_IFREG
+        || (private
+            && (st.st_mode & 0o077 != 0
+                || st.st_nlink != 1
+                || st.st_uid != unsafe { libc::geteuid() }))
+    {
+        return Err("expected regular key file with private identity permissions".into());
+    }
+    read_bytes(
+        fd.0,
+        if private { 16384 } else { 1 << 20 },
+        "key file too large",
+        &st,
+    )
+}
+
+/// Both files are fully staged before either becomes visible. Never overwrite
+/// either name, even if a competing writer ignores the directory lock.
+pub fn key_pair(
+    output: &[u8],
+    host: bool,
+    generate: impl FnOnce() -> Result<(Vec<u8>, Vec<u8>), String>,
+) -> Result<(), String> {
+    let (parent, base) = output_name(output)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let public = path(&[base.as_bytes(), b".pub"].concat())?;
+    for name in [&base, &public] {
+        let fd = unsafe {
+            libc::openat(
+                dir.0,
+                name.as_ptr(),
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd >= 0 {
+            let pin = Fd(fd);
+            let meta = stat(pin.0)?;
+            if host
+                && name == &base
+                && meta.st_mode & libc::S_IFMT == libc::S_IFREG
+                && meta.st_size > 0
+                && meta.st_mode & 0o077 == 0
+                && meta.st_uid == 0
+                && meta.st_nlink == 1
+            {
+                return Ok(());
+            }
+            return Err("key output already exists".into());
+        }
+        if errno() != libc::ENOENT {
+            return Err(failure("inspect key path"));
+        }
+    }
+    let (mut secret, visible) = generate()?;
+    let stage = |bytes: &[u8], mode: libc::mode_t| {
+        let (fd, temp) = new_output(&dir)?;
+        write_fd(fd.0, bytes)?;
+        if unsafe { libc::fchmod(fd.0, mode) } != 0 || unsafe { libc::fsync(fd.0) } != 0 {
+            return Err(failure("sync key"));
+        }
+        close_output(fd)?;
+        Ok(temp)
+    };
+    let key = stage(&secret, 0o600);
+    wipe_bytes(&mut secret);
+    let files = [(key?, base), (stage(&visible, 0o644)?, public)];
+    for (mut tmp, name) in files {
+        if unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                dir.0,
+                tmp.name.as_ptr(),
+                dir.0,
+                name.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        } != 0
+        {
+            return Err(failure("publish key"));
+        }
+        tmp.published = true;
+    }
+    if unsafe { libc::fsync(dir.0) } != 0 {
+        return Err(failure("sync key directory"));
+    }
+    Ok(())
+}

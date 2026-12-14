@@ -646,6 +646,7 @@ def closure(sig, graph, table, text):
     if result == "bool" and whole("!" + arg + ".is_empty()"):
         method = {"&&[u8]": "core::slice::<impl [u8]>", "&&str": "core::str::<impl str>",
                   "&Vec<u8>": "Vec::<u8>", "&String": "String",
+                  "&alloc::vec::Vec<u8>": "alloc::vec::Vec::<u8>",
                   "&alloc::string::String": "alloc::string::String"}.get(ty)
         if not method:
             return

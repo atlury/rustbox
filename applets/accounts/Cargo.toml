@@ -1,0 +1,18 @@
+[package]
+name = "rustbox-accounts"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "rustbox-accounts"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+rustbox-init-core = { path = "../../engines/init" }
+rustbox-init-abi = { path = "../../crates/rustbox-init-abi" }
+rustbox-primitive-core = { path = "../../engines/primitive-core" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }

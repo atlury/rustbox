@@ -18,6 +18,14 @@ name = "diffy"
 version = "0.5.2"
 
 [[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+dependencies = [
+ "rustbox-primitive-core",
+ "rustbox-sys",
+]
+
+[[package]]
 name = "elf"
 version = "0.8.0"
 
@@ -62,6 +70,16 @@ version = "1.0.2"
 dependencies = [
  "rustbox-init-abi",
  "rustbox-init-core",
+]
+
+[[package]]
+name = "rustbox-accounts"
+version = "0.1.0"
+dependencies = [
+ "rustbox-init-abi",
+ "rustbox-init-core",
+ "rustbox-primitive-core",
+ "rustbox-sys",
 ]
 
 [[package]]
@@ -260,6 +278,7 @@ name = "rustbox-primitives"
 version = "0.1.0"
 dependencies = [
  "compcol",
+ "ed25519-compact",
  "elf",
  "rustbox-core",
  "rustbox-fetch",

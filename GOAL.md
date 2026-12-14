@@ -14,7 +14,7 @@
 4. Support both ARM64 (AArch64) and x86_64 Linux.
 5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`, and `strings`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family. The standalone batch calculator uses its own decimal engine.
 
-Build and stage both workspace packages into fresh directories from the repository root. Replace `aarch64` with `x86_64` for the other target. Each target needs its Rust musl standard library.
+Build and stage the release packages into fresh directories from the repository root. Replace `aarch64` with `x86_64` for the other target. Each target needs its Rust musl standard library.
 
 ```sh
 make release install TARGET=aarch64-unknown-linux-musl DESTDIR="$PWD/target/full-arm"
@@ -29,7 +29,7 @@ The full installation includes a standalone `objdump`. The compact profile omits
 
 ### Agreed command roadmap
 
-The full and compact installations on both targets contain **61 of the 70 requested names** below. Count ed once for the ed or vi choice. Count diff and patch separately. Count aliases once each and exclude dispatcher names. This is an inventory. Completion also requires the actual workload on both architectures.
+The full and compact installations on both targets contain **all 70 requested names** below. Count ed once for the ed or vi choice. Count diff and patch separately. Count aliases once each and exclude dispatcher names. This is an inventory. Completion also requires the actual workload on both architectures.
 
 | Workload | Installed names | Missing names | Tested scope and next check |
 | --- | --- | --- | --- |
@@ -37,8 +37,25 @@ The full and compact installations on both targets contain **61 of the 70 reques
 | Build helpers (8/8) | egrep fgrep flock getopt which ldd patch diff | — | [Restricted builds and source changes](tests/toolchain/README.md) cover native glibc listing, recursive comparisons and multi-file unified changes. Further real release patches and compiler bootstrap remain open. |
 | Storage and partitions (15/15) | mount umount findmnt lsblk blkid losetup wipefs fstrim fsfreeze swapon swapoff mkswap mountpoint fdisk sfdisk | — | [Private images and guest disks](tests/rootfs/README.md). Primary DOS edits, read-only GPT, limited loop and mount options. |
 | Process and system information (19/19) | ps pgrep pkill pstree free vmstat sysctl watch lsof dmesg lscpu lsmem lspci nsenter unshare taskset chrt ionice prlimit | — | [Process checks](tests/rootfs/processes.py) and [namespace boots](tests/rootfs/namespaces.rs). Read-only sysctl, numeric PCI data and selected namespaces. |
-| Network and fetching (7/10) | curl wget dig host nslookup ip ss | nft ping nc | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
-| Interactive and developer tools (6/12) | less more ed unzip zip jq | useradd passwd su sudo ssh ssh-keygen | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. PID 1 service account creation is separate from interactive account tools. |
+| Network and fetching (10/10) | curl wget dig host nslookup ip ss nft ping nc | — | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
+| Interactive and developer tools (12/12) | less more ed unzip zip jq useradd passwd su sudo ssh ssh-keygen | — | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. [Local account changes, identity switching and OpenSSH interoperability](tests/rootfs/README.md#accounts-loopback-networking-and-ssh). |
+
+### Last nine commands
+
+Both frozen musl builds passed the strict compiler wrapper. The [loopback guest](tests/rootfs/nine.py) passed in all four combinations of architecture and profile. It booted Alpine linux-virt 6.12.121 with no attached disks or network cards. The Rustbox 6.12.0 kernels still need CONFIG_NF_TABLES for nft. All 63 rust-init unit tests also passed as child processes on each architecture.
+
+| Linux target | Compact bytes | Full bytes | Growth in either profile | Account executable |
+| --- | ---: | ---: | ---: | ---: |
+| ARM64 | 5,551,464 | 6,117,216 | +214,120 | 143,248 |
+| x86_64 | 6,619,800 | 7,217,488 | +254,040 | 148,568 |
+
+The comparison uses [round 2](#round-2-qualification). Compact has 243 entries in usr/bin and 13 executables. Full adds objdump for 244 entries and 14 executables. Totals count each executable once and exclude the external package provider. Five new links share rustbox-primitives. One 0755 executable handles the four account links.
+
+* ping uses Linux datagram sockets for IPv4 and IPv6. nc is a single TCP client. nft lists objects and manages named tables. Firewall rules remain open.
+* useradd creates locked local users and matching groups. passwd handles terminal confirmation, pipe input and shadow maintenance. su and sudo require an existing root caller and switch only to non-root accounts. They implement no authorization policy or privilege elevation.
+* ssh-keygen handles unencrypted OpenSSH Ed25519 keys. The experimental SSH client supports one command with a pinned host key and explicit identity. Interactive sessions, rekeying and independent review of the new protocol code remain open. See the [precise boundaries](tests/rootfs/README.md#command-boundaries).
+
+### Earlier inventory
 
 At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in full and 181 in compact. The next 51 names include 50 in this table and zipinfo. Fifty share existing executables. Only jq adds an executable. After the partition update the refreshed full installations total 10,163,704 regular bytes on ARM64 (+993,688) and 12,963,696 on x86_64 (+1,186,464). Compact totals are 7,153,552 and 8,281,008 bytes respectively. The [util-linux cross-check](engines/CATALOG.md#util-linux-coverage-by-shared-engine) matched 28 names across three executables. It excludes the optional zpk provider, build tools and test data. See the [catalog](engines/CATALOG.md) for upstream sources and the [remaining milestones](#remaining-milestones) for work beyond command availability.
 
@@ -46,7 +63,7 @@ At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in f
 
 [The complete rust-init import](applets/rust-init/UPSTREAM.md) builds as a standalone static executable in both profiles. In a staged root, `/init` and `/sbin/init` resolve to `/usr/bin/rust-init`. The source includes the upstream service examples and image scripts. The installer leaves selection of machine-specific services and configuration to the image builder. The maintained PID 1 applet forbids unsafe code. It drains only notification sockets reported readable by poll. One entry holds each service socket, readiness latch and current status. Linux bindings and child setup now live in [rustbox-init-abi](crates/rustbox-init-abi). The [no_std core](engines/init/src/lib.rs) parses configurations, service arguments and durations, decodes child status and computes logger runlevels. The production applet and ABI use `no_std` with `alloc` and share the [musl runtime](platform/musl.rs) with the multicall binaries.
 
-The [service account planner](engines/init/src/accounts.rs) handles a subset of sysusers.d before service launch. It accepts u, g and m declarations, reserves existing user and primary group IDs, allocates automatic IDs in 100–999 and rejects conflicting requests. [Lean](proofs/ServiceIds.lean) proves first-free selection and exhaustion for the matching new user and group model. It checked 256 observed allocations on each architecture and rejected a changed result. [TLC](proofs/ServiceIds.tla) checked 76 states for cooperating writers with bounded interruptions. The [guest fixture](tests/rootfs/README.md#service-identities) ran a service as UID 411 and GID 410 through four boots in each target and profile. The account files retained their inode numbers. These checks cover local service identities. Account administration, authentication and general crash recovery remain open.
+The [service account planner](engines/init/src/accounts.rs) handles a subset of sysusers.d before service launch. It accepts u, g and m declarations, reserves existing user and primary group IDs, allocates automatic IDs in 100–999 and rejects conflicting requests. [Lean](proofs/ServiceIds.lean) proves first-free selection and exhaustion for the matching new user and group model. It checked 256 observed allocations on each architecture and rejected a changed result. [TLC](proofs/ServiceIds.tla) checked 76 states for cooperating writers with bounded interruptions. The [guest fixture](tests/rootfs/README.md#service-identities) ran a service as UID 411 and GID 410 through four boots in each target and profile. The account files retained their inode numbers. These checks cover local service identities. The account command tests above are separate. Authentication policy and general crash recovery remain open.
 
 Scheduled services now own their [conditions](applets/rust-init/src/condition.rs). PID 1 reads static command-line conditions at registration and retains the result for dynamic polls. It borrows service configurations and dependency names while checking readiness. The [no_std gate](engines/init/src/lib.rs) allows a missing optional condition at initial launch or manual restart and requires every condition for an automatic retry. [Lean](proofs/InitGate.lean) proved both selection criteria and the composition rule for cached observations. It matched all 256 combinations of four blocking flags and four outcomes per target and rejected a changed observation. This assumes the static observations remain valid. No live memory savings are claimed.
 
@@ -464,21 +481,21 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The round 2 release builds each emitted 16,037 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The 70-command roadmap release builds each emitted 16,394 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
-| [Value operations](proofs/ValueMir.lean) | 5,103 | 5,104 |
+| [Value operations](proofs/ValueMir.lean) | 5,215 | 5,216 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 59 | 59 |
 | Overlap | 6 | 6 |
-| Distinct checked bodies | 5,240 | 5,241 |
-| Outside this checker | 10,797 | 10,796 |
+| Distinct checked bodies | 5,352 | 5,353 |
+| Outside this checker | 11,042 | 11,041 |
 
-Each union includes 669 constant-evaluation copies and 342 compiler-generated Eq markers. Excluding those leaves 4,229 ordinary bodies on ARM64 and 4,230 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,056 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 679 constant-evaluation copies and 349 compiler-generated Eq markers. Excluding those leaves 4,324 ordinary bodies on ARM64 and 4,325 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,103 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-Compared with the round 2 inventory, each target gained 963 ordinary bodies and 24 constant-evaluation copies. All previously covered bodies were retained. All 26 full-profile executables still matched the recorded hashes. The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
+Compared with `50ca3cba`, the new release adds 357 emitted bodies per architecture. The checker covers 112 more, including 95 ordinary bodies. It recognizes both spellings of alloc::vec::Vec for length and nonempty operations and retains all prior per-family thresholds. All 28 full-profile executables matched their proof builds. The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
 The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
 
@@ -505,7 +522,7 @@ The [build contracts](proofs/BuildContracts.lean) matched 185 executable observa
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Extend the signed loopback repository test to HTTPS and interrupted writes in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
-5. Qualify the remaining accounts and SSH workloads from the catalog. Extend interactive, JSON and ZIP coverage as needed. Record size changes, expected behavior and focused failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
+5. Extend account policy, SSH session support and nftables rule coverage before using those tools for general administration. Extend interactive, JSON and ZIP coverage as needed. Record size changes, expected behavior and focused failure tests at each step. GUI and the deferred device and desktop workloads remain later work.
 
 ### Core build, filesystem and text primitives
 

@@ -42,6 +42,8 @@ mod hostid;
 mod lookup;
 mod fetch;
 mod ip;
+mod peer;
+mod ssh;
 mod od;
 mod paste;
 mod pr;
@@ -222,6 +224,7 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
         Ok((b"hostname", [name])) if *name == b"-" || !name.starts_with(b"-") => rustbox_sys::Startup::Hostname,
         Ok((b"hostname", [b"--", _])) => rustbox_sys::Startup::Hostname,
         Ok((b"kill" | b"pkill", _)) => rustbox_sys::Startup::Signal,
+        Ok((b"nft",_)) => rustbox_sys::Startup::Network,
         Ok((b"ip",args)) if args.iter().any(|a|matches!(*a,b"set"|b"add"|b"del")) => rustbox_sys::Startup::Network,
         Ok((b"chroot", _)) => rustbox_sys::Startup::ChangeRoot,
         Ok((b"find", args)) if args.iter().any(|a| matches!(*a,b"-exec"|b"-execdir"|b"-ok"|b"-okdir"))=>rustbox_sys::Startup::Execute,
@@ -375,6 +378,10 @@ pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     if name == b"pinky" {return sessions::pinky(args);}
     if name == b"uptime" { return login::uptime(args); }
     if name==b"ss" {return ip::sockets(args);}
+    if name==b"ssh" {return ssh::connect(args);}
+    if name==b"ssh-keygen" {return ssh::keygen(args);}
+    if name==b"nft" {return ip::nft(args);}
+    if matches!(name,b"nc"|b"ping") {return peer::run(name,args);}
     if name==b"ip" {return ip::run(args);}
     if matches!(name,b"curl"|b"wget") { return fetch::run(name,args); }
     if matches!(name,b"dig"|b"host"|b"nslookup") { return lookup::run(name,args); }

@@ -10,7 +10,7 @@ pub struct Accounts {
     pub gshadow: String,
 }
 
-fn name(s: &str) -> bool {
+pub fn valid_name(s: &str) -> bool {
     (1..=32).contains(&s.len())
         && matches!(s.as_bytes()[0], b'a'..=b'z' | b'A'..=b'Z' | b'_')
         && s.bytes()
@@ -54,6 +54,15 @@ fn member(text: &mut String, group: &str, user: &str) -> Result<(), String> {
 }
 
 impl Accounts {
+    pub fn free_login_id(&self) -> Result<u32, String> {
+        let mut used = ids(&self.passwd, 2)?;
+        used.extend(ids(&self.passwd, 3)?);
+        used.extend(ids(&self.group, 2)?);
+        (1000..=60000)
+            .find(|id| !used.contains(id))
+            .ok_or("no free login ID".into())
+    }
+
     pub fn plan(mut self, declarations: &str) -> Result<Self, String> {
         // A malformed input database must not be mistaken for a free slot.
         for (text, fields) in [
@@ -90,7 +99,7 @@ impl Accounts {
         {
             let fields = crate::parse_exec_argv(line)?;
             if fields.len() < 2
-                || !name(&fields[1])
+                || !valid_name(&fields[1])
                 || fields
                     .iter()
                     .any(|s| s.contains(':') || s.chars().any(char::is_control))
@@ -101,7 +110,7 @@ impl Accounts {
             let user = match fields[0].as_str() {
                 "u" if fields.len() <= 6 => true,
                 "g" if fields.len() <= 3 => false,
-                "m" if fields.len() == 3 && name(&fields[2]) => {
+                "m" if fields.len() == 3 && valid_name(&fields[2]) => {
                     pending.push(fields);
                     continue;
                 }

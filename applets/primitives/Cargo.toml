@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+ed25519-compact = { path = "../../engines/ed25519-compact" }
 rustbox-fetch = { path = "../../engines/fetch" }
 rustbox-init-core = { path = "../../engines/init" }
 compcol = { path = "../../engines/compcol", default-features = false, features = ["alloc", "deflate", "bzip2"] }

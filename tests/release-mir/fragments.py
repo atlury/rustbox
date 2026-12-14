@@ -105,10 +105,11 @@ def read(arg, expr, ty, result, graph, text):
     if ty == "&[u8]" and result in ("Vec<u8>", "alloc::vec::Vec<u8>") and whole(arg + ".to_vec()"):
         if ops == "_0 = alloc::slice::<impl [u8]>::to_vec(move _2);":
             return "slice_copy", ".copySlice", ".toVec"
-    if result == "usize" and whole(arg+".len()") and ty in ("&Vec<u8>", "&[u8]", "&str", "&String"):
+    if result == "usize" and whole(arg+".len()"):
         owner = {"&Vec<u8>":"Vec::<u8>", "&[u8]":"core::slice::<impl [u8]>",
-                 "&str":"core::str::<impl str>", "&String":"String"}[ty]
-        if ops == f"_0 = {owner}::len(move _2);":
+                 "&alloc::vec::Vec<u8>":"alloc::vec::Vec::<u8>",
+                 "&str":"core::str::<impl str>", "&String":"String"}.get(ty)
+        if owner and ops == f"_0 = {owner}::len(move _2);":
             return "length", ".count", ".len"
     if opt := re.fullmatch(r"(?:core::option::)?Option<([ui](?:8|16|32|64|128|size))>", result):
         n = opt[1]

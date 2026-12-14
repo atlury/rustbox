@@ -241,7 +241,10 @@ pub(super) fn for_timeout(child: i32, monitor: i32, group: bool) -> Result<(), S
     for_simple(ExtraIo::Timeout { child, monitor, group })
 }
 pub(super) fn for_resolver(fds:[i32;6])->Result<(),String> {
-    for_simple(ExtraIo::Resolver(fds))
+    for_simple(ExtraIo::Resolver(fds, false))
+}
+pub(super) fn for_peer(fd: i32) -> Result<(), String> {
+    for_simple(ExtraIo::Resolver([fd, -1, -1, -1, -1, -1], true))
 }
 pub(super) fn for_sessions(inputs: &[&Fd]) -> Result<(), String> {
     restrict(&[], None, None, None, Some(inputs), &[], false, Some(ExtraIo::Sessions), false)
@@ -307,7 +310,7 @@ enum ExtraIo<'a> {
     Predicate,
     Timeout { child: i32, monitor: i32, group: bool },
     Sessions,
-    Resolver([i32;6]),
+    Resolver([i32;6], bool),
     Paths,
     Audit(i32),
     Sort([i32; 2]),
@@ -858,7 +861,14 @@ fn filter(
             emit_arg_in(&mut code, nr, 16, &pair)?;
         }
     }
-    if let Some(ExtraIo::Resolver(fds)) = extra_io {
+    if let Some(ExtraIo::Resolver(fds, interactive)) = extra_io {
+        if interactive {
+            allow_nrs.push(libc::SYS_getrandom as u32);
+            emit_arg2_eq(&mut code, libc::SYS_shutdown, (16, fds[0] as u32), (24, libc::SHUT_WR as u32));
+            allow_nrs.push(libc::SYS_ppoll as u32);
+            #[cfg(target_arch = "x86_64")]
+            allow_nrs.push(libc::SYS_poll as u32);
+        }
         // send() is sendto() with no destination. A packet can only go
         // to a socket's preconnected address, even under a raw syscall.
         let fds: alloc::vec::Vec<_> = fds.into_iter().filter(|&fd| fd >= 0).collect();
@@ -980,7 +990,7 @@ fn filter(
                 }
                 None
             }
-            Some(ExtraIo::Resolver(_)) => None,
+            Some(ExtraIo::Resolver(..)) => None,
             Some(ExtraIo::Sessions) => {
                 emit_arg_eq(&mut code, libc::SYS_kill, 24, 0);
                 None
@@ -1559,6 +1569,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         super::Startup::Signal => 1 << 5, // KILL
         // Exec wrappers inherit the caller's existing authority.
         super::Startup::Execute | super::Startup::Niceness => return Ok(()),
+        super::Startup::SwitchUser => (1 << 7) | (1 << 6), // SETUID, SETGID
         super::Startup::ChangeRoot => (1 << 18) | (1 << 7) | (1 << 6), // SYS_CHROOT, SETUID, SETGID
         super::Startup::Module => 1 << 16, // CAP_SYS_MODULE
         super::Startup::DeviceNode => 1 << 27, // CAP_MKNOD

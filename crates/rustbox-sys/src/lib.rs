@@ -32,6 +32,7 @@ pub enum Startup {
     DeviceNode,
     Module,
     ChangeRoot,
+    SwitchUser,
     Hostname,
     Mount,
     Niceness,
@@ -68,7 +69,7 @@ pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
         close_extra_fds(if matches!(operation, Startup::Ordinary | Startup::InheritCpu) { args } else { &[] })?;
     }
     sandbox::limit_caps(operation)?;
-    if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot) {
+    if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot | Startup::SwitchUser) {
         limit_resources(operation)?;
     }
     init_stdio(operation)
@@ -811,4 +812,12 @@ pub fn unix_time() -> Result<u64, String> {
         return Err(failure("clock_gettime"));
     }
     u64::try_from(ts.tv_sec).map_err(|_| "negative archive timestamp".into())
+}
+
+/// Clear this particular buffer before releasing it.
+pub fn wipe_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        unsafe { core::ptr::write_volatile(byte, 0) }
+    }
+    core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }

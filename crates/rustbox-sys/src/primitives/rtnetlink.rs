@@ -1,15 +1,21 @@
-//! A connected Linux route socket, used only in the current network namespace.
+//! Connected route and netfilter sockets, used only in the current network namespace.
 use crate::{Fd, errno, failure, sandbox};
 use alloc::string::String;
 
 pub struct RouteSocket(Fd);
 impl RouteSocket {
     pub fn open() -> Result<Self, String> {
+        Self::connect(libc::NETLINK_ROUTE)
+    }
+    pub fn netfilter() -> Result<Self, String> {
+        Self::connect(libc::NETLINK_NETFILTER)
+    }
+    fn connect(protocol: i32) -> Result<Self, String> {
         let fd = unsafe {
             libc::socket(
                 libc::AF_NETLINK,
                 libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-                libc::NETLINK_ROUTE,
+                protocol,
             )
         };
         if fd < 0 {

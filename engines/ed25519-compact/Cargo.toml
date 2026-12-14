@@ -1,0 +1,18 @@
+[package]
+name = "ed25519-compact"
+version = "2.6.1"
+edition = "2018"
+publish = false
+license = "MIT"
+repository = "https://github.com/jedisct1/rust-ed25519-compact"
+
+[features]
+default = ["opt_size"]
+opt_size = []
+
+[dependencies]
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+rustbox-primitive-core = { path = "../primitive-core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("random", "std", "traits", "blind-keys", "self-verify", "x25519", "pem", "disable-signatures"))'] }

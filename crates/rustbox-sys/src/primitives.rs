@@ -9,6 +9,7 @@ mod rtnetlink;
 pub use rtnetlink::RouteSocket;
 pub use resolver::{DnsPeer, WebStream};
 mod environment;
+mod password;
 pub use environment::{LoginDevices, LoginHome, NewRoot, Redirect, redirect};
 mod flush;
 pub use flush::{Flush, flush};

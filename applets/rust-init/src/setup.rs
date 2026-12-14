@@ -180,6 +180,16 @@ fn setup_networking() -> Result<(), String> {
     Ok(())
 }
 
+fn host_keys() -> Result<(), String> {
+    linux::fs::create_dir_all("/etc/ssh").map_err(|e| format!("create /etc/ssh: {e}"))?;
+    let status = linux::process::Command::new("ssh-keygen")
+        .args(["-A"]).status().map_err(|e| format!("ssh-keygen: {e}"))?;
+    if !status.success() {
+        return Err("SSH host key generation failed".into());
+    }
+    Ok(())
+}
+
 fn setup_sshd() -> Result<(), String> {
     println!();
     if !ask_yesno("Enable SSH server?", true) {
@@ -198,10 +208,7 @@ fn setup_sshd() -> Result<(), String> {
     // Generate host keys if they don't exist
     if !linux::fs::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
         println!("  Generating SSH host keys...");
-        let _ = linux::fs::create_dir_all("/etc/ssh");
-        let _ = linux::process::Command::new("ssh-keygen")
-            .args(["-A"])
-            .status();
+        host_keys()?;
     }
 
     // Ask about authorized keys
@@ -488,8 +495,7 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     // Generate host keys
     if get("SSHD", "yes") == "yes" {
         if !linux::fs::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
-            let _ = linux::fs::create_dir_all("/etc/ssh");
-            let _ = linux::process::Command::new("ssh-keygen").args(["-A"]).status();
+            host_keys()?;
         }
         println!("  SSH enabled");
     }

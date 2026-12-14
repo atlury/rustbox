@@ -56,12 +56,22 @@ impl Bus {
     ) -> Result<(), String> {
         self.seq += 1;
         let mut msg = Vec::new();
-        msg.extend(((16 + body.len()) as u32).to_le_bytes());
-        msg.extend(kind.to_le_bytes());
-        msg.extend((flags | REQUEST).to_le_bytes());
-        msg.extend(self.seq.to_le_bytes());
-        msg.extend([0; 4]);
-        msg.extend(body);
+        let mut frame = |op: u16, bits: u16, data: &[u8]| {
+            msg.extend(((16 + data.len()) as u32).to_le_bytes());
+            msg.extend(op.to_le_bytes());
+            msg.extend((bits | REQUEST).to_le_bytes());
+            msg.extend(self.seq.to_le_bytes());
+            msg.extend([0; 4]);
+            msg.extend(data);
+        };
+        let batch = kind >> 8 == 10 && flags != DUMP;
+        if batch {
+            frame(16, 0, &[0, 0, 0, 10]);
+        }
+        frame(kind, flags, body);
+        if batch {
+            frame(17, 0, &[0, 0, 0, 10]);
+        }
         self.socket.send(&msg)?;
         loop {
             let n = self.socket.read(&mut self.buf)?;
@@ -84,17 +94,18 @@ impl Bus {
                     2 | 3 if payload.len() >= 4 => {
                         let code = u32le(payload, 0) as i32;
                         if code != 0 {
-                            return Err(format!(
-                                "route netlink: Linux errno {}",
-                                code.unsigned_abs()
-                            ));
+                            return Err(format!("netlink: Linux errno {}", code.unsigned_abs()));
                         }
                         if (op == 3) != (flags == DUMP) {
                             return Err("unexpected netlink acknowledgement".into());
                         }
                         return Ok(());
                     }
-                    _ if flags == DUMP && kind == op.saturating_add(2) => row(payload)?,
+                    _ if flags == DUMP
+                        && kind == op.saturating_add(if kind >> 8 == 10 { 1 } else { 2 }) =>
+                    {
+                        row(payload)?
+                    }
                     _ => return Err("unexpected netlink response".into()),
                 }
                 data = &data[len.next_multiple_of(4)..]
@@ -429,4 +440,95 @@ pub fn sockets(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// nf_tables dumps use nfgenmsg in place of rtgenmsg. The response message
+// immediately precedes the GET operation in the Linux UAPI.
+pub fn nft(args: &[&[u8]]) -> Result<(), String> {
+    const FAMILIES: &[(u8, &str)] = &[
+        (1, "inet"),
+        (2, "ip"),
+        (3, "arp"),
+        (5, "netdev"),
+        (7, "bridge"),
+        (10, "ip6"),
+    ];
+    let family = |f: &[u8]| {
+        FAMILIES
+            .iter()
+            .find(|(_, s)| s.as_bytes() == f)
+            .map(|e| e.0)
+            .ok_or("unknown family")
+    };
+    let bus = || -> Result<Bus, String> {
+        Ok(Bus {
+            socket: RouteSocket::netfilter()?,
+            seq: 0,
+            buf: vec![0; 65536],
+        })
+    };
+    let valid = |s: &[u8]| {
+        (1..=255).contains(&s.len())
+            && s.iter()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(c))
+    };
+    let (kind, af) = match args {
+        [b"list", k, rest @ ..] if rest.len() <= 1 => (
+            *k,
+            rest.first().map(|f| family(f)).transpose()?.unwrap_or(0),
+        ),
+        [
+            action @ (b"add" | b"create" | b"delete"),
+            b"table",
+            f,
+            table,
+        ] if valid(table) => {
+            let mut data = vec![family(f)?, 0, 0, 0];
+            attr(&mut data, 1, &[*table, b"\0"].concat());
+            let (op, flags) = match *action {
+                b"delete" => (2, 0),
+                b"create" => (0, CREATE_EXCLUSIVE),
+                _ => (0, 0x400),
+            };
+            return bus()?.request(0xa00 | op, ACK | flags, &data, |_| Ok(()));
+        }
+        [b"--help"] => return write_fd(
+            1,
+            b"nft list {tables|chains|sets} [FAMILY]\nnft {add|create|delete} table FAMILY NAME\n",
+        ),
+        _ => return Err("expected nft list or named table operation".into()),
+    };
+    let (op, label, name) = match kind {
+        b"tables" => (1, "table", None),
+        b"chains" => (4, "chain", Some(3)),
+        b"sets" => (10, "set", Some(2)),
+        _ => return Err("unsupported nftables object".into()),
+    };
+    bus()?.request(0xa00 | op, DUMP, &[af, 0, 0, 0], |row| {
+        let (&family, data) = (
+            row.first().ok_or("missing family")?,
+            row.get(4..).ok_or("short nfgenmsg")?,
+        );
+        let family = FAMILIES
+            .iter()
+            .find(|(n, _)| *n == family)
+            .ok_or("unknown family")?
+            .1;
+        let ident = |tag| {
+            let bytes = field(data, tag)?
+                .and_then(|s| s.strip_suffix(&[0]))
+                .ok_or("invalid nft name")?;
+            if !valid(bytes) {
+                return Err(String::from("unsupported nft identifier"));
+            }
+            text(bytes)
+        };
+        let mut line = format!("{label} {family} {}", ident(1)?);
+        if let Some(n) = name {
+            line.push(' ');
+            line.push_str(ident(n)?);
+        }
+        line.push('\n');
+        write_fd(1, line.as_bytes())
+    })
 }

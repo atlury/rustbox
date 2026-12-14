@@ -10,12 +10,15 @@ pub struct DnsPeer {
 }
 
 fn connect(addr: IpAddr, port: u16, kind: i32, seconds: i64) -> Result<Fd, i32> {
+    socket(addr, port, kind, 0, seconds)
+}
+fn socket(addr: IpAddr, port: u16, kind: i32, proto: i32, seconds: i64) -> Result<Fd, i32> {
     let family = if addr.is_ipv4() {
         libc::AF_INET
     } else {
         libc::AF_INET6
     };
-    let s = unsafe { libc::socket(family, kind | libc::SOCK_CLOEXEC, 0) };
+    let s = unsafe { libc::socket(family, kind | libc::SOCK_CLOEXEC, proto) };
     if s < 0 {
         return Err(errno());
     }
@@ -143,6 +146,48 @@ fn monotonic() -> Option<i64> {
 /// the same pinned temporary and successful-completion rename as sort.
 pub struct WebStream(Fd);
 impl WebStream {
+    pub fn tcp(addr: IpAddr, port: u16, seconds: u16) -> Result<Self, String> {
+        let fd = connect(addr, port, libc::SOCK_STREAM, seconds.into())
+            .map_err(|n| alloc::format!("TCP connect: Linux errno {n}"))?;
+        sandbox::for_peer(fd.0)?;
+        Ok(Self(fd))
+    }
+    pub fn echo(addr: IpAddr, seconds: u16) -> Result<Self, String> {
+        let proto = if addr.is_ipv4() {
+            libc::IPPROTO_ICMP
+        } else {
+            libc::IPPROTO_ICMPV6
+        };
+        let fd = socket(addr, 0, libc::SOCK_DGRAM, proto, seconds.into())
+            .map_err(|n| alloc::format!("ping socket: Linux errno {n}"))?;
+        sandbox::for_peer(fd.0)?;
+        Ok(Self(fd))
+    }
+    pub fn end_input(&self) -> Result<(), String> {
+        if unsafe { libc::shutdown(self.0.0, libc::SHUT_WR) } != 0 {
+            return Err(crate::failure("shutdown"));
+        }
+        Ok(())
+    }
+    pub fn ready(
+        &self,
+        sys: &super::Sys,
+        socket: bool,
+        stdin: bool,
+        ms: i32,
+    ) -> Result<(bool, bool), String> {
+        let mut fds = [
+            (if socket { self.0.0 } else { -1 }, libc::POLLIN, 0),
+            (if stdin { 0 } else { -1 }, libc::POLLIN, 0),
+        ];
+        loop {
+            match sys.net_poll_fds(&mut fds, ms) {
+                Err(libc::EINTR) => continue,
+                Err(_) => return Err("poll failed".into()),
+                Ok(_) => return Ok((fds[0].2 != 0, fds[1].2 != 0)),
+            }
+        }
+    }
     pub fn publish(
         output: Option<&[u8]>,
         finish: impl FnOnce(i32) -> Result<(), String>,
@@ -177,11 +222,17 @@ impl WebStream {
             super::redirect(fd, 1).map_err(|_| "download output descriptor")?;
             sandbox::for_resolver([socket.0, -1, -1, -1, -1, -1])?;
             let result = transfer(Self(socket)).map_err(|e| {
-                if e.len() > 2048 { "transfer failed".into() } else { e }
+                if e.len() > 2048 {
+                    "transfer failed".into()
+                } else {
+                    e
+                }
             })?;
             match result {
                 None => crate::write_fd(2, &[0]),
-                Some(loc) if (1..=4000).contains(&loc.len()) && !loc.contains(&0) => crate::write_fd(2, &loc),
+                Some(loc) if (1..=4000).contains(&loc.len()) && !loc.contains(&0) => {
+                    crate::write_fd(2, &loc)
+                }
                 _ => Err("invalid redirect length".into()),
             }
         })?;

@@ -202,3 +202,46 @@ On each Linux target run `ACCOUNT_TRACE="$PWD/allocation.trace" cargo test --fro
 Use trusted, quiescent boot trees. This subset reads UTF-8 regular files with one link, up to 1 MiB per database and 1 MiB combined declarations. It supports u NAME [ID [COMMENT [HOME [SHELL]]]], g NAME [ID] and m USER GROUP with a dash for omitted optional fields. Membership runs after user and group creation. Explicit IDs exclude zero and the maximum u32. Existing users retain their attributes. Home paths are created for new users without changing ownership. Shell paths are stored as data. A declaration error warns and skips the batch.
 
 The runtime locks the etc directory against cooperating writers, stages all changed databases and publishes gshadow, group, shadow and passwd in that order. Each rename is individually synced. Existing UID, GID and rwx bits are preserved. ACLs and extended attributes are outside this profile. Interrupted updates can leave a prefix of changes, created directories or temporary files. The model assumes individual successful renames, identical plans on retry and durable sync. It excludes power failure and unrelated account editors.
+
+## Accounts, loopback networking and SSH
+
+[The guest test](nine.sh) runs as PID 1 inside [a temporary QEMU initramfs](nine.py) without a disk or a network interface other than loopback. **Do not run the shell script on a host.** The Python driver uses host cpio with newc and root ownership, QEMU system emulation and local Alpine 3.22 main packages for the matching architecture. It copies a fixed set of files. The guest references are test inputs only.
+
+Use a directory of trusted local APKs with the filenames below. The driver expects the Alpine linux-virt package renamed to `virt.apk` and the remaining packages named without versions.
+
+| Local files | Version used |
+| --- | --- |
+| virt.apk | 6.12.121-r0 |
+| busybox.apk | 1.37.0-r21 |
+| musl.apk | 1.2.5-r13 |
+| libcrypto3.apk | 3.5.10-r0 |
+| zlib.apk | 1.4-r0 |
+| openssh-server.apk, openssh-server-common.apk, openssh-keygen.apk | 10.0_p1-r12 |
+
+```sh
+for arch in aarch64 x86_64; do
+  for profile in full compact; do
+    python3 tests/rootfs/nine.py "$arch" "$work/$profile-$arch/usr/bin" \
+      "$work/virt-$arch" "$work/$arch-$profile.serial" || exit 1
+  done
+done
+```
+
+Each of the four runs passed the following checks.
+
+* Create a locked local login with a matching primary group, allocate system and login IDs and reject duplicates and UID zero. Change a disposable password using the console and a pipe. Check confirmation failure, no terminal echo, restored terminal settings, unchanged shadow data on failure, shadow mode, status, locking, unlocking and expiry. Check target UID, GID, login directory and rejection of non-root administration and root targets.
+* Exchange IPv4 and IPv6 ICMP datagrams over loopback. Send binary data to a BusyBox TCP listener and receive its reply. The guest permits group zero to open Linux ping sockets. These commands accept numeric addresses and localhost. The TCP client closes its send half at stdin EOF.
+* Load crc32c_generic, libcrc32c, nfnetlink and nf_tables. Create an inet table, check filtered and unfiltered listings, reject duplicate creation, list empty chains and sets, delete the table and verify absence. The packaged Rustbox 6.12.0 kernels lack CONFIG_NF_TABLES. These results apply to the Alpine kernel above.
+* Generate fresh Ed25519 host and user keys in memory-backed files. Compare public keys in both directions with OpenSSH and compare fingerprints. Check host-key generation twice, refuse existing outputs, private files with loose modes and final symlinks. Use a loopback OpenSSH server with password authentication disabled. Reject a wrong host key, execute a command with the pinned key, distinguish stdout and stderr, propagate status 17 and transfer 1,100,000 bytes across a receive window update.
+
+### Command boundaries
+
+The four account links share `rustbox-accounts`. Install it as 0755. It accepts an existing root caller only. `useradd [-r] [-M] [-u UID] [-s SHELL] [-d HOME] NAME` records the home path without creating a home. The shared PID 1 writer locks the trusted /etc directory and stages changes before publishing passwd last. Each rename is atomic. The files together have no rollback after an interruption. Use cooperating writers. The lock does not coordinate with other account implementations.
+
+`passwd NAME` needs a canonical terminal and an existing shadow row. The pipe-only `passwd --stdin NAME` reads one nonempty line of up to 256 bytes through EOF. Both use musl SHA512-crypt with 100,000 rounds. Status reports shadow days. Other operations are -l, -u and -e. `su [-] [-s SHELL] [-c COMMAND] NAME` and `sudo [-n] -u NAME [--] COMMAND ...` set the selected non-root user's groups, GID, UID and a small environment. PAM, sudoers, non-root authorization and setuid installation are outside this profile.
+
+`nft` supports listing tables, chains and sets, plus named table add, create and delete. Rule expressions and filtering policy remain open. `nc` connects to one TCP peer. Listen mode and UDP remain open. `ping` requires an allowed ping group.
+
+`ssh-keygen -A` creates only the Ed25519 host key under an existing /etc/ssh. Generation with `-f FILE -t ed25519 -N ''` explicitly selects an unencrypted identity. Both names are staged before publication. An interruption or a conflicting second rename can leave only the private file. Use `-y -f FILE` to recover its public key. Use `-l -f FILE.pub` to print a fingerprint.
+
+The experimental client takes `ssh -i FILE -o UserKnownHostsFile=FILE [-p PORT] USER@ADDRESS COMMAND ...`. It requires one matching plain Ed25519 pin, an unencrypted Ed25519 identity and an explicit command. It joins command arguments with spaces for the remote shell. The transport supports one session with no stdin, a 30-second socket timeout and a 64 MiB inbound wire limit. It has no terminal, forwarding, agent, password authentication, rekey or post-quantum exchange. The interoperability tests do not establish cryptographic correctness. Independent review remains open.

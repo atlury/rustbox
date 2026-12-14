@@ -129,6 +129,15 @@ impl Terminal {
             return Err(crate::failure("open controlling terminal"));
         }
         let tty = Self(Some(Fd(fd)));
+        Self::watch_signals()?;
+        let pins = inputs
+            .iter()
+            .filter_map(crate::stream::Operand::pin)
+            .collect::<alloc::vec::Vec<_>>();
+        sandbox::for_pager(&pins, fd)?;
+        Ok(tty)
+    }
+    fn watch_signals() -> Result<(), String> {
         let mut action: libc::sigaction = unsafe { core::mem::zeroed() };
         action.sa_sigaction = stop_pager as *const () as usize;
         for sig in [
@@ -139,15 +148,32 @@ impl Terminal {
             libc::SIGTSTP,
         ] {
             if unsafe { libc::sigaction(sig, &action, core::ptr::null_mut()) } < 0 {
-                return Err(crate::failure("pager signals"));
+                return Err(crate::failure("terminal signals"));
             }
         }
-        let pins = inputs
-            .iter()
-            .filter_map(crate::stream::Operand::pin)
-            .collect::<alloc::vec::Vec<_>>();
-        sandbox::for_pager(&pins, fd)?;
-        Ok(tty)
+        Ok(())
+    }
+    /// Canonical input on stdin, echo disabled for both password prompts.
+    pub(super) fn hidden_input(read: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let tty = Self(None);
+        let saved = tty.raw_state().map_err(|_| "expected a terminal")?;
+        if saved.c_lflag & libc::ICANON == 0 {
+            return Err("expected line input".into());
+        }
+        Self::watch_signals()?;
+        let mut hidden = saved.clone();
+        hidden.c_lflag &= !(libc::ECHO | libc::ECHONL);
+        let result = tty
+            .set(false, &hidden)
+            .map_err(|_| String::from("cannot disable echo"))
+            .and_then(|_| read());
+        if unsafe { libc::ioctl(0, libc::TCSETSF, &saved) } < 0 {
+            return Err(crate::failure("restore terminal"));
+        }
+        if Self::stopped() {
+            return Err("cancelled".into());
+        }
+        result
     }
     pub fn stopped() -> bool {
         STOP.load(Ordering::Relaxed)
