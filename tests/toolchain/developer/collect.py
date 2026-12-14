@@ -41,6 +41,8 @@ def dependencies(files, base):
 def sysroot(arch, log, data, output, release, interpreter):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
     from release import members
+    if arch == "x86_64":
+        assert log.splitlines().count("X86_UNWIND_PASS") == 1
     digest = hashlib.sha256((interpreter / "python3").read_bytes()).hexdigest()
     assert f"{digest}  python3" in log.splitlines()
     for line in ("Python-3.14.7.tgz: OK", "glibc-2.39.tar.xz: OK",

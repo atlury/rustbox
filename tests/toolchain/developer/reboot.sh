@@ -46,10 +46,11 @@ for profile in full compact; do
         test -x "$stage/usr/bin/rust-init"
         exclude+=(--exclude etc/modules)
         extra+=(etc/modules etc/tmpfiles.d -C "$stage")
-        for file in "$stage"/usr/bin/*; do
+        for file in "$stage"/usr/bin/* "$stage"/sbin/*; do
             [[ -f $file ]] || exit 1
-            exclude+=(--exclude "usr/bin/${file##*/}")
-            extra+=("usr/bin/${file##*/}")
+            name=${file#"$stage"/}
+            exclude+=(--exclude "$name")
+            extra+=("$name")
         done
     fi
     before=$fixture/$profile.cpio.gz
@@ -72,7 +73,12 @@ if sys.argv[6]:
     stage = Path(sys.argv[6])
     for path in stage.rglob("*"):
         name = str(path.relative_to(stage))
-        if path.is_symlink() and name.startswith("usr/bin/"):
+        if name in ("bin/mount", "bin/umount"):
+            # The boot archive already maps /bin to usr/bin.
+            assert expected["bin"] == (0o120777, b"usr/bin")
+            assert path.readlink().as_posix() == "../usr/bin/rustbox-primitives"
+            assert (stage / "usr" / name).readlink().as_posix() == "rustbox-primitives"
+        elif path.is_symlink() and name.startswith(("usr/bin/", "sbin/")):
             expected[name] = path.lstat().st_mode, path.readlink().as_posix().encode()
         elif path.is_symlink():
             assert expected[name] == (0o120777, path.readlink().as_posix().encode()), name

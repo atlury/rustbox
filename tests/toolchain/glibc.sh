@@ -10,7 +10,11 @@ mode=${4:-}
 tools=(bash sh make python3 gcc cc g++ as ld)
 export GNU_BINUTILS=/usr/bin
 if [[ $mode == --developer ]]; then
-    [[ $bin == /usr/bin && ! -e /usr/bin/python3 && ! -e /usr/bin/g++ ]]
+    [[ $bin == /usr/bin && ! -e /usr/bin/python3 ]]
+    if [[ -e /usr/bin/g++ ]]; then
+        # build.sh checked both drivers against the guest compiler manifest.
+        [[ -s gcc.sha256 && /usr/bin/g++ -ef /usr/local/bin/g++ ]]
+    fi
     tools=()
     export GNU_BINUTILS=/usr/local/bin
     mode=--rustbox
@@ -50,6 +54,16 @@ fi
 # Keep libc's own fortification choice on compilers that inject a distro default.
 export CFLAGS="-O2 -U_FORTIFY_SOURCE -pipe"
 cd obj
+if [[ ${4:-} == --developer && $(uname -m) == x86_64 ]]; then
+    # libc_sigaction supplies read-only unwind data alongside compiler-generated CFI.
+    gcc $CFLAGS -fPIC -fasynchronous-unwind-tables -x c -c -o unwind.o - <<'C'
+asm (".section .eh_frame,\"a\",@progbits\n.previous\n");
+extern void cb(void);
+void handler(void) { cb(); cb(); }
+C
+    "$GNU_BINUTILS/readelf" -SW unwind.o | grep -E '\.eh_frame +PROGBITS .* A +0 +0 +8$'
+    echo X86_UNWIND_PASS
+fi
 /bin/bash "$configure" "${config_args[@]}" --prefix=/usr --disable-werror --without-selinux >../configure.log 2>&1 || {
     tail -25 ../configure.log >&2
     exit 1

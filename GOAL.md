@@ -331,6 +331,8 @@ Rechecking the saved GCC 14.2.0 guest outputs confirmed 723 matching stage-two a
 
 Fresh developer images with the collected compilers and eight rebuilt binutils programs matched 3,324 entries on ARM64 and 3,294 on x86_64. Both booted under rust-init without the temporary C++ seed and passed compiler and binutils hash checks, threaded C++, glibc, loader and pthread probes. The x86_64 guest also passed its libelf probe. The [packaging check](tests/toolchain/developer/README.md#native-binutils-242) rejected cross-target binutils in both directions before creating output. The archive verifier independently rejected the mixed ARM64 image even with matching source bytes.
 
+The later 309-name ARM64 image verified 3,327 entries and passed the GCC, binutils, glibc and pthread replay. The [kernel replay](tests/toolchain/developer/reboot.sh) also refreshed sbin links and checked both early mount aliases against the merged usr/bin tree. The existing 26-module kernel booted both profiles with disk and swap devices. Lean checked 10 module dependency, 12 lifetime and 62 namespace observations on each of four boots. These runs reused previously compiled GCC, binutils, glibc and kernel products.
+
 ### Round 2 qualification
 
 The six optimization commits through `53f9090b` and repairs through `7ebc9a39` built with the strict wrapper and frozen dependencies. The deltas use the module alias baseline on `5eaa87eb`. Totals count each installed executable once, including rust-init and excluding the external package provider.
