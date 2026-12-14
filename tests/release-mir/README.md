@@ -1,0 +1,29 @@
+# Release MIR refinement
+
+Use Rust 1.99.0 with both Linux musl targets, Python 3.9 or newer and Lean 4.36.0. From the repository root, choose a fresh output directory for each run.
+
+```sh
+python3 tests/release-mir/check.py target/decision-proofs
+python3 tests/release-mir/check.py --full target/release-proofs
+```
+
+The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
+
+## What Lean checks
+
+The reader consumes complete basic blocks for the selected definitions. It follows each supported branch, accounts for integer widths and saturation, checks projections against declaration order and recognizes two specific loop shapes. Unsupported instructions or control flow in these definitions stop the run. Generated files combine the extracted expressions, independent contracts and proofs. Inspect them in the output directory and replay a positive result with `lean target/release-proofs/aarch64.lean`. Both positive proofs and counterexamples check their axiom lists against Lean's standard `propext`, `Quot.sound` and `Classical.choice`.
+
+| Release code | Checked properties |
+| --- | --- |
+| [Clock ABI](../../crates/rustbox-init-abi/src/time.rs) | All 13 production functions. Signed timestamps, clock choice and failures, bounded conversion to Duration, elapsed time, deadline arithmetic, timespec construction and interrupted sleep requests. |
+| [Init policy](../../engines/init/src/lib.rs) | Seven functions. Mandatory and optional conditions, backoff, poll rounding, timer precedence and wait status decoding. |
+| [Services](../../applets/rust-init/src/service.rs) and [condition polling](../../applets/rust-init/src/condition.rs) | Four functions and one closure. Rescheduling resets the start timestamp, the retry counter saturates, and a poll reports loss or recovery of launch eligibility. For an unstable restart the automatic deadline depends on the new timestamp and all conditions. Manual restart permits an unmet optional condition, including on a socket service. |
+| [Destination spelling](../../crates/rustbox-sys/src/primitives/files.rs) | `ending` and two closures. For any byte slice of length below 2⁶⁴, the slice end is in range and the returned suffix matches the [independent specification](../../proofs/BuildContracts.lean). The surrounding copy, move and install effects remain modeled. |
+
+The negative run changes six decisions in a copy of the compiler output. The original proofs must fail in the expected declarations. Lean must also prove a concrete disagreement for each change in the separate witness file. The cases cover a wrong poll unit, clamping a timestamp to boot, retrying the wrong errno, missed loss of a required condition, a blocked manual restart and a lost trailing slash.
+
+## Assumptions and limits
+
+The trusted boundary includes rustc, the Python MIR reader, standard Rust library and derived comparison semantics, valid Rust representations, and Linux ABI contracts. Clock reads use explicit syscall outcomes. Successful samples have signed 64-bit seconds and normalized nanoseconds. Sleep requests use seconds that fit a signed timespec. A finite response list models a completed sleep or an interrupted prefix. Termination requires an eventual response other than interruption. Condition samples are inputs. The checker does not establish that the operating system returned the right observation.
+
+The generated proofs cover selected decision logic up to MIR. Proof of the reader, unsafe memory operations, syscall implementations, compiler lowering, complete application control flow and the resulting machine code remain open. The two inventory files measure the scope of this check only. They cannot establish a percentage of system behavior proved.

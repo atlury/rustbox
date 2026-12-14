@@ -1,0 +1,24 @@
+-- This file is checked only with the six altered MIR decisions. Each
+-- witness must compute a result different from the independent contract.
+theorem wrongUnit : poll 1000000 ≠ InitTimer.delay 1000000 0 := by decide +kernel
+
+theorem clamped : elapsed 1000000000 (earlier 1000000000 61000000000) ≠ 61000000000 := by
+  decide +kernel
+
+theorem interrupted :
+    (sleepTrace (1, 0) [⟨-1, 4, (0, 500000000)⟩]).1 ≠ [(1, 0), (0, 500000000)] := by
+  decide +kernel
+
+theorem missedLoss :
+    (sampleGate .optionalMissing .optionalMissing [⟨true, false⟩]).2 ≠ some false := by
+  decide +kernel
+
+theorem missedRestart :
+    retry true none false 1 .optionalMissing (some "listen") 60 0 1 ≠ some 0 := by
+  decide +kernel
+
+theorem lostSlash :
+    (suffix [47, 116, 115, 101, 100] != .plain) ≠ requiresDir [47, 116, 115, 101, 100] := by
+  decide +kernel
+
+end InitRelease

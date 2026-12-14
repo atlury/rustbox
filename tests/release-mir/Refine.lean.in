@@ -1,0 +1,256 @@
+namespace InitRelease
+open InitClock
+open InitGate (Gate)
+set_option autoImplicit false
+set_option linter.unusedVariables false
+
+-- Rust i128 arithmetic in the release profile.
+def wrap (x : Int) : Int := (x + 2^127) % 2^128 - 2^127
+
+-- Tag a constructor overflow with a value outside the Duration domain.
+def newDuration (s n : Nat) : Nat :=
+  min (longest.toNat + 1) (s * 1000000000 + n)
+
+inductive Wake where
+  | dormant | ms (n : Nat) | calendar (s : String)
+
+abbrev Stamp := Int × Int
+structure Reply where
+  status : Int
+  errno : Int
+  remaining : Stamp
+
+def cast64 (x : Nat) : Int := (↑x + 2^63) % 2^64 - 2^63
+
+-- RELEASE_MIR
+
+-- None denotes an abort. A failed call cannot return the output slot.
+theorem clockResult (r : Int) (p q : Stamp) :
+    (readClock r p = some q ↔ r = 0 ∧ p = q) ∧
+    (readClock r p = none ↔ r ≠ 0) := by
+  by_cases h : r = 0 <;> simp [readClock, h]
+
+theorem sleepRequest (s n : Nat) (hs : s < 2^63) (hn : n < 1000000000) :
+    request s n = (↑s, ↑n) := by
+  unfold request cast64
+  rw [Int.emod_eq_of_lt (by omega) (by omega), Int.emod_eq_of_lt (by omega) (by omega)]
+  simp
+
+-- A finite sequence of replies describes even a prefix of a nonterminating wait.
+-- The final flag indicates whether the function has already returned.
+theorem sleepCorrect (t : Stamp) (rs : List Reply) :
+    let interrupts := rs.takeWhile (fun r => decide (r.status < 0 ∧ r.errno = 4))
+    sleepTrace t rs = (t :: interrupts.map Reply.remaining, decide (interrupts.length < rs.length)) := by
+  induction rs generalizing t with
+  | nil => simp [sleepTrace]
+  | cons r rs ih =>
+    by_cases status : r.status < 0 <;> by_cases err : r.errno = 4 <;>
+      simp [sleepTrace, status, err, ih]
+
+theorem conditions (xs : List InitGate.Sample) :
+    let result := xs.foldl (fun g s => observe g s.blocking s.met) Gate.ready
+    (canStart result = true ↔ ∀ c ∈ xs, c.blocking = true → c.met = true) ∧
+    (allMet result = true ↔ ∀ c ∈ xs, c.met = true) := by
+  have eq : (fun g (s : InitGate.Sample) => observe g s.blocking s.met) = InitGate.observe := by
+    funext g s
+    simp [observe, InitGate.observe]
+  rw [eq]
+  simpa [canStart, allMet] using InitGate.criteria xs .ready
+
+theorem retryCap (previous cap : Nat) (hc : cap < 2^64) :
+    backoff previous cap = InitRetry.delay previous cap := by
+  exact InitRetry.saturated previous cap (by omega)
+
+theorem pollCorrect (deadline elapsed : Nat) :
+    poll (deadline - elapsed) = InitTimer.delay deadline elapsed := by
+  unfold poll InitTimer.delay InitTimer.limit
+  rw [Nat.mod_eq_of_lt (by omega), Nat.min_comm]
+
+theorem wakeCorrect (boot interval : Option Nat) (calendar : String)
+    (up : Nat) (prev : Option Nat) :
+    wake boot interval calendar up prev =
+      match boot, interval, prev with
+      | some t, _, none => Wake.ms (InitTimer.delay t up)
+      | some _, _, some _ => Wake.dormant
+      | none, some _, none => Wake.ms 0
+      | none, some t, some p => Wake.ms (InitTimer.delay t p)
+      | none, none, _ => if calendar = "" then Wake.dormant else Wake.calendar calendar := by
+  cases boot <;> cases interval <;> cases prev <;>
+    simp [wake, Option.getD, String.isEmpty_iff, ← pollCorrect]
+  all_goals rfl
+
+theorem wrapExact (x : Int) (h : bottom ≤ x ∧ x ≤ top) : wrap x = x := by
+  unfold bottom top at h
+  unfold wrap
+  rw [Int.emod_eq_of_lt (by omega) (by omega)]
+  omega
+
+theorem spanCorrect (ns : Int) : rustSpan ns = span ns ∧ valid (rustSpan ns) := by
+  have cap : wrap (Int.ofNat longest.toNat) = longest := by decide +kernel
+  have h := split_span ns
+  simp only [sec] at h
+  have hn : 0 ≤ max 0 (min ns longest) := by omega
+  unfold rustSpan newDuration
+  rw [cap, Int.tdiv_eq_ediv_of_nonneg hn, Int.tmod_eq_emod_of_nonneg hn,
+      Int.emod_eq_of_lt h.1 h.2.1, Int.emod_eq_of_lt h.2.2.1 (by omega), h.2.2.2.2]
+  unfold valid span longest sec
+  omega
+
+def sample (p : Int × Int) := -2^63 ≤ p.1 ∧ p.1 < 2^63 ∧ 0 ≤ p.2 ∧ p.2 < sec
+def stamp (p : Int × Int) := p.1 * sec + p.2
+
+theorem partsCorrect (p : Int × Int) (h : sample p) : parts p.1 p.2 = stamp p := by
+  have b := timespec_range p.1 p.2 ⟨h.1, h.2.1⟩ h.2.2
+  unfold parts stamp
+  unfold sample at h
+  unfold sec at *
+  rw [wrapExact (p.1 * 1000000000) (by omega), wrapExact _ (by omega)]
+
+theorem clocks (m w : Int × Int) (hm : sample m) (hw : sample w) :
+    monoNow m w = stamp m ∧ wallNow m w = stamp w := by
+  exact ⟨partsCorrect m hm, partsCorrect w hw⟩
+
+theorem elapsedCorrect (a b : Int) : elapsed a b = span (a - b) := by
+  unfold elapsed
+  rw [(spanCorrect _).1, elapsed_sat]
+
+theorem differences (a b : Int) :
+    elapsedOp a b = span (a - b) ∧
+    wallSince a b = (if b ≤ a then some (span (a - b)) else none) := by
+  simp only [elapsedOp, elapsedCorrect, wallSince, decide_eq_true_eq, (spanCorrect _).1, elapsed_sat]
+  split <;> simp_all [Int.not_lt, Int.not_le]
+
+theorem sinceCorrect (start : Int) (m w : Int × Int) (hm : sample m) :
+    since start m w = span (stamp m - start) := by
+  unfold since monoNow
+  rw [elapsedCorrect, partsCorrect m hm]
+
+theorem deadlines (t : Int) (d : Nat) (hd : valid d) :
+    later t d = sat (t + d) ∧ earlier t d = sat (t - d) ∧ wallAdd t d = wrap (t + d) := by
+  unfold valid longest sec at hd
+  have hd' : wrap (Int.ofNat d) = d := wrapExact (d : Int) (by unfold bottom top; omega)
+  simp only [later, earlier, wallAdd, hd', and_self]
+
+theorem beforeBoot (t : Int) (d : Nat) (hd : valid d)
+    (lo : bottom ≤ t - d) (hi : t ≤ top) :
+    elapsed t (earlier t d) = d ∧ elapsed (earlier t d) t = 0 := by
+  rw [elapsedCorrect, elapsedCorrect, (deadlines t d hd).2.1]
+  exact roundTrip t d hd lo hi
+
+-- Even if the elapsed sample saturated, it covers every legal delay.
+theorem waitCorrect (seconds : Nat) (last now : Int) (hs : seconds < 2^64) :
+    retryWait seconds last now = InitTimer.delay (seconds * 1000000000) (now - last).toNat := by
+  unfold retryWait
+  rw [elapsedCorrect, pollCorrect]
+  unfold span longest sec InitTimer.delay
+  congr 3 <;> omega
+
+theorem retryCorrect (starting : Bool) (pid : Option Nat) (stopped : Bool) (action : Nat)
+    (g : Gate) (socket : Option String) (seconds : Nat) (last now : Int) (hs : seconds < 2^64) :
+    retry starting pid stopped action g socket seconds last now =
+      if starting ∧ pid = none ∧ ¬ stopped then
+        if action = 1 then
+          if g = .blocked then none else some 0
+        else if g = .ready ∧ socket = none then
+          some (InitTimer.delay (seconds * 1000000000) (now - last).toNat)
+        else none
+      else none := by
+  simp only [retry, waitCorrect _ _ _ hs, canStart, allMet, decide_eq_true_eq]
+  cases starting <;> cases pid <;> cases stopped <;> simp
+  by_cases ha : action = 1 <;> cases g <;> cases socket <;> simp [ha]
+
+theorem increaseCorrect (p c : Nat) (hc : c < 2^64) :
+    increase p c = (InitRetry.delay p c, InitRetry.delay p c * 1000000000) := by
+  unfold increase
+  rw [retryCap _ _ hc]
+
+theorem scheduled (stable : Bool) (p c initial count : Nat) (last : Int) (m w : Int × Int)
+    (hm : sample m) (hc : c < 2^64) :
+    schedule stable p c initial count last m w =
+      (if stable then initial else InitRetry.delay p c,
+       if stable then 0 else if count < 4294967295 then count + 1 else 4294967295,
+       stamp m) := by
+  cases stable <;> simp [schedule, increaseCorrect _ _ hc, monoNow, partsCorrect m hm]
+  split <;> omega
+
+def eligible (xs : List InitGate.Sample) : Bool :=
+  decide (xs.foldl InitGate.observe .ready ≠ .blocked)
+
+theorem changes (fixed before after : List InitGate.Sample) :
+    sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after =
+    ((fixed ++ after).foldl InitGate.observe .ready,
+      if eligible before = eligible (fixed ++ after) then none else some (eligible (fixed ++ after))) := by
+  have eq : (fun g (s : InitGate.Sample) => observe g s.blocking s.met) = InitGate.observe := by
+    funext g s
+    simp [observe, InitGate.observe]
+  unfold sampleGate
+  rw [eq, InitGate.cached]
+  simp [canStart, eligible, ne_eq, eq_comm]
+
+-- Compose the state update, sampled gate and subsequent decision. The old
+-- start time, wall clock and elapsed runtime cannot shorten the cooldown.
+theorem automaticDue (fixed before after : List InitGate.Sample)
+    (p c initial count : Nat) (last now : Int) (m w : Int × Int)
+    (hm : sample m) (hc : c < 2^64) :
+    let next := schedule false p c initial count last m w
+    let g := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after).1
+    retry true none false 0 g none next.1 next.2.2 now = some 0 ↔
+      (∀ x ∈ fixed ++ after, x.met = true) ∧
+      stamp m + InitRetry.delay p c * 1000000000 ≤ now := by
+  have h := InitRetry.bounds p c
+  have hd : InitRetry.delay p c < 2^64 := by omega
+  rw [scheduled _ _ _ _ _ _ _ _ hm hc, changes]
+  simp only [Bool.false_eq_true, ite_false]
+  rw [retryCorrect _ _ _ _ _ _ _ _ _ hd]
+  have all : (fixed ++ after).foldl InitGate.observe .ready = .ready ↔
+      ∀ x ∈ fixed ++ after, x.met = true := by
+    simpa using (InitGate.criteria (fixed ++ after) .ready).2
+  rw [← all]
+  by_cases ready : (fixed ++ after).foldl InitGate.observe .ready = .ready <;>
+    simp [ready, InitTimer.due_iff, -List.foldl_append]
+  omega
+
+theorem manualDue (fixed before after : List InitGate.Sample) (socket : Option String)
+    (seconds : Nat) (last now : Int) (hs : seconds < 2^64) :
+    let g := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after).1
+    retry true none false 1 g socket seconds last now = some 0 ↔
+      ∀ x ∈ fixed ++ after, x.blocking = true → x.met = true := by
+  rw [changes]
+  dsimp only
+  rw [retryCorrect _ _ _ _ _ _ _ _ _ hs]
+  simpa using (InitGate.criteria (fixed ++ after) .ready).1
+
+-- Terminal wait statuses only. The core flag is separate from the signal.
+theorem waitCorrectBits (s : BitVec 32) :
+    let sig := (s.extractLsb' 0 7).zeroExtend 32
+    let code := (s.extractLsb' 8 8).zeroExtend 32
+    decodeWait s = (if sig = 0 then code else sig ||| 128, sig) := by
+  have lo : s &&& 127 = (s.extractLsb' 0 7).zeroExtend 32 := by
+    rw [show (127 : BitVec 32) = (BitVec.allOnes 7).setWidth 32 by decide]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_and, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_allOnes, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
+    simp [Bool.and_comm]
+  have code : s.sshiftRight 8 &&& 255 = (s.extractLsb' 8 8).zeroExtend 32 := by
+    rw [show (255 : BitVec 32) = (BitVec.allOnes 8).setWidth 32 by decide]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_and, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_allOnes, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
+    rw [BitVec.getLsbD_sshiftRight]
+    by_cases l : i < 8
+    · simp [hi, l, show 8 + i < 32 by omega]
+    · simp [l]
+  have disjoint : (128 : BitVec 32) &&& (s &&& 127) = 0 := by
+    rw [BitVec.and_comm s, ← BitVec.and_assoc, show (128 : BitVec 32) &&& 127 = 0 by decide]
+    simp
+  simp only [decodeWait, ← lo, ← code]
+  split
+  · simp_all
+  · rw [BitVec.add_eq_or_of_and_eq_zero _ _ disjoint, BitVec.or_comm]
+
+end InitRelease

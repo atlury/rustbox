@@ -1,0 +1,49 @@
+open BuildContracts
+
+-- Byte lists are reversed. A hit at the head has the forward index of
+-- the length of the tail. A miss leaves all earlier indices unchanged.
+def lastIndex : List UInt8 → Option Nat
+  | [] => none
+  | b :: bs => if hit b then some bs.length else lastIndex bs
+
+def endPos (xs : List UInt8) := (lastIndex xs).elim fallback afterIndex
+
+-- REVERSE_SUFFIX
+
+theorem trim (xs : List UInt8) (bound : xs.length < 2^64) :
+    endPos xs ≤ xs.length ∧
+    xs.drop (xs.length - endPos xs) = xs.dropWhile (· == 47) ∧
+    decide (endPos xs < xs.length) = (xs.head? == some 47) := by
+  induction xs with
+  | nil => decide +kernel
+  | cons b bs ih =>
+    simp only [List.length_cons] at bound
+    have prev := ih (by omega)
+    by_cases h : b = 47
+    · subst b
+      have same : endPos (47 :: bs) = endPos bs := by simp [endPos, lastIndex, hit]
+      rw [same, List.length_cons, show bs.length + 1 - endPos bs = (bs.length - endPos bs) + 1 by omega]
+      simp [List.dropWhile, prev.2.1]
+      omega
+    · have idx : endPos (b :: bs) = bs.length + 1 := by
+        simp [endPos, lastIndex, hit, h, afterIndex, Nat.mod_eq_of_lt bound]
+      have hb : (b == 47) = false := by simp [h]
+      simp [idx, List.dropWhile, hb]
+
+theorem endingCorrect (xs : List UInt8) (bound : xs.length < 2^64) :
+    suffix xs = ending xs := by
+  unfold suffix ending
+  dsimp only
+  rw [(trim xs bound).2.1, (trim xs bound).2.2]
+
+theorem dirCorrect (xs : List UInt8) (bound : xs.length < 2^64) :
+    (suffix xs != .plain) = requiresDir xs := by
+  rw [endingCorrect xs bound, spelling_preserved]
+
+-- Only suffix is extracted here. The containing operation remains the
+-- independent entry model, not a translation of filesystem effects.
+theorem entryWithSuffix {α : Type} (tool : Tool) (xs : List UInt8) (bound : xs.length < 2^64)
+    (directory : Bool) (src dst : α) :
+    entry tool (suffix xs) directory src dst =
+      expected tool (requiresDir xs && !directory) src dst := by
+  rw [endingCorrect xs bound, entry_refines]
