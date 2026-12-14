@@ -1,16 +1,84 @@
 //! Linux runtime for the standalone PID 1. Commands pass data, never pre-exec callbacks.
 #![cfg(target_os = "linux")]
+#![no_std]
+extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+pub mod fs;
+pub mod io;
+#[cfg(not(test))]
+#[path = "../../../platform/musl.rs"]
+mod musl;
+pub mod net;
+pub mod process;
+pub mod sync;
+pub mod time;
+
+use alloc::{ffi::CString, string::String, vec::Vec};
+use core::ffi::CStr;
 use libc::*;
 pub use libc::{
-    MS_NODEV, MS_NOEXEC, MS_NOSUID, O_CLOEXEC, O_NONBLOCK, O_NOFOLLOW, POLLERR, POLLHUP, POLLIN, POLLNVAL,
-    SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2,
-    WNOHANG, pollfd as PollFd, ucred as PeerCred,
+    MS_NODEV, MS_NOEXEC, MS_NOSUID, O_CLOEXEC, O_NOFOLLOW, O_NONBLOCK, POLLERR, POLLHUP, POLLIN,
+    POLLNVAL, SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGTERM, SIGUSR1,
+    SIGUSR2, WNOHANG, pollfd as PollFd, ucred as PeerCred,
 };
-use std::ffi::{CStr, CString};
-use std::io;
-use std::os::fd::RawFd;
-use std::os::unix::process::CommandExt;
-use std::process::Command;
+use process::Command;
+pub type RawFd = i32;
+
+pub fn env_var(key: &str) -> io::Result<String> {
+    let key = fs::cpath(key)?;
+    let p = unsafe { libc::getenv(key.as_ptr()) };
+    if p.is_null() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    unsafe { CStr::from_ptr(p) }
+        .to_str()
+        .map(String::from)
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+/// # Safety
+/// The static musl CRT provides argc live, NUL-terminated argv strings.
+pub unsafe fn start(argc: i32, argv: *const *const c_char, run: fn(Vec<String>)) -> i32 {
+    unsafe {
+        libc::signal(SIGPIPE, SIG_IGN);
+    }
+    let mut args = Vec::new();
+    if process::id() != 1 {
+        ensure_stdio_fds();
+        if argc < 1 || argv.is_null() {
+            return 2;
+        }
+        for &ptr in unsafe { core::slice::from_raw_parts(argv, argc as usize) } {
+            let Ok(s) = unsafe { CStr::from_ptr(ptr) }.to_str() else {
+                return 2;
+            };
+            args.push(String::from(s));
+        }
+    }
+    run(args);
+    0
+}
+
+#[macro_export]
+macro_rules! init_entry {
+    ($run:path) => {
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn main(argc: i32, argv: *const *const core::ffi::c_char) -> i32 {
+            unsafe { $crate::start(argc, argv, $run) }
+        }
+        #[panic_handler]
+        fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+            $crate::write_raw_nonblock(2, b"rust-init: fatal error\n");
+            if $crate::process::id() == 1 {
+                $crate::park_forever()
+            }
+            $crate::process::exit(101)
+        }
+    };
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RebootMode {
@@ -59,7 +127,7 @@ pub fn wait_for_pid(pid: i32, status: &mut i32, options: i32) -> io::Result<i32>
 
 fn drop_privileges(uid: u32, gid: u32) -> io::Result<()> {
     unsafe {
-        cvt(setgroups(0, std::ptr::null()))?;
+        cvt(setgroups(0, core::ptr::null()))?;
         cvt(setgid(gid))?;
         cvt(setuid(uid))?;
     }
@@ -106,7 +174,7 @@ pub fn peer_credentials(fd: RawFd) -> io::Result<PeerCred> {
         uid: u32::MAX,
         gid: u32::MAX,
     };
-    let expected = std::mem::size_of::<PeerCred>() as c_uint;
+    let expected = core::mem::size_of::<PeerCred>() as c_uint;
     let mut len = expected;
     unsafe {
         cvt(getsockopt(
@@ -118,10 +186,7 @@ pub fn peer_credentials(fd: RawFd) -> io::Result<PeerCred> {
         ))?;
     }
     if len != expected {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "unexpected SO_PEERCRED length",
-        ));
+        return Err(io::Error::other("unexpected SO_PEERCRED length"));
     }
     Ok(cred)
 }
@@ -130,19 +195,8 @@ fn dup2_to(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
     unsafe { cvt(dup2(oldfd, newfd)).map(|_| ()) }
 }
 
-pub fn dup3_cloexec(oldfd: RawFd, newfd: RawFd) -> io::Result<()> {
-    if oldfd == newfd {
-        return Ok(());
-    }
-    unsafe { cvt(dup3(oldfd, newfd, O_CLOEXEC)).map(|_| ()) }
-}
-
 fn dup_cloexec_min(oldfd: RawFd, min_fd: RawFd) -> io::Result<RawFd> {
     unsafe { cvt(fcntl(oldfd, F_DUPFD_CLOEXEC, min_fd)) }
-}
-
-pub fn fd_is_open(fd: RawFd) -> bool {
-    unsafe { fcntl(fd, F_GETFD) != -1 }
 }
 
 fn clear_cloexec(fd: RawFd) -> io::Result<()> {
@@ -184,7 +238,7 @@ pub fn mount_fs(
     };
     let data_ptr = c_data
         .as_ref()
-        .map_or(std::ptr::null(), |s| s.as_ptr() as *const c_void);
+        .map_or(core::ptr::null(), |s| s.as_ptr() as *const c_void);
     unsafe {
         cvt(mount(
             c_src.as_ptr(),
@@ -206,7 +260,7 @@ pub fn remount_root_ro() -> io::Result<()> {
             c_root.as_ptr(),
             c_empty.as_ptr(),
             MS_REMOUNT | MS_RDONLY,
-            std::ptr::null(),
+            core::ptr::null(),
         ))
         .map(|_| ())
     }
@@ -268,10 +322,10 @@ pub fn watchdog_timeout(fd: RawFd, mut seconds: c_int) -> c_int {
 }
 
 pub fn local_clock_hm() -> Option<(u64, u64)> {
-    let mut local = std::mem::MaybeUninit::<tm>::uninit();
+    let mut local = core::mem::MaybeUninit::<tm>::uninit();
     // localtime_r initializes the result on success and borrows no caller data.
     unsafe {
-        let now = time(std::ptr::null_mut());
+        let now = time(core::ptr::null_mut());
         if now == -1 || localtime_r(&now, local.as_mut_ptr()).is_null() {
             return None;
         }
@@ -285,7 +339,7 @@ fn create_session() -> io::Result<c_int> {
 }
 
 /// Start a new session and attach `tty_path` as the controlling terminal on fds 0, 1, 2.
-/// Safe to invoke inside `CommandExt::pre_exec` (zero heap allocations; `tty_path` is pre-built).
+/// Safe to invoke inside `ChildSetup::prepare` (zero heap allocations; `tty_path` is pre-built).
 ///
 /// Opens with `O_NONBLOCK | O_NOFOLLOW` so missing serial carrier-detect never hangs PID 1
 /// and symlinks are refused, verifies `isatty(fd) == 1` BEFORE wiring stdio (preventing
@@ -330,10 +384,10 @@ pub fn install_signal_handler(sig: c_int, handler: extern "C" fn(c_int)) -> io::
 
 /// Clear any inherited blocked-signal mask (`sigprocmask(SIG_SETMASK, empty)`).
 pub fn unblock_all_signals() {
-    let mut empty_mask = std::mem::MaybeUninit::<sigset_t>::uninit();
+    let mut empty_mask = core::mem::MaybeUninit::<sigset_t>::uninit();
     unsafe {
         if sigemptyset(empty_mask.as_mut_ptr()) == 0 {
-            sigprocmask(SIG_SETMASK, empty_mask.as_ptr(), std::ptr::null_mut());
+            sigprocmask(SIG_SETMASK, empty_mask.as_ptr(), core::ptr::null_mut());
         }
     }
 }
@@ -422,11 +476,7 @@ pub struct ChildSetup {
 
 impl ChildSetup {
     pub fn apply(self, cmd: &mut Command) {
-        // SAFETY: the captured data is owned. The child only configures signals,
-        // descriptors and credentials with allocation-free platform operations.
-        unsafe {
-            cmd.pre_exec(move || self.prepare());
-        }
+        cmd.setup = Some(self);
     }
 
     fn prepare(&self) -> io::Result<()> {
@@ -475,6 +525,7 @@ mod tests {
     use super::{
         ChildSetup, O_CLOEXEC, O_NOCTTY, O_RDWR, attach_controlling_tty, close_fd, open_raw,
     };
+    use alloc::vec::Vec;
     use std::ffi::CString;
     use std::os::raw::c_int;
 
@@ -511,14 +562,14 @@ mod tests {
 
         use std::os::unix::fs::MetadataExt;
         let device = std::fs::metadata(&slave_path).unwrap().rdev();
-        let mut cmd = std::process::Command::new("/bin/sh");
+        let mut cmd = crate::process::Command::new("/bin/sh");
         cmd.args([
             "-c",
             r#"test -t 0 && test -t 1 && test -t 2 &&
             read -r stat < /proc/$$/stat && printf '%s\n' "$stat" > "$1""#,
             "tty-probe",
         ])
-        .arg(&out_file);
+        .arg(out_file.as_os_str().as_encoded_bytes());
         ChildSetup {
             tty: Some(slave_cstr),
             ..Default::default()

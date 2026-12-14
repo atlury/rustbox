@@ -1,25 +1,24 @@
+use crate::prelude::*;
 /// Watchdog — single-threaded hardware watchdog keepalive + monotonic service watchdogs.
 ///
 /// Both modes run directly inside PID 1's `poll(2)` event loop (ZERO background threads),
 /// eliminating multithreaded `fork()`/`pre_exec` lock hazards while preserving strict
 /// hardware reset protection if PID 1 ever hangs.
 
-use std::collections::{HashMap, HashSet};
-use std::io::Write;
-use std::os::fd::AsRawFd;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use alloc::collections::{BTreeMap, BTreeSet};
+use linux::sync::Mutex;
+use linux::time::{Duration, Instant, SystemTime};
 
 const SERVICE_WATCHDOG_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct HardwareWatchdog {
-    device: std::fs::File,
+    device: linux::fs::File,
     interval: Duration,
     next_pet: Instant,
     healthy: bool,
 }
 
-static HW_WATCHDOG: OnceLock<Mutex<Option<HardwareWatchdog>>> = OnceLock::new();
+static HW_WATCHDOG: Mutex<Option<HardwareWatchdog>> = Mutex::new(None);
 
 #[derive(Clone, Debug)]
 struct WatchdogSeen {
@@ -28,10 +27,10 @@ struct WatchdogSeen {
     last_activity: Instant,
 }
 
-static SERVICE_WATCHDOG_STATE: OnceLock<Mutex<HashMap<String, WatchdogSeen>>> = OnceLock::new();
+static SERVICE_WATCHDOG_STATE: Mutex<BTreeMap<String, WatchdogSeen>> = Mutex::new(BTreeMap::new());
 
 fn seconds(name: &str, default: u64) -> u64 {
-    std::env::var(name)
+    linux::env_var(name)
         .ok()
         .and_then(|s| s.parse().ok())
         .filter(|n| (10..=600).contains(n))
@@ -60,10 +59,10 @@ pub fn setup_hardware_watchdog() {
     }
     #[cfg(target_os = "linux")]
     {
-        let mut device = match std::fs::OpenOptions::new().write(true).open("/dev/watchdog") {
+        let device = match linux::fs::OpenOptions::new().write(true).open("/dev/watchdog") {
             Ok(f) => f,
             Err(e) => {
-                if e.kind() != std::io::ErrorKind::NotFound {
+                if e.kind() != linux::io::ErrorKind::NotFound {
                     crate::logging::log(&format!("WARNING: watchdog unavailable: {e}"));
                 }
                 return;
@@ -80,8 +79,8 @@ pub fn setup_hardware_watchdog() {
             interval.as_millis()
         ));
 
-        let slot = HW_WATCHDOG.get_or_init(|| Mutex::new(None));
-        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+
+        let mut guard = HW_WATCHDOG.lock();
         *guard = Some(HardwareWatchdog {
             device,
             interval,
@@ -94,10 +93,8 @@ pub fn setup_hardware_watchdog() {
 /// Pet `/dev/watchdog` immediately (used right before unavoidable blocking syscalls
 /// like `sync_filesystems()` during shutdown so the full hardware timeout window is fresh).
 pub fn force_pet() {
-    let Some(slot) = HW_WATCHDOG.get() else {
-        return;
-    };
-    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut guard = HW_WATCHDOG.lock();
     let Some(ref mut wd) = *guard else {
         return;
     };
@@ -116,10 +113,8 @@ pub fn force_pet() {
 /// Pet `/dev/watchdog` directly from PID 1's event loop whenever the keepalive interval elapses.
 /// If a write fails, keeps the FD open without magic-close so the hardware driver resets us.
 pub fn tick() {
-    let Some(slot) = HW_WATCHDOG.get() else {
-        return;
-    };
-    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut guard = HW_WATCHDOG.lock();
     let Some(ref mut wd) = *guard else {
         return;
     };
@@ -140,15 +135,15 @@ pub fn tick() {
 /// Return exact milliseconds until the next hardware watchdog keepalive is due,
 /// or `None` when no hardware watchdog is armed (allowing indefinite `poll(2)` sleep).
 pub fn next_keepalive_ms() -> Option<u64> {
-    let slot = HW_WATCHDOG.get()?;
-    let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+
+    let guard = HW_WATCHDOG.lock();
     let wd = guard.as_ref()?;
     if !wd.healthy {
         return None;
     }
     let rem = wd
         .next_pet
-        .saturating_duration_since(Instant::now())
+        .duration_since(Instant::now())
         .as_millis() as u64;
     Some(rem.max(10))
 }
@@ -157,7 +152,7 @@ pub fn next_keepalive_ms() -> Option<u64> {
 /// Immune to wall-clock jumps: only monotonic time elapsed since the last observed
 /// metadata change triggers a timeout.
 fn record_and_check_stale(
-    tracker: &mut HashMap<String, WatchdogSeen>,
+    tracker: &mut BTreeMap<String, WatchdogSeen>,
     name: &str,
     mtime: Option<SystemTime>,
     len: u64,
@@ -186,17 +181,16 @@ fn record_and_check_stale(
 
 /// Check per-service watchdog files under `/run/watchdog/<name>` using monotonic time.
 pub fn check_service_watchdogs(
-    services: &mut HashMap<String, crate::service::RunningService>,
+    services: &mut BTreeMap<String, crate::service::RunningService>,
 ) {
     let watchdog_dir = "/run/watchdog";
-    let Ok(entries) = std::fs::read_dir(watchdog_dir) else {
+    let Ok(entries) = linux::fs::read_dir(watchdog_dir) else {
         return;
     };
 
     let now = Instant::now();
-    let state = SERVICE_WATCHDOG_STATE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut tracker = state.lock().unwrap_or_else(|e| e.into_inner());
-    let mut seen_names = HashSet::new();
+    let mut tracker = SERVICE_WATCHDOG_STATE.lock();
+    let mut seen_names = BTreeSet::new();
 
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
@@ -237,7 +231,7 @@ pub fn check_service_watchdogs(
 
 /// Returns true if any per-service watchdog files are currently registered.
 pub fn has_service_watchdogs() -> bool {
-    std::fs::read_dir("/run/watchdog")
+    linux::fs::read_dir("/run/watchdog")
         .ok()
         .and_then(|mut it| it.next())
         .is_some()
@@ -245,19 +239,18 @@ pub fn has_service_watchdogs() -> bool {
 
 /// Create the watchdog directory with explicit permissions
 pub fn init_watchdog_dir() {
-    let _ = std::fs::create_dir_all("/run/watchdog");
+    let _ = linux::fs::create_dir_all("/run/watchdog");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions("/run/watchdog", std::fs::Permissions::from_mode(0o755));
+        let _ = linux::fs::set_permissions("/run/watchdog", linux::fs::Permissions::from_mode(0o755));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{keepalive_interval, record_and_check_stale};
-    use std::collections::HashMap;
-    use std::time::{Duration, Instant, UNIX_EPOCH};
+    use std::collections::BTreeMap;
+    use rustbox_init_abi::time::{Duration, Instant, UNIX_EPOCH};
 
     #[test]
     fn keepalive_interval_scales_within_bounds() {
@@ -268,7 +261,7 @@ mod tests {
 
     #[test]
     fn service_watchdog_ignores_wall_clock_epoch_jumps() {
-        let mut tracker = HashMap::new();
+        let mut tracker = BTreeMap::new();
         let t0 = Instant::now();
         let ancient_wall_mtime = Some(UNIX_EPOCH + Duration::from_secs(1));
 

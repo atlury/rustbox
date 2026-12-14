@@ -1,13 +1,12 @@
 //! Logging — write to kmsg (kernel log), file (with RAM fallback for RO rootfs), or stderr.
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Mutex, RwLock};
-use std::time::{Duration, Instant};
+use crate::prelude::*;
+use core::sync::atomic::{AtomicU8, Ordering};
+use linux::sync::Mutex;
+use linux::time::{Duration, Instant};
 
 // 0=stderr, 1=kmsg, 2=file
 static LOG_MODE: AtomicU8 = AtomicU8::new(0);
-static LOG_FILE_PATH: RwLock<Option<String>> = RwLock::new(None);
+static LOG_FILE_PATH: Mutex<Option<String>> = Mutex::new(None);
 static KMSG: Mutex<KernelLog> = Mutex::new(KernelLog {
     file: None,
     window: None,
@@ -15,7 +14,7 @@ static KMSG: Mutex<KernelLog> = Mutex::new(KernelLog {
 });
 
 struct KernelLog {
-    file: Option<std::fs::File>,
+    file: Option<linux::fs::File>,
     window: Option<(Instant, u8)>,
     closed: bool,
 }
@@ -45,12 +44,12 @@ impl KernelLog {
             return false;
         }
         let line = format!("<6>rust-init: {msg}\n");
-        let write = |mut file: &std::fs::File| file.write_all(line.as_bytes()).is_ok();
+        let write = |file: &linux::fs::File| file.write_all(line.as_bytes()).is_ok();
         if self.file.as_ref().is_some_and(write) {
             return true;
         }
         // Open on first use or retry once after a stale descriptor.
-        self.file = std::fs::OpenOptions::new()
+        self.file = linux::fs::OpenOptions::new()
             .write(true)
             .open("/dev/kmsg")
             .ok()
@@ -63,17 +62,16 @@ const RAM_LOG_DIR: &str = "/run/rust-init/log";
 
 pub fn init() {
     // Default to kmsg if /dev/kmsg exists (PID 1 mode), stderr otherwise
-    if std::path::Path::new("/dev/kmsg").exists() && std::process::id() == 1 {
+    if linux::fs::Path::new("/dev/kmsg").exists() && linux::process::id() == 1 {
         LOG_MODE.store(1, Ordering::Release);
     }
 }
 
 /// Drop cached `/dev/kmsg` descriptor prior to unmount/shutdown so no open FD pins mounts.
 pub fn release_for_shutdown() {
-    if let Ok(mut log) = KMSG.lock() {
-        log.closed = true;
-        log.file = None;
-    }
+    let mut log = KMSG.lock();
+    log.closed = true;
+    log.file = None;
 }
 
 /// [R5-03] Reconfigure logging target after config is loaded.
@@ -84,21 +82,17 @@ pub fn reconfigure(target: &str, directory: &str) {
         "kmsg" => 1,
         "file" => {
             if let Some(path) = resolve_writable_log_path(directory) {
-                if let Ok(mut guard) = LOG_FILE_PATH.write() {
-                    *guard = Some(path);
-                }
+                *LOG_FILE_PATH.lock() = Some(path);
                 2
             } else {
-                u8::from(std::process::id() == 1 && std::path::Path::new("/dev/kmsg").exists())
+                u8::from(linux::process::id() == 1 && linux::fs::Path::new("/dev/kmsg").exists())
             }
         }
         _ => 0,
     };
     LOG_MODE.store(mode, Ordering::Release);
     if mode != 1 {
-        if let Ok(mut log) = KMSG.lock() {
-            log.file = None;
-        }
+        KMSG.lock().file = None;
     }
 }
 
@@ -107,9 +101,9 @@ fn resolve_writable_log_path(directory: &str) -> Option<String> {
         if dir.is_empty() {
             continue;
         }
-        let _ = std::fs::create_dir_all(dir);
+        let _ = linux::fs::create_dir_all(dir);
         let path = format!("{dir}/rust-init.log");
-        if std::fs::OpenOptions::new()
+        if linux::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o640)
@@ -125,22 +119,22 @@ fn resolve_writable_log_path(directory: &str) -> Option<String> {
 pub fn log(msg: &str) {
     let mode = LOG_MODE.load(Ordering::Acquire);
     if mode == 2 {
-        let path = LOG_FILE_PATH.read().ok().and_then(|g| g.clone());
+        let path = LOG_FILE_PATH.lock().clone();
         if let Some(path) = path {
-            if std::fs::OpenOptions::new()
+            if linux::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .mode(0o640)
                 .open(path)
-                .and_then(|mut f| f.write_all(format!("{msg}\n").as_bytes()))
+                .and_then(|f| f.write_all(format!("{msg}\n").as_bytes()))
                 .is_ok()
             {
                 return;
             }
         }
     }
-    if mode == 0 || !KMSG.lock().is_ok_and(|mut log| log.write(msg)) {
-        let _ = writeln!(std::io::stderr().lock(), "rust-init: {msg}");
+    if mode == 0 || !KMSG.lock().write(msg) {
+        eprintln!("rust-init: {msg}");
     }
 }
 

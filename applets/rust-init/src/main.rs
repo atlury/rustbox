@@ -1,4 +1,27 @@
+#![no_std]
+#![cfg_attr(not(test), no_main)]
 #![forbid(unsafe_code)]
+
+#[macro_use]
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+mod prelude {
+    pub use alloc::{boxed::Box,string::{String,ToString},vec::Vec};
+    pub use rustbox_init_abi as linux;
+}
+use prelude::*;
+
+macro_rules! print { ($($arg:tt)*) => { rustbox_init_abi::io::print(1,format_args!($($arg)*)) }; }
+macro_rules! println {
+    () => {print!("\n")};
+    ($($arg:tt)*) => {print!("{}\n",format_args!($($arg)*))};
+}
+macro_rules! eprintln {
+    () => {eprintln!("")};
+    ($($arg:tt)*) => { rustbox_init_abi::io::print(2,format_args!("{}\n",format_args!($($arg)*))) };
+}
 
 #[cfg(not(target_os = "linux"))]
 compile_error!("rust-init currently supports Linux only");
@@ -27,26 +50,25 @@ mod setup;
 mod disk;
 use rustbox_init_abi as syscall;
 
-use std::env;
-use std::process;
-use std::collections::BTreeMap;
-use std::path::Path;
+use linux::process;
+use alloc::collections::BTreeMap;
+use linux::fs::Path;
 
 const PACKAGE_SERVICE_DIR: &str = "/etc/rust-init/package/services";
 const OVERRIDE_SERVICE_DIR: &str = "/etc/rust-init/services";
 const ENABLED_DIR: &str = "/etc/rust-init/enabled";
 const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 
-fn main() {
-    let pid = std::process::id();
+#[cfg(not(test))]
+rustbox_init_abi::init_entry!(run);
+fn run(args: Vec<String>) {
+    let pid = linux::process::id();
 
-    // If PID 1: we ARE init — enter run_init() BEFORE touching env::args() so
-    // non-UTF-8 kernel cmdline bytes can never panic PID 1.
+    // The CRT adapter skips argument conversion for PID 1.
     if pid == 1 {
         run_init();
     }
 
-    let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         usage();
         process::exit(1);
@@ -181,13 +203,12 @@ fn run_init() -> ! {
     // so non-root can read `status` and access its own `notify/<svc>`, while trigger/control
     // writes remain root-only).
     {
-        let _ = std::fs::create_dir_all("/run/rust-init");
-        let _ = std::fs::create_dir_all("/run/rust-init/log");
+        let _ = linux::fs::create_dir_all("/run/rust-init");
+        let _ = linux::fs::create_dir_all("/run/rust-init/log");
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions("/run/rust-init", std::fs::Permissions::from_mode(0o755));
-            let _ = std::fs::set_permissions("/run/rust-init/log", std::fs::Permissions::from_mode(0o755));
+            let _ = linux::fs::set_permissions("/run/rust-init", linux::fs::Permissions::from_mode(0o755));
+            let _ = linux::fs::set_permissions("/run/rust-init/log", linux::fs::Permissions::from_mode(0o755));
         }
     }
 
@@ -332,20 +353,20 @@ fn cmd_svc_control(action: &str, name: Option<&String>) -> Result<(), String> {
 
     match action {
         "stop" => {
-            let _ = std::fs::create_dir_all("/run/rust-init/svc-stop");
-            std::fs::write(format!("/run/rust-init/svc-stop/{name}"), "")
+            let _ = linux::fs::create_dir_all("/run/rust-init/svc-stop");
+            linux::fs::write(format!("/run/rust-init/svc-stop/{name}"), "")
                 .map_err(|e| format!("stop: {e}"))?;
             println!("Stop requested for '{name}'");
         }
         "start" => {
-            let _ = std::fs::create_dir_all("/run/rust-init/svc-start");
-            std::fs::write(format!("/run/rust-init/svc-start/{name}"), "")
+            let _ = linux::fs::create_dir_all("/run/rust-init/svc-start");
+            linux::fs::write(format!("/run/rust-init/svc-start/{name}"), "")
                 .map_err(|e| format!("start: {e}"))?;
             println!("Start requested for '{name}'");
         }
         "restart" => {
-            let _ = std::fs::create_dir_all("/run/rust-init/svc-restart");
-            std::fs::write(format!("/run/rust-init/svc-restart/{name}"), "")
+            let _ = linux::fs::create_dir_all("/run/rust-init/svc-restart");
+            linux::fs::write(format!("/run/rust-init/svc-restart/{name}"), "")
                 .map_err(|e| format!("restart: {e}"))?;
             println!("Restart requested for '{name}'");
         }
@@ -375,10 +396,10 @@ fn cmd_reload() -> Result<(), String> {
 
 fn request_reload_at(trigger: &Path) -> Result<(), String> {
     if let Some(parent) = trigger.parent() {
-        std::fs::create_dir_all(parent)
+        linux::fs::create_dir_all(parent)
             .map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
-    std::fs::write(trigger, "").map_err(|e| format!("reload: {e}"))
+    linux::fs::write(trigger, "").map_err(|e| format!("reload: {e}"))
 }
 
 #[derive(Default)]
@@ -436,17 +457,17 @@ fn set_unit_enabled_from(
         return Err(format!("unknown package/admin unit: {name}"));
     }
 
-    std::fs::create_dir_all(enabled_dir)
+    linux::fs::create_dir_all(enabled_dir)
         .map_err(|e| format!("create {}: {e}", enabled_dir.display()))?;
     let marker = enabled_dir.join(name);
     if enable {
         if marker.exists() {
             return Ok(false);
         }
-        std::fs::write(&marker, "").map_err(|e| format!("enable {name}: {e}"))?;
+        linux::fs::write(&marker, "").map_err(|e| format!("enable {name}: {e}"))?;
         Ok(true)
     } else if marker.exists() {
-        std::fs::remove_file(&marker).map_err(|e| format!("disable {name}: {e}"))?;
+        linux::fs::remove_file(&marker).map_err(|e| format!("disable {name}: {e}"))?;
         Ok(true)
     } else {
         Ok(false)
@@ -500,7 +521,7 @@ fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<BTreeMap<S
 fn fetch_live_status() -> Result<String, String> {
     match signal::send_control_request("ps") {
         Ok(table) => Ok(table),
-        Err(_) => std::fs::read_to_string("/run/rust-init/status")
+        Err(_) => linux::fs::read_to_string("/run/rust-init/status")
             .map_err(|_| "rust-init not running or no status available".into()),
     }
 }
@@ -531,8 +552,14 @@ mod tests {
         config::load_enabled_markers, collect_unit_inventory, request_reload_at,
         set_unit_enabled_from,
     };
-    use std::path::PathBuf;
+    use crate::prelude::*;
+    use linux::fs::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn version_dispatch_returns() {
+        super::run(vec![String::from("rust-init"),String::from("--version")]);
+    }
 
     #[test]
     fn cli_rejects_ignored_options_before_dispatch() {
@@ -559,10 +586,10 @@ mod tests {
     }
 
     pub(crate) fn temp_root(name: &str) -> PathBuf {
-        let mut root = std::env::temp_dir();
+        let base = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).to_path_buf();
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        root.push(format!("rust-init-main-{name}-{}-{}", std::process::id(), nanos));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = base.join(format!("rust-init-main-{name}-{}-{}", std::process::id(), nanos));
+        linux::fs::create_dir_all(&root).unwrap();
         root
     }
 
@@ -571,10 +598,10 @@ mod tests {
         let root = temp_root("inventory");
         let pkg = root.join("pkg");
         let etc = root.join("etc");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::create_dir_all(&etc).unwrap();
+        linux::fs::create_dir_all(&pkg).unwrap();
+        linux::fs::create_dir_all(&etc).unwrap();
 
-        std::fs::write(pkg.join("demo.toml"), r#"
+        linux::fs::write(pkg.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "boot"
@@ -584,7 +611,7 @@ name = "demo"
 exec = "/usr/bin/demo-timer"
 interval = "1h"
 "#).unwrap();
-        std::fs::write(etc.join("demo.toml"), r#"
+        linux::fs::write(etc.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "boot"
@@ -594,14 +621,14 @@ exec = "/usr/bin/demo-override"
         let units = collect_unit_inventory(&pkg, &etc).unwrap();
         assert_eq!(units["demo"].service, Some("override"));
         assert_eq!(units["demo"].timer, Some("package"));
-        std::fs::remove_dir_all(root).unwrap();
+        linux::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn collect_enabled_reads_marker_names() {
         let root = temp_root("enabled");
-        std::fs::write(root.join("dbus"), "").unwrap();
-        std::fs::write(root.join("seatd"), "").unwrap();
+        linux::fs::write(root.join("dbus"), "").unwrap();
+        linux::fs::write(root.join("seatd"), "").unwrap();
 
         let enabled = load_enabled_markers(&root);
         assert_eq!(enabled, vec!["dbus".to_string(), "seatd".to_string()]);
@@ -614,9 +641,9 @@ exec = "/usr/bin/demo-override"
         let overrides = root.join("overrides");
         let enabled = root.join("enabled");
         let trigger = root.join("run/reload");
-        std::fs::create_dir_all(&package).unwrap();
-        std::fs::create_dir_all(&overrides).unwrap();
-        std::fs::write(package.join("demo.toml"), r#"
+        linux::fs::create_dir_all(&package).unwrap();
+        linux::fs::create_dir_all(&overrides).unwrap();
+        linux::fs::write(package.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "default"
@@ -630,7 +657,7 @@ exec = "/usr/bin/demo"
         assert!(enabled.join("demo").is_file());
         assert!(trigger.is_file());
 
-        std::fs::remove_file(&trigger).unwrap();
+        linux::fs::remove_file(&trigger).unwrap();
         assert!(
             set_unit_enabled_from(false, "demo", &package, &overrides, &enabled).unwrap()
         );
@@ -664,13 +691,13 @@ fn cmd_top() -> Result<(), String> {
 
         // Read cgroup stats
         let cg_base = format!("/sys/fs/cgroup/rust-init/{name}");
-        let mem_current = std::fs::read_to_string(format!("{cg_base}/memory.current"))
+        let mem_current = linux::fs::read_to_string(format!("{cg_base}/memory.current"))
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok());
-        let mem_max = std::fs::read_to_string(format!("{cg_base}/memory.max"))
+        let mem_max = linux::fs::read_to_string(format!("{cg_base}/memory.max"))
             .ok()
             .map(|s| s.trim().to_string());
-        let cpu_usage = std::fs::read_to_string(format!("{cg_base}/cpu.stat"))
+        let cpu_usage = linux::fs::read_to_string(format!("{cg_base}/cpu.stat"))
             .ok()
             .and_then(|s| {
                 s.lines()
@@ -720,8 +747,8 @@ fn cmd_cond(args: &[String]) -> Result<(), String> {
             if !config::is_valid_service_name(name) {
                 return Err(format!("invalid condition name: {name}"));
             }
-            let _ = std::fs::create_dir_all(cond_dir);
-            std::fs::write(format!("{cond_dir}/{name}"), "")
+            let _ = linux::fs::create_dir_all(cond_dir);
+            linux::fs::write(format!("{cond_dir}/{name}"), "")
                 .map_err(|e| format!("cond set: {e}"))?;
             println!("+usr/{name}");
             Ok(())
@@ -732,14 +759,14 @@ fn cmd_cond(args: &[String]) -> Result<(), String> {
                 return Err(format!("invalid condition name: {name}"));
             }
             let path = format!("{cond_dir}/{name}");
-            if std::path::Path::new(&path).exists() {
-                std::fs::remove_file(&path).map_err(|e| format!("cond clear: {e}"))?;
+            if linux::fs::Path::new(&path).exists() {
+                linux::fs::remove_file(&path).map_err(|e| format!("cond clear: {e}"))?;
             }
             println!("-usr/{name}");
             Ok(())
         }
         "status" => {
-            let entries = std::fs::read_dir(cond_dir);
+            let entries = linux::fs::read_dir(cond_dir);
             match entries {
                 Ok(dir) => {
                     let mut any = false;
@@ -763,7 +790,7 @@ fn cmd_cond(args: &[String]) -> Result<(), String> {
 
 fn cmd_status() -> Result<(), String> {
     let mode = boot::detect_boot_mode();
-    let uptime = std::fs::read_to_string("/proc/uptime")
+    let uptime = linux::fs::read_to_string("/proc/uptime")
         .unwrap_or_default();
     let secs: f64 = uptime.split_whitespace().next()
         .and_then(|s| s.parse().ok())
@@ -772,7 +799,7 @@ fn cmd_status() -> Result<(), String> {
     let hours = (secs / 3600.0) as u64;
     let mins = ((secs % 3600.0) / 60.0) as u64;
 
-    let hostname = std::fs::read_to_string("/etc/hostname")
+    let hostname = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "unknown".into())
         .trim().to_string();
 
@@ -782,7 +809,7 @@ fn cmd_status() -> Result<(), String> {
     println!("  Uptime:    {}h {}m", hours, mins);
 
     // Show overlay info
-    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+    if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
         for line in mounts.lines() {
             if line.contains("overlay") {
                 println!("  Overlay:   {}", line.split_whitespace().nth(1).unwrap_or("?"));

@@ -1,6 +1,7 @@
+use crate::prelude::*;
 /// Console / TTY discovery from kernel cmdline for controlling terminal allocation.
 
-use std::path::Path;
+use linux::fs::Path;
 
 /// Check that a TTY device name (without `/dev/` prefix) is a safe terminal name
 /// (e.g. `tty1`, `ttyS0`, `hvc0`, `ttyAMA0`, `console`, `pts/0`, `vc/1`) and never

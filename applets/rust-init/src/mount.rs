@@ -1,12 +1,12 @@
+use crate::prelude::*;
 /// Filesystem mounting — direct Linux mount(2) for virtual filesystems, plus fstab.
 
-use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use linux::fs::Path;
 use crate::syscall::{MS_NODEV, MS_NOEXEC, MS_NOSUID};
 
 /// [R2-14] Mount /proc early via mount(2) so boot mode detection can read /proc/cmdline.
 pub fn mount_proc_early() {
-    let _ = std::fs::create_dir_all("/proc");
+    let _ = linux::fs::create_dir_all("/proc");
     if !is_mountpoint("/proc") {
         let _ = crate::syscall::mount_fs(
             "proc",
@@ -21,9 +21,9 @@ pub fn mount_proc_early() {
 /// Mount all essential virtual filesystems directly via mount(2) (no /bin/mount dependency),
 /// safe on read-only root filesystems, and populate standard /dev/fd stdio symlinks.
 pub fn mount_virtual_fs() -> Result<(), String> {
-    let mut current_mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mut current_mounts = linux::fs::read_to_string("/proc/mounts").unwrap_or_default();
 
-    let mounts: &[(&str, &str, &str, std::os::raw::c_ulong, Option<&str>, bool)] = &[
+    let mounts: &[(&str, &str, &str, core::ffi::c_ulong, Option<&str>, bool)] = &[
         ("proc",     "/proc",          "proc",     MS_NOSUID | MS_NODEV | MS_NOEXEC, None,                                  true),
         ("sysfs",    "/sys",           "sysfs",    MS_NOSUID | MS_NODEV | MS_NOEXEC, None,                                  true),
         ("cgroup2",  "/sys/fs/cgroup", "cgroup2",  MS_NOSUID | MS_NODEV | MS_NOEXEC, None,                                  false),
@@ -37,7 +37,7 @@ pub fn mount_virtual_fs() -> Result<(), String> {
     let mut critical_failures = Vec::new();
 
     for &(src, target, fstype, flags, opts, required) in mounts {
-        let _ = std::fs::create_dir_all(target);
+        let _ = linux::fs::create_dir_all(target);
 
         if is_mounted_in(target, &current_mounts) || is_mountpoint(target) {
             continue;
@@ -53,7 +53,7 @@ pub fn mount_virtual_fs() -> Result<(), String> {
             Ok(()) => {
                 crate::logging::log(&format!("  Mounted {fstype} on {target}"));
                 if target == "/proc" {
-                    current_mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+                    current_mounts = linux::fs::read_to_string("/proc/mounts").unwrap_or_default();
                 }
             }
             Err(e) => {
@@ -83,8 +83,8 @@ fn ensure_dev_stdio_symlinks() {
         ("/proc/self/fd/2", "/dev/stderr"),
     ];
     for (target, link) in links {
-        if std::fs::symlink_metadata(link).is_err() {
-            let _ = std::os::unix::fs::symlink(target, link);
+        if linux::fs::symlink_metadata(link).is_err() {
+            let _ = linux::fs::symlink(target, link);
         }
     }
 }
@@ -92,9 +92,9 @@ fn ensure_dev_stdio_symlinks() {
 /// Mount filesystems from /etc/fstab (sys mode only)
 pub fn mount_fstab() -> Result<(), String> {
     use rustbox_init_core::fstab;
-    let text = match std::fs::read("/etc/fstab") {
+    let text = match linux::fs::read("/etc/fstab") {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == linux::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.to_string()),
     };
     let mut failed = false;
@@ -107,14 +107,14 @@ pub fn mount_fstab() -> Result<(), String> {
         if is_mounted(&target) { continue; }
         entry.options.validate()?;
         let data = string(entry.options.data)?;
-        let result = (|| -> std::io::Result<()> {
+        let result = (|| -> linux::io::Result<()> {
             if entry.pass > 0 {
-                let status = std::process::Command::new("/sbin/fsck").args(["-a", &device]).status()?;
+                let status = linux::process::Command::new("/sbin/fsck").args(["-a", &device]).status()?;
                 if !matches!(status.code(), Some(0 | 1)) {
-                    return Err(std::io::Error::other("filesystem check failed"));
+                    return Err(linux::io::Error::other("filesystem check failed"));
                 }
             }
-            std::fs::create_dir_all(&target)?;
+            linux::fs::create_dir_all(&target)?;
             crate::syscall::mount_fs(&device, &target, &kind, entry.options.flags, Some(&data))
         })();
         match result {
@@ -135,14 +135,14 @@ fn is_mountpoint(path: &str) -> bool {
     let Some(parent) = p.parent() else {
         return false;
     };
-    let (Ok(cur), Ok(par)) = (std::fs::metadata(p), std::fs::metadata(parent)) else {
+    let (Ok(cur), Ok(par)) = (linux::fs::metadata(p), linux::fs::metadata(parent)) else {
         return false;
     };
     cur.dev() != par.dev()
 }
 
 fn is_mounted(path: &str) -> bool {
-    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mounts = linux::fs::read_to_string("/proc/mounts").unwrap_or_default();
     is_mounted_in(path, &mounts) || is_mountpoint(path)
 }
 

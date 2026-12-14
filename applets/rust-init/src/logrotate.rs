@@ -1,10 +1,10 @@
+use crate::prelude::*;
 /// Log rotation — prevent /var/log and RAM /run/rust-init/log from filling up.
 /// Tracks check cadence with monotonic `Instant` in RAM (immune to wall-clock jumps
 /// and works cleanly on read-only root filesystems).
 
-use std::os::unix::fs::OpenOptionsExt;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use linux::sync::Mutex;
+use linux::time::{Duration, Instant};
 
 const DEFAULT_MAX_SIZE: u64 = 10 * 1024 * 1024; // 10 MB
 const RAM_MAX_SIZE: u64 = 2 * 1024 * 1024;      // 2 MB cap per RAM log file
@@ -19,7 +19,7 @@ static LAST_ROTATE_CHECK: Mutex<Option<Instant>> = Mutex::new(None);
 /// copies to `.1` and truncates the open inode in-place so running services with
 /// `O_APPEND` descriptors do not keep writing unboundedly to an unlinked/renamed inode.
 pub fn rotate_log(path: &str, max_size: u64, keep: usize, copy_truncate: bool) {
-    let Ok(meta) = std::fs::metadata(path) else {
+    let Ok(meta) = linux::fs::metadata(path) else {
         return;
     };
     if meta.len() < max_size {
@@ -30,13 +30,13 @@ pub fn rotate_log(path: &str, max_size: u64, keep: usize, copy_truncate: bool) {
     for i in (1..keep).rev() {
         let from = format!("{path}.{i}");
         let to = format!("{path}.{}", i + 1);
-        let _ = std::fs::rename(&from, &to);
+        let _ = linux::fs::rename(&from, &to);
     }
 
     let rotated = format!("{path}.1");
     let rotated_ok = if copy_truncate {
-        if std::fs::copy(path, &rotated).is_ok() {
-            std::fs::OpenOptions::new()
+        if linux::fs::copy(path, &rotated).is_ok() {
+            linux::fs::OpenOptions::new()
                 .write(true)
                 .truncate(true)
                 .open(path)
@@ -44,8 +44,8 @@ pub fn rotate_log(path: &str, max_size: u64, keep: usize, copy_truncate: bool) {
         } else {
             false
         }
-    } else if std::fs::rename(path, &rotated).is_ok() {
-        let _ = std::fs::OpenOptions::new()
+    } else if linux::fs::rename(path, &rotated).is_ok() {
+        let _ = linux::fs::OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
@@ -67,7 +67,7 @@ pub fn rotate_all_logs() {
         ("/var/log", DEFAULT_MAX_SIZE, DEFAULT_KEEP, false),
         ("/run/rust-init/log", RAM_MAX_SIZE, RAM_KEEP, true),
     ] {
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(entries) = linux::fs::read_dir(dir) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -84,7 +84,7 @@ pub fn rotate_all_logs() {
 pub fn check_rotation() {
     let now = Instant::now();
     {
-        let mut guard = LAST_ROTATE_CHECK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = LAST_ROTATE_CHECK.lock();
         if let Some(last) = *guard {
             if now.duration_since(last) < CHECK_INTERVAL {
                 return;

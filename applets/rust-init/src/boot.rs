@@ -1,21 +1,15 @@
+use crate::prelude::*;
 /// Boot mode detection, overlay restore, and system setup.
 
 use crate::config::Config;
-use std::sync::OnceLock;
+static KERNEL_CMDLINE: linux::sync::Mutex<Option<&'static str>> = linux::sync::Mutex::new(None);
 
-static KERNEL_CMDLINE: OnceLock<String> = OnceLock::new();
-
-/// Read `/proc/cmdline` once after `/proc` is mounted and serve all subsequent callers from RAM.
-/// If called before `/proc` is mounted, returns `""` without poisoning `OnceLock`.
+/// Cache one successful read for the lifetime of PID 1. Retry after procfs mounts.
 pub fn kernel_cmdline() -> &'static str {
-    if let Some(s) = KERNEL_CMDLINE.get() {
-        return s.as_str();
-    }
-    if let Ok(s) = std::fs::read_to_string("/proc/cmdline") {
-        let _ = KERNEL_CMDLINE.set(s);
-        return KERNEL_CMDLINE.get().map_or("", String::as_str);
-    }
-    ""
+    let mut cached = KERNEL_CMDLINE.lock();
+    if let Some(line) = *cached {return line;}
+    let Ok(line) = linux::fs::read_to_string("/proc/cmdline") else {return ""};
+    cached.insert(line.leak())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +36,7 @@ pub fn check_rescue_mode() -> bool {
     crate::logging::log("Type 'exit' to continue boot sequence.");
 
     let tty = crate::console::detect_interactive_tty();
-    let tty_cstr = std::ffi::CString::new(tty.as_str()).ok();
+    let tty_cstr = alloc::ffi::CString::new(tty.as_str()).ok();
 
     for shell in &[
         "/bin/brush",
@@ -51,7 +45,7 @@ pub fn check_rescue_mode() -> bool {
         "/usr/bin/bash",
         "/bin/sh",
     ] {
-        if !std::path::Path::new(shell).exists() {
+        if !linux::fs::Path::new(shell).exists() {
             continue;
         }
 
@@ -78,10 +72,10 @@ pub fn check_rescue_mode() -> bool {
 
 fn spawn_rescue_shell(
     shell: &str,
-    tty_cstr: Option<&std::ffi::CString>,
-) -> std::io::Result<std::process::Child> {
+    tty_cstr: Option<&alloc::ffi::CString>,
+) -> linux::io::Result<linux::process::Child> {
     if let Some(tty) = tty_cstr {
-        let mut cmd = std::process::Command::new(shell);
+        let mut cmd = linux::process::Command::new(shell);
         cmd.arg("-l");
         crate::syscall::ChildSetup { tty: Some(tty.clone()), ..Default::default() }.apply(&mut cmd);
         if let Ok(child) = cmd.spawn() {
@@ -90,7 +84,7 @@ fn spawn_rescue_shell(
     }
 
     // Fallback if opening the TTY device fails: keep inherited stdio so admin isn't locked out.
-    let mut cmd = std::process::Command::new(shell);
+    let mut cmd = linux::process::Command::new(shell);
     cmd.arg("-l");
     crate::syscall::ChildSetup::default().apply(&mut cmd);
     cmd.spawn()
@@ -139,7 +133,7 @@ fn reap_until_pid_exits(target_pid: u32) {
             let _ = crate::syscall::poll_fds(&mut fds, 1000);
             crate::signal::drain_selfpipe();
         } else {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            linux::time::sleep(linux::time::Duration::from_millis(50));
         }
     }
 }
@@ -171,7 +165,7 @@ pub fn detect_boot_mode() -> BootMode {
     }
 
     // Check if root is tmpfs (diskless indicator)
-    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+    if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
         for line in mounts.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() >= 3 && parts[1] == "/" {
@@ -206,7 +200,7 @@ pub fn restore_overlay(mode: &BootMode) -> Result<(), String> {
 /// All settings read from /etc/initramfs.conf — nothing hardcoded.
 fn mount_boot_media() {
     // Trigger device discovery — mdev scans /sys and creates /dev nodes
-    let _ = std::process::Command::new("/sbin/mdev").arg("-s").status();
+    let _ = linux::process::Command::new("/sbin/mdev").arg("-s").status();
 
     // Read boot config from /etc/initramfs.conf
     let conf = load_initramfs_conf();
@@ -216,7 +210,7 @@ fn mount_boot_media() {
     let media_prefix = conf.get("media_prefix");
 
     // Log available block devices
-    if let Ok(entries) = std::fs::read_dir("/dev") {
+    if let Ok(entries) = linux::fs::read_dir("/dev") {
         let devs: Vec<String> = entries.flatten()
             .filter_map(|e| {
                 let n = e.file_name().to_string_lossy().to_string();
@@ -237,7 +231,7 @@ fn mount_boot_media() {
     }
 
     for dev in dev_patterns.split_whitespace() {
-        if !std::path::Path::new(dev).exists() {
+        if !linux::fs::Path::new(dev).exists() {
             continue;
         }
 
@@ -248,22 +242,22 @@ fn mount_boot_media() {
         let mount_point = format!("{media_prefix}/{name}");
 
         // Skip if already mounted
-        if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+        if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
             if mounts.lines().any(|l| l.split_whitespace().nth(1) == Some(mount_point.as_str())) {
                 continue;
             }
         }
 
-        let _ = std::fs::create_dir_all(&mount_point);
+        let _ = linux::fs::create_dir_all(&mount_point);
 
         // Try each filesystem type with its configured options
         for fstype in fstypes.split_whitespace() {
             let opts_key = format!("{fstype}_opts");
             let opts = conf.get(&opts_key);
 
-            let output = std::process::Command::new("/bin/mount")
+            let output = linux::process::Command::new("/bin/mount")
                 .args(["-t", fstype, "-o", &opts, dev, &mount_point])
-                .output();
+                .capture(true);
 
             match output {
                 Ok(o) if o.status.success() => {
@@ -271,7 +265,7 @@ fn mount_boot_media() {
                     break;
                 }
                 Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr);
+                    let err = String::from_utf8_lossy(&o.bytes);
                     crate::logging::log(&format!("  mount {dev} ({fstype}): {}", err.trim()));
                 }
                 Err(e) => {
@@ -285,7 +279,7 @@ fn mount_boot_media() {
 /// Read /etc/initramfs.conf into a key-value map.
 /// Returns defaults for any missing keys.
 struct InitramfsConf {
-    entries: std::collections::HashMap<String, String>,
+    entries: alloc::collections::BTreeMap<String, String>,
 }
 
 impl InitramfsConf {
@@ -315,10 +309,10 @@ impl InitramfsConf {
 }
 
 fn load_initramfs_conf() -> InitramfsConf {
-    let mut entries = std::collections::HashMap::new();
+    let mut entries = alloc::collections::BTreeMap::new();
 
     for path in &["/etc/initramfs.conf", "/etc/mkinitfs/mkinitfs.conf"] {
-        if let Ok(text) = std::fs::read_to_string(path) {
+        if let Ok(text) = linux::fs::read_to_string(path) {
             for line in text.lines() {
                 let line = line.trim();
                 if line.is_empty() || line.starts_with('#') { continue; }
@@ -343,13 +337,13 @@ fn restore_apkovl() -> Result<(), String> {
     // First, mount any unmounted boot media
     mount_boot_media();
 
-    let hostname = std::fs::read_to_string("/etc/hostname")
+    let hostname = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "localhost".into())
         .trim().to_string();
 
     // [D3] Dynamically scan all mounted media under /media/*
     let mut search_paths: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir("/media") {
+    if let Ok(entries) = linux::fs::read_dir("/media") {
         for entry in entries.flatten() {
             if entry.path().is_dir() {
                 search_paths.push(entry.path().to_string_lossy().to_string());
@@ -366,7 +360,7 @@ fn restore_apkovl() -> Result<(), String> {
 
     // If apkovl= is an explicit path, try it first
     if let Some(ref explicit) = cmdline_apkovl {
-        if !explicit.starts_with("http") && std::path::Path::new(explicit).exists() {
+        if !explicit.starts_with("http") && linux::fs::Path::new(explicit).exists() {
             crate::logging::log(&format!("  Restoring apkovl from {explicit} (cmdline)"));
             return extract_apkovl(explicit, None);
         }
@@ -376,13 +370,13 @@ fn restore_apkovl() -> Result<(), String> {
     for base in &search_paths {
         // Try exact hostname match first
         let apkovl = format!("{}/{}.apkovl.tar.gz", base, hostname);
-        if std::path::Path::new(&apkovl).exists() {
+        if linux::fs::Path::new(&apkovl).exists() {
             crate::logging::log(&format!("  Restoring apkovl from {apkovl}"));
             return extract_apkovl(&apkovl, Some(base));
         }
 
         // Scan for any *.apkovl.tar.gz (fallback)
-        if let Ok(entries) = std::fs::read_dir(base) {
+        if let Ok(entries) = linux::fs::read_dir(base) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 if name.ends_with(".apkovl.tar.gz") {
@@ -400,7 +394,7 @@ fn restore_apkovl() -> Result<(), String> {
 
 /// Extract an apkovl tarball and optionally restore apk cache from the same media
 fn extract_apkovl(apkovl: &str, media_base: Option<&str>) -> Result<(), String> {
-    let status = std::process::Command::new("tar")
+    let status = linux::process::Command::new("tar")
         .args(["xzf", apkovl, "-C", "/"])
         .status()
         .map_err(|e| format!("tar: {e}"))?;
@@ -411,7 +405,7 @@ fn extract_apkovl(apkovl: &str, media_base: Option<&str>) -> Result<(), String> 
     // Check for .boot_repository marker — load apk cache
     if let Some(base) = media_base {
         let boot_repo = format!("{base}/.boot_repository");
-        if std::path::Path::new(&boot_repo).exists() {
+        if linux::fs::Path::new(&boot_repo).exists() {
             restore_apk_cache(base)?;
         }
     }
@@ -423,7 +417,7 @@ fn extract_apkovl(apkovl: &str, media_base: Option<&str>) -> Result<(), String> 
 /// Alpine stores modules in a squashfs image on the boot media.
 pub fn mount_modloop() {
     // Get kernel release for module path matching
-    let uname_r = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+    let uname_r = linux::fs::read_to_string("/proc/sys/kernel/osrelease")
         .unwrap_or_default()
         .trim().to_string();
 
@@ -445,7 +439,7 @@ pub fn mount_modloop() {
     let cmdline = kernel_cmdline();
     for param in cmdline.split_whitespace() {
         if let Some(path) = param.strip_prefix("modloop=") {
-            if std::path::Path::new(path).exists() {
+            if linux::fs::Path::new(path).exists() {
                 modloop_path = Some(path.to_string());
             }
         }
@@ -455,13 +449,13 @@ pub fn mount_modloop() {
     if modloop_path.is_none() {
         let search_dirs = ["/media", "/boot"];
         for base in &search_dirs {
-            if let Ok(entries) = std::fs::read_dir(base) {
+            if let Ok(entries) = linux::fs::read_dir(base) {
                 for entry in entries.flatten() {
                     let p = entry.path();
                     // Check /media/<dev>/boot/ and /media/<dev>/ and /boot/
                     for candidate_dir in &[p.join("boot"), p.clone()] {
                         if candidate_dir.is_dir() {
-                            if let Ok(files) = std::fs::read_dir(candidate_dir) {
+                            if let Ok(files) = linux::fs::read_dir(candidate_dir) {
                                 for f in files.flatten() {
                                     let name = f.file_name().to_string_lossy().to_string();
                                     if name.starts_with(&modloop_prefix) {
@@ -487,9 +481,9 @@ pub fn mount_modloop() {
 
     crate::logging::log(&format!("  Mounting modloop: {modloop}"));
 
-    let _ = std::fs::create_dir_all(&mount_point);
+    let _ = linux::fs::create_dir_all(&mount_point);
 
-    let status = std::process::Command::new("/bin/mount")
+    let status = linux::process::Command::new("/bin/mount")
         .args(["-t", &modloop_fstype, "-o", &modloop_opts, &modloop, &mount_point])
         .status();
 
@@ -497,20 +491,20 @@ pub fn mount_modloop() {
         Ok(s) if s.success() => {
             // Set up symlinks: /lib/modules → /.modloop/modules
             let modloop_modules = format!("{mount_point}/modules");
-            if std::path::Path::new(&modloop_modules).is_dir() {
+            if linux::fs::Path::new(&modloop_modules).is_dir() {
                 // Remove existing /lib/modules if it's a symlink or empty dir
-                let _ = std::fs::remove_file("/lib/modules");
-                let _ = std::fs::remove_dir("/lib/modules");
-                let _ = std::os::unix::fs::symlink(&modloop_modules, "/lib/modules");
+                let _ = linux::fs::remove_file("/lib/modules");
+                let _ = linux::fs::remove_dir("/lib/modules");
+                let _ = linux::fs::symlink(&modloop_modules, "/lib/modules");
                 crate::logging::log("  Symlinked /lib/modules → /.modloop/modules");
             }
 
             // Firmware symlink: /lib/firmware → /.modloop/modules/firmware (if exists)
             let modloop_fw = format!("{modloop_modules}/firmware");
-            if std::path::Path::new(&modloop_fw).is_dir() {
-                let _ = std::fs::remove_file("/lib/firmware");
-                let _ = std::fs::remove_dir("/lib/firmware");
-                let _ = std::os::unix::fs::symlink(&modloop_fw, "/lib/firmware");
+            if linux::fs::Path::new(&modloop_fw).is_dir() {
+                let _ = linux::fs::remove_file("/lib/firmware");
+                let _ = linux::fs::remove_dir("/lib/firmware");
+                let _ = linux::fs::symlink(&modloop_fw, "/lib/firmware");
                 crate::logging::log("  Symlinked /lib/firmware → /.modloop/modules/firmware");
             }
 
@@ -525,18 +519,18 @@ pub fn mount_modloop() {
 /// Restore packages from local apk cache (diskless mode)
 fn restore_apk_cache(media: &str) -> Result<(), String> {
     let cache_dir = format!("{}/apks", media);
-    if !std::path::Path::new(&cache_dir).is_dir() {
+    if !linux::fs::Path::new(&cache_dir).is_dir() {
         return Ok(());
     }
 
     crate::logging::log(&format!("  Restoring packages from {cache_dir}"));
 
     // Symlink cache so zpk can find it
-    let _ = std::fs::create_dir_all("/etc/apk");
-    let _ = std::os::unix::fs::symlink(&cache_dir, "/etc/apk/cache");
+    let _ = linux::fs::create_dir_all("/etc/apk");
+    let _ = linux::fs::symlink(&cache_dir, "/etc/apk/cache");
 
     // Run zpk to fix/install packages from cache
-    let _ = std::process::Command::new("/usr/bin/zpk")
+    let _ = linux::process::Command::new("/usr/bin/zpk")
         .args(["fix", "--force"])
         .status();
 
@@ -548,7 +542,7 @@ fn restore_apk_cache(media: &str) -> Result<(), String> {
 /// The kernel may have set up the overlay already (via root= cmdline), or we do it here.
 pub fn setup_erofs_overlay() -> Result<(), String> {
     // Check if overlay is already mounted (kernel or initramfs did it)
-    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+    if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
         if mounts.lines().any(|l| {
             let parts: Vec<&str> = l.split_whitespace().collect();
             parts.len() >= 3 && parts[1] == "/" && parts[2] == "overlay"
@@ -575,7 +569,7 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
         if let Some(path) = param.strip_prefix("rootimage=")
             .or_else(|| param.strip_prefix("root_image="))
         {
-            if std::path::Path::new(path).exists() {
+            if linux::fs::Path::new(path).exists() {
                 base_image = Some(path.to_string());
                 if path.ends_with(".sqfs") || path.ends_with(".squashfs") {
                     base_fstype = "squashfs";
@@ -601,13 +595,13 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
         for (search_base, filename, fstype) in &candidates {
             // Check direct path and subdirectories
             let direct = format!("{search_base}/{filename}");
-            if std::path::Path::new(&direct).exists() {
+            if linux::fs::Path::new(&direct).exists() {
                 base_image = Some(direct);
                 base_fstype = fstype;
                 break;
             }
             // Check /media/<dev>/filename
-            if let Ok(entries) = std::fs::read_dir(search_base) {
+            if let Ok(entries) = linux::fs::read_dir(search_base) {
                 for entry in entries.flatten() {
                     let candidate = entry.path().join(filename);
                     if candidate.exists() {
@@ -628,8 +622,8 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
     crate::logging::log(&format!("  Mounting base image: {image} ({base_fstype})"));
 
     // Mount base image
-    let _ = std::fs::create_dir_all("/base");
-    let status = std::process::Command::new("/bin/mount")
+    let _ = linux::fs::create_dir_all("/base");
+    let status = linux::process::Command::new("/bin/mount")
         .args(["-t", base_fstype, "-o", &erofs_opts, &image, "/base"])
         .status()
         .map_err(|e| format!("mount base: {e}"))?;
@@ -638,17 +632,17 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
     }
 
     // Create tmpfs for overlay upper + work
-    let _ = std::fs::create_dir_all("/overlay");
-    let _ = std::process::Command::new("/bin/mount")
+    let _ = linux::fs::create_dir_all("/overlay");
+    let _ = linux::process::Command::new("/bin/mount")
         .args(["-t", "tmpfs", "-o", &overlay_tmpfs_opts, "tmpfs", "/overlay"])
         .status();
-    let _ = std::fs::create_dir_all("/overlay/upper");
-    let _ = std::fs::create_dir_all("/overlay/work");
+    let _ = linux::fs::create_dir_all("/overlay/upper");
+    let _ = linux::fs::create_dir_all("/overlay/work");
 
     // Mount overlayfs on /sysroot
-    let _ = std::fs::create_dir_all("/sysroot");
+    let _ = linux::fs::create_dir_all("/sysroot");
     let overlay_opts = "lowerdir=/base,upperdir=/overlay/upper,workdir=/overlay/work";
-    let status = std::process::Command::new("/bin/mount")
+    let status = linux::process::Command::new("/bin/mount")
         .args(["-t", "overlay", "-o", overlay_opts, "overlay", "/sysroot"])
         .status()
         .map_err(|e| format!("mount overlay: {e}"))?;
@@ -663,24 +657,24 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
     for dir in &["proc", "sys", "dev", "run", "tmp"] {
         let src = format!("/{dir}");
         let dst = format!("/sysroot/{dir}");
-        let _ = std::fs::create_dir_all(&dst);
-        let _ = std::process::Command::new("/bin/mount")
+        let _ = linux::fs::create_dir_all(&dst);
+        let _ = linux::process::Command::new("/bin/mount")
             .args(["--move", &src, &dst])
             .status();
     }
     // Move /overlay and /base into new root so overlay upper remains accessible
-    let _ = std::fs::create_dir_all("/sysroot/overlay");
-    let _ = std::process::Command::new("/bin/mount")
+    let _ = linux::fs::create_dir_all("/sysroot/overlay");
+    let _ = linux::process::Command::new("/bin/mount")
         .args(["--move", "/overlay", "/sysroot/overlay"])
         .status();
-    let _ = std::fs::create_dir_all("/sysroot/base");
-    let _ = std::process::Command::new("/bin/mount")
+    let _ = linux::fs::create_dir_all("/sysroot/base");
+    let _ = linux::process::Command::new("/bin/mount")
         .args(["--move", "/base", "/sysroot/base"])
         .status();
 
     // pivot_root: make /sysroot the new /, old root goes to /sysroot/oldroot
-    let _ = std::fs::create_dir_all("/sysroot/oldroot");
-    let status = std::process::Command::new("pivot_root")
+    let _ = linux::fs::create_dir_all("/sysroot/oldroot");
+    let status = linux::process::Command::new("pivot_root")
         .args(["/sysroot", "/sysroot/oldroot"])
         .status();
 
@@ -688,10 +682,10 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
         Ok(s) if s.success() => {
             crate::logging::log("  pivot_root to /sysroot successful");
             // Clean up old root
-            let _ = std::process::Command::new("/bin/umount")
+            let _ = linux::process::Command::new("/bin/umount")
                 .args(["-l", "/oldroot"])
                 .status();
-            let _ = std::fs::remove_dir("/oldroot");
+            let _ = linux::fs::remove_dir("/oldroot");
         }
         _ => {
             // pivot_root may not be available in minimal systems — fall back to chroot
@@ -713,9 +707,9 @@ fn restore_erofs_state() -> Result<(), String> {
     ];
 
     for path in &state_paths {
-        if std::path::Path::new(path).exists() {
+        if linux::fs::Path::new(path).exists() {
             crate::logging::log(&format!("  Restoring EROFS state from {path}"));
-            let status = std::process::Command::new("tar")
+            let status = linux::process::Command::new("tar")
                 .args(["xzf", path, "-C", &upper])
                 .status()
                 .map_err(|e| format!("tar: {e}"))?;
@@ -732,7 +726,7 @@ fn restore_erofs_state() -> Result<(), String> {
 
 /// Find the overlay upper directory from /proc/mounts
 pub fn find_overlay_upper() -> Result<String, String> {
-    let mounts = std::fs::read_to_string("/proc/mounts")
+    let mounts = linux::fs::read_to_string("/proc/mounts")
         .map_err(|e| format!("read /proc/mounts: {e}"))?;
 
     for line in mounts.lines() {
@@ -779,7 +773,7 @@ pub fn inject_default_services(cfg: &mut crate::config::Config) {
     for (name, runlevel, exec, oneshot) in defaults {
         // Only add if the executable exists
         let cmd = exec.split_whitespace().next().unwrap_or("");
-        if !cmd.is_empty() && !std::path::Path::new(cmd).exists() {
+        if !cmd.is_empty() && !linux::fs::Path::new(cmd).exists() {
             continue;
         }
 
@@ -816,7 +810,7 @@ pub fn inject_default_services(cfg: &mut crate::config::Config) {
             "/usr/bin/bash",
             "/bin/sh",
         ] {
-            if std::path::Path::new(shell).exists() {
+            if linux::fs::Path::new(shell).exists() {
                 cfg.services.push(ServiceConfig {
                     name: "shell-tty".into(),
                     runlevel: "default".into(),
@@ -838,7 +832,7 @@ pub fn inject_default_services(cfg: &mut crate::config::Config) {
 pub fn system_setup(cfg: &Config) -> Result<(), String> {
     // Set hostname
     let hostname = if cfg.hostname.is_empty() {
-        std::fs::read_to_string("/etc/hostname")
+        linux::fs::read_to_string("/etc/hostname")
             .unwrap_or_else(|_| "localhost".into())
             .trim().to_string()
     } else {
@@ -851,16 +845,16 @@ pub fn system_setup(cfg: &Config) -> Result<(), String> {
 
     // Apply files using the portable -p interface (BusyBox/Toybox/procps).
     // Vendor defaults are overridden by the same filename under /etc.
-    for path in sysctl_files(std::path::Path::new("/")) {
-        match std::process::Command::new("/sbin/sysctl").arg("-p").arg(&path).status() {
+    for path in sysctl_files(linux::fs::Path::new("/")) {
+        match linux::process::Command::new("/sbin/sysctl").arg("-p").arg(&path).status() {
             Ok(status) if status.success() => {},
             result => crate::logging::log(&format!("WARNING: sysctl {}: {result:?}", path.display())),
         }
     }
 
     // Set hardware clock
-    if std::path::Path::new("/sbin/hwclock").exists() {
-        let _ = std::process::Command::new("/sbin/hwclock")
+    if linux::fs::Path::new("/sbin/hwclock").exists() {
+        let _ = linux::process::Command::new("/sbin/hwclock")
             .args(["-s"])
             .status();
     }
@@ -868,10 +862,10 @@ pub fn system_setup(cfg: &Config) -> Result<(), String> {
     Ok(())
 }
 
-fn sysctl_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut files = std::collections::BTreeMap::new();
+fn sysctl_files(root: &linux::fs::Path) -> Vec<linux::fs::PathBuf> {
+    let mut files = alloc::collections::BTreeMap::new();
     for dir in ["usr/lib/sysctl.d", "usr/local/lib/sysctl.d", "run/sysctl.d", "etc/sysctl.d"] {
-        if let Ok(entries) = std::fs::read_dir(root.join(dir)) {
+        if let Ok(entries) = linux::fs::read_dir(root.join(dir)) {
             for entry in entries.flatten() {
                 if entry.path().extension().is_some_and(|ext| ext == "conf") {
                     files.insert(entry.file_name(), entry.path());
@@ -887,16 +881,17 @@ fn sysctl_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[cfg(test)]
 mod sysctl_tests {
+    use crate::prelude::*;
     #[test]
     fn configuration_precedence_and_order() {
-        let root = std::env::temp_dir().join(format!("rust-init-sysctl-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("usr/lib/sysctl.d")).unwrap();
-        std::fs::create_dir_all(root.join("etc/sysctl.d")).unwrap();
+        let root = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).join(format!("rust-init-sysctl-{}", linux::process::id()));
+        linux::fs::create_dir_all(root.join("usr/lib/sysctl.d")).unwrap();
+        linux::fs::create_dir_all(root.join("etc/sysctl.d")).unwrap();
         for name in ["usr/lib/sysctl.d/10-first.conf", "usr/lib/sysctl.d/20-overridden.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.d/ignored.txt", "etc/sysctl.conf"] {
-            std::fs::write(root.join(name), b"# fixture").unwrap();
+            linux::fs::write(root.join(name), b"# fixture").unwrap();
         }
         let paths = super::sysctl_files(&root);
         assert_eq!(paths, ["usr/lib/sysctl.d/10-first.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.conf"].map(|p| root.join(p)));
-        std::fs::remove_dir_all(root).unwrap();
+        linux::fs::remove_dir_all(root).unwrap();
     }
 }

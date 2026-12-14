@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Readiness notification protocol — systemd-compatible NOTIFY_SOCKET.
 ///
 /// Services can signal readiness by:
@@ -8,11 +9,10 @@
 /// Each socket is mode 0600 (and chown'd to the service's UID/GID when non-root)
 /// inside `/run/rust-init/notify` (0711), preventing cross-service spoofing.
 
-use std::collections::HashMap;
-use std::ffi::CString;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::{AsRawFd, RawFd};
-use std::os::unix::net::UnixDatagram;
+use alloc::collections::BTreeMap;
+use alloc::ffi::CString;
+use linux::RawFd;
+use linux::net::UnixDatagram;
 
 const NOTIFY_DIR: &str = "/run/rust-init/notify";
 const MAX_DATAGRAMS_PER_POLL: usize = 64;
@@ -25,7 +25,7 @@ pub struct NotifyEvent {
 }
 
 pub struct NotifyManager {
-    sockets: HashMap<String, (UnixDatagram, rustbox_init_core::Notification)>,
+    sockets: BTreeMap<String, (UnixDatagram, rustbox_init_core::Notification)>,
 }
 
 impl Drop for NotifyManager {
@@ -36,10 +36,10 @@ impl Drop for NotifyManager {
 
 impl NotifyManager {
     pub fn new() -> Self {
-        let _ = std::fs::create_dir_all(NOTIFY_DIR);
-        let _ = std::fs::set_permissions(NOTIFY_DIR, std::fs::Permissions::from_mode(0o711));
+        let _ = linux::fs::create_dir_all(NOTIFY_DIR);
+        let _ = linux::fs::set_permissions(NOTIFY_DIR, linux::fs::Permissions::from_mode(0o711));
         Self {
-            sockets: HashMap::new(),
+            sockets: BTreeMap::new(),
         }
     }
 
@@ -53,22 +53,22 @@ impl NotifyManager {
         if !crate::config::is_valid_service_name(service_name) {
             return Err(format!("invalid service name for notify: {service_name}"));
         }
-        let _ = std::fs::create_dir_all(NOTIFY_DIR);
-        let _ = std::fs::set_permissions(NOTIFY_DIR, std::fs::Permissions::from_mode(0o711));
+        let _ = linux::fs::create_dir_all(NOTIFY_DIR);
+        let _ = linux::fs::set_permissions(NOTIFY_DIR, linux::fs::Permissions::from_mode(0o711));
 
         let sock_path = format!("{}/{}", NOTIFY_DIR, service_name);
-        let _ = std::fs::remove_file(&sock_path);
+        let _ = linux::fs::remove_file(&sock_path);
 
         let sock = UnixDatagram::bind(&sock_path)
             .map_err(|e| format!("bind notify socket {sock_path}: {e}"))?;
-        let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+        let _ = linux::fs::set_permissions(&sock_path, linux::fs::Permissions::from_mode(0o600));
         if let Some((uid, gid)) = owner {
             if let Ok(c_path) = CString::new(sock_path.as_str()) {
                 let _ = crate::syscall::chown_path(&c_path, uid, gid);
             }
         }
 
-        sock.set_nonblocking(true)
+        sock.0.nonblocking()
             .map_err(|e| format!("set_nonblocking: {e}"))?;
 
         self.sockets.insert(service_name.to_string(), (sock, Default::default()));
@@ -77,7 +77,7 @@ impl NotifyManager {
     }
 
     pub fn poll_fds(&self) -> impl Iterator<Item = (String, RawFd)> + '_ {
-        self.sockets.iter().map(|(name, (socket, _))| (name.clone(), socket.as_raw_fd()))
+        self.sockets.iter().map(|(name, (socket, _))| (name.clone(), socket.0.as_raw_fd()))
     }
 
     /// Drain only the service reported by poll. The per-socket budget keeps
@@ -110,7 +110,7 @@ impl NotifyManager {
     pub fn unregister(&mut self, service_name: &str) {
         self.sockets.remove(service_name);
         let sock_path = format!("{}/{}", NOTIFY_DIR, service_name);
-        let _ = std::fs::remove_file(&sock_path);
+        let _ = linux::fs::remove_file(&sock_path);
     }
 
     /// Close all notify sockets before shutdown/unmount.
@@ -128,13 +128,13 @@ mod tests {
 
     #[test]
     fn readiness_is_local_to_the_polled_registration() {
-        let mut manager = NotifyManager { sockets: HashMap::new() };
+        let mut manager = NotifyManager { sockets: BTreeMap::new() };
         let mut senders = Vec::new();
         for name in ["a", "b"] {
             let (rx, tx) = UnixDatagram::pair().unwrap();
-            rx.set_nonblocking(true).unwrap();
+            rx.0.nonblocking().unwrap();
             manager.sockets.insert(name.into(), (rx, Default::default()));
-            tx.send(b"STATUS=busy\nREADY=1").unwrap();
+            tx.0.write(b"STATUS=busy\nREADY=1").unwrap();
             senders.push(tx);
         }
         let mut events = Vec::new();
@@ -143,7 +143,7 @@ mod tests {
         assert!(events[0].ready);
         assert_eq!(manager.get_status("a"), Some("busy"));
         assert_eq!(manager.get_status("b"), None);
-        senders[0].send(b"READY=1\nSTATUS=idle").unwrap();
+        senders[0].0.write(b"READY=1\nSTATUS=idle").unwrap();
         manager.drain("a", &mut events);
         assert_eq!(events.len(), 1);
         assert_eq!(manager.get_status("a"), Some("idle"));

@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Real POSIX signal handling + self-pipe + SO_PEERCRED request/reply control socket.
 ///
 /// Async-signal-safe handlers preserve `errno` and write a 1-byte wakeup to an
@@ -10,14 +11,11 @@
 /// - Only root (`uid == 0`) may mutate state (`start`, `stop`, `restart`, `reload`,
 ///   `shutdown`, `reboot`, `commit`).
 
-use std::io::{Read, Write};
-use std::net::Shutdown;
-use std::os::raw::c_int;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::{AsRawFd, RawFd};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::time::{Duration, Instant};
+use core::ffi::c_int;
+use linux::RawFd;
+use linux::net::{UnixListener, UnixStream};
+use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use linux::time::{Duration, Instant};
 
 static SELFPIPE_RD: AtomicI32 = AtomicI32::new(-1);
 static SELFPIPE_WR: AtomicI32 = AtomicI32::new(-1);
@@ -80,14 +78,14 @@ extern "C" fn handle_sigpipe(_sig: c_int) {}
 /// Initialize `/run/rust-init` (0755 root-owned), create the self-pipe, unblock inherited
 /// signals, disable instant Ctrl-Alt-Del reboot on real PID 1, and install signal handlers.
 pub fn setup_signal_handlers() {
-    let _ = std::fs::create_dir_all(TRIGGER_DIR);
-    let _ = std::fs::set_permissions(TRIGGER_DIR, std::fs::Permissions::from_mode(0o755));
+    let _ = linux::fs::create_dir_all(TRIGGER_DIR);
+    let _ = linux::fs::set_permissions(TRIGGER_DIR, linux::fs::Permissions::from_mode(0o755));
 
     if SELFPIPE_RD.load(Ordering::Acquire) < 0 {
         create_selfpipe();
     }
 
-    if std::process::id() == 1 && crate::syscall::disable_ctrl_alt_del().is_ok() {
+    if linux::process::id() == 1 && crate::syscall::disable_ctrl_alt_del().is_ok() {
         REAL_PID1.store(true, Ordering::Release);
     }
 
@@ -171,8 +169,8 @@ pub fn reload_requested() -> bool {
 /// [R6-03] Consume-on-read for consistent semantics across signals and trigger files.
 pub fn shutdown_requested() -> bool {
     let path = format!("{}/shutdown", TRIGGER_DIR);
-    if std::path::Path::new(&path).exists() {
-        let _ = std::fs::remove_file(&path);
+    if linux::fs::Path::new(&path).exists() {
+        let _ = linux::fs::remove_file(&path);
         SHUTDOWN.store(true, Ordering::Release);
     }
     SHUTDOWN.swap(false, Ordering::Acquire)
@@ -180,8 +178,8 @@ pub fn shutdown_requested() -> bool {
 
 pub fn reboot_requested() -> bool {
     let path = format!("{}/reboot", TRIGGER_DIR);
-    if std::path::Path::new(&path).exists() {
-        let _ = std::fs::remove_file(&path);
+    if linux::fs::Path::new(&path).exists() {
+        let _ = linux::fs::remove_file(&path);
         REBOOT.store(true, Ordering::Release);
     }
     REBOOT.swap(false, Ordering::Acquire)
@@ -189,8 +187,8 @@ pub fn reboot_requested() -> bool {
 
 pub fn commit_requested() -> bool {
     let path = format!("{}/commit", TRIGGER_DIR);
-    if std::path::Path::new(&path).exists() {
-        let _ = std::fs::remove_file(&path);
+    if linux::fs::Path::new(&path).exists() {
+        let _ = linux::fs::remove_file(&path);
         return true;
     }
     false
@@ -204,8 +202,8 @@ pub enum ControlError {
     Unavailable(String),
 }
 
-impl std::fmt::Display for ControlError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for ControlError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Rejected(msg) | Self::Unavailable(msg) => f.write_str(msg),
         }
@@ -217,23 +215,23 @@ pub fn trigger_shutdown() -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(ControlError::Rejected(msg)) => Err(msg),
         Err(ControlError::Unavailable(_)) => {
-            std::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
+            linux::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
         }
     }
 }
 
 pub fn trigger_reboot() -> Result<(), String> {
-    match std::fs::remove_file(format!("{}/tryboot", TRIGGER_DIR)) {
+    match linux::fs::remove_file(format!("{}/tryboot", TRIGGER_DIR)) {
         Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) if e.kind() == linux::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
     }
     match send_control_request("reboot") {
         Ok(_) => Ok(()),
         Err(ControlError::Rejected(msg)) => Err(msg),
         Err(ControlError::Unavailable(_)) => {
-            std::fs::write(format!("{}/reboot", TRIGGER_DIR), "").map_err(|e| e.to_string())?;
-            std::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
+            linux::fs::write(format!("{}/reboot", TRIGGER_DIR), "").map_err(|e| e.to_string())?;
+            linux::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
         }
     }
 }
@@ -244,7 +242,7 @@ pub fn trigger_commit() {
         send_control_request("commit"),
         Err(ControlError::Unavailable(_))
     ) {
-        let _ = std::fs::write(format!("{}/commit", TRIGGER_DIR), "");
+        let _ = linux::fs::write(format!("{}/commit", TRIGGER_DIR), "");
     }
 }
 
@@ -287,8 +285,8 @@ fn write_reply_nonblock(stream: &mut UnixStream, mut data: &[u8]) {
         match stream.write(data) {
             Ok(0) => break,
             Ok(n) => data = &data[n..],
-            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(ref e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
+            Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => {
                 let now = Instant::now();
                 if now >= deadline {
                     break;
@@ -321,7 +319,7 @@ pub struct ControlServer {
 impl Drop for ControlServer {
     fn drop(&mut self) {
         self.clients.clear();
-        let _ = std::fs::remove_file(&self.path);
+        let _ = linux::fs::remove_file(&self.path);
     }
 }
 
@@ -331,16 +329,16 @@ impl ControlServer {
     }
 
     pub fn bind_at(path: &str) -> Result<Self, String> {
-        if let Some(parent) = std::path::Path::new(path).parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if let Some(parent) = linux::fs::Path::new(path).parent() {
+            let _ = linux::fs::create_dir_all(parent);
         }
-        let _ = std::fs::remove_file(path);
+        let _ = linux::fs::remove_file(path);
         let listener = UnixListener::bind(path).map_err(|e| format!("bind {path}: {e}"))?;
         // 0666 allows non-root `rust-init ps` queries; mutating commands enforce
         // `peer_uid == 0` via kernel `SO_PEERCRED` and non-root slots are strictly capped.
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666));
+        let _ = linux::fs::set_permissions(path, linux::fs::Permissions::from_mode(0o666));
         listener
-            .set_nonblocking(true)
+            .0.nonblocking()
             .map_err(|e| format!("set_nonblocking {path}: {e}"))?;
         Ok(Self {
             listener,
@@ -351,7 +349,7 @@ impl ControlServer {
     }
 
     pub fn listener_fd(&self) -> RawFd {
-        self.listener.as_raw_fd()
+        self.listener.0.as_raw_fd()
     }
 
     /// Returns false briefly during connect-flood / EMFILE cooldown so `poll(2)` cannot spin at 100% CPU.
@@ -379,7 +377,7 @@ impl ControlServer {
             .map(|ms| ms.max(10));
 
         if let Some(until) = self.accept_cooldown_until {
-            let rem = until.saturating_duration_since(now).as_millis() as u64;
+            let rem = until.duration_since(now).as_millis() as u64;
             let rem = rem.max(10);
             best = Some(best.map_or(rem, |b| b.min(rem)));
         }
@@ -411,10 +409,10 @@ impl ControlServer {
         let mut accepted_in_tick = 0usize;
         for _ in 0..MAX_CTL_CLIENTS {
             match self.listener.accept() {
-                Ok((mut stream, _)) => {
+                Ok(mut stream) => {
                     accepted_in_tick += 1;
                     // CRITICAL: always set O_NONBLOCK before any write or read!
-                    if stream.set_nonblocking(true).is_err() {
+                    if stream.nonblocking().is_err() {
                         continue;
                     }
                     let Ok(cred) = crate::syscall::peer_credentials(stream.as_raw_fd()) else {
@@ -457,7 +455,7 @@ impl ControlServer {
                         accepted_at: Instant::now(),
                     });
                 }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
                 Err(ref e) if matches!(e.raw_os_error(), Some(23 | 24 /* ENFILE | EMFILE */)) => {
                     self.accept_cooldown_until = Some(Instant::now() + CTL_ACCEPT_COOLDOWN);
                     break;
@@ -506,8 +504,8 @@ impl ControlServer {
                                 break;
                             }
                         }
-                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                        Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
+                        Err(ref e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
                         Err(_) => {
                             drop_client = true;
                             break;
@@ -550,21 +548,18 @@ pub fn send_control_request(cmd: &str) -> Result<String, ControlError> {
 }
 
 pub fn send_control_request_to(path: &str, cmd: &str) -> Result<String, ControlError> {
-    let mut stream = UnixStream::connect(path)
+    let stream = UnixStream::connect(path)
         .map_err(|e| ControlError::Unavailable(format!("connect {path}: {e}")))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    stream.timeouts(Duration::from_secs(3), Duration::from_secs(2))
+        .map_err(|e| ControlError::Unavailable(format!("control timeout: {e}")))?;
 
     let wire = format!("{}\n", cmd.trim());
     stream
         .write_all(wire.as_bytes())
         .map_err(|e| ControlError::Unavailable(format!("write ctl: {e}")))?;
-    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.shutdown_write();
 
-    let mut resp = String::new();
-    stream
-        .take(MAX_CTL_RESP_BYTES)
-        .read_to_string(&mut resp)
+    let resp = stream.read_text(MAX_CTL_RESP_BYTES as usize)
         .map_err(|e| ControlError::Unavailable(format!("read ctl reply: {e}")))?;
 
     if let Some(rest) = resp.strip_prefix("OK\n") {
@@ -589,6 +584,7 @@ pub fn send_control_request_to(path: &str, cmd: &str) -> Result<String, ControlE
 
 #[cfg(test)]
 mod tests {
+    use crate::prelude::*;
     use super::{
         ControlError, ControlServer, drain_selfpipe, selfpipe_read_fd, send_control_request_to,
         setup_signal_handlers,

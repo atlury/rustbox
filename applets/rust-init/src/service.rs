@@ -1,9 +1,9 @@
+use crate::prelude::*;
 /// Service lifecycle — start, stop, TTY sessions, log pipes, and status tracking.
 
 use crate::config::{ServiceConfig, is_valid_service_name};
-use std::ffi::CString;
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::io::RawFd;
+use alloc::ffi::CString;
+use linux::RawFd;
 use crate::syscall::ChildSetup;
 pub use rustbox_init_core::{decode_wait_status, parse_exec_argv};
 
@@ -49,10 +49,10 @@ pub struct RunningService {
     pub restart_count: u32,
     pub current_delay: u64,
     pub order_index: usize,
-    pub last_start: std::time::Instant,
-    pub dep_wait_since: Option<std::time::Instant>,
-    pub start_deadline: Option<std::time::Instant>,
-    pub stop_deadline: Option<std::time::Instant>,
+    pub last_start: linux::time::Instant,
+    pub dep_wait_since: Option<linux::time::Instant>,
+    pub start_deadline: Option<linux::time::Instant>,
+    pub stop_deadline: Option<linux::time::Instant>,
     pub manually_stopped: bool,
     pub pending_action: PendingAction,
 }
@@ -76,7 +76,7 @@ impl Drop for RunningService {
 
 impl RunningService {
     pub fn new(config: &ServiceConfig) -> Self {
-        let now = std::time::Instant::now();
+        let now = linux::time::Instant::now();
         Self {
             config: config.clone(),
             conditions: config.condition.as_deref().map(crate::condition::Conditions::new).unwrap_or_default(),
@@ -188,11 +188,11 @@ impl RunningService {
         Ok(())
     }
 
-    pub fn increase_delay(&mut self) -> std::time::Duration {
+    pub fn increase_delay(&mut self) -> linux::time::Duration {
         self.current_delay = rustbox_init_core::retry_seconds(
             self.current_delay, self.config.restart_max_delay,
         );
-        std::time::Duration::from_secs(self.current_delay)
+        linux::time::Duration::from_secs(self.current_delay)
     }
 
     fn schedule_retry(&mut self, stable: bool) {
@@ -204,10 +204,10 @@ impl RunningService {
             self.restart_count = self.restart_count.saturating_add(1);
         }
         // Runtime must not count towards the delay after exit.
-        self.last_start = std::time::Instant::now();
+        self.last_start = linux::time::Instant::now();
     }
 
-    pub fn retry_in_ms(&self, now: std::time::Instant) -> Option<u64> {
+    pub fn retry_in_ms(&self, now: linux::time::Instant) -> Option<u64> {
         if self.state != ServiceState::Starting || self.pid.is_some() || self.manually_stopped {
             return None;
         }
@@ -215,7 +215,7 @@ impl RunningService {
             return self.conditions.current.can_start().then_some(0);
         }
         (self.config.socket.is_none() && self.conditions.current.all_met()).then(|| {
-            rustbox_init_core::poll_millis(std::time::Duration::from_secs(self.current_delay)
+            rustbox_init_core::poll_millis(linux::time::Duration::from_secs(self.current_delay)
                 .saturating_sub(now.duration_since(self.last_start)))
         })
     }
@@ -249,7 +249,7 @@ impl RunningService {
             .map_err(|error| format!("service '{}': {error}", self.config.name))?;
         let log_out_fd = self.log_out_fd;
 
-        let mut command = std::process::Command::new(&parts[0]);
+        let mut command = linux::process::Command::new(&parts[0]);
         command.args(&parts[1..]);
         self.apply_common_command_env(&mut command);
 
@@ -257,7 +257,7 @@ impl RunningService {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
-        command.stdin(std::process::Stdio::null());
+        command.stdin(linux::process::Stdio::Null);
         ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
 
         match command.spawn() {
@@ -267,7 +267,7 @@ impl RunningService {
                     "  Running setup for '{}' (PID {})",
                     self.config.name, pid
                 ));
-                let now = std::time::Instant::now();
+                let now = linux::time::Instant::now();
                 self.pid = Some(pid);
                 self.phase = ServicePhase::Setup;
                 self.state = ServiceState::Starting;
@@ -275,7 +275,7 @@ impl RunningService {
                 self.ready = false;
                 self.stop_deadline = None;
                 self.last_start = now;
-                self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(std::time::Duration::from_secs(120)));
+                self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(linux::time::Duration::from_secs(120)));
                 Ok(())
             }
             Err(e) => {
@@ -299,7 +299,7 @@ impl RunningService {
         let cmd = &parts[0];
         let args = &parts[1..];
 
-        let mut command = std::process::Command::new(cmd);
+        let mut command = linux::process::Command::new(cmd);
         command.args(args);
         self.apply_common_command_env(&mut command);
 
@@ -349,53 +349,22 @@ impl RunningService {
             None
         };
 
-        // Reserve target fd 3 (socket) and target_fd (notification-fd) in PID 1 BEFORE
-        // Command::spawn() allocates std's internal exec-error pipe, guaranteeing std's
-        // error pipe can NEVER collide with either target descriptor during pre_exec.
-        let mut reserved_sock_fd3 = false;
-        let mut child_sock = need_socket;
-        if let Some(sock_fd) = need_socket {
-            if !crate::syscall::fd_is_open(3)
-                && crate::syscall::dup3_cloexec(sock_fd, 3).is_ok()
-            {
-                reserved_sock_fd3 = true;
-                child_sock = Some(3);
-            }
-        }
-
-        let mut reserved_notify_target: Option<RawFd> = None;
-        let mut child_notify = notify_pipe.map(|(_, wr, target_fd)| (wr, target_fd));
-        if let Some((_, wr, target_fd)) = notify_pipe {
-            if !crate::syscall::fd_is_open(target_fd)
-                && crate::syscall::dup3_cloexec(wr, target_fd).is_ok()
-            {
-                reserved_notify_target = Some(target_fd);
-                child_notify = Some((target_fd, target_fd));
-            }
-        }
-
         // Only attach file logging when service has neither a controlling TTY nor a log pipe.
         if tty_cstr.is_none() && log_out_fd.is_none() {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
         if tty_cstr.is_none() && log_in_fd.is_none() {
-            command.stdin(std::process::Stdio::null());
+            command.stdin(linux::process::Stdio::Null);
         }
         ChildSetup {
-            tty: tty_cstr, input: log_in_fd, output: log_out_fd, socket: child_sock,
-            notify: child_notify, credentials: need_creds,
+            tty: tty_cstr, input: log_in_fd, output: log_out_fd, socket: need_socket,
+            notify: notify_pipe.map(|(_,writer,target)| (writer,target)), credentials: need_creds,
         }.apply(&mut command);
 
         let spawn_result = command.spawn();
 
-        // Always release temporary parent-side reservations and notify write-end immediately.
-        if reserved_sock_fd3 {
-            let _ = crate::syscall::close_fd(3);
-        }
-        if let Some(t) = reserved_notify_target {
-            let _ = crate::syscall::close_fd(t);
-        }
+        // The child owns the writer after spawn.
         if let Some((_, wr, _)) = notify_pipe {
             let _ = crate::syscall::close_fd(wr);
         }
@@ -407,13 +376,12 @@ impl RunningService {
 
                 // [R7-05] Write PID file — remove first to avoid symlink following
                 let pid_path = format!("/run/{}.pid", self.config.name);
-                let _ = std::fs::remove_file(&pid_path);
-                let _ = std::fs::OpenOptions::new()
+                let _ = linux::fs::remove_file(&pid_path);
+                let _ = linux::fs::OpenOptions::new()
                     .create_new(true)
                     .write(true)
                     .open(&pid_path)
-                    .and_then(|mut f| {
-                        use std::io::Write;
+                    .and_then(|f| {
                         f.write_all(pid.to_string().as_bytes())
                     });
 
@@ -435,7 +403,7 @@ impl RunningService {
                     }
                 }
 
-                let now = std::time::Instant::now();
+                let now = linux::time::Instant::now();
                 let needs_readiness = self.requires_readiness_signal();
                 self.notify_pipe_rd = notify_pipe.map(|(rd, _, _)| rd);
                 self.ready = !needs_readiness;
@@ -447,10 +415,10 @@ impl RunningService {
                 // stay Starting until they signal readiness (or 30s readiness timeout).
                 if self.config.oneshot {
                     self.state = ServiceState::Starting;
-                    self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(std::time::Duration::from_secs(120)));
+                    self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(linux::time::Duration::from_secs(120)));
                 } else if needs_readiness {
                     self.state = ServiceState::Starting;
-                    self.start_deadline = Some(now + std::time::Duration::from_secs(30));
+                    self.start_deadline = Some(now + linux::time::Duration::from_secs(30));
                 } else {
                     self.state = ServiceState::Running;
                     self.start_deadline = None;
@@ -483,7 +451,7 @@ impl RunningService {
             .map_err(|error| format!("service '{}': {error}", self.config.name))?;
         let log_out_fd = self.log_out_fd;
 
-        let mut command = std::process::Command::new(&parts[0]);
+        let mut command = linux::process::Command::new(&parts[0]);
         command.args(&parts[1..]);
         command.arg(exit_code.to_string());
         command.arg(term_sig.to_string());
@@ -493,7 +461,7 @@ impl RunningService {
             attach_fallback_log_stdio(&mut command, &self.config.name);
         }
 
-        command.stdin(std::process::Stdio::null());
+        command.stdin(linux::process::Stdio::Null);
         ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
 
         match command.spawn() {
@@ -502,7 +470,7 @@ impl RunningService {
                 self.pid = Some(pid);
                 self.phase = ServicePhase::Finish;
                 self.state = ServiceState::Stopping;
-                self.stop_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+                self.stop_deadline = Some(linux::time::Instant::now() + linux::time::Duration::from_secs(10));
                 self.adopted_mainpid = false;
                 Ok(true)
             }
@@ -513,7 +481,7 @@ impl RunningService {
         }
     }
 
-    fn apply_common_command_env(&self, command: &mut std::process::Command) {
+    fn apply_common_command_env(&self, command: &mut linux::process::Command) {
         if let Some(ref dir) = self.config.service_dir {
             command.current_dir(dir);
         }
@@ -533,7 +501,7 @@ impl RunningService {
 
         // Clean PID file and cgroup
         let pid_path = format!("/run/{}.pid", self.config.name);
-        let _ = std::fs::remove_file(&pid_path);
+        let _ = linux::fs::remove_file(&pid_path);
         crate::cgroup::cleanup_cgroup(&self.config.name);
 
         if matches!(self.pending_action, PendingAction::RecheckConditions) {
@@ -609,20 +577,20 @@ impl RunningService {
 
 /// Open per-service log file with 0640 permissions, falling back to RAM (`/run/rust-init/log`)
 /// on read-only root filesystems.
-fn attach_fallback_log_stdio(command: &mut std::process::Command, name: &str) {
+fn attach_fallback_log_stdio(command: &mut linux::process::Command, name: &str) {
     let log_file = open_log_file_with_ram_fallback(name);
     if let Some(file) = log_file {
         if let Ok(err_file) = file.try_clone() {
-            command.stdout(std::process::Stdio::from(file));
-            command.stderr(std::process::Stdio::from(err_file));
+            command.stdout(linux::process::Stdio::from(file));
+            command.stderr(linux::process::Stdio::from(err_file));
         }
     }
 }
 
-fn open_log_file_with_ram_fallback(name: &str) -> Option<std::fs::File> {
-    let _ = std::fs::create_dir_all("/var/log");
+fn open_log_file_with_ram_fallback(name: &str) -> Option<linux::fs::File> {
+    let _ = linux::fs::create_dir_all("/var/log");
     let primary = format!("/var/log/{name}.log");
-    if let Ok(file) = std::fs::OpenOptions::new()
+    if let Ok(file) = linux::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o640)
@@ -631,9 +599,9 @@ fn open_log_file_with_ram_fallback(name: &str) -> Option<std::fs::File> {
         return Some(file);
     }
 
-    let _ = std::fs::create_dir_all("/run/rust-init/log");
+    let _ = linux::fs::create_dir_all("/run/rust-init/log");
     let fallback = format!("/run/rust-init/log/{name}.log");
-    std::fs::OpenOptions::new()
+    linux::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o640)
@@ -660,7 +628,7 @@ pub fn resolve_service_credentials(user: &str, group: &str) -> Result<Option<(u3
 }
 
 fn lookup_uid_gid(user: &str) -> Option<(u32, u32)> {
-    let text = std::fs::read_to_string("/etc/passwd").ok()?;
+    let text = linux::fs::read_to_string("/etc/passwd").ok()?;
     for line in text.lines() {
         let fields: Vec<&str> = line.split(':').collect();
         if fields.len() >= 4 && fields[0] == user {
@@ -676,7 +644,7 @@ fn lookup_gid(group: &str) -> Option<u32> {
     if let Ok(gid) = group.parse::<u32>() {
         return Some(gid);
     }
-    let text = std::fs::read_to_string("/etc/group").ok()?;
+    let text = linux::fs::read_to_string("/etc/group").ok()?;
     for line in text.lines() {
         let fields: Vec<&str> = line.split(':').collect();
         if fields.len() >= 3 && fields[0] == group {
@@ -692,7 +660,7 @@ mod tests {
 
     #[test]
     fn retries_wait_from_exit_and_saturate() {
-        use std::time::{Duration, Instant};
+        use rustbox_init_abi::time::{Duration, Instant};
         let mut service = super::RunningService::new(&super::ServiceConfig {
             name: format!("rust-init-retry-{}", std::process::id()),
             restart: "always".into(), restart_delay: 2, restart_max_delay: u64::MAX,

@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Timer services — scheduled execution (cron replacement).
 ///
 /// [[timer]]
@@ -10,7 +11,7 @@
 /// on_boot = "5m"            # 5 minutes after boot
 
 pub use rustbox_init_core::parse_duration;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use linux::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use rustbox_init_core::TimerEntry as TimerConfig;
 use rustbox_init_core::Wakeup;
@@ -44,7 +45,7 @@ impl TimerManager {
 
     /// Keep the last run of unchanged timers across reloads.
     pub fn sync_configs(&mut self, new_configs: Vec<TimerConfig>) {
-        let mut old: std::collections::HashMap<String, TimerEntry> = self
+        let mut old: alloc::collections::BTreeMap<String, TimerEntry> = self
             .timers
             .drain(..)
             .map(|e| (e.config.name.clone(), e))
@@ -105,7 +106,7 @@ fn run_timer(config: &TimerConfig) {
     };
     if parts.is_empty() { return; }
 
-    let mut cmd = std::process::Command::new(&parts[0]);
+    let mut cmd = linux::process::Command::new(&parts[0]);
     cmd.args(&parts[1..]);
 
     let need_creds = match crate::service::resolve_service_credentials(&config.user, "") {

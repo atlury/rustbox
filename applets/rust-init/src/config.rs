@@ -1,5 +1,6 @@
 //! Filesystem discovery and precedence for PID 1 configuration.
-use std::path::{Path, PathBuf};
+use crate::prelude::*;
+use linux::fs::{Path, PathBuf};
 pub use rustbox_init_core::{Config, ServiceConfig, is_valid_service_name,
     parse_down_signal, promote_logger_runlevels, runlevel_rank};
 use rustbox_init_core::{default_config, parse_config};
@@ -7,7 +8,7 @@ use rustbox_init_core::{default_config, parse_config};
 pub const SV_SERVICE_DIR: &str = "/etc/rust-init/sv";
 
 pub fn load_config(path: &str) -> Result<Config, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+    let text = linux::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
     Ok(parse_config(&text, |message| eprintln!("{message}")))
 }
 
@@ -38,9 +39,9 @@ fn load_runtime_config_with_sv(
     enabled_dir: &Path,
     sv_dirs: &[&Path],
 ) -> Result<Config, String> {
-    let mut cfg = match std::fs::read_to_string(path) {
+    let mut cfg = match linux::fs::read_to_string(path) {
         Ok(text) => parse_config(&text, |message| eprintln!("{message}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => default_config(),
+        Err(e) if e.kind() == linux::io::ErrorKind::NotFound => default_config(),
         Err(e) => return Err(format!("read {path}: {e}")),
     };
     let enabled = load_enabled_markers(enabled_dir);
@@ -78,14 +79,14 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
         return Ok(services);
     }
 
-    let canon_sv = std::fs::canonicalize(sv_dir).unwrap_or_else(|_| sv_dir.to_path_buf());
+    let canon_sv = linux::fs::canonicalize(sv_dir).unwrap_or_else(|_| sv_dir.to_path_buf());
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
 
-    let entries = std::fs::read_dir(sv_dir)
+    let entries = linux::fs::read_dir(sv_dir)
         .map_err(|e| format!("read_dir {}: {e}", sv_dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        let Ok(meta) = linux::fs::symlink_metadata(&path) else {
             continue;
         };
         if !meta.file_type().is_dir() {
@@ -129,7 +130,7 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
             None
         };
 
-        let disabled_by_default = std::fs::symlink_metadata(dir.join("down")).is_ok();
+        let disabled_by_default = linux::fs::symlink_metadata(dir.join("down")).is_ok();
         let down_signal = read_small_regular_file(&dir.join("down-signal"), 64)
             .and_then(|s| parse_down_signal(&s));
         let notification_fd = read_small_regular_file(&dir.join("notification-fd"), 64)
@@ -169,8 +170,7 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
 }
 
 fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    match std::fs::symlink_metadata(path) {
+    match linux::fs::symlink_metadata(path) {
         Ok(meta) => meta.file_type().is_file() && (meta.permissions().mode() & 0o111) != 0,
         Err(_) => false,
     }
@@ -179,15 +179,12 @@ fn is_executable_file(path: &Path) -> bool {
 /// Read at most `max_bytes` from a non-symlink regular file (prevents blocking on
 /// FIFOs or OOM on device files like `/dev/zero`).
 fn read_small_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
-    use std::io::Read;
-    let meta = std::fs::symlink_metadata(path).ok()?;
+    let meta = linux::fs::symlink_metadata(path).ok()?;
     if !meta.file_type().is_file() {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
-    let mut buf = String::new();
-    file.take(max_bytes).read_to_string(&mut buf).ok()?;
-    Some(buf)
+    let file = linux::fs::File::open(path).ok()?;
+    file.read_text(max_bytes as usize).ok()
 }
 
 fn quote_exec_path(path: &Path) -> String {
@@ -209,17 +206,17 @@ fn quote_exec_path(path: &Path) -> String {
 /// inside `canon_sv` (rejecting traversal outside the service directory tree).
 fn resolve_log_symlink(service_dir: &Path, canon_sv: &Path, self_name: &str) -> Option<String> {
     let log_link = service_dir.join("log");
-    let meta = std::fs::symlink_metadata(&log_link).ok()?;
+    let meta = linux::fs::symlink_metadata(&log_link).ok()?;
     if !meta.file_type().is_symlink() {
         return None;
     }
-    let raw_target = std::fs::read_link(&log_link).ok()?;
+    let raw_target = linux::fs::read_link(&log_link).ok()?;
     let joined = if raw_target.is_absolute() {
         raw_target
     } else {
         service_dir.join(raw_target)
     };
-    let canon_target = std::fs::canonicalize(&joined).ok()?;
+    let canon_target = linux::fs::canonicalize(&joined).ok()?;
     if !canon_target.is_dir() || canon_target.parent() != Some(canon_sv) {
         return None;
     }
@@ -247,7 +244,7 @@ pub fn visit_units(
 
 fn sorted_toml_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
-    let entries = std::fs::read_dir(dir)
+    let entries = linux::fs::read_dir(dir)
         .map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("read_dir entry {}: {e}", dir.display()))?;
@@ -265,7 +262,7 @@ pub fn load_enabled_markers(dir: &Path) -> Vec<String> {
         return Vec::new();
     }
     let mut names = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
+    if let Ok(entries) = linux::fs::read_dir(dir) {
         for entry in entries.flatten() {
             if let Some(name) = entry.file_name().to_str() {
                 if !name.is_empty() {
@@ -281,14 +278,15 @@ pub fn load_enabled_markers(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::load_runtime_config_from;
-    use std::path::PathBuf;
+    use crate::prelude::*;
+    use linux::fs::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_root(name: &str) -> PathBuf {
-        let mut root = std::env::temp_dir();
+        let base = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).to_path_buf();
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        root.push(format!("rust-init-config-{name}-{}-{}", std::process::id(), nanos));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = base.join(format!("rust-init-config-{name}-{}-{}", std::process::id(), nanos));
+        linux::fs::create_dir_all(&root).unwrap();
         root
     }
 
@@ -296,14 +294,14 @@ mod tests {
     fn quoted_command_survives_both_parsers() {
         let root = temp_root("quotes");
         let path = root.join("init.toml");
-        std::fs::write(&path, r#"[[service]]
+        linux::fs::write(&path, r#"[[service]]
 name = "example"
 exec = "/bin/sh -c 'echo \"one two\"' \"\""
 "#).unwrap();
         let cfg = super::load_config(path.to_str().unwrap()).unwrap();
         let argv = crate::service::parse_exec_argv(&cfg.services[0].exec).unwrap();
         assert_eq!(argv, ["/bin/sh", "-c", "echo \"one two\"", ""]);
-        std::fs::remove_dir_all(root).unwrap();
+        linux::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -313,11 +311,11 @@ exec = "/bin/sh -c 'echo \"one two\"' \"\""
         let pkg = root.join("usr-lib");
         let etc = root.join("etc-services");
         let enabled = root.join("enabled");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::create_dir_all(&etc).unwrap();
-        std::fs::create_dir_all(&enabled).unwrap();
+        linux::fs::create_dir_all(&pkg).unwrap();
+        linux::fs::create_dir_all(&etc).unwrap();
+        linux::fs::create_dir_all(&enabled).unwrap();
 
-        std::fs::write(&base, r#"
+        linux::fs::write(&base, r#"
 [system]
 hostname = "testbox"
 
@@ -327,7 +325,7 @@ runlevel = "boot"
 exec = "/bin/true"
 "#).unwrap();
 
-        std::fs::write(pkg.join("demo.toml"), r#"
+        linux::fs::write(pkg.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "default"
@@ -339,7 +337,7 @@ exec = "/usr/bin/sync-data"
 interval = "1h"
 "#).unwrap();
 
-        std::fs::write(etc.join("demo.toml"), r#"
+        linux::fs::write(etc.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "default"
@@ -353,7 +351,7 @@ interval = "2h"
 
         // Write earlier files last to exercise lexical ordering. The local
         // definition must also win when the package defines a name twice.
-        std::fs::write(pkg.join("a.toml"), r#"
+        linux::fs::write(pkg.join("a.toml"), r#"
 [[service]]
 name = "demo"
 exec = "/bin/first"
@@ -365,7 +363,7 @@ name = "sync"
 exec = "/bin/first"
 interval = "1h"
 "#).unwrap();
-        std::fs::write(etc.join("a.toml"), r#"
+        linux::fs::write(etc.join("a.toml"), r#"
 [[service]]
 name = "demo"
 exec = "/bin/earlier"
@@ -373,8 +371,8 @@ exec = "/bin/earlier"
 name = "inline"
 exec = "/bin/disabled"
 "#).unwrap();
-        std::fs::write(enabled.join("demo"), "").unwrap();
-        std::fs::write(enabled.join("sync"), "").unwrap();
+        linux::fs::write(enabled.join("demo"), "").unwrap();
+        linux::fs::write(enabled.join("sync"), "").unwrap();
 
         let cfg = load_runtime_config_from(
             base.to_string_lossy().as_ref(),
@@ -389,7 +387,7 @@ exec = "/bin/disabled"
         assert_eq!(cfg.timers.len(), 1);
         assert_eq!(cfg.timers[0].exec, "/usr/bin/sync-override");
         assert_eq!(cfg.timers[0].interval, Some(std::time::Duration::from_secs(7200)));
-        std::fs::remove_dir_all(root).unwrap();
+        linux::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -399,12 +397,12 @@ exec = "/bin/disabled"
         let pkg = root.join("usr-lib");
         let etc = root.join("etc-services");
         let enabled = root.join("enabled");
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::create_dir_all(&etc).unwrap();
-        std::fs::create_dir_all(&enabled).unwrap();
+        linux::fs::create_dir_all(&pkg).unwrap();
+        linux::fs::create_dir_all(&etc).unwrap();
+        linux::fs::create_dir_all(&enabled).unwrap();
 
-        std::fs::write(&base, "[system]\nhostname = \"box\"\n").unwrap();
-        std::fs::write(pkg.join("demo.toml"), r#"
+        linux::fs::write(&base, "[system]\nhostname = \"box\"\n").unwrap();
+        linux::fs::write(pkg.join("demo.toml"), r#"
 [[service]]
 name = "demo"
 runlevel = "default"
@@ -423,7 +421,7 @@ exec = "/usr/bin/demo"
 
     #[test]
     fn discovers_script_directories_and_log_symlinks() {
-        use std::os::unix::fs::PermissionsExt;
+
 
         let root = temp_root("sv-dirs");
         let sv = root.join("sv");
@@ -431,10 +429,10 @@ exec = "/usr/bin/demo"
         let logger = sv.join("LOG");
         let down_svc = sv.join("optional");
         let escaped = root.join("outside");
-        std::fs::create_dir_all(&app).unwrap();
-        std::fs::create_dir_all(&logger).unwrap();
-        std::fs::create_dir_all(&down_svc).unwrap();
-        std::fs::create_dir_all(&escaped).unwrap();
+        linux::fs::create_dir_all(&app).unwrap();
+        linux::fs::create_dir_all(&logger).unwrap();
+        linux::fs::create_dir_all(&down_svc).unwrap();
+        linux::fs::create_dir_all(&escaped).unwrap();
 
         for path in [
             app.join("setup"),
@@ -443,16 +441,16 @@ exec = "/usr/bin/demo"
             logger.join("run"),
             down_svc.join("setup"),
         ] {
-            std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            linux::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+            linux::fs::set_permissions(&path, linux::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        std::fs::write(app.join("down-signal"), "HUP\n").unwrap();
-        std::fs::write(app.join("notification-fd"), "4\n").unwrap();
-        std::os::unix::fs::symlink("../LOG", app.join("log")).unwrap();
+        linux::fs::write(app.join("down-signal"), "HUP\n").unwrap();
+        linux::fs::write(app.join("notification-fd"), "4\n").unwrap();
+        linux::fs::symlink("../LOG", app.join("log")).unwrap();
 
-        std::fs::write(down_svc.join("down"), "").unwrap();
+        linux::fs::write(down_svc.join("down"), "").unwrap();
         // Traversal symlink pointing outside sv_dir must be rejected.
-        std::os::unix::fs::symlink("../../outside", down_svc.join("log")).unwrap();
+        linux::fs::symlink("../../outside", down_svc.join("log")).unwrap();
 
         let cfg = super::load_runtime_config_with_sv(
             root.join("missing-init.toml").to_string_lossy().as_ref(),
@@ -480,7 +478,7 @@ exec = "/usr/bin/demo"
         assert!(opt.disabled_by_default);
         assert_eq!(opt.log_service, None);
 
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = linux::fs::remove_dir_all(&root);
     }
 
     #[test]

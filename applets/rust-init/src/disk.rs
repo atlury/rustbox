@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Disk installer — equivalent of Alpine's setup-disk.
 ///
 /// Supports three installation modes:
@@ -6,7 +7,7 @@
 ///
 /// Creates partitions, formats filesystems, copies rootfs, installs bootloader.
 
-use std::path::Path;
+use linux::fs::Path;
 
 /// Run the disk installation
 pub fn cmd_install_disk(args: &[String]) -> Result<(), String> {
@@ -28,10 +29,9 @@ pub fn cmd_install_disk(args: &[String]) -> Result<(), String> {
     println!();
     println!("WARNING: This will ERASE ALL DATA on {device}!");
     print!("Continue? [y/N] ");
-    let _ = std::io::Write::flush(&mut std::io::stdout());
 
     let mut answer = String::new();
-    if std::io::BufRead::read_line(&mut std::io::stdin().lock(), &mut answer).is_err() {
+    if linux::io::read_line(&mut answer).is_err() {
         return Err("failed to read input".into());
     }
     if answer.trim().to_lowercase() != "y" {
@@ -67,8 +67,8 @@ fn install_sys_mode(device: &str) -> Result<(), String> {
     }
 
     // Wait for partition devices to appear
-    let _ = std::process::Command::new("partprobe").arg(device).status();
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    let _ = linux::process::Command::new("partprobe").arg(device).status();
+    linux::time::sleep(linux::time::Duration::from_secs(1));
 
     if is_efi {
         let esp = format!("{device}{part_sep}1");
@@ -81,9 +81,9 @@ fn install_sys_mode(device: &str) -> Result<(), String> {
         run_cmd("mkfs.ext4", &["-q", "-F", &root_part], None)?;
 
         // Mount
-        let _ = std::fs::create_dir_all("/mnt");
+        let _ = linux::fs::create_dir_all("/mnt");
         run_cmd("/bin/mount", &[&root_part, "/mnt"], None)?;
-        let _ = std::fs::create_dir_all("/mnt/boot/efi");
+        let _ = linux::fs::create_dir_all("/mnt/boot/efi");
         run_cmd("/bin/mount", &[&esp, "/mnt/boot/efi"], None)?;
 
         // Copy rootfs
@@ -97,27 +97,27 @@ fn install_sys_mode(device: &str) -> Result<(), String> {
              UUID={root_uuid}\t/\text4\tdefaults,noatime\t0 1\n\
              UUID={esp_uuid}\t/boot/efi\tvfat\tdefaults,noatime\t0 2\n"
         );
-        std::fs::write("/mnt/etc/fstab", fstab)
+        linux::fs::write("/mnt/etc/fstab", fstab)
             .map_err(|e| format!("write fstab: {e}"))?;
 
         // Install GRUB (EFI)
         install_grub_efi("/mnt")?;
 
         // Unmount
-        let _ = std::process::Command::new("/bin/umount").arg("/mnt/boot/efi").status();
-        let _ = std::process::Command::new("/bin/umount").arg("/mnt").status();
+        let _ = linux::process::Command::new("/bin/umount").arg("/mnt/boot/efi").status();
+        let _ = linux::process::Command::new("/bin/umount").arg("/mnt").status();
     } else {
         let root_part = format!("{device}{part_sep}1");
         let swap_part = format!("{device}{part_sep}2");
 
         println!("  Setting up swap ({swap_part})...");
-        let _ = std::process::Command::new("mkswap").arg(&swap_part).status();
+        let _ = linux::process::Command::new("mkswap").arg(&swap_part).status();
 
         println!("  Formatting root ({root_part})...");
         run_cmd("mkfs.ext4", &["-q", "-F", &root_part], None)?;
 
         // Mount
-        let _ = std::fs::create_dir_all("/mnt");
+        let _ = linux::fs::create_dir_all("/mnt");
         run_cmd("/bin/mount", &[&root_part, "/mnt"], None)?;
 
         // Copy rootfs
@@ -131,14 +131,14 @@ fn install_sys_mode(device: &str) -> Result<(), String> {
              UUID={root_uuid}\t/\text4\tdefaults,noatime\t0 1\n\
              UUID={swap_uuid}\tnone\tswap\tsw\t0 0\n"
         );
-        std::fs::write("/mnt/etc/fstab", fstab)
+        linux::fs::write("/mnt/etc/fstab", fstab)
             .map_err(|e| format!("write fstab: {e}"))?;
 
         // Install extlinux (BIOS)
         install_extlinux("/mnt", &root_uuid)?;
 
         // Unmount
-        let _ = std::process::Command::new("/bin/umount").arg("/mnt").status();
+        let _ = linux::process::Command::new("/bin/umount").arg("/mnt").status();
     }
 
     println!();
@@ -157,17 +157,16 @@ fn install_data_mode(device: &str) -> Result<(), String> {
 
     // Add fstab entry
     let entry = format!("UUID={uuid}\t/var\text4\tdefaults,noatime\t0 2\n");
-    let _ = std::fs::OpenOptions::new()
+    let _ = linux::fs::OpenOptions::new()
         .create(true).append(true)
         .open("/etc/fstab")
-        .and_then(|mut f| {
-            use std::io::Write;
+        .and_then(|f| {
             f.write_all(entry.as_bytes())
         });
 
     // Mount it now
-    let _ = std::fs::create_dir_all("/var");
-    let _ = std::process::Command::new("/bin/mount")
+    let _ = linux::fs::create_dir_all("/var");
+    let _ = linux::process::Command::new("/bin/mount")
         .args([device, "/var"])
         .status();
 
@@ -181,7 +180,7 @@ fn copy_rootfs(target: &str) -> Result<(), String> {
     println!("  Copying rootfs to {target}...");
 
     // Exclude virtual filesystems and the target itself
-    let source_child = std::process::Command::new("tar")
+    let source_child = linux::process::Command::new("tar")
         .args([
             "cf", "-",
             "--one-file-system",
@@ -194,11 +193,11 @@ fn copy_rootfs(target: &str) -> Result<(), String> {
             "--exclude=./media/*",
             "-C", "/", "."
         ])
-        .stdout(std::process::Stdio::piped())
+        .stdout(linux::process::Stdio::Pipe)
         .spawn()
         .map_err(|e| format!("tar source: {e}"))?;
 
-    let extract = std::process::Command::new("tar")
+    let extract = linux::process::Command::new("tar")
         .args(["xf", "-", "-C", target])
         .stdin(source_child.stdout.ok_or("no stdout")?)
         .status()
@@ -210,24 +209,24 @@ fn copy_rootfs(target: &str) -> Result<(), String> {
 
     // Create empty mount points
     for dir in &["proc", "sys", "dev", "run", "tmp", "mnt", "media"] {
-        let _ = std::fs::create_dir_all(format!("{target}/{dir}"));
+        let _ = linux::fs::create_dir_all(format!("{target}/{dir}"));
     }
 
     // Set boot_mode = "sys" in target init.toml
     let toml_path = format!("{target}/etc/init.toml");
-    if let Ok(text) = std::fs::read_to_string(&toml_path) {
+    if let Ok(text) = linux::fs::read_to_string(&toml_path) {
         let updated = text.replace("boot_mode = \"auto\"", "boot_mode = \"sys\"")
             .replace("boot_mode = \"diskless\"", "boot_mode = \"sys\"")
             .replace("boot_mode = \"erofs\"", "boot_mode = \"sys\"");
-        let _ = std::fs::write(&toml_path, updated);
+        let _ = linux::fs::write(&toml_path, updated);
     }
 
     // Install rust-init as /sbin/init on target
-    if let Ok(self_path) = std::env::current_exe() {
+    if let Ok(self_path) = linux::fs::read_link("/proc/self/exe") {
         let target_init = format!("{target}/sbin/init");
-        let _ = std::fs::copy(&self_path, &target_init);
+        let _ = linux::fs::copy(&self_path, &target_init);
         let target_cli = format!("{target}/sbin/rust-init");
-        let _ = std::fs::copy(&self_path, &target_cli);
+        let _ = linux::fs::copy(&self_path, &target_cli);
     }
 
     Ok(())
@@ -241,7 +240,7 @@ fn install_grub_efi(target: &str) -> Result<(), String> {
     };
     println!("  Installing GRUB (EFI, target={grub_target})...");
 
-    let status = std::process::Command::new("grub-install")
+    let status = linux::process::Command::new("grub-install")
         .args([
             &format!("--target={grub_target}"),
             "--efi-directory=/mnt/boot/efi",
@@ -275,15 +274,15 @@ menuentry "Linux (single)" {{
 }}
 "#);
 
-    let _ = std::fs::create_dir_all(format!("{target}/boot/grub"));
-    std::fs::write(format!("{target}/boot/grub/grub.cfg"), grub_cfg)
+    let _ = linux::fs::create_dir_all(format!("{target}/boot/grub"));
+    linux::fs::write(format!("{target}/boot/grub/grub.cfg"), grub_cfg)
         .map_err(|e| format!("write grub.cfg: {e}"))?;
 
     Ok(())
 }
 
 fn detect_grub_efi_target() -> Option<&'static str> {
-    match std::env::consts::ARCH {
+    match if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" } {
         "x86_64" => Some("x86_64-efi"),
         "aarch64" => Some("arm64-efi"),
         _ => None,
@@ -294,10 +293,10 @@ fn detect_grub_efi_target() -> Option<&'static str> {
 fn install_extlinux(target: &str, root_uuid: &str) -> Result<(), String> {
     println!("  Installing extlinux (BIOS)...");
 
-    let _ = std::fs::create_dir_all(format!("{target}/boot/syslinux"));
+    let _ = linux::fs::create_dir_all(format!("{target}/boot/syslinux"));
 
     // Try to install extlinux
-    let _ = std::process::Command::new("extlinux")
+    let _ = linux::process::Command::new("extlinux")
         .args(["--install", &format!("{target}/boot/syslinux")])
         .status();
 
@@ -317,7 +316,7 @@ LABEL single
   APPEND root=UUID={root_uuid} rw single console=ttyS0,115200
 "#);
 
-    std::fs::write(format!("{target}/boot/syslinux/syslinux.cfg"), cfg)
+    linux::fs::write(format!("{target}/boot/syslinux/syslinux.cfg"), cfg)
         .map_err(|e| format!("write syslinux.cfg: {e}"))?;
 
     Ok(())
@@ -326,15 +325,14 @@ LABEL single
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
 fn run_cmd(cmd: &str, args: &[&str], stdin_data: Option<&str>) -> Result<(), String> {
-    let mut child = std::process::Command::new(cmd)
+    let mut child = linux::process::Command::new(cmd)
         .args(args)
-        .stdin(if stdin_data.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
+        .stdin(if stdin_data.is_some() { linux::process::Stdio::Pipe } else { linux::process::Stdio::Null })
         .spawn()
         .map_err(|e| format!("{cmd}: {e}"))?;
 
     if let Some(data) = stdin_data {
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
+        if let Some(stdin) = child.stdin.take() {
             let _ = stdin.write_all(data.as_bytes());
         }
     }
@@ -361,17 +359,17 @@ mod tests {
 }
 
 fn get_uuid(device: &str) -> String {
-    std::process::Command::new("blkid")
+    linux::process::Command::new("blkid")
         .args(["-s", "UUID", "-o", "value", device])
-        .output()
+        .capture(false)
         .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|o| String::from_utf8(o.bytes).ok())
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|| "UNKNOWN".into())
 }
 
 fn get_uuid_from_fstab(target: &str, mountpoint: &str) -> String {
-    let fstab = std::fs::read_to_string(format!("{target}/etc/fstab")).unwrap_or_default();
+    let fstab = linux::fs::read_to_string(format!("{target}/etc/fstab")).unwrap_or_default();
     for line in fstab.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.len() >= 2 && parts[1] == mountpoint {
@@ -385,7 +383,7 @@ fn get_uuid_from_fstab(target: &str, mountpoint: &str) -> String {
 
 fn find_kernel_in(target: &str) -> String {
     let boot = format!("{target}/boot");
-    if let Ok(entries) = std::fs::read_dir(&boot) {
+    if let Ok(entries) = linux::fs::read_dir(&boot) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("vmlinuz") {

@@ -1,16 +1,10 @@
 //! Local system identities are prepared before services start. The boot root is trusted.
+use crate::prelude::*;
 use crate::syscall;
 use rustbox_init_core::accounts::Accounts;
-use std::{
-    collections::BTreeMap,
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
-    os::unix::{
-        fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
-        io::AsRawFd,
-    },
-    path::{Path, PathBuf},
-};
+use alloc::collections::BTreeMap;
+use linux::{fs::{self, File, OpenOptions, Path, PathBuf, fchown},io};
+
 
 pub fn process_sysusers() {
     if let Err(e) = provision(Path::new("/")) {
@@ -33,8 +27,7 @@ fn read(path: &Path) -> io::Result<(String, Option<fs::Metadata>)> {
             "expected a single-link regular account file",
         ));
     }
-    let mut text = String::new();
-    file.take((1 << 20) + 1).read_to_string(&mut text)?;
+    let text = file.read_text((1 << 20) + 1)?;
     if text.len() > 1 << 20 {
         return Err(io::Error::other("account file exceeds 1 MiB"));
     }
@@ -44,7 +37,7 @@ fn read(path: &Path) -> io::Result<(String, Option<fs::Metadata>)> {
 struct Pending(PathBuf);
 impl Drop for Pending {
     fn drop(&mut self) {
-        if !self.0.as_os_str().is_empty() {
+        if !self.0.is_empty() {
             let _ = fs::remove_file(&self.0);
         }
     }
@@ -114,12 +107,12 @@ fn provision(root: &Path) -> io::Result<()> {
         if text.len() > 1 << 20 {
             return Err(io::Error::other("account file exceeds 1 MiB"));
         }
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let unique = linux::time::SystemTime::now()
+            .duration_since(linux::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let temp = path.with_extension(format!("rust-init-{unique}"));
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create_new(true)
             .write(true)
             .mode(0o600)
@@ -151,7 +144,7 @@ fn provision(root: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use linux::fs::symlink;
 
     #[test]
     fn precedence_modes_and_unchanged_inodes() {
@@ -166,7 +159,7 @@ mod tests {
         let snapshot = || {
             ["passwd", "group", "shadow", "gshadow"].map(|n| {
                 let f = etc.join(n);
-                let st = f.metadata().unwrap();
+                let st = fs::metadata(&f).unwrap();
                 (st.ino(), st.mode() & 0o777, fs::read_to_string(f).unwrap())
             })
         };

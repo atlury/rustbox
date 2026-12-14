@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// First-boot system configuration — equivalent of Alpine's setup-alpine.
 ///
 /// Provides interactive and non-interactive (answer file) configuration:
@@ -6,7 +7,6 @@
 ///
 /// Configures: hostname, timezone, root password, networking, SSH, LBU media, apk cache.
 
-use std::io::{self, BufRead, Write};
 
 /// Run the interactive setup wizard
 pub fn cmd_setup(args: &[String]) -> Result<(), String> {
@@ -46,10 +46,9 @@ fn ask(prompt: &str, default: &str) -> String {
     } else {
         print!("{} [{}]: ", prompt, default);
     }
-    let _ = io::stdout().flush();
 
     let mut input = String::new();
-    if io::stdin().lock().read_line(&mut input).is_ok() {
+    if linux::io::read_line(&mut input).is_ok() {
         let trimmed = input.trim();
         if trimmed.is_empty() {
             default.to_string()
@@ -75,7 +74,7 @@ fn ask_yesno(prompt: &str, default_yes: bool) -> bool {
 // ─── Individual setup steps ───────────────────────────────────────────────
 
 fn setup_hostname() -> Result<(), String> {
-    let current = std::fs::read_to_string("/etc/hostname")
+    let current = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "localhost".into())
         .trim().to_string();
 
@@ -86,12 +85,12 @@ fn setup_hostname() -> Result<(), String> {
         return Err(format!("invalid hostname: {hostname}"));
     }
 
-    std::fs::write("/etc/hostname", format!("{hostname}\n"))
+    linux::fs::write("/etc/hostname", format!("{hostname}\n"))
         .map_err(|e| format!("write /etc/hostname: {e}"))?;
 
     // Update /etc/hosts
     let hosts = format!("127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t{hostname}\n");
-    std::fs::write("/etc/hosts", hosts)
+    linux::fs::write("/etc/hosts", hosts)
         .map_err(|e| format!("write /etc/hosts: {e}"))?;
 
     println!("  Hostname set to: {hostname}");
@@ -99,7 +98,7 @@ fn setup_hostname() -> Result<(), String> {
 }
 
 fn setup_timezone() -> Result<(), String> {
-    let current = std::fs::read_to_string("/etc/timezone")
+    let current = linux::fs::read_to_string("/etc/timezone")
         .unwrap_or_else(|_| "UTC".into())
         .trim().to_string();
 
@@ -112,13 +111,13 @@ fn setup_timezone() -> Result<(), String> {
 
     // Check if timezone data exists
     let tz_file = format!("/usr/share/zoneinfo/{tz}");
-    if std::path::Path::new(&tz_file).exists() {
-        let _ = std::fs::remove_file("/etc/localtime");
-        std::os::unix::fs::symlink(&tz_file, "/etc/localtime")
+    if linux::fs::Path::new(&tz_file).exists() {
+        let _ = linux::fs::remove_file("/etc/localtime");
+        linux::fs::symlink(&tz_file, "/etc/localtime")
             .map_err(|e| format!("symlink localtime: {e}"))?;
     }
 
-    std::fs::write("/etc/timezone", format!("{tz}\n"))
+    linux::fs::write("/etc/timezone", format!("{tz}\n"))
         .map_err(|e| format!("write /etc/timezone: {e}"))?;
 
     println!("  Timezone set to: {tz}");
@@ -129,10 +128,10 @@ fn setup_root_password() -> Result<(), String> {
     println!("Set root password (or press Enter to skip):");
 
     // Use passwd command if available
-    if std::path::Path::new("/usr/bin/passwd").exists()
-        || std::path::Path::new("/bin/passwd").exists()
+    if linux::fs::Path::new("/usr/bin/passwd").exists()
+        || linux::fs::Path::new("/bin/passwd").exists()
     {
-        let status = std::process::Command::new("passwd")
+        let status = linux::process::Command::new("passwd")
             .arg("root")
             .status();
         match status {
@@ -152,13 +151,13 @@ fn setup_networking() -> Result<(), String> {
 
     let use_dhcp = ask_yesno("Use DHCP?", true);
 
-    let _ = std::fs::create_dir_all("/etc/network");
+    let _ = linux::fs::create_dir_all("/etc/network");
 
     if use_dhcp {
         let config = format!(
             "auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet dhcp\n"
         );
-        std::fs::write("/etc/network/interfaces", config)
+        linux::fs::write("/etc/network/interfaces", config)
             .map_err(|e| format!("write interfaces: {e}"))?;
         println!("  {iface}: DHCP");
     } else {
@@ -169,10 +168,10 @@ fn setup_networking() -> Result<(), String> {
         let config = format!(
             "auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet static\n    address {addr}\n    gateway {gateway}\n"
         );
-        std::fs::write("/etc/network/interfaces", config)
+        linux::fs::write("/etc/network/interfaces", config)
             .map_err(|e| format!("write interfaces: {e}"))?;
 
-        std::fs::write("/etc/resolv.conf", format!("nameserver {dns}\n"))
+        linux::fs::write("/etc/resolv.conf", format!("nameserver {dns}\n"))
             .map_err(|e| format!("write resolv.conf: {e}"))?;
 
         println!("  {iface}: {addr} gw {gateway} dns {dns}");
@@ -188,8 +187,8 @@ fn setup_sshd() -> Result<(), String> {
     }
 
     // Check for sshd
-    let sshd_exists = std::path::Path::new("/usr/sbin/sshd").exists()
-        || std::path::Path::new("/usr/bin/dropbear").exists();
+    let sshd_exists = linux::fs::Path::new("/usr/sbin/sshd").exists()
+        || linux::fs::Path::new("/usr/bin/dropbear").exists();
 
     if !sshd_exists {
         println!("  No SSH server installed. Install openssh or dropbear first.");
@@ -197,10 +196,10 @@ fn setup_sshd() -> Result<(), String> {
     }
 
     // Generate host keys if they don't exist
-    if !std::path::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
+    if !linux::fs::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
         println!("  Generating SSH host keys...");
-        let _ = std::fs::create_dir_all("/etc/ssh");
-        let _ = std::process::Command::new("ssh-keygen")
+        let _ = linux::fs::create_dir_all("/etc/ssh");
+        let _ = linux::process::Command::new("ssh-keygen")
             .args(["-A"])
             .status();
     }
@@ -208,27 +207,24 @@ fn setup_sshd() -> Result<(), String> {
     // Ask about authorized keys
     println!("  Paste an SSH public key for root (or press Enter to skip):");
     print!("  > ");
-    let _ = io::stdout().flush();
 
     let mut key = String::new();
-    if io::stdin().lock().read_line(&mut key).is_ok() {
+    if linux::io::read_line(&mut key).is_ok() {
         let key = key.trim();
         if !key.is_empty() && (key.starts_with("ssh-") || key.starts_with("ecdsa-")) {
-            let _ = std::fs::create_dir_all("/root/.ssh");
+            let _ = linux::fs::create_dir_all("/root/.ssh");
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions("/root/.ssh", std::fs::Permissions::from_mode(0o700));
+                let _ = linux::fs::set_permissions("/root/.ssh", linux::fs::Permissions::from_mode(0o700));
             }
-            let _ = std::fs::OpenOptions::new()
+            let _ = linux::fs::OpenOptions::new()
                 .create(true).append(true)
                 .open("/root/.ssh/authorized_keys")
-                .and_then(|mut f| writeln!(f, "{key}"));
+                .and_then(|f| f.write_all(format!("{key}\n").as_bytes()));
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions("/root/.ssh/authorized_keys",
-                    std::fs::Permissions::from_mode(0o600));
+                let _ = linux::fs::set_permissions("/root/.ssh/authorized_keys",
+                    linux::fs::Permissions::from_mode(0o600));
             }
             println!("  SSH key added.");
         }
@@ -244,7 +240,7 @@ fn setup_lbu() -> Result<(), String> {
 
     // List available media
     let mut media: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir("/media") {
+    if let Ok(entries) = linux::fs::read_dir("/media") {
         for entry in entries.flatten() {
             if entry.path().is_dir() {
                 media.push(entry.file_name().to_string_lossy().to_string());
@@ -266,7 +262,7 @@ fn setup_lbu() -> Result<(), String> {
 
     // Write to commit config section
     let media_path = format!("/media/{choice}");
-    if std::path::Path::new(&media_path).is_dir() {
+    if linux::fs::Path::new(&media_path).is_dir() {
         println!("  LBU media: {media_path}");
         // This will be picked up by init.toml [commit] media setting
         update_init_toml_field("commit", "media", &media_path)?;
@@ -287,11 +283,11 @@ fn setup_apkcache() -> Result<(), String> {
 
     let cache_dir = format!("{media}/cache");
     if ask_yesno(&format!("Set up APK cache at {cache_dir}?"), true) {
-        let _ = std::fs::create_dir_all(&cache_dir);
-        let _ = std::fs::create_dir_all("/etc/apk");
+        let _ = linux::fs::create_dir_all(&cache_dir);
+        let _ = linux::fs::create_dir_all("/etc/apk");
         // Remove existing symlink
-        let _ = std::fs::remove_file("/etc/apk/cache");
-        std::os::unix::fs::symlink(&cache_dir, "/etc/apk/cache")
+        let _ = linux::fs::remove_file("/etc/apk/cache");
+        linux::fs::symlink(&cache_dir, "/etc/apk/cache")
             .map_err(|e| format!("symlink cache: {e}"))?;
         println!("  APK cache: /etc/apk/cache → {cache_dir}");
     }
@@ -307,7 +303,7 @@ fn find_commit_media() -> String {
         }
     }
     // Scan /media
-    if let Ok(entries) = std::fs::read_dir("/media") {
+    if let Ok(entries) = linux::fs::read_dir("/media") {
         for entry in entries.flatten() {
             if entry.path().is_dir() {
                 return entry.path().to_string_lossy().to_string();
@@ -319,18 +315,18 @@ fn find_commit_media() -> String {
 
 fn write_init_toml() -> Result<(), String> {
     // Only write if it doesn't exist yet
-    if std::path::Path::new("/etc/init.toml").exists() {
+    if linux::fs::Path::new("/etc/init.toml").exists() {
         return Ok(());
     }
 
-    let hostname = std::fs::read_to_string("/etc/hostname")
+    let hostname = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "localhost".into())
         .trim().to_string();
 
     let content = default_init_toml_template(&hostname);
 
-    let _ = std::fs::create_dir_all("/etc");
-    std::fs::write("/etc/init.toml", content)
+    let _ = linux::fs::create_dir_all("/etc");
+    linux::fs::write("/etc/init.toml", content)
         .map_err(|e| format!("write /etc/init.toml: {e}"))?;
 
     println!("  Generated /etc/init.toml");
@@ -345,7 +341,7 @@ fn default_init_toml_template(hostname: &str) -> String {
 /// Update a single field in /etc/init.toml
 fn update_init_toml_field(section: &str, key: &str, value: &str) -> Result<(), String> {
     let path = "/etc/init.toml";
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = linux::fs::read_to_string(path).unwrap_or_default();
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
 
     let mut in_section = false;
@@ -370,7 +366,7 @@ fn update_init_toml_field(section: &str, key: &str, value: &str) -> Result<(), S
         lines.push(format!("{key} = \"{value}\""));
     }
 
-    std::fs::write(path, lines.join("\n") + "\n")
+    linux::fs::write(path, lines.join("\n") + "\n")
         .map_err(|e| format!("write {path}: {e}"))
 }
 
@@ -402,10 +398,10 @@ mod tests {
 ///   SSHKEY=ssh-ed25519 AAAA...
 ///   LBU_MEDIA=/media/mmcblk0p1
 fn run_answer_file(path: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string(path)
+    let text = linux::fs::read_to_string(path)
         .map_err(|e| format!("read answer file {path}: {e}"))?;
 
-    let mut vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut vars: alloc::collections::BTreeMap<String, String> = alloc::collections::BTreeMap::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') { continue; }
@@ -425,9 +421,9 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     if !hostname.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
         return Err(format!("invalid hostname in answer file: {hostname}"));
     }
-    std::fs::write("/etc/hostname", format!("{hostname}\n")).ok();
+    linux::fs::write("/etc/hostname", format!("{hostname}\n")).ok();
     let hosts = format!("127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t{hostname}\n");
-    std::fs::write("/etc/hosts", hosts).ok();
+    linux::fs::write("/etc/hosts", hosts).ok();
     println!("  Hostname: {hostname}");
 
     // Timezone — reject path traversal
@@ -436,11 +432,11 @@ fn run_answer_file(path: &str) -> Result<(), String> {
         return Err(format!("invalid timezone in answer file: {tz}"));
     }
     let tz_file = format!("/usr/share/zoneinfo/{tz}");
-    if std::path::Path::new(&tz_file).exists() {
-        let _ = std::fs::remove_file("/etc/localtime");
-        let _ = std::os::unix::fs::symlink(&tz_file, "/etc/localtime");
+    if linux::fs::Path::new(&tz_file).exists() {
+        let _ = linux::fs::remove_file("/etc/localtime");
+        let _ = linux::fs::symlink(&tz_file, "/etc/localtime");
     }
-    std::fs::write("/etc/timezone", format!("{tz}\n")).ok();
+    linux::fs::write("/etc/timezone", format!("{tz}\n")).ok();
     println!("  Timezone: {tz}");
 
     // Networking — validate fields
@@ -448,10 +444,10 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     if !iface.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
         return Err(format!("invalid interface name in answer file: {iface}"));
     }
-    let _ = std::fs::create_dir_all("/etc/network");
+    let _ = linux::fs::create_dir_all("/etc/network");
     if get("DHCP", "yes") == "yes" {
         let config = format!("auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet dhcp\n");
-        std::fs::write("/etc/network/interfaces", config).ok();
+        linux::fs::write("/etc/network/interfaces", config).ok();
         println!("  Network: {iface} DHCP");
     } else {
         let addr = get("IPADDR", "192.168.1.100/24");
@@ -466,26 +462,24 @@ fn run_answer_file(path: &str) -> Result<(), String> {
         let config = format!(
             "auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet static\n    address {addr}\n    gateway {gw}\n"
         );
-        std::fs::write("/etc/network/interfaces", config).ok();
-        std::fs::write("/etc/resolv.conf", format!("nameserver {dns}\n")).ok();
+        linux::fs::write("/etc/network/interfaces", config).ok();
+        linux::fs::write("/etc/resolv.conf", format!("nameserver {dns}\n")).ok();
         println!("  Network: {iface} {addr} gw {gw}");
     }
 
     // SSH key
     if let Some(key) = vars.get("SSHKEY") {
         if !key.is_empty() {
-            let _ = std::fs::create_dir_all("/root/.ssh");
+            let _ = linux::fs::create_dir_all("/root/.ssh");
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions("/root/.ssh", std::fs::Permissions::from_mode(0o700));
+                let _ = linux::fs::set_permissions("/root/.ssh", linux::fs::Permissions::from_mode(0o700));
             }
-            let _ = std::fs::write("/root/.ssh/authorized_keys", format!("{key}\n"));
+            let _ = linux::fs::write("/root/.ssh/authorized_keys", format!("{key}\n"));
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions("/root/.ssh/authorized_keys",
-                    std::fs::Permissions::from_mode(0o600));
+                let _ = linux::fs::set_permissions("/root/.ssh/authorized_keys",
+                    linux::fs::Permissions::from_mode(0o600));
             }
             println!("  SSH key installed");
         }
@@ -493,16 +487,16 @@ fn run_answer_file(path: &str) -> Result<(), String> {
 
     // Generate host keys
     if get("SSHD", "yes") == "yes" {
-        if !std::path::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
-            let _ = std::fs::create_dir_all("/etc/ssh");
-            let _ = std::process::Command::new("ssh-keygen").args(["-A"]).status();
+        if !linux::fs::Path::new("/etc/ssh/ssh_host_ed25519_key").exists() {
+            let _ = linux::fs::create_dir_all("/etc/ssh");
+            let _ = linux::process::Command::new("ssh-keygen").args(["-A"]).status();
         }
         println!("  SSH enabled");
     }
 
     // LBU media
     let lbu = get("LBU_MEDIA", "");
-    if !lbu.is_empty() && std::path::Path::new(&lbu).is_dir() {
+    if !lbu.is_empty() && linux::fs::Path::new(&lbu).is_dir() {
         update_init_toml_field("commit", "media", &lbu)?;
         println!("  LBU media: {lbu}");
     }

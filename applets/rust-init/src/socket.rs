@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Socket activation — listen on a socket and start services on demand.
 ///
 /// When a service has `socket = "0.0.0.0:8080"`, rust-init:
@@ -6,15 +7,14 @@
 /// 3. Starts the service, passing the socket fd as fd 3 (`LISTEN_FDS=1`)
 /// 4. Applies cooldown backoff on activation failure to prevent 100% CPU busy-spins.
 
-use std::collections::HashMap;
-use std::net::TcpListener;
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::UnixListener;
-use std::time::{Duration, Instant};
+use alloc::collections::BTreeMap;
+use linux::net::TcpListener;
+use linux::net::UnixListener;
+use linux::time::{Duration, Instant};
 
 /// Active socket listeners waiting for connections
 pub struct SocketManager {
-    listeners: HashMap<String, SocketEntry>,
+    listeners: BTreeMap<String, SocketEntry>,
 }
 
 struct SocketEntry {
@@ -32,8 +32,8 @@ enum Listener {
 impl Listener {
     fn as_raw_fd(&self) -> i32 {
         match self {
-            Self::Tcp(listener) => listener.as_raw_fd(),
-            Self::Unix(listener) => listener.as_raw_fd(),
+            Self::Tcp(listener) => listener.0.as_raw_fd(),
+            Self::Unix(listener) => listener.0.as_raw_fd(),
         }
     }
 }
@@ -47,7 +47,7 @@ impl Drop for SocketManager {
 impl SocketManager {
     pub fn new() -> Self {
         Self {
-            listeners: HashMap::new(),
+            listeners: BTreeMap::new(),
         }
     }
 
@@ -57,18 +57,18 @@ impl SocketManager {
         self.unregister(service_name);
 
         let (listener, unix_path) = if let Some(path) = addr.strip_prefix("unix:") {
-            let _ = std::fs::remove_file(path);
+            let _ = linux::fs::remove_file(path);
             let listener = UnixListener::bind(path)
                 .map_err(|e| format!("bind {addr} for {service_name}: {e}"))?;
             listener
-                .set_nonblocking(true)
+                .0.nonblocking()
                 .map_err(|e| format!("set_nonblocking: {e}"))?;
             (Listener::Unix(listener), Some(path.to_string()))
         } else {
             let listener = TcpListener::bind(addr)
                 .map_err(|e| format!("bind {addr} for {service_name}: {e}"))?;
             listener
-                .set_nonblocking(true)
+                .0.nonblocking()
                 .map_err(|e| format!("set_nonblocking: {e}"))?;
             (Listener::Tcp(listener), None)
         };
@@ -93,17 +93,17 @@ impl SocketManager {
         if let Some(entry) = self.listeners.remove(service_name) {
             drop(entry.listener);
             if let Some(path) = entry.unix_path {
-                let _ = std::fs::remove_file(path);
+                let _ = linux::fs::remove_file(path);
             }
         }
     }
 
     /// Release all listeners before unmount/shutdown.
     pub fn clear(&mut self) {
-        for (_, entry) in self.listeners.drain() {
+        for (_, entry) in core::mem::take(&mut self.listeners) {
             drop(entry.listener);
             if let Some(path) = entry.unix_path {
-                let _ = std::fs::remove_file(path);
+                let _ = linux::fs::remove_file(path);
             }
         }
     }

@@ -1,9 +1,10 @@
+use crate::prelude::*;
 /// Cgroup v2 support — memory and CPU limits for services.
 ///
 /// Creates /sys/fs/cgroup/rust-init/<service-name>/ and sets limits.
 /// Moves service PID into the cgroup after spawn.
 
-use std::path::Path;
+use linux::fs::Path;
 
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 const CGROUP_PREFIX: &str = "rust-init";
@@ -29,31 +30,31 @@ pub fn setup_cgroup(
 
     // Enable controllers in parent first
     let parent = format!("{}/{}", CGROUP_ROOT, CGROUP_PREFIX);
-    std::fs::create_dir_all(&parent).map_err(|e| format!("create cgroup parent: {e}"))?;
+    linux::fs::create_dir_all(&parent).map_err(|e| format!("create cgroup parent: {e}"))?;
 
     // Enable memory and cpu controllers in parent
     let subtree_control = format!("{}/cgroup.subtree_control", CGROUP_ROOT);
     if Path::new(&subtree_control).exists() {
-        let _ = std::fs::write(&subtree_control, "+memory +cpu +pids");
+        let _ = linux::fs::write(&subtree_control, "+memory +cpu +pids");
     }
     let parent_subtree = format!("{}/cgroup.subtree_control", parent);
     if Path::new(&parent_subtree).exists() {
-        let _ = std::fs::write(&parent_subtree, "+memory +cpu +pids");
+        let _ = linux::fs::write(&parent_subtree, "+memory +cpu +pids");
     }
 
     // Create service cgroup
-    std::fs::create_dir_all(&cgroup_path).map_err(|e| format!("create cgroup: {e}"))?;
+    linux::fs::create_dir_all(&cgroup_path).map_err(|e| format!("create cgroup: {e}"))?;
 
     // Set memory limit
     if let Some(limit) = memory_limit {
         let bytes = parse_size(limit)?;
         let mem_max = format!("{}/memory.max", cgroup_path);
-        std::fs::write(&mem_max, bytes.to_string())
+        linux::fs::write(&mem_max, bytes.to_string())
             .map_err(|e| format!("set memory.max: {e}"))?;
 
         // Also set memory.swap.max to 0 (no swap for deterministic inference)
         let swap_max = format!("{}/memory.swap.max", cgroup_path);
-        let _ = std::fs::write(&swap_max, "0");
+        let _ = linux::fs::write(&swap_max, "0");
 
         crate::logging::log(&format!("  Cgroup {service_name}: memory.max={limit}"));
     }
@@ -62,7 +63,7 @@ pub fn setup_cgroup(
     if let Some(limit) = cpu_limit {
         let (quota, period) = parse_cpu_limit(limit)?;
         let cpu_max = format!("{}/cpu.max", cgroup_path);
-        std::fs::write(&cpu_max, format!("{quota} {period}"))
+        linux::fs::write(&cpu_max, format!("{quota} {period}"))
             .map_err(|e| format!("set cpu.max: {e}"))?;
 
         crate::logging::log(&format!("  Cgroup {service_name}: cpu.max={limit}"));
@@ -74,7 +75,7 @@ pub fn setup_cgroup(
 /// Move a PID into a cgroup
 pub fn assign_pid(cgroup_path: &str, pid: u32) -> Result<(), String> {
     let procs = format!("{}/cgroup.procs", cgroup_path);
-    std::fs::write(&procs, pid.to_string())
+    linux::fs::write(&procs, pid.to_string())
         .map_err(|e| format!("assign pid {pid} to cgroup: {e}"))
 }
 
@@ -82,7 +83,7 @@ pub fn assign_pid(cgroup_path: &str, pid: u32) -> Result<(), String> {
 pub fn cleanup_cgroup(service_name: &str) {
     let cgroup_path = format!("{}/{}/{}", CGROUP_ROOT, CGROUP_PREFIX, service_name);
     // Can only remove empty cgroups — rmdir will fail if procs still inside
-    let _ = std::fs::remove_dir(&cgroup_path);
+    let _ = linux::fs::remove_dir(&cgroup_path);
 }
 
 /// Parse a human-readable size string into bytes

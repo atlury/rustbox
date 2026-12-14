@@ -1,6 +1,7 @@
+use crate::prelude::*;
 /// Overlay commit/snapshot/rollback — the lbu equivalent.
 
-use std::path::Path;
+use linux::fs::Path;
 
 /// [L-09] Validate a name contains only safe characters
 fn validate_name(name: &str) -> Result<(), String> {
@@ -19,7 +20,7 @@ fn validate_upper_path(path: &str) -> Result<(), String> {
     if !path.starts_with('/') { return Err(format!("overlay path not absolute: {path}")); }
     if path.contains("..") { return Err(format!("overlay path contains ..: {path}")); }
     // Check it's not a symlink
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
+    if let Ok(meta) = linux::fs::symlink_metadata(path) {
         if meta.file_type().is_symlink() {
             return Err(format!("overlay path is a symlink: {path}"));
         }
@@ -32,12 +33,11 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
     // [L-08] Explicit handling: if no overlay, commit specified paths from /
     // [R6-04] Acquire exclusive lock via flock() — no TOCTOU race
     let lock_path = "/run/rust-init/commit.lock";
-    let lock_file = std::fs::OpenOptions::new()
+    let lock_file = linux::fs::OpenOptions::new()
         .create(true).write(true).open(lock_path)
         .map_err(|e| format!("open lock: {e}"))?;
     // flock(fd, LOCK_EX | LOCK_NB) — non-blocking exclusive lock
     let lock_fd = {
-        use std::os::unix::io::AsRawFd;
         lock_file.as_raw_fd()
     };
     if crate::syscall::flock_exclusive_nonblock(lock_fd).is_err() {
@@ -56,7 +56,7 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
     let cfg = crate::config::load_config("/etc/init.toml").unwrap_or_default();
     let media = find_commit_media(&cfg.commit_media)?;
 
-    let hostname = std::fs::read_to_string("/etc/hostname")
+    let hostname = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "localhost".into())
         .trim().to_string();
 
@@ -66,7 +66,7 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
     if Path::new(&dest).exists() && cfg.commit_backup_limit > 0 {
         let ts = chrono_timestamp();
         let backup = format!("{}/{}.apkovl.{}.tar.gz", media, hostname, ts);
-        let _ = std::fs::rename(&dest, &backup);
+        let _ = linux::fs::rename(&dest, &backup);
         if verbose {
             eprintln!("  Backed up previous: {backup}");
         }
@@ -111,7 +111,7 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
     }
 
     // [I-05] Sync filesystem before commit to ensure data is on disk
-    let _ = std::process::Command::new("/bin/sync").status();
+    let _ = linux::process::Command::new("/bin/sync").status();
 
     // [H-01] Run pre-commit hooks — only root-owned executables
     run_hooks("/etc/init.d/pre-commit.d");
@@ -120,7 +120,7 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
         eprintln!("  tar {}", args.join(" "));
     }
 
-    let status = std::process::Command::new("tar")
+    let status = linux::process::Command::new("tar")
         .args(&args)
         .status()
         .map_err(|e| format!("tar: {e}"))?;
@@ -132,7 +132,7 @@ pub fn cmd_commit(delete_old: bool, verbose: bool) -> Result<(), String> {
     // Run post-commit hooks
     run_hooks("/etc/init.d/post-commit.d");
 
-    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let size = linux::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     eprintln!("Committed to {} ({})", dest, human_bytes(size));
 
     Ok(())
@@ -145,13 +145,13 @@ pub fn cmd_snapshot(name: &str) -> Result<(), String> {
     let cfg = crate::config::load_config("/etc/init.toml").unwrap_or_default();
     let media = find_commit_media(&cfg.commit_media)?;
     let snapshot_dir = format!("{}/snapshots", media);
-    let _ = std::fs::create_dir_all(&snapshot_dir);
+    let _ = linux::fs::create_dir_all(&snapshot_dir);
 
     let dest = format!("{}/{}.tar.gz", snapshot_dir, name);
 
     let upper = crate::boot::find_overlay_upper().unwrap_or_else(|_| "/".into());
 
-    let status = std::process::Command::new("tar")
+    let status = linux::process::Command::new("tar")
         .args(["czf", &dest, "-C", &upper, "."])
         .status()
         .map_err(|e| format!("tar: {e}"))?;
@@ -160,7 +160,7 @@ pub fn cmd_snapshot(name: &str) -> Result<(), String> {
         return Err("snapshot failed".into());
     }
 
-    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let size = linux::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     eprintln!("Snapshot '{}' saved ({})", name, human_bytes(size));
     Ok(())
 }
@@ -187,7 +187,7 @@ pub fn cmd_rollback(name: Option<&str>) -> Result<(), String> {
 
         // Restore snapshot
         eprintln!("Restoring snapshot '{}'...", name);
-        let status = std::process::Command::new("tar")
+        let status = linux::process::Command::new("tar")
             .args(["xzf", &snapshot, "-C", &upper])
             .status()
             .map_err(|e| format!("tar: {e}"))?;
@@ -212,7 +212,7 @@ pub fn cmd_diff() -> Result<(), String> {
     let upper = crate::boot::find_overlay_upper()?;
 
     fn walk(dir: &str, prefix: &str) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = linux::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let path = format!("{}/{}", prefix, name);
@@ -248,13 +248,13 @@ fn find_commit_media(configured: &str) -> Result<String, String> {
 
 /// Wipe all contents of a directory without removing the directory itself
 fn wipe_dir(dir: &str) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{e}"))?;
+    let entries = linux::fs::read_dir(dir).map_err(|e| format!("{e}"))?;
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() && !path.is_symlink() {
-            std::fs::remove_dir_all(&path).map_err(|e| format!("{e}"))?;
+            linux::fs::remove_dir_all(&path).map_err(|e| format!("{e}"))?;
         } else {
-            std::fs::remove_file(&path).map_err(|e| format!("{e}"))?;
+            linux::fs::remove_file(&path).map_err(|e| format!("{e}"))?;
         }
     }
     Ok(())
@@ -263,7 +263,7 @@ fn wipe_dir(dir: &str) -> Result<(), String> {
 /// Remove old backup apkovls beyond the limit
 fn cleanup_old_backups(media: &str, hostname: &str, limit: usize) {
     let prefix = format!("{}.apkovl.", hostname);
-    let Ok(entries) = std::fs::read_dir(media) else { return };
+    let Ok(entries) = linux::fs::read_dir(media) else { return };
 
     let mut backups: Vec<String> = entries.flatten()
         .filter_map(|e| {
@@ -278,13 +278,13 @@ fn cleanup_old_backups(media: &str, hostname: &str, limit: usize) {
 
     // [M-05] Sort by modification time, not filename
     backups.sort_by(|a, b| {
-        let ma = std::fs::metadata(a).and_then(|m| m.modified()).ok();
-        let mb = std::fs::metadata(b).and_then(|m| m.modified()).ok();
+        let ma = linux::fs::metadata(a).and_then(|m| m.modified()).ok();
+        let mb = linux::fs::metadata(b).and_then(|m| m.modified()).ok();
         ma.cmp(&mb)
     });
     while backups.len() > limit {
         if let Some(old) = backups.first() {
-            let _ = std::fs::remove_file(old);
+            let _ = linux::fs::remove_file(old);
             backups.remove(0);
         }
     }
@@ -292,13 +292,12 @@ fn cleanup_old_backups(media: &str, hostname: &str, limit: usize) {
 
 /// [R2-03] Run hooks — only root-owned executable files
 fn run_hooks(dir: &str) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = linux::fs::read_dir(dir) else { return };
     let mut scripts: Vec<String> = entries.flatten()
         .filter(|e| {
             // Only run files owned by root (uid 0)
             #[cfg(unix)]
             {
-                use std::os::unix::fs::MetadataExt;
                 if let Ok(meta) = e.metadata() {
                     return meta.uid() == 0 && meta.is_file();
                 }
@@ -309,7 +308,7 @@ fn run_hooks(dir: &str) {
         .collect();
     scripts.sort();
     for script in scripts {
-        let _ = std::process::Command::new("/bin/sh")
+        let _ = linux::process::Command::new("/bin/sh")
             .arg(&script)
             .status();
     }
@@ -317,8 +316,8 @@ fn run_hooks(dir: &str) {
 
 fn chrono_timestamp() -> String {
     // Simple timestamp without chrono crate
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let secs = linux::time::SystemTime::now()
+        .duration_since(linux::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
     format!("{secs}")

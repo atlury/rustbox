@@ -1,11 +1,12 @@
+use crate::prelude::*;
 /// Graceful shutdown — stop services, reap children, sync, bounded umount, remount RO, reboot(2).
 /// [C-02] Uses raw kill syscall targeting specific PIDs, never kills PID 1.
 /// PID 1 shutdown path returns `!` so init can NEVER exit main() and panic the kernel.
 
-use std::time::{Duration, Instant};
+use linux::time::{Duration, Instant};
 
 pub fn do_shutdown(reboot: bool) -> Result<(), String> {
-    let pid = std::process::id();
+    let pid = linux::process::id();
 
     if pid == 1 {
         perform_pid1_shutdown(reboot);
@@ -22,30 +23,30 @@ pub fn do_shutdown(reboot: bool) -> Result<(), String> {
 }
 
 pub fn request_tryboot() -> Result<(), String> {
-    if !std::fs::read("/proc/device-tree/model")
+    if !linux::fs::read("/proc/device-tree/model")
         .is_ok_and(|model| model.starts_with(b"Raspberry Pi "))
     {
         return Err("tryboot requires Raspberry Pi firmware".into());
     }
-    let symbols = std::fs::read_to_string("/proc/kallsyms").map_err(|e| e.to_string())?;
+    let symbols = linux::fs::read_to_string("/proc/kallsyms").map_err(|e| e.to_string())?;
     if !symbols
         .lines()
         .any(|l| l.split_whitespace().nth(2) == Some("rpi_firmware_notify_reboot"))
     {
         return Err("running kernel lacks the Pi firmware tryboot callback".into());
     }
-    let dir = std::path::Path::new("/run/rust-init");
+    let dir = linux::fs::Path::new("/run/rust-init");
     // Root owns /run/rust-init; unprivileged users receive EACCES here.
-    std::fs::write(dir.join("tryboot"), b"0 tryboot").map_err(|e| e.to_string())?;
+    linux::fs::write(dir.join("tryboot"), b"0 tryboot").map_err(|e| e.to_string())?;
     match crate::signal::send_control_request("reboot") {
         Ok(_) => {}
         Err(crate::signal::ControlError::Rejected(msg)) => {
-            let _ = std::fs::remove_file(dir.join("tryboot"));
+            let _ = linux::fs::remove_file(dir.join("tryboot"));
             return Err(msg);
         }
         Err(crate::signal::ControlError::Unavailable(_)) => {
-            std::fs::write(dir.join("reboot"), b"").map_err(|e| e.to_string())?;
-            std::fs::write(dir.join("shutdown"), b"").map_err(|e| e.to_string())?;
+            linux::fs::write(dir.join("reboot"), b"").map_err(|e| e.to_string())?;
+            linux::fs::write(dir.join("shutdown"), b"").map_err(|e| e.to_string())?;
         }
     }
     eprintln!("Pi trial reboot requested.");
@@ -58,11 +59,11 @@ pub fn request_tryboot() -> Result<(), String> {
 pub fn perform_pid1_shutdown(reboot: bool) -> ! {
     crate::watchdog::tick();
     let trial = reboot
-        && std::fs::read_to_string("/run/rust-init/tryboot")
+        && linux::fs::read_to_string("/run/rust-init/tryboot")
             .ok()
             .as_deref()
             == Some("0 tryboot");
-    let _ = std::fs::remove_file("/run/rust-init/tryboot");
+    let _ = linux::fs::remove_file("/run/rust-init/tryboot");
 
     crate::logging::log("Shutdown sequence starting...");
 
@@ -126,8 +127,8 @@ pub fn perform_pid1_shutdown(reboot: bool) -> ! {
 
 fn run_bounded_umount(timeout: Duration) {
     let Some(tool) = ["/usr/bin/umount", "/bin/umount"].into_iter()
-        .find(|path| std::path::Path::new(path).is_file()) else { return };
-    let Ok(child) = std::process::Command::new(tool).args(["-a", "-r"]).spawn() else {
+        .find(|path| linux::fs::Path::new(path).is_file()) else { return };
+    let Ok(child) = linux::process::Command::new(tool).args(["-a", "-r"]).spawn() else {
         crate::logging::log("  WARNING: umount could not start");
         return;
     };
@@ -221,7 +222,7 @@ fn wait_poll(timeout_ms: i32) {
         let _ = crate::syscall::poll_fds(&mut pfd, timeout_ms);
         crate::signal::drain_selfpipe();
     } else {
-        std::thread::sleep(Duration::from_millis(timeout_ms.max(10) as u64));
+        linux::time::sleep(Duration::from_millis(timeout_ms.max(10) as u64));
     }
 }
 
@@ -230,13 +231,13 @@ fn wait_poll(timeout_ms: i32) {
 /// while Linux guarantees PID 1 and kernel threads (`PF_KTHREAD`) are never signaled,
 /// closing any fork-during-`/proc`-scan race. Non-PID-1 test invocations fall back to `/proc`.
 fn signal_all_except_self(sig: i32) {
-    let my_pid = std::process::id();
+    let my_pid = linux::process::id();
     if my_pid == 1 {
         let _ = crate::syscall::kill_process(-1, sig);
         return;
     }
 
-    let Ok(entries) = std::fs::read_dir("/proc") else {
+    let Ok(entries) = linux::fs::read_dir("/proc") else {
         return;
     };
 

@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Process supervision — single-threaded, 100% event-driven `poll(2)` state machine.
 ///
 /// Unifies boot scheduling, readiness-gated dependency resolution, socket activation,
@@ -9,10 +10,9 @@ use crate::service::{
     PendingAction, RunningService, ServicePhase, ServiceState, decode_wait_status,
     resolve_service_credentials,
 };
-use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::RawFd;
-use std::time::{Duration, Instant, SystemTime};
+use alloc::collections::{BTreeMap, BTreeSet};
+use linux::RawFd;
+use linux::time::{Duration, Instant, SystemTime};
 
 /// Ordering/dependency timeout before force-starting or failing stuck `Pending` services.
 const PARALLEL_DEP_TIMEOUT_SECS: u64 = 30;
@@ -42,7 +42,7 @@ enum PollTag {
 }
 
 pub struct Supervisor {
-    services: HashMap<String, RunningService>,
+    services: BTreeMap<String, RunningService>,
     sockets: crate::socket::SocketManager,
     timers: crate::timer::TimerManager,
     notify: crate::notify::NotifyManager,
@@ -51,11 +51,11 @@ pub struct Supervisor {
     triggers_dirty: bool,
     /// Persistent supervised log pipes keyed by target logger service name.
     /// Strictly bounded to at most 2 FDs per logger service; kept open across restarts.
-    log_pipes: HashMap<String, (RawFd, RawFd)>,
+    log_pipes: BTreeMap<String, (RawFd, RawFd)>,
     /// Maps producer service name -> target logger service name.
-    logger_targets: HashMap<String, String>,
+    logger_targets: BTreeMap<String, String>,
     /// Set of services that consume another service's output via stdin log pipe.
-    logger_services: HashSet<String>,
+    logger_services: BTreeSet<String>,
     /// Reused pollfd buffers to minimize per-iteration runtime allocations.
     poll_fds: Vec<crate::syscall::PollFd>,
     poll_tags: Vec<PollTag>,
@@ -96,8 +96,8 @@ fn init_trigger_inotify() -> Option<RawFd> {
 impl Supervisor {
     pub fn new() -> Self {
         for dir in [SVC_STOP_DIR, SVC_START_DIR, SVC_RESTART_DIR] {
-            let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            let _ = linux::fs::create_dir_all(dir);
+            let _ = linux::fs::set_permissions(dir, linux::fs::Permissions::from_mode(0o700));
         }
 
         let trigger_inotify_fd = init_trigger_inotify();
@@ -105,16 +105,16 @@ impl Supervisor {
         let config_path = "/etc/init.toml".to_string();
         let config_fingerprint = compute_config_fingerprint(&config_path);
         Self {
-            services: HashMap::new(),
+            services: BTreeMap::new(),
             sockets: crate::socket::SocketManager::new(),
             timers: crate::timer::TimerManager::new(),
             notify: crate::notify::NotifyManager::new(),
             ctl_server: None,
             trigger_inotify_fd,
             triggers_dirty: true,
-            log_pipes: HashMap::new(),
-            logger_targets: HashMap::new(),
-            logger_services: HashSet::new(),
+            log_pipes: BTreeMap::new(),
+            logger_targets: BTreeMap::new(),
+            logger_services: BTreeSet::new(),
             poll_fds: Vec::with_capacity(32),
             poll_tags: Vec::with_capacity(32),
             next_order_index: 0,
@@ -220,7 +220,7 @@ impl Supervisor {
     /// unstartable (`tty`/`down`/later-runlevel) loggers, and allocate persistent
     /// `O_CLOEXEC` pipes owned by PID 1 across restarts.
     pub fn configure_log_pipes(&mut self, all_services: &[ServiceConfig]) {
-        let mut by_name: HashMap<&str, &ServiceConfig> = HashMap::new();
+        let mut by_name: BTreeMap<&str, &ServiceConfig> = BTreeMap::new();
         for svc in all_services {
             by_name.insert(svc.name.as_str(), svc);
         }
@@ -228,7 +228,7 @@ impl Supervisor {
             .get("LOG")
             .is_some_and(|log_svc| log_svc.tty.is_none() && !log_svc.disabled_by_default);
 
-        let mut new_targets: HashMap<String, String> = HashMap::new();
+        let mut new_targets: BTreeMap<String, String> = BTreeMap::new();
         for svc in all_services {
             if svc.tty.is_some() {
                 continue;
@@ -283,7 +283,7 @@ impl Supervisor {
             new_targets.insert(svc.name.clone(), target.to_string());
         }
 
-        let new_loggers: HashSet<String> = new_targets.values().cloned().collect();
+        let new_loggers: BTreeSet<String> = new_targets.values().cloned().collect();
 
         for logger in &new_loggers {
             if !self.log_pipes.contains_key(logger) {
@@ -360,7 +360,7 @@ impl Supervisor {
     }
 
     fn close_all_log_pipes(&mut self) {
-        for (_, (rd, wr)) in self.log_pipes.drain() {
+        for (_, (rd, wr)) in core::mem::take(&mut self.log_pipes) {
             if rd >= 0 {
                 let _ = crate::syscall::close_fd(rd);
             }
@@ -397,7 +397,7 @@ impl Supervisor {
                 Ok(_) => {
                     self.triggers_dirty = true;
                 }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
                 Err(_) => {
                     let _ = crate::syscall::close_fd(fd);
                     self.trigger_inotify_fd = None;
@@ -608,8 +608,8 @@ impl Supervisor {
         //    (even in reverse alphabetical order) launch immediately on the same tick.
         //    Pre-invert `before` edges once in O(V + E) and track runlevel barrier counts
         //    incrementally in O(1) per transition instead of O(V^2) rescans per pass.
-        let mut reverse_before: HashMap<String, Vec<String>> =
-            HashMap::with_capacity(self.services.len());
+        let mut reverse_before: BTreeMap<String, Vec<String>> =
+            BTreeMap::new();
         for (name, other) in &self.services {
             for target in &other.config.before {
                 if self.services.contains_key(target) {
@@ -892,7 +892,7 @@ impl Supervisor {
     fn dag_ordering_dependencies<'a>(
         &'a self,
         cfg: &'a ServiceConfig,
-        reverse_before: &'a HashMap<String, Vec<String>>,
+        reverse_before: &'a BTreeMap<String, Vec<String>>,
     ) -> impl Iterator<Item = &'a String> {
         cfg.after
             .iter()
@@ -947,7 +947,7 @@ impl Supervisor {
             let mut status: i32 = 0;
             let result = match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
                 Ok(pid) => pid,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             };
             if result <= 0 {
@@ -1054,7 +1054,7 @@ impl Supervisor {
                     s.pending_action,
                     PendingAction::Remove | PendingAction::Replace(_)
                 ) {
-                    std::mem::replace(&mut s.pending_action, PendingAction::None)
+                    core::mem::replace(&mut s.pending_action, PendingAction::None)
                 } else {
                     PendingAction::None
                 }
@@ -1098,7 +1098,7 @@ impl Supervisor {
     }
 
     fn cleanup_removed_service(&mut self, name: &str) {
-        let _ = std::fs::remove_file(format!("/run/{name}.pid"));
+        let _ = linux::fs::remove_file(format!("/run/{name}.pid"));
         crate::cgroup::cleanup_cgroup(name);
         self.sockets.unregister(name);
         self.notify.unregister(name);
@@ -1108,7 +1108,7 @@ impl Supervisor {
     }
 
     fn apply_notify_events(&mut self, events: Vec<crate::notify::NotifyEvent>) {
-        let self_pid = std::process::id();
+        let self_pid = linux::process::id();
         for event in events {
             if let Some(pid) = event.main_pid {
                 if pid <= 2 || pid > i32::MAX as u32 || pid == self_pid {
@@ -1139,10 +1139,9 @@ impl Supervisor {
                     svc.adopted_mainpid = true;
                     self.status_dirty = true;
                     let pid_path = format!("/run/{}.pid", svc.config.name);
-                    let _ = std::fs::remove_file(&pid_path);
-                    let _ = std::fs::OpenOptions::new().create_new(true).write(true)
-                        .open(&pid_path).and_then(|mut f| {
-                            use std::io::Write;
+                    let _ = linux::fs::remove_file(&pid_path);
+                    let _ = linux::fs::OpenOptions::new().create_new(true).write(true)
+                        .open(&pid_path).and_then(|f| {
                             f.write_all(pid.to_string().as_bytes())
                         });
                     crate::logging::log(&format!("  Service '{}' adopted MAINPID {pid}", event.service_name));
@@ -1184,7 +1183,7 @@ impl Supervisor {
                         break;
                     }
                 }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
                 Err(_) => {
                     saw_eof_or_err = true;
                     break;
@@ -1241,7 +1240,7 @@ impl Supervisor {
         if sighup
             || (self.auto_reload
                 && now.duration_since(self.last_reload_check) >= Duration::from_secs(2))
-            || (check_fs_triggers && std::path::Path::new(RELOAD_TRIGGER).exists())
+            || (check_fs_triggers && linux::fs::Path::new(RELOAD_TRIGGER).exists())
         {
             self.last_reload_check = now;
             self.check_reload(sighup);
@@ -1386,7 +1385,7 @@ impl Supervisor {
         let timeout_ms = self.next_poll_timeout_ms(cooldown);
         if self.poll_fds.is_empty() {
             let sleep_ms = if timeout_ms < 0 { 1000 } else { timeout_ms.clamp(10, 1000) };
-            std::thread::sleep(Duration::from_millis(sleep_ms as u64));
+            linux::time::sleep(Duration::from_millis(sleep_ms as u64));
             return;
         }
 
@@ -1527,18 +1526,18 @@ impl Supervisor {
             }
             if svc.state == ServiceState::Starting {
                 if let Some(d) = svc.start_deadline {
-                    clamp((d.saturating_duration_since(now).as_millis() as u64).max(10));
+                    clamp((d.duration_since(now).as_millis() as u64).max(10));
                 }
             }
             if svc.state == ServiceState::Stopping {
                 if let Some(d) = svc.stop_deadline {
-                    clamp((d.saturating_duration_since(now).as_millis() as u64).max(10));
+                    clamp((d.duration_since(now).as_millis() as u64).max(10));
                 }
             }
             if svc.state == ServiceState::Pending {
                 if let Some(since) = svc.dep_wait_since {
                     let dep_deadline = since + Duration::from_secs(PARALLEL_DEP_TIMEOUT_SECS);
-                    clamp((dep_deadline.saturating_duration_since(now).as_millis() as u64).max(10));
+                    clamp((dep_deadline.duration_since(now).as_millis() as u64).max(10));
                 }
             }
         }
@@ -1548,7 +1547,7 @@ impl Supervisor {
             if let Some(ms) = ctl.next_timeout_ms() {
                 clamp(ms);
             }
-        } else if std::process::id() == 1 {
+        } else if linux::process::id() == 1 {
             clamp(1_000);
         }
 
@@ -1572,7 +1571,7 @@ impl Supervisor {
         }
         if any_file_logged_running {
             let next_rot = self.last_logrotate_check + Duration::from_secs(300);
-            clamp((next_rot.saturating_duration_since(now).as_millis() as u64).max(1000));
+            clamp((next_rot.duration_since(now).as_millis() as u64).max(1000));
         }
 
         match wait_ms {
@@ -1856,10 +1855,10 @@ impl Supervisor {
 
     /// Poll `/run/rust-init/svc-{stop,start,restart}/` fallback trigger files.
     fn poll_service_triggers(&mut self) {
-        if let Ok(dir) = std::fs::read_dir(SVC_STOP_DIR) {
+        if let Ok(dir) = linux::fs::read_dir(SVC_STOP_DIR) {
             for entry in dir.flatten() {
                 if let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) {
-                    let _ = std::fs::remove_file(entry.path());
+                    let _ = linux::fs::remove_file(entry.path());
                     if let Err(e) = self.request_stop_service(&name) {
                         crate::logging::log(&format!("  Stop trigger '{name}': {e}"));
                     }
@@ -1867,10 +1866,10 @@ impl Supervisor {
             }
         }
 
-        if let Ok(dir) = std::fs::read_dir(SVC_RESTART_DIR) {
+        if let Ok(dir) = linux::fs::read_dir(SVC_RESTART_DIR) {
             for entry in dir.flatten() {
                 if let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) {
-                    let _ = std::fs::remove_file(entry.path());
+                    let _ = linux::fs::remove_file(entry.path());
                     if let Err(e) = self.request_restart_service(&name) {
                         crate::logging::log(&format!("  Restart trigger '{name}': {e}"));
                     }
@@ -1878,10 +1877,10 @@ impl Supervisor {
             }
         }
 
-        if let Ok(dir) = std::fs::read_dir(SVC_START_DIR) {
+        if let Ok(dir) = linux::fs::read_dir(SVC_START_DIR) {
             for entry in dir.flatten() {
                 if let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) {
-                    let _ = std::fs::remove_file(entry.path());
+                    let _ = linux::fs::remove_file(entry.path());
                     if let Err(e) = self.request_start_service(&name) {
                         crate::logging::log(&format!("  Start trigger '{name}': {e}"));
                     }
@@ -1915,7 +1914,7 @@ impl Supervisor {
                     .pid
                     .map(|p| p.to_string())
                     .unwrap_or_else(|| "-".into());
-                let _ = std::fmt::Write::write_fmt(
+                let _ = core::fmt::Write::write_fmt(
                     &mut buf,
                     format_args!(
                         "{}\t{}\t{}\t{}\t{}\n",
@@ -1931,15 +1930,13 @@ impl Supervisor {
     pub(crate) fn write_status(&self) {
         let buf = self.format_status();
         let _ = {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
+            linux::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
                 .truncate(true)
                 .mode(0o644)
                 .open(STATUS_FILE)
-                .and_then(|mut f| f.write_all(buf.as_bytes()))
+                .and_then(|f| f.write_all(buf.as_bytes()))
         };
     }
 
@@ -1947,8 +1944,8 @@ impl Supervisor {
         let should_reload = if from_signal {
             crate::logging::log("Config reload requested (SIGHUP).");
             true
-        } else if std::path::Path::new(RELOAD_TRIGGER).exists() {
-            let _ = std::fs::remove_file(RELOAD_TRIGGER);
+        } else if linux::fs::Path::new(RELOAD_TRIGGER).exists() {
+            let _ = linux::fs::remove_file(RELOAD_TRIGGER);
             crate::logging::log("Config reload requested.");
             true
         } else if self.auto_reload {
@@ -1981,7 +1978,7 @@ impl Supervisor {
 
         self.configure_log_pipes(&cfg.services);
 
-        let new_names: HashSet<String> = cfg.services.iter().map(|s| s.name.clone()).collect();
+        let new_names: BTreeSet<String> = cfg.services.iter().map(|s| s.name.clone()).collect();
         let now = Instant::now();
         let mut removed = 0usize;
         let mut updated = 0usize;
@@ -2091,7 +2088,7 @@ impl Supervisor {
             svc.dep_wait_since = None;
         }
 
-        let mut depths: HashMap<String, usize> = HashMap::new();
+        let mut depths: BTreeMap<String, usize> = BTreeMap::new();
         for name in self.services.keys() {
             depths.insert(name.clone(), 0);
         }
@@ -2191,8 +2188,8 @@ impl Supervisor {
 /// Spawn `rust-init commit` asynchronously in a child process so slow hooks / SD card
 /// `tar`/`sync` never block PID 1 or starve `/dev/watchdog`.
 fn spawn_commit_child() -> Result<u32, String> {
-    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("/usr/bin/rust-init"));
-    let mut cmd = std::process::Command::new(exe);
+    let exe = linux::fs::read_link("/proc/self/exe").unwrap_or_else(|_| linux::fs::PathBuf::from("/usr/bin/rust-init"));
+    let mut cmd = linux::process::Command::new(exe);
     cmd.arg("commit");
     crate::syscall::ChildSetup::default().apply(&mut cmd);
     cmd.spawn()
@@ -2204,10 +2201,10 @@ fn spawn_commit_child() -> Result<u32, String> {
 fn has_log_cycle(
     start: &str,
     first_target: &str,
-    by_name: &HashMap<&str, &ServiceConfig>,
+    by_name: &BTreeMap<&str, &ServiceConfig>,
     has_default_log: bool,
 ) -> bool {
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     visited.insert(start);
     let mut cur = first_target;
     for _ in 0..MAX_LOG_CHAIN_DEPTH {
@@ -2250,21 +2247,20 @@ fn eligible_child(status: &str, pid: u32, parent: u32, uid: u32, sid: u32) -> bo
 }
 
 fn can_adopt(svc: &RunningService, pid: u32) -> bool {
-    use std::os::unix::fs::MetadataExt;
     let Some(current) = svc.pid else { return false };
     let uid = match resolve_service_credentials(&svc.config.user, &svc.config.group) {
         Ok(Some((uid, _))) => uid,
-        Ok(None) => match std::fs::metadata("/proc/self") {
+        Ok(None) => match linux::fs::metadata("/proc/self") {
             Ok(m) => m.uid(),
             Err(_) => return false,
         },
         Err(_) => return false,
     };
-    let read = |id| std::fs::read_to_string(format!("/proc/{id}/status"));
+    let read = |id| linux::fs::read_to_string(format!("/proc/{id}/status"));
     let Ok(old) = read(current) else { return false };
     let Some(sid) = status_field(&old, "NSsid:").and_then(|s| s.split_whitespace().next()?.parse().ok())
         else { return false };
-    read(pid).is_ok_and(|s| eligible_child(&s, pid, std::process::id(), uid, sid))
+    read(pid).is_ok_and(|s| eligible_child(&s, pid, linux::process::id(), uid, sid))
 }
 
 fn wait_selfpipe_or_sleep(timeout_ms: i32) {
@@ -2278,7 +2274,7 @@ fn wait_selfpipe_or_sleep(timeout_ms: i32) {
         let _ = crate::syscall::poll_fds(&mut pfd, clamped);
         crate::signal::drain_selfpipe();
     } else {
-        std::thread::sleep(Duration::from_millis(clamped.clamp(10, 100) as u64));
+        linux::time::sleep(Duration::from_millis(clamped.clamp(10, 100) as u64));
     }
 }
 
@@ -2303,24 +2299,24 @@ fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTi
 fn fingerprint_paths(watched: &[&str], sv_dir: &str) -> Vec<(String, Option<SystemTime>)> {
     let mut out = Vec::with_capacity(16);
     for p in watched {
-        let meta = std::fs::metadata(p).ok();
+        let meta = linux::fs::metadata(p).ok();
         let mtime = meta.as_ref().and_then(|m| m.modified().ok());
         out.push(((*p).to_string(), mtime));
         if meta.is_some_and(|m| m.is_dir()) {
-            let Ok(entries) = std::fs::read_dir(p) else {
+            let Ok(entries) = linux::fs::read_dir(p) else {
                 continue;
             };
-            let mut children: Vec<std::path::PathBuf> =
+            let mut children: Vec<linux::fs::PathBuf> =
                 entries.flatten().map(|e| e.path()).collect();
             children.sort();
             for child in children {
-                let cmeta = std::fs::symlink_metadata(&child).ok();
+                let cmeta = linux::fs::symlink_metadata(&child).ok();
                 let cmtime = cmeta.as_ref().and_then(|m| m.modified().ok());
                 out.push((child.to_string_lossy().to_string(), cmtime));
                 if *p == sv_dir && child.is_dir() {
                     for leaf in ["run", "finish", "down"] {
                         let lp = child.join(leaf);
-                        if let Ok(lm) = std::fs::symlink_metadata(&lp) {
+                        if let Ok(lm) = linux::fs::symlink_metadata(&lp) {
                             out.push((lp.to_string_lossy().to_string(), lm.modified().ok()));
                         }
                     }
@@ -2333,11 +2329,12 @@ fn fingerprint_paths(watched: &[&str], sv_dir: &str) -> Vec<(String, Option<Syst
 
 #[cfg(test)]
 mod tests {
+    use crate::prelude::*;
     use super::Supervisor;
     use crate::config::ServiceConfig;
     use crate::notify::NotifyEvent;
     use crate::service::{RunningService, ServiceState};
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use rustbox_init_abi::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     fn svc(name: &str) -> ServiceConfig {
         ServiceConfig {

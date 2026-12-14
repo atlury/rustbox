@@ -1,3 +1,4 @@
+use crate::prelude::*;
 /// Runtime condition monitoring for reactive service management.
 ///
 /// Conditions are typed predicates that are polled each supervision cycle.
@@ -82,7 +83,7 @@ impl Condition {
                 if name.contains('/') || name.contains('\0') || name.contains("..") {
                     return false;
                 }
-                std::path::Path::new(&format!("/run/{name}.pid")).exists()
+                linux::fs::Path::new(&format!("/run/{name}.pid")).exists()
             }
             ConditionKind::NetRouteDefault => check_default_route(),
             ConditionKind::NetIface(iface) => {
@@ -90,7 +91,7 @@ impl Condition {
                 if iface.contains('/') || iface.contains('\0') || iface.contains("..") {
                     return false;
                 }
-                std::fs::read_to_string(format!("/sys/class/net/{iface}/operstate"))
+                linux::fs::read_to_string(format!("/sys/class/net/{iface}/operstate"))
                     .map(|s| s.trim() == "up")
                     .unwrap_or(false)
             }
@@ -99,14 +100,14 @@ impl Condition {
                 if !path.starts_with('/') || path.contains("..") || path.contains('\0') {
                     return false;
                 }
-                std::path::Path::new(path).exists()
+                linux::fs::Path::new(path).exists()
             }
             ConditionKind::User(name) => {
                 // Validate: no path traversal
                 if name.contains('/') || name.contains('\0') || name.contains("..") {
                     return false;
                 }
-                std::path::Path::new(&format!("{COND_DIR}/{name}")).exists()
+                linux::fs::Path::new(&format!("{COND_DIR}/{name}")).exists()
             }
             ConditionKind::Cmdline(pattern) => {
                 crate::boot::kernel_cmdline().contains(pattern.as_str())
@@ -116,9 +117,8 @@ impl Condition {
 }
 
 pub fn setup() {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::create_dir_all(COND_DIR);
-    let _ = std::fs::set_permissions(COND_DIR, std::fs::Permissions::from_mode(0o700));
+    let _ = linux::fs::create_dir_all(COND_DIR);
+    let _ = linux::fs::set_permissions(COND_DIR, linux::fs::Permissions::from_mode(0o700));
 }
 
 #[derive(Debug, Default)]
@@ -168,7 +168,7 @@ impl Conditions {
 
 /// Check /proc/net/route for a default route (destination 00000000).
 fn check_default_route() -> bool {
-    let Ok(text) = std::fs::read_to_string("/proc/net/route") else {
+    let Ok(text) = linux::fs::read_to_string("/proc/net/route") else {
         return false;
     };
     // Skip header line, check for 00000000 in destination column (2nd field)
