@@ -1,45 +1,17 @@
-//! Branches, Exception generating and System instructions (ARM ARM C4.1.3).
-//!
-//! Hand-written decoder dispatched here from [`crate::decode::decode_into`] when
-//! `op0 = word<28:25>` selects `101x`. Covers:
-//!
-//! * Unconditional branch (immediate): `B`, `BL`.
-//! * Compare-and-branch / test-and-branch: `CBZ`, `CBNZ`, `TBZ`, `TBNZ`.
-//! * Conditional branch (immediate): `B.cond` (and `BC.cond`, FEAT_HBC).
-//! * Unconditional branch (register): `BR`, `BLR`, `RET`, `ERET`, `DRPS` plus the
-//!   pointer-authenticated forms (`BRAA`/`BRAAZ`/`BLRAA`/`RETAA`/...).
-//! * Exception generation: `SVC`, `HVC`, `SMC`, `BRK`, `HLT`, `DCPS{1,2,3}`,
-//!   `TCANCEL`.
-//! * System: the `HINT` space (`NOP`/`YIELD`/`WFE`/`WFI`/`SEV`/`SEVL`/`ESB`/
-//!   `PSB CSYNC`/`TSB CSYNC`/`BTI`/PAuth hints/...), `WFET`/`WFIT`, barriers
-//!   (`CLREX`/`DSB`/`DMB`/`ISB`/`SB`/`SSBB`/`PSSBB`/`TCOMMIT`), `MSR (immediate)`
-//!   PSTATE, `MSR`/`MRS` (register), and `SYS`/`SYSL`/`SYSP` with the
-//!   `IC`/`DC`/`AT`/`TLBI`/`CFP`/`CPP`/`DVP` aliases.
-//!
-//! Rendering targets the Binary Ninja differential corpus: `Code` stays the
-//! canonical encoding while `mnemonic` carries the preferred alias, exactly like
-//! [`crate::decode::dp_imm`].
-
 use crate::decode::bits::{bit, bits, sign_extend};
 use crate::enums::Condition;
-use crate::features::{Feature, FeatureSet};
 use crate::instruction::Instruction;
-use crate::mnemonic::{Code, Mnemonic};
+use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
 use crate::register::{gp_register, RegWidth};
 use crate::sysop::SysToken;
 use crate::sysreg::SystemReg;
-
-/// Build a compile-time [`Operand::SysOp`] keyword operand from its string literal.
 macro_rules! sysop {
     ($name:literal) => {
         const { Operand::SysOp(SysToken::of($name)) }
     };
 }
-
-/// Build a plain 64-bit X register operand (SP/ZR resolved via `use_sp`).
-#[inline]
-fn xreg(use_sp: bool, n: u32) -> Operand {
+#[inline] fn xreg(use_sp: bool, n: u32) -> Operand {
     Operand::Reg {
         reg: gp_register(use_sp, RegWidth::X64, (n & 0x1f) as u8),
         arr: None,
@@ -49,10 +21,7 @@ fn xreg(use_sp: bool, n: u32) -> Operand {
         pred: None,
     }
 }
-
-/// Build a GP register operand of the given width (SP/ZR resolved via `use_sp`).
-#[inline]
-fn reg(use_sp: bool, w: RegWidth, n: u32) -> Operand {
+#[inline] fn reg(use_sp: bool, w: RegWidth, n: u32) -> Operand {
     Operand::Reg {
         reg: gp_register(use_sp, w, (n & 0x1f) as u8),
         arr: None,
@@ -62,185 +31,91 @@ fn reg(use_sp: bool, w: RegWidth, n: u32) -> Operand {
         pred: None,
     }
 }
-
-/// Decode a Branch / Exception / System instruction into `out`.
-///
-/// `ip` resolves the PC-relative branch targets. Unallocated encodings leave
-/// `out` at the invalid default; the decode is total and panic-free.
-#[inline]
-pub fn decode(word: u32, ip: u64, features: FeatureSet, out: &mut Instruction) {
-    // Top-level split for the 101x group (ARM ARM C4.1.3). We key off the high
-    // byte / sub-fields directly rather than re-deriving the manual's op0/op1.
+#[inline] pub fn decode(word: u32, ip: u64, out: &mut Instruction) {
     let op = bits(word, 29, 3); // word<31:29>
     let b25_31 = bits(word, 25, 7); // word<31:25>
-
-    // Unconditional branch (register): word<31:25> == 1101011.
     if b25_31 == 0b1101011 {
-        decode_uncond_branch_reg(word, features, out);
+        decode_uncond_branch_reg(word, out);
         return;
     }
-    // Exception generation + System: word<31:24> == 11010100 / system block.
     if bits(word, 24, 8) == 0b1101_0100 {
-        decode_exception(word, features, out);
+        decode_exception(word, out);
         return;
     }
     if bits(word, 22, 10) == 0b11_0101_0100 {
-        decode_system(word, features, out);
+        decode_system(word, out);
         return;
     }
-    // FEAT_D128 system pair block: identical to the system block but with
-    // `word<22> == 1` (so the 10-bit prefix is `11_0101_0101`). Holds `MRRS`,
-    // `MSRR` and `SYSP`/`TLBIP`.
     if bits(word, 22, 10) == 0b11_0101_0101 {
-        decode_system_pair(word, features, out);
+        decode_system_pair(word, out);
         return;
     }
-    // TCHANGE translation-table change block: `word<31:22> == 11_0101_0110`.
     if bits(word, 22, 10) == 0b11_0101_0110 {
-        decode_tchange(word, features, out);
+        decode_tchange(word, out);
         return;
     }
-
-    // Conditional branch (immediate): word<31:25> == 0101010.
     if b25_31 == 0b0101010 {
-        decode_cond_branch(word, features, out);
+        decode_cond_branch(word, out);
         return;
     }
-
-    // Compare-and-branch (immediate): word<30:25> == 011010.
     if bits(word, 25, 6) == 0b011010 {
         decode_compare_branch(word, ip, out);
         return;
     }
-    // Test-and-branch (immediate): word<30:25> == 011011.
     if bits(word, 25, 6) == 0b011011 {
         decode_test_branch(word, ip, out);
         return;
     }
-    // Compare-and-branch (register/immediate), FEAT_CMPBR: word<30:25> == 111010.
     if bits(word, 25, 6) == 0b111010 {
-        decode_cmpbr(word, ip, features, out);
+        decode_cmpbr(word, ip, out);
         return;
     }
-
-    // Unconditional branch (immediate): word<30:26> == 00101.
     if bits(word, 26, 5) == 0b00101 {
         out.set(if op & 0b100 != 0 {
-            Code::BlImm
+            Mnemonic::Bl
         } else {
-            Code::BUncond
+            Mnemonic::B
         });
         let imm26 = bits(word, 0, 26);
         let off = sign_extend((imm26 as u64) << 2, 28);
         out.push_operand(Operand::Label(ip.wrapping_add(off as u64)));
     }
-
-    // Anything else in this group is unallocated: leave invalid.
 }
-
-// ---------------------------------------------------------------------------
-// Conditional branch (immediate): B.cond / BC.cond.
-// ---------------------------------------------------------------------------
-
-/// `B.<cond>`, the FEAT_HBC `BC.<cond>`, and the FEAT_PAuth_LR PC-relative
-/// returns `RETAASPPC`/`RETABSPPC` — the encodings whose top seven bits are
-/// `0101010` (this is the `word<31:25> == 0101010` arm of [`decode`]).
-///
-/// * `o1` (`word<24>`) == 0 — conditional branch. Target is
-///   `ip + SignExtend(imm19:00, 21)`; the condition is carried as an
-///   [`Operand::Cond`] which the formatter fuses into the mnemonic. `o0`
-///   (`word<4>`) selects the hinted `BC.<cond>` (1, FEAT_HBC) over the ordinary
-///   `B.<cond>` (0).
-/// * `o1` (`word<24>`) == 1 — the FEAT_PAuth_LR `RETAASPPC`/`RETABSPPC`
-///   PC-relative returns (`word<23:22> == 00`, `word<4:0> == 11111`,
-///   `word<21>` the A/B key); see [`decode_ret_sppc`].
-#[inline]
-fn decode_cond_branch(word: u32, features: FeatureSet, out: &mut Instruction) {
+#[inline] fn decode_cond_branch(word: u32, out: &mut Instruction) {
     if bit(word, 24) != 0 {
-        // FEAT_PAuth_LR RETAASPPC/RETABSPPC live in this `0101010 1 ...` slot.
-        decode_ret_sppc(word, features, out);
+        decode_ret_sppc(word, out);
         return;
     }
     let imm19 = bits(word, 5, 19);
     let off = sign_extend((imm19 as u64) << 2, 21);
     let cond = Condition::from_u4(bits(word, 0, 4) as u8);
-
-    // o0 (word<4>) selects the FEAT_HBC hinted branch `BC.<cond>` (1) over the
-    // ordinary `B.<cond>` (0). The two encodings disassemble to distinct
-    // mnemonics (`b.<cond>` vs `bc.<cond>`); `BC.<cond>` is gated on FEAT_HBC.
-    if bit(word, 4) != 0 {
-        if !features.has(Feature::Hbc) {
-            return;
-        }
-        out.set(Code::BcCond);
-    } else {
-        out.set(Code::BCond);
-    }
+    if bit(word, 4) != 0 { out.set(Mnemonic::Bc); } else { out.set(Mnemonic::B); }
     out.push_operand(Operand::Cond(cond));
     out.push_operand(Operand::Label(out.ip().wrapping_add(off as u64)));
 }
-
-/// `RETAASPPC`/`RETABSPPC <label>` (FEAT_PAuth_LR PC-relative return) —
-/// `0101010 1 00 M imm16 11111`. The `word<21>` `M` bit selects the signing key
-/// (0 = key A / `RETAASPPC`, 1 = key B / `RETABSPPC`); the 16-bit `imm16`
-/// (`word<20:5>`) gives a *backward* PC-relative target `ip - (imm16:00)`. The
-/// fixed structural bits `word<23:22> == 00` and `word<4:0> == 11111` must hold;
-/// every other selector here is UNALLOCATED. Gated on [`Feature::PauthLr`].
-#[inline]
-fn decode_ret_sppc(word: u32, features: FeatureSet, out: &mut Instruction) {
-    if !features.has(Feature::PauthLr) {
-        return;
-    }
-    // Fixed: word<23:22> == 00, word<4:0> == 11111.
-    if bits(word, 22, 2) != 0 || bits(word, 0, 5) != 0b11111 {
-        return;
-    }
+#[inline] fn decode_ret_sppc(word: u32, out: &mut Instruction) {
+        if bits(word, 22, 2) != 0 || bits(word, 0, 5) != 0b11111 { return; }
     out.set(if bit(word, 21) == 1 {
-        Code::Retabsppc
+        Mnemonic::Retabsppc
     } else {
-        Code::Retaasppc
+        Mnemonic::Retaasppc
     });
     push_sppc_label(word, out);
 }
-
-/// Push the backward PC-relative [`Operand::Label`] shared by the FEAT_PAuth_LR
-/// `*SPPC` forms. The `imm16` at `word<20:5>` is the *negated* offset:
-/// `target = ip - (imm16 << 2)`.
-#[inline]
-fn push_sppc_label(word: u32, out: &mut Instruction) {
+#[inline] fn push_sppc_label(word: u32, out: &mut Instruction) {
     let imm16 = bits(word, 5, 16);
     let off = (imm16 as u64) << 2;
     out.push_operand(Operand::Label(out.ip().wrapping_sub(off)));
 }
-
-/// `AUTIASPPC`/`AUTIBSPPC <label>` (FEAT_PAuth_LR, PC-relative authenticate of
-/// the link register against a signing instruction) — `1111001110 M imm16
-/// 11111`. These live in the Data-Processing (Immediate) top-level group
-/// (`op0 == 100x`), so [`crate::decode::dp_imm`] routes here once it recognizes
-/// the `word<31:22> == 1111001110` / `word<4:0> == 11111` pattern.
-///
-/// `word<21>` `M` selects the key (0 = key A / `AUTIASPPC`, 1 = key B /
-/// `AUTIBSPPC`); the backward PC-relative target is `ip - (imm16:00)`, exactly
-/// like [`decode_ret_sppc`]. The caller has already matched the fixed mask and
-/// checked [`Feature::PauthLr`]; this routine only sets the code + label.
-#[inline]
-pub(crate) fn decode_auti_sppc(word: u32, out: &mut Instruction) {
+#[inline] pub(crate) fn decode_auti_sppc(word: u32, out: &mut Instruction) {
     out.set(if bit(word, 21) == 1 {
-        Code::Autibsppc
+        Mnemonic::Autibsppc
     } else {
-        Code::Autiasppc
+        Mnemonic::Autiasppc
     });
     push_sppc_label(word, out);
 }
-
-// ---------------------------------------------------------------------------
-// Compare and branch / Test and branch (immediate).
-// ---------------------------------------------------------------------------
-
-/// `CBZ`/`CBNZ <Wt|Xt>, <label>`. `sf` selects the register width; `op` selects
-/// the non-zero variant. Target is `ip + SignExtend(imm19:00, 21)`.
-#[inline]
-fn decode_compare_branch(word: u32, ip: u64, out: &mut Instruction) {
+#[inline] fn decode_compare_branch(word: u32, ip: u64, out: &mut Instruction) {
     let sf = bit(word, 31);
     let op = bit(word, 24); // 0 = CBZ, 1 = CBNZ
     let imm19 = bits(word, 5, 19);
@@ -250,131 +125,84 @@ fn decode_compare_branch(word: u32, ip: u64, out: &mut Instruction) {
     } else {
         RegWidth::W32
     };
-
     out.set(match (op, sf) {
-        (0, 0) => Code::Cbz32,
-        (0, _) => Code::Cbz64,
-        (1, 0) => Code::Cbnz32,
-        (_, _) => Code::Cbnz64,
+        (0, 0) => Mnemonic::Cbz,
+        (0, _) => Mnemonic::Cbz,
+        (1, 0) => Mnemonic::Cbnz,
+        (_, _) => Mnemonic::Cbnz,
     });
     out.push_operand(reg(false, w, rt));
     let off = sign_extend((imm19 as u64) << 2, 21);
     out.push_operand(Operand::Label(ip.wrapping_add(off as u64)));
 }
-
-/// `TBZ`/`TBNZ <R><t>, #imm, <label>`. The bit position is `b5:b40`
-/// (`word<31>` is the high bit, `word<23:19>` the low five); the register is `X`
-/// when `b5 == 1`. Target is `ip + SignExtend(imm14:00, 16)`.
-#[inline]
-fn decode_test_branch(word: u32, ip: u64, out: &mut Instruction) {
+#[inline] fn decode_test_branch(word: u32, ip: u64, out: &mut Instruction) {
     let b5 = bit(word, 31);
     let op = bit(word, 24); // 0 = TBZ, 1 = TBNZ
     let b40 = bits(word, 19, 5);
     let imm14 = bits(word, 5, 14);
     let rt = bits(word, 0, 5);
     let bitpos = (b5 << 5) | b40;
-    // Binary Ninja prints the register width following b5 (X when b5==1).
     let w = if b5 == 1 {
         RegWidth::X64
     } else {
         RegWidth::W32
     };
-
-    out.set(if op == 1 { Code::Tbnz } else { Code::Tbz });
+    out.set(if op == 1 { Mnemonic::Tbnz } else { Mnemonic::Tbz });
     out.push_operand(reg(false, w, rt));
     out.push_operand(Operand::ImmUnsigned(bitpos as u64));
     let off = sign_extend((imm14 as u64) << 2, 16);
     out.push_operand(Operand::Label(ip.wrapping_add(off as u64)));
 }
-
-// ---------------------------------------------------------------------------
-// Compare-and-branch (register / immediate), FEAT_CMPBR.
-// ---------------------------------------------------------------------------
-
-/// FEAT_CMPBR compare-and-branch (word<30:25> == 111010). `bit24` selects the
-/// register form (0) from the immediate form (1); the common branch target is
-/// `ip + SignExtend(imm9:00, 11)` from `word<13:5>`.
-///
-/// * Register form: `CB<cc> <Rm>, <Rn>, <label>` — `sf` (word<31>) and the
-///   size field `word<15:14>` (00 = word, 10 = byte `CBB`, 11 = halfword `CBH`)
-///   select the register width / mnemonic family; `Rm = word<20:16>`,
-///   `Rn = word<4:0>`. Byte/halfword require `sf == 0`; size `01` is unallocated.
-///   The condition `word<23:21>` is `gt/ge/hi/hs/--/--/eq/ne` (100/101 reserved).
-/// * Immediate form: `CB<cc> <Rn>, #imm6, <label>` — `sf` selects the width, the
-///   size field must be `00`, the 6-bit compare immediate is `word<20:15>`, and
-///   the condition `word<23:21>` is `gt/lt/hi/lo/--/--/eq/ne`.
-#[inline]
-fn decode_cmpbr(word: u32, ip: u64, features: FeatureSet, out: &mut Instruction) {
-    if !features.has(Feature::Cmpbr) {
-        return;
-    }
-    let sf = bit(word, 31);
+#[inline] fn decode_cmpbr(word: u32, ip: u64, out: &mut Instruction) {
+        let sf = bit(word, 31);
     let imm = bit(word, 24); // 0 = register form, 1 = immediate form
     let cc = bits(word, 21, 3);
     let size = bits(word, 14, 2);
     let rt = bits(word, 0, 5);
-    // Common PC-relative target: imm9 at word<13:5>, *4, sign-extended to 11 bits.
     let off = sign_extend((bits(word, 5, 9) as u64) << 2, 11);
     let label = Operand::Label(ip.wrapping_add(off as u64));
-
     if imm == 0 {
-        // Register form. Map (size, sf) -> width + condition family.
         let code = match (size, cc) {
-            // Word (size==00): sf selects W/X.
-            (0b00, 0b000) => Code::Cbgt,
-            (0b00, 0b001) => Code::Cbge,
-            (0b00, 0b010) => Code::Cbhi,
-            (0b00, 0b011) => Code::Cbhs,
-            (0b00, 0b110) => Code::Cbeq,
-            (0b00, 0b111) => Code::Cbne,
-            // Byte (size==10): sf must be 0.
-            (0b10, 0b000) if sf == 0 => Code::Cbbgt,
-            (0b10, 0b001) if sf == 0 => Code::Cbbge,
-            (0b10, 0b010) if sf == 0 => Code::Cbbhi,
-            (0b10, 0b011) if sf == 0 => Code::Cbbhs,
-            (0b10, 0b110) if sf == 0 => Code::Cbbeq,
-            (0b10, 0b111) if sf == 0 => Code::Cbbne,
-            // Halfword (size==11): sf must be 0.
-            (0b11, 0b000) if sf == 0 => Code::Cbhgt,
-            (0b11, 0b001) if sf == 0 => Code::Cbhge,
-            (0b11, 0b010) if sf == 0 => Code::Cbhhi,
-            (0b11, 0b011) if sf == 0 => Code::Cbhhs,
-            (0b11, 0b110) if sf == 0 => Code::Cbheq,
-            (0b11, 0b111) if sf == 0 => Code::Cbhne,
-            // size==01, the reserved conditions (100/101), or a width-illegal
-            // byte/halfword: unallocated.
+            (0b00, 0b000) => Mnemonic::Cbgt,
+            (0b00, 0b001) => Mnemonic::Cbge,
+            (0b00, 0b010) => Mnemonic::Cbhi,
+            (0b00, 0b011) => Mnemonic::Cbhs,
+            (0b00, 0b110) => Mnemonic::Cbeq,
+            (0b00, 0b111) => Mnemonic::Cbne,
+            (0b10, 0b000) if sf == 0 => Mnemonic::Cbbgt,
+            (0b10, 0b001) if sf == 0 => Mnemonic::Cbbge,
+            (0b10, 0b010) if sf == 0 => Mnemonic::Cbbhi,
+            (0b10, 0b011) if sf == 0 => Mnemonic::Cbbhs,
+            (0b10, 0b110) if sf == 0 => Mnemonic::Cbbeq,
+            (0b10, 0b111) if sf == 0 => Mnemonic::Cbbne,
+            (0b11, 0b000) if sf == 0 => Mnemonic::Cbhgt,
+            (0b11, 0b001) if sf == 0 => Mnemonic::Cbhge,
+            (0b11, 0b010) if sf == 0 => Mnemonic::Cbhhi,
+            (0b11, 0b011) if sf == 0 => Mnemonic::Cbhhs,
+            (0b11, 0b110) if sf == 0 => Mnemonic::Cbheq,
+            (0b11, 0b111) if sf == 0 => Mnemonic::Cbhne,
             _ => return,
         };
-        // Byte/halfword forms always use W registers; the word form follows sf.
         let w = if size == 0b00 && sf == 1 {
             RegWidth::X64
         } else {
             RegWidth::W32
         };
         let rm = bits(word, 16, 5);
-        // LLVM orders the operands `<Rt>, <Rm>, <label>` (the compared register
-        // `Rt` at word<4:0> first, then `Rm` at word<20:16>).
         out.set(code);
         out.push_operand(reg(false, w, rt));
         out.push_operand(reg(false, w, rm));
         out.push_operand(label);
         return;
     }
-
-    // Immediate form: the 6-bit compare immediate occupies word<20:15>, so the
-    // only structural bit below it (word<14>) must be 0; everything else here is
-    // unallocated. (The register form's `size` was word<15:14>, but word<15> is
-    // the imm6 LSB in this form, so we check word<14> directly.)
-    if bit(word, 14) != 0 {
-        return;
-    }
+    if bit(word, 14) != 0 { return; }
     let code = match cc {
-        0b000 => Code::Cbgt,
-        0b001 => Code::Cblt,
-        0b010 => Code::Cbhi,
-        0b011 => Code::Cblo,
-        0b110 => Code::Cbeq,
-        0b111 => Code::Cbne,
+        0b000 => Mnemonic::Cbgt,
+        0b001 => Mnemonic::Cblt,
+        0b010 => Mnemonic::Cbhi,
+        0b011 => Mnemonic::Cblo,
+        0b110 => Mnemonic::Cbeq,
+        0b111 => Mnemonic::Cbne,
         _ => return,
     };
     let w = if sf == 1 {
@@ -388,269 +216,170 @@ fn decode_cmpbr(word: u32, ip: u64, features: FeatureSet, out: &mut Instruction)
     out.push_operand(Operand::ImmUnsigned(imm6 as u64));
     out.push_operand(label);
 }
-
-// ---------------------------------------------------------------------------
-// Unconditional branch (register): BR/BLR/RET/ERET/DRPS + PAuth variants.
-// ---------------------------------------------------------------------------
-
-/// Unconditional branch-register class (ARM ARM C4.1.3). Dispatches on
-/// `opc:op2:op3:op4` (`word<24:21>:<20:16>:<15:10>:<4:0>`). Covers the plain
-/// `BR`/`BLR`/`RET`/`ERET`/`DRPS` and the FEAT_PAuth `BRAA`.. family.
-#[inline]
-fn decode_uncond_branch_reg(word: u32, features: FeatureSet, out: &mut Instruction) {
+#[inline] fn decode_uncond_branch_reg(word: u32, out: &mut Instruction) {
     let opc = bits(word, 21, 4);
     let op2 = bits(word, 16, 5);
     let op3 = bits(word, 10, 6);
     let rn = bits(word, 5, 5);
     let op4 = bits(word, 0, 5);
-
-    // op2 is always 11111 for the allocated branch-register encodings.
-    if op2 != 0b11111 {
-        return;
-    }
-
-    let pauth = features.has(Feature::PAuth);
-    let pauthlr = features.has(Feature::PauthLr);
-
+    if op2 != 0b11111 { return; }
+    let pauth = true;
+    let pauthlr = true;
     match (opc, op3, op4) {
-        // BR <Xn>
         (0b0000, 0b000000, 0b00000) => {
-            out.set(Code::Br);
+            out.set(Mnemonic::Br);
             out.push_operand(xreg(false, rn));
         }
-        // BRAAZ/BRABZ <Xn> (Z form, op4==11111), op3 = 00001x
         (0b0000, 0b000010, 0b11111) if pauth => {
-            out.set(Code::Braaz);
+            out.set(Mnemonic::Braaz);
             out.push_operand(xreg(false, rn));
         }
         (0b0000, 0b000011, 0b11111) if pauth => {
-            out.set(Code::Brabz);
+            out.set(Mnemonic::Brabz);
             out.push_operand(xreg(false, rn));
         }
-        // BLR <Xn>
         (0b0001, 0b000000, 0b00000) => {
-            out.set(Code::Blr);
+            out.set(Mnemonic::Blr);
             out.push_operand(xreg(false, rn));
         }
         (0b0001, 0b000010, 0b11111) if pauth => {
-            out.set(Code::Blraaz);
+            out.set(Mnemonic::Blraaz);
             out.push_operand(xreg(false, rn));
         }
         (0b0001, 0b000011, 0b11111) if pauth => {
-            out.set(Code::Blrabz);
+            out.set(Mnemonic::Blrabz);
             out.push_operand(xreg(false, rn));
         }
-        // RET {<Xn>} — default x30 elided.
         (0b0010, 0b000000, 0b00000) => {
-            out.set(Code::Ret);
-            if rn != 30 {
-                out.push_operand(xreg(false, rn));
-            }
+            out.set(Mnemonic::Ret);
+            if rn != 30 { out.push_operand(xreg(false, rn)); }
         }
-        // RETAA/RETAB (Rn==11111, Rm==11111).
-        (0b0010, 0b000010, 0b11111) if pauth && rn == 0b11111 => {
-            out.set(Code::Retaa);
-        }
-        (0b0010, 0b000011, 0b11111) if pauth && rn == 0b11111 => {
-            out.set(Code::Retab);
-        }
-        // RETAASPPCR/RETABSPPCR <Xm> (FEAT_PAuth_LR): same as RETAA/RETAB but the
-        // op4 field holds the modifier register `Xm` instead of the `11111` that
-        // selects the implicit-SP RETAA/RETAB (handled above).
+        (0b0010, 0b000010, 0b11111) if pauth && rn == 0b11111 => { out.set(Mnemonic::Retaa); }
+        (0b0010, 0b000011, 0b11111) if pauth && rn == 0b11111 => { out.set(Mnemonic::Retab); }
         (0b0010, 0b000010, _) if pauthlr && rn == 0b11111 && op4 != 0b11111 => {
-            out.set(Code::Retaasppcr);
+            out.set(Mnemonic::Retaasppcr);
             out.push_operand(xreg(false, op4));
         }
         (0b0010, 0b000011, _) if pauthlr && rn == 0b11111 && op4 != 0b11111 => {
-            out.set(Code::Retabsppcr);
+            out.set(Mnemonic::Retabsppcr);
             out.push_operand(xreg(false, op4));
         }
-        // ERET / ERETAA / ERETAB (Rn==11111).
-        (0b0100, 0b000000, 0b00000) if rn == 0b11111 => {
-            out.set(Code::Eret);
-        }
-        (0b0100, 0b000010, 0b11111) if pauth && rn == 0b11111 => {
-            out.set(Code::Eretaa);
-        }
-        (0b0100, 0b000011, 0b11111) if pauth && rn == 0b11111 => {
-            out.set(Code::Eretab);
-        }
-        // DRPS (Rn==11111).
-        (0b0101, 0b000000, 0b00000) if rn == 0b11111 => {
-            out.set(Code::Drps);
-        }
-        // BRAA/BRAB <Xn>, <Xm|SP> (opc==1000, op3==00001x).
+        (0b0100, 0b000000, 0b00000) if rn == 0b11111 => { out.set(Mnemonic::Eret); }
+        (0b0100, 0b000010, 0b11111) if pauth && rn == 0b11111 => { out.set(Mnemonic::Eretaa); }
+        (0b0100, 0b000011, 0b11111) if pauth && rn == 0b11111 => { out.set(Mnemonic::Eretab); }
+        (0b0101, 0b000000, 0b00000) if rn == 0b11111 => { out.set(Mnemonic::Drps); }
         (0b1000, 0b000010, _) if pauth => {
-            out.set(Code::Braa);
+            out.set(Mnemonic::Braa);
             out.push_operand(xreg(false, rn));
             out.push_operand(xreg(true, op4));
         }
         (0b1000, 0b000011, _) if pauth => {
-            out.set(Code::Brab);
+            out.set(Mnemonic::Brab);
             out.push_operand(xreg(false, rn));
             out.push_operand(xreg(true, op4));
         }
-        // BLRAA/BLRAB <Xn>, <Xm|SP> (opc==1001).
         (0b1001, 0b000010, _) if pauth => {
-            out.set(Code::Blraa);
+            out.set(Mnemonic::Blraa);
             out.push_operand(xreg(false, rn));
             out.push_operand(xreg(true, op4));
         }
         (0b1001, 0b000011, _) if pauth => {
-            out.set(Code::Blrab);
+            out.set(Mnemonic::Blrab);
             out.push_operand(xreg(false, rn));
             out.push_operand(xreg(true, op4));
         }
         _ => {}
     }
 }
-
-// ---------------------------------------------------------------------------
-// Exception generation: SVC/HVC/SMC/BRK/HLT/DCPS{1,2,3}/TCANCEL.
-// ---------------------------------------------------------------------------
-
-/// Exception-generation class (ARM ARM C4.1.3): `word<31:24> == 11010100`.
-/// Dispatches on `opc:op2:LL` (`word<23:21>:<4:2>:<1:0>`); the payload is the
-/// 16-bit `imm16` at `word<20:5>`.
-#[inline]
-fn decode_exception(word: u32, features: FeatureSet, out: &mut Instruction) {
+#[inline] fn decode_exception(word: u32, out: &mut Instruction) {
     let opc = bits(word, 21, 3);
     let imm16 = bits(word, 5, 16);
     let op2 = bits(word, 2, 3);
     let ll = bits(word, 0, 2);
-
-    // op2 must be 000 for every allocated exception-generation encoding.
-    if op2 != 0 {
-        return;
-    }
-
+    if op2 != 0 { return; }
     let imm = Operand::ImmUnsigned(imm16 as u64);
     match (opc, ll) {
         (0b000, 0b01) => {
-            out.set(Code::Svc);
+            out.set(Mnemonic::Svc);
             out.push_operand(imm);
         }
         (0b000, 0b10) => {
-            out.set(Code::Hvc);
+            out.set(Mnemonic::Hvc);
             out.push_operand(imm);
         }
         (0b000, 0b11) => {
-            out.set(Code::Smc);
+            out.set(Mnemonic::Smc);
             out.push_operand(imm);
         }
         (0b001, 0b00) => {
-            out.set(Code::Brk);
+            out.set(Mnemonic::Brk);
             out.push_operand(imm);
         }
         (0b010, 0b00) => {
-            out.set(Code::Hlt);
+            out.set(Mnemonic::Hlt);
             out.push_operand(imm);
         }
-        // TCANCEL #imm16 (FEAT_TME): opc==011, LL==00.
-        (0b011, 0b00) if features.has(Feature::Tme) => {
-            out.set(Code::Tcancel);
+        (0b011, 0b00) if true => {
+            out.set(Mnemonic::Tcancel);
             out.push_operand(imm);
         }
-        // TENTER #imm{, nb} (FEAT_TEV): opc==111, LL==00. Of the 16-bit field
-        // only imm16<6:0> (the immediate) and imm16<12> (the `nb` no-barrier
-        // modifier) are defined; imm16<11:7> and imm16<15:13> are RES0, so a word
-        // with any of those set is UNDEFINED.
-        (0b111, 0b00) if features.has(Feature::Tev) => {
+        (0b111, 0b00) if true => {
             if (imm16 & 0xEF80) == 0 {
-                out.set(Code::Tenter);
+                out.set(Mnemonic::Tenter);
                 out.push_operand(Operand::ImmUnsigned((imm16 & 0x7f) as u64));
-                if (imm16 & 0x1000) != 0 {
-                    out.push_operand(sysop!("nb"));
-                }
+                if (imm16 & 0x1000) != 0 { out.push_operand(sysop!("nb")); }
             }
         }
         (0b101, 0b01) => {
-            out.set(Code::Dcps1);
+            out.set(Mnemonic::Dcps1);
             push_optional_imm(out, imm16);
         }
         (0b101, 0b10) => {
-            out.set(Code::Dcps2);
+            out.set(Mnemonic::Dcps2);
             push_optional_imm(out, imm16);
         }
         (0b101, 0b11) => {
-            out.set(Code::Dcps3);
+            out.set(Mnemonic::Dcps3);
             push_optional_imm(out, imm16);
         }
         _ => {}
     }
 }
-
-/// `DCPS{1,2,3}` take an optional `#imm`; a zero immediate is elided.
-#[inline]
-fn push_optional_imm(out: &mut Instruction, imm16: u32) {
-    if imm16 != 0 {
-        out.push_operand(Operand::ImmUnsigned(imm16 as u64));
-    }
+#[inline] fn push_optional_imm(out: &mut Instruction, imm16: u32) {
+    if imm16 != 0 { out.push_operand(Operand::ImmUnsigned(imm16 as u64)); }
 }
-
-// ---------------------------------------------------------------------------
-// System: hints, barriers, MSR(imm)/PSTATE, MSR/MRS(reg), SYS/SYSL.
-// ---------------------------------------------------------------------------
-
-/// TCHANGE translation-table change block (`word<31:22> == 1101010110`).
-///
-/// `TCHANGE{F,B} <Xt>, <Xn>{, nb}` (register) and `TCHANGE{F,B} <Xt>, #<imm>{,
-/// nb}` (immediate). Layout: `L (word<21>) == 0`, `op0 (word<20:19>)` selects
-/// register (`00`, `Xn = word<9:5>`) vs immediate (`10`, `imm7 = word<11:5>`);
-/// `word<18>` selects forward (0) / backward (1); `word<17>` selects the `nb`
-/// (no-barrier) modifier; `word<16> == 0` and `CRn (word<15:12>) == 0`. For the
-/// register form the high `CRm` bits (`word<11:10>`) must be 0. `Xt = word<4:0>`.
-#[inline]
-fn decode_tchange(word: u32, features: FeatureSet, out: &mut Instruction) {
-    if !features.has(Feature::Tchange) {
-        return;
-    }
-    // Fixed structural bits: L==0, op1 LSB (word<16>)==0, CRn==0.
-    if bit(word, 21) != 0 || bit(word, 16) != 0 || bits(word, 12, 4) != 0 {
-        return;
-    }
+#[inline] fn decode_tchange(word: u32, out: &mut Instruction) {
+        if bit(word, 21) != 0 || bit(word, 16) != 0 || bits(word, 12, 4) != 0 { return; }
     let backward = bit(word, 18) == 1;
     let nb = bit(word, 17) == 1; // no-barrier modifier (trailing `, nb`).
     let rt = bits(word, 0, 5);
     match bits(word, 19, 2) {
         0b00 => {
-            // Register form: `Xn = word<9:5>`; the upper `CRm` bits must be 0.
-            if bits(word, 10, 2) != 0 {
-                return;
-            }
+            if bits(word, 10, 2) != 0 { return; }
             let xn = bits(word, 5, 5);
             out.set(if backward {
-                Code::TchangebReg
+                Mnemonic::Tchangeb
             } else {
-                Code::TchangefReg
+                Mnemonic::Tchangef
             });
             out.push_operand(xreg(false, rt));
             out.push_operand(xreg(false, xn));
         }
         0b10 => {
-            // Immediate form: `imm7 = word<11:5>`.
             let imm = bits(word, 5, 7);
             out.set(if backward {
-                Code::TchangebImm
+                Mnemonic::Tchangeb
             } else {
-                Code::TchangefImm
+                Mnemonic::Tchangef
             });
             out.push_operand(xreg(false, rt));
             out.push_operand(Operand::ImmUnsigned(imm as u64));
         }
         _ => return,
     }
-    if nb {
-        out.push_operand(sysop!("nb"));
-    }
+    if nb { out.push_operand(sysop!("nb")); }
 }
-
-/// System-instruction block (ARM ARM C4.1.3): `word<31:22> == 1101010100`.
-/// Fields: `L` (`word<21>`), `op0` (`word<20:19>`), `op1` (`word<18:16>`),
-/// `CRn` (`word<15:12>`), `CRm` (`word<11:8>`), `op2` (`word<7:5>`),
-/// `Rt` (`word<4:0>`).
-#[inline]
-fn decode_system(word: u32, features: FeatureSet, out: &mut Instruction) {
+#[inline] fn decode_system(word: u32, out: &mut Instruction) {
     let l = bit(word, 21);
     let op0 = bits(word, 19, 2);
     let op1 = bits(word, 16, 3);
@@ -658,63 +387,42 @@ fn decode_system(word: u32, features: FeatureSet, out: &mut Instruction) {
     let crm = bits(word, 8, 4);
     let op2 = bits(word, 5, 3);
     let rt = bits(word, 0, 5);
-
     if l == 0 {
-        // Write side.
         match op0 {
             0b00 => {
-                // PSTATE / hints / barriers / WFxT (Rt == 11111, except WFxT which
-                // carries Rt). These named encodings occupy only a subset of
-                // `(CRn, CRm, op2)`; every selector that is *architecturally
-                // unallocated* is a generic `MSR (register)` per the ARM ARM (and
-                // LLVM): `msr S0_<op1>_c<CRn>_c<CRm>_<op2>, <Xt>`.
-                decode_op0_00_named(out, features, false, op1, crn, crm, op2, rt);
+                decode_op0_00_named(out, false, op1, crn, crm, op2, rt);
                 if out.is_invalid() && op0_00_unallocated(false, op1, crn, crm, op2, rt) {
                     decode_sysreg_move(out, false, op0, op1, crn, crm, op2, rt);
                 }
             }
             0b01 => {
-                // SYS / IC / DC / AT / TLBI / CFP / CPP / DVP.
-                decode_sys(out, features, op1, crn, crm, op2, rt, false);
+                decode_sys(out, op1, crn, crm, op2, rt, false);
             }
-            // op0 == 10/11 with L==0 is MSR (register).
             _ => {
                 decode_sysreg_move(out, false, op0, op1, crn, crm, op2, rt);
             }
         }
     } else {
-        // Read side (L == 1).
         match op0 {
             0b00 => {
-                // System instructions with result (FEAT_TME): TSTART/TTEST. Every
-                // other op0==00 read selector that is architecturally unallocated
-                // is a generic `MRS` from system register `S0_<op1>_...`.
-                decode_op0_00_named(out, features, true, op1, crn, crm, op2, rt);
+                decode_op0_00_named(out, true, op1, crn, crm, op2, rt);
                 if out.is_invalid() && op0_00_unallocated(true, op1, crn, crm, op2, rt) {
                     decode_sysreg_move(out, true, op0, op1, crn, crm, op2, rt);
                 }
             }
             0b01 => {
-                // SYSL <Xt>, #op1, Cn, Cm, #op2.
-                decode_sys(out, features, op1, crn, crm, op2, rt, true);
+                decode_sys(out, op1, crn, crm, op2, rt, true);
             }
             0b10 | 0b11 => {
-                // MRS <Xt>, <systemreg>.
                 decode_sysreg_move(out, true, op0, op1, crn, crm, op2, rt);
             }
             _ => {}
         }
     }
 }
-
-/// Run the op0==00 named-encoding dispatch (PSTATE / hint / barrier / WFxT for
-/// the write side; the system-result `TSTART`/`TTEST` for the read side). Leaves
-/// `out` invalid if nothing matched (either unallocated or feature-gated-off).
-#[inline]
-#[allow(clippy::too_many_arguments)]
+#[inline] #[allow(clippy::too_many_arguments)]
 fn decode_op0_00_named(
     out: &mut Instruction,
-    features: FeatureSet,
     read: bool,
     op1: u32,
     crn: u32,
@@ -723,94 +431,47 @@ fn decode_op0_00_named(
     rt: u32,
 ) {
     if read {
-        // System instructions with result (FEAT_TME): TSTART/TTEST.
-        decode_systemresult(out, features, op1, crn, crm, op2, rt);
+        decode_systemresult(out, op1, crn, crm, op2, rt);
         return;
     }
     if crn == 0b0100 {
-        // MSR (immediate) — PSTATE field, op1:op2 select it, CRm = imm.
         decode_msr_imm(out, op1, op2, crm, rt);
     } else if crn == 0b0010 {
-        // HINT space (CRn==2): CRm:op2 select the hint.
-        decode_hint(out, features, crm, op2, rt);
+        decode_hint(out, crm, op2, rt);
     } else if crn == 0b0011 {
-        // Barriers (CRn==3).
-        decode_barrier(out, features, crm, op2, rt);
+        decode_barrier(out, crm, op2, rt);
     } else if crn == 0b0001 {
-        // WFET/WFIT (CRn==1, CRm==0, op2 selects), with Rt.
-        decode_wfxt(out, features, crm, op2, rt);
+        decode_wfxt(out, crm, op2, rt);
     }
 }
-
-/// Whether the op0==00 selector is *genuinely unallocated* as a named system
-/// encoding — i.e. it would decode to nothing even with every feature enabled.
-/// Such a selector falls back to the generic `MSR`/`MRS (register)` form (what
-/// the ARM ARM and LLVM emit). A selector that decodes under [`FeatureSet::ALL`]
-/// but not under the current `features` is a *feature-gated* encoding (e.g. a
-/// `DSB <option>nXS` without `FEAT_XS`); it stays `Invalid` rather than masking
-/// the real instruction with a generic move.
-///
-/// Implemented by replaying the named dispatch into a scratch instruction with
-/// all features on; this needs no hand-maintained allocation table and tracks
-/// the named decoders automatically.
-#[inline]
-fn op0_00_unallocated(read: bool, op1: u32, crn: u32, crm: u32, op2: u32, rt: u32) -> bool {
+#[inline] fn op0_00_unallocated(read: bool, op1: u32, crn: u32, crm: u32, op2: u32, rt: u32) -> bool {
     let mut scratch = Instruction::default();
-    decode_op0_00_named(&mut scratch, FeatureSet::ALL, read, op1, crn, crm, op2, rt);
+    decode_op0_00_named(&mut scratch, read, op1, crn, crm, op2, rt);
     scratch.is_invalid()
 }
-
-/// `MSR <pstatefield>, #imm` (immediate, ARM ARM C6) plus the no-operand PSTATE
-/// ops `CFINV`/`XAFLAG`/`AXFLAG`. Named fields render `msr <field>, #CRm`;
-/// selectors Binary Ninja does not name (e.g. `PAN`, or an out-of-range `SSBS`
-/// immediate) fall back to the generic `MSR (register)` form it emits
-/// (`msr s0_0_c4_cN_M, xzr`).
-#[inline]
-fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) {
-    // The PSTATE encodings require Rt == 11111.
-    if rt != 0b11111 {
-        return;
-    }
-
-    // SME SMSTART / SMSTOP (SVCR PSTATE, FEAT_SME): op1==011, op2==011, CRn==0100
-    // (already established by the caller). The 4-bit CRm field is `0:ZA:SM:start`
-    // where bit0 selects SMSTART(1)/SMSTOP(0), bit1 the streaming-mode (SM) state
-    // and bit2 the ZA state. Binary Ninja renders the SM-only / ZA-only forms with
-    // a bare `sm` / `za` option and the combined `SM+ZA` form with no option.
-    //
-    // This special-case is deliberately scoped to op1==3 && op2==3 so it cannot
-    // perturb any other `MSR (immediate)` PSTATE selector; it is *not* feature
-    // gated for rendering (the golden corpus and binja always show these), but a
-    // standalone `Code` (`Smstart`/`Smstop`) carries the `Feature::Sme` gate.
+#[inline] fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) {
+    if rt != 0b11111 { return; }
     if op1 == 0b011 && op2 == 0b011 {
         let is_start = (crm & 0b0001) != 0;
         let sm = (crm & 0b0010) != 0;
         let za = (crm & 0b0100) != 0;
         out.set(if is_start {
-            Code::Smstart
+            Mnemonic::Smstart
         } else {
-            Code::Smstop
+            Mnemonic::Smstop
         });
-        // Option keyword: `sm` (SM only), `za` (ZA only), or none (SM and ZA).
         match (sm, za) {
             (true, false) => out.push_operand(sysop!("sm")),
             (false, true) => out.push_operand(sysop!("za")),
-            // Both set (the canonical bare `smstart`/`smstop`) or neither
-            // (reserved CRm — binja still prints the bare mnemonic): no option.
             _ => {}
         }
         return;
     }
-
-    // CFINV / XAFLAG / AXFLAG: op1==000, op2 in {0,1,2}. The 4-bit CRm field is
-    // SHOULD-BE-ZERO and LLVM treats it as a don't-care (it decodes every CRm to
-    // the bare mnemonic), so we follow LLVM and ignore CRm here. The encoder
-    // re-emits the canonical CRm==0 (a documented exact-word loss for CRm!=0).
     if op1 == 0b000 {
         let code = match op2 {
-            0b000 => Some(Code::Cfinv),
-            0b001 => Some(Code::Xaflag),
-            0b010 => Some(Code::Axflag),
+            0b000 => Some(Mnemonic::Cfinv),
+            0b001 => Some(Mnemonic::Xaflag),
+            0b010 => Some(Mnemonic::Axflag),
             _ => None,
         };
         if let Some(c) = code {
@@ -818,24 +479,19 @@ fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) 
             return;
         }
     }
-
     if let Some(field_op) = pstate_field_op(op1, op2, crm) {
-        out.set(Code::MsrImm);
+        out.set(Mnemonic::Msr);
         out.set_alias(Mnemonic::Msr);
         out.push_operand(field_op);
         out.push_operand(Operand::ImmUnsigned(crm as u64));
         return;
     }
-    // Unknown PSTATE selector: Binary Ninja renders the generic MSR(register)
-    // form `msr s0_0_c4_cCRm_op2, xzr`. Match that rather than inventing a name.
-    out.set(Code::MsrReg);
+    out.set(Mnemonic::Msr);
     let sr = SystemReg::from_encoding(0, op1 as u8, 0b0100, crm as u8, op2 as u8);
     out.push_operand(Operand::SysReg(sr));
     out.push_operand(xreg(false, 0b11111));
 }
-
-#[inline]
-const fn pstate_field_op(op1: u32, op2: u32, crm: u32) -> Option<Operand> {
+#[inline] const fn pstate_field_op(op1: u32, op2: u32, crm: u32) -> Option<Operand> {
     let op = match (op1, op2) {
         (0b000, 0b011) => sysop!("uao"),
         (0b000, 0b101) => sysop!("spsel"),
@@ -849,32 +505,20 @@ const fn pstate_field_op(op1: u32, op2: u32, crm: u32) -> Option<Operand> {
     };
     Some(op)
 }
-
-/// The `HINT` space (`CRn==2`): `CRm:op2` form a 7-bit selector. Renders the
-/// NOP-family names, the PAuth hints (gated), and falls back to `HINT #imm` for
-/// unallocated selectors. All require `Rt == 11111`.
-#[inline]
-fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, rt: u32) {
-    if rt != 0b11111 {
-        return;
-    }
+#[inline] fn decode_hint(out: &mut Instruction, crm: u32, op2: u32, rt: u32) {
+    if rt != 0b11111 { return; }
     let sel = (crm << 3) | op2; // CRm:op2, the HINT immediate.
-    let pauth = features.has(Feature::PAuth);
-
-    // PAuth hint codes live in the HINT space; gate them on FEAT_PAuth and fall
-    // back to the generic `HINT #imm` when the feature is not accepted.
+    let pauth = true;
     let code = match sel {
-        0 => Code::Nop,
-        1 => Code::Yield,
-        2 => Code::Wfe,
-        3 => Code::Wfi,
-        4 => Code::Sev,
-        5 => Code::Sevl,
-        // 6 == DGH (FEAT_DGH).
-        6 if features.has(Feature::Dgh) => Code::Dgh,
+        0 => Mnemonic::Nop,
+        1 => Mnemonic::Yield,
+        2 => Mnemonic::Wfe,
+        3 => Mnemonic::Wfi,
+        4 => Mnemonic::Sev,
+        5 => Mnemonic::Sevl,
+        6 if true => Mnemonic::Dgh,
         7 if pauth => {
-            // XPACLRI (HINT #7).
-            out.set(Code::HintGeneric);
+            out.set(Mnemonic::Hint);
             out.set_alias(Mnemonic::Xpaclri);
             return;
         }
@@ -882,26 +526,23 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
         10 if pauth => return set_pauth_hint(out, Mnemonic::Pacib1716),
         12 if pauth => return set_pauth_hint(out, Mnemonic::Autia1716),
         14 if pauth => return set_pauth_hint(out, Mnemonic::Autib1716),
-        16 => Code::Esb,
-        17 => Code::Psb, // PSB CSYNC
+        16 => Mnemonic::Esb,
+        17 => Mnemonic::Psb, // PSB CSYNC
         18 => {
-            // TSB CSYNC (FEAT_TRF).
-            if features.has(Feature::Trf) {
-                out.set(Code::Tsb);
+            if true {
+                out.set(Mnemonic::Tsb);
                 out.push_operand(sysop!("csync"));
                 return;
             }
             return set_generic_hint(out, sel);
         }
-        // GCSB DSYNC (HINT #19, FEAT_GCS).
-        19 if features.has(Feature::Gcs) => {
-            out.set(Code::Gcsb);
+        19 if true => {
+            out.set(Mnemonic::Gcsb);
             out.push_operand(sysop!("dsync"));
             return;
         }
-        20 => Code::Csdb,
-        // CLRBHB (HINT #22, FEAT_CLRBHB).
-        22 if features.has(Feature::Clrbhb) => Code::Clrbhb,
+        20 => Mnemonic::Csdb,
+        22 if true => Mnemonic::Clrbhb,
         24 if pauth => return set_pauth_hint(out, Mnemonic::Paciaz),
         25 if pauth => return set_pauth_hint(out, Mnemonic::Paciasp),
         26 if pauth => return set_pauth_hint(out, Mnemonic::Pacibz),
@@ -910,111 +551,79 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
         29 if pauth => return set_pauth_hint(out, Mnemonic::Autiasp),
         30 if pauth => return set_pauth_hint(out, Mnemonic::Autibz),
         31 if pauth => return set_pauth_hint(out, Mnemonic::Autibsp),
-        // PACM (HINT #39, FEAT_PAuth pointer-auth modifier).
         39 if pauth => return set_pauth_hint(out, Mnemonic::Pacm),
-        // CHKFEAT X16 (HINT #40, FEAT_CHK).
-        40 if features.has(Feature::Chk) => {
-            out.set(Code::Chkfeat);
+        40 if true => {
+            out.set(Mnemonic::Chkfeat);
             out.push_operand(xreg(false, 16));
             return;
         }
-        // PCDPHINT cluster (FEAT_PCDPHINT, CRm==6): STSHH / SHUH / STCPH.
-        _ if crm == 0b0110 && features.has(Feature::Pcdphint) => {
+        _ if crm == 0b0110  => {
             match op2 {
-                // STSHH keep/strm (op2 0/1); SHUH (2)/SHUH PH (3); STCPH (4).
                 0 => {
-                    out.set(Code::Stshh);
+                    out.set(Mnemonic::Stshh);
                     out.push_operand(sysop!("keep"));
                 }
                 1 => {
-                    out.set(Code::Stshh);
+                    out.set(Mnemonic::Stshh);
                     out.push_operand(sysop!("strm"));
                 }
-                2 => out.set(Code::Shuh),
+                2 => out.set(Mnemonic::Shuh),
                 3 => {
-                    out.set(Code::Shuh);
+                    out.set(Mnemonic::Shuh);
                     out.push_operand(sysop!("ph"));
                 }
-                4 => out.set(Code::Stcph),
-                // op2 5..7 are the numeric `STSHH #imm` fallbacks.
+                4 => out.set(Mnemonic::Stcph),
                 _ => {
-                    out.set(Code::Stshh);
+                    out.set(Mnemonic::Stshh);
                     out.push_operand(Operand::ImmUnsigned(op2 as u64));
                 }
             }
             return;
         }
-        // BTI {<targets>} (FEAT_BTI): CRm==4, op2 selects the targets.
         _ if crm == 0b0100 && (op2 & 0b001) == 0 => {
-            out.set(Code::Bti);
+            out.set(Mnemonic::Bti);
             let t = match op2 {
                 0b010 => Some(sysop!("c")),
                 0b100 => Some(sysop!("j")),
                 0b110 => Some(sysop!("jc")),
                 _ => None,
             };
-            if let Some(op) = t {
-                out.push_operand(op);
-            }
+            if let Some(op) = t { out.push_operand(op); }
             return;
         }
         _ => return set_generic_hint(out, sel),
     };
     out.set(code);
-    // PSB and ESB take no operand; PSB renders "psb csync".
-    if matches!(code, Code::Psb) {
-        out.push_operand(sysop!("csync"));
-    }
+    if matches!(code, Mnemonic::Psb) { out.push_operand(sysop!("csync")); }
 }
-
-/// Set a PAuth hint mnemonic (no operands), keeping the canonical HINT code.
-#[inline]
-fn set_pauth_hint(out: &mut Instruction, m: Mnemonic) {
-    out.set(Code::HintGeneric);
+#[inline] fn set_pauth_hint(out: &mut Instruction, m: Mnemonic) {
+    out.set(Mnemonic::Hint);
     out.set_alias(m);
 }
-
-/// Set the generic `HINT #imm` for an unallocated selector.
-#[inline]
-fn set_generic_hint(out: &mut Instruction, sel: u32) {
-    out.set(Code::HintGeneric);
+#[inline] fn set_generic_hint(out: &mut Instruction, sel: u32) {
+    out.set(Mnemonic::Hint);
     out.push_operand(Operand::ImmUnsigned(sel as u64));
 }
-
-/// `WFET`/`WFIT <Xt>` (FEAT_WFxT): `CRn==1, CRm==0`, `op2` selects.
-#[inline]
-fn decode_wfxt(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, rt: u32) {
-    if crm != 0 || !features.has(Feature::Wfxt) {
-        return;
-    }
+#[inline] fn decode_wfxt(out: &mut Instruction, crm: u32, op2: u32, rt: u32) {
+    if crm != 0  { return; }
     match op2 {
         0b000 => {
-            out.set(Code::Wfet);
+            out.set(Mnemonic::Wfet);
             out.push_operand(xreg(false, rt));
         }
         0b001 => {
-            out.set(Code::Wfit);
+            out.set(Mnemonic::Wfit);
             out.push_operand(xreg(false, rt));
         }
         _ => {}
     }
 }
-
-/// Barriers (`CRn==3`): `CLREX`/`DSB`/`DMB`/`ISB`/`SB`/`SSBB`/`PSSBB`/`TCOMMIT`,
-/// keyed on `op2` with the option in `CRm`. `Rt` must be `11111`.
-#[inline]
-fn decode_barrier(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, rt: u32) {
-    if rt != 0b11111 {
-        return;
-    }
+#[inline] fn decode_barrier(out: &mut Instruction, crm: u32, op2: u32, rt: u32) {
+    if rt != 0b11111 { return; }
     match op2 {
         0b001 => {
-            // DSB <option>nXS (FEAT_XS): op2==001, CRm<1:0>==10, CRm<3:2>==imm2
-            // selecting osh/nsh/ish/sy. Canonical `Code::Dsb` with an `nXS`
-            // option keyword. Other CRm<1:0> in this op2 are unallocated (binja
-            // `decode_iclass_barriers`).
-            if (crm & 0b0011) == 0b0010 && features.has(Feature::Xs) {
-                out.set(Code::Dsb);
+            if (crm & 0b0011) == 0b0010  {
+                out.set(Mnemonic::Dsb);
                 let op = match (crm >> 2) & 0b11 {
                     0b00 => sysop!("oshnxs"),
                     0b01 => sysop!("nshnxs"),
@@ -1025,67 +634,31 @@ fn decode_barrier(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u3
             }
         }
         0b010 => {
-            // CLREX {#imm} — the #imm (CRm) is elided when it is 0xf (the default).
-            out.set(Code::Clrex);
-            if crm != 0b1111 {
-                out.push_operand(Operand::ImmUnsigned(crm as u64));
-            }
+            out.set(Mnemonic::Clrex);
+            if crm != 0b1111 { out.push_operand(Operand::ImmUnsigned(crm as u64)); }
         }
         0b011 if crm == 0 => {
-            // TCOMMIT: CRm==0, op2==011 (FEAT_TME). Other CRm is unallocated.
-            if features.has(Feature::Tme) {
-                out.set(Code::Tcommit);
-            }
+            if true { out.set(Mnemonic::Tcommit); }
         }
         0b100 => {
-            // DSB <option>|#imm and the special SSBB/PSSBB (CRm 0/4). SSBB and
-            // PSSBB are DSB-encoding aliases (canonical `Code::Dsb`).
-            out.set(Code::Dsb);
-            if crm == 0b0000 {
-                out.set_alias(Mnemonic::Ssbb);
-            } else if crm == 0b0100 {
-                out.set_alias(Mnemonic::Pssbb);
-            } else {
+            out.set(Mnemonic::Dsb);
+            if crm == 0b0000 { out.set_alias(Mnemonic::Ssbb); } else if crm == 0b0100 { out.set_alias(Mnemonic::Pssbb); } else {
                 push_barrier_option(out, crm);
             }
         }
         0b101 => {
-            // DMB <option>|#imm.
-            out.set(Code::Dmb);
+            out.set(Mnemonic::Dmb);
             push_barrier_option(out, crm);
         }
         0b110 => {
-            // ISB {<option>|#imm}: the only defined option is sy (CRm==1111),
-            // which is elided. Any other CRm renders as the numeric `#imm`.
-            out.set(Code::Isb);
-            if crm != 0b1111 {
-                out.push_operand(Operand::ImmUnsigned(crm as u64));
-            }
+            out.set(Mnemonic::Isb);
+            if crm != 0b1111 { out.push_operand(Operand::ImmUnsigned(crm as u64)); }
         }
-        0b111 => {
-            // SB (FEAT_SB): op2==111, Rt==11111. The CRm field is SHOULD-BE-ZERO;
-            // CRm!=0 is a reserved SB encoding. LLVM (and binja's current
-            // `decode_iclass_barriers`) decode the whole CRm 0..15 range to `SB`
-            // (LLVM with a "potentially undefined encoding" warning for CRm!=0),
-            // so we follow the spec/LLVM reading and decode all of them as SB.
-            //
-            // DIVERGENCE: the (stale) binja differential corpus renders CRm 1..15
-            // as the generic `msr s0_3_c3_cCRm_7, xzr` (a non-spec MSR(register)
-            // fallback). We do NOT reproduce that — SB is the defined instruction
-            // both LLVM and the current binja source emit. The decoder drops the
-            // SBZ CRm bits; the encoder re-emits the canonical CRm==0, a
-            // documented exact-word loss (the re-encode is the same SB).
-            out.set(Code::Sb);
-        }
+        0b111 => { out.set(Mnemonic::Sb); }
         _ => {}
     }
 }
-
-/// Push the DSB/DMB barrier option as a named token (`sy`/`ld`/`st`/`ish`/...),
-/// or the numeric `#imm` for the unnamed encodings. Includes the FEAT_XS `nXS`
-/// variants Binary Ninja prints (`nshnxs`, `synxs`, ...).
-#[inline]
-fn push_barrier_option(out: &mut Instruction, crm: u32) {
+#[inline] fn push_barrier_option(out: &mut Instruction, crm: u32) {
     let op = match crm {
         0b0001 => sysop!("oshld"),
         0b0010 => sysop!("oshst"),
@@ -1103,17 +676,9 @@ fn push_barrier_option(out: &mut Instruction, crm: u32) {
     };
     out.push_operand(op);
 }
-
-/// `SYS`/`SYSL` and the `IC`/`DC`/`AT`/`TLBI`/`CFP`/`CPP`/`DVP` aliases.
-///
-/// `read` selects `SYSL` (`L==1`) vs `SYS` (`L==0`). For the write side we try
-/// to resolve a named system-instruction alias from `(op1,CRn,CRm,op2)`; an
-/// unrecognized tuple renders the canonical `SYS #op1, Cn, Cm, #op2{, Xt}`.
-#[inline]
-#[allow(clippy::too_many_arguments)]
+#[inline] #[allow(clippy::too_many_arguments)]
 fn decode_sys(
     out: &mut Instruction,
-    features: FeatureSet,
     op1: u32,
     crn: u32,
     crm: u32,
@@ -1121,9 +686,6 @@ fn decode_sys(
     rt: u32,
     read: bool,
 ) {
-    // CFP/CPP/DVP RCTX (CRn==7, CRm==3, op1==3) — handled inline (they take Xt
-    // and use the shared "rctx" keyword, but their mnemonic is not a SYS-alias
-    // family in the table).
     if !read && crn == 7 && crm == 3 && op1 == 3 {
         let m = match op2 {
             0b100 => Some(Mnemonic::Cfp),
@@ -1132,44 +694,24 @@ fn decode_sys(
             _ => None,
         };
         if let Some(m) = m {
-            out.set(Code::Sys);
+            out.set(Mnemonic::Sys);
             out.set_alias(m);
             out.push_operand(sysop!("rctx"));
             out.push_operand(xreg(false, rt));
             return;
         }
     }
-
-    // GCS stack-maintenance ops (CRn==7, CRm==7) are distinct instructions that
-    // overlap the SYS space — handle them first (feature-gated).
-    if decode_gcs_sys(out, features, op1, crn, crm, op2, rt, read) {
-        return;
-    }
-
-    // Named alias families (IC/DC/AT/TLBI/PLBI/GIC/GICR/MLBI/APAS/TRCIT/COSP):
-    // one flat directory drives both decode and encode.
+    if decode_gcs_sys(out, op1, crn, crm, op2, rt, read) { return; }
     if let Some(t) = crate::tables::sysins::lookup(read, op1, crn, crm, op2) {
-        out.set(if read { Code::Sysl } else { Code::Sys });
+        out.set(if read { Mnemonic::Sysl } else { Mnemonic::Sys });
         out.set_alias(t.mnem);
-        if t.token != SysToken::EMPTY && t.kw_first {
-            out.push_operand(Operand::SysOp(t.token));
-        }
-        // The optional Xt: only register-qualified ops print it. The whole-TLB /
-        // IALLU* forms never print a register even when Rt holds a non-XZR value
-        // (matching LLVM).
-        if t.needs_rt {
-            out.push_operand(xreg(false, rt));
-        }
-        if t.token != SysToken::EMPTY && !t.kw_first {
-            // Read-side register-first forms (`gicr <Xt>, <op>`).
-            out.push_operand(Operand::SysOp(t.token));
-        }
+        if t.token != SysToken::EMPTY && t.kw_first { out.push_operand(Operand::SysOp(t.token)); }
+        if t.needs_rt { out.push_operand(xreg(false, rt)); }
+        if t.token != SysToken::EMPTY && !t.kw_first { out.push_operand(Operand::SysOp(t.token)); }
         return;
     }
-
     if read {
-        // SYSL <Xt>, #op1, Cn, Cm, #op2.
-        out.set(Code::Sysl);
+        out.set(Mnemonic::Sysl);
         out.push_operand(xreg(false, rt));
         out.push_operand(Operand::ImmUnsigned(op1 as u64));
         out.push_operand(Operand::SysOp(SysToken::cr(crn)));
@@ -1177,28 +719,16 @@ fn decode_sys(
         out.push_operand(Operand::ImmUnsigned(op2 as u64));
         return;
     }
-
-    // Canonical SYS #op1, Cn, Cm, #op2{, Xt}.
-    out.set(Code::Sys);
+    out.set(Mnemonic::Sys);
     out.push_operand(Operand::ImmUnsigned(op1 as u64));
     out.push_operand(Operand::SysOp(SysToken::cr(crn)));
     out.push_operand(Operand::SysOp(SysToken::cr(crm)));
     out.push_operand(Operand::ImmUnsigned(op2 as u64));
-    // Binary Ninja always prints the Xt for the canonical SYS form.
     out.push_operand(xreg(false, rt));
 }
-
-/// The GCS stack-maintenance system ops (`GCSPUSHM`/`GCSPOPM`/`GCSSS1`/`GCSSS2`/
-/// `GCSPUSHX`/`GCSPOPX`/`GCSPOPCX`) — distinct instructions sharing the `SYS`
-/// (write) / `SYSL` (read) encoding at `CRn==7, CRm==7`. `GCSPUSHM`/`GCSPOPM`/
-/// `GCSSS1` take `<Xt>` (`GCSPOPM` elides `Rt==11111`); `GCSSS2` always prints
-/// `<Xt>`; the `*X`/`*CX` forms take no operand. Returns `true` if matched.
-/// Gated on [`Feature::Gcs`].
-#[inline]
-#[allow(clippy::too_many_arguments)]
+#[inline] #[allow(clippy::too_many_arguments)]
 fn decode_gcs_sys(
     out: &mut Instruction,
-    features: FeatureSet,
     op1: u32,
     crn: u32,
     crm: u32,
@@ -1206,58 +736,38 @@ fn decode_gcs_sys(
     rt: u32,
     read: bool,
 ) -> bool {
-    if crn != 7 || crm != 7 || !features.has(Feature::Gcs) {
-        return false;
-    }
-    // (code, takes_rt, elide_rt_31).
-    let (code, takes_rt, elide): (Code, bool, bool) = match (read, op1, op2) {
-        (false, 0, 4) => (Code::Gcspushx, false, false),
-        (false, 0, 5) => (Code::Gcspopcx, false, false),
-        (false, 0, 6) => (Code::Gcspopx, false, false),
-        (false, 3, 0) => (Code::Gcspushm, true, false),
-        (false, 3, 2) => (Code::Gcsss1, true, false),
-        (true, 3, 1) => (Code::Gcspopm, true, true),
-        (true, 3, 3) => (Code::Gcsss2, true, false),
+    if crn != 7 || crm != 7  { return false; }
+    let (code, takes_rt, elide): (Mnemonic, bool, bool) = match (read, op1, op2) {
+        (false, 0, 4) => (Mnemonic::Gcspushx, false, false),
+        (false, 0, 5) => (Mnemonic::Gcspopcx, false, false),
+        (false, 0, 6) => (Mnemonic::Gcspopx, false, false),
+        (false, 3, 0) => (Mnemonic::Gcspushm, true, false),
+        (false, 3, 2) => (Mnemonic::Gcsss1, true, false),
+        (true, 3, 1) => (Mnemonic::Gcspopm, true, true),
+        (true, 3, 3) => (Mnemonic::Gcsss2, true, false),
         _ => return false,
     };
     out.set(code);
-    if takes_rt && !(elide && rt == 0b11111) {
-        out.push_operand(xreg(false, rt));
-    }
+    if takes_rt && !(elide && rt == 0b11111) { out.push_operand(xreg(false, rt)); }
     true
 }
-
-/// `TSTART <Xt>` / `TTEST <Xt>` — the FEAT_TME "System instructions with
-/// result" (read side, `op0==00`, `op1==011`, `CRn==0011`, `op2==011`). `CRm`
-/// selects `TSTART`(0) vs `TTEST`(1); `Rt` is the destination `Xt`. Runtime-gated
-/// on [`Feature::Tme`]; all other tuples in this class are UNALLOCATED.
-#[inline]
-fn decode_systemresult(
+#[inline] fn decode_systemresult(
     out: &mut Instruction,
-    features: FeatureSet,
     op1: u32,
     crn: u32,
     crm: u32,
     op2: u32,
     rt: u32,
 ) {
-    if !features.has(Feature::Tme) {
-        return;
-    }
-    if op1 != 0b011 || crn != 0b0011 || op2 != 0b011 {
-        return;
-    }
+        if op1 != 0b011 || crn != 0b0011 || op2 != 0b011 { return; }
     match crm {
-        0 => out.set(Code::Tstart),
-        1 => out.set(Code::Ttest),
+        0 => out.set(Mnemonic::Tstart),
+        1 => out.set(Mnemonic::Ttest),
         _ => return,
     }
     out.push_operand(xreg(false, rt));
 }
-
-/// `MSR`/`MRS` (register): move to/from a system register. `read` selects `MRS`.
-#[inline]
-#[allow(clippy::too_many_arguments)]
+#[inline] #[allow(clippy::too_many_arguments)]
 fn decode_sysreg_move(
     out: &mut Instruction,
     read: bool,
@@ -1270,91 +780,49 @@ fn decode_sysreg_move(
 ) {
     let sr = SystemReg::from_encoding(op0 as u8, op1 as u8, crn as u8, crm as u8, op2 as u8);
     if read {
-        out.set(Code::Mrs);
+        out.set(Mnemonic::Mrs);
         out.push_operand(xreg(false, rt));
         out.push_operand(Operand::SysReg(sr));
     } else {
-        out.set(Code::MsrReg);
+        out.set(Mnemonic::Msr);
         out.push_operand(Operand::SysReg(sr));
         out.push_operand(xreg(false, rt));
     }
 }
-
-// ---------------------------------------------------------------------------
-// FEAT_D128 system-pair block (word<22> == 1): MRRS / MSRR / SYSP / TLBIP.
-// ---------------------------------------------------------------------------
-
-/// The `FEAT_D128` system-pair block — the system instructions whose 10-bit
-/// prefix is `1101010101` (`word<22> == 1`). Same field layout as the normal
-/// system block but transferring a 128-bit value through a consecutive `X`
-/// register pair `<Xt>:<Xt+1>` (`Rt` must be even):
-///
-/// * `MRRS <Xt>, <Xt+1>, <systemreg>` — `L == 1`, read a system-register pair.
-/// * `MSRR <systemreg>, <Xt>, <Xt+1>` — `L == 0`, `op0 != 01`, write a pair.
-/// * `SYSP #op1, Cn, Cm, #op2{, <Xt>, <Xt+1>}` — `L == 0`, `op0 == 01`; with the
-///   `TLBIP` (CRn==8) alias.
-///
-/// All gated on [`Feature::D128`]; everything else here is UNALLOCATED.
-#[inline]
-fn decode_system_pair(word: u32, features: FeatureSet, out: &mut Instruction) {
-    if !features.has(Feature::D128) {
-        return;
-    }
-    let l = bit(word, 21);
+#[inline] fn decode_system_pair(word: u32, out: &mut Instruction) {
+        let l = bit(word, 21);
     let op0 = bits(word, 19, 2);
     let op1 = bits(word, 16, 3);
     let crn = bits(word, 12, 4);
     let crm = bits(word, 8, 4);
     let op2 = bits(word, 5, 3);
     let rt = bits(word, 0, 5);
-
     if l == 0 && op0 == 0b01 {
-        // SYSP / TLBIP (system pair). Rt==11111 means "no transfer register"
-        // (both halves elided) for the generic form; the TLBIP alias always
-        // prints its register pair.
         decode_sysp(out, op1, crn, crm, op2, rt);
         return;
     }
-
-    // MRRS (L==1) / MSRR (L==0): 128-bit system-register pair move. `Rt` must be
-    // an even base; an odd `Rt` (including 31) is UNALLOCATED.
-    if rt & 1 != 0 {
-        return;
-    }
+    if rt & 1 != 0 { return; }
     let pair = match reg_pair(rt) {
         Some(p) => p,
         None => return,
     };
     let sr = SystemReg::from_encoding(op0 as u8, op1 as u8, crn as u8, crm as u8, op2 as u8);
     if l == 1 {
-        out.set(Code::Mrrs);
+        out.set(Mnemonic::Mrrs);
         out.push_operand(pair);
         out.push_operand(Operand::SysReg(sr));
     } else {
-        out.set(Code::Msrr);
+        out.set(Mnemonic::Msrr);
         out.push_operand(Operand::SysReg(sr));
         out.push_operand(pair);
     }
 }
-
-/// `SYSP`/`TLBIP` (FEAT_D128 system pair). Mirrors [`decode_sys`] but with a
-/// 128-bit `<Xt>:<Xt+1>` transfer pair and only the `TLBIP` (CRn==8) named
-/// alias. The generic form elides the pair when `Rt == 11111`; the `TLBIP`
-/// alias always prints it.
-#[inline]
-fn decode_sysp(out: &mut Instruction, op1: u32, crn: u32, crm: u32, op2: u32, rt: u32) {
-    // An odd transfer base (other than the no-transfer XZR sentinel 31) is
-    // UNALLOCATED for the pair forms.
-    if rt & 1 != 0 && rt != 0b11111 {
-        return;
-    }
-
-    // TLBIP alias: the TLB-maintenance pair reuses the TLBI operation-name
-    // directory (CRn==8/9). It always prints the <Xt>:<Xt+1> pair.
+#[inline] fn decode_sysp(out: &mut Instruction, op1: u32, crn: u32, crm: u32, op2: u32, rt: u32) {
+    if rt & 1 != 0 && rt != 0b11111 { return; }
     if let Some(t) = crate::tables::sysins::lookup(false, op1, crn, crm, op2) {
         if t.mnem as u16 == Mnemonic::Tlbi as u16 {
             if let Some(pair) = reg_pair_or_zz(rt) {
-                out.set(Code::Sysp);
+                out.set(Mnemonic::Sysp);
                 out.set_alias(Mnemonic::Tlbip);
                 out.push_operand(Operand::SysOp(t.token));
                 out.push_operand(pair);
@@ -1363,46 +831,25 @@ fn decode_sysp(out: &mut Instruction, op1: u32, crn: u32, crm: u32, op2: u32, rt
             return;
         }
     }
-
-    // Canonical SYSP #op1, Cn, Cm, #op2{, <Xt>, <Xt+1>}.
-    out.set(Code::Sysp);
+    out.set(Mnemonic::Sysp);
     out.push_operand(Operand::ImmUnsigned(op1 as u64));
     out.push_operand(Operand::SysOp(SysToken::cr(crn)));
     out.push_operand(Operand::SysOp(SysToken::cr(crm)));
     out.push_operand(Operand::ImmUnsigned(op2 as u64));
-    // The transfer pair is elided when Rt==11111 (no-transfer); otherwise the
-    // even base yields `<Xt>, <Xt+1>` (the odd half is XZR when the base is 30).
     if rt != 0b11111 {
-        if let Some(pair) = reg_pair(rt) {
-            out.push_operand(pair);
-        }
+        if let Some(pair) = reg_pair(rt) { out.push_operand(pair); }
     }
 }
-
-/// Build an [`Operand::RegPair`] for an even 64-bit base `rt` (`<Xt>:<Xt+1>`),
-/// or `None` if `rt` is odd. The odd half resolves to `xzr` when the base is 30.
-#[inline]
-fn reg_pair(rt: u32) -> Option<Operand> {
-    if rt & 1 != 0 {
-        return None;
-    }
+#[inline] fn reg_pair(rt: u32) -> Option<Operand> {
+    if rt & 1 != 0 { return None; }
     Some(Operand::RegPair {
         first: gp_register(false, RegWidth::X64, (rt & 0x1f) as u8),
         second: gp_register(false, RegWidth::X64, ((rt + 1) & 0x1f) as u8),
     })
 }
-
-/// Like [`reg_pair`] but maps the `Rt == 11111` no-transfer sentinel to the
-/// `xzr, xzr` pair (used by `TLBIP`, which always prints the register pair).
-#[inline]
-fn reg_pair_or_zz(rt: u32) -> Option<Operand> {
+#[inline] fn reg_pair_or_zz(rt: u32) -> Option<Operand> {
     if rt == 0b11111 {
-        return Some(Operand::RegPair {
-            first: gp_register(false, RegWidth::X64, 31),
-            second: gp_register(false, RegWidth::X64, 31),
-        });
+        return Some(Operand::RegPair { first: gp_register(false, RegWidth::X64, 31), second: gp_register(false, RegWidth::X64, 31), });
     }
     reg_pair(rt)
 }
-
-

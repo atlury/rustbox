@@ -34,10 +34,6 @@ name = "generator-source"
 version = "0.1.0"
 
 [[package]]
-name = "gimli"
-version = "0.34.0"
-
-[[package]]
 name = "hifijson"
 version = "0.5.1"
 
@@ -287,7 +283,6 @@ version = "0.1.0"
 dependencies = [
  "compcol",
  "elf",
- "gimli",
  "rustbox-core",
  "rustbox-sys",
 ]

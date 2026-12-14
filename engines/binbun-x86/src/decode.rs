@@ -1,13 +1,9 @@
-//! Table-driven x86/x86-64 instruction decoding over XED state tables.
-
 pub mod format;
 pub mod operand;
-
 use crate::generated::form::{INSTRUCTIONS, INTEL_TEXT};
 use crate::generated::state::{Fields, State};
 use crate::generated::{dynamic, identify};
 use crate::{DecodeError, Mode, Register, RegisterClass};
-
 pub const FLAG_NO_SRC_DEST_MATCH: u32 = 1 << 0;
 pub const FLAG_NO_REG_MATCH: u32 = 1 << 1;
 pub const FLAG_GATHER: u32 = 1 << 2;
@@ -30,11 +26,8 @@ pub const FLAG_MNEMONIC_MOV: u32 = 1 << 18;
 pub const FLAG_MNEMONIC_XBEGIN: u32 = 1 << 19;
 pub const FLAG_CATEGORY_STRINGOP: u32 = 1 << 20;
 pub const FLAG_ISA_AMX: u32 = 1 << 21;
-
 const FINALIZED: u32 =
     FLAG_NO_SRC_DEST_MATCH | FLAG_NO_REG_MATCH | FLAG_GATHER | FLAG_NO_RIP_REL;
-
-/// Pointer-free six-byte instruction descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstructionInfo {
     pub flags: u8,
@@ -42,49 +35,39 @@ pub struct InstructionInfo {
     pub intel_off: u16,
     pub lengths: u8,
 }
-
 const _: () = assert!(core::mem::size_of::<InstructionInfo>() == 6);
-
 impl InstructionInfo {
     pub const fn operand_count(&self) -> u8 {
         self.lengths / 18
     }
-
     #[inline]
     pub fn intel(self) -> &'static str {
         let start = usize::from(self.intel_off);
         let end = start + usize::from(self.lengths % 18);
         INTEL_TEXT.get(start..end).unwrap_or("")
     }
-
     #[inline]
     pub const fn has(self, flag: u32) -> bool {
         (crate::generated::form::FLAGS[self.flags as usize] & flag) != 0
     }
 }
-
-/// A decoded instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Instruction {
     number: u16,
     fields: Fields,
 }
-
 impl Instruction {
     pub const fn len(&self) -> usize {
         self.fields.pos
     }
-
     pub const fn is_empty(&self) -> bool {
         false
     }
-
     #[inline]
     pub(crate) fn info(&self) -> &'static InstructionInfo {
         &INSTRUCTIONS[usize::from(self.number) - 1]
     }
 }
-
 fn generic(s: &mut State) -> u16 {
     let entry = s.opcode_entry();
     s.tail(entry);
@@ -102,7 +85,6 @@ fn generic(s: &mut State) -> u16 {
     dynamic::decode_actions(s, number);
     number
 }
-
 pub fn decode(bytes: &[u8], mode: Mode) -> Result<Instruction, DecodeError> {
     let mut state = State::default();
     state.load(bytes, mode);
@@ -127,12 +109,10 @@ pub fn decode(bytes: &[u8], mode: Mode) -> Result<Instruction, DecodeError> {
         fields: state.fields,
     })
 }
-
 #[inline]
 fn needs_finalize(s: &Fields, info: &InstructionInfo) -> bool {
     s.lock != 0 || s.realmode != 0 || info.has(FINALIZED)
 }
-
 fn finalize(s: &Fields, info: &InstructionInfo) -> Option<DecodeError> {
     if !needs_finalize(s, info) {
         return None;
@@ -175,7 +155,6 @@ fn finalize(s: &Fields, info: &InstructionInfo) -> Option<DecodeError> {
     }
     error
 }
-
 fn vector_number(raw: u16) -> u16 {
     let first = match Register::from_raw(raw).map(Register::class) {
         Some(RegisterClass::Zmm) => Register::ZMM0,

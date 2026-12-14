@@ -1,10 +1,7 @@
-//! Pointer-free operand templates and operand width calculations.
-
 use super::Instruction;
 use crate::generated::operand::{
     CONVERSIONS, Conversion, ElementType, OperandName, OperandWidth, SEQUENCES, template,
 };
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Visibility {
@@ -12,8 +9,6 @@ pub enum Visibility {
     Implicit,
     Suppressed,
 }
-
-/// Pointer-free 8-byte operand template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OperandTemplate {
     pub name: OperandName,
@@ -24,7 +19,6 @@ pub struct OperandTemplate {
     pub conv_len: u8,
     pub writemask: bool,
 }
-
 impl OperandTemplate {
     #[inline]
     pub fn conversions(&self) -> &'static [Conversion] {
@@ -33,7 +27,6 @@ impl OperandTemplate {
         CONVERSIONS.get(start..end).unwrap_or(&[])
     }
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ElementBase {
@@ -55,7 +48,6 @@ pub enum ElementBase {
     Hfloat8,
     Hfloat6,
 }
-
 impl Instruction {
     pub(super) fn templates(
         &self,
@@ -68,11 +60,9 @@ impl Instruction {
             .iter()
             .map(|&index| template(index))
     }
-
     pub fn operand_width(&self) -> u32 {
         8 << self.fields.eosz.min(3)
     }
-
     pub fn address_width(&self) -> u32 {
         match self.fields.easz {
             1 => 16,
@@ -81,11 +71,9 @@ impl Instruction {
             _ => 0,
         }
     }
-
     pub fn stack_address_width(&self) -> u32 {
         16 << self.fields.smode.min(2)
     }
-
     pub fn operand_bits(&self, position: usize) -> u32 {
         let s = &self.fields;
         let Some(t) = self.templates().nth(position) else {
@@ -108,7 +96,6 @@ impl Instruction {
             bits
         }
     }
-
     fn code_bits(&self, width: OperandWidth) -> u32 {
         if width == OperandWidth::Ssz {
             self.stack_address_width()
@@ -124,7 +111,6 @@ impl Instruction {
         }
     }
 }
-
 impl OperandName {
     pub const fn is_register(self) -> bool {
         matches!(

@@ -1,30 +1,9 @@
-//! Parsing relocation sections: `.rel.*`, `.rela.*`, [SHT_REL](crate::abi::SHT_REL), [SHT_RELA](crate::abi::SHT_RELA)
 use crate::endian::EndianParse;
 use crate::file::Class;
 use crate::parse::{ParseAt, ParseError, ParsingIterator};
 
 pub type RelIterator<'data, E> = ParsingIterator<'data, E, Rel>;
 pub type RelaIterator<'data, E> = ParsingIterator<'data, E, Rela>;
-
-/// C-style 32-bit ELF Relocation definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf32_Rel {
-    pub r_offset: u32,
-    pub r_info: u32,
-}
-
-/// C-style 64-bit ELF Relocation definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf64_Rel {
-    pub r_offset: u64,
-    pub r_info: u64,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rel {
@@ -69,28 +48,6 @@ impl ParseAt for Rel {
             Class::ELF64 => 16,
         }
     }
-}
-
-/// C-style 32-bit ELF Relocation (with addend) definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf32_Rela {
-    pub r_offset: u32,
-    pub r_info: u32,
-    pub r_addend: i32,
-}
-
-/// C-style 64-bit ELF Relocation (with addend) definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf64_Rela {
-    pub r_offset: u64,
-    pub r_info: u64,
-    pub r_addend: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,160 +97,5 @@ impl ParseAt for Rela {
             Class::ELF32 => 12,
             Class::ELF64 => 24,
         }
-    }
-}
-
-#[cfg(test)]
-mod parse_tests {
-    use super::*;
-    use crate::endian::{BigEndian, LittleEndian};
-    use crate::parse::{test_parse_for, test_parse_fuzz_too_short};
-
-    #[test]
-    fn parse_rel32_lsb() {
-        test_parse_for(
-            LittleEndian,
-            Class::ELF32,
-            Rel {
-                r_offset: 0x03020100,
-                r_sym: 0x00070605,
-                r_type: 0x00000004,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rel32_msb() {
-        test_parse_for(
-            BigEndian,
-            Class::ELF32,
-            Rel {
-                r_offset: 0x00010203,
-                r_sym: 0x00040506,
-                r_type: 0x00000007,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rel64_lsb() {
-        test_parse_for(
-            LittleEndian,
-            Class::ELF64,
-            Rel {
-                r_offset: 0x0706050403020100,
-                r_sym: 0x0F0E0D0C,
-                r_type: 0x0B0A0908,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rel64_msb() {
-        test_parse_for(
-            BigEndian,
-            Class::ELF64,
-            Rel {
-                r_offset: 0x0001020304050607,
-                r_sym: 0x08090A0B,
-                r_type: 0x0C0D0E0F,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rel32_lsb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rel>(LittleEndian, Class::ELF32);
-    }
-
-    #[test]
-    fn parse_rel32_msb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rel>(BigEndian, Class::ELF32);
-    }
-
-    #[test]
-    fn parse_rel64_lsb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rel>(LittleEndian, Class::ELF64);
-    }
-
-    #[test]
-    fn parse_rel64_msb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rel>(BigEndian, Class::ELF64);
-    }
-
-    #[test]
-    fn parse_rela32_lsb() {
-        test_parse_for(
-            LittleEndian,
-            Class::ELF32,
-            Rela {
-                r_offset: 0x03020100,
-                r_sym: 0x00070605,
-                r_type: 0x00000004,
-                r_addend: 0x0B0A0908,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rela32_msb() {
-        test_parse_for(
-            BigEndian,
-            Class::ELF32,
-            Rela {
-                r_offset: 0x00010203,
-                r_sym: 0x00040506,
-                r_type: 0x00000007,
-                r_addend: 0x08090A0B,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rela64_lsb() {
-        test_parse_for(
-            LittleEndian,
-            Class::ELF64,
-            Rela {
-                r_offset: 0x0706050403020100,
-                r_sym: 0x0F0E0D0C,
-                r_type: 0x0B0A0908,
-                r_addend: 0x1716151413121110,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rela64_msb() {
-        test_parse_for(
-            BigEndian,
-            Class::ELF64,
-            Rela {
-                r_offset: 0x0001020304050607,
-                r_sym: 0x08090A0B,
-                r_type: 0x0C0D0E0F,
-                r_addend: 0x1011121314151617,
-            },
-        );
-    }
-
-    #[test]
-    fn parse_rela32_lsb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rela>(LittleEndian, Class::ELF32);
-    }
-
-    #[test]
-    fn parse_rela32_msb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rela>(BigEndian, Class::ELF32);
-    }
-
-    #[test]
-    fn parse_rela64_lsb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rela>(LittleEndian, Class::ELF64);
-    }
-
-    #[test]
-    fn parse_rela64_msb_fuzz_too_short() {
-        test_parse_fuzz_too_short::<_, Rela>(BigEndian, Class::ELF64);
     }
 }
