@@ -1,0 +1,171 @@
+-- Independent layouts, read from most to least significant field.
+-- Split on the bit position, never on the value of an input word.
+set_option maxHeartbeats 4000000
+
+macro "layout " n:num : tactic => `(tactic| (
+  apply BitVec.eq_of_getLsbD_eq
+  intro i h
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_or,
+    BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_ushiftRight, BitVec.getLsbD_sshiftRight]
+  revert i
+  iterate $n
+    intro i h
+    cases i
+    · simp
+    rename_i i
+    revert i
+  intros
+  omega))
+
+abbrev B := BitVec
+
+theorem word_makedev (a b : B 32) :
+    makedev a b = a.extractLsb' 12 20 ++ b.extractLsb' 8 24 ++
+      a.extractLsb' 0 12 ++ b.extractLsb' 0 8 := by
+  unfold makedev
+  layout 64
+
+theorem word_major (x : B 64) :
+    major x = x.extractLsb' 44 20 ++ x.extractLsb' 8 12 := by
+  unfold major
+  layout 32
+
+theorem word_minor (x : B 64) :
+    minor x = x.extractLsb' 20 24 ++ x.extractLsb' 0 8 := by
+  unfold minor
+  layout 32
+
+theorem word_device_inverse (a b : B 32) (x : B 64) :
+    major (makedev a b) = a ∧ minor (makedev a b) = b ∧ makedev (major x) (minor x) = x := by
+  simp only [word_major, word_minor, word_makedev]
+  exact ⟨by layout 32, by layout 32, by layout 64⟩
+
+theorem word_from_fields (a b c d e : B 8) :
+    from_fields a b c d e = a.extractLsb' 0 2 ++ b.extractLsb' 0 3 ++
+      c.extractLsb' 0 4 ++ d.extractLsb' 0 4 ++ e.extractLsb' 0 3 := by
+  unfold from_fields
+  layout 16
+
+theorem word_from_encoding (a b c d e : B 8) :
+    from_encoding a b c d e = from_fields a b c d e := by rfl
+
+theorem word_packed (x : B 16) : packed x = x := by rfl
+theorem word_op0 (x : B 16) : op0 x = (x.extractLsb' 14 2).setWidth 8 := by unfold op0; layout 8
+theorem word_op1 (x : B 16) : op1 x = (x.extractLsb' 11 3).setWidth 8 := by unfold op1; layout 8
+theorem word_crn (x : B 16) : crn x = (x.extractLsb' 7 4).setWidth 8 := by unfold crn; layout 8
+theorem word_crm (x : B 16) : crm x = (x.extractLsb' 3 4).setWidth 8 := by unfold crm; layout 8
+theorem word_op2 (x : B 16) : op2 x = (x.extractLsb' 0 3).setWidth 8 := by unfold op2; layout 8
+
+theorem word_sysreg_inverse (x : B 16) :
+    packed (from_encoding (op0 x) (op1 x) (crn x) (crm x) (op2 x)) = x := by
+  rw [word_packed, word_from_encoding, word_from_fields, word_op0, word_op1, word_crn, word_crm, word_op2]
+  layout 16
+
+theorem word_stat_perm_bits (x : B 32) :
+    stat_perm_bits x = (x.extractLsb' 0 12).setWidth 32 := by unfold stat_perm_bits; layout 32
+
+theorem word_mkdir_default_mode (x : B 32) :
+    mkdir_default_mode x = (~~~(x.extractLsb' 0 9)).setWidth 32 := by unfold mkdir_default_mode; layout 32
+
+theorem word_bf16_to_f32_bits (x : B 16) :
+    bf16_to_f32_bits x = x ++ 0#16 := by unfold bf16_to_f32_bits; layout 32
+
+theorem word_kind (x : B 32) :
+    kind x = 0#18 ++ x.extractLsb' 12 2 ++ 0#12 := by unfold kind; layout 32
+
+theorem word_code_len (x : B 32) :
+    code_len x = (x.extractLsb' 8 4).setWidth 32 := by unfold code_len; layout 32
+
+theorem word_total_len (x : B 32) :
+    total_len x = (x.extractLsb' 0 6).setWidth 32 := by unfold total_len; layout 32
+
+theorem word_value (x : B 32) :
+    value x = (x.extractLsb' 16 16).setWidth 32 := by unfold value; layout 32
+
+theorem word_sym_literal (x : B 8) : sym_literal x = 0#24 ++ x := by unfold sym_literal; layout 32
+
+theorem word_sym_unpack (x : B 32) :
+    sym_unpack x = ((x.extractLsb' 0 8).setWidth 64, (x.extractLsb' 8 24).setWidth 64) := by
+  unfold sym_unpack
+  exact Prod.ext (by dsimp; layout 64) (by dsimp; layout 64)
+
+theorem word_sym_match (n d : B 64) (lo : 3 ≤ n.toNat) (hi : n.toNat ≤ 258) :
+    sym_match n d = d.extractLsb' 0 24 ++ (n - 3).extractLsb' 0 8 := by
+  have small : (n - 3).setWidth 32 = ((n - 3).extractLsb' 0 8).setWidth 32 := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_sub]
+    omega
+  unfold sym_match
+  rw [small]
+  layout 32
+
+theorem word_match_inverse (n d : B 64) (lo : 3 ≤ n.toNat) (hi : n.toNat ≤ 258)
+    (distance : d.toNat ≤ 32768) :
+    let p := sym_unpack (sym_match n d)
+    p.1.toNat + 3 = n.toNat ∧ p.2 = d := by
+  rw [word_sym_match n d lo hi, word_sym_unpack]
+  dsimp only
+  rw [BitVec.extractLsb'_append_eq_left, BitVec.extractLsb'_append_eq_right]
+  constructor
+  · simp [BitVec.toNat_sub]
+    omega
+  · apply BitVec.eq_of_toNat_eq
+    simp
+    omega
+
+theorem word_WTERMSIG (x : B 32) :
+    WTERMSIG x = (x.extractLsb' 0 7).setWidth 32 := by unfold WTERMSIG; layout 32
+
+theorem word_WEXITSTATUS (x : B 32) :
+    WEXITSTATUS x = (x.extractLsb' 8 8).setWidth 32 := by unfold WEXITSTATUS; layout 32
+
+theorem word_WSTOPSIG (x : B 32) : WSTOPSIG x = WEXITSTATUS x := by rfl
+
+theorem word_WIFEXITED (x : B 32) :
+    WIFEXITED x = decide ((x.extractLsb' 0 7).toNat = 0) := by
+  change decide (WTERMSIG x = 0) = _
+  rw [word_WTERMSIG]
+  simp [← BitVec.toNat_inj]
+  omega
+
+theorem word_WIFCONTINUED (x : B 32) :
+    WIFCONTINUED x = decide (x.toNat = 65535) := by simp [WIFCONTINUED, ← BitVec.toNat_inj]
+
+theorem word_WIFSTOPPED (x : B 32) :
+    WIFSTOPPED x = decide ((x.extractLsb' 0 8).toNat = 127) := by
+  have h : x &&& 255 = (x.extractLsb' 0 8).setWidth 32 := by layout 32
+  unfold WIFSTOPPED
+  rw [h]
+  simp [← BitVec.toNat_inj]
+  omega
+
+theorem word_WCOREDUMP (x : B 32) : WCOREDUMP x = x.getLsbD 7 := by
+  have h : x &&& 128 = 0#24 ++ x.extractLsb' 7 1 ++ 0#7 := by layout 32
+  unfold WCOREDUMP
+  rw [h]
+  cases hx : x.getLsbD 7 <;> have he : x.extractLsb' 7 1 = BitVec.ofBool (x.getLsbD 7) := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    have : i = 0 := by omega
+    subst i
+    simp
+  all_goals rw [he, hx]; decide +kernel
+
+theorem word_WIFSIGNALED (x : B 32) :
+    WIFSIGNALED x = decide (0 < (x.extractLsb' 0 7).toNat ∧ (x.extractLsb' 0 7).toNat < 127) := by
+  have h : x &&& 127 = (x.extractLsb' 0 7).setWidth 32 := word_WTERMSIG x
+  unfold WIFSIGNALED
+  rw [h]
+  simp [BitVec.toInt_eq_msb_cond, BitVec.msb_eq_decide, BitVec.toNat_add]
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, Bool.and_eq_true]
+  split <;> omega
+
+theorem word_W_STOPCODE (x : B 32) :
+    W_STOPCODE x = x.extractLsb' 0 24 ++ 127#8 := by unfold W_STOPCODE; layout 32
+
+theorem word_W_EXITCODE (x y : B 32) :
+    W_EXITCODE x y = (x.extractLsb' 0 24 ++ 0#8) ||| y := by
+  unfold W_EXITCODE
+  layout 32

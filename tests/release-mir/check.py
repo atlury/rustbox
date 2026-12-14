@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 import file_ops
 import slot_reader
 import values
+import words
 
 root = Path(__file__).resolve().parents[2]
 used = set()
@@ -473,6 +474,9 @@ def inventory(arch, inputs, files):
     sp.run(["cargo", "build", "--frozen", "--manifest-path", str(values.here / "types/Cargo.toml"),
             "--target-dir", str(types)], check=True)
     checked, ctfe = values.validate(arch, files[0].parent, out, types / "debug/release-types")
+    layouts = words.validate(arch, files, out, ctfe)
+    check(checked.keys().isdisjoint(layouts), "overlapping value and layout proofs")
+    checked.update(layouts)
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
         print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",

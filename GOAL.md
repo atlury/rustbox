@@ -439,12 +439,15 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
-| [Value operations](proofs/ValueMir.lean) | 3,493 | 3,494 |
-| Overlap | 4 | 4 |
-| Distinct checked bodies | 3,560 | 3,561 |
-| Outside this checker | 12,601 | 12,600 |
+| [Value operations](proofs/ValueMir.lean) | 4,152 | 4,153 |
+| [Fixed-width operations](tests/release-mir/Words.lean.in) | 58 | 58 |
+| Overlap | 5 | 5 |
+| Distinct checked bodies | 4,276 | 4,277 |
+| Outside this checker | 11,885 | 11,884 |
 
-Each union includes 616 constant-evaluation copies of constructors and 345 compiler-generated Eq markers. Excluding those leaves 2,599 ordinary bodies on ARM64 and 2,600 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,244 distinct value certificates and five disagreement witnesses per target. The proof inventory maps each checked value operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 643 constant-evaluation copies and 345 compiler-generated Eq markers. Excluding those leaves 3,288 ordinary bodies on ARM64 and 3,289 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,689 distinct value certificates and eleven disagreement witnesses per target. The word checks cover 31 routines, three round trips and four altered implementations. The inventory maps each checked value or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+
+The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields and DEFLATE symbol packing. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). The full builds produced the same 13 executable files per target as the previous proof run, totaling 5,974,256 bytes for ARM64 and 7,048,752 for x86_64, including objdump.
 
 The init and filesystem checker proves 80 theorems per target about clock arithmetic and syscall decisions, timer precedence, condition polling, restart state and eligibility, wait status, destination spelling and [filesystem requests](proofs/FileEffects.lean). [Directory selection](tests/release-mir/Select.lean.in) covers normalization, backup suffixes and first-match priority. [Parent search](tests/release-mir/Parent.lean.in) proves termination, bounds the attempts and checks the complete sequence of directory names and the result against the contract. Lean rejected fifteen changed decisions and verified a concrete counterexample for each.
 

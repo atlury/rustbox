@@ -22,6 +22,9 @@ structure Input (α β : Type) where
   tag : Bool → Nat
   fieldEqual : Nat → Bool
   format : Request α → β
+  index : UInt64
+  initial : β
+  hash : β → Sum Nat α → β
 
 inductive Output (α β : Type) where
   | value (a : α)
@@ -29,6 +32,9 @@ inductive Output (α β : Type) where
   | make (name : String) (args : List α)
   | test (b : Bool)
   | write (request : Request α) (result : β)
+  | number (result : Nat)
+  | message (text : String)
+  | hashed (state : β)
   | invalid
   deriving DecidableEq
 
@@ -36,9 +42,17 @@ inductive Output (α β : Type) where
 inductive Spec where
   | byteTest (same : Bool) (literal : UInt8)
   | digit
+  | message (text : String)
+  | field (index : Nat)
+  | nonempty
+  | next
+  | lower
   | clone
   | marker
   | ctor (name : String) (arity : Nat)
+  | assemble (name : String) (fields : List String)
+  | tagHash
+  | recordHash (count : Nat)
   | recordEq (count : Nat)
   | tags
   | record (style : Style) (name : String) (labels : List String)
@@ -50,9 +64,17 @@ inductive Spec where
 inductive Code where
   | cmpByte (same : Bool) (literal : UInt8)
   | asciiDigit
+  | string (text : String)
+  | project (index : Nat)
+  | notEmpty
+  | add (n : UInt64)
+  | asciiLower
   | copySelf
   | retUnit
   | build (name : String) (positions : List Nat)
+  | construct (name : String) (slots : List (String × Nat))
+  | hashTag
+  | hashFields (order : List Nat)
   | chain (positions : List Nat)
   | compare (left right : Bool)
   | debug (style : Style) (name : String) (fields : List (String × Nat))
@@ -72,12 +94,20 @@ def label (x : Input α β) (cases : List (Nat × String)) : Output α β :=
 def run (x : Input α β) : Code → Output α β
   | .cmpByte same k => .test (if same then x.byte == k else x.byte != k)
   | .asciiDigit => .test (48 ≤ x.byte && x.byte ≤ 57)
+  | .string msg => .message msg
+  | .project i => .value (x.field i)
+  | .notEmpty => .test (!(x.args.isEmpty))
+  | .add n => .number (x.index + n).toNat
+  | .asciiLower => .number (if 65 ≤ x.byte && x.byte ≤ 90 then (x.byte + 32).toNat else x.byte.toNat)
   | .copySelf => .value x.receiver
   | .retUnit => .unit
   | .build n order =>
     match order.mapM (fun i => x.args[i]?) with
     | none => .invalid
     | some vs => .make n vs
+  | .construct name slots => .make name (slots.map fun slot => x.field slot.2)
+  | .hashTag => .hashed (x.hash x.initial (.inl (x.tag false)))
+  | .hashFields order => .hashed (order.foldl (fun h i => x.hash h (.inr (x.field i))) x.initial)
   | .chain positions => .test (positions.all x.fieldEqual)
   | .compare a b => .test (x.tag a == x.tag b)
   | .debug style n fields =>
@@ -88,9 +118,20 @@ def run (x : Input α β) : Code → Output α β
 def expected (x : Input α β) : Spec → Output α β
   | .byteTest same k => .test (decide ((x.byte.toNat = k.toNat) ↔ same = true))
   | .digit => .test (decide (x.byte.toNat ∈ List.range' 48 10))
+  | .message msg => .message msg
+  | .field i => .value (x.field i)
+  | .nonempty => .test (decide (0 < x.args.length))
+  | .next => .number ((x.index.toNat + 1) % 2^64)
+  | .lower => .number (if 65 ≤ x.byte.toNat ∧ x.byte.toNat < 91 then x.byte.toNat + 32 else x.byte.toNat)
   | .clone => .value x.receiver
   | .marker => .unit
   | .ctor n _ => .make n x.args
+  -- For derived construction, field i denotes the i-th default or clone
+  -- result, assuming terminating, pure calls and lawful direct copies.
+  | .assemble name fields => .make name ((List.range fields.length).map x.field)
+  | .tagHash => .hashed (x.hash x.initial (.inl (x.tag false)))
+  | .recordHash n => .hashed (((List.range n).map x.field).foldl
+      (fun h field => x.hash h (.inr field)) x.initial)
   | .recordEq n => .test ((List.range n).all x.fieldEqual)
   | .tags => .test (decide (x.tag false = x.tag true))
   | .record style n names =>
@@ -101,9 +142,17 @@ def expected (x : Input α β) : Spec → Output α β
 def required : Spec → Code
   | .byteTest same k => .cmpByte same k
   | .digit => .asciiDigit
+  | .message msg => .string msg
+  | .field i => .project i
+  | .nonempty => .notEmpty
+  | .next => .add 1
+  | .lower => .asciiLower
   | .clone => .copySelf
   | .marker => .retUnit
   | .ctor name n => .build name (List.range n)
+  | .assemble name fields => .construct name fields.zipIdx
+  | .tagHash => .hashTag
+  | .recordHash n => .hashFields (List.range n)
   | .recordEq n => .chain (List.range n)
   | .tags => .compare false true
   | .record style name fields => .debug style name fields.zipIdx
@@ -145,7 +194,46 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
       exact ⟨x.byte.toNat - 48, by omega, by omega⟩
     · rintro ⟨i, hi, he⟩
       omega
+  | nonempty => cases h : x.args <;> simp [required, run, expected, h]
+  | next => simp [required, run, expected, UInt64.toNat_add]
+  | lower =>
+    simp [required, run, expected, UInt8.le_iff_toNat_le, UInt8.toNat_add]
+    split <;> split <;> first | rfl | contradiction | congr 1 <;> omega
+  | assemble name fields =>
+    simp only [run, expected, required]
+    change Output.make (β := β) name (fields.zipIdx.map (x.field ∘ Prod.snd)) = _
+    rw [← List.map_map, List.zipIdx_map_snd]
+    rw [List.range_eq_range']
+  | recordHash n => simp [run, expected, required, List.foldl_map]
   | _ => rfl
+
+-- Each enum arm has a separate obligation. Only well-typed projections from
+-- the active variant are admitted by the reader.
+def allowed : Spec → Bool
+  | .unitName _ | .record .. | .assemble .. => true
+  | _ => false
+
+def byTag {γ : Type} (x : Input α β) (step : Input α β → γ → Output α β)
+    (arms : List (Nat × γ)) : Output α β :=
+  match arms.lookup (x.tag false) with
+  | some op => step x op
+  | none => .invalid
+
+theorem switchSound (decl : List (Nat × Spec)) (arms : List (Nat × Code))
+    (h : arms = decl.map (fun p => (p.1, required p.2)))
+    (valid : decl.all (fun p => allowed p.2) = true) (x : Input α β) :
+    byTag x run arms = byTag x expected decl := by
+  subst arms
+  induction decl with
+  | nil => rfl
+  | cons p ps ih =>
+    rcases p with ⟨tag, op⟩
+    simp only [List.all_cons, Bool.and_eq_true] at valid
+    by_cases e : x.tag false = tag
+    · simp [byTag, e]
+      apply sound op _ rfl
+      cases op <;> simp_all [allowed, wellFormed]
+    · simpa [byTag, List.lookup, beq_eq_false_iff_ne.mpr e] using ih valid.2
 
 -- Field comparisons are pure and terminating. rustc may compare cheap
 -- integer fields first. Every field must occur exactly once in the chain.

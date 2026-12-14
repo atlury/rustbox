@@ -41,14 +41,36 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived Eq markers | 345 | 345 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 180 | 180 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 123 | 123 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Debug calls | 575 | 575 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Derived record and enum Clone with fields | 138 | 138 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 71 | 71 | Each field receives its corresponding default result |
+| Derived Hash | 64 | 64 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
+| Debug calls | 657 | 657 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 323 | 323 | Equality, inequality and digit classification agree with the source for every byte |
+| Literal messages | 161 | 161 | Return the exact source string |
+| Field projections | 54 | 54 | Select the declared field or tuple position |
+| Nonempty tests | 55 | 55 | Negated emptiness agrees with positive length |
+| Index increments | 22 | 22 | Addition by one modulo 2⁶⁴ |
+| ASCII lowercase | 12 | 12 | Shift uppercase ASCII letters and preserve every other byte |
 
-The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner also changes constructor argument order, a field projection, a variant name, an equality operand and a byte comparison in temporary MIR. Lean must prove five concrete disagreements using the original contracts.
+The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for eleven cases. They cover argument order, field selection, variant names with and without payloads, equality operands, byte comparisons, increments, messages, clone and default field placement, and hash order. Lean must prove concrete disagreements with the original contracts.
 
-The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value proof. Four byte closures belong to both checks. `checked_here` counts the union.
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value or word proof. Four byte closures and one index increment also have decision proofs. `checked_here` counts the union.
 
-These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The byte checks establish source-to-MIR agreement. Whether a caller chose the correct separator for a particular format requires an independent format specification.
+These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Whether a caller chose the correct separator for a particular format requires an independent format specification.
+
+## Fixed-width operations
+
+The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 31 ordinary bodies and 27 constant-evaluation copies. The latter exclude the DEFLATE kind operation whose mask refers to a separate constant control-flow graph.
+
+[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 38 theorems per target cover the following obligations.
+
+* Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
+* The five ARM64 system register fields partition the 16-bit encoding. Decoding and repacking recover every encoding.
+* DEFLATE table fields and literal and match representations agree with their layouts. For lengths 3 through 258 and distances up to 32,768, unpacking a match recovers the distance and the length biased by three.
+* Permission bits, the directory creation mask and widening a bfloat16 bit pattern to binary32 match the specified bit positions.
+* Changing a device mask, register shift, match bias or exit mask must produce an executable disagreement in Lean.
+
+Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
 
 ## Directory resolution
 
