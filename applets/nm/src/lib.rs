@@ -61,12 +61,21 @@ fn listing(path: &[u8], data: &[u8], read: Options) -> Result<(), String> {
     let mut buf = Vec::with_capacity(16384);
     for row in rows {
         buf.extend_from_slice(row.prefix(&mut [0; 19]));
-        if buf.len() + row.name.len() + 1 > 16384 {
-            write_fd(1, &buf)?;
-            buf.clear();
-            write_fd(1, row.name)?;
+        let sep: &[u8] = if row.version.is_empty() {
+            b""
+        } else if row.default_version {
+            b"@@"
         } else {
-            buf.extend_from_slice(row.name);
+            b"@"
+        };
+        for part in [row.name, sep, row.version] {
+            if buf.len() + part.len() + 1 > 16384 {
+                write_fd(1, &buf)?;
+                buf.clear();
+                write_fd(1, part)?;
+            } else {
+                buf.extend_from_slice(part);
+            }
         }
         buf.push(b'\n');
     }

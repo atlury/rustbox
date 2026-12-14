@@ -115,8 +115,91 @@ pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
     Ok(Some(result))
 }
 
+// Build the index once. A linear scan of VERNEED for each dynamic symbol
+// makes large shared libraries unnecessarily expensive to list.
+#[derive(Default)]
+struct Versions<'a> {
+    ids: &'a [u8],
+    names: alloc::collections::BTreeMap<u16, (&'a [u8], bool)>,
+}
+
+fn versions<'a>(
+    file: &ElfBytes<'a, AnyEndian>,
+    headers: &SectionHeaderTable<'a, AnyEndian>,
+    count: usize,
+) -> Result<Versions<'a>, String> {
+    use elf::{gnu_symver::*, parse::ParseAt};
+    let mut result = Versions::default();
+    let Some(v) = headers.iter().find(|s| s.sh_type == SHT_GNU_VERSYM) else {
+        return Ok(result);
+    };
+    let parse = |e: elf::ParseError| e.to_string();
+    let (ids, compression) = file.section_data(&v).map_err(parse)?;
+    if compression.is_some()
+        || v.sh_entsize != 2
+        || ids.len() != count * 2
+        || headers.get(v.sh_link as usize).map_err(parse)?.sh_type != SHT_DYNSYM
+    {
+        return Err("invalid symbol version table".into());
+    }
+    result.ids = ids;
+    let (endian, class) = (file.ehdr.endianness, file.ehdr.class);
+    for s in headers
+        .iter()
+        .filter(|s| matches!(s.sh_type, SHT_GNU_VERDEF | SHT_GNU_VERNEED))
+    {
+        let strings = file
+            .section_data_as_strtab(&headers.get(s.sh_link as usize).map_err(parse)?)
+            .map_err(parse)?;
+        let (data, compressed) = file.section_data(&s).map_err(parse)?;
+        if compressed.is_some() {
+            return Err("compressed symbol versions".into());
+        }
+        let mut offset = 0;
+        for n in 0..s.sh_info {
+            let start = offset;
+            let next = if s.sh_type == SHT_GNU_VERDEF {
+                let v = VerDef::parse_at(endian, class, &mut offset, data).map_err(parse)?;
+                if v.vd_cnt == 0 || v.vd_aux < 20 {
+                    return Err("invalid version definition".into());
+                }
+                let mut pos = start + v.vd_aux as usize;
+                let a = VerDefAux::parse_at(endian, class, &mut pos, data).map_err(parse)?;
+                result.names.insert(
+                    v.vd_ndx,
+                    (strings.get_raw(a.vda_name as usize).map_err(parse)?, true),
+                );
+                v.vd_next
+            } else {
+                let v = VerNeed::parse_at(endian, class, &mut offset, data).map_err(parse)?;
+                let mut pos = start + v.vn_aux as usize;
+                for i in 0..v.vn_cnt {
+                    let base = pos;
+                    let a = VerNeedAux::parse_at(endian, class, &mut pos, data).map_err(parse)?;
+                    let name = strings.get_raw(a.vna_name as usize).map_err(parse)?;
+                    result
+                        .names
+                        .insert(a.vna_other & VER_NDX_VERSION, (name, false));
+                    if i + 1 < v.vn_cnt && a.vna_next < 16 {
+                        return Err("invalid auxiliary version link".into());
+                    }
+                    pos = base + a.vna_next as usize;
+                }
+                v.vn_next
+            };
+            if n + 1 < s.sh_info && (next as usize) < offset - start {
+                return Err("invalid version link".into());
+            }
+            offset = start + next as usize;
+        }
+    }
+    Ok(result)
+}
+
 pub struct Symbol<'a> {
     pub name: &'a [u8],
+    pub version: &'a [u8],
+    pub default_version: bool,
     pub address: u64,
     pub kind: u8,
     defined: bool,
@@ -251,6 +334,11 @@ pub fn read(data: &[u8], options: Options) -> Result<Option<Vec<Symbol<'_>>>, St
         return Ok(None);
     };
     let extended = extended_indices(&file, &headers, table_kind, table.len())?;
+    let versions = if options.dynamic {
+        versions(&file, &headers, table.len())?
+    } else {
+        Versions::default()
+    };
     let mut rows = Vec::new();
     rows.try_reserve_exact(table.len())
         .map_err(|_| "symbol table exceeds memory budget")?;
@@ -308,11 +396,31 @@ pub fn read(data: &[u8], options: Options) -> Result<Option<Vec<Symbol<'_>>>, St
             STB_LOCAL if base.lower_local => base.code.to_ascii_lowercase(),
             _ => base.code,
         };
+        let mut version: &[u8] = &[];
+        let mut default_version = false;
+        if !versions.ids.is_empty() {
+            let raw = file
+                .ehdr
+                .endianness
+                .parse_u16_at(&mut (ordinal * 2), versions.ids)
+                .map_err(parse)?;
+            let id = raw & VER_NDX_VERSION;
+            if id > VER_NDX_GLOBAL {
+                let &(suffix, export) = versions.names.get(&id).ok_or("missing symbol version")?;
+                if sym.st_shndx != SHN_ABS || name != suffix {
+                    charge(suffix)?;
+                    version = suffix;
+                    default_version = export && defined && raw & VER_NDX_HIDDEN == 0;
+                }
+            }
+        }
         remaining = remaining
-            .checked_sub(name.len() + 20)
+            .checked_sub(name.len() + version.len() + 22)
             .ok_or("symbol listing exceeds 128 MiB")?;
         rows.push(Symbol {
             name,
+            version,
+            default_version,
             address: if sym.st_shndx == SHN_COMMON {
                 sym.st_size
             } else {

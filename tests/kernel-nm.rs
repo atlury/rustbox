@@ -253,6 +253,42 @@ global_writable_nonalloc: .byte 0
         &[OsStr::new("-D"), OsStr::new("shared.so")],
     );
 
+    // Always exercise a version requirement, a default definition, a
+    // non-default definition and the ABS version marker, even with musl.
+    fs::write(root.join("version.c"), b"int old(void){return 1;} int new_api(void){return 2;} __asm__(\".symver old,api@V1\"); __asm__(\".symver new_api,api@@V2\");").unwrap();
+    fs::write(root.join("version.map"), b"V1 {}; V2 {} V1;").unwrap();
+    fs::write(
+        root.join("consumer.c"),
+        b"extern int api(void); int call(void){return api();}",
+    )
+    .unwrap();
+    for args in [
+        [
+            "version.c",
+            "-Wl,--version-script=version.map",
+            "libversion.so",
+        ],
+        ["consumer.c", "./libversion.so", "consumer.so"],
+    ] {
+        let [src, link, dest] = args;
+        Tool {
+            program: "cc".into(),
+            prefix: Vec::new(),
+        }
+        .checked(
+            root,
+            &["-shared", "-fPIC", src, link, "-o", dest].map(OsStr::new),
+        );
+        for opt in ["-D", "-Du", "-Dn"] {
+            compare(
+                &reference,
+                &candidate,
+                root,
+                &[OsStr::new(opt), OsStr::new(dest)],
+            );
+        }
+    }
+
     let mut high = Vec::new();
     for section in 0..65_300u32 {
         writeln!(high, ".section .rustbox_{section},\"ax\",@progbits").unwrap();

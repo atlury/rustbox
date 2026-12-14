@@ -25,7 +25,15 @@ fn main() {
     std::os::unix::fs::symlink("a", "link").unwrap();
     let mut count = 0;
     let mut compare = |name: &str, args: &[&str]| {
-        let r = cmd(&gnu.join(name)).args(args).output().unwrap();
+        // GNU arch is an optional build of uname -m.
+        let mut reference = if name == "arch" && !gnu.join(name).exists() {
+            let mut c = cmd(&gnu.join("uname"));
+            c.arg("-m");
+            c
+        } else {
+            cmd(&gnu.join(name))
+        };
+        let r = reference.args(args).output().unwrap();
         for group in [false, true] {
             let family = if matches!(name, "base32" | "base64") {
                 "rustbox-encode"

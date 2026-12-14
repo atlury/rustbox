@@ -1207,3 +1207,8 @@ pub const R_X86_64_REX_GOTPCRELX: u32 = 42;
 /// Section indices between SHN_LORESERVE and SHN_HIRESERVE are reserved for special values — they do not refer to the
 /// section header table.
 pub const SHN_LORESERVE: u16 = 0xff00;
+pub const VER_NDX_GLOBAL: u16 = 1;
+pub const VER_NDX_VERSION: u16 = 0x7fff;
+pub const VER_NDX_HIDDEN: u16 = 0x8000;
+pub const VER_DEF_CURRENT: u16 = 1;
+pub const VER_NEED_CURRENT: u16 = 1;

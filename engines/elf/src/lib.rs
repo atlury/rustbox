@@ -138,6 +138,7 @@ pub mod abi;
 pub mod compression;
 pub mod dynamic;
 pub mod file;
+pub mod gnu_symver;
 pub mod note;
 pub mod relocation;
 pub mod section;
