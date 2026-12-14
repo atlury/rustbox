@@ -275,10 +275,14 @@ pub(super) fn dec_sqrt(a: &BigDec, cur_scale: usize) -> Option<BigDec> {
     if a.neg {
         return None;
     }
-    let target = cur_scale.max(a.scale);
+    // Zero and one have canonical integer roots even for scaled inputs.
     if a.is_zero() {
-        return Some(BigDec::zero_with_scale(target));
+        return Some(BigDec::zero());
     }
+    if a.mag == BigUint::pow10(a.scale) {
+        return Some(BigDec::from_i64(1));
+    }
+    let target = cur_scale.max(a.scale);
     let scaled = a.rescale(target * 2);
     let mag = scaled.mag.isqrt();
     Some(BigDec {
@@ -441,9 +445,15 @@ mod tests {
 
     #[test]
     fn square_root_scale_at_zero_and_one() {
-        for (literal, scale) in [(b"0.00", 0), (b"1.00", 0), (b"4.00", 8)] {
+        for scale in [0, 2, 8, 40] {
+            for value in [0, 1] {
+                let n = BigDec::from_i64(value);
+                assert_eq!(dec_sqrt(&n.rescale(scale), 8), Some(n));
+            }
+        }
+        for literal in [b"0.99", b"1.01", b"4.00"] {
             let n = parse_radix_literal(literal, 10);
-            assert_eq!(dec_sqrt(&n, 8).unwrap().scale, scale);
+            assert_eq!(dec_sqrt(&n, 8).unwrap().scale, 8);
         }
     }
 
