@@ -214,3 +214,37 @@ theorem word_cache_disjoint (i n : B 32) (h : i.toNat < n.toNat) :
     (cache_position i).toNat + 24 ≤ (cache_position n).toNat := by
   rw [word_cache_position, word_cache_position]
   omega
+
+-- Native utilities must agree with the ABI in both directions.
+theorem word_linux_makedev (a b : B 32) : linux_makedev a b = makedev a b := by
+  rw [word_makedev]
+  unfold linux_makedev
+  layout 64
+
+theorem word_linux_major (x : B 64) : linux_major x = major x := by
+  rw [word_major]
+  unfold linux_major
+  layout 32
+
+theorem word_linux_minor (x : B 64) : linux_minor x = minor x := by
+  rw [word_minor]
+  unfold linux_minor
+  layout 32
+
+theorem word_bsd_step (s : B 16) (b : B 8) :
+    bsd_step s b = (s.extractLsb' 0 1 ++ s.extractLsb' 1 15) + b.setWidth 16 := by
+  unfold bsd_step
+  apply congrArg (· + b.setWidth 16)
+  layout 16
+
+-- Sum the two 16-bit halves and add the carry to the low half.
+theorem word_sysv_fold (s : B 32) :
+    let n := (s.extractLsb' 0 16).setWidth 32 + (s.extractLsb' 16 16).setWidth 32
+    sysv_fold s = (n.extractLsb' 0 16) + (n.extractLsb' 16 16) := by
+  have halves (x : B 32) :
+      (x &&& 65535) = (x.extractLsb' 0 16).setWidth 32 ∧
+      (x >>> 16) = (x.extractLsb' 16 16).setWidth 32 := by
+    exact ⟨by layout 32, by layout 32⟩
+  simp only [sysv_fold, (halves _).1, (halves _).2]
+  rw [BitVec.setWidth_add _ _ (by decide)]
+  congr 1 <;> layout 16

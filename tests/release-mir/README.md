@@ -66,16 +66,16 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
 | Tuple and variant constructors | 1,630 | 1,630 | The declared name and every argument in order, including 815 constant-evaluation copies |
-| Direct copies in derived Clone | 794 | 795 | The returned value is the receiver |
-| Derived Eq markers | 458 | 458 | The compiler's marker method returns unit without doing work |
-| Fieldless enum equality | 195 | 195 | Distinct variants have distinct tags and both operands are compared |
-| Record equality | 215 | 215 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 199 | 199 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 118 | 118 | Each field receives its corresponding default result |
+| Direct copies in derived Clone | 796 | 797 | The returned value is the receiver |
+| Derived Eq markers | 460 | 460 | The compiler's marker method returns unit without doing work |
+| Fieldless enum equality | 196 | 196 | Distinct variants have distinct tags and both operands are compared |
+| Record equality | 216 | 216 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Derived record and enum Clone with fields | 200 | 200 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 119 | 119 | Each field receives its corresponding default result |
 | Derived Hash | 134 | 134 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 920 | 920 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Debug calls | 922 | 922 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 433 | 433 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 239 | 239 | Return the exact source string |
+| Literal messages | 242 | 242 | Return the exact source string |
 | Closure field projections | 112 | 112 | Select the declared field or tuple position |
 | Nonempty tests | 64 | 64 | Negated emptiness agrees with positive length |
 | Index increments | 23 | 23 | Addition by one modulo 2⁶⁴ |
@@ -104,17 +104,18 @@ These proofs trust Rust typing, the readers, the derive and source spans, valid 
 
 ## Fixed-width operations
 
-The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 33 ordinary bodies and 27 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
+The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 38 ordinary bodies and 30 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
 
-[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 43 theorems per target cover the following obligations.
+[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 51 theorems per target cover the following obligations.
 
 * For every 64-bit input, the [byte scan](../../engines/sedes/src/bytes.rs) sets precisely the top bit in each zero byte. A second theorem shows that the previous subtraction formula mislabels a neighboring byte on input 0x0100. The reader covers the mask itself. The scan loops and command outputs have separate execution tests.
-* Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
+* Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. All three Rustbox mode helpers agree with the corresponding platform bindings for every input, including the constant-evaluation emissions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
 * The five ARM64 system register fields partition the 16-bit encoding. Decoding and repacking recover every encoding.
 * DEFLATE table fields and literal and match representations agree with their layouts. For lengths 3 through 258 and distances up to 32,768, unpacking a match recovers the distance and the length biased by three.
 * Permission bits, the directory creation mask and widening a bfloat16 bit pattern to binary32 match the specified bit positions.
 * The [ldconfig cache](../../applets/primitives/src/ldconfig.rs) uses a 48-byte header. The offset of each record agrees with the four 32-bit and one 64-bit fields for every 32-bit index, without wraparound. Earlier records end before or at the next start. The proof covers offsets, leaving content validation and publication outside scope.
-* Changing a device mask, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
+* The BSD checksum step rotates a 16-bit accumulator right by one and adds the byte modulo 65536. The System V fold adds the 16-bit halves and folds the carry into the low half.
+* Changing either device mask, the BSD rotation, the System V addition, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
 
 Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
 

@@ -46,8 +46,8 @@ Compared with `a6fd1699`, the two profiles each add 62 command links and no exec
 
 | Linux target | Compact bytes | Full bytes | Increase in either profile |
 | --- | ---: | ---: | ---: |
-| ARM64 | 5,945,616 | 6,511,368 | +394,152 |
-| x86_64 | 7,124,400 | 7,722,088 | +504,600 |
+| ARM64 | 5,971,792 | 6,537,544 | +420,328 |
+| x86_64 | 7,157,424 | 7,755,128 | +537,624 |
 
 Both frozen musl profiles passed the strict compiler wrapper and both [guest suites](tests/rootfs/README.md#boot-and-administration-expansion) on both architectures. The extended guest requires 33 successful workload markers. These include external-provider checks. They do not establish full command parity. All 63 rust-init unit tests also passed on each architecture.
 
@@ -59,16 +59,18 @@ Both frozen musl profiles passed the strict compiler wrapper and both [guest sui
 | rustbox-primitives | blockdev blkdiscard fallocate findfs partx zramctl dumpe2fs e2label | Loop and zram devices, regular images, partition and ext reports, offline ext image relabeling |
 | rustbox-primitives | setsid setpriv lsns top pmap fuser iostat time | Session creation, privilege reduction, batch reports and exit status |
 | rustbox-primitives | getcap setcap capsh keyctl mcookie | File capability round trips, mask display and drop, kernel features and quota, random output |
-| rustbox-primitives | dmidecode rfkill wdctl lsusb efivar efibootmgr | Virtual USB and synthetic DMI, sysfs and EFI reports, boot selection on RAM fixtures |
-| rustbox-primitives | bridge tc ethtool rsync | Local interface reports, multiple local sources and hard links, optional upstream daemon transport |
+| rustbox-primitives | dmidecode rfkill wdctl lsusb efivar efibootmgr | Virtual USB and synthetic DMI, sysfs and EFI reports, boot selection on RAM fixtures and disposable EDK2 guests across reboots |
+| rustbox-primitives | bridge tc ethtool rsync | Local interface reports, local directory merges and hard links, optional upstream daemon transport |
 | rustbox-primitives | cal ncal script utmpdump clear reset vi man nroff | Calendars, output transcripts, Linux session records, terminal control, single-file editing, man and mdoc subsets |
 | rustbox-primitives | hexdump xxd rev column uuidgen uuidparse gpgv | Byte and text conversion, UUIDs and selected OpenPGP detached signatures |
 | rustbox-primitives | ldconfig | Native glibc 1.1 cache, SONAME links, configuration includes and cache listing |
-| rustbox-elf | addr2line | Source lines and function symbols in linked little-endian ELF64 programs |
+| rustbox-elf | addr2line | Source lines, zlib-compressed DWARF and section-relative addresses in linked little-endian ELF64 programs |
 
 The [developer image](tests/toolchain/developer.sh) preserves the native tools. Both guests started a glibc program with libc moved outside the standard paths and resolved through the Rustbox cache. Source lines matched GNU addr2line. The updated [archive comparison](tests/toolchain/developer/verify.py) matched 2,473 files and links on ARM64 and 2,439 on x86_64 with existing toolchain inputs. These checks do not rebuild the compiler.
 
 Images already carrying a matching /bin/busybox and its loader can use `make install-net-diagnostics DESTDIR="$root"` for arping and traceroute. These are optional external providers. The test uses address conflict detection on the guest's own lease and a trace to loopback. Native Rust implementations remain open.
+
+The [runtime inventory](tests/toolchain/developer/README.md#runtime-dependencies) found 166 musl symbols referenced directly by Rust compiler objects on each architecture. GNU and LLVM readelf agreed on 344 distinct GLIBC symbol and version pairs for the selected ARM64 developer commands and 345 on x86_64. A separate bc/dc runtime experiment would start with 26 direct musl references on both targets. The standard release continues to use musl and the developer toolchain retains glibc.
 
 The [workload notes](tests/rootfs/README.md#boot-and-administration-expansion) describe additional checks for GPT creation, PCI names, nftables, loop mounts and PID 1 overlay boot. See the [engine selection](engines/CATALOG.md#boot-and-administration-expansion) and [implementation coverage](#release-mir-and-proof-coverage).
 
@@ -513,25 +515,25 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The boot and administration release builds each emitted 18,998 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The boot and administration release builds each emitted 19,049 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
-| [Value operations](proofs/ValueMir.lean) | 6,431 | 6,432 |
-| [Fixed-width operations](tests/release-mir/Words.lean.in) | 60 | 60 |
+| [Value operations](proofs/ValueMir.lean) | 6,444 | 6,445 |
+| [Fixed-width operations](tests/release-mir/Words.lean.in) | 68 | 68 |
 | Overlap | 6 | 6 |
-| Distinct checked bodies | 6,569 | 6,570 |
-| Outside this checker | 12,429 | 12,428 |
+| Distinct checked bodies | 6,590 | 6,591 |
+| Outside this checker | 12,459 | 12,458 |
 
-Each union includes 871 constant-evaluation copies and 458 compiler-generated Eq markers. Excluding those leaves 5,240 ordinary bodies on ARM64 and 5,241 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,574 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 33 routines, cache record separation, three round trips, five altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 874 constant-evaluation copies and 460 compiler-generated Eq markers. Excluding those leaves 5,256 ordinary bodies on ARM64 and 5,257 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,580 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-Compared with `16247da2`, the full build emits 1,478 additional bodies per target. The checker covers 900 more, including 641 ordinary bodies. The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables against their respective full and compact builds. The two profiles link rustbox-elf differently. All 59 compact MIR and declaration pairs on each target matched full proof inputs exactly. Of 17,472 compact bodies, 6,195 on ARM64 and 6,196 on x86_64 have checks.
+Compared with `a015d734`, the full build emits 51 additional bodies per target. The checker covers 21 more, including 16 ordinary bodies. The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables against their respective full and compact builds. The two profiles link rustbox-elf differently. All 59 compact MIR and declaration pairs on each target matched full proof inputs exactly. Of 17,523 compact bodies, 6,216 on ARM64 and 6,217 on x86_64 have checks.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
-The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
+The fixed-width checks include agreement between the Rustbox and platform Linux device identifiers, BSD and System V checksum steps, wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
 
 The init and filesystem checker proves 80 theorems per target about clock arithmetic and syscall decisions, timer precedence, condition polling, restart state and eligibility, wait status, destination spelling and [filesystem requests](proofs/FileEffects.lean). [Directory selection](tests/release-mir/Select.lean.in) covers normalization, backup suffixes and first-match priority. [Parent search](tests/release-mir/Parent.lean.in) proves termination, bounds the attempts and checks the complete sequence of directory names and the result against the contract. Lean rejected fifteen changed decisions and verified a concrete counterexample for each.
 

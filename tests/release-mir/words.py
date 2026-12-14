@@ -16,6 +16,8 @@ profiles = {
     "rustbox_primitives": {"cache_position": ("u32", "usize")},
     "rustbox_sedes": {"zero_mask": ("u64", "u64")},
     "rustbox_primitive_core": {
+        "linux_major linux_minor": ("u64", "u32"), "linux_makedev": ("u32 u32", "u64"),
+        "bsd_step": ("u16 u8", "u16"), "sysv_fold": ("u32", "u16"),
         "stat_perm_bits mkdir_default_mode": ("u32", "u32"), "bf16_to_f32_bits": ("u16", "u32")},
     "compcol": {
         "kind code_len value total_len": ("u32", "u32"), "sym_literal": ("u8", "u32"),
@@ -47,6 +49,10 @@ def translate(body, args, result, constant):
 
     def expr(s, call):
         if call:
+            if m := re.fullmatch(r"<u16 as From<u8>>::from\((move _\d+)\)", s):
+                return f"(BitVec.setWidth 16 {read(m[1])})"
+            if m := re.fullmatch(r"core::num::<impl u16>::wrapping_add\((move _\d+), (move _\d+)\)", s):
+                return f"({read(m[1])} + {read(m[2])})"
             if m := re.fullmatch(r"<u32 as From<u8>>::from\((move _\d+)\)", s):
                 return f"(BitVec.setWidth 32 {read(m[1])})"
             if m := re.fullmatch(r"SystemReg::from_fields\((move _\d+(?:, move _\d+){4})\)", s):
@@ -104,6 +110,9 @@ def translate(body, args, result, constant):
 def generate(files, dest, ctfe):
     definitions, controls, hits = {}, {}, {}
     mutations = {
+        "linux_major": ("1048320_u64", "1048064_u64", "256"),
+        "bsd_step": ("15_i32", "14_i32", "1 0"),
+        "sysv_fold": ("_2 = Add(", "_2 = Sub(", "65536"),
         "cache_position": ("24_usize", "23_usize", "1"),
         "makedev": ("4095_u64", "4094_u64", "1 0"),
         "op0": ("14_i32", "13_i32", "16384"),
@@ -148,7 +157,7 @@ def generate(files, dest, ctfe):
     counts = Counter((proof[5:], key in ctfe) for key, (_, proof) in hits.items())
     if set(controls) != mutations.keys() or counts != Counter({
             (n, const): 1 for n in expected for const in (False, True)
-            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask", "cache_position"))}):
+            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask", "cache_position", "bsd_step", "sysv_fold"))}):
         raise ValueError(counts)
     source = "import Std\nnamespace Checked\nset_option autoImplicit false\n"
     for name in expected:
@@ -165,5 +174,5 @@ def validate(arch, files, out, ctfe):
     dest = out / (arch + "-words.lean")
     hits, proofs = generate(files, dest, ctfe)
     check_lean(dest, proofs)
-    print(arch, len(proofs), "word theorems including five witnesses for", len(hits), "MIR bodies")
+    print(arch, len(proofs), "word theorems including eight witnesses for", len(hits), "MIR bodies")
     return hits
