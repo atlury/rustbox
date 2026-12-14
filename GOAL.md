@@ -33,7 +33,7 @@ The full and compact installations on both targets contain **61 of the 70 reques
 
 | Workload | Installed names | Missing names | Tested scope and next check |
 | --- | --- | --- | --- |
-| Kernel modules (6/6) | depmod modinfo lsmod insmod rmmod modprobe | — | [Install and boot](tests/module-tools/README.md) with selected modules. The ARM64 1,309-module metadata check is separate from load tests. |
+| Kernel modules (6/6) | depmod modinfo lsmod insmod rmmod modprobe | — | [Install and boot](tests/module-tools/README.md) with all 26 extended modules on both targets. The ARM64 1,309-module metadata check is separate from load tests. |
 | Build helpers (8/8) | egrep fgrep flock getopt which ldd patch diff | — | [Restricted builds and source changes](tests/toolchain/README.md) cover native glibc listing, recursive comparisons and multi-file unified changes. Further real release patches and compiler bootstrap remain open. |
 | Storage and partitions (15/15) | mount umount findmnt lsblk blkid losetup wipefs fstrim fsfreeze swapon swapoff mkswap mountpoint fdisk sfdisk | — | [Private images and guest disks](tests/rootfs/README.md). Primary DOS edits, read-only GPT, limited loop and mount options. |
 | Process and system information (19/19) | ps pgrep pkill pstree free vmstat sysctl watch lsof dmesg lscpu lsmem lspci nsenter unshare taskset chrt ionice prlimit | — | [Process checks](tests/rootfs/processes.py) and [namespace boots](tests/rootfs/namespaces.rs). Read-only sysctl, numeric PCI data and selected namespaces. |
@@ -262,6 +262,10 @@ The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream
 
 Both strict release profiles use the [archive group's existing glob engine](engines/primitive-core/src/fnmatch_glob.rs) for module aliases. Only rustbox-archive changed relative to each matching profile below. It grew by 3,232 bytes on ARM64 and 5,248 bytes on x86_64. ARM64 totals are 5,336,896 bytes compact and 5,977,488 full. x86_64 totals are 6,362,984 and 7,054,000 bytes respectively. The number of commands and executables stayed the same.
 
+The [extended boot exercise](tests/module-tools/extended.rs) passed on the full and compact installations with disk and swap fixtures, four QEMU boots per architecture. Each boot requested all 26 modules, including bridge, vfat and virtio_net via aliases. The probe checked dependency order, live state and removal of additions after each request. Existing PID 1 loads were retained. These checks cover module lifetime, not device functionality.
+
+The x86_64 Linux 6.12.0 build used an offline container, the staged GCC 14.2.0 toolchain with libelf, and the Rustbox commands from before the alias addition. All 86,618 source hashes matched and the [collector](tests/toolchain/developer/collect.py) verified 35 products including 26 modules. The bzImage SHA-256 was `99dc2278e108672637319cdbebe25c40b0bb98312b48ed48cc47175bb74be1d8`. ARM64 reused the prior 26-module kernel from the guest build. Both kernels booted the new binaries under the in-tree PID 1. A fresh x86_64 kernel build inside that PID 1 guest remains open.
+
 ### Pre-alias installation baseline
 
 Code revision `ed1099a9` includes the [GNU symbol version fix](tests/kernel-nm.rs), packed decoders and standalone no_std PID 1. These Linux musl totals count each regular executable in usr/bin once, excluding zpk, Bash, Make and compilers. Full has 234 names and 13 executables. Compact omits objdump and has 233 names and 12 executables. Run the [installation and size checks](engines/README.md#verify-the-local-source-tree) with the strict wrapper.
@@ -478,7 +482,7 @@ The [build contracts](proofs/BuildContracts.lean) matched 185 executable observa
 
 ### Remaining milestones
 
-1. Extend the five-module boot exercise to the larger kernel configurations. Close the remaining glibc bootstrap dependencies and run upstream tests. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including any remaining changes required by real source patches.
+1. Close the remaining glibc bootstrap dependencies and run upstream tests. Repeat the x86_64 extended kernel build under the in-tree PID 1. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including any remaining changes required by real source patches.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Extend the signed loopback repository test to HTTPS and interrupted writes in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.

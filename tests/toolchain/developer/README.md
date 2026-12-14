@@ -55,6 +55,8 @@ For x86_64 use the libelf-enabled developer stage below. The driver sets SMP wit
 
 For a larger configuration set `EXTENDED_MODULES=1` for both boot.sh and reboot.sh. Pass `--extended` after the output directory to collect.py. [The additional config](../../module-tools/extended.config) selects filesystem, network and block drivers. The collector checks the 26 module paths and the requested configuration. In both configurations it checks the exact modules.order membership and verifies transitive dependencies and loading order against the modules' own direct depends fields. Extended replay replaces the guest test executable as well as the modules and requires the Linux musl Rust target and Lean. It checks a three-level chain through modprobe, lsmod, /proc/modules and sysfs under the new kernel. Keep the separate namespace and FAT trace checks above.
 
+The [extended guest probe](../../module-tools/extended.rs) also walks the installed modules.order. It resolves vfat, bridge and virtio_net by exact or wildcard aliases and the other modules by name. For each request it checks the dry-run plan against direct modinfo dependencies, compares lsmod with /proc/modules, checks the loaded modules in sysfs and removes only the additions in reverse order. The guest must return to its initial module set between requests. Each of the four logs must include `RUSTBOX_EXTENDED_PASS 26 modules`. This measures loading and unloading. Exercising the hardware behind every driver is separate.
+
 ## Native binutils 2.42
 
 Use the same final stage as for the kernel. The [guest](binutils-build.sh) verifies the release tarball before extracting it. The selected tools use C. Configure uses CXX=no for libtool and MAKEINFO=false with the manual targets excluded. Neither the bootstrap g++ nor the Debian awk adapter is required here. The collector reads the stopped guest’s 64 MiB result disk and checks eight exported executables against the serial hashes and ELF target.
@@ -105,6 +107,8 @@ export HOSTLDFLAGS="-L$PWD/deps/prefix/lib -Wl,-rpath,$PWD/deps/prefix/lib"
 printf '%s\n' CONFIG_SMP=y CONFIG_NR_CPUS=8 >>guest.config
 PATH=/usr/bin:/sbin bash kernel.sh --archive >serial.log 2>&1
 ```
+
+For the extended x86_64 container build append tests/module-tools/extended.config to guest.config before allnoconfig, alongside the SMP settings above. A staged developer root with the checked libelf headers and library already installed can use its normal compiler search paths. Collect with `python3 -B tests/toolchain/developer/collect.py x86_64 "$run" "$products" --archive --extended`. The archive mode checks the extended outputs without claiming a build under PID 1. Boot those products separately with `EXTENDED_MODULES=1` as above.
 
 To ship the x86_64 host dependency in the developer package, copy the checked deps/prefix directory out of the builder as `$elf`. Keep the libelf.so.1 and header file modes. Pass it as a sixth argument to both the assembler and verifier.
 

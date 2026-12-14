@@ -97,6 +97,9 @@ PY
         run=$out/$profile-$kind
         env "RUSTBOX_TEST_$kind=1" "$out/boot" --image "$arch" "$product/kernel" "$after" "$run"
         if [[ -n $stage ]]; then grep -q '^RUSTBOX_INIT_PASS ' "$run/serial.log"; fi
+        if [[ ${EXTENDED_MODULES:-0} == 1 ]]; then
+            grep -q '^RUSTBOX_EXTENDED_PASS 26 modules' "$run/serial.log"
+        fi
         for tag in "$kind" MODULE DEPENDENCY MOUNT VOLUME NETWORK GATEWAY DELIVERY NAMESPACE ZPK BOOT; do
             grep -q "^RUSTBOX_${tag}_PASS " "$run/serial.log"
         done

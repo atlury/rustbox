@@ -255,9 +255,11 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("enable Python assertions")
     arch, run, output, *args = sys.argv[1:]
-    assert (args in ([], ["--archive"], ["--extended"]) or (len(args) == 3 and args[0] == "--glibc")
+    assert (args in ([], ["--archive"], ["--extended"], ["--archive", "--extended"])
+            or (len(args) == 3 and args[0] == "--glibc")
             or (len(args) == 2 and args[0] in ("--gcc", "--bootstrap")))
     products(arch, Path(run), Path(output), from_archive="--archive" in args,
              extended="--extended" in args,
              glibc=list(map(Path, args[1:])) if "--glibc" in args else None,
-             previous=Path(args[1]) if len(args) == 2 else None, bootstrap="--bootstrap" in args)
+             previous=Path(args[1]) if args and args[0] in ("--gcc", "--bootstrap") else None,
+             bootstrap="--bootstrap" in args)

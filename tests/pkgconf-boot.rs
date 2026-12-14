@@ -23,6 +23,8 @@ mod mounts;
 mod namespaces;
 #[path = "rootfs/network.rs"]
 mod network;
+#[path = "module-tools/extended.rs"]
+mod extended;
 
 fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
@@ -178,6 +180,7 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
                     let [a, b, c] = bits;
                     writeln!(console, "RBCHAIN {cmd} {name} {} {a}{b}{c}", u8::from(ok))?;
                 }
+                extended::exercise(run)?;
             }
             run("modprobe", &[key])?;
             assert!(present()?);
