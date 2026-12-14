@@ -201,3 +201,35 @@ echo "GCC_DEBUG_STAGE1_PASS $count"
 ```
 
 Run the checks with Bash and errexit enabled. Require both markers and a clean poweroff. This diagnostic does not produce an installation disk and must stay separate from the compiler collector.
+
+## Runtime dependencies
+
+The [runtime inventory](runtime.py) separates direct musl references from versioned imports of the external developer tools. Run from the repository root with a fresh output directory, an absolute path to the existing developer root and the full staged usr/bin. Use the same Rust compiler as the staged release. The linker wrapper adds a cross-reference map to the normal build. The inventory requires all 14 resulting binaries to match the installation byte for byte.
+
+```sh
+set -eu
+work=$(mktemp -d)
+export RUSTBOX_LLD="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
+export RUSTBOX_LLVM_LIB="$(rustc --print sysroot)/lib"
+ln -s "$PWD/tests/toolchain/developer/runtime-linker.py" "$work/rust-lld"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$work/rust-lld"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$work/rust-lld"
+export RUSTC_WRAPPER="$PWD/tests/archive-codecs/strict.py"
+make release TARGET="$arch-unknown-linux-musl" TARGET_DIR="$work/build"
+READELF=llvm-readelf python3 tests/toolchain/developer/runtime.py "$root" "$stage/usr/bin" \
+  "$work/build/$arch-unknown-linux-musl/release" > "$work/$arch.json"
+```
+
+| Measured interface | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Distinct musl symbols referenced from Rust codegen objects across the full installation | 166 | 166 |
+| bc including dc | 26 | 26 |
+| rust-init | 107 | 107 |
+| rustbox-primitives | 123 | 123 |
+| Distinct GLIBC symbol and version pairs in the selected developer executables | 344 | 345 |
+| Bash | 226 | 227 |
+| GNU Make | 145 | 141 |
+
+The developer set comprises Bash, Make, zpk, gcc, cc1, collect2, as, ld, ar, objcopy and readelf. Zpk contributes no versioned GLIBC imports in these images. The JSON includes the interpreter and direct shared library dependencies of each executable. These counts omit indirect dependencies, runtime lookups and libc-internal calls. One variadic syscall entry can cover many kernel operations. The two columns measure observed demand and provide no completeness guarantee for a replacement C library.
+
+A small experiment can start with bc and dc in a separate build. Compare the same arithmetic and failure cases, startup, memory use and installed size against the musl release. Evaluate [c-ward](https://github.com/sunfishcode/c-ward) and [relibc](https://github.com/redox-os/relibc) before introducing any new ABI implementation. Neither candidate has passed Rustbox qualification. Retain the glibc loader and libraries for the existing toolchain until versioned symbols, calling conventions, data layouts and full build workloads have independent coverage.
