@@ -73,37 +73,49 @@ impl UnixDatagram {
 }
 impl TcpListener {
     pub fn bind(addr: &str) -> Result<Self> {
-        let (host, port) = addr.rsplit_once(':').ok_or(ErrorKind::InvalidInput)?;
-        let host = cpath(host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host))?;
-        port.parse::<u16>().map_err(|_| ErrorKind::InvalidInput)?;
-        let port = cpath(port)?;
-        let mut hints: c::addrinfo = unsafe { core::mem::zeroed() };
-        hints.ai_socktype = c::SOCK_STREAM;
-        hints.ai_flags = c::AI_NUMERICSERV;
-        let mut list = ptr::null_mut();
-        if unsafe { c::getaddrinfo(host.as_ptr(), port.as_ptr(), &hints, &mut list) } != 0 {
-            return Err(Error::other("cannot resolve listener address"));
-        }
-        let mut p = list;
-        let mut result = Err(Error::from_raw_os_error(c::EADDRNOTAVAIL));
-        while !p.is_null() {
-            let a = unsafe { &*p };
-            result = socket(a.ai_family, c::SOCK_STREAM).and_then(|f| {
-                let one = 1i32;
+        use core::net::{IpAddr, Ipv4Addr, SocketAddr};
+        let parsed = match addr.parse::<SocketAddr>() {
+            Ok(sa) => sa,
+            Err(_) => {
+                let (host, port) = addr.rsplit_once(':').ok_or(ErrorKind::InvalidInput)?;
+                if host != "localhost" {
+                    return Err(Error::other("cannot resolve listener address"));
+                }
+                let port = port.parse::<u16>().map_err(|_| ErrorKind::InvalidInput)?;
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+            }
+        };
+        let one = 1i32;
+        match parsed {
+            SocketAddr::V4(v4) => {
+                let f = socket(c::AF_INET, c::SOCK_STREAM)?;
+                let mut raw: c::sockaddr_in = unsafe { core::mem::zeroed() };
+                raw.sin_family = c::AF_INET as _;
+                raw.sin_port = v4.port().to_be();
+                raw.sin_addr.s_addr = u32::from_ne_bytes(v4.ip().octets());
                 cvt(unsafe {
                     c::setsockopt(f.0, c::SOL_SOCKET, c::SO_REUSEADDR, (&raw const one).cast(), 4)
                 })?;
-                cvt(unsafe { c::bind(f.0, a.ai_addr, a.ai_addrlen) })?;
+                cvt(unsafe { c::bind(f.0, (&raw const raw).cast(), size_of_val(&raw) as _) })?;
                 cvt(unsafe { c::listen(f.0, 128) })?;
                 Ok(Self(f))
-            });
-            if result.is_ok() {
-                break;
             }
-            p = a.ai_next;
+            SocketAddr::V6(v6) => {
+                let f = socket(c::AF_INET6, c::SOCK_STREAM)?;
+                let mut raw: c::sockaddr_in6 = unsafe { core::mem::zeroed() };
+                raw.sin6_family = c::AF_INET6 as _;
+                raw.sin6_port = v6.port().to_be();
+                raw.sin6_flowinfo = v6.flowinfo();
+                raw.sin6_addr.s6_addr = v6.ip().octets();
+                raw.sin6_scope_id = v6.scope_id();
+                cvt(unsafe {
+                    c::setsockopt(f.0, c::SOL_SOCKET, c::SO_REUSEADDR, (&raw const one).cast(), 4)
+                })?;
+                cvt(unsafe { c::bind(f.0, (&raw const raw).cast(), size_of_val(&raw) as _) })?;
+                cvt(unsafe { c::listen(f.0, 128) })?;
+                Ok(Self(f))
+            }
         }
-        unsafe { c::freeaddrinfo(list) }
-        result
     }
 }
 impl File {

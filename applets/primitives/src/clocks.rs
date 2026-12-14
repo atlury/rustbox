@@ -1,62 +1,24 @@
 use alloc::{format, string::String};
-use core::{
-    cell::{Cell, RefCell},
-    future::Future,
-    net::SocketAddr,
-    task::{Context, Poll, Waker},
-};
 use rustbox_sys::{
     primitives::{WebStream, clocks::*},
     write_fd,
 };
-use sntpc::{Error, NtpTimestampGenerator, NtpUdpSocket, Result as NtpResult};
 
-struct Udp(SocketAddr, RefCell<WebStream>);
-impl NtpUdpSocket for Udp {
-    async fn send_to(&self, buf: &[u8], addr: SocketAddr) -> NtpResult<usize> {
-        if self.0 != addr {
-            return Err(Error::Network);
-        }
-        self.1
-            .borrow_mut()
-            .write_all(buf)
-            .map_err(|_| Error::Network)?;
-        Ok(buf.len())
-    }
-    async fn recv_from(&self, buf: &mut [u8]) -> NtpResult<(usize, SocketAddr)> {
-        let mut packet = [0u8; 49];
-        let n = self
-            .1
-            .borrow_mut()
-            .read(&mut packet)
-            .map_err(|_| Error::Network)?;
-        if n != 48 || n > buf.len() {
-            return Err(Error::Network);
-        }
-        buf[..n].copy_from_slice(&packet[..n]);
-        Ok((n, self.0))
-    }
+const NTP_EPOCH_DELTA: u64 = 2_208_988_800;
+
+fn ntp_wire_us(b: &[u8]) -> i128 {
+    let sec = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    let frac = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
+    let full = if sec >= 0x8000_0000 {
+        u64::from(sec)
+    } else {
+        u64::from(sec) + (1u64 << 32)
+    };
+    let unix_s = i128::from(full) - i128::from(NTP_EPOCH_DELTA);
+    let us = i128::from((u64::from(frac) * 1_000_000) >> 32);
+    unix_s * 1_000_000 + us
 }
-#[derive(Clone, Copy)]
-struct Clock<'a>(u64, u32, &'a Cell<bool>);
-impl NtpTimestampGenerator for Clock<'_> {
-    fn init(&mut self) {
-        if let Ok((seconds, nanos)) = realtime()
-            && seconds >= 0
-        {
-            self.0 = seconds as u64;
-            self.1 = (nanos / 1000) as u32;
-        } else {
-            self.2.set(true)
-        }
-    }
-    fn timestamp_sec(&self) -> u64 {
-        self.0
-    }
-    fn timestamp_subsec_micros(&self) -> u32 {
-        self.1
-    }
-}
+
 pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     if name == b"hwclock" {
         let p = super::options(
@@ -110,24 +72,44 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         .and_then(|s| s.parse().ok())
         .ok_or("expected numeric address")?;
     let step = p.flags.contains(&b'S');
-    let udp = Udp(
-        SocketAddr::new(ip, port),
-        RefCell::new(WebStream::ntp(ip, port, step)?),
-    );
-    let failed = Cell::new(false);
-    // The connected adapter does blocking I/O with a socket timeout. No executor required.
-    let mut query = alloc::boxed::Box::pin(sntpc::get_time(
-        udp.0,
-        &udp,
-        sntpc::NtpContext::new(Clock(0, 0, &failed))
-    ));
-    let Poll::Ready(Ok(t)) = query.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
-        return Err("no valid SNTP reply".into());
-    };
-    if failed.get() || !(1..=15).contains(&t.stratum()) || t.leap_indicator() == 3 {
+    let mut conn = WebStream::ntp(ip, port, step)?;
+
+    let (t1_s, t1_ns) = realtime()?;
+    if t1_s < 0 {
         return Err("unsynchronized clock".into());
     }
-    let off = t.offset();
+    let mut req = [0u8; 48];
+    req[0] = 0x23; // LI=0, VN=4, Mode=3 (Client)
+    let tx_s = (t1_s as u64).wrapping_add(NTP_EPOCH_DELTA) as u32;
+    let tx_f = (((t1_ns as u64) << 32) / 1_000_000_000) as u32;
+    req[40..44].copy_from_slice(&tx_s.to_be_bytes());
+    req[44..48].copy_from_slice(&tx_f.to_be_bytes());
+
+    conn.write_all(&req).map_err(|_| "no valid SNTP reply")?;
+    let mut resp = [0u8; 49];
+    let n = conn.read(&mut resp).map_err(|_| "no valid SNTP reply")?;
+    let (t4_s, t4_ns) = realtime()?;
+    if n != 48 || resp[24..32] != req[40..48] || resp[40..48] == [0; 8] {
+        return Err("no valid SNTP reply".into());
+    }
+    let li = resp[0] >> 6;
+    let vn = (resp[0] >> 3) & 7;
+    let mode = resp[0] & 7;
+    let stratum = resp[1];
+    if mode != 4 || !(1..=4).contains(&vn) {
+        return Err("no valid SNTP reply".into());
+    }
+    if t4_s < 0 || !(1..=15).contains(&stratum) || li == 3 {
+        return Err("unsynchronized clock".into());
+    }
+
+    let t1 = ntp_wire_us(&req[40..48]);
+    let t2 = ntp_wire_us(&resp[32..40]);
+    let t3 = ntp_wire_us(&resp[40..48]);
+    let t4 = i128::from(t4_s) * 1_000_000 + i128::from(t4_ns / 1000);
+    let off = (((t2 - t1) + (t3 - t4)) / 2) as i64;
+    let delay = ((t4 - t1) - (t3 - t2)).max(0) as u64;
+
     if step {
         let (sec, ns) = realtime()?;
         let ns = ns + off.rem_euclid(1_000_000) * 1000;
@@ -138,11 +120,6 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     }
     write_fd(
         1,
-        format!(
-            "{ip} stratum {} offset {off} us delay {} us\n",
-            t.stratum(),
-            t.roundtrip()
-        )
-        .as_bytes(),
+        format!("{ip} stratum {stratum} offset {off} us delay {delay} us\n").as_bytes(),
     )
 }

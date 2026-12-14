@@ -1,14 +1,14 @@
 //! Root-only five-field UTC schedules. The supervisor owns child reaping.
 use crate::prelude::*;
-use croner::{Cron, Weekday};
 use linux::fs::{self, File, OpenOptions};
+use rustbox_init_core::cron::CronMask;
 use rustbox_sys::{
     primitives::{clocks, read_limited},
     stream::Reader,
 };
 const TABLE: &str = "/etc/rustbox.crontab";
 const LIMIT: usize = 65536;
-type Jobs = Vec<(Cron, String)>;
+type Jobs = Vec<(CronMask, String)>;
 
 fn parse(text: &str) -> Result<Jobs, String> {
     if text.len() > LIMIT || text.contains('\0') {
@@ -21,8 +21,8 @@ fn parse(text: &str) -> Result<Jobs, String> {
             continue;
         }
         let invalid = || format!("invalid crontab line {}", i + 1);
-        let mut fields = Vec::new();
-        for _ in 0..5 {
+        let mut fields = [""; 5];
+        for slot in &mut fields {
             let (field, rest) = tail.split_once(char::is_whitespace).ok_or_else(invalid)?;
             if field.len() > 128
                 || !field
@@ -31,13 +31,13 @@ fn parse(text: &str) -> Result<Jobs, String> {
             {
                 return Err(invalid());
             }
-            fields.push(field);
+            *slot = field;
             tail = rest.trim_start();
         }
         if tail.is_empty() || tail.contains('%') || jobs.len() >= 128 {
             return Err(invalid());
         }
-        let cron = fields.join(" ").parse::<Cron>().map_err(|_| invalid())?;
+        let cron = CronMask::parse_five_fields(fields).map_err(|_| invalid())?;
         jobs.push((cron, tail.into()));
     }
     Ok(jobs)
@@ -137,7 +137,13 @@ impl Schedule {
             return None;
         }
         let (s, n) = clocks::realtime().ok()?;
-        Some(((60 - s.rem_euclid(60)) * 1000 - n / 1_000_000) as u64)
+        if s < 0 {
+            return Some(((60 - s.rem_euclid(60)) * 1000 - n / 1_000_000).max(0) as u64);
+        }
+        let now = s as u64;
+        let next = self.jobs.iter().filter_map(|(j, _)| j.next_after(now)).min()?;
+        let ms = (i128::from(next) - i128::from(s)) * 1000 - i128::from(n) / 1_000_000;
+        Some(ms.max(0) as u64)
     }
     pub fn tick(&mut self) {
         if self.jobs.is_empty() {
@@ -153,14 +159,9 @@ impl Schedule {
         let Ok([y, m, d, h, i, _]) = clocks::utc(t as i64) else {
             return;
         };
-        let dow = Weekday::from_days_from_sunday(((t / 86400 + 4) % 7) as u32);
+        let dow = ((t / 86400 + 4) % 7) as u8;
         for (job, cmd) in &self.jobs {
-            let p = &job.pattern;
-            if p.minute_match(i as u32) == Ok(true)
-                && p.hour_match(h as u32) == Ok(true)
-                && p.month_match(m as u32) == Ok(true)
-                && p.day_match(y, m as u32, d as u32, dow) == Ok(true)
-            {
+            if job.matches(y, m as u8, d as u8, h as u8, i as u8, dow) {
                 let mut child = linux::process::Command::new("/bin/sh");
                 child.args(["-c", cmd.as_str()]);
                 crate::syscall::ChildSetup::default().apply(&mut child);

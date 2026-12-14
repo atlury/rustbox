@@ -40,4 +40,5 @@ pub mod byte_io;
 pub mod blkid_superblocks;
 pub mod archive;
 pub mod fxhash;
+pub mod montgomery;
 pub mod sort_key;

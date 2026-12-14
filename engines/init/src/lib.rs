@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 pub mod accounts;
-#[cfg(target_os = "linux")]
+pub mod cron;
 pub mod fstab;
 use alloc::{
     string::{String, ToString},
@@ -144,13 +144,13 @@ pub fn parse_down_signal(spec: &str) -> Option<i32> {
         return None;
     }
     match s {
-        "TERM" | "SIGTERM" => Some(libc::SIGTERM),
-        "HUP" | "SIGHUP" => Some(libc::SIGHUP),
-        "INT" | "SIGINT" => Some(libc::SIGINT),
-        "QUIT" | "SIGQUIT" => Some(libc::SIGQUIT),
-        "KILL" | "SIGKILL" => Some(libc::SIGKILL),
-        "USR1" | "SIGUSR1" => Some(libc::SIGUSR1),
-        "USR2" | "SIGUSR2" => Some(libc::SIGUSR2),
+        "HUP" | "SIGHUP" => Some(1),
+        "INT" | "SIGINT" => Some(2),
+        "QUIT" | "SIGQUIT" => Some(3),
+        "KILL" | "SIGKILL" => Some(9),
+        "USR1" | "SIGUSR1" => Some(10),
+        "USR2" | "SIGUSR2" => Some(12),
+        "TERM" | "SIGTERM" => Some(15),
         _ => s.parse::<i32>().ok().filter(|sig| (1..=31).contains(sig)),
     }
 }

@@ -3,12 +3,14 @@
 //! v4 primary with one self-certified user ID. Reject extra packets (including
 //! revocations and subkeys). No key discovery, trust database or implicit keys.
 use super::*;
-use ed25519_compact::{PublicKey, Signature};
 use rustbox_core::{
     base_encoding::{decode_base64_exact, encode_base64_std, encode_hex_upper},
     digest::{Sha256, Sha384, Sha512, sha1},
 };
-use rustbox_fetch::tls13::{HashAlg, rsa_verify_pkcs1_digest};
+use rustbox_fetch::{
+    ed25519::{PublicKey, Signature},
+    tls13::{HashAlg, rsa_verify_pkcs1_digest},
+};
 use rustbox_sys::primitives::read_limited;
 
 const BAD: &str = "invalid or unsupported OpenPGP packet";

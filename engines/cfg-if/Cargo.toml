@@ -1,9 +1,0 @@
-[package]
-name = "cfg-if"
-version = "1.0.5"
-edition = "2021"
-license = "MIT OR Apache-2.0"
-publish = false
-
-[lints.rust]
-unsafe_code = "forbid"

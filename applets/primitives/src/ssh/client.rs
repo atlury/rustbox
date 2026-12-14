@@ -2,8 +2,10 @@
 use super::*;
 use alloc::vec;
 use core::net::IpAddr;
-use ed25519_compact::Signature;
-use rustbox_fetch::tls13::{aes_gcm_open, aes_gcm_seal, x25519, x25519_base};
+use rustbox_fetch::{
+    ed25519::Signature,
+    tls13::{AesGcmPrecomputed, x25519, x25519_base},
+};
 use rustbox_sys::primitives::WebStream;
 
 const BANNER: &[u8] = b"SSH-2.0-Rustbox";
@@ -14,15 +16,20 @@ const ALGS: [&[u8]; 8] = [KEX, ED, AES, AES, MAC, MAC, b"none", b"none"];
 const WINDOW: u32 = 1 << 20;
 
 struct Cipher {
-    key: [u8; 16],
+    gcm: AesGcmPrecomputed,
     iv: [u8; 12],
 }
 impl Drop for Cipher {
     fn drop(&mut self) {
-        wipe_bytes(&mut self.key)
+        wipe_bytes(&mut self.iv)
     }
 }
 impl Cipher {
+    fn new(key: &mut [u8; 16], iv: [u8; 12]) -> Self {
+        let gcm = AesGcmPrecomputed::new(key);
+        wipe_bytes(key);
+        Self { gcm, iv }
+    }
     fn next(&mut self) -> Result<[u8; 12]> {
         let iv = self.iv;
         let n = u64::from_be_bytes(iv[4..].try_into().unwrap())
@@ -67,7 +74,8 @@ impl Transport<'_> {
         let pad = 4 + (block - (payload.len() + prefix + 4) % block) % block;
         let n = 1 + payload.len() + pad;
         let aad = (n as u32).to_be_bytes();
-        let mut body = vec![0; n];
+        let mut body = Vec::with_capacity(n + 16);
+        body.resize(n, 0);
         body[0] = pad as u8;
         body[1..=payload.len()].copy_from_slice(payload);
         self.sys
@@ -75,9 +83,8 @@ impl Transport<'_> {
             .map_err(|_| "no randomness")?;
         if let Some(tx) = &mut self.tx {
             let nonce = tx.next()?;
-            let (encrypted, tag) = aes_gcm_seal(&tx.key, &nonce, &aad, &body);
-            body = encrypted;
-            body.extend(tag);
+            let tag = tx.gcm.seal_in_place(&nonce, &aad, &mut body);
+            body.extend_from_slice(&tag);
         }
         self.write(&aad)?;
         self.write(&body)
@@ -102,7 +109,8 @@ impl Transport<'_> {
             self.read(&mut tag)?;
             let rx = self.rx.as_mut().unwrap();
             let nonce = rx.next()?;
-            buf = aes_gcm_open(&rx.key, &nonce, &aad, &buf, &tag)
+            rx.gcm
+                .open_in_place(&nonce, &aad, &mut buf, &tag)
                 .map_err(|_| "SSH packet authentication failed")?;
         }
         let pad = usize::from(buf[0]);
@@ -216,9 +224,10 @@ impl Transport<'_> {
                 .update(&h)
                 .finalize()
         };
-        let cipher = |label: u8| Cipher {
-            iv: derive(label)[..12].try_into().unwrap(),
-            key: derive(label + 2)[..16].try_into().unwrap(),
+        let cipher = |label: u8| {
+            let iv: [u8; 12] = derive(label)[..12].try_into().unwrap();
+            let mut key: [u8; 16] = derive(label + 2)[..16].try_into().unwrap();
+            Cipher::new(&mut key, iv)
         };
         self.send(&[21])?;
         if self.expect(21)? != [21] {

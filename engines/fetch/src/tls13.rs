@@ -77,21 +77,21 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 // RFC 7748 X25519 — Constant-time 5x51-bit radix-2^51 arithmetic
 // ---------------------------------------------------------------------------
 
-type Fe = [u64; 5];
+pub(crate) type Fe = [u64; 5];
 const MASK51: u64 = (1u64 << 51) - 1;
 
 #[inline]
-const fn fe_zero() -> Fe {
+pub(crate) const fn fe_zero() -> Fe {
     [0; 5]
 }
 
 #[inline]
-const fn fe_one() -> Fe {
+pub(crate) const fn fe_one() -> Fe {
     [1, 0, 0, 0, 0]
 }
 
 #[inline]
-fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
+pub(crate) fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
     let mask = swap.wrapping_neg();
     for i in 0..5 {
         let t = mask & (p[i] ^ q[i]);
@@ -101,7 +101,7 @@ fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
 }
 
 #[inline]
-fn fe_add(a: &Fe, b: &Fe) -> Fe {
+pub(crate) fn fe_add(a: &Fe, b: &Fe) -> Fe {
     [
         a[0] + b[0],
         a[1] + b[1],
@@ -112,21 +112,29 @@ fn fe_add(a: &Fe, b: &Fe) -> Fe {
 }
 
 #[inline]
-fn fe_sub(a: &Fe, b: &Fe) -> Fe {
-    // Add 4*p (`4 * (2^255 - 19)`) so unsigned limbs never underflow even after unreduced `fe_add`.
+pub(crate) fn fe_sub(a: &Fe, b: &Fe) -> Fe {
+    // Add 4*p (`4 * (2^255 - 19)`) and carry once so chained `fe_sub`/`fe_add` never underflow.
     const P4_0: u64 = 0x001f_ffff_ffff_ffb4;
     const P4_I: u64 = 0x001f_ffff_ffff_fffc;
-    [
+    let mut t = [
         (a[0] + P4_0) - b[0],
         (a[1] + P4_I) - b[1],
         (a[2] + P4_I) - b[2],
         (a[3] + P4_I) - b[3],
         (a[4] + P4_I) - b[4],
-    ]
+    ];
+    for i in 0..4 {
+        t[i + 1] += t[i] >> 51;
+        t[i] &= MASK51;
+    }
+    let c = t[4] >> 51;
+    t[4] &= MASK51;
+    t[0] += c * 19;
+    t
 }
 
 #[inline]
-fn fe_mul(a: &Fe, b: &Fe) -> Fe {
+pub(crate) fn fe_mul(a: &Fe, b: &Fe) -> Fe {
     let (a0, a1, a2, a3, a4) = (
         a[0] as u128,
         a[1] as u128,
@@ -153,20 +161,22 @@ fn fe_mul(a: &Fe, b: &Fe) -> Fe {
     r1 += r0 >> 51;
     let mut o1 = (r1 as u64) & MASK51;
     r2 += r1 >> 51;
-    let o2 = (r2 as u64) & MASK51;
+    let mut o2 = (r2 as u64) & MASK51;
     r3 += r2 >> 51;
     let o3 = (r3 as u64) & MASK51;
     r4 += r3 >> 51;
     let o4 = (r4 as u64) & MASK51;
 
-    o0 += ((r4 >> 51) as u64) * 19;
-    o1 += o0 >> 51;
-    o0 &= MASK51;
+    let tot0 = u128::from(o0) + (r4 >> 51) * 19;
+    o0 = (tot0 as u64) & MASK51;
+    let tot1 = u128::from(o1) + (tot0 >> 51);
+    o1 = (tot1 as u64) & MASK51;
+    o2 += (tot1 >> 51) as u64;
     [o0, o1, o2, o3, o4]
 }
 
 #[inline]
-fn fe_sq(a: &Fe) -> Fe {
+pub(crate) fn fe_sq(a: &Fe) -> Fe {
     fe_mul(a, a)
 }
 
@@ -188,7 +198,7 @@ fn fe_mul_a24(a: &Fe) -> Fe {
     [o0, o1, r2 as u64, r3 as u64, (r4 as u64) & MASK51]
 }
 
-fn fe_inv(i: &Fe) -> Fe {
+pub(crate) fn fe_inv(i: &Fe) -> Fe {
     let mut c = *i;
     for a in (0..=253).rev() {
         c = fe_sq(&c);
@@ -199,7 +209,7 @@ fn fe_inv(i: &Fe) -> Fe {
     c
 }
 
-fn fe_unpack(n: &[u8; 32]) -> Fe {
+pub(crate) fn fe_unpack(n: &[u8; 32]) -> Fe {
     let w0 = u64::from_le_bytes([n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]]);
     let w1 = u64::from_le_bytes([n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]]);
     let w2 = u64::from_le_bytes([n[16], n[17], n[18], n[19], n[20], n[21], n[22], n[23]]);
@@ -214,7 +224,7 @@ fn fe_unpack(n: &[u8; 32]) -> Fe {
     ]
 }
 
-fn fe_pack(n: &Fe) -> [u8; 32] {
+pub(crate) fn fe_pack(n: &Fe) -> [u8; 32] {
     let mut t = *n;
     for _ in 0..2 {
         let c0 = t[0] >> 51;
@@ -994,14 +1004,23 @@ fn mix_columns_bs(q: &mut [u64; 8]) {
 }
 
 #[derive(Clone)]
-struct AesGcmPrecomputed {
+pub struct AesGcmPrecomputed {
     nr: usize,
     rk_bs: [[u64; 8]; 15],
     ghash_h: u128,
 }
 
+impl Drop for AesGcmPrecomputed {
+    fn drop(&mut self) {
+        self.rk_bs = [[0; 8]; 15];
+        self.ghash_h = 0;
+        core::hint::black_box(&mut self.rk_bs);
+        core::hint::black_box(&mut self.ghash_h);
+    }
+}
+
 impl AesGcmPrecomputed {
-    fn new(key: &[u8]) -> Self {
+    pub fn new(key: &[u8]) -> Self {
         let nk = key.len() / 4; // 4 for AES-128, 8 for AES-256
         let nr = nk + 6; // 10 or 14
         let total_words = 4 * (nr + 1);
@@ -1108,7 +1127,7 @@ impl AesGcmPrecomputed {
         }
     }
 
-    fn seal_in_place(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
+    pub fn seal_in_place(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         let mut j0 = [0u8; 16];
         j0[..12].copy_from_slice(nonce);
         j0[15] = 1;
@@ -1121,7 +1140,7 @@ impl AesGcmPrecomputed {
         tag
     }
 
-    fn open_in_place(
+    pub fn open_in_place(
         &self,
         nonce: &[u8; 12],
         aad: &[u8],

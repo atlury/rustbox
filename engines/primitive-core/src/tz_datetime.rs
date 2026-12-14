@@ -766,9 +766,31 @@ enum ZoneToken {
     LocalDst(bool),
 }
 
+#[inline]
+fn lower32<'a>(word: &[u8], buf: &'a mut [u8; 32]) -> &'a [u8] {
+    if word.len() > 32 {
+        return b"";
+    }
+    for (d, &s) in buf[..word.len()].iter_mut().zip(word) {
+        *d = s.to_ascii_lowercase();
+    }
+    &buf[..word.len()]
+}
+
+#[inline]
+fn upper32<'a>(word: &[u8], buf: &'a mut [u8; 32]) -> &'a [u8] {
+    if word.len() > 32 {
+        return b"";
+    }
+    for (d, &s) in buf[..word.len()].iter_mut().zip(word) {
+        *d = s.to_ascii_uppercase();
+    }
+    &buf[..word.len()]
+}
+
 fn month_from_name(word: &[u8]) -> Option<i64> {
-    let low: Vec<u8> = word.iter().map(|b| b.to_ascii_lowercase()).collect();
-    match low.as_slice() {
+    let mut buf = [0u8; 32];
+    match lower32(word, &mut buf) {
         b"jan" | b"january" => Some(1),
         b"feb" | b"february" => Some(2),
         b"mar" | b"march" => Some(3),
@@ -786,8 +808,8 @@ fn month_from_name(word: &[u8]) -> Option<i64> {
 }
 
 fn weekday_from_name(word: &[u8]) -> Option<i64> {
-    let low: Vec<u8> = word.iter().map(|b| b.to_ascii_lowercase()).collect();
-    match low.as_slice() {
+    let mut buf = [0u8; 32];
+    match lower32(word, &mut buf) {
         b"sun" | b"sunday" => Some(0),
         b"mon" | b"monday" => Some(1),
         b"tue" | b"tues" | b"tuesday" => Some(2),
@@ -800,8 +822,8 @@ fn weekday_from_name(word: &[u8]) -> Option<i64> {
 }
 
 fn ordinal_word(word: &[u8]) -> Option<i64> {
-    let low: Vec<u8> = word.iter().map(|b| b.to_ascii_lowercase()).collect();
-    match low.as_slice() {
+    let mut buf = [0u8; 32];
+    match lower32(word, &mut buf) {
         b"last" => Some(-1),
         b"this" => Some(0),
         b"next" => Some(1),
@@ -822,8 +844,8 @@ fn ordinal_word(word: &[u8]) -> Option<i64> {
 }
 
 fn rel_unit_from_name(word: &[u8]) -> Option<(RelUnit, i64)> {
-    let low: Vec<u8> = word.iter().map(|b| b.to_ascii_lowercase()).collect();
-    match low.as_slice() {
+    let mut buf = [0u8; 32];
+    match lower32(word, &mut buf) {
         b"year" | b"years" => Some((RelUnit::Year, 1)),
         b"month" | b"months" => Some((RelUnit::Month, 1)),
         b"fortnight" | b"fortnights" => Some((RelUnit::Week, 2)),
@@ -852,7 +874,8 @@ fn zone_from_word(word: &[u8]) -> Option<ZoneToken> {
     if word.len() == 1 {
         return military_zone_offset(word[0]).map(ZoneToken::Offset);
     }
-    let up: Vec<u8> = word.iter().map(|b| b.to_ascii_uppercase()).collect();
+    let mut buf = [0u8; 32];
+    let up = upper32(word, &mut buf);
     for prefix in [b"UTC".as_slice(), b"GMT".as_slice(), b"UT".as_slice()] {
         if let Some(rest) = up.strip_prefix(prefix) {
             if !rest.is_empty() && (rest[0] == b'+' || rest[0] == b'-') {
@@ -862,7 +885,7 @@ fn zone_from_word(word: &[u8]) -> Option<ZoneToken> {
             }
         }
     }
-    match up.as_slice() {
+    match up {
         b"UTC" | b"UT" | b"GMT" => Some(ZoneToken::Offset(0)),
         b"EST" => Some(ZoneToken::Offset(-5 * 3600)),
         b"EDT" => Some(ZoneToken::LocalDst(true)),
@@ -1097,8 +1120,7 @@ fn push_time_and_trailing_zone(out: &mut Vec<Vec<u8>>, tok: &[u8]) {
     {
         let lhs = &tok[..split_pos];
         let rhs = &tok[split_pos..];
-        let rhs_low: Vec<u8> = rhs.iter().map(|b| b.to_ascii_lowercase()).collect();
-        if rhs_low == b"am" || rhs_low == b"pm" {
+        if rhs.eq_ignore_ascii_case(b"am") || rhs.eq_ignore_ascii_case(b"pm") {
             out.push(lhs.to_vec());
             out.push(rhs.to_vec());
         } else if matches!(rhs.first(), Some(&b'+') | Some(&b'-')) || rhs.len() == 1 {
@@ -1228,7 +1250,7 @@ pub fn parse_gnu_datetime<F>(
 where
     F: FnMut(&[u8]) -> Option<Vec<u8>>,
 {
-    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz, true)
+    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz, false)
 }
 
 pub fn parse_gnu_datetime_debug<F>(
@@ -1343,7 +1365,8 @@ fn parse_datetime(
     let mut i = 0usize;
     while i < tokens.len() {
         let tok = &tokens[i];
-        let low: Vec<u8> = tok.iter().map(|b| b.to_ascii_lowercase()).collect();
+        let mut low_buf = [0u8; 32];
+        let low = lower32(tok, &mut low_buf);
 
         if low == b"now" {
             saw_now = true;
@@ -1513,7 +1536,7 @@ fn parse_datetime(
         }
 
         // Ordinal + weekday or unit: `next mon`, `next week`, `this month`, `last friday`
-        if let Some(ord) = ordinal_word(&low) {
+        if let Some(ord) = ordinal_word(low) {
             let next_tok = tokens.get(i + 1).ok_or_else(|| debug.clone())?;
             if let Some(wd) = weekday_from_name(next_tok) {
                 if debug_mode {

@@ -742,12 +742,17 @@ fn cmd_top() -> Result<(), String> {
 
 /// Format bytes into human-readable form
 fn format_bytes(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 * 1024 {
-        format!("{:.1}G", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
-    } else if bytes >= 1024 * 1024 {
-        format!("{:.1}M", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{:.0}K", bytes as f64 / 1024.0)
+    const K: u64 = 1024;
+    const M: u64 = K * 1024;
+    const G: u64 = M * 1024;
+    if bytes >= G {
+        let tenths = (bytes.saturating_mul(10) + G / 2) / G;
+        format!("{}.{}G", tenths / 10, tenths % 10)
+    } else if bytes >= M {
+        let tenths = (bytes * 10 + M / 2) / M;
+        format!("{}.{}M", tenths / 10, tenths % 10)
+    } else if bytes >= K {
+        format!("{}K", (bytes + K / 2) / K)
     } else {
         format!("{bytes}B")
     }
@@ -808,12 +813,15 @@ fn cmd_status() -> Result<(), String> {
     let mode = boot::detect_boot_mode();
     let uptime = linux::fs::read_to_string("/proc/uptime")
         .unwrap_or_default();
-    let secs: f64 = uptime.split_whitespace().next()
+    let secs: u64 = uptime
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.split('.').next())
         .and_then(|s| s.parse().ok())
-        .unwrap_or(0.0);
+        .unwrap_or(0);
 
-    let hours = (secs / 3600.0) as u64;
-    let mins = ((secs % 3600.0) / 60.0) as u64;
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
 
     let hostname = linux::fs::read_to_string("/etc/hostname")
         .unwrap_or_else(|_| "unknown".into())

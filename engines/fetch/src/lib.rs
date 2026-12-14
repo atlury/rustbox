@@ -4,6 +4,7 @@
 extern crate alloc;
 use rustbox_primitive_core::{base_encoding, digest, dns, limits};
 
+pub mod ed25519;
 pub mod http_client;
 pub mod tls13;
 
