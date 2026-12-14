@@ -56,10 +56,8 @@ use crate::INSN_LEN;
 /// Pure, total, allocation-free, and panic-free for all 2^32 inputs.
 #[inline]
 pub fn decode_into(word: u32, ip: u64, features: FeatureSet, out: &mut Instruction) {
-    // Start from a clean, invalid instruction carrying this word/ip so that an
-    // unhandled or reserved encoding surfaces as `Code::Invalid` with the
-    // correct address and length, never stale data.
-    *out = Instruction::new_invalid(word, ip);
+    // Reset only the 16-byte header instead of zeroing the 80-byte operands array.
+    out.reset_invalid(word, ip);
 
     // op0 = word<28:25> selects the eight top-level A64 encoding groups.
     let op0 = (word >> 25) & 0xF;

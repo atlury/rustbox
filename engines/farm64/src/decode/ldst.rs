@@ -163,87 +163,80 @@ fn mem_pre(rn: u32, imm: i64) -> Operand {
 /// allocated, else a raw `#imm` (matching Binary Ninja's fall-back).
 #[inline]
 fn prefetch_op(rt: u32) -> Operand {
-    let ty = (rt >> 3) & 3; // 00 pld, 01 pli, 10 pst, 11 reserved
-    let target = (rt >> 1) & 3; // 00 l1, 01 l2, 10 l3, 11 reserved
-    let policy = rt & 1; // 0 keep, 1 strm
+    macro_rules! sop {
+        ($s:literal) => {
+            const { Operand::SysOp(SysToken::of($s)) }
+        };
+    }
+    let ty = (rt >> 3) & 3;
+    let target = (rt >> 1) & 3;
+    let policy = rt & 1;
     if ty == 3 || target == 3 {
         return Operand::ImmUnsigned(rt as u64);
     }
-    let name = match (ty, target, policy) {
-        (0, 0, 0) => "pldl1keep",
-        (0, 0, 1) => "pldl1strm",
-        (0, 1, 0) => "pldl2keep",
-        (0, 1, 1) => "pldl2strm",
-        (0, 2, 0) => "pldl3keep",
-        (0, 2, 1) => "pldl3strm",
-        (1, 0, 0) => "plil1keep",
-        (1, 0, 1) => "plil1strm",
-        (1, 1, 0) => "plil2keep",
-        (1, 1, 1) => "plil2strm",
-        (1, 2, 0) => "plil3keep",
-        (1, 2, 1) => "plil3strm",
-        (2, 0, 0) => "pstl1keep",
-        (2, 0, 1) => "pstl1strm",
-        (2, 1, 0) => "pstl2keep",
-        (2, 1, 1) => "pstl2strm",
-        (2, 2, 0) => "pstl3keep",
-        _ => "pstl3strm",
-    };
-    Operand::SysOp(SysToken::of(name))
+    match (ty, target, policy) {
+        (0, 0, 0) => sop!("pldl1keep"),
+        (0, 0, 1) => sop!("pldl1strm"),
+        (0, 1, 0) => sop!("pldl2keep"),
+        (0, 1, 1) => sop!("pldl2strm"),
+        (0, 2, 0) => sop!("pldl3keep"),
+        (0, 2, 1) => sop!("pldl3strm"),
+        (1, 0, 0) => sop!("plil1keep"),
+        (1, 0, 1) => sop!("plil1strm"),
+        (1, 1, 0) => sop!("plil2keep"),
+        (1, 1, 1) => sop!("plil2strm"),
+        (1, 2, 0) => sop!("plil3keep"),
+        (1, 2, 1) => sop!("plil3strm"),
+        (2, 0, 0) => sop!("pstl1keep"),
+        (2, 0, 1) => sop!("pstl1strm"),
+        (2, 1, 0) => sop!("pstl2keep"),
+        (2, 1, 1) => sop!("pstl2strm"),
+        (2, 2, 0) => sop!("pstl3keep"),
+        _ => sop!("pstl3strm"),
+    }
 }
 
-/// The range-prefetch operand for a 6-bit `rprfop` field (`RPRFM`). Only four
-/// values are named: `pldkeep`(0)/`pstkeep`(1)/`pldstrm`(4)/`pststrm`(5) — i.e.
-/// `imm6<5:3>==000 && imm6<1>==0`, with `imm6<0>` selecting `pld`/`pst` and
-/// `imm6<2>` the `keep`/`strm` policy. Everything else renders as a raw `#imm`,
-/// matching LLVM/Binary Ninja.
 #[inline]
 fn rprfop_op(imm6: u32) -> Operand {
     let imm6 = imm6 & 0x3f;
-    // Named only when bits<5:3>==0 and bit1==0 (no level component).
     if (imm6 & 0b111010) == 0 {
-        let name = match (imm6 & 0b100, imm6 & 1) {
-            (0, 0) => "pldkeep",
-            (0, _) => "pstkeep",
-            (_, 0) => "pldstrm",
-            (_, _) => "pststrm",
+        return match (imm6 & 0b100, imm6 & 1) {
+            (0, 0) => const { Operand::SysOp(SysToken::of("pldkeep")) },
+            (0, _) => const { Operand::SysOp(SysToken::of("pstkeep")) },
+            (_, 0) => const { Operand::SysOp(SysToken::of("pldstrm")) },
+            (_, _) => const { Operand::SysOp(SysToken::of("pststrm")) },
         };
-        return Operand::SysOp(SysToken::of(name));
     }
     Operand::ImmUnsigned(imm6 as u64)
 }
 
-/// The SVE prefetch operand for a 4-bit `prfop` field (`PRFB`/`PRFH`/`PRFW`/
-/// `PRFD`). SVE prefetch has no `pli` (instruction-prefetch) type: bit 3 selects
-/// `pld`(0)/`pst`(1), bits<2:1> the target (`l1`/`l2`/`l3`/reserved) and bit 0
-/// the policy. The reserved target (`11`) renders as a raw `#imm`, matching the
-/// corpus (`#0x6`, `#0x7`, `#0xe`, `#0xf`).
-///
-/// Only referenced by the SVE prefetch decoders, so it is gated on the `sve`
-/// feature to keep the default build warning-free.
 #[cfg(feature = "sve")]
 #[inline]
 pub(crate) fn prefetch_op_sve(prfop: u32) -> Operand {
+    macro_rules! sop {
+        ($s:literal) => {
+            const { Operand::SysOp(SysToken::of($s)) }
+        };
+    }
     let prfop = prfop & 0xf;
-    let target = (prfop >> 1) & 3; // 00 l1, 01 l2, 10 l3, 11 reserved
+    let target = (prfop >> 1) & 3;
     if target == 3 {
         return Operand::ImmUnsigned(prfop as u64);
     }
-    let name = match prfop {
-        0b0000 => "pldl1keep",
-        0b0001 => "pldl1strm",
-        0b0010 => "pldl2keep",
-        0b0011 => "pldl2strm",
-        0b0100 => "pldl3keep",
-        0b0101 => "pldl3strm",
-        0b1000 => "pstl1keep",
-        0b1001 => "pstl1strm",
-        0b1010 => "pstl2keep",
-        0b1011 => "pstl2strm",
-        0b1100 => "pstl3keep",
-        _ => "pstl3strm",
-    };
-    Operand::SysOp(SysToken::of(name))
+    match prfop {
+        0b0000 => sop!("pldl1keep"),
+        0b0001 => sop!("pldl1strm"),
+        0b0010 => sop!("pldl2keep"),
+        0b0011 => sop!("pldl2strm"),
+        0b0100 => sop!("pldl3keep"),
+        0b0101 => sop!("pldl3strm"),
+        0b1000 => sop!("pstl1keep"),
+        0b1001 => sop!("pstl1strm"),
+        0b1010 => sop!("pstl2keep"),
+        0b1011 => sop!("pstl2strm"),
+        0b1100 => sop!("pstl3keep"),
+        _ => sop!("pstl3strm"),
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -133,12 +133,40 @@ impl Default for FmtFormatter {
 }
 
 impl Formatter for FmtFormatter {
+    #[inline]
     fn format(&self, insn: &Instruction, out: &mut dyn FormatterOutput) {
+        self.format_into(insn, out);
+    }
+
+    #[inline]
+    fn format_mnemonic(&self, insn: &Instruction, out: &mut dyn FormatterOutput) {
+        self.format_mnemonic_into(insn, out);
+    }
+
+    #[inline]
+    fn format_operand(&self, insn: &Instruction, n: usize, out: &mut dyn FormatterOutput) {
+        self.format_operand_into(insn, n, out);
+    }
+
+    #[inline]
+    fn options(&self) -> &FormatterOptions {
+        &self.opts
+    }
+
+    #[inline]
+    fn options_mut(&mut self) -> &mut FormatterOptions {
+        &mut self.opts
+    }
+}
+
+impl FmtFormatter {
+    #[inline]
+    pub fn format_into<W: FormatterOutput + ?Sized>(&self, insn: &Instruction, out: &mut W) {
         // Single dispatch path: mnemonic (padded) then each operand separated by
         // the operand separator. Memory-bracket fusion (`]`, `]!`, `], `),
         // predicate qualifiers (`/z` `/m`), sysreg names and signed-magnitude
         // immediates are all handled inside `format_operand`.
-        self.format_mnemonic(insn, out);
+        self.format_mnemonic_into(insn, out);
         let n = insn.op_count();
         // `B.<cond>` fuses its condition into the mnemonic (see
         // `format_mnemonic`); skip operand 0 (the `Cond`) so only the label
@@ -146,11 +174,11 @@ impl Formatter for FmtFormatter {
         let start = if is_bcond(insn) { 1 } else { 0 };
         for i in start..n {
             self.write_separator(i - start, out);
-            self.format_operand(insn, i, out);
+            self.format_operand_into(insn, i, out);
         }
     }
 
-    fn format_mnemonic(&self, insn: &Instruction, out: &mut dyn FormatterOutput) {
+    pub fn format_mnemonic_into<W: FormatterOutput + ?Sized>(&self, insn: &Instruction, out: &mut W) {
         // Emit the (alias-resolved) mnemonic name, applying case + padding policy,
         // as a `TokenKind::Mnemonic` token. `Instruction::mnemonic` already holds
         // the alias-resolved spelling when alias resolution was enabled at decode
@@ -191,7 +219,7 @@ impl Formatter for FmtFormatter {
         }
     }
 
-    fn format_operand(&self, insn: &Instruction, n: usize, out: &mut dyn FormatterOutput) {
+    pub fn format_operand_into<W: FormatterOutput + ?Sized>(&self, insn: &Instruction, n: usize, out: &mut W) {
         let op = insn.op(n);
         match op {
             Operand::None => {}
@@ -511,24 +539,13 @@ impl Formatter for FmtFormatter {
         }
     }
 
-    #[inline]
-    fn options(&self) -> &FormatterOptions {
-        &self.opts
-    }
 
-    #[inline]
-    fn options_mut(&mut self) -> &mut FormatterOptions {
-        &mut self.opts
-    }
-}
-
-impl FmtFormatter {
     // --- token helpers -----------------------------------------------------
 
     /// The operand separator before operand `i` (`", "` by default). Operand 0
     /// follows the mnemonic padding and gets no leading separator.
     #[inline]
-    fn write_separator(&self, i: usize, out: &mut dyn FormatterOutput) {
+    fn write_separator<W: FormatterOutput + ?Sized>(&self, i: usize, out: &mut W) {
         if i == 0 {
             return;
         }
@@ -537,7 +554,7 @@ impl FmtFormatter {
 
     /// Emit a `", "`/`","` separator unconditionally (used inside brackets too).
     #[inline]
-    fn write_raw_separator(&self, out: &mut dyn FormatterOutput) {
+    fn write_raw_separator<W: FormatterOutput + ?Sized>(&self, out: &mut W) {
         if self.opts.space_after_operand_separator {
             out.write(", ", TokenKind::OperandSeparator);
         } else {
@@ -547,7 +564,7 @@ impl FmtFormatter {
 
     /// Emit a register name, honouring the SP-vs-ZR display policy and case.
     #[inline]
-    fn emit_register(&self, reg: Register, out: &mut dyn FormatterOutput) {
+    fn emit_register<W: FormatterOutput + ?Sized>(&self, reg: Register, out: &mut W) {
         let reg = self.sp_zr_remap(reg);
         self.emit_cased(
             reg.name(),
@@ -576,7 +593,7 @@ impl FmtFormatter {
 
     /// Emit the SVE predicate qualifier (`/z` or `/m`).
     #[inline]
-    fn emit_pred(&self, p: PredQual, out: &mut dyn FormatterOutput) {
+    fn emit_pred<W: FormatterOutput + ?Sized>(&self, p: PredQual, out: &mut W) {
         let s = match p {
             PredQual::None => return,
             PredQual::Zeroing => "/z",
@@ -586,7 +603,7 @@ impl FmtFormatter {
     }
 
     /// Emit a shift modifier (`, lsl #2`). `None`/empty shift names are dropped.
-    fn emit_shift(&self, st: crate::enums::ShiftType, amt: u8, out: &mut dyn FormatterOutput) {
+    fn emit_shift<W: FormatterOutput + ?Sized>(&self, st: crate::enums::ShiftType, amt: u8, out: &mut W) {
         let name = st.name();
         if name.is_empty() {
             return;
@@ -605,11 +622,11 @@ impl FmtFormatter {
 
     /// Emit a register-extension modifier (`, uxtw`, `, sxtx #2`). The shift
     /// amount is shown only when present and non-zero (UAL elides `#0`).
-    fn emit_extend(
+    fn emit_extend<W: FormatterOutput + ?Sized>(
         &self,
         e: crate::enums::ExtendType,
         amt: Option<u8>,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         self.write_raw_separator(out);
         self.emit_cased(
@@ -629,12 +646,12 @@ impl FmtFormatter {
     }
 
     /// Emit a memory operand with an immediate displacement.
-    fn emit_mem_imm(
+    fn emit_mem_imm<W: FormatterOutput + ?Sized>(
         &self,
         base: Register,
         imm: i64,
         mode: MemIndexMode,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         out.write("[", TokenKind::BeginMemory);
         self.emit_register(base, out);
@@ -688,13 +705,13 @@ impl FmtFormatter {
     ///   `#0x0`) exactly when `S == 1`.
     ///
     /// `uxtx` with `S == 1` is rendered as `lsl #amt` to match the corpus.
-    fn emit_mem_ext(
+    fn emit_mem_ext<W: FormatterOutput + ?Sized>(
         &self,
         base: Register,
         index: Register,
         extend: crate::enums::ExtendType,
         shift: u8,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         let show_amt = (shift >> 7) == 1;
         let amt = shift & 0x7f;
@@ -743,7 +760,7 @@ impl FmtFormatter {
     ///   vector index with an optional `sxtw`/`uxtw`/`lsl` modifier (`amount ==
     ///   0xFF` suppresses the `#amt`).
     #[allow(clippy::too_many_arguments)]
-    fn emit_sve_mem(
+    fn emit_sve_mem<W: FormatterOutput + ?Sized>(
         &self,
         base: Register,
         offset: Register,
@@ -752,7 +769,7 @@ impl FmtFormatter {
         imm: i32,
         amount: u8,
         mode: SveMemMode,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         out.write("[", TokenKind::BeginMemory);
         self.emit_register(base, out);
@@ -884,13 +901,13 @@ impl FmtFormatter {
 
     /// Emit a vector register list (`{v0.4s, v1.4s}`), with an optional shared
     /// lane index after the closing brace (`{v0.s, v1.s}[2]`).
-    fn emit_multireg(
+    fn emit_multireg<W: FormatterOutput + ?Sized>(
         &self,
         regs: &[Register; 4],
         count: u8,
         arr: Option<crate::enums::VectorArrangement>,
         lane: Option<u8>,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         let count = (count as usize).min(4);
         out.write("{", TokenKind::Punctuation);
@@ -916,7 +933,7 @@ impl FmtFormatter {
     }
 
     /// Emit an SME ZA tile reference (`za`, `za0.s`, `za1h.b`, ...).
-    fn emit_sme_tile(&self, tile: u16, slice: SliceIndicator, out: &mut dyn FormatterOutput) {
+    fn emit_sme_tile<W: FormatterOutput + ?Sized>(&self, tile: u16, slice: SliceIndicator, out: &mut W) {
         // Packed tile id: low nibble is the tile number, the next two bits encode
         // the element size (0=>none/byte, 1=>h, 2=>s, 3=>d, 4=>q). This mirrors
         // the decode-side packing; render conservatively.
@@ -955,7 +972,7 @@ impl FmtFormatter {
     /// the whole-array select `za[<Ws>{, #<imm>}]` (`LDR`/`STR` ZA) when `reg`
     /// is [`Register::None`].
     #[allow(clippy::too_many_arguments)]
-    fn emit_sme_tile_slice(
+    fn emit_sme_tile_slice<W: FormatterOutput + ?Sized>(
         &self,
         reg: Register,
         slice: SliceIndicator,
@@ -963,7 +980,7 @@ impl FmtFormatter {
         sel: Register,
         imm: i16,
         has_imm: bool,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         if matches!(reg, Register::None) {
             // Whole-array `za[...]` (LDR/STR ZA).
@@ -1006,7 +1023,7 @@ impl FmtFormatter {
     /// `za<tile><h|v>.<T>[<Ws>, <off>:<off+span-1>]` is emitted instead (the SME2
     /// `MOV`/`MOVAZ` move-multi-vectors-to/from-ZA-tile form), with no `vgxN`.
     #[allow(clippy::too_many_arguments)]
-    fn emit_sme_za_slice(
+    fn emit_sme_za_slice<W: FormatterOutput + ?Sized>(
         &self,
         arr: Option<crate::enums::VectorArrangement>,
         sel: Register,
@@ -1015,7 +1032,7 @@ impl FmtFormatter {
         vg: u8,
         tile: u8,
         slice: SliceIndicator,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         out.write("za", TokenKind::Register);
         // Tile-slice form: `za<tile><h|v>` before the element-size suffix.
@@ -1064,20 +1081,20 @@ impl FmtFormatter {
     /// space just inside each brace. `stride` is the register-number step between
     /// members (`1` consecutive; `8`/`4` for the strided multi-vector lists, which
     /// always render as a comma list).
-    fn emit_sve_vec_group(
+    fn emit_sve_vec_group<W: FormatterOutput + ?Sized>(
         &self,
         first: Register,
         count: u8,
         arr: Option<crate::enums::VectorArrangement>,
         range: bool,
         stride: u8,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         let count = count.clamp(1, 4);
         let stride = stride.max(1);
         let suf = arr.map(|a| a.suffix(true)).unwrap_or("");
         let first_n = first.number();
-        let emit_one = |this: &Self, n: u8, out: &mut dyn FormatterOutput| {
+        let emit_one = |this: &Self, n: u8, out: &mut W| {
             this.emit_register(crate::register::sve_register(n), out);
             if !suf.is_empty() {
                 this.emit_cased(suf, this.opts.uppercase_registers, TokenKind::Register, out);
@@ -1106,13 +1123,13 @@ impl FmtFormatter {
     /// ([`Operand::PredCounter`](crate::operand::Operand::PredCounter)):
     /// `pn8`..`pn15`, optionally with a `/z` qualifier. The underlying register
     /// is `P8`..`P15`; the `p` name is rewritten to `pn`.
-    fn emit_pred_counter(
+    fn emit_pred_counter<W: FormatterOutput + ?Sized>(
         &self,
         reg: Register,
         zeroing: bool,
         arr: Option<crate::enums::VectorArrangement>,
         index: Option<u8>,
-        out: &mut dyn FormatterOutput,
+        out: &mut W,
     ) {
         self.emit_cased(
             "pn",
@@ -1155,7 +1172,7 @@ impl FmtFormatter {
     /// `i` in `0..4`), else `.d` (`za<i>.d == 1 << i`, `i` in `0..8`). Members are
     /// emitted in the canonical `{ a, b }` brace-list style of the neighbouring
     /// multi-vector forms.
-    fn emit_sme_za_mask(&self, mask: u8, zt0: bool, out: &mut dyn FormatterOutput) {
+    fn emit_sme_za_mask<W: FormatterOutput + ?Sized>(&self, mask: u8, zt0: bool, out: &mut W) {
         if zt0 {
             out.write("{ ", TokenKind::Punctuation);
             out.write("zt0", TokenKind::Register);
@@ -1236,7 +1253,7 @@ impl FmtFormatter {
     /// ([`Operand::SmeZt0Index`](crate::operand::Operand::SmeZt0Index)):
     /// `zt0` (index 0, `mul vl` form), `zt0[<index>, mul vl]` (the `Z`-register
     /// vector form), or `zt0[<index>]` (the GP byte-offset form).
-    fn emit_sme_zt0_index(&self, index: u8, mul_vl: bool, out: &mut dyn FormatterOutput) {
+    fn emit_sme_zt0_index<W: FormatterOutput + ?Sized>(&self, index: u8, mul_vl: bool, out: &mut W) {
         out.write("zt0", TokenKind::Register);
         // The `mul vl` (Z-register) form omits the bracket entirely when the index
         // is 0 (matching LLVM's `movt zt0, z0`); the GP byte-offset form always
@@ -1260,15 +1277,45 @@ impl FmtFormatter {
 
     /// Emit a system-register reference, falling back to the generic
     /// `S<op0>_<op1>_c<CRn>_c<CRm>_<op2>` form for unknown encodings.
-    fn emit_sysreg(&self, sr: crate::sysreg::SystemReg, out: &mut dyn FormatterOutput) {
+    fn emit_sysreg<W: FormatterOutput + ?Sized>(&self, sr: crate::sysreg::SystemReg, out: &mut W) {
         if let Some(name) = sr.name() {
             self.emit_cased(name, self.opts.uppercase_registers, TokenKind::SysReg, out);
         } else {
-            // Generic form. The leading `s` plus digit-by-digit body are written
-            // through a small adapter so this stays zero-alloc.
-            out.write("s", TokenKind::SysReg);
-            let mut adapter = SinkAdapter { out };
-            let _ = sr.render(&mut adapter);
+            let mut buf = [0u8; 16];
+            buf[0] = b's';
+            buf[1] = b'0' + (sr.op0() & 7);
+            buf[2] = b'_';
+            buf[3] = b'0' + (sr.op1() & 7);
+            buf[4] = b'_';
+            buf[5] = b'c';
+            let mut n = 6;
+            let crn = sr.crn() & 15;
+            if crn >= 10 {
+                buf[n] = b'1';
+                buf[n + 1] = b'0' + (crn - 10);
+                n += 2;
+            } else {
+                buf[n] = b'0' + crn;
+                n += 1;
+            }
+            buf[n] = b'_';
+            buf[n + 1] = b'c';
+            n += 2;
+            let crm = sr.crm() & 15;
+            if crm >= 10 {
+                buf[n] = b'1';
+                buf[n + 1] = b'0' + (crm - 10);
+                n += 2;
+            } else {
+                buf[n] = b'0' + crm;
+                n += 1;
+            }
+            buf[n] = b'_';
+            buf[n + 1] = b'0' + (sr.op2() & 7);
+            n += 2;
+            if let Ok(s) = core::str::from_utf8(&buf[..n]) {
+                out.write(s, TokenKind::SysReg);
+            }
         }
     }
 
@@ -1278,7 +1325,7 @@ impl FmtFormatter {
     /// prints the `0x` prefix, including for zero (`#0x0`); the corpus contains
     /// `#0x0` and never a bare `#0`, so zero is rendered as `0x0` rather than
     /// C's `%#x` bare `0`.
-    fn emit_hex(&self, value: u64, out: &mut dyn FormatterOutput) {
+    fn emit_hex<W: FormatterOutput + ?Sized>(&self, value: u64, out: &mut W) {
         out.write(self.opts.hex_prefix, TokenKind::Number);
         if value == 0 {
             out.write("0", TokenKind::Number);
@@ -1289,7 +1336,7 @@ impl FmtFormatter {
 
     /// Emit a signed immediate: an explicit `-` (when negative and
     /// [`FormatterOptions::signed_immediates`]) followed by the hex magnitude.
-    fn emit_signed(&self, value: i64, out: &mut dyn FormatterOutput) {
+    fn emit_signed<W: FormatterOutput + ?Sized>(&self, value: i64, out: &mut W) {
         if self.opts.signed_immediates && value < 0 {
             out.write("-", TokenKind::Number);
             self.emit_hex((value as i128).unsigned_abs() as u64, out);
@@ -1302,7 +1349,7 @@ impl FmtFormatter {
     /// negative value in **decimal** (`#-12`) and a non-negative value in hex
     /// (`#0x4`). Matches [`Operand::ImmSignedDec`] and the SVE `MUL VL` /
     /// `LD1RQ` offsets.
-    fn emit_sve_signed_dec(&self, v: i64, out: &mut dyn FormatterOutput) {
+    fn emit_sve_signed_dec<W: FormatterOutput + ?Sized>(&self, v: i64, out: &mut W) {
         out.write("#", TokenKind::Number);
         if v < 0 {
             out.write("-", TokenKind::Number);
@@ -1313,7 +1360,7 @@ impl FmtFormatter {
     }
 
     /// Emit a bare absolute address (`0x…`), always prefixed and lower-case hex.
-    fn emit_addr(&self, addr: u64, out: &mut dyn FormatterOutput) {
+    fn emit_addr<W: FormatterOutput + ?Sized>(&self, addr: u64, out: &mut W) {
         out.write(self.opts.hex_prefix, TokenKind::Address);
         if addr == 0 {
             out.write("0", TokenKind::Address);
@@ -1324,11 +1371,11 @@ impl FmtFormatter {
 
     /// Emit the hex digits of a non-zero value (no prefix), lower-case.
     #[inline]
-    fn emit_hex_digits(&self, value: u64, out: &mut dyn FormatterOutput) {
+    fn emit_hex_digits<W: FormatterOutput + ?Sized>(&self, value: u64, out: &mut W) {
         self.emit_hex_digits_kind(value, TokenKind::Number, out);
     }
 
-    fn emit_hex_digits_kind(&self, mut value: u64, kind: TokenKind, out: &mut dyn FormatterOutput) {
+    fn emit_hex_digits_kind<W: FormatterOutput + ?Sized>(&self, mut value: u64, kind: TokenKind, out: &mut W) {
         // u64 -> at most 16 hex digits. Build into a fixed scratch buffer and
         // emit as a single chunk so the sink sees whole UTF-8.
         let mut tmp = [0u8; 16];
@@ -1345,21 +1392,21 @@ impl FmtFormatter {
     }
 
     /// Emit a single byte as exactly two lower-case hex digits.
-    fn emit_hex_byte(&self, b: u8, out: &mut dyn FormatterOutput) {
+    fn emit_hex_byte<W: FormatterOutput + ?Sized>(&self, b: u8, out: &mut W) {
         let tmp = [HEX[(b >> 4) as usize], HEX[(b & 0xf) as usize]];
         let s = core::str::from_utf8(&tmp).unwrap_or("");
         out.write(s, TokenKind::Number);
     }
 
     /// Emit a decimal integer (used for lane indices and tile numbers).
-    fn emit_dec(&self, value: u64, out: &mut dyn FormatterOutput) {
+    fn emit_dec<W: FormatterOutput + ?Sized>(&self, value: u64, out: &mut W) {
         self.emit_dec_kind(value, TokenKind::Number, out);
     }
 
     /// Like [`emit_dec`](Self::emit_dec) but tags the digits with an explicit
     /// [`TokenKind`] (used for the `pn8`..`pn15` predicate-as-counter spelling,
     /// whose number is part of the register name rather than an immediate).
-    fn emit_dec_kind(&self, value: u64, kind: TokenKind, out: &mut dyn FormatterOutput) {
+    fn emit_dec_kind<W: FormatterOutput + ?Sized>(&self, value: u64, kind: TokenKind, out: &mut W) {
         if value == 0 {
             out.write("0", kind);
             return;
@@ -1385,7 +1432,7 @@ impl FmtFormatter {
     /// at `10^7` and then stripped of trailing zeros reproduces the value
     /// exactly. Implemented without `core::fmt` float formatting so the path is
     /// allocation-free and stable across targets.
-    fn emit_float(&self, f: f32, out: &mut dyn FormatterOutput) {
+    fn emit_float<W: FormatterOutput + ?Sized>(&self, f: f32, out: &mut W) {
         // Handle the non-finite cases explicitly (they are rare in real FP-imm
         // encodings but must not panic).
         if f.is_nan() {
@@ -1450,7 +1497,7 @@ impl FmtFormatter {
     /// Emit `text`, upper-casing ASCII when `upper` is set. Lower-case emission
     /// is a single chunk; the upper-case path emits ASCII byte windows without
     /// allocation (it only special-cases `a..=z`).
-    fn emit_cased(&self, text: &str, upper: bool, kind: TokenKind, out: &mut dyn FormatterOutput) {
+    fn emit_cased<W: FormatterOutput + ?Sized>(&self, text: &str, upper: bool, kind: TokenKind, out: &mut W) {
         if !upper {
             out.write(text, kind);
             return;
@@ -1477,7 +1524,7 @@ impl FmtFormatter {
     }
 
     /// Emit `n` spaces for mnemonic padding (chunked, zero-alloc).
-    fn emit_spaces(&self, n: usize, out: &mut dyn FormatterOutput) {
+    fn emit_spaces<W: FormatterOutput + ?Sized>(&self, n: usize, out: &mut W) {
         const SPACES: &str = "                                "; // 32 spaces
         let mut left = n;
         while left > 0 {
@@ -1530,23 +1577,4 @@ fn sve_pattern_name(pat: u8) -> Option<&'static str> {
 
 /// Lower-case hexadecimal digit table.
 const HEX: &[u8; 16] = b"0123456789abcdef";
-
-/// Adapts a [`FormatterOutput`] to a [`core::fmt::Write`] for [`SystemReg::render`].
-///
-/// Chunks are forwarded verbatim as [`TokenKind::SysReg`]; this is only used for
-/// the generic system-register fallback, which produces ASCII.
-///
-/// [`SystemReg::render`]: crate::sysreg::SystemReg::render
-struct SinkAdapter<'a> {
-    out: &'a mut dyn FormatterOutput,
-}
-
-impl core::fmt::Write for SinkAdapter<'_> {
-    #[inline]
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.out.write(s, TokenKind::SysReg);
-        Ok(())
-    }
-}
-
 

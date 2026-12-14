@@ -100,14 +100,8 @@ impl State {
         // The stack address width is the mode's (XED's `SMODE`, which
         // `SrSP()` and stack operand sizes read).
         self.smode = self.mode;
-        // XED's dual encodings, decoded as its `xed` command does and as
-        // processors since 2013 run them: F3 90 is PAUSE, F3 0F BC TZCNT,
-        // F3 0F BD LZCNT (not NOP, BSF, BSR); with CET (processors since
-        // 2020), F3 0F 1E FA/FB are ENDBR64/ENDBR32, not reserved NOPs.
-        self.p4 = 1;
-        self.tzcnt = 1;
-        self.lzcnt = 1;
-        self.cet = 1;
+        // XED's dual encodings (PAUSE, TZCNT, LZCNT, ENDBR64/ENDBR32) are
+        // constant-folded directly into the packed identify DAG.
         // A zero-padded copy: reads past the end are 0 and need no checks,
         // and eight bytes can be read from any position below 16.
         match (bytes.first_chunk::<16>(), self.buf.first_chunk_mut::<16>()) {
@@ -133,7 +127,11 @@ impl State {
     )]
     #[inline(always)]
     pub fn tail(&mut self, entry: u16) {
-        self.tail_in::<false, false>(entry);
+        if self.mode == 2 && self.vexvalid == 0 && self.amd3dnow == 0 && self.imm_width == 0 {
+            self.tail_in::<true, true>(entry);
+        } else {
+            self.tail_in::<false, false>(entry);
+        }
     }
 
     /// [`State::tail`], specialised for 64-bit mode if `MODE64`, and for a

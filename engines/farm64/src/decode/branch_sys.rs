@@ -30,10 +30,11 @@ use crate::register::{gp_register, RegWidth};
 use crate::sysop::SysToken;
 use crate::sysreg::SystemReg;
 
-/// Build a [`Operand::SysOp`] keyword operand from its name.
-#[inline]
-fn sysop(name: &str) -> Operand {
-    Operand::SysOp(SysToken::of(name))
+/// Build a compile-time [`Operand::SysOp`] keyword operand from its string literal.
+macro_rules! sysop {
+    ($name:literal) => {
+        const { Operand::SysOp(SysToken::of($name)) }
+    };
 }
 
 /// Build a plain 64-bit X register operand (SP/ZR resolved via `use_sp`).
@@ -559,7 +560,7 @@ fn decode_exception(word: u32, features: FeatureSet, out: &mut Instruction) {
                 out.set(Code::Tenter);
                 out.push_operand(Operand::ImmUnsigned((imm16 & 0x7f) as u64));
                 if (imm16 & 0x1000) != 0 {
-                    out.push_operand(sysop("nb"));
+                    out.push_operand(sysop!("nb"));
                 }
             }
         }
@@ -640,7 +641,7 @@ fn decode_tchange(word: u32, features: FeatureSet, out: &mut Instruction) {
         _ => return,
     }
     if nb {
-        out.push_operand(Operand::SysOp(crate::sysop::SysToken::of("nb")));
+        out.push_operand(sysop!("nb"));
     }
 }
 
@@ -792,8 +793,8 @@ fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) 
         });
         // Option keyword: `sm` (SM only), `za` (ZA only), or none (SM and ZA).
         match (sm, za) {
-            (true, false) => out.push_operand(sysop("sm")),
-            (false, true) => out.push_operand(sysop("za")),
+            (true, false) => out.push_operand(sysop!("sm")),
+            (false, true) => out.push_operand(sysop!("za")),
             // Both set (the canonical bare `smstart`/`smstop`) or neither
             // (reserved CRm — binja still prints the bare mnemonic): no option.
             _ => {}
@@ -818,10 +819,10 @@ fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) 
         }
     }
 
-    if let Some(field) = pstate_field_name(op1, op2, crm) {
+    if let Some(field_op) = pstate_field_op(op1, op2, crm) {
         out.set(Code::MsrImm);
         out.set_alias(Mnemonic::Msr);
-        out.push_operand(sysop(field));
+        out.push_operand(field_op);
         out.push_operand(Operand::ImmUnsigned(crm as u64));
         return;
     }
@@ -833,29 +834,20 @@ fn decode_msr_imm(out: &mut Instruction, op1: u32, op2: u32, crm: u32, rt: u32) 
     out.push_operand(xreg(false, 0b11111));
 }
 
-/// The named PSTATE field for `MSR (immediate)` selected by `(op1, op2)`, or
-/// `None` for a selector Binary Ninja renders generically.
-///
-/// Divergence note: this mirrors Binary Ninja's directory rather than the full
-/// ARM ARM `MSR (immediate)` table — it omits `PAN` (binja never names it) and
-/// validates the `SSBS` immediate (`CRm <= 1`), both binja-specific behaviours
-/// the differential corpus pins down. `SVCR*` (op1=3,op2=3 / `SMSTART`/`SMSTOP`)
-/// is left generic because the SME mnemonics are out of this group's scope.
 #[inline]
-const fn pstate_field_name(op1: u32, op2: u32, crm: u32) -> Option<&'static str> {
-    let name = match (op1, op2) {
-        (0b000, 0b011) => "uao",
-        (0b000, 0b101) => "spsel",
-        // SSBS takes a 1-bit immediate; binja only names a valid CRm (0/1).
-        (0b011, 0b001) if crm <= 1 => "ssbs",
-        (0b011, 0b010) => "dit",
-        (0b011, 0b100) => "tco",
-        (0b011, 0b110) => "daifset",
-        (0b011, 0b111) => "daifclr",
-        (0b001, 0b000) => "allint", // FEAT_NMI
+const fn pstate_field_op(op1: u32, op2: u32, crm: u32) -> Option<Operand> {
+    let op = match (op1, op2) {
+        (0b000, 0b011) => sysop!("uao"),
+        (0b000, 0b101) => sysop!("spsel"),
+        (0b011, 0b001) if crm <= 1 => sysop!("ssbs"),
+        (0b011, 0b010) => sysop!("dit"),
+        (0b011, 0b100) => sysop!("tco"),
+        (0b011, 0b110) => sysop!("daifset"),
+        (0b011, 0b111) => sysop!("daifclr"),
+        (0b001, 0b000) => sysop!("allint"),
         _ => return None,
     };
-    Some(name)
+    Some(op)
 }
 
 /// The `HINT` space (`CRn==2`): `CRm:op2` form a 7-bit selector. Renders the
@@ -896,7 +888,7 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
             // TSB CSYNC (FEAT_TRF).
             if features.has(Feature::Trf) {
                 out.set(Code::Tsb);
-                out.push_operand(sysop("csync"));
+                out.push_operand(sysop!("csync"));
                 return;
             }
             return set_generic_hint(out, sel);
@@ -904,7 +896,7 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
         // GCSB DSYNC (HINT #19, FEAT_GCS).
         19 if features.has(Feature::Gcs) => {
             out.set(Code::Gcsb);
-            out.push_operand(sysop("dsync"));
+            out.push_operand(sysop!("dsync"));
             return;
         }
         20 => Code::Csdb,
@@ -932,16 +924,16 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
                 // STSHH keep/strm (op2 0/1); SHUH (2)/SHUH PH (3); STCPH (4).
                 0 => {
                     out.set(Code::Stshh);
-                    out.push_operand(sysop("keep"));
+                    out.push_operand(sysop!("keep"));
                 }
                 1 => {
                     out.set(Code::Stshh);
-                    out.push_operand(sysop("strm"));
+                    out.push_operand(sysop!("strm"));
                 }
                 2 => out.set(Code::Shuh),
                 3 => {
                     out.set(Code::Shuh);
-                    out.push_operand(sysop("ph"));
+                    out.push_operand(sysop!("ph"));
                 }
                 4 => out.set(Code::Stcph),
                 // op2 5..7 are the numeric `STSHH #imm` fallbacks.
@@ -955,15 +947,14 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
         // BTI {<targets>} (FEAT_BTI): CRm==4, op2 selects the targets.
         _ if crm == 0b0100 && (op2 & 0b001) == 0 => {
             out.set(Code::Bti);
-            // op2: 000 -> (none), 010 -> c, 100 -> j, 110 -> jc.
             let t = match op2 {
-                0b010 => Some("c"),
-                0b100 => Some("j"),
-                0b110 => Some("jc"),
+                0b010 => Some(sysop!("c")),
+                0b100 => Some(sysop!("j")),
+                0b110 => Some(sysop!("jc")),
                 _ => None,
             };
-            if let Some(s) = t {
-                out.push_operand(sysop(s));
+            if let Some(op) = t {
+                out.push_operand(op);
             }
             return;
         }
@@ -972,7 +963,7 @@ fn decode_hint(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u32, 
     out.set(code);
     // PSB and ESB take no operand; PSB renders "psb csync".
     if matches!(code, Code::Psb) {
-        out.push_operand(sysop("csync"));
+        out.push_operand(sysop!("csync"));
     }
 }
 
@@ -1024,13 +1015,13 @@ fn decode_barrier(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u3
             // `decode_iclass_barriers`).
             if (crm & 0b0011) == 0b0010 && features.has(Feature::Xs) {
                 out.set(Code::Dsb);
-                let name = match (crm >> 2) & 0b11 {
-                    0b00 => "oshnxs",
-                    0b01 => "nshnxs",
-                    0b10 => "ishnxs",
-                    _ => "synxs",
+                let op = match (crm >> 2) & 0b11 {
+                    0b00 => sysop!("oshnxs"),
+                    0b01 => sysop!("nshnxs"),
+                    0b10 => sysop!("ishnxs"),
+                    _ => sysop!("synxs"),
                 };
-                out.push_operand(sysop(name));
+                out.push_operand(op);
             }
         }
         0b010 => {
@@ -1095,25 +1086,22 @@ fn decode_barrier(out: &mut Instruction, features: FeatureSet, crm: u32, op2: u3
 /// variants Binary Ninja prints (`nshnxs`, `synxs`, ...).
 #[inline]
 fn push_barrier_option(out: &mut Instruction, crm: u32) {
-    let name = match crm {
-        0b0001 => "oshld",
-        0b0010 => "oshst",
-        0b0011 => "osh",
-        0b0101 => "nshld",
-        0b0110 => "nshst",
-        0b0111 => "nsh",
-        0b1001 => "ishld",
-        0b1010 => "ishst",
-        0b1011 => "ish",
-        0b1101 => "ld",
-        0b1110 => "st",
-        0b1111 => "sy",
-        _ => {
-            out.push_operand(Operand::ImmUnsigned(crm as u64));
-            return;
-        }
+    let op = match crm {
+        0b0001 => sysop!("oshld"),
+        0b0010 => sysop!("oshst"),
+        0b0011 => sysop!("osh"),
+        0b0101 => sysop!("nshld"),
+        0b0110 => sysop!("nshst"),
+        0b0111 => sysop!("nsh"),
+        0b1001 => sysop!("ishld"),
+        0b1010 => sysop!("ishst"),
+        0b1011 => sysop!("ish"),
+        0b1101 => sysop!("ld"),
+        0b1110 => sysop!("st"),
+        0b1111 => sysop!("sy"),
+        _ => Operand::ImmUnsigned(crm as u64),
     };
-    out.push_operand(sysop(name));
+    out.push_operand(op);
 }
 
 /// `SYS`/`SYSL` and the `IC`/`DC`/`AT`/`TLBI`/`CFP`/`CPP`/`DVP` aliases.
@@ -1146,7 +1134,7 @@ fn decode_sys(
         if let Some(m) = m {
             out.set(Code::Sys);
             out.set_alias(m);
-            out.push_operand(sysop("rctx"));
+            out.push_operand(sysop!("rctx"));
             out.push_operand(xreg(false, rt));
             return;
         }

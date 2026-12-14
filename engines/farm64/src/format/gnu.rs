@@ -28,6 +28,12 @@ impl GnuFormatter {
     pub fn with_options(opts: FormatterOptions) -> Self {
         GnuFormatter { opts }
     }
+
+    /// Format `insn` directly into a concrete `FormatterOutput` without vtable dispatch.
+    #[inline]
+    pub fn format_into<W: FormatterOutput + ?Sized>(&self, insn: &Instruction, out: &mut W) {
+        FmtFormatter::with_options(self.opts).format_into(insn, out);
+    }
 }
 
 impl Default for GnuFormatter {
