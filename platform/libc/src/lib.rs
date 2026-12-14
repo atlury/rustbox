@@ -366,7 +366,8 @@ extern "C" {
     pub fn mprotect(addr: *mut c_void, len: size_t, prot: c_int) -> c_int;
     pub fn munmap(addr: *mut c_void, len: size_t) -> c_int;
     pub fn nanosleep(rqtp: *const timespec, rmtp: *mut timespec) -> c_int;
-    pub fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
+    #[link_name = "open"]
+    pub fn open64(path: *const c_char, oflag: c_int, ...) -> c_int;
     pub fn openat(dirfd: c_int, pathname: *const c_char, flags: c_int, ...) -> c_int;
     pub fn opendir(dirname: *const c_char) -> *mut DIR;
     pub fn openpty(amaster: *mut c_int, aslave: *mut c_int, name: *mut c_char, termp: *const termios, winp: *const winsize) -> c_int;
@@ -509,3 +510,4 @@ pub const fn W_EXITCODE(ret: c_int, sig: c_int) -> c_int {
 pub const fn W_STOPCODE(sig: c_int) -> c_int {
     (sig << 8) | 0x7f
 }
+pub use open64 as open;
