@@ -476,13 +476,36 @@ fn parse_tzif_block(data: &[u8], off: usize, is_64: bool) -> Option<(Vec<i64>, V
     Some((transitions, type_idxs, types, cur))
 }
 
+fn skip_tzif_v1_block(data: &[u8]) -> Option<usize> {
+    if data.len() < 44 || &data[..4] != b"TZif" {
+        return None;
+    }
+    let isutcnt = be_u32(&data[20..])?;
+    let isstdcnt = be_u32(&data[24..])?;
+    let leapcnt = be_u32(&data[28..])?;
+    let timecnt = be_u32(&data[32..])?;
+    let typecnt = be_u32(&data[36..])?;
+    let charcnt = be_u32(&data[40..])?;
+    if typecnt == 0 {
+        return None;
+    }
+    let end = 44usize
+        .checked_add(timecnt.checked_mul(5)?)?
+        .checked_add(typecnt.checked_mul(6)?)?
+        .checked_add(charcnt)?
+        .checked_add(leapcnt.checked_mul(8)?)?
+        .checked_add(isstdcnt)?
+        .checked_add(isutcnt)?;
+    (end <= data.len()).then_some(end)
+}
+
 fn parse_tzif_bytes(data: &[u8]) -> Option<TzKind> {
     if data.len() < 44 || &data[..4] != b"TZif" {
         return None;
     }
     let ver = data[4];
-    let (v1_trans, v1_idxs, v1_types, next_off) = parse_tzif_block(data, 0, false)?;
     if ver == b'2' || ver == b'3' || ver == b'4' {
+        let next_off = skip_tzif_v1_block(data)?;
         if let Some((transitions, type_idxs, types, end_off)) = parse_tzif_block(data, next_off, true) {
             let mut footer = None;
             if end_off + 2 <= data.len() && data[end_off] == b'\n' {
@@ -499,6 +522,7 @@ fn parse_tzif_bytes(data: &[u8]) -> Option<TzKind> {
             });
         }
     }
+    let (v1_trans, v1_idxs, v1_types, _) = parse_tzif_block(data, 0, false)?;
     Some(TzKind::Tzif {
         transitions: v1_trans,
         type_idxs: v1_idxs,
@@ -1053,7 +1077,18 @@ fn push_time_and_trailing_zone(out: &mut Vec<Vec<u8>>, tok: &[u8]) {
     }
 }
 
-fn push_rel_debug(debug: &mut Vec<Vec<u8>>, rel: &RelAdjust) {
+macro_rules! dbg_push {
+    ($en:expr, $dbg:expr, $val:expr) => {
+        if $en {
+            ($dbg).push($val);
+        }
+    };
+}
+
+fn push_rel_debug(debug_mode: bool, debug: &mut Vec<Vec<u8>>, rel: &RelAdjust) {
+    if !debug_mode {
+        return;
+    }
     let mut parts: Vec<alloc::string::String> = Vec::new();
     if rel.years != 0 {
         parts.push(format!("{:+} year(s)", rel.years));
@@ -1087,7 +1122,19 @@ fn civil_from_sec_parts(sec: i64) -> (i64, i64, i64, i64, i64, i64) {
     (y, m, d, tod / 3600, (tod % 3600) / 60, tod % 60)
 }
 
-fn push_invalid_datetime_debug(debug: &mut Vec<Vec<u8>>, y: i64, m: i64, d: i64, hh: i64, mm: i64, ss: i64) {
+fn push_invalid_datetime_debug(
+    debug_mode: bool,
+    debug: &mut Vec<Vec<u8>>,
+    y: i64,
+    m: i64,
+    d: i64,
+    hh: i64,
+    mm: i64,
+    ss: i64,
+) {
+    if !debug_mode {
+        return;
+    }
     debug.push(b"error: invalid date/time value:".to_vec());
     debug.push(
         format!("    user provided time: '(Y-M-D) {y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}'").into_bytes(),
@@ -1099,12 +1146,16 @@ fn push_invalid_datetime_debug(debug: &mut Vec<Vec<u8>>, y: i64, m: i64, d: i64,
 }
 
 fn push_final_debug(
+    debug_mode: bool,
     debug: &mut Vec<Vec<u8>>,
     utc_sec: i64,
     norm_ns: i64,
     active_tz: &TzRule,
     zone_tok: Option<&ZoneToken>,
 ) {
+    if !debug_mode {
+        return;
+    }
     let final_tz_line = if active_tz.raw_spec == b"UTC0"
         || active_tz.raw_spec == b"UTC"
         || matches!(zone_tok, Some(ZoneToken::Offset(0)))
@@ -1142,7 +1193,21 @@ pub fn parse_gnu_datetime<F>(
 where
     F: FnMut(&[u8]) -> Option<Vec<u8>>,
 {
-    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz)
+    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz, true)
+}
+
+pub fn parse_gnu_datetime_debug<F>(
+    input: &[u8],
+    now_sec: i64,
+    now_nsec: i64,
+    env_tz: &TzRule,
+    load_tz: &mut F,
+    debug_mode: bool,
+) -> Result<ParsedDateTime, Vec<Vec<u8>>>
+where
+    F: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz, debug_mode)
 }
 
 fn parse_datetime(
@@ -1151,6 +1216,7 @@ fn parse_datetime(
     now_nsec: i64,
     env_tz: &TzRule,
     load_tz: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    debug_mode: bool,
 ) -> Result<ParsedDateTime, Vec<Vec<u8>>> {
     let mut debug: Vec<Vec<u8>> = Vec::new();
     let (inline_tz_opt, body_raw) = extract_leading_tz(input).map_err(|()| debug.clone())?;
@@ -1182,9 +1248,9 @@ fn parse_datetime(
         if i32::try_from(civil_from_days(local.div_euclid(86_400)).0 - 1900).is_err() {
             return Err(debug);
         }
-        debug.push(format!("parsed number of seconds part: number of seconds: {sec}").into_bytes());
-        debug.push(b"input timezone: '@timespec' - always UTC".to_vec());
-        push_final_debug(&mut debug, sec, adj_ns, &active_tz, None);
+        dbg_push!(debug_mode, debug, format!("parsed number of seconds part: number of seconds: {sec}").into_bytes());
+        dbg_push!(debug_mode, debug, b"input timezone: '@timespec' - always UTC".to_vec());
+        push_final_debug(debug_mode, &mut debug, sec, adj_ns, &active_tz, None);
         return Ok(ParsedDateTime {
             sec,
             nsec: adj_ns,
@@ -1205,7 +1271,7 @@ fn parse_datetime(
     let tokens = split_tokens(trimmed);
     if tokens.is_empty() || (tokens.len() == 1 && (tokens[0] == b"+" || tokens[0] == b"-")) {
         // GNU `date -d ''`, `'('`, `'+'`, `'-'` is midnight today!
-        debug.push(b"warning: using midnight as starting time: 00:00:00".to_vec());
+        dbg_push!(debug_mode, debug, b"warning: using midnight as starting time: 00:00:00".to_vec());
         let mid_local = days_from_civil(now_year, now_month, now_day) * 86_400;
         let (sec, _, _, _) = active_tz.local_to_utc(mid_local, None).map_err(|()| debug.clone())?;
         return Ok(ParsedDateTime {
@@ -1266,14 +1332,14 @@ fn parse_datetime(
         if low == b"yesterday" {
             rel.days -= 1;
             has_rel_date = true;
-            push_rel_debug(&mut debug, &rel);
+            push_rel_debug(debug_mode, &mut debug, &rel);
             i += 1;
             continue;
         }
         if low == b"tomorrow" {
             rel.days += 1;
             has_rel_date = true;
-            push_rel_debug(&mut debug, &rel);
+            push_rel_debug(debug_mode, &mut debug, &rel);
             i += 1;
             continue;
         }
@@ -1303,7 +1369,7 @@ fn parse_datetime(
                 next_i += 1;
             }
             apply_rel_unit(&mut rel, unit, qty_eff, &mut has_rel_date, &mut has_rel_time);
-            push_rel_debug(&mut debug, &rel);
+            push_rel_debug(debug_mode, &mut debug, &rel);
             i = next_i;
             continue;
         }
@@ -1339,7 +1405,7 @@ fn parse_datetime(
                         if unit == RelUnit::Second {
                             rel.ns += ns_eff;
                         }
-                        push_rel_debug(&mut debug, &rel);
+                        push_rel_debug(debug_mode, &mut debug, &rel);
                         i = next_i;
                         continue;
                     }
@@ -1349,9 +1415,11 @@ fn parse_datetime(
                 if zone_tok.is_some() {
                     return Err(debug);
                 }
-                let tag = format_utc_offset_tag(zoff);
-                let s = core::str::from_utf8(&tag).unwrap_or("+00");
-                pending_zone_debug = Some(format!("parsed zone part: UTC{s}").into_bytes());
+                if debug_mode {
+                    let tag = format_utc_offset_tag(zoff);
+                    let s = core::str::from_utf8(&tag).unwrap_or("+00");
+                    pending_zone_debug = Some(format!("parsed zone part: UTC{s}").into_bytes());
+                }
                 zone_tok = Some(ZoneToken::Offset(zoff));
                 i += 1;
                 continue;
@@ -1370,7 +1438,7 @@ fn parse_datetime(
                 next_i += 1;
             }
             apply_rel_unit(&mut rel, unit, qty_eff, &mut has_rel_date, &mut has_rel_time);
-            push_rel_debug(&mut debug, &rel);
+            push_rel_debug(debug_mode, &mut debug, &rel);
             i = next_i;
             continue;
         }
@@ -1402,7 +1470,7 @@ fn parse_datetime(
                     if unit == RelUnit::Second {
                         rel.ns += ns_eff;
                     }
-                    push_rel_debug(&mut debug, &rel);
+                    push_rel_debug(debug_mode, &mut debug, &rel);
                     i = next_i;
                     continue;
                 }
@@ -1413,15 +1481,17 @@ fn parse_datetime(
         if let Some(ord) = ordinal_word(&low) {
             let next_tok = tokens.get(i + 1).ok_or_else(|| debug.clone())?;
             if let Some(wd) = weekday_from_name(next_tok) {
-                let wname = core::str::from_utf8(next_tok).unwrap_or("Day");
-                debug.push(format!("parsed day part: {wname} (day ordinal={ord} number={wd})").into_bytes());
-                day_part = Some((ord, wd, next_tok.clone()));
+                if debug_mode {
+                    let wname = core::str::from_utf8(next_tok).unwrap_or("Day");
+                    debug.push(format!("parsed day part: {wname} (day ordinal={ord} number={wd})").into_bytes());
+                }
+                day_part = Some((ord, wd, if debug_mode { next_tok.clone() } else { Vec::new() }));
                 i += 2;
                 continue;
             }
             if let Some((unit, mult)) = rel_unit_from_name(next_tok) {
                 apply_rel_unit(&mut rel, unit, ord * mult, &mut has_rel_date, &mut has_rel_time);
-                push_rel_debug(&mut debug, &rel);
+                push_rel_debug(debug_mode, &mut debug, &rel);
                 i += 2;
                 continue;
             }
@@ -1430,9 +1500,11 @@ fn parse_datetime(
 
         // Standalone weekday: `Sun`, `Monday`
         if let Some(wd) = weekday_from_name(tok) {
-            let wname = core::str::from_utf8(tok).unwrap_or("Day");
-            debug.push(format!("parsed day part: {wname} (day ordinal=0 number={wd})").into_bytes());
-            day_part = Some((0, wd, tok.clone()));
+            if debug_mode {
+                let wname = core::str::from_utf8(tok).unwrap_or("Day");
+                debug.push(format!("parsed day part: {wname} (day ordinal=0 number={wd})").into_bytes());
+            }
+            day_part = Some((0, wd, if debug_mode { tok.clone() } else { Vec::new() }));
             i += 1;
             continue;
         }
@@ -1460,7 +1532,7 @@ fn parse_datetime(
                         i += 1;
                     }
                     let shown_year = if got_year_after { year } else { now_year };
-                    debug.push(format!("parsed date part: (Y-M-D) {shown_year:04}-{month:02}-{day:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {shown_year:04}-{month:02}-{day:02}").into_bytes());
                     continue;
                 }
             }
@@ -1481,7 +1553,7 @@ fn parse_datetime(
                     year = normalize_year(yv, &mut raw_year_val, &mut raw_year_adjusted);
                     has_date = true;
                     year_seen = true;
-                    debug.push(format!("parsed date part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1503,7 +1575,7 @@ fn parse_datetime(
                     let raw_disp = yv;
                     has_date = true;
                     year_seen = true;
-                    debug.push(format!("parsed date part: (Y-M-D) {raw_disp:04}-{month:02}-{day:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {raw_disp:04}-{month:02}-{day:02}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1526,7 +1598,7 @@ fn parse_datetime(
                 month = m;
                 day = d;
                 has_date = true;
-                debug.push(format!("parsed date part: (Y-M-D) {raw_disp:04}-{month:02}-{day:02}").into_bytes());
+                dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {raw_disp:04}-{month:02}-{day:02}").into_bytes());
                 i += 1;
                 continue;
             }
@@ -1547,7 +1619,7 @@ fn parse_datetime(
                 day = d;
                 month = m;
                 has_date = true;
-                debug.push(format!("parsed date part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
+                dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
                 i += 1;
                 continue;
             } else if parts.len() == 3 && !trailing_dot {
@@ -1559,7 +1631,7 @@ fn parse_datetime(
                 year = normalize_year(yv, &mut raw_year_val, &mut raw_year_adjusted);
                 has_date = true;
                 year_seen = true;
-                debug.push(format!("parsed date part: (Y-M-D) {yv:04}-{month:02}-{day:02}").into_bytes());
+                dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {yv:04}-{month:02}-{day:02}").into_bytes());
                 i += 1;
                 continue;
             }
@@ -1607,7 +1679,7 @@ fn parse_datetime(
                     i += 1;
                 }
             }
-            debug.push(format!("parsed time part: {hh:02}:{mm:02}:{ss:02}").into_bytes());
+            dbg_push!(debug_mode, debug, format!("parsed time part: {hh:02}:{mm:02}:{ss:02}").into_bytes());
             continue;
         }
 
@@ -1629,7 +1701,7 @@ fn parse_datetime(
                         i += 1;
                     }
                 }
-                debug.push(format!("parsed date part: (Y-M-D) {shown_y:04}-{month:02}-{day:02}").into_bytes());
+                dbg_push!(debug_mode, debug, format!("parsed date part: (Y-M-D) {shown_y:04}-{month:02}-{day:02}").into_bytes());
                 continue;
             }
         }
@@ -1646,7 +1718,7 @@ fn parse_datetime(
                     day = dv;
                     has_date = true;
                     year_seen = true;
-                    debug.push(format!("parsed number part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed number part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1659,7 +1731,7 @@ fn parse_datetime(
                     day = dv;
                     has_date = true;
                     year_seen = true;
-                    debug.push(format!("parsed number part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed number part: (Y-M-D) {year:04}-{month:02}-{day:02}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1667,7 +1739,7 @@ fn parse_datetime(
                     let yv = parse_i64_digits(tok).ok_or_else(|| debug.clone())?;
                     year = yv;
                     year_seen = true;
-                    debug.push(format!("parsed number part: year: {year:04}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed number part: year: {year:04}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1675,7 +1747,7 @@ fn parse_datetime(
                     let yv = parse_i64_digits(tok).ok_or_else(|| debug.clone())?;
                     year = yv;
                     year_seen = true;
-                    debug.push(format!("parsed number part: year: {year:04}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed number part: year: {year:04}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1702,7 +1774,7 @@ fn parse_datetime(
                     ss = 0;
                     nsec = 0;
                     has_time = true;
-                    debug.push(format!("parsed time part: {hh:02}:{mm:02}:{ss:02}").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed time part: {hh:02}:{mm:02}:{ss:02}").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1713,7 +1785,7 @@ fn parse_datetime(
                     day = 1;
                     has_date = true;
                     year_seen = true;
-                    debug.push(format!("parsed number part: (Y-M-D) {year:04}-01-01").into_bytes());
+                    dbg_push!(debug_mode, debug, format!("parsed number part: (Y-M-D) {year:04}-01-01").into_bytes());
                     i += 1;
                     continue;
                 }
@@ -1726,15 +1798,17 @@ fn parse_datetime(
             if zone_tok.is_some() {
                 return Err(debug);
             }
-            match &zt {
-                ZoneToken::Offset(off) => {
-                    let tag = format_utc_offset_tag(*off);
-                    let s = core::str::from_utf8(&tag).unwrap_or("+00");
-                    pending_zone_debug = Some(format!("parsed zone part: UTC{s}").into_bytes());
-                }
-                ZoneToken::LocalDst(dst) => {
-                    let d = i32::from(*dst);
-                    debug.push(format!("parsed local_zone part: isdst={d}").into_bytes());
+            if debug_mode {
+                match &zt {
+                    ZoneToken::Offset(off) => {
+                        let tag = format_utc_offset_tag(*off);
+                        let s = core::str::from_utf8(&tag).unwrap_or("+00");
+                        pending_zone_debug = Some(format!("parsed zone part: UTC{s}").into_bytes());
+                    }
+                    ZoneToken::LocalDst(dst) => {
+                        let d = i32::from(*dst);
+                        debug.push(format!("parsed local_zone part: isdst={d}").into_bytes());
+                    }
                 }
             }
             zone_tok = Some(zt);
@@ -1746,43 +1820,45 @@ fn parse_datetime(
     }
 
     if let Some(zdbg) = pending_zone_debug.take() {
-        debug.push(zdbg);
+        dbg_push!(debug_mode, debug, zdbg);
     }
 
     // `input timezone:` line matching Gnulib parse-datetime
-    if let Some(ref inline_spec) = inline_tz_opt {
-        let s = core::str::from_utf8(inline_spec).unwrap_or("");
-        debug.push(format!("input timezone: TZ=\"{s}\" in date string").into_bytes());
-    } else if let Some(ZoneToken::Offset(off)) = zone_tok {
-        let tag = format_utc_offset_tag(off);
-        let s = core::str::from_utf8(&tag).unwrap_or("+00");
-        debug.push(format!("input timezone: parsed date/time string ({s})").into_bytes());
-    } else if let Some(ZoneToken::LocalDst(dst)) = zone_tok {
-        let spec_s = core::str::from_utf8(&active_tz.raw_spec).unwrap_or("UTC0");
-        if dst {
-            debug.push(format!("input timezone: TZ=\"{spec_s}\" environment value, dst").into_bytes());
+    if debug_mode {
+        if let Some(ref inline_spec) = inline_tz_opt {
+            let s = core::str::from_utf8(inline_spec).unwrap_or("");
+            debug.push(format!("input timezone: TZ=\"{s}\" in date string").into_bytes());
+        } else if let Some(ZoneToken::Offset(off)) = zone_tok {
+            let tag = format_utc_offset_tag(off);
+            let s = core::str::from_utf8(&tag).unwrap_or("+00");
+            debug.push(format!("input timezone: parsed date/time string ({s})").into_bytes());
+        } else if let Some(ZoneToken::LocalDst(dst)) = zone_tok {
+            let spec_s = core::str::from_utf8(&active_tz.raw_spec).unwrap_or("UTC0");
+            if dst {
+                debug.push(format!("input timezone: TZ=\"{spec_s}\" environment value, dst").into_bytes());
+            } else {
+                debug.push(format!("input timezone: TZ=\"{spec_s}\" environment value").into_bytes());
+            }
+        } else if active_tz.raw_spec == b"UTC0" || active_tz.raw_spec == b"UTC" {
+            debug.push(b"input timezone: TZ=\"UTC0\" environment value or -u".to_vec());
         } else {
+            let spec_s = core::str::from_utf8(&active_tz.raw_spec).unwrap_or("UTC0");
             debug.push(format!("input timezone: TZ=\"{spec_s}\" environment value").into_bytes());
         }
-    } else if active_tz.raw_spec == b"UTC0" || active_tz.raw_spec == b"UTC" {
-        debug.push(b"input timezone: TZ=\"UTC0\" environment value or -u".to_vec());
-    } else {
-        let spec_s = core::str::from_utf8(&active_tz.raw_spec).unwrap_or("UTC0");
-        debug.push(format!("input timezone: TZ=\"{spec_s}\" environment value").into_bytes());
-    }
 
-    if raw_year_adjusted {
-        debug.push(format!("warning: adjusting year value {raw_year_val} to {year}").into_bytes());
-    }
-    if has_time {
-        debug.push(format!("using specified time as starting value: '{hh:02}:{mm:02}:{ss:02}'").into_bytes());
-    } else {
-        debug.push(b"warning: using midnight as starting time: 00:00:00".to_vec());
-    }
-    if let Some((_, _, ref wword)) = day_part {
-        if has_date || year_seen {
-            let wname = core::str::from_utf8(wword).unwrap_or("Day");
-            debug.push(format!("warning: day ({wname}) ignored when explicit dates are given").into_bytes());
+        if raw_year_adjusted {
+            debug.push(format!("warning: adjusting year value {raw_year_val} to {year}").into_bytes());
+        }
+        if has_time {
+            debug.push(format!("using specified time as starting value: '{hh:02}:{mm:02}:{ss:02}'").into_bytes());
+        } else {
+            debug.push(b"warning: using midnight as starting time: 00:00:00".to_vec());
+        }
+        if let Some((_, _, ref wword)) = day_part {
+            if has_date || year_seen {
+                let wname = core::str::from_utf8(wword).unwrap_or("Day");
+                debug.push(format!("warning: day ({wname}) ignored when explicit dates are given").into_bytes());
+            }
         }
     }
 
@@ -1827,11 +1903,11 @@ fn parse_datetime(
         || day < 1
         || day > days_in_month(year, month)
     {
-        push_invalid_datetime_debug(&mut debug, year, month, day, hh, mm, ss);
+        push_invalid_datetime_debug(debug_mode, &mut debug, year, month, day, hh, mm, ss);
         return Err(debug);
     }
     if !(0..=23).contains(&hh) || !(0..=59).contains(&mm) || !(0..=59).contains(&ss) {
-        push_invalid_datetime_debug(&mut debug, year, month, day, hh, mm, ss);
+        push_invalid_datetime_debug(debug_mode, &mut debug, year, month, day, hh, mm, ss);
         return Err(debug);
     }
 
@@ -1841,31 +1917,37 @@ fn parse_datetime(
         Some(ZoneToken::Offset(_)) => None,
         Some(ZoneToken::LocalDst(dst_hint)) => {
             let (_, off, isd, _) = active_tz.local_to_utc(start_local_sec, Some(dst_hint)).map_err(|()| {
-                push_invalid_datetime_debug(&mut debug, year, month, day, hh, mm, ss);
+                push_invalid_datetime_debug(debug_mode, &mut debug, year, month, day, hh, mm, ss);
                 debug.clone()
             })?;
             Some((off, isd))
         }
         None => {
             let (_, off, isd, _) = active_tz.local_to_utc(start_local_sec, None).map_err(|()| {
-                push_invalid_datetime_debug(&mut debug, year, month, day, hh, mm, ss);
+                push_invalid_datetime_debug(debug_mode, &mut debug, year, month, day, hh, mm, ss);
                 debug.clone()
             })?;
             Some((off, isd))
         }
     };
 
-    let zone_suffix = match zone_tok {
-        Some(ZoneToken::Offset(off)) => {
-            let tag = format_utc_offset_tag(off);
-            let s = core::str::from_utf8(&tag).unwrap_or("+00");
-            format!(" TZ={s}")
+    let zone_suffix = if debug_mode {
+        match zone_tok {
+            Some(ZoneToken::Offset(off)) => {
+                let tag = format_utc_offset_tag(off);
+                let s = core::str::from_utf8(&tag).unwrap_or("+00");
+                format!(" TZ={s}")
+            }
+            _ => alloc::string::String::new(),
         }
-        _ => alloc::string::String::new(),
+    } else {
+        alloc::string::String::new()
     };
-    debug.push(
+    dbg_push!(
+        debug_mode,
+        debug,
         format!("starting date/time: '(Y-M-D) {year:04}-{month:02}-{day:02} {hh:02}:{mm:02}:{ss:02}{zone_suffix}'")
-            .into_bytes(),
+            .into_bytes()
     );
 
     // Apply year, month, and day relative adjustments directly in civil calendar
@@ -1880,11 +1962,13 @@ fn parse_datetime(
 
     if has_date_adj {
         if rel.days != 0 && hh != 12 {
-            debug.push(b"warning: when adding relative days, it is recommended to specify noon".to_vec());
+            dbg_push!(debug_mode, debug, b"warning: when adding relative days, it is recommended to specify noon".to_vec());
         }
         if rel.years != 0 || rel.months != 0 {
-            debug.push(
-                b"warning: when adding relative months/years, it is recommended to specify the 15th of the months".to_vec(),
+            dbg_push!(
+                debug_mode,
+                debug,
+                b"warning: when adding relative months/years, it is recommended to specify the 15th of the months".to_vec()
             );
             let total_months = adj_y * 12 + (adj_m - 1) + rel.years * 12 + rel.months;
             adj_y = total_months.div_euclid(12);
@@ -1918,7 +2002,7 @@ fn parse_datetime(
             let (mut u, mut after_off, mut after_dst, _) = active_tz
                 .local_to_utc(local_sec, if has_date_adj { Some(dst_hint) } else { Some(dst_hint) })
                 .map_err(|()| {
-                    push_invalid_datetime_debug(&mut debug, adj_y, adj_m, adj_d, adj_hh, adj_mm, adj_ss);
+                    push_invalid_datetime_debug(debug_mode, &mut debug, adj_y, adj_m, adj_d, adj_hh, adj_mm, adj_ss);
                     debug.clone()
                 })?;
             if has_date_adj {
@@ -1953,14 +2037,14 @@ fn parse_datetime(
                 now_sec + (local_sec - now_local)
             } else {
                 active_tz.local_to_utc(local_sec, None).map_err(|()| {
-                    push_invalid_datetime_debug(&mut debug, adj_y, adj_m, adj_d, adj_hh, adj_mm, adj_ss);
+                    push_invalid_datetime_debug(debug_mode, &mut debug, adj_y, adj_m, adj_d, adj_hh, adj_mm, adj_ss);
                     debug.clone()
                 })?.0
             }
         }
     };
 
-    if has_date_adj {
+    if debug_mode && has_date_adj {
         debug.push(
             format!(
                 "after date adjustment ({:+} years, {:+} months, {:+} days),",
@@ -1987,11 +2071,13 @@ fn parse_datetime(
         }
     }
 
-    debug.push(
+    dbg_push!(
+        debug_mode,
+        debug,
         format!(
             "'(Y-M-D) {adj_y:04}-{adj_m:02}-{adj_d:02} {adj_hh:02}:{adj_mm:02}:{adj_ss:02}{zone_suffix}' = {utc_sec} epoch-seconds"
         )
-        .into_bytes(),
+        .into_bytes()
     );
 
     let has_time_adj = rel.hours != 0 || rel.minutes != 0 || rel.seconds != 0 || rel.ns != 0;
@@ -2005,7 +2091,7 @@ fn parse_datetime(
     let norm_ns = total_ns.rem_euclid(1_000_000_000);
     utc_sec = utc_sec.checked_add(extra_s).ok_or_else(|| debug.clone())?;
 
-    if has_time_adj {
+    if debug_mode && has_time_adj {
         debug.push(
             format!(
                 "after time adjustment ({:+} hours, {:+} minutes, {:+} seconds, {:+} ns),",
@@ -2016,7 +2102,7 @@ fn parse_datetime(
         debug.push(format!("    new time = {utc_sec} epoch-seconds").into_bytes());
     }
 
-    push_final_debug(&mut debug, utc_sec, norm_ns, &active_tz, zone_tok.as_ref());
+    push_final_debug(debug_mode, &mut debug, utc_sec, norm_ns, &active_tz, zone_tok.as_ref());
 
     let is_now = saw_now
         && !has_date

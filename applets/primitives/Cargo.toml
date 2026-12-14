@@ -7,13 +7,10 @@ publish = false
 
 [dependencies]
 rustbox-fetch = { path = "../../engines/fetch" }
-mbrman = { path = "../../engines/mbrman", default-features = false }
 rustbox-init-core = { path = "../../engines/init" }
+compcol = { path = "../../engines/compcol", default-features = false, features = ["alloc", "deflate", "bzip2"] }
 elf = { path = "../../engines/elf", default-features = false }
 elf-core = { package = "rustbox-core", path = "../../crates/rustbox-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
 rustbox-core = { package = "rustbox-primitive-core", path = "../../engines/primitive-core" }
-base32 = { path = "../../engines/base32", default-features = false, features = ["alloc"] }
-sha2-const = { path = "../../engines/sha2-const", default-features = false }
-md5 = { path = "../../engines/md5", default-features = false }
-crc = { path = "../../engines/crc", default-features = false }
+rustbox-sedes = { path = "../../engines/sedes" }

@@ -358,38 +358,96 @@ pub fn edit_members(
     if !data.starts_with(EMPTY) {
         return Err("expected regular GNU archive".into());
     }
-    let mut cursor = 0;
-    let mut out = Vec::new();
+    let mut first_offset: Option<usize> = None;
+    let mut cursor = 0usize;
+    let mut members_buf = Vec::new();
+    let mut symbols = Vec::new();
+    let mut rel_offsets = Vec::new();
+    let mut index_size = 4usize;
+    let mut has_object = false;
     let map_end = walk(data, &mut |offset, _, size, contents| {
         let input = contents.ok_or("missing regular member payload")?;
         let bytes = edit(input)?;
-        if out
+        let gap = match first_offset {
+            Some(_) => offset - cursor,
+            None => {
+                first_offset = Some(offset);
+                0
+            }
+        };
+        if members_buf
             .len()
-            .checked_add(bytes.len() + offset - cursor + 60)
+            .checked_add(bytes.len() + gap + 60)
             .is_none_or(|n| n > MAX_BYTES)
         {
             return Err("edited archive exceeds 1 GiB".into());
         }
-        out.extend_from_slice(&data[cursor..offset + 48]);
-        decimal(&mut out, bytes.len() as u64, 10)?;
-        out.extend_from_slice(b"`\n");
-        out.extend_from_slice(&bytes);
+        if gap > 0 {
+            members_buf.extend_from_slice(&data[cursor..offset]);
+        }
+        let member_rel = members_buf.len();
+        if !strip_all {
+            if let Some(names) = crate::symbols::archive_index_names(&bytes)? {
+                has_object = true;
+                let member_idx = rel_offsets.len();
+                for name in names {
+                    index_size = index_size
+                        .checked_add(5 + name.len())
+                        .filter(|&n| n <= 128 << 20)
+                        .ok_or("archive index too large")?;
+                    symbols.push(IndexName {
+                        member: member_idx,
+                        name: name.to_vec(),
+                    });
+                }
+            }
+            rel_offsets.push(member_rel);
+        }
+        members_buf.extend_from_slice(&data[offset..offset + 48]);
+        decimal(&mut members_buf, bytes.len() as u64, 10)?;
+        members_buf.extend_from_slice(b"`\n");
+        members_buf.extend_from_slice(&bytes);
         if bytes.len() % 2 != 0 {
-            out.push(b'\n');
+            members_buf.push(b'\n');
         }
         cursor = offset + 60 + size as usize + (size as usize & 1);
         Ok(())
     })?;
-    out.extend_from_slice(&data[cursor..]);
-    if strip_all {
-        // Full stripping removes the archive map, including an empty map.
-        out.drain(EMPTY.len()..map_end);
-        Ok(out)
-    } else if map_end != EMPTY.len() {
-        reindex(&out, |_| Err("unexpected external archive member".into()))
+    let pre_first = match first_offset {
+        Some(fo) => &data[map_end..fo],
+        None => &data[map_end..],
+    };
+    let post_last = match first_offset {
+        Some(_) => &data[cursor..],
+        None => &[][..],
+    };
+    let rebuild_index = !strip_all && map_end != EMPTY.len() && has_object;
+    let stored_index = if rebuild_index {
+        index_size + (index_size & 1)
     } else {
-        Ok(out)
+        0
+    };
+    let total = EMPTY
+        .len()
+        .checked_add(if rebuild_index { 60 + stored_index } else { 0 })
+        .and_then(|n| n.checked_add(pre_first.len()))
+        .and_then(|n| n.checked_add(members_buf.len()))
+        .and_then(|n| n.checked_add(post_last.len()))
+        .filter(|&n| n <= MAX_BYTES)
+        .ok_or("edited archive exceeds 1 GiB")?;
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(EMPTY);
+    if rebuild_index {
+        let base = EMPTY.len() + 60 + stored_index + pre_first.len();
+        for off in &mut rel_offsets {
+            *off += base;
+        }
+        emit_index(&mut out, stored_index, &symbols, &rel_offsets)?;
     }
+    out.extend_from_slice(pre_first);
+    out.extend_from_slice(&members_buf);
+    out.extend_from_slice(post_last);
+    Ok(out)
 }
 
 pub fn stamp_index(data: &mut [u8], stamp: u64) -> Result<(), String> {

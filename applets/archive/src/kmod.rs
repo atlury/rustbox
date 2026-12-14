@@ -72,6 +72,14 @@ fn text(b: &[u8]) -> Result<&str> {
 fn name(s: &str) -> String {
     s.replace('-', "_")
 }
+#[inline]
+fn eq_mod_name(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.as_bytes()
+            .iter()
+            .zip(b.as_bytes())
+            .all(|(&x, &y)| (if x == b'-' { b'_' } else { x }) == (if y == b'-' { b'_' } else { y }))
+}
 fn stem(s: &str) -> Option<&str> {
     let f = s.rsplit('/').next()?;
     [".ko", ".ko.gz", ".ko.xz", ".ko.zst"]
@@ -120,11 +128,10 @@ fn lsmod(args: &[&[u8]]) -> Result {
 }
 
 fn lookup<'a>(index: &'a str, key: &str) -> Result<(&'a str, &'a str)> {
-    let key = name(key);
     let (path, deps) = index
         .lines()
         .filter_map(|l| l.split_once(':'))
-        .find(|(p, _)| stem(p).is_some_and(|s| name(s) == key))
+        .find(|(p, _)| stem(p).is_some_and(|s| eq_mod_name(s, key)))
         .ok_or("module not found")?;
     if !valid_path(path) || !deps.split_ascii_whitespace().all(valid_path) {
         return Err("bad module dependency path".into());
@@ -264,27 +271,57 @@ fn scan(fs: &Files, root: &[u8]) -> Result<Vec<String>> {
 }
 
 // Reverse postorder places every consumer before its providers in modules.dep.
-// An active node can only be an ancestor. Reject cycles before publishing.
-fn closure(edges: &[Vec<usize>], root: usize) -> Result<Vec<usize>> {
+// Verify DAG acyclicity once in O(V + E), then reuse a generation-stamped seen array
+// across all roots with zero per-module allocations and identical DFS postorder.
+fn check_acyclic(edges: &[Vec<usize>]) -> Result {
     let mut state = vec![0u8; edges.len()];
-    let mut stack = vec![(root, false)];
-    let mut order = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..edges.len() {
+        if state[start] != 0 {
+            continue;
+        }
+        stack.push((start, false));
+        while let Some((i, exit)) = stack.pop() {
+            if exit {
+                state[i] = 2;
+            } else if state[i] == 1 {
+                return Err("cyclic module dependency".into());
+            } else if state[i] == 0 {
+                state[i] = 1;
+                stack.push((i, true));
+                stack.extend(edges[i].iter().rev().map(|&j| (j, false)));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn closure_reuse(
+    edges: &[Vec<usize>],
+    root: usize,
+    stamp: u32,
+    seen: &mut [u32],
+    stack: &mut Vec<(usize, bool)>,
+    order: &mut Vec<usize>,
+) {
+    order.clear();
+    if edges[root].is_empty() {
+        return;
+    }
+    stack.clear();
+    stack.push((root, false));
     while let Some((i, exit)) = stack.pop() {
         if exit {
-            state[i] = 2;
             if i != root {
                 order.push(i);
             }
-        } else if state[i] == 1 {
-            return Err("cyclic module dependency".into());
-        } else if state[i] == 0 {
-            state[i] = 1;
+        } else if seen[i] != stamp {
+            seen[i] = stamp;
             stack.push((i, true));
             stack.extend(edges[i].iter().rev().map(|&j| (j, false)));
         }
     }
     order.reverse();
-    Ok(order)
 }
 
 fn depmod(args: &[&[u8]]) -> Result {
@@ -352,8 +389,9 @@ fn depmod(args: &[&[u8]]) -> Result {
     }
     let paths = scan(&fs, &dir)?;
     let mut names = BTreeMap::new();
-    let mut providers = BTreeMap::new();
-    let mut pending = Vec::new();
+    let mut sym_arena: Vec<u8> = Vec::new();
+    let mut provider_entries: Vec<(u64, u32, u16, u32)> = Vec::new();
+    let mut pending: Vec<(u32, u32, u16, bool)> = Vec::new();
     let mut total = 0usize;
     let mut deps = Vec::new();
     let mut alias = String::from("# Aliases extracted from modules themselves.\n");
@@ -400,19 +438,55 @@ fn depmod(args: &[&[u8]]) -> Result {
                 .map_err(|e| e.to_string())?;
             if sym.st_shndx == SHN_UNDEF {
                 if matches!(sym.st_bind(), STB_GLOBAL | STB_WEAK) && !kernel.contains(s) {
-                    if pending.len() >= 2_000_000 || s.len() > 1024 {
+                    if pending.len() >= 2_000_000
+                        || s.len() > 1024
+                        || sym_arena.len().checked_add(s.len()).is_none_or(|n| n > u32::MAX as usize)
+                    {
                         return Err("module symbol budget exceeded".into());
                     }
-                    pending.push((i, s.to_vec(), sym.st_bind() == STB_WEAK));
+                    let off = sym_arena.len() as u32;
+                    sym_arena.extend_from_slice(s);
+                    pending.push((i as u32, off, s.len() as u16, sym.st_bind() == STB_WEAK));
                 }
             } else if let Some(export) = s.strip_prefix(b"__ksymtab_") {
-                if export.len() > 1024 || export.contains(&b'\n') || symbols.len() > 64 << 20 {
+                if export.len() > 1024
+                    || export.contains(&b'\n')
+                    || symbols.len() > 64 << 20
+                    || sym_arena.len().checked_add(export.len()).is_none_or(|n| n > u32::MAX as usize)
+                {
                     return Err("invalid or oversized symbol index".into());
                 }
-                providers.insert(export.to_vec(), i);
+                let off = sym_arena.len() as u32;
+                sym_arena.extend_from_slice(export);
+                let h = rustbox_primitive_core::digest::xxh64(export, 0);
+                provider_entries.push((h, off, export.len() as u16, i as u32));
                 writeln!(symbols, "alias symbol:{} {key}", text(export)?)
                     .map_err(|_| "symbol format")?;
             }
+        }
+    }
+    // Build open-addressed power-of-two Xxh64 table; later provider wins (matching BTreeMap::insert).
+    let cap = (provider_entries.len().saturating_mul(2)).next_power_of_two().max(16);
+    let mask = cap - 1;
+    let mut table_slots = vec![u32::MAX; cap];
+    for (idx, &(h, off, len, _)) in provider_entries.iter().enumerate() {
+        let key_slice = &sym_arena[off as usize..off as usize + usize::from(len)];
+        let mut slot = (h as usize) & mask;
+        loop {
+            let cur = table_slots[slot];
+            if cur == u32::MAX {
+                table_slots[slot] = idx as u32;
+                break;
+            }
+            let (ch, coff, clen, _) = provider_entries[cur as usize];
+            if ch == h
+                && usize::from(clen) == key_slice.len()
+                && &sym_arena[coff as usize..coff as usize + usize::from(clen)] == key_slice
+            {
+                table_slots[slot] = idx as u32;
+                break;
+            }
+            slot = (slot + 1) & mask;
         }
     }
     let mut edges = vec![Vec::new(); paths.len()];
@@ -426,23 +500,48 @@ fn depmod(args: &[&[u8]]) -> Result {
             }
         }
     }
-    for (i, s, weak) in pending {
-        if let Some(&j) = providers.get(&s) {
+    for (mod_i, off, len, weak) in pending {
+        let i = mod_i as usize;
+        let s = &sym_arena[off as usize..off as usize + usize::from(len)];
+        let h = rustbox_primitive_core::digest::xxh64(s, 0);
+        let mut slot = (h as usize) & mask;
+        let mut found = None;
+        loop {
+            let cur = table_slots[slot];
+            if cur == u32::MAX {
+                break;
+            }
+            let (ch, coff, clen, pmod) = provider_entries[cur as usize];
+            if ch == h
+                && usize::from(clen) == s.len()
+                && &sym_arena[coff as usize..coff as usize + usize::from(clen)] == s
+            {
+                found = Some(pmod as usize);
+                break;
+            }
+            slot = (slot + 1) & mask;
+        }
+        if let Some(j) = found {
             if i != j && !edges[i].contains(&j) {
                 edges[i].push(j);
             }
         } else if check && !weak {
             write_fd(
                 2,
-                format!("depmod: {} needs unknown symbol {}\n", paths[i], text(&s)?).as_bytes(),
+                format!("depmod: {} needs unknown symbol {}\n", paths[i], text(s)?).as_bytes(),
             )?;
         }
     }
+    check_acyclic(&edges)?;
+    let mut seen = vec![0u32; edges.len()];
+    let mut dfs_stack = Vec::new();
+    let mut order = Vec::new();
     let mut dep = String::new();
     for (i, path) in paths.iter().enumerate() {
         dep.push_str(path);
         dep.push(':');
-        for j in closure(&edges, i)? {
+        closure_reuse(&edges, i, (i + 1) as u32, &mut seen, &mut dfs_stack, &mut order);
+        for &j in &order {
             dep.push(' ');
             dep.push_str(&paths[j]);
         }
@@ -597,21 +696,21 @@ fn manage(cmd: &[u8], args: &[&[u8]]) -> Result {
     if single {
         return insert(module, &params);
     }
-    let key = name(text(module)?);
+    let mod_str = text(module)?;
     let builtin = join(&dir, b"modules.builtin");
     if fs.stat(&builtin, false).is_ok()
         && text(&read(&fs, &builtin, false)?)?
             .lines()
-            .any(|l| stem(l).is_some_and(|s| name(s) == key))
+            .any(|l| stem(l).is_some_and(|s| eq_mod_name(s, mod_str)))
     {
         if verbose {
-            write_fd(1, format!("builtin {key}\n").as_bytes())?;
+            write_fd(1, format!("builtin {}\n", name(mod_str)).as_bytes())?;
         }
         return Ok(());
     }
     let bytes = read(&fs, &join(&dir, b"modules.dep"), false)?;
     let index = text(&bytes)?;
-    let (target, deps) = lookup(index, &key)?;
+    let (target, deps) = lookup(index, mod_str)?;
     for dep in deps.split_ascii_whitespace().rev() {
         insert(&join(&dir, dep.as_bytes()), b"")?;
     }

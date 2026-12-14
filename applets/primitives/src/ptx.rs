@@ -3,7 +3,7 @@
 use super::{options, stream};
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 use core::ops::Range;
-use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_icase};
+use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_sys::primitives::{Access, Resize, Sys};
 
 fn space(b: u8) -> bool {
@@ -88,7 +88,7 @@ impl Words {
     fn next(&self, s: &[u8], mut i: usize) -> Option<(usize, usize)> {
         while i < s.len() {
             if let Some(re) = &self.regex {
-                let (a, b, _) = re.find_next_sed(s, i)?;
+                let (a, b, _) = re.find_next_captures(s, i, false)?;
                 if b > a {
                     return Some((a, b));
                 }
@@ -489,7 +489,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         let mut ref_len = 0;
         while start < bytes.len() {
             let end = if let Some(re) = &sentence {
-                match re.find_next_sed(&bytes[start..], 0) {
+                match re.find_next_captures(&bytes[start..], 0, false) {
                     Some((0, _, _)) => {
                         return Err("ptx: sentence separator at start of context".into());
                     }

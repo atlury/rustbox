@@ -431,12 +431,10 @@ extern crate alloc;
 extern crate std;
 
 mod decoder;
-pub mod differences;
 mod encode;
 mod entry;
 mod error;
 mod escaped;
-mod from_entry;
 mod header;
 mod parser;
 mod pax;
@@ -455,7 +453,6 @@ pub use entry::{Entry, EntryKind, Timestamp};
 pub use error::{
     Error, ErrorKind, HeaderField, Keyword, Metadata, Numeric, PaxFraming, SparseFlaw, Truncation,
 };
-pub use from_entry::FromEntryError;
 pub use pax::{AclRecords, PaxRecords, Records, Xattrs};
 #[cfg(feature = "std")]
 pub use reader::{Data, Reader};

@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-redfa = { path = "../../engines/redfa" }
+rustbox-sedes = { path = "../../engines/sedes" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }
 generator-source = { path = "../../crates/generator-source" }

@@ -1,3 +1,16 @@
+#ifndef YY_INPUT
+#define YY_INPUT(buf, result, max_size) do { \
+  if (b->yy_is_interactive) { \
+    int _c = fgetc(b->yy_input_file); \
+    if (_c == EOF && ferror(b->yy_input_file)) yyfatal("input error"); \
+    (result) = (_c == EOF) ? 0 : (((buf)[0] = (char)_c), 1); \
+  } else { \
+    size_t _n = fread((buf), 1, (size_t)(max_size), b->yy_input_file); \
+    if (!_n && ferror(b->yy_input_file)) yyfatal("input error"); \
+    (result) = (int)_n; \
+  } \
+} while (0)
+#endif
 static int yyget(void) {
   YY_BUFFER_STATE b = yy_current;
   if (b->count)
@@ -6,21 +19,15 @@ static int yyget(void) {
     return (unsigned char)*b->yy_buf_pos++;
   if (!b->yy_fill_buffer)
     return EOF;
-#ifdef YY_INPUT
   if (!b->yy_ch_buf) {
     b->yy_ch_buf = malloc(b->yy_buf_size);
     if (!b->yy_ch_buf) yyfatal("out of memory");
     b->yy_is_our_buffer = 1;
   }
-  int n;
+  int n = 0;
   YY_INPUT(b->yy_ch_buf, n, b->yy_is_interactive ? 1 : (int)b->yy_buf_size);
   if (n < 0 || (size_t)n > b->yy_buf_size) yyfatal("input error");
   b->yy_buf_pos = b->yy_ch_buf;
   b->yy_n_chars = (size_t)n;
   return n ? (unsigned char)*b->yy_buf_pos++ : EOF;
-#else
-  int c = fgetc(b->yy_input_file);
-  if (c == EOF && ferror(b->yy_input_file)) yyfatal("input error");
-  return c;
-#endif
 }

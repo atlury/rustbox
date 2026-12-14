@@ -1,6 +1,7 @@
 //! zstd (RFC 8878) decoder for zrip: one-shot, reusable-context, streaming
 //! (`std::io::Read`) and push (sans-io) decoding. Internal crate; use it
 //! through the `zrip` facade.
+#![allow(dead_code)]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(feature = "nightly", feature(optimize_attribute))]
 #![forbid(unsafe_code)]
@@ -49,8 +50,6 @@ macro_rules! simd_body {
     };
 }
 
-#[cfg(feature = "alloc")]
-pub mod context;
 pub(crate) mod exec;
 pub(crate) mod fast_vec;
 #[cfg(feature = "alloc")]

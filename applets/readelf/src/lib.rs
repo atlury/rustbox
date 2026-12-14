@@ -124,14 +124,14 @@ pub fn run(args: &[&[u8]]) -> Result<()> {
             write_fd(1, b"\n")?;
         }
         if data.starts_with(b"!<arch>\n") {
-            for m in rustbox_core::archive::parse(data)?.members {
+            rustbox_core::archive::walk(data, &mut |_, member_name, _, contents| {
                 write_fd(1, b"\nFile: ")?;
                 write_fd(1, name)?;
                 write_fd(1, b"(")?;
-                write_fd(1, &m.name)?;
+                write_fd(1, member_name)?;
                 write_fd(1, b")\n")?;
-                inspect(m.contents.as_deref().ok_or("archive member missing")?, &opt)?;
-            }
+                inspect(contents.ok_or("archive member missing")?, &opt)
+            })?;
             Ok(())
         } else {
             inspect(data, &opt)
@@ -204,15 +204,27 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
     };
     let mut shown = alloc::vec![false;o.dump.len()];
     if let Some(headers) = sections {
+        let scan_budget = core::cell::Cell::new(256 * 1024 * 1024usize);
+        let charge = |s: &[u8]| -> Result<()> {
+            scan_budget.set(
+                scan_budget
+                    .get()
+                    .checked_sub(s.len() + 1)
+                    .ok_or("ELF name scan exceeds 256 MiB")?,
+            );
+            Ok(())
+        };
         let section_name = |n: u32| -> Result<&[u8]> {
             if n == 0 {
                 Ok(b"")
             } else {
-                names
+                let s = names
                     .as_ref()
                     .ok_or("missing section names")?
                     .get_raw(n as usize)
-                    .map_err(err)
+                    .map_err(err)?;
+                charge(s)?;
+                Ok(s)
             }
         };
         let mut cached_indices = None;
@@ -239,6 +251,7 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                            strs: elf::string_table::StringTable<'a>|
          -> Result<&'a [u8]> {
             let name = strs.get_raw(sym.st_name as usize).map_err(err)?;
+            charge(name)?;
             if name.is_empty()
                 && sym.st_symtype() == STT_SECTION
                 && (sym.st_shndx < SHN_LORESERVE || sym.st_shndx == SHN_XINDEX)

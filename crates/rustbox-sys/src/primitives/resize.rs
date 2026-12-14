@@ -35,7 +35,7 @@ impl Resize {
                     if st.st_mode & libc::S_IFMT != libc::S_IFREG {
                         return Err(libc::EINVAL);
                     }
-                    let p = CString::new(alloc::format!("/proc/self/fd/{}", pin.0.0)).unwrap();
+                    let p = crate::proc_fd_cstr(pin.0.0);
                     let fd = unsafe { libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
                     if fd < 0 {
                         Err(errno())

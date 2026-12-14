@@ -61,7 +61,7 @@ impl Wipe {
         if s.st_mode & libc::S_IFMT != libc::S_IFREG {
             return Err(libc::EINVAL);
         }
-        let path = CString::new(alloc::format!("/proc/self/fd/{}", pin.0)).unwrap();
+        let path = crate::proc_fd_cstr(pin.0);
         let open = || unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
         let mut raw = open();
         if raw < 0 && force && errno() == libc::EACCES {

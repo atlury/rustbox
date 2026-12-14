@@ -99,16 +99,13 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     };
     rustbox_sys::each_elf(&operands, |name, file| {
         if file.starts_with(b"!<arch>\n") {
-            for member in rustbox_core::archive::parse(file)?.members {
+            rustbox_core::archive::walk(file, &mut |_, member_name, _, contents| {
                 display(
-                    member
-                        .contents
-                        .as_deref()
-                        .ok_or("size: missing member data")?,
-                    &member.name,
+                    contents.ok_or("size: missing member data")?,
+                    member_name,
                     Some(name),
-                )?;
-            }
+                )
+            })?;
             Ok(())
         } else {
             display(file, name, None)

@@ -251,7 +251,7 @@ impl Crc32 {
     /// Fold `data` into the running checksum. Splitting the input across
     /// calls yields the same result as one call over the concatenation.
     pub fn update(&mut self, data: &[u8]) {
-        self.state = crc32_tables::update(self.state, data);
+        self.state = rustbox_primitive_core::crc::crc32_ieee_raw(self.state, data);
     }
 
     /// The checksum of everything fed so far. Non-consuming: the value can be
@@ -285,137 +285,6 @@ impl Crc32 {
 impl Default for Crc32 {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// The table-driven CRC-32 kernels behind [`Crc32`].
-///
-/// Long inputs are *braided*: the data is read as consecutive 8-byte
-/// words dealt round-robin to `BRAIDS` lanes, each with its own CRC
-/// register, so the table lookups of one lane overlap those of the others
-/// instead of all waiting on one dependency chain, and the input is still
-/// read front to back. A lane's register is XORed into its next word and
-/// the word's eight bytes are then folded with `BRAID`, whose tables move
-/// each byte's contribution forward to the start of the lane's following
-/// word, `8 · BRAIDS` bytes later. CRC-32 is linear, so after the last
-/// whole round each lane's register is just the remainder owed by the data
-/// before its pending word: the final round runs those words through the
-/// ordinary slice-by-8 step in order, each XORed with its lane's register.
-#[cfg(any(
-    all(feature = "gzip", not(feature = "embed")),
-    feature = "rar3",
-    feature = "checksum",
-    test
-))]
-mod crc32_tables {
-    /// The reflected CRC-32 polynomial.
-    const POLY: u32 = 0xEDB8_8320;
-
-    /// Independent lanes of the braided loop.
-    const BRAIDS: usize = 4;
-
-    /// `slices()[n][b]`: the CRC register after feeding byte `b` and then `n`
-    /// zero bytes to a zero register. `slices()[0]` is the classic byte table.
-    const fn slices() -> [[u32; 256]; 8 * BRAIDS] {
-        let mut t = [[0u32; 256]; 8 * BRAIDS];
-        let mut i = 0;
-        while i < 256 {
-            let mut c = i as u32;
-            let mut k = 0;
-            while k < 8 {
-                c = if c & 1 != 0 { POLY ^ (c >> 1) } else { c >> 1 };
-                k += 1;
-            }
-            t[0][i] = c;
-            i += 1;
-        }
-        let mut n = 1;
-        while n < 8 * BRAIDS {
-            let mut j = 0;
-            while j < 256 {
-                let p = t[n - 1][j];
-                t[n][j] = (p >> 8) ^ t[0][(p & 0xFF) as usize];
-                j += 1;
-            }
-            n += 1;
-        }
-        t
-    }
-
-    /// Slice-by-8, by byte position: `STEP[k]` folds byte `k` of an
-    /// 8-byte word, carried over the `7 - k` bytes after it.
-    static STEP: [[u32; 256]; 8] = {
-        let s = slices();
-        let mut t = [[0u32; 256]; 8];
-        let mut k = 0;
-        while k < 8 {
-            t[k] = s[7 - k];
-            k += 1;
-        }
-        t
-    };
-
-    /// `BRAID[k]`: byte `k` of a lane's word, carried to the lane's next
-    /// word (over the `8 * BRAIDS - 1 - k` bytes that follow it).
-    static BRAID: [[u32; 256]; 8] = {
-        let s = slices();
-        let mut t = [[0u32; 256]; 8];
-        let mut k = 0;
-        while k < 8 {
-            t[k] = s[8 * BRAIDS - 1 - k];
-            k += 1;
-        }
-        t
-    };
-
-    /// Fold the 8-byte word `c` into the register `s` with the per-byte
-    /// tables `t` ([`STEP`] or [`BRAID`]). Only the low four bytes mix with
-    /// the register; the high four index their tables straight from
-    /// memory, which saves the shifts and masks of extracting them from a
-    /// register (the loop is bound by those, not by the loads).
-    #[inline(always)]
-    fn fold(t: &[[u32; 256]; 8], s: u32, c: &[u8; 8]) -> u32 {
-        let x = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) ^ s;
-        t[0][(x & 0xFF) as usize]
-            ^ t[1][((x >> 8) & 0xFF) as usize]
-            ^ t[2][((x >> 16) & 0xFF) as usize]
-            ^ t[3][(x >> 24) as usize]
-            ^ t[4][c[4] as usize]
-            ^ t[5][c[5] as usize]
-            ^ t[6][c[6] as usize]
-            ^ t[7][c[7] as usize]
-    }
-
-    /// Fold `data` into the (pre-inverted) register `s`.
-    pub(super) fn update(mut s: u32, mut data: &[u8]) -> u32 {
-        // Two rounds at least, so that the braided loop runs.
-        let (rounds, rest) = data.as_chunks::<{ 8 * BRAIDS }>();
-        if rounds.len() >= 2
-            && let Some((last, rounds)) = rounds.split_last()
-        {
-            let mut lanes = [0u32; BRAIDS];
-            lanes[0] = s;
-            for round in rounds {
-                let (words, _) = round.as_chunks::<8>();
-                for (lane, word) in lanes.iter_mut().zip(words) {
-                    *lane = fold(&BRAID, *lane, word);
-                }
-            }
-            s = 0;
-            let (words, _) = last.as_chunks::<8>();
-            for (lane, word) in lanes.iter().zip(words) {
-                s = fold(&STEP, s ^ lane, word);
-            }
-            data = rest;
-        }
-        let (words, tail) = data.as_chunks::<8>();
-        for w in words {
-            s = fold(&STEP, s, w);
-        }
-        for &b in tail {
-            s = (s >> 8) ^ STEP[7][((s ^ b as u32) & 0xFF) as usize];
-        }
-        s
     }
 }
 

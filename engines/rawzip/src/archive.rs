@@ -1,5 +1,3 @@
-#[cfg(feature = "std")]
-use crate::Crc32;
 use crate::errors::{Error, ErrorKind};
 use crate::extra_fields::{ExtraFieldId, ExtraFields};
 use crate::headers::EntryFlags;
@@ -7,18 +5,9 @@ use crate::mode::{
     CreatorSystem, EntryMode, VersionMadeBy, msdos_mode_to_file_mode, unix_mode_to_file_mode,
 };
 use crate::path::{RawPath, ZipFilePath};
-#[cfg(feature = "std")]
-use crate::reader_at::{ReaderAt, ReaderAtExt};
 use crate::time::{DosDateTime, ZipDateTimeKind, extract_best_timestamp};
 use crate::utils::{le_u16, le_u32, le_u64};
 use crate::{EndOfCentralDirectory, EndOfCentralDirectoryRecordFixed, ZipLocator};
-#[cfg(feature = "std")]
-use std::io::Write;
-
-#[cfg(feature = "std")]
-mod reader;
-#[cfg(feature = "std")]
-pub use reader::{ZipEntries, ZipEntry, ZipReader, ZipSliceVerifier, ZipVerifier};
 
 pub(crate) const END_OF_CENTRAL_DIR_SIGNATURE64: u32 = 0x06064b50;
 pub(crate) const END_OF_CENTRAL_DIR_LOCATOR_SIGNATURE: u32 = 0x07064b50;

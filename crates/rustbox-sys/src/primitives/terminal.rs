@@ -20,8 +20,7 @@ impl Terminal {
             if pin.metadata()?.st_mode & libc::S_IFMT != libc::S_IFCHR {
                 return Err(libc::ENOTTY);
             }
-            let name =
-                alloc::ffi::CString::new(alloc::format!("/proc/self/fd/{}", pin.0.0)).unwrap();
+            let name = crate::proc_fd_cstr(pin.0.0);
             let fd = unsafe {
                 libc::open(
                     name.as_ptr(),

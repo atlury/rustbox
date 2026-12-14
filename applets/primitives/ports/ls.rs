@@ -1230,17 +1230,16 @@ fn indicator_char(stat_ok: bool, mode: u32, d_type: u8, style: IndicatorStyle) -
 }
 
 fn locale_name_cmp(a: &[u8], b: &[u8], locale: LocaleKind) -> core::cmp::Ordering {
-    if locale == LocaleKind::Posix {
-        return a.cmp(b);
-    }
-    let key_primary = |s: &[u8]| -> Vec<u8> {
+    fn key_primary(s: &[u8]) -> impl Iterator<Item = u8> + '_ {
         s.iter()
             .copied()
             .filter(|c| c.is_ascii_alphanumeric() || *c >= 0x80)
             .map(|c| c.to_ascii_lowercase())
-            .collect()
-    };
-    key_primary(a).cmp(&key_primary(b)).then_with(|| a.cmp(b))
+    }
+    if locale == LocaleKind::Posix {
+        return a.cmp(b);
+    }
+    key_primary(a).cmp(key_primary(b)).then_with(|| a.cmp(b))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2218,24 +2217,34 @@ fn render_entries(
             let n = cells.len();
             let horizontal = cfg.format == LsFormat::Horizontal;
             let mut chosen_cols = 1usize;
-            let mut chosen_widths = Vec::new();
             let max_cols = (cfg.line_width / 3 + usize::from(cfg.line_width % 3 != 0))
                 .max(1)
                 .min(n);
+            let mut col_w = alloc::vec![0usize; max_cols];
             for ncols in (1..=max_cols).rev() {
                 let nrows = n.div_ceil(ncols);
-                let mut col_w = alloc::vec![0usize; ncols];
+                col_w[..ncols].fill(0);
+                let mut total_w = ncols.saturating_sub(1) * 2;
+                let mut fits = true;
                 for i in 0..n {
                     let c = if horizontal { i % ncols } else { i / nrows };
-                    col_w[c] = col_w[c].max(cells[i].width);
+                    let w = cells[i].width;
+                    if w > col_w[c] {
+                        total_w += w - col_w[c];
+                        col_w[c] = w;
+                        if cfg.line_width != 0 && ncols > 1 && total_w > cfg.line_width {
+                            fits = false;
+                            break;
+                        }
+                    }
                 }
-                let total_w: usize = col_w.iter().sum::<usize>() + ncols.saturating_sub(1) * 2;
-                if cfg.line_width == 0 || total_w <= cfg.line_width || ncols == 1 {
+                if fits || ncols == 1 {
                     chosen_cols = ncols;
-                    chosen_widths = col_w;
+                    col_w.truncate(ncols);
                     break;
                 }
             }
+            let chosen_widths = col_w;
             let nrows = n.div_ceil(chosen_cols);
             for r in 0..nrows {
                 let mut pos = 0usize;

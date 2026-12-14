@@ -747,16 +747,34 @@ fn find_group<'a>(t: &'a parse::Ast, g: usize) -> Option<&'a parse::Ast> {
 }
 
 fn relax(t: &parse::Ast, root: &parse::Ast) -> parse::Ast {
+    let mut budget = parse::MAX_NODES;
+    relax_bounded(t, root, &mut budget, 0)
+}
+
+fn relax_bounded(
+    t: &parse::Ast,
+    root: &parse::Ast,
+    budget: &mut usize,
+    depth: usize,
+) -> parse::Ast {
     use parse::Ast::*;
+    if *budget == 0 || depth > 16 {
+        return Star(Box::new(Set([u64::MAX; 4])));
+    }
+    *budget -= 1;
     match t {
-        Cat(a, b) => Cat(Box::new(relax(a, root)), Box::new(relax(b, root))),
-        Alt(a, b) => Alt(Box::new(relax(a, root)), Box::new(relax(b, root))),
-        Star(a) => Star(Box::new(relax(a, root))),
-        Group(i, a, o) => Group(*i, Box::new(relax(a, root)), *o),
+        Cat(a, b) => Cat(
+            Box::new(relax_bounded(a, root, budget, depth)),
+            Box::new(relax_bounded(b, root, budget, depth)),
+        ),
+        Alt(a, b) => Alt(
+            Box::new(relax_bounded(a, root, budget, depth)),
+            Box::new(relax_bounded(b, root, budget, depth)),
+        ),
+        Star(a) => Star(Box::new(relax_bounded(a, root, budget, depth))),
+        Group(i, a, o) => Group(*i, Box::new(relax_bounded(a, root, budget, depth)), *o),
         Backref(g) => match find_group(root, *g) {
-            // the text of the group again, but not where the group stood:
-            // its assertions held there and need not hold here
-            Some(b) => strip(&relax(b, root)),
+            Some(b) => strip(&relax_bounded(b, root, budget, depth + 1)),
             None => Empty,
         },
         x => x.clone(),
@@ -2047,6 +2065,7 @@ impl Engine {
             done: false,
             memo: false,
             steps: budget,
+            loop_depth: 0,
             st,
         };
         bt.dfs(self.nfa.start, 0);
@@ -2168,6 +2187,7 @@ impl Engine {
                 done: false,
                 memo,
                 steps,
+                loop_depth: 0,
                 st,
             };
             if bt.memo {
@@ -2380,6 +2400,7 @@ struct Bt<'a> {
     steps: u64,
     /// the interned value of (regs, prev), kept only with the memo
     id: u32,
+    loop_depth: u8,
     st: &'a mut BtState,
 }
 
@@ -2836,7 +2857,9 @@ impl<'a> Bt<'a> {
         }
     }
     fn dfs(&mut self, mut node: u32, mut pos: usize) {
-        loop {
+        let mut work: Vec<(u32, usize, usize)> = Vec::new();
+        'outer: loop {
+            'step: loop {
             if self.steps == 0 {
                 // (with the memory there are steps without end; and should
                 // its names run out, the search goes on without, to its end)
@@ -2851,15 +2874,16 @@ impl<'a> Bt<'a> {
                 St::Match => {
                     if self.bool_mode {
                         self.done = true;
+                        return;
                     } else if (pos as isize) > self.best_end {
                         self.best_end = pos as isize;
                         self.st.best.clone_from(&self.st.regs);
                         if self.best_end == self.bound {
-                            // the first path, in priority order, to the longest end there can be
                             self.done = true;
+                            return;
                         }
                     }
-                    return;
+                    break 'step;
                 }
                 St::Byte(set, nx) => {
                     // (no match from this start ends after `bound`)
@@ -2869,14 +2893,14 @@ impl<'a> Bt<'a> {
                         pos += 1;
                         node = nx;
                     } else {
-                        return;
+                        break 'step;
                     }
                 }
                 St::Eps(nx) => node = nx,
                 St::Assert(a, nx) => {
                     let (l, r) = self.ctx(pos);
                     if !assert_ok(a, l, r, self.nfa.multiline) {
-                        return;
+                        break 'step;
                     }
                     node = nx;
                 }
@@ -2900,7 +2924,7 @@ impl<'a> Bt<'a> {
                             let limit = core::cmp::max(pos, self.bound as usize);
                             if !self.can_leave(node, b, pos, limit) {
                                 self.st.lv_backoff = 0;
-                                return;
+                                break 'step;
                             }
                             self.st.lv_backoff =
                                 self.st.lv_backoff.saturating_mul(2).saturating_add(1);
@@ -2932,11 +2956,16 @@ impl<'a> Bt<'a> {
                     // found by a search for what must follow the loop
                     // there, and a long buffer is not walked byte by byte,
                     // forth and then back.
-                    if lp.rkind != LV_NONE && limit - pos >= 32 {
+                    if self.loop_depth < 16 && lp.rkind != LV_NONE && limit - pos >= 32 {
                         let q = pos + find(lp.rkind, &lp.rb, &lp.rset, &self.buf[pos..limit]);
                         if q - pos >= 32 {
+                            self.loop_depth += 1;
                             self.leave_loop(node, b, pos, q, limit);
-                            return;
+                            self.loop_depth -= 1;
+                            if self.done {
+                                return;
+                            }
+                            break 'step;
                         }
                     }
                     // a way that cannot take the next byte is no choice:
@@ -2952,7 +2981,7 @@ impl<'a> Bt<'a> {
                     };
                     if !can(a) {
                         if !can(b) {
-                            return;
+                            break 'step;
                         }
                         node = b;
                         continue;
@@ -2962,15 +2991,10 @@ impl<'a> Bt<'a> {
                         continue;
                     }
                     if self.memo && self.seen(node, pos) {
-                        return;
+                        break 'step;
                     }
-                    let mark = self.st.trail_id.len();
-                    self.dfs(a, pos);
-                    if self.done {
-                        return;
-                    }
-                    self.unwind(mark);
-                    node = b;
+                    work.push((b, pos, self.st.trail_id.len()));
+                    node = a;
                 }
                 St::Open(g, nx) => {
                     for &descendant in &self.nfa.group_descendants[g as usize] {
@@ -3009,11 +3033,11 @@ impl<'a> Bt<'a> {
                 St::Backref(g, nx) => {
                     let (so, eo) = self.st.regs[g as usize + 1];
                     if so < 0 || eo < 0 {
-                        return;
+                        break 'step;
                     }
                     let n = (eo - so) as usize;
                     if self.bound - (pos as isize) < n as isize {
-                        return;
+                        break 'step;
                     }
                     let a = &self.buf[so as usize..eo as usize];
                     let b = &self.buf[pos..pos + n];
@@ -3023,11 +3047,19 @@ impl<'a> Bt<'a> {
                         a == b
                     };
                     if !same {
-                        return;
+                        break 'step;
                     }
                     pos += n;
                     node = nx;
                 }
+            }
+            }
+            if let Some((next_b, next_pos, mark)) = work.pop() {
+                self.unwind(mark);
+                node = next_b;
+                pos = next_pos;
+            } else {
+                break 'outer;
             }
         }
     }

@@ -2,7 +2,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
-mod glob;
 mod compare;
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
@@ -67,21 +66,37 @@ impl Options {
         match pattern {
             Pattern::Fixed(needle) => {
                 let len = needle.len();
+                if from + len > line.len() {
+                    return None;
+                }
                 let word_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-                (from..=line.len().checked_sub(len)?).find_map(|i| {
-                    let end = i + len;
-                    let part = &line[i..end];
-                    let same = if self.ignore_case {
-                        part.eq_ignore_ascii_case(needle)
-                    } else {
-                        part == needle
-                    };
-                    (same
-                        && (!self.word
-                            || ((i == 0 || !word_byte(line[i - 1]))
-                                && (end == line.len() || !word_byte(line[end])))))
-                    .then_some((i, end))
-                })
+                let word_ok = |i: usize, end: usize| {
+                    !self.word
+                        || ((i == 0 || !word_byte(line[i - 1]))
+                            && (end == line.len() || !word_byte(line[end])))
+                };
+                if !self.ignore_case {
+                    if len == 0 {
+                        return (from..=line.len()).find_map(|i| word_ok(i, i).then_some((i, i)));
+                    }
+                    let mut cur = from;
+                    while cur + len <= line.len() {
+                        let rel = rustbox_sedes::bytes::find(&line[cur..], needle)?;
+                        let i = cur + rel;
+                        let end = i + len;
+                        if word_ok(i, end) {
+                            return Some((i, end));
+                        }
+                        cur = i + 1;
+                    }
+                    None
+                } else {
+                    (from..=line.len() - len).find_map(|i| {
+                        let end = i + len;
+                        (line[i..end].eq_ignore_ascii_case(needle) && word_ok(i, end))
+                            .then_some((i, end))
+                    })
+                }
             }
             Pattern::Re(re) => {
                 let mode = if self.whole || self.only {
@@ -118,13 +133,16 @@ fn records(
             }
             return Ok(());
         }
-        binary |= detect_binary && buf[..n].contains(&0);
+        binary |= detect_binary && rustbox_sedes::bytes::memchr(0, &buf[..n]).is_some();
         let mut start = 0;
-        for (i, _) in buf[..n]
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| **b == b'\n' || (binary && **b == 0))
-        {
+        while start < n {
+            let rel = if binary {
+                rustbox_sedes::bytes::memchr2(b'\n', 0, &buf[start..n])
+            } else {
+                rustbox_sedes::bytes::memchr(b'\n', &buf[start..n])
+            };
+            let Some(rel) = rel else { break };
+            let i = start + rel;
             let part = &buf[start..i];
             let stop = if partial.is_empty() {
                 visit(part, binary)?
@@ -374,7 +392,7 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
     let mut occ = Occ::new();
     let mut status = 1;
     let include =
-        |name: &[u8]| includes.is_empty() || includes.iter().any(|pat| glob::matches(pat, name));
+        |name: &[u8]| includes.is_empty() || includes.iter().any(|pat| rustbox_primitive_core::fnmatch_glob::fnmatch_grep(pat, name));
     let mut visit = |name: &[u8],
                      reader: Result<stream::Reader, String>,
                      prefix: bool|

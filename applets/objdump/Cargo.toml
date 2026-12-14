@@ -5,7 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-binbun-disasm = { path = "../../engines/binbun-disasm", default-features = false, features = ["x86", "aarch64"] }
+binbun-x86 = { path = "../../engines/binbun-x86", default-features = false }
+fARM64 = { path = "../../engines/farm64", default-features = false, features = ["full", "fmt-gnu"] }
 elf = { path = "../../engines/elf", default-features = false }
 rustbox-core = { path = "../../crates/rustbox-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }

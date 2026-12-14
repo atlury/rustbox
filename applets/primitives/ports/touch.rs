@@ -7,7 +7,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::posixtm::{parse_posixtime, utc_year_from_epoch};
 use rustbox_core::quote::quote_locale;
-use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime};
+use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime_debug};
 use rustbox_sys::primitives::Sys;
 
 use crate::common::{current_locale, emit_stderr};
@@ -265,10 +265,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         date_set = true;
         if let Some(d_arg) = flex_date {
             if (change_times & CH_ATIME) != 0 {
-                let pres =
-                    parse_gnu_datetime(d_arg, newtime[0].0, newtime[0].1, &env_tz, &mut |p| {
-                        Sys::timezone_bytes(p).ok()
-                    });
+                let pres = parse_gnu_datetime_debug(
+                    d_arg,
+                    newtime[0].0,
+                    newtime[0].1,
+                    &env_tz,
+                    &mut |p| Sys::timezone_bytes(p).ok(),
+                    false,
+                );
                 let Ok(parsed_dt) = pres else {
                     let mut msg = Vec::from(&b"invalid date format "[..]);
                     msg.extend_from_slice(&quote_locale(d_arg, locale));
@@ -278,10 +282,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 newtime[0] = (parsed_dt.sec, parsed_dt.nsec);
             }
             if (change_times & CH_MTIME) != 0 {
-                let pres =
-                    parse_gnu_datetime(d_arg, newtime[1].0, newtime[1].1, &env_tz, &mut |p| {
-                        Sys::timezone_bytes(p).ok()
-                    });
+                let pres = parse_gnu_datetime_debug(
+                    d_arg,
+                    newtime[1].0,
+                    newtime[1].1,
+                    &env_tz,
+                    &mut |p| Sys::timezone_bytes(p).ok(),
+                    false,
+                );
                 let Ok(parsed_dt) = pres else {
                     let mut msg = Vec::from(&b"invalid date format "[..]);
                     msg.extend_from_slice(&quote_locale(d_arg, locale));
@@ -292,9 +300,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
         }
     } else if let Some(d_arg) = flex_date {
-        let pres = parse_gnu_datetime(d_arg, now_sec, now_nsec, &env_tz, &mut |p| {
-            Sys::timezone_bytes(p).ok()
-        });
+        let pres = parse_gnu_datetime_debug(
+            d_arg,
+            now_sec,
+            now_nsec,
+            &env_tz,
+            &mut |p| Sys::timezone_bytes(p).ok(),
+            false,
+        );
         let Ok(parsed_dt) = pres else {
             let mut msg = Vec::from(&b"invalid date format "[..]);
             msg.extend_from_slice(&quote_locale(d_arg, locale));

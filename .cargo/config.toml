@@ -1,8 +1,10 @@
 [target.x86_64-unknown-linux-musl]
 linker = "rust-lld"
+rustflags = ["-C", "force-unwind-tables=no"]
 
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
+rustflags = ["-C", "force-unwind-tables=no"]
 
 [net]
 offline = true

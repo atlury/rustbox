@@ -173,23 +173,17 @@ fn do_link(
     locale: LocaleKind,
     sys: &mut Files,
 ) -> bool {
-    let mut link_res = if symbolic_link {
-        let source_owned = if relative {
-            convert_abs_rel(source_in, dest, sys)
-        } else {
-            source_in.to_vec()
-        };
-        sys.symlink(&source_owned, dest)
-    } else {
-        sys.linkat_follow(source_in, dest, logical)
-    };
-
     let source_owned = if relative {
         convert_abs_rel(source_in, dest, sys)
     } else {
         source_in.to_vec()
     };
     let source = source_owned.as_slice();
+    let mut link_res = if symbolic_link {
+        sys.symlink(source, dest)
+    } else {
+        sys.linkat_follow(source_in, dest, logical)
+    };
 
     let mut source_stat: Option<FileStat> = None;
     if link_res.is_err() && !symbolic_link {

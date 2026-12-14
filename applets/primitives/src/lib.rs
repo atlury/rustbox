@@ -412,3 +412,173 @@ pub fn encode(argv: &[&[u8]]) -> Result<(), String> {
     let (n, a) = command(argv, b"rustbox-encode")?;
     ports::encode(n, a)
 }
+
+fn is_fs_applet(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"mount"
+            | b"umount"
+            | b"fsfreeze"
+            | b"fstrim"
+            | b"losetup"
+            | b"mkswap"
+            | b"swapon"
+            | b"swapoff"
+            | b"findmnt"
+            | b"mountpoint"
+            | b"lsblk"
+            | b"lspci"
+            | b"dmesg"
+            | b"free"
+            | b"vmstat"
+            | b"sysctl"
+            | b"lsmem"
+            | b"lscpu"
+            | b"ginstall"
+            | b"shred"
+            | b"du"
+            | b"df"
+            | b"dircolors"
+            | b"sync"
+            | b"mknod"
+            | b"mkfifo"
+            | b"link"
+            | b"unlink"
+            | b"pwd"
+            | b"pathchk"
+            | b"truncate"
+            | b"ls"
+            | b"dir"
+            | b"vdir"
+            | b"cp"
+            | b"mv"
+            | b"ln"
+            | b"install"
+            | b"rm"
+            | b"touch"
+            | b"chmod"
+            | b"chown"
+            | b"chgrp"
+            | b"getfacl"
+            | b"setfacl"
+            | b"chacl"
+            | b"getfattr"
+            | b"setfattr"
+            | b"attr"
+            | b"mkdir"
+            | b"rmdir"
+            | b"mktemp"
+            | b"basename"
+            | b"dirname"
+            | b"readlink"
+            | b"realpath"
+            | b"stat"
+    )
+}
+
+fn is_text_applet(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"more"
+            | b"less"
+            | b"pr"
+            | b"ptx"
+            | b"csplit"
+            | b"shuf"
+            | b"factor"
+            | b"fmt"
+            | b"tac"
+            | b"nl"
+            | b"numfmt"
+            | b"split"
+            | b"expand"
+            | b"unexpand"
+            | b"fold"
+            | b"seq"
+            | b"tee"
+            | b"dd"
+            | b"echo"
+            | b"printf"
+            | b"yes"
+            | b"cat"
+            | b"head"
+            | b"tail"
+            | b"wc"
+            | b"tsort"
+            | b"paste"
+            | b"cut"
+            | b"comm"
+            | b"uniq"
+            | b"sort"
+            | b"tr"
+            | b"join"
+            | b"od"
+    )
+}
+
+fn is_hash_applet(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"sum"
+            | b"cksum"
+            | b"b2sum"
+            | b"md5sum"
+            | b"sha1sum"
+            | b"sha224sum"
+            | b"sha256sum"
+            | b"sha384sum"
+            | b"sha512sum"
+    )
+}
+
+fn is_encode_applet(name: &[u8]) -> bool {
+    matches!(name, b"basenc" | b"base32" | b"base64")
+}
+
+pub fn primitives_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
+    let Some((&first, rest)) = argv.split_first() else {
+        return rustbox_sys::Startup::Ordinary;
+    };
+    let name = first.rsplit(|&b| b == b'/').next().unwrap_or_default();
+    match name {
+        b"rustbox-primitives" => {
+            if rest.is_empty() {
+                rustbox_sys::Startup::Ordinary
+            } else {
+                primitives_startup(rest)
+            }
+        }
+        b"rustbox-fs" => fs_startup(argv),
+        b"rustbox-env" => env_startup(argv),
+        b"rustbox-text" | b"rustbox-hash" | b"rustbox-encode" => rustbox_sys::Startup::Ordinary,
+        _ if is_fs_applet(name) => fs_startup(argv),
+        _ if is_text_applet(name) || is_hash_applet(name) || is_encode_applet(name) => {
+            rustbox_sys::Startup::Ordinary
+        }
+        _ => env_startup(argv),
+    }
+}
+
+pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
+    let (&first, rest) = argv.split_first().ok_or("missing command")?;
+    let name = first.rsplit(|&b| b == b'/').next().unwrap_or_default();
+    match name {
+        b"rustbox-primitives" => {
+            if rest.is_empty() {
+                Err("missing applet name".into())
+            } else {
+                primitives(rest)
+            }
+        }
+        b"rustbox-fs" => fs(argv),
+        b"rustbox-text" => text(argv),
+        b"rustbox-env" => env(argv),
+        b"rustbox-hash" => hash(argv),
+        b"rustbox-encode" => encode(argv),
+        _ if is_fs_applet(name) => fs(argv),
+        _ if is_text_applet(name) => text(argv),
+        _ if is_hash_applet(name) => hash(argv),
+        _ if is_encode_applet(name) => encode(argv),
+        _ => env(argv),
+    }
+}

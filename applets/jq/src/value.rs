@@ -1,14 +1,167 @@
 use alloc::{
-    borrow::Cow,
     boxed::Box,
+    collections::BTreeMap,
     rc::Rc,
     string::{String, ToString},
     vec,
     vec::Vec,
 };
-use core::{cmp::Ordering, fmt, ops};
-use hifijson::value::Value;
+use core::{borrow::Borrow, cmp::Ordering, fmt, ops};
+use hifijson::{
+    Expect, SliceLexer,
+    num::LexWrite as _,
+    str::LexAlloc as _,
+    token::Lex as _,
+};
 use jaq_core::{Error, ValR, ValT, ValX, path::Opt, val::Range};
+
+#[repr(transparent)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RcStr(Rc<String>);
+
+impl From<String> for RcStr {
+    #[inline]
+    fn from(s: String) -> Self {
+        Self(Rc::new(s))
+    }
+}
+
+impl From<&str> for RcStr {
+    #[inline]
+    fn from(s: &str) -> Self {
+        Self(Rc::new(String::from(s)))
+    }
+}
+
+impl From<alloc::borrow::Cow<'_, str>> for RcStr {
+    #[inline]
+    fn from(s: alloc::borrow::Cow<'_, str>) -> Self {
+        Self(Rc::new(s.into_owned()))
+    }
+}
+
+impl ops::Deref for RcStr {
+    type Target = str;
+    #[inline]
+    fn deref(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl AsRef<str> for RcStr {
+    #[inline]
+    fn as_ref(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl Borrow<str> for RcStr {
+    #[inline]
+    fn borrow(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl fmt::Display for RcStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+const OBJ_INDEX_THRESHOLD: usize = 16;
+
+#[derive(Clone, Debug, Default)]
+pub struct ObjMap {
+    entries: Vec<(RcStr, V)>,
+    index: Option<BTreeMap<RcStr, usize>>,
+}
+
+impl ObjMap {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(cap),
+            index: None,
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub fn iter(&self) -> core::slice::Iter<'_, (RcStr, V)> {
+        self.entries.iter()
+    }
+
+    fn ensure_index(&mut self) {
+        if self.index.is_none() && self.entries.len() >= OBJ_INDEX_THRESHOLD {
+            let mut map = BTreeMap::new();
+            for (idx, (k, _)) in self.entries.iter().enumerate() {
+                map.insert(k.clone(), idx);
+            }
+            self.index = Some(map);
+        }
+    }
+
+    fn rebuild_index_if_present(&mut self) {
+        if self.entries.len() < OBJ_INDEX_THRESHOLD {
+            self.index = None;
+        } else if let Some(map) = &mut self.index {
+            map.clear();
+            for (idx, (k, _)) in self.entries.iter().enumerate() {
+                map.insert(k.clone(), idx);
+            }
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&V> {
+        if let Some(map) = &self.index {
+            map.get(key).map(|&idx| &self.entries[idx].1)
+        } else {
+            self.entries.iter().find(|p| &*p.0 == key).map(|p| &p.1)
+        }
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+
+    pub fn position(&self, key: &str) -> Option<usize> {
+        if let Some(map) = &self.index {
+            map.get(key).copied()
+        } else {
+            self.entries.iter().position(|p| &*p.0 == key)
+        }
+    }
+
+    pub fn put(&mut self, k: RcStr, v: V) {
+        if let Some(pos) = self.position(&k) {
+            self.entries[pos].1 = v;
+            return;
+        }
+        let idx = self.entries.len();
+        self.entries.push((k.clone(), v));
+        if let Some(map) = &mut self.index {
+            map.insert(k, idx);
+        } else {
+            self.ensure_index();
+        }
+    }
+
+    pub fn get_mut_at(&mut self, idx: usize) -> &mut V {
+        &mut self.entries[idx].1
+    }
+
+    pub fn remove_at(&mut self, idx: usize) {
+        self.entries.remove(idx);
+        self.rebuild_index_if_present();
+    }
+
+    pub fn into_entries(self) -> Vec<(RcStr, V)> {
+        self.entries
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub enum V {
@@ -16,12 +169,16 @@ pub enum V {
     Null,
     Bool(bool),
     Num(f64),
-    Wide(i128),
-    Str(Rc<str>),
+    Wide(Box<i128>),
+    Str(RcStr),
     Array(Rc<Vec<V>>),
-    Object(Rc<Vec<(String, V)>>),
+    Object(Rc<ObjMap>),
 }
 use V::*;
+
+// Static assertion: V fits in 16 bytes on 64-bit targets (down from 32 bytes!).
+const _: [(); 16 - core::mem::size_of::<V>()] = [];
+
 type Res<T = V> = ValR<T, V>;
 fn err(reason: &str) -> Error<V> {
     Error::str(reason)
@@ -42,6 +199,11 @@ impl From<String> for V {
         Str(v.into())
     }
 }
+impl From<RcStr> for V {
+    fn from(v: RcStr) -> Self {
+        Str(v)
+    }
+}
 impl FromIterator<V> for V {
     fn from_iter<T: IntoIterator<Item = V>>(it: T) -> Self {
         Array(Rc::new(it.into_iter().collect()))
@@ -49,18 +211,19 @@ impl FromIterator<V> for V {
 }
 impl From<Range<V>> for V {
     fn from(r: Range<V>) -> Self {
-        Object(Rc::new(
-            [("start", r.start), ("end", r.end)]
-                .into_iter()
-                .filter_map(|(k, v)| Some((k.into(), v?)))
-                .collect(),
-        ))
+        let mut m = ObjMap::with_capacity(2);
+        for (k, v) in [("start", r.start), ("end", r.end)] {
+            if let Some(val) = v {
+                m.put(RcStr::from(k), val);
+            }
+        }
+        Object(Rc::new(m))
     }
 }
-// Fractions use binary64. Store integers beyond its consecutive range exactly.
+
 fn integer(n: i128) -> V {
     if n.unsigned_abs() >= 1 << 53 {
-        Wide(n)
+        Wide(Box::new(n))
     } else {
         Num(n as f64)
     }
@@ -69,14 +232,14 @@ fn number(v: f64) -> Res {
     if v.abs() < (1u64 << 53) as f64 {
         Ok(Num(v))
     } else if v >= i128::MIN as f64 && v < -(i128::MIN as f64) {
-        Ok(Wide(v as i128))
+        Ok(Wide(Box::new(v as i128)))
     } else {
         Err(err("number outside supported range"))
     }
 }
 fn wide(a: V, b: V, op: fn(i128, i128) -> Option<i128>) -> Res {
     let exact = |x| match x {
-        Wide(i) => Ok(i),
+        Wide(i) => Ok(*i),
         Num(n) if n as i128 as f64 == n => Ok(n as i128),
         _ => Err(err("expected integer")),
     };
@@ -84,30 +247,71 @@ fn wide(a: V, b: V, op: fn(i128, i128) -> Option<i128>) -> Res {
         .map(integer)
         .ok_or_else(|| err("invalid integer arithmetic"))
 }
-fn put(obj: &mut Vec<(String, V)>, k: String, v: V) {
-    if let Some(pair) = obj.iter_mut().find(|p| p.0 == k) {
-        pair.1 = v
-    } else {
-        obj.push((k, v))
+
+enum JqParseErr {
+    Msg(String),
+    Bad,
+}
+
+impl From<Expect> for JqParseErr {
+    fn from(_: Expect) -> Self {
+        Self::Bad
     }
 }
+
 impl V {
-    pub fn parse(v: Value<&str, Cow<str>>) -> Res {
-        Ok(match v {
-            Value::Null => Null,
-            Value::Bool(b) => Bool(b),
-            Value::Number((s, _)) => Self::from_num(s)?,
-            Value::String(s) => Self::from(s.into_owned()),
-            Value::Array(a) => a.into_iter().map(Self::parse).collect::<Res>()?,
-            Value::Object(o) => {
-                let mut items = Vec::with_capacity(o.len());
-                for (k, v) in o {
-                    put(&mut items, k.into_owned(), Self::parse(v)?)
-                }
-                Object(Rc::new(items))
-            }
+    /// Single-pass bounded JSON parser directly from `SliceLexer` into `V` (0 intermediate AST allocations!).
+    pub fn parse_lexer(depth: usize, next: u8, lexer: &mut SliceLexer<'_>) -> core::result::Result<V, String> {
+        Self::parse_inner(depth, next, lexer).map_err(|e| match e {
+            JqParseErr::Msg(msg) => msg,
+            JqParseErr::Bad => String::from("invalid JSON or nesting exceeds 128"),
         })
     }
+
+    fn parse_inner(depth: usize, next: u8, lexer: &mut SliceLexer<'_>) -> core::result::Result<V, JqParseErr> {
+        let d = depth.checked_sub(1).ok_or(JqParseErr::Bad)?;
+        match next {
+            b'a'..=b'z' => {
+                let o = lexer.null_or_bool().ok_or(JqParseErr::Bad)?;
+                Ok(o.map(Bool).unwrap_or(Null))
+            }
+            b'0'..=b'9' | b'-' => {
+                let (num_s, _) = lexer.num_string().validated().map_err(|_| JqParseErr::Bad)?;
+                Self::from_num(&num_s).map_err(|e| JqParseErr::Msg(e.to_string()))
+            }
+            b'"' => {
+                let s = lexer.discarded().str_string().map_err(|_| JqParseErr::Bad)?;
+                Ok(Str(RcStr::from(s)))
+            }
+            b'[' => {
+                let mut arr = Vec::new();
+                lexer
+                    .discarded()
+                    .seq(b']', SliceLexer::ws_peek, |c, lex| {
+                        arr.push(Self::parse_inner(d, c, lex)?);
+                        Ok::<_, JqParseErr>(())
+                    })?;
+                Ok(Array(Rc::new(arr)))
+            }
+            b'{' => {
+                let mut obj = ObjMap::default();
+                lexer
+                    .discarded()
+                    .seq(b'}', SliceLexer::ws_peek, |c, lex| {
+                        lex.expect(|_| Some(c), b'"').ok_or(JqParseErr::Bad)?;
+                        let key = lex.str_string().map_err(|_| JqParseErr::Bad)?;
+                        lex.expect(SliceLexer::ws_peek, b':').ok_or(JqParseErr::Bad)?;
+                        let val_c = lex.ws_peek().ok_or(JqParseErr::Bad)?;
+                        let val = Self::parse_inner(d, val_c, lex)?;
+                        obj.put(RcStr::from(key), val);
+                        Ok::<_, JqParseErr>(())
+                    })?;
+                Ok(Object(Rc::new(obj)))
+            }
+            _ => Err(JqParseErr::Bad),
+        }
+    }
+
     fn rank(&self) -> usize {
         match self {
             Null => 0,
@@ -119,7 +323,7 @@ impl V {
         }
     }
     pub fn kind(&self) -> V {
-        Self::from(String::from(
+        Str(RcStr::from(
             ["null", "boolean", "number", "string", "array", "object"][self.rank()],
         ))
     }
@@ -151,8 +355,7 @@ impl V {
     fn int(&self) -> Res<isize> {
         match self {
             Num(n) if *n == (*n as isize) as f64 => Ok(*n as isize),
-            // Preserve which end of the sequence the index lies beyond.
-            Wide(n) => Ok((*n).clamp(isize::MIN as i128, isize::MAX as i128) as isize),
+            Wide(n) => Ok((**n).clamp(isize::MIN as i128, isize::MAX as i128) as isize),
             _ => Err(err("expected integer")),
         }
     }
@@ -187,7 +390,7 @@ impl V {
             vec![]
         };
         if sorted {
-            order.sort_unstable_by_key(|p| &p.0)
+            order.sort_unstable_by_key(|p| &*p.0)
         }
         for i in 0..count {
             if i > 0 {
@@ -218,9 +421,9 @@ impl Ord for V {
     fn cmp(&self, r: &Self) -> Ordering {
         match (self, r) {
             (Bool(x), Bool(y)) => x.cmp(y),
-            (Wide(x), Wide(y)) => x.cmp(y),
-            (Wide(x), Num(_)) => x.cmp(&0),
-            (Num(_), Wide(y)) => 0.cmp(y),
+            (Wide(x), Wide(y)) => (**x).cmp(&**y),
+            (Wide(x), Num(_)) => (**x).cmp(&0),
+            (Num(_), Wide(y)) => 0.cmp(&**y),
             (Num(x), Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
             (Str(x), Str(y)) => x.cmp(y),
             (Array(x), Array(y)) => x.cmp(y),
@@ -265,8 +468,9 @@ impl ops::Add for V {
                 .chain(Rc::unwrap_or_clone(y))
                 .collect(),
             (Object(mut x), Object(y)) => {
-                for (k, v) in Rc::unwrap_or_clone(y) {
-                    put(Rc::make_mut(&mut x), k, v)
+                let x_mut = Rc::make_mut(&mut x);
+                for (k, v) in Rc::unwrap_or_clone(y).into_entries() {
+                    x_mut.put(k, v);
                 }
                 Object(x)
             }
@@ -321,15 +525,16 @@ impl ops::Mul for V {
             }
             (Object(mut x), Object(y)) => {
                 let x0 = Rc::make_mut(&mut x);
-                for (k, v) in Rc::unwrap_or_clone(y) {
-                    if let Some((_, old)) = x0.iter_mut().find(|p| p.0 == k) {
+                for (k, v) in Rc::unwrap_or_clone(y).into_entries() {
+                    if let Some(pos) = x0.position(&k) {
+                        let old = x0.get_mut_at(pos);
                         *old = if matches!((&*old, &v), (Object(_), Object(_))) {
                             (core::mem::take(old) * v)?
                         } else {
                             v
-                        }
+                        };
                     } else {
-                        x0.push((k, v))
+                        x0.put(k, v);
                     }
                 }
                 Ok(Object(x))
@@ -344,7 +549,7 @@ impl ops::Div for V {
         match (self, r) {
             (Num(x), Num(y)) if y != 0. => number(x / y),
             (Str(s), Str(d)) if !d.is_empty() => {
-                Ok(s.split(&*d).map(|p| V::from(p.to_string())).collect())
+                Ok(s.split(&*d).map(|p| Str(RcStr::from(p))).collect())
             }
             _ => Err(err("invalid division")),
         }
@@ -385,12 +590,12 @@ impl ValT for V {
         number(n.parse().map_err(|_| err("invalid number"))?)
     }
     fn from_map<I: IntoIterator<Item = (Self, Self)>>(iter: I) -> Res {
-        let mut items = vec![];
+        let mut items = ObjMap::default();
         for (k, v) in iter {
             let Str(s) = k else {
                 return Err(err("expected string key"));
             };
-            put(&mut items, s.to_string(), v)
+            items.put(s, v);
         }
         Ok(Object(Rc::new(items)))
     }
@@ -404,8 +609,9 @@ impl ValT for V {
             ),
             Object(o) => Box::new(
                 Rc::unwrap_or_clone(o)
+                    .into_entries()
                     .into_iter()
-                    .map(|(k, v)| Ok((V::from(k), v))),
+                    .map(|(k, v)| Ok((Str(k), v))),
             ),
             _ => Box::new(core::iter::once(Err(err("expected array or object")))),
         }
@@ -420,11 +626,7 @@ impl ValT for V {
                 .and_then(|j| a.get(j))
                 .cloned()
                 .unwrap_or_default(),
-            (Object(o), Str(k)) => o
-                .iter()
-                .find(|p| p.0 == **k)
-                .map(|p| p.1.clone())
-                .unwrap_or_default(),
+            (Object(o), Str(k)) => o.get(k).cloned().unwrap_or_default(),
             _ => return Err(err("incompatible index")),
         })
     }
@@ -455,10 +657,11 @@ impl ValT for V {
                 .filter_map(|v| f(v).next())
                 .collect(),
             Object(o) => {
-                let mut out = vec![];
-                for (k, v) in Rc::unwrap_or_clone(o) {
+                let entries = Rc::unwrap_or_clone(o).into_entries();
+                let mut out = ObjMap::with_capacity(entries.len());
+                for (k, v) in entries {
                     if let Some(x) = f(v).next() {
-                        out.push((k, x?))
+                        out.put(k, x?);
                     }
                 }
                 Ok(Object(Rc::new(out)))
@@ -482,15 +685,14 @@ impl ValT for V {
         match (&mut self, i) {
             (Object(o), Str(k)) => {
                 let pairs = Rc::make_mut(o);
-                if let Some(j) = pairs.iter().position(|p| p.0 == **k) {
-                    match f(core::mem::take(&mut pairs[j].1)).next() {
-                        Some(v) => pairs[j].1 = v?,
-                        None => {
-                            pairs.remove(j);
-                        }
+                if let Some(j) = pairs.position(k) {
+                    let cur = core::mem::take(pairs.get_mut_at(j));
+                    match f(cur).next() {
+                        Some(v) => *pairs.get_mut_at(j) = v?,
+                        None => pairs.remove_at(j),
                     }
                 } else if let Some(v) = f(Null).next() {
-                    pairs.push((k.to_string(), v?))
+                    pairs.put(k.clone(), v?);
                 }
             }
             (Array(a), Num(_) | Wide(_)) => {

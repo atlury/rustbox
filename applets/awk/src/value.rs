@@ -5,11 +5,11 @@ use alloc::{
     rc::Rc,
     string::{String, ToString},
 };
-use core::cell::RefCell;
+use core::cell::{OnceCell, RefCell};
 /// Awk scalar: string and/or number (strnum for input fields).
 #[derive(Debug, Clone)]
 pub struct Scalar {
-    pub s: String,
+    pub s: OnceCell<String>,
     pub n: f64,
     /// true if value came from input and looks numeric (strnum)
     pub strnum: bool,
@@ -22,7 +22,7 @@ pub struct Scalar {
 impl Scalar {
     pub fn empty() -> Self {
         Scalar {
-            s: String::new(),
+            s: OnceCell::new(),
             n: 0.0,
             strnum: false,
             uninit: true,
@@ -35,7 +35,7 @@ impl Scalar {
         let s = s.into();
         let n = parse_num(&s);
         Scalar {
-            s,
+            s: OnceCell::from(s),
             n,
             strnum: false,
             uninit: false,
@@ -45,7 +45,7 @@ impl Scalar {
 
     pub fn from_num(n: f64) -> Self {
         Scalar {
-            s: num_to_str(n),
+            s: OnceCell::new(),
             n,
             strnum: false,
             uninit: false,
@@ -59,7 +59,7 @@ impl Scalar {
         // input values keep leading/trailing blanks and still count as strnum
         let looks = num_strict(s.trim());
         Scalar {
-            s,
+            s: OnceCell::from(s),
             n,
             strnum: looks,
             uninit: false,
@@ -74,7 +74,11 @@ impl Scalar {
 
     /// String value for concatenation/print (uninit -> "").
     pub fn as_str(&self) -> &str {
-        if self.uninit { "" } else { &self.s }
+        if self.uninit {
+            ""
+        } else {
+            self.s.get_or_init(|| num_to_str(self.n)).as_str()
+        }
     }
 }
 

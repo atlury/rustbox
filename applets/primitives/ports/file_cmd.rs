@@ -18,12 +18,11 @@ use elf::{
     section::SectionHeaderTable,
     segment::SegmentTable,
 };
+use compcol::{Decoder, Status};
 use rustbox_core::blkid_superblocks::probe_all_superblocks;
 use rustbox_core::byte_io::{Endian, get_u16, get_u32, get_u64};
-use rustbox_core::bzip2::bzip2_decompress_with_budget;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::limits::ResourceBudget;
-use rustbox_core::zlib_cramfs::inflate_raw;
 use rustbox_sys::primitives::{FileKind, Sys};
 
 use crate::common::{is_posixly_correct, write_stdout_checked};
@@ -460,11 +459,79 @@ fn try_gzip_peek(buf: &[u8], max_out: usize, budget: &mut ResourceBudget) -> Opt
         pos = pos.saturating_add(2);
     }
     let stream = buf.get(pos..)?;
-    let (v, consumed) = inflate_raw(stream, max_out.min(65536)).ok()?;
+    let limit = max_out.min(65536);
+    let mut dec = compcol::deflate::Decoder::new();
+    let mut v = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut consumed = 0usize;
+    loop {
+        let (p, status) = dec.decode(&stream[consumed..], &mut chunk).ok()?;
+        consumed += p.consumed;
+        if v.len().saturating_add(p.written) > limit {
+            return None;
+        }
+        v.extend_from_slice(&chunk[..p.written]);
+        match status {
+            Status::StreamEnd => break,
+            Status::OutputFull => continue,
+            Status::InputEmpty => return None,
+        }
+    }
     budget
         .record_io_and_check_ratio(pos.saturating_add(consumed).max(1) as u64, v.len() as u64)
         .ok()?;
     Some(v)
+}
+
+fn try_bzip2_peek(src: &[u8], budget: &mut ResourceBudget) -> Option<Vec<u8>> {
+    if src.is_empty() {
+        return None;
+    }
+    let max_out = usize::try_from(budget.max_item_bytes).unwrap_or(usize::MAX);
+    let mut dec = compcol::bzip2::Decoder::new();
+    dec.set_output_limit(max_out as u64);
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut consumed = 0usize;
+    loop {
+        let (p, status) = dec.decode(&src[consumed..], &mut chunk).ok()?;
+        consumed += p.consumed;
+        if out.len().saturating_add(p.written) > max_out {
+            return None;
+        }
+        if p.consumed > 0 || p.written > 0 {
+            budget
+                .record_io_and_check_ratio(p.consumed as u64, p.written as u64)
+                .ok()?;
+        }
+        out.extend_from_slice(&chunk[..p.written]);
+        match status {
+            Status::StreamEnd => {
+                if consumed != src.len() {
+                    return None;
+                }
+                return Some(out);
+            }
+            Status::OutputFull => continue,
+            Status::InputEmpty => break,
+        }
+    }
+    loop {
+        let (p, status) = dec.finish(&mut chunk).ok()?;
+        if out.len().saturating_add(p.written) > max_out {
+            return None;
+        }
+        if p.written > 0 {
+            budget.record_io_and_check_ratio(0, p.written as u64).ok()?;
+            out.extend_from_slice(&chunk[..p.written]);
+        }
+        if status == Status::StreamEnd {
+            if consumed != src.len() {
+                return None;
+            }
+            return Some(out);
+        }
+    }
 }
 
 fn validate_bounded_json(buf: &[u8], max_nesting: usize) -> bool {
@@ -824,7 +891,7 @@ fn classify_buffer(buf: &[u8], excl: u32, uncompress: bool, budget: &mut Resourc
         }
         if buf.len() >= 4 && &buf[0..3] == b"BZh" && (b'1'..=b'9').contains(&buf[3]) {
             if uncompress {
-                if let Ok(inner) = bzip2_decompress_with_budget(buf, budget) {
+                if let Some(inner) = try_bzip2_peek(buf, budget) {
                     let sub = classify_buffer(&inner, excl | EXCL_COMPRESS, false, budget);
                     return Classification::binary(
                         format!("{} (bzip2 compressed data)", sub.desc),

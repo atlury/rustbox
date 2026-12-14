@@ -363,14 +363,21 @@ impl<'a> Lexer<'a> {
                     if other < 0x80 {
                         out.push(other as char);
                     } else {
-                        // put back and copy full utf8 sequence
                         self.pos -= 1;
-                        let rest = &self.src[self.pos..];
-                        let s = core::str::from_utf8(rest)
+                        let width = match other {
+                            0xC2..=0xDF => 2,
+                            0xE0..=0xEF => 3,
+                            0xF0..=0xF4 => 4,
+                            _ => return Err(format!("line {}: invalid utf8", line)),
+                        };
+                        let slice = self
+                            .src
+                            .get(self.pos..self.pos + width)
+                            .ok_or_else(|| format!("line {}: invalid utf8", line))?;
+                        let s = core::str::from_utf8(slice)
                             .map_err(|_| format!("line {}: invalid utf8", line))?;
-                        let ch = s.chars().next().unwrap();
-                        out.push(ch);
-                        self.pos += ch.len_utf8();
+                        out.push(s.chars().next().unwrap());
+                        self.pos += width;
                     }
                 }
             }

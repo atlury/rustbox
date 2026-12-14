@@ -56,7 +56,7 @@ fn load(modules: &[String]) {
 
 pub fn load_cmdline_modules() {
     let mut early = Vec::new();
-    from_cmdline(&mut early, &std::fs::read_to_string("/proc/cmdline").unwrap_or_default());
+    from_cmdline(&mut early, crate::boot::kernel_cmdline());
     load_feature_modules(&mut early);
     load(&early);
 }
@@ -111,7 +111,7 @@ fn load_feature_modules(loaded: &mut Vec<String>) {
 pub fn load_modules(config_modules: &[String]) {
     let mut all_modules: Vec<String> = config_modules.to_vec();
 
-    from_cmdline(&mut all_modules, &std::fs::read_to_string("/proc/cmdline").unwrap_or_default());
+    from_cmdline(&mut all_modules, crate::boot::kernel_cmdline());
 
     // Read /etc/modules
     if let Ok(text) = std::fs::read_to_string("/etc/modules") {

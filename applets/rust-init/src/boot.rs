@@ -1,6 +1,22 @@
 /// Boot mode detection, overlay restore, and system setup.
 
 use crate::config::Config;
+use std::sync::OnceLock;
+
+static KERNEL_CMDLINE: OnceLock<String> = OnceLock::new();
+
+/// Read `/proc/cmdline` once after `/proc` is mounted and serve all subsequent callers from RAM.
+/// If called before `/proc` is mounted, returns `""` without poisoning `OnceLock`.
+pub fn kernel_cmdline() -> &'static str {
+    if let Some(s) = KERNEL_CMDLINE.get() {
+        return s.as_str();
+    }
+    if let Ok(s) = std::fs::read_to_string("/proc/cmdline") {
+        let _ = KERNEL_CMDLINE.set(s);
+        return KERNEL_CMDLINE.get().map_or("", String::as_str);
+    }
+    ""
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BootMode {
@@ -14,7 +30,7 @@ pub enum BootMode {
 /// controlling TTY (`setsid` + `TIOCSCTTY`) while actively reaping ALL orphaned
 /// grandchildren via `waitpid(-1, WNOHANG)` until the shell exits.
 pub fn check_rescue_mode() -> bool {
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let cmdline = kernel_cmdline();
 
     let single = cmdline.split_whitespace().any(|p| matches!(p, "single" | "s" | "1"));
 
@@ -130,9 +146,8 @@ fn reap_until_pid_exits(target_pid: u32) {
 
 /// [D6] Check if verbose/debug output is requested via kernel cmdline
 pub fn is_verbose() -> bool {
-    std::fs::read_to_string("/proc/cmdline")
-        .map(|s| s.contains("noquiet") || s.contains("debug_init"))
-        .unwrap_or(false)
+    let s = kernel_cmdline();
+    s.contains("noquiet") || s.contains("debug_init")
 }
 
 /// Detect boot mode from kernel cmdline and /etc/init.toml
@@ -149,7 +164,7 @@ pub fn detect_boot_mode() -> BootMode {
     }
 
     // Auto-detect from kernel cmdline
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let cmdline = kernel_cmdline();
 
     if cmdline.contains("overlayroot=erofs") || cmdline.contains("root=erofs") {
         return BootMode::Erofs;
@@ -344,7 +359,7 @@ fn restore_apkovl() -> Result<(), String> {
     search_paths.push("/boot".into());
 
     // Also check apkovl= kernel parameter (Alpine-compatible)
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let cmdline = kernel_cmdline();
     let cmdline_apkovl = cmdline.split_whitespace()
         .find_map(|p| p.strip_prefix("apkovl="))
         .map(|s| s.to_string());
@@ -427,7 +442,7 @@ pub fn mount_modloop() {
     let mut modloop_path: Option<String> = None;
 
     // Check cmdline for explicit modloop= parameter
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let cmdline = kernel_cmdline();
     for param in cmdline.split_whitespace() {
         if let Some(path) = param.strip_prefix("modloop=") {
             if std::path::Path::new(path).exists() {
@@ -551,7 +566,7 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
     let overlay_tmpfs_opts = conf.get("overlay_tmpfs_opts");
 
     // Find the base image — check cmdline and known locations
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let cmdline = kernel_cmdline();
     let mut base_image: Option<String> = None;
     let mut base_fstype = "erofs";
 

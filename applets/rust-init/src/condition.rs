@@ -108,9 +108,9 @@ impl Condition {
                 }
                 std::path::Path::new(&format!("{COND_DIR}/{name}")).exists()
             }
-            ConditionKind::Cmdline(pattern) => std::fs::read_to_string("/proc/cmdline")
-                .map(|s| s.contains(pattern.as_str()))
-                .unwrap_or(false),
+            ConditionKind::Cmdline(pattern) => {
+                crate::boot::kernel_cmdline().contains(pattern.as_str())
+            }
         }
     }
 }

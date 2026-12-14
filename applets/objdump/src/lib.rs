@@ -7,48 +7,100 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use binbun_disasm::{Arch, Decoder, x86::Mode};
+use binbun_x86::Mode;
 use core::fmt::Write;
 use elf::{abi::*, endian::EndianParse};
+use fARM64::{
+    Decoder as ArmDecoder, DecoderOptions, Instruction as ArmInsn,
+    format::{Formatter, GnuFormatter},
+};
 use rustbox_sys::write_fd;
 
+#[derive(Clone, Copy)]
+enum Arch {
+    AArch64,
+    X86(Mode),
+}
+
+fn emit_raw_bytes(raw: &[u8], out: &mut String) -> Result<(), String> {
+    out.push_str("\t.byte ");
+    for (i, b) in raw.iter().enumerate() {
+        if i != 0 {
+            out.push_str(", ");
+        }
+        write!(out, "0x{b:02x}").map_err(|_| "objdump: formatting data")?;
+    }
+    out.push('\n');
+    Ok(())
+}
+
 fn render(arch: Arch, bytes: &[u8], base: u64, code: bool, out: &mut String) -> Result<(), String> {
-    let mut decoder = Decoder::new(arch, bytes, base);
-    let mut offset = 0;
-    while offset < bytes.len() {
-        let address = base + offset as u64;
-        let insn = if code {
-            decoder.next().and_then(|(_, item)| item.ok())
-        } else {
-            None
-        };
-        let end = if code {
-            decoder.offset().min(bytes.len())
-        } else {
-            (offset + 4).min(bytes.len())
-        };
-        write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
-        let raw = &bytes[offset..end];
-        for b in raw {
-            write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
-        }
-        if let Some(insn) = insn {
-            writeln!(out, "\t{insn}").map_err(|_| "objdump: formatting instruction")?;
-        } else {
-            out.push_str("\t.byte ");
-            for (i, b) in raw.iter().enumerate() {
-                if i != 0 {
-                    out.push_str(", ");
+    match arch {
+        Arch::AArch64 => {
+            let fmt = GnuFormatter::new();
+            let mut insn = ArmInsn::default();
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let address = base + offset as u64;
+                let end = (offset + 4).min(bytes.len());
+                let raw = &bytes[offset..end];
+                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
+                for b in raw {
+                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
                 }
-                write!(out, "0x{b:02x}").map_err(|_| "objdump: formatting data")?;
+                if code && raw.len() == 4 {
+                    let mut dec = ArmDecoder::new(raw, address, DecoderOptions::NONE);
+                    dec.decode_into(&mut insn);
+                    if !insn.is_invalid() {
+                        out.push('\t');
+                        fmt.format(&insn, out);
+                        out.push('\n');
+                    } else {
+                        emit_raw_bytes(raw, out)?;
+                    }
+                } else {
+                    emit_raw_bytes(raw, out)?;
+                }
+                if out.len() >= 16384 {
+                    write_fd(1, out.as_bytes())?;
+                    out.clear();
+                }
+                offset = end;
             }
-            out.push('\n');
         }
-        if out.len() >= 16384 {
-            write_fd(1, out.as_bytes())?;
-            out.clear();
+        Arch::X86(mode) => {
+            let mut decoder = binbun_x86::Decoder::new(bytes, mode, base);
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let address = base + offset as u64;
+                let insn = if code {
+                    decoder.next().and_then(|(_, item)| item.ok())
+                } else {
+                    None
+                };
+                let end = if code {
+                    decoder.offset().min(bytes.len())
+                } else {
+                    (offset + 4).min(bytes.len())
+                };
+                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
+                let raw = &bytes[offset..end];
+                for b in raw {
+                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
+                }
+                if let Some(insn) = insn {
+                    writeln!(out, "\t{}", insn.intel(address))
+                        .map_err(|_| "objdump: formatting instruction")?;
+                } else {
+                    emit_raw_bytes(raw, out)?;
+                }
+                if out.len() >= 16384 {
+                    write_fd(1, out.as_bytes())?;
+                    out.clear();
+                }
+                offset = end;
+            }
         }
-        offset = end;
     }
     Ok(())
 }
@@ -68,15 +120,19 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     let (headers, names) = file.section_headers_with_strtab().map_err(err)?;
     let headers = headers.ok_or("objdump: missing sections")?;
     let names = names.ok_or("objdump: missing section names")?;
+    let mut scan_budget = 256 * 1024 * 1024usize;
     let mut mappings = BTreeMap::new();
     if matches!(arch, Arch::AArch64)
-        && let Some((table, names)) = file.symbol_table().map_err(err)?
+        && let Some((table, sym_names)) = file.symbol_table().map_err(err)?
     {
         for symbol in table {
             if symbol.st_bind() != STB_LOCAL || symbol.st_symtype() != STT_NOTYPE {
                 continue;
             }
-            let name = names.get_raw(symbol.st_name as usize).map_err(err)?;
+            let name = sym_names.get_raw(symbol.st_name as usize).map_err(err)?;
+            scan_budget = scan_budget
+                .checked_sub(name.len() + 1)
+                .ok_or("ELF name scan exceeds 256 MiB")?;
             let code = match name.split(|&b| b == b'.').next() {
                 Some(b"$d") => false,
                 Some(b"$x") => true,
@@ -95,6 +151,9 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     for i in 0..headers.len() {
         let h = headers.get(i).map_err(err)?;
         let name = names.get_raw(h.sh_name as usize).map_err(err)?;
+        scan_budget = scan_budget
+            .checked_sub(name.len() + 1)
+            .ok_or("ELF name scan exceeds 256 MiB")?;
         let mut wanted = selected.is_empty();
         for (j, item) in selected.iter().enumerate() {
             if *item == name {

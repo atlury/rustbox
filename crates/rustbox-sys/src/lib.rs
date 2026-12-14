@@ -451,8 +451,65 @@ pub fn archive_session(output: &[u8], build_root: Option<&[u8]>) -> Result<Archi
     })
 }
 
+pub(crate) struct StackCStr<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackCStr<N> {
+    #[inline]
+    pub(crate) fn as_ptr(&self) -> *const libc::c_char {
+        self.buf.as_ptr().cast()
+    }
+    #[inline]
+    pub(crate) fn as_bytes_no_nul(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
+pub(crate) fn fd_num_cstr(fd: i32) -> StackCStr<16> {
+    let mut buf = [0u8; 16];
+    let mut pos = 0usize;
+    let mut val = if fd < 0 {
+        buf[0] = b'-';
+        pos = 1;
+        fd.unsigned_abs()
+    } else {
+        fd as u32
+    };
+    let mut digits = [0u8; 10];
+    let mut dpos = 10usize;
+    if val == 0 {
+        dpos -= 1;
+        digits[dpos] = b'0';
+    } else {
+        while val != 0 {
+            dpos -= 1;
+            digits[dpos] = b'0' + (val % 10) as u8;
+            val /= 10;
+        }
+    }
+    let dlen = 10 - dpos;
+    buf[pos..pos + dlen].copy_from_slice(&digits[dpos..]);
+    pos += dlen;
+    buf[pos] = 0;
+    StackCStr { buf, len: pos }
+}
+
+pub(crate) fn proc_fd_cstr(fd: i32) -> StackCStr<32> {
+    const PREFIX: &[u8] = b"/proc/self/fd/";
+    let mut buf = [0u8; 32];
+    buf[..PREFIX.len()].copy_from_slice(PREFIX);
+    let num = fd_num_cstr(fd);
+    let nb = num.as_bytes_no_nul();
+    let end = PREFIX.len() + nb.len();
+    buf[PREFIX.len()..end].copy_from_slice(nb);
+    buf[end] = 0;
+    StackCStr { buf, len: end }
+}
+
 fn fd_path(proc_fds: &Fd, file: &Fd) -> Result<Vec<u8>, String> {
-    let name = path(format!("{}", file.0).as_bytes())?;
+    let name = fd_num_cstr(file.0);
     let mut buf = alloc::vec![0; libc::PATH_MAX as usize];
     // readlinkat writes at most buf.len() initialized bytes, without a terminator.
     let len = unsafe {
@@ -573,34 +630,7 @@ impl ArchiveSession {
         if st.st_mode & libc::S_IFMT != libc::S_IFREG {
             return Err("archive input must be a regular file".into());
         }
-        let size = usize::try_from(st.st_size).map_err(|_| "archive input too large")?;
-        if size > limit {
-            return Err("archive input exceeds size limit".into());
-        }
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| "archive input exceeds memory budget")?;
-        let mut buffer = [0u8; 16384];
-        loop {
-            let count = unsafe { read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
-            if count < 0 && errno() == libc::EINTR {
-                continue;
-            }
-            if count < 0 {
-                return Err(failure("read archive input"));
-            }
-            if count == 0 {
-                break;
-            }
-            if bytes.len() + count as usize > limit {
-                return Err("archive input exceeds size limit".into());
-            }
-            bytes
-                .try_reserve(count as usize)
-                .map_err(|_| "archive input exceeds memory budget")?;
-            bytes.extend_from_slice(&buffer[..count as usize]);
-        }
+        let bytes = read_bytes(fd, limit, "archive input exceeds size limit", &st)?;
         Ok(ArchiveFile {
             bytes,
             size: st.st_size as u64,
@@ -614,8 +644,60 @@ impl ArchiveSession {
         if unsafe { libc::lseek(self.output.0, 0, libc::SEEK_SET) } < 0 {
             return Err(failure("seek archive output"));
         }
-        for bytes in chunks {
-            write_fd(self.output.0, &bytes)?;
+        let mut idx = 0usize;
+        let mut off = 0usize;
+        let mut iov = [libc::iovec {
+            iov_base: core::ptr::null_mut(),
+            iov_len: 0,
+        }; 256];
+        while idx < chunks.len() {
+            while idx < chunks.len() && off >= chunks[idx].len() {
+                idx += 1;
+                off = 0;
+            }
+            if idx >= chunks.len() {
+                break;
+            }
+            let mut count = 0usize;
+            let mut cur = idx;
+            let mut cur_off = off;
+            while cur < chunks.len() && count < iov.len() {
+                let slice = &chunks[cur][cur_off..];
+                cur += 1;
+                cur_off = 0;
+                if !slice.is_empty() {
+                    iov[count] = libc::iovec {
+                        iov_base: slice.as_ptr().cast_mut().cast(),
+                        iov_len: slice.len(),
+                    };
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                break;
+            }
+            let n = unsafe { libc::writev(self.output.0, iov.as_ptr(), count as libc::c_int) };
+            if n < 0 {
+                if errno() == libc::EINTR {
+                    continue;
+                }
+                return Err(failure("write archive output"));
+            }
+            if n == 0 {
+                return Err("short write to archive output".into());
+            }
+            let mut rem = n as usize;
+            while rem > 0 && idx < chunks.len() {
+                let avail = chunks[idx].len() - off;
+                if rem >= avail {
+                    rem -= avail;
+                    idx += 1;
+                    off = 0;
+                } else {
+                    off += rem;
+                    rem = 0;
+                }
+            }
         }
         let fd = self.output.0;
         core::mem::forget(self.output);

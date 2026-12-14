@@ -14,13 +14,30 @@
 
 use core::fmt::{self, Write};
 
-use super::Instruction;
-use super::flow::relative_target;
+use super::{
+    FLAG_APX_NF, FLAG_ATOMIC, FLAG_BYTEOP, FLAG_CATEGORY_STRINGOP, FLAG_DEFAULT_FLAGS,
+    FLAG_HLE_ACQ_ABLE, FLAG_HLE_REL_ABLE, FLAG_INDEX_REG_IS_POINTER, FLAG_ISA_AMX, FLAG_LOCKED,
+    FLAG_MNEMONIC_MOV, FLAG_MNEMONIC_XBEGIN, FLAG_MPX_PREFIX_ABLE, FLAG_REP, Instruction,
+};
 use super::operand::{OperandTemplate, Visibility};
-use crate::generated::form::{Attribute, Category, IsaSet};
 use crate::generated::operand::{Conversion, OperandName, OperandWidth, SEQUENCES, template};
 use crate::generated::state::Fields;
-use crate::{Mnemonic, Register};
+use crate::Register;
+
+#[inline]
+fn relative_target(instruction: &Instruction, address: u64, displacement: i64) -> u64 {
+    let s = &instruction.fields;
+    let mut target = address
+        .wrapping_add(instruction.len() as u64)
+        .wrapping_add(displacement.cast_unsigned());
+    if s.eosz == 1 && !instruction.info().has(FLAG_MNEMONIC_XBEGIN) {
+        target &= 0xffff;
+    }
+    if s.mode != 2 {
+        target &= 0xffff_ffff;
+    }
+    target
+}
 
 use super::operand::ElementBase;
 
@@ -45,7 +62,7 @@ impl Instruction {
     /// words, lower case (`movsb` for `REP_MOVSB`, `call far` for
     /// `CALL_FAR`).
     pub fn intel_mnemonic(&self) -> &'static str {
-        self.info().intel
+        self.info().intel()
     }
 }
 
@@ -209,8 +226,8 @@ struct Printer<'a, 'f, W: Out> {
 }
 
 impl<W: Out> Printer<'_, '_, W> {
-    fn has(&self, attribute: Attribute) -> bool {
-        self.instruction.attributes().contains(attribute)
+    fn has(&self, flag: u32) -> bool {
+        self.instruction.info().has(flag)
     }
 
     /// The instruction's operand templates (static order).
@@ -222,8 +239,8 @@ impl<W: Out> Printer<'_, '_, W> {
 
     fn instruction(&mut self) -> fmt::Result {
         self.prefixes()?;
-        self.out.write_str(self.instruction.info().intel)?;
-        if self.has(Attribute::DefaultFlags) {
+        self.out.write_str(self.instruction.info().intel())?;
+        if self.has(FLAG_DEFAULT_FLAGS) {
             self.out.write_char(' ')?;
             self.out.write_str(Conversion::Dfvstr.text(self.s))?;
         }
@@ -251,7 +268,7 @@ impl<W: Out> Printer<'_, '_, W> {
     fn prefixes(&mut self) -> fmt::Result {
         let s = self.s;
         let long_mode = s.mode == 2;
-        let atomic = self.has(Attribute::Locked) || self.has(Attribute::Atomic);
+        let atomic = self.has(FLAG_LOCKED) || self.has(FLAG_ATOMIC);
         let mut words: [&str; 8] = [""; 8];
         let mut count = 0;
         let mut push = |word| {
@@ -260,22 +277,22 @@ impl<W: Out> Printer<'_, '_, W> {
                 count += 1;
             }
         };
-        if self.has(Attribute::MpxPrefixAble) && s.rep == 2 {
+        if self.has(FLAG_MPX_PREFIX_ABLE) && s.rep == 2 {
             push("bnd");
         }
-        if self.has(Attribute::HleAcqAble) && s.rep == 2 && atomic {
+        if self.has(FLAG_HLE_ACQ_ABLE) && s.rep == 2 && atomic {
             push("xacquire");
         }
-        if self.has(Attribute::HleRelAble)
+        if self.has(FLAG_HLE_REL_ABLE)
             && s.rep == 3
-            && (atomic || self.instruction.mnemonic() == Mnemonic::Mov)
+            && (atomic || self.has(FLAG_MNEMONIC_MOV))
         {
             push("xrelease");
         }
         if s.lock != 0 {
             push("lock");
         }
-        if self.has(Attribute::Rep) && matches!(s.rep, 2 | 3) {
+        if self.has(FLAG_REP) && matches!(s.rep, 2 | 3) {
             push(if s.rep == 3 { "rep" } else { "repne" });
         } else {
             match s.hint {
@@ -299,7 +316,7 @@ impl<W: Out> Printer<'_, '_, W> {
                 "data32"
             });
         }
-        if self.has(Attribute::ApxNf) {
+        if self.has(FLAG_APX_NF) {
             push("{nf}");
         }
         for word in words.iter().take(count) {
@@ -331,7 +348,7 @@ impl<W: Out> Printer<'_, '_, W> {
 
     /// A string instruction's memory operand, printed though suppressed.
     fn string_memory(&self, t: &OperandTemplate) -> bool {
-        self.instruction.category() == Category::Stringop
+        self.has(FLAG_CATEGORY_STRINGOP)
             && matches!(t.name, OperandName::Mem0 | OperandName::Mem1)
     }
 
@@ -468,7 +485,7 @@ impl<W: Out> Printer<'_, '_, W> {
     }
 
     fn decorations(&mut self, t: &OperandTemplate) -> fmt::Result {
-        for &conversion in t.conversions {
+        for &conversion in t.conversions() {
             if let Conversion::Multireg(count) = conversion {
                 self.out.write_char('+')?;
                 self.out.decimal(u64::from(count.saturating_sub(1)))?;
@@ -555,7 +572,7 @@ impl<W: Out> Printer<'_, '_, W> {
             started = true;
         }
         if let Some(index) = index {
-            if self.has(Attribute::IndexRegIsPointer) {
+            if self.has(FLAG_INDEX_REG_IS_POINTER) {
                 *extra_index = Some(index);
             } else {
                 if started {
@@ -644,7 +661,7 @@ impl<W: Out> Printer<'_, '_, W> {
                 return immediate;
             }
         }
-        if self.has(Attribute::Byteop) {
+        if self.has(FLAG_BYTEOP) {
             8
         } else {
             self.instruction.operand_width()
@@ -666,22 +683,7 @@ impl<W: Out> Printer<'_, '_, W> {
 
     /// XED's `xed_classify_amx`.
     fn amx(&self) -> bool {
-        matches!(
-            self.instruction.isa_set(),
-            IsaSet::Ace1
-                | IsaSet::AmxAvx512
-                | IsaSet::AmxBf16
-                | IsaSet::AmxComplex
-                | IsaSet::AmxFp16
-                | IsaSet::AmxFp8
-                | IsaSet::AmxInt8
-                | IsaSet::AmxMovrs
-                | IsaSet::AmxTile
-                | IsaSet::AmxTileBase
-                | IsaSet::ApxFAmx
-                | IsaSet::ApxFAmxBase
-                | IsaSet::ApxFAmxMovrs
-        )
+        self.has(FLAG_ISA_AMX)
     }
 }
 

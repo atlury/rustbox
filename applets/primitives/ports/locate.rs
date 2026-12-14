@@ -3,10 +3,8 @@
 //! relative to the preceding record, then a NUL-terminated byte suffix.
 use super::findutils::Input;
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
-use rustbox_core::{
-    fnmatch_glob::fnmatch_noflags,
-    regex_bre::{RegexSyntax, compile_regex_icase},
-};
+use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use rustbox_sedes::compat::{RegexSyntax, compile_regex_icase};
 use rustbox_sys::{
     primitives::{Access, Sys},
     rewrite, stream, write_fd,
@@ -199,6 +197,7 @@ pub(super) fn updatedb(args: &[&[u8]]) -> Result<(), String> {
         .collect();
     sys.start_search(&roots, false, true)?;
     let mut pending = BTreeSet::from_iter(roots);
+    let root_set = pending.clone();
     let (mut previous, mut prefix) = (Vec::new(), 0);
     let mut index = MAGIC.to_vec();
     while let Some(path) = pending.pop_first() {
@@ -208,20 +207,26 @@ pub(super) fn updatedb(args: &[&[u8]]) -> Result<(), String> {
         if path.len() >= 4096 {
             return Err("updatedb: pathname exceeds Linux limit".into());
         }
-        let meta = sys
-            .stat(&path, false)
-            .map_err(|e| format!("updatedb: stat failed ({e})"))?;
+        let is_root = root_set.contains(&path);
+        let meta = match sys.stat(&path, false) {
+            Ok(m) => m,
+            Err(e) if !is_root && matches!(e, 1 | 2 | 13 | 20 | 40) => continue,
+            Err(e) => return Err(format!("updatedb: stat failed ({e})")),
+        };
         if meta.st_mode & 0o170000 == 0o040000 {
-            for (name, _) in sys
-                .search_entries(&path)
-                .map_err(|e| format!("updatedb: directory read failed ({e})"))?
-            {
-                let mut child = path.clone();
-                if path != b"/" {
-                    child.push(b'/');
+            match sys.search_entries(&path) {
+                Ok(entries) => {
+                    for (name, _) in entries {
+                        let mut child = path.clone();
+                        if path != b"/" {
+                            child.push(b'/');
+                        }
+                        child.extend_from_slice(&name);
+                        pending.insert(child);
+                    }
                 }
-                child.extend_from_slice(&name);
-                pending.insert(child);
+                Err(e) if !is_root && matches!(e, 1 | 2 | 13 | 20 | 40) => {}
+                Err(e) => return Err(format!("updatedb: directory read failed ({e})")),
             }
         }
         let common = previous.iter().zip(&path).take_while(|(a, b)| a == b).count();

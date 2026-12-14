@@ -7,7 +7,7 @@ use rustbox_core::expr_eval::{BigInt, expr_is_null_bytes, strintcmp};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::quote_locale;
-use rustbox_core::regex_bre::{RegexSyntax, compile_regex_locale};
+use rustbox_sedes::compat::{RegexSyntax, compile_regex_locale};
 use rustbox_sys::primitives::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};

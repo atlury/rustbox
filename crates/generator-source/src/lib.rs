@@ -29,27 +29,34 @@ pub fn quoted(s: &str) -> Result<Option<usize>, String> {
 }
 /// Consume a brace-delimited C action without interpreting braces in literals or comments.
 pub fn block(s: &str) -> Result<usize, String> {
-    if !s.starts_with('{') {
+    let b = s.as_bytes();
+    if b.first() != Some(&b'{') {
         return Err("expected C action".into());
     }
-    let mut depth = 1;
-    let mut i = 1;
-    while i < s.len() {
-        if let Some(n) = quoted(&s[i..])? {
-            i += n;
-            continue;
-        }
-        let c = s[i..].chars().next().unwrap();
-        i += c.len_utf8();
-        match c {
-            '{' => depth += 1,
-            '}' => {
+    let mut depth = 1usize;
+    let mut i = 1usize;
+    while i < b.len() {
+        // UTF-8 continuation bytes are 0x80..=0xBF, so ASCII delimiters never alias inside codepoints.
+        match b[i] {
+            b'/' | b'\'' | b'"' => {
+                if let Some(n) = quoted(&s[i..])? {
+                    i += n;
+                    continue;
+                }
+                i += 1;
+            }
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
                 depth -= 1;
+                i += 1;
                 if depth == 0 {
                     return Ok(i);
                 }
             }
-            _ => {}
+            _ => i += 1,
         }
     }
     Err("unterminated C action".into())

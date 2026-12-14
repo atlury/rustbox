@@ -52,7 +52,7 @@ pub(super) fn sstr(v: &Value, convfmt: &str) -> String {
                     }
                 }
             } else {
-                s.s.clone()
+                s.as_str().to_string()
             }
         }
         Value::Array(_) => String::new(),

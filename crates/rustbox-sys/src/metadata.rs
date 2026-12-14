@@ -69,7 +69,7 @@ impl AuditLog {
             if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_nlink != 1 {
                 return Err("expected a singly linked regular audit log".into());
             }
-            let verified = path(alloc::format!("/proc/self/fd/{}", pin.0).as_bytes())?;
+            let verified = crate::proc_fd_cstr(pin.0);
             unsafe { libc::open(verified.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) }
         } else if errno() == libc::ENOENT {
             unsafe {

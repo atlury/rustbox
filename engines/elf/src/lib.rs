@@ -138,8 +138,6 @@ pub mod abi;
 pub mod compression;
 pub mod dynamic;
 pub mod file;
-pub mod gnu_symver;
-pub mod hash;
 pub mod note;
 pub mod relocation;
 pub mod section;
@@ -156,10 +154,5 @@ pub mod parse;
 mod elf_bytes;
 pub use elf_bytes::CommonElfData;
 pub use elf_bytes::ElfBytes;
-
-#[cfg(feature = "std")]
-mod elf_stream;
-#[cfg(feature = "std")]
-pub use elf_stream::ElfStream;
 
 pub use parse::ParseError;

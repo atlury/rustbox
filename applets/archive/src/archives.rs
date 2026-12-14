@@ -1001,7 +1001,36 @@ fn unpack(opt: &Opt) -> Result {
                     return Err("member would replace its archive".into());
                 }
                 publish(&fs, &dst, !opt.keep, mode, time, |fd, _| {
-                    copy(data, &mut |b| write_fd(fd, b), Some(e.size))
+                    let mut buf = [0u8; 32768];
+                    let mut total = 0u64;
+                    let mut trailing_hole = 0u64;
+                    loop {
+                        let n = data(&mut buf)?;
+                        if n == 0 {
+                            break;
+                        }
+                        total = total
+                            .checked_add(n as u64)
+                            .filter(|&t| t <= e.size)
+                            .ok_or("archive member exceeds declared size")?;
+                        if !opt.cpio && n >= 4096 && buf[..n].iter().all(|&b| b == 0) {
+                            if fs.lseek_whence(fd, n as i64, libc::SEEK_CUR).is_ok() {
+                                trailing_hole += n as u64;
+                                continue;
+                            }
+                        }
+                        trailing_hole = 0;
+                        write_fd(fd, &buf[..n])?;
+                    }
+                    if total != e.size {
+                        return Err("truncated archive member".into());
+                    }
+                    if trailing_hole > 0 {
+                        // Extend i_size via lseek(-1) + 1-byte write (no Landlock TRUNCATE needed).
+                        fs.lseek_whence(fd, -1, libc::SEEK_CUR).map_err(err)?;
+                        write_fd(fd, &[0u8])?;
+                    }
+                    Ok(())
                 })?;
                 created.insert(dst);
             }

@@ -130,7 +130,7 @@ impl Pieces {
                     "split output is special, multiply linked, or aliases the input".into(),
                 );
             }
-            let number = path(format!("{}", pin.0).as_bytes())?;
+            let number = crate::fd_num_cstr(pin.0);
             let raw = unsafe {
                 libc::syscall(libc::SYS_openat, self.proc_fds.0, number.as_ptr(), REOPEN) as i32
             };

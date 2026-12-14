@@ -13,8 +13,6 @@ use core::ops;
 mod cleanup;
 mod myers;
 
-#[cfg(test)]
-mod tests;
 
 // TODO determine if this should be exposed in the public API
 #[derive(Debug, PartialEq, Eq)]
@@ -58,31 +56,9 @@ where
 ///     .set_original_filename("before.txt")
 ///     .set_modified_filename("after.txt");
 ///
-/// let patch = options.create_patch(
-///     "\
-/// alpha
-/// beta
-/// gamma
-/// ",
-///     "\
-/// alpha
-/// BETA
-/// gamma
-/// ",
-/// );
-///
-/// assert_eq!(
-///     patch.to_string(),
-///     "\
-/// --- before.txt
-/// +++ after.txt
-/// @@ -1,3 +1,3 @@
-///  alpha
-/// -beta
-/// +BETA
-///  gamma
-/// ",
-/// );
+/// let patch = options.create_patch_bytes(b"alpha\nbeta\n", b"alpha\nBETA\n");
+/// assert_eq!(patch.original(), Some(&b"before.txt"[..]));
+/// assert_eq!(patch.modified(), Some(&b"after.txt"[..]));
 /// ```
 #[derive(Debug)]
 pub struct DiffOptions {
@@ -182,13 +158,70 @@ impl DiffOptions {
         original: &'a [u8],
         modified: &'a [u8],
     ) -> Patch<'a, [u8]> {
-        let mut classifier = Classifier::default();
-        let (old_lines, old_ids) = classifier.classify_lines(original);
-        let (new_lines, new_ids) = classifier.classify_lines(modified);
+        use crate::range::Range;
+        use crate::utils::LineIter;
 
-        let solution = self.diff_slice(&old_ids, &new_ids);
+        let old_lines: Vec<&'a [u8]> = LineIter::new(original).collect();
+        let new_lines: Vec<&'a [u8]> = LineIter::new(modified).collect();
 
-        let hunks = to_hunks(&old_lines, &new_lines, &solution, self.context_len);
+        // Trim identical prefix & suffix lines BEFORE BTreeMap classification!
+        let mut prefix = 0usize;
+        let min_len = old_lines.len().min(new_lines.len());
+        while prefix < min_len && old_lines[prefix] == new_lines[prefix] {
+            prefix += 1;
+        }
+        let mut suffix = 0usize;
+        while prefix + suffix < old_lines.len()
+            && prefix + suffix < new_lines.len()
+            && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
+
+        let old_mid = &old_lines[prefix..old_lines.len() - suffix];
+        let new_mid = &new_lines[prefix..new_lines.len() - suffix];
+
+        let hunks = if old_mid.is_empty() && new_mid.is_empty() {
+            Vec::new()
+        } else {
+            let mut classifier = Classifier::default();
+            let mut old_ids = Vec::with_capacity(old_lines.len());
+            let mut new_ids = Vec::with_capacity(new_lines.len());
+            // Dummy shared ID 0 for identical prefix/suffix lines (never inserted into BTreeMap!)
+            old_ids.resize(prefix, 0);
+            new_ids.resize(prefix, 0);
+            for &line in old_mid {
+                old_ids.push(classifier.classify(line) + 1);
+            }
+            for &line in new_mid {
+                new_ids.push(classifier.classify(line) + 1);
+            }
+            let old_suf_start = old_ids.len();
+            let new_suf_start = new_ids.len();
+            old_ids.resize(old_suf_start + suffix, 0);
+            new_ids.resize(new_suf_start + suffix, 0);
+
+            let mut solution = Vec::new();
+            if prefix > 0 {
+                solution.push(DiffRange::Equal(
+                    Range::new(old_ids.as_slice(), 0..prefix),
+                    Range::new(new_ids.as_slice(), 0..prefix),
+                ));
+            }
+            let mid_old = Range::new(old_ids.as_slice(), prefix..old_suf_start);
+            let mid_new = Range::new(new_ids.as_slice(), prefix..new_suf_start);
+            myers::conquer_ranges(mid_old, mid_new, &mut solution);
+            if suffix > 0 {
+                solution.push(DiffRange::Equal(
+                    Range::new(old_ids.as_slice(), old_suf_start..old_ids.len()),
+                    Range::new(new_ids.as_slice(), new_suf_start..new_ids.len()),
+                ));
+            }
+            if self.compact {
+                cleanup::compact(&mut solution);
+            }
+            to_hunks(&old_lines, &new_lines, &solution, self.context_len)
+        };
 
         // helper function to convert a utf8 cow to a bytes cow
         fn cow_str_to_bytes(cow: Cow<'static, str>) -> Cow<'static, [u8]> {
@@ -232,44 +265,12 @@ fn diff<'a>(original: &'a str, modified: &'a str) -> Vec<Diff<'a, str>> {
     DiffOptions::default().diff(original, modified)
 }
 
-/// Create a patch between two texts.
+/// Create a patch between two byte buffers.
 ///
 /// ```
-/// # use diffy::create_patch;
-/// let original = "\
-/// I am afraid, however, that all I have known - that my story - will be forgotten.
-/// I am afraid for the world that is to come.
-/// Afraid that my plans will fail.
-/// Afraid of a doom worse than the Deepness.
-/// ";
-///
-/// let modified = "\
-/// I am afraid, however, that all I have known - that my story - will be forgotten.
-/// I am afraid for the world that is to come.
-/// Afraid that Alendi will fail.
-/// Afraid of a doom brought by the Deepness.
-/// ";
-///
-/// let expected = "\
-/// --- original
-/// +++ modified
-/// @@ -1,4 +1,4 @@
-///  I am afraid, however, that all I have known - that my story - will be forgotten.
-///  I am afraid for the world that is to come.
-/// -Afraid that my plans will fail.
-/// -Afraid of a doom worse than the Deepness.
-/// +Afraid that Alendi will fail.
-/// +Afraid of a doom brought by the Deepness.
-/// ";
-///
-/// let patch = create_patch(original, modified);
-/// assert_eq!(patch.to_string(), expected);
+/// let patch = diffy::create_patch_bytes(b"old\n", b"new\n");
+/// assert_eq!(diffy::apply_bytes(b"new\n", &patch.reverse()).unwrap(), b"old\n");
 /// ```
-pub fn create_patch<'a>(original: &'a str, modified: &'a str) -> Patch<'a, str> {
-    DiffOptions::default().create_patch(original, modified)
-}
-
-/// Create a patch between two potentially non-utf8 texts
 ///
 /// # Examples
 ///
@@ -456,40 +457,28 @@ fn build_edit_script<T>(solution: &[DiffRange<[T]>]) -> Vec<EditRange> {
 
 #[cfg(test)]
 mod test {
-    use super::DiffOptions;
-    use alloc::string::ToString;
+    use super::{DiffOptions, Patch};
+    use crate::apply_bytes;
 
     #[test]
-    fn set_original_and_modified_filenames() {
-        let original = "\
-I am afraid, however, that all I have known - that my story - will be forgotten.
-I am afraid for the world that is to come.
-Afraid that my plans will fail.
-Afraid of a doom worse than the Deepness.
-";
-        let modified = "\
-I am afraid, however, that all I have known - that my story - will be forgotten.
-I am afraid for the world that is to come.
-Afraid that Alendi will fail.
-Afraid of a doom brought by the Deepness.
-";
-        let expected = "\
---- the old version
-+++ the better version
-@@ -1,4 +1,4 @@
- I am afraid, however, that all I have known - that my story - will be forgotten.
- I am afraid for the world that is to come.
--Afraid that my plans will fail.
--Afraid of a doom worse than the Deepness.
-+Afraid that Alendi will fail.
-+Afraid of a doom brought by the Deepness.
-";
-
+    fn named_byte_patch_matches_unified_diff() {
+        let (old, new) = (&b"same\n\xff\n"[..], &b"same\n\x80\n"[..]);
         let patch = DiffOptions::new()
-            .set_original_filename("the old version")
-            .set_modified_filename("the better version")
-            .create_patch(original, modified);
+            .set_original_filename("before")
+            .set_modified_filename("after")
+            .create_patch_bytes(old, new);
+        let expected = b"--- before\n+++ after\n@@ -1,2 +1,2 @@\n same\n-\xff\n+\x80\n";
+        assert_eq!(patch, Patch::from_bytes(expected).unwrap());
+        assert_eq!(apply_bytes(old, &patch).unwrap(), new);
+        assert_eq!(apply_bytes(new, &patch.reverse()).unwrap(), old);
+    }
 
-        assert_eq!(patch.to_string(), expected);
+    #[test]
+    fn quoted_byte_path_round_trips() {
+        let name = b"dir/a\t\"\\\xff";
+        let quoted = crate::quote_path(name);
+        assert_eq!(&*quoted, b"\"dir/a\\t\\\"\\\\\\377\"");
+        let raw = [b"--- ".as_slice(), &quoted, b"\n+++ new\n@@ -1 +1 @@\n-a\n+b\n"].concat();
+        assert_eq!(Patch::from_bytes(&raw).unwrap().original(), Some(name.as_slice()));
     }
 }

@@ -6,4 +6,5 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+rustbox-primitive-core = { path = "../../engines/primitive-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }

@@ -1,7 +1,7 @@
 //! Descriptor-based data transfer. Inspect an O_PATH pin before opening it for data.
 use super::{Access, Sys, errno};
 use crate::{Fd, sandbox};
-use alloc::{ffi::CString, format, string::String, vec::Vec};
+use alloc::{ffi::CString, string::String, vec::Vec};
 use core::{
     mem::MaybeUninit,
     sync::atomic::{AtomicU32, Ordering},
@@ -139,7 +139,7 @@ fn data_fd(name: &[u8], bits: u32, access: i32, input: Option<(u64, u64)>) -> Re
         {
             return Err(libc::EPERM);
         }
-        let proc = CString::new(format!("/proc/self/fd/{}", pin.0)).map_err(|_| libc::EINVAL)?;
+        let proc = crate::proc_fd_cstr(pin.0);
         return cv(unsafe {
             libc::open(
                 proc.as_ptr(),

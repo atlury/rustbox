@@ -33,6 +33,7 @@ const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 #[derive(Clone, Debug)]
 enum PollTag {
     SelfPipe,
+    TriggerInotify,
     ControlListener,
     ControlClient,
     SocketListener(String),
@@ -46,6 +47,8 @@ pub struct Supervisor {
     timers: crate::timer::TimerManager,
     notify: crate::notify::NotifyManager,
     ctl_server: Option<crate::signal::ControlServer>,
+    trigger_inotify_fd: Option<RawFd>,
+    triggers_dirty: bool,
     /// Persistent supervised log pipes keyed by target logger service name.
     /// Strictly bounded to at most 2 FDs per logger service; kept open across restarts.
     log_pipes: HashMap<String, (RawFd, RawFd)>,
@@ -72,8 +75,22 @@ pub struct Supervisor {
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
+        if let Some(fd) = self.trigger_inotify_fd.take() {
+            let _ = crate::syscall::close_fd(fd);
+        }
         self.close_all_log_pipes();
     }
+}
+
+fn init_trigger_inotify() -> Option<RawFd> {
+    let fd = crate::syscall::inotify_open_nonblock_cloexec().ok()?;
+    for dir in ["/run/rust-init", SVC_STOP_DIR, SVC_START_DIR, SVC_RESTART_DIR] {
+        if crate::syscall::inotify_watch_dir_triggers(fd, dir).is_err() {
+            let _ = crate::syscall::close_fd(fd);
+            return None;
+        }
+    }
+    Some(fd)
 }
 
 impl Supervisor {
@@ -83,6 +100,7 @@ impl Supervisor {
             let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
 
+        let trigger_inotify_fd = init_trigger_inotify();
         let now = Instant::now();
         let config_path = "/etc/init.toml".to_string();
         let config_fingerprint = compute_config_fingerprint(&config_path);
@@ -92,6 +110,8 @@ impl Supervisor {
             timers: crate::timer::TimerManager::new(),
             notify: crate::notify::NotifyManager::new(),
             ctl_server: None,
+            trigger_inotify_fd,
+            triggers_dirty: true,
             log_pipes: HashMap::new(),
             logger_targets: HashMap::new(),
             logger_services: HashSet::new(),
@@ -352,10 +372,40 @@ impl Supervisor {
 
     /// Release all supervisor-owned sockets and pipes before unmount/shutdown.
     fn release_fds_for_shutdown(&mut self) {
+        if let Some(fd) = self.trigger_inotify_fd.take() {
+            let _ = crate::syscall::close_fd(fd);
+        }
         self.ctl_server = None;
         self.sockets.clear();
         self.notify.clear();
         self.close_all_log_pipes();
+    }
+
+    fn drain_trigger_inotify(&mut self) {
+        let Some(fd) = self.trigger_inotify_fd else {
+            return;
+        };
+        let mut buf = [0u8; 512];
+        loop {
+            match crate::syscall::read_raw(fd, &mut buf) {
+                Ok(0) => {
+                    let _ = crate::syscall::close_fd(fd);
+                    self.trigger_inotify_fd = None;
+                    self.triggers_dirty = true;
+                    break;
+                }
+                Ok(_) => {
+                    self.triggers_dirty = true;
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    let _ = crate::syscall::close_fd(fd);
+                    self.trigger_inotify_fd = None;
+                    self.triggers_dirty = true;
+                    break;
+                }
+            }
+        }
     }
 
     /// Register a socket-activated service (starts on first incoming client connection).
@@ -556,31 +606,71 @@ impl Supervisor {
 
         // 2. Fixed-point evaluation of `Pending` services so multi-hop ready chains
         //    (even in reverse alphabetical order) launch immediately on the same tick.
-        let max_passes = self.services.len().max(1);
-        for _ in 0..max_passes {
-            let mut pending_names: Vec<String> = self
-                .services
-                .iter()
-                .filter(|(_, s)| s.state == ServiceState::Pending && !s.manually_stopped)
-                .map(|(n, _)| n.clone())
-                .collect();
+        //    Pre-invert `before` edges once in O(V + E) and track runlevel barrier counts
+        //    incrementally in O(1) per transition instead of O(V^2) rescans per pass.
+        let mut reverse_before: HashMap<String, Vec<String>> =
+            HashMap::with_capacity(self.services.len());
+        for (name, other) in &self.services {
+            for target in &other.config.before {
+                if self.services.contains_key(target) {
+                    reverse_before
+                        .entry(target.clone())
+                        .or_default()
+                        .push(name.clone());
+                }
+            }
+        }
 
-            if pending_names.is_empty() {
+        let max_passes = self.services.len().max(1);
+        let mut pending_entries: Vec<((u8, usize, usize), String)> = Vec::new();
+        for _ in 0..max_passes {
+            pending_entries.clear();
+            let mut rank_starting = [false; 3];
+            let mut sysinit_pending_can_start = 0usize;
+            let mut sysinit_starting = false;
+            let mut boot_oneshot_pending_can_start = 0usize;
+            let mut boot_oneshot_starting = false;
+
+            for (name, s) in &self.services {
+                let r = runlevel_rank(&s.config.runlevel);
+                let r_idx = (r as usize).min(2);
+                let active_starting = s.state == ServiceState::Starting && s.pid.is_some();
+                if active_starting {
+                    rank_starting[r_idx] = true;
+                }
+                let runnable = !s.manually_stopped && s.conditions.current.can_start();
+                if r == 0 && runnable {
+                    if s.state == ServiceState::Pending {
+                        sysinit_pending_can_start += 1;
+                    } else if active_starting {
+                        sysinit_starting = true;
+                    }
+                } else if r == 1 && runnable {
+                    if s.state == ServiceState::Pending
+                        && (s.config.oneshot || s.config.setup_exec.is_some())
+                    {
+                        boot_oneshot_pending_can_start += 1;
+                    } else if active_starting
+                        && (s.config.oneshot || s.phase == ServicePhase::Setup)
+                    {
+                        boot_oneshot_starting = true;
+                    }
+                }
+                if s.state == ServiceState::Pending && !s.manually_stopped {
+                    let unmet_wants = self.unmet_wants_in_dag(name);
+                    pending_entries.push(((r, unmet_wants, s.order_index), name.clone()));
+                }
+            }
+
+            if pending_entries.is_empty() {
                 break;
             }
 
-            pending_names.sort_by_key(|name| {
-                let (rank, order_idx) = self
-                    .services
-                    .get(name)
-                    .map_or((2, usize::MAX), |s| (runlevel_rank(&s.config.runlevel), s.order_index));
-                let unmet_wants = self.unmet_wants_in_dag(name);
-                (rank, unmet_wants, order_idx)
-            });
+            pending_entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
             let mut progressed = false;
 
-            for name in pending_names {
+            for ((rank, _, _), name) in pending_entries.drain(..) {
                 let Some(svc) = self.services.get(&name) else { continue };
                 if !svc.conditions.current.can_start() {
                     if let Some(svc) = self.services.get_mut(&name) {
@@ -589,23 +679,25 @@ impl Supervisor {
                     continue;
                 }
                 let cfg = &svc.config;
+                let r_idx = (rank as usize).min(2);
+                let was_boot_oneshot_pending =
+                    rank == 1 && (cfg.oneshot || cfg.setup_exec.is_some());
 
                 // Runlevel barriers:
                 // - `sysinit` (rank 0) runs sequentially in declaration order inside the async loop
                 //   so mounts/mdev/hwclock never race, while ctl.sock/signals remain 100% live.
                 // - `boot` (rank 1) waits for active `sysinit` services.
                 // - `default` (rank 2) waits for `sysinit` + `boot` oneshots/setups (never slow `boot` daemons!).
-                let rank = runlevel_rank(&cfg.runlevel);
-                if rank == 0 && self.rank_has_starting(0) {
+                if rank == 0 && rank_starting[0] {
                     continue;
                 }
-                if rank >= 1 && self.sysinit_barrier_busy() {
+                if rank >= 1 && (sysinit_pending_can_start > 0 || sysinit_starting) {
                     continue;
                 }
-                if rank >= 2 && self.boot_oneshot_barrier_busy() {
+                if rank >= 2 && (boot_oneshot_pending_can_start > 0 || boot_oneshot_starting) {
                     continue;
                 }
-                if !self.parallel && rank > 0 && self.rank_has_starting(rank) {
+                if !self.parallel && rank > 0 && rank_starting[r_idx] {
                     continue;
                 }
 
@@ -615,6 +707,12 @@ impl Supervisor {
                     if let Some(svc) = self.services.get_mut(&name) {
                         svc.state = ServiceState::Failed;
                         svc.dep_wait_since = None;
+                    }
+                    if rank == 0 {
+                        sysinit_pending_can_start = sysinit_pending_can_start.saturating_sub(1);
+                    } else if was_boot_oneshot_pending {
+                        boot_oneshot_pending_can_start =
+                            boot_oneshot_pending_can_start.saturating_sub(1);
                     }
                     self.status_dirty = true;
                     progressed = true;
@@ -657,6 +755,13 @@ impl Supervisor {
                             svc.state = ServiceState::Failed;
                             svc.dep_wait_since = None;
                         }
+                        if rank == 0 {
+                            sysinit_pending_can_start =
+                                sysinit_pending_can_start.saturating_sub(1);
+                        } else if was_boot_oneshot_pending {
+                            boot_oneshot_pending_can_start =
+                                boot_oneshot_pending_can_start.saturating_sub(1);
+                        }
                         self.status_dirty = true;
                         progressed = true;
                     }
@@ -664,7 +769,8 @@ impl Supervisor {
                 }
 
                 // Ordering constraints (`after`, `before`, `log_service`).
-                let order_ready = self.dag_ordering_dependencies(cfg)
+                let order_ready = self
+                    .dag_ordering_dependencies(cfg, &reverse_before)
                     .all(|dep| self.is_ordering_dep_settled(dep));
 
                 if !order_ready {
@@ -679,7 +785,9 @@ impl Supervisor {
                         continue;
                     }
                     let mut unmet = Vec::new();
-                    for d in self.dag_ordering_dependencies(&self.services[&name].config) {
+                    for d in
+                        self.dag_ordering_dependencies(&self.services[&name].config, &reverse_before)
+                    {
                         if !self.is_ordering_dep_settled(d) && !unmet.contains(&d) {
                             unmet.push(d);
                         }
@@ -692,6 +800,30 @@ impl Supervisor {
                 // Ready to launch asynchronously!
                 if let Err(e) = self.launch_registered_service(&name) {
                     crate::logging::log(&format!("  ERROR: {e}"));
+                }
+                if let Some(svc) = self.services.get(&name) {
+                    if svc.state != ServiceState::Pending {
+                        if rank == 0 {
+                            sysinit_pending_can_start =
+                                sysinit_pending_can_start.saturating_sub(1);
+                        } else if was_boot_oneshot_pending {
+                            boot_oneshot_pending_can_start =
+                                boot_oneshot_pending_can_start.saturating_sub(1);
+                        }
+                    }
+                    if svc.state == ServiceState::Starting && svc.pid.is_some() {
+                        rank_starting[r_idx] = true;
+                        if rank == 0 && !svc.manually_stopped && svc.conditions.current.can_start()
+                        {
+                            sysinit_starting = true;
+                        } else if rank == 1
+                            && !svc.manually_stopped
+                            && svc.conditions.current.can_start()
+                            && (svc.config.oneshot || svc.phase == ServicePhase::Setup)
+                        {
+                            boot_oneshot_starting = true;
+                        }
+                    }
                 }
                 progressed = true;
             }
@@ -713,37 +845,6 @@ impl Supervisor {
                 crate::logging::log("All initial services scheduled.");
             }
         }
-    }
-
-    fn sysinit_barrier_busy(&self) -> bool {
-        self.services.values().any(|s| {
-            runlevel_rank(&s.config.runlevel) == 0
-                && !s.manually_stopped
-                && s.conditions.current.can_start()
-                && (s.state == ServiceState::Pending
-                    || (s.state == ServiceState::Starting && s.pid.is_some()))
-        })
-    }
-
-    fn boot_oneshot_barrier_busy(&self) -> bool {
-        self.services.values().any(|s| {
-            runlevel_rank(&s.config.runlevel) == 1
-                && !s.manually_stopped
-                && s.conditions.current.can_start()
-                && ((s.state == ServiceState::Pending
-                    && (s.config.oneshot || s.config.setup_exec.is_some()))
-                    || (s.state == ServiceState::Starting
-                        && s.pid.is_some()
-                        && (s.config.oneshot || s.phase == ServicePhase::Setup)))
-        })
-    }
-
-    fn rank_has_starting(&self, rank: u8) -> bool {
-        self.services.values().any(|s| {
-            runlevel_rank(&s.config.runlevel) == rank
-                && s.state == ServiceState::Starting
-                && s.pid.is_some()
-        })
     }
 
     fn is_dep_actively_starting(&self, dep: &str) -> bool {
@@ -788,12 +889,15 @@ impl Supervisor {
         None
     }
 
-    fn dag_ordering_dependencies<'a>(&'a self, cfg: &'a ServiceConfig) -> impl Iterator<Item = &'a String> {
-        cfg.after.iter()
+    fn dag_ordering_dependencies<'a>(
+        &'a self,
+        cfg: &'a ServiceConfig,
+        reverse_before: &'a HashMap<String, Vec<String>>,
+    ) -> impl Iterator<Item = &'a String> {
+        cfg.after
+            .iter()
             .chain(self.logger_targets.get(&cfg.name))
-            .chain(self.services.iter().filter_map(|(name, other)| {
-                other.config.before.contains(&cfg.name).then_some(name)
-            }))
+            .chain(reverse_before.get(&cfg.name).into_iter().flatten())
     }
 
     fn unmet_wants_in_dag(&self, name: &str) -> usize {
@@ -1125,14 +1229,19 @@ impl Supervisor {
         // 3. Process instant SO_PEERCRED request/reply control commands.
         self.poll_control_server();
 
-        // 4. Process fallback trigger files + SIGHUP/config reload.
-        self.poll_service_triggers();
+        // 4. Process fallback trigger files (via single inotify fd when available) + SIGHUP/config reload.
+        self.drain_trigger_inotify();
+        let check_fs_triggers = self.trigger_inotify_fd.is_none() || self.triggers_dirty;
+        if check_fs_triggers {
+            self.triggers_dirty = false;
+            self.poll_service_triggers();
+        }
         let now = Instant::now();
         let sighup = crate::signal::reload_requested();
         if sighup
             || (self.auto_reload
                 && now.duration_since(self.last_reload_check) >= Duration::from_secs(2))
-            || std::path::Path::new(RELOAD_TRIGGER).exists()
+            || (check_fs_triggers && std::path::Path::new(RELOAD_TRIGGER).exists())
         {
             self.last_reload_check = now;
             self.check_reload(sighup);
@@ -1214,6 +1323,15 @@ impl Supervisor {
                 revents: 0,
             });
             self.poll_tags.push(PollTag::SelfPipe);
+        }
+
+        if let Some(ifd) = self.trigger_inotify_fd {
+            self.poll_fds.push(crate::syscall::PollFd {
+                fd: ifd,
+                events: crate::syscall::POLLIN,
+                revents: 0,
+            });
+            self.poll_tags.push(PollTag::TriggerInotify);
         }
 
         if let Some(ref ctl) = self.ctl_server {
@@ -1304,6 +1422,11 @@ impl Supervisor {
                 PollTag::SelfPipe => {
                     if has_err && !has_in {
                         reset_selfpipe = true;
+                    }
+                }
+                PollTag::TriggerInotify => {
+                    if has_in || has_err {
+                        self.triggers_dirty = true;
                     }
                 }
                 PollTag::ControlListener => {
@@ -2164,7 +2287,9 @@ pub fn sys_kill(pid: i32, sig: i32) {
     let _ = crate::syscall::kill_process(pid, sig);
 }
 
-/// Snapshot modification timestamps of init.toml and service directories for auto-reload.
+/// Snapshot modification timestamps of `init.toml`, service directories, and member
+/// service files (including `/etc/sv/<svc>/{run,finish,down}`) so in-place file edits
+/// reliably trigger `auto_reload` even when directory `mtime` is unchanged.
 fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTime>)> {
     let watched = [
         config_path,
@@ -2172,13 +2297,38 @@ fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTi
         "/etc/rust-init/enabled",
         crate::config::SV_SERVICE_DIR,
     ];
-    watched
-        .iter()
-        .map(|p| {
-            let mtime = std::fs::metadata(p).and_then(|m| m.modified()).ok();
-            ((*p).to_string(), mtime)
-        })
-        .collect()
+    fingerprint_paths(&watched, crate::config::SV_SERVICE_DIR)
+}
+
+fn fingerprint_paths(watched: &[&str], sv_dir: &str) -> Vec<(String, Option<SystemTime>)> {
+    let mut out = Vec::with_capacity(16);
+    for p in watched {
+        let meta = std::fs::metadata(p).ok();
+        let mtime = meta.as_ref().and_then(|m| m.modified().ok());
+        out.push(((*p).to_string(), mtime));
+        if meta.is_some_and(|m| m.is_dir()) {
+            let Ok(entries) = std::fs::read_dir(p) else {
+                continue;
+            };
+            let mut children: Vec<std::path::PathBuf> =
+                entries.flatten().map(|e| e.path()).collect();
+            children.sort();
+            for child in children {
+                let cmeta = std::fs::symlink_metadata(&child).ok();
+                let cmtime = cmeta.as_ref().and_then(|m| m.modified().ok());
+                out.push((child.to_string_lossy().to_string(), cmtime));
+                if *p == sv_dir && child.is_dir() {
+                    for leaf in ["run", "finish", "down"] {
+                        let lp = child.join(leaf);
+                        if let Ok(lm) = std::fs::symlink_metadata(&lp) {
+                            out.push((lp.to_string_lossy().to_string(), lm.modified().ok()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2794,5 +2944,37 @@ mod tests {
         drive_until(&mut sup, Duration::from_secs(2), |_| t2.is_finished());
         let res = t2.join().unwrap();
         assert!(matches!(res, Err(crate::signal::ControlError::Rejected(_))));
+    }
+
+    #[test]
+    fn config_fingerprint_detects_inplace_member_file_modification() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rust-init-fp-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        let svc_dir = root.join("services");
+        let sv_dir = root.join("sv");
+        std::fs::create_dir_all(&svc_dir).unwrap();
+        std::fs::create_dir_all(sv_dir.join("app")).unwrap();
+        let unit = svc_dir.join("web.toml");
+        let sv_run = sv_dir.join("app/run");
+        std::fs::write(&unit, "exec = \"/bin/true\"\n").unwrap();
+        std::fs::write(&sv_run, "#!/bin/sh\nexec /bin/true\n").unwrap();
+
+        let svc_s = svc_dir.to_string_lossy().to_string();
+        let sv_s = sv_dir.to_string_lossy().to_string();
+        let fp1 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&unit, "exec = \"/bin/false\"\n").unwrap();
+        let fp2 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        assert_ne!(fp1, fp2, "in-place service file edit must change fingerprint");
+
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&sv_run, "#!/bin/sh\nexec /bin/false\n").unwrap();
+        let fp3 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        assert_ne!(fp2, fp3, "in-place /etc/sv/<svc>/run edit must change fingerprint");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

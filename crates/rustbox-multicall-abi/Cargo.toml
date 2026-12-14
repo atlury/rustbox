@@ -30,17 +30,18 @@ jq = ["dep:rustbox-jq"]
 compress = ["archive"]
 archive = ["dep:rustbox-archive"]
 m4 = ["dep:rustbox-primitives"]
-encode = ["dep:rustbox-primitives"]
-hash = ["dep:rustbox-primitives"]
-env = ["dep:rustbox-primitives"]
-fs = ["dep:rustbox-primitives"]
-text = ["dep:rustbox-primitives"]
+primitives = ["dep:rustbox-primitives"]
+encode = ["primitives"]
+hash = ["primitives"]
+env = ["primitives"]
+fs = ["primitives"]
+text = ["primitives"]
 pkgconf = ["dep:rustbox-pkgconf"]
 bc = ["dep:rustbox-bc"]
 awk = ["dep:rustbox-awk"]
 sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
 default = ["compact", "objdump"]
-compact = ["jq", "archive", "m4", "encode", "hash", "env", "fs", "text", "elf-tools", "bison", "flex", "sed", "awk", "bc", "pkgconf"]
+compact = ["jq", "archive", "m4", "primitives", "elf-tools", "bison", "flex", "sed", "awk", "bc", "pkgconf"]
 objdump = ["dep:rustbox-objdump"]
 elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-strings", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
 flex = ["dep:rustbox-flex"]
@@ -117,36 +118,9 @@ test = false
 bench = false
 
 [[bin]]
-name = "rustbox-fs"
-required-features = ["fs"]
-path = "src/bin/rustbox-fs.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "rustbox-text"
-required-features = ["text"]
-path = "src/bin/rustbox-text.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "rustbox-env"
-required-features = ["env"]
-path = "src/bin/rustbox-env.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "rustbox-hash"
-required-features = ["hash"]
-path = "src/bin/rustbox-hash.rs"
-test = false
-bench = false
-[[bin]]
-name = "rustbox-encode"
-required-features = ["encode"]
-path = "src/bin/rustbox-encode.rs"
+name = "rustbox-primitives"
+required-features = ["primitives"]
+path = "src/bin/rustbox-primitives.rs"
 test = false
 bench = false
 

@@ -251,6 +251,7 @@ pub(super) fn environment(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     };
     invoke(access, main, name, args)
 }
+#[inline(always)]
 fn invoke(access: Access, main: Main, name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let mut sys = Sys::confine(access)?;
     let rc = main(name, args, &mut sys);

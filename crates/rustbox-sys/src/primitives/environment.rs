@@ -221,7 +221,7 @@ impl Redirect {
         let pin = Self::owned(unsafe { libc::openat(dir.0.0, leaf, libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) })?;
         let st = crate::stat(pin.0.0).map_err(|_| libc::EIO)?;
         if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_nlink != 1 { return Err(libc::EACCES); }
-        let path = CString::new(alloc::format!("/proc/self/fd/{}", pin.0.0)).map_err(|_| libc::EINVAL)?;
+        let path = crate::proc_fd_cstr(pin.0.0);
         Self::owned(unsafe { libc::open(path.as_ptr(), flags) })
     }
 }

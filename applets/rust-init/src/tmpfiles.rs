@@ -8,34 +8,81 @@
 ///   r /tmp/old-*                           # remove matching paths
 ///   L /var/run - - - - /run               # create symlink
 
-pub fn process_tmpfiles() {
-    let dirs = ["/etc/tmpfiles.d", "/usr/lib/tmpfiles.d"];
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-    for dir in &dirs {
+/// Collect `*.conf` files across `dirs` in priority order (earlier directories mask
+/// duplicate basenames from later directories) and return them sorted lexicographically
+/// by basename (`00-base.conf` before `10-app.conf`).
+fn collect_tmpfile_confs(dirs: &[&Path]) -> Vec<PathBuf> {
+    let mut selected: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        let mut files: Vec<String> = entries.flatten()
-            .filter(|e| e.path().extension().is_some_and(|x| x == "conf"))
-            .map(|e| e.path().to_string_lossy().to_string())
-            .collect();
-        files.sort();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.extension().is_some_and(|x| x == "conf") {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            selected.entry(name.to_string()).or_insert(path);
+        }
+    }
+    selected.into_values().collect()
+}
 
-        for file in files {
-            if let Ok(text) = std::fs::read_to_string(&file) {
-                for line in text.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-                    if let Err(e) = process_tmpfile_line(line) {
-                        crate::logging::log(&format!("  WARNING: tmpfiles {file}: {e}"));
-                    }
+#[derive(Default)]
+struct IdDbCache {
+    passwd: Option<Option<String>>,
+    group: Option<Option<String>>,
+}
+
+impl IdDbCache {
+    fn db_text(&mut self, db_path: &str) -> Option<&str> {
+        let slot = match db_path {
+            "/etc/passwd" => &mut self.passwd,
+            "/etc/group" => &mut self.group,
+            _ => return None,
+        };
+        slot.get_or_insert_with(|| std::fs::read_to_string(db_path).ok())
+            .as_deref()
+    }
+}
+
+pub fn process_tmpfiles() {
+    let dirs = [
+        Path::new("/etc/tmpfiles.d"),
+        Path::new("/run/tmpfiles.d"),
+        Path::new("/usr/lib/tmpfiles.d"),
+    ];
+    let mut cache = IdDbCache::default();
+
+    for file in collect_tmpfile_confs(&dirs) {
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            for line in text.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                if let Err(e) = process_tmpfile_line_with_cache(line, &mut cache) {
+                    crate::logging::log(&format!(
+                        "  WARNING: tmpfiles {}: {e}",
+                        file.display()
+                    ));
                 }
             }
         }
     }
 }
 
+#[cfg(test)]
 fn process_tmpfile_line(line: &str) -> Result<(), String> {
+    let mut cache = IdDbCache::default();
+    process_tmpfile_line_with_cache(line, &mut cache)
+}
+
+fn process_tmpfile_line_with_cache(line: &str, cache: &mut IdDbCache) -> Result<(), String> {
     let parts: Vec<&str> = line.split_whitespace().collect();
     if parts.len() < 2 {
         return Err("too few fields".into());
@@ -52,8 +99,8 @@ fn process_tmpfile_line(line: &str) -> Result<(), String> {
     match action {
         "d" | "D" | "f" | "F" => {
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, fchown};
-            let uid = lookup_name_id("/etc/passwd", user)?;
-            let gid = lookup_name_id("/etc/group", group)?;
+            let uid = lookup_name_id("/etc/passwd", user, cache)?;
+            let gid = lookup_name_id("/etc/group", group, cache)?;
             let dir = matches!(action, "d" | "D");
             let mut opts = std::fs::OpenOptions::new();
             opts.custom_flags(crate::syscall::O_NOFOLLOW | crate::syscall::O_NONBLOCK);
@@ -119,12 +166,20 @@ fn process_tmpfile_line(line: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// [R2-19] Look up uid/gid by name from passwd/group
-fn lookup_name_id(db_path: &str, name: &str) -> Result<Option<u32>, String> {
+/// [R2-19] Look up uid/gid by name from cached passwd/group
+fn lookup_name_id(
+    db_path: &str,
+    name: &str,
+    cache: &mut IdDbCache,
+) -> Result<Option<u32>, String> {
     if name == "-" { return Ok(None); }
     if name == "root" { return Ok(Some(0)); }
     let id = name.parse().ok().or_else(|| {
-        std::fs::read_to_string(db_path).ok()?.lines().find_map(|line| {
+        let text = match cache.db_text(db_path) {
+            Some(s) => std::borrow::Cow::Borrowed(s),
+            None => std::borrow::Cow::Owned(std::fs::read_to_string(db_path).ok()?),
+        };
+        text.lines().find_map(|line| {
             let mut fields = line.split(':');
             if fields.next()? != name { return None; }
             fields.nth(1)?.parse().ok()
@@ -170,4 +225,33 @@ fn tmpfiles_ownership_and_contents() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
     }
     std::fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn tmpfiles_precedence_masks_duplicate_basenames_and_sorts_globally() {
+    let root = std::env::temp_dir().join(format!("tmpfiles-prec-{}", std::process::id()));
+    let etc = root.join("etc");
+    let run = root.join("run");
+    let usr = root.join("usr");
+    for d in [&etc, &run, &usr] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(usr.join("00-base.conf"), "# usr base\n").unwrap();
+    std::fs::write(usr.join("10-app.conf"), "# usr app\n").unwrap();
+    std::fs::write(run.join("10-app.conf"), "# run app\n").unwrap();
+    std::fs::write(run.join("20-runtime.conf"), "# run runtime\n").unwrap();
+    std::fs::write(etc.join("10-app.conf"), "# etc app\n").unwrap();
+    std::fs::write(etc.join("ignore.txt"), "# non-conf\n").unwrap();
+
+    let got = collect_tmpfile_confs(&[etc.as_path(), run.as_path(), usr.as_path()]);
+    assert_eq!(
+        got,
+        vec![
+            usr.join("00-base.conf"),
+            etc.join("10-app.conf"),
+            run.join("20-runtime.conf"),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(root);
 }

@@ -11,6 +11,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![allow(dead_code)]
 // Enable the nightly `doc_cfg` feature when building the docs.rs doc set
 // (docs.rs passes `--cfg docsrs`). Modules across the crate carry
 // `#![cfg_attr(docsrs, doc(cfg(feature = "...")))]` to label which feature
@@ -35,11 +36,6 @@ mod traits;
 
 pub use error::Error;
 pub use traits::{Algorithm, ContiguousDecoder, Decoder, Encoder, Flush, Progress, Status};
-
-pub mod limit;
-
-#[cfg(feature = "alloc")]
-pub mod vec;
 
 #[cfg(feature = "std")]
 pub mod io;
@@ -120,9 +116,6 @@ pub mod xz;
 
 #[cfg(feature = "lzma2")]
 pub mod lzma2;
-
-#[cfg(any(feature = "zstd", feature = "lz5"))]
-mod huff0;
 
 #[cfg(feature = "zstd")]
 pub mod zstd;

@@ -1,10 +1,10 @@
 //! Single-file, byte-oriented line editor. Addresses are one-based.
-use alloc::{format, string::String, vec::Vec};
+use alloc::{format, rc::Rc, string::String, vec::Vec};
 use rustbox_sys::{rewrite::Editor, stream, write_fd};
 
 const LIMIT: usize = 16 << 20;
 const LINES: usize = 1 << 18;
-type Rows = Vec<Vec<u8>>;
+type Rows = Vec<Rc<[u8]>>;
 
 #[derive(Default)]
 struct Input {
@@ -29,7 +29,7 @@ impl Input {
                 }
             }
             let part = &self.buf[self.off..];
-            let n = part.iter().position(|&c| c == b'\n').unwrap_or(part.len());
+            let n = rustbox_sedes::bytes::memchr(b'\n', part).unwrap_or(part.len());
             if row.len() + n > LIMIT {
                 return Err("line too long".into());
             }
@@ -108,7 +108,7 @@ impl Buffer {
                         if bytes > LIMIT || insert.len() == LINES {
                             return Err("input too large".into());
                         }
-                        insert.push(row);
+                        insert.push(Rc::from(row));
                     }
                 }
                 if to == len && (from != to || !insert.is_empty()) {
@@ -118,12 +118,21 @@ impl Buffer {
                 self.rows.splice(from..to, insert);
             }
             b"j" => {
-                let row = self.rows[start - 1..end].concat();
-                self.rows.splice(start - 1..end, [row]);
+                let total: usize = self.rows[start - 1..end].iter().map(|r| r.len()).sum();
+                let mut row = Vec::with_capacity(total);
+                for r in &self.rows[start - 1..end] {
+                    row.extend_from_slice(r);
+                }
+                self.rows.splice(start - 1..end, [Rc::from(row)]);
                 self.dot = start;
             }
             [b's', ..] => {
-                let (last, print) = super::exec::replace(&mut self.rows[start - 1..end], cmd)?;
+                let mut owned: Vec<Vec<u8>> =
+                    self.rows[start - 1..end].iter().map(|r| r.to_vec()).collect();
+                let (last, print) = super::exec::replace(&mut owned, cmd)?;
+                for (dst, src) in self.rows[start - 1..end].iter_mut().zip(owned) {
+                    *dst = Rc::from(src);
+                }
                 self.dot = start + last;
                 if print {
                     self.print(self.dot, false)?
@@ -169,7 +178,7 @@ pub fn edit(args: &[&[u8]]) -> Result<(), String> {
                     if buf.rows.len() == LINES {
                         return Err("too many lines".into());
                     }
-                    buf.rows.push(row.to_vec());
+                    buf.rows.push(Rc::from(row));
                 }
             }
             buf.dot = buf.rows.len();

@@ -30,6 +30,7 @@ enum ArgumentKind {
 
 pub struct Interp {
     pub globals: BTreeMap<String, Value>,
+    pub fields: Vec<Scalar>,
     // Unbound variable arguments share a slot until an array operation initializes it.
     arrays: BTreeMap<String, Rc<OnceCell<ArgumentKind>>>,
     pub funcs: BTreeMap<String, FuncDef>,
@@ -74,6 +75,7 @@ impl Interp {
         }
         Interp {
             globals: BTreeMap::new(),
+            fields: alloc::vec![Scalar::empty()],
             arrays: BTreeMap::new(),
             funcs: f,
             rules: rules.into(),
@@ -259,14 +261,11 @@ impl Interp {
         } else {
             self.matcher.split(rec, &self.fs, self.ignorecase)?
         };
-        let old_nf = self.nf as usize;
         self.nf = fields.len() as f64;
-        for (i, f) in fields.iter().enumerate() {
-            self.set_field_str(i + 1, f);
-        }
-        // drop fields that the previous record left behind
-        for i in fields.len() + 1..=old_nf {
-            self.globals.remove(&format!("${}", i));
+        self.fields.truncate(1);
+        self.fields.reserve(fields.len());
+        for f in &fields {
+            self.fields.push(Scalar::from_input(f.as_str()));
         }
         Ok(())
     }
@@ -282,21 +281,25 @@ impl Interp {
             let f = self.get_field(i);
             out.push_str(&self.conv_str(&f));
         }
-        self.globals
-            .insert("$0".to_string(), Value::Scalar(Scalar::from_input(out)));
+        if self.fields.is_empty() {
+            self.fields.push(Scalar::from_input(out));
+        } else {
+            self.fields[0] = Scalar::from_input(out);
+        }
     }
 
     fn set_field_str(&mut self, i: usize, s: &str) {
-        let key = format!("${}", i);
-        self.globals
-            .insert(key, Value::Scalar(Scalar::from_input(s)));
+        if self.fields.len() <= i {
+            self.fields.resize_with(i + 1, Scalar::empty);
+        }
+        self.fields[i] = Scalar::from_input(s);
     }
 
     fn get_field(&self, i: usize) -> Value {
-        let key = format!("${}", i);
-        self.globals
-            .get(&key)
+        self.fields
+            .get(i)
             .cloned()
+            .map(Value::Scalar)
             .unwrap_or_else(Value::uninit)
     }
 
@@ -615,78 +618,28 @@ impl Interp {
                 self.assign(t, v.clone())?;
                 Ok(v)
             }
-            Expr::PlusAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                let v = Value::num(cur + rhs);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::MinusAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                let v = Value::num(cur - rhs);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::MulAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                let v = Value::num(cur * rhs);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::DivAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                if rhs == 0.0 {
-                    return Err("division by zero attempted".into());
+            Expr::PlusAssign(t, r) => self.compound_assign(t, r, |a, b| Ok(a + b)),
+            Expr::MinusAssign(t, r) => self.compound_assign(t, r, |a, b| Ok(a - b)),
+            Expr::MulAssign(t, r) => self.compound_assign(t, r, |a, b| Ok(a * b)),
+            Expr::DivAssign(t, r) => self.compound_assign(t, r, |a, b| {
+                if b == 0.0 {
+                    Err("division by zero attempted".into())
+                } else {
+                    Ok(a / b)
                 }
-                let v = Value::num(cur / rhs);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::ModAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                if rhs == 0.0 {
-                    return Err("division by zero attempted in %".into());
+            }),
+            Expr::ModAssign(t, r) => self.compound_assign(t, r, |a, b| {
+                if b == 0.0 {
+                    Err("division by zero attempted in %".into())
+                } else {
+                    Ok(a % b)
                 }
-                let v = Value::num(cur % rhs);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::PowAssign(t, r) => {
-                let cur = self.eval(t)?.to_num()?;
-                let rhs = self.eval(r)?.to_num()?;
-                let v = Value::num(power(cur, rhs)?);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::PostInc(t) => {
-                let old = self.eval(t)?.to_num()?;
-                let v = Value::num(old + 1.0);
-                self.assign(t, v)?;
-                Ok(Value::num(old))
-            }
-            Expr::PostDec(t) => {
-                let old = self.eval(t)?.to_num()?;
-                let v = Value::num(old - 1.0);
-                self.assign(t, v)?;
-                Ok(Value::num(old))
-            }
-            Expr::PreInc(t) => {
-                let old = self.eval(t)?.to_num()?;
-                let v = Value::num(old + 1.0);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
-            Expr::PreDec(t) => {
-                let old = self.eval(t)?.to_num()?;
-                let v = Value::num(old - 1.0);
-                self.assign(t, v.clone())?;
-                Ok(v)
-            }
+            }),
+            Expr::PowAssign(t, r) => self.compound_assign(t, r, power),
+            Expr::PostInc(t) => self.inc_op(t, 1.0, false),
+            Expr::PostDec(t) => self.inc_op(t, -1.0, false),
+            Expr::PreInc(t) => self.inc_op(t, 1.0, true),
+            Expr::PreDec(t) => self.inc_op(t, -1.0, true),
             Expr::Neg(a) => Ok(Value::num(-self.eval(a)?.to_num()?)),
             Expr::Not(a) => {
                 let v = self.eval(a)?;
@@ -824,7 +777,7 @@ impl Interp {
                 self.fmt_num(n, &self.ofmt)
             }
         } else {
-            s.s.clone()
+            s.as_str().to_string()
         }
     }
 
@@ -938,17 +891,72 @@ impl Interp {
         Ok(Value::uninit())
     }
 
+
+    fn resolve_target(&mut self, target: &Expr) -> Result<(Expr, f64), String> {
+        match target {
+            Expr::Var(name) => {
+                let cur = self.get_var(name)?.to_num()?;
+                Ok((Expr::Var(name.clone()), cur))
+            }
+            Expr::Field(idx) => {
+                let i = field_index(self.eval(idx)?.to_num()?)?;
+                let cur = self.get_field(i).to_num()?;
+                Ok((Expr::Field(alloc::boxed::Box::new(Expr::Num(i as f64))), cur))
+            }
+            Expr::Index(arr, sub) => {
+                let arr_name = match &**arr {
+                    Expr::Var(n) => n.clone(),
+                    _ => return Err("bad array assign".into()),
+                };
+                let k = self.subscript_key(sub)?;
+                let a = self.ensure_array(&arr_name)?;
+                let cur = {
+                    let mut b = a.borrow_mut();
+                    b.entry(k.clone()).or_insert_with(Value::uninit).to_num()?
+                };
+                Ok((
+                    Expr::Index(
+                        alloc::boxed::Box::new(Expr::Var(arr_name)),
+                        alloc::boxed::Box::new(Expr::Str(k)),
+                    ),
+                    cur,
+                ))
+            }
+            other => Err(format!("cannot assign to {:?}", other)),
+        }
+    }
+
+    fn compound_assign(
+        &mut self,
+        target: &Expr,
+        rhs_expr: &Expr,
+        op: fn(f64, f64) -> Result<f64, String>,
+    ) -> Result<Value, String> {
+        let (pin, cur) = self.resolve_target(target)?;
+        let rhs = self.eval(rhs_expr)?.to_num()?;
+        let v = Value::num(op(cur, rhs)?);
+        self.assign(&pin, v.clone())?;
+        Ok(v)
+    }
+
+    fn inc_op(&mut self, target: &Expr, delta: f64, pre: bool) -> Result<Value, String> {
+        let (pin, old) = self.resolve_target(target)?;
+        let new_val = Value::num(old + delta);
+        self.assign(&pin, new_val.clone())?;
+        Ok(if pre { new_val } else { Value::num(old) })
+    }
+
     fn assign(&mut self, target: &Expr, v: Value) -> Result<(), String> {
         v.as_scalar()?;
         match target {
             Expr::Var(name) => match name.as_str() {
                 "NR" => self.nr = v.to_num()?,
                 "NF" => {
-                    let old = self.nf as usize;
                     let n = field_index(v.to_num()?)?;
                     self.nf = n as f64;
-                    for i in n + 1..=old.max(n) {
-                        self.globals.remove(&format!("${}", i));
+                    self.fields.truncate(n + 1);
+                    if self.fields.len() < n + 1 {
+                        self.fields.resize_with(n + 1, Scalar::empty);
                     }
                     self.rebuild_record();
                 }
@@ -1000,10 +1008,11 @@ impl Interp {
                     let s = self.conv_str(&v);
                     self.set_record(&s)?;
                 } else {
-                    if v.is_array() {
-                        return Err("array in field assign".into());
+                    let sc = v.as_scalar()?.clone();
+                    if self.fields.len() <= i {
+                        self.fields.resize_with(i + 1, Scalar::empty);
                     }
-                    self.globals.insert(format!("${}", i), v);
+                    self.fields[i] = sc;
                     if (i as f64) > self.nf {
                         self.nf = i as f64;
                     }

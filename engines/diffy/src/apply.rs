@@ -2,15 +2,12 @@ use crate::patch::Hunk;
 use crate::patch::Line;
 use crate::patch::Patch;
 use crate::utils::LineIter;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp;
 use core::fmt;
 use core::iter;
 
-/// An error returned when [`apply`]ing a `Patch` fails
-///
-/// [`apply`]: fn.apply.html
+/// An error returned when [`apply_bytes`] cannot apply a patch.
 #[derive(Debug)]
 pub struct ApplyError(usize);
 
@@ -55,57 +52,14 @@ impl<T: ?Sized> Clone for ImageLine<'_, T> {
     }
 }
 
-/// Apply a `Patch` to a base image
+/// Apply a patch to a byte buffer.
 ///
 /// ```
-/// use diffy::Patch;
-/// use diffy::apply;
-///
-/// let s = "\
-/// --- a/ideals
-/// +++ b/ideals
-/// @@ -1,4 +1,6 @@
-///  First:
-///      Life before death,
-///      strength before weakness,
-///      journey before destination.
-/// +Second:
-/// +    I will protect those who cannot protect themselves.
-/// ";
-///
-/// let patch = Patch::from_str(s).unwrap();
-///
-/// let base_image = "\
-/// First:
-///     Life before death,
-///     strength before weakness,
-///     journey before destination.
-/// ";
-///
-/// let expected = "\
-/// First:
-///     Life before death,
-///     strength before weakness,
-///     journey before destination.
-/// Second:
-///     I will protect those who cannot protect themselves.
-/// ";
-///
-/// assert_eq!(apply(base_image, &patch).unwrap(), expected);
+/// let text = b"--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n";
+/// let patch = diffy::Patch::from_bytes(text).unwrap();
+/// assert_eq!(diffy::apply_bytes(b"old\n", &patch).unwrap(), b"new\n");
+/// assert!(diffy::apply_bytes(b"other\n", &patch).is_err());
 /// ```
-pub fn apply(base_image: &str, patch: &Patch<'_, str>) -> Result<String, ApplyError> {
-    let mut image: Vec<_> = LineIter::new(base_image)
-        .map(ImageLine::Unpatched)
-        .collect();
-
-    for (i, hunk) in patch.hunks().iter().enumerate() {
-        apply_hunk(&mut image, hunk).map_err(|_| ApplyError(i + 1))?;
-    }
-
-    Ok(image.into_iter().map(ImageLine::into_inner).collect())
-}
-
-/// Apply a non-utf8 `Patch` to a base image
 ///
 /// # Examples
 ///
@@ -135,19 +89,59 @@ pub fn apply(base_image: &str, patch: &Patch<'_, str>) -> Result<String, ApplyEr
 /// );
 /// ```
 pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_, [u8]>) -> Result<Vec<u8>, ApplyError> {
-    let mut image: Vec<_> = LineIter::new(base_image)
-        .map(ImageLine::Unpatched)
-        .collect();
+    let base_lines: Vec<&[u8]> = LineIter::new(base_image).collect();
+    // Fast O(N) streaming path when every hunk matches in-order at its exact expected old_range position!
+    let mut cursor = 0usize;
+    let mut fast_ok = true;
+    let mut positions = Vec::with_capacity(patch.hunks().len());
+    for hunk in patch.hunks() {
+        let pre_len = pre_image_line_count(hunk.lines());
+        let expected = hunk.old_range().start().saturating_sub(1);
+        let pos = if pre_len == 0 && hunk.old_range().start() == 0 {
+            0
+        } else {
+            expected
+        };
+        if pos >= cursor
+            && pos + pre_len <= base_lines.len()
+            && pre_image(hunk.lines()).eq(base_lines[pos..pos + pre_len].iter().copied())
+        {
+            positions.push((pos, pre_len));
+            cursor = pos + pre_len;
+        } else {
+            fast_ok = false;
+            break;
+        }
+    }
+    if fast_ok {
+        let mut out = Vec::with_capacity(base_image.len());
+        let mut cur = 0usize;
+        for (hunk, (pos, pre_len)) in patch.hunks().iter().zip(positions) {
+            for &line in &base_lines[cur..pos] {
+                out.extend_from_slice(line);
+            }
+            for line in post_image(hunk.lines()) {
+                out.extend_from_slice(line);
+            }
+            cur = pos + pre_len;
+        }
+        for &line in &base_lines[cur..] {
+            out.extend_from_slice(line);
+        }
+        return Ok(out);
+    }
 
+    // Offset / displaced-hunk fallback with pre-sized slice copies
+    let mut image: Vec<_> = base_lines.into_iter().map(ImageLine::Unpatched).collect();
     for (i, hunk) in patch.hunks().iter().enumerate() {
         apply_hunk(&mut image, hunk).map_err(|_| ApplyError(i + 1))?;
     }
-
-    Ok(image
-        .into_iter()
-        .flat_map(ImageLine::into_inner)
-        .copied()
-        .collect())
+    let total_bytes: usize = image.iter().map(|l| l.inner().len()).sum();
+    let mut out = Vec::with_capacity(total_bytes);
+    for line in image {
+        out.extend_from_slice(line.into_inner());
+    }
+    Ok(out)
 }
 
 fn apply_hunk<'a, T: PartialEq + ?Sized>(

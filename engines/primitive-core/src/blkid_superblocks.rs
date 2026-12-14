@@ -10,97 +10,29 @@ use crate::byte_io::{
     read_u16_be as u16_be, read_u16_le as u16_le, read_u32_be as u32_be, read_u32_le as u32_le,
     read_u64_be as u64_be, read_u64_le as u64_le,
 };
+pub use crate::digest::xxh64;
+
 fn sha256(data: &[u8]) -> [u8; 32] {
-    sha2_const::Sha256::new().update(data).finalize()
-}
-fn raw(crc: &crc::Crc<u32>, seed: u32, data: &[u8]) -> u32 {
-    let mut d = crc.digest_with_initial(seed.reverse_bits());
-    d.update(data);
-    !d.finalize()
+    crate::digest::Sha256::new().update(data).finalize()
 }
 fn crc32_raw(seed: u32, data: &[u8]) -> u32 {
-    static C: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-    raw(&C, seed, data)
+    crate::crc::crc32_ieee_raw(seed, data)
 }
 fn crc32c_raw(seed: u32, data: &[u8]) -> u32 {
-    static C: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISCSI);
-    raw(&C, seed, data)
+    crate::crc::crc32c_raw(seed, data)
 }
 pub fn crc32c_exclude(mut crc: u32, data: &[u8], excl_off: usize, excl_len: usize) -> u32 {
-    for (i, &b) in data.iter().enumerate() {
-        let x = if i >= excl_off && i < excl_off + excl_len {
-            0
-        } else {
-            b
-        };
-        crc = crc32c_raw(crc, &[x]);
+    const ZEROS: [u8; 64] = [0u8; 64];
+    let pre_end = excl_off.min(data.len());
+    let excl_end = excl_off.saturating_add(excl_len).min(data.len());
+    crc = crc32c_raw(crc, &data[..pre_end]);
+    let mut rem = excl_end.saturating_sub(pre_end);
+    while rem > 0 {
+        let step = rem.min(ZEROS.len());
+        crc = crc32c_raw(crc, &ZEROS[..step]);
+        rem -= step;
     }
-    crc
-}
-
-pub fn xxh64(data: &[u8], seed: u64) -> u64 {
-    use crate::byte_io::{read_u32_le, read_u64_le};
-    const P1: u64 = 0x9E37_79B1_85EB_CA87;
-    const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
-    const P3: u64 = 0x1656_67B1_9E37_79F9;
-    const P4: u64 = 0x85EB_CA77_C2B2_AE63;
-    const P5: u64 = 0x27D4_EB2F_1656_67C5;
-    let round = |acc: u64, input: u64| -> u64 {
-        acc.wrapping_add(input.wrapping_mul(P2))
-            .rotate_left(31)
-            .wrapping_mul(P1)
-    };
-    let merge_round = |mut acc: u64, val: u64| -> u64 {
-        acc ^= round(0, val);
-        acc.wrapping_mul(P1).wrapping_add(P4)
-    };
-    let len = data.len();
-    let mut idx = 0usize;
-    let mut h = if len >= 32 {
-        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
-        let mut v2 = seed.wrapping_add(P2);
-        let mut v3 = seed;
-        let mut v4 = seed.wrapping_sub(P1);
-        while idx + 32 <= len {
-            v1 = round(v1, read_u64_le(data, idx));
-            v2 = round(v2, read_u64_le(data, idx + 8));
-            v3 = round(v3, read_u64_le(data, idx + 16));
-            v4 = round(v4, read_u64_le(data, idx + 24));
-            idx += 32;
-        }
-        let mut acc = v1
-            .rotate_left(1)
-            .wrapping_add(v2.rotate_left(7))
-            .wrapping_add(v3.rotate_left(12))
-            .wrapping_add(v4.rotate_left(18));
-        acc = merge_round(acc, v1);
-        acc = merge_round(acc, v2);
-        acc = merge_round(acc, v3);
-        merge_round(acc, v4)
-    } else {
-        seed.wrapping_add(P5)
-    };
-    h = h.wrapping_add(len as u64);
-    while idx + 8 <= len {
-        h ^= round(0, read_u64_le(data, idx));
-        h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
-        idx += 8;
-    }
-    if idx + 4 <= len {
-        h ^= u64::from(read_u32_le(data, idx)).wrapping_mul(P1);
-        h = h.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
-        idx += 4;
-    }
-    while idx < len {
-        h ^= u64::from(data[idx]).wrapping_mul(P5);
-        h = h.rotate_left(11).wrapping_mul(P1);
-        idx += 1;
-    }
-    h ^= h >> 33;
-    h = h.wrapping_mul(P2);
-    h ^= h >> 29;
-    h = h.wrapping_mul(P3);
-    h ^ (h >> 32)
+    crc32c_raw(crc, &data[excl_end..])
 }
 
 fn format_lvm_uuid(src: &[u8]) -> Vec<u8> {
@@ -122,8 +54,13 @@ fn merge_utf16be_ascii(utf16: &[u8], ascii: &[u8], len: usize) -> Option<Vec<u8>
     let mut u = 0usize;
     while u + 1 < len && a < len {
         if (0xD8..=0xDB).contains(&utf16[u]) && u + 3 < len && (0xDC..=0xDF).contains(&utf16[u + 2]) {
+            if ascii[a] != b'_' {
+                return None;
+            }
             out.extend_from_slice(&utf16[u..u + 4]);
-            u += 2;
+            a += 1;
+            u += 4;
+            continue;
         }
         if ascii[a] == b'_' {
             out.push(utf16[u]);
@@ -328,31 +265,7 @@ pub fn ul_encode_to_utf8(enc: UlEncoding, src: &[u8]) -> Vec<u8> {
 }
 
 fn lvm2_calc_crc(data: &[u8]) -> u32 {
-    const CRCTAB: [u32; 16] = [
-        0x0000_0000,
-        0x1db7_1064,
-        0x3b6e_20c8,
-        0x26d9_30ac,
-        0x76dc_4190,
-        0x6b6b_51f4,
-        0x4db2_6158,
-        0x5005_713c,
-        0xedb8_8320,
-        0xf00f_9344,
-        0xd6d6_a3e8,
-        0xcb61_b38c,
-        0x9b64_c2b0,
-        0x86d3_d2d4,
-        0xa00a_e278,
-        0xbdbd_f21c,
-    ];
-    let mut crc = 0xf597_a6cfu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        crc = (crc >> 4) ^ CRCTAB[(crc & 0xf) as usize];
-        crc = (crc >> 4) ^ CRCTAB[(crc & 0xf) as usize];
-    }
-    crc
+    crate::crc::crc32_ieee_raw(0xf597_a6cf, data)
 }
 
 #[derive(Default)]

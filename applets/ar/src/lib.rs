@@ -220,20 +220,25 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
     // Quick append never replaces an existing member. Limit the search to
     // original members even for r, keeping new archives linear in input size.
     let original = if options.operation == Operation::Append { 0 } else { archive.members.len() };
-    let mut replaceable = alloc::vec![true; original];
+    let mut index_by_name: alloc::collections::BTreeMap<Vec<u8>, alloc::collections::VecDeque<usize>> =
+        alloc::collections::BTreeMap::new();
+    for (idx, current) in archive.members[..original].iter().enumerate() {
+        index_by_name
+            .entry(current.name.clone())
+            .or_default()
+            .push_back(idx);
+    }
     let mut remaining = LIMIT;
     for &operand in operands {
         for member in incoming(&session, operand, options.thin)? {
             if let Some(bytes) = &member.contents {
                 remaining = remaining.checked_sub(bytes.len()).ok_or("ar: members exceed 1 GiB")?;
             }
-            if let Some(position) = archive.members[..original]
-                .iter()
-                .enumerate()
-                .position(|(index, current)| replaceable[index] && current.name == member.name)
+            if let Some(position) = index_by_name
+                .get_mut(member.name.as_slice())
+                .and_then(alloc::collections::VecDeque::pop_front)
             {
                 archive.members[position] = member;
-                replaceable[position] = false;
             } else {
                 archive.members.push(member);
             }
