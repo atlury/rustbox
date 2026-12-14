@@ -47,7 +47,7 @@ for profile in full compact; do
         exclude+=(--exclude etc/modules)
         extra+=(etc/modules etc/tmpfiles.d -C "$stage")
         for file in "$stage"/usr/bin/*; do
-            [[ ! -L $file ]] || continue
+            [[ -f $file ]] || exit 1
             exclude+=(--exclude "usr/bin/${file##*/}")
             extra+=("usr/bin/${file##*/}")
         done
@@ -72,7 +72,9 @@ if sys.argv[6]:
     stage = Path(sys.argv[6])
     for path in stage.rglob("*"):
         name = str(path.relative_to(stage))
-        if path.is_symlink():
+        if path.is_symlink() and name.startswith("usr/bin/"):
+            expected[name] = path.lstat().st_mode, path.readlink().as_posix().encode()
+        elif path.is_symlink():
             assert expected[name] == (0o120777, path.readlink().as_posix().encode()), name
         elif path.is_file():
             expected[name] = path.stat().st_mode, path.read_bytes()
