@@ -38,7 +38,7 @@ At the start of this goal, commit `1935bc78` installed 182 names in usr/bin in f
 
 ### PID 1 and kernel modules
 
-[The complete rust-init import](applets/rust-init/UPSTREAM.md) builds as a standalone static executable in both profiles. In a staged root, `/init` and `/sbin/init` resolve to `/usr/bin/rust-init`. The source includes the upstream service examples and image scripts. The installer leaves selection of machine-specific services and configuration to the image builder. The maintained PID 1 applet forbids unsafe code. It drains only notification sockets reported readable by poll. One entry holds each service socket, readiness latch and current status. Linux bindings and child setup now live in [rustbox-init-abi](crates/rustbox-init-abi). The [no_std core](engines/init/src/lib.rs) parses configurations, service arguments and durations, decodes child status and computes logger runlevels. Removing `std` from PID 1 and its platform crate remains open.
+[The complete rust-init import](applets/rust-init/UPSTREAM.md) builds as a standalone static executable in both profiles. In a staged root, `/init` and `/sbin/init` resolve to `/usr/bin/rust-init`. The source includes the upstream service examples and image scripts. The installer leaves selection of machine-specific services and configuration to the image builder. The maintained PID 1 applet forbids unsafe code. It drains only notification sockets reported readable by poll. One entry holds each service socket, readiness latch and current status. Linux bindings and child setup now live in [rustbox-init-abi](crates/rustbox-init-abi). The [no_std core](engines/init/src/lib.rs) parses configurations, service arguments and durations, decodes child status and computes logger runlevels. The production applet and ABI use `no_std` with `alloc` and share the [musl runtime](platform/musl.rs) with the multicall binaries.
 
 The [service account planner](engines/init/src/accounts.rs) handles a subset of sysusers.d before service launch. It accepts u, g and m declarations, reserves existing user and primary group IDs, allocates automatic IDs in 100–999 and rejects conflicting requests. [Lean](proofs/ServiceIds.lean) proves first-free selection and exhaustion for the matching new user and group model. It checked 256 observed allocations on each architecture and rejected a changed result. [TLC](proofs/ServiceIds.tla) checked 76 states for cooperating writers with bounded interruptions. The [guest fixture](tests/rootfs/README.md#service-identities) ran a service as UID 411 and GID 410 through four boots in each target and profile. The account files retained their inode numbers. These checks cover local service identities. Account administration, authentication and general crash recovery remain open.
 
@@ -254,6 +254,21 @@ The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream
 
 ### Current local installations
 
+Code revision `ed1099a9` includes the [GNU symbol version fix](tests/kernel-nm.rs), packed decoders and standalone no_std PID 1. These Linux musl totals count each regular executable in usr/bin once, excluding zpk, Bash, Make and compilers. Full has 234 names and 13 executables. Compact omits objdump and has 233 names and 12 executables. Run the [installation and size checks](engines/README.md#verify-the-local-source-tree) with the strict wrapper.
+
+| Target | Compact bytes | Full bytes | rust-init bytes | objdump bytes | .rela.dyn bytes in objdump |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 5,333,664 | 5,974,256 | 527,632 | 640,592 | 0 |
+| x86_64 | 6,357,736 | 7,048,752 | 622,400 | 691,000 | 3,576 |
+
+- Both stripped objdump binaries meet the 750 KiB file and 8 KiB relocation limits. [Decoder comparison](tests/compact-decoders.sh) matched the merge byte for byte on 2,621,440 x86 and 4,194,304 ARM64 observations. On an ARM64 Mac, eight alternating runs per revision with output sent to /dev/null gave median x86 sample times of 248 ms before and 282 ms after packing. ARM64 took 495 and 496 ms. These timings include formatting and apply only to this sample.
+- Both Linux targets passed kernel object disassembly, GNU nm comparisons including versioned imports and exports, and the extended section index archive link. All four profiles matched exit status and stdout for 35 [AWK](tests/awk.rs) and 62 [base32/base64](tests/ported-primitives.rs) cases against GNU Awk 5.4.1 and GNU Coreutils 9.12 outputs captured on x86_64. Both x86_64 profiles also passed the full 195-case primitive comparison through both entry points. The older mawk and Coreutils 9.4 differences reflect reference versions. AWK and base32 logic stayed unchanged.
+- Both targets linked PID 1 with musl and without Rust libstd. Link-map builds matched the installed bytes. Both Linux guests passed 185 tests across 35 binaries, including retry deadlines before boot and preservation of logs with hard-linked rotation targets. Each profile passed disk and swap boots and five persistent package stages, including failure and retry.
+- 70 Lean modules and 34 TLC models passed. On each target Lean matched 256 condition sets, 81 retries, 100 timer observations, 13,824 service graphs and 324 unit selections. Full implementation refinement remains open.
+- The ARM64 developer guest rebuilt the selected Linux 6.12 kernel with the new build tools. All 35 hashes matched the earlier reference, including 26 modules. The final PID 1 passed four disk and swap boots with that rebuilt kernel. This pass used the existing x86_64 kernel and existing toolchains. Fresh glibc, GCC and binutils builds remain separate work.
+
+### Optimization merge baseline
+
 Merge `4155c1a9` combines `16b76896` and `29eaabe4`. The merged Git tree matched the [frozen release](engines/README.md#verify-the-local-source-tree) and test inputs. All four Linux musl installations built with the strict wrapper and an initially empty Cargo home. Totals count each regular executable in usr/bin once and exclude external zpk, Bash, Make and compilers. Percentages compare with the installations at `16b76896`.
 
 | Target | Compact bytes, 12 executables | Reduction | Full bytes, 13 executables | Reduction |
@@ -268,7 +283,7 @@ All prior names remain. The five primitive dispatchers now link to `rustbox-prim
 - Both profiles on each architecture passed disk and swap boots and five [persistent package stages](tests/rootfs/README.md) each. PID 1 keeps the kernel log descriptor open and routes bursts above ten records per six seconds to stderr. [InitRetry](proofs/InitRetry.lean) checked all 20 recovery sequences and rejected a changed exit status. The suite passed 70 Lean modules and 34 TLC models. These cover selected properties.
 - The ARM64 developer guest rebuilt the selected Linux 6.12 configuration before the final logging change. All 35 product hashes matched, including 26 modules. The rebuilt products passed four additional disk and swap boots with the final init.
 
-Open targets include a no_std PID 1 and a stripped objdump below 750 KiB with less than 8 KiB of dynamic relocations. ARM64 and x86_64 objdump measured 1,105,464 and 1,343,864 bytes respectively. Only x86_64 had a .rela.dyn section, at 165,312 bytes. Both passed the kernel object smoke test. The previous and merged installations share differences from ARM64 GNU nm on a weak symbol version, x86_64 mawk on regex escapes and x86_64 GNU base32 on decoding. Full toolchain rebuilds and general speedups remain unverified for this merge.
+At the merge, ARM64 and x86_64 objdump measured 1,105,464 and 1,343,864 bytes respectively. Only x86_64 had a .rela.dyn section, at 165,312 bytes. PID 1 still linked Rust libstd at 857,192 and 985,840 bytes respectively. The follow-up measurements above supersede these figures.
 
 ### Pre-optimization installations
 

@@ -10,7 +10,7 @@ To check a committed revision, start with Rust 1.99.0 and both Linux musl target
 set -eu
 work=$(mktemp -d)
 git archive HEAD .cargo/config.toml Cargo.lock Cargo.toml Makefile applets crates engines platform \
-    tests/archive-codecs/strict.py | tar xf - -C "$work"
+    tests/archive-codecs/strict.py tests/installed-size.py | tar xf - -C "$work"
 (
     cd "$work"
     export RUSTUP_TOOLCHAIN=1.99.0 CARGO_HOME="$work/empty" CARGO_TARGET_DIR="$work/target"
@@ -27,8 +27,11 @@ git archive HEAD .cargo/config.toml Cargo.lock Cargo.toml Makefile applets crate
             test ! -e "$CARGO_HOME/git"
         done
     done
+    python3 tests/installed-size.py "$work"
 )
 ```
+
+The size check requires GNU readelf or `READELF=llvm-readelf`. It checks the command inventory difference, symbol stripping and the objdump limits on both targets. The x86 [table packer](binbun-x86/compact.py) reads the original XED tables from Git revision `4155c1a9`. Run `bash tests/compact-decoders.sh` from the repository root with that revision available to compare both decoder outputs. Release builds use the packed sources directly.
 
 The full graph contains 45 packages, including 21 engine packages. Compact contains 42, including 19 engine packages. Omitting objdump drops its applet and the [binbun-x86](binbun-x86/) and [fARM64](farm64/) decoders. The two architectures select the same packages in each profile.
 
