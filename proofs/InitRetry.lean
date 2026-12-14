@@ -29,7 +29,9 @@ def checkBoot (file : String) : IO Unit := do
     | throw (IO.userError s!"{file} unexpected service identity")
   let some first := old.toNat? | throw (IO.userError "missing first PID")
   let some second := current.toNat? | throw (IO.userError "missing replacement PID")
-  let rows := lines.filter fun s => s.contains "'recovery'" || s.startsWith "RBRECOVER "
+  -- A single write keeps the logger prefix on the same line as the event.
+  let rows := (lines.filter fun s => s.contains "'recovery'" || s.startsWith "RBRECOVER ").map
+    fun s => (s.dropPrefix "rust-init: ").trimAscii.toString
   unless first > 1 && second > 1 && first != second && rows == [
       s!"Started 'recovery' (PID {first})",
       s!"Service 'recovery' exited (status 17), restarting in {delay 1 1}s (attempt 1)",
