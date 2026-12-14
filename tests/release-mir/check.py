@@ -480,7 +480,7 @@ def inventory(arch, inputs, files):
                         print(path.name, line, int(hit), row.rstrip(), sep="\t", file=table)
                         covered += hit
                         total += 1
-    check(covered == len(used) == 53, (covered, len(used)))
+    check(covered == len(used) == 57, (covered, len(used)))
     print(arch, covered, "functions including six closures checked among", total, "MIR bodies")
 
 
@@ -511,6 +511,12 @@ def regression(arch, core, abi, app, files):
                     "move _20, copy _21, move _24, move _21, move _4)")
     files = replace(files, "((_19 as Err).0: i32)) -> [17: bb14", "((_19 as Err).0: i32)) -> [2: bb14")
     files = replace(files, "_17 = const 512_i32;", "_17 = const 0_i32;")
+    begin = re.search("^fn " + file_ops.impl + "reopen_data", files, re.M).start()
+    end = files.index("\n}", begin)
+    files = files[:begin] + replace(files[begin:end], "_19 = const 1_i32;", "_19 = const 0_i32;") + files[end:]
+    begin = files.index("fn raw(_1: i32)")
+    end = files.index("\n}", begin)
+    files = files[:begin] + replace(files[begin:end], "Lt(copy _1, const 0_i32)", "Lt(copy _1, const 1_i32)") + files[end:]
     return generate(arch, core, abi, app, files)
 
 
@@ -531,7 +537,7 @@ def verify(arch, generated, mode=""):
         template = template.replace("end InitRelease", path + "\n" + files + "\nend InitRelease")
     source += template.replace("-- RELEASE_MIR", functions)
     names = re.findall(r"^theorem (\w+)", template, re.M)
-    check(len(names) >= (9 if mode == "-witness" else 56) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
+    check(len(names) >= (11 if mode == "-witness" else 60) and template.count("-- RELEASE_MIR") == 1, "incomplete proof template")
     source += "".join(f"\n#print axioms InitRelease.{name}" for name in names) + "\n"
     proof = out / (arch + mode + ".lean")
     proof.write_text(source)
@@ -541,13 +547,14 @@ def verify(arch, generated, mode=""):
     if mode == "-negative":
         # Only failures in the intended theorems count. A syntax error is not a pass.
         bad = set()
-        for line in re.findall(r"\.lean:(\d+):\d+: error: (?:unsolved goals|Tactic .rfl. failed)", result.stdout):
+        for line in re.findall(r"\.lean:(\d+):\d+: error: (?:unsolved goals|Tactic `rfl` failed|`grind` failed)", result.stdout):
             prefix = "\n".join(source.splitlines()[:int(line)])
             bad.add(re.findall(r"^theorem (\w+)", prefix, re.M)[-1])
         expected = {"pollCorrect", "deadlines", "sleepCorrect", "changes", "retryCorrect", "endingCorrect",
-                    "renameCorrect", "createCorrect", "removeCorrect"}
-        check(result.returncode == 1 and bad == expected, (bad, log))
-        print(arch, "Lean rejected nine altered decisions")
+                    "renameCorrect", "createCorrect", "removeCorrect", "reopenCorrect", "rawCorrect"}
+        check(result.returncode == 1 and not result.stderr and bad == expected
+              and result.stdout.count(": error:") == len(expected), (bad, log))
+        print(arch, "Lean rejected eleven altered decisions")
         return
     check(result.returncode == 0 and not result.stderr and "warning:" not in result.stdout, log)
     uses = re.findall(r"'InitRelease\.(\w+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", result.stdout)

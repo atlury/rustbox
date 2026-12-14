@@ -205,18 +205,44 @@ theorem nodeCorrect (w : World) (p : Bytes) (m dev : Nat) :
 theorem cstringCorrect (xs : Bytes) :
     cstring xs = (if 0 ∈ xs then .error 22 else .ok xs) := by rfl
 
+theorem rawCorrect (v : Nat) (errno : Nat) :
+    rb_raw v errno = .ok v ∧ rb_raw (-1) errno = .error errno := by
+  simp [rb_raw]
+
+theorem nullCorrect (mode dev : Nat) :
+    rb_null_device (mode, dev) = true ↔ mode &&& 0o170000 = 0o20000 ∧ dev = 259 := by
+  simp [rb_null_device]
+
+theorem reopenCorrect (w : World) (pin : Nat) (write regular : Bool) :
+    rb_reopen_data w pin write regular = reopen w pin write regular := by
+  unfold rb_reopen_data reopen
+  cases w.metadata pin with
+  | error => rfl
+  | ok st =>
+    obtain ⟨mode, dev⟩ := st
+    cases write <;> cases regular <;> simp [nullCorrect] <;> grind
+
+theorem nullAccess (w : World) (pin : Nat)
+    (null : w.metadata pin = .ok (0o20666, 259)) :
+    rb_reopen_data w pin false true = w.procOpen pin 526336 ∧
+    rb_reopen_data w pin true true = .error 22 := by
+  rw [reopenCorrect, reopenCorrect]
+  unfold reopen
+  rw [null]
+  constructor <;> rfl
+
 theorem readData (w : World) (p : Bytes) (regular : Bool) :
     rb_data w p false regular =
       match w.pins.find? (fun x => x.1 == p) with
-      | some pin => w.reopen pin.2.2 false regular
-      | none => (rb_inode w p true false).bind (w.reopen · false regular) := by
-  unfold rb_data
+      | some pin => reopen w pin.2.2 false regular
+      | none => (rb_inode w p true false).bind (reopen w · false regular) := by
+  simp only [rb_data, reopenCorrect]
   cases w.pins.find? (fun x => x.1 == p) <;> simp only [Bool.false_eq_true, ite_false]
   cases rb_inode w p true false <;> rfl
 
 theorem writeData (w : World) (p : Bytes) (regular : Bool) :
-    rb_data w p true regular = (rb_inode w p true true).bind (w.reopen · true regular) := by
-  unfold rb_data
+    rb_data w p true regular = (rb_inode w p true true).bind (reopen w · true regular) := by
+  simp only [rb_data, reopenCorrect]
   simp only [ite_true]
   cases rb_inode w p true true <;> rfl
 

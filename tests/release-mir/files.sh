@@ -17,6 +17,11 @@ for route in link group; do
     cd "$root"
     invoke mkdir "$route"
     cd "$route"
+    printf old >empty
+    invoke cp /dev/null empty
+    [[ -f empty && ! -s empty ]]
+    invoke install -m 644 /dev/null installed
+    [[ -f installed && ! -s installed ]]
     leaf=$'a\xff'
     printf first >"$leaf"
     printf 'longer old value' >b

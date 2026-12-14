@@ -25,8 +25,21 @@ structure World where
   target : Nat → R Bytes
   access : Nat → Nat → R Unit
   pins : List (Bytes × Bytes × Nat)
-  reopen : Nat → Bool → Bool → R Nat
+  metadata : Nat → R (Nat × Nat)
+  procOpen : Nat → Nat → R Nat
   run : Action → R Nat
+
+-- The pair records st_mode and st_rdev. A read may accept /dev/null.
+-- Only a regular-file write request selects O_WRONLY.
+def reopen (w : World) (pin : Nat) (write regular : Bool) : R Nat :=
+  match w.metadata pin with
+  | .error e => .error e
+  | .ok (mode, dev) =>
+    let kind := mode &&& 0o170000
+    if kind = 0o100000 ∨ (kind = 0o40000 ∧ regular = false) ∨
+        (kind = 0o20000 ∧ dev = 259 ∧ write = false) then
+      w.procOpen pin (524288 + 2048 + (if write && regular then 1 else 0))
+    else .error (if kind = 0o40000 then 21 else 22)
 
 abbrev Report := List Action × R Nat
 def failed (e : Nat) : Report := ([], .error e)

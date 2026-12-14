@@ -44,6 +44,7 @@ bb11 return;"""
 # Ordered so delegated methods can reference earlier definitions.
 methods = {
     "entry": ("p write", "R Key"), "inode": ("p follow write", "R Nat"),
+    "reopen_data": ("pin write regular", "R Nat"),
     "data": ("p write regular", "R Nat"),
     "readlink": ("p", "R Bytes"), "euidaccess": ("p mode", "R Unit"),
     "open_file_read": ("p", "R Nat"), "open_wr_only_existing": ("p", "R Nat"),
@@ -55,8 +56,9 @@ methods = {
     "rename_exchange": ("s d", "Report"), "mknod": ("p mode dev", "Report"), "mkfifo": ("p mode", "Report"),
 }
 
-types = {"&[u8]": "Bytes", "u32": "Nat", "u64": "Nat", "i32": "Nat", "bool": "Bool"}
+types = {"&Inode": "Nat", "&[u8]": "Bytes", "u32": "Nat", "u64": "Nat", "i32": "Nat", "bool": "Bool"}
 calls = {
+    "Inode::metadata": "w.metadata", "null_device": "rb_null_device",
     "parts": "splitName", "ending": "tailBytes", "at2": "w.lookup", "c": "cstring",
     "Inode::target": "w.target", "Inode::check_access": "w.access",
     "core::slice::<impl [u8]>::is_empty": "List.isEmpty",
@@ -65,7 +67,7 @@ calls = {
     "BitOr": "Nat.lor", "BitAnd": "Nat.land",
 }
 identity = {
-    "CStr::as_ptr", "files::take", "<Files<'_> as Deref>::deref",
+    "StackCStr::<16>::as_ptr", "fd_num_cstr", "CStr::as_ptr", "files::take", "<Files<'_> as Deref>::deref",
     "<alloc::vec::Vec<u8> as Deref>::deref", "<alloc::ffi::CString as Deref>::deref"
 }
 events = {"mkdirat": "mkdir", "unlinkat": "unlink", "linkat": "link", "symlinkat": "symlink", "mknodat": "node"}
@@ -77,6 +79,7 @@ def check_pin_search(mir, blocks, graph):
     # only the exact Rust iterator construction, capture and find predicate.
     source = Path("crates/rustbox-sys/src/primitives/files.rs").read_text()
     fields, = re.findall(r"pub struct Files<'a> \{\n(.*?)\n}", source, re.S)
+    require(fields.splitlines()[8].strip() == "proc: Fd,", fields)
     require(fields.splitlines()[4].strip() == "source_pins: Vec<(Vec<u8>, Vec<u8>, Inode)>,", fields)
     loc, = set(re.findall(r"\{closure@crates/rustbox-sys/src/primitives/files.rs:\d+:\d+: \d+:\d+\}", " ".join(graph["bb3"])))
     pred = blocks(mir, impl + r"data::\{closure#0\}\(_1: &mut " + re.escape(loc)
@@ -107,6 +110,36 @@ def conversions(mir, blocks):
     code, = re.fullmatch(r"_0 = const (\d+)_i32;", err["bb0"][0]).groups()
     require(err == {"bb0": [err["bb0"][0], "drop(_2) -> [return: bb1, unwind unreachable];"], "bb1": ["return;"]}, err)
     return f"def cstring (xs : Bytes) : R Bytes := if 0 ∈ xs then .error {code} else .ok xs"
+
+
+def descriptors(mir, blocks, arch):
+    # Normalize the Linux return pair only for this exact branch and transfer.
+    raw = blocks(mir, r"raw\(_1: i32\) -> Result<i32, i32>")
+    cmp, = re.fullmatch(r"_2 = Lt\(copy _1, const (-?\d+)_i32\);", raw["bb0"][0]).groups()
+    require(raw == {
+        "bb0": [raw["bb0"][0], "switchInt(move _2) -> [0: bb3, otherwise: bb1];"],
+        "bb1": ["_3 = errno() -> [return: bb2, unwind unreachable];"],
+        "bb2": ["_0 = Result::<i32, i32>::Err(move _3);", "goto -> bb4;"],
+        "bb3": ["_0 = Result::<i32, i32>::Ok(copy _1);", "goto -> bb4;"],
+        "bb4": ["return;"]}, raw)
+    take = blocks(mir, r"files::take\(_1: Fd\) -> i32")
+    require(take == {
+        "bb0": ["_0 = copy (_1.0: i32);", "_2 = core::mem::forget::<Fd>(move _1) -> [return: bb1, unwind unreachable];"],
+        "bb1": ["return;"]}, take)
+    # libc::stat field order differs on the two Linux targets.
+    mode = 2 if arch == "aarch64" else 3
+    null = blocks(mir, r"null_device\(_1: &libc::stat\) -> bool")
+    kind, = re.fullmatch(r"switchInt\(copy _2\) -> \[(\d+): bb1, otherwise: bb2\];", null["bb0"][2]).groups()
+    require(null == {
+        "bb0": [f"_3 = copy ((*_1).{mode}: u32);", "_2 = BitAnd(move _3, const 61440_u32);", null["bb0"][2]],
+        "bb1": [f"_4 = copy ((*_1).{mode+4}: u64);", "_5 = makedev(const 1_u32, const 3_u32) -> [return: bb3, unwind unreachable];"],
+        "bb2": ["_0 = const false;", "goto -> bb4;"],
+        "bb3": ["_0 = Eq(move _4, move _5);", "goto -> bb4;"],
+        "bb4": ["return;"]}, null)
+    return f"""def rb_raw (v : Int) (errno : Nat) : Except Nat Int :=
+  if v < {cmp} then .error errno else .ok v
+def rb_null_device (st : Nat × Nat) : Bool :=
+  if st.1 &&& 61440 = {kind} then st.2 == 259 else false"""
 
 
 def literal(mir, blocks, i):
@@ -212,6 +245,12 @@ def translate(name, graph, lit, arch):
                     val = f"(unitStatus {val})"
             elif m := re.fullmatch(r"\(move (_\d+), copy (_\d+)\)", x):
                 val = f"({env[m[1]]}, {env[m[2]]})"
+            elif name == "reopen_data" and x == f"copy (_10.{2 if arch == 'aarch64' else 3}: u32)":
+                val = env["_10"] + ".1"
+            elif name == "reopen_data" and x == "copy (((*_2).0: Fd).0: i32)":
+                val = env["_2"]
+            elif name == "reopen_data" and x == "copy (((*_1).8: Fd).0: i32)":
+                val = "proc"
             elif m := re.fullmatch(r"&mut (_\d+)", x):
                 val = m[1]
             elif m := re.fullmatch(r"core::ops::RangeFrom::<usize> \{ start: copy (_\d+) \}", x):
@@ -240,14 +279,17 @@ def translate(name, graph, lit, arch):
                 elif fn.startswith("Files::<'_>::"):
                     method = fn.split("::")[-1]
                     require(args[0] == "w", x)
-                    if method in ("reopen_data", "slot"):
-                        field = "slot" if method == "slot" else "reopen"
-                        val = f"(w.{field} {' '.join(args[1:])})"
+                    if method == "slot":
+                        val = f"(w.slot {' '.join(args[1:])})"
                     else:
                         val = f"(rb_{method} {' '.join(args)})"
                         if methods[method][1] == "Report":
                             require(dest == "_0", line)
                             val = (val,)
+                elif name == "reopen_data" and fn == "syscall":
+                    require(args[:2] == ["56" if arch == "aarch64" else "257", "proc"] and len(args) == 4, x)
+                    env["syscall", dest] = True
+                    val = f"(w.procOpen {args[2]} {args[3]})"
                 else:
                     if fn == "syscall":
                         action = ({"56": "create", "276": "rename"} if arch == "aarch64"
@@ -278,7 +320,7 @@ def generate(mir, arch, blocks):
     lit = [literal(mir, blocks, i) for i in range(3)]
     directory, nofollow = (16384, 32768) if arch == "aarch64" else (65536, 131072)
     defs = [f"def directoryFlag : Nat := {directory}", f"def noFollowFlag : Nat := {nofollow}",
-            split_path(mir, blocks), conversions(mir, blocks)]
+            split_path(mir, blocks), conversions(mir, blocks), descriptors(mir, blocks, arch)]
     for name, (params, result) in methods.items():
         head = impl + name
         signature, = re.findall("^fn " + head + r"\(_1: &Files<'_>, (.+?)\) -> Result<.+, i32> \{$", mir, re.M)
