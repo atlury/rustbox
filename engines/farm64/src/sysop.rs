@@ -22,19 +22,22 @@ impl SysToken {
     /// The empty/sentinel token (renders `""`).
     pub(crate) const EMPTY: SysToken = SysToken(0);
 
-    /// Resolve a keyword to its [`SysToken`] by linear lookup in the name table.
+    /// Resolve a keyword to its [`SysToken`] by binary search in the name table.
     ///
     /// Intended for the decoder, which passes string literals from this module's
     /// own table, so the lookup always succeeds; an unknown name maps to
     /// [`SysToken::EMPTY`] to stay total.
     #[inline]
-    pub(crate) fn of(name: &str) -> SysToken {
-        let mut i = 0usize;
-        while i < SYSOP_NAMES.len() {
-            if str_eq(SYSOP_NAMES[i], name) {
-                return SysToken(i as u16);
+    pub(crate) const fn of(name: &str) -> SysToken {
+        let (mut lo, mut hi) = (0, INDEX.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let token = SysToken(INDEX[mid]);
+            match compare(token.name().as_bytes(), name.as_bytes()) {
+                0 => return token,
+                -1 => lo = mid + 1,
+                _ => hi = mid,
             }
-            i += 1;
         }
         SysToken::EMPTY
     }
@@ -50,23 +53,75 @@ impl SysToken {
     #[inline]
     pub const fn name(self) -> &'static str {
         let i = self.0 as usize;
-        if i < SYSOP_NAMES.len() {
-            SYSOP_NAMES[i]
+        if i + 1 < OFFSETS.len() {
+            let start = OFFSETS[i] as usize;
+            let end = OFFSETS[i + 1] as usize;
+            TEXT.split_at(end).0.split_at(start).1
         } else {
             ""
         }
     }
 }
 
-/// Byte-wise `&str` equality (avoids pulling in any non-const machinery).
-#[inline]
-fn str_eq(a: &str, b: &str) -> bool {
-    a.as_bytes() == b.as_bytes()
+const fn compare(a: &[u8], b: &[u8]) -> i8 {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] < b[i] {
+            return -1;
+        }
+        if a[i] > b[i] {
+            return 1;
+        }
+        i += 1;
+    }
+    if a.len() < b.len() {
+        -1
+    } else {
+        (a.len() > b.len()) as i8
+    }
 }
 
 /// The flat keyword table. Slot `0` is the empty sentinel and slots `1..=16` are
 /// `c0..c15` (relied on by [`SysToken::cr`]); the remaining order is arbitrary.
-pub(crate) const SYSOP_NAMES: &[&str] = &[
+macro_rules! keywords {
+    ($($word:literal,)*) => {
+        const TEXT: &str = concat!($($word),*);
+        const OFFSETS: &[u16] = &{
+            assert!(TEXT.len() <= u16::MAX as usize);
+            let mut ends = [0u16, $($word.len() as u16),*];
+            let mut i = 1;
+            while i < ends.len() {
+                ends[i] += ends[i - 1];
+                i += 1;
+            }
+            ends
+        };
+        // Sort token IDs at compile time without changing their public order.
+        const INDEX: [u16; OFFSETS.len() - 1] = {
+            let mut ids = [0; OFFSETS.len() - 1];
+            let mut i = 0;
+            while i < ids.len() {
+                let token = SysToken(i as u16);
+                let (mut lo, mut hi) = (0, i);
+                while lo < hi {
+                    let mid = (lo + hi) / 2;
+                    if compare(SysToken(ids[mid]).name().as_bytes(), token.name().as_bytes()) < 0 {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let mut j = i;
+                while j > lo {ids[j] = ids[j-1];j -= 1;}
+                ids[lo] = token.0;
+                i += 1;
+            }
+            ids
+        };
+    };
+}
+
+keywords! {
     // 0: sentinel / empty.
     "",
     // 1..=16: cN register tokens c0..c15.
@@ -459,4 +514,4 @@ pub(crate) const SYSOP_NAMES: &[&str] = &[
     "ack",
     "iall",
     "inj",
-];
+}

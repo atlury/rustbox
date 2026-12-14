@@ -34,27 +34,32 @@ pub const FLAG_ISA_AMX: u32 = 1 << 21;
 const FINALIZED: u32 =
     FLAG_NO_SRC_DEST_MATCH | FLAG_NO_REG_MATCH | FLAG_GATHER | FLAG_NO_RIP_REL;
 
-/// Pointer-free 12-byte instruction descriptor.
+/// Pointer-free six-byte instruction descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstructionInfo {
-    pub flags: u32,
+    pub flags: u8,
     pub operands: u16,
     pub intel_off: u16,
-    pub operand_count: u8,
-    pub intel_len: u8,
+    pub lengths: u8,
 }
 
+const _: () = assert!(core::mem::size_of::<InstructionInfo>() == 6);
+
 impl InstructionInfo {
+    pub const fn operand_count(&self) -> u8 {
+        self.lengths / 18
+    }
+
     #[inline]
     pub fn intel(self) -> &'static str {
         let start = usize::from(self.intel_off);
-        let end = start + usize::from(self.intel_len);
+        let end = start + usize::from(self.lengths % 18);
         INTEL_TEXT.get(start..end).unwrap_or("")
     }
 
     #[inline]
     pub const fn has(self, flag: u32) -> bool {
-        (self.flags & flag) != 0
+        (crate::generated::form::FLAGS[self.flags as usize] & flag) != 0
     }
 }
 
@@ -129,7 +134,7 @@ pub fn decode(bytes: &[u8], mode: Mode) -> Result<Instruction, DecodeError> {
 
 #[inline]
 fn needs_finalize(s: &Fields, info: &InstructionInfo) -> bool {
-    s.lock != 0 || s.realmode != 0 || (info.flags & FINALIZED) != 0
+    s.lock != 0 || s.realmode != 0 || info.has(FINALIZED)
 }
 
 fn finalize(s: &Fields, info: &InstructionInfo) -> Option<DecodeError> {

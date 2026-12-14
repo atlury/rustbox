@@ -1163,8 +1163,8 @@ fn decode_sys(
     if let Some(t) = crate::tables::sysins::lookup(read, op1, crn, crm, op2) {
         out.set(if read { Code::Sysl } else { Code::Sys });
         out.set_alias(t.mnem);
-        if !t.name.is_empty() && t.kw_first {
-            out.push_operand(sysop(t.name));
+        if t.token != SysToken::EMPTY && t.kw_first {
+            out.push_operand(Operand::SysOp(t.token));
         }
         // The optional Xt: only register-qualified ops print it. The whole-TLB /
         // IALLU* forms never print a register even when Rt holds a non-XZR value
@@ -1172,9 +1172,9 @@ fn decode_sys(
         if t.needs_rt {
             out.push_operand(xreg(false, rt));
         }
-        if !t.name.is_empty() && !t.kw_first {
+        if t.token != SysToken::EMPTY && !t.kw_first {
             // Read-side register-first forms (`gicr <Xt>, <op>`).
-            out.push_operand(sysop(t.name));
+            out.push_operand(Operand::SysOp(t.token));
         }
         return;
     }
@@ -1368,7 +1368,7 @@ fn decode_sysp(out: &mut Instruction, op1: u32, crn: u32, crm: u32, op2: u32, rt
             if let Some(pair) = reg_pair_or_zz(rt) {
                 out.set(Code::Sysp);
                 out.set_alias(Mnemonic::Tlbip);
-                out.push_operand(sysop(t.name));
+                out.push_operand(Operand::SysOp(t.token));
                 out.push_operand(pair);
                 return;
             }

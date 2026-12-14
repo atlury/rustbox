@@ -15,7 +15,7 @@
 //! ops are *not* here — those are distinct instructions handled inline in
 //! [`crate::decode::branch_sys`].
 
-use crate::mnemonic::Mnemonic;
+use crate::{mnemonic::Mnemonic, sysop::SysToken};
 
 /// One named `SYS`/`SYSL` alias: the `(op1, CRn, CRm, op2)` selector, the alias
 /// mnemonic, the operation keyword (`""` for the keyword-less `APAS`/`TRCIT`),
@@ -35,7 +35,7 @@ pub(crate) struct SysInsEntry {
     /// The alias mnemonic.
     pub mnem: Mnemonic,
     /// The operation keyword (e.g. `"vae1is"`), or `""` when the form has none.
-    pub name: &'static str,
+    pub token: SysToken,
     /// `true` if the form prints an `<Xt>` transfer register.
     pub needs_rt: bool,
     /// `true` if the keyword precedes the register (`gic vden, x0`); `false` for
@@ -63,7 +63,7 @@ const fn e(
         op2,
         read: read != 0,
         mnem,
-        name,
+        token: SysToken::of(name),
         needs_rt,
         kw_first,
     }
@@ -98,7 +98,7 @@ pub(crate) fn lookup_by_name(mnem: Mnemonic, name: &str) -> Option<&'static SysI
     let mut i = 0;
     while i < SYS_INS_TABLE.len() {
         let t = &SYS_INS_TABLE[i];
-        if t.mnem as u16 == mnem as u16 && str_eq(t.name, name) {
+        if t.mnem as u16 == mnem as u16 && str_eq(t.token.name(), name) {
             return Some(t);
         }
         i += 1;

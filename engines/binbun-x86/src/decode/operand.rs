@@ -61,7 +61,7 @@ impl Instruction {
         &self,
     ) -> impl ExactSizeIterator<Item = &'static OperandTemplate> + 'static {
         let info = self.info();
-        let (first, count) = (usize::from(info.operands), usize::from(info.operand_count));
+        let (first, count) = (usize::from(info.operands), usize::from(info.operand_count()));
         SEQUENCES
             .get(first..first + count)
             .unwrap_or_default()

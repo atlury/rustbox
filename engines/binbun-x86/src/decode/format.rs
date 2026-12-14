@@ -233,7 +233,7 @@ impl<W: Out> Printer<'_, '_, W> {
     /// The instruction's operand templates (static order).
     fn templates(&self) -> &'static [u16] {
         let info = self.instruction.info();
-        let (first, count) = (usize::from(info.operands), usize::from(info.operand_count));
+        let (first, count) = (usize::from(info.operands), usize::from(info.operand_count()));
         SEQUENCES.get(first..first + count).unwrap_or_default()
     }
 
