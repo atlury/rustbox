@@ -9,6 +9,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::block_encoder::{self, BlockEncodeWorkspace, DictEntropy};
+use crate::chain;
 use crate::context;
 use crate::dfast;
 use crate::fast;
@@ -222,6 +223,14 @@ impl EncodeState {
                     self.hash_long
                         .clear_slots(|t| dfast::zero_long_slots(window, p.hash_log, t));
                 }
+                Strategy::Lazy | Strategy::Optimal => {
+                    chain::zero_chain_slots(
+                        window,
+                        p.hash_log,
+                        &mut self.hash_table,
+                        &mut self.hash_long,
+                    );
+                }
             }
             self.stale_window.clear();
         }
@@ -230,6 +239,10 @@ impl EncodeState {
             Strategy::DFast => {
                 self.hash_table.clear(1usize << p.chain_log);
                 self.hash_long.clear(1usize << p.hash_log);
+            }
+            Strategy::Lazy | Strategy::Optimal => {
+                self.hash_table.clear(1usize << p.hash_log);
+                self.hash_long.clear(1usize << p.chain_log);
             }
         }
         self.tables_ready = true;
@@ -357,6 +370,15 @@ impl EncodeState {
                             &mut self.hash_long,
                         );
                     }
+                    Strategy::Lazy | Strategy::Optimal => {
+                        chain::prefill_chain_tables(
+                            &self.window_buf,
+                            plen,
+                            self.params.hash_log,
+                            &mut self.hash_table,
+                            &mut self.hash_long,
+                        );
+                    }
                 }
             }
 
@@ -406,6 +428,30 @@ impl EncodeState {
                             &mut self.sequences,
                         );
                     }
+                    Strategy::Lazy => {
+                        chain::compress_lazy_block(
+                            &self.window_buf,
+                            plen,
+                            self.window_buf.len(),
+                            &self.params,
+                            &self.rep_offsets,
+                            &mut self.hash_table,
+                            &mut self.hash_long,
+                            &mut self.sequences,
+                        );
+                    }
+                    Strategy::Optimal => {
+                        chain::compress_optimal_block(
+                            &self.window_buf,
+                            plen,
+                            self.window_buf.len(),
+                            &self.params,
+                            &self.rep_offsets,
+                            &mut self.hash_table,
+                            &mut self.hash_long,
+                            &mut self.sequences,
+                        );
+                    }
                 }
             }
 
@@ -438,9 +484,13 @@ impl EncodeState {
         let window_size = 1usize << self.params.window_log;
         if self.window_buf.len() > window_size * 2 {
             let shift = self.window_buf.len() - window_size;
-            reduce_hash_table(&mut self.hash_table, shift as u32);
-            if !self.hash_long.is_empty() {
-                reduce_hash_table(&mut self.hash_long, shift as u32);
+            if matches!(self.params.strategy, Strategy::Lazy | Strategy::Optimal) {
+                chain::reduce_tables(&mut self.hash_table, &mut self.hash_long, shift);
+            } else {
+                reduce_hash_table(&mut self.hash_table, shift as u32);
+                if !self.hash_long.is_empty() {
+                    reduce_hash_table(&mut self.hash_long, shift as u32);
+                }
             }
             #[cfg(feature = "ldm")]
             if let Some(ref mut ldm) = self.ldm_state {

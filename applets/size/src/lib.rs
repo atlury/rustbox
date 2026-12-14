@@ -3,7 +3,6 @@
 extern crate alloc;
 
 use alloc::{
-    format,
     string::{String, ToString},
     vec::Vec,
 };
@@ -39,20 +38,57 @@ fn counts(data: &[u8]) -> Result<[u64; 3], String> {
     Ok(sizes)
 }
 
-fn row([text, data, bss]: [u64; 3], name: &[u8], archive: Option<&[u8]>) -> Result<(), String> {
+struct OutBuf(Vec<u8>);
+
+impl OutBuf {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if self.0.len() + bytes.len() > 16384 {
+            self.flush()?;
+        }
+        if bytes.len() >= 16384 {
+            return write_fd(1, bytes);
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), String> {
+        if !self.0.is_empty() {
+            write_fd(1, &self.0)?;
+            self.0.clear();
+        }
+        Ok(())
+    }
+}
+
+impl core::fmt::Write for OutBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.0.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
+fn row(
+    out: &mut OutBuf,
+    [text, data, bss]: [u64; 3],
+    name: &[u8],
+    archive: Option<&[u8]>,
+) -> Result<(), String> {
+    use core::fmt::Write;
     let total = text
         .checked_add(data)
         .and_then(|n| n.checked_add(bss))
         .ok_or("size: total overflow")?;
-    let mut line = format!("{text:7}\t{data:7}\t{bss:7}\t{total:7}\t{total:7x}\t").into_bytes();
-    line.extend_from_slice(name);
-    if let Some(archive) = archive {
-        line.extend_from_slice(b" (ex ");
-        line.extend_from_slice(archive);
-        line.push(b')');
+    if out.0.len() + 128 > 16384 {
+        out.flush()?;
     }
-    line.push(b'\n');
-    write_fd(1, &line)
+    let _ = write!(out, "{text:7}\t{data:7}\t{bss:7}\t{total:7}\t{total:7x}\t");
+    out.write(name)?;
+    if let Some(archive) = archive {
+        out.write(b" (ex ")?;
+        out.write(archive)?;
+        out.write(b")")?;
+    }
+    out.write(b"\n")
 }
 
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
@@ -81,6 +117,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     }
     let mut first = true;
     let mut sums = [0u64; 3];
+    let mut out = OutBuf(Vec::with_capacity(4096));
     let mut display = |data: &[u8], name: &[u8], archive: Option<&[u8]>| {
         let sizes = counts(data)?;
         if totals {
@@ -89,13 +126,10 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             }
         }
         if first {
-            write_fd(
-                1,
-                b"   text\t   data\t    bss\t    dec\t    hex\tfilename\n",
-            )?;
+            out.write(b"   text\t   data\t    bss\t    dec\t    hex\tfilename\n")?;
             first = false;
         }
-        row(sizes, name, archive)
+        row(&mut out, sizes, name, archive)
     };
     rustbox_sys::each_elf(&operands, |name, file| {
         if file.starts_with(b"!<arch>\n") {
@@ -112,7 +146,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     })?;
     if totals {
-        row(sums, b"(TOTALS)", None)?;
+        row(&mut out, sums, b"(TOTALS)", None)?;
     }
-    Ok(())
+    out.flush()
 }

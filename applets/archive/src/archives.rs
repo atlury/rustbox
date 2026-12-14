@@ -319,11 +319,50 @@ impl Opt<'_> {
     }
 }
 
+struct FdBuf {
+    fd: i32,
+    buf: Vec<u8>,
+}
+
+impl FdBuf {
+    fn new(fd: i32) -> Self {
+        Self {
+            fd,
+            buf: Vec::with_capacity(32768),
+        }
+    }
+    fn write(&mut self, bytes: &[u8]) -> Result {
+        if self.buf.len() + bytes.len() > 32768 {
+            self.flush()?;
+        }
+        if bytes.len() >= 32768 {
+            return write_fd(self.fd, bytes);
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result {
+        if !self.buf.is_empty() {
+            write_fd(self.fd, &self.buf)?;
+            self.buf.clear();
+        }
+        Ok(())
+    }
+}
+
+impl core::fmt::Write for FdBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.buf.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
 fn show(fd: i32, path: &[u8]) -> Result {
     write_fd(fd, path)?;
     write_fd(fd, b"\n")
 }
-fn verbose(e: &Entry) -> Result {
+fn verbose_to(out: &mut FdBuf, e: &Entry) -> Result {
+    use core::fmt::Write;
     let mut bits = *b"----------";
     bits[0] = match e.kind {
         Kind::Directory => b'd',
@@ -340,28 +379,22 @@ fn verbose(e: &Entry) -> Result {
         }
     }
     let (y, m, d, h, min, _) = rustbox_primitive_core::utmp::unix_to_ymd_hms_utc(e.mtime);
-    write_fd(1, &bits)?;
-    write_fd(
-        1,
-        format!(
-            " {}/{} {:>9} {y:04}-{m:02}-{d:02} {h:02}:{min:02} ",
-            e.uid, e.gid, e.size
-        )
-        .as_bytes(),
-    )?;
-    write_fd(1, &e.path)?;
+    out.write(&bits)?;
+    let _ = write!(
+        out,
+        " {}/{} {:>9} {y:04}-{m:02}-{d:02} {h:02}:{min:02} ",
+        e.uid, e.gid, e.size
+    );
+    out.write(&e.path)?;
     if !e.link.is_empty() {
-        write_fd(
-            1,
-            if e.kind == Kind::HardLink {
-                b" link to "
-            } else {
-                b" -> "
-            },
-        )?;
-        write_fd(1, &e.link)?;
+        out.write(if e.kind == Kind::HardLink {
+            b" link to "
+        } else {
+            b" -> "
+        })?;
+        out.write(&e.link)?;
     }
-    write_fd(1, b"\n")
+    out.write(b"\n")
 }
 // Build from an explicit staged root. Keep the host's kernel and hooks out of the image.
 fn initramfs<'a>(cmd: &[u8], args: &[&'a [u8]], mut opt: Opt<'a>) -> Result {
@@ -488,19 +521,21 @@ fn create(opt: &Opt) -> Result {
         None,
         |fd, _| {
             let out_id = ident(&fs.fstat_fd(fd).map_err(err)?);
+            let mut fdbuf = FdBuf::new(fd);
             if opt.zip {
                 let mut writer = zip::Writer::default();
-                let mut out = |bytes: &[u8]| write_fd(fd, bytes);
+                let mut out = |bytes: &[u8]| fdbuf.write(bytes);
                 walk(&fs, opt, &names, Some(out_id), old, &mut |entry, read| {
                     writer.push(entry, read, &mut out, opt.compression)
                 })?;
-                return writer.finish(&mut out);
+                writer.finish(&mut out)?;
+                return fdbuf.flush();
             }
             let mut count = 0u64;
             codec::encode(
                 opt.compression.unwrap_or(F::Plain),
                 &codec::Options::default(),
-                &mut |b| write_fd(fd, b),
+                &mut |b| fdbuf.write(b),
                 &mut |sink| {
                     let mut send = |b: &[u8]| {
                         count += b.len() as u64;
@@ -537,7 +572,8 @@ fn create(opt: &Opt) -> Result {
                     }
                     sink(&[0; 512][..pad(count, 512)])
                 },
-            )
+            )?;
+            fdbuf.flush()
         },
     )
 }
@@ -912,6 +948,7 @@ fn unpack(opt: &Opt) -> Result {
         Ok(())
     };
     let mut current = 0;
+    let mut list_out = FdBuf::new(1);
     let mut visit = |segment: u64, e: Entry, data: &mut Source| {
         if segment != current {
             finish(&mut groups, &mut hardlinks, &mut symlinks, &mut created)?;
@@ -922,9 +959,12 @@ fn unpack(opt: &Opt) -> Result {
             return Err("archive entry limit exceeded".into());
         }
         if opt.op == b't' && opt.verbose {
-            verbose(&e)?
-        } else if opt.op == b't' || opt.verbose {
-            show(if opt.op == b't' { 1 } else { 2 }, &e.path)?
+            verbose_to(&mut list_out, &e)?
+        } else if opt.op == b't' {
+            list_out.write(&e.path)?;
+            list_out.write(b"\n")?
+        } else if opt.verbose {
+            show(2, &e.path)?
         }
         if opt.op == b't' {
             return Ok(());
@@ -1068,6 +1108,7 @@ fn unpack(opt: &Opt) -> Result {
         })?;
     }
     finish(&mut groups, &mut hardlinks, &mut symlinks, &mut created)?;
+    list_out.flush()?;
     for (dir, (mode, time)) in dirs.into_iter().rev() {
         metadata(&fs, &dir, mode, time)?
     }

@@ -9,6 +9,10 @@ pub enum Strategy {
     Fast,
     /// Short + long hash tables (levels 3-4).
     DFast,
+    /// Hash-chain lazy search with repeat-offset margin (levels 5-12).
+    Lazy,
+    /// Forward fractional-bit DP optimal parse (levels 13-22).
+    Optimal,
 }
 
 /// Parameters for Long Distance Matching.
@@ -106,7 +110,7 @@ pub const DEFAULT_LEVEL: i32 = 1;
 pub const MIN_LEVEL: i32 = -7;
 
 /// Highest compression level.
-pub const MAX_LEVEL: i32 = 4;
+pub const MAX_LEVEL: i32 = 22;
 
 /// Returns the compression parameters for a given level, or `None` if out of range.
 ///
@@ -541,6 +545,58 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             #[cfg(feature = "ldm")]
             ldm_params: None,
         },
+        l @ 5..=12 => {
+            let (window_log, hash_log, search_log, min_match, nice_match) = match l {
+                5 => (21, 17, 4, 5, 32),
+                6 => (21, 18, 5, 5, 48),
+                7 => (21, 18, 6, 4, 64),
+                8 => (22, 19, 6, 4, 96),
+                9 => (22, 19, 7, 4, 128),
+                10 => (22, 20, 7, 4, 160),
+                11 => (22, 20, 8, 4, 192),
+                _ => (23, 21, 8, 4, 256),
+            };
+            LevelParams {
+                strategy: Strategy::Lazy,
+                window_log,
+                hash_log,
+                chain_log: window_log,
+                search_log,
+                min_match,
+                target_length: nice_match,
+                search_strength: 8,
+                force_raw_literals: false,
+                #[cfg(feature = "ldm")]
+                ldm_params: None,
+            }
+        }
+        l @ 13..=22 => {
+            let (window_log, hash_log, search_log, nice_match, reprice) = match l {
+                13 => (22, 20, 6, 128, 0),
+                14 => (22, 20, 7, 192, 0),
+                15 => (22, 21, 7, 256, 1),
+                16 => (23, 21, 7, 384, 1),
+                17 => (23, 21, 8, 512, 1),
+                18 => (23, 21, 8, 768, 1),
+                19 => (23, 22, 8, 1024, 2),
+                20 => (23, 22, 8, 2048, 2),
+                21 => (23, 22, 9, 4096, 2),
+                _ => (23, 22, 9, 65535, 2),
+            };
+            LevelParams {
+                strategy: Strategy::Optimal,
+                window_log,
+                hash_log,
+                chain_log: window_log,
+                search_log,
+                min_match: 4,
+                target_length: nice_match,
+                search_strength: reprice,
+                force_raw_literals: false,
+                #[cfg(feature = "ldm")]
+                ldm_params: None,
+            }
+        }
         _ => return None,
     })
 }

@@ -134,31 +134,28 @@ pub(crate) fn rle1_inverse(input: &[u8]) -> Vec<u8> {
 ///
 /// Returns the symbol stream and the alphabet size used so far,
 /// **without** the EOB marker counted.
+#[cfg(test)]
 pub(crate) fn rle2_forward(mtf_indices: &[u8], alphabet_size: usize) -> Vec<u16> {
-    // alphabet_size = N = number of distinct bytes in the block. MTF
-    // indices live in 0..N. RLE-2 maps:
-    //   MTF index 0..=0 → RUNA/RUNB run
-    //   MTF index 1..N → symbol (i + 1), i.e. 2..=N
-    // Total symbols (excluding EOB) = N + 1; the EOB sits at index N+1,
-    // so the full alphabet size on the Huffman side is N + 2.
-    let _ = alphabet_size; // used only for documentation; we trust the input.
+    let _ = alphabet_size;
+    let mut out = Vec::new();
+    rle2_forward_into(mtf_indices, &mut out);
+    out
+}
 
-    let mut out: Vec<u16> = Vec::with_capacity(mtf_indices.len());
+pub(crate) fn rle2_forward_into(mtf_indices: &[u8], out: &mut Vec<u16>) {
+    out.clear();
+    out.reserve(mtf_indices.len());
     let mut run: u32 = 0;
     for &i in mtf_indices {
         if i == 0 {
             run += 1;
         } else {
-            // Flush any pending zero run.
-            emit_run(&mut out, run);
+            emit_run(out, run);
             run = 0;
-            // Non-zero MTF index `i` (1..=alphabet_size-1) becomes
-            // symbol `i + 1` (2..=alphabet_size).
             out.push((i as u16) + 1);
         }
     }
-    emit_run(&mut out, run);
-    out
+    emit_run(out, run);
 }
 
 fn emit_run(out: &mut Vec<u16>, mut run: u32) {

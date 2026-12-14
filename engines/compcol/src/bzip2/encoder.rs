@@ -30,11 +30,11 @@ use crate::error::Error;
 use crate::traits::{Flush, RawEncoder, RawProgress};
 
 use super::bits::BitWriter;
-use super::bwt::{DEFAULT_WORK_FACTOR, bwt_forward_with};
+use super::bwt::{DEFAULT_WORK_FACTOR, bwt_forward_into};
 use super::crc::Crc32;
 use super::huffman::{MAX_CODE_LEN, build_canonical_codes, build_canonical_lengths};
-use super::mtf::mtf_forward_reduced;
-use super::rle::rle2_forward;
+use super::mtf::mtf_forward_into;
+use super::rle::rle2_forward_into;
 
 /// Tunables for the bzip2 encoder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +108,10 @@ pub struct Encoder {
     /// header is written.
     bw: Option<BitWriter>,
     phase: Phase,
+    sais_ws: super::sais::Workspace,
+    l_buf: Vec<u8>,
+    mtf_buf: Vec<u8>,
+    sym_buf: Vec<u16>,
 }
 
 impl Encoder {
@@ -132,6 +136,10 @@ impl Encoder {
             combined_crc: 0,
             bw: None,
             phase: Phase::Accepting,
+            sais_ws: super::sais::Workspace::default(),
+            l_buf: Vec::new(),
+            mtf_buf: Vec::new(),
+            sym_buf: Vec::new(),
         }
     }
 
@@ -254,55 +262,46 @@ impl Encoder {
         // Update the running combined CRC: rotate-left then XOR.
         self.combined_crc = self.combined_crc.rotate_left(1) ^ block_crc;
 
-        // Steps 2 and 3: RLE-1 already happened on the way in; BWT.
-        let (l_column, origin) = bwt_forward_with(rle1, self.work_factor);
+        // Steps 2 and 3: RLE-1 already happened on the way in; BWT into reusable workspace.
+        let origin = bwt_forward_into(
+            &self.block[..self.nblock],
+            self.work_factor,
+            &mut self.sais_ws,
+            &mut self.l_buf,
+        );
         self.nblock = 0;
 
-        // Step 4: reduced alphabet of the bytes that appear in L. The
-        // 16-byte stripe map encoding (in the header) needs this.
+        // Step 4: reduced alphabet on the stack (zero heap alloc).
         let mut present = [false; 256];
-        for &b in &l_column {
+        for &b in &self.l_buf {
             present[b as usize] = true;
         }
-        let alphabet: Vec<u8> = (0..=255u8).filter(|&b| present[b as usize]).collect();
-        let num_used = alphabet.len();
-        // bzip2 forbids the degenerate empty alphabet case; rle1 of a
-        // non-empty input is non-empty, so num_used ≥ 1.
+        let mut alphabet_buf = [0u8; 256];
+        let mut num_used = 0usize;
+        for (b, &p) in present.iter().enumerate() {
+            if p {
+                alphabet_buf[num_used] = b as u8;
+                num_used += 1;
+            }
+        }
+        let alphabet = &alphabet_buf[..num_used];
 
-        // Step 5: MTF over the reduced alphabet.
-        let mtf = mtf_forward_reduced(&l_column, &alphabet);
-        // Free the BWT output before RLE-2 — it can be large at the
-        // 900 KB block size.
-        drop(l_column);
+        // Step 5: MTF over the reduced alphabet into reusable buffer.
+        mtf_forward_into(&self.l_buf, alphabet, &mut self.mtf_buf);
 
-        // Step 6: RLE-2. The output uses symbols 0..=num_used + 1
-        // (0/1 = RUNA/RUNB, 2..=num_used = MTF idx 1..=num_used-1,
-        // num_used + 1 = EOB). We append the EOB after the last RLE-2
-        // symbol so the decoder has an unambiguous stop signal.
-        let mut symbols = rle2_forward(&mtf, num_used);
+        // Step 6: RLE-2 into reusable symbol buffer.
+        rle2_forward_into(&self.mtf_buf, &mut self.sym_buf);
         let eob_symbol: u16 = (num_used as u16) + 1;
-        symbols.push(eob_symbol);
-        drop(mtf);
+        self.sym_buf.push(eob_symbol);
 
         let alpha_size = num_used + 2; // includes EOB
-        // Step 7: choose number of Huffman tables. bzip2 chooses
-        // 2..=6 based on the per-block symbol-count buckets.
-        let num_tables = pick_num_tables(symbols.len());
-
-        // Step 8: build the multi-table Huffman assignment exactly the
-        // way reference bzip2's `sendMTFValues` does: initialise the
-        // tables by partitioning the cumulative-frequency space, then
-        // run a fixed number of refinement passes that (a) assign each
-        // 50-symbol group to whichever table codes it cheapest and
-        // (b) rebuild each table from the symbols of the groups
-        // assigned to it. This is where the compression edge over a
-        // single shared table comes from.
-        let num_selectors_total = symbols.len().div_ceil(50);
+        let num_tables = pick_num_tables(self.sym_buf.len());
+        let num_selectors_total = self.sym_buf.len().div_ceil(50);
         debug_assert!(num_selectors_total >= 1);
         debug_assert!(num_selectors_total <= MAX_SELECTORS);
 
         let (tables, selectors) =
-            optimize_tables(&symbols, alpha_size, num_tables, num_selectors_total);
+            optimize_tables(&self.sym_buf, alpha_size, num_tables, num_selectors_total);
 
         // Build canonical codes for each table.
         let codes: Vec<Vec<u32>> = tables
@@ -325,7 +324,7 @@ impl Encoder {
         // Symbol map: 16 bits saying which 16-byte stripes have any
         // present symbol, then for each used stripe a 16-bit mask.
         let mut stripe_used = [false; 16];
-        for &b in &alphabet {
+        for &b in alphabet {
             stripe_used[(b >> 4) as usize] = true;
         }
         let mut stripe_top: u16 = 0;
@@ -416,7 +415,7 @@ impl Encoder {
                     .map(|(&l, &c)| (u32::from(l) << 24) | c)
             })
             .collect();
-        for (&sel, group) in selectors.iter().zip(symbols.chunks(HUFF_GROUP_SIZE)) {
+        for (&sel, group) in selectors.iter().zip(self.sym_buf.chunks(HUFF_GROUP_SIZE)) {
             bw.write_codes(&packed[sel as usize * alpha_size..][..alpha_size], group);
         }
     }

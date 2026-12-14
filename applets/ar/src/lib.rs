@@ -303,9 +303,7 @@ fn move_before(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result
         .enumerate()
         .filter_map(|(index, member)| (!selected[index]).then_some(member))
         .collect::<Vec<_>>();
-    for (offset, member) in moved.into_iter().enumerate() {
-        remaining.insert(at + offset, member);
-    }
+    remaining.splice(at..at, moved);
     let indexed = options.index.unwrap_or(true);
     write_archive(session, remaining, indexed)
 }
@@ -320,6 +318,8 @@ fn extract(args: &[&[u8]]) -> Result<(), String> {
     if !bytes.starts_with(b"!<arch>\n") {
         return Err("ar: extraction requires a regular GNU archive".into());
     }
+    let sel_set: Option<alloc::collections::BTreeSet<&[u8]>> =
+        (selected.len() > 8).then(|| selected.iter().copied().collect());
     let mut names = alloc::collections::BTreeSet::new();
     let mut files = Vec::new();
     archive::walk(&bytes, &mut |_, name, _, contents| {
@@ -328,7 +328,14 @@ fn extract(args: &[&[u8]]) -> Result<(), String> {
         {
             return Err("ar: extraction requires distinct leaf names".into());
         }
-        if selected.is_empty() || selected.contains(&name) {
+        let hit = if selected.is_empty() {
+            true
+        } else if let Some(ref set) = sel_set {
+            set.contains(name)
+        } else {
+            selected.contains(&name)
+        };
+        if hit {
             files.push((name, contents.ok_or("ar: missing member data")?));
         }
         Ok(())
@@ -354,6 +361,8 @@ fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
     } else {
         rustbox_sys::elf_input(input)?
     };
+    let sel_set: Option<alloc::collections::BTreeSet<&[u8]>> =
+        (selected.len() > 8).then(|| selected.iter().copied().collect());
     let mut output = Vec::new();
     archive::walk(&data, &mut |_, name, _, contents| {
         let display;
@@ -366,7 +375,14 @@ fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
             display = display_name(input, name);
             &display
         };
-        if selected.is_empty() || selected.contains(&name) {
+        let hit = if selected.is_empty() {
+            true
+        } else if let Some(ref set) = sel_set {
+            set.contains(name)
+        } else {
+            selected.contains(&name)
+        };
+        if hit {
             output.extend_from_slice(name);
             output.push(b'\n');
         }

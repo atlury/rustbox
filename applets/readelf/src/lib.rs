@@ -190,18 +190,41 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
             b"Section Headers:\n  [Nr] Name Type Address Off Size ES Flg Lk Inf Al\n",
         )?;
     }
-    let mut buffer = Vec::with_capacity(16384);
-    let mut emit = |bytes: &[u8]| -> Result<()> {
-        if bytes.len() + buffer.len() > 16384 {
-            write_fd(1, &buffer)?;
-            buffer.clear();
+    struct OutBuf(Vec<u8>);
+    impl OutBuf {
+        fn emit(&mut self, bytes: &[u8]) -> Result<()> {
+            if bytes.len() + self.0.len() > 16384 {
+                write_fd(1, &self.0)?;
+                self.0.clear();
+            }
+            if bytes.len() > 16384 {
+                return write_fd(1, bytes);
+            }
+            self.0.extend_from_slice(bytes);
+            Ok(())
         }
-        if bytes.len() > 16384 {
-            return write_fd(1, bytes);
+        fn fmt(&mut self, args: core::fmt::Arguments<'_>) -> Result<()> {
+            if self.0.len() + 256 > 16384 {
+                write_fd(1, &self.0)?;
+                self.0.clear();
+            }
+            core::fmt::Write::write_fmt(self, args).map_err(|_| "format error".into())
         }
-        buffer.extend_from_slice(bytes);
-        Ok(())
-    };
+        fn flush(&mut self) -> Result<()> {
+            if !self.0.is_empty() {
+                write_fd(1, &self.0)?;
+                self.0.clear();
+            }
+            Ok(())
+        }
+    }
+    impl core::fmt::Write for OutBuf {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            self.0.extend_from_slice(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut out = OutBuf(Vec::with_capacity(16384));
     let mut shown = alloc::vec![false;o.dump.len()];
     if let Some(headers) = sections {
         let scan_budget = core::cell::Cell::new(256 * 1024 * 1024usize);
@@ -270,23 +293,24 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                 if compression.is_some() || !matches!(s.sh_addralign, 1 | 2 | 4 | 8) {
                     return Err("unsupported ELF note layout".into());
                 }
-                emit(b"\nDisplaying notes found in: ")?;
-                emit(name)?;
-                emit(b"\n")?;
+                out.emit(b"\nDisplaying notes found in: ")?;
+                out.emit(name)?;
+                out.emit(b"\n")?;
                 let mut pos = 0;
                 while pos < bytes.len() {
                     let note = Note::parse_at(h.endianness, h.class, s.sh_addralign.max(4) as usize,
                         &mut pos, bytes).map_err(err)?;
                     match note {
-                        Note::GnuAbiTag(t) => emit(format!(" GNU NT_GNU_ABI_TAG OS {} ABI {}.{}.{}", t.os, t.major, t.minor, t.subminor).as_bytes())?,
+                        Note::GnuAbiTag(t) => out.fmt(format_args!(" GNU NT_GNU_ABI_TAG OS {} ABI {}.{}.{}", t.os, t.major, t.minor, t.subminor))?,
                         Note::GnuBuildId(id) => {
-                            emit(b" GNU NT_GNU_BUILD_ID Build ID: ")?;
-                            for byte in id.0 {
-                                emit(format!("{byte:02x}").as_bytes())?;
+                            out.emit(b" GNU NT_GNU_BUILD_ID Build ID: ")?;
+                            const HEX: &[u8; 16] = b"0123456789abcdef";
+                            for &byte in id.0 {
+                                out.emit(&[HEX[(byte >> 4) as usize], HEX[(byte & 0xf) as usize]])?;
                             }
                         }
                         Note::Unknown(n) if n.name == ELF_NOTE_GNU && n.n_type == NT_GNU_PROPERTY_TYPE_0 => {
-                            emit(b" GNU NT_GNU_PROPERTY_TYPE_0")?;
+                            out.emit(b" GNU NT_GNU_PROPERTY_TYPE_0")?;
                             let align = if wide { 8 } else { 4 };
                             let mut i = 0;
                             while i < n.desc.len() {
@@ -297,22 +321,22 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                                 if h.e_machine == EM_AARCH64 && kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND {
                                     if len != 4 { return Err("invalid AArch64 feature property".into()); }
                                     let flags = h.endianness.parse_u32_at(&mut 0, value).map_err(err)?;
-                                    emit(b" AArch64 feature:")?;
-                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_BTI != 0 { emit(b" BTI")?; }
-                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_PAC != 0 { emit(b" PAC")?; }
+                                    out.emit(b" AArch64 feature:")?;
+                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_BTI != 0 { out.emit(b" BTI")?; }
+                                    if flags & GNU_PROPERTY_AARCH64_FEATURE_1_PAC != 0 { out.emit(b" PAC")?; }
                                 } else {
-                                    emit(format!(" property {kind:#x} ({len} bytes)").as_bytes())?;
+                                    out.fmt(format_args!(" property {kind:#x} ({len} bytes)"))?;
                                 }
                                 i = end.next_multiple_of(align);
                                 if i > n.desc.len() { return Err("truncated GNU property padding".into()); }
                             }
                         }
                         Note::Unknown(n) => {
-                            emit(n.name.strip_suffix(&[0]).unwrap_or(n.name))?;
-                            emit(format!(" unknown note type {:#x} ({} bytes)", n.n_type, n.desc.len()).as_bytes())?;
+                            out.emit(n.name.strip_suffix(&[0]).unwrap_or(n.name))?;
+                            out.fmt(format_args!(" unknown note type {:#x} ({} bytes)", n.n_type, n.desc.len()))?;
                         }
                     }
-                    emit(b"\n")?;
+                    out.emit(b"\n")?;
                 }
             }
             for (slot, &(hex, key)) in o.dump.iter().enumerate() {
@@ -324,58 +348,73 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                     if compression.is_some() {
                         return Err("compressed section dumps unsupported".into());
                     }
-                    dump_section(hex, name, s.sh_addr, bytes, &mut emit)?;
+                    dump_section(hex, name, s.sh_addr, bytes, &mut |b| out.emit(b))?;
                     shown[slot] = true;
                 }
             }
             if o.sections {
-                let mut flags = String::new();
+                let mut flags_buf = [0u8; 10];
+                let mut flen = 0usize;
                 for (mask, c) in [
-                    (SHF_WRITE, 'W'),
-                    (SHF_ALLOC, 'A'),
-                    (SHF_EXECINSTR, 'X'),
-                    (SHF_MERGE, 'M'),
-                    (SHF_STRINGS, 'S'),
-                    (SHF_INFO_LINK, 'I'),
-                    (SHF_LINK_ORDER, 'L'),
-                    (SHF_GROUP, 'G'),
-                    (SHF_TLS, 'T'),
-                    (SHF_COMPRESSED, 'C'),
+                    (SHF_WRITE, b'W'),
+                    (SHF_ALLOC, b'A'),
+                    (SHF_EXECINSTR, b'X'),
+                    (SHF_MERGE, b'M'),
+                    (SHF_STRINGS, b'S'),
+                    (SHF_INFO_LINK, b'I'),
+                    (SHF_LINK_ORDER, b'L'),
+                    (SHF_GROUP, b'G'),
+                    (SHF_TLS, b'T'),
+                    (SHF_COMPRESSED, b'C'),
                 ] {
                     if s.sh_flags & u64::from(mask) != 0 {
-                        flags.push(c);
+                        flags_buf[flen] = c;
+                        flen += 1;
                     }
                 }
-                emit(format!("  [{idx:2}] {:<17} {:<15} {:0digits$x} {:06x} {:06x} {:02x} {:>3} {:2} {:3} {:2}\n",String::from_utf8_lossy(name),text(sh_type_to_str(s.sh_type)),s.sh_addr,s.sh_offset,s.sh_size,s.sh_entsize,flags,s.sh_link,s.sh_info,s.sh_addralign).as_bytes())?;
+                let flags = core::str::from_utf8(&flags_buf[..flen]).unwrap_or("");
+                out.fmt(format_args!("  [{idx:2}] {:<17} {:<15} {:0digits$x} {:06x} {:06x} {:02x} {:>3} {:2} {:3} {:2}\n",String::from_utf8_lossy(name),text(sh_type_to_str(s.sh_type)),s.sh_addr,s.sh_offset,s.sh_size,s.sh_entsize,flags,s.sh_link,s.sh_info,s.sh_addralign))?;
             }
             if (o.symbols && s.sh_type == SHT_SYMTAB)
                 || (o.dynsyms || o.symbols) && s.sh_type == SHT_DYNSYM
             {
                 let (syms, strs) = table(&file, &s)?;
-                emit(format!("\nSymbol table '{}' contains {} entries:\n   Num:    Value          Size Type    Bind   Vis      Ndx Name\n",String::from_utf8_lossy(name),syms.len()).as_bytes())?;
+                out.fmt(format_args!("\nSymbol table '{}' contains {} entries:\n   Num:    Value          Size Type    Bind   Vis      Ndx Name\n",String::from_utf8_lossy(name),syms.len()))?;
                 for i in 0..syms.len() {
                     let sym = syms.get(i).map_err(err)?;
                     let index = symbol_index(idx, syms.len(), i, sym.st_shndx)?;
-                    let ndx = match sym.st_shndx {
-                        SHN_UNDEF => "UND".into(),
-                        SHN_ABS => "ABS".into(),
-                        SHN_COMMON => "COM".into(),
-                        _ => index.to_string(),
+                    let mut ndx_buf = [0u8; 16];
+                    let ndx: &str = match sym.st_shndx {
+                        SHN_UNDEF => "UND",
+                        SHN_ABS => "ABS",
+                        SHN_COMMON => "COM",
+                        _ => {
+                            let mut n = index;
+                            let mut p = 16usize;
+                            if n == 0 {
+                                p -= 1;
+                                ndx_buf[p] = b'0';
+                            } else {
+                                while n > 0 {
+                                    p -= 1;
+                                    ndx_buf[p] = b'0' + (n % 10) as u8;
+                                    n /= 10;
+                                }
+                            }
+                            core::str::from_utf8(&ndx_buf[p..]).unwrap_or("")
+                        }
                     };
                     let symname = symbol_name(&sym, index, strs)?;
-                    emit(
-                        format!(
-                            "{i:6}: {:0digits$x} {:5} {:7} {:6} {:8} {ndx:>3} ",
-                            sym.st_value,
-                            sym.st_size,
-                            text(st_symtype_to_str(sym.st_symtype())),
-                            text(st_bind_to_str(sym.st_bind())),
-                            text(st_vis_to_str(sym.st_vis()))
-                        )
-                        .as_bytes(),
-                    )?;
-                    emit(symname)?;
-                    emit(b"\n")?;
+                    out.fmt(format_args!(
+                        "{i:6}: {:0digits$x} {:5} {:7} {:6} {:8} {ndx:>3} ",
+                        sym.st_value,
+                        sym.st_size,
+                        text(st_symtype_to_str(sym.st_symtype())),
+                        text(st_bind_to_str(sym.st_bind())),
+                        text(st_vis_to_str(sym.st_vis()))
+                    ))?;
+                    out.emit(symname)?;
+                    out.emit(b"\n")?;
                 }
             }
             if o.relocs && matches!(s.sh_type, SHT_REL | SHT_RELA) {
@@ -386,15 +425,12 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                 if s.sh_entsize != width || s.sh_size % width != 0 {
                     return Err("invalid relocation entry size".into());
                 }
-                emit(
-                    format!(
-                        "\nRelocation section '{}' at offset {:#x} contains {} entries:\n",
-                        String::from_utf8_lossy(name),
-                        s.sh_offset,
-                        s.sh_size / width
-                    )
-                    .as_bytes(),
-                )?;
+                out.fmt(format_args!(
+                    "\nRelocation section '{}' at offset {:#x} contains {} entries:\n",
+                    String::from_utf8_lossy(name),
+                    s.sh_offset,
+                    s.sh_size / width
+                ))?;
                 let mut row = |offset: u64, sym: u32, typ: u32, add: Option<i64>| -> Result<()> {
                     let symdata = syms.get(sym as usize).map_err(err)?;
                     let info = (u64::from(sym) << (if wide { 32 } else { 8 })) | u64::from(typ);
@@ -406,21 +442,15 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                         symdata.st_shndx,
                     )?;
                     let symbol = symbol_name(&symdata, index, strs)?;
-                    emit(
-                        format!(
-                            "{offset:0digits$x}  {info:0digits$x} {rname:<22} {:0digits$x} ",
-                            symdata.st_value
-                        )
-                        .as_bytes(),
-                    )?;
-                    emit(symbol)?;
+                    out.fmt(format_args!(
+                        "{offset:0digits$x}  {info:0digits$x} {rname:<22} {:0digits$x} ",
+                        symdata.st_value
+                    ))?;
+                    out.emit(symbol)?;
                     if let Some(a) = add {
-                        emit(
-                            format!(" {} {:x}", if a < 0 { '-' } else { '+' }, a.unsigned_abs())
-                                .as_bytes(),
-                        )?;
+                        out.fmt(format_args!(" {} {:x}", if a < 0 { '-' } else { '+' }, a.unsigned_abs()))?;
                     }
-                    emit(b"\n")
+                    out.emit(b"\n")
                 };
                 if rela {
                     for r in file.section_data_as_relas(&s).map_err(err)? {
@@ -444,7 +474,7 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                     .dynamic()
                     .map_err(err)?
                     .ok_or("missing dynamic table")?;
-                emit(format!("\nDynamic section at offset {:#x}:\n", s.sh_offset).as_bytes())?;
+                out.fmt(format_args!("\nDynamic section at offset {:#x}:\n", s.sh_offset))?;
                 for entry in table {
                     let tag = entry.d_tag;
                     let v = entry.d_val();
@@ -452,7 +482,7 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                         (EM_AARCH64, DT_AARCH64_VARIANT_PCS) => "AARCH64_VARIANT_PCS",
                         _ => text(d_tag_to_str(tag)),
                     };
-                    emit(format!(" {tag:#018x} ({label}) ").as_bytes())?;
+                    out.fmt(format_args!(" {tag:#018x} ({label}) "))?;
                     if matches!(tag, DT_NEEDED | DT_SONAME | DT_RPATH | DT_RUNPATH) {
                         let category = match tag {
                             DT_NEEDED => "Shared library",
@@ -460,11 +490,11 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                             DT_RPATH => "Library rpath",
                             _ => "Library runpath",
                         };
-                        emit(format!("{category}: [").as_bytes())?;
-                        emit(strs.get_raw(v as usize).map_err(err)?)?;
-                        emit(b"]\n")?;
+                        out.fmt(format_args!("{category}: ["))?;
+                        out.emit(strs.get_raw(v as usize).map_err(err)?)?;
+                        out.emit(b"]\n")?;
                     } else {
-                        emit(format!("{v:#x}\n").as_bytes())?;
+                        out.fmt(format_args!("{v:#x}\n"))?;
                     }
                     if tag == DT_NULL {
                         break;
@@ -473,7 +503,7 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
             }
         }
     }
-    write_fd(1, &buffer)?;
+    out.flush()?;
     if shown.contains(&false) {
         return Err("readelf: requested section missing".into());
     }
@@ -614,7 +644,7 @@ fn dump_section(
     data: &[u8],
     emit: &mut impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    use core::fmt::Write;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     emit(if hex {
         b"\nHex dump of section '"
     } else {
@@ -627,22 +657,34 @@ fn dump_section(
             let address = base
                 .checked_add((i * 16) as u64)
                 .ok_or("section address overflow")?;
-            let mut hex = String::new();
+            // "  0x" (4) + addr (>=8) + ' ' (1) + 36 hex + up to 16 ascii + '\n'
+            let mut line = [b' '; 80];
+            line[0..4].copy_from_slice(b"  0x");
+            let mut addr_tmp = [0u8; 16];
+            let mut p = 16usize;
+            let mut v = address;
+            while v > 0 || 16 - p < 8 {
+                p -= 1;
+                addr_tmp[p] = HEX[(v & 0xf) as usize];
+                v >>= 4;
+            }
+            let alen = 16 - p;
+            line[4..4 + alen].copy_from_slice(&addr_tmp[p..]);
+            let mut hp = 5 + alen;
             for group in row.chunks(4) {
-                for b in group {
-                    write!(hex, "{b:02x}").map_err(|_| "format bytes")?;
+                for &b in group {
+                    line[hp] = HEX[(b >> 4) as usize];
+                    line[hp + 1] = HEX[(b & 0xf) as usize];
+                    hp += 2;
                 }
-                hex.push(' ');
+                hp += 1;
             }
-            emit(format!("  0x{address:08x} {hex:36}").as_bytes())?;
-            let mut ascii = [b'.'; 16];
-            for (slot, b) in ascii.iter_mut().zip(row) {
-                if (32..127).contains(b) {
-                    *slot = *b;
-                }
+            let ap = 5 + alen + 36;
+            for (j, &b) in row.iter().enumerate() {
+                line[ap + j] = if (32..127).contains(&b) { b } else { b'.' };
             }
-            emit(&ascii[..row.len()])?;
-            emit(b"\n")?;
+            line[ap + row.len()] = b'\n';
+            emit(&line[..ap + row.len() + 1])?;
         }
     } else {
         let mut i = 0;
@@ -655,12 +697,31 @@ fn dump_section(
                 .iter()
                 .position(|&b| b == 0)
                 .map_or(data.len(), |n| i + n);
-            emit(format!("  [{i:6x}]  ").as_bytes())?;
+            let mut pfx = [b' '; 12];
+            pfx[2] = b'[';
+            let mut v = i;
+            let mut p = 9usize;
+            if v == 0 {
+                p -= 1;
+                pfx[p] = b'0';
+            } else {
+                while v > 0 {
+                    p -= 1;
+                    pfx[p] = HEX[v & 0xf];
+                    v >>= 4;
+                }
+            }
+            if 9 - p > 6 {
+                emit(format!("  [{i:6x}]  ").as_bytes())?;
+            } else {
+                pfx[9] = b']';
+                emit(&pfx)?;
+            }
             for &b in &data[i..end] {
                 match b {
                     32..=126 => emit(&[b])?,
                     b'\n' => emit(b"\\n")?,
-                    _ => emit(format!("\\x{b:02x}").as_bytes())?,
+                    _ => emit(&[b'\\', b'x', HEX[(b >> 4) as usize], HEX[(b & 0xf) as usize]])?,
                 }
             }
             emit(b"\n")?;

@@ -27,7 +27,6 @@ lzma = ["alloc"]
 xz = ["lzma", "bcj", "delta"]
 bcj = ["alloc"]
 delta = ["alloc"]
-zstd = ["alloc"]
 lz4 = ["alloc"]
 bzip2 = ["alloc"]
 

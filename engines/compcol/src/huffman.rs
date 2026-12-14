@@ -227,28 +227,8 @@ use alloc::vec;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// Compute optimal code lengths bounded by `max_length` for the given
-/// frequency vector via Larmore–Hirschberg package-merge.
-///
-/// `out[i]` is `0` iff `freqs[i] == 0`; otherwise `1 ≤ out[i] ≤ max_length`.
-/// The returned codes form a valid prefix code (Kraft equality / inequality
-/// per the number of symbols).
-///
-/// Panics if `max_length == 0` or `max_length > 15`, or if the alphabet has
-/// more symbols than can fit in `max_length` bits (`freqs.len() > 1 << max_length`).
-// Pool element used by `length_limited_huffman`. Kept module-private.
-#[cfg(feature = "alloc")]
-#[derive(Clone, Copy)]
-enum PoolKind {
-    Coin(u16),
-    Pair(u32, u32),
-}
-#[cfg(feature = "alloc")]
-struct PoolElement {
-    cost: u64,
-    kind: PoolKind,
-}
-
+/// Compute optimal code lengths bounded by `max_length` for `freqs` via
+/// zero-scratch bitmask + prefix-sum package-merge (Larmore–Hirschberg / Katajainen).
 #[cfg(feature = "alloc")]
 pub fn length_limited_huffman(freqs: &[u32], max_length: u8) -> Vec<u8> {
     assert!(
@@ -257,100 +237,161 @@ pub fn length_limited_huffman(freqs: &[u32], max_length: u8) -> Vec<u8> {
     );
 
     let mut out = vec![0u8; freqs.len()];
+    let mut coins_stack = [(0u32, 0u16); 320];
+    let mut coins_heap = Vec::new();
+    let coins: &mut [(u32, u16)] = if freqs.len() <= 320 {
+        let mut n = 0usize;
+        for (i, &f) in freqs.iter().enumerate() {
+            if f > 0 {
+                coins_stack[n] = (f, i as u16);
+                n += 1;
+            }
+        }
+        &mut coins_stack[..n]
+    } else {
+        for (i, &f) in freqs.iter().enumerate() {
+            if f > 0 {
+                coins_heap.push((f, i as u16));
+            }
+        }
+        coins_heap.as_mut_slice()
+    };
 
-    // Collect nonzero coins, sorted ascending by frequency.
-    let mut coins: Vec<(u32, u16)> = freqs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &f)| if f > 0 { Some((f, i as u16)) } else { None })
-        .collect();
     let n = coins.len();
     if n == 0 {
         return out;
     }
     if n == 1 {
-        // Single symbol — RFC 1951 implies a code length of 1 (the other
-        // 1-bit code value is unused). The caller normally avoids this case
-        // by inserting a sentinel symbol.
         out[coins[0].1 as usize] = 1;
         return out;
     }
     assert!(n <= 1usize << max_length, "alphabet too big for max_length");
-    coins.sort_by_key(|&(f, _)| f);
+    coins.sort_unstable_by_key(|&(f, s)| (f, s));
 
-    let mut pool: Vec<PoolElement> = Vec::with_capacity(n * (max_length as usize) * 2 + 8);
+    // Fast zero-alloc stack path for all DEFLATE alphabets (n <= 320, 2*n <= 640).
+    if n <= 320 {
+        let mut curr_w = [0u64; 640];
+        let mut next_w = [0u64; 640];
+        let mut is_pkg = [[0u64; 10]; 15];
+        for (i, &(f, _)) in coins.iter().enumerate() {
+            curr_w[i] = f as u64;
+        }
+        let mut curr_len = n;
+        let levels = max_length as usize;
+        for row in is_pkg.iter_mut().take(levels).skip(1) {
+            let num_pkg = curr_len / 2;
+            let (mut ci, mut pi, mut mi) = (0usize, 0usize, 0usize);
+            while ci < n && pi < num_pkg {
+                let cw = coins[ci].0 as u64;
+                let pw = curr_w[2 * pi] + curr_w[2 * pi + 1];
+                if cw <= pw {
+                    next_w[mi] = cw;
+                    ci += 1;
+                } else {
+                    next_w[mi] = pw;
+                    row[mi >> 6] |= 1u64 << (mi & 63);
+                    pi += 1;
+                }
+                mi += 1;
+            }
+            while ci < n {
+                next_w[mi] = coins[ci].0 as u64;
+                ci += 1;
+                mi += 1;
+            }
+            while pi < num_pkg {
+                next_w[mi] = curr_w[2 * pi] + curr_w[2 * pi + 1];
+                row[mi >> 6] |= 1u64 << (mi & 63);
+                pi += 1;
+                mi += 1;
+            }
+            curr_w[..mi].copy_from_slice(&next_w[..mi]);
+            curr_len = mi;
+        }
 
-    // Level `max_length` (deepest): one coin per nonzero symbol, ascending.
-    let mut current: Vec<u32> = Vec::with_capacity(2 * n);
-    for &(f, sym) in &coins {
-        pool.push(PoolElement {
-            cost: f as u64,
-            kind: PoolKind::Coin(sym),
-        });
-        current.push((pool.len() - 1) as u32);
+        let mut prefix_add = [0u8; 321];
+        let mut take = 2 * n - 2;
+        for row in is_pkg[1..levels].iter().rev() {
+            let full = take >> 6;
+            let rem = take & 63;
+            let mut pkgs = 0usize;
+            for &w in &row[..full] {
+                pkgs += w.count_ones() as usize;
+            }
+            if rem > 0 {
+                pkgs += (row[full] & ((1u64 << rem) - 1)).count_ones() as usize;
+            }
+            prefix_add[take - pkgs] += 1;
+            take = 2 * pkgs;
+        }
+        prefix_add[take] += 1;
+
+        let mut acc = 0u8;
+        for i in (0..n).rev() {
+            acc += prefix_add[i + 1];
+            out[coins[i].1 as usize] = acc;
+        }
+        return out;
     }
 
-    // Build levels max_length-1 down to 1.
-    for _ in 1..max_length {
-        // Pair consecutive entries of `current` into packages.
-        let mut packages: Vec<u32> = Vec::with_capacity(current.len() / 2);
-        let mut i = 0;
-        while i + 1 < current.len() {
-            let a = current[i];
-            let b = current[i + 1];
-            let cost = pool[a as usize].cost + pool[b as usize].cost;
-            pool.push(PoolElement {
-                cost,
-                kind: PoolKind::Pair(a, b),
-            });
-            packages.push((pool.len() - 1) as u32);
-            i += 2;
-        }
-
-        // Fresh coins for this level.
-        let coin_start = pool.len();
-        for &(f, sym) in &coins {
-            pool.push(PoolElement {
-                cost: f as u64,
-                kind: PoolKind::Coin(sym),
-            });
-        }
-        let fresh_coins: Vec<u32> = (coin_start..pool.len()).map(|i| i as u32).collect();
-
-        // Merge two cost-sorted lists.
-        let mut merged: Vec<u32> = Vec::with_capacity(fresh_coins.len() + packages.len());
+    // Fallback for oversized synthetic test alphabets (> 320 symbols).
+    let words = (2 * n).div_ceil(64);
+    let levels = max_length as usize;
+    let mut curr_w: Vec<u64> = coins.iter().map(|&(f, _)| f as u64).collect();
+    let mut next_w = Vec::with_capacity(2 * n);
+    let mut is_pkg = vec![0u64; levels * words];
+    for lvl in 1..levels {
+        next_w.clear();
+        let row = &mut is_pkg[lvl * words..(lvl + 1) * words];
+        let num_pkg = curr_w.len() / 2;
         let (mut ci, mut pi) = (0usize, 0usize);
-        while ci < fresh_coins.len() && pi < packages.len() {
-            if pool[fresh_coins[ci] as usize].cost <= pool[packages[pi] as usize].cost {
-                merged.push(fresh_coins[ci]);
+        while ci < n && pi < num_pkg {
+            let cw = coins[ci].0 as u64;
+            let pw = curr_w[2 * pi] + curr_w[2 * pi + 1];
+            let mi = next_w.len();
+            if cw <= pw {
+                next_w.push(cw);
                 ci += 1;
             } else {
-                merged.push(packages[pi]);
+                next_w.push(pw);
+                row[mi >> 6] |= 1u64 << (mi & 63);
                 pi += 1;
             }
         }
-        merged.extend_from_slice(&fresh_coins[ci..]);
-        merged.extend_from_slice(&packages[pi..]);
-        current = merged;
-    }
-
-    // Pick the 2n − 2 smallest items from level 1 (already sorted ascending).
-    let pick = 2 * n - 2;
-    let mut stack: Vec<u32> = Vec::with_capacity(32);
-    for &root in &current[..pick] {
-        stack.clear();
-        stack.push(root);
-        while let Some(idx) = stack.pop() {
-            match pool[idx as usize].kind {
-                PoolKind::Coin(sym) => out[sym as usize] += 1,
-                PoolKind::Pair(a, b) => {
-                    stack.push(a);
-                    stack.push(b);
-                }
-            }
+        while ci < n {
+            next_w.push(coins[ci].0 as u64);
+            ci += 1;
         }
+        while pi < num_pkg {
+            let mi = next_w.len();
+            next_w.push(curr_w[2 * pi] + curr_w[2 * pi + 1]);
+            row[mi >> 6] |= 1u64 << (mi & 63);
+            pi += 1;
+        }
+        core::mem::swap(&mut curr_w, &mut next_w);
     }
-
+    let mut prefix_add = vec![0u8; n + 1];
+    let mut take = 2 * n - 2;
+    for lvl in (1..levels).rev() {
+        let row = &is_pkg[lvl * words..(lvl + 1) * words];
+        let full = take >> 6;
+        let rem = take & 63;
+        let mut pkgs = 0usize;
+        for &w in &row[..full] {
+            pkgs += w.count_ones() as usize;
+        }
+        if rem > 0 {
+            pkgs += (row[full] & ((1u64 << rem) - 1)).count_ones() as usize;
+        }
+        prefix_add[take - pkgs] += 1;
+        take = 2 * pkgs;
+    }
+    prefix_add[take] += 1;
+    let mut acc = 0u8;
+    for i in (0..n).rev() {
+        acc += prefix_add[i + 1];
+        out[coins[i].1 as usize] = acc;
+    }
     out
 }
 

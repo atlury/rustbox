@@ -79,6 +79,7 @@ pub(super) struct Writer {
     expanded: u64,
     central: Vec<u8>,
     names: BTreeSet<Vec<u8>>,
+    deflate: codec::DeflatePool,
 }
 
 impl Writer {
@@ -149,24 +150,43 @@ impl Writer {
         write(&path)?;
         let mut crc = Crc32::new();
         let mut size = 0u32;
-        codec::encode(
-            fmt,
-            &Default::default(),
-            &mut |data| {
-                size += data.len() as u32;
-                write(data)
-            },
-            &mut |sink| {
-                copy(
-                    read,
-                    &mut |b| {
-                        crc.update(b);
-                        sink(b)
-                    },
-                    Some(e.size),
-                )
-            },
-        )?;
+        if fmt == F::Deflate {
+            self.deflate.encode(
+                &mut |data| {
+                    size += data.len() as u32;
+                    write(data)
+                },
+                &mut |sink| {
+                    copy(
+                        read,
+                        &mut |b| {
+                            crc.update(b);
+                            sink(b)
+                        },
+                        Some(e.size),
+                    )
+                },
+            )?;
+        } else {
+            codec::encode(
+                fmt,
+                &Default::default(),
+                &mut |data| {
+                    size += data.len() as u32;
+                    write(data)
+                },
+                &mut |sink| {
+                    copy(
+                        read,
+                        &mut |b| {
+                            crc.update(b);
+                            sink(b)
+                        },
+                        Some(e.size),
+                    )
+                },
+            )?;
+        }
         let info = [crc.checksum(), size, e.size as u32]
             .map(u32::to_le_bytes)
             .concat();
@@ -230,6 +250,7 @@ pub(super) fn read(
     let mut entries = zip.entries();
     let mut names = BTreeSet::new();
     let mut total = 0u64;
+    let mut deflate = codec::DeflatePool::default();
     while let Some(h) = entries.next_entry().map_err(invalid)? {
         let path = h.file_path().as_bytes();
         let clean = member(path, 0)?;
@@ -316,49 +337,50 @@ pub(super) fn read(
         let mut data = entry.data();
         // Validate EOF and checksum before the caller can publish the final chunk.
         let mut file = Some(e);
-        codec::decode(
-            Some(fmt),
-            &Default::default(),
-            &mut |buf| {
+        let mut consume = |src: &mut Source| -> Result {
+            let mut crc = Crc32::new();
+            let mut len = 0;
+            let mut checked = |buf: &mut [u8]| {
+                let n = src(buf)?;
+                len += n as u64;
+                crc.update(&buf[..n]);
+                if len > size || (n == 0 && len < size) {
+                    return Err("invalid ZIP length".into());
+                }
+                if len == size {
+                    if src(&mut [0; 1])? != 0 {
+                        return Err("excess ZIP data".into());
+                    }
+                    entry
+                        .claim_verifier()
+                        .valid(ZipVerification {
+                            crc: crc.checksum(),
+                            uncompressed_size: len,
+                        })
+                        .map_err(invalid)?;
+                }
+                Ok(n)
+            };
+            if size == 0 {
+                checked(&mut [0; 1])?;
+            }
+            if opt.op == b'v' {
+                copy(&mut checked, &mut |_| Ok(()), Some(size))
+            } else {
+                visit(file.take().ok_or("ZIP member repeated")?, &mut checked)
+            }
+        };
+        if fmt == F::Deflate {
+            deflate.decode_slice(data, &mut consume)?;
+        } else {
+            let mut plain_src = |buf: &mut [u8]| {
                 let n = buf.len().min(data.len());
                 buf[..n].copy_from_slice(&data[..n]);
                 data = &data[n..];
                 Ok(n)
-            },
-            &mut |src| {
-                let mut crc = Crc32::new();
-                let mut len = 0;
-                let mut checked = |buf: &mut [u8]| {
-                    let n = src(buf)?;
-                    len += n as u64;
-                    crc.update(&buf[..n]);
-                    if len > size || (n == 0 && len < size) {
-                        return Err("invalid ZIP length".into());
-                    }
-                    if len == size {
-                        if src(&mut [0; 1])? != 0 {
-                            return Err("excess ZIP data".into());
-                        }
-                        entry
-                            .claim_verifier()
-                            .valid(ZipVerification {
-                                crc: crc.checksum(),
-                                uncompressed_size: len,
-                            })
-                            .map_err(invalid)?;
-                    }
-                    Ok(n)
-                };
-                if size == 0 {
-                    checked(&mut [0; 1])?;
-                }
-                if opt.op == b'v' {
-                    copy(&mut checked, &mut |_| Ok(()), Some(size))
-                } else {
-                    visit(file.take().ok_or("ZIP member repeated")?, &mut checked)
-                }
-            },
-        )?;
+            };
+            consume(&mut plain_src)?;
+        }
     }
     if names.len() as u64 != zip.entries_hint() {
         return Err("ZIP entry count mismatch".into());

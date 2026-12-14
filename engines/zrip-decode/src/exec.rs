@@ -4,7 +4,7 @@
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-use crate::fast_vec::{BlockOutput, Literals, SeqOut, open_block, open_block_at};
+use crate::fast_vec::{BlockOutput, Literals, SeqOut, open_block_at};
 use crate::sequences::{SequenceDecodeTables, compute_offset};
 use zrip_core::bitstream::reader_reverse::ReverseBitReader;
 use zrip_core::error::DecompressError;
@@ -119,83 +119,10 @@ impl Word {
     }
 }
 
-/// Decodes `num_sequences` sequences from `data`, executes them into
-/// `output`, then appends the block's last literals. Updates `offsets` on
-/// success. With `HAS_HISTORY`, matches may reach into `scope.history`.
-#[inline(always)]
-pub(crate) fn decode_execute_sequences<const HAS_HISTORY: bool>(
-    data: &[u8],
-    num_sequences: u32,
-    tables: &SequenceDecodeTables,
-    offsets: &mut [u32; 3],
-    literals: Literals<'_>,
-    output: &mut Vec<u8>,
-    scope: SequenceOutputScope<'_>,
-) -> Result<(), DecompressError> {
-    if num_sequences == 0 {
-        return Ok(());
-    }
-    let bits = SeqBits::new(data).ok_or(DecompressError::CorruptSequences)?;
-    let state_bits = u32::from(tables.ll_accuracy)
-        + u32::from(tables.of_accuracy)
-        + u32::from(tables.ml_accuracy);
-    if bits.left < state_bits as usize {
-        return Err(DecompressError::InputExhausted);
-    }
-    // A short stream is read from a zero-padded copy.
-    let mut padded = [0u8; 8];
-    let data = if data.len() < 8 {
-        padded[..data.len()].copy_from_slice(data);
-        &padded[..]
-    } else {
-        data
-    };
-    let history = if HAS_HISTORY { scope.history } else { &[] };
-    let mut vec = core::mem::take(output);
-    let (base, op) = open_block(&mut vec, scope.max_block_output, scope.output_base);
-    // No closure here: the loop must inline into the `fearless_simd` body.
-    // Output below 4 GiB, the usual case, gets 32-bit positions (`NARROW`).
-    let (result, op) = if u32::try_from(vec.len()).is_ok() {
-        let mut out = SeqOut::<true>::new(&mut vec[base..], op);
-        let result = run_sequences(
-            bits,
-            data,
-            num_sequences,
-            tables,
-            offsets,
-            literals,
-            &mut out,
-            history,
-        );
-        (result, out.op())
-    } else {
-        let mut out = SeqOut::<false>::new(&mut vec[base..], op);
-        let result = run_sequences(
-            bits,
-            data,
-            num_sequences,
-            tables,
-            offsets,
-            literals,
-            &mut out,
-            history,
-        );
-        (result, out.op())
-    };
-    // Drop the zeroed room past the output, also after an error.
-    vec.truncate(base + op);
-    *output = vec;
-    result
-}
-
-/// [`decode_execute_sequences`] into a streaming history: the block starts
+/// [`decode_execute_sequences_room`] into a streaming history: the block starts
 /// at `*len` in `output`, before the room earlier blocks left
 /// ([`open_block_at`]). The room past the block's output stays for the next
 /// block, and `*len` is set to where the output ends, also after an error.
-///
-/// A copy, not a flag on [`decode_execute_sequences`], so the one-shot
-/// path's code stays as it was: the SIMD kernels' code shifts with small
-/// changes around them (see `decode_sequences_dispatch`).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_execute_sequences_room<const HAS_HISTORY: bool>(
@@ -259,80 +186,6 @@ pub(crate) fn decode_execute_sequences_room<const HAS_HISTORY: bool>(
     };
     *len = base + op;
     *output = vec;
-    result
-}
-
-/// [`decode_execute_sequences`] into a caller's buffer: the block starts at
-/// `*len` in `output`, may write `scope.max_block_output` bytes, which fit
-/// in `output`, and gets no slack past them ([`SeqOut`] with `EXACT`).
-/// `*len` is set to where the output ends, also after an error. Nothing is
-/// zeroed, so a block with one sequence takes this loop too.
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decode_execute_sequences_slice<const HAS_HISTORY: bool>(
-    data: &[u8],
-    num_sequences: u32,
-    tables: &SequenceDecodeTables,
-    offsets: &mut [u32; 3],
-    literals: Literals<'_>,
-    output: &mut [u8],
-    len: &mut usize,
-    scope: SequenceOutputScope<'_>,
-) -> Result<(), DecompressError> {
-    if num_sequences == 0 {
-        return Ok(());
-    }
-    let bits = SeqBits::new(data).ok_or(DecompressError::CorruptSequences)?;
-    let state_bits = u32::from(tables.ll_accuracy)
-        + u32::from(tables.of_accuracy)
-        + u32::from(tables.ml_accuracy);
-    if bits.left < state_bits as usize {
-        return Err(DecompressError::InputExhausted);
-    }
-    // A short stream is read from a zero-padded copy.
-    let mut padded = [0u8; 8];
-    let data = if data.len() < 8 {
-        padded[..data.len()].copy_from_slice(data);
-        &padded[..]
-    } else {
-        data
-    };
-    let history = if HAS_HISTORY { scope.history } else { &[] };
-    let start = *len;
-    let base = scope.output_base.min(start);
-    let end = start
-        .saturating_add(scope.max_block_output)
-        .min(output.len());
-    let op = start - base;
-    // As in `decode_execute_sequences`.
-    let (result, op) = if u32::try_from(end).is_ok() {
-        let mut out = SeqOut::<true, true>::new(&mut output[base..end], op);
-        let result = run_sequences(
-            bits,
-            data,
-            num_sequences,
-            tables,
-            offsets,
-            literals,
-            &mut out,
-            history,
-        );
-        (result, out.op())
-    } else {
-        let mut out = SeqOut::<false, true>::new(&mut output[base..end], op);
-        let result = run_sequences(
-            bits,
-            data,
-            num_sequences,
-            tables,
-            offsets,
-            literals,
-            &mut out,
-            history,
-        );
-        (result, out.op())
-    };
-    *len = base + op;
     result
 }
 
