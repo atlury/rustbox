@@ -55,83 +55,6 @@ fn find_literal_backward(hay: &[u8], limit: usize, sep: &[u8]) -> Option<(usize,
     }
 }
 
-fn read_exact_at(
-    reader: &rustbox_sys::stream::Reader,
-    mut off: u64,
-    mut dst: &mut [u8],
-) -> bool {
-    while !dst.is_empty() {
-        match reader.read_at(off, dst) {
-            Ok(0) | Err(_) => return false,
-            Ok(got) => {
-                off += got as u64;
-                dst = &mut dst[got..];
-            }
-        }
-    }
-    true
-}
-
-fn stream_tac_seekable(
-    reader: &rustbox_sys::stream::Reader,
-    size: u64,
-    sep: u8,
-    program_name: &[u8],
-    sys: &mut Sys,
-    out: &mut Vec<u8>,
-) -> Result<bool, i32> {
-    let mut buf = alloc::boxed::Box::new([0u8; 65536]);
-    let mut carry_parts: Vec<Vec<u8>> = Vec::new();
-    let mut cur_end = size;
-    let mut first_time = true;
-    out.clear();
-
-    while cur_end > 0 {
-        let chunk_len = (cur_end.min(buf.len() as u64)) as usize;
-        let chunk_off = cur_end - chunk_len as u64;
-        if !read_exact_at(reader, chunk_off, &mut buf[..chunk_len]) {
-            return Ok(false);
-        }
-        let mut local_past = chunk_len;
-        let mut pos = chunk_len;
-        while let Some(hit) = rustbox_sedes::bytes::memrchr(sep, &buf[..pos]) {
-            let match_end = hit + 1;
-            if !first_time || match_end != local_past || !carry_parts.is_empty() {
-                out.extend_from_slice(&buf[match_end..local_past]);
-                for part in carry_parts.drain(..).rev() {
-                    out.extend_from_slice(&part);
-                }
-                if out.len() >= 65536 {
-                    write_stdout_checked(sys, program_name, out, 1)?;
-                    out.clear();
-                }
-            } else {
-                carry_parts.clear();
-            }
-            local_past = match_end;
-            first_time = false;
-            pos = hit;
-        }
-        if local_past > 0 {
-            carry_parts.push(buf[..local_past].to_vec());
-        }
-        cur_end = chunk_off;
-    }
-
-    for part in carry_parts.drain(..).rev() {
-        out.extend_from_slice(&part);
-        if out.len() >= 65536 {
-            write_stdout_checked(sys, program_name, out, 1)?;
-            out.clear();
-        }
-    }
-    if !out.is_empty() {
-        write_stdout_checked(sys, program_name, out, 1)?;
-        out.clear();
-    }
-    Ok(true)
-}
-
 fn reverse_records(
     data: &[u8],
     sep: &[u8],
@@ -250,21 +173,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut ok = true;
     let mut out = Vec::new();
     for &file in &files {
+        let input = sys.reader(file);
         if compiled_re.is_none()
             && separator_ends_record
             && lit_sep.len() == 1
-            && let Ok(reader) = sys.reader(file)
+            && let Ok(reader) = &input
             && let Some((size, blocks)) = reader.regular_size_and_blocks()
             && size > 65536
             && blocks > 0
         {
-            match stream_tac_seekable(&reader, size, lit_sep[0], program_name, sys, &mut out) {
-                Ok(true) => continue,
-                Ok(false) => {}
-                Err(code) => return code,
+            if let Err(error) = crate::ends::tac(reader, size, lit_sep[0]) {
+                emit_stderr(sys, &format_error(program_name, None, error.as_bytes()));
+                return 1;
             }
+            continue;
         }
-        match sys.read_file(file) {
+        match input.and_then(rustbox_sys::primitives::read_contents) {
             Ok(data) => {
                 out.clear();
                 reverse_records(

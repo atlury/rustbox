@@ -24,6 +24,30 @@ mod namespaces;
 #[path = "rootfs/network.rs"]
 mod network;
 
+fn check_streams(query: impl Fn(&str, &[&str]) -> io::Result<std::process::Output>) -> io::Result<()> {
+    let path = "/tmp/stream-check";
+    let mut data = vec![b'x'; 65536];
+    data.extend_from_slice(b"\n\x0b123456");
+    fs::write(path, &data)?;
+    let check = |cmd: &str, args: &[&str], status, bytes: &[u8]| -> io::Result<()> {
+        let out = query(cmd, args)?;
+        assert_eq!(out.status.code(), Some(status), "{cmd} {:?}", out.stderr);
+        assert!(out.stdout == bytes, "{cmd} {args:?} output differs");
+        Ok(())
+    };
+    check("wc", &["-l", path], 0, b"1 /tmp/stream-check\n")?;
+    check("tail", &["-n1", path], 0, b"\x0b123456")?;
+    data.rotate_right(7);
+    check("tac", &[path], 0, &data)?;
+    for program in [r#"BEGIN{print "keep";z=0;print 1/z}"#, r#"{print "keep";z=0;print 1/z}"#] {
+        check("awk", &[program, path], 2, b"keep\n")?;
+    }
+    fs::remove_file(path)?;
+    check("awk", &[r#"function f(){s="y";return "z"} BEGIN{s="x";s=s f();print s}"#], 0, b"xz\n")?;
+    check("awk", &[r#"BEGIN{for(i=0;i<80000;i++) s=s "x";print length(s)}"#], 0, b"80000\n")?;
+    writeln!(fs::OpenOptions::new().write(true).open("/dev/console")?, "RUSTBOX_STREAM_PASS 7")
+}
+
 fn probe() -> Result<String, Box<dyn std::error::Error>> {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
     let release = release.trim();
@@ -37,6 +61,7 @@ fn probe() -> Result<String, Box<dyn std::error::Error>> {
             .output()
     };
     if Path::new("/expect-rustbox").exists() {
+        check_streams(query)?;
         let modules = query("lsmod", &[])?;
         assert!(modules.status.success(), "{:?}", modules.stderr);
         assert!(modules.stdout.starts_with(b"Module "));

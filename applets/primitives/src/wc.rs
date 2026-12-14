@@ -2,23 +2,6 @@
 use super::{options, stream, write_fd};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
-fn count_newlines_swar(bytes: &[u8]) -> u64 {
-    const LO: u64 = 0x0101_0101_0101_0101;
-    const HI: u64 = 0x8080_8080_8080_8080;
-    const NL: u64 = 0x0a0a_0a0a_0a0a_0a0a;
-    let mut count = 0u64;
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let w = u64::from_ne_bytes(chunk.try_into().unwrap()) ^ NL;
-        let hits = w.wrapping_sub(LO) & !w & HI;
-        count += u64::from(hits.count_ones());
-    }
-    for &b in chunks.remainder() {
-        count += u64::from(b == b'\n');
-    }
-    count
-}
-
 #[derive(Default)]
 struct Counts {
     lines: u64,
@@ -53,7 +36,7 @@ impl Counts {
                 continue;
             }
             if lines_only {
-                c.lines += count_newlines_swar(&buf[..n]);
+                c.lines += rustbox_sedes::bytes::count_byte(b'\n', &buf[..n]) as u64;
                 continue;
             }
             for &b in &buf[..n] {

@@ -9,8 +9,19 @@ const fn splat(b: u8) -> u64 {
 }
 
 #[inline(always)]
-const fn has_zero_byte(x: u64) -> u64 {
-    x.wrapping_sub(LO) & !x & HI
+const fn zero_mask(x: u64) -> u64 {
+    // Adding 127 to each low seven bits cannot carry across bytes.
+    // Only a zero byte has neither its original nor its sum's high bit set.
+    !(((x & !HI) + !HI) | x) & HI
+}
+
+pub fn count_byte(a: u8, bytes: &[u8]) -> usize {
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    let mut count = 0;
+    for &chunk in chunks {
+        count += zero_mask(u64::from_ne_bytes(chunk) ^ splat(a)).count_ones() as usize;
+    }
+    count + rest.iter().filter(|&&b| b == a).count()
 }
 
 #[inline(always)]
@@ -40,7 +51,7 @@ pub fn memchr(a: u8, s: &[u8]) -> Option<usize> {
         let w = u64::from_ne_bytes([
             s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5], s[i + 6], s[i + 7],
         ]);
-        let m = has_zero_byte(w ^ sa);
+        let m = zero_mask(w ^ sa);
         if m != 0 {
             return Some(i + first_match_offset(m));
         }
@@ -64,7 +75,7 @@ pub fn memrchr(a: u8, s: &[u8]) -> Option<usize> {
         let w = u64::from_ne_bytes([
             s[j], s[j + 1], s[j + 2], s[j + 3], s[j + 4], s[j + 5], s[j + 6], s[j + 7],
         ]);
-        let m = has_zero_byte(w ^ sa);
+        let m = zero_mask(w ^ sa);
         if m != 0 {
             return Some(j + last_match_offset(m));
         }
@@ -91,7 +102,7 @@ pub fn memchr2(a: u8, b: u8, s: &[u8]) -> Option<usize> {
         let w = u64::from_ne_bytes([
             s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5], s[i + 6], s[i + 7],
         ]);
-        let m = has_zero_byte(w ^ sa) | has_zero_byte(w ^ sb);
+        let m = zero_mask(w ^ sa) | zero_mask(w ^ sb);
         if m != 0 {
             return Some(i + first_match_offset(m));
         }
@@ -116,7 +127,7 @@ pub fn memchr3(a: u8, b: u8, c: u8, s: &[u8]) -> Option<usize> {
         let w = u64::from_ne_bytes([
             s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5], s[i + 6], s[i + 7],
         ]);
-        let m = has_zero_byte(w ^ sa) | has_zero_byte(w ^ sb) | has_zero_byte(w ^ sc);
+        let m = zero_mask(w ^ sa) | zero_mask(w ^ sb) | zero_mask(w ^ sc);
         if m != 0 {
             return Some(i + first_match_offset(m));
         }
@@ -241,6 +252,21 @@ pub fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjacent_bytes_do_not_share_matches() {
+        for pair in 0..=u16::MAX {
+            let [a, b] = pair.to_le_bytes();
+            for i in 0..7 {
+                let mut block = [2; 8];
+                block[i] = a;
+                block[i + 1] = b;
+                assert_eq!(count_byte(0, &block), usize::from(a == 0) + usize::from(b == 0));
+                assert_eq!(memrchr(0, &block), block.iter().rposition(|&x| x == 0));
+                assert_eq!(memchr(0, &block), block.iter().position(|&x| x == 0));
+            }
+        }
+    }
 
     #[test]
     fn swar_memchr_and_twoway() {

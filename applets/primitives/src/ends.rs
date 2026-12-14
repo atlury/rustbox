@@ -77,27 +77,79 @@ fn prefix(
     Ok(())
 }
 
-fn read_exact_at(reader: &stream::Reader, mut off: u64, mut dst: &mut [u8]) -> Result<bool, String> {
-    while !dst.is_empty() {
-        let got = reader.read_at(off, dst)?;
-        if got == 0 {
-            return Ok(false);
-        }
-        off += got as u64;
-        dst = &mut dst[got..];
-    }
-    Ok(true)
+// Search each block once. The final byte belongs to the last record even
+// when it is a separator, so it never starts another record.
+struct Backward<'a> {
+    reader: &'a stream::Reader,
+    buf: &'a mut [u8],
+    offset: u64,
+    pos: usize,
+    end: usize,
 }
 
-fn stream_from_offset(reader: &stream::Reader, mut off: u64, buf: &mut [u8]) -> Result<(), String> {
-    loop {
-        let got = reader.read_at(off, buf)?;
-        if got == 0 {
-            return Ok(());
-        }
-        write_fd(1, &buf[..got])?;
-        off += got as u64;
+impl<'a> Backward<'a> {
+    fn new(reader: &'a stream::Reader, buf: &'a mut [u8], size: u64) -> Self {
+        Self { reader, buf, offset: size, pos: 0, end: 0 }
     }
+
+    fn previous(&mut self, sep: u8) -> Result<u64, String> {
+        loop {
+            if let Some(i) = rustbox_sedes::bytes::memrchr(sep, &self.buf[..self.pos]) {
+                self.pos = i;
+                return Ok(self.offset + i as u64 + 1);
+            }
+            if self.offset == 0 {
+                return Ok(0);
+            }
+            let len = self.offset.min(self.buf.len() as u64) as usize;
+            self.offset -= len as u64;
+            if self.reader.read_at(self.offset, &mut self.buf[..len])? != len {
+                return Err("short read".into());
+            }
+            self.pos = len - usize::from(self.end == 0);
+            self.end = len;
+        }
+    }
+}
+
+fn stream_range(reader: &stream::Reader, mut off: u64, end: u64, buf: &mut [u8]) -> Result<(), String> {
+    while off < end {
+        let len = (end - off).min(buf.len() as u64) as usize;
+        if reader.read_at(off, &mut buf[..len])? != len {
+            return Err("short read".into());
+        }
+        write_fd(1, &buf[..len])?;
+        off += len as u64;
+    }
+    Ok(())
+}
+
+pub(crate) fn tac(reader: &stream::Reader, size: u64, sep: u8) -> Result<(), String> {
+    let mut buf = Box::new([0; 65536]);
+    let mut scan = Backward::new(reader, &mut buf[..], size);
+    let mut out = Box::new([0; 65536]);
+    let mut used = 0;
+    let mut end = size;
+    while end > 0 {
+        let start = scan.previous(sep)?;
+        let block_end = scan.offset + scan.end as u64;
+        let lo = (start - scan.offset) as usize;
+        let hi = (end.min(block_end) - scan.offset) as usize;
+        if used + hi - lo > out.len() {
+            write_fd(1, &out[..used])?;
+            used = 0;
+        }
+        out[used..used + hi - lo].copy_from_slice(&scan.buf[lo..hi]);
+        used += hi - lo;
+        // Stream the remainder of a record crossing blocks in bounded space.
+        if end > block_end {
+            write_fd(1, &out[..used])?;
+            used = 0;
+            stream_range(reader, block_end, end, &mut out[..])?;
+        }
+        end = start;
+    }
+    write_fd(1, &out[..used])
 }
 
 // Retain the last N units in a sliding buffer. For records, an unterminated
@@ -121,38 +173,19 @@ fn suffix(
         && size > 65536
         && blocks > 0
     {
+        let mut start = size;
         if let Some(d) = delim {
-            let mut last = [0u8; 1];
-            if read_exact_at(reader, size - 1, &mut last)? {
-                let mut cur_end = if last[0] == d { size - 1 } else { size };
-                let mut rem = limit;
-                let mut start_off = 0u64;
-                let mut ok = true;
-                while cur_end > 0 && rem > 0 {
-                    let chunk_len = (cur_end.min(buf.len() as u64)) as usize;
-                    let chunk_off = cur_end - chunk_len as u64;
-                    if !read_exact_at(reader, chunk_off, &mut buf[..chunk_len])? {
-                        ok = false;
-                        break;
-                    }
-                    let mut search_end = chunk_len;
-                    while let Some(hit) = rustbox_sedes::bytes::memrchr(d, &buf[..search_end]) {
-                        rem -= 1;
-                        if rem == 0 {
-                            start_off = chunk_off + hit as u64 + 1;
-                            break;
-                        }
-                        search_end = hit;
-                    }
-                    cur_end = chunk_off;
-                }
-                if ok {
-                    return stream_from_offset(reader, start_off, &mut buf[..]);
+            let mut scan = Backward::new(reader, &mut buf[..], size);
+            for _ in 0..limit {
+                start = scan.previous(d)?;
+                if start == 0 {
+                    break;
                 }
             }
         } else {
-            return stream_from_offset(reader, size.saturating_sub(limit as u64), &mut buf[..]);
+            start = size.saturating_sub(limit as u64);
         }
+        return stream_range(reader, start, size, &mut buf[..]);
     }
     let mut pending = VecDeque::new();
     let mut units = 0usize;

@@ -136,6 +136,16 @@ impl Interp {
     }
 
     pub fn run(&mut self) -> Result<i32, String> {
+        let result = self.run_phases();
+        self.flush_stdout()?;
+        result?;
+        if let Some((name, pipe)) = self.sort_pipe.take() {
+            self.generated.flush(&name, pipe)?;
+        }
+        Ok(self.exit_code.unwrap_or(0))
+    }
+
+    fn run_phases(&mut self) -> Result<(), String> {
         let result = self.run_begin();
         self.phase(result)?;
         if self.exit_code.is_none()
@@ -164,18 +174,14 @@ impl Interp {
             }
         }
         let result = self.run_end();
-        let res = self.phase(result);
-        self.flush_stdout()?;
-        res?;
-        if let Some((name, pipe)) = self.sort_pipe.take() {
-            self.generated.flush(&name, pipe)?;
-        }
-        Ok(self.exit_code.unwrap_or(0))
+        self.phase(result)
     }
-    pub fn flush_stdout(&mut self) -> Result<(), String> {
+
+    fn flush_stdout(&mut self) -> Result<(), String> {
         if !self.stdout_buf.is_empty() {
-            rustbox_sys::write_fd(1, &self.stdout_buf)?;
+            let result = rustbox_sys::write_fd(1, &self.stdout_buf);
             self.stdout_buf.clear();
+            return result;
         }
         Ok(())
     }
@@ -384,6 +390,38 @@ impl Interp {
                         other => return Ok(other),
                     }
                 }
+                Ok(Flow::Normal)
+            }
+            Stmt::Expr(Expr::Assign(target, value)) => {
+                // Only a discarded result can reuse the destination's buffer.
+                // Calls and computed subscripts may modify the left operand.
+                if let (Expr::Var(name), Expr::Concat(lhs, rhs)) = (&**target, &**value)
+                    && matches!(&**lhs, Expr::Var(n) if n == name)
+                    && !Self::is_special_var(name)
+                    && !self.arrays.contains_key(name)
+                    && (matches!(&**rhs, Expr::Str(_) | Expr::Num(_) | Expr::Var(_))
+                        || matches!(&**rhs, Expr::Field(i) if matches!(&**i, Expr::Num(_))))
+                    && let Some(Value::Scalar(sc)) = self.globals.get(name)
+                    && !sc.numval
+                    && !sc.uninit
+                {
+                    let tail;
+                    let text = match &**rhs {
+                        Expr::Str(s) => alloc::borrow::Cow::Borrowed(s.as_str()),
+                        _ => {
+                            tail = self.eval(rhs)?;
+                            self.conv_str_cow(&tail)
+                        }
+                    };
+                    if let Some(Value::Scalar(sc)) = self.globals.get_mut(name) {
+                        let mut buf = sc.s.take().unwrap_or_default();
+                        buf.push_str(&text);
+                        *sc = Scalar::from_str(buf);
+                        return Ok(Flow::Normal);
+                    }
+                }
+                let v = self.eval(value)?;
+                self.assign(target, v)?;
                 Ok(Flow::Normal)
             }
             Stmt::Expr(e) => {
@@ -638,32 +676,6 @@ impl Interp {
                 Ok(v)
             }
             Expr::Assign(t, r) => {
-                // Fast in-place append for `s = s expr` on ordinary global variables (O(1) amortized vs O(L^2)).
-                if let (Expr::Var(name), Expr::Concat(lhs, rhs)) = (&**t, &**r)
-                    && let Expr::Var(lname) = &**lhs
-                    && name == lname
-                    && !Self::is_special_var(name)
-                    && !self.arrays.contains_key(name)
-                {
-                    let rhs_val = self.eval(rhs)?;
-                    let tail = self.conv_str_cow(&rhs_val).into_owned();
-                    let new_str = if let Some(Value::Scalar(mut sc)) = self.globals.remove(name) {
-                        let mut buf = if sc.uninit {
-                            String::with_capacity(tail.len())
-                        } else if sc.numval {
-                            sstr(&Value::Scalar(sc), &self.convfmt)
-                        } else {
-                            sc.s.take().unwrap_or_default()
-                        };
-                        buf.push_str(&tail);
-                        buf
-                    } else {
-                        tail
-                    };
-                    let v = Value::str(new_str);
-                    self.globals.insert(name.clone(), v.clone());
-                    return Ok(v);
-                }
                 let v = self.eval(r)?;
                 self.assign(t, v.clone())?;
                 Ok(v)
