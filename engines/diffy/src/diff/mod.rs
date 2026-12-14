@@ -3,7 +3,6 @@ use crate::patch::HunkRange;
 use crate::patch::Line;
 use crate::patch::Patch;
 use crate::range::DiffRange;
-use crate::range::SliceLike;
 use crate::utils::Classifier;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
@@ -12,36 +11,6 @@ use core::ops;
 
 mod cleanup;
 mod myers;
-
-
-// TODO determine if this should be exposed in the public API
-#[derive(Debug, PartialEq, Eq)]
-enum Diff<'a, T: ?Sized> {
-    Equal(&'a T),
-    Delete(&'a T),
-    Insert(&'a T),
-}
-
-impl<T: ?Sized> Copy for Diff<'_, T> {}
-
-impl<T: ?Sized> Clone for Diff<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<'a, T> From<DiffRange<'a, 'a, T>> for Diff<'a, T>
-where
-    T: ?Sized + SliceLike,
-{
-    fn from(diff: DiffRange<'a, 'a, T>) -> Self {
-        match diff {
-            DiffRange::Equal(range, _) => Diff::Equal(range.as_slice()),
-            DiffRange::Delete(range) => Diff::Delete(range.as_slice()),
-            DiffRange::Insert(range) => Diff::Insert(range.as_slice()),
-        }
-    }
-}
 
 /// A collection of options for modifying the way a diff is performed
 ///
@@ -120,38 +89,6 @@ impl DiffOptions {
         self
     }
 
-    // TODO determine if this should be exposed in the public API
-    fn diff<'a>(&self, original: &'a str, modified: &'a str) -> Vec<Diff<'a, str>> {
-        let solution = myers::diff(original.as_bytes(), modified.as_bytes());
-
-        let mut solution = solution
-            .into_iter()
-            .map(|diff_range| diff_range.to_str(original, modified))
-            .collect();
-
-        if self.compact {
-            cleanup::compact(&mut solution);
-        }
-
-        solution.into_iter().map(Diff::from).collect()
-    }
-
-    /// Produce a Patch between two texts based on the configured options
-    pub fn create_patch<'a>(&self, original: &'a str, modified: &'a str) -> Patch<'a, str> {
-        let mut classifier = Classifier::default();
-        let (old_lines, old_ids) = classifier.classify_lines(original);
-        let (new_lines, new_ids) = classifier.classify_lines(modified);
-
-        let solution = self.diff_slice(&old_ids, &new_ids);
-
-        let hunks = to_hunks(&old_lines, &new_lines, &solution, self.context_len);
-        Patch::new(
-            self.original_filename.clone(),
-            self.modified_filename.clone(),
-            hunks,
-        )
-    }
-
     /// Create a patch between two potentially non-utf8 texts
     pub fn create_patch_bytes<'a>(
         &self,
@@ -184,10 +121,9 @@ impl DiffOptions {
         let hunks = if old_mid.is_empty() && new_mid.is_empty() {
             Vec::new()
         } else {
-            let mut classifier = Classifier::default();
-            let mut old_ids = Vec::with_capacity(old_lines.len());
-            let mut new_ids = Vec::with_capacity(new_lines.len());
-            // Dummy shared ID 0 for identical prefix/suffix lines (never inserted into BTreeMap!)
+            let mut classifier = Classifier::with_capacity(old_mid.len() + new_mid.len());
+            let mut old_ids: Vec<u32> = Vec::with_capacity(old_lines.len());
+            let mut new_ids: Vec<u32> = Vec::with_capacity(new_lines.len());
             old_ids.resize(prefix, 0);
             new_ids.resize(prefix, 0);
             for &line in old_mid {
@@ -259,29 +195,7 @@ impl Default for DiffOptions {
     }
 }
 
-// TODO determine if this should be exposed in the public API
-#[cfg_attr(not(test), expect(dead_code))]
-fn diff<'a>(original: &'a str, modified: &'a str) -> Vec<Diff<'a, str>> {
-    DiffOptions::default().diff(original, modified)
-}
-
 /// Create a patch between two byte buffers.
-///
-/// ```
-/// let patch = diffy::create_patch_bytes(b"old\n", b"new\n");
-/// assert_eq!(diffy::apply_bytes(b"new\n", &patch.reverse()).unwrap(), b"old\n");
-/// ```
-///
-/// # Examples
-///
-/// ```
-/// use diffy::create_patch_bytes;
-///
-/// let patch = create_patch_bytes(b"alpha\nbeta\n", b"alpha\nBETA\n");
-///
-/// assert_eq!(patch.hunks().len(), 1);
-/// assert_eq!(diffy::apply_bytes(b"alpha\nbeta\n", &patch).unwrap(), b"alpha\nBETA\n");
-/// ```
 pub fn create_patch_bytes<'a>(original: &'a [u8], modified: &'a [u8]) -> Patch<'a, [u8]> {
     DiffOptions::default().create_patch_bytes(original, modified)
 }
@@ -289,7 +203,7 @@ pub fn create_patch_bytes<'a>(original: &'a [u8], modified: &'a [u8]) -> Patch<'
 fn to_hunks<'a, T: ?Sized>(
     lines1: &[&'a T],
     lines2: &[&'a T],
-    solution: &[DiffRange<[u64]>],
+    solution: &[DiffRange<[u32]>],
     context_len: usize,
 ) -> Vec<Hunk<'a, T>> {
     let edit_script = build_edit_script(solution);

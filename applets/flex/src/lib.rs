@@ -384,9 +384,19 @@ impl<'a> Spec<'a> {
             }
             ec.push(id)
         }
-        fn array(c: &mut String, name: &str, v: impl IntoIterator<Item = usize>) {
-            write!(c, "static const unsigned {name}[]={{").unwrap();
-            for n in v {
+        fn uint_ty(max_v: usize) -> &'static str {
+            if max_v <= 255 {
+                "uint8_t"
+            } else if max_v <= 65535 {
+                "uint16_t"
+            } else {
+                "unsigned"
+            }
+        }
+        fn array(c: &mut String, name: &str, v: &[usize]) {
+            let ty = uint_ty(v.iter().copied().max().unwrap_or(0));
+            write!(c, "static const {ty} {name}[]={{").unwrap();
+            for &n in v {
                 write!(c, "{n},").unwrap()
             }
             c.push_str("};\n")
@@ -396,15 +406,14 @@ impl<'a> Spec<'a> {
             write!(c, "{n},").unwrap();
         }
         c.push_str("};\n");
-        array(&mut c, "yystart", starts);
-        array(&mut c, "yyaccept", rule_ids);
-        array(&mut c, "yyeofrule", eof);
-        array(
-            &mut c,
-            "yyback",
-            core::iter::once(0).chain(self.rules.iter().map(|r| r.back)),
-        );
-        let step_ty = if entries.len() < 65535 { "uint16_t" } else { "unsigned" };
+        let back_vec: Vec<usize> = core::iter::once(0)
+            .chain(self.rules.iter().map(|r| r.back))
+            .collect();
+        array(&mut c, "yystart", &starts);
+        array(&mut c, "yyaccept", &rule_ids);
+        array(&mut c, "yyeofrule", &eof);
+        array(&mut c, "yyback", &back_vec);
+        let step_ty = uint_ty(entries.len());
         writeln!(
             c,
             "static const {step_ty} yystep[][{}]={{",

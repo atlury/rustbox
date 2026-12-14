@@ -1,6 +1,8 @@
 //! Filter execution.
 
-use crate::box_iter::{self, box_once, flat_map_then, flat_map_then_with, flat_map_with, map_with};
+use crate::box_iter::{
+    self, box_once, flat_map_then, flat_map_then_with, flat_map_with, map_with, BoxIter,
+};
 use crate::compile::{Bind, CallType, Fold, Pattern, Term as Ast, TermId as Id};
 use crate::data::{DataT, HasLut};
 use crate::fold::fold;
@@ -192,7 +194,7 @@ fn bind_pat<'a, D: DataT>(
     let (ctx0, v0) = cv.clone();
     let v1 = map_with(idxs.run(cv), v0, move |i, v0| Ok(v0.index(&i?)?));
     match pat {
-        Pattern::Var => Box::new(v1.map(move |v| Ok(ctx.clone().cons_var(v?)))),
+        Pattern::Var => map_with(v1, ctx, |v, ctx| Ok(ctx.cons_var(v?))),
         Pattern::Idx(pats) => flat_map_then_with(v1, (ctx, ctx0), move |v, (ctx, ctx0)| {
             bind_pats(pats, ctx, (ctx0, v))
         }),
@@ -249,7 +251,7 @@ fn label_run<'a, D: DataT, T: 'a>(
 ) -> ValXs<'a, T, D::V<'a>> {
     let ctx = cv.0.cons_label();
     let labels = ctx.labels;
-    Box::new(run((ctx, cv.1)).map_while(move |y| match y {
+    BoxIter::many(run((ctx, cv.1)).map_while(move |y| match y {
         Err(Exn(exn::Inner::Break(b))) if b == labels => None,
         y => Some(y),
     }))
@@ -260,7 +262,7 @@ fn try_catch_run<'a, T: 'a, V: 'a, I: Iterator<Item = ValX<'a, T, V>> + 'a>(
     f: impl Fn(Error<V>) -> I + 'a,
 ) -> ValXs<'a, T, V> {
     let mut end: Option<I> = None;
-    Box::new(core::iter::from_fn(move || match &mut end {
+    BoxIter::many(core::iter::from_fn(move || match &mut end {
         Some(end) => end.next(),
         None => match ys.next()? {
             Err(Exn(exn::Inner::Err(e))) => {
@@ -285,8 +287,8 @@ fn fold_run<'a, D: DataT, T: Clone + 'a>(
     let inner = |_, y: &T| Some(y.clone());
     let inner_proj = |ctx, y: &T| Some((ctx, y.clone()));
     flat_map_then_with(init, xs, move |i, xs| match fold_type {
-        Fold::Reduce => Box::new(fold(xs, i, update, |_| (), |_, _| None, Some)),
-        Fold::Foreach(None) => Box::new(fold(xs, i, update, |_| (), inner, |_| None)),
+        Fold::Reduce => BoxIter::many(fold(xs, i, update, |_| (), |_, _| None, Some)),
+        Fold::Foreach(None) => BoxIter::many(fold(xs, i, update, |_| (), inner, |_| None)),
         Fold::Foreach(Some(proj)) => flat_map_then(
             fold(xs, i, update, |ctx| ctx.clone(), inner_proj, |_| None),
             move |(ctx, y)| run(proj, (ctx, y)),
@@ -369,14 +371,14 @@ fn def_run<'a, D: DataT, T: 'a>(
 
     match call_typ {
         CallType::Inline => outs(cvs),
-        CallType::CatchOne => Box::new(crate::Stack::new([outs(cvs)].into(), catch(false))),
-        CallType::CatchAll => Box::new(crate::Stack::new([outs(cvs)].into(), catch(true))),
-        CallType::Throw => Box::new(cvs.map(move |cv| {
+        CallType::CatchOne => BoxIter::many(crate::Stack::new([outs(cvs)].into(), catch(false))),
+        CallType::CatchAll => BoxIter::many(crate::Stack::new([outs(cvs)].into(), catch(true))),
+        CallType::Throw => map_with(cvs, (), move |cv, ()| {
             cv.and_then(|cv| {
                 let tc = (id, cv.0.vars, into(cv.1));
                 Err(Exn(exn::Inner::TailCall(Box::new(tc))))
             })
-        })),
+        }),
     }
 }
 
@@ -385,7 +387,7 @@ where
     F: Fn(T, V) -> ValXs<'a, V> + 'a,
 {
     let xs = rc_lazy_list::List::from_iter(xs);
-    Box::new(fold(xs, init, f, |_| (), |_, _| None, Some))
+    BoxIter::many(fold(xs, init, f, |_| (), |_, _| None, Some))
 }
 
 fn lazy<I: Iterator, F: FnOnce() -> I>(f: F) -> impl Iterator<Item = I::Item> {
@@ -406,7 +408,7 @@ fn recurse_run<'a, T: Clone + 'a, V: 'a, I: Iterator<Item = ValR<T, V>> + 'a>(
     f: &'a impl Fn(T) -> I,
 ) -> ValXs<'a, T, V> {
     let id = core::iter::once(Ok(x.clone()));
-    Box::new(id.chain(f(x).flatten().flat_map(|y| recurse_run(y, f))))
+    BoxIter::many(id.chain(f(x).flatten().flat_map(|y| recurse_run(y, f))))
 }
 
 /// Runs `def recurse: (.[]? | recurse), .; v | recurse |= f`.
@@ -479,12 +481,14 @@ impl Id {
             Ast::Arr(f) => box_once(f.run(cv).collect()),
             Ast::ObjEmpty => box_once(D::V::from_map([]).map_err(Exn::from)),
             Ast::ObjSingle(k, v) => {
-                Box::new(cartesian(k, v, cv).map(|(k, v)| Ok(D::V::from_map([(k?, v?)])?)))
+                map_with(cartesian(k, v, cv), (), |(k, v), ()| {
+                    Ok(D::V::from_map([(k?, v?)])?)
+                })
             }
             Ast::TryCatch(f, c) => try_catch_run(f.run((cv.0.clone(), cv.1)), move |e| {
                 c.run((cv.0.clone(), e.into_val()))
             }),
-            Ast::Neg(f) => Box::new(f.run(cv).map(|v| Ok((-v?)?))),
+            Ast::Neg(f) => map_with(f.run(cv), (), |v, ()| Ok((-v?)?)),
 
             // `l | r`
             Ast::Pipe(l, None, r) => {
@@ -496,13 +500,16 @@ impl Id {
             Ast::Pipe(l, Some(pat), r) => pipe(l, cv, move |cv, y| {
                 bind_run(pat, r, cv, y, |f, cv| f.run(cv))
             }),
-            Ast::Comma(l, r) => Box::new(l.run(cv.clone()).chain(lazy(|| r.run(cv)))),
+            Ast::Comma(l, r) => BoxIter::many(l.run(cv.clone()).chain(lazy(|| r.run(cv)))),
             Ast::Alt(l, r) => {
                 let mut l = l
                     .run(cv.clone())
                     .filter(|v| v.as_ref().map_or(true, ValT::as_bool));
                 match l.next() {
-                    Some(head) => Box::new(once(head).chain(l)),
+                    Some(head) => match l.size_hint().1 {
+                        Some(0) => box_once(head),
+                        _ => BoxIter::many(once(head).chain(l)),
+                    },
                     None => r.run(cv),
                 }
             }
@@ -516,7 +523,7 @@ impl Id {
                 });
                 flat_map_then_with(f.run(cv), path, |y, path| {
                     flat_map_then_with(path.explode(), y, |path, y| {
-                        Box::new(path.run(y).map(|r| r.map_err(Exn::from)))
+                        map_with(path.run(y), (), |r, ()| r.map_err(Exn::from))
                     })
                 })
             }
@@ -540,12 +547,16 @@ impl Id {
                 if l.as_bool() == *stop {
                     box_once(Ok(D::V::from(*stop)))
                 } else {
-                    Box::new(r.run(cv).map(|r| Ok(D::V::from(r?.as_bool()))))
+                    map_with(r.run(cv), (), |r, ()| Ok(D::V::from(r?.as_bool())))
                 }
             }),
-            Ast::Math(l, op, r) => Box::new(cartesian(l, r, cv).map(|(x, y)| Ok(op.run(x?, y?)?))),
+            Ast::Math(l, op, r) => {
+                map_with(cartesian(l, r, cv), *op, |(x, y), op| Ok(op.run(x?, y?)?))
+            }
             Ast::Cmp(l, op, r) => {
-                Box::new(cartesian(l, r, cv).map(|(x, y)| Ok(D::V::from(op.run(&x?, &y?)))))
+                map_with(cartesian(l, r, cv), *op, |(x, y), op| {
+                    Ok(D::V::from(op.run(&x?, &y?)))
+                })
             }
 
             Ast::Fold(xs, pat, init, update, fold_type) => {
@@ -607,7 +618,7 @@ impl Id {
                     bind_run(pat, r, cv, y, |f, cv| f.paths(cv))
                 })
             }
-            Ast::Comma(l, r) => Box::new(l.paths(cv.clone()).chain(lazy(|| r.paths(cv)))),
+            Ast::Comma(l, r) => BoxIter::many(l.paths(cv.clone()).chain(lazy(|| r.paths(cv)))),
             Ast::Alt(l, r) => {
                 let any_true = l
                     .run(proj_cv(&cv))
@@ -630,7 +641,7 @@ impl Id {
                 });
                 flat_map_then_with(f.paths(cv), path, |y, path| {
                     flat_map_then_with(path.explode(), y, |path, y| {
-                        Box::new(path.paths(y).map(|r| r.map_err(Exn::from)))
+                        map_with(path.paths(y), (), |r, ()| r.map_err(Exn::from))
                     })
                 })
             }

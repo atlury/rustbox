@@ -49,6 +49,8 @@ pub struct Regex {
     /// the tree has an assertion (the unions of `runs` ask at the start)
     asserts: bool,
     eng: Option<Box<Engine>>,
+    /// Navarro-Raffinot 64-bit Glushkov NFA fast path for unanchored/assertion-free `Mode::Bool`
+    glushkov: Option<Box<Glushkov64>>,
     /// a text that every match holds past its literal start (`Inner`)
     inner: Option<Box<Inner>>,
 
@@ -75,6 +77,7 @@ impl Regex {
             capture_bt,
             made: false,
             eng: None,
+            glushkov: None,
             pre_len: 0,
             pre: [0; PRE_N],
             pre_whole: false,
@@ -105,6 +108,11 @@ impl Regex {
         }
         if self.pre_len != 0 {
             return self.exec_pre(buf, from, mode, regs, occ);
+        }
+        if mode == Mode::Bool {
+            if let Some(ref g) = self.glushkov {
+                return from <= buf.len() && g.matches(&buf[from..]);
+            }
         }
 
         self.eng
@@ -222,6 +230,12 @@ impl Regex {
             }
             if !self.pre_whole {
                 at = usize::MAX;
+            }
+        }
+        if mode == Mode::Bool {
+            if let Some(ref g) = self.glushkov {
+                let start = if at != usize::MAX { at } else { from };
+                return start <= buf.len() && g.matches(&buf[start..]);
             }
         }
 
@@ -480,6 +494,7 @@ impl Regex {
                 self.has_inner = true;
             }
         }
+        self.glushkov = Glushkov64::try_new(&nfa, self.has_backref);
         self.eng = Some(Box::new(Engine {
             nsub: self.nsub,
             has_backref: self.has_backref,
@@ -562,6 +577,7 @@ impl Regex {
             capture_bt: false,
             made: true,
             eng: None,
+            glushkov: None,
             pre_len: 0,
             pre: [0; PRE_N],
             pre_whole: false,
@@ -574,6 +590,126 @@ impl Regex {
             en_epoch: 0,
             inner: None,
         }
+    }
+}
+
+struct Glushkov64 {
+    nullable: bool,
+    first: u64,
+    last: u64,
+    char_mask: [u64; 256],
+    follow: [u64; 64],
+}
+
+impl Glushkov64 {
+    fn try_new(nfa: &Nfa, has_backref: bool) -> Option<Box<Self>> {
+        if nfa.has_assert || has_backref {
+            return None;
+        }
+        let mut state_to_bit = vec![u8::MAX; nfa.st.len()];
+        let mut byte_states = [0u32; 64];
+        let mut k = 0usize;
+        for (i, &st) in nfa.st.iter().enumerate() {
+            match st {
+                St::Byte(_, _) => {
+                    if k >= 64 {
+                        return None;
+                    }
+                    state_to_bit[i] = k as u8;
+                    byte_states[k] = i as u32;
+                    k += 1;
+                }
+                St::Backref(_, _) | St::Assert(_, _) => return None,
+                _ => {}
+            }
+        }
+        let mut seen = vec![0u32; nfa.st.len()];
+        let mut stack = Vec::with_capacity(32);
+        let mut stamp = 0u32;
+        let mut eps_closure = |entry: u32| -> (u64, bool) {
+            stamp += 1;
+            let mut mask = 0u64;
+            let mut hits_match = false;
+            stack.clear();
+            stack.push(entry);
+            while let Some(u) = stack.pop() {
+                let ui = u as usize;
+                if seen[ui] == stamp {
+                    continue;
+                }
+                seen[ui] = stamp;
+                match nfa.st[ui] {
+                    St::Byte(_, _) => mask |= 1u64 << state_to_bit[ui],
+                    St::Split(a, b) => {
+                        stack.push(b);
+                        stack.push(a);
+                    }
+                    St::Eps(a) | St::Open(_, a) | St::Close(_, _, a) => stack.push(a),
+                    St::Match => hits_match = true,
+                    St::Assert(_, _) | St::Backref(_, _) => {}
+                }
+            }
+            (mask, hits_match)
+        };
+
+        let (first, nullable) = eps_closure(nfa.start);
+        let mut last = 0u64;
+        let mut follow = [0u64; 64];
+        let mut char_mask = [0u64; 256];
+
+        for bit in 0..k {
+            let St::Byte(set_idx, next) = nfa.st[byte_states[bit] as usize] else {
+                unreachable!()
+            };
+            let set = &nfa.sets[set_idx as usize];
+            let bit_mask = 1u64 << bit;
+            for b in 0..256usize {
+                if parse::set_has(set, b as u8) {
+                    char_mask[b] |= bit_mask;
+                }
+            }
+            let (f_mask, f_match) = eps_closure(next);
+            follow[bit] = f_mask;
+            if f_match {
+                last |= bit_mask;
+            }
+        }
+
+        Some(Box::new(Self {
+            nullable,
+            first,
+            last,
+            char_mask,
+            follow,
+        }))
+    }
+
+    #[inline]
+    fn matches(&self, hay: &[u8]) -> bool {
+        if self.nullable {
+            return true;
+        }
+        let first = self.first;
+        let last = self.last;
+        let mut cand = first;
+        for &b in hay {
+            let d = cand & self.char_mask[b as usize];
+            if d == 0 {
+                cand = first;
+                continue;
+            }
+            if (d & last) != 0 {
+                return true;
+            }
+            let mut next_cand = first;
+            let mut r = d;
+            while r != 0 {
+                next_cand |= self.follow[r.trailing_zeros() as usize];
+                r &= r - 1;
+            }
+            cand = next_cand;
+        }
+        false
     }
 }
 

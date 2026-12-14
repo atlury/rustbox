@@ -291,35 +291,58 @@ pub fn build_minimized_dfa(
         blocks[bid as usize].push(s as u32);
     }
 
-    // Build reverse transitions per class `c`: rev[c][target] -> list of predecessor raw states.
-    let mut rev: Vec<Vec<Vec<u32>>> = vec![vec![Vec::new(); n_raw]; num_cls];
+    // Build flat CSR reverse transitions for cache-local Hopcroft refinement:
+    // edge slot index = c * n_raw + target.
+    let total_buckets = num_cls * n_raw;
+    let mut rev_counts = vec![0u32; total_buckets + 1];
+    for row in &raw_trans {
+        for (c, &t) in row.iter().enumerate() {
+            rev_counts[c * n_raw + (t as usize) + 1] += 1;
+        }
+    }
+    for i in 0..total_buckets {
+        rev_counts[i + 1] += rev_counts[i];
+    }
+    let rev_offs = rev_counts.clone();
+    let mut rev_preds = vec![0u32; rev_offs[total_buckets] as usize];
+    let mut rev_cursor = rev_counts;
     for (s, row) in raw_trans.iter().enumerate() {
         for (c, &t) in row.iter().enumerate() {
-            rev[c][t as usize].push(s as u32);
+            let bkt = c * n_raw + (t as usize);
+            let dst = rev_cursor[bkt] as usize;
+            rev_preds[dst] = s as u32;
+            rev_cursor[bkt] += 1;
         }
     }
 
     let mut worklist: VecDeque<(u32, usize)> = VecDeque::new();
-    let mut in_work: Vec<Vec<bool>> = vec![vec![false; num_cls]; blocks.len()];
+    let mut in_work: Vec<u8> = vec![1u8; blocks.len() * num_cls];
     for b in 0..blocks.len() as u32 {
         for c in 0..num_cls {
             worklist.push_back((b, c));
-            in_work[b as usize][c] = true;
         }
     }
 
     let mut involved_blocks: Vec<u32> = Vec::new();
     let mut split_buckets: Vec<Vec<u32>> = vec![Vec::new(); n_raw + 1];
     let mut touched_flag: Vec<bool> = vec![false; n_raw + 1];
+    let mut hit_stamp: Vec<u32> = vec![0u32; n_raw];
+    let mut cur_stamp: u32 = 0;
+    let mut splitter_scratch: Vec<u32> = Vec::new();
 
     while let Some((splitter_b, c)) = worklist.pop_front() {
-        in_work[splitter_b as usize][c] = false;
+        in_work[(splitter_b as usize) * num_cls + c] = 0;
         involved_blocks.clear();
 
-        // Collect predecessors on symbol class `c` into splitter_b, grouped by their current block.
-        let splitter_members = blocks[splitter_b as usize].clone();
-        for &target in &splitter_members {
-            for &pred in &rev[c][target as usize] {
+        // Copy splitter member IDs into reusable scratch buffer (zero heap alloc).
+        splitter_scratch.clear();
+        splitter_scratch.extend_from_slice(&blocks[splitter_b as usize]);
+        let c_base = c * n_raw;
+        for &target in &splitter_scratch {
+            let bkt = c_base + (target as usize);
+            let p_start = rev_offs[bkt] as usize;
+            let p_end = rev_offs[bkt + 1] as usize;
+            for &pred in &rev_preds[p_start..p_end] {
                 let pb = block_of[pred as usize] as usize;
                 if blocks[pb].len() <= 1 {
                     continue;
@@ -340,17 +363,21 @@ pub fn build_minimized_dfa(
                 split_buckets[pb].clear();
                 continue;
             }
-            // Split block `pb` into (stay, new_b), keeping smaller half for Hopcroft O(N log N).
-            let mut in_hit = vec![false; n_raw];
+            // Split block `pb` into (stay, new_b) with generation-stamped O(hit_count) marking.
+            cur_stamp = cur_stamp.wrapping_add(1);
+            if cur_stamp == 0 {
+                hit_stamp.fill(0);
+                cur_stamp = 1;
+            }
             for &s in &split_buckets[pb] {
-                in_hit[s as usize] = true;
+                hit_stamp[s as usize] = cur_stamp;
             }
             split_buckets[pb].clear();
 
             let mut part_hit = Vec::with_capacity(hit_count);
             let mut part_miss = Vec::with_capacity(blocks[pb].len() - hit_count);
             for &s in &blocks[pb] {
-                if in_hit[s as usize] {
+                if hit_stamp[s as usize] == cur_stamp {
                     part_hit.push(s);
                 } else {
                     part_miss.push(s);
@@ -367,16 +394,18 @@ pub fn build_minimized_dfa(
                 block_of[s as usize] = new_b;
             }
             blocks.push(moved);
-            in_work.push(vec![false; num_cls]);
+            in_work.resize(blocks.len() * num_cls, 0);
             if blocks.len() >= split_buckets.len() {
                 split_buckets.push(Vec::new());
                 touched_flag.push(false);
             }
 
+            let pb_row = pb * num_cls;
+            let new_row = (new_b as usize) * num_cls;
             for cc in 0..num_cls {
-                if in_work[pb][cc] {
+                if in_work[pb_row + cc] != 0 {
                     worklist.push_back((new_b, cc));
-                    in_work[new_b as usize][cc] = true;
+                    in_work[new_row + cc] = 1;
                 } else {
                     let smaller = if blocks[pb].len() <= blocks[new_b as usize].len() {
                         pb as u32
@@ -384,7 +413,7 @@ pub fn build_minimized_dfa(
                         new_b
                     };
                     worklist.push_back((smaller, cc));
-                    in_work[smaller as usize][cc] = true;
+                    in_work[(smaller as usize) * num_cls + cc] = 1;
                 }
             }
         }

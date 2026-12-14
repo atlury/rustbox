@@ -30,33 +30,39 @@ pub(super) fn inf_str(n: f64) -> String {
     format!("{}{}", sign, if n.is_nan() { "nan" } else { "inf" })
 }
 
-/// String form used by %s and by number-to-string conversion: integers stay
-/// integers, other numbers convert with CONVFMT.
-pub(super) fn sstr(v: &Value, convfmt: &str) -> String {
+/// Zero-copy string form when `v` is already a string scalar, or formatted `Cow::Owned`.
+pub(super) fn sstr_cow<'a>(v: &'a Value, convfmt: &str) -> alloc::borrow::Cow<'a, str> {
+    use alloc::borrow::Cow;
     match v {
         Value::Scalar(s) => {
             if s.uninit {
-                String::new()
+                Cow::Borrowed("")
             } else if s.numval {
-                let n = s.n;
+                let n = s.num();
                 if !n.is_finite() {
-                    inf_str(n)
+                    Cow::Owned(inf_str(n))
                 } else if n == (n - n % 1.0) && n.is_finite() {
-                    int_str(n)
-                } else {
-                    if valid_float_format(convfmt) {
+                    Cow::Owned(int_str(n))
+                } else if valid_float_format(convfmt) {
+                    Cow::Owned(
                         do_printf(&[Value::str(convfmt), Value::num(n)], "%.6g")
-                            .unwrap_or_else(|_| fmt_g(n, 6, false, false))
-                    } else {
-                        fmt_g(n, 6, false, false)
-                    }
+                            .unwrap_or_else(|_| fmt_g(n, 6, false, false)),
+                    )
+                } else {
+                    Cow::Owned(fmt_g(n, 6, false, false))
                 }
             } else {
-                s.as_str().to_string()
+                Cow::Borrowed(s.as_str())
             }
         }
-        Value::Array(_) => String::new(),
+        Value::Array(_) => Cow::Borrowed(""),
     }
+}
+
+/// String form used by %s and by number-to-string conversion: integers stay
+/// integers, other numbers convert with CONVFMT.
+pub(super) fn sstr(v: &Value, convfmt: &str) -> String {
+    sstr_cow(v, convfmt).into_owned()
 }
 
 /// printf family formatting. Returns Err when the format string needs more
@@ -334,7 +340,7 @@ fn format_conv(
         }
         b'c' => {
             let ch = match val {
-                Value::Scalar(s) if s.numval => char::from((s.n % 256.0) as i16 as u8),
+                Value::Scalar(s) if s.numval => char::from((s.num() % 256.0) as i16 as u8),
                 _ => sstr(val, convfmt).chars().next().unwrap_or('\0'),
             };
             let body = ch.to_string();

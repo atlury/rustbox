@@ -1,14 +1,25 @@
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use rustbox_sys::stream::{BuildRoot, Operand, Reader};
 
 // One scalar per input byte keeps field positions and regex offsets in the C locale.
 pub fn decode(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
+    if bytes.is_ascii() {
+        String::from_utf8(bytes.to_vec()).unwrap_or_default()
+    } else {
+        bytes.iter().map(|&b| char::from(b)).collect()
+    }
 }
-pub fn encode(s: &str) -> Result<Vec<u8>, String> {
+pub fn encode_cow(s: &str) -> Result<Cow<'_, [u8]>, String> {
+    if s.is_ascii() {
+        return Ok(Cow::Borrowed(s.as_bytes()));
+    }
     s.chars()
         .map(|c| u8::try_from(c as u32).map_err(|_| "character outside byte locale".into()))
-        .collect()
+        .collect::<Result<Vec<u8>, _>>()
+        .map(Cow::Owned)
+}
+pub fn encode(s: &str) -> Result<Vec<u8>, String> {
+    Ok(encode_cow(s)?.into_owned())
 }
 
 pub struct Files {
@@ -27,7 +38,7 @@ impl Files {
         };
         Ok(Lines {
             reader: Source::File(reader),
-            buf: Box::new([0; 8192]),
+            buf: Box::new([0; 32768]),
             start: 0,
             end: 0,
         })
@@ -39,7 +50,7 @@ enum Source {
 }
 pub struct Lines {
     reader: Source,
-    buf: Box<[u8; 8192]>,
+    buf: Box<[u8; 32768]>,
     start: usize,
     end: usize,
 }
@@ -47,7 +58,7 @@ impl Lines {
     pub fn memory(bytes: Vec<u8>) -> Self {
         Self {
             reader: Source::Memory(bytes.into_iter()),
-            buf: Box::new([0; 8192]),
+            buf: Box::new([0; 32768]),
             start: 0,
             end: 0,
         }
@@ -96,7 +107,7 @@ impl Lines {
         let mut record = Vec::new();
         while self.fill()? {
             let bytes = &self.buf[self.start..self.end];
-            let found = bytes.iter().position(|&b| b == delimiter);
+            let found = rustbox_sedes::bytes::memchr(delimiter, bytes);
             let n = found.unwrap_or(bytes.len());
             record.extend_from_slice(&bytes[..n]);
             self.start += n;

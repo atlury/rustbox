@@ -2,10 +2,7 @@
 
 use alloc::borrow::Cow;
 use alloc::borrow::ToOwned;
-use alloc::string::String;
 use alloc::vec::Vec;
-use alloc::collections::BTreeMap;
-use alloc::collections::btree_map::Entry;
 
 use crate::ParsePatchError;
 use crate::patch::error::ParsePatchErrorKind;
@@ -35,38 +32,94 @@ pub(crate) fn fmt_escaped_byte(f: &mut impl core::fmt::Write, b: u8) -> core::fm
     }
 }
 
-/// Classifies lines, converting lines into unique `u64`s for quicker comparison
+/// Classifies byte/text lines into unique `u32` IDs via an open-addressed FxHash table.
 pub struct Classifier<'a, T: ?Sized> {
-    next_id: u64,
-    unique_ids: BTreeMap<&'a T, u64>,
-}
-
-impl<'a, T: ?Sized + Ord> Classifier<'a, T> {
-    pub(crate) fn classify(&mut self, record: &'a T) -> u64 {
-        match self.unique_ids.entry(record) {
-            Entry::Occupied(o) => *o.get(),
-            Entry::Vacant(v) => {
-                let id = self.next_id;
-                self.next_id += 1;
-                *v.insert(id)
-            }
-        }
-    }
+    slots: Vec<u32>,
+    entries: Vec<(u64, &'a T)>,
 }
 
 impl<'a, T: ?Sized + Text> Classifier<'a, T> {
-    pub fn classify_lines(&mut self, text: &'a T) -> (Vec<&'a T>, Vec<u64>) {
+    pub fn with_capacity(cap: usize) -> Self {
+        let tbl = (cap.saturating_mul(2)).next_power_of_two().max(16);
+        Self {
+            slots: alloc::vec![u32::MAX; tbl],
+            entries: Vec::with_capacity(cap),
+        }
+    }
+
+    #[inline]
+    fn fx_hash(bytes: &[u8]) -> u64 {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = 0u64;
+        let mut b = bytes;
+        while b.len() >= 8 {
+            let w = u64::from_le_bytes(b[..8].try_into().unwrap());
+            h = (h.rotate_left(5) ^ w).wrapping_mul(K);
+            b = &b[8..];
+        }
+        if b.len() >= 4 {
+            let w = u32::from_le_bytes(b[..4].try_into().unwrap()) as u64;
+            h = (h.rotate_left(5) ^ w).wrapping_mul(K);
+            b = &b[4..];
+        }
+        for &x in b {
+            h = (h.rotate_left(5) ^ (x as u64)).wrapping_mul(K);
+        }
+        h
+    }
+
+    fn grow(&mut self) {
+        let tbl = (self.slots.len() * 2).max(16);
+        let mask = tbl - 1;
+        self.slots.clear();
+        self.slots.resize(tbl, u32::MAX);
+        for (idx, &(h, _)) in self.entries.iter().enumerate() {
+            let mut slot = (h as usize) & mask;
+            while self.slots[slot] != u32::MAX {
+                slot = (slot + 1) & mask;
+            }
+            self.slots[slot] = idx as u32;
+        }
+    }
+
+    pub(crate) fn classify(&mut self, record: &'a T) -> u32 {
+        if self.slots.is_empty() {
+            self.slots.resize(16, u32::MAX);
+        } else if (self.entries.len() + 1) * 10 >= self.slots.len() * 7 {
+            self.grow();
+        }
+        let rb = record.as_bytes();
+        let h = Self::fx_hash(rb);
+        let mask = self.slots.len() - 1;
+        let mut slot = (h as usize) & mask;
+        loop {
+            let cur = self.slots[slot];
+            if cur == u32::MAX {
+                let id = self.entries.len() as u32;
+                self.entries.push((h, record));
+                self.slots[slot] = id;
+                return id;
+            }
+            let (eh, er) = self.entries[cur as usize];
+            if eh == h && er.as_bytes() == rb {
+                return cur;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    pub fn classify_lines(&mut self, text: &'a T) -> (Vec<&'a T>, Vec<u32>) {
         LineIter::new(text)
             .map(|line| (line, self.classify(line)))
             .unzip()
     }
 }
 
-impl<T: Ord + ?Sized> Default for Classifier<'_, T> {
+impl<T: ?Sized> Default for Classifier<'_, T> {
     fn default() -> Self {
         Self {
-            next_id: 0,
-            unique_ids: BTreeMap::default(),
+            slots: Vec::new(),
+            entries: Vec::new(),
         }
     }
 }
@@ -123,55 +176,6 @@ pub trait Text: Ord + ToOwned {
     fn parse<T: core::str::FromStr>(&self) -> Option<T> {
         self.as_str().and_then(|s| s.parse().ok())
     }
-}
-
-impl Text for str {
-    fn is_empty(&self) -> bool {
-        self.is_empty()
-    }
-
-    fn owned_from_bytes(bytes: Vec<u8>) -> Option<String> {
-        String::from_utf8(bytes).ok()
-    }
-
-    fn len(&self) -> usize {
-        self.len()
-    }
-
-    fn starts_with(&self, prefix: &str) -> bool {
-        self.starts_with(prefix)
-    }
-
-
-    fn strip_prefix(&self, prefix: &str) -> Option<&Self> {
-        self.strip_prefix(prefix)
-    }
-
-    fn strip_suffix(&self, suffix: &str) -> Option<&Self> {
-        self.strip_suffix(suffix)
-    }
-
-    fn split_at_exclusive(&self, needle: &str) -> Option<(&Self, &Self)> {
-        self.find(needle)
-            .map(|idx| (&self[..idx], &self[idx + needle.len()..]))
-    }
-
-    fn find(&self, needle: &str) -> Option<usize> {
-        self.find(needle)
-    }
-
-    fn split_at(&self, mid: usize) -> (&Self, &Self) {
-        self.split_at(mid)
-    }
-
-    fn as_str(&self) -> Option<&str> {
-        Some(self)
-    }
-
-    fn as_bytes(&self) -> &[u8] {
-        self.as_bytes()
-    }
-
 }
 
 impl Text for [u8] {
@@ -251,9 +255,27 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     }
 }
 
-// XXX Maybe use `memchr`?
+#[inline]
 fn find_byte(haystack: &[u8], byte: u8) -> Option<usize> {
-    haystack.iter().position(|&b| b == byte)
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let mask = (byte as u64) * LO;
+    let mut i = 0usize;
+    while i + 8 <= haystack.len() {
+        let w = u64::from_le_bytes(haystack[i..i + 8].try_into().unwrap()) ^ mask;
+        let z = w.wrapping_sub(LO) & !w & HI;
+        if z != 0 {
+            return Some(i + (z.trailing_zeros() >> 3) as usize);
+        }
+        i += 8;
+    }
+    while i < haystack.len() {
+        if haystack[i] == byte {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Decodes escape sequences in a quoted filename.

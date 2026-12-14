@@ -13,7 +13,7 @@ where
         ("path", f(), |mut cv| {
             let (f, fc) = cv.0.pop_fun();
             let cvp = (fc, (cv.1, Default::default()));
-            Box::new(f.paths(cvp).map(|vp| {
+            BoxIter::many(f.paths(cvp).map(|vp| {
                 let (_v, path) = vp?;
                 let path: Vec<_> = path.iter().cloned().collect();
                 Ok(path.into_iter().rev().collect())
@@ -22,7 +22,7 @@ where
         ("path_value", f(), |mut cv| {
             let (f, fc) = cv.0.pop_fun();
             let cvp = (fc, (cv.1, Default::default()));
-            Box::new(f.paths(cvp).map(|vp| {
+            BoxIter::many(f.paths(cvp).map(|vp| {
                 let (v, path) = vp?;
                 let path: Vec<_> = path.iter().cloned().collect();
                 Ok([path.into_iter().rev().collect(), v].into_iter().collect())
@@ -32,7 +32,7 @@ where
             let by = cv.0.pop_var();
             let to = cv.0.pop_var();
             let from = cv.0.pop_var();
-            Box::new(range(Ok(from), to, by))
+            BoxIter::many(range(Ok(from), to, by))
         }),
         ("keys_unsorted", v(0), |cv| {
             bome(cv.1.key_values().map(|kv| kv.map(|(k, _v)| k)).collect())
@@ -71,14 +71,14 @@ fn range<V: ValT>(mut from: ValX<V>, to: V, by: V) -> impl Iterator<Item = ValX<
 }
 
 fn once_or_empty<'a, T: 'a, E: 'a>(r: Result<Option<T>, E>) -> BoxIter<'a, Result<T, E>> {
-    Box::new(r.transpose().into_iter())
+    BoxIter::from_opt(r.transpose())
 }
 
 macro_rules! first {
     ( $run:ident ) => {
         |mut cv| {
             let (f, fc) = cv.0.pop_fun();
-            Box::new(f.$run((fc, cv.1)).next().into_iter())
+            BoxIter::from_opt(f.$run((fc, cv.1)).next())
         }
     };
 }
@@ -94,7 +94,7 @@ macro_rules! last {
 macro_rules! while_gtz {
     ( $n:expr, $gtz:expr, $lez:expr ) => {{
         let mut n = Some($n);
-        Box::new(core::iter::from_fn(move || {
+        BoxIter::many(core::iter::from_fn(move || {
             while let Some(i) = n.take().filter(|i| *i > 0.into()) {
                 match i - 1.into() {
                     Ok(i) => n = Some(i),
@@ -124,7 +124,7 @@ macro_rules! limit {
         |mut cv| {
             let ((f, fc), n) = (cv.0.pop_fun(), cv.0.pop_var());
             if n <= 0.into() {
-                return Box::new(core::iter::empty());
+                return BoxIter::empty();
             }
             let mut iter = f.$run((fc, cv.1));
             while_gtz!(n, return iter.next(), None)

@@ -560,7 +560,9 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
     let mut pact = vec![ninf_sentinel; nstates];
     let mut pgoto = vec![ninf_sentinel; nstates];
     let mut row_cache: BTreeMap<(bool, Vec<(i64, i64)>), i64> = BTreeMap::new();
-    let mut used_bases: alloc::collections::BTreeSet<i64> = alloc::collections::BTreeSet::new();
+    let base_bias = ntokens + (grammar.nonterminals.len() as i64) + 16;
+    let mut used_bits: Vec<u64> = Vec::new();
+    let mut first_free: usize = 0;
 
     for (is_goto, state_idx, entries) in rows {
         if let Some(&cached_base) = row_cache.get(&(is_goto, entries.clone())) {
@@ -571,11 +573,17 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
             }
             continue;
         }
+        while first_free < yycheck.len() && yycheck[first_free] != -1 {
+            first_free += 1;
+        }
         let min_k = entries[0].0;
         let max_k = entries[entries.len() - 1].0;
-        let mut base = -min_k;
+        let mut base = (first_free as i64 - min_k).max(-min_k);
         'probe: loop {
-            if used_bases.contains(&base) {
+            let bidx = (base + base_bias) as usize;
+            let bword = bidx >> 6;
+            let bmask = 1u64 << (bidx & 63);
+            if bword < used_bits.len() && (used_bits[bword] & bmask) != 0 {
                 base += 1;
                 continue 'probe;
             }
@@ -596,7 +604,10 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
                 yycheck[pos] = k;
                 yytable[pos] = v;
             }
-            used_bases.insert(base);
+            if bword >= used_bits.len() {
+                used_bits.resize(bword + 1, 0);
+            }
+            used_bits[bword] |= bmask;
             row_cache.insert((is_goto, entries), base);
             if is_goto {
                 pgoto[state_idx] = base;

@@ -2,7 +2,7 @@
 
 use alloc::{
     format,
-    string::{String, ToString},
+    string::String,
     vec,
     vec::Vec,
 };
@@ -135,7 +135,7 @@ impl Input {
         loop {
             if self.pos < self.end {
                 let s = &self.buf[self.pos..self.end];
-                if let Some(i) = s.iter().position(|&b| b == delim) {
+                if let Some(i) = rustbox_sedes::bytes::memchr(delim, s) {
                     line.buf.extend_from_slice(&s[..i]);
                     self.pos += i + 1;
                     return true;
@@ -691,8 +691,8 @@ impl<'a> Exec<'a> {
 
     fn do_list(&mut self, line_len: i64) {
         self.missing_newline();
-        let mut o: Vec<u8> = Vec::new();
         let mut width: i64 = 0;
+        let delim = self.cfg.delim;
         for &c in &self.line.buf[self.line.off..] {
             let mut ob = [0u8; 4];
             let n;
@@ -727,16 +727,13 @@ impl<'a> Exec<'a> {
                 }
             }
             if 0 < line_len && line_len - n as i64 <= width {
-                o.push(b'\\');
-                o.push(self.cfg.delim);
+                self.out.put(&[b'\\', delim]);
                 width = 0;
             }
-            o.extend_from_slice(&ob[..n]);
+            self.out.put(&ob[..n]);
             width += n as i64;
         }
-        o.push(b'$');
-        o.push(self.cfg.delim);
-        self.out.put(&o);
+        self.out.put(&[b'$', delim]);
         self.after_write();
     }
 
@@ -955,16 +952,27 @@ impl<'a> Exec<'a> {
                     }
                     Kind::Eq => {
                         self.missing_newline();
-                        let mut s = self.input.line_number.to_string().into_bytes();
-                        s.push(self.cfg.delim);
-                        self.out.put(&s);
+                        let mut tmp = [0u8; 24];
+                        let mut p = 23usize;
+                        tmp[p] = self.cfg.delim;
+                        let mut v = self.input.line_number;
+                        if v == 0 {
+                            p -= 1;
+                            tmp[p] = b'0';
+                        } else {
+                            while v > 0 {
+                                p -= 1;
+                                tmp[p] = b'0' + (v % 10) as u8;
+                                v /= 10;
+                            }
+                        }
+                        self.out.put(&tmp[p..24]);
                         self.after_write();
                     }
                     Kind::F => {
                         self.missing_newline();
-                        let mut s = self.input.files[self.input.next - 1].0.clone();
-                        s.push(self.cfg.delim);
-                        self.out.put(&s);
+                        self.out.put(&self.input.files[self.input.next - 1].0);
+                        self.out.put(&[self.cfg.delim]);
                         self.after_write();
                     }
                 }
