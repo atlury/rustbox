@@ -35,12 +35,42 @@ The full and compact installations on both targets contain **all 70 requested na
 | --- | --- | --- | --- |
 | Kernel modules (6/6) | depmod modinfo lsmod insmod rmmod modprobe | — | [Install and boot](tests/module-tools/README.md) with all 26 extended modules on both targets. The ARM64 1,309-module metadata check is separate from load tests. |
 | Build helpers (8/8) | egrep fgrep flock getopt which ldd patch diff | — | [Restricted builds and source changes](tests/toolchain/README.md) cover native glibc listing, recursive comparisons and multi-file unified changes. Further real release patches and compiler bootstrap remain open. |
-| Storage and partitions (15/15) | mount umount findmnt lsblk blkid losetup wipefs fstrim fsfreeze swapon swapoff mkswap mountpoint fdisk sfdisk | — | [Private images and guest disks](tests/rootfs/README.md). Primary DOS edits, read-only GPT, limited loop and mount options. |
-| Process and system information (19/19) | ps pgrep pkill pstree free vmstat sysctl watch lsof dmesg lscpu lsmem lspci nsenter unshare taskset chrt ionice prlimit | — | [Process checks](tests/rootfs/processes.py) and [namespace boots](tests/rootfs/namespaces.rs). Read-only sysctl, numeric PCI data and selected namespaces. |
+| Storage and partitions (15/15) | mount umount findmnt lsblk blkid losetup wipefs fstrim fsfreeze swapon swapoff mkswap mountpoint fdisk sfdisk | — | [Private images and guest disks](tests/rootfs/README.md). Primary DOS edits, blank-image GPT creation, limited loop and mount options. |
+| Process and system information (19/19) | ps pgrep pkill pstree free vmstat sysctl watch lsof dmesg lscpu lsmem lspci nsenter unshare taskset chrt ionice prlimit | — | [Process checks](tests/rootfs/processes.py) and [namespace boots](tests/rootfs/namespaces.rs). Read-only sysctl, numeric or locally named PCI data and selected namespaces. |
 | Network and fetching (10/10) | curl wget dig host nslookup ip ss nft ping nc | — | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
 | Interactive and developer tools (12/12) | less more ed unzip zip jq useradd passwd su sudo ssh ssh-keygen | — | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. [Local account changes, identity switching and OpenSSH interoperability](tests/rootfs/README.md#accounts-loopback-networking-and-ssh). |
 
-### Last nine commands
+### Boot and administration expansion
+
+Compared with `a6fd1699`, the two profiles each add 60 command links and no executables. Compact has 303 entries in usr/bin across 13 executables. Full adds objdump for 304 entries across 14. These are command names including aliases and dispatchers. Sizes count each installed executable once and exclude external providers, symlinks, reference tables and test fixtures.
+
+| Linux target | Compact bytes | Full bytes | Increase in either profile |
+| --- | ---: | ---: | ---: |
+| ARM64 | 5,860,016 | 6,425,768 | +308,552 |
+| x86_64 | 7,017,888 | 7,615,576 | +398,088 |
+
+Both frozen musl profiles passed the strict compiler wrapper and both [guest suites](tests/rootfs/README.md#boot-and-administration-expansion) on both architectures. The extended guest requires 31 successful workload markers. These include external-provider checks. They do not establish full command parity. All 63 rust-init unit tests also passed on each architecture.
+
+| Owner | New names | Qualified subset |
+| --- | --- | --- |
+| rust-init | agetty getty crontab udhcpc logger syslogd klogd | Terminal handoff to an external login, UTC schedules, initial DHCPv4 lease, local logging |
+| bc | dc | Stack, decimal precision, registers, macros and radix conversion |
+| rustbox-primitives | switch_root pivot_root hwclock ntpdig mdev | PID 1 handoff, UTC RTC, single-peer SNTP, device events in a private device tree |
+| rustbox-primitives | blockdev blkdiscard fallocate findfs partx zramctl dumpe2fs e2label | Loop and zram devices, regular images, read-only partition and ext reports |
+| rustbox-primitives | setsid setpriv lsns top pmap fuser iostat time | Session creation, privilege reduction, batch reports and exit status |
+| rustbox-primitives | getcap setcap capsh keyctl mcookie | File capability round trips, mask display and drop, kernel features and quota, random output |
+| rustbox-primitives | dmidecode rfkill wdctl lsusb efivar efibootmgr | Read-only reports from virtual USB and synthetic DMI, sysfs and EFI fixtures |
+| rustbox-primitives | bridge tc ethtool rsync | Local interface reports and single-source local file synchronization |
+| rustbox-primitives | cal ncal script utmpdump clear reset vi man nroff | Calendars, output transcripts, Linux session records, terminal control, single-file editing, man and mdoc subsets |
+| rustbox-primitives | hexdump xxd rev column uuidgen uuidparse gpgv | Byte and text conversion, UUIDs and selected OpenPGP detached signatures |
+
+The [developer image](tests/toolchain/developer.sh) exposes the packaged glibc ldconfig and GNU binutils addr2line in /usr/bin. Both guests created a loader cache, listed libc and located a real source line. The updated [archive comparison](tests/toolchain/developer/verify.py) matched 2,473 files and links on ARM64 and 2,439 on x86_64 with existing toolchain inputs. These checks do not rebuild the compiler.
+
+Images already carrying a matching /bin/busybox and its loader can use `make install-net-diagnostics DESTDIR="$root"` for arping and traceroute. These are optional external providers. The test uses address conflict detection on the guest's own lease and a trace to loopback. Native Rust implementations remain open.
+
+The [workload notes](tests/rootfs/README.md#boot-and-administration-expansion) describe additional checks for GPT creation, PCI names, nftables, loop mounts and PID 1 overlay boot. See the [engine selection](engines/CATALOG.md#boot-and-administration-expansion) and [implementation coverage](#release-mir-and-proof-coverage).
+
+### Previous nine-command release
 
 Both frozen musl builds passed the strict compiler wrapper. The [loopback guest](tests/rootfs/nine.py) passed in all four combinations of architecture and profile. It booted Alpine linux-virt 6.12.121 with no attached disks or network cards. The Rustbox 6.12.0 kernels still need CONFIG_NF_TABLES for nft. All 63 rust-init unit tests also passed as child processes on each architecture.
 
@@ -51,7 +81,7 @@ Both frozen musl builds passed the strict compiler wrapper. The [loopback guest]
 
 The comparison uses [round 2](#round-2-qualification). Compact has 243 entries in usr/bin and 13 executables. Full adds objdump for 244 entries and 14 executables. Totals count each executable once and exclude the external package provider. Five new links share rustbox-primitives. One 0755 executable handles the four account links.
 
-* ping uses Linux datagram sockets for IPv4 and IPv6. nc is a single TCP client. nft lists objects and manages named tables. Firewall rules remain open.
+* ping uses Linux datagram sockets for IPv4 and IPv6. nc is a single TCP client. The subsequent boot expansion adds limited nftables chains and rules.
 * useradd creates locked local users and matching groups. passwd handles terminal confirmation, pipe input and shadow maintenance. su and sudo require an existing root caller and switch only to non-root accounts. They implement no authorization policy or privilege elevation.
 * ssh-keygen handles unencrypted OpenSSH Ed25519 keys. The experimental SSH client supports one command with a pinned host key and explicit identity. Interactive sessions, rekeying and independent review of the new protocol code remain open. See the [precise boundaries](tests/rootfs/README.md#command-boundaries).
 
@@ -141,7 +171,7 @@ PID 1 now checks the outcome of its bounded `umount -a -r` helper. Earlier persi
 
 [Wipefs checks](tests/rootfs/wipefs.py) passed 17 listing comparisons, eight whole-image comparisons with util-linux and 31 preservation checks on each target and profile. [Lean](proofs/WipeExtent.lean) checks the observed changed intervals and proves preservation outside a modeled interval. The shared probe supports listing and dry runs. Erasure requires one recognized ext2/3/4 or swap signature on a singly linked regular image without a recognized partition table. An advisory lock, recheck and synced readback do not provide crash recovery or exclude other writers. Use offline copies only. Unknown formats and damaged metadata may evade detection.
 
-`fdisk -l`, `fdisk -s`, `sfdisk -l`, `sfdisk -d` and `blkid` share a read-only partition reader in the same binary as `file`. The [tests](tests/rootfs/partitions.py) passed 58 commands per profile and architecture, including comparisons with util-linux on DOS, extended DOS and GPT images. [Lean](proofs/PartitionBounds.lean) checked 63 additional observed sector layouts for each install. Only 512-byte logical sectors are supported. GPT requires both headers and matching entry arrays. Interactive editing, GPT and extended table writes, repair, hybrid labels, native 4K sectors and physical device qualification remain open.
+`fdisk -l`, `fdisk -s`, `sfdisk -l`, `sfdisk -d` and `blkid` share a read-only partition reader in the same binary as `file`. The [tests](tests/rootfs/partitions.py) passed 58 commands per profile and architecture, including comparisons with util-linux on DOS, extended DOS and GPT images. [Lean](proofs/PartitionBounds.lean) checked 63 additional observed sector layouts for each install. Only 512-byte logical sectors are supported. GPT requires both headers and matching entry arrays. The [GPT writer](applets/primitives/src/partitions/gpt_write.rs) supports creation on blank regular images. Editing existing GPT entries, extended DOS writes, repair, hybrid labels, native 4K sectors and physical device qualification remain open.
 
 `sfdisk` also initializes one to four primary DOS partitions on a blank regular image and queries or changes a supported primary type. The [write tests](tests/rootfs/partition-create.py) compare four entire images, dumps, dry runs and type changes with independent expected outcomes, including 27 unchanged refusals and a generated disk ID path per target and profile. Lean checked 63 additional raw sector observations per install against the same bounds used for reading. [Script limits](tests/rootfs/README.md#partition-tables) include explicit sector counts, an advisory lock and no recovery from interrupted writes.
 
@@ -481,21 +511,21 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The 70-command roadmap release builds each emitted 16,394 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The boot and administration release builds each emitted 17,520 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
-| [Value operations](proofs/ValueMir.lean) | 5,215 | 5,216 |
+| [Value operations](proofs/ValueMir.lean) | 5,532 | 5,533 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 59 | 59 |
 | Overlap | 6 | 6 |
-| Distinct checked bodies | 5,352 | 5,353 |
-| Outside this checker | 11,042 | 11,041 |
+| Distinct checked bodies | 5,669 | 5,670 |
+| Outside this checker | 11,851 | 11,850 |
 
-Each union includes 679 constant-evaluation copies and 349 compiler-generated Eq markers. Excluding those leaves 4,324 ordinary bodies on ARM64 and 4,325 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,103 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 702 constant-evaluation copies and 368 compiler-generated Eq markers. Excluding those leaves 4,599 ordinary bodies on ARM64 and 4,600 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,230 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-Compared with `50ca3cba`, the new release adds 357 emitted bodies per architecture. The checker covers 112 more, including 95 ordinary bodies. It recognizes both spellings of alloc::vec::Vec for length and nonempty operations and retains all prior per-family thresholds. All 28 full-profile executables matched their proof builds. The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
+Compared with `a6fd1699`, the new release adds 1,126 emitted bodies per architecture. The checker covers 317 more, including 275 ordinary bodies. It recognizes both spellings of alloc::vec::Vec for length and nonempty operations and retains all prior per-family thresholds. All 28 full-profile executables matched their proof builds. The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
 The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
 

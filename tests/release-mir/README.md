@@ -52,32 +52,32 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,256 | 1,256 | The declared name and every argument in order, including 628 constant-evaluation copies |
-| Direct copies in derived Clone | 723 | 724 | The returned value is the receiver |
-| Derived Eq markers | 349 | 349 | The compiler's marker method returns unit without doing work |
-| Fieldless enum equality | 181 | 181 | Distinct variants have distinct tags and both operands are compared |
-| Record equality | 128 | 128 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 139 | 139 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 100 | 100 | Each field receives its corresponding default result |
-| Derived Hash | 70 | 70 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 786 | 786 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 387 | 387 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 178 | 178 | Return the exact source string |
-| Closure field projections | 100 | 100 | Select the declared field or tuple position |
-| Nonempty tests | 57 | 57 | Negated emptiness agrees with positive length |
-| Index increments | 22 | 22 | Addition by one modulo 2⁶⁴ |
+| Tuple and variant constructors | 1,292 | 1,292 | The declared name and every argument in order, including 646 constant-evaluation copies |
+| Direct copies in derived Clone | 744 | 745 | The returned value is the receiver |
+| Derived Eq markers | 368 | 368 | The compiler's marker method returns unit without doing work |
+| Fieldless enum equality | 189 | 189 | Distinct variants have distinct tags and both operands are compared |
+| Record equality | 136 | 136 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Derived record and enum Clone with fields | 146 | 146 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 107 | 107 | Each field receives its corresponding default result |
+| Derived Hash | 78 | 78 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
+| Debug calls | 811 | 811 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
+| Literal messages | 232 | 232 | Return the exact source string |
+| Closure field projections | 109 | 109 | Select the declared field or tuple position |
+| Nonempty tests | 63 | 63 | Negated emptiness agrees with positive length |
+| Index increments | 23 | 23 | Addition by one modulo 2⁶⁴ |
 | ASCII lowercase | 8 | 8 | Shift uppercase ASCII letters and preserve every other byte |
-| Unit Clone and Default | 57 | 57 | Construct the declared unit type |
-| Enum Default | 7 | 7 | Select the variant marked as default |
-| Derived PartialOrd | 21 | 21 | Forward both operands in order to Ord and return its result in Some |
-| Field accessors | 175 | 175 | Read the field named by the method or its reviewed mapping |
-| Setters | 26 | 26 | Change exactly the intended field and return self or unit as declared |
-| Byte sets and ASCII classes | 36 | 36 | Match the intended set for every byte, including negation |
-| Unsigned thresholds | 30 | 30 | Preserve the relation and boundary |
-| Owned literal messages | 57 | 57 | Copy the source string |
-| Display and ToString | 121 | 121 | Preserve the argument and both surrounding literals |
+| Unit Clone and Default | 61 | 61 | Construct the declared unit type |
+| Enum Default | 10 | 10 | Select the variant marked as default |
+| Derived PartialOrd | 32 | 32 | Forward both operands in order to Ord and return its result in Some |
+| Field accessors | 197 | 197 | Read the field named by the method or its reviewed mapping |
+| Setters | 28 | 28 | Change exactly the intended field and return self or unit as declared |
+| Byte sets and ASCII classes | 38 | 38 | Match the intended set for every byte, including negation |
+| Unsigned thresholds | 35 | 35 | Preserve the relation and boundary |
+| Owned literal messages | 61 | 61 | Copy the source string |
+| Display and ToString | 139 | 139 | Preserve the argument and both surrounding literals |
 | Constant error codes | 43 | 43 | Return the numeric literal or Linux errno |
-| Parse to Option | 44 | 44 | Keep integer successes and discard errors |
+| Parse to Option | 51 | 51 | Keep integer successes and discard errors |
 | Checked addition | 17 | 17 | Return the exact sum in range and None on overflow |
 | Captured vectors and byte slices | 54 | 54 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |

@@ -6,6 +6,22 @@ The catalog records engine selections and open alternatives. The command invento
 
 The active workspace resolves every release dependency by local path. Rustbox maintains the ELF reader in `engines/elf` (0.8.0), the four disassembly crates in `engines/binbun-*` (0.1.0), and the Linux ABI bindings in `platform/libc` (0.2.191). Flex, Bison, sed and AWK already have local engine sources. Edit these directories directly. Each import retains its upstream notices, and the previous registry lockfile at commit `35259705` records the six original archive checksums. The full release build for AArch64 and x86_64 passed with an initially empty Cargo cache and `--frozen`.
 
+### Boot and administration expansion
+
+The vendored source directories match the cached crates.io releases. Manifests select the local no_std dependency graph. Upstream licenses are included.
+
+| Engine | Release | Archive SHA-256 | Use |
+| --- | --- | --- | --- |
+| [croner](croner/) | 5.0.1 | `ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515` | Numeric cron parsing and matching. PID 1 supplies UTC and reaps children. |
+| [sntpc](sntpc/) | 0.11.0 | `294278b134cd7d06d7f22eca970aebe38707864c080f66547f9ad26327534af3` | One connected UDP peer with Linux time samples |
+| [cfg-if](cfg-if/) | 1.0.5 | `4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600` | Sntpc conditional compilation |
+
+The [workload matrix](../GOAL.md#boot-and-administration-expansion) uses three existing executables. Dc shares the decimal calculator. Terminal tools share the pager, byte readers and Linux terminal bindings. Detached signatures reuse the fetch RSA routine, local Ed25519 and existing hashes. The network reports share route netlink and sysfs. PCI and USB names come from local ids files, so numeric-only images pay no embedded table cost.
+
+The ext header reports use the existing superblock probe. Full ext4 directory traversal from ext4-view is unnecessary for these queries. GPT creation shares the partition reader, CRC implementation and byte conversions. The unmodified gpt_disk_io dependency chain required bytemuck. The scoped writer avoids that dependency. [Independent geometry and checksum checks](../tests/rootfs/wave-gpt.py) use Python and util-linux.
+
+The developer image already includes glibc and binutils. Links expose their cache builder and DWARF reader without duplicating them. Hybrid images with BusyBox can select the separate arping and traceroute links. All four commands are external to the safe Rust build. See the [guest checks and limits](../tests/rootfs/README.md#boot-and-administration-expansion).
+
 ### Account and network commands
 
 The account applets share [the service identity planner](init/src/accounts.rs), the PID 1 database writer and existing local group lookups. Password hashing uses musl through rustbox-sys. The ping and TCP clients share connected sockets with the resolver. The nftables commands reuse route netlink framing and acknowledgements.

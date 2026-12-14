@@ -12,11 +12,11 @@ import time
 import zlib
 
 
-def fixture(pkgs, root, arch):
+def fixture(pkgs, root, arch, extra=()):
     # Only regular files on this list enter the guest. Use trusted local Alpine
     # packages. Never run their installation scripts or import host /etc files.
     loader = f"ld-musl-{arch}.so.1"
-    modules = ("crc32c_generic", "libcrc32c", "nfnetlink", "nf_tables")
+    modules = ("crc32c_generic", "libcrc32c", "nfnetlink", "nf_tables", *extra)
     wanted = {"busybox": ["bin/busybox"], "musl": [f"lib/{loader}"],
               "openssh-server": ["usr/sbin/sshd"],
               "openssh-server-common": ["usr/lib/ssh/sshd-session", "usr/lib/ssh/sshd-auth"],
@@ -53,17 +53,20 @@ def fixture(pkgs, root, arch):
     (root.parent / "kernel").write_bytes(data)
 
 
-def boot(work, arch, stage, packages, log):
+def boot(work, arch, stage, packages, log, prepare=None, cmdline=""):
     root = work / "guest"
-    fixture(packages, root, arch)
-    for name in ("rustbox-primitives", "rustbox-archive", "rustbox-accounts"):
-        shutil.copy(stage / name, root / "rb")
-    for name in "su sudo useradd passwd ssh-keygen ssh nc ping nft ip insmod".split():
-        dest = root / "rb" / name
-        dest.symlink_to(os.readlink(stage / name))
-        if not dest.is_file() or dest.resolve().parent != dest.parent.resolve():
-            raise SystemExit(f"invalid staged command {name}")
-    shutil.copy(Path(__file__).with_name("nine.sh"), root / "init")
+    if prepare:
+        prepare(root, arch, stage, packages)
+    else:
+        fixture(packages, root, arch)
+        for name in ("rustbox-primitives", "rustbox-archive", "rustbox-accounts"):
+            shutil.copy(stage / name, root / "rb")
+        for name in "su sudo useradd passwd ssh-keygen ssh nc ping nft ip insmod".split():
+            dest = root / "rb" / name
+            dest.symlink_to(os.readlink(stage / name))
+            if not dest.is_file() or dest.resolve().parent != dest.parent.resolve():
+                raise SystemExit(f"invalid staged command {name}")
+        shutil.copy(Path(__file__).with_name("nine.sh"), root / "init")
     (root / "init").chmod(0o755)
     names = "".join(f"{f.relative_to(root)}\n" for f in sorted(root.rglob("*")))
     with (work / "image").open("wb") as image:
@@ -74,10 +77,16 @@ def boot(work, arch, stage, packages, log):
     cmd = ["qemu-system-" + arch, "-machine", machine, "-cpu", cpu, "-m", "768",
            "-accel", "tcg", "-nic", "none", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-no-reboot", "-kernel", "kernel", "-initrd", "image",
-           "-append", f"console={console} rdinit=/init panic=1 quiet lsm=landlock"]
+           "-append", f"console={console} rdinit=/init panic=1 quiet lsm=landlock {cmdline}"]
+    if prepare:
+        # Private virtual LAN with QEMU's own DHCP responder, no host forwarding.
+        cmd[cmd.index("-nic")+1] = "user,model=virtio-net-pci,restrict=on"
+        cmd.extend(["-device", "qemu-xhci"])
     password = secrets.token_hex(24).encode()
     other = secrets.token_hex(24).encode()
-    answers = [password, password, password, other]
+    answers = [] if prepare else [password, password, password, other]
+    marker = b"WAVE_PASS" if prepare else b"NINE_PASS"
+    login_sent = 0
     prompts = [b"New password: ", b"Retype password: "]
     with log.open("wb") as serial:
         proc = sp.Popen(cmd, cwd=work, stdin=sp.PIPE, stdout=serial)
@@ -87,13 +96,17 @@ def boot(work, arch, stage, packages, log):
                 data = log.read_bytes()
                 if password in data or other in data:
                     raise SystemExit("guest echoed password")
+                if prepare and login_sent < data.count(b"login: ") and data.endswith(b"login: "):
+                    proc.stdin.write(b"waveuser\n")
+                    proc.stdin.flush()
+                    login_sent += 1
                 if answers and data.endswith(prompts[len(answers) % 2]):
                     proc.stdin.write(answers.pop(0) + b"\n")
                     proc.stdin.flush()
-                if not answers and b"NINE_PASS" in data.splitlines():
-                    print(arch, "NINE_PASS")
+                if not answers and marker in data.splitlines():
+                    print(arch, marker.decode())
                     return
-                if proc.poll() is not None or b"NINE_FAIL" in data or b"Kernel panic" in data:
+                if proc.poll() is not None or b"NINE_FAIL" in data or b"WAVE_FAIL" in data or b"Kernel panic" in data:
                     break
             raise SystemExit(f"guest failed, see {log}")
         finally:
