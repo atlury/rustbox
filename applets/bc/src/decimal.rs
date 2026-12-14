@@ -194,9 +194,25 @@ pub(super) fn dec_div(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec
 }
 
 pub(super) fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
-    let q = dec_div(a, b, cur_scale)?;
-    let qb = dec_mul(&q, b, cur_scale + b.scale);
-    Some(dec_sub(a, &qb))
+    if b.is_zero() {
+        return None;
+    }
+    let rem_scale = a.scale.max(cur_scale + b.scale);
+    if a.is_zero() {
+        return Some(BigDec::zero_with_scale(rem_scale));
+    }
+    let num_pow = cur_scale + b.scale;
+    let (num, den) = if num_pow >= a.scale {
+        (a.mag.mul(&BigUint::pow10(num_pow - a.scale)), b.mag.clone())
+    } else {
+        (a.mag.clone(), b.mag.mul(&BigUint::pow10(a.scale - num_pow)))
+    };
+    let (_, r_mag) = num.div_rem(&den);
+    Some(BigDec {
+        neg: !r_mag.is_zero() && a.neg,
+        mag: r_mag,
+        scale: rem_scale,
+    })
 }
 
 pub(super) fn dec_pow(
@@ -293,6 +309,40 @@ pub(super) fn dec_sqrt(a: &BigDec, cur_scale: usize) -> Option<BigDec> {
 }
 
 pub(super) fn parse_radix_literal(tok: &[u8], ibase: u32) -> BigDec {
+    if ibase == 10 && tok.iter().all(|&b| b.is_ascii_digit() || b == b'.') {
+        let mut seen_dot = false;
+        let mut frac = 0usize;
+        let mut mag = BigUint::zero();
+        let mut chunk_val = 0u64;
+        let mut chunk_mul = 1u64;
+        let mut count = 0u32;
+        for &b in tok {
+            if b == b'.' {
+                seen_dot = true;
+                continue;
+            }
+            chunk_val = chunk_val * 10 + u64::from(b - b'0');
+            chunk_mul *= 10;
+            count += 1;
+            if seen_dot {
+                frac += 1;
+            }
+            if count == 19 {
+                mag.mul_add_u64(chunk_mul, chunk_val);
+                chunk_val = 0;
+                chunk_mul = 1;
+                count = 0;
+            }
+        }
+        if count > 0 {
+            mag.mul_add_u64(chunk_mul, chunk_val);
+        }
+        return BigDec {
+            neg: false,
+            mag,
+            scale: frac,
+        };
+    }
     let total_digits = tok.iter().filter(|&&b| b != b'.').count();
     let mut seen_dot = false;
     let mut frac = 0usize;

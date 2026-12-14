@@ -582,6 +582,7 @@ struct BufferedReader<'a, T: HttpTransport> {
     transport: &'a mut T,
     buf: Vec<u8>,
     pos: usize,
+    filled: usize,
     wire_bytes: u64,
 }
 
@@ -589,19 +590,26 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
     fn new(transport: &'a mut T) -> Self {
         Self {
             transport,
-            buf: Vec::with_capacity(8192),
+            buf: alloc::vec![0u8; 16384],
             pos: 0,
+            filled: 0,
             wire_bytes: 0,
         }
     }
 
     fn fill(&mut self, budget: &mut ResourceBudget) -> Result<usize, HttpError> {
-        if self.pos > 0 {
-            self.buf.drain(..self.pos);
+        if self.pos == self.filled {
+            self.pos = 0;
+            self.filled = 0;
+        } else if self.pos > 0 && self.filled == self.buf.len() {
+            self.buf.copy_within(self.pos..self.filled, 0);
+            self.filled -= self.pos;
             self.pos = 0;
         }
-        let mut tmp = [0u8; 8192];
-        let n = self.transport.read(&mut tmp)?;
+        if self.filled == self.buf.len() {
+            self.buf.resize(self.buf.len() + 8192, 0);
+        }
+        let n = self.transport.read(&mut self.buf[self.filled..])?;
         if n > 0 {
             self.wire_bytes = self
                 .wire_bytes
@@ -610,7 +618,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
             budget
                 .record_io_and_check_ratio(n as u64, n as u64)
                 .map_err(|_| HttpError::BudgetExceeded)?;
-            self.buf.extend_from_slice(&tmp[..n]);
+            self.filled += n;
         }
         Ok(n)
     }
@@ -622,7 +630,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
     ) -> Result<Vec<u8>, HttpError> {
         let mut scan = 0;
         loop {
-            let avail = &self.buf[self.pos..];
+            let avail = &self.buf[self.pos..self.filled];
             // The parser accepts LF as well as CRLF. Stop at the first empty
             // line even if the next buffered bytes contain another delimiter.
             while scan < avail.len().min(max_bytes) {
@@ -649,7 +657,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         budget: &mut ResourceBudget,
     ) -> Result<Vec<u8>, HttpError> {
         loop {
-            let avail = &self.buf[self.pos..];
+            let avail = &self.buf[self.pos..self.filled];
             if let Some(nl) = avail.iter().position(|&b| b == b'\n') {
                 if nl > max_len {
                     return Err(HttpError::Protocol("chunk line exceeds maximum length"));
@@ -682,8 +690,8 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         F: FnMut(&[u8]) -> Result<(), HttpError>,
     {
         while remaining > 0 {
-            if self.pos < self.buf.len() {
-                let avail = (self.buf.len() - self.pos) as u64;
+            if self.pos < self.filled {
+                let avail = (self.filled - self.pos) as u64;
                 let take = avail.min(remaining) as usize;
                 let next_total = total_out
                     .checked_add(take as u64)
@@ -705,7 +713,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
     }
 
     fn expect_crlf(&mut self, budget: &mut ResourceBudget) -> Result<(), HttpError> {
-        while self.buf.len() - self.pos < 2 {
+        while self.filled - self.pos < 2 {
             if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
             }
@@ -787,9 +795,8 @@ fn parse_response_head(
                 break;
             }
         }
-        if val.contains(&0) {
-            return Err(HttpError::Protocol("NUL byte in response header"));
-        }
+        validate_header_value(val)
+            .map_err(|_| HttpError::Protocol("control or CR/LF byte in response header"))?;
         headers.push((name.to_vec(), val.to_vec()));
     }
 
@@ -1018,8 +1025,8 @@ where
         }
         BodyFraming::UntilEof => {
             loop {
-                if reader.pos < reader.buf.len() {
-                    let slice = &reader.buf[reader.pos..];
+                if reader.pos < reader.filled {
+                    let slice = &reader.buf[reader.pos..reader.filled];
                     let next_total = total_body
                         .checked_add(slice.len() as u64)
                         .ok_or(HttpError::BudgetExceeded)?;
@@ -1028,7 +1035,7 @@ where
                     }
                     sink(slice)?;
                     total_body = next_total;
-                    reader.pos = reader.buf.len();
+                    reader.pos = reader.filled;
                 }
                 if reader.fill(budget)? == 0 {
                     break;

@@ -1,5 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use super::decimal::BigDec;
 use alloc::{boxed::Box, rc::Rc, vec::Vec};
+use core::cell::OnceCell;
+use rustbox_primitive_core::fxhash::FxMap;
+
+pub(super) const ID_SCALE: u16 = 0;
+pub(super) const ID_IBASE: u16 = 1;
+pub(super) const ID_OBASE: u16 = 2;
+pub(super) const ID_LAST: u16 = 3;
+pub(super) const ID_READ: u16 = 4;
+pub(super) const ID_SQRT: u16 = 5;
+pub(super) const ID_LENGTH: u16 = 6;
+
+pub(super) struct BcInterner {
+    map: FxMap<Vec<u8>, u16>,
+    next_id: u16,
+}
+
+impl BcInterner {
+    pub(super) fn new() -> Self {
+        let mut map = FxMap::with_capacity(64);
+        map.insert(b"scale".to_vec(), ID_SCALE);
+        map.insert(b"ibase".to_vec(), ID_IBASE);
+        map.insert(b"obase".to_vec(), ID_OBASE);
+        map.insert(b"last".to_vec(), ID_LAST);
+        map.insert(b"read".to_vec(), ID_READ);
+        map.insert(b"sqrt".to_vec(), ID_SQRT);
+        map.insert(b"length".to_vec(), ID_LENGTH);
+        Self { map, next_id: 7 }
+    }
+
+    pub(super) fn intern(&mut self, name: &[u8]) -> Option<u16> {
+        if let Some(&id) = self.map.get(name) {
+            return Some(id);
+        }
+        if self.next_id == u16::MAX {
+            return None;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.map.insert(name.to_vec(), id);
+        Some(id)
+    }
+
+    #[inline]
+    pub(super) fn len(&self) -> usize {
+        self.next_id as usize
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum BcTok {
     Num(Vec<u8>),
@@ -211,17 +259,17 @@ fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
 #[derive(Clone)]
 pub(super) enum BcCallArg {
     Expr(BcExpr),
-    Array(Vec<u8>),
+    Array(u16),
 }
 
 #[derive(Clone)]
 pub(super) enum BcExpr {
-    Num(Vec<u8>),
-    Var(Vec<u8>),
-    Arr(Vec<u8>, Box<BcExpr>),
-    Assign(Vec<u8>, Option<Box<BcExpr>>, Option<u8>, Box<BcExpr>),
+    Num(Vec<u8>, OnceCell<BigDec>),
+    Var(u16),
+    Arr(u16, Box<BcExpr>),
+    Assign(u16, Option<Box<BcExpr>>, Option<u8>, Box<BcExpr>),
     IncDec {
-        name: Vec<u8>,
+        name: u16,
         idx: Option<Box<BcExpr>>,
         inc: bool,
         post: bool,
@@ -229,21 +277,21 @@ pub(super) enum BcExpr {
     UnaryMinus(Box<BcExpr>),
     Not(Box<BcExpr>),
     Bin(u8, Box<BcExpr>, Box<BcExpr>),
-    Call(Vec<u8>, Vec<BcCallArg>),
+    Call(u16, Vec<BcCallArg>),
     Paren(Box<BcExpr>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) enum BcParam {
-    Scalar(Vec<u8>),
-    ArrayVal(Vec<u8>),
-    ArrayRef(Vec<u8>),
+    Scalar(u16),
+    ArrayVal(u16),
+    ArrayRef(u16),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) enum BcAuto {
-    Scalar(Vec<u8>),
-    Array(Vec<u8>),
+    Scalar(u16),
+    Array(u16),
 }
 
 #[derive(Clone)]
@@ -269,7 +317,7 @@ pub(super) enum BcStmt {
     While(BcExpr, Box<BcStmt>),
     For(Option<BcExpr>, Option<BcExpr>, Option<BcExpr>, Box<BcStmt>),
     Return(Option<BcExpr>),
-    Define(Vec<u8>, Rc<BcFunc>),
+    Define(u16, Rc<BcFunc>),
     Break,
     Continue,
     Halt,
@@ -277,6 +325,7 @@ pub(super) enum BcStmt {
 
 struct BcParser<'a> {
     toks: &'a [(BcTok, usize)],
+    interner: &'a mut BcInterner,
     pos: usize,
     depth: usize,
     max_depth: usize,
@@ -353,7 +402,11 @@ impl<'a> BcParser<'a> {
         Ok(items)
     }
 
-    fn parse_func(&mut self) -> Result<(Vec<u8>, BcFunc), usize> {
+    fn intern_ident(&mut self, name: &[u8]) -> Result<u16, usize> {
+        self.interner.intern(name).ok_or_else(|| self.cur_line())
+    }
+
+    fn parse_func(&mut self) -> Result<(u16, BcFunc), usize> {
         self.pos += 1;
         if self.peek() == Some(&BcTok::Kw(b"void")) {
             return Err(self.cur_line());
@@ -361,6 +414,7 @@ impl<'a> BcParser<'a> {
         let Some(BcTok::Ident(name)) = self.peek().cloned() else {
             return Err(self.cur_line());
         };
+        let fn_id = self.intern_ident(&name)?;
         self.pos += 1;
         self.expect(BcTok::LParen)?;
         let mut params = Vec::new();
@@ -372,19 +426,20 @@ impl<'a> BcParser<'a> {
             let Some(BcTok::Ident(pname)) = self.peek().cloned() else {
                 return Err(self.cur_line());
             };
+            let pid = self.intern_ident(&pname)?;
             self.pos += 1;
             if self.peek() == Some(&BcTok::LBrack) {
                 self.pos += 1;
                 self.expect(BcTok::RBrack)?;
                 params.push(if is_ref {
-                    BcParam::ArrayRef(pname)
+                    BcParam::ArrayRef(pid)
                 } else {
-                    BcParam::ArrayVal(pname)
+                    BcParam::ArrayVal(pid)
                 });
             } else if is_ref {
                 return Err(self.cur_line());
             } else {
-                params.push(BcParam::Scalar(pname));
+                params.push(BcParam::Scalar(pid));
             }
             if self.peek() == Some(&BcTok::Comma) {
                 self.pos += 1;
@@ -403,13 +458,14 @@ impl<'a> BcParser<'a> {
                 let Some(BcTok::Ident(aname)) = self.peek().cloned() else {
                     return Err(self.cur_line());
                 };
+                let aid = self.intern_ident(&aname)?;
                 self.pos += 1;
                 if self.peek() == Some(&BcTok::LBrack) {
                     self.pos += 1;
                     self.expect(BcTok::RBrack)?;
-                    autos.push(BcAuto::Array(aname));
+                    autos.push(BcAuto::Array(aid));
                 } else {
-                    autos.push(BcAuto::Scalar(aname));
+                    autos.push(BcAuto::Scalar(aid));
                 }
                 if self.peek() == Some(&BcTok::Comma) {
                     self.pos += 1;
@@ -430,7 +486,7 @@ impl<'a> BcParser<'a> {
         }
         self.expect(BcTok::RBrace)?;
         Ok((
-            name,
+            fn_id,
             BcFunc {
                 params,
                 autos,
@@ -731,7 +787,7 @@ impl<'a> BcParser<'a> {
         let mut expr = match t {
             BcTok::Num(n) => {
                 self.pos += 1;
-                BcExpr::Num(n)
+                BcExpr::Num(n, OnceCell::new())
             }
             BcTok::LParen => {
                 self.pos += 1;
@@ -740,6 +796,7 @@ impl<'a> BcParser<'a> {
                 BcExpr::Paren(Box::new(e))
             }
             BcTok::Ident(name) => {
+                let id = self.intern_ident(&name)?;
                 self.pos += 1;
                 if self.peek() == Some(&BcTok::LParen) {
                     self.pos += 1;
@@ -749,8 +806,9 @@ impl<'a> BcParser<'a> {
                             && self.peek_at(1) == Some(&BcTok::LBrack)
                             && self.peek_at(2) == Some(&BcTok::RBrack)
                         {
+                            let aid = self.intern_ident(&aname)?;
                             self.pos += 3;
-                            args.push(BcCallArg::Array(aname));
+                            args.push(BcCallArg::Array(aid));
                         } else {
                             args.push(BcCallArg::Expr(self.parse_expr()?));
                         }
@@ -761,14 +819,14 @@ impl<'a> BcParser<'a> {
                         }
                     }
                     self.expect(BcTok::RParen)?;
-                    BcExpr::Call(name, args)
+                    BcExpr::Call(id, args)
                 } else if self.peek() == Some(&BcTok::LBrack) {
                     self.pos += 1;
                     let idx = self.parse_expr()?;
                     self.expect(BcTok::RBrack)?;
-                    BcExpr::Arr(name, Box::new(idx))
+                    BcExpr::Arr(id, Box::new(idx))
                 } else {
-                    BcExpr::Var(name)
+                    BcExpr::Var(id)
                 }
             }
             _ => return Err(self.cur_line()),
@@ -796,10 +854,11 @@ impl<'a> BcParser<'a> {
     }
 }
 
-pub(super) fn parse(src: &[u8]) -> Result<Vec<BcStmt>, (usize, bool)> {
+pub(super) fn parse(src: &[u8], interner: &mut BcInterner) -> Result<Vec<BcStmt>, (usize, bool)> {
     let toks = lex_bc(src).map_err(|line| (line, false))?;
     let mut parser = BcParser {
         toks: &toks,
+        interner,
         pos: 0,
         depth: 0,
         max_depth: super::MAX_DEPTH,
@@ -808,10 +867,11 @@ pub(super) fn parse(src: &[u8]) -> Result<Vec<BcStmt>, (usize, bool)> {
         .parse_top()
         .map_err(|line| (line, parser.peek().is_none()))
 }
-pub(super) fn read_expr(src: &[u8]) -> Result<BcExpr, usize> {
+pub(super) fn read_expr(src: &[u8], interner: &mut BcInterner) -> Result<BcExpr, usize> {
     let toks = lex_bc(src)?;
     let mut p = BcParser {
         toks: &toks,
+        interner,
         pos: 0,
         depth: 0,
         max_depth: super::MAX_DEPTH,

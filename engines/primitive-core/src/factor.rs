@@ -244,7 +244,7 @@ impl BigUint {
         w < self.limbs.len() && ((self.limbs[w] >> (idx % 64)) & 1) != 0
     }
 
-    /// Knuth Algorithm D (TAOCP Vol. 2, §4.3.1) in base 2^32 over little-endian `u64` limbs.
+    /// Knuth Algorithm D (TAOCP Vol. 2, §4.3.1) in native base 2^64 over little-endian `u64` limbs.
     pub fn div_rem(&self, d: &Self) -> (Self, Self) {
         assert!(!d.is_zero(), "division by zero");
         match self.cmp_num(d) {
@@ -256,89 +256,96 @@ impl BigUint {
             let (q, r) = self.div_rem_u64(d64);
             return (q, Self::from_u64(r));
         }
-
-        let u_raw = limbs_to_u32(&self.limbs);
-        let v_raw = limbs_to_u32(&d.limbs);
-        let n = v_raw.len();
-        debug_assert!(n >= 2);
-        let m = u_raw.len() - n;
-
-        // D1. Normalize so v[n - 1] >= 2^31.
-        let shift = v_raw[n - 1].leading_zeros();
-        let mut v = vec![0u32; n];
-        let mut u = vec![0u32; u_raw.len() + 1];
-        if shift == 0 {
-            v.copy_from_slice(&v_raw);
-            u[..u_raw.len()].copy_from_slice(&u_raw);
-        } else {
-            let mut carry = 0u32;
-            for i in 0..n {
-                v[i] = (v_raw[i] << shift) | carry;
-                carry = v_raw[i] >> (32 - shift);
-            }
-            carry = 0;
-            for i in 0..u_raw.len() {
-                u[i] = (u_raw[i] << shift) | carry;
-                carry = u_raw[i] >> (32 - shift);
-            }
-            u[u_raw.len()] = carry;
+        if let (Some(u128_v), Some(d128_v)) = (self.to_u128(), d.to_u128()) {
+            return (
+                Self::from_u128(u128_v / d128_v),
+                Self::from_u128(u128_v % d128_v),
+            );
         }
 
-        let mut q = vec![0u32; m + 1];
-        let v1 = u64::from(v[n - 1]);
-        let v2 = u64::from(v[n - 2]);
+        let n = d.limbs.len();
+        debug_assert!(n >= 2);
+        let m = self.limbs.len() - n;
+
+        // D1. Normalize so v[n - 1] >= 2^63.
+        let shift = d.limbs[n - 1].leading_zeros();
+        let mut v = vec![0u64; n];
+        let mut u = vec![0u64; self.limbs.len() + 1];
+        if shift == 0 {
+            v.copy_from_slice(&d.limbs);
+            u[..self.limbs.len()].copy_from_slice(&self.limbs);
+        } else {
+            let mut carry = 0u64;
+            for i in 0..n {
+                v[i] = (d.limbs[i] << shift) | carry;
+                carry = d.limbs[i] >> (64 - shift);
+            }
+            carry = 0;
+            for i in 0..self.limbs.len() {
+                u[i] = (self.limbs[i] << shift) | carry;
+                carry = self.limbs[i] >> (64 - shift);
+            }
+            u[self.limbs.len()] = carry;
+        }
+
+        let mut q = vec![0u64; m + 1];
+        let v1 = u128::from(v[n - 1]);
+        let v2 = u128::from(v[n - 2]);
 
         for j in (0..=m).rev() {
-            let u_hi = u64::from(u[j + n]);
-            let u_lo = u64::from(u[j + n - 1]);
-            let u_2 = u64::from(u[j + n - 2]);
-            let num = (u_hi << 32) | u_lo;
+            let u_hi = u128::from(u[j + n]);
+            let u_lo = u128::from(u[j + n - 1]);
+            let u_2 = u128::from(u[j + n - 2]);
             let (mut qhat, mut rhat) = if u_hi >= v1 {
-                ((1u64 << 32) - 1, u_lo + v1)
+                (u128::from(u64::MAX), u_lo + v1)
             } else {
+                let num = (u_hi << 64) | u_lo;
                 (num / v1, num % v1)
             };
-            while rhat < (1u64 << 32) && qhat * v2 > (rhat << 32) + u_2 {
+            while rhat < (1u128 << 64) && qhat * v2 > ((rhat << 64) | u_2) {
                 qhat -= 1;
                 rhat += v1;
             }
 
             // D4. Multiply and subtract qhat * v from u[j..=j + n].
-            let mut k_carry = 0i128;
+            let mut borrow = 0u128;
             for i in 0..n {
-                let p = i128::from(qhat) * i128::from(v[i]);
-                let t = i128::from(u[j + i]) - (p & 0xffff_ffff) - k_carry;
-                u[j + i] = t as u32;
-                k_carry = (p >> 32) - (t >> 32);
+                let p = qhat * u128::from(v[i]) + borrow;
+                let (diff, under) = u[j + i].overflowing_sub(p as u64);
+                u[j + i] = diff;
+                borrow = (p >> 64) + u128::from(under);
             }
-            let t = i128::from(u[j + n]) - k_carry;
-            u[j + n] = t as u32;
+            let (top_diff, under_top) = u[j + n].overflowing_sub(borrow as u64);
+            u[j + n] = top_diff;
 
             // D5 & D6. Add back on negative remainder.
-            q[j] = if t < 0 {
-                let mut c = 0u64;
+            q[j] = if under_top || (borrow >> 64) != 0 {
+                let mut c = 0u128;
                 for i in 0..n {
-                    let s = u64::from(u[j + i]) + u64::from(v[i]) + c;
-                    u[j + i] = s as u32;
-                    c = s >> 32;
+                    let s = u128::from(u[j + i]) + u128::from(v[i]) + c;
+                    u[j + i] = s as u64;
+                    c = s >> 64;
                 }
-                u[j + n] = u[j + n].wrapping_add(c as u32);
-                (qhat - 1) as u32
+                u[j + n] = u[j + n].wrapping_add(c as u64);
+                (qhat - 1) as u64
             } else {
-                qhat as u32
+                qhat as u64
             };
         }
 
         // D8. Unnormalize remainder u[0..n] >> shift.
+        u.truncate(n);
         if shift != 0 {
-            let mut carry = 0u32;
+            let mut carry = 0u64;
             for i in (0..n).rev() {
                 let cur = u[i];
                 u[i] = (cur >> shift) | carry;
-                carry = cur << (32 - shift);
+                carry = cur << (64 - shift);
             }
         }
-        (u32_to_biguint(&q), u32_to_biguint(&u[..n]))
+        trim_vec(&mut q);
+        trim_vec(&mut u);
+        (Self { limbs: q }, Self { limbs: u })
     }
 
     pub fn from_decimal(bytes: &[u8]) -> Option<Self> {
@@ -572,35 +579,6 @@ fn mul_slices<'a>(mut a: &'a [u64], mut b: &'a [u64]) -> Vec<u64> {
     out
 }
 
-fn limbs_to_u32(limbs: &[u64]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(limbs.len() * 2);
-    for &w in limbs {
-        out.push(w as u32);
-        out.push((w >> 32) as u32);
-    }
-    while matches!(out.last(), Some(&0)) {
-        out.pop();
-    }
-    out
-}
-
-fn u32_to_biguint(digits: &[u32]) -> BigUint {
-    let mut limbs = Vec::with_capacity(digits.len().div_ceil(2));
-    let mut i = 0;
-    while i < digits.len() {
-        let lo = u64::from(digits[i]);
-        let hi = if i + 1 < digits.len() {
-            u64::from(digits[i + 1])
-        } else {
-            0
-        };
-        limbs.push(lo | (hi << 32));
-        i += 2;
-    }
-    trim_vec(&mut limbs);
-    BigUint { limbs }
-}
-
 fn isqrt_u128(n: u128) -> u128 {
     if n < 2 {
         return n;
@@ -742,18 +720,21 @@ fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
     }
 }
 
-/// Deterministic 7-base Sinclair (2011) Miller-Rabin primality test for all `n < 2^64`.
+/// Tiered deterministic Miller-Rabin primality test for all `n < 2^64`
+/// (Pomerance-Selfridge-Wagstaff 1980; Jaeschke 1993 `< 4.75e9`; Sinclair 2011 `< 2^64`).
 fn is_prime_u64(n: u64) -> bool {
     if n < 2 {
         return false;
     }
-    if n == 2 || n == 3 || n == 5 || n == 7 {
-        return true;
+    for p in [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
+        if n == p {
+            return true;
+        }
+        if n % p == 0 {
+            return false;
+        }
     }
-    if n % 2 == 0 || n % 3 == 0 || n % 5 == 0 || n % 7 == 0 {
-        return false;
-    }
-    if n < 121 {
+    if n < 41 * 41 {
         return true;
     }
     let mont = Mont64::new(n);
@@ -762,7 +743,19 @@ fn is_prime_u64(n: u64) -> bool {
     let odd = d_all >> twos;
     let minus_one = mont.n - mont.one;
 
-    for a in [2u64, 325, 9375, 28178, 450775, 9780504, 1_795_265_022] {
+    let bases: &[u64] = if n < 2_047 {
+        &[2]
+    } else if n < 1_373_653 {
+        &[2, 3]
+    } else if n < 4_759_123_141 {
+        &[2, 7, 61]
+    } else if n < 2_152_302_898_747 {
+        &[2, 3, 5, 7, 11]
+    } else {
+        &[2, 325, 9375, 28178, 450775, 9780504, 1_795_265_022]
+    };
+
+    for &a in bases {
         let a_rem = a % n;
         if a_rem == 0 {
             continue;

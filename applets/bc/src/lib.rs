@@ -39,9 +39,10 @@ enum EvalArg {
 
 struct BcVm {
     input: Lines,
-    vars: BTreeMap<Vec<u8>, BigDec>,
-    arrays: BTreeMap<Vec<u8>, Array>,
-    funcs: BTreeMap<Vec<u8>, Rc<BcFunc>>,
+    interner: BcInterner,
+    vars: Vec<BigDec>,
+    arrays: Vec<Option<Array>>,
+    funcs: Vec<Option<Rc<BcFunc>>>,
     scale: usize,
     ibase: u32,
     obase: u32,
@@ -79,36 +80,55 @@ impl BcVm {
         }
     }
 
-    fn array(&mut self, name: &[u8]) -> Array {
-        self.arrays.entry(name.to_vec()).or_default().clone()
-    }
-    fn get_array(&self, name: &[u8], idx: i64) -> BigDec {
-        self.arrays
-            .get(name)
-            .and_then(|a| a.borrow().get(&idx).cloned())
-            .unwrap_or_else(BigDec::zero)
-    }
-    fn set_array(&mut self, name: &[u8], idx: i64, val: BigDec) {
-        self.array(name).borrow_mut().insert(idx, val);
-    }
-    fn get_var(&self, name: &[u8]) -> BigDec {
-        match name {
-            b"scale" => BigDec::from_i64(self.scale as i64),
-            b"ibase" => BigDec::from_i64(i64::from(self.ibase)),
-            b"obase" => BigDec::from_i64(i64::from(self.obase)),
-            b"last" => self.last.clone(),
-            _ => self.vars.get(name).cloned().unwrap_or_else(BigDec::zero),
+    #[inline]
+    fn sync_slots(&mut self) {
+        let len = self.interner.len();
+        if self.vars.len() < len {
+            self.vars.resize_with(len, BigDec::zero);
+            self.arrays.resize_with(len, || None);
+            self.funcs.resize_with(len, || None);
         }
     }
 
-    fn set_var(&mut self, name: &[u8], val: BigDec) {
-        match name {
-            b"scale" => self.scale = (val.to_i64_trunc().max(0) as usize).min(100_000),
-            b"ibase" => self.ibase = val.to_i64_trunc().clamp(2, 16) as u32,
-            b"obase" => self.obase = val.to_i64_trunc().clamp(2, 999) as u32,
-            b"last" => self.last = val,
+    fn array(&mut self, id: u16) -> Array {
+        self.sync_slots();
+        self.arrays[id as usize]
+            .get_or_insert_with(Array::default)
+            .clone()
+    }
+    fn get_array(&self, id: u16, idx: i64) -> BigDec {
+        self.arrays
+            .get(id as usize)
+            .and_then(|slot| slot.as_ref())
+            .and_then(|a| a.borrow().get(&idx).cloned())
+            .unwrap_or_else(BigDec::zero)
+    }
+    fn set_array(&mut self, id: u16, idx: i64, val: BigDec) {
+        self.array(id).borrow_mut().insert(idx, val);
+    }
+    fn get_var(&self, id: u16) -> BigDec {
+        match id {
+            ID_SCALE => BigDec::from_i64(self.scale as i64),
+            ID_IBASE => BigDec::from_i64(i64::from(self.ibase)),
+            ID_OBASE => BigDec::from_i64(i64::from(self.obase)),
+            ID_LAST => self.last.clone(),
+            _ => self
+                .vars
+                .get(id as usize)
+                .cloned()
+                .unwrap_or_else(BigDec::zero),
+        }
+    }
+
+    fn set_var(&mut self, id: u16, val: BigDec) {
+        match id {
+            ID_SCALE => self.scale = (val.to_i64_trunc().max(0) as usize).min(100_000),
+            ID_IBASE => self.ibase = val.to_i64_trunc().clamp(2, 16) as u32,
+            ID_OBASE => self.obase = val.to_i64_trunc().clamp(2, 999) as u32,
+            ID_LAST => self.last = val,
             _ => {
-                self.vars.insert(name.to_vec(), val);
+                self.sync_slots();
+                self.vars[id as usize] = val;
             }
         }
     }
@@ -172,11 +192,19 @@ impl BcVm {
     fn eval_expr_inner(&mut self, expr: &BcExpr) -> Result<BigDec, BcStop> {
         match expr {
             BcExpr::Paren(e) => self.eval_expr(e),
-            BcExpr::Num(tok) => Ok(parse_radix_literal(tok, self.ibase)),
-            BcExpr::Var(name) => Ok(self.get_var(name)),
+            BcExpr::Num(tok, cached10) => {
+                if self.ibase == 10 || (tok.len() == 1 && tok[0].is_ascii_digit()) {
+                    Ok(cached10
+                        .get_or_init(|| parse_radix_literal(tok, 10))
+                        .clone())
+                } else {
+                    Ok(parse_radix_literal(tok, self.ibase))
+                }
+            }
+            BcExpr::Var(name) => Ok(self.get_var(*name)),
             BcExpr::Arr(name, idx_e) => {
                 let idx = self.eval_expr(idx_e)?.to_i64_trunc();
-                Ok(self.get_array(name, idx))
+                Ok(self.get_array(*name, idx))
             }
             BcExpr::Assign(name, idx_opt, op_opt, rhs) => {
                 let idx = match idx_opt {
@@ -184,16 +212,17 @@ impl BcVm {
                     None => None,
                 };
                 let nv = if let Some(op) = op_opt {
-                    let cur = idx.map_or_else(|| self.get_var(name), |k| self.get_array(name, k));
+                    let cur =
+                        idx.map_or_else(|| self.get_var(*name), |k| self.get_array(*name, k));
                     let r = self.eval_expr(rhs)?;
                     self.eval_bin(*op, cur, r)?
                 } else {
                     self.eval_expr(rhs)?
                 };
                 if let Some(k) = idx {
-                    self.set_array(name, k, nv.clone());
+                    self.set_array(*name, k, nv.clone());
                 } else {
-                    self.set_var(name, nv.clone());
+                    self.set_var(*name, nv.clone());
                 }
                 Ok(nv)
             }
@@ -207,7 +236,8 @@ impl BcVm {
                     Some(ie) => Some(self.eval_expr(ie)?.to_i64_trunc()),
                     None => None,
                 };
-                let cur = k_opt.map_or_else(|| self.get_var(name), |k| self.get_array(name, k));
+                let cur =
+                    k_opt.map_or_else(|| self.get_var(*name), |k| self.get_array(*name, k));
                 let one = BigDec::from_i64(1);
                 let nv = if *inc {
                     dec_add(&cur, &one)
@@ -215,9 +245,9 @@ impl BcVm {
                     dec_sub(&cur, &one)
                 };
                 if let Some(k) = k_opt {
-                    self.set_array(name, k, nv.clone());
+                    self.set_array(*name, k, nv.clone());
                 } else {
-                    self.set_var(name, nv.clone());
+                    self.set_var(*name, nv.clone());
                 }
                 Ok(if *post { cur } else { nv })
             }
@@ -248,11 +278,11 @@ impl BcVm {
                     match a {
                         BcCallArg::Expr(e) => eval_args.push(EvalArg::Val(self.eval_expr(e)?)),
                         BcCallArg::Array(aname) => {
-                            eval_args.push(EvalArg::Array(self.array(aname)))
+                            eval_args.push(EvalArg::Array(self.array(*aname)))
                         }
                     }
                 }
-                self.call_func(name, eval_args)
+                self.call_func(*name, eval_args)
             }
         }
     }
@@ -266,24 +296,26 @@ impl BcVm {
         {
             return Err(BcStop::Runtime(b"read() at end of input"));
         }
-        let expr = read_expr(&line).map_err(|_| BcStop::Runtime(b"read() syntax error"))?;
+        let expr = read_expr(&line, &mut self.interner)
+            .map_err(|_| BcStop::Runtime(b"read() syntax error"))?;
+        self.sync_slots();
         self.eval_expr(&expr)
     }
 
-    fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, BcStop> {
-        if name == b"read" && eval_args.is_empty() {
+    fn call_func(&mut self, name: u16, eval_args: Vec<EvalArg>) -> Result<BigDec, BcStop> {
+        if name == ID_READ && eval_args.is_empty() {
             return self.read_stdin_expr();
         }
         if eval_args.len() == 1
             && let EvalArg::Val(ref v) = eval_args[0]
         {
             match name {
-                b"sqrt" => {
+                ID_SQRT => {
                     return dec_sqrt(v, self.scale)
                         .ok_or(BcStop::Runtime(b"Square root of a negative number"));
                 }
-                b"length" => return Ok(BigDec::from_i64(v.total_digits() as i64)),
-                b"scale" => return Ok(BigDec::from_i64(v.scale as i64)),
+                ID_LENGTH => return Ok(BigDec::from_i64(v.total_digits() as i64)),
+                ID_SCALE => return Ok(BigDec::from_i64(v.scale as i64)),
                 _ => {}
             }
         }
@@ -292,38 +324,55 @@ impl BcVm {
         }
         let func = self
             .funcs
-            .get(name)
-            .cloned()
+            .get(name as usize)
+            .and_then(|slot| slot.clone())
             .ok_or(b"Function not defined".as_slice())?;
         if func.params.len() != eval_args.len() {
             return Err(BcStop::Runtime(b"Parameter number mismatch"));
         }
 
-        let mut saved_vars = Vec::new();
+        self.sync_slots();
+        let mut saved_vars = Vec::with_capacity(func.params.len() + func.autos.len());
         let mut saved_arrays = Vec::new();
-        for (p, arg) in func.params.iter().zip(eval_args) {
-            match (p, arg) {
-                (BcParam::Scalar(pn), EvalArg::Val(v)) => {
-                    saved_vars.push((pn, self.vars.insert(pn.clone(), v)))
+        let mut save_var = |vm: &mut Self, id: u16, v: BigDec| {
+            let old = match id {
+                ID_SCALE | ID_IBASE | ID_OBASE | ID_LAST => {
+                    let cur = vm.get_var(id);
+                    vm.set_var(id, v);
+                    cur
                 }
+                _ => core::mem::replace(&mut vm.vars[id as usize], v),
+            };
+            saved_vars.push((id, old));
+        };
+
+        for (&p, arg) in func.params.iter().zip(eval_args) {
+            match (p, arg) {
+                (BcParam::Scalar(pn), EvalArg::Val(v)) => save_var(self, pn, v),
                 (BcParam::ArrayVal(pn), EvalArg::Array(a)) => saved_arrays.push((
                     pn,
-                    self.arrays
-                        .insert(pn.clone(), Rc::new(RefCell::new(a.borrow().clone()))),
+                    self.arrays[pn as usize]
+                        .replace(Rc::new(RefCell::new(a.borrow().clone()))),
                 )),
                 (BcParam::ArrayRef(pn), EvalArg::Array(a)) => {
-                    saved_arrays.push((pn, self.arrays.insert(pn.clone(), a)))
+                    saved_arrays.push((pn, self.arrays[pn as usize].replace(a)))
                 }
-                _ => return Err(BcStop::Runtime(b"Parameter type mismatch")),
+                _ => {
+                    for (k, old) in saved_vars.into_iter().rev() {
+                        self.set_var(k, old);
+                    }
+                    for (k, old) in saved_arrays.into_iter().rev() {
+                        self.arrays[k as usize] = old;
+                    }
+                    return Err(BcStop::Runtime(b"Parameter type mismatch"));
+                }
             }
         }
-        for a in &func.autos {
+        for &a in &func.autos {
             match a {
-                BcAuto::Scalar(n) => {
-                    saved_vars.push((n, self.vars.insert(n.clone(), BigDec::zero())))
-                }
+                BcAuto::Scalar(n) => save_var(self, n, BigDec::zero()),
                 BcAuto::Array(n) => {
-                    saved_arrays.push((n, self.arrays.insert(n.clone(), Array::default())))
+                    saved_arrays.push((n, self.arrays[n as usize].replace(Array::default())))
                 }
             }
         }
@@ -332,18 +381,13 @@ impl BcVm {
         self.call_depth -= 1;
 
         for (k, old) in saved_vars.into_iter().rev() {
-            if let Some(ov) = old {
-                self.vars.insert(k.clone(), ov);
-            } else {
-                self.vars.remove(k);
+            match k {
+                ID_SCALE | ID_IBASE | ID_OBASE | ID_LAST => self.set_var(k, old),
+                _ => self.vars[k as usize] = old,
             }
         }
         for (k, old) in saved_arrays.into_iter().rev() {
-            if let Some(os) = old {
-                self.arrays.insert(k.clone(), os);
-            } else {
-                self.arrays.remove(k);
-            }
+            self.arrays[k as usize] = old;
         }
 
         match exec_res? {
@@ -359,7 +403,8 @@ impl BcVm {
             BcStmt::Break => Ok(Flow::Break),
             BcStmt::Continue => Ok(Flow::Continue),
             BcStmt::Define(name, func) => {
-                self.funcs.insert(name.clone(), Rc::clone(func));
+                self.sync_slots();
+                self.funcs[*name as usize] = Some(Rc::clone(func));
                 Ok(Flow::None)
             }
             BcStmt::Return(e) => {
@@ -482,6 +527,7 @@ use input::Lines;
 
 impl BcVm {
     fn program(&mut self, statements: Vec<BcStmt>) -> Result<bool, String> {
+        self.sync_slots();
         for stmt in statements {
             let result = self.exec_stmt(&stmt);
             write_fd(1, &self.out)?;
@@ -533,9 +579,10 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let stdin = pinned.pop().ok_or("bc: missing stdin")?.open()?;
     let mut vm = BcVm {
         input: Lines::new(stdin),
-        vars: BTreeMap::new(),
-        arrays: BTreeMap::new(),
-        funcs: BTreeMap::new(),
+        interner: BcInterner::new(),
+        vars: Vec::new(),
+        arrays: Vec::new(),
+        funcs: Vec::new(),
         scale: 0,
         ibase: 10,
         obase: 10,
@@ -547,12 +594,14 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         steps: 0,
     };
     if math {
-        vm.program(parse(include_bytes!("math.bc")).map_err(|_| "bc: invalid math library")?)?;
+        let stmts = parse(include_bytes!("math.bc"), &mut vm.interner)
+            .map_err(|_| "bc: invalid math library")?;
+        vm.program(stmts)?;
     }
     let mut unit = Vec::new();
     for (&name, operand) in paths.iter().zip(pinned) {
         if name == b"-" {
-            while let Some(stmts) = vm.input.unit(&mut unit)? {
+            while let Some(stmts) = vm.input.unit(&mut unit, &mut vm.interner)? {
                 if vm.program(stmts)? {
                     return Ok(());
                 }
@@ -563,7 +612,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
                     .open()
                     .map_err(|e| format!("bc: {}: {e}", String::from_utf8_lossy(name)))?,
             );
-            while let Some(stmts) = source.unit(&mut unit)? {
+            while let Some(stmts) = source.unit(&mut unit, &mut vm.interner)? {
                 if vm.program(stmts)? {
                     return Ok(());
                 }
@@ -571,7 +620,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     if !stdin_explicit {
-        while let Some(stmts) = vm.input.unit(&mut unit)? {
+        while let Some(stmts) = vm.input.unit(&mut unit, &mut vm.interner)? {
             if vm.program(stmts)? {
                 break;
             }
