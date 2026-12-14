@@ -9,6 +9,19 @@ python3 tests/release-mir/check.py --full target/release-proofs
 
 The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
 
+## Installed builds
+
+After a successful full run, build the compact profile in a fresh directory with the same compiler and wrapper. Set `full_bin` and `small_bin` to the respective staged usr/bin directories for the selected architecture. Repeat on the other target.
+
+```sh
+RUSTFLAGS="-C force-unwind-tables=no --emit=mir" \
+RUSTC_WRAPPER="$PWD/tests/release-mir/expand.py" \
+make release WITH_OBJDUMP=0 TARGET="$arch-unknown-linux-musl" TARGET_DIR="$PWD/target/compact-mir"
+python3 tests/release-mir/installed.py "$arch" target/release-proofs target/compact-mir "$full_bin" "$small_bin"
+```
+
+The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+
 ## Init and filesystem checks
 
 The reader consumes complete basic blocks for the selected definitions. It follows each supported branch, accounts for integer widths and saturation, checks projections against declaration order and recognizes specific loop shapes. Unsupported instructions or control flow in these definitions stop the run. Generated files combine the extracted expressions, independent contracts and proofs. Inspect them in the output directory and replay a positive result with `lean target/release-proofs/aarch64.lean`. Both positive proofs and counterexamples check their axiom lists against Lean's standard `propext`, `Quot.sound` and `Classical.choice`.
@@ -52,36 +65,36 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,292 | 1,292 | The declared name and every argument in order, including 646 constant-evaluation copies |
-| Direct copies in derived Clone | 744 | 745 | The returned value is the receiver |
-| Derived Eq markers | 368 | 368 | The compiler's marker method returns unit without doing work |
-| Fieldless enum equality | 189 | 189 | Distinct variants have distinct tags and both operands are compared |
-| Record equality | 136 | 136 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 146 | 146 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 107 | 107 | Each field receives its corresponding default result |
-| Derived Hash | 78 | 78 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 811 | 811 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 232 | 232 | Return the exact source string |
-| Closure field projections | 109 | 109 | Select the declared field or tuple position |
-| Nonempty tests | 63 | 63 | Negated emptiness agrees with positive length |
+| Tuple and variant constructors | 1,630 | 1,630 | The declared name and every argument in order, including 815 constant-evaluation copies |
+| Direct copies in derived Clone | 794 | 795 | The returned value is the receiver |
+| Derived Eq markers | 458 | 458 | The compiler's marker method returns unit without doing work |
+| Fieldless enum equality | 195 | 195 | Distinct variants have distinct tags and both operands are compared |
+| Record equality | 215 | 215 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Derived record and enum Clone with fields | 199 | 199 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 118 | 118 | Each field receives its corresponding default result |
+| Derived Hash | 134 | 134 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
+| Debug calls | 920 | 920 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Byte literal and ASCII digit tests | 433 | 433 | Equality, inequality and digit classification agree with the source for every byte |
+| Literal messages | 239 | 239 | Return the exact source string |
+| Closure field projections | 112 | 112 | Select the declared field or tuple position |
+| Nonempty tests | 64 | 64 | Negated emptiness agrees with positive length |
 | Index increments | 23 | 23 | Addition by one modulo 2⁶⁴ |
 | ASCII lowercase | 8 | 8 | Shift uppercase ASCII letters and preserve every other byte |
-| Unit Clone and Default | 61 | 61 | Construct the declared unit type |
-| Enum Default | 10 | 10 | Select the variant marked as default |
-| Derived PartialOrd | 32 | 32 | Forward both operands in order to Ord and return its result in Some |
-| Field accessors | 197 | 197 | Read the field named by the method or its reviewed mapping |
+| Unit Clone and Default | 63 | 63 | Construct the declared unit type |
+| Enum Default | 11 | 11 | Select the variant marked as default |
+| Derived PartialOrd | 68 | 68 | Forward both operands in order to Ord and return its result in Some |
+| Field accessors | 235 | 235 | Read the field named by the method or its reviewed mapping |
 | Setters | 28 | 28 | Change exactly the intended field and return self or unit as declared |
 | Byte sets and ASCII classes | 38 | 38 | Match the intended set for every byte, including negation |
 | Unsigned thresholds | 35 | 35 | Preserve the relation and boundary |
-| Owned literal messages | 61 | 61 | Copy the source string |
+| Owned literal messages | 62 | 62 | Copy the source string |
 | Display and ToString | 139 | 139 | Preserve the argument and both surrounding literals |
-| Constant error codes | 43 | 43 | Return the numeric literal or Linux errno |
+| Constant error codes | 44 | 44 | Return the numeric literal or Linux errno |
 | Parse to Option | 51 | 51 | Keep integer successes and discard errors |
 | Checked addition | 17 | 17 | Return the exact sum in range and None on overflow |
 | Captured vectors and byte slices | 54 | 54 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |
-| Discard | 39 | 39 | Return unit after any required argument cleanup |
+| Discard | 40 | 40 | Return unit after any required argument cleanup |
 
 The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 19 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
 
@@ -91,16 +104,17 @@ These proofs trust Rust typing, the readers, the derive and source spans, valid 
 
 ## Fixed-width operations
 
-The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 32 ordinary bodies and 27 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
+The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 33 ordinary bodies and 27 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
 
-[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 40 theorems per target cover the following obligations.
+[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 43 theorems per target cover the following obligations.
 
 * For every 64-bit input, the [byte scan](../../engines/sedes/src/bytes.rs) sets precisely the top bit in each zero byte. A second theorem shows that the previous subtraction formula mislabels a neighboring byte on input 0x0100. The reader covers the mask itself. The scan loops and command outputs have separate execution tests.
 * Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
 * The five ARM64 system register fields partition the 16-bit encoding. Decoding and repacking recover every encoding.
 * DEFLATE table fields and literal and match representations agree with their layouts. For lengths 3 through 258 and distances up to 32,768, unpacking a match recovers the distance and the length biased by three.
 * Permission bits, the directory creation mask and widening a bfloat16 bit pattern to binary32 match the specified bit positions.
-* Changing a device mask, register shift, match bias or exit mask must produce an executable disagreement in Lean.
+* The [ldconfig cache](../../applets/primitives/src/ldconfig.rs) uses a 48-byte header. The offset of each record agrees with the four 32-bit and one 64-bit fields for every 32-bit index, without wraparound. Earlier records end before or at the next start. The proof covers offsets, leaving content validation and publication outside scope.
+* Changing a device mask, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
 
 Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
 

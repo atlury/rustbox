@@ -13,6 +13,7 @@ profiles = {
         "major minor": ("u64", "u32"), "makedev": ("u32 u32", "u64"),
         "WIFEXITED WIFSTOPPED WIFCONTINUED WIFSIGNALED WCOREDUMP": ("i32", "bool"),
         "WSTOPSIG WEXITSTATUS WTERMSIG W_STOPCODE": ("i32", "i32"), "W_EXITCODE": ("i32 i32", "i32")},
+    "rustbox_primitives": {"cache_position": ("u32", "usize")},
     "rustbox_sedes": {"zero_mask": ("u64", "u64")},
     "rustbox_primitive_core": {
         "stat_perm_bits mkdir_default_mode": ("u32", "u32"), "bf16_to_f32_bits": ("u16", "u32")},
@@ -78,7 +79,7 @@ def translate(body, args, result, constant):
                 return f"(decide ({a} {'=' if op=='Eq' else '≠'} {b}))"
             if op == "Ge" and m[3].endswith("_i8"):
                 return f"(decide (BitVec.toInt {a} ≥ BitVec.toInt {b}))"
-            sign = dict(BitAnd="&&&", BitOr="|||", Add="+", Sub="-")[op]
+            sign = dict(BitAnd="&&&", BitOr="|||", Add="+", Sub="-", Mul="*")[op]
             return f"({a} {sign} {b})"
         return read(s)
 
@@ -103,6 +104,7 @@ def translate(body, args, result, constant):
 def generate(files, dest, ctfe):
     definitions, controls, hits = {}, {}, {}
     mutations = {
+        "cache_position": ("24_usize", "23_usize", "1"),
         "makedev": ("4095_u64", "4094_u64", "1 0"),
         "op0": ("14_i32", "13_i32", "16384"),
         "sym_match": ("3_usize", "2_usize", "3 1"),
@@ -146,7 +148,7 @@ def generate(files, dest, ctfe):
     counts = Counter((proof[5:], key in ctfe) for key, (_, proof) in hits.items())
     if set(controls) != mutations.keys() or counts != Counter({
             (n, const): 1 for n in expected for const in (False, True)
-            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask"))}):
+            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask", "cache_position"))}):
         raise ValueError(counts)
     source = "import Std\nnamespace Checked\nset_option autoImplicit false\n"
     for name in expected:
@@ -163,5 +165,5 @@ def validate(arch, files, out, ctfe):
     dest = out / (arch + "-words.lean")
     hits, proofs = generate(files, dest, ctfe)
     check_lean(dest, proofs)
-    print(arch, len(proofs), "word theorems including four witnesses for", len(hits), "MIR bodies")
+    print(arch, len(proofs), "word theorems including five witnesses for", len(hits), "MIR bodies")
     return hits

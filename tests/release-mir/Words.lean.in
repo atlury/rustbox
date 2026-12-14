@@ -202,3 +202,15 @@ theorem word_W_EXITCODE (x y : B 32) :
     W_EXITCODE x y = (x.extractLsb' 0 24 ++ 0#8) ||| y := by
   unfold W_EXITCODE
   layout 32
+
+-- 48-byte header and records of four 32-bit fields and one 64-bit field.
+theorem word_cache_position (i : B 32) :
+    (cache_position i).toNat = 48 + i.toNat * (4 * 4 + 8) := by
+  have hi := i.isLt
+  simp [cache_position, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth] at *
+  omega
+
+theorem word_cache_disjoint (i n : B 32) (h : i.toNat < n.toNat) :
+    (cache_position i).toNat + 24 ≤ (cache_position n).toNat := by
+  rw [word_cache_position, word_cache_position]
+  omega
