@@ -89,6 +89,7 @@ impl Options {
             self.flags = (self.flags & !clear) | set;
         }
     }
+    pub fn readonly(&self) -> bool { self.flags & MS_RDONLY != 0 }
     pub fn bind(&self) -> bool {
         self.flags & MS_BIND != 0
     }

@@ -106,7 +106,28 @@ impl LockedDisk {
         }
         self.replace(450 + 16 * (index - 1) as u64, Some(&[old]), &[new])
     }
-    fn replace(self, offset: u64, old: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
+    /// Only an all-zero regular image can receive a new GPT. Publish the
+    /// mirror first and make the protective MBR visible last.
+    pub fn initialize_gpt(
+        &self,
+        mbr: &[u8; 512],
+        primary: &[u8; 512],
+        entries: &[u8; 16384],
+        mirror: &[u8; 512],
+    ) -> Result<(), String> {
+        if self.size() < 68 * 512
+            || self.size() % 512 != 0
+            || stat(self.0.0.descriptor())?.st_mode & libc::S_IFMT != libc::S_IFREG
+        {
+            return Err("expected a regular GPT image".into());
+        }
+        self.replace(self.size() - 33 * 512, None, entries)?;
+        self.replace(self.size() - 512, None, mirror)?;
+        self.replace(1024, None, entries)?;
+        self.replace(512, None, primary)?;
+        self.replace(0, None, mbr)
+    }
+    fn replace(&self, offset: u64, old: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
         if bytes.is_empty() || bytes.len() > 65536 {
             return Err("invalid disk update".into());
         }
@@ -217,6 +238,20 @@ pub fn loop_device(
     offset: u64,
     limit: u64,
 ) -> Result<(), String> {
+    configure_loop(number,backing,readonly,scan,offset,limit,false).map(drop)
+}
+
+/// Hold the loop descriptor across mount(2). LO_FLAGS_AUTOCLEAR also releases
+/// the association on a failed mount or after the last user unmounts.
+pub struct MountedImage { _fd: Fd }
+impl MountedImage {
+    pub fn open(backing:&[u8])->Result<(Self,Vec<u8>),String>{
+        let id=loop_free()?;
+        let fd=configure_loop(id,Some(backing),true,false,0,0,true)?;
+        Ok((Self{_fd:fd},alloc::format!("/dev/loop{id}").into_bytes()))
+    }
+}
+fn configure_loop(number:u32,backing:Option<&[u8]>,readonly:bool,scan:bool,offset:u64,limit:u64,automatic:bool)->Result<Fd,String>{
     let device = path(alloc::format!("/dev/loop{number}").as_bytes())?;
     let mode = if backing.is_some() && !readonly {
         libc::O_RDWR
@@ -263,10 +298,10 @@ pub fn loop_device(
             fd: image.0 as u32,
             offset,
             limit,
-            flags: u32::from(readonly) | 8 * u32::from(scan),
+            flags: u32::from(readonly) | 8 * u32::from(scan) | 4 * u32::from(automatic),
             ..Default::default()
         };
-        sandbox::for_volume(fd.0, 0x4c0a)?;
+        if !automatic { sandbox::for_volume(fd.0, 0x4c0a)?; }
         // LOOP_CONFIGURE atomically associates the file and its extent.
         if unsafe { libc::ioctl(fd.0, 0x4c0a, &raw const config) } < 0 {
             return Err(failure("configure loop"));
@@ -277,5 +312,5 @@ pub fn loop_device(
             return Err(failure("detach loop"));
         }
     }
-    Ok(())
+    Ok(fd)
 }

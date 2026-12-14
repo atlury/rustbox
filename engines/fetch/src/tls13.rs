@@ -1585,7 +1585,7 @@ impl<const N: usize> MontCtx<N> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HashAlg {
+pub enum HashAlg {
     Sha256,
     Sha384,
     Sha512,
@@ -1666,10 +1666,19 @@ fn rsa_mod_exp_padded(n: &[u8], e: &[u8], sig: &[u8]) -> Result<(usize, Vec<u8>)
 }
 
 fn rsa_verify_pkcs1(n: &[u8], e: &[u8], alg: HashAlg, msg: &[u8], sig: &[u8]) -> Result<(), ()> {
+    rsa_verify_pkcs1_digest(n, e, alg, &alg.hash(msg), sig)
+}
+
+/// RSASSA-PKCS1-v1_5 for streaming callers with an already finalized SHA-2 digest.
+pub fn rsa_verify_pkcs1_digest(
+    n: &[u8], e: &[u8], alg: HashAlg, digest: &[u8], sig: &[u8],
+) -> Result<(), ()> {
+    if digest.len() != alg.digest_len() {
+        return Err(());
+    }
     let (_mod_bits, em) = rsa_mod_exp_padded(n, e, sig)?;
     let k = em.len();
     let prefix = alg.digest_info_prefix();
-    let digest = alg.hash(msg);
     let t_len = prefix.len() + digest.len();
     if k < t_len + 11 {
         return Err(());
@@ -1682,7 +1691,7 @@ fn rsa_verify_pkcs1(n: &[u8], e: &[u8], alg: HashAlg, msg: &[u8], sig: &[u8]) ->
         return Err(());
     }
     let t_slice = &em[3 + ps_len..];
-    if &t_slice[..prefix.len()] != prefix || !ct_eq(&t_slice[prefix.len()..], &digest) {
+    if &t_slice[..prefix.len()] != prefix || !ct_eq(&t_slice[prefix.len()..], digest) {
         return Err(());
     }
     Ok(())

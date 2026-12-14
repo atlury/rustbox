@@ -5,8 +5,12 @@ use alloc::{string::String, vec, vec::Vec};
 use rustbox_core::{locale::LocaleKind, mcel::scan_mcel};
 use rustbox_sys::primitives::{Access, Sys, Terminal};
 
-struct Document {
-    input: stream::Reader,
+enum Source<'a> {
+    Stream(stream::Reader),
+    Manual(&'a [u8]),
+}
+struct Document<'a> {
+    input: Source<'a>,
     text: Vec<u8>,
     ends: Vec<usize>,
     carry: Vec<u8>,
@@ -14,7 +18,7 @@ struct Document {
     width: usize,
     eof: bool,
 }
-impl Document {
+impl Document<'_> {
     fn newline(&mut self) {
         self.text.push(b'\n');
         self.ends.push(self.text.len());
@@ -25,9 +29,17 @@ impl Document {
         while !self.eof && self.ends.len() <= rows {
             let pending = self.carry.len();
             buf[..pending].copy_from_slice(&self.carry);
-            let n = self
-                .input
-                .read_until(&mut buf[pending..], Terminal::stopped)?;
+            let n = match &mut self.input {
+                Source::Stream(input) => {
+                    input.read_until(&mut buf[pending..], Terminal::stopped)?
+                }
+                Source::Manual(bytes) => {
+                    let n = bytes.len().min(buf.len() - pending);
+                    buf[pending..pending + n].copy_from_slice(&bytes[..n]);
+                    *bytes = &bytes[n..];
+                    n
+                }
+            };
             self.eof = n == 0;
             let end = n + pending;
             let mut i = 0;
@@ -150,6 +162,28 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         .map(|s| stream::Operand::explicit(s))
         .collect::<Vec<_>>();
     let tty = Terminal::pager(&inputs)?;
+    show(
+        &tty,
+        name == b"more",
+        p.flags.contains(&b'F'),
+        inputs.into_iter().map(|f| f.open().map(Source::Stream)),
+    )
+}
+pub(super) fn manual(tty: &Terminal, bytes: &[u8]) -> Result<(), String> {
+    show(
+        tty,
+        false,
+        true,
+        core::iter::once(Ok(Source::Manual(bytes))),
+    )
+}
+
+fn show<'a>(
+    tty: &Terminal,
+    more: bool,
+    one_screen: bool,
+    inputs: impl Iterator<Item = Result<Source<'a>, String>>,
+) -> Result<(), String> {
     let (rows, cols) = tty.size().map_err(|_| "terminal dimensions unavailable")?;
     let page = if rows == 0 {
         23
@@ -164,7 +198,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let mut needle = Vec::new();
     for input in inputs {
         let mut d = Document {
-            input: input.open()?,
+            input: input?,
             text: Vec::new(),
             ends: vec![0],
             carry: Vec::new(),
@@ -186,7 +220,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             at = at.min(count - 1);
             let end = (at + page).min(count);
             let last = d.eof && end == count;
-            let auto = last && (name == b"more" || at == 0 && p.flags.contains(&b'F'));
+            let auto = last && (more || at == 0 && one_screen);
             if !auto {
                 write_fd(1, b"\x1b[H\x1b[2J")?
             }
@@ -221,7 +255,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                 b'k' => at = at.saturating_sub(1),
                 b'/' | b'n' => {
                     if key == b'/' {
-                        needle = pattern(&tty)?
+                        needle = pattern(tty)?
                     }
                     if !needle.is_empty() {
                         if let Some(line) = d.search(at + 1, &needle)? {

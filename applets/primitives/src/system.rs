@@ -10,7 +10,7 @@ use alloc::{
 use core::fmt::Write;
 use rustbox_sys::primitives::read_limited;
 
-fn text(input: stream::Reader) -> Result<String, String> {
+pub(super) fn text(input: stream::Reader) -> Result<String, String> {
     String::from_utf8(read_limited(input, 1 << 20).map_err(|_| "cannot read kernel input")?)
         .map_err(|_| "invalid kernel text".into())
 }
@@ -24,7 +24,7 @@ impl KernelTree {
         }
         Ok(Self(roots))
     }
-    fn read(&self, path: &str) -> Result<String, String> {
+    pub(super) fn read(&self, path: &str) -> Result<String, String> {
         Ok(text(self.0.regular(0, path.as_bytes())?.open()?)?
             .trim()
             .into())
@@ -63,7 +63,7 @@ fn memory(info: &str, key: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("missing {key}"))
 }
 
-fn positive(bytes: &[u8]) -> Result<u32, String> {
+pub(super) fn positive(bytes: &[u8]) -> Result<u32, String> {
     core::str::from_utf8(bytes)
         .ok()
         .and_then(|s| s.parse().ok())
@@ -72,7 +72,7 @@ fn positive(bytes: &[u8]) -> Result<u32, String> {
 }
 
 // None means keep sampling until interrupted. No final sleep for finite counts.
-fn samples(
+pub(super) fn samples(
     names: &[&[u8]],
     delay: (u64, u32),
     count: Option<u64>,
@@ -513,7 +513,7 @@ pub fn sysctl(args: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
-fn counter<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
+pub(super) fn counter<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
     s.lines()
         .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
         .map(str::trim)
@@ -566,7 +566,7 @@ pub fn vmstat(args: &[&[u8]]) -> Result<(), String> {
     )
 }
 
-fn delta<const N: usize>(last: &mut [u128; N], now: [u128; N]) -> [u128; N] {
+pub(super) fn delta<const N: usize>(last: &mut [u128; N], now: [u128; N]) -> [u128; N] {
     let before = core::mem::replace(last, now);
     core::array::from_fn(|i| now[i].saturating_sub(before[i]))
 }

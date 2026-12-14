@@ -595,3 +595,30 @@ mod tests {
         assert_eq!(pid, cols[5], "child must be the foreground process group");
     }
 }
+
+/// A foreground getty hands the initialized terminal directly to login.
+pub fn login_terminal(tty:&str,rate:u32)->io::Result<()>{
+    let speed=match rate {
+        9600=>B9600,19200=>B19200,38400=>B38400,57600=>B57600,115200=>B115200,
+        _=>return Err(io::Error::other("unsupported baud rate"))
+    };
+    if tty!="-" {attach_controlling_tty(&fs::cpath(tty)?)?;}
+    let mut t:termios=unsafe{core::mem::zeroed()};
+    unsafe{
+        cvt(tcgetattr(0,&mut t))?;
+        t.c_iflag=ICRNL|IXON;
+        t.c_oflag=OPOST|ONLCR;
+        t.c_lflag=ISIG|ICANON|ECHO|ECHOE|ECHOK|IEXTEN;
+        t.c_cflag=CREAD|CS8|HUPCL|CLOCAL;
+        cvt(cfsetspeed(&mut t,speed))?;
+        cvt(tcsetattr(0,TCSAFLUSH,&t))?;
+    }
+    Ok(())
+}
+pub fn exec_login(program:&str, name:&str)->io::Result<()> {
+    let bin=fs::cpath(program)?;
+    let user=fs::cpath(name)?;
+    let args=[c"login".as_ptr(),user.as_ptr(),core::ptr::null()];
+    unsafe{execv(bin.as_ptr(),args.as_ptr());}
+    Err(io::Error::last_os_error())
+}

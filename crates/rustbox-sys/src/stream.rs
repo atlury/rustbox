@@ -516,6 +516,13 @@ fn rooted_pin(dir: &Fd, name: &[u8]) -> Result<Option<Fd>, String> {
     Ok(Some(Fd(raw as i32)))
 }
 
+/// Keep the pinned procfs root across samples. Sleeping is the only extra operation.
+pub fn sample_proc() -> Result<SearchRoots, String> {
+    let root = super::pin_directory(b"/proc")?;
+    sandbox::for_proc_sample(&root)?;
+    Ok(SearchRoots(alloc::vec![root]))
+}
+
 impl SearchRoots {
     pub fn directories(&self, root: usize) -> Result<Vec<Vec<u8>>, String> {
         let dir = self.0.get(root).ok_or("invalid search root")?;
@@ -711,17 +718,18 @@ pub fn kernel_log()->Result<Vec<u8>,String>{
 }
 
 impl SearchRoots {
-    pub fn pci_addresses(&self)->Result<Vec<Vec<u8>>,String>{
+    pub fn bus_addresses(&self, usb:bool)->Result<Vec<Vec<u8>>,String>{
         let dir=self.0.first().ok_or("missing sysfs")?;
-        let d=tree_open(dir,b"bus/pci/devices",libc::O_DIRECTORY|libc::O_RDONLY)?;
+        let d=tree_open(dir,if usb{b"bus/usb/devices"}else{b"bus/pci/devices"},libc::O_DIRECTORY|libc::O_RDONLY)?;
         Ok(super::primitives::attributes::dir_entries(d.0)
-            .map_err(|e|alloc::format!("enumerate PCI: Linux errno {e}"))?
+            .map_err(|e|alloc::format!("enumerate bus: Linux errno {e}"))?
             .into_iter().map(|(name,_)|name).collect())
     }
-    pub fn pci_attribute(&self,slot:&str,key:&str)->Result<Reader,String>{
+    pub fn bus_attribute(&self,usb:bool,slot:&str,key:&str)->Result<Reader,String>{
         let dir=self.0.first().ok_or("missing sysfs")?;
-        let name=alloc::format!("bus/pci/devices/{slot}/{key}");
-        rooted_reader(dir,name.as_bytes())?.ok_or_else(||"missing PCI attribute".into())
+        let bus=if usb{"usb"}else{"pci"};
+        let name=alloc::format!("bus/{bus}/devices/{slot}/{key}");
+        rooted_reader(dir,name.as_bytes())?.ok_or_else(||"missing bus attribute".into())
     }
 }
 

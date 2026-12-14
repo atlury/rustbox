@@ -41,6 +41,24 @@ impl UnixListener {
     }
 }
 impl UnixDatagram {
+    pub fn connect(path: &str) -> Result<Self> {
+        local(path,c::SOCK_DGRAM,false).map(Self)
+    }
+    pub fn send(&self, data:&[u8])->Result<()> {
+        if self.0.write(data)?==data.len() {Ok(())}else{Err(Error::other("short datagram"))}
+    }
+    pub fn log_listener(path:&str)->Result<Self>{
+        // Refuse active sockets and preserve any non-socket occupying the name.
+        match Self::bind(path) {
+            Err(e) if e.raw_os_error()==Some(c::EADDRINUSE) &&
+                matches!(Self::connect(path), Err(e) if e.raw_os_error()==Some(c::ECONNREFUSED)) &&
+                crate::fs::symlink_metadata(path)?.mode() & c::S_IFMT == c::S_IFSOCK => {
+                crate::fs::remove_file(path)?;
+                Self::bind(path)
+            }
+            other=>other,
+        }
+    }
     pub fn pair() -> Result<(Self, Self)> {
         let mut p = [0; 2];
         cvt(unsafe { c::socketpair(c::AF_UNIX, c::SOCK_DGRAM | c::SOCK_CLOEXEC, 0, p.as_mut_ptr()) })?;
@@ -109,5 +127,43 @@ impl File {
     pub fn shutdown_write(&self) -> Result<()> {
         cvt(unsafe { c::shutdown(self.0, c::SHUT_WR) })?;
         Ok(())
+    }
+}
+
+/// One DHCPv4 client socket, bound to a named interface and the client port.
+pub struct Dhcp(File);
+impl Dhcp {
+    pub fn bind(interface:&str)->Result<Self>{
+        let dev=cpath(interface)?;
+        let file=socket(c::AF_INET,c::SOCK_DGRAM)?;
+        let mut addr:c::sockaddr_in=unsafe{core::mem::zeroed()};
+        addr.sin_family=c::AF_INET as _;
+        addr.sin_port=68u16.to_be();
+        let yes=1i32;
+        unsafe{
+            cvt(c::setsockopt(file.0,c::SOL_SOCKET,c::SO_BINDTODEVICE,dev.as_ptr().cast(),dev.as_bytes_with_nul().len() as _))?;
+            cvt(c::setsockopt(file.0,c::SOL_SOCKET,c::SO_BROADCAST,(&raw const yes).cast(),4))?;
+            cvt(c::bind(file.0,(&raw const addr).cast(),size_of_val(&addr) as _))?;
+        }
+        file.nonblocking()?;
+        Ok(Self(file))
+    }
+    pub fn broadcast(&self,data:&[u8])->Result<()>{
+        let mut addr:c::sockaddr_in=unsafe{core::mem::zeroed()};
+        addr.sin_family=c::AF_INET as _;
+        addr.sin_port=67u16.to_be();
+        addr.sin_addr.s_addr=u32::MAX;
+        let n=unsafe{c::sendto(self.0.0,data.as_ptr().cast(),data.len(),0,(&raw const addr).cast(),size_of_val(&addr) as _)};
+        if n==data.len() as isize{Ok(())}else{Err(Error::last_os_error())}
+    }
+    pub fn receive(&self,buf:&mut[u8],timeout:i32)->Result<usize>{
+        let mut fds=[c::pollfd{fd:self.0.0,events:c::POLLIN,revents:0}];
+        if crate::poll_fds(&mut fds,timeout)?==0 {return Ok(0)}
+        let mut peer:c::sockaddr_in=unsafe{core::mem::zeroed()};
+        let mut len=size_of_val(&peer) as c::socklen_t;
+        let n=unsafe{c::recvfrom(self.0.0,buf.as_mut_ptr().cast(),buf.len(),c::MSG_TRUNC,(&raw mut peer).cast(),&mut len)};
+        if n<0{return Err(Error::last_os_error())}
+        if n as usize>buf.len() || peer.sin_port!=67u16.to_be(){return Ok(0)}
+        Ok(n as usize)
     }
 }

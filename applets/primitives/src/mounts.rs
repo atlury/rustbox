@@ -196,6 +196,7 @@ pub fn mount(args: &[&[u8]]) -> Result<(), String> {
             (b'o', b"options"),
             (b'r', b"read-only"),
             (b'w', b"rw"),
+            (b'M', b"move"),
             (b'B', b"bind"),
             (b'R', b"rbind"),
             (b'v', b"verbose"),
@@ -205,10 +206,29 @@ pub fn mount(args: &[&[u8]]) -> Result<(), String> {
         false,
         b"Tto",
     )?;
-    if p.info(b"mount [-t TYPE] [-o OPTIONS] SOURCE TARGET | mount [-a] [-T FSTAB] [TARGET]\n")? {
+    if p.info(b"mount --move SOURCE TARGET\nmount [-t TYPE] [-o OPTIONS] SOURCE TARGET | mount [-a] [-T FSTAB] [TARGET]\n")? {
         return Ok(());
     }
     let value = |key| p.values.iter().rev().find(|(k, _)| *k == key).map(|v| v.1);
+    if p.flags.contains(&b'M') {
+        let [source, target] = p.operands.as_slice() else {
+            return Err("mount --move requires two paths".into());
+        };
+        if p.flags
+            .iter()
+            .any(|c| !matches!(c, b'M' | b'n' | b'v' | b'f'))
+        {
+            return Err("mount --move cannot be combined with other operations".into());
+        }
+        if !p.flags.contains(&b'f') {
+            Sys::confine(Access::Mount)?.move_mount(source, target)?;
+        }
+        return if p.flags.contains(&b'v') {
+            line(&[source, b" moved to ", target])
+        } else {
+            Ok(())
+        };
+    }
     let kind = value(b't');
     let all = p.flags.contains(&b'a');
     let accepts = |fs: &[u8]| kind.is_none_or(|k| k.split(|&c| c == b',').any(|t| t == fs));
@@ -285,6 +305,26 @@ pub fn mount(args: &[&[u8]]) -> Result<(), String> {
             return Err("mount: specify the filesystem type".into());
         }
         job.source = fstab::source_path(&job.source)?;
+    }
+    let mut images = Vec::new();
+    for job in &mut jobs {
+        if job.options.data.split(|b| *b == b',').any(|v| v == b"loop") {
+            if !job.options.readonly() || job.options.bind() {
+                return Err("loop mounts require a read-only filesystem".into());
+            }
+            job.options.data = job
+                .options
+                .data
+                .split(|b| *b == b',')
+                .filter(|v| *v != b"loop")
+                .collect::<Vec<_>>()
+                .join(&b',');
+            if !p.flags.contains(&b'f') {
+                let (image, device) = stream::MountedImage::open(&job.source)?;
+                images.push(image);
+                job.source = device;
+            }
+        }
     }
     let sys = Sys::confine(Access::Mount)?;
     let mut failed = false;
@@ -397,4 +437,23 @@ pub fn unmount(args: &[&[u8]]) -> Result<(), String> {
         stream::exit(32)
     }
     Ok(())
+}
+
+pub fn handoff(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    let sys = Sys::confine(Access::Env)?;
+    match (name, args) {
+        (_, [b"--help"]) => write_fd(
+            1,
+            b"pivot_root NEW_ROOT PUT_OLD\nswitch_root NEW_ROOT INIT [ARG...]\n",
+        ),
+        (b"pivot_root", [new, old]) => sys.pivot_root(new, old),
+        (b"switch_root", [new, init, ..]) => {
+            rustbox_sys::bootroot::enter(new, Some(init), false)?;
+            Err(format!(
+                "switch_root: exec errno {}",
+                sys.execvp(init, &args[1..])
+            ))
+        }
+        _ => Err("expected a new root and an init or old-root path".into()),
+    }
 }

@@ -10,7 +10,7 @@ use rustbox_core::blkid_superblocks::ProbedSuperblock;
 use rustbox_core::blkid_superblocks::{blkid_safe_print, probe_all_superblocks};
 
 type Tags = Vec<(&'static [u8], Vec<u8>, bool)>;
-fn signatures(input: &stream::Disk, safe: bool) -> Result<Vec<ProbedSuperblock>, String> {
+pub(super) fn signatures(input: &stream::Disk, safe: bool) -> Result<Vec<ProbedSuperblock>, String> {
     let mut error = None;
     let all = (false, Vec::new());
     let found = probe_all_superblocks(

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Assemble an isolated development root from trusted local release products.
 set -euo pipefail
+source "$(dirname "$0")/../rootfs/merge-bin.sh"
 export COPYFILE_DISABLE=1
 arch=${1:?architecture}
 release=$(cd "${2:?verified release}" && pwd)
@@ -72,7 +73,11 @@ for lib in libgmp.so.10 libmpfr.so.6 libmpc.so.3; do
     fi
 done
 cd root
-ln -s usr/bin bin
+rustbox_merge_bin .
+ln -s ../../sbin/ldconfig usr/bin/ldconfig
+ln -s ../local/bin/addr2line usr/bin/addr2line
+test -x usr/bin/ldconfig
+test -x usr/bin/addr2line
 ln -s lib64 usr/lib
 ln -s bash usr/bin/sh
 for name in gcc cpp as ld; do ln -s "../local/bin/$name" "usr/bin/$name"; done

@@ -7,11 +7,19 @@ name = "binbun-x86"
 version = "0.1.0"
 
 [[package]]
+name = "cfg-if"
+version = "1.0.5"
+
+[[package]]
 name = "compcol"
 version = "0.8.3"
 dependencies = [
  "rustbox-primitive-core",
 ]
+
+[[package]]
+name = "croner"
+version = "5.0.1"
 
 [[package]]
 name = "diffy"
@@ -68,8 +76,10 @@ dependencies = [
 name = "rust-init"
 version = "1.0.2"
 dependencies = [
+ "croner",
  "rustbox-init-abi",
  "rustbox-init-core",
+ "rustbox-sys",
 ]
 
 [[package]]
@@ -286,6 +296,7 @@ dependencies = [
  "rustbox-primitive-core",
  "rustbox-sedes",
  "rustbox-sys",
+ "sntpc",
 ]
 
 [[package]]
@@ -343,6 +354,13 @@ version = "0.1.0"
 dependencies = [
  "ferrotape",
  "rustbox-primitive-core",
+]
+
+[[package]]
+name = "sntpc"
+version = "0.11.0"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]

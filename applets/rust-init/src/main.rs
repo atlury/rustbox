@@ -42,6 +42,9 @@ mod cgroup;
 mod socket;
 mod watchdog;
 mod timer;
+mod cron;
+mod helpers;
+mod dhcp;
 mod tmpfiles;
 mod sysusers;
 mod logrotate;
@@ -69,6 +72,18 @@ fn run(args: Vec<String>) {
         run_init();
     }
 
+    if args.first().is_some_and(|s| s.rsplit('/').next()==Some("crontab")) {
+        if let Err(e)=cron::command(&args[1..]) {eprintln!("crontab: {e}");process::exit(1)}
+        return;
+    }
+    if let Some(name @ ("logger"|"syslogd"|"klogd"|"agetty"|"getty"))=args.first().and_then(|s|s.rsplit('/').next()) {
+        if let Err(e)=helpers::run(name,&args[1..]) {eprintln!("{name}: {e}");process::exit(1)}
+        return;
+    }
+    if args.first().is_some_and(|s| s.rsplit('/').next()==Some("udhcpc")) {
+        if let Err(e)=dhcp::run(&args[1..]) {eprintln!("udhcpc: {e}");process::exit(1)}
+        return;
+    }
     if args.len() < 2 {
         usage();
         process::exit(1);
@@ -239,7 +254,8 @@ fn run_init() -> ! {
     // [E1+E2+E3] Phase 3d: Set up EROFS/SquashFS overlay if needed
     if boot_mode == boot::BootMode::Erofs {
         if let Err(e) = boot::setup_erofs_overlay() {
-            logging::log(&format!("WARNING: setup_erofs_overlay: {e}"));
+            logging::log(&format!("Cannot start services without the requested overlay root: {e}"));
+            shutdown::perform_pid1_shutdown(false);
         }
     }
 

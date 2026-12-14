@@ -47,6 +47,13 @@ struct Bus {
     buf: Vec<u8>,
 }
 impl Bus {
+    fn route() -> Result<Self, String> {
+        Ok(Self {
+            socket: RouteSocket::open()?,
+            seq: 0,
+            buf: vec![0; 65536],
+        })
+    }
     fn request(
         &mut self,
         kind: u16,
@@ -139,27 +146,11 @@ fn family(ip: IpAddr) -> u8 {
     if ip.is_ipv4() { 2 } else { 10 }
 }
 
-pub fn run(mut args: &[&[u8]]) -> Result<(), String> {
-    if matches!(args, [b"--help"] | []) {
-        return write_fd(1,b"ip [-4|-6] {link|addr|route} [show [dev NAME]]\nip link set [dev] NAME up|down\nip addr add|del IP/PREFIX dev NAME\nip route add|del PREFIX [via GATEWAY] dev NAME\n");
-    }
-    let mut af = 0;
-    if let [opt @ (b"-4" | b"-6"), rest @ ..] = args {
-        af = if *opt == b"-4" { 2 } else { 10 };
-        args = rest;
-    }
-    let (object, rest) = args.split_first().ok_or("missing object")?;
-    let kind = match *object {
-        b"link" => LINK,
-        b"addr" | b"address" => ADDR,
-        b"route" => ROUTE,
-        _ => return Err("unsupported ip object".into()),
-    };
-    let mut bus = Bus {
-        socket: RouteSocket::open()?,
-        seq: 0,
-        buf: vec![0; 65536],
-    };
+mod links;
+pub use links::links;
+
+type Interface = (u32, String, u32, u32);
+fn interfaces(bus: &mut Bus) -> Result<Vec<Interface>, String> {
     let mut links = Vec::new();
     bus.request(LINK + 2, DUMP, &[0; 16], |data| {
         let attrs = data.get(16..).ok_or("short link")?;
@@ -181,6 +172,27 @@ pub fn run(mut args: &[&[u8]]) -> Result<(), String> {
         ));
         Ok(())
     })?;
+    Ok(links)
+}
+
+pub fn run(mut args: &[&[u8]]) -> Result<(), String> {
+    if matches!(args, [b"--help"] | []) {
+        return write_fd(1,b"ip [-4|-6] {link|addr|route} [show [dev NAME]]\nip link set [dev] NAME up|down\nip addr add|del IP/PREFIX dev NAME\nip route add|del PREFIX [via GATEWAY] dev NAME\n");
+    }
+    let mut af = 0;
+    if let [opt @ (b"-4" | b"-6"), rest @ ..] = args {
+        af = if *opt == b"-4" { 2 } else { 10 };
+        args = rest;
+    }
+    let (object, rest) = args.split_first().ok_or("missing object")?;
+    let kind = match *object {
+        b"link" => LINK,
+        b"addr" | b"address" => ADDR,
+        b"route" => ROUTE,
+        _ => return Err("unsupported ip object".into()),
+    };
+    let mut bus = Bus::route()?;
+    let links = interfaces(&mut bus)?;
     let index = |dev: &[u8]| {
         links
             .iter()
@@ -208,6 +220,17 @@ pub fn run(mut args: &[&[u8]]) -> Result<(), String> {
     if let [op @ (b"add" | b"del"), prefix, tail @ ..] = rest
         && kind != LINK
     {
+        let (tail, lifetime) = match tail {
+            [rest @ .., b"valid_lft", n] if kind == ADDR && *op == b"add" => {
+                let seconds = text(n)?
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n != 0)
+                    .ok_or("invalid lifetime")?;
+                (rest, Some(seconds))
+            }
+            _ => (tail, None),
+        };
         let (via, dev) = match tail {
             [b"dev", dev] => (None, *dev),
             [b"via", gw, b"dev", dev] if kind == ROUTE => (Some(parse(gw)?), *dev),
@@ -245,6 +268,12 @@ pub fn run(mut args: &[&[u8]]) -> Result<(), String> {
             msg.extend(id);
             attr(&mut msg, 2, &value);
             attr(&mut msg, 1, &value);
+            if let Some(lifetime) = lifetime {
+                let mut info = [0u8; 16];
+                info[..4].copy_from_slice(&lifetime.to_ne_bytes());
+                info[4..8].copy_from_slice(&lifetime.to_ne_bytes());
+                attr(&mut msg, 6, &info);
+            }
         } else {
             if (usize::from(bits)..8 * value.len()).any(|i| value[i / 8] & (128 >> (i % 8)) != 0) {
                 return Err("route prefix has host bits".into());
@@ -442,6 +471,8 @@ pub fn sockets(args: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
+mod nft;
+
 // nf_tables dumps use nfgenmsg in place of rtgenmsg. The response message
 // immediately precedes the GET operation in the Linux UAPI.
 pub fn nft(args: &[&[u8]]) -> Result<(), String> {
@@ -492,9 +523,14 @@ pub fn nft(args: &[&[u8]]) -> Result<(), String> {
             };
             return bus()?.request(0xa00 | op, ACK | flags, &data, |_| Ok(()));
         }
+        [_, b"chain" | b"rule", f, table, chain, ..]
+            if valid(table) && valid(chain) && matches!(*f, b"inet" | b"ip" | b"ip6") =>
+        {
+            return nft::named(&mut bus()?, family(f)?, args);
+        }
         [b"--help"] => return write_fd(
             1,
-            b"nft list {tables|chains|sets} [FAMILY]\nnft {add|create|delete} table FAMILY NAME\n",
+            b"nft list {tables|chains|sets} [FAMILY]\nnft {add|create|delete} table FAMILY NAME\nnft {list|add|create|delete} chain FAMILY TABLE CHAIN [\"{ type filter hook input priority 0; policy accept; }\"]\nnft add rule FAMILY TABLE CHAIN {accept|drop}\n",
         ),
         _ => return Err("expected nft list or named table operation".into()),
     };

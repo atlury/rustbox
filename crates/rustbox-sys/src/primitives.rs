@@ -1,9 +1,12 @@
 //! Linux interfaces for the ported core commands.
+pub mod process_more;
+pub mod storage_more;
 mod timeout;
 pub mod scheduler;
 mod locking;
 pub use locking::{Lock, LockMode};
 pub use timeout::TimeoutOutcome;
+pub mod clocks;
 mod resolver;
 mod rtnetlink;
 pub use rtnetlink::RouteSocket;
@@ -279,6 +282,16 @@ impl Sys {
         let dir = super::pin_directory(b"/usr/share/zoneinfo").map_err(|_| libc::ENOENT)?;
         let reader = stream::rooted_reader(&dir, name).map_err(|_| libc::EACCES)?.ok_or(libc::ENOENT)?;
         read_contents(reader)
+    }
+    pub fn move_mount(&self, source:&[u8], target:&[u8]) -> Result<(),String> {
+        self.mount(source, target, b"", libc::MS_MOVE, b"")
+    }
+    pub fn pivot_root(&self, new:&[u8], old:&[u8]) -> Result<(),String> {
+        let (new,old)=(crate::path(new)?,crate::path(old)?);
+        if unsafe {libc::syscall(libc::SYS_pivot_root,new.as_ptr(),old.as_ptr())}!=0 {
+            return Err(crate::failure("pivot_root"));
+        }
+        Ok(())
     }
     pub fn mount(&self, source: &[u8], target: &[u8], kind: &[u8], flags: u64, data: &[u8]) -> Result<(), String> {
         let (s, t, k, d) = (crate::path(source)?, crate::path(target)?, crate::path(kind)?, crate::path(data)?);

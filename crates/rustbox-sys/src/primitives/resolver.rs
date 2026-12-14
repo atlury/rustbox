@@ -146,6 +146,14 @@ fn monotonic() -> Option<i64> {
 /// the same pinned temporary and successful-completion rename as sort.
 pub struct WebStream(Fd);
 impl WebStream {
+    pub fn ntp(addr: IpAddr, port: u16, adjust: bool) -> Result<Self, String> {
+        let fd = connect(addr, port, libc::SOCK_DGRAM, 4)
+            .map_err(|n| alloc::format!("SNTP connect: errno {n}"))?;
+        if !adjust {
+            sandbox::for_peer(fd.0)?;
+        }
+        Ok(Self(fd))
+    }
     pub fn tcp(addr: IpAddr, port: u16, seconds: u16) -> Result<Self, String> {
         let fd = connect(addr, port, libc::SOCK_STREAM, seconds.into())
             .map_err(|n| alloc::format!("TCP connect: Linux errno {n}"))?;

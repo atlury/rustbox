@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Linux image builder. All writes stay inside a new work directory.
 set -euo pipefail
+source "$(dirname "$0")/merge-bin.sh"
 root=$(realpath "${1:?root with zpk and in-tree PID 1}")
 probe=$(realpath "${2:?native guest probe}")
 packages=$(realpath "${3:?text package fixtures}")
@@ -13,7 +14,7 @@ mkdir "$work"
 cd "$work"
 cp -a "$root" tree
 cp -a "$shell/." tree/
-ln -s usr/bin tree/bin
+rustbox_merge_bin tree
 mkdir -p tree/{dev,etc,proc,sys,tmp,run}
 cp "$probe" tree/usr/bin/probe
 cp -R "$packages" tree/packages

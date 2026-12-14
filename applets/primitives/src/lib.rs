@@ -22,6 +22,10 @@ macro_rules! parse_cli_or_ret {
     };
 }
 
+mod process_more;
+mod storage_more;
+mod console_more;
+mod clocks;
 mod cat;
 mod pager;
 mod comm;
@@ -555,6 +559,12 @@ pub fn primitives_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
                 primitives_startup(rest)
             }
         }
+        b"hwclock" | b"ntpdig" if rest.iter().any(|s|matches!(*s,b"-S"|b"--step"|b"--hctosys"|b"--systohc") || (name==b"hwclock" && s.starts_with(b"-") && (s.contains(&b's') || s.contains(&b'w')))) => rustbox_sys::Startup::Clock,
+        b"mdev" => rustbox_sys::Startup::DeviceNode,
+        b"setcap" => rustbox_sys::Startup::FileCaps,
+        b"pivot_root" | b"blkdiscard" => rustbox_sys::Startup::Mount,
+        b"switch_root" => rustbox_sys::Startup::BootRoot,
+        b"setsid" | b"setpriv" | b"time" | b"script" | b"capsh" => rustbox_sys::Startup::Execute,
         b"rustbox-fs" => fs_startup(argv),
         b"rustbox-env" => env_startup(argv),
         b"rustbox-text" | b"rustbox-hash" | b"rustbox-encode" => rustbox_sys::Startup::Ordinary,
@@ -577,6 +587,12 @@ pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
                 primitives(rest)
             }
         }
+        b"setsid" | b"setpriv" | b"time" | b"lsns" | b"top" | b"pmap" | b"fuser" | b"iostat" | b"getcap" | b"setcap" | b"efibootmgr" | b"efivar" | b"rsync" | b"dmidecode" | b"rfkill" | b"wdctl" | b"capsh" | b"mcookie" | b"keyctl" => process_more::run(name, rest),
+        b"bridge" | b"tc" | b"ethtool" => ip::links(name, rest),
+        b"findfs" | b"blockdev" | b"fallocate" | b"blkdiscard" | b"zramctl" | b"partx" | b"dumpe2fs" | b"e2label" | b"lsusb" | b"mdev" => storage_more::run(name, rest),
+        b"switch_root" | b"pivot_root" => mounts::handoff(name, rest),
+        b"hexdump" | b"xxd" | b"rev" | b"column" | b"uuidgen" | b"uuidparse" | b"clear" | b"reset" | b"man" | b"nroff" | b"vi" | b"gpgv" | b"cal" | b"ncal" | b"script" | b"utmpdump" => console_more::run(name, rest),
+        b"ntpdig" | b"hwclock" => clocks::run(name, rest),
         b"rustbox-fs" => fs(argv),
         b"rustbox-text" => text(argv),
         b"rustbox-env" => env(argv),

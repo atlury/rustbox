@@ -7,6 +7,7 @@ use super::{
 };
 use alloc::{format, string::String, vec, vec::Vec};
 use core::fmt::Write;
+mod gpt_write;
 use rustbox_core::byte_io::{read_u32_le as u32le, read_u64_le as u64le};
 use rustbox_core::crc::crc32_ieee;
 
@@ -154,14 +155,18 @@ fn chs_from_lba_255_63(lba: u32) -> [u8; 3] {
     let rem = lba % (HEADS * SECTORS);
     let head = (rem / SECTORS) as u8;
     let sect = (rem % SECTORS + 1) as u8;
-    [head, (((cyl >> 8) as u8 & 0x03) << 6) | (sect & 0x3f), cyl as u8]
+    [
+        head,
+        (((cyl >> 8) as u8 & 0x03) << 6) | (sect & 0x3f),
+        cyl as u8,
+    ]
 }
 
-struct Part {
-    n: usize,
-    start: u64,
-    size: u64,
-    kind: String,
+pub(super) struct Part {
+    pub(super) n: usize,
+    pub(super) start: u64,
+    pub(super) size: u64,
+    pub(super) kind: String,
     extra: String,
     extended: bool,
 }
@@ -169,7 +174,7 @@ pub(super) struct Table {
     pub label: &'static str,
     pub id: String,
     usable: Option<(u64, u64)>,
-    parts: Vec<Part>,
+    pub(super) parts: Vec<Part>,
 }
 fn sector(d: &Disk, lba: u64) -> Result<[u8; 512], String> {
     let mut bytes = [0; 512];
@@ -194,9 +199,10 @@ fn dos(n: usize, p: &MbrEntry) -> Part {
     }
 }
 
+const GUID_ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
 fn guid(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(36);
-    for i in [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15] {
+    for i in GUID_ORDER {
         if matches!(i, 5 | 7 | 8 | 10) {
             out.push('-');
         }
@@ -457,9 +463,9 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
     )?;
     let script = cmd == b"sfdisk";
     if p.info(if script {
-        b"sfdisk (-d|-l) IMAGE | sfdisk [-nq] BLANK-IMAGE < DOS-SCRIPT\nsfdisk --part-type IMAGE NUMBER [TYPE]\nsfdisk --disk-id IMAGE [0xXXXXXXXX] | --activate IMAGE [NUMBER...|-]\n"
+        b"sfdisk (-d|-l) IMAGE | sfdisk [-nq] BLANK-IMAGE < DOS-OR-GPT-SCRIPT\nsfdisk --part-type IMAGE NUMBER [TYPE]\nsfdisk --disk-id IMAGE [0xXXXXXXXX] | --activate IMAGE [NUMBER...|-]\n"
     } else {
-        b"fdisk (-l [-o COLUMNS]|-s) IMAGE\n"
+        b"fdisk (-l [-o COLUMNS]|-s) IMAGE\nfdisk BLANK-IMAGE < GPT-COMMANDS (g, n, w)\n"
     })? {
         return Ok(());
     }
@@ -471,6 +477,9 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
         return Err("invalid device name".into());
     }
     let modes: Vec<_> = p.flags.iter().copied().filter(|&v| v != b'o').collect();
+    if !script && p.flags.is_empty() {
+        return gpt_write::fdisk(name);
+    }
     if script && modes.iter().all(|c| matches!(c, b'n' | b'q')) && p.values.is_empty() {
         return create(name, modes.contains(&b'n'), modes.contains(&b'q'));
     }
@@ -559,7 +568,7 @@ fn create(name: &[u8], dry: bool, quiet: bool) -> Result<(), String> {
     use rustbox_sys::primitives::{Access, Sys, read_limited};
     let sys = Sys::confine(Access::Env)?;
     if sys.is_tty(0) {
-        return Err("expected a DOS script on stdin".into());
+        return Err("expected a partition script on stdin".into());
     }
     let source =
         read_limited(stream::Reader::stdin(), 8192).map_err(|_| "cannot read partition script")?;
@@ -568,8 +577,10 @@ fn create(name: &[u8], dry: bool, quiet: bool) -> Result<(), String> {
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.starts_with('#'));
-    if lines.next() != Some("label: dos") {
-        return Err("expected label: dos".into());
+    match lines.next() {
+        Some("label: gpt") => return gpt_write::create(name, lines, dry, quiet, &sys),
+        Some("label: dos") => (),
+        _ => return Err("expected label: dos or label: gpt".into()),
     }
     let mut h = MbrHeader::new([0; 4]);
     let mut parts = Vec::new();

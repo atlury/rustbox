@@ -73,7 +73,7 @@ fn formats(mut s: &[u8], out: &mut Vec<Format>) -> Result<(), String> {
     Ok(())
 }
 
-fn size(s: &[u8]) -> Result<u64, String> {
+pub(super) fn size(s: &[u8]) -> Result<u64, String> {
     let (radix, text) = if let Some(t) = s.strip_prefix(b"0x").or_else(|| s.strip_prefix(b"0X")) {
         (16u64, t)
     } else if s.starts_with(b"0") {
@@ -111,7 +111,12 @@ fn size(s: &[u8]) -> Result<u64, String> {
         .ok_or_else(|| "od: count overflow".into())
 }
 #[inline]
-fn fmt_u64_stack(mut val: u64, base: u64, min_digits: usize, buf: &mut [u8; 24]) -> &[u8] {
+pub(super) fn fmt_u64_stack(
+    mut val: u64,
+    base: u64,
+    min_digits: usize,
+    buf: &mut [u8; 24],
+) -> &[u8] {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut pos = 24usize;
     if val == 0 {
@@ -268,7 +273,8 @@ impl Display {
             }
             if f.trailer {
                 let blank = (self.width - data.len()) / f.size;
-                self.out.resize(self.out.len() + blank * f.width + pad(blank), b' ');
+                self.out
+                    .resize(self.out.len() + blank * f.width + pad(blank), b' ');
                 self.out.extend_from_slice(b"  >");
                 self.out.extend(
                     data.iter()
@@ -403,19 +409,42 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     if opt.operands.is_empty() {
         opt.operands.push(b"-");
     }
-    let files = stream::confine(&opt.operands)?;
+    let failed = rows(b"od", &opt.operands, skip, left, width, &mut |data| {
+        display.block(data)
+    })?;
+    if radix != b'n' {
+        push_address(&mut display.out, radix, display.offset);
+        display.out.push(b'\n');
+    }
+    display.flush()?;
+    if failed {
+        stream::exit(1);
+    }
+    Ok(())
+}
+
+/// Read a concatenated operand sequence once. Short reads and file boundaries
+/// may split a row, but only the final row delivered to the renderer is short.
+pub(super) fn rows(
+    command: &[u8],
+    names: &[&[u8]],
+    mut skip: u64,
+    mut left: u64,
+    width: usize,
+    consume: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<bool, String> {
+    let files = stream::confine(names)?;
     let mut buf = [0; 16384];
     let mut block = Vec::new();
     let mut failed = false;
-    for (name, file) in opt.operands.iter().zip(files) {
+    for (name, file) in names.iter().zip(files) {
         if left == 0 && skip == 0 {
             break;
         }
         let reader = match filter_input(&file) {
             Ok(r) => r,
             Err(e) => {
-                display.flush()?;
-                for b in [b"od: ".as_slice(), name, b": ", e.as_bytes(), b"\n"] {
+                for b in [command, b": ", name, b": ", e.as_bytes(), b"\n"] {
                     write_fd(2, b)?;
                 }
                 failed = true;
@@ -436,30 +465,21 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
                 let take = (width - block.len()).min(data.len());
                 block
                     .try_reserve(take)
-                    .map_err(|_| "od: cannot buffer display row")?;
+                    .map_err(|_| "cannot buffer display row")?;
                 block.extend_from_slice(&data[..take]);
                 data = &data[take..];
                 if block.len() == width {
-                    display.block(&block)?;
+                    consume(&block)?;
                     block.clear();
                 }
             }
         }
     }
     if skip != 0 {
-        display.flush()?;
-        return Err("od: cannot skip past end of input".into());
+        return Err("cannot skip past end of input".into());
     }
     if !block.is_empty() {
-        display.block(&block)?;
+        consume(&block)?;
     }
-    if radix != b'n' {
-        push_address(&mut display.out, radix, display.offset);
-        display.out.push(b'\n');
-    }
-    display.flush()?;
-    if failed {
-        stream::exit(1);
-    }
-    Ok(())
+    Ok(failed)
 }

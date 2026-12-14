@@ -20,6 +20,8 @@ fn field(bytes: &[u8]) -> &[u8] {
 pub(super) struct Record<'a> {
     pub(super) kind: i16,
     pub(super) time: i64,
+    pub(super) usec: i64,
+    pub(super) address: [u8; 16],
     pub(super) pid: i32,
     pub(super) line: &'a [u8],
     pub(super) user: &'a [u8],
@@ -37,22 +39,46 @@ pub(super) fn visit(
     input: &stream::Operand,
     mut session: impl FnMut(Record<'_>),
 ) -> Result<(), String> {
-    let r = input.open()?;
+    records(input.open()?, false, |r| {
+        session(r);
+        Ok(())
+    })
+}
+
+pub(super) fn records(
+    r: stream::Reader,
+    strict: bool,
+    mut session: impl FnMut(Record<'_>) -> Result<(), String>,
+) -> Result<(), String> {
     let mut record = [0; RECORD];
     loop {
         let mut filled = 0;
         while filled < RECORD {
             let n = r.read(&mut record[filled..])?;
             if n == 0 {
+                if strict && filled > 0 {
+                    return Err("truncated utmp record".into());
+                }
                 return Ok(());
-            } // utmp readers ignore a trailing partial record.
+            }
             filled += n;
         }
         #[cfg(target_arch = "x86_64")]
         let time = i64::from(u32::from_le_bytes(record[340..344].try_into().unwrap()));
         #[cfg(target_arch = "aarch64")]
         let time = i64::from_le_bytes(record[344..352].try_into().unwrap());
+        #[cfg(target_arch = "x86_64")]
+        let usec = i64::from(i32::from_le_bytes(record[344..348].try_into().unwrap()));
+        #[cfg(target_arch = "aarch64")]
+        let usec = i64::from_le_bytes(record[352..360].try_into().unwrap());
+        let offset = if cfg!(target_arch = "aarch64") {
+            360
+        } else {
+            348
+        };
         session(Record {
+            usec,
+            address: record[offset..offset + 16].try_into().unwrap(),
             kind: i16::from_le_bytes([record[0], record[1]]),
             time,
             pid: i32::from_le_bytes(record[4..8].try_into().unwrap()),
@@ -62,7 +88,7 @@ pub(super) fn visit(
             termination: i16::from_le_bytes([record[332], record[333]]),
             exit: i16::from_le_bytes([record[334], record[335]]),
             user: field(&record[44..76]),
-        });
+        })?;
     }
 }
 

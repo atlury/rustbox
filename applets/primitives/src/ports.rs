@@ -90,7 +90,7 @@ mod chown;
 #[path = "../ports/chown_common.rs"]
 mod chown_common;
 #[path = "../ports/copy_common.rs"]
-mod copy_common;
+pub(super) mod copy_common;
 #[path = "../ports/cp.rs"]
 mod cp;
 #[path = "../ports/install.rs"]

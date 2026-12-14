@@ -18,7 +18,7 @@ fn number(s: &[u8]) -> Result<i32, String> {
         .ok_or_else(|| "expected nonnegative integer".into())
 }
 
-fn execute(sys: &Sys, cmd: &[&[u8]]) -> Result<(), String> {
+pub(super) fn execute(sys: &Sys, cmd: &[&[u8]]) -> Result<(), String> {
     let file = cmd.first().ok_or("missing command")?;
     let err = sys.execvp(file, cmd);
     write_fd(

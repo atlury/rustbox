@@ -62,7 +62,12 @@ source = f"lib/{arch}-linux-gnu"
 external(Path(seed) / source / "libtinfo.so.6", "lib64/libtinfo.so.6")
 links = {"bin": "usr/bin", "usr/bin/sh": "bash", "usr/bin/cc": "gcc", "usr/lib": "lib64",
          "lib64/libgcc_s.so.1": "../usr/local/lib64/libgcc_s.so.1"}
-for tool in ("gcc", "cpp", "as", "ld"):
+for alias in ("bin/mount", "bin/umount"):
+    if alias in want:
+        mode, dest = want.pop(alias)
+        assert stat.S_ISLNK(mode) and dest == b"../usr/bin/rustbox-primitives"
+links["usr/bin/ldconfig"] = "../../sbin/ldconfig"
+for tool in ("gcc", "cpp", "as", "ld", "addr2line"):
     links[f"usr/bin/{tool}"] = f"../local/bin/{tool}"
 if compiler:
     links["lib64/libstdc++.so.6"] = "../usr/local/lib64/libstdc++.so.6"

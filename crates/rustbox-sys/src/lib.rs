@@ -1,6 +1,7 @@
 //! Linux descriptors shared by the two generators. Paths retain their Unix bytes.
 #![no_std]
 extern crate alloc;
+pub mod bootroot;
 pub mod metadata;
 pub mod paths;
 pub mod primitives;
@@ -32,12 +33,16 @@ pub enum Startup {
     DeviceNode,
     Module,
     ChangeRoot,
+    BootRoot,
     SwitchUser,
     Hostname,
     Mount,
     Niceness,
     KernelLog,
     Network,
+    FileCaps,
+    Dhcp,
+    Clock,
 }
 
 pub fn init() -> Result<(), String> {
@@ -69,7 +74,7 @@ pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
         close_extra_fds(if matches!(operation, Startup::Ordinary | Startup::InheritCpu) { args } else { &[] })?;
     }
     sandbox::limit_caps(operation)?;
-    if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot | Startup::SwitchUser) {
+    if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot | Startup::BootRoot | Startup::SwitchUser) {
         limit_resources(operation)?;
     }
     init_stdio(operation)

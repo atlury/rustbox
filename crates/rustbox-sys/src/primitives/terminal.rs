@@ -137,6 +137,12 @@ impl Terminal {
         sandbox::for_pager(&pins, fd)?;
         Ok(tty)
     }
+    /// Editor::open already restricts the save directory. Use the caller's
+    /// stdin without installing the pager's independent read-only ruleset.
+    pub fn editor() -> Result<Self, String> {
+        Self::watch_signals()?;
+        Ok(Self(None))
+    }
     fn watch_signals() -> Result<(), String> {
         let mut action: libc::sigaction = unsafe { core::mem::zeroed() };
         action.sa_sigaction = stop_pager as *const () as usize;
@@ -201,5 +207,246 @@ impl Terminal {
         self.set(false, &saved)
             .map_err(|_| "cannot restore terminal")?;
         result.map_err(|_| "cannot read pager command".into())
+    }
+}
+
+impl Terminal {
+    /// Run a user-selected local shell with a new controlling terminal.
+    /// The PTY slave starts with echo disabled, including for piped stdin.
+    pub fn script(command: Option<&[u8]>, output: &[u8], quiet: bool) -> Result<i32, String> {
+        use core::ptr::{null, null_mut};
+        let sys = super::Sys::confine(super::Access::Env)?;
+        let cmd = command.map(crate::path).transpose()?;
+        let mut args = [c"sh".as_ptr(), null(), null(), null()];
+        if let Some(s) = &cmd {
+            args[1] = c"-c".as_ptr();
+            args[2] = s.as_ptr();
+        }
+        let tty = Self(None);
+        let saved = if sys.is_tty(0) {
+            Some(tty.raw_state().map_err(|_| "terminal state unavailable")?)
+        } else {
+            None
+        };
+        let window = tty.window().ok();
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: the kernel returns two owned descriptors. No name buffer
+        // is requested. The optional terminal dimensions live across the call.
+        if unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                null_mut(),
+                null(),
+                window.as_ref().map_or(null(), core::ptr::from_ref),
+            )
+        } < 0
+        {
+            return Err(crate::failure("openpty"));
+        }
+        let master = Self(Some(Fd(master)));
+        let slave = Self(Some(Fd(slave)));
+        let mut state = slave.raw_state().map_err(|_| "PTY state unavailable")?;
+        state.c_lflag &= !(libc::ECHO | libc::ECHONL);
+        slave
+            .set(false, &state)
+            .map_err(|_| "cannot disable PTY echo")?;
+        if unsafe { libc::fcntl(master.fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+            return Err(crate::failure("nonblocking PTY"));
+        }
+        let name = crate::path(output)?;
+        let fd = unsafe {
+            libc::open(
+                name.as_ptr(),
+                libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600u32,
+            )
+        };
+        if fd < 0 {
+            return Err(crate::failure("create transcript"));
+        }
+        let log = Fd(fd);
+        sys.env_change_signals(&[(libc::SIGCHLD, 1)], &[], &[])
+            .map_err(|_| "cannot enable child status")?;
+        // Single-threaded applet. The child uses only prebuilt arguments and
+        // libc, never runs destructors and cannot retain the transcript fd.
+        let pid = unsafe { libc::fork() };
+        if pid < 0 {
+            return Err(crate::failure("fork"));
+        }
+        if pid == 0 {
+            unsafe {
+                libc::close(master.fd());
+                libc::close(log.0);
+                if libc::login_tty(slave.fd()) == 0 {
+                    libc::execv(c"/bin/sh".as_ptr(), args.as_ptr());
+                }
+                libc::_exit(127)
+            }
+        }
+        drop(slave);
+        let mut status = None;
+        let result = (|| {
+            Self::watch_signals()?;
+            sys.env_change_signals(&[(libc::SIGPIPE, 2)], &[], &[])
+                .map_err(|_| "cannot handle SIGPIPE")?;
+            if !quiet {
+                crate::write_fd(2, b"Script started\n")?
+            }
+            if let Some(mut raw) = saved.clone() {
+                raw.c_iflag &=
+                    !(libc::IXON | libc::ICRNL | libc::INLCR | libc::IGNCR | libc::ISTRIP);
+                raw.c_oflag &= !libc::OPOST;
+                raw.c_lflag &=
+                    !(libc::ISIG | libc::ICANON | libc::ECHO | libc::ECHONL | libc::IEXTEN);
+                raw.c_cc[libc::VMIN] = 1;
+                raw.c_cc[libc::VTIME] = 0;
+                tty.set(false, &raw)
+                    .map_err(|_| "cannot prepare terminal")?;
+            }
+            master.pump(pid, &mut status, &log, &tty, window)
+        })();
+        let restore = saved.map(|s| tty.set(false, &s)).transpose();
+        drop(master);
+        if result.is_err() && status.is_none() {
+            // A failed relay cannot service this child. It is still ours and
+            // cannot be reused until waitpid acknowledges it.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+        let code = match status {
+            Some(code) => code,
+            None => wait_shell(pid, 0)?.ok_or("no child status")?,
+        };
+        restore.map_err(|_| "cannot restore terminal")?;
+        result?;
+        if unsafe { libc::fsync(log.0) } < 0 {
+            return Err(crate::failure("flush transcript"));
+        }
+        if !quiet {
+            crate::write_fd(2, b"Script done\n")?
+        }
+        Ok(code)
+    }
+
+    fn pump(
+        &self,
+        pid: i32,
+        status: &mut Option<i32>,
+        log: &Fd,
+        tty: &Self,
+        mut window: Option<libc::winsize>,
+    ) -> Result<(), String> {
+        let mut input = [0; 4096];
+        let mut output = [0; 8192];
+        let mut pending = 0..0;
+        let mut eof = false;
+        while !Self::stopped() {
+            if let Some(w) = window.as_mut() {
+                let current = tty.window().map_err(|_| "terminal closed")?;
+                if (w.ws_row, w.ws_col) != (current.ws_row, current.ws_col) {
+                    if unsafe { libc::ioctl(self.fd(), libc::TIOCSWINSZ, &current) } < 0 {
+                        return Err(crate::failure("resize PTY"));
+                    }
+                    *w = current;
+                }
+            }
+            if status.is_none() {
+                *status = wait_shell(pid, libc::WNOHANG)?;
+            }
+            let mut fds = [
+                libc::pollfd {
+                    fd: self.fd(),
+                    events: libc::POLLIN | if pending.is_empty() { 0 } else { libc::POLLOUT },
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: if !eof && pending.is_empty() && status.is_none() {
+                        0
+                    } else {
+                        -1
+                    },
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+            ];
+            let n =
+                unsafe { libc::poll(fds.as_mut_ptr(), 2, if status.is_some() { 0 } else { 250 }) };
+            if n < 0 {
+                if errno() == libc::EINTR {
+                    continue;
+                }
+                return Err(crate::failure("poll PTY"));
+            }
+            if fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+                let n = unsafe { libc::read(self.fd(), output.as_mut_ptr().cast(), output.len()) };
+                if n == 0 || n < 0 && errno() == libc::EIO {
+                    return Ok(());
+                }
+                if n < 0 {
+                    if matches!(errno(), libc::EAGAIN | libc::EINTR) {
+                        continue;
+                    }
+                    return Err(crate::failure("read PTY"));
+                }
+                crate::write_fd(log.0, &output[..n as usize])?;
+                crate::write_fd(1, &output[..n as usize])?;
+            } else if status.is_some() {
+                return Ok(());
+            }
+            if fds[1].revents != 0 {
+                let n = unsafe { libc::read(0, input.as_mut_ptr().cast(), input.len()) };
+                if n < 0 {
+                    if matches!(errno(), libc::EAGAIN | libc::EINTR) {
+                        continue;
+                    }
+                    return Err(crate::failure("read stdin"));
+                }
+                if n == 0 {
+                    eof = true;
+                    if let Ok(state) = self.raw_state()
+                        && state.c_lflag & libc::ICANON != 0
+                    {
+                        input[..2].fill(state.c_cc[libc::VEOF]);
+                        pending = 0..2;
+                    }
+                } else {
+                    pending = 0..n as usize
+                }
+            }
+            if fds[0].revents & libc::POLLOUT != 0 {
+                let bytes = &input[pending.clone()];
+                let n = unsafe { libc::write(self.fd(), bytes.as_ptr().cast(), bytes.len()) };
+                if n < 0 {
+                    if matches!(errno(), libc::EAGAIN | libc::EINTR) {
+                        continue;
+                    }
+                    return Err(crate::failure("write PTY"));
+                }
+                pending.start += n as usize;
+            }
+        }
+        Err("script interrupted".into())
+    }
+}
+
+fn wait_shell(pid: i32, options: i32) -> Result<Option<i32>, String> {
+    let mut status = 0;
+    loop {
+        let result = unsafe { libc::waitpid(pid, &mut status, options) };
+        if result == 0 {
+            return Ok(None);
+        }
+        if result == pid {
+            return Ok(Some(if libc::WIFEXITED(status) {
+                libc::WEXITSTATUS(status)
+            } else {
+                128 + libc::WTERMSIG(status)
+            }));
+        }
+        if errno() != libc::EINTR {
+            return Err(crate::failure("waitpid"));
+        }
     }
 }

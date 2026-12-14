@@ -632,68 +632,27 @@ pub fn setup_erofs_overlay() -> Result<(), String> {
     }
 
     // Create tmpfs for overlay upper + work
-    let _ = linux::fs::create_dir_all("/overlay");
-    let _ = linux::process::Command::new("/bin/mount")
+    linux::fs::create_dir_all("/overlay").map_err(|e| format!("overlay directory: {e}"))?;
+    if !linux::process::Command::new("/bin/mount")
         .args(["-t", "tmpfs", "-o", &overlay_tmpfs_opts, "tmpfs", "/overlay"])
-        .status();
-    let _ = linux::fs::create_dir_all("/overlay/upper");
-    let _ = linux::fs::create_dir_all("/overlay/work");
-
-    // Mount overlayfs on /sysroot
-    let _ = linux::fs::create_dir_all("/sysroot");
-    let overlay_opts = "lowerdir=/base,upperdir=/overlay/upper,workdir=/overlay/work";
-    let status = linux::process::Command::new("/bin/mount")
-        .args(["-t", "overlay", "-o", overlay_opts, "overlay", "/sysroot"])
-        .status()
-        .map_err(|e| format!("mount overlay: {e}"))?;
-    if !status.success() {
-        return Err("failed to mount overlayfs".into());
+        .status().map_err(|e| format!("overlay tmpfs: {e}"))?.success() {
+        return Err("failed to mount overlay tmpfs".into());
     }
+    for path in ["/overlay/upper", "/overlay/work", "/sysroot"] {
+        linux::fs::create_dir_all(path).map_err(|e| format!("{path}: {e}"))?;
+    }
+
+    // OverlayFS retains the mounting task's credentials for operations on
+    // the backing layers. PID 1 owns these private mounts for their lifetime.
+    linux::mount_fs("overlay", "/sysroot", "overlay", 0,
+        Some("lowerdir=/base,upperdir=/overlay/upper,workdir=/overlay/work"))
+        .map_err(|e| format!("mount overlay: {e}"))?;
 
     crate::logging::log("  Overlay root mounted: /base (ro) + /overlay/upper (rw) → /sysroot");
 
-    // [E3] pivot_root into /sysroot
-    // Move current mounts into the new root so they remain accessible
-    for dir in &["proc", "sys", "dev", "run", "tmp"] {
-        let src = format!("/{dir}");
-        let dst = format!("/sysroot/{dir}");
-        let _ = linux::fs::create_dir_all(&dst);
-        let _ = linux::process::Command::new("/bin/mount")
-            .args(["--move", &src, &dst])
-            .status();
-    }
-    // Move /overlay and /base into new root so overlay upper remains accessible
-    let _ = linux::fs::create_dir_all("/sysroot/overlay");
-    let _ = linux::process::Command::new("/bin/mount")
-        .args(["--move", "/overlay", "/sysroot/overlay"])
-        .status();
-    let _ = linux::fs::create_dir_all("/sysroot/base");
-    let _ = linux::process::Command::new("/bin/mount")
-        .args(["--move", "/base", "/sysroot/base"])
-        .status();
-
-    // pivot_root: make /sysroot the new /, old root goes to /sysroot/oldroot
-    let _ = linux::fs::create_dir_all("/sysroot/oldroot");
-    let status = linux::process::Command::new("pivot_root")
-        .args(["/sysroot", "/sysroot/oldroot"])
-        .status();
-
-    match status {
-        Ok(s) if s.success() => {
-            crate::logging::log("  pivot_root to /sysroot successful");
-            // Clean up old root
-            let _ = linux::process::Command::new("/bin/umount")
-                .args(["-l", "/oldroot"])
-                .status();
-            let _ = linux::fs::remove_dir("/oldroot");
-        }
-        _ => {
-            // pivot_root may not be available in minimal systems — fall back to chroot
-            crate::logging::log("  WARNING: pivot_root failed, continuing in /sysroot");
-        }
-    }
-
-    Ok(())
+    // A subprocess cannot change PID 1's root directory. Use the same
+    // in-process move as switch_root and keep PID 1's signal and logging state.
+    rustbox_sys::bootroot::enter(b"/sysroot", None, true)
 }
 
 /// Restore state tarball for EROFS overlay mode
@@ -765,12 +724,15 @@ pub fn inject_default_services(cfg: &mut crate::config::Config) {
         ("loopback", "boot", "/sbin/ip link set lo up", true),
         ("syslogd", "boot", "/sbin/syslogd -n", false),
         ("klogd", "boot", "/sbin/klogd -n", false),
-        ("network", "boot", "/sbin/udhcpc -i eth0 -s /usr/share/udhcpc/default.script -q -b", true),
+        ("network", "boot", "/sbin/udhcpc -i eth0 -q", true),
         // default — getty
         ("getty-tty1", "default", "/sbin/getty 38400 tty1", false),
     ];
 
     for (name, runlevel, exec, oneshot) in defaults {
+        if name=="getty-tty1" && !linux::fs::Path::new("/bin/login").is_file(){continue}
+        if name=="hwclock" && !linux::fs::Path::new("/dev/rtc0").exists(){continue}
+        if name=="network" && !linux::fs::Path::new("/sys/class/net/eth0").exists(){continue}
         // Only add if the executable exists
         let cmd = exec.split_whitespace().next().unwrap_or("");
         if !cmd.is_empty() && !linux::fs::Path::new(cmd).exists() {
@@ -802,7 +764,7 @@ pub fn inject_default_services(cfg: &mut crate::config::Config) {
     // If no getty exists (e.g., minimal rust-init + rustbox + brush/bash build rootfs),
     // supervise an interactive login shell directly on the detected controlling TTY.
     let has_console_login = cfg.services.iter().any(|s| s.name == "getty-tty1" || s.tty.is_some());
-    if !has_console_login {
+    if !has_console_login && !linux::fs::Path::new("/sbin/getty").exists() {
         for shell in &[
             "/bin/brush",
             "/usr/bin/brush",

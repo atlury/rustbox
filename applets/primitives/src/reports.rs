@@ -1,20 +1,207 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Numeric PCI inventory and non-consuming kernel log snapshots.
-use super::{options, stream, system::KernelTree, write_fd};
+//! PCI and USB inventory and non-consuming kernel log snapshots.
+use super::{options, stream, write_fd};
 use alloc::{format, string::String, vec::Vec};
 use rustbox_sys::primitives::read_limited;
+
+// pci.ids and usb.ids share vendor/product syntax. Index only vendor and
+// class headers. The usually much larger set of product rows stays borrowed.
+struct Names<'a>(alloc::collections::BTreeMap<u32, (&'a str, &'a str)>);
+fn pair(line: &str, width: usize) -> Option<(u32, &str)> {
+    let (id, name) = line.split_at_checked(width)?;
+    let id = u32::from_str_radix(id, 16).ok()?;
+    let name = name.strip_prefix(' ')?.trim();
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return None;
+    }
+    Some((id, name))
+}
+impl<'a> Names<'a> {
+    fn parse(db: &'a str) -> Self {
+        let mut groups = alloc::collections::BTreeMap::new();
+        let mut rest = db;
+        while !rest.is_empty() {
+            let (line, tail) = rest.split_once('\n').unwrap_or((rest, ""));
+            rest = tail;
+            let id = if let Some(c) = line.strip_prefix("C ") {
+                pair(c, 2).map(|(id, v)| (65536 + id, v))
+            } else {
+                pair(line, 4)
+            };
+            if let Some((id, name)) = id {
+                groups.insert(id, (name, tail));
+            }
+        }
+        Self(groups)
+    }
+    fn lookup(&self, key: u32, sub: u32) -> Option<(&str, Option<&str>)> {
+        let &(name, rows) = self.0.get(&key)?;
+        let width = if key >= 65536 { 2 } else { 4 };
+        let detail = rows
+            .lines()
+            .take_while(|r| r.starts_with(['\t', '#']) || r.is_empty())
+            .filter_map(|r| pair(r.strip_prefix('\t')?, width))
+            .find_map(|(id, v)| (id == sub).then_some(v));
+        Some((name, detail))
+    }
+    fn product(&self, v: u32, d: u32) -> Option<String> {
+        let (vendor, part) = self.lookup(v, d)?;
+        Some(match part {
+            Some(name) => format!("{vendor} {name}"),
+            None => format!("{vendor} Device {d:04x}"),
+        })
+    }
+}
+
+fn bus(
+    usb: bool,
+    explicit: Option<&[u8]>,
+    numeric: bool,
+) -> Result<(stream::SearchRoots, Vec<Vec<u8>>, String), String> {
+    let defaults: &[&[u8]] = if usb {
+        &[
+            b"/usr/share/hwdata/usb.ids",
+            b"/usr/share/misc/usb.ids",
+            b"/usr/share/usb.ids",
+        ]
+    } else {
+        &[
+            b"/usr/share/hwdata/pci.ids",
+            b"/usr/share/misc/pci.ids",
+            b"/usr/share/pci.ids",
+        ]
+    };
+    let files = if numeric {
+        &[][..]
+    } else if let Some(ref path) = explicit {
+        core::slice::from_ref(path)
+    } else {
+        defaults
+    };
+    let (inputs, _, tree) = stream::search_inputs(files, &[b"/sys"], true)?;
+    let mut db = String::new();
+    for input in inputs {
+        let reader = match input.open() {
+            Err(_) if explicit.is_none() => continue,
+            other => other?,
+        };
+        db = String::from_utf8(
+            read_limited(reader, 8 << 20).map_err(|_| "cannot read hardware IDs")?,
+        )
+        .map_err(|_| "invalid hardware IDs encoding")?;
+        break;
+    }
+    let mut addresses = tree.bus_addresses(usb)?;
+    addresses.sort_unstable();
+    Ok((tree, addresses, db))
+}
+
+fn attr(
+    tree: &stream::SearchRoots,
+    usb: bool,
+    slot: &str,
+    key: &str,
+    base: u32,
+) -> Result<u32, String> {
+    let data = read_limited(tree.bus_attribute(usb, slot, key)?, 64)
+        .map_err(|_| "cannot read device attribute")?;
+    let s = core::str::from_utf8(data.trim_ascii()).map_err(|_| "invalid device attribute")?;
+    u32::from_str_radix(s.trim_start_matches("0x"), base)
+        .map_err(|_| "invalid device number".into())
+}
+
+pub fn usb(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[(b'd', b""), (b's', b""), (b'i', b"ids")],
+        false,
+        b"dsi",
+    )?;
+    if p.info(b"lsusb [-d VENDOR:PRODUCT] [-s [BUS:]DEVICE] [-i FILE]\n")? {
+        return Ok(());
+    }
+    if !p.operands.is_empty() {
+        return Err("unexpected USB operand".into());
+    }
+    let value = |k| p.values.iter().rev().find(|v| v.0 == k).map(|v| v.1);
+    let parse = |k, base| {
+        let Some(v) = value(k) else {
+            return Ok((None, None));
+        };
+        let s = core::str::from_utf8(v).map_err(|_| "invalid USB selector")?;
+        let (a, b) = s
+            .split_once(':')
+            .unwrap_or(if k == b's' { ("", s) } else { (s, "") });
+        let n = |x: &str| {
+            if x.is_empty() {
+                Ok(None)
+            } else {
+                u32::from_str_radix(x, base)
+                    .map(Some)
+                    .map_err(|_| "invalid USB number")
+            }
+        };
+        Ok::<_, &str>((n(a)?, n(b)?))
+    };
+    let (v, d) = parse(b'd', 16)?;
+    let (b, n) = parse(b's', 10)?;
+    let (tree, addresses, db) = bus(true, value(b'i'), false)?;
+    let names = Names::parse(&db);
+    let mut rows = Vec::new();
+    for address in addresses {
+        if address.contains(&b':') {
+            continue;
+        }
+        let slot = core::str::from_utf8(&address).map_err(|_| "bad USB address")?;
+        let val = |k, r| attr(&tree, true, slot, k, r);
+        let (bus, dev, vendor, product) = (
+            val("busnum", 10)?,
+            val("devnum", 10)?,
+            val("idVendor", 16)?,
+            val("idProduct", 16)?,
+        );
+        if [(b, bus), (n, dev), (v, vendor), (d, product)]
+            .iter()
+            .any(|(want, id)| want.is_some_and(|x| x != *id))
+        {
+            continue;
+        }
+        let mut line = format!("Bus {bus:03} Device {dev:03}: ID {vendor:04x}:{product:04x}");
+        if let Some(name) = names.product(vendor, product) {
+            line.push(' ');
+            line.push_str(&name)
+        }
+        line.push('\n');
+        rows.push((bus, dev, line))
+    }
+    if rows.is_empty() && (value(b'd').is_some() || value(b's').is_some()) {
+        stream::exit(1)
+    }
+    rows.sort_unstable();
+    for (_, _, line) in rows {
+        write_fd(1, line.as_bytes())?
+    }
+    Ok(())
+}
 
 pub fn pci(args: &[&[u8]]) -> Result<(), String> {
     let p = options(
         args,
-        &[(b'n', b""), (b'D', b""), (b's', b""), (b'd', b"")],
+        &[
+            (b'n', b""),
+            (b'D', b""),
+            (b's', b""),
+            (b'd', b""),
+            (b'i', b""),
+        ],
         false,
-        b"sd",
+        b"sdi",
     )?;
-    if p.info(b"lspci [-Dn] [-s SLOT] [-d VENDOR:DEVICE] (numeric)\n")? {
+    if p.info(b"lspci [-D] [-n|-nn] [-i FILE] [-s SLOT] [-d VENDOR:DEVICE]\n")? {
         return Ok(());
     }
-    if !p.operands.is_empty() || p.flags.iter().filter(|&&c| c == b'n').count() > 1 {
+    let mode = p.flags.iter().filter(|&&c| c == b'n').count();
+    if !p.operands.is_empty() || mode > 2 {
         return Err("expected numeric PCI selection".into());
     }
     let value = |k| {
@@ -40,9 +227,9 @@ pub fn pci(args: &[&[u8]]) -> Result<(), String> {
     }) {
         return Err("invalid PCI selector".into());
     }
-    let tree = KernelTree::open(b"/sys")?;
-    let mut addresses = tree.0.pci_addresses()?;
-    addresses.sort_unstable();
+    let path = p.values.iter().rev().find(|v| v.0 == b'i').map(|v| v.1);
+    let (tree, addresses, db) = bus(false, path, mode == 1)?;
+    let names = Names::parse(&db);
     let domain = p.flags.contains(&b'D') || addresses.iter().any(|v| !v.starts_with(b"0000:"));
     for address in addresses {
         let full = core::str::from_utf8(&address).map_err(|_| "invalid PCI slot")?;
@@ -54,13 +241,7 @@ pub fn pci(args: &[&[u8]]) -> Result<(), String> {
         }) {
             continue;
         }
-        let attr = |name| -> Result<u32, String> {
-            let data = read_limited(tree.0.pci_attribute(full, name)?, 64)
-                .map_err(|_| "cannot read PCI attribute")?;
-            let s = core::str::from_utf8(data.trim_ascii()).map_err(|_| "invalid PCI attribute")?;
-            u32::from_str_radix(s.trim_start_matches("0x"), 16)
-                .map_err(|_| "invalid PCI number".into())
-        };
+        let attr = |name| attr(&tree, false, full, name, 16);
         let (vendor, device) = (attr("vendor")?, attr("device")?);
         let matches = |s: &str, v| s.is_empty() || s == "*" || u32::from_str_radix(s, 16) == Ok(v);
         if id.is_some_and(|(v, d)| !matches(v, vendor) || !matches(d, device)) {
@@ -74,10 +255,18 @@ pub fn pci(args: &[&[u8]]) -> Result<(), String> {
         } else {
             format!(" (rev {rev:02x})")
         };
-        write_fd(
-            1,
-            format!("{name} {class:04x}: {vendor:04x}:{device:04x}{suffix}\n").as_bytes(),
-        )?;
+        let class_name = names
+            .lookup(65536 + (class >> 8), class & 255)
+            .map(|(main, sub)| sub.unwrap_or(main));
+        let numeric = format!("{vendor:04x}:{device:04x}");
+        let shown = |label: Option<&str>, id: &str| match label {
+            Some(s) if mode == 2 => format!("{s} [{id}]"),
+            Some(s) => String::from(s),
+            None => String::from(id),
+        };
+        let class = shown(class_name, &format!("{class:04x}"));
+        let device = shown(names.product(vendor, device).as_deref(), &numeric);
+        write_fd(1, format!("{name} {class}: {device}{suffix}\n").as_bytes())?;
     }
     Ok(())
 }

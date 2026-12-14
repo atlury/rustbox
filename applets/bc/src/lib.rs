@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 mod decimal;
+mod dc;
 mod parser;
 use alloc::{collections::BTreeMap, format, rc::Rc, string::String, vec::Vec};
 use core::{cell::RefCell, cmp::Ordering};
@@ -133,7 +134,7 @@ impl BcVm {
         }
     }
 
-    fn eval_bin(&self, op: u8, l: BigDec, r: BigDec) -> Result<BigDec, &'static [u8]> {
+    fn eval_bin(scale: usize, op: u8, l: BigDec, r: BigDec) -> Result<BigDec, &'static [u8]> {
         let res = match op {
             b'+' => dec_add(&l, &r),
             b'-' => dec_sub(&l, &r),
@@ -145,12 +146,12 @@ impl BcVm {
                 dec_mul(
                     &l,
                     &r,
-                    (l.scale + r.scale).min(l.scale.max(r.scale).max(self.scale)),
+                    (l.scale + r.scale).min(l.scale.max(r.scale).max(scale)),
                 )
             }
-            b'/' => dec_div(&l, &r, self.scale).ok_or(b"Divide by zero".as_slice())?,
-            b'%' => dec_rem(&l, &r, self.scale).ok_or(b"Divide by zero".as_slice())?,
-            b'^' => dec_pow(&l, r.to_i64_trunc(), self.scale, MAX_NUMBER)?,
+            b'/' => dec_div(&l, &r, scale).ok_or(b"Divide by zero".as_slice())?,
+            b'%' => dec_rem(&l, &r, scale).ok_or(b"Divide by zero".as_slice())?,
+            b'^' => dec_pow(&l, r.to_i64_trunc(), scale, MAX_NUMBER)?,
             b'=' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Equal)),
             b'!' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Equal)),
             b'<' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Less)),
@@ -215,7 +216,7 @@ impl BcVm {
                     let cur =
                         idx.map_or_else(|| self.get_var(*name), |k| self.get_array(*name, k));
                     let r = self.eval_expr(rhs)?;
-                    self.eval_bin(*op, cur, r)?
+                    Self::eval_bin(self.scale, *op, cur, r)?
                 } else {
                     self.eval_expr(rhs)?
                 };
@@ -270,7 +271,7 @@ impl BcVm {
             BcExpr::Bin(op, l, r) => {
                 let lv = self.eval_expr(l)?;
                 let rv = self.eval_expr(r)?;
-                self.eval_bin(*op, lv, rv).map_err(BcStop::Runtime)
+                Self::eval_bin(self.scale, *op, lv, rv).map_err(BcStop::Runtime)
             }
             BcExpr::Call(name, args) => {
                 let mut eval_args = Vec::with_capacity(args.len());
@@ -544,6 +545,15 @@ impl BcVm {
         Ok(false)
     }
 }
+pub fn dispatch(argv: &[&[u8]]) -> Result<(), String> {
+    let (cmd, args) = argv.split_first().ok_or("missing calculator")?;
+    if cmd.rsplit(|&b| b == b'/').next() == Some(b"dc") {
+        dc::run(args)
+    } else {
+        run(args)
+    }
+}
+
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut paths = Vec::new();
     let mut options = true;

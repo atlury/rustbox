@@ -24,12 +24,16 @@ pub struct TimerEntry {
 
 pub struct TimerManager {
     timers: Vec<TimerEntry>,
+    cron: crate::cron::Schedule,
     boot_time: Instant,
 }
 
 impl TimerManager {
     pub fn new() -> Self {
+        let mut cron=crate::cron::Schedule::default();
+        if linux::process::id()==1 {cron.reload()}
         Self {
+            cron,
             timers: Vec::new(),
             boot_time: Instant::now(),
         }
@@ -45,6 +49,7 @@ impl TimerManager {
 
     /// Keep the last run of unchanged timers across reloads.
     pub fn sync_configs(&mut self, new_configs: Vec<TimerConfig>) {
+        if linux::process::id()==1 {self.cron.reload()}
         let mut old: alloc::collections::BTreeMap<String, TimerEntry> = self
             .timers
             .drain(..)
@@ -73,10 +78,11 @@ impl TimerManager {
                 Wakeup::Calendar(_) => Some(15_000),
                 Wakeup::Dormant => None,
             }
-        }).min()
+        }).chain(self.cron.delay()).min()
     }
 
     pub fn tick(&mut self) {
+        self.cron.tick();
         let now = Instant::now();
         let uptime = now.duration_since(self.boot_time);
         for entry in &mut self.timers {

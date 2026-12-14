@@ -271,6 +271,9 @@ pub(super) fn for_disks(fds: &[i32]) -> Result<(), String> {
 pub(super) fn for_volume(fd:i32,request:u32)->Result<(),String>{
     for_simple(ExtraIo::Volume(fd,request))
 }
+pub(super) fn for_allocate(fd:i32,mode:u8)->Result<(),String>{
+    for_simple(ExtraIo::Allocate(fd,mode))
+}
 pub(super) fn for_disk_write(fd: i32) -> Result<(), String> {
     for_simple(ExtraIo::DiskWrite(fd))
 }
@@ -315,6 +318,7 @@ enum ExtraIo<'a> {
     Audit(i32),
     Sort([i32; 2]),
     Disks(&'a [i32]),
+    Allocate(i32,u8),
     DiskWrite(i32),
     Volume(i32,u32),
     TaskSignal(i32),
@@ -336,6 +340,11 @@ pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> 
 
 pub(super) fn for_task_signal(root: &Fd, signal: i32) -> Result<(), String> {
     restrict(&[], None, None, None, Some(&[]), core::slice::from_ref(root), true, Some(ExtraIo::TaskSignal(signal)), true)
+}
+
+pub(super) fn for_proc_sample(root: &Fd) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(&[]), core::slice::from_ref(root), true,
+        Some(ExtraIo::Process(super::primitives::Access::Sleep)), true)
 }
 
 pub(super) fn for_trees(inputs: &[&Fd], roots: &[Fd]) -> Result<(), String> {
@@ -904,6 +913,10 @@ fn filter(
             }
             Some(ExtraIo::Volume(fd, request)) => {
                 emit_arg2_eq(&mut code, libc::SYS_ioctl, (16, fd as u32), (24, request));
+                None
+            }
+            Some(ExtraIo::Allocate(fd,mode)) => {
+                emit_arg2_eq(&mut code, libc::SYS_fallocate, (16, fd as u32), (24, mode as u32));
                 None
             }
             Some(ExtraIo::DiskWrite(fd)) => {
@@ -1562,13 +1575,16 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     let header = [0x20080522u32, 0];
     let mut caps = [0u32; 6];
     let mask:u64 = match operation {
+        super::Startup::Dhcp => (1 << 12) | (1 << 10), // NET_ADMIN, NET_BIND_SERVICE
+        super::Startup::FileCaps => 1 << 31, // CAP_SETFCAP
+        super::Startup::Clock => 1 << 25, // CAP_SYS_TIME
         super::Startup::Network => 1 << 12, // CAP_NET_ADMIN
         super::Startup::KernelLog => 1<<34, // CAP_SYSLOG
         super::Startup::Ordinary | super::Startup::InheritCpu => 0,
         super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER
         super::Startup::Signal => 1 << 5, // KILL
         // Exec wrappers inherit the caller's existing authority.
-        super::Startup::Execute | super::Startup::Niceness => return Ok(()),
+        super::Startup::BootRoot | super::Startup::Execute | super::Startup::Niceness => return Ok(()),
         super::Startup::SwitchUser => (1 << 7) | (1 << 6), // SETUID, SETGID
         super::Startup::ChangeRoot => (1 << 18) | (1 << 7) | (1 << 6), // SYS_CHROOT, SETUID, SETGID
         super::Startup::Module => 1 << 16, // CAP_SYS_MODULE

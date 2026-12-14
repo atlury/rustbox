@@ -23,7 +23,10 @@ struct Task {
     uid: Option<u32>,
     handle: Option<stream::TaskHandle>,
 }
-fn stat(pid: u32, row: &[u8]) -> Option<Task> {
+pub(super) fn stat_fields(
+    pid: u32,
+    row: &[u8],
+) -> Option<(&[u8], core::str::SplitAsciiWhitespace<'_>)> {
     let a = row.iter().position(|&c| c == b'(')?;
     let b = row.iter().rposition(|&c| c == b')')?;
     if core::str::from_utf8(row[..a].trim_ascii())
@@ -34,10 +37,18 @@ fn stat(pid: u32, row: &[u8]) -> Option<Task> {
     {
         return None;
     }
-    let comm = row.get(a + 1..b)?.to_vec();
-    let mut f = core::str::from_utf8(&row[b + 1..])
-        .ok()?
-        .split_ascii_whitespace();
+    let comm = row.get(a + 1..b)?;
+    Some((
+        comm,
+        core::str::from_utf8(&row[b + 1..])
+            .ok()?
+            .split_ascii_whitespace(),
+    ))
+}
+
+fn stat(pid: u32, row: &[u8]) -> Option<Task> {
+    let (comm, mut f) = stat_fields(pid, row)?;
+    let comm = comm.to_vec();
     let state = *f.next()?.as_bytes().first()?;
     let ppid = f.next()?.parse().ok()?;
     let group = f.next()?.parse().ok()?;
@@ -106,7 +117,7 @@ fn task(tree: &KernelTree, pid: u32, args: bool, uid: bool) -> Option<Task> {
     Some(t)
 }
 
-fn ids(s: &[u8]) -> Result<Vec<u32>, String> {
+pub(super) fn ids(s: &[u8]) -> Result<Vec<u32>, String> {
     core::str::from_utf8(s)
         .map_err(|_| "expected decimal PIDs")?
         .split([',', ' '])
@@ -114,7 +125,7 @@ fn ids(s: &[u8]) -> Result<Vec<u32>, String> {
         .collect()
 }
 
-fn clean(data: &[u8]) -> Vec<u8> {
+pub(super) fn clean(data: &[u8]) -> Vec<u8> {
     data.iter()
         .map(|&b| if b.is_ascii_control() { b'?' } else { b })
         .collect()

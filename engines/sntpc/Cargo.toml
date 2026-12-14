@@ -1,0 +1,13 @@
+[package]
+name = "sntpc"
+version = "0.11.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("std", "sync", "log", "defmt", "utils", "dispersion"))'] }
+
+[dependencies]
+cfg-if = { path = "../cfg-if" }
