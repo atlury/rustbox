@@ -562,6 +562,8 @@ pub fn primitives_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
             }
         }
         b"hwclock" | b"ntpdig" if rest.iter().any(|s|matches!(*s,b"-S"|b"--step"|b"--hctosys"|b"--systohc") || (name==b"hwclock" && s.starts_with(b"-") && (s.contains(&b's') || s.contains(&b'w')))) => rustbox_sys::Startup::Clock,
+        b"renice" => rustbox_sys::Startup::Priority,
+        b"run-parts" => rustbox_sys::Startup::Execute,
         b"mdev" => rustbox_sys::Startup::DeviceNode,
         b"setcap" => rustbox_sys::Startup::FileCaps,
         b"pivot_root" | b"blkdiscard" => rustbox_sys::Startup::Mount,
@@ -592,6 +594,8 @@ pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
         b"setsid" | b"setpriv" | b"time" | b"lsns" | b"top" | b"pmap" | b"fuser" | b"iostat" | b"getcap" | b"setcap" | b"efibootmgr" | b"efivar" | b"rsync" | b"dmidecode" | b"rfkill" | b"wdctl" | b"capsh" | b"mcookie" | b"keyctl" => process_more::run(name, rest),
         b"bridge" | b"tc" | b"ethtool" => ip::links(name, rest),
         b"findfs" | b"blockdev" | b"fallocate" | b"blkdiscard" | b"zramctl" | b"partx" | b"dumpe2fs" | b"e2label" | b"lsusb" | b"mdev" => storage_more::run(name, rest),
+        b"pidof" => processes::pidof(rest),
+        b"renice" | b"run-parts" => process_more::run(name, rest),
         b"switch_root" | b"pivot_root" => mounts::handoff(name, rest),
         b"hexdump" | b"xxd" | b"rev" | b"column" | b"uuidgen" | b"uuidparse" | b"clear" | b"reset" | b"man" | b"nroff" | b"vi" | b"gpgv" | b"cal" | b"ncal" | b"script" | b"utmpdump" => console_more::run(name, rest),
         b"ntpdig" | b"hwclock" => clocks::run(name, rest),

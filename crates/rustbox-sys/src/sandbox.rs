@@ -277,6 +277,7 @@ pub(super) fn for_allocate(fd:i32,mode:u8)->Result<(),String>{
 pub(super) fn for_disk_write(fd: i32) -> Result<(), String> {
     for_simple(ExtraIo::DiskWrite(fd))
 }
+pub(super) fn for_priority() -> Result<(),String> { for_simple(ExtraIo::Priority) }
 fn for_simple(extra: ExtraIo) -> Result<(), String> {
     restrict(
         &[],
@@ -328,6 +329,7 @@ enum ExtraIo<'a> {
     DiskWrite(i32),
     Volume(i32,u32),
     TaskSignal(i32),
+    Priority,
 }
 
 pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
@@ -933,6 +935,10 @@ fn filter(
                 for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync] {
                     emit_arg_eq(&mut code, call, 16, fd as u32);
                 }
+                None
+            }
+            Some(ExtraIo::Priority) => {
+                allow_nrs.extend([libc::SYS_getpriority as u32, libc::SYS_setpriority as u32]);
                 None
             }
             Some(ExtraIo::Disks(fds)) => {
@@ -1592,6 +1598,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         super::Startup::KernelLog => 1<<34, // CAP_SYSLOG
         super::Startup::Ordinary | super::Startup::InheritCpu => 0,
         super::Startup::Ownership => (1 << 0) | (1 << 3), // CHOWN and FOWNER
+        super::Startup::Priority => 1 << 23, // CAP_SYS_NICE
         super::Startup::Signal => 1 << 5, // KILL
         // Exec wrappers inherit the caller's existing authority.
         super::Startup::BootRoot | super::Startup::Execute | super::Startup::Niceness => return Ok(()),

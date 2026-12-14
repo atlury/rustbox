@@ -24,12 +24,10 @@ impl Sys {
         self.execvp_raw_env(file, args, &entries)
     }
     pub fn get_niceness(&self) -> Result<i32, i32> {
-        // The raw Linux ABI returns 20 - nice, in the range 1..=40.
-        let n = unsafe { libc::syscall(libc::SYS_getpriority, libc::PRIO_PROCESS, 0) };
-        if n < 0 { Err(errno()) } else { Ok(20 - n as i32) }
+        super::process_more::Priority::Process.get(0)
     }
     pub fn set_niceness(&self, priority: i32) -> Result<(), i32> {
-        if unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, priority) } < 0 { Err(errno()) } else { Ok(()) }
+        super::process_more::Priority::Process.set(0, priority)
     }
     pub fn drop_exec_caps(&self) -> Result<(), alloc::string::String> {
         crate::sandbox::limit_caps(crate::Startup::Ordinary)

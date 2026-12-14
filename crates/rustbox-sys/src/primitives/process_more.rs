@@ -288,3 +288,93 @@ pub fn rsync_daemon(args: &[&[u8]]) -> Result<(), String> {
     };
     Err(failure("exec /usr/libexec/rsync"))
 }
+
+#[derive(Clone, Copy)]
+#[repr(i32)]
+pub enum Priority {
+    Process = libc::PRIO_PROCESS as i32,
+    Group = libc::PRIO_PGRP as i32,
+    User = libc::PRIO_USER as i32,
+}
+impl Priority {
+    pub fn get(self, id: u32) -> Result<i32, i32> {
+        // Linux returns 20 - nice. A successful -1 niceness is unambiguous.
+        let n = unsafe { libc::syscall(libc::SYS_getpriority, self as i32, id) };
+        if n < 0 {
+            Err(errno())
+        } else {
+            Ok(20 - n as i32)
+        }
+    }
+    pub fn set(self, id: u32, nice: i32) -> Result<(), i32> {
+        if unsafe { libc::setpriority(self as _, id, nice) } < 0 {
+            Err(errno())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Enumerate and execute only regular, non-symlink entries in the selected
+/// directory. Keep the chosen inode stable across earlier scripts' renames.
+pub struct Parts(Fd);
+pub struct Program(Inode);
+impl Parts {
+    pub fn open(path: &[u8]) -> Result<(Self, Vec<Vec<u8>>), String> {
+        let fd = directory(libc::AT_FDCWD, path)?;
+        let entries = dir_entries(fd.0).map_err(|_| "cannot list scripts")?;
+        Ok((Self(fd), entries.into_iter().map(|e| e.0).collect()))
+    }
+    pub fn program(&self, name: &[u8], list: bool) -> Result<Option<Program>, String> {
+        let file = Inode(crate::stream::tree_open(
+            &self.0,
+            name,
+            libc::O_PATH | libc::O_NOFOLLOW,
+        )?);
+        if file.metadata().map_err(|_| "cannot stat program")?.st_mode & libc::S_IFMT
+            != libc::S_IFREG
+        {
+            return Ok(None);
+        }
+        if !list && let Err(e) = file.check_access(libc::X_OK) {
+            if e == libc::EACCES {
+                return Ok(None);
+            }
+            return Err(format!("check program: Linux errno {e}"));
+        }
+        Ok(Some(Program(file)))
+    }
+}
+impl Program {
+    pub fn run(&self, sys: &Sys, argv: &[&[u8]], mask: u32) -> Result<i32, i32> {
+        sys.run_as(super::timeout::Launch::Part(self, mask), argv)
+    }
+    // Child only. A #! interpreter reopens this path after exec. No shell
+    // fallback for executable files whose format the kernel rejected.
+    pub(super) fn exec(&self, argv: &[&[u8]], mask: u32) -> Result<i32, i32> {
+        let fd = self.0.0.0;
+        let path = crate::proc_fd_cstr(fd);
+        let strings = argv
+            .iter()
+            .map(|arg| crate::path(arg))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| libc::EINVAL)?;
+        let argv = strings
+            .iter()
+            .map(|s| s.as_ptr())
+            .chain(core::iter::once(core::ptr::null()))
+            .collect::<Vec<_>>();
+        unsafe {
+            libc::umask(mask);
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(errno());
+            }
+            libc::execv(path.as_ptr(), argv.as_ptr());
+        }
+        Err(errno())
+    }
+}
+
+pub fn seal_priority() -> Result<(), String> {
+    crate::sandbox::for_priority()
+}

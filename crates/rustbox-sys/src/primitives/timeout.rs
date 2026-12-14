@@ -3,6 +3,11 @@ use super::{Sys, errno};
 use crate::sandbox;
 use core::{mem::MaybeUninit, ptr, time::Duration};
 
+pub(super) enum Launch<'a> {
+    Command(&'a [u8]),
+    Part(&'a super::process_more::Program, u32),
+}
+
 pub enum TimeoutOutcome {
     ExecFailed(i32),
     ForkFailed(i32),
@@ -259,11 +264,14 @@ impl Sys {
     ) -> Result<i32, i32> {
         let argv = args.iter().map(|s| s.as_slice()).collect::<alloc::vec::Vec<_>>();
         let file = *argv.first().ok_or(libc::EINVAL)?;
-        self.spawn(file, &argv, cwd, input, None)
+        self.spawn(Launch::Command(file), &argv, cwd, input, None)
     }
 
     pub fn run_command(&self, argv: &[&[u8]]) -> Result<i32, i32> {
-        let pid = self.spawn(*argv.first().ok_or(libc::EINVAL)?, argv, None, None, None)?;
+        self.run_as(Launch::Command(*argv.first().ok_or(libc::EINVAL)?), argv)
+    }
+    pub(super) fn run_as(&self, file: Launch<'_>, argv: &[&[u8]]) -> Result<i32, i32> {
+        let pid = self.spawn(file, argv, None, None, None)?;
         let status = reap(pid, 0)?.ok_or(libc::ECHILD)?;
         Ok(if libc::WIFEXITED(status) {
             libc::WEXITSTATUS(status)
@@ -293,7 +301,7 @@ impl Sys {
         } else {
             (None, None)
         };
-        let pid = self.spawn(file, args, None, merge.then_some(false), writer.map(|fd|(fd,merge)))?;
+        let pid = self.spawn(Launch::Command(file), args, None, merge.then_some(false), writer.map(|fd|(fd,merge)))?;
         let limit=if merge {1<<20} else {128<<20};
         let bytes = reader.map(|fd| super::read_limited(crate::stream::Reader(Some(fd)),limit)).transpose();
         let status = reap(pid, 0)?.ok_or(libc::ECHILD)?;
@@ -305,7 +313,7 @@ impl Sys {
         Ok((code, bytes?.unwrap_or_default()))
     }
 
-    fn spawn(&self, file: &[u8], argv: &[&[u8]], cwd: Option<&[u8]>, input: Option<bool>,
+    fn spawn(&self, file: Launch<'_>, argv: &[&[u8]], cwd: Option<&[u8]>, input: Option<bool>,
              output: Option<(crate::Fd,bool)>) -> Result<i32, i32> {
         self.env_change_signals(&[(libc::SIGCHLD, 1)], &[], &[])
             .map_err(|e| e.0)?;
@@ -327,7 +335,10 @@ impl Sys {
                     super::redirect(fd.0, 1)?;
                     if *merge {super::redirect(fd.0,2)?;}
                 }
-                Ok::<_, i32>(self.execvp(file, argv))
+                Ok::<_, i32>(match file {
+                    Launch::Command(name) => self.execvp(name, argv),
+                    Launch::Part(program, mask) => program.exec(argv, mask)?,
+                })
             })();
             let e = result.unwrap_or_else(|e| e);
             let _ = self.write_fd(tx.0, &e.to_ne_bytes());

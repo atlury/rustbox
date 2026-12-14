@@ -73,6 +73,16 @@ fn stat(pid: u32, row: &[u8]) -> Option<Task> {
 }
 
 fn task(tree: &KernelTree, pid: u32, args: bool, uid: bool) -> Option<Task> {
+    let mut t = snapshot(tree, pid, args, uid)?;
+    for c in &mut t.args {
+        if *c == 0 {
+            *c = b' ';
+        }
+    }
+    Some(t)
+}
+
+fn snapshot(tree: &KernelTree, pid: u32, args: bool, uid: bool) -> Option<Task> {
     let read = |suffix: &str| {
         read_limited(
             tree.0
@@ -103,11 +113,6 @@ fn task(tree: &KernelTree, pid: u32, args: bool, uid: bool) -> Option<Task> {
         let mut data = read("cmdline")?;
         if data.last() == Some(&0) {
             data.pop();
-        }
-        for c in &mut data {
-            if *c == 0 {
-                *c = b' ';
-            }
         }
         t.args = data;
     }
@@ -617,6 +622,124 @@ pub fn descriptors(args: &[&[u8]]) -> Result<(), String> {
     }
     if previous == 0 {
         stream::exit(1)
+    }
+    Ok(())
+}
+
+// Keep command-line field boundaries until selection. Spaces in argv[0] are
+// part of the program name, and arguments cannot stand in for the program.
+pub(super) fn pidof(args: &[&[u8]]) -> Result<(), String> {
+    let p = options(
+        args,
+        &[
+            (b's', b"single-shot"),
+            (b'x', b"scripts"),
+            (b'q', b"quiet"),
+            (b'w', b"workers"),
+            (b't', b"threads"),
+            (b'o', b"omit-pid"),
+            (b'S', b"separator"),
+            (b'd', b""),
+        ],
+        false,
+        b"oSd",
+    )?;
+    if p.info(b"pidof [-sqtwx] [-o PID,...|%PPID] [-S SEP] PROGRAM...\n")? {
+        return Ok(());
+    }
+    if p.operands.is_empty() || p.operands.iter().any(|s| s.is_empty()) {
+        return Err("expected program name".into());
+    }
+    let has = |k| p.flags.contains(&k);
+    let sys = Sys::confine(Access::Env)?;
+    let me = sys.getpid() as u32;
+    let tree = KernelTree::open(b"/proc")?;
+    let mut separator = b" ".as_slice();
+    let mut omit = alloc::vec![me];
+    for (key, v) in p.values {
+        if key == b'o' {
+            for arg in v.split(|&c| c == b',' || c == b' ') {
+                omit.push(if arg == b"%PPID" {
+                    task(&tree, me, false, false).ok_or("missing parent")?.ppid
+                } else {
+                    super::system::positive(arg)?
+                })
+            }
+        } else {
+            separator = if v.is_empty() { b"\0" } else { v }
+        }
+    }
+    let named = |s: &[u8]| {
+        let leaf = s.rsplit(|&c| c == b'/').next().unwrap_or_default();
+        p.operands.iter().any(|&n| s == n || leaf == n)
+    };
+    let mut matched = Vec::new();
+    for pid in tree.ids("")?.into_iter().rev() {
+        if pid == me || (!has(b't') && omit.contains(&pid)) {
+            continue;
+        }
+        let Some(t) = snapshot(&tree, pid, true, false) else {
+            continue;
+        };
+        if matches!(t.state, b'Z' | b'X') {
+            continue;
+        }
+        let mut argv = t.args.split(|&c| c == 0);
+        let arg0 = argv.next().unwrap_or_default();
+        let program = arg0.strip_prefix(b"-").unwrap_or(arg0);
+        let script = has(b'x')
+            && matches!(
+                program.rsplit(|&b| b == b'/').next(),
+                Some(b"sh" | b"bash" | b"dash" | b"ash" | b"ksh" | b"zsh")
+            )
+            && argv
+                .next()
+                .is_some_and(|arg| !arg.starts_with(b"-") && named(arg));
+        if !(if program.is_empty() {
+            has(b'w') && named(&t.comm)
+        } else {
+            named(program) || script
+        }) {
+            continue;
+        }
+        if has(b't') {
+            let Ok(children) = tree.0.children(0, format!("{pid}/task").as_bytes()) else {
+                continue;
+            };
+            let mut threads = children
+                .iter()
+                .filter_map(|(name, is_dir)| {
+                    if *is_dir {
+                        super::system::positive(name).ok()
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>();
+            if !task(&tree, pid, false, false).is_some_and(|now| now.start == t.start) {
+                continue;
+            }
+            threads.sort_unstable();
+            matched.extend(threads.into_iter().rev().filter(|tid| !omit.contains(tid)));
+        } else {
+            matched.push(pid);
+        }
+        if !matched.is_empty() && (has(b's') || has(b'q')) {
+            matched.truncate(1);
+            break;
+        }
+    }
+    if matched.is_empty() {
+        stream::exit(1)
+    }
+    if !has(b'q') {
+        for (i, pid) in matched.iter().enumerate() {
+            if i != 0 {
+                write_fd(1, separator)?
+            }
+            write_fd(1, pid.to_string().as_bytes())?
+        }
+        write_fd(1, b"\n")?
     }
     Ok(())
 }

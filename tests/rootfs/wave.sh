@@ -20,6 +20,7 @@ for t in services console extra-console process efi admin hardware mdev storage 
     echo "test $t"
     sh "/wave-$t.sh"
 done
+sh /wave-jobs.sh
 sh /wave-ldconfig.sh
 /usr/local/bin/addr2line -f -e /usr/local/bin/addr2line 0 >/tmp/sym
 grep -F '??' /tmp/sym

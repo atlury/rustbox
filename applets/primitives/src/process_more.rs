@@ -2,6 +2,7 @@
 //! Process launchers, accounting and read-only kernel snapshots.
 mod admin;
 mod efi;
+mod jobs;
 mod privs;
 mod reports;
 mod rsync;
@@ -16,6 +17,8 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         b"dmidecode" | b"wdctl" | b"rfkill" | b"capsh" | b"mcookie" | b"keyctl" => {
             admin::run(&sys, name, args)
         }
+        b"run-parts" => jobs::parts(&sys, args),
+        b"renice" => jobs::renice(&sys, args),
         b"rsync" => rsync::run(sys, args),
         b"efibootmgr" | b"efivar" => efi::run(name == b"efibootmgr", args),
         b"lsns" => reports::lsns(args),

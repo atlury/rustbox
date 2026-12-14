@@ -38,6 +38,7 @@ pub enum Startup {
     Hostname,
     Mount,
     Niceness,
+    Priority,
     KernelLog,
     Network,
     FileCaps,
