@@ -7,6 +7,8 @@ import stat
 import sys
 import tarfile
 
+from architecture import check_elf
+
 
 def dependencies(files, base):
     # ELF modinfo contains the direct edges. modules.dep must contain each
@@ -64,8 +66,7 @@ def sysroot(arch, log, data, output, release, interpreter):
                 assert old == content, name
             assert old.startswith(b"\x7fELF") == content.startswith(b"\x7fELF"), name
             if content.startswith(b"\x7fELF"):
-                assert content[:6] == b"\x7fELF\x02\x01"
-                assert int.from_bytes(content[18:20], "little") == {"aarch64": 183, "x86_64": 62}[arch]
+                check_elf(arch, name, content)
             sums.append(f"{hashlib.sha256(content).hexdigest()}  ./{name}")
     assert sums == sorted(re.findall(r"^[0-9a-f]{64}  \./.+$", log, re.M), key=lambda x: x[66:])
     output.mkdir()
@@ -76,7 +77,7 @@ def sysroot(arch, log, data, output, release, interpreter):
     print(arch, len(sums), "guest file hashes and", len(links), "link targets matched")
 
 
-def compiler(arch, machine, log, data, output, name, previous, bootstrap):
+def compiler(arch, log, data, output, name, previous, bootstrap):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
     from release import members
     target = {"aarch64": "aarch64-unknown-linux-gnu", "x86_64": "x86_64-pc-linux-gnu"}[arch]
@@ -113,7 +114,7 @@ def compiler(arch, machine, log, data, output, name, previous, bootstrap):
             assert "/" not in dest and str(Path(path).with_name(dest)) in files, path
             continue
         if content.startswith(b"\x7fELF"):
-            assert content[:6] == b"\x7fELF\x02\x01" and int.from_bytes(content[18:20], "little") == machine
+            check_elf(arch, path, content)
         sums.append(f"{hashlib.sha256(content).hexdigest()}  {path}")
     assert sums == sorted(re.findall(r"^[0-9a-f]{64}  usr/local/.+$", log, re.M), key=lambda x: x[66:])
     if previous:
@@ -130,7 +131,8 @@ def compiler(arch, machine, log, data, output, name, previous, bootstrap):
         print(arch, sum(a == b for a, b in zip(old, sums)), "unchanged file hashes from previous GCC")
     for path in ("bin/gcc", "bin/g++", *(f"libexec/gcc/{target}/14.2.0/{cc}" for cc in ("cc1", "cc1plus"))):
         mode, content = files["usr/local/" + path]
-        assert mode & 0o111 and content.startswith(b"\x7fELF")
+        assert mode & 0o111
+        check_elf(arch, path, content, executable=True)
     for path in ("lib64/libstdc++.a", "lib64/libstdc++.so.6", "include/c++/14.2.0/vector",
                  f"lib/gcc/{target}/14.2.0/libgcc.a"):
         assert files["usr/local/" + path][1], path
@@ -141,7 +143,6 @@ def compiler(arch, machine, log, data, output, name, previous, bootstrap):
 
 
 def products(arch, run, output, *, from_archive=False, extended=False, glibc=None, previous=None, bootstrap=False):
-    machine = {"aarch64": 183, "x86_64": 62}[arch]
     log = (run / "serial.log").read_text()
     if from_archive:
         kernel = "KBUILD_PRODUCTS_PASS" in log
@@ -207,7 +208,7 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
         data = disk[:int(size)]
     assert hashlib.sha256(data).hexdigest() == digest
     if gcc:
-        return compiler(arch, machine, log, data, output, name, previous, bootstrap)
+        return compiler(arch, log, data, output, name, previous, bootstrap)
     if glibc:
         return sysroot(arch, log, data, output, *glibc)
     files = {}
@@ -219,14 +220,12 @@ def products(arch, run, output, *, from_archive=False, extended=False, glibc=Non
             assert item.isfile() and path in names and path not in files, path
             blob = tar.extractfile(item).read()
             if not kernel or path.endswith(".ko"):
-                assert blob[:6] == b"\x7fELF\x02\x01"
-                kind = int.from_bytes(blob[16:18], "little")
+                check_elf(arch, path, blob, executable=bool(tools or python))
                 if tools or python:
-                    assert kind in (2, 3) and item.mode & 0o111 == 0o111
+                    assert item.mode & 0o111 == 0o111
                     assert f"{hashlib.sha256(blob).hexdigest()}  {path}" in log.splitlines()
                 else:
-                    assert kind == (1 if kernel else 3)
-                assert int.from_bytes(blob[18:20], "little") == machine
+                    assert int.from_bytes(blob[16:18], "little") == (1 if kernel else 3)
             files[path] = blob
     assert files.keys() == names, files.keys() ^ names
     if kernel:

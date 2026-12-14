@@ -72,6 +72,15 @@ grep BINUTILS_REPLAY_PASS "$work/probe-tools/serial.log"
 
 For a stage with x86_64 libelf, supply the libelf prefix immediately before `--binutils`. Use the rebuilt-tools directory as the next development stage. The replacement script preserves hard links within its private copy, including target aliases and ld.bfd. Command lookup still uses the Rustbox ELF applets in /usr/bin. The guest checks all eight hashes under /usr/local/bin and the assembler and linker paths selected by GCC. Other files, including ranlib in /usr/local/bin, come from the original installation.
 
+The collector, replacement script and archive verifier share an [ELF target check](architecture.py). Repeat the following with the other architecture's collected tools in `other_tools` and a fresh output path on each target. This catches a consistent but wrong set of input hashes before copying the stage. The verifier also checks the ELF machine in the resulting archive independently of the source hashes.
+
+```sh
+if bash "$t/developer/replace-tools.sh" "$work/final" "$other_tools" "$work/wrong-target" 2>"$work/rejected.log"; then
+    exit 1
+fi
+grep -F "expected $arch ELF64 executable" "$work/rejected.log" && test ! -e "$work/wrong-target"
+```
+
 ## Build glibc and its Python prerequisite under PID 1
 
 Place [Python-3.14.7.tgz](https://www.python.org/ftp/python/3.14.7/Python-3.14.7.tgz) and [glibc-2.39.tar.xz](https://ftp.gnu.org/gnu/libc/glibc-2.39.tar.xz) in `$sources`. Both guests check the CPython archive against SHA-256 `62859805f6fdf25e2bcbf3fa3217801e1996887ca33e6a2af80674bdfa2dbe07`. Use the development stage with the rebuilt binutils above.

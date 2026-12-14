@@ -5,6 +5,8 @@ import stat
 import sys
 import tarfile
 
+from architecture import check_elf
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rootfs"))
 from release import members
 
@@ -28,6 +30,7 @@ for name, entry in tools.items():
     if name.startswith("binutils/usr/local/") or (not compiler and name.startswith("gcc/usr/local/")):
         want[name.split("/", 1)[1]] = entry
 triple = tools["target"][1].decode().strip()
+assert triple.startswith(arch + "-"), triple
 if compiler:
     gcc = members(compiler / "gcc-out.tar.gz")
     assert all(p.startswith("usr/local/") and p not in want for p in gcc)
@@ -98,6 +101,8 @@ for name, (mode, content) in want.items():
         assert stat.S_ISLNK(other), name
     else:
         assert mode == other, (name, oct(mode), oct(other))
+    if data.startswith(b"\x7fELF"):
+        check_elf(arch, name, data)
     assert data == content, name
 for name, dest in links.items():
     mode, data = actual[name]

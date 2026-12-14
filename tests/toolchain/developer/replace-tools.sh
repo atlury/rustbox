@@ -5,14 +5,19 @@ export COPYFILE_DISABLE=1
 src=${1:?developer stage}
 tools=${2:?collected binutils}/tools
 out=${3:?new stage}
+target=$(<"$src/gcc-tools/target")
+programs=(ar as ld nm objdump objcopy readelf strip)
+for tool in "${programs[@]}"; do
+    [[ -f $tools/$tool && ! -L $tools/$tool && -x $tools/$tool ]]
+done
+python3 -B "$(dirname "$0")/architecture.py" "$target" "$tools" "${programs[@]}"
 mkdir "$out"
 bsdtar -cf - -C "$src" root gcc-tools uapi.tar.gz | bsdtar xf - -C "$out"
-target=$(<"$out/gcc-tools/target")
-for tool in ar as ld nm objdump objcopy readelf strip; do
+for tool in "${programs[@]}"; do
     srcbin=$tools/$tool
     file=usr/local/bin/$tool
     dest=$out/root/$file
-    [[ -f $srcbin && ! -L $srcbin && -x $srcbin && -f $dest && ! -L $dest ]]
+    [[ -f $dest && ! -L $dest ]]
     [[ ! $dest -ef $src/root/$file ]]
     # Keep every alias pointing to the same new inode.
     cat "$srcbin" >"$dest"

@@ -301,13 +301,19 @@ The [ARM64 GCC C++ guest](tests/toolchain/developer/README.md#build-gcc-with-a-t
 
 A [fresh ARM64 guest](tests/toolchain/developer/README.md#rebuild-gcc-with-the-installed-compiler) verified that installation, with no /opt/cxx, and used it to rebuild GCC 14.2.0, libgcc and libstdc++. The collector checked the input manifest and all 916 output file hashes, paths, modes and two links. Of the regular files, 887 matched the initial installation byte for byte. The 29 changed paths included compiler executables, aliases and static archives. The 48,260,169-byte result had SHA-256 `a5bfb2f3d6d337402c80ab39ec61c6f132105fd9c15faa158ebc44a3f9c0950c`. The next developer image matched 3,241 files and links. It booted and passed C, threaded C++, dynamic and static glibc and loader checks under rust-init. The collector rejected a wrong input manifest, a missing replay marker and an attempt to classify the seeded run as a native rebuild.
 
-Both builds used the restricted C and C++ profile with bootstrap disabled. The development image includes Bash, Make, libtinfo and some original binutils components. These results do not establish reproducibility, three-stage bootstrap or x86_64 C++ qualification.
+Those two builds used the restricted C and C++ profile with bootstrap disabled. The development image includes Bash, Make, libtinfo and some original binutils components.
 
 ### Linux rebuilt by the guest's second GCC installation
 
 The ARM64 developer guest booted with its own glibc, eight rebuilt binutils programs and the second C/C++ installation. It checked the GCC and binutils manifests before compiling the extended Linux 6.12.0 configuration. The 35 SHA-256 digests matched the preceding run with the initial C-only compiler, including all 26 modules, seven index files, the configuration and kernel `8784a67ae4f82b9ed5069b8013fedf7a530db57ae9770465da698b51fa63d46c`. The builder used the tools preceding the archive CPU change. The new kernel booted the subsequent full and compact installations twice each with the updated module and tmpfiles checks. Lean matched 10 dependency, 12 module lifetime and 62 namespace observations per boot. The kernel still uses a selected test configuration.
 
 The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream stage-one default uses debug symbols and the original ar writer rejected outputs above 256 MiB. The [bootstrap profile](tests/toolchain/developer/README.md#three-stage-bootstrap) now passes the single-stage flags explicitly for stage one. A three-stage pass requires the later object comparison and installation checks as well.
+
+### Developer image replay on both targets
+
+Rechecking the saved GCC 14.2.0 guest outputs confirmed 723 matching stage-two and stage-three compiler objects on ARM64 under the reduced debug profile. The collector verified 916 installed files and two links. Of these files 881 matched the preceding compiler. On x86_64 the initial build used a temporary Debian C++ seed and produced 1,022 verified files and two links. This check reused existing builds.
+
+Fresh developer images with the collected compilers and eight rebuilt binutils programs matched 3,324 entries on ARM64 and 3,294 on x86_64. Both booted under rust-init without the temporary C++ seed and passed compiler and binutils hash checks, threaded C++, glibc, loader and pthread probes. The x86_64 guest also passed its libelf probe. The [packaging check](tests/toolchain/developer/README.md#native-binutils-242) rejected cross-target binutils in both directions before creating output. The archive verifier independently rejected the mixed ARM64 image even with matching source bytes.
 
 ### Round 2 qualification
 
@@ -554,7 +560,7 @@ The [build contracts](proofs/BuildContracts.lean) matched 185 executable observa
 
 ### Remaining milestones
 
-1. Close the remaining glibc bootstrap dependencies and run upstream tests. Repeat the x86_64 extended kernel build under the in-tree PID 1. Go beyond the tested GCC C and libgcc installs to multistage bootstrap and full compiler installation on both targets. Record external bootstrap tools and close observed gaps, including any remaining changes required by real source patches.
+1. Resolve the x86_64 glibc 2.39 assembler failure in libc_sigaction.os (changed .eh_frame section attributes), close the remaining glibc bootstrap dependencies and run upstream tests. Rebuild x86_64 GCC without the temporary C++ seed, compare bootstrap stages and repeat the extended kernel build under the in-tree PID 1. Full GCC installation and upstream tests remain open on both targets.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Extend the signed loopback repository test to HTTPS and interrupted writes in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.
