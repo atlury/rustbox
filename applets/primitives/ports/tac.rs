@@ -173,7 +173,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut ok = true;
     let mut out = Vec::new();
     for &file in &files {
-        match sys.read_file(file) {
+        let input = sys.reader(file);
+        if compiled_re.is_none()
+            && separator_ends_record
+            && lit_sep.len() == 1
+            && let Ok(reader) = &input
+            && let Some((size, blocks)) = reader.regular_size_and_blocks()
+            && size > 65536
+            && blocks > 0
+        {
+            if let Err(error) = crate::ends::tac(reader, size, lit_sep[0]) {
+                emit_stderr(sys, &format_error(program_name, None, error.as_bytes()));
+                return 1;
+            }
+            continue;
+        }
+        match input.and_then(rustbox_sys::primitives::read_contents) {
             Ok(data) => {
                 out.clear();
                 reverse_records(

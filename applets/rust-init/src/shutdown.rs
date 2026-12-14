@@ -22,17 +22,59 @@ pub fn do_shutdown(reboot: bool) -> Result<(), String> {
     }
 }
 
+fn kallsyms_has_symbol(target: &[u8]) -> Result<bool, String> {
+    let file = linux::fs::File::open("/proc/kallsyms").map_err(|e| e.to_string())?;
+    let mut carry = Vec::with_capacity(256);
+    let mut buf = [0u8; 8192];
+    let matches_line = |line: &[u8]| -> bool {
+        let mut cols = line
+            .split(|&b| b == b' ' || b == b'\t')
+            .filter(|s| !s.is_empty());
+        cols.nth(2) == Some(target)
+    };
+    loop {
+        let n = match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut chunk = &buf[..n];
+        if !carry.is_empty() {
+            if let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+                carry.extend_from_slice(&chunk[..nl]);
+                if matches_line(&carry) {
+                    return Ok(true);
+                }
+                carry.clear();
+                chunk = &chunk[nl + 1..];
+            } else {
+                if carry.len() < 4096 {
+                    carry.extend_from_slice(chunk);
+                }
+                continue;
+            }
+        }
+        while let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+            if matches_line(&chunk[..nl]) {
+                return Ok(true);
+            }
+            chunk = &chunk[nl + 1..];
+        }
+        if !chunk.is_empty() && carry.len() < 4096 {
+            carry.extend_from_slice(chunk);
+        }
+    }
+    Ok(!carry.is_empty() && matches_line(&carry))
+}
+
 pub fn request_tryboot() -> Result<(), String> {
     if !linux::fs::read("/proc/device-tree/model")
         .is_ok_and(|model| model.starts_with(b"Raspberry Pi "))
     {
         return Err("tryboot requires Raspberry Pi firmware".into());
     }
-    let symbols = linux::fs::read_to_string("/proc/kallsyms").map_err(|e| e.to_string())?;
-    if !symbols
-        .lines()
-        .any(|l| l.split_whitespace().nth(2) == Some("rpi_firmware_notify_reboot"))
-    {
+    if !kallsyms_has_symbol(b"rpi_firmware_notify_reboot")? {
         return Err("running kernel lacks the Pi firmware tryboot callback".into());
     }
     let dir = linux::fs::Path::new("/run/rust-init");

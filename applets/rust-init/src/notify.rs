@@ -76,8 +76,10 @@ impl NotifyManager {
         Ok(sock_path)
     }
 
-    pub fn poll_fds(&self) -> impl Iterator<Item = (String, RawFd)> + '_ {
-        self.sockets.iter().map(|(name, (socket, _))| (name.clone(), socket.0.as_raw_fd()))
+    pub fn poll_fds(&self) -> impl Iterator<Item = (&str, RawFd)> + '_ {
+        self.sockets
+            .iter()
+            .map(|(name, (socket, _))| (name.as_str(), socket.0.as_raw_fd()))
     }
 
     /// Drain only the service reported by poll. The per-socket budget keeps

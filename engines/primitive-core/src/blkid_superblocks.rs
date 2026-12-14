@@ -689,6 +689,25 @@ where
     F: FnMut(u64, &mut [u8]) -> usize,
     P: FnMut(u64, u64) -> bool,
 {
+    let cache_cap = (size.min(4096)) as usize;
+    let mut head_cache = [0u8; 4096];
+    let mut head_got: Option<usize> = None;
+    let mut cached_read_at = |offset: u64, dst: &mut [u8]| -> usize {
+        if let Some(end) = offset.checked_add(dst.len() as u64)
+            && end <= cache_cap as u64
+            && !dst.is_empty()
+        {
+            let valid = *head_got.get_or_insert_with(|| read_at(0, &mut head_cache[..cache_cap]));
+            let start = offset as usize;
+            if start >= valid {
+                return 0;
+            }
+            let n = dst.len().min(valid - start);
+            dst[..n].copy_from_slice(&head_cache[start..start + n]);
+            return n;
+        }
+        read_at(offset, dst)
+    };
     read_superblocks(
         size,
         hidden,
@@ -697,7 +716,7 @@ where
         usages_filter,
         types_filter,
         &mut is_covered_by_pt,
-        &mut read_at,
+        &mut cached_read_at,
     )
 }
 

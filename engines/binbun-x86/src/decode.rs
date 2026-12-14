@@ -99,11 +99,7 @@ fn generic(s: &mut State) -> u16 {
     if number == 0 {
         return 0;
     }
-    dynamic::pattern(s, number);
-    if s.error != 0 {
-        return 0;
-    }
-    dynamic::operands(s, number);
+    dynamic::decode_actions(s, number);
     number
 }
 
@@ -145,25 +141,26 @@ fn finalize(s: &Fields, info: &InstructionInfo) -> Option<DecodeError> {
         return Some(DecodeError::BadLockPrefix);
     }
     let mut error = None;
+    let [reg0, reg1, reg2, reg3, ..] = s.regs;
     let second = if info.has(FLAG_MASKOP_EVEX) {
-        s.reg3
+        reg3
     } else {
-        s.reg1
+        reg1
     };
-    if info.has(FLAG_NO_SRC_DEST_MATCH) && (s.reg0 == second || s.reg0 == s.reg2) {
+    if info.has(FLAG_NO_SRC_DEST_MATCH) && (reg0 == second || reg0 == reg2) {
         error = Some(DecodeError::BadRegisterMatch);
     }
-    if info.has(FLAG_NO_REG_MATCH) && (s.reg0 == second || second == s.reg2 || s.reg0 == s.reg2) {
+    if info.has(FLAG_NO_REG_MATCH) && (reg0 == second || second == reg2 || reg0 == reg2) {
         error = Some(DecodeError::BadRegisterMatch);
     }
     if info.has(FLAG_GATHER) {
         let id = vector_number;
         if info.has(FLAG_EXT_AVX2GATHER) {
-            let (index, dest, mask) = (id(s.index), id(s.reg0), id(s.reg1));
+            let (index, dest, mask) = (id(s.index), id(reg0), id(reg1));
             if index == mask || index == dest || mask == dest {
                 error = Some(DecodeError::GatherRegisters);
             }
-        } else if info.has(FLAG_MASKOP_EVEX) && id(s.index) == id(s.reg0) {
+        } else if info.has(FLAG_MASKOP_EVEX) && id(s.index) == id(reg0) {
             error = Some(DecodeError::GatherRegisters);
         }
     }

@@ -4,7 +4,6 @@
 extern crate alloc;
 
 use alloc::{
-    format,
     string::{String, ToString},
     vec::Vec,
 };
@@ -116,10 +115,62 @@ impl<'a> Scan<'a> {
     }
 
     fn feed(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let printable = |b: u8| b == b'\t' || (b' '..=b'~').contains(&b);
-        for part in bytes.split_inclusive(|&b| !printable(b)) {
-            let ended = !printable(part[part.len() - 1]);
-            let run = &part[..part.len() - usize::from(ended)];
+        #[inline]
+        fn printable(b: u8) -> bool {
+            b == b'\t' || (b' '..=b'~').contains(&b)
+        }
+        #[inline]
+        fn push_offset(out: &mut Vec<u8>, mut val: u64, radix: u8) {
+            let base: u64 = match radix {
+                b'x' => 16,
+                b'o' => 8,
+                _ => 10,
+            };
+            let mut buf = [b' '; 24];
+            let mut p = 23usize;
+            if val == 0 {
+                p -= 1;
+                buf[p] = b'0';
+            } else {
+                while val > 0 {
+                    p -= 1;
+                    let d = (val % base) as u8;
+                    buf[p] = if d < 10 { b'0' + d } else { b'a' + (d - 10) };
+                    val /= base;
+                }
+            }
+            let digits = 23 - p;
+            let start = if digits < 7 { p - (7 - digits) } else { p };
+            out.extend_from_slice(&buf[start..24]);
+        }
+
+        let n = bytes.len();
+        let mut i = 0usize;
+        while i < n {
+            if !printable(bytes[i]) {
+                self.pending.clear();
+                if self.printing {
+                    self.printing = false;
+                    self.out.push(b'\n');
+                    if self.out.len() >= 16384 {
+                        self.flush()?;
+                    }
+                }
+                let start_skip = i;
+                i += 1;
+                while i < n && !printable(bytes[i]) {
+                    i += 1;
+                }
+                self.offset += (i - start_skip) as u64;
+                continue;
+            }
+            let run_start = i;
+            i += 1;
+            while i < n && printable(bytes[i]) {
+                i += 1;
+            }
+            let run = &bytes[run_start..i];
+            let ended = i < n;
             if !self.printing && run.len() >= self.opts.minimum - self.pending.len() {
                 if self.opts.filename {
                     self.out.extend_from_slice(self.name);
@@ -127,12 +178,7 @@ impl<'a> Scan<'a> {
                 }
                 let start = self.offset - self.pending.len() as u64;
                 if let Some(radix) = self.opts.radix {
-                    let prefix = match radix {
-                        b'x' => format!("{start:7x} "),
-                        b'o' => format!("{start:7o} "),
-                        _ => format!("{start:7} "),
-                    };
-                    self.out.extend_from_slice(prefix.as_bytes());
+                    push_offset(&mut self.out, start, radix);
                 }
                 self.out.extend_from_slice(&self.pending);
                 self.pending.clear();
@@ -158,8 +204,11 @@ impl<'a> Scan<'a> {
                         self.flush()?;
                     }
                 }
+                i += 1;
+                self.offset += (run.len() + 1) as u64;
+            } else {
+                self.offset += run.len() as u64;
             }
-            self.offset += part.len() as u64;
         }
         Ok(())
     }

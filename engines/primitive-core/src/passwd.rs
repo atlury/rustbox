@@ -106,7 +106,7 @@ pub fn lookup_uid_in_passwd(passwd: &[u8], uid: u32) -> Option<&[u8]> {
     lookup_passwd_by_uid(passwd, uid).map(|rec| rec.name)
 }
 
-fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
+fn parse_group_head(line: &[u8]) -> Option<(&[u8], u32, &[u8])> {
     // Format: name:password:gid:member1,member2,...
     let c1 = line.iter().position(|&b| b == b':')?;
     let name = &line[..c1];
@@ -120,6 +120,11 @@ fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
     } else {
         b""
     };
+    Some((name, gid, members_slice))
+}
+
+fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
+    let (name, gid, members_slice) = parse_group_head(line)?;
     let members: Vec<&[u8]> = if members_slice.is_empty() {
         Vec::new()
     } else {
@@ -135,9 +140,9 @@ fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
 pub fn lookup_group_by_gid(group_bytes: &[u8], gid: u32) -> Option<&[u8]> {
     for line in group_bytes.split(|&b| b == b'\n') {
         if !line.is_empty() && line[0] != b'#' {
-            if let Some(rec) = parse_group_record(line) {
-                if rec.gid == gid {
-                    return Some(rec.name);
+            if let Some((name, rec_gid, _)) = parse_group_head(line) {
+                if rec_gid == gid {
+                    return Some(name);
                 }
             }
         }
@@ -152,9 +157,9 @@ pub fn lookup_group_record_by_name<'a>(
 ) -> Option<GroupRecord<'a>> {
     for line in group_bytes.split(|&b| b == b'\n') {
         if !line.is_empty() && line[0] != b'#' {
-            if let Some(rec) = parse_group_record(line) {
-                if rec.name == groupname {
-                    return Some(rec);
+            if let Some((name, _, _)) = parse_group_head(line) {
+                if name == groupname {
+                    return parse_group_record(line);
                 }
             }
         }
@@ -164,7 +169,16 @@ pub fn lookup_group_record_by_name<'a>(
 
 /// Look up `groupname` in `/etc/group` bytes and return the corresponding GID.
 pub fn lookup_group_by_name(group_bytes: &[u8], groupname: &[u8]) -> Option<u32> {
-    lookup_group_record_by_name(group_bytes, groupname).map(|rec| rec.gid)
+    for line in group_bytes.split(|&b| b == b'\n') {
+        if !line.is_empty() && line[0] != b'#' {
+            if let Some((name, gid, _)) = parse_group_head(line) {
+                if name == groupname {
+                    return Some(gid);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Collect supplemental group GIDs from `/etc/group` for `username` (including `primary_gid` first).
@@ -178,11 +192,13 @@ pub fn user_groups_from_etc_group(
         if line.is_empty() || line[0] == b'#' {
             continue;
         }
-        if let Some(rec) = parse_group_record(line) {
-            if rec.gid != primary_gid && rec.members.iter().any(|&m| m == username) {
-                if !gids.contains(&rec.gid) {
-                    gids.push(rec.gid);
-                }
+        if let Some((_, rec_gid, members_slice)) = parse_group_head(line) {
+            if rec_gid != primary_gid
+                && !members_slice.is_empty()
+                && members_slice.split(|&b| b == b',').any(|m| m == username)
+                && !gids.contains(&rec_gid)
+            {
+                gids.push(rec_gid);
             }
         }
     }

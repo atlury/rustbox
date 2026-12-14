@@ -13,6 +13,22 @@ pub(crate) fn cpath(p: impl AsRef<[u8]>) -> Result<CString> {
     CString::new(p.as_ref()).map_err(|_| ErrorKind::InvalidInput.into())
 }
 
+pub(crate) fn with_cpath<T>(p: impl AsRef<[u8]>, f: impl FnOnce(&CStr) -> Result<T>) -> Result<T> {
+    let bytes = p.as_ref();
+    if bytes.contains(&0) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    if bytes.len() < 256 {
+        let mut buf = [0u8; 256];
+        buf[..bytes.len()].copy_from_slice(bytes);
+        // SAFETY: `bytes` has no interior NULs and `buf[bytes.len()] == 0`.
+        let cs = unsafe { CStr::from_bytes_with_nul_unchecked(&buf[..=bytes.len()]) };
+        return f(cs);
+    }
+    let owned = cpath(bytes)?;
+    f(&owned)
+}
+
 #[repr(transparent)]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Path([u8]);
@@ -180,16 +196,13 @@ fn stat(get: impl FnOnce(*mut c::stat) -> i32) -> Result<Metadata> {
     Ok(Metadata(unsafe { s.assume_init() }))
 }
 pub fn metadata(path: impl AsRef<[u8]>) -> Result<Metadata> {
-    let p = cpath(path)?;
-    stat(|s| unsafe { c::stat(p.as_ptr(), s) })
+    with_cpath(path, |p| stat(|s| unsafe { c::stat(p.as_ptr(), s) }))
 }
 pub fn symlink_metadata(path: impl AsRef<[u8]>) -> Result<Metadata> {
-    let p = cpath(path)?;
-    stat(|s| unsafe { c::lstat(p.as_ptr(), s) })
+    with_cpath(path, |p| stat(|s| unsafe { c::lstat(p.as_ptr(), s) }))
 }
 pub fn set_permissions(path: impl AsRef<[u8]>, m: Permissions) -> Result<()> {
-    cvt(unsafe { c::chmod(cpath(path)?.as_ptr(), m.0) })?;
-    Ok(())
+    with_cpath(path, |p| cvt(unsafe { c::chmod(p.as_ptr(), m.0) }).map(|_| ()))
 }
 pub fn fchown(f: &File, u: Option<u32>, g: Option<u32>) -> Result<()> {
     cvt(unsafe { c::fchown(f.0, u.unwrap_or(u32::MAX), g.unwrap_or(u32::MAX)) })?;
@@ -269,7 +282,10 @@ impl OpenOptions {
             (false, true) => c::O_WRONLY,
             _ => return Err(ErrorKind::InvalidInput.into()),
         };
-        cvt(unsafe { c::open(cpath(p)?.as_ptr(), c::O_CLOEXEC | self.flags | access, self.mode) }).map(File)
+        with_cpath(p, |cp| {
+            cvt(unsafe { c::open(cp.as_ptr(), c::O_CLOEXEC | self.flags | access, self.mode) })
+                .map(File)
+        })
     }
 }
 pub fn read(p: impl AsRef<[u8]>) -> Result<Vec<u8>> {
@@ -291,13 +307,52 @@ pub fn copy(src: impl AsRef<[u8]>, dst: impl AsRef<[u8]>) -> Result<()> {
         return Err(Error::from_raw_os_error(c::EINVAL));
     }
     output.set_len(0)?;
-    let mut buf = [0; 16384];
-    loop {
-        match input.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => output.write_all(&buf[..n])?,
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+    let mut done = false;
+    if src.is_file() && dst.is_file() && src.len() > 0 {
+        let mut copied = 0u64;
+        loop {
+            let rc = unsafe {
+                c::syscall(
+                    c::SYS_copy_file_range,
+                    input.0,
+                    core::ptr::null_mut::<c::off_t>(),
+                    output.0,
+                    core::ptr::null_mut::<c::off_t>(),
+                    1usize << 30,
+                    0u32,
+                )
+            };
+            if rc > 0 {
+                copied += rc as u64;
+            } else if rc == 0 {
+                if copied > 0 {
+                    done = true;
+                }
+                break;
+            } else {
+                let err = crate::get_errno();
+                if err == c::EINTR {
+                    continue;
+                }
+                if matches!(
+                    err,
+                    c::EXDEV | c::EINVAL | c::EOPNOTSUPP | c::ENOSYS | c::EPERM | c::EBADF
+                ) {
+                    break;
+                }
+                return Err(Error::from_raw_os_error(err));
+            }
+        }
+    }
+    if !done {
+        let mut buf = [0; 16384];
+        loop {
+            match input.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => output.write_all(&buf[..n])?,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
         }
     }
     output.set_permissions(Permissions(mode))
@@ -319,16 +374,20 @@ fn copy_checks_open_files_before_truncation() {
     remove_dir_all(&dir).unwrap();
 }
 pub fn rename(a: impl AsRef<[u8]>, b: impl AsRef<[u8]>) -> Result<()> {
-    cvt(unsafe { c::rename(cpath(a)?.as_ptr(), cpath(b)?.as_ptr()) })?;
-    Ok(())
+    with_cpath(a, |ca| {
+        with_cpath(b, |cb| cvt(unsafe { c::rename(ca.as_ptr(), cb.as_ptr()) }).map(|_| ()))
+    })
 }
 pub fn symlink(a: impl AsRef<[u8]>, b: impl AsRef<[u8]>) -> Result<()> {
-    cvt(unsafe { c::symlink(cpath(a)?.as_ptr(), cpath(b)?.as_ptr()) })?;
-    Ok(())
+    with_cpath(a, |ca| {
+        with_cpath(b, |cb| cvt(unsafe { c::symlink(ca.as_ptr(), cb.as_ptr()) }).map(|_| ()))
+    })
 }
 pub fn read_link(p: impl AsRef<[u8]>) -> Result<PathBuf> {
     let mut buf = [0u8; 4096];
-    let n = unsafe { c::readlink(cpath(p)?.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+    let n = with_cpath(p, |cp| {
+        Ok(unsafe { c::readlink(cp.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) })
+    })?;
     if n < 0 {
         return Err(Error::last_os_error());
     }
@@ -339,37 +398,62 @@ pub fn read_link(p: impl AsRef<[u8]>) -> Result<PathBuf> {
 }
 pub fn canonicalize(p: impl AsRef<[u8]>) -> Result<PathBuf> {
     let mut buf = [0; c::PATH_MAX as usize];
-    if unsafe { c::realpath(cpath(p)?.as_ptr(), buf.as_mut_ptr()) }.is_null() {
+    let ok = with_cpath(p, |cp| {
+        Ok(!unsafe { c::realpath(cp.as_ptr(), buf.as_mut_ptr()) }.is_null())
+    })?;
+    if !ok {
         return Err(Error::last_os_error());
     }
     Ok(PathBuf(unsafe { CStr::from_ptr(buf.as_ptr()) }.to_bytes().to_vec()))
 }
 pub fn create_dir_all(p: impl AsRef<[u8]>) -> Result<()> {
-    let path = p.as_ref();
-    for (i, &b) in path.iter().chain([&b'/']).enumerate() {
-        if b != b'/' || i == 0 || path[i - 1] == b'/' {
-            continue;
+    fn inner(mut path: &[u8]) -> Result<()> {
+        while path.len() > 1 && path.ends_with(b"/") {
+            path = &path[..path.len() - 1];
         }
-        let dir = &path[..i];
-        if let Err(e) = cvt(unsafe { c::mkdir(cpath(dir)?.as_ptr(), 0o777) }) {
-            if e.kind() != ErrorKind::AlreadyExists || !Path::new(dir).is_dir() {
+        if path.is_empty() || path == b"/" {
+            return Ok(());
+        }
+        match with_cpath(path, |cp| cvt(unsafe { c::mkdir(cp.as_ptr(), 0o777) })) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && Path::new(path).is_dir() => {
+                return Ok(());
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                if let Some(parent) = Path::new(path).parent() {
+                    if !parent.is_empty() && parent != "/" {
+                        inner(parent.as_ref())?;
+                        return match with_cpath(path, |cp| {
+                            cvt(unsafe { c::mkdir(cp.as_ptr(), 0o777) })
+                        }) {
+                            Ok(_) => Ok(()),
+                            Err(e2)
+                                if e2.kind() == ErrorKind::AlreadyExists
+                                    && Path::new(path).is_dir() =>
+                            {
+                                Ok(())
+                            }
+                            Err(e2) => Err(e2),
+                        };
+                    }
+                }
                 return Err(e);
             }
+            Err(e) => return Err(e),
         }
     }
-    Ok(())
+    inner(p.as_ref())
 }
 pub fn remove_file(p: impl AsRef<[u8]>) -> Result<()> {
-    cvt(unsafe { c::unlink(cpath(p)?.as_ptr()) })?;
-    Ok(())
+    with_cpath(p, |cp| cvt(unsafe { c::unlink(cp.as_ptr()) }).map(|_| ()))
 }
 pub fn remove_dir(p: impl AsRef<[u8]>) -> Result<()> {
-    cvt(unsafe { c::rmdir(cpath(p)?.as_ptr()) })?;
-    Ok(())
+    with_cpath(p, |cp| cvt(unsafe { c::rmdir(cp.as_ptr()) }).map(|_| ()))
 }
 pub struct Entry {
     dir: alloc::rc::Rc<PathBuf>,
     name: PathBuf,
+    d_type: u8,
 }
 impl Entry {
     pub fn path(&self) -> PathBuf {
@@ -380,6 +464,13 @@ impl Entry {
     }
     pub fn metadata(&self) -> Result<Metadata> {
         symlink_metadata(self.path())
+    }
+    pub fn is_dir_hint(&self) -> Option<bool> {
+        match self.d_type {
+            c::DT_DIR => Some(true),
+            c::DT_UNKNOWN => None,
+            _ => Some(false),
+        }
     }
 }
 pub struct Entries {
@@ -395,7 +486,7 @@ impl Drop for Entries {
     }
 }
 pub fn read_dir(p: impl AsRef<[u8]>) -> Result<Entries> {
-    let stream = unsafe { c::opendir(cpath(&p)?.as_ptr()) };
+    let stream = with_cpath(&p, |cp| Ok(unsafe { c::opendir(cp.as_ptr()) }))?;
     if stream.is_null() {
         return Err(Error::last_os_error());
     }
@@ -414,9 +505,14 @@ impl Iterator for Entries {
                 self.done = true;
                 return (crate::get_errno() != 0).then(|| Err(Error::last_os_error()));
             }
+            let d_type = unsafe { (*item).d_type };
             let name = unsafe { CStr::from_ptr((*item).d_name.as_ptr()) }.to_bytes();
             if name != b"." && name != b".." {
-                return Some(Ok(Entry { dir: self.dir.clone(), name: PathBuf(name.to_vec()) }));
+                return Some(Ok(Entry {
+                    dir: self.dir.clone(),
+                    name: PathBuf(name.to_vec()),
+                    d_type,
+                }));
             }
         }
     }
@@ -424,6 +520,14 @@ impl Iterator for Entries {
 
 // Descend through open directories. Never traverse a replacement symlink.
 pub fn remove_dir_all(p: impl AsRef<[u8]>) -> Result<()> {
+    struct DirGuard(*mut c::DIR);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            unsafe {
+                c::closedir(self.0);
+            }
+        }
+    }
     fn remove(parent: i32, name: &CStr) -> Result<()> {
         let fd = cvt(unsafe {
             c::openat(parent, name.as_ptr(), c::O_RDONLY | c::O_DIRECTORY | c::O_NOFOLLOW | c::O_CLOEXEC)
@@ -434,21 +538,38 @@ pub fn remove_dir_all(p: impl AsRef<[u8]>) -> Result<()> {
             drop(File(fd));
             return Err(e);
         }
-        let entries = Entries { dir: alloc::rc::Rc::new(PathBuf(Vec::new())), stream, done: false };
-        for child in entries {
-            let name = cpath(child?.name)?;
-            if let Err(e) = cvt(unsafe { c::unlinkat(fd, name.as_ptr(), 0) }) {
+        let guard = DirGuard(stream);
+        loop {
+            crate::set_errno(0);
+            let item = unsafe { c::readdir(guard.0) };
+            if item.is_null() {
+                let err = crate::get_errno();
+                if err != 0 {
+                    return Err(Error::from_raw_os_error(err));
+                }
+                break;
+            }
+            let child_name = unsafe { CStr::from_ptr((*item).d_name.as_ptr()) };
+            let bytes = child_name.to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
+            }
+            let d_type = unsafe { (*item).d_type };
+            if d_type == c::DT_DIR {
+                remove(fd, child_name)?;
+            } else if let Err(e) = cvt(unsafe { c::unlinkat(fd, child_name.as_ptr(), 0) }) {
                 if e.raw_os_error() != Some(c::EISDIR) {
                     return Err(e);
                 }
-                remove(fd, &name)?;
+                remove(fd, child_name)?;
             }
         }
+        drop(guard);
         cvt(unsafe { c::unlinkat(parent, name.as_ptr(), c::AT_REMOVEDIR) })?;
         Ok(())
     }
     if symlink_metadata(&p)?.is_symlink() {
         return remove_file(p);
     }
-    remove(c::AT_FDCWD, &cpath(p)?)
+    with_cpath(p, |cp| remove(c::AT_FDCWD, cp))
 }

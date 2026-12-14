@@ -15,15 +15,17 @@ pub fn available() -> usize {
     (unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }).max(1) as usize
 }
 
-pub fn map<I: Send + 'static, O: Send + 'static>(inputs: Vec<I>, f: fn(I) -> O) -> Result<Vec<O>, i32> {
+pub fn map<I: Send + 'static, O: Send + 'static>(mut inputs: Vec<I>, f: fn(I) -> O) -> Result<Vec<O>, i32> {
     if inputs.len() > 8 {
         return Err(libc::EINVAL);
     }
     if inputs.len() <= 1 {
         return Ok(inputs.into_iter().map(f).collect());
     }
+    let total = inputs.len();
+    let local_input = inputs.pop().unwrap();
     let mut handles = Vec::with_capacity(inputs.len());
-    let mut out = Vec::with_capacity(inputs.len());
+    let mut out = Vec::with_capacity(total);
     let mut error = None;
     let mut attr = MaybeUninit::uninit();
     // SAFETY: attr has the libc layout. Initialize before use, destroy once.
@@ -51,6 +53,7 @@ pub fn map<I: Send + 'static, O: Send + 'static>(inputs: Vec<I>, f: fn(I) -> O) 
         }
         libc::pthread_attr_destroy(attr.as_mut_ptr());
     }
+    let local_out = (error.is_none()).then(|| f(local_input));
     for id in handles {
         let mut result = ptr::null_mut();
         // SAFETY: each successful create yields one joinable handle. The worker
@@ -63,6 +66,9 @@ pub fn map<I: Send + 'static, O: Send + 'static>(inputs: Vec<I>, f: fn(I) -> O) 
         } else {
             out.push(*unsafe { Box::from_raw(result.cast::<O>()) });
         }
+    }
+    if let Some(item) = local_out {
+        out.push(item);
     }
     error.map_or(Ok(out), Err)
 }

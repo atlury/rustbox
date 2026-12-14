@@ -83,11 +83,6 @@ impl<'a, T: Text + ?Sized> Parser<'a, T> {
     }
 }
 
-pub fn parse(input: &str) -> Result<Patch<'_, str>> {
-    let (result, _consumed) = parse_one(input, ParseOpts::default().reject_orphaned_hunks());
-    result
-}
-
 pub fn parse_bytes(input: &[u8]) -> Result<Patch<'_, [u8]>> {
     let (result, _consumed) = parse_one(input, ParseOpts::default().reject_orphaned_hunks());
     result

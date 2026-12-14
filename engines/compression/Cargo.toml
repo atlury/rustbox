@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 rustbox-primitive-core = { path = "../../engines/primitive-core" }
-compcol = { path = "../compcol", default-features = false, features = ["gzip", "xz", "bzip2", "zstd", "lz4"] }
+compcol = { path = "../compcol", default-features = false, features = ["gzip", "xz", "bzip2", "lz4"] }
 zrip-core = { path = "../zrip-core", default-features = false, features = ["alloc"] }
 zrip-decode = { path = "../zrip-decode", default-features = false, features = ["alloc"] }
 zrip-encode = { path = "../zrip-encode", default-features = false, features = ["alloc"] }

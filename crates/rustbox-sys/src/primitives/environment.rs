@@ -131,14 +131,15 @@ impl Sys {
         last
     }
     pub fn ignore_interrupts(&self) -> Result<(), i32> {
-        self.env_apply_signals(&[(libc::SIGINT, 2)], &[], &[]).map(|_| ()).map_err(|e| e.0)
+        self.env_change_signals(&[(libc::SIGINT, 2)], &[], &[])
+            .map_err(|e| e.0)
     }
-    pub fn env_apply_signals(
+    pub fn env_change_signals(
         &self,
         actions: &[(i32, u8)],
         block: &[i32],
         unblock: &[i32],
-    ) -> Result<Vec<(i32, bool, bool)>, (i32, i32, bool)> {
+    ) -> Result<(), (i32, i32, bool)> {
         for &(sig, mode) in actions {
             let mut action = MaybeUninit::uninit();
             let rc = unsafe { libc::sigaction(sig, ptr::null(), action.as_mut_ptr()) };
@@ -158,23 +159,37 @@ impl Sys {
                 return Err((errno(), sig, false));
             }
         }
+        if !block.is_empty() || !unblock.is_empty() {
+            let mut mask = MaybeUninit::uninit();
+            if unsafe { libc::sigprocmask(libc::SIG_BLOCK, ptr::null(), mask.as_mut_ptr()) } < 0 {
+                return Err((errno(), 0, true));
+            }
+            let mut mask = unsafe { mask.assume_init() };
+            for &sig in unblock {
+                unsafe { libc::sigdelset(&mut mask, sig) };
+            }
+            for &sig in block {
+                unsafe { libc::sigaddset(&mut mask, sig) };
+            }
+            if unsafe { libc::sigprocmask(libc::SIG_SETMASK, &mask, ptr::null_mut()) } < 0 {
+                return Err((errno(), 0, true));
+            }
+        }
+        Ok(())
+    }
+    pub fn env_apply_signals(
+        &self,
+        actions: &[(i32, u8)],
+        block: &[i32],
+        unblock: &[i32],
+    ) -> Result<Vec<(i32, bool, bool)>, (i32, i32, bool)> {
+        self.env_change_signals(actions, block, unblock)?;
         let mut mask = MaybeUninit::uninit();
         if unsafe { libc::sigprocmask(libc::SIG_BLOCK, ptr::null(), mask.as_mut_ptr()) } < 0 {
             return Err((errno(), 0, true));
         }
-        let mut mask = unsafe { mask.assume_init() };
-        for &sig in unblock {
-            unsafe { libc::sigdelset(&mut mask, sig) };
-        }
-        for &sig in block {
-            unsafe { libc::sigaddset(&mut mask, sig) };
-        }
-        if (!block.is_empty() || !unblock.is_empty())
-            && unsafe { libc::sigprocmask(libc::SIG_SETMASK, &mask, ptr::null_mut()) } < 0
-        {
-            return Err((errno(), 0, true));
-        }
-        let mut out = Vec::new();
+        let mask = unsafe { mask.assume_init() };
+        let mut out = Vec::with_capacity(64);
         for sig in 1..=64 {
             let mut action = MaybeUninit::uninit();
             if unsafe { libc::sigaction(sig, ptr::null(), action.as_mut_ptr()) } == 0 {

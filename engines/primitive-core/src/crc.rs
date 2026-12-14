@@ -58,8 +58,8 @@ const fn build_forward_u32<const SLICES: usize>(poly: u32) -> [[u32; 256]; SLICE
     t
 }
 
-const fn build_reflected_u64<const SLICES: usize>(poly: u64) -> [[u64; 256]; SLICES] {
-    let mut t = [[0u64; 256]; SLICES];
+const fn build_reflected_u64(poly: u64) -> [u64; 256] {
+    let mut t = [0u64; 256];
     let mut i = 0;
     while i < 256 {
         let mut c = i as u64;
@@ -68,18 +68,8 @@ const fn build_reflected_u64<const SLICES: usize>(poly: u64) -> [[u64; 256]; SLI
             c = if c & 1 != 0 { poly ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
-        t[0][i] = c;
+        t[i] = c;
         i += 1;
-    }
-    let mut s = 1;
-    while s < SLICES {
-        let mut j = 0;
-        while j < 256 {
-            let p = t[s - 1][j];
-            t[s][j] = (p >> 8) ^ t[0][(p & 0xFF) as usize];
-            j += 1;
-        }
-        s += 1;
     }
     t
 }
@@ -87,7 +77,7 @@ const fn build_reflected_u64<const SLICES: usize>(poly: u64) -> [[u64; 256]; SLI
 static IEEE_TABLES: [[u32; 256]; 8] = build_reflected_u32::<8>(0xEDB8_8320);
 static MSB_TABLES: [[u32; 256]; 8] = build_forward_u32::<8>(0x04C1_1DB7);
 static CRC32C_TABLE: [[u32; 256]; 1] = build_reflected_u32::<1>(0x82F6_3B78);
-static CRC64_XZ_TABLES: [[u64; 256]; 8] = build_reflected_u64::<8>(0xC96C_5795_D787_0F42);
+static CRC64_XZ_TABLE: [u64; 256] = build_reflected_u64(0xC96C_5795_D787_0F42);
 
 /// Update a raw (uninverted) reflected IEEE CRC-32 (`0xEDB88320`) state.
 #[inline]
@@ -252,20 +242,8 @@ pub fn crc32c_raw(mut state: u32, data: &[u8]) -> u32 {
 /// Update a raw (uninverted) reflected ECMA-182 CRC-64/XZ (`0xC96C5795D7870F42`) state.
 #[inline]
 pub fn crc64_xz_raw(mut state: u64, data: &[u8]) -> u64 {
-    let (words, tail) = data.as_chunks::<8>();
-    for w in words {
-        let x = u64::from_le_bytes(*w) ^ state;
-        state = CRC64_XZ_TABLES[7][(x & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[6][((x >> 8) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[5][((x >> 16) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[4][((x >> 24) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[3][((x >> 32) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[2][((x >> 40) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[1][((x >> 48) & 0xFF) as usize]
-            ^ CRC64_XZ_TABLES[0][(x >> 56) as usize];
-    }
-    for &b in tail {
-        state = (state >> 8) ^ CRC64_XZ_TABLES[0][((state ^ u64::from(b)) & 0xFF) as usize];
+    for &b in data {
+        state = (state >> 8) ^ CRC64_XZ_TABLE[((state ^ u64::from(b)) & 0xFF) as usize];
     }
     state
 }

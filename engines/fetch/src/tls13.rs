@@ -521,17 +521,30 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64
     out
 }
 
-fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len());
+#[inline]
+fn xor_keystream_block(dst: &mut [u8], ks: &[u8; 64]) {
+    let words = dst.len() / 8;
+    for w in 0..words {
+        let off = w * 8;
+        let mut d = [0u8; 8];
+        let mut k = [0u8; 8];
+        d.copy_from_slice(&dst[off..off + 8]);
+        k.copy_from_slice(&ks[off..off + 8]);
+        let x = u64::from_ne_bytes(d) ^ u64::from_ne_bytes(k);
+        dst[off..off + 8].copy_from_slice(&x.to_ne_bytes());
+    }
+    for i in words * 8..dst.len() {
+        dst[i] ^= ks[i];
+    }
+}
+
+fn chacha20_xor_in_place(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [u8]) {
     let mut ctr = counter;
-    for chunk in data.chunks(64) {
+    for chunk in data.chunks_mut(64) {
         let ks = chacha20_block(key, ctr, nonce);
-        for i in 0..chunk.len() {
-            out.push(chunk[i] ^ ks[i]);
-        }
+        xor_keystream_block(chunk, &ks);
         ctr = ctr.wrapping_add(1);
     }
-    out
 }
 
 struct Poly1305State {
@@ -735,17 +748,45 @@ fn poly1305_aead_tag(otk: &[u8; 32], aad: &[u8], ct: &[u8]) -> [u8; 16] {
     st.finalize()
 }
 
+fn chacha20_poly1305_seal_in_place(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    data: &mut [u8],
+) -> [u8; 16] {
+    let block0 = chacha20_block(key, 0, nonce);
+    let mut otk = [0u8; 32];
+    otk.copy_from_slice(&block0[..32]);
+    chacha20_xor_in_place(key, 1, nonce, data);
+    poly1305_aead_tag(&otk, aad, data)
+}
+
+fn chacha20_poly1305_open_in_place(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    data: &mut [u8],
+    tag: &[u8; 16],
+) -> Result<(), ()> {
+    let block0 = chacha20_block(key, 0, nonce);
+    let mut otk = [0u8; 32];
+    otk.copy_from_slice(&block0[..32]);
+    let expected = poly1305_aead_tag(&otk, aad, data);
+    if !ct_eq(&expected, tag) {
+        return Err(());
+    }
+    chacha20_xor_in_place(key, 1, nonce, data);
+    Ok(())
+}
+
 pub fn chacha20_poly1305_seal(
     key: &[u8; 32],
     nonce: &[u8; 12],
     aad: &[u8],
     plaintext: &[u8],
 ) -> (Vec<u8>, [u8; 16]) {
-    let block0 = chacha20_block(key, 0, nonce);
-    let mut otk = [0u8; 32];
-    otk.copy_from_slice(&block0[..32]);
-    let ct = chacha20_xor(key, 1, nonce, plaintext);
-    let tag = poly1305_aead_tag(&otk, aad, &ct);
+    let mut ct = plaintext.to_vec();
+    let tag = chacha20_poly1305_seal_in_place(key, nonce, aad, &mut ct);
     (ct, tag)
 }
 
@@ -756,14 +797,9 @@ pub fn chacha20_poly1305_open(
     ciphertext: &[u8],
     tag: &[u8; 16],
 ) -> Result<Vec<u8>, ()> {
-    let block0 = chacha20_block(key, 0, nonce);
-    let mut otk = [0u8; 32];
-    otk.copy_from_slice(&block0[..32]);
-    let expected = poly1305_aead_tag(&otk, aad, ciphertext);
-    if !ct_eq(&expected, tag) {
-        return Err(());
-    }
-    Ok(chacha20_xor(key, 1, nonce, ciphertext))
+    let mut pt = ciphertext.to_vec();
+    chacha20_poly1305_open_in_place(key, nonce, aad, &mut pt, tag)?;
+    Ok(pt)
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,10 +1081,9 @@ impl AesGcmPrecomputed {
         out
     }
 
-    fn ctr_xor(&self, j0: &[u8; 16], data: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(data.len());
+    fn ctr_xor_in_place(&self, j0: &[u8; 16], data: &mut [u8]) {
         let mut ctr = 2u32;
-        let mut chunks = data.chunks_exact(64);
+        let mut chunks = data.chunks_exact_mut(64);
         for chunk64 in &mut chunks {
             let mut in64 = [0u8; 64];
             for b in 0..4 {
@@ -1057,11 +1092,9 @@ impl AesGcmPrecomputed {
                 ctr = ctr.wrapping_add(1);
             }
             let ks = self.encrypt_4blocks(&in64);
-            for i in 0..64 {
-                out.push(chunk64[i] ^ ks[i]);
-            }
+            xor_keystream_block(chunk64, &ks);
         }
-        let rem = chunks.remainder();
+        let rem = chunks.into_remainder();
         if !rem.is_empty() {
             let mut in64 = [0u8; 64];
             let blocks_needed = rem.len().div_ceil(16);
@@ -1071,23 +1104,48 @@ impl AesGcmPrecomputed {
                 ctr = ctr.wrapping_add(1);
             }
             let ks = self.encrypt_4blocks(&in64);
-            for i in 0..rem.len() {
-                out.push(rem[i] ^ ks[i]);
-            }
+            xor_keystream_block(rem, &ks);
         }
-        out
     }
 
-    fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> (Vec<u8>, [u8; 16]) {
+    fn seal_in_place(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         let mut j0 = [0u8; 16];
         j0[..12].copy_from_slice(nonce);
         j0[15] = 1;
         let e_j0 = self.encrypt_1block(&j0);
-        let ct = self.ctr_xor(&j0, plaintext);
-        let mut tag = ghash(self.ghash_h, aad, &ct);
+        self.ctr_xor_in_place(&j0, data);
+        let mut tag = ghash(self.ghash_h, aad, data);
         for i in 0..16 {
             tag[i] ^= e_j0[i];
         }
+        tag
+    }
+
+    fn open_in_place(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        data: &mut [u8],
+        tag: &[u8; 16],
+    ) -> Result<(), ()> {
+        let mut j0 = [0u8; 16];
+        j0[..12].copy_from_slice(nonce);
+        j0[15] = 1;
+        let e_j0 = self.encrypt_1block(&j0);
+        let mut expected_tag = ghash(self.ghash_h, aad, data);
+        for i in 0..16 {
+            expected_tag[i] ^= e_j0[i];
+        }
+        if !ct_eq(&expected_tag, tag) {
+            return Err(());
+        }
+        self.ctr_xor_in_place(&j0, data);
+        Ok(())
+    }
+
+    fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> (Vec<u8>, [u8; 16]) {
+        let mut ct = plaintext.to_vec();
+        let tag = self.seal_in_place(nonce, aad, &mut ct);
         (ct, tag)
     }
 
@@ -1098,18 +1156,9 @@ impl AesGcmPrecomputed {
         ciphertext: &[u8],
         tag: &[u8; 16],
     ) -> Result<Vec<u8>, ()> {
-        let mut j0 = [0u8; 16];
-        j0[..12].copy_from_slice(nonce);
-        j0[15] = 1;
-        let e_j0 = self.encrypt_1block(&j0);
-        let mut expected_tag = ghash(self.ghash_h, aad, ciphertext);
-        for i in 0..16 {
-            expected_tag[i] ^= e_j0[i];
-        }
-        if !ct_eq(&expected_tag, tag) {
-            return Err(());
-        }
-        Ok(self.ctr_xor(&j0, ciphertext))
+        let mut pt = ciphertext.to_vec();
+        self.open_in_place(nonce, aad, &mut pt, tag)?;
+        Ok(pt)
     }
 }
 
@@ -1384,23 +1433,35 @@ impl<const N: usize> MontCtx<N> {
         }
         let m0_inv = inv.wrapping_neg();
 
-        // Compute `one = 2^(64 * active) mod m` and `r2 = 2^(128 * active) mod m` by modular doubling.
-        let mut cur = FixedUint::from_u64(1);
+        // Compute `one = 2^(64 * active) mod m` in <= 64 doublings from `2^(bit_len - 1)`,
+        // then compute `r2 = 2^(128 * active) mod m` in O(log(64 * active)) Montgomery squarings.
+        let bits = m.bit_len();
+        debug_assert!(bits >= 2 && bits <= 64 * active);
+        let top_bit = bits - 1;
         let mut one = FixedUint::zero();
-        let total_shifts = 128 * active;
-        for step in 1..=total_shifts {
-            cur = Self::add_mod_raw(&cur, &cur, &m, active);
-            if step == 64 * active {
-                one = cur;
-            }
+        one.limbs[top_bit / 64] = 1u64 << (top_bit % 64);
+        let rem_shifts = 64 * active - top_bit;
+        for _ in 0..rem_shifts {
+            one = Self::add_mod_raw(&one, &one, &m, active);
         }
-        Self {
+        let mut ctx = Self {
             m,
-            r2: cur,
+            r2: FixedUint::zero(),
             one,
             m0_inv,
             active,
+        };
+        let exp = (64 * active) as u32;
+        let mut r2 = ctx.add(&one, &one); // 2^1 * R mod m
+        let msb = 31 - exp.leading_zeros();
+        for bit in (0..msb).rev() {
+            r2 = ctx.mul(&r2, &r2);
+            if ((exp >> bit) & 1) == 1 {
+                r2 = ctx.add(&r2, &r2);
+            }
         }
+        ctx.r2 = r2;
+        ctx
     }
 
     #[inline]
@@ -1801,8 +1862,8 @@ impl<const N: usize> JacPt<N> {
     }
 }
 
-fn ec_double<const N: usize>(pt: &JacPt<N>, fp: &MontCtx<N>) -> JacPt<N> {
-    if pt.inf || pt.y.is_zero(N) {
+fn ec_double(pt: &JacPt<6>, fp: &MontCtx<6>) -> JacPt<6> {
+    if pt.inf || pt.y.is_zero(fp.active) {
         return JacPt::infinity();
     }
     let z2 = fp.mul(&pt.z, &pt.z);
@@ -1835,7 +1896,7 @@ fn ec_double<const N: usize>(pt: &JacPt<N>, fp: &MontCtx<N>) -> JacPt<N> {
     }
 }
 
-fn ec_add<const N: usize>(a: &JacPt<N>, b: &JacPt<N>, fp: &MontCtx<N>) -> JacPt<N> {
+fn ec_add(a: &JacPt<6>, b: &JacPt<6>, fp: &MontCtx<6>) -> JacPt<6> {
     if a.inf {
         return *b;
     }
@@ -1843,13 +1904,40 @@ fn ec_add<const N: usize>(a: &JacPt<N>, b: &JacPt<N>, fp: &MontCtx<N>) -> JacPt<
         return *a;
     }
     let z1z1 = fp.mul(&a.z, &a.z);
+    // Mixed Jacobian-Affine (`8M + 3S`) fast path when `b.z == 1` in Montgomery domain (`G`, `Q`, `G+Q`).
+    if b.z.cmp_active(&fp.one, fp.active) == Ordering::Equal {
+        let u1 = a.x;
+        let u2 = fp.mul(&b.x, &z1z1);
+        let s1 = a.y;
+        let s2 = fp.mul(&b.y, &fp.mul(&a.z, &z1z1));
+        if u1.cmp_active(&u2, fp.active) == Ordering::Equal {
+            if s1.cmp_active(&s2, fp.active) == Ordering::Equal {
+                return ec_double(a, fp);
+            }
+            return JacPt::infinity();
+        }
+        let h = fp.sub(&u2, &u1);
+        let r = fp.sub(&s2, &s1);
+        let h2 = fp.mul(&h, &h);
+        let h3 = fp.mul(&h2, &h);
+        let v = fp.mul(&u1, &h2);
+        let x3 = fp.sub(&fp.sub(&fp.mul(&r, &r), &h3), &fp.add(&v, &v));
+        let y3 = fp.sub(&fp.mul(&r, &fp.sub(&v, &x3)), &fp.mul(&s1, &h3));
+        let z3 = fp.mul(&h, &a.z);
+        return JacPt {
+            x: x3,
+            y: y3,
+            z: z3,
+            inf: false,
+        };
+    }
     let z2z2 = fp.mul(&b.z, &b.z);
     let u1 = fp.mul(&a.x, &z2z2);
     let u2 = fp.mul(&b.x, &z1z1);
     let s1 = fp.mul(&fp.mul(&a.y, &b.z), &z2z2);
     let s2 = fp.mul(&fp.mul(&b.y, &a.z), &z1z1);
-    if u1 == u2 {
-        if s1 == s2 {
+    if u1.cmp_active(&u2, fp.active) == Ordering::Equal {
+        if s1.cmp_active(&s2, fp.active) == Ordering::Equal {
             return ec_double(a, fp);
         }
         return JacPt::infinity();
@@ -1870,7 +1958,8 @@ fn ec_add<const N: usize>(a: &JacPt<N>, b: &JacPt<N>, fp: &MontCtx<N>) -> JacPt<
     }
 }
 
-fn ecdsa_verify_curve<const N: usize>(
+fn ecdsa_verify_curve(
+    active: usize,
     coord_len: usize,
     p_be: &[u8],
     n_be: &[u8],
@@ -1885,17 +1974,21 @@ fn ecdsa_verify_curve<const N: usize>(
     if pub_uncompressed.len() != 1 + 2 * coord_len || pub_uncompressed[0] != 0x04 {
         return Err(());
     }
-    let p = FixedUint::<N>::from_be_bytes(p_be).ok_or(())?;
-    let n = FixedUint::<N>::from_be_bytes(n_be).ok_or(())?;
-    let b_raw = FixedUint::<N>::from_be_bytes(b_be).ok_or(())?;
+    let p = FixedUint::<6>::from_be_bytes(p_be).ok_or(())?;
+    let n = FixedUint::<6>::from_be_bytes(n_be).ok_or(())?;
+    let b_raw = FixedUint::<6>::from_be_bytes(b_be).ok_or(())?;
 
-    let qx_raw = FixedUint::<N>::from_be_bytes(&pub_uncompressed[1..1 + coord_len]).ok_or(())?;
-    let qy_raw = FixedUint::<N>::from_be_bytes(&pub_uncompressed[1 + coord_len..]).ok_or(())?;
-    if qx_raw.cmp_active(&p, N) != Ordering::Less || qy_raw.cmp_active(&p, N) != Ordering::Less {
+    let qx_raw = FixedUint::<6>::from_be_bytes(&pub_uncompressed[1..1 + coord_len]).ok_or(())?;
+    let qy_raw = FixedUint::<6>::from_be_bytes(&pub_uncompressed[1 + coord_len..]).ok_or(())?;
+    if qx_raw.active_limbs() > active
+        || qy_raw.active_limbs() > active
+        || qx_raw.cmp_active(&p, active) != Ordering::Less
+        || qy_raw.cmp_active(&p, active) != Ordering::Less
+    {
         return Err(());
     }
 
-    let fp = MontCtx::new(p, N);
+    let fp = MontCtx::new(p, active);
     let qx = fp.to_mont(&qx_raw);
     let qy = fp.to_mont(&qy_raw);
     let b_m = fp.to_mont(&b_raw);
@@ -1906,7 +1999,7 @@ fn ecdsa_verify_curve<const N: usize>(
     let qx3 = fp.mul(&qx2, &qx);
     let three_qx = fp.add(&fp.add(&qx, &qx), &qx);
     let rhs = fp.add(&fp.sub(&qx3, &three_qx), &b_m);
-    if lhs != rhs {
+    if lhs.cmp_active(&rhs, active) != Ordering::Equal {
         return Err(());
     }
 
@@ -1925,32 +2018,34 @@ fn ecdsa_verify_curve<const N: usize>(
     {
         return Err(());
     }
-    let r = FixedUint::<N>::from_be_bytes(r_bytes).ok_or(())?;
-    let s = FixedUint::<N>::from_be_bytes(s_bytes).ok_or(())?;
-    if r.is_zero(N)
-        || s.is_zero(N)
-        || r.cmp_active(&n, N) != Ordering::Less
-        || s.cmp_active(&n, N) != Ordering::Less
+    let r = FixedUint::<6>::from_be_bytes(r_bytes).ok_or(())?;
+    let s = FixedUint::<6>::from_be_bytes(s_bytes).ok_or(())?;
+    if r.active_limbs() > active
+        || s.active_limbs() > active
+        || r.is_zero(active)
+        || s.is_zero(active)
+        || r.cmp_active(&n, active) != Ordering::Less
+        || s.cmp_active(&n, active) != Ordering::Less
     {
         return Err(());
     }
 
     let digest = alg.hash(msg);
-    let mut z = FixedUint::<N>::from_be_bytes(&digest[..digest.len().min(coord_len)]).ok_or(())?;
-    if z.cmp_active(&n, N) != Ordering::Less {
-        z.sub_in_place(&n, N);
+    let mut z = FixedUint::<6>::from_be_bytes(&digest[..digest.len().min(coord_len)]).ok_or(())?;
+    if z.cmp_active(&n, active) != Ordering::Less {
+        z.sub_in_place(&n, active);
     }
 
-    let fn_ctx = MontCtx::new(n, N);
+    let fn_ctx = MontCtx::new(n, active);
     let mut n_minus_2 = n;
-    n_minus_2.sub_in_place(&FixedUint::from_u64(2), N);
+    n_minus_2.sub_in_place(&FixedUint::from_u64(2), active);
     let s_mont = fn_ctx.to_mont(&s);
     let w_mont = fn_ctx.pow_mont(&s_mont, &n_minus_2);
     let u1 = fn_ctx.from_mont(&fn_ctx.mul(&fn_ctx.to_mont(&z), &w_mont));
     let u2 = fn_ctx.from_mont(&fn_ctx.mul(&fn_ctx.to_mont(&r), &w_mont));
 
-    let gx_m = fp.to_mont(&FixedUint::<N>::from_be_bytes(gx_be).ok_or(())?);
-    let gy_m = fp.to_mont(&FixedUint::<N>::from_be_bytes(gy_be).ok_or(())?);
+    let gx_m = fp.to_mont(&FixedUint::<6>::from_be_bytes(gx_be).ok_or(())?);
+    let gy_m = fp.to_mont(&FixedUint::<6>::from_be_bytes(gy_be).ok_or(())?);
     let g_pt = JacPt {
         x: gx_m,
         y: gy_m,
@@ -1963,7 +2058,7 @@ fn ecdsa_verify_curve<const N: usize>(
         z: fp.one,
         inf: false,
     };
-    // Shamir's simultaneous double-and-add (`u1 * G + u2 * Q`) halves point doublings.
+    // Shamir's simultaneous double-and-add (`u1 * G + u2 * Q`) with mixed Affine additions.
     let gq_pt = ec_add(&g_pt, &q_pt, &fp);
     let bits = u1.bit_len().max(u2.bit_len());
     let mut acc = JacPt::infinity();
@@ -1981,14 +2076,14 @@ fn ecdsa_verify_curve<const N: usize>(
     }
 
     let mut p_minus_2 = p;
-    p_minus_2.sub_in_place(&FixedUint::from_u64(2), N);
+    p_minus_2.sub_in_place(&FixedUint::from_u64(2), active);
     let z_inv = fp.pow_mont(&acc.z, &p_minus_2);
     let z_inv2 = fp.mul(&z_inv, &z_inv);
     let mut x1 = fp.from_mont(&fp.mul(&acc.x, &z_inv2));
-    if x1.cmp_active(&n, N) != Ordering::Less {
-        x1.sub_in_place(&n, N);
+    if x1.cmp_active(&n, active) != Ordering::Less {
+        x1.sub_in_place(&n, active);
     }
-    if x1 == r {
+    if x1.cmp_active(&r, active) == Ordering::Equal {
         Ok(())
     } else {
         Err(())
@@ -1996,7 +2091,8 @@ fn ecdsa_verify_curve<const N: usize>(
 }
 
 fn ecdsa_p256_verify(pub_uncompressed: &[u8], alg: HashAlg, msg: &[u8], der_sig: &[u8]) -> Result<(), ()> {
-    ecdsa_verify_curve::<4>(
+    ecdsa_verify_curve(
+        4,
         32,
         &P256_P,
         &P256_N,
@@ -2011,7 +2107,8 @@ fn ecdsa_p256_verify(pub_uncompressed: &[u8], alg: HashAlg, msg: &[u8], der_sig:
 }
 
 fn ecdsa_p384_verify(pub_uncompressed: &[u8], alg: HashAlg, msg: &[u8], der_sig: &[u8]) -> Result<(), ()> {
-    ecdsa_verify_curve::<6>(
+    ecdsa_verify_curve(
+        6,
         48,
         &P384_P,
         &P384_N,
@@ -2087,9 +2184,9 @@ enum SanEntry {
 #[derive(Clone, Debug)]
 struct X509Cert {
     raw_der: Vec<u8>,
-    tbs_raw: Vec<u8>,
-    issuer_raw: Vec<u8>,
-    subject_raw: Vec<u8>,
+    tbs_range: (u32, u32),
+    issuer_range: (u32, u32),
+    subject_range: (u32, u32),
     not_before: i64,
     not_after: i64,
     pub_key: PubKey,
@@ -2112,7 +2209,26 @@ struct X509Cert {
     sans: Vec<SanEntry>,
     common_name: Option<Vec<u8>>,
     sig_alg: SigAlg,
-    sig_bytes: Vec<u8>,
+    sig_range: (u32, u32),
+}
+
+impl X509Cert {
+    #[inline]
+    fn tbs_raw(&self) -> &[u8] {
+        &self.raw_der[self.tbs_range.0 as usize..self.tbs_range.1 as usize]
+    }
+    #[inline]
+    fn issuer_raw(&self) -> &[u8] {
+        &self.raw_der[self.issuer_range.0 as usize..self.issuer_range.1 as usize]
+    }
+    #[inline]
+    fn subject_raw(&self) -> &[u8] {
+        &self.raw_der[self.subject_range.0 as usize..self.subject_range.1 as usize]
+    }
+    #[inline]
+    fn sig_bytes(&self) -> &[u8] {
+        &self.raw_der[self.sig_range.0 as usize..self.sig_range.1 as usize]
+    }
 }
 
 const OID_RSA_ENCRYPTION: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
@@ -2305,8 +2421,15 @@ fn parse_x509_time(tag: u8, val: &[u8]) -> Option<i64> {
     let hour = parse_2_digits(&rest[4..6])?;
     let min = parse_2_digits(&rest[6..8])?;
     let sec = parse_2_digits(&rest[8..10])?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=max_day).contains(&day)
         || !(0..=23).contains(&hour)
         || !(0..=59).contains(&min)
         || !(0..=60).contains(&sec)
@@ -2408,13 +2531,21 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     if tbs_tag != 0x30 {
         return Err(err());
     }
+    let tbs_end = der.len() - after_tbs.len();
+    let tbs_start = der.len() - cert_body.len();
+    let tbs_range = (tbs_start as u32, tbs_end as u32);
+    debug_assert_eq!(&der[tbs_start..tbs_end], tbs_raw);
+
     let (sa_tag, sa_body, after_sa) = read_der_tlv(after_tbs).ok_or_else(err)?;
     let (sv_tag, sv_body, after_sv) = read_der_tlv(after_sa).ok_or_else(err)?;
     if sa_tag != 0x30 || sv_tag != 0x03 || !after_sv.is_empty() || sv_body.is_empty() || sv_body[0] != 0 {
         return Err(err());
     }
     let sig_alg = parse_sig_alg(sa_body).ok_or(TlsError::Certificate("unsupported sig alg"))?;
-    let sig_bytes = sv_body[1..].to_vec();
+    let sig_len = sv_body.len() - 1;
+    let sig_start = der.len() - sig_len;
+    let sig_range = (sig_start as u32, der.len() as u32);
+    debug_assert_eq!(&der[sig_start..], &sv_body[1..]);
 
     let mut cur = tbs_body;
     // Optional version [0]
@@ -2436,10 +2567,14 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     }
     cur = next;
     // issuer
+    let iss_start = tbs_end - cur.len();
     let (iss_tag, _, issuer_raw, next) = read_der_tlv_raw(cur).ok_or_else(err)?;
     if iss_tag != 0x30 {
         return Err(err());
     }
+    let iss_end = tbs_end - next.len();
+    let issuer_range = (iss_start as u32, iss_end as u32);
+    debug_assert_eq!(&der[iss_start..iss_end], issuer_raw);
     cur = next;
     // validity
     let (val_tag, val_body, next) = read_der_tlv(cur).ok_or_else(err)?;
@@ -2456,10 +2591,14 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     let not_after = parse_x509_time(na_tag, na_val).ok_or_else(err)?;
 
     // subject
+    let sub_start = tbs_end - cur.len();
     let (sub_tag, sub_body, subject_raw, next) = read_der_tlv_raw(cur).ok_or_else(err)?;
     if sub_tag != 0x30 {
         return Err(err());
     }
+    let sub_end = tbs_end - next.len();
+    let subject_range = (sub_start as u32, sub_end as u32);
+    debug_assert_eq!(&der[sub_start..sub_end], subject_raw);
     cur = next;
     let common_name = extract_cn(sub_body);
 
@@ -2680,9 +2819,9 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
 
     Ok(X509Cert {
         raw_der: der.to_vec(),
-        tbs_raw: tbs_raw.to_vec(),
-        issuer_raw: issuer_raw.to_vec(),
-        subject_raw: subject_raw.to_vec(),
+        tbs_range,
+        issuer_range,
+        subject_range,
         not_before,
         not_after,
         pub_key,
@@ -2705,7 +2844,7 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
         sans,
         common_name,
         sig_alg,
-        sig_bytes,
+        sig_range,
     })
 }
 
@@ -2976,7 +3115,7 @@ fn verify_chain_dfs(
     for root in roots {
         if now >= root.not_before
             && now <= root.not_after
-            && root.subject_raw == cur.issuer_raw
+            && root.subject_raw() == cur.issuer_raw()
             && check_ca_constraints(root, non_self_issued, leaf, server_name, true).is_ok()
         {
             if *sig_budget == 0 {
@@ -2986,8 +3125,8 @@ fn verify_chain_dfs(
             if verify_signature_with_pubkey(
                 &root.pub_key,
                 cur.sig_alg,
-                &cur.tbs_raw,
-                &cur.sig_bytes,
+                cur.tbs_raw(),
+                cur.sig_bytes(),
             )
             .is_ok()
             {
@@ -3000,7 +3139,7 @@ fn verify_chain_dfs(
         if used[idx]
             || now < inter.not_before
             || now > inter.not_after
-            || inter.subject_raw != cur.issuer_raw
+            || inter.subject_raw() != cur.issuer_raw()
         {
             continue;
         }
@@ -3015,8 +3154,8 @@ fn verify_chain_dfs(
         if verify_signature_with_pubkey(
             &inter.pub_key,
             cur.sig_alg,
-            &cur.tbs_raw,
-            &cur.sig_bytes,
+            cur.tbs_raw(),
+            cur.sig_bytes(),
         )
         .is_err()
         {
@@ -3026,7 +3165,7 @@ fn verify_chain_dfs(
             return Ok(());
         }
         used[idx] = true;
-        let next_non_self = if inter.subject_raw != inter.issuer_raw {
+        let next_non_self = if inter.subject_raw() != inter.issuer_raw() {
             non_self_issued + 1
         } else {
             non_self_issued
@@ -3175,40 +3314,56 @@ impl CipherSuite {
         TrafficKeys::new(self, &key, iv)
     }
 
+    fn seal_in_place(
+        self,
+        keys: &mut TrafficKeys,
+        aad: &[u8],
+        data: &mut [u8],
+    ) -> Result<[u8; 16], TlsError> {
+        let nonce = keys.next_nonce()?;
+        let tag = match &keys.aead {
+            PrecomputedAead::AesGcm(aes) => aes.seal_in_place(&nonce, aad, data),
+            PrecomputedAead::ChaCha20(k) => chacha20_poly1305_seal_in_place(k, &nonce, aad, data),
+        };
+        Ok(tag)
+    }
+
+    fn open_in_place(
+        self,
+        keys: &mut TrafficKeys,
+        aad: &[u8],
+        buf: &mut Vec<u8>,
+    ) -> Result<(), TlsError> {
+        if buf.len() < 16 {
+            return Err(TlsError::Crypto("ciphertext shorter than tag"));
+        }
+        let split = buf.len() - 16;
+        let mut tag = [0u8; 16];
+        tag.copy_from_slice(&buf[split..]);
+        let nonce = keys.next_nonce()?;
+        let res = match &keys.aead {
+            PrecomputedAead::AesGcm(aes) => aes.open_in_place(&nonce, aad, &mut buf[..split], &tag),
+            PrecomputedAead::ChaCha20(k) => {
+                chacha20_poly1305_open_in_place(k, &nonce, aad, &mut buf[..split], &tag)
+            }
+        };
+        res.map_err(|()| TlsError::Crypto("AEAD authentication failed"))?;
+        buf.truncate(split);
+        Ok(())
+    }
+
+    #[cfg(test)]
     fn seal(
         self,
         keys: &mut TrafficKeys,
         aad: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, TlsError> {
-        let nonce = keys.next_nonce()?;
-        let (mut ct, tag) = match &keys.aead {
-            PrecomputedAead::AesGcm(aes) => aes.seal(&nonce, aad, plaintext),
-            PrecomputedAead::ChaCha20(k) => chacha20_poly1305_seal(k, &nonce, aad, plaintext),
-        };
+        let mut ct = Vec::with_capacity(plaintext.len() + 16);
+        ct.extend_from_slice(plaintext);
+        let tag = self.seal_in_place(keys, aad, &mut ct)?;
         ct.extend_from_slice(&tag);
         Ok(ct)
-    }
-
-    fn open(
-        self,
-        keys: &mut TrafficKeys,
-        aad: &[u8],
-        ct_and_tag: &[u8],
-    ) -> Result<Vec<u8>, TlsError> {
-        if ct_and_tag.len() < 16 {
-            return Err(TlsError::Crypto("ciphertext shorter than tag"));
-        }
-        let split = ct_and_tag.len() - 16;
-        let ct = &ct_and_tag[..split];
-        let mut tag = [0u8; 16];
-        tag.copy_from_slice(&ct_and_tag[split..]);
-        let nonce = keys.next_nonce()?;
-        let res = match &keys.aead {
-            PrecomputedAead::AesGcm(aes) => aes.open(&nonce, aad, ct, &tag),
-            PrecomputedAead::ChaCha20(k) => chacha20_poly1305_open(k, &nonce, aad, ct, &tag),
-        };
-        res.map_err(|()| TlsError::Crypto("AEAD authentication failed"))
     }
 }
 
@@ -3310,7 +3465,10 @@ fn io_read_exact<S: TlsIo>(io: &mut S, out: &mut [u8]) -> Result<(), TlsError> {
     Ok(())
 }
 
-fn read_tls_record<S: TlsIo>(io: &mut S) -> Result<(u8, [u8; 5], Vec<u8>), TlsError> {
+fn read_tls_record_into<S: TlsIo>(
+    io: &mut S,
+    payload: &mut Vec<u8>,
+) -> Result<(u8, [u8; 5]), TlsError> {
     let mut hdr = [0u8; 5];
     io_read_exact(io, &mut hdr)?;
     let rtype = hdr[0];
@@ -3321,9 +3479,42 @@ fn read_tls_record<S: TlsIo>(io: &mut S) -> Result<(u8, [u8; 5], Vec<u8>), TlsEr
     if len > 16384 + 256 {
         return Err(TlsError::Protocol("record exceeds maximum length"));
     }
-    let mut payload = vec![0u8; len];
-    io_read_exact(io, &mut payload)?;
+    payload.resize(len, 0);
+    io_read_exact(io, payload)?;
+    Ok((rtype, hdr))
+}
+
+fn read_tls_record<S: TlsIo>(io: &mut S) -> Result<(u8, [u8; 5], Vec<u8>), TlsError> {
+    let mut payload = Vec::new();
+    let (rtype, hdr) = read_tls_record_into(io, &mut payload)?;
     Ok((rtype, hdr, payload))
+}
+
+fn write_encrypted_record_into<S: TlsIo>(
+    io: &mut S,
+    suite: CipherSuite,
+    keys: &mut TrafficKeys,
+    inner_type: u8,
+    plaintext: &[u8],
+    rec: &mut Vec<u8>,
+) -> Result<(), TlsError> {
+    let inner_len = plaintext.len() + 1;
+    let out_len = inner_len + 16;
+    let hdr = [
+        0x17,
+        0x03,
+        0x03,
+        ((out_len >> 8) & 0xff) as u8,
+        (out_len & 0xff) as u8,
+    ];
+    rec.clear();
+    rec.reserve(5 + out_len);
+    rec.extend_from_slice(&hdr);
+    rec.extend_from_slice(plaintext);
+    rec.push(inner_type);
+    let tag = suite.seal_in_place(keys, &hdr, &mut rec[5..])?;
+    rec.extend_from_slice(&tag);
+    io.write_all(rec).map_err(TlsError::Io)
 }
 
 fn write_encrypted_record<S: TlsIo>(
@@ -3333,22 +3524,27 @@ fn write_encrypted_record<S: TlsIo>(
     inner_type: u8,
     plaintext: &[u8],
 ) -> Result<(), TlsError> {
-    let mut inner = Vec::with_capacity(plaintext.len() + 1);
-    inner.extend_from_slice(plaintext);
-    inner.push(inner_type);
-    let out_len = inner.len() + 16;
-    let hdr = [
-        0x17,
-        0x03,
-        0x03,
-        ((out_len >> 8) & 0xff) as u8,
-        (out_len & 0xff) as u8,
-    ];
-    let ct = suite.seal(keys, &hdr, &inner)?;
-    let mut rec = Vec::with_capacity(5 + ct.len());
-    rec.extend_from_slice(&hdr);
-    rec.extend_from_slice(&ct);
-    io.write_all(&rec).map_err(TlsError::Io)
+    let mut rec = Vec::with_capacity(5 + plaintext.len() + 17);
+    write_encrypted_record_into(io, suite, keys, inner_type, plaintext, &mut rec)
+}
+
+fn decrypt_inner_record_in_place(
+    suite: CipherSuite,
+    keys: &mut TrafficKeys,
+    hdr: &[u8; 5],
+    buf: &mut Vec<u8>,
+) -> Result<u8, TlsError> {
+    suite.open_in_place(keys, hdr, buf)?;
+    while buf.last() == Some(&0) {
+        buf.pop();
+    }
+    let Some(content_type) = buf.pop() else {
+        return Err(TlsError::Protocol("empty inner plaintext"));
+    };
+    if buf.len() > 16384 {
+        return Err(TlsError::Protocol("inner plaintext exceeds 16384 bytes"));
+    }
+    Ok(content_type)
 }
 
 fn decrypt_inner_record(
@@ -3357,16 +3553,8 @@ fn decrypt_inner_record(
     hdr: &[u8; 5],
     payload: &[u8],
 ) -> Result<(u8, Vec<u8>), TlsError> {
-    let mut inner = suite.open(keys, hdr, payload)?;
-    while inner.last() == Some(&0) {
-        inner.pop();
-    }
-    let Some(content_type) = inner.pop() else {
-        return Err(TlsError::Protocol("empty inner plaintext"));
-    };
-    if inner.len() > 16384 {
-        return Err(TlsError::Protocol("inner plaintext exceeds 16384 bytes"));
-    }
+    let mut inner = payload.to_vec();
+    let content_type = decrypt_inner_record_in_place(suite, keys, hdr, &mut inner)?;
     Ok((content_type, inner))
 }
 
@@ -3733,6 +3921,8 @@ pub struct Tls13ClientStream<S: TlsIo> {
     alpn: Option<Vec<u8>>,
     read_buf: Vec<u8>,
     read_pos: usize,
+    record_buf: Vec<u8>,
+    write_buf: Vec<u8>,
     post_hs_buf: Vec<u8>,
     key_updates_seen: usize,
     eof: bool,
@@ -3978,7 +4168,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         let th_cv_len = transcript.current_hash(&mut th_buf);
         let mut cv_signed = [0u8; 64 + 34 + 48];
         cv_signed[..64].fill(0x20);
-        cv_signed[64..98].copy_from_slice(b"TLS 1.3, server CertificateVerify ");
+        cv_signed[64..98].copy_from_slice(b"TLS 1.3, server CertificateVerify\x00");
         cv_signed[98..98 + th_cv_len].copy_from_slice(&th_buf[..th_cv_len]);
         verify_signature_with_pubkey(&chain[0].pub_key, cv_alg, &cv_signed[..98 + th_cv_len], cv_sig)?;
         transcript.update(&cv_msg);
@@ -4039,6 +4229,8 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             alpn,
             read_buf: Vec::new(),
             read_pos: 0,
+            record_buf: Vec::with_capacity(16645),
+            write_buf: Vec::new(),
             post_hs_buf: Vec::new(),
             key_updates_seen: 0,
             eof: false,
@@ -4047,12 +4239,13 @@ impl<S: TlsIo> Tls13ClientStream<S> {
 
     pub fn write_all(&mut self, data: &[u8]) -> Result<(), TlsError> {
         for chunk in data.chunks(16384) {
-            write_encrypted_record(
+            write_encrypted_record_into(
                 &mut self.io,
                 self.suite,
                 &mut self.client_app_keys,
                 0x17,
                 chunk,
+                &mut self.write_buf,
             )?;
         }
         Ok(())
@@ -4081,37 +4274,41 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         loop {
             // RFC 8446 §6.1: TCP EOF without an authenticated encrypted close_notify
             // MUST NOT be treated as a clean EOF (truncation attack).
-            let (rtype, hdr, payload) = read_tls_record(&mut self.io)?;
+            let (rtype, hdr) = read_tls_record_into(&mut self.io, &mut self.record_buf)?;
             // RFC 8446 §5: Post-handshake records MUST be TLSCiphertext (0x17).
             if rtype != 0x17 {
                 return Err(TlsError::Protocol("unexpected plaintext record after handshake"));
             }
-            let (inner_type, inner_data) =
-                decrypt_inner_record(self.suite, &mut self.server_app_keys, &hdr, &payload)?;
+            let inner_type = decrypt_inner_record_in_place(
+                self.suite,
+                &mut self.server_app_keys,
+                &hdr,
+                &mut self.record_buf,
+            )?;
             match inner_type {
                 0x17 => {
-                    if inner_data.is_empty() {
+                    if self.record_buf.is_empty() {
                         non_app_records += 1;
                         if non_app_records > MAX_TLS_EMPTY_RECORDS {
                             return Err(TlsError::Protocol("too many empty application records"));
                         }
                         continue;
                     }
-                    let n = inner_data.len().min(buf.len());
-                    buf[..n].copy_from_slice(&inner_data[..n]);
-                    if n < inner_data.len() {
-                        self.read_buf.extend_from_slice(&inner_data[n..]);
-                        self.read_pos = 0;
+                    let n = self.record_buf.len().min(buf.len());
+                    buf[..n].copy_from_slice(&self.record_buf[..n]);
+                    if n < self.record_buf.len() {
+                        core::mem::swap(&mut self.read_buf, &mut self.record_buf);
+                        self.read_pos = n;
                     }
                     return Ok(n);
                 }
                 0x15 => {
-                    if inner_data.len() == 2 {
-                        if inner_data[0] == 1 && inner_data[1] == 0 {
+                    if self.record_buf.len() == 2 {
+                        if self.record_buf[0] == 1 && self.record_buf[1] == 0 {
                             self.eof = true;
                             return Ok(0);
                         }
-                        return Err(TlsError::Alert(inner_data[0], inner_data[1]));
+                        return Err(TlsError::Alert(self.record_buf[0], self.record_buf[1]));
                     }
                     return Err(TlsError::Protocol("malformed encrypted alert"));
                 }
@@ -4120,7 +4317,11 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                     if non_app_records > MAX_TLS_EMPTY_RECORDS {
                         return Err(TlsError::Protocol("too many post-handshake records"));
                     }
-                    self.handle_post_handshake(&inner_data)?;
+                    let mut hs = core::mem::take(&mut self.record_buf);
+                    let res = self.handle_post_handshake(&hs);
+                    hs.clear();
+                    self.record_buf = hs;
+                    res?;
                 }
                 _ => return Err(TlsError::Protocol("unexpected inner content type")),
             }
@@ -5387,6 +5588,8 @@ mod tests {
             alpn: None,
             read_buf: Vec::new(),
             read_pos: 0,
+            record_buf: Vec::new(),
+            write_buf: Vec::new(),
             post_hs_buf: Vec::new(),
             key_updates_seen: 0,
             eof: false,

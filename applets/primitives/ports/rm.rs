@@ -490,7 +490,7 @@ fn remove_recursive(
     }
 
     let id = (st.st_dev, st.st_ino);
-    if visited.len() >= 256 || visited.contains(&id) {
+    if visited.len() >= 512 || visited.contains(&id) {
         let mut msg = Vec::from(&b"traversal failed: "[..]);
         msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -552,20 +552,58 @@ fn remove_recursive(
     visited.insert(id);
     let mut overall = RmStatus::Ok;
     let base_dev = root_arg_dev.unwrap_or(st.st_dev);
-    for (name, _) in entries {
+    for (name, d_type) in entries {
         let child_display = join_child(display_path, &name);
-        let child_status = remove_recursive(
-            program_name,
-            cfd,
-            &name,
-            &child_display,
-            false,
-            Some(base_dev),
-            visited,
-            opts,
-            locale,
-            sys,
-        );
+        let child_status = if opts.interactive == RmInteractive::Never && !matches!(d_type, 0 | 4) {
+            match sys.rm_unlink(cfd, &name, false) {
+                Ok(()) => {
+                    if opts.verbose {
+                        let mut line = Vec::from(&b"removed "[..]);
+                        push_bytes!(
+                            line,
+                            &quote_shell_escape_always(&child_display, locale),
+                            b'\n'
+                        );
+                        if write_stdout_checked(sys, program_name, &line, 1).is_err() {
+                            RmStatus::Error
+                        } else {
+                            RmStatus::Ok
+                        }
+                    } else {
+                        RmStatus::Ok
+                    }
+                }
+                Err(21) => remove_recursive(
+                    program_name,
+                    cfd,
+                    &name,
+                    &child_display,
+                    false,
+                    Some(base_dev),
+                    visited,
+                    opts,
+                    locale,
+                    sys,
+                ),
+                Err(errno) if opts.ignore_missing_files && nonexistent_file_errno(errno) => {
+                    RmStatus::Ok
+                }
+                Err(errno) => emit_cannot_remove(program_name, &child_display, errno, locale, sys),
+            }
+        } else {
+            remove_recursive(
+                program_name,
+                cfd,
+                &name,
+                &child_display,
+                false,
+                Some(base_dev),
+                visited,
+                opts,
+                locale,
+                sys,
+            )
+        };
         match child_status {
             RmStatus::Ok => {}
             RmStatus::Declined => {

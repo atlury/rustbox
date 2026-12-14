@@ -28,8 +28,7 @@ use process::Command;
 pub type RawFd = i32;
 
 pub fn env_var(key: &str) -> io::Result<String> {
-    let key = fs::cpath(key)?;
-    let p = unsafe { libc::getenv(key.as_ptr()) };
+    let p = fs::with_cpath(key, |k| Ok(unsafe { libc::getenv(k.as_ptr()) }))?;
     if p.is_null() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -227,38 +226,40 @@ pub fn mount_fs(
     flags: c_ulong,
     data: Option<&str>,
 ) -> io::Result<()> {
-    let c_src = CString::new(source).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let c_tgt = CString::new(target).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let c_fst = CString::new(fstype).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let c_data = match data {
-        Some(d) if !d.is_empty() => {
-            Some(CString::new(d).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?)
-        }
-        _ => None,
-    };
-    let data_ptr = c_data
-        .as_ref()
-        .map_or(core::ptr::null(), |s| s.as_ptr() as *const c_void);
-    unsafe {
-        cvt(mount(
-            c_src.as_ptr(),
-            c_tgt.as_ptr(),
-            c_fst.as_ptr(),
-            flags,
-            data_ptr,
-        ))
-        .map(|_| ())
-    }
+    fs::with_cpath(source, |c_src| {
+        fs::with_cpath(target, |c_tgt| {
+            fs::with_cpath(fstype, |c_fst| match data {
+                Some(d) if !d.is_empty() => fs::with_cpath(d, |c_d| unsafe {
+                    cvt(mount(
+                        c_src.as_ptr(),
+                        c_tgt.as_ptr(),
+                        c_fst.as_ptr(),
+                        flags,
+                        c_d.as_ptr().cast(),
+                    ))
+                    .map(|_| ())
+                }),
+                _ => unsafe {
+                    cvt(mount(
+                        c_src.as_ptr(),
+                        c_tgt.as_ptr(),
+                        c_fst.as_ptr(),
+                        flags,
+                        core::ptr::null(),
+                    ))
+                    .map(|_| ())
+                },
+            })
+        })
+    })
 }
 
 pub fn remount_root_ro() -> io::Result<()> {
-    let c_empty = CString::new("").unwrap();
-    let c_root = CString::new("/").unwrap();
     unsafe {
         cvt(mount(
-            c_root.as_ptr(),
-            c_root.as_ptr(),
-            c_empty.as_ptr(),
+            c"/".as_ptr(),
+            c"/".as_ptr(),
+            c"".as_ptr(),
             MS_REMOUNT | MS_RDONLY,
             core::ptr::null(),
         ))
@@ -277,14 +278,13 @@ pub fn inotify_open_nonblock_cloexec() -> io::Result<RawFd> {
 }
 
 pub fn inotify_watch_dir_triggers(fd: RawFd, path: &str) -> io::Result<c_int> {
-    let c_path = CString::new(path).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    unsafe {
+    fs::with_cpath(path, |c_path| unsafe {
         cvt(inotify_add_watch(
             fd,
             c_path.as_ptr(),
-            IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE,
+            IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE | IN_DELETE | IN_MOVED_FROM,
         ))
-    }
+    })
 }
 
 fn open_raw(path: &CStr, flags: c_int) -> io::Result<RawFd> {

@@ -427,28 +427,15 @@ impl<W: Out> Printer<'_, '_, W> {
 
     fn register_of(&self, name: OperandName) -> Option<Register> {
         let s = self.s;
-        Register::from_raw(match name {
-            OperandName::Reg0 => s.reg0,
-            OperandName::Reg1 => s.reg1,
-            OperandName::Reg2 => s.reg2,
-            OperandName::Reg3 => s.reg3,
-            OperandName::Reg4 => s.reg4,
-            OperandName::Reg5 => s.reg5,
-            OperandName::Reg6 => s.reg6,
-            OperandName::Reg7 => s.reg7,
-            OperandName::Reg8 => s.reg8,
-            OperandName::Reg9 => s.reg9,
+        let raw = match name {
             OperandName::Base0 => s.base0,
             OperandName::Base1 => s.base1,
-            OperandName::Mem0
-            | OperandName::Mem1
-            | OperandName::Agen
-            | OperandName::Imm0
-            | OperandName::Imm1
-            | OperandName::Relbr
-            | OperandName::Absbr
-            | OperandName::Ptr => 0,
-        })
+            _ => {
+                let slot = (name as usize).wrapping_sub(OperandName::Reg0 as usize);
+                s.regs.get(slot).copied().unwrap_or(0)
+            }
+        };
+        Register::from_raw(raw)
     }
 
     /// A register; an implicit `ST0` is `st` (XED's `print_reg`).

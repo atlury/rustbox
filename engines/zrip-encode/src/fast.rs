@@ -48,26 +48,6 @@ macro_rules! count_match {
     };
 }
 
-/// Searches all of `src` as one block with a fresh table.
-pub(crate) fn compress_fast(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-) -> Vec<Sequence> {
-    let mut hash_table = MatchTable::zeroed(1usize << params.hash_log);
-    let mut sequences = Vec::new();
-    compress_fast_block(
-        src,
-        0,
-        src.len(),
-        params,
-        rep_offsets,
-        &mut hash_table,
-        &mut sequences,
-    );
-    sequences
-}
-
 /// Finds matches in `src[block_start..block_end]` and writes them to
 /// `sequences`. `hash_table` has 2^`hash_log` entries and holds positions
 /// in `src`; bytes before `block_start` are the window. Rep offsets must be
@@ -1146,34 +1126,6 @@ fn prefill<const MLS: usize>(
             i as u32
         );
     }
-}
-
-/// Searches `src` after `prefix` with fresh tables, as
-/// [`compress_fast_with_prefix_reuse`] does.
-pub(crate) fn compress_fast_with_prefix(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    prefix: &[u8],
-) -> Vec<Sequence> {
-    if prefix.is_empty() {
-        return compress_fast(src, params, rep_offsets);
-    }
-    let mut dict_hash = MatchTable::new();
-    let mut input_hash = MatchTable::new();
-    let mut sequences = Vec::new();
-    let mut combined = Vec::new();
-    compress_fast_with_prefix_reuse(
-        src,
-        params,
-        rep_offsets,
-        prefix,
-        &mut dict_hash,
-        &mut input_hash,
-        &mut sequences,
-        &mut combined,
-    );
-    sequences
 }
 
 /// Compresses `src` after `prefix` with the prefix in a frozen table beside

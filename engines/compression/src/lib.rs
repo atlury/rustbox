@@ -7,7 +7,7 @@ use alloc::{boxed::Box, format, vec, vec::Vec};
 use compcol::{
     Decoder, Encoder, Status, bzip2, gzip,
     lz4::{block, frame},
-    xz, zstd,
+    xz,
 };
 use rustbox_primitive_core::archive::{Result, Sink, Source, exact, fill};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum Format {
 }
 use Format::*;
 pub use xz::Branch;
-use zrip_core::{dict::Dictionary, push::Status as Z, xxhash::Xxh64State};
+use zrip_core::{dict::Dictionary, push::Status as Z};
 use zrip_decode::push::PushDecoder;
 use zrip_encode::push::{EndOp, PushEncoder};
 
@@ -83,13 +83,13 @@ pub fn by_name(path: &[u8]) -> Format {
 type Feed<'a> = dyn FnMut(&mut Sink) -> Result + 'a;
 pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> Result {
     let level = opts.level;
-    if fmt == Zstd && (opts.dictionary.is_some() || level.unwrap_or(3) <= 4) {
-        let level = i32::from(level.unwrap_or(3));
+    if fmt == Zstd {
+        let lvl = i32::from(level.unwrap_or(3)).clamp(-7, 22);
         let mut enc = match opts.dictionary.as_deref() {
-            Some(d) => PushEncoder::with_dict(level, d.clone()),
-            None => PushEncoder::new(level),
+            Some(d) => PushEncoder::with_dict(lvl, d.clone()),
+            None => PushEncoder::new(lvl),
         }
-        .map_err(|_| "Zstandard with a dictionary supports levels 0 to 4")?
+        .map_err(|e| format!("zstd: {e:?}"))?
         .with_checksum(opts.checksum);
         let mut buf = [0; 16384];
         let mut push = |mut data: &[u8], last: bool| loop {
@@ -110,9 +110,6 @@ pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> R
         feed(&mut |data| push(data, false))?;
         return push(&[], true);
     }
-    // Compcol handles the higher Zstandard levels used by Kbuild.
-    let mut hash = (fmt == Zstd && opts.checksum).then(|| Xxh64State::new(0));
-    let mut offset = 0usize;
     let mut enc: Box<dyn Encoder> = match fmt {
         Plain => return feed(out),
         Legacy => return legacy_encode(out, feed, level.unwrap_or(1), opts.favor_decode),
@@ -127,9 +124,7 @@ pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> R
             Box::new(enc)
         }
         Bzip2 => Box::new(bzip2::Encoder::with_config(bzip2::EncoderConfig { level: level.unwrap_or(9) })),
-        Zstd => {
-            Box::new(zstd::Encoder::with_config(zstd::EncoderConfig { level: level.unwrap_or(3).into() }))
-        }
+        Zstd => unreachable!(),
         Lz4 => Box::new(frame::Encoder::with_config(frame::EncoderConfig {
             level: level.unwrap_or(0),
             favor_decode: opts.favor_decode,
@@ -140,14 +135,6 @@ pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> R
     let mut pump = |mut data: &[u8], finish: bool| loop {
         let (p, status) = if finish { enc.finish(&mut buf) } else { enc.encode(data, &mut buf) }
             .map_err(|e| format!("encode: {e:?}"))?;
-        if let Some(check) = &mut hash {
-            check.update(&data[..p.consumed]);
-            // The frame descriptor follows the four-byte magic.
-            if offset < 5 && p.written > 4 - offset {
-                buf[4 - offset] |= 4;
-            }
-            offset += p.written;
-        }
         if p.written > 0 {
             out(&buf[..p.written])?
         }
@@ -165,11 +152,7 @@ pub fn encode(fmt: Format, opts: &Options, out: &mut Sink, feed: &mut Feed) -> R
     } else {
         feed(&mut |b| pump(b, false))?;
     }
-    pump(&[], true)?;
-    if let Some(check) = hash {
-        out(&(check.finish() as u32).to_le_bytes())?
-    }
-    Ok(())
+    pump(&[], true)
 }
 
 fn legacy_encode(out: &mut Sink, feed: &mut Feed, level: u8, favor_decode: bool) -> Result {
@@ -350,6 +333,95 @@ pub fn decode(expected: Option<Format>, opts: &Options, read: &mut Source, consu
     };
     consume(&mut decoded)?;
     rustbox_primitive_core::archive::copy(&mut decoded, &mut |_| Ok(()), None)
+}
+
+#[derive(Default)]
+pub struct DeflatePool {
+    enc: Option<Box<compcol::deflate::Encoder>>,
+    dec: Option<Box<compcol::deflate::Decoder>>,
+}
+
+impl DeflatePool {
+    pub fn encode(&mut self, out: &mut Sink, feed: &mut Feed) -> Result {
+        let enc = match &mut self.enc {
+            Some(e) => {
+                e.reset();
+                e
+            }
+            None => self.enc.insert(Box::new(compcol::deflate::Encoder::new())),
+        };
+        let mut buf = [0u8; 16384];
+        let mut pump = |mut data: &[u8], finish: bool| loop {
+            let (p, status) = if finish {
+                enc.finish(&mut buf)
+            } else {
+                enc.encode(data, &mut buf)
+            }
+            .map_err(|e| format!("encode: {e:?}"))?;
+            if p.written > 0 {
+                out(&buf[..p.written])?;
+            }
+            data = &data[p.consumed..];
+            match status {
+                Status::StreamEnd if finish => return Ok(()),
+                Status::InputEmpty if !finish && data.is_empty() => return Ok(()),
+                Status::OutputFull if p.written + p.consumed > 0 => (),
+                _ => return Err("encoder stalled".into()),
+            }
+        };
+        feed(&mut |b| pump(b, false))?;
+        pump(&[], true)
+    }
+
+    pub fn decode_slice(&mut self, mut data: &[u8], consume: &mut Consumer) -> Result {
+        if data.is_empty() {
+            return Err("empty compressed input".into());
+        }
+        let dec = match &mut self.dec {
+            Some(d) => {
+                d.reset();
+                d
+            }
+            None => self.dec.insert(Box::new(compcol::deflate::Decoder::new())),
+        };
+        let mut status = Status::OutputFull;
+        let mut done = false;
+        let mut decoded = |out: &mut [u8]| loop {
+            if done {
+                return Ok(0);
+            }
+            if status == Status::StreamEnd {
+                if !data.is_empty() {
+                    return Err("trailing compressed bytes".into());
+                }
+                done = true;
+                return Ok(0);
+            }
+            if status == Status::InputEmpty && data.is_empty() {
+                let (p, next) = dec.finish(out).map_err(|e| format!("decode: {e:?}"))?;
+                status = next;
+                if p.written != 0 {
+                    return Ok(p.written);
+                }
+                if next == Status::StreamEnd {
+                    done = true;
+                    return Ok(0);
+                }
+                return Err("incomplete compressed stream".into());
+            }
+            let (p, next) = dec.decode(data, out).map_err(|e| format!("decode: {e:?}"))?;
+            data = &data[p.consumed..];
+            status = next;
+            if p.written != 0 {
+                return Ok(p.written);
+            }
+            if next == Status::OutputFull && p.consumed == 0 {
+                return Err("decoder stalled".into());
+            }
+        };
+        consume(&mut decoded)?;
+        rustbox_primitive_core::archive::copy(&mut decoded, &mut |_| Ok(()), None)
+    }
 }
 
 #[cfg(test)]

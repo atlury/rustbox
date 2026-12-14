@@ -630,10 +630,11 @@ pub fn resolve_service_credentials(user: &str, group: &str) -> Result<Option<(u3
 fn lookup_uid_gid(user: &str) -> Option<(u32, u32)> {
     let text = linux::fs::read_to_string("/etc/passwd").ok()?;
     for line in text.lines() {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 4 && fields[0] == user {
-            let uid = fields[2].parse().ok()?;
-            let gid = fields[3].parse().ok()?;
+        let mut fields = line.split(':');
+        if fields.next() == Some(user) {
+            let _ = fields.next()?;
+            let uid = fields.next()?.parse().ok()?;
+            let gid = fields.next()?.parse().ok()?;
             return Some((uid, gid));
         }
     }
@@ -646,9 +647,10 @@ fn lookup_gid(group: &str) -> Option<u32> {
     }
     let text = linux::fs::read_to_string("/etc/group").ok()?;
     for line in text.lines() {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 3 && fields[0] == group {
-            return fields[2].parse().ok();
+        let mut fields = line.split(':');
+        if fields.next() == Some(group) {
+            let _ = fields.next()?;
+            return fields.next()?.parse().ok();
         }
     }
     None

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{options, stream, write_fd};
-use alloc::{format, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 #[derive(Default)]
 struct Counts {
@@ -12,18 +12,31 @@ struct Counts {
 impl Counts {
     fn read(reader: stream::Reader, flags: &[u8]) -> Result<Self, String> {
         let mut c = Counts::default();
+        let scan = flags.iter().any(|k| b"wlL".contains(k));
+        if !scan
+            && let Some((sz, blocks)) = reader.regular_size_and_blocks()
+            && sz > 0
+            && blocks > 0
+        {
+            c.bytes = sz;
+            return Ok(c);
+        }
+        let lines_only = scan && !flags.contains(&b'w') && !flags.contains(&b'L');
         let mut inside = false;
         let mut col = 0;
-        let mut buf = [0; 32768];
-        let scan = flags.iter().any(|k| b"wlL".contains(k));
+        let mut buf = Box::new([0u8; 65536]);
         let width = flags.contains(&b'L');
         loop {
-            let n = reader.read(&mut buf)?;
+            let n = reader.read(&mut buf[..])?;
             if n == 0 {
                 break;
             }
             c.bytes += n as u64;
             if !scan {
+                continue;
+            }
+            if lines_only {
+                c.lines += rustbox_sedes::bytes::count_byte(b'\n', &buf[..n]) as u64;
                 continue;
             }
             for &b in &buf[..n] {

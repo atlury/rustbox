@@ -26,7 +26,7 @@ fn blocks(
         Padding::Keccak(rate) => rate,
         Padding::Blake => 128,
     };
-    let mut buf = [0u8; 8192];
+    let mut buf = alloc::boxed::Box::new([0u8; 65536]);
     let mut used = 0;
     let mut total = 0u64;
     loop {

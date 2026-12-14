@@ -1130,8 +1130,11 @@ fn classify_target(
             if error_exit {
                 return Err(errno);
             }
+            let mut desc = Vec::from(&b"cannot open ("[..]);
+            rustbox_core::diag::append_strerror(&mut desc, errno);
+            desc.push(b')');
             return Ok(Classification::binary(
-                "cannot open (No such file or directory)",
+                String::from_utf8_lossy(&desc).into_owned(),
                 "inode/x-empty",
             ));
         }
@@ -1183,7 +1186,7 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut nulsep = false;
     let mut error_exit = false;
     let mut excl = 0u32;
-    let mut bytes_max = DEFAULT_READ_LIMIT;
+    let mut bytes_max: Option<usize> = None;
     let mut separator: Vec<u8> = b":".to_vec();
     let mut files_from: Vec<Vec<u8>> = Vec::new();
     let mut targets: Vec<Vec<u8>> = Vec::new();
@@ -1266,7 +1269,7 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     let Some(n) = v.strip_prefix(b"bytes=").and_then(parse_dec_usize) else {
                         return 1;
                     };
-                    bytes_max = n;
+                    bytes_max = Some(n);
                 }
                 _ => {
                     let msg = format!(
@@ -1324,7 +1327,7 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                                 let Some(n) = val.strip_prefix(b"bytes=").and_then(parse_dec_usize) else {
                                     return 1;
                                 };
-                                bytes_max = n;
+                                bytes_max = Some(n);
                             }
                             _ => {}
                         }
@@ -1350,7 +1353,10 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     let mut file_budget = ResourceBudget::archive_default();
-    let eff_max = bytes_max.min(file_budget.max_item_bytes.min(usize::MAX as u64) as usize);
+    let default_limit = if uncompress { DEFAULT_READ_LIMIT } else { 128 * 1024 };
+    let eff_max = bytes_max
+        .unwrap_or(default_limit)
+        .min(file_budget.max_item_bytes.min(usize::MAX as u64) as usize);
     let max_out_bytes = (file_budget.max_item_bytes.min(64 * 1024 * 1024)) as usize;
     if separator.len() > eff_max {
         let _ = sys.write_fd(2, b"file: separator exceeds resource budget\n");

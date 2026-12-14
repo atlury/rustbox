@@ -496,43 +496,88 @@ fn do_wipefd(
     // GNU first covers the used bytes of a partial block, then its slack space.
     let partial = (original > 0 && original < blksize.min(size)).then_some(original);
 
-    let passarray = match genpattern(n_iterations, rng, sys) {
-        Ok(p) => p,
-        Err(errno) => {
-            let mut msg = qname.to_vec();
-            msg.extend_from_slice(b": random source failed");
-            emit_stderr(
-                sys,
-                &format_error(
-                    program_name,
-                    if errno == 0 { None } else { Some(errno) },
-                    &msg,
-                ),
-            );
-            return false;
-        }
-    };
-
+    // Stream pass schedule in <= 65536-pass chunks (<= 256 KiB RAM) so `shred -n 10^10` never OOMs,
+    // while keeping the exact single-batch GNU shuffle for all normal `n_iterations <= 65536`.
+    const PASS_CHUNK: usize = 65536;
     let n_verbose_total = if verbose {
-        n_iterations + usize::from(zero_fill)
+        n_iterations.saturating_add(usize::from(zero_fill))
     } else {
         0
     };
-    for (pass_size, pn) in partial
-        .map(|n| (n, 0))
-        .into_iter()
-        .chain(core::iter::once((size, n_verbose_total)))
-    {
-        if pass_size == 0 {
-            continue;
-        }
-        for (i, pat) in passarray
-            .iter()
-            .copied()
-            .chain(zero_fill.then_some(0))
-            .enumerate()
+    if n_iterations <= PASS_CHUNK {
+        let passarray = match genpattern(n_iterations, rng, sys) {
+            Ok(p) => p,
+            Err(errno) => {
+                let mut msg = qname.to_vec();
+                msg.extend_from_slice(b": random source failed");
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        if errno == 0 { None } else { Some(errno) },
+                        &msg,
+                    ),
+                );
+                return false;
+            }
+        };
+        for (pass_size, pn) in partial
+            .map(|n| (n, 0))
+            .into_iter()
+            .chain(core::iter::once((size, n_verbose_total)))
         {
-            if dopass(fd, qname, pass_size, pat, rng, program_name, i + 1, pn, sys) != 0 {
+            if pass_size == 0 {
+                continue;
+            }
+            for (i, pat) in passarray
+                .iter()
+                .copied()
+                .chain(zero_fill.then_some(0))
+                .enumerate()
+            {
+                if dopass(fd, qname, pass_size, pat, rng, program_name, i + 1, pn, sys) != 0 {
+                    return false;
+                }
+            }
+        }
+    } else {
+        for (pass_size, pn) in partial
+            .map(|n| (n, 0))
+            .into_iter()
+            .chain(core::iter::once((size, n_verbose_total)))
+        {
+            if pass_size == 0 {
+                continue;
+            }
+            let mut done = 0usize;
+            while done < n_iterations {
+                let batch = (n_iterations - done).min(PASS_CHUNK);
+                let passarray = match genpattern(batch, rng, sys) {
+                    Ok(p) => p,
+                    Err(errno) => {
+                        let mut msg = qname.to_vec();
+                        msg.extend_from_slice(b": random source failed");
+                        emit_stderr(
+                            sys,
+                            &format_error(
+                                program_name,
+                                if errno == 0 { None } else { Some(errno) },
+                                &msg,
+                            ),
+                        );
+                        return false;
+                    }
+                };
+                for (j, &pat) in passarray.iter().enumerate() {
+                    if dopass(fd, qname, pass_size, pat, rng, program_name, done + j + 1, pn, sys) != 0 {
+                        return false;
+                    }
+                }
+                done += batch;
+            }
+            if zero_fill
+                && dopass(fd, qname, pass_size, 0, rng, program_name, n_iterations + 1, pn, sys) != 0
+            {
                 return false;
             }
         }

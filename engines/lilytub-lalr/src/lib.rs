@@ -298,14 +298,53 @@ fn has_bit(bits: &Bits, i: usize) -> bool {
   bits[i / 64] & (1u64 << (i % 64)) != 0
 }
 
-fn union_into(dst: &mut Bits, src: &Bits) -> bool {
-  let mut changed = false;
-  for (d, s) in dst.iter_mut().zip(src) {
-    let merged = *d | *s;
-    changed |= merged != *d;
-    *d = merged;
+struct FlatBitMatrix {
+  data: Vec<u64>,
+  words: usize,
+}
+
+impl FlatBitMatrix {
+  fn new(rows: usize, words: usize) -> Self {
+    Self {
+      data: vec![0u64; rows * words],
+      words,
+    }
   }
-  changed
+  #[inline]
+  fn set_bit(&mut self, row: usize, bit: usize) {
+    self.data[row * self.words + bit / 64] |= 1u64 << (bit % 64);
+  }
+  #[inline]
+  fn row(&self, row: usize) -> &[u64] {
+    let base = row * self.words;
+    &self.data[base..base + self.words]
+  }
+  #[inline]
+  fn union_rows(&mut self, dst: usize, src: usize) {
+    if dst == src {
+      return;
+    }
+    let w = self.words;
+    let d_off = dst * w;
+    let s_off = src * w;
+    for k in 0..w {
+      self.data[d_off + k] |= self.data[s_off + k];
+    }
+  }
+  #[inline]
+  fn copy_row(&mut self, dst: usize, src: usize) {
+    if dst == src {
+      return;
+    }
+    let w = self.words;
+    self.data.copy_within(src * w..(src + 1) * w, dst * w);
+  }
+}
+
+fn union_slice(dst: &mut [u64], src: &[u64]) {
+  for (d, &s) in dst.iter_mut().zip(src) {
+    *d |= s;
+  }
 }
 
 struct Builder<'g> {
@@ -315,7 +354,6 @@ struct Builder<'g> {
   item_rule: Vec<u32>,
   rules_of: Vec<Vec<u32>>,
   nullable: Vec<bool>,
-  first: Vec<Bits>,
   words: usize,
 }
 
@@ -345,45 +383,27 @@ impl<'g> Builder<'g> {
       item_rule,
       rules_of,
       nullable: vec![false; g.nonterminals.len()],
-      first: Vec::new(),
       words,
     };
-    b.compute_first();
+    b.compute_nullable();
     b
   }
 
-  fn compute_first(&mut self) {
-    let g = self.g;
-    let mut first = vec![vec![0u64; self.words]; g.nonterminals.len()];
+  fn compute_nullable(&mut self) {
     let mut changed = true;
     while changed {
       changed = false;
-      for rule in &g.rules {
+      for rule in &self.g.rules {
         let lhs = rule.lhs as usize;
-        let mut all_nullable = true;
-        for sym in &rule.rhs {
-          match *sym {
-            Sym::T(t) => {
-              changed |= set_bit(&mut first[lhs], t as usize);
-              all_nullable = false;
-            }
-            Sym::N(n) => {
-              let src = first[n as usize].clone();
-              changed |= union_into(&mut first[lhs], &src);
-              all_nullable = self.nullable[n as usize];
-            }
-          }
-          if !all_nullable {
-            break;
-          }
+        if self.nullable[lhs] {
+          continue;
         }
-        if all_nullable && !self.nullable[lhs] {
+        if rule.rhs.iter().all(|sym| matches!(*sym, Sym::N(n) if self.nullable[n as usize])) {
           self.nullable[lhs] = true;
           changed = true;
         }
       }
     }
-    self.first = first;
   }
 
   fn item(&self, rule: u32, dot: usize) -> u32 {
@@ -460,9 +480,9 @@ impl<'g> Builder<'g> {
   }
 
   /// Solve F(x) = init(x) U union_{x R y} F(y) via DeRemer-Pennello Tarjan SCC digraph.
-  fn digraph(mut vals: Vec<Bits>, edges: &[Vec<u32>]) -> Vec<Bits> {
+  fn digraph(mut vals: FlatBitMatrix, edges: &[Vec<u32>]) -> FlatBitMatrix {
     struct Ctx<'a> {
-      vals: &'a mut [Bits],
+      vals: &'a mut FlatBitMatrix,
       edges: &'a [Vec<u32>],
       n: &'a mut [u32],
       stack: Vec<u32>,
@@ -479,29 +499,28 @@ impl<'g> Builder<'g> {
         if ctx.n[y] < ctx.n[x] {
           ctx.n[x] = ctx.n[y];
         }
-        let src = ctx.vals[y].clone();
-        union_into(&mut ctx.vals[x], &src);
+        ctx.vals.union_rows(x, y);
       }
       if ctx.n[x] == d {
-        let top_val = ctx.vals[x].clone();
         loop {
           let z = ctx.stack.pop().unwrap() as usize;
           ctx.n[z] = u32::MAX;
           if z == x {
             break;
           }
-          ctx.vals[z].clone_from(&top_val);
+          ctx.vals.copy_row(z, x);
         }
       }
     }
-    let mut n = vec![0u32; vals.len()];
+    let rows = edges.len();
+    let mut n = vec![0u32; rows];
     let mut ctx = Ctx {
       vals: &mut vals,
       edges,
       n: &mut n,
       stack: Vec::new(),
     };
-    for x in 0..ctx.vals.len() {
+    for x in 0..rows {
       if ctx.n[x] == 0 {
         traverse(x, &mut ctx);
       }
@@ -514,31 +533,29 @@ impl<'g> Builder<'g> {
     let lr0 = self.build_lr0();
 
     // DeRemer-Pennello (1982) LALR(1) lookahead computation over nonterminal transitions (p, A).
+    // Because `p` increases 0..lr0.len() and `transitions` is a `BTreeMap<Sym, u32>`, `nt_trans`
+    // is naturally sorted by `(p, a)` so `binary_search_by_key` needs zero extra map allocations.
     let mut nt_trans: Vec<(u32, u16, u32)> = Vec::new();
-    let mut nt_index: BTreeMap<(u32, u16), u32> = BTreeMap::new();
     for (p, st) in lr0.iter().enumerate() {
       for (&sym, &q) in &st.transitions {
         if let Sym::N(a) = sym {
-          let id = nt_trans.len() as u32;
           nt_trans.push((p as u32, a, q));
-          nt_index.insert((p as u32, a), id);
         }
       }
     }
 
     let m = nt_trans.len();
-    // 1. DR(p, A) = { t in T | goto(p, A) shifts t } and READS edges: (p, A) READS (q, B) if nullable(B).
-    let mut dr = vec![vec![0u64; self.words]; m];
+    let mut dr = FlatBitMatrix::new(m, self.words);
     let mut reads = vec![Vec::new(); m];
     for (id, &(_p, _a, q)) in nt_trans.iter().enumerate() {
       for (&sym, &_r) in &lr0[q as usize].transitions {
         match sym {
           Sym::T(t) => {
-            set_bit(&mut dr[id], t as usize);
+            dr.set_bit(id, t as usize);
           }
           Sym::N(b) if self.nullable[b as usize] => {
-            if let Some(&target_id) = nt_index.get(&(q, b)) {
-              reads[id].push(target_id);
+            if let Ok(target_id) = nt_trans.binary_search_by_key(&(q, b), |&(tp, ta, _)| (tp, ta)) {
+              reads[id].push(target_id as u32);
             }
           }
           Sym::N(_) => {}
@@ -549,33 +566,31 @@ impl<'g> Builder<'g> {
 
     // 2. INCLUDES & LOOKBACK: trace every production A -> beta from p where (p, A) is an NT transition.
     let mut includes = vec![Vec::new(); m];
-    // Per state s: map rule_id -> lookahead Bits (merges identical rule reductions in state s).
     let mut state_red_map: Vec<BTreeMap<u32, Vec<u32>>> = vec![BTreeMap::new(); lr0.len()];
+    let mut path = Vec::new();
 
     for (id, &(p, a, _q)) in nt_trans.iter().enumerate() {
       for &rule_id in &self.rules_of[a as usize] {
         let rhs = &g.rules[rule_id as usize].rhs;
-        let mut path = Vec::with_capacity(rhs.len() + 1);
+        path.clear();
         let mut cur = p;
         path.push(cur);
         for &sym in rhs {
           cur = lr0[cur as usize].transitions[&sym];
           path.push(cur);
         }
-        // Reduction of `rule_id` in final state `cur` looks back to `(p, A)` (`id`).
         state_red_map[cur as usize]
           .entry(rule_id)
           .or_default()
           .push(id as u32);
 
-        // Walk rhs backwards while suffix is nullable to record INCLUDES edges.
         for j in (0..rhs.len()).rev() {
           match rhs[j] {
             Sym::T(_) => break,
             Sym::N(b) => {
-              if let Some(&sub_id) = nt_index.get(&(path[j], b)) {
-                if sub_id != id as u32 {
-                  includes[sub_id as usize].push(id as u32);
+              if let Ok(sub_id) = nt_trans.binary_search_by_key(&(path[j], b), |&(tp, ta, _)| (tp, ta)) {
+                if sub_id != id {
+                  includes[sub_id].push(id as u32);
                 }
               }
               if !self.nullable[b as usize] {
@@ -607,7 +622,7 @@ impl<'g> Builder<'g> {
       for (&rule_id, lb_list) in &state_red_map[s] {
         let mut la = vec![0u64; self.words];
         for &nt_id in lb_list {
-          union_into(&mut la, &follow_sets[nt_id as usize]);
+          union_slice(&mut la, follow_sets.row(nt_id as usize));
         }
         reductions.push((rule_id, la));
       }

@@ -12,7 +12,10 @@ use rustbox_sys::stream;
 type Object<'a> = ElfBytes<'a, AnyEndian>;
 
 fn collect(src: &mut Source, limit: usize) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
+    collect_hint(src, limit, 0)
+}
+fn collect_hint(src: &mut Source, limit: usize, hint: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(hint.min(limit));
     copy(
         src,
         &mut |b| {
@@ -28,14 +31,20 @@ fn collect(src: &mut Source, limit: usize) -> Result<Vec<u8>> {
 }
 fn read(fs: &Files, path: &[u8], module: bool) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    input(fs, path, |src, _| {
+    input(fs, path, |src, st| {
+        let hint = if st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_size > 0 {
+            st.st_size as usize
+        } else {
+            0
+        };
         if module {
+            let plain = codec::by_name(path) == F::Plain;
             codec::decode(None, &codec::Options::default(), src, &mut |data| {
-                bytes = collect(data, 128 << 20)?;
+                bytes = collect_hint(data, 128 << 20, if plain { hint } else { hint.saturating_mul(2) })?;
                 Ok(())
             })
         } else {
-            bytes = collect(src, 64 << 20)?;
+            bytes = collect_hint(src, 64 << 20, hint)?;
             Ok(())
         }
     })
@@ -106,26 +115,27 @@ fn root(base: &[u8], release: Option<&[u8]>, sys: &Sys) -> Result<Vec<u8>> {
     Ok(join(&dir, ver))
 }
 fn lsmod(args: &[&[u8]]) -> Result {
+    use core::fmt::Write;
     if !args.is_empty() {
         return Err("unexpected operand".into());
     }
     let input = stream::confine(&[b"/proc/modules"])?;
     let reader = input[0].open()?;
     let data = collect(&mut |buf| reader.read(buf), 16 << 20)?;
-    write_fd(1, b"Module                  Size  Used by\n")?;
+    let mut out = String::with_capacity(data.len() + 64);
+    out.push_str("Module                  Size  Used by\n");
     for line in text(&data)?.lines() {
         let mut parts = line.split_ascii_whitespace();
         let mut next = || parts.next().ok_or("invalid /proc/modules");
         let (module, size, count, users) = (next()?, next()?, next()?, next()?);
-        let mut row = format!("{module:<19} {size:>8}  {count}");
+        let _ = write!(out, "{module:<19} {size:>8}  {count}");
         if users != "-" {
-            row.push(' ');
-            row.push_str(users.trim_end_matches(','));
+            out.push(' ');
+            out.push_str(users.trim_end_matches(','));
         }
-        row.push('\n');
-        write_fd(1, row.as_bytes())?;
+        out.push('\n');
     }
-    Ok(())
+    write_fd(1, out.as_bytes())
 }
 
 fn lookup<'a>(index: &'a str, key: &str) -> Result<Option<(&'a str, &'a str)>> {
@@ -394,12 +404,14 @@ fn depmod(args: &[&[u8]]) -> Result {
             Ok(_) => return Err("refusing to leave stale binary indexes".into()),
         }
     }
-    let mut kernel = BTreeSet::new();
     let bytes = if let Some(path) = map {
         read(&fs, path, false)?
     } else {
         Vec::new()
     };
+    let mut kernel_list: Vec<(u64, &[u8])> = Vec::new();
+    let mut kernel_slots: Vec<u32> = Vec::new();
+    let mut kernel_mask = 0usize;
     if check {
         for line in bytes.split(|&c| c == b'\n') {
             if let Some(sym) = line
@@ -407,13 +419,49 @@ fn depmod(args: &[&[u8]]) -> Result {
                 .next()
                 .and_then(|s| s.strip_prefix(b"__ksymtab_"))
             {
-                kernel.insert(sym);
+                kernel_list.push((rustbox_primitive_core::digest::xxh64(sym, 0), sym));
             }
         }
-        if kernel.is_empty() {
+        if kernel_list.is_empty() {
             return Err("no kernel exports in System.map".into());
         }
+        let kcap = (kernel_list.len().saturating_mul(2)).next_power_of_two().max(16);
+        kernel_mask = kcap - 1;
+        kernel_slots.resize(kcap, u32::MAX);
+        for (idx, &(h, sym)) in kernel_list.iter().enumerate() {
+            let mut slot = (h as usize) & kernel_mask;
+            loop {
+                let cur = kernel_slots[slot];
+                if cur == u32::MAX {
+                    kernel_slots[slot] = idx as u32;
+                    break;
+                }
+                let (ch, csym) = kernel_list[cur as usize];
+                if ch == h && csym == sym {
+                    break;
+                }
+                slot = (slot + 1) & kernel_mask;
+            }
+        }
     }
+    let kernel_contains = |s: &[u8]| -> bool {
+        if kernel_slots.is_empty() {
+            return false;
+        }
+        let h = rustbox_primitive_core::digest::xxh64(s, 0);
+        let mut slot = (h as usize) & kernel_mask;
+        loop {
+            let cur = kernel_slots[slot];
+            if cur == u32::MAX {
+                return false;
+            }
+            let (ch, csym) = kernel_list[cur as usize];
+            if ch == h && csym == s {
+                return true;
+            }
+            slot = (slot + 1) & kernel_mask;
+        }
+    };
     let paths = scan(&fs, &dir)?;
     let mut names = BTreeMap::new();
     let mut sym_arena: Vec<u8> = Vec::new();
@@ -464,7 +512,7 @@ fn depmod(args: &[&[u8]]) -> Result {
                 .get_raw(sym.st_name as usize)
                 .map_err(|e| e.to_string())?;
             if sym.st_shndx == SHN_UNDEF {
-                if matches!(sym.st_bind(), STB_GLOBAL | STB_WEAK) && !kernel.contains(s) {
+                if matches!(sym.st_bind(), STB_GLOBAL | STB_WEAK) && !kernel_contains(s) {
                     if pending.len() >= 2_000_000
                         || s.len() > 1024
                         || sym_arena.len().checked_add(s.len()).is_none_or(|n| n > u32::MAX as usize)

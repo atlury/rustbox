@@ -91,11 +91,27 @@ impl Options {
                     }
                     None
                 } else {
-                    (from..=line.len() - len).find_map(|i| {
+                    if len == 0 {
+                        return (from..=line.len()).find_map(|i| word_ok(i, i).then_some((i, i)));
+                    }
+                    let b0 = needle[0];
+                    let lo = b0.to_ascii_lowercase();
+                    let hi = b0.to_ascii_uppercase();
+                    let mut cur = from;
+                    while cur + len <= line.len() {
+                        let rel = if lo == hi {
+                            rustbox_sedes::bytes::memchr(lo, &line[cur..line.len() - len + 1])?
+                        } else {
+                            rustbox_sedes::bytes::memchr2(lo, hi, &line[cur..line.len() - len + 1])?
+                        };
+                        let i = cur + rel;
                         let end = i + len;
-                        (line[i..end].eq_ignore_ascii_case(needle) && word_ok(i, end))
-                            .then_some((i, end))
-                    })
+                        if line[i + 1..end].eq_ignore_ascii_case(&needle[1..]) && word_ok(i, end) {
+                            return Some((i, end));
+                        }
+                        cur = i + 1;
+                    }
+                    None
                 }
             }
             Pattern::Re(re) => {
@@ -122,7 +138,7 @@ fn records(
     detect_binary: bool,
     mut visit: impl FnMut(&[u8], bool) -> Result<bool, String>,
 ) -> Result<(), String> {
-    let mut buf = [0; 16384];
+    let mut buf = alloc::vec![0u8; 65536];
     let mut partial = Vec::new();
     let mut binary = false;
     loop {
@@ -136,12 +152,12 @@ fn records(
         binary |= detect_binary && rustbox_sedes::bytes::memchr(0, &buf[..n]).is_some();
         let mut start = 0;
         while start < n {
-            let rel = if binary {
+            let nl_rel = if binary {
                 rustbox_sedes::bytes::memchr2(b'\n', 0, &buf[start..n])
             } else {
                 rustbox_sedes::bytes::memchr(b'\n', &buf[start..n])
             };
-            let Some(rel) = rel else { break };
+            let Some(rel) = nl_rel else { break };
             let i = start + rel;
             let part = &buf[start..i];
             let stop = if partial.is_empty() {
@@ -162,16 +178,72 @@ fn records(
     }
 }
 
-fn print_line(prefix: Option<&[u8]>, number: Option<u64>, offset: Option<u64>, line: &[u8]) -> Result<(), String> {
+struct OutBuf {
+    buf: Vec<u8>,
+}
+
+impl OutBuf {
+    fn new() -> Self {
+        Self {
+            buf: Vec::with_capacity(65536),
+        }
+    }
+    #[inline]
+    fn push_dec(&mut self, mut n: u64) {
+        let mut tmp = [0u8; 24];
+        let mut p = 24usize;
+        if n == 0 {
+            p -= 1;
+            tmp[p] = b'0';
+        } else {
+            while n > 0 {
+                p -= 1;
+                tmp[p] = b'0' + (n % 10) as u8;
+                n /= 10;
+            }
+        }
+        self.buf.extend_from_slice(&tmp[p..]);
+    }
+    #[inline]
+    fn put(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if self.buf.len() + bytes.len() > 65536 {
+            self.flush()?;
+        }
+        if bytes.len() >= 65536 {
+            return write_fd(1, bytes);
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), String> {
+        if !self.buf.is_empty() {
+            write_fd(1, &self.buf)?;
+            self.buf.clear();
+        }
+        Ok(())
+    }
+}
+
+fn print_line(
+    out: &mut OutBuf,
+    prefix: Option<&[u8]>,
+    number: Option<u64>,
+    offset: Option<u64>,
+    line: &[u8],
+) -> Result<(), String> {
+    if out.buf.len() + 64 > 65536 {
+        out.flush()?;
+    }
     if let Some(name) = prefix {
-        write_fd(1, name)?;
-        write_fd(1, b":")?;
+        out.put(name)?;
+        out.buf.push(b':');
     }
     for n in number.into_iter().chain(offset) {
-        write_fd(1, format!("{n}:").as_bytes())?;
+        out.push_dec(n);
+        out.buf.push(b':');
     }
-    write_fd(1, line)?;
-    write_fd(1, b"\n")
+    out.put(line)?;
+    out.put(b"\n")
 }
 
 fn search(
@@ -179,6 +251,7 @@ fn search(
     patterns: &mut [Pattern],
     reader: &stream::Reader,
     occ: &mut Occ,
+    out: &mut OutBuf,
     name: &[u8],
     prefix: Option<&[u8]>,
 ) -> Result<u64, String> {
@@ -191,12 +264,6 @@ fn search(
             number += 1;
             let start = next;
             next = start.checked_add(line.len() as u64 + 1).ok_or("input too large")?;
-            let print = |lo: usize, hi| print_line(
-                prefix,
-                o.number.then_some(number),
-                o.byte_offset.then_some(start + lo as u64),
-                &line[lo..hi],
-            );
             occ.changed();
             let mut from = 0;
             let mut selected = false;
@@ -227,7 +294,13 @@ fn search(
                     break;
                 }
                 if hi > lo {
-                    print(lo, hi)?;
+                    print_line(
+                        out,
+                        prefix,
+                        o.number.then_some(number),
+                        o.byte_offset.then_some(start + lo as u64),
+                        &line[lo..hi],
+                    )?;
                 }
                 from = if hi > lo { hi } else { lo + 1 };
             }
@@ -237,13 +310,20 @@ fn search(
                     return Ok(true);
                 }
                 if binary && !o.count {
+                    out.flush()?;
                     write_fd(2, b"grep: ")?;
                     write_fd(2, name)?;
                     write_fd(2, b": binary file matches\n")?;
                     return Ok(true);
                 }
                 if !o.only && !o.count {
-                    print(0, line.len())?;
+                    print_line(
+                        out,
+                        prefix,
+                        o.number.then_some(number),
+                        o.byte_offset.then_some(start),
+                        line,
+                    )?;
                 }
                 if o.limit == Some(count) {
                     return Ok(true);
@@ -255,10 +335,23 @@ fn search(
     if !o.quiet {
         if let Some(want_match) = o.list_if_matched {
             if (count != 0) == want_match {
-                print_line(None, None, None, name)?;
+                print_line(out, None, None, None, name)?;
             }
         } else if o.count {
-            print_line(prefix, None, None, format!("{count}").as_bytes())?;
+            let mut dec = [0u8; 24];
+            let mut p = 24usize;
+            let mut n = count;
+            if n == 0 {
+                p -= 1;
+                dec[p] = b'0';
+            } else {
+                while n > 0 {
+                    p -= 1;
+                    dec[p] = b'0' + (n % 10) as u8;
+                    n /= 10;
+                }
+            }
+            print_line(out, prefix, None, None, &dec[p..])?;
         }
     }
     Ok(count)
@@ -388,8 +481,29 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
             Ok(false)
         })?;
     }
+    // In Mode::Bool (`!o.only && !o.whole`), merge multiple Backref-free `Pattern::Re`s
+    // into a single balanced `Regex::union` automaton so lines are scanned once.
+    if !o.only && !o.whole {
+        let re_count = patterns
+            .iter()
+            .filter(|p| matches!(p, Pattern::Re(r) if r.nsub == 0))
+            .count();
+        if re_count >= 2 {
+            let mut union_asts = Vec::with_capacity(re_count);
+            let mut kept = Vec::with_capacity(patterns.len() - re_count + 1);
+            for pat in patterns {
+                match pat {
+                    Pattern::Re(r) if r.nsub == 0 => union_asts.push(r.loose()),
+                    other => kept.push(other),
+                }
+            }
+            kept.push(Pattern::Re(Box::new(Regex::union(union_asts, false))));
+            patterns = kept;
+        }
+    }
     let filenames = o.filenames.unwrap_or(data.len() > 1);
     let mut occ = Occ::new();
+    let mut out = OutBuf::new();
     let mut status = 1;
     let include =
         |name: &[u8]| includes.is_empty() || includes.iter().any(|pat| rustbox_primitive_core::fnmatch_glob::fnmatch_grep(pat, name));
@@ -400,6 +514,7 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
         let reader = match reader {
             Ok(r) => r,
             Err(e) => {
+                out.flush()?;
                 write_fd(
                     2,
                     format!("grep: {}: {e}\n", String::from_utf8_lossy(name)).as_bytes(),
@@ -413,6 +528,7 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
             &mut patterns,
             &reader,
             &mut occ,
+            &mut out,
             name,
             prefix.then_some(name),
         )? != 0
@@ -465,9 +581,11 @@ fn execute(args: &[&[u8]], syntax: Option<u8>) -> Result<i32, String> {
             }
         };
         if stop {
+            out.flush()?;
             return Ok(0);
         }
     }
+    out.flush()?;
     Ok(status)
 }
 

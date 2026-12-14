@@ -180,12 +180,13 @@ fn record_and_check_stale(
 }
 
 /// Check per-service watchdog files under `/run/watchdog/<name>` using monotonic time.
+/// Returns `true` if at least one valid watchdog registration file exists.
 pub fn check_service_watchdogs(
     services: &mut BTreeMap<String, crate::service::RunningService>,
-) {
+) -> bool {
     let watchdog_dir = "/run/watchdog";
     let Ok(entries) = linux::fs::read_dir(watchdog_dir) else {
-        return;
+        return false;
     };
 
     let now = Instant::now();
@@ -227,6 +228,7 @@ pub fn check_service_watchdogs(
     }
 
     tracker.retain(|k, _| seen_names.contains(k));
+    !seen_names.is_empty()
 }
 
 /// Returns true if any per-service watchdog files are currently registered.

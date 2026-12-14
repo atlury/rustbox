@@ -186,45 +186,6 @@ impl NoteAny<'_> {
     }
 }
 
-#[derive(Debug)]
-pub struct NoteIterator<'data, E: EndianParse> {
-    endian: E,
-    class: Class,
-    align: usize,
-    data: &'data [u8],
-    offset: usize,
-}
-
-impl<'data, E: EndianParse> NoteIterator<'data, E> {
-    pub fn new(endian: E, class: Class, align: usize, data: &'data [u8]) -> Self {
-        NoteIterator {
-            endian,
-            class,
-            align,
-            data,
-            offset: 0,
-        }
-    }
-}
-
-impl<'data, E: EndianParse> Iterator for NoteIterator<'data, E> {
-    type Item = Note<'data>;
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.data.is_empty() {
-            return None;
-        }
-
-        Note::parse_at(
-            self.endian,
-            self.class,
-            self.align,
-            &mut self.offset,
-            self.data,
-        )
-        .ok()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NoteHeader {
     pub n_namesz: u64,

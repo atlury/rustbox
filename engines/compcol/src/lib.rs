@@ -117,9 +117,6 @@ pub mod xz;
 #[cfg(feature = "lzma2")]
 pub mod lzma2;
 
-#[cfg(feature = "zstd")]
-pub mod zstd;
-
 #[cfg(feature = "brotli")]
 pub mod brotli;
 

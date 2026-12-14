@@ -1,49 +1,20 @@
-//! `SYS`/`SYSL` named-instruction alias directory.
-//!
-//! The architectural `SYS #op1, Cn, Cm, #op2{, Xt}` (and the `L==1` `SYSL`)
-//! encoding has a large directory of *named* aliases — `IC`/`DC`/`AT`/`TLBI`
-//! and the newer `PLBI`/`GIC`/`GICR`/`MLBI`/`APAS`/`TRCIT`/`COSP` families — each
-//! a thin rename of a specific `(op1, CRn, CRm, op2)` tuple plus an operation
-//! keyword (`ivau`, `zva`, `vae1is`, ...). This single flat table is the source
-//! of truth for *both* directions: the decoder looks an entry up by tuple, the
-//! encoder by `(mnemonic, op-name)`. Keeping one table guarantees the two stay
-//! in lockstep.
-//!
-//! The table is derived by sweeping the whole `SYS`/`SYSL` `(op1,CRn,CRm,op2)`
-//! sub-space through the LLVM oracle, so it mirrors LLVM's preferred disassembly
-//! exactly. The `CFP`/`CPP`/`DVP` (`rctx`) aliases and the `GCS`/`TENTER`/hint
-//! ops are *not* here — those are distinct instructions handled inline in
-//! [`crate::decode::branch_sys`].
+//! `SYS`/`SYSL` named-instruction alias directory with 2-level O(1) page lookup.
 
 use crate::{mnemonic::Mnemonic, sysop::SysToken};
 
-/// One named `SYS`/`SYSL` alias: the `(op1, CRn, CRm, op2)` selector, the alias
-/// mnemonic, the operation keyword (`""` for the keyword-less `APAS`/`TRCIT`),
-/// and the operand-shape flags.
 #[derive(Clone, Copy)]
 pub(crate) struct SysInsEntry {
-    /// `op1` (`word<18:16>`).
     pub op1: u8,
-    /// `CRn` (`word<15:12>`).
     pub crn: u8,
-    /// `CRm` (`word<11:8>`).
     pub crm: u8,
-    /// `op2` (`word<7:5>`).
     pub op2: u8,
-    /// `true` for the `SYSL` read side (`L==1`, e.g. `GICR`).
     pub read: bool,
-    /// The alias mnemonic.
     pub mnem: Mnemonic,
-    /// The operation keyword (e.g. `"vae1is"`), or `""` when the form has none.
     pub token: SysToken,
-    /// `true` if the form prints an `<Xt>` transfer register.
     pub needs_rt: bool,
-    /// `true` if the keyword precedes the register (`gic vden, x0`); `false` for
-    /// the register-first read forms (`gicr x0, cdia`).
     pub kw_first: bool,
 }
 
-/// Compact constructor used by the table literal below.
 #[allow(clippy::too_many_arguments)]
 const fn e(
     op1: u8,
@@ -69,7 +40,30 @@ const fn e(
     }
 }
 
-/// Look up a named alias by its `(read, op1, CRn, CRm, op2)` selector.
+const SYS_LOOKUP: ([u8; 256], [[u16; 128]; 18]) = {
+    let mut dir = [0u8; 256];
+    let mut pages = [[0u16; 128]; 18];
+    let mut next_page = 0usize;
+    let mut i = 0usize;
+    while i < SYS_INS_TABLE.len() {
+        let t = &SYS_INS_TABLE[i];
+        let pkey = ((t.read as usize) << 7) | (((t.op1 as usize) & 7) << 4) | ((t.crn as usize) & 15);
+        let mut p = dir[pkey] as usize;
+        if p == 0 {
+            next_page += 1;
+            p = next_page;
+            dir[pkey] = p as u8;
+        }
+        let skey = (((t.crm as usize) & 15) << 3) | ((t.op2 as usize) & 7);
+        if pages[p - 1][skey] == 0 {
+            pages[p - 1][skey] = (i + 1) as u16;
+        }
+        i += 1;
+    }
+    (dir, pages)
+};
+
+/// O(1) two-load lookup of a named `SYS`/`SYSL` alias by `(read, op1, CRn, CRm, op2)`.
 #[inline]
 pub(crate) fn lookup(
     read: bool,
@@ -78,38 +72,18 @@ pub(crate) fn lookup(
     crm: u32,
     op2: u32,
 ) -> Option<&'static SysInsEntry> {
-    let (op1, crn, crm, op2) = (op1 as u8, crn as u8, crm as u8, op2 as u8);
-    let mut i = 0;
-    while i < SYS_INS_TABLE.len() {
-        let t = &SYS_INS_TABLE[i];
-        if t.read == read && t.op1 == op1 && t.crn == crn && t.crm == crm && t.op2 == op2 {
-            return Some(t);
-        }
-        i += 1;
+    let pkey = ((read as usize) << 7) | (((op1 as usize) & 7) << 4) | ((crn as usize) & 15);
+    let p = SYS_LOOKUP.0[pkey] as usize;
+    if p == 0 {
+        return None;
     }
-    None
-}
-
-/// Look up a named alias by its `(mnemonic, op-name)` — the encoder direction.
-/// Matches on the mnemonic family and the operation keyword; `APAS`/`TRCIT`
-/// (no keyword) match on the mnemonic alone.
-#[inline]
-pub(crate) fn lookup_by_name(mnem: Mnemonic, name: &str) -> Option<&'static SysInsEntry> {
-    let mut i = 0;
-    while i < SYS_INS_TABLE.len() {
-        let t = &SYS_INS_TABLE[i];
-        if t.mnem as u16 == mnem as u16 && str_eq(t.token.name(), name) {
-            return Some(t);
-        }
-        i += 1;
+    let skey = (((crm as usize) & 15) << 3) | ((op2 as usize) & 7);
+    let idx = SYS_LOOKUP.1[p - 1][skey] as usize;
+    if idx == 0 {
+        None
+    } else {
+        Some(&SYS_INS_TABLE[idx - 1])
     }
-    None
-}
-
-/// Byte-wise `&str` equality (avoids any non-`const` machinery).
-#[inline]
-fn str_eq(a: &str, b: &str) -> bool {
-    a.as_bytes() == b.as_bytes()
 }
 
 pub(crate) static SYS_INS_TABLE: &[SysInsEntry] = &[

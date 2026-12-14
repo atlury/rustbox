@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -226,8 +226,8 @@ fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) 
 }
 
 struct M4State {
-    macros: BTreeMap<Vec<u8>, Vec<MacroValue>>,
-    traced: BTreeSet<Vec<u8>>,
+    macros: rustbox_core::fxhash::FxMap<Vec<u8>, Vec<MacroValue>>,
+    traced: rustbox_core::fxhash::FxMap<Vec<u8>, ()>,
     debug_flags: u16,
     call_id: u64,
     trace_buf: Vec<u8>,
@@ -289,8 +289,8 @@ impl M4State {
             }
         });
         let mut s = Self {
-            macros: BTreeMap::new(),
-            traced: BTreeSet::new(),
+            macros: rustbox_core::fxhash::FxMap::with_capacity(128),
+            traced: rustbox_core::fxhash::FxMap::new(),
             debug_flags: 0,
             call_id: 0,
             trace_buf: Vec::new(),
@@ -394,7 +394,7 @@ impl M4State {
     }
 
     fn pushdef(&mut self, name: Vec<u8>, def: MacroValue) {
-        self.macros.entry(name).or_default().push(def);
+        self.macros.get_or_insert_with(name, Vec::new).push(def);
     }
 
     fn popdef(&mut self, name: &[u8]) {
@@ -1210,6 +1210,7 @@ struct EvalParser<'a> {
     s: &'a [u8],
     i: usize,
     last_i: usize,
+    depth: usize,
     warned_assign: bool,
 }
 
@@ -1219,6 +1220,7 @@ impl<'a> EvalParser<'a> {
             s,
             i: 0,
             last_i: 0,
+            depth: 0,
             warned_assign: false,
         }
     }
@@ -1427,12 +1429,17 @@ impl<'a> EvalParser<'a> {
     }
 
     fn primary(&mut self) -> (EvalErr, i32) {
-        match self.lex() {
+        if self.depth >= 1024 {
+            return (EvalErr::Syntax, 0);
+        }
+        self.depth += 1;
+        let res = match self.lex() {
             EvalTok::Number(n) => (EvalErr::Ok, n),
             EvalTok::LeftP => {
                 let (e0, mut v) = self.primary();
                 let e1 = self.parse_expr(&mut v, e0, 1);
                 if e1 >= EvalErr::Syntax {
+                    self.depth -= 1;
                     return (e1, v);
                 }
                 match self.lex() {
@@ -1460,7 +1467,9 @@ impl<'a> EvalParser<'a> {
             EvalTok::BadNum => (EvalErr::InvalidNumber, 0),
             EvalTok::BadOp => (EvalErr::InvalidOperator, 0),
             _ => (EvalErr::Syntax, 0),
-        }
+        };
+        self.depth -= 1;
+        res
     }
 
     fn parse_expr(&mut self, v1: &mut i32, mut er: EvalErr, min_prec: u8) -> EvalErr {
@@ -2037,67 +2046,65 @@ fn format_m4(state: &mut M4State, sys: &mut Sys, fmt: &[u8], args: &[MacroValue]
             b'c' => vec![parse_m4_i32(val).unwrap_or(0) as u8],
             b'd' | b'i' => {
                 let v = parse_m4_i32(val).unwrap_or(0);
-                let mut s = format!("{}", v.unsigned_abs()).into_bytes();
-                if let Some(p) = prec {
-                    while s.len() < p {
-                        s.insert(0, b'0');
-                    }
-                }
-                if v < 0 {
-                    s.insert(0, b'-');
+                let digits = format!("{}", v.unsigned_abs());
+                let sign = if v < 0 {
+                    Some(b'-')
                 } else if plus_sign {
-                    s.insert(0, b'+');
+                    Some(b'+')
                 } else if space_sign {
-                    s.insert(0, b' ');
+                    Some(b' ')
+                } else {
+                    None
+                };
+                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
+                let mut s = Vec::with_capacity(usize::from(sign.is_some()) + zpad + digits.len());
+                if let Some(ch) = sign {
+                    s.push(ch);
                 }
+                s.resize(s.len() + zpad, b'0');
+                s.extend_from_slice(digits.as_bytes());
                 s
             }
             b'u' => {
-                let mut s = format!("{}", parse_m4_i32(val).unwrap_or(0) as u32).into_bytes();
-                if let Some(p) = prec {
-                    while s.len() < p {
-                        s.insert(0, b'0');
-                    }
-                }
+                let digits = format!("{}", parse_m4_i32(val).unwrap_or(0) as u32);
+                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
+                let mut s = Vec::with_capacity(zpad + digits.len());
+                s.resize(zpad, b'0');
+                s.extend_from_slice(digits.as_bytes());
                 s
             }
             b'x' => {
                 let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let mut s = format!("{u:x}").into_bytes();
-                if let Some(p) = prec {
-                    while s.len() < p {
-                        s.insert(0, b'0');
-                    }
-                }
-                if alt_form && u != 0 {
-                    s.splice(0..0, b"0x".iter().copied());
-                }
+                let digits = format!("{u:x}");
+                let pref: &[u8] = if alt_form && u != 0 { b"0x" } else { b"" };
+                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
+                let mut s = Vec::with_capacity(pref.len() + zpad + digits.len());
+                s.extend_from_slice(pref);
+                s.resize(s.len() + zpad, b'0');
+                s.extend_from_slice(digits.as_bytes());
                 s
             }
             b'X' => {
                 let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let mut s = format!("{u:X}").into_bytes();
-                if let Some(p) = prec {
-                    while s.len() < p {
-                        s.insert(0, b'0');
-                    }
-                }
-                if alt_form && u != 0 {
-                    s.splice(0..0, b"0X".iter().copied());
-                }
+                let digits = format!("{u:X}");
+                let pref: &[u8] = if alt_form && u != 0 { b"0X" } else { b"" };
+                let zpad = prec.unwrap_or(0).saturating_sub(digits.len());
+                let mut s = Vec::with_capacity(pref.len() + zpad + digits.len());
+                s.extend_from_slice(pref);
+                s.resize(s.len() + zpad, b'0');
+                s.extend_from_slice(digits.as_bytes());
                 s
             }
             b'o' => {
                 let u = parse_m4_i32(val).unwrap_or(0) as u32;
-                let mut s = format!("{u:o}").into_bytes();
-                if let Some(p) = prec {
-                    while s.len() < p {
-                        s.insert(0, b'0');
-                    }
+                let digits = format!("{u:o}");
+                let mut zpad = prec.unwrap_or(0).saturating_sub(digits.len());
+                if alt_form && zpad == 0 && digits.as_bytes().first() != Some(&b'0') {
+                    zpad = 1;
                 }
-                if alt_form && s.first() != Some(&b'0') {
-                    s.insert(0, b'0');
-                }
+                let mut s = Vec::with_capacity(zpad + digits.len());
+                s.resize(zpad, b'0');
+                s.extend_from_slice(digits.as_bytes());
                 s
             }
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
@@ -2393,7 +2400,9 @@ fn dump_definitions(state: &mut M4State, sys: &mut Sys, args: &[MacroValue]) {
         emit_debug(sys, &state.debug_file, &mut state.debug_buf, &line);
     };
     if args.is_empty() {
-        for (name, stack) in &state.macros {
+        let mut entries: Vec<_> = state.macros.iter().collect();
+        entries.sort_unstable_by_key(|(k, _)| *k);
+        for (name, stack) in entries {
             dump(name, stack);
         }
     } else {
@@ -2765,8 +2774,7 @@ fn eval_builtin(
             let res = if a1.is_empty() {
                 0isize
             } else {
-                a0.windows(a1.len())
-                    .position(|w| w == a1)
+                rustbox_sedes::bytes::find(a0, a1)
                     .map(|p| p as isize)
                     .unwrap_or(-1)
             };
@@ -3060,9 +3068,14 @@ fn eval_builtin(
         }
         Builtin::Traceon => {
             if args.is_empty() {
-                state.traced.extend(state.macros.keys().cloned());
+                let keys: Vec<_> = state.macros.keys().cloned().collect();
+                for k in keys {
+                    state.traced.insert(k, ());
+                }
             } else {
-                state.traced.extend(args.iter().map(|arg| arg.text().to_vec()));
+                for arg in args {
+                    state.traced.insert(arg.text().to_vec(), ());
+                }
             }
             (Vec::new(), None)
         }
@@ -3235,7 +3248,7 @@ fn expand_macro_invocation(
     }
     state.call_id = state.call_id.wrapping_add(1);
     let call_id = state.call_id;
-    let traced = state.debug_flags & DBG_T != 0 || state.traced.contains(ident);
+    let traced = state.debug_flags & DBG_T != 0 || state.traced.contains_key(ident);
     if traced && state.debug_flags & DBG_C != 0 {
         state.trace_header(call_id, &loc_open_file, loc_open_line, ident);
         state.trace_buf.extend_from_slice(b" ...");
@@ -3472,7 +3485,9 @@ fn write_frozen_records(state: &M4State, sys: &mut Sys, fd: i32) -> Result<(), i
     if state.bcom != b"#" || state.ecom != b"\n" {
         record(b'C', state.bcom.len() as isize, &state.bcom, &state.ecom)?;
     }
-    for (name, stack) in &state.macros {
+    let mut frozen_macros: Vec<_> = state.macros.iter().collect();
+    frozen_macros.sort_unstable_by_key(|(k, _)| *k);
+    for (name, stack) in frozen_macros {
         for def in stack {
             let (tag, body) = match def {
                 MacroValue::Text(text) => (b'T', text.as_ref()),
@@ -3942,7 +3957,7 @@ fn run_m4(sys: &mut Sys, args: &[&[u8]]) -> i32 {
                 state.macros.remove(&k);
             }
             CliAction::Trace(t) => {
-                state.traced.insert(t);
+                state.traced.insert(t, ());
             }
             CliAction::Synclines => state.synclines = true,
             CliAction::DebugFile(path) => state.set_debug_file(sys, path.as_deref()),

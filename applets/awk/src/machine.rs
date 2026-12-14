@@ -9,7 +9,7 @@ use core::cell::OnceCell;
 
 use crate::{
     format::*,
-    io::{Files, Lines, encode},
+    io::{Files, Lines, encode, encode_cow},
     matcher::Matcher,
     value::{ArrayRef, Scalar, Value},
 };
@@ -33,8 +33,9 @@ pub struct Interp {
     pub fields: Vec<Scalar>,
     // Unbound variable arguments share a slot until an array operation initializes it.
     arrays: BTreeMap<String, Rc<OnceCell<ArgumentKind>>>,
-    pub funcs: BTreeMap<String, FuncDef>,
+    pub funcs: BTreeMap<String, Rc<FuncDef>>,
     pub rules: Rc<[Rule]>,
+    stdout_buf: Vec<u8>,
     // awk specials
     pub nr: f64,
     pub fnr: f64,
@@ -71,7 +72,7 @@ impl Interp {
     pub fn new(funcs: Vec<FuncDef>, rules: Vec<Rule>, files: Files) -> Self {
         let mut f = BTreeMap::new();
         for fd in funcs {
-            f.insert(fd.name.clone(), fd);
+            f.insert(fd.name.clone(), Rc::new(fd));
         }
         Interp {
             globals: BTreeMap::new(),
@@ -79,6 +80,7 @@ impl Interp {
             arrays: BTreeMap::new(),
             funcs: f,
             rules: rules.into(),
+            stdout_buf: Vec::with_capacity(65536),
             nr: 0.0,
             fnr: 0.0,
             nf: 0.0,
@@ -134,6 +136,16 @@ impl Interp {
     }
 
     pub fn run(&mut self) -> Result<i32, String> {
+        let result = self.run_phases();
+        self.flush_stdout()?;
+        result?;
+        if let Some((name, pipe)) = self.sort_pipe.take() {
+            self.generated.flush(&name, pipe)?;
+        }
+        Ok(self.exit_code.unwrap_or(0))
+    }
+
+    fn run_phases(&mut self) -> Result<(), String> {
         let result = self.run_begin();
         self.phase(result)?;
         if self.exit_code.is_none()
@@ -162,11 +174,16 @@ impl Interp {
             }
         }
         let result = self.run_end();
-        self.phase(result)?;
-        if let Some((name, pipe)) = self.sort_pipe.take() {
-            self.generated.flush(&name, pipe)?;
+        self.phase(result)
+    }
+
+    fn flush_stdout(&mut self) -> Result<(), String> {
+        if !self.stdout_buf.is_empty() {
+            let result = rustbox_sys::write_fd(1, &self.stdout_buf);
+            self.stdout_buf.clear();
+            return result;
         }
-        Ok(self.exit_code.unwrap_or(0))
+        Ok(())
     }
     fn phase(&mut self, result: Result<(), String>) -> Result<(), String> {
         match self.unwind.take() {
@@ -375,6 +392,38 @@ impl Interp {
                 }
                 Ok(Flow::Normal)
             }
+            Stmt::Expr(Expr::Assign(target, value)) => {
+                // Only a discarded result can reuse the destination's buffer.
+                // Calls and computed subscripts may modify the left operand.
+                if let (Expr::Var(name), Expr::Concat(lhs, rhs)) = (&**target, &**value)
+                    && matches!(&**lhs, Expr::Var(n) if n == name)
+                    && !Self::is_special_var(name)
+                    && !self.arrays.contains_key(name)
+                    && (matches!(&**rhs, Expr::Str(_) | Expr::Num(_) | Expr::Var(_))
+                        || matches!(&**rhs, Expr::Field(i) if matches!(&**i, Expr::Num(_))))
+                    && let Some(Value::Scalar(sc)) = self.globals.get(name)
+                    && !sc.numval
+                    && !sc.uninit
+                {
+                    let tail;
+                    let text = match &**rhs {
+                        Expr::Str(s) => alloc::borrow::Cow::Borrowed(s.as_str()),
+                        _ => {
+                            tail = self.eval(rhs)?;
+                            self.conv_str_cow(&tail)
+                        }
+                    };
+                    if let Some(Value::Scalar(sc)) = self.globals.get_mut(name) {
+                        let mut buf = sc.s.take().unwrap_or_default();
+                        buf.push_str(&text);
+                        *sc = Scalar::from_str(buf);
+                        return Ok(Flow::Normal);
+                    }
+                }
+                let v = self.eval(value)?;
+                self.assign(target, v)?;
+                Ok(Flow::Normal)
+            }
             Stmt::Expr(e) => {
                 self.eval(e)?;
                 Ok(Flow::Normal)
@@ -544,7 +593,7 @@ impl Interp {
                 "/dev/stdout" => 1,
                 "/dev/stderr" => 2,
                 name if matches!(redir, Some(Redir::Trunc(_))) => {
-                    return self.generated.append(name, &encode(&s)?);
+                    return self.generated.append(name, &encode_cow(&s)?);
                 }
                 _ => return Err("append redirection outside stdout/stderr".into()),
             },
@@ -557,10 +606,23 @@ impl Interp {
                 }
                 let (_, pipe) = self.sort_pipe.as_mut().filter(|(k, _)| k == &name)
                     .ok_or("close the previous sort pipe first")?;
-                return pipe.append(&encode(&s)?);
+                return pipe.append(&encode_cow(&s)?);
             }
         };
-        rustbox_sys::write_fd(fd, &encode(&s)?)
+        let bytes = encode_cow(&s)?;
+        if fd == 1 {
+            if self.stdout_buf.len() + bytes.len() > 65536 {
+                self.flush_stdout()?;
+            }
+            if bytes.len() >= 65536 {
+                return rustbox_sys::write_fd(1, &bytes);
+            }
+            self.stdout_buf.extend_from_slice(&bytes);
+            Ok(())
+        } else {
+            self.flush_stdout()?;
+            rustbox_sys::write_fd(fd, &bytes)
+        }
     }
     fn eval(&mut self, e: &Expr) -> Result<Value, String> {
         match e {
@@ -684,7 +746,11 @@ impl Interp {
             Expr::Concat(a, b) => {
                 let x = self.eval(a)?;
                 let y = self.eval(b)?;
-                let s = format!("{}{}", self.conv_str(&x), self.conv_str(&y));
+                let sx = self.conv_str_cow(&x);
+                let sy = self.conv_str_cow(&y);
+                let mut s = String::with_capacity(sx.len() + sy.len());
+                s.push_str(&sx);
+                s.push_str(&sy);
                 Ok(Value::str(s))
             }
             Expr::Lt(a, b) => self.cmp_op(a, b, |o| o == core::cmp::Ordering::Less),
@@ -748,6 +814,20 @@ impl Interp {
         do_printf(&[Value::str(fmt), Value::num(n)], &self.convfmt).unwrap_or_else(|_| int_str(n))
     }
 
+    fn is_special_var(name: &str) -> bool {
+        matches!(
+            name,
+            "NR" | "NF" | "FNR" | "FS" | "RT" | "RS" | "OFS" | "ORS" | "FILENAME"
+                | "SUBSEP" | "RSTART" | "RLENGTH" | "CONVFMT" | "OFMT" | "IGNORECASE"
+                | "ARGIND" | "ARGC" | "ARGV" | "ENVIRON" | "length"
+        )
+    }
+
+    #[inline]
+    fn conv_str_cow<'a>(&self, v: &'a Value) -> alloc::borrow::Cow<'a, str> {
+        sstr_cow(v, &self.convfmt)
+    }
+
     /// String form in string contexts: integers stay integers, other
     /// numbers convert with CONVFMT.
     fn conv_str(&self, v: &Value) -> String {
@@ -763,7 +843,7 @@ impl Interp {
             return String::new();
         }
         if s.numval {
-            let n = s.n;
+            let n = s.num();
             if !n.is_finite() {
                 return inf_str(n);
             }
@@ -1101,13 +1181,17 @@ impl Interp {
             "length" if args.len() <= 1 => {
                 if args.is_empty() {
                     let v = self.get_field(0);
-                    return Ok(Value::num(self.conv_str(&v).chars().count() as f64));
+                    let s = self.conv_str_cow(&v);
+                    let len = if s.is_ascii() { s.len() } else { s.chars().count() };
+                    return Ok(Value::num(len as f64));
                 }
                 let v = self.eval(&args[0])?;
                 if let Value::Array(a) = v {
                     return Ok(Value::num(a.borrow().len() as f64));
                 }
-                Ok(Value::num(self.conv_str(&v).chars().count() as f64))
+                let s = self.conv_str_cow(&v);
+                let len = if s.is_ascii() { s.len() } else { s.chars().count() };
+                Ok(Value::num(len as f64))
             }
             "substr" => {
                 if args.len() < 2 || args.len() > 3 {
@@ -1117,16 +1201,28 @@ impl Interp {
                     ));
                 }
                 let v = self.eval(&args[0])?;
-                let s = self.conv_str(&v);
+                let s = self.conv_str_cow(&v);
                 let start = self.eval(&args[1])?.to_num()? as i64;
                 let len = if args.len() == 3 {
                     Some(self.eval(&args[2])?.to_num()? as i64)
                 } else {
                     None
                 };
+                if s.is_ascii() {
+                    let n = s.len() as i64;
+                    let from = (start.saturating_sub(1)).max(0);
+                    let to = match len {
+                        Some(l) if l >= 0 => from.saturating_add(l).min(n),
+                        Some(_) => from,
+                        None => n,
+                    };
+                    if from >= n || to <= from {
+                        return Ok(Value::str(""));
+                    }
+                    return Ok(Value::str(&s[from as usize..to as usize]));
+                }
                 let chars: Vec<char> = s.chars().collect();
                 let n = chars.len() as i64;
-                // a start below 1 counts from the beginning
                 let from = (start.saturating_sub(1)).max(0);
                 let to = match len {
                     Some(l) if l >= 0 => from.saturating_add(l).min(n),
@@ -1142,13 +1238,16 @@ impl Interp {
             "index" if args.len() == 2 => {
                 let v = self.eval(&args[0])?;
                 let t = self.eval(&args[1])?;
-                let s = self.conv_str(&v);
-                let t = self.conv_str(&t);
+                let s = self.conv_str_cow(&v);
+                let t = self.conv_str_cow(&t);
                 if t.is_empty() {
                     return Ok(Value::num(1.0));
                 }
-                match s.find(&t) {
-                    Some(i) => Ok(Value::num(s[..i].chars().count() as f64 + 1.0)),
+                match s.find(&*t) {
+                    Some(i) => {
+                        let cpos = if s.is_ascii() { i } else { s[..i].chars().count() };
+                        Ok(Value::num(cpos as f64 + 1.0))
+                    }
                     None => Ok(Value::num(0.0)),
                 }
             }
@@ -1251,6 +1350,7 @@ impl Interp {
                 Ok(Value::num(self.match_start as f64))
             }
             "system" if args.len() == 1 => {
+                self.flush_stdout()?;
                 let cmd = self.eval(&args[0])?.to_str()?;
                 Ok(Value::num(
                     if self.generated.operation(&self.files, &cmd)? {
@@ -1394,6 +1494,7 @@ impl Interp {
                 .unwrap()
                 .record(self.rs, &mut self.rt)?
         } else {
+            self.flush_stdout()?;
             self.main_record()?
         };
         let Some(line) = line else {

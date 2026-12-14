@@ -38,7 +38,14 @@ pub fn block(s: &str) -> Result<usize, String> {
     while i < b.len() {
         // UTF-8 continuation bytes are 0x80..=0xBF, so ASCII delimiters never alias inside codepoints.
         match b[i] {
-            b'/' | b'\'' | b'"' => {
+            b'/' if matches!(b.get(i + 1), Some(b'*' | b'/')) => {
+                if let Some(n) = quoted(&s[i..])? {
+                    i += n;
+                    continue;
+                }
+                i += 1;
+            }
+            b'\'' | b'"' => {
                 if let Some(n) = quoted(&s[i..])? {
                     i += n;
                     continue;

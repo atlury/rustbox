@@ -501,7 +501,7 @@ pub fn copy_reg_stream(
     } else {
         "unknown"
     };
-    let offload_status =
+    let mut offload_status =
         if params.reflink == ReflinkMode::Never || params.sparse == SparseMode::Always {
             "avoided"
         } else {
@@ -776,7 +776,42 @@ pub fn copy_reg_stream(
                     let _ = sys.lseek_set(sfd, 0);
                     let mut total = 0u64;
                     let mut res = Ok(());
-                    loop {
+                    let mut done = false;
+                    let src_is_reg = (src_stat_updated.st_mode & 0o170000) == 0o100000;
+                    if !sparse_fallback
+                        && dst_is_reg
+                        && src_is_reg
+                        && params.reflink != ReflinkMode::Never
+                        && src_stat_updated.st_size > 0
+                    {
+                        loop {
+                            match sys.copy_file_range_fd(sfd, dst_fd, 1 << 30) {
+                                Ok(0) => {
+                                    if total > 0 {
+                                        done = true;
+                                    }
+                                    break;
+                                }
+                                Ok(n) => {
+                                    offload_status = "yes";
+                                    total += n as u64;
+                                }
+                                // EPERM=1, EBADF=9, EXDEV=18, EINVAL=22, ENOSYS=38, EOPNOTSUPP=95
+                                Err(e) if matches!(e, 1 | 9 | 18 | 22 | 38 | 95) => {
+                                    if total == 0 {
+                                        offload_status = "no";
+                                    }
+                                    break;
+                                }
+                                Err(e) => {
+                                    res = Err(e);
+                                    done = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    while !done {
                         match sys.read_fd(sfd, &mut buf) {
                             Ok(0) => {
                                 if sparse_fallback && total > 0 {

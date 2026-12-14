@@ -232,27 +232,87 @@ pub trait LexAlloc: LexWrite {
 }
 
 #[cfg(feature = "alloc")]
+#[inline]
+fn scan_json_str_chunk(slice: &[u8]) -> (usize, bool) {
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let mut i = 0usize;
+    let mut ascii_only = true;
+    while i + 8 <= slice.len() {
+        let mut arr = [0u8; 8];
+        arr.copy_from_slice(&slice[i..i + 8]);
+        let w = u64::from_le_bytes(arr);
+        let xq = w ^ 0x2222_2222_2222_2222;
+        let xb = w ^ 0x5C5C_5C5C_5C5C_5C5C;
+        let mask = w
+            | w.wrapping_sub(0x2020_2020_2020_2020)
+            | xq.wrapping_sub(0x0101_0101_0101_0101)
+            | xb.wrapping_sub(0x0101_0101_0101_0101);
+        if (mask & HI) == 0 {
+            i += 8;
+            continue;
+        }
+        for _ in 0..8 {
+            let b = slice[i];
+            if matches!(b, b'\\' | b'"' | 0..=0x1F) {
+                return (i, ascii_only);
+            }
+            if b >= 0x80 {
+                ascii_only = false;
+            }
+            i += 1;
+        }
+    }
+    while i < slice.len() {
+        let b = slice[i];
+        if matches!(b, b'\\' | b'"' | 0..=0x1F) {
+            break;
+        }
+        if b >= 0x80 {
+            ascii_only = false;
+        }
+        i += 1;
+    }
+    (i, ascii_only)
+}
+
+#[cfg(feature = "alloc")]
 impl<'a> LexAlloc for crate::SliceLexer<'a> {
     type Str = alloc::borrow::Cow<'a, str>;
 
     fn str_string(&mut self) -> Result<Self::Str, Error> {
         use alloc::borrow::Cow;
-
-        let on_string = |bytes: &mut Self::Bytes, out: &mut Self::Str| {
-            match core::str::from_utf8(bytes).map_err(Error::Utf8)? {
-                "" => (),
-                s if out.is_empty() => *out = Cow::Borrowed(s),
-                s => out.to_mut().push_str(s),
-            };
-            Ok::<_, Error>(())
-        };
         use crate::escape::Lex;
-        self.str_fold(Cow::Borrowed(""), on_string, |lexer, out| {
-            let next = lexer.take_next().ok_or(escape::Error::Eof)?;
-            out.to_mut()
-                .push(lexer.escape(next).map_err(Error::Escape)?);
-            Ok(())
-        })
+
+        let (pos, _) = scan_json_str_chunk(self.slice);
+        let first = &self.slice[..pos];
+        self.slice = &self.slice[pos..];
+        let mut out: Self::Str = match core::str::from_utf8(first).map_err(Error::Utf8)? {
+            "" => Cow::Borrowed(""),
+            s => Cow::Borrowed(s),
+        };
+        match self.take_next().ok_or(Error::Eof)? {
+            b'"' => return Ok(out),
+            b'\\' => (),
+            0..=0x1F => return Err(Error::Control),
+            _ => unreachable!(),
+        }
+        let buf = out.to_mut();
+        loop {
+            let next = self.take_next().ok_or(escape::Error::Eof)?;
+            buf.push(self.escape(next).map_err(Error::Escape)?);
+            let (pos, _) = scan_json_str_chunk(self.slice);
+            let chunk = &self.slice[..pos];
+            self.slice = &self.slice[pos..];
+            if !chunk.is_empty() {
+                buf.push_str(core::str::from_utf8(chunk).map_err(Error::Utf8)?);
+            }
+            match self.take_next().ok_or(Error::Eof)? {
+                b'\\' => continue,
+                b'"' => return Ok(out),
+                0..=0x1F => return Err(Error::Control),
+                _ => unreachable!(),
+            }
+        }
     }
 }
 

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{options, stream, write_fd};
-use alloc::{
-    collections::{BTreeMap, VecDeque},
-    string::String,
-    vec,
-    vec::Vec,
-};
+use alloc::{collections::VecDeque, string::String, vec, vec::Vec};
 
 struct Item<'a> {
     name: &'a [u8],
@@ -38,14 +33,14 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         data.extend_from_slice(&buf[..n]);
     }
 
-    let mut ids = BTreeMap::new();
+    let mut ids: rustbox_core::fxhash::FxMap<&[u8], usize> = rustbox_core::fxhash::FxMap::new();
     let mut items = Vec::new();
     let mut previous: Option<usize> = None;
     for word in data
         .split(|b| matches!(b, b' ' | b'\t' | b'\n'))
         .filter(|w| !w.is_empty())
     {
-        let id = *ids.entry(word).or_insert_with(|| {
+        let id = *ids.get_or_insert_with(word, || {
             let id = items.len();
             items.push(Item {
                 name: word,
@@ -67,7 +62,9 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     if previous.is_some() {
         return Err("tsort: odd number of tokens".into());
     }
-    let inorder: Vec<_> = ids.into_values().collect();
+    drop(ids);
+    let mut inorder: Vec<usize> = (0..items.len()).collect();
+    inorder.sort_unstable_by(|&a, &b| items[a].name.cmp(items[b].name));
     let mut n_strings = inorder.len();
     let mut output_lines = Vec::with_capacity(n_strings);
     let mut loop_groups = Vec::new();

@@ -4,7 +4,6 @@ use crate::{
     fs::cpath,
     io::{Error, ErrorKind, File, Result},
 };
-use alloc::borrow::ToOwned;
 use alloc::{ffi::CString, vec, vec::Vec};
 use core::{ffi::CStr, ptr};
 use libc as c;
@@ -141,34 +140,53 @@ impl Command {
         let args = self.args.iter().map(cpath).collect::<Result<Vec<_>>>()?;
         let argv = pointers(&args);
         let dir = self.dir.as_ref().map(cpath).transpose()?;
-        let mut vars = Vec::new();
-        unsafe extern "C" {
-            static environ: *const *const c::c_char;
-        }
-        // The init runtime never mutates environ. Child overrides are private.
-        unsafe {
-            let mut p = environ;
-            while !p.is_null() && !(*p).is_null() {
-                vars.push(CStr::from_ptr(*p).to_owned());
-                p = p.add(1);
-            }
-        }
+        let mut envp: Vec<*const c::c_char> = Vec::new();
+        let mut overrides: Vec<CString> = Vec::with_capacity(self.env.len());
         for (key, value) in &self.env {
             if key.is_empty() || key.contains(&b'=') {
                 return Err(ErrorKind::InvalidInput.into());
             }
-            vars.retain(|s| s.as_bytes().split(|&b| b == b'=').next() != Some(key.as_slice()));
-            vars.push(cpath([key.as_slice(), b"=", value].concat())?);
+            let mut kv = Vec::with_capacity(key.len() + 1 + value.len());
+            kv.extend_from_slice(key);
+            kv.push(b'=');
+            kv.extend_from_slice(value);
+            overrides.push(cpath(kv)?);
         }
-        let envp = pointers(&vars);
+        unsafe extern "C" {
+            static environ: *const *const c::c_char;
+        }
+        let mut inherited_path: Option<&[u8]> = None;
+        // The init runtime never mutates environ. Borrow inherited entries without cloning.
+        unsafe {
+            let mut p = environ;
+            while !p.is_null() && !(*p).is_null() {
+                let entry = CStr::from_ptr(*p).to_bytes();
+                let overridden = self.env.iter().any(|(k, _)| {
+                    entry.len() > k.len()
+                        && entry.starts_with(k)
+                        && entry[k.len()] == b'='
+                });
+                if !overridden {
+                    if inherited_path.is_none() {
+                        inherited_path = entry.strip_prefix(b"PATH=");
+                    }
+                    envp.push(*p);
+                }
+                p = p.add(1);
+            }
+        }
+        for ov in &overrides {
+            if let Some(p) = ov.as_bytes().strip_prefix(b"PATH=") {
+                inherited_path = Some(p);
+            }
+            envp.push(ov.as_ptr());
+        }
+        envp.push(core::ptr::null());
         let name = args[0].as_bytes();
         let executables = if name.contains(&b'/') {
             vec![args[0].clone()]
         } else {
-            let path = vars
-                .iter()
-                .find_map(|s| s.as_bytes().strip_prefix(b"PATH="))
-                .unwrap_or(b"/usr/local/bin:/bin:/usr/bin");
+            let path = inherited_path.unwrap_or(b"/usr/local/bin:/bin:/usr/bin");
             path.split(|&b| b == b':')
                 .map(|p| cpath(crate::fs::Path::new(p).join(name)))
                 .collect::<Result<Vec<_>>>()?

@@ -3,7 +3,6 @@ use crate::compression::CompressionHeader;
 use crate::dynamic::{Dyn, DynamicTable};
 use crate::endian::EndianParse;
 use crate::file::{parse_ident, Class, FileHeader};
-use crate::note::NoteIterator;
 use crate::parse::{ParseAt, ParseError, ReadBytesExt};
 use crate::relocation::{RelIterator, RelaIterator};
 use crate::section::{SectionHeader, SectionHeaderTable};
@@ -136,23 +135,6 @@ fn find_phdrs<'data, E: EndianParse>(
     let end = phoff.checked_add(size).ok_or(ParseError::IntegerOverflow)?;
     let buf = data.get_bytes(phoff..end)?;
     Ok(Some(SegmentTable::new(ehdr.endianness, ehdr.class, buf)))
-}
-
-/// This struct collects the common sections found in ELF objects
-#[derive(Debug, Default)]
-pub struct CommonElfData<'data, E: EndianParse> {
-    /// .symtab section
-    pub symtab: Option<SymbolTable<'data, E>>,
-    /// strtab for .symtab
-    pub symtab_strs: Option<StringTable<'data>>,
-
-    /// .dynsym section
-    pub dynsyms: Option<SymbolTable<'data, E>>,
-    /// strtab for .dynsym
-    pub dynsyms_strs: Option<StringTable<'data>>,
-
-    /// .dynamic section or PT_DYNAMIC segment (both point to the same table)
-    pub dynamic: Option<DynamicTable<'data, E>>,
 }
 
 impl<'data, E: EndianParse> ElfBytes<'data, E> {
@@ -341,64 +323,6 @@ impl<'data, E: EndianParse> ElfBytes<'data, E> {
         }))
     }
 
-    /// Efficiently locate the set of common sections found in ELF files by doing a single iteration
-    /// over the SectionHeaders table.
-    ///
-    /// This is useful for those who know they're going to be accessing multiple common sections, like
-    /// symbol tables, string tables. Many of these can also be accessed by the more targeted
-    /// helpers like [ElfBytes::symbol_table] or [ElfBytes::dynamic], though those each do their own
-    /// internal searches through the shdrs to find the section.
-    pub fn find_common_data(&self) -> Result<CommonElfData<'data, E>, ParseError> {
-        let mut result: CommonElfData<'data, E> = CommonElfData::default();
-
-        // Iterate once over the shdrs to collect up any known sections
-        if let Some(shdrs) = self.shdrs {
-            for shdr in shdrs.iter() {
-                match shdr.sh_type {
-                    abi::SHT_SYMTAB => {
-                        let strtab_shdr = shdrs.get(shdr.sh_link as usize)?;
-                        let (symtab, strtab) =
-                            self.section_data_as_symbol_table(&shdr, &strtab_shdr)?;
-
-                        result.symtab = Some(symtab);
-                        result.symtab_strs = Some(strtab);
-                    }
-                    abi::SHT_DYNSYM => {
-                        let strtab_shdr = shdrs.get(shdr.sh_link as usize)?;
-                        let (symtab, strtab) =
-                            self.section_data_as_symbol_table(&shdr, &strtab_shdr)?;
-
-                        result.dynsyms = Some(symtab);
-                        result.dynsyms_strs = Some(strtab);
-                    }
-                    abi::SHT_DYNAMIC => {
-                        result.dynamic = Some(self.section_data_as_dynamic(&shdr)?);
-                    }
-                    _ => {
-                        continue;
-                    }
-                }
-            }
-        }
-
-        // If we didn't find SHT_DYNAMIC from the section headers, try the program headers
-        if result.dynamic.is_none() {
-            if let Some(phdrs) = self.phdrs {
-                if let Some(dyn_phdr) = phdrs.iter().find(|phdr| phdr.p_type == abi::PT_DYNAMIC) {
-                    let (start, end) = dyn_phdr.get_file_data_range()?;
-                    let buf = self.data.get_bytes(start..end)?;
-                    result.dynamic = Some(DynamicTable::new(
-                        self.ehdr.endianness,
-                        self.ehdr.class,
-                        buf,
-                    ));
-                }
-            }
-        }
-
-        Ok(result)
-    }
-
     /// Get the section data for a given [SectionHeader], alongside an optional compression context.
     ///
     /// This library does not do any decompression for the user, but merely returns the raw compressed
@@ -497,32 +421,7 @@ impl<'data, E: EndianParse> ElfBytes<'data, E> {
         ))
     }
 
-    /// Get the section data for a given [SectionHeader], and interpret it as an
-    /// iterator over [Note](crate::note::Note)s
-    ///
-    /// Returns a ParseError if the section is not of type [abi::SHT_NOTE]
-    pub fn section_data_as_notes(
-        &self,
-        shdr: &SectionHeader,
-    ) -> Result<NoteIterator<'data, E>, ParseError> {
-        if shdr.sh_type != abi::SHT_NOTE {
-            return Err(ParseError::UnexpectedSectionType((
-                shdr.sh_type,
-                abi::SHT_NOTE,
-            )));
-        }
-
-        let (buf, _) = self.section_data(shdr)?;
-        Ok(NoteIterator::new(
-            self.ehdr.endianness,
-            self.ehdr.class,
-            shdr.sh_addralign as usize,
-            buf,
-        ))
-    }
-
     /// Internal helper to get the section data for an SHT_DYNAMIC section as a .dynamic section table.
-    /// See [ElfBytes::dynamic] or [ElfBytes::find_common_data] for the public interface
     fn section_data_as_dynamic(
         &self,
         shdr: &SectionHeader,
@@ -550,30 +449,6 @@ impl<'data, E: EndianParse> ElfBytes<'data, E> {
     pub fn segment_data(&self, phdr: &ProgramHeader) -> Result<&'data [u8], ParseError> {
         let (start, end) = phdr.get_file_data_range()?;
         self.data.get_bytes(start..end)
-    }
-
-    /// Get the segment's file data for a given [ProgramHeader], and interpret it as an
-    /// iterator over [Note](crate::note::Note)s
-    ///
-    /// Returns a ParseError if the section is not of type [abi::PT_NOTE]
-    pub fn segment_data_as_notes(
-        &self,
-        phdr: &ProgramHeader,
-    ) -> Result<NoteIterator<'data, E>, ParseError> {
-        if phdr.p_type != abi::PT_NOTE {
-            return Err(ParseError::UnexpectedSegmentType((
-                phdr.p_type,
-                abi::PT_NOTE,
-            )));
-        }
-
-        let buf = self.segment_data(phdr)?;
-        Ok(NoteIterator::new(
-            self.ehdr.endianness,
-            self.ehdr.class,
-            phdr.p_align as usize,
-            buf,
-        ))
     }
 
     /// Get the .dynamic section or [abi::PT_DYNAMIC] segment contents.

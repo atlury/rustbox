@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{
     MAX_INPUT,
-    parser::{BcStmt, parse},
+    parser::{BcInterner, BcStmt, parse},
 };
 use alloc::format;
 use alloc::{boxed::Box, string::String, vec::Vec};
@@ -47,7 +47,11 @@ impl Lines {
     }
 
     // Stop at a complete program line so read() sees the next line of the same stdin.
-    pub fn unit(&mut self, dest: &mut Vec<u8>) -> Result<Option<Vec<BcStmt>>, String> {
+    pub fn unit(
+        &mut self,
+        dest: &mut Vec<u8>,
+        interner: &mut BcInterner,
+    ) -> Result<Option<Vec<BcStmt>>, String> {
         dest.clear();
         let (mut braces, mut comment, mut string) = (0usize, false, false);
         loop {
@@ -87,7 +91,7 @@ impl Lines {
                 i += 1;
             }
             if !comment && !string && braces == 0 && !dest.ends_with(b"\\\n") {
-                match parse(dest) {
+                match parse(dest, interner) {
                     Ok(stmts) => return Ok(Some(stmts)),
                     Err((_, true)) => continue,
                     Err((line, false)) => {

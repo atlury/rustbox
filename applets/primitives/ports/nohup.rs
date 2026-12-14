@@ -161,7 +161,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             return exit_internal_failure;
         }
     };
-    if let Err((e, _, _)) = sys.env_apply_signals(&[(1, 2)], &[], &[]) {
+    if let Err((e, _, _)) = sys.env_change_signals(&[(1, 2)], &[], &[]) {
         emit_stderr(
             sys,
             &format_error(program_name, Some(e), b"cannot ignore SIGHUP"),

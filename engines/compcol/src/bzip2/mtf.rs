@@ -16,7 +16,6 @@
 //!   of the above.
 
 extern crate alloc;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::mtf_ops::Encoder;
@@ -29,17 +28,25 @@ use super::mtf_ops::Encoder;
 /// the MTF position (0-based) of the corresponding input byte at the
 /// moment it was emitted; the byte is then moved to the front of the
 /// list.
+#[cfg(test)]
 pub(crate) fn mtf_forward_reduced(input: &[u8], alphabet: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    mtf_forward_into(input, alphabet, &mut out);
+    out
+}
+
+pub(crate) fn mtf_forward_into(input: &[u8], alphabet: &[u8], out: &mut Vec<u8>) {
     debug_assert!(alphabet.len() <= 256);
-    // Bring the alphabet to the front, in order; the bytes behind it
-    // never occur.
     let mut list = Encoder::IDENTITY;
     let mut scratch = [0u8; 256];
-    let rev: Vec<u8> = alphabet.iter().rev().copied().collect();
-    list.encode(&rev, &mut scratch[..rev.len()]);
-    let mut out = vec![0u8; input.len()];
-    list.encode(input, &mut out);
-    out
+    let mut rev = [0u8; 256];
+    let alen = alphabet.len();
+    for (i, &b) in alphabet.iter().rev().enumerate() {
+        rev[i] = b;
+    }
+    list.encode(&rev[..alen], &mut scratch[..alen]);
+    out.resize(input.len(), 0);
+    list.encode(input, out);
 }
 
 /// Inverse of `mtf_forward_reduced`: turn a stream of MTF indices back

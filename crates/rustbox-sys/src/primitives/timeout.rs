@@ -307,7 +307,7 @@ impl Sys {
 
     fn spawn(&self, file: &[u8], argv: &[&[u8]], cwd: Option<&[u8]>, input: Option<bool>,
              output: Option<(crate::Fd,bool)>) -> Result<i32, i32> {
-        self.env_apply_signals(&[(libc::SIGCHLD, 1)], &[], &[])
+        self.env_change_signals(&[(libc::SIGCHLD, 1)], &[], &[])
             .map_err(|e| e.0)?;
         let (rx, tx) = crate::rewrite::pipe()?;
         let pid = fork_child();

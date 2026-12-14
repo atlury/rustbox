@@ -153,7 +153,6 @@ pub mod endian;
 pub mod parse;
 
 mod elf_bytes;
-pub use elf_bytes::CommonElfData;
 pub use elf_bytes::ElfBytes;
 
 pub use parse::ParseError;

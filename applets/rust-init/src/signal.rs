@@ -264,44 +264,50 @@ pub struct ControlRequest {
 impl ControlRequest {
     /// Send a clean `OK\n<body>` or `ERR <msg>\n` reply without ever blocking PID 1.
     pub fn reply(mut self, ok: bool, body: &str) {
-        let payload = if ok {
+        if ok {
             if body.is_empty() {
-                "OK\n".to_string()
+                write_slices_nonblock(&mut self.stream, &[b"OK\n"]);
             } else if body.contains('\n') {
-                format!("OK\n{body}")
+                write_slices_nonblock(&mut self.stream, &[b"OK\n", body.as_bytes()]);
             } else {
-                format!("OK {body}\n")
+                write_slices_nonblock(&mut self.stream, &[b"OK ", body.as_bytes(), b"\n"]);
             }
         } else {
-            format!("ERR {body}\n")
-        };
-        write_reply_nonblock(&mut self.stream, payload.as_bytes());
+            write_slices_nonblock(&mut self.stream, &[b"ERR ", body.as_bytes(), b"\n"]);
+        }
     }
 }
 
-fn write_reply_nonblock(stream: &mut UnixStream, mut data: &[u8]) {
+fn write_reply_nonblock(stream: &mut UnixStream, data: &[u8]) {
+    write_slices_nonblock(stream, &[data]);
+}
+
+fn write_slices_nonblock(stream: &mut UnixStream, slices: &[&[u8]]) {
     let deadline = Instant::now() + Duration::from_millis(4);
-    while !data.is_empty() {
-        match stream.write(data) {
-            Ok(0) => break,
-            Ok(n) => data = &data[n..],
-            Err(ref e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
-            Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => {
-                let now = Instant::now();
-                if now >= deadline {
-                    break;
+    for &slice in slices {
+        let mut data = slice;
+        while !data.is_empty() {
+            match stream.write(data) {
+                Ok(0) => return,
+                Ok(n) => data = &data[n..],
+                Err(ref e) if e.kind() == linux::io::ErrorKind::Interrupted => continue,
+                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        return;
+                    }
+                    let rem = (deadline - now).as_millis().clamp(1, 4) as i32;
+                    let mut pfd = [crate::syscall::PollFd {
+                        fd: stream.as_raw_fd(),
+                        events: 0x0004, // POLLOUT
+                        revents: 0,
+                    }];
+                    if crate::syscall::poll_fds(&mut pfd, rem).unwrap_or(0) <= 0 {
+                        return;
+                    }
                 }
-                let rem = (deadline - now).as_millis().clamp(1, 4) as i32;
-                let mut pfd = [crate::syscall::PollFd {
-                    fd: stream.as_raw_fd(),
-                    events: 0x0004, // POLLOUT
-                    revents: 0,
-                }];
-                if crate::syscall::poll_fds(&mut pfd, rem).unwrap_or(0) <= 0 {
-                    break;
-                }
+                Err(_) => return,
             }
-            Err(_) => break,
         }
     }
 }
@@ -358,8 +364,12 @@ impl ControlServer {
             .map_or(true, |until| Instant::now() >= until)
     }
 
-    pub fn client_fds(&self) -> Vec<RawFd> {
-        self.clients.iter().map(|c| c.stream.as_raw_fd()).collect()
+    pub fn client_fds(&self) -> impl Iterator<Item = RawFd> + '_ {
+        self.clients.iter().map(|c| c.stream.as_raw_fd())
+    }
+
+    pub fn has_clients(&self) -> bool {
+        !self.clients.is_empty()
     }
 
     /// Return ms until the next client timeout or accept cooldown expires.

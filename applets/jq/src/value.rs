@@ -367,16 +367,6 @@ impl V {
         depth: usize,
     ) -> fmt::Result {
         let quote = hifijson::str::Display::new;
-        let (open, close, count) = match self {
-            Null => return out.write_str("null"),
-            Bool(b) => return write!(out, "{b}"),
-            Num(n) => return write!(out, "{n}"),
-            Wide(n) => return write!(out, "{n}"),
-            Str(s) => return write!(out, "{}", quote(s.as_ref())),
-            Array(a) => ('[', ']', a.len()),
-            Object(o) => ('{', '}', o.len()),
-        };
-        out.write_char(open)?;
         let indent = |out: &mut dyn fmt::Write, n| {
             if pretty {
                 write!(out, "\n{:width$}", "", width = n * 2)
@@ -384,32 +374,56 @@ impl V {
                 Ok(())
             }
         };
-        let mut order: Vec<_> = if let Object(o) = self {
-            o.iter().collect()
-        } else {
-            vec![]
-        };
-        if sorted {
-            order.sort_unstable_by_key(|p| &*p.0)
-        }
-        for i in 0..count {
-            if i > 0 {
-                out.write_char(',')?
+        match self {
+            Null => out.write_str("null"),
+            Bool(b) => out.write_str(if *b { "true" } else { "false" }),
+            Num(n) => write!(out, "{n}"),
+            Wide(n) => write!(out, "{n}"),
+            Str(s) => write!(out, "{}", quote(s.as_ref())),
+            Array(a) => {
+                out.write_char('[')?;
+                for (i, v) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.write_char(',')?;
+                    }
+                    indent(out, depth + 1)?;
+                    v.render(out, pretty, sorted, depth + 1)?;
+                }
+                if !a.is_empty() {
+                    indent(out, depth)?;
+                }
+                out.write_char(']')
             }
-            indent(out, depth + 1)?;
-            let v = if let Array(a) = self {
-                &a[i]
-            } else {
-                let (key, value) = order[i];
-                write!(out, "{}:{}", quote(key), if pretty { " " } else { "" })?;
-                value
-            };
-            v.render(out, pretty, sorted, depth + 1)?;
+            Object(o) => {
+                out.write_char('{')?;
+                let sep = if pretty { ": " } else { ":" };
+                if sorted && o.len() > 1 {
+                    let mut order: Vec<_> = o.iter().collect();
+                    order.sort_unstable_by_key(|p| &*p.0);
+                    for (i, (key, value)) in order.into_iter().enumerate() {
+                        if i > 0 {
+                            out.write_char(',')?;
+                        }
+                        indent(out, depth + 1)?;
+                        write!(out, "{}{sep}", quote(key))?;
+                        value.render(out, pretty, sorted, depth + 1)?;
+                    }
+                } else {
+                    for (i, (key, value)) in o.iter().enumerate() {
+                        if i > 0 {
+                            out.write_char(',')?;
+                        }
+                        indent(out, depth + 1)?;
+                        write!(out, "{}{sep}", quote(key))?;
+                        value.render(out, pretty, sorted, depth + 1)?;
+                    }
+                }
+                if o.len() > 0 {
+                    indent(out, depth)?;
+                }
+                out.write_char('}')
+            }
         }
-        if count > 0 {
-            indent(out, depth)?
-        }
-        out.write_char(close)
     }
 }
 impl fmt::Display for V {
@@ -448,7 +462,19 @@ impl PartialOrd for V {
 }
 impl PartialEq for V {
     fn eq(&self, r: &Self) -> bool {
-        self.cmp(r).is_eq()
+        match (self, r) {
+            (Null, Null) => true,
+            (Bool(x), Bool(y)) => x == y,
+            (Wide(x), Wide(y)) => **x == **y,
+            (Num(x), Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal).is_eq(),
+            (Str(x), Str(y)) => x == y,
+            (Array(x), Array(y)) => Rc::ptr_eq(x, y) || x == y,
+            (Object(x), Object(y)) => {
+                Rc::ptr_eq(x, y)
+                    || (x.len() == y.len() && x.iter().all(|(k, v)| y.get(k) == Some(v)))
+            }
+            _ => false,
+        }
     }
 }
 impl Eq for V {}
@@ -599,25 +625,36 @@ impl ValT for V {
         }
         Ok(Object(Rc::new(items)))
     }
-    fn key_values(self) -> Box<dyn Iterator<Item = Res<(V, V)>>> {
+    fn key_values(self) -> jaq_core::box_iter::BoxIter<'static, Res<(V, V)>> {
         match self {
-            Array(a) => Box::new(
+            Array(a) => jaq_core::box_iter::BoxIter::many(
                 Rc::unwrap_or_clone(a)
                     .into_iter()
                     .enumerate()
                     .map(|(i, v)| Ok((Num(i as f64), v))),
             ),
-            Object(o) => Box::new(
+            Object(o) => jaq_core::box_iter::BoxIter::many(
                 Rc::unwrap_or_clone(o)
                     .into_entries()
                     .into_iter()
                     .map(|(k, v)| Ok((Str(k), v))),
             ),
-            _ => Box::new(core::iter::once(Err(err("expected array or object")))),
+            _ => jaq_core::box_iter::box_once(Err(err("expected array or object"))),
         }
     }
-    fn values(self) -> Box<dyn Iterator<Item = Res>> {
-        Box::new(self.key_values().map(|p| p.map(|(_, v)| v)))
+    fn values(self) -> jaq_core::box_iter::BoxIter<'static, Res> {
+        match self {
+            Array(a) => {
+                jaq_core::box_iter::BoxIter::many(Rc::unwrap_or_clone(a).into_iter().map(Ok))
+            }
+            Object(o) => jaq_core::box_iter::BoxIter::many(
+                Rc::unwrap_or_clone(o)
+                    .into_entries()
+                    .into_iter()
+                    .map(|(_, v)| Ok(v)),
+            ),
+            _ => jaq_core::box_iter::box_once(Err(err("expected array or object"))),
+        }
     }
     fn index(self, i: &Self) -> Res {
         Ok(match (&self, i) {

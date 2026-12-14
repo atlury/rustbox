@@ -10,7 +10,7 @@ fn threads(b: &[u8]) -> Result<usize> {
 }
 type Frame = (F, codec::Options, Vec<u8>);
 fn encode_frame((fmt, opts, data): Frame) -> Result<Vec<u8>> {
-    let mut packed = Vec::new();
+    let mut packed = Vec::with_capacity((data.len() / 2).max(256));
     codec::encode(
         fmt,
         &opts,

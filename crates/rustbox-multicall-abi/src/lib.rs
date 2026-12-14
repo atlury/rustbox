@@ -58,9 +58,11 @@ pub unsafe fn enter_with_policy(
         .iter()
         .map(|&p| unsafe { CStr::from_ptr(p) }.to_bytes())
         .collect();
-    if let Err(error) = rustbox_sys::init_args(policy(&args), &args[1..]).and_then(|()| run(&args)) {
+    if let Err(mut error) =
+        rustbox_sys::init_args(policy(&args), &args[1..]).and_then(|()| run(&args))
+    {
+        error.push('\n');
         let _ = rustbox_sys::write_fd(2, error.as_bytes());
-        let _ = rustbox_sys::write_fd(2, b"\n");
         return 1;
     }
     0

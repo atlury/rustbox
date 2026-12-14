@@ -172,11 +172,20 @@ pub fn run(args: &[&[u8]]) -> Result {
         .unwrap_or_else(|_| fail(3, "invalid filter or unknown function"));
     let ctx = Ctx::<Data>::new(&filter.lut, Vars::new(values));
     let mut last = 4;
+    let mut out = String::with_capacity(8192);
     let mut eval = |input: V| -> Result {
         for item in filter.id.run((ctx.clone(), input)) {
-            let v = jaq_core::unwrap_valr(item).unwrap_or_else(|e| fail(5, &e.to_string()));
+            let v = match jaq_core::unwrap_valr(item) {
+                Ok(v) => v,
+                Err(e) => {
+                    if !out.is_empty() {
+                        let _ = write_fd(1, out.as_bytes());
+                        out.clear();
+                    }
+                    fail(5, &e.to_string())
+                }
+            };
             last = if v.as_bool() { 0 } else { 1 };
-            let mut out = String::new();
             if raw && let V::Str(s) = &v {
                 out.push_str(s)
             } else {
@@ -186,7 +195,14 @@ pub fn run(args: &[&[u8]]) -> Result {
             if !join {
                 out.push('\n')
             }
+            if out.len() >= 65536 {
+                write_fd(1, out.as_bytes())?;
+                out.clear();
+            }
+        }
+        if !out.is_empty() {
             write_fd(1, out.as_bytes())?;
+            out.clear();
         }
         Ok(())
     };

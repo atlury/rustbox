@@ -101,10 +101,10 @@ fn find_middle_snake<T: PartialEq>(
     // The initial point at (N, M+1)
     vb[1] = 0;
 
-    // We only need to explore ceil(D/2) + 1
-    let d_max = max_d(n, m);
-    assert!(vf.len() >= d_max);
-    assert!(vb.len() >= d_max);
+    // We only explore d in 0..=512 (cutoff at d >= 512), so diagonals stay in [-513, +513].
+    let d_max = max_d(n, m).min(513);
+    assert!(vf.len() >= 2 * d_max);
+    assert!(vb.len() >= 2 * d_max);
 
     for d in 0..d_max as isize {
         // Forward path
@@ -279,9 +279,9 @@ pub fn diff<'a, 'b, T: PartialEq>(old: &'a [T], new: &'b [T]) -> Vec<DiffRange<'
     // The arrays that hold the 'best possible x values' in search from:
     // `vf`: top left to bottom right
     // `vb`: bottom right to top left
-    let max_d = max_d(old.len(), new.len());
-    let mut vf = V::new(max_d);
-    let mut vb = V::new(max_d);
+    let alloc_d = max_d(old.len(), new.len()).min(514);
+    let mut vf = V::new(alloc_d);
+    let mut vb = V::new(alloc_d);
 
     conquer(old_recs, new_recs, &mut vf, &mut vb, &mut solution);
 
@@ -308,8 +308,8 @@ pub(crate) fn conquer_ranges<'a, 'b, T: PartialEq>(
     new: Range<'b, [T]>,
     solution: &mut Vec<DiffRange<'a, 'b, [T]>>,
 ) {
-    let max_d = max_d(old.len(), new.len());
-    let mut vf = V::new(max_d);
-    let mut vb = V::new(max_d);
+    let alloc_d = max_d(old.len(), new.len()).min(514);
+    let mut vf = V::new(alloc_d);
+    let mut vb = V::new(alloc_d);
     conquer(old, new, &mut vf, &mut vb, solution);
 }

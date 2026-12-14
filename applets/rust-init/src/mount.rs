@@ -97,6 +97,7 @@ pub fn mount_fstab() -> Result<(), String> {
         Err(e) if e.kind() == linux::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.to_string()),
     };
+    let mut mounts = linux::fs::read_to_string("/proc/mounts").unwrap_or_default();
     let mut failed = false;
     for entry in fstab::entries(&text) {
         let entry = entry?;
@@ -104,7 +105,7 @@ pub fn mount_fstab() -> Result<(), String> {
         let source = fstab::source_path(&entry.source)?;
         let string = |s: Vec<u8>| String::from_utf8(s).map_err(|_| "non-UTF8 fstab field");
         let (device, target, kind) = (string(source)?, string(entry.target)?, string(entry.kind)?);
-        if is_mounted(&target) { continue; }
+        if is_mounted_in(&target, &mounts) || is_mountpoint(&target) { continue; }
         entry.options.validate()?;
         let data = string(entry.options.data)?;
         let result = (|| -> linux::io::Result<()> {
@@ -118,7 +119,13 @@ pub fn mount_fstab() -> Result<(), String> {
             crate::syscall::mount_fs(&device, &target, &kind, entry.options.flags, Some(&data))
         })();
         match result {
-            Ok(()) => crate::logging::log(&format!("  Mounted {device} on {target}")),
+            Ok(()) => {
+                mounts.push_str(&device);
+                mounts.push(' ');
+                mounts.push_str(&target);
+                mounts.push('\n');
+                crate::logging::log(&format!("  Mounted {device} on {target}"));
+            }
             Err(e) => {
                 failed |= !entry.options.nofail;
                 crate::logging::log(&format!("  WARNING: mount {target} failed: {e}"));
@@ -139,11 +146,6 @@ fn is_mountpoint(path: &str) -> bool {
         return false;
     };
     cur.dev() != par.dev()
-}
-
-fn is_mounted(path: &str) -> bool {
-    let mounts = linux::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    is_mounted_in(path, &mounts) || is_mountpoint(path)
 }
 
 /// [L-04] Check against a cached mounts string

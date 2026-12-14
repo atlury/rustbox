@@ -1491,35 +1491,68 @@ impl<'a> DdState<'a> {
             }
 
             let step_res = if (self.conv & C_SWAB) != 0 {
-                let ib = self.ibuf.as_ref().unwrap().as_slice();
-                let mut v = Vec::with_capacity(n_bytes_read + 1);
-                let mut rem_slice = &ib[..n_bytes_read];
-                let mut new_saved = None;
                 let prev = saved_byte.take();
-                if prev.is_none() == ((rem_slice.len() & 1) != 0) && !rem_slice.is_empty() {
-                    new_saved = Some(rem_slice[rem_slice.len() - 1]);
-                    rem_slice = &rem_slice[..rem_slice.len() - 1];
-                }
-                if let Some(p) = prev {
-                    if !rem_slice.is_empty() {
-                        v.push(rem_slice[0]);
-                        v.push(p);
-                        rem_slice = &rem_slice[1..];
-                    } else {
-                        v.push(p);
+                if !self.shared_one_buf && prev.is_none() {
+                    let mut ibuf_box = self.ibuf.take().unwrap();
+                    let even_len = n_bytes_read & !1usize;
+                    if (n_bytes_read & 1) != 0 {
+                        saved_byte = Some(ibuf_box.as_slice()[n_bytes_read - 1]);
                     }
-                }
-                for pair in rem_slice.chunks_exact(2) {
-                    v.push(pair[1]);
-                    v.push(pair[0]);
-                }
-                saved_byte = new_saved;
-                if (self.conv & C_BLOCK) != 0 {
-                    self.copy_with_block(&v, sys)
-                } else if (self.conv & C_UNBLOCK) != 0 {
-                    self.copy_with_unblock(&v, sys)
+                    {
+                        let slice = &mut ibuf_box.as_mut_slice()[..even_len];
+                        let mut chunks = slice.chunks_exact_mut(8);
+                        for chunk in &mut chunks {
+                            let w = u64::from_ne_bytes(chunk.try_into().unwrap());
+                            let swapped = ((w & 0x00FF_00FF_00FF_00FF) << 8)
+                                | ((w >> 8) & 0x00FF_00FF_00FF_00FF);
+                            chunk.copy_from_slice(&swapped.to_ne_bytes());
+                        }
+                        for pair in chunks.into_remainder().chunks_exact_mut(2) {
+                            pair.swap(0, 1);
+                        }
+                    }
+                    let slice = &ibuf_box.as_slice()[..even_len];
+                    let r = if even_len == 0 {
+                        Ok(())
+                    } else if (self.conv & C_BLOCK) != 0 {
+                        self.copy_with_block(slice, sys)
+                    } else if (self.conv & C_UNBLOCK) != 0 {
+                        self.copy_with_unblock(slice, sys)
+                    } else {
+                        self.copy_simple(slice, sys)
+                    };
+                    self.ibuf = Some(ibuf_box);
+                    r
                 } else {
-                    self.copy_simple(&v, sys)
+                    let ib = self.ibuf.as_ref().unwrap().as_slice();
+                    let mut v = Vec::with_capacity(n_bytes_read + 1);
+                    let mut rem_slice = &ib[..n_bytes_read];
+                    let mut new_saved = None;
+                    if prev.is_none() == ((rem_slice.len() & 1) != 0) && !rem_slice.is_empty() {
+                        new_saved = Some(rem_slice[rem_slice.len() - 1]);
+                        rem_slice = &rem_slice[..rem_slice.len() - 1];
+                    }
+                    if let Some(p) = prev {
+                        if !rem_slice.is_empty() {
+                            v.push(rem_slice[0]);
+                            v.push(p);
+                            rem_slice = &rem_slice[1..];
+                        } else {
+                            v.push(p);
+                        }
+                    }
+                    for pair in rem_slice.chunks_exact(2) {
+                        v.push(pair[1]);
+                        v.push(pair[0]);
+                    }
+                    saved_byte = new_saved;
+                    if (self.conv & C_BLOCK) != 0 {
+                        self.copy_with_block(&v, sys)
+                    } else if (self.conv & C_UNBLOCK) != 0 {
+                        self.copy_with_unblock(&v, sys)
+                    } else {
+                        self.copy_simple(&v, sys)
+                    }
                 }
             } else if !self.shared_one_buf {
                 let ibuf_box = self.ibuf.take().unwrap();

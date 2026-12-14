@@ -2042,6 +2042,97 @@ fn flush_all_exec_batches(sys: &mut Sys, ctx: &mut FindCtx) {
     }
 }
 
+fn dtype_to_mode(d_type: u8) -> Option<u32> {
+    match d_type {
+        1 => Some(0o010000),
+        2 => Some(0o020000),
+        6 => Some(0o060000),
+        8 => Some(0o100000),
+        10 => Some(0o120000),
+        12 => Some(0o140000),
+        _ => None,
+    }
+}
+
+fn fnmatch_icase_fast(pat: &[u8], text: &[u8]) -> bool {
+    if pat.len() <= 256 && text.len() <= 256 {
+        let mut p_buf = [0u8; 256];
+        let mut t_buf = [0u8; 256];
+        for (d, &s) in p_buf[..pat.len()].iter_mut().zip(pat) {
+            *d = s.to_ascii_lowercase();
+        }
+        for (d, &s) in t_buf[..text.len()].iter_mut().zip(text) {
+            *d = s.to_ascii_lowercase();
+        }
+        fnmatch_noflags(&p_buf[..pat.len()], &t_buf[..text.len()])
+    } else {
+        let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+        let t_low: Vec<u8> = text.iter().map(|b| b.to_ascii_lowercase()).collect();
+        fnmatch_noflags(&p_low, &t_low)
+    }
+}
+
+fn stat_with_diag(
+    sys: &mut Sys,
+    ctx: &mut FindCtx,
+    path: &[u8],
+    depth: usize,
+    follow_effective: bool,
+) -> Option<FileStat> {
+    match sys.stat(path, follow_effective) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            if follow_effective && (e == 2 || e == 20) {
+                if let Ok(lst) = sys.stat(path, false) {
+                    Some(lst)
+                } else {
+                    if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
+                        let msg = format!(
+                            "{}: `{}': No such file or directory\n",
+                            String::from_utf8_lossy(&ctx.prog),
+                            String::from_utf8_lossy(path)
+                        );
+                        ctx.err_msg(sys, msg.as_bytes());
+                    }
+                    None
+                }
+            } else if follow_effective && e == 40 {
+                let msg = format!(
+                    "{}: `{}': Too many levels of symbolic links\n",
+                    String::from_utf8_lossy(&ctx.prog),
+                    String::from_utf8_lossy(path)
+                );
+                ctx.err_msg(sys, msg.as_bytes());
+                None
+            } else {
+                if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
+                    let msg = format!(
+                        "{}: `{}': No such file or directory\n",
+                        String::from_utf8_lossy(&ctx.prog),
+                        String::from_utf8_lossy(path)
+                    );
+                    ctx.err_msg(sys, msg.as_bytes());
+                }
+                None
+            }
+        }
+    }
+}
+
+fn ensure_stat<'a>(
+    sys: &mut Sys,
+    ctx: &mut FindCtx,
+    path: &[u8],
+    depth: usize,
+    follow_effective: bool,
+    st_cache: &'a mut Option<FileStat>,
+) -> Option<&'a FileStat> {
+    if st_cache.is_none() {
+        *st_cache = stat_with_diag(sys, ctx, path, depth, follow_effective);
+    }
+    st_cache.as_ref()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn eval_find_expr(
     sys: &mut Sys,
@@ -2050,7 +2141,8 @@ fn eval_find_expr(
     path: &[u8],
     root: &[u8],
     depth: usize,
-    st: &FileStat,
+    st_cache: &mut Option<FileStat>,
+    known_mode: u32,
     follow_effective: bool,
 ) -> bool {
     if ctx.quit {
@@ -2059,22 +2151,25 @@ fn eval_find_expr(
     match expr {
         FindExpr::True => true,
         FindExpr::False => false,
-        FindExpr::Not(e) => !eval_find_expr(sys, ctx, e, path, root, depth, st, follow_effective),
+        FindExpr::Not(e) => {
+            !eval_find_expr(sys, ctx, e, path, root, depth, st_cache, known_mode, follow_effective)
+        }
         FindExpr::And(a, b) => {
-            eval_find_expr(sys, ctx, a, path, root, depth, st, follow_effective)
+            eval_find_expr(sys, ctx, a, path, root, depth, st_cache, known_mode, follow_effective)
                 && !ctx.quit
-                && eval_find_expr(sys, ctx, b, path, root, depth, st, follow_effective)
+                && eval_find_expr(sys, ctx, b, path, root, depth, st_cache, known_mode, follow_effective)
         }
         FindExpr::Or(a, b) => {
-            eval_find_expr(sys, ctx, a, path, root, depth, st, follow_effective)
-                || (!ctx.quit && eval_find_expr(sys, ctx, b, path, root, depth, st, follow_effective))
+            eval_find_expr(sys, ctx, a, path, root, depth, st_cache, known_mode, follow_effective)
+                || (!ctx.quit
+                    && eval_find_expr(sys, ctx, b, path, root, depth, st_cache, known_mode, follow_effective))
         }
         FindExpr::Comma(a, b) => {
-            let _ = eval_find_expr(sys, ctx, a, path, root, depth, st, follow_effective);
+            let _ = eval_find_expr(sys, ctx, a, path, root, depth, st_cache, known_mode, follow_effective);
             if ctx.quit {
                 return false;
             }
-            eval_find_expr(sys, ctx, b, path, root, depth, st, follow_effective)
+            eval_find_expr(sys, ctx, b, path, root, depth, st_cache, known_mode, follow_effective)
         }
         FindExpr::Prune => {
             if !ctx.opts.depth_first {
@@ -2087,6 +2182,9 @@ fn eval_find_expr(
             true
         }
         FindExpr::Delete => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
             if path == b"." || sys.search_remove(path, st).is_ok() {
                 true
             } else {
@@ -2113,33 +2211,28 @@ fn eval_find_expr(
                 trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed)
             };
             if *icase {
-                let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-                let b_low: Vec<u8> = base.iter().map(|b| b.to_ascii_lowercase()).collect();
-                fnmatch_noflags(&p_low, &b_low)
+                fnmatch_icase_fast(pat, base)
             } else {
                 fnmatch_noflags(pat, base)
             }
         }
         FindExpr::PathPat { pat, icase } => {
             if *icase {
-                let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-                let s_low: Vec<u8> = path.iter().map(|b| b.to_ascii_lowercase()).collect();
-                fnmatch_noflags(&p_low, &s_low)
+                fnmatch_icase_fast(pat, path)
             } else {
                 fnmatch_noflags(pat, path)
             }
         }
         FindExpr::LName { pat, icase } => {
-            if (st.st_mode & 0o170000) != 0o120000 {
+            let mode = st_cache.as_ref().map_or(known_mode, |s| s.st_mode);
+            if (mode & 0o170000) != 0o120000 {
                 return false;
             }
             let Ok(tgt) = sys.readlink(path) else {
                 return false;
             };
             if *icase {
-                let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-                let t_low: Vec<u8> = tgt.iter().map(|b| b.to_ascii_lowercase()).collect();
-                fnmatch_noflags(&p_low, &t_low)
+                fnmatch_icase_fast(pat, &tgt)
             } else {
                 fnmatch_noflags(pat, &tgt)
             }
@@ -2148,20 +2241,24 @@ fn eval_find_expr(
             matches!(re.match_anchored_expr(path), Some((end, _)) if end == path.len())
         }
         FindExpr::Type(mask) => {
-            let tc = mode_to_type_char(st.st_mode);
+            let mode = st_cache.as_ref().map_or(known_mode, |s| s.st_mode);
+            let tc = mode_to_type_char(mode);
             type_char_bit(tc).is_some_and(|b| (mask & b) != 0)
         }
         FindExpr::XType(mask) => {
             let ystat_follow = !follow_effective;
-            let x_st = match sys.stat(path, ystat_follow) {
-                Ok(s) => s,
-                Err(_) if ystat_follow => *st,
+            let x_mode = match sys.stat(path, ystat_follow) {
+                Ok(s) => s.st_mode,
+                Err(_) if ystat_follow => st_cache.as_ref().map_or(known_mode, |s| s.st_mode),
                 Err(_) => return false,
             };
-            let tc = mode_to_type_char(x_st.st_mode);
+            let tc = mode_to_type_char(x_mode);
             type_char_bit(tc).is_some_and(|b| (mask & b) != 0)
         }
         FindExpr::Empty => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
             let fmt = st.st_mode & 0o170000;
             if fmt == 0o100000 {
                 st.st_size == 0
@@ -2175,6 +2272,9 @@ fn eval_find_expr(
         }
         FindExpr::Access(mode) => sys.euidaccess(path, *mode as i32).is_ok(),
         FindExpr::Size { cmp, val, unit } => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
             let sz = st.st_size.max(0) as u64;
             let units = if *unit == 1 {
                 sz
@@ -2188,6 +2288,9 @@ fn eval_find_expr(
             file_bits,
             dir_bits,
         } => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
             let is_dir = (st.st_mode & 0o170000) == 0o040000;
             let mask = if is_dir { *dir_bits } else { *file_bits };
             let fmode = st.st_mode & 0o7777;
@@ -2198,6 +2301,9 @@ fn eval_find_expr(
             }
         }
         FindExpr::Num { field, cmp, val } => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
             let actual = match field {
                 NumField::Inum => st.st_ino,
                 NumField::Links => st.st_nlink as u64,
@@ -2206,9 +2312,24 @@ fn eval_find_expr(
             };
             cmp_u64(actual, *val, *cmp)
         }
-        FindExpr::NoUser => lookup_passwd_by_uid(&ctx.passwd, st.st_uid).is_none(),
-        FindExpr::NoGroup => lookup_group_by_gid(&ctx.group_db, st.st_gid).is_none(),
-        FindExpr::SameFile { dev, ino } => st.st_dev == *dev && st.st_ino == *ino,
+        FindExpr::NoUser => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
+            lookup_passwd_by_uid(&ctx.passwd, st.st_uid).is_none()
+        }
+        FindExpr::NoGroup => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
+            lookup_group_by_gid(&ctx.group_db, st.st_gid).is_none()
+        }
+        FindExpr::SameFile { dev, ino } => {
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
+            st.st_dev == *dev && st.st_ino == *ino
+        }
         FindExpr::TimeCmp {
             field,
             cmp,
@@ -2217,27 +2338,35 @@ fn eval_find_expr(
             window,
         } => {
             let (ts_sec, ts_nsec) = match field {
-                Some(TimeField::Atime) => (st.st_atime, st.st_atime_nsec),
-                Some(TimeField::Ctime) => (st.st_ctime, st.st_ctime_nsec),
-                Some(TimeField::Mtime) => (st.st_mtime, st.st_mtime_nsec),
                 Some(TimeField::Btime) => match sys.birth(path, follow_effective) {
                     Some(ts) => ts,
                     None => return false,
                 },
-                None => {
-                    // -used: delta = ctime - atime
-                    if cmp_ts(st.st_atime, st.st_atime_nsec, st.st_ctime, st.st_ctime_nsec)
-                        == core::cmp::Ordering::Less
-                    {
+                other => {
+                    let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
+                    else {
                         return false;
+                    };
+                    match other {
+                        Some(TimeField::Atime) => (st.st_atime, st.st_atime_nsec),
+                        Some(TimeField::Ctime) => (st.st_ctime, st.st_ctime_nsec),
+                        Some(TimeField::Mtime) => (st.st_mtime, st.st_mtime_nsec),
+                        Some(TimeField::Btime) => unreachable!(),
+                        None => {
+                            if cmp_ts(st.st_atime, st.st_atime_nsec, st.st_ctime, st.st_ctime_nsec)
+                                == core::cmp::Ordering::Less
+                            {
+                                return false;
+                            }
+                            let mut d_sec = st.st_ctime - st.st_atime;
+                            let mut d_nsec = st.st_ctime_nsec - st.st_atime_nsec;
+                            if d_nsec < 0 {
+                                d_nsec += NSEC_PER_SEC;
+                                d_sec -= 1;
+                            }
+                            (d_sec, d_nsec)
+                        }
                     }
-                    let mut d_sec = st.st_ctime - st.st_atime;
-                    let mut d_nsec = st.st_ctime_nsec - st.st_atime_nsec;
-                    if d_nsec < 0 {
-                        d_nsec += NSEC_PER_SEC;
-                        d_sec -= 1;
-                    }
-                    (d_sec, d_nsec)
                 }
             };
             match cmp {
@@ -2255,24 +2384,45 @@ fn eval_find_expr(
             ref_nsec,
         } => {
             let (ts_sec, ts_nsec) = match field {
-                TimeField::Atime => (st.st_atime, st.st_atime_nsec),
-                TimeField::Ctime => (st.st_ctime, st.st_ctime_nsec),
-                TimeField::Mtime => (st.st_mtime, st.st_mtime_nsec),
                 TimeField::Btime => match sys.birth(path, follow_effective) {
                     Some(ts) => ts,
                     None => return false,
                 },
+                other => {
+                    let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
+                    else {
+                        return false;
+                    };
+                    match other {
+                        TimeField::Atime => (st.st_atime, st.st_atime_nsec),
+                        TimeField::Ctime => (st.st_ctime, st.st_ctime_nsec),
+                        TimeField::Mtime => (st.st_mtime, st.st_mtime_nsec),
+                        TimeField::Btime => unreachable!(),
+                    }
+                }
             };
             cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec) == core::cmp::Ordering::Greater
         }
         FindExpr::Print { nul, file } => {
-            let mut line = path.to_vec();
-            line.push(if *nul { 0 } else { b'\n' });
-            ctx.emit_to_target(sys, *file, &line);
+            let term = if *nul { [0u8] } else { [b'\n'] };
+            if *file == OutTarget::Stdout {
+                ctx.stdout_buf.extend_from_slice(path);
+                ctx.stdout_buf.push(term[0]);
+                if ctx.stdout_buf.len() >= 65536 {
+                    ctx.flush_stdout_buf(sys);
+                }
+            } else {
+                ctx.emit_to_target(sys, *file, path);
+                ctx.emit_to_target(sys, *file, &term);
+            }
             true
         }
         FindExpr::Printf { fmt, file } => {
-            let (rendered, stop_c) = format_printf(sys, ctx, fmt, path, root, depth, st);
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
+            let st_val = *st;
+            let (rendered, stop_c) = format_printf(sys, ctx, fmt, path, root, depth, &st_val);
             ctx.emit_to_target(sys, *file, &rendered);
             if stop_c && *file == OutTarget::Stdout {
                 ctx.flush_stdout_buf(sys);
@@ -2280,7 +2430,11 @@ fn eval_find_expr(
             true
         }
         FindExpr::Ls { file } => {
-            let line = format_ls_line(sys, ctx, path, st);
+            let Some(st) = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache) else {
+                return false;
+            };
+            let st_val = *st;
+            let line = format_ls_line(sys, ctx, path, &st_val);
             ctx.emit_to_target(sys, *file, &line);
             true
         }
@@ -2368,6 +2522,7 @@ fn walk_find(
     path: &[u8],
     root: &[u8],
     depth: usize,
+    hint_dtype: u8,
     expr: &FindExpr,
     ancestors: &mut Vec<(u64, u64)>,
     root_dev: Option<u64>,
@@ -2380,50 +2535,29 @@ fn walk_find(
         FollowMode::CommandLine => depth == 0,
         FollowMode::Never => false,
     };
-    let st = match sys.stat(path, follow_effective) {
-        Ok(s) => s,
-        Err(e) => {
-            if follow_effective && (e == 2 || e == 20) {
-                if let Ok(lst) = sys.stat(path, false) {
-                    lst
-                } else {
-                    if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
-                        let msg = format!(
-                            "{}: `{}': No such file or directory\n",
-                            String::from_utf8_lossy(&ctx.prog),
-                            String::from_utf8_lossy(path)
-                        );
-                        ctx.err_msg(sys, msg.as_bytes());
-                    }
-                    return;
-                }
-            } else if follow_effective && e == 40 {
-                let msg = format!(
-                    "{}: `{}': Too many levels of symbolic links\n",
-                    String::from_utf8_lossy(&ctx.prog),
-                    String::from_utf8_lossy(path)
-                );
-                ctx.err_msg(sys, msg.as_bytes());
+    let (mut st_cache, known_mode) =
+        if depth > 0 && !follow_effective && !ctx.opts.xdev
+            && let Some(m) = dtype_to_mode(hint_dtype)
+        {
+            (None, m)
+        } else {
+            let Some(s) = stat_with_diag(sys, ctx, path, depth, follow_effective) else {
                 return;
-            } else {
-                if !(depth > 0 && ctx.opts.ignore_readdir_race && e == 2) {
-                    let msg = format!(
-                        "{}: `{}': No such file or directory\n",
-                        String::from_utf8_lossy(&ctx.prog),
-                        String::from_utf8_lossy(path)
-                    );
-                    ctx.err_msg(sys, msg.as_bytes());
-                }
-                return;
-            }
-        }
-    };
+            };
+            let m = s.st_mode;
+            (Some(s), m)
+        };
 
-    let is_dir = (st.st_mode & 0o170000) == 0o040000;
-    let effective_root_dev = root_dev.or(Some(st.st_dev));
-    let crossed = ctx.opts.xdev && root_dev.is_some_and(|d| d != st.st_dev);
+    let is_dir = (known_mode & 0o170000) == 0o040000;
+    let effective_root_dev = root_dev.or_else(|| st_cache.as_ref().map(|s| s.st_dev));
+    let crossed = ctx.opts.xdev
+        && root_dev.is_some_and(|d| st_cache.as_ref().is_some_and(|s| d != s.st_dev));
 
-    let loop_detected = is_dir && follow_effective && ancestors.contains(&(st.st_dev, st.st_ino));
+    let loop_detected = is_dir
+        && follow_effective
+        && st_cache
+            .as_ref()
+            .is_some_and(|s| ancestors.contains(&(s.st_dev, s.st_ino)));
     if loop_detected {
         let msg = format!(
             "{}: File system loop detected; `{}' is part of the same file system loop as an ancestor.\n",
@@ -2438,27 +2572,41 @@ fn walk_find(
     let max_ok = ctx.opts.maxdepth.map(|m| depth <= m).unwrap_or(true);
     ctx.pruned = false;
     if max_ok && !ctx.opts.depth_first && min_ok {
-        eval_find_expr(sys, ctx, expr, path, root, depth, &st, follow_effective);
+        eval_find_expr(
+            sys,
+            ctx,
+            expr,
+            path,
+            root,
+            depth,
+            &mut st_cache,
+            known_mode,
+            follow_effective,
+        );
     }
     if ctx.quit {
         return;
     }
     let can_descend = ctx.opts.maxdepth.map(|m| depth < m).unwrap_or(true) && !ctx.pruned;
     if is_dir && can_descend && !crossed {
-        ancestors.push((st.st_dev, st.st_ino));
+        if let Some(s) = &st_cache {
+            ancestors.push((s.st_dev, s.st_ino));
+        }
         match sys.search_entries(path) {
             Ok(entries) => {
-                for (name, _) in entries {
+                let mut child = path.to_vec();
+                if !child.ends_with(b"/") {
+                    child.push(b'/');
+                }
+                let prefix_len = child.len();
+                for (name, child_dtype) in entries {
                     if ctx.quit {
                         break;
                     }
                     if name == b"." || name == b".." {
                         continue;
                     }
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
-                    }
+                    child.truncate(prefix_len);
                     child.extend_from_slice(&name);
                     walk_find(
                         sys,
@@ -2466,6 +2614,7 @@ fn walk_find(
                         &child,
                         root,
                         depth + 1,
+                        child_dtype,
                         expr,
                         ancestors,
                         effective_root_dev,
@@ -2481,10 +2630,22 @@ fn walk_find(
                 ctx.err_msg(sys, msg.as_bytes());
             }
         }
-        ancestors.pop();
+        if st_cache.is_some() {
+            ancestors.pop();
+        }
     }
     if !ctx.quit && max_ok && ctx.opts.depth_first && min_ok {
-        eval_find_expr(sys, ctx, expr, path, root, depth, &st, follow_effective);
+        eval_find_expr(
+            sys,
+            ctx,
+            expr,
+            path,
+            root,
+            depth,
+            &mut st_cache,
+            known_mode,
+            follow_effective,
+        );
     }
 }
 
@@ -2698,7 +2859,7 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         if ctx.quit {
             break;
         }
-        walk_find(sys, &mut ctx, root, root, 0, &expr, &mut ancestors, None);
+        walk_find(sys, &mut ctx, root, root, 0, 0, &expr, &mut ancestors, None);
     }
     flush_all_exec_batches(sys, &mut ctx);
     ctx.flush_all_out_files(sys);

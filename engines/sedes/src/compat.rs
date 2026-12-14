@@ -918,11 +918,11 @@ fn build_compiled(
         && !cfg.utf8_mode
         && !cfg.is_perl
         && !cfg.is_gnu_default
-        && parser.next_group == 0
         && delim == b'\n'
     {
         crate::parse::parse(pattern, cfg.is_ere, cfg.ignore_case, !cfg.dot_newline)
             .ok()
+            .filter(|parsed| parsed.nsub == parser.next_group)
             .map(|parsed| {
                 SedesFast(alloc::rc::Rc::new(RefCell::new((
                     crate::regex::Regex::new(parsed, true, cfg.ignore_case),
@@ -1336,15 +1336,31 @@ impl CompiledRegex {
                 let p = start_from + rel;
                 return Some((p, p + lit.len(), Vec::new()));
             }
-            if newline_anchor {
-                if let Some(ref cell) = self.sedes_fast {
-                    let (re, occ, regs) = &mut *cell.0.borrow_mut();
-                    occ.changed();
-                    if re.exec(hay, start_from, crate::regex::Mode::Span, regs, occ) {
-                        return Some((regs[0].0 as usize, regs[0].1 as usize, Vec::new()));
+        }
+        if newline_anchor {
+            if let Some(ref cell) = self.sedes_fast {
+                let (re, occ, regs) = &mut *cell.0.borrow_mut();
+                occ.changed();
+                let mode = if self.num_groups == 0 {
+                    crate::regex::Mode::Span
+                } else {
+                    crate::regex::Mode::Caps
+                };
+                if re.exec(hay, start_from, mode, regs, occ) {
+                    let mut caps = Vec::new();
+                    if self.num_groups > 0 {
+                        caps.reserve(self.num_groups);
+                        for g in 1..=self.num_groups {
+                            let pair = regs.get(g).copied().unwrap_or((-1, -1));
+                            caps.push(
+                                (pair.0 >= 0 && pair.1 >= 0)
+                                    .then_some((pair.0 as usize, pair.1 as usize)),
+                            );
+                        }
                     }
-                    return None;
+                    return Some((regs[0].0 as usize, regs[0].1 as usize, caps));
                 }
+                return None;
             }
         }
         let mut start = start_from;

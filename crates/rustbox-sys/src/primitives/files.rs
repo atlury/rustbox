@@ -536,6 +536,28 @@ impl<'a> Files<'a> {
     pub fn ficlone_fd(&self, d: i32, s: i32) -> Result<(), i32> {
         raw(unsafe { libc::ioctl(d, 0x40049409, s) }).map(drop)
     }
+    pub fn copy_file_range_fd(&self, src_fd: i32, dst_fd: i32, len: usize) -> Result<usize, i32> {
+        loop {
+            let n = unsafe {
+                libc::syscall(
+                    libc::SYS_copy_file_range,
+                    src_fd,
+                    core::ptr::null_mut::<libc::off_t>(),
+                    dst_fd,
+                    core::ptr::null_mut::<libc::off_t>(),
+                    len,
+                    0u32,
+                )
+            };
+            if n >= 0 {
+                return Ok(n as usize);
+            }
+            let e = errno();
+            if e != libc::EINTR {
+                return Err(e);
+            }
+        }
+    }
     pub fn chmod_path(&self, p: &[u8], m: u32) -> Result<(), i32> {
         self.install_metadata(p, None, None, m)
     }

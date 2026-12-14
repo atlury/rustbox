@@ -283,8 +283,8 @@ const STEP_LIMIT: usize = 65536;
 
 struct Graph<'a> {
     matches: BTreeMap<(usize, usize), usize>,
-    by_key: BTreeMap<(usize, String), usize>,
-    misses: BTreeSet<(usize, String)>,
+    by_dir: Vec<BTreeMap<String, usize>>,
+    misses_dir: Vec<BTreeSet<String>>,
     roots: &'a [String],
     files: SearchDirs,
     no_cache: bool,
@@ -306,11 +306,12 @@ struct Graph<'a> {
 impl Graph<'_> {
     fn load(&mut self, dir: usize, file: &str, scanning: bool) -> Result<Option<usize>, String> {
         if !self.no_cache {
-            let key = (dir, String::from(file));
-            if let Some(&id) = self.by_key.get(&key) {
+            if let Some(&id) = self.by_dir.get(dir).and_then(|m| m.get(file)) {
                 return Ok(Some(id));
             }
-            if self.trace_fd.is_none() && self.misses.contains(&key) {
+            if self.trace_fd.is_none()
+                && self.misses_dir.get(dir).is_some_and(|s| s.contains(file))
+            {
                 return Ok(None);
             }
         }
@@ -324,7 +325,9 @@ impl Graph<'_> {
         let package = match read {
             Ok(None) => {
                 if !self.no_cache && self.trace_fd.is_none() {
-                    self.misses.insert((dir, file.into()));
+                    if let Some(s) = self.misses_dir.get_mut(dir) {
+                        s.insert(file.into());
+                    }
                 }
                 return Ok(None);
             }
@@ -361,7 +364,9 @@ impl Graph<'_> {
         }
         let fname: String = file.into();
         if !self.no_cache {
-            self.by_key.insert((dir, fname.clone()), id);
+            if let Some(m) = self.by_dir.get_mut(dir) {
+                m.insert(fname.clone(), id);
+            }
         }
         self.entries.push(Entry {
             named_object: 0,
@@ -765,10 +770,11 @@ fn query(o: &mut Options) -> Result<String, String> {
         audit.as_ref(),
     )?;
     o.dont_relocate |= setting(c"PKG_CONFIG_DONT_RELOCATE_PATHS")?.is_some();
+    let ndirs = o.dirs.len();
     let mut g = Graph {
         matches: BTreeMap::new(),
-        by_key: BTreeMap::new(),
-        misses: BTreeSet::new(),
+        by_dir: alloc::vec![BTreeMap::new(); ndirs],
+        misses_dir: alloc::vec![BTreeSet::new(); ndirs],
         no_cache: o.no_cache,
         short_errors: o.short_errors,
         warn_fd: ((o.debug || o.validate) && o.errors != Some(false))

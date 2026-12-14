@@ -12,7 +12,7 @@ use core::fmt::Write;
 use elf::{abi::*, endian::EndianParse};
 use fARM64::{
     Decoder as ArmDecoder, DecoderOptions, Instruction as ArmInsn,
-    format::{Formatter, GnuFormatter},
+    format::GnuFormatter,
 };
 use rustbox_sys::write_fd;
 
@@ -22,44 +22,75 @@ enum Arch {
     X86(Mode),
 }
 
-fn emit_raw_bytes(raw: &[u8], out: &mut String) -> Result<(), String> {
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
+#[inline]
+fn push_hex_byte(out: &mut String, b: u8) {
+    out.push(HEX[(b >> 4) as usize] as char);
+    out.push(HEX[(b & 0xf) as usize] as char);
+}
+
+#[inline]
+fn push_addr_prefix(out: &mut String, mut address: u64) {
+    let mut buf = [b' '; 20];
+    let mut i = 18;
+    if address == 0 {
+        i -= 1;
+        buf[i] = b'0';
+    } else {
+        while address != 0 {
+            i -= 1;
+            buf[i] = HEX[(address & 0xf) as usize];
+            address >>= 4;
+        }
+    }
+    let start = i.min(10);
+    buf[18] = b':';
+    buf[19] = b'\t';
+    if let Ok(s) = core::str::from_utf8(&buf[start..20]) {
+        out.push_str(s);
+    }
+}
+
+fn emit_raw_bytes(raw: &[u8], out: &mut String) {
     out.push_str("\t.byte ");
-    for (i, b) in raw.iter().enumerate() {
+    for (i, &b) in raw.iter().enumerate() {
         if i != 0 {
             out.push_str(", ");
         }
-        write!(out, "0x{b:02x}").map_err(|_| "objdump: formatting data")?;
+        out.push_str("0x");
+        push_hex_byte(out, b);
     }
     out.push('\n');
-    Ok(())
 }
 
 fn render(arch: Arch, bytes: &[u8], base: u64, code: bool, out: &mut String) -> Result<(), String> {
     match arch {
         Arch::AArch64 => {
             let fmt = GnuFormatter::new();
+            let mut dec = ArmDecoder::new(bytes, base, DecoderOptions::NONE);
             let mut insn = ArmInsn::default();
             let mut offset = 0;
             while offset < bytes.len() {
                 let address = base + offset as u64;
                 let end = (offset + 4).min(bytes.len());
                 let raw = &bytes[offset..end];
-                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
-                for b in raw {
-                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
+                push_addr_prefix(out, address);
+                for &b in raw {
+                    push_hex_byte(out, b);
+                    out.push(' ');
                 }
                 if code && raw.len() == 4 {
-                    let mut dec = ArmDecoder::new(raw, address, DecoderOptions::NONE);
                     dec.decode_into(&mut insn);
                     if !insn.is_invalid() {
                         out.push('\t');
-                        fmt.format(&insn, out);
+                        fmt.format_into(&insn, out);
                         out.push('\n');
                     } else {
-                        emit_raw_bytes(raw, out)?;
+                        emit_raw_bytes(raw, out);
                     }
                 } else {
-                    emit_raw_bytes(raw, out)?;
+                    emit_raw_bytes(raw, out);
                 }
                 if out.len() >= 16384 {
                     write_fd(1, out.as_bytes())?;
@@ -83,16 +114,19 @@ fn render(arch: Arch, bytes: &[u8], base: u64, code: bool, out: &mut String) -> 
                 } else {
                     (offset + 4).min(bytes.len())
                 };
-                write!(out, "{address:8x}:\t").map_err(|_| "objdump: formatting address")?;
+                push_addr_prefix(out, address);
                 let raw = &bytes[offset..end];
-                for b in raw {
-                    write!(out, "{b:02x} ").map_err(|_| "objdump: formatting bytes")?;
+                for &b in raw {
+                    push_hex_byte(out, b);
+                    out.push(' ');
                 }
                 if let Some(insn) = insn {
-                    writeln!(out, "\t{}", insn.intel(address))
+                    out.push('\t');
+                    write!(out, "{}", insn.intel(address))
                         .map_err(|_| "objdump: formatting instruction")?;
+                    out.push('\n');
                 } else {
-                    emit_raw_bytes(raw, out)?;
+                    emit_raw_bytes(raw, out);
                 }
                 if out.len() >= 16384 {
                     write_fd(1, out.as_bytes())?;
@@ -263,7 +297,9 @@ fn report(path: &[u8], bytes: &[u8], selected: &[&[u8]], mode: Report) -> Result
         }
     }
     if matches!(mode, Report::Sections) {
-        write_fd(1, b"\nSections:\nIdx Name Size VMA LMA File off Algn\n")?;
+        let mut buf = Vec::with_capacity(4096);
+        let mut field = String::with_capacity(96);
+        buf.extend_from_slice(b"\nSections:\nIdx Name Size VMA LMA File off Algn\n");
         let mut index = 0;
         for h in headers {
             if matches!(h.sh_type, SHT_NULL | SHT_SYMTAB | SHT_SYMTAB_SHNDX)
@@ -289,12 +325,30 @@ fn report(path: &[u8], bytes: &[u8], selected: &[&[u8]], mode: Report) -> Result
                         }
                     }
                 }
-                write_fd(1, alloc::format!("{index:3} ").as_bytes())?;
-                write_fd(1, name)?;
-                write_fd(1, alloc::format!(" {:08x} {:0digits$x} {:0digits$x} {:08x} 2**{}\n",
-                    h.sh_size, h.sh_addr, lma, h.sh_offset, align.trailing_zeros()).as_bytes())?;
+                field.clear();
+                let _ = write!(field, "{index:3} ");
+                buf.extend_from_slice(field.as_bytes());
+                buf.extend_from_slice(name);
+                field.clear();
+                let _ = write!(
+                    field,
+                    " {:08x} {:0digits$x} {:0digits$x} {:08x} 2**{}\n",
+                    h.sh_size,
+                    h.sh_addr,
+                    lma,
+                    h.sh_offset,
+                    align.trailing_zeros()
+                );
+                buf.extend_from_slice(field.as_bytes());
+                if buf.len() >= 16384 {
+                    write_fd(1, &buf)?;
+                    buf.clear();
+                }
             }
             index += 1;
+        }
+        if !buf.is_empty() {
+            write_fd(1, &buf)?;
         }
         return Ok(());
     }

@@ -56,18 +56,44 @@ use super::lanes::{LaneBufs, lanes};
 /// string in the sorted rotation matrix.
 #[cfg(test)]
 pub(crate) fn bwt_forward(input: &[u8]) -> (Vec<u8>, u32) {
-    bwt_forward_with(input, DEFAULT_WORK_FACTOR)
+    let mut ws = super::sais::Workspace::default();
+    let mut l = Vec::new();
+    let origin = bwt_forward_into(input, DEFAULT_WORK_FACTOR, &mut ws, &mut l);
+    (l, origin)
 }
 
-/// `bwt_forward` at an explicit libbzip2 work factor (`1..=250`; 0
-/// means the default, 30). See [`block_sort`].
-pub(crate) fn bwt_forward_with(input: &[u8], work_factor: u8) -> (Vec<u8>, u32) {
+/// Forward BWT reusing `ws` (`sais::Workspace`) and `l` across 900 KB blocks
+/// to eliminate 11.5 MiB/block `mmap` + zero-page-fault churn.
+pub(crate) fn bwt_forward_into(
+    input: &[u8],
+    work_factor: u8,
+    ws: &mut super::sais::Workspace,
+    l: &mut Vec<u8>,
+) -> u32 {
     let n = input.len();
+    l.clear();
     if n == 0 {
-        return (Vec::new(), 0);
+        return 0;
     }
-    let ptr = block_sort(input, work_factor);
-    let mut l = Vec::with_capacity(n);
+    l.reserve(n);
+    if let Ok(m) = super::sais::sort_rotations_in(input, ws) {
+        let (_, sa) = ws.rotated(n);
+        let m32 = m as u32;
+        let n32 = n as u32;
+        let mut origin = 0u32;
+        for (i, &r) in sa.iter().enumerate() {
+            let p = r + m32;
+            let p = (if p >= n32 { p - n32 } else { p }) as usize;
+            if p == 0 {
+                origin = i as u32;
+                l.push(input[n - 1]);
+            } else {
+                l.push(input[p - 1]);
+            }
+        }
+        return origin;
+    }
+    let ptr = block_sort_periodic(input, work_factor);
     let mut origin = 0u32;
     for (i, &p) in ptr.iter().enumerate() {
         let p = p as usize;
@@ -78,7 +104,7 @@ pub(crate) fn bwt_forward_with(input: &[u8], work_factor: u8) -> (Vec<u8>, u32) 
             l.push(input[p - 1]);
         }
     }
-    (l, origin)
+    origin
 }
 
 // ─── BZ2_blockSort ───────────────────────────────────────────────────────
@@ -108,7 +134,7 @@ pub(crate) const DEFAULT_WORK_FACTOR: u8 = 30;
 /// rotations are not all distinct (periodic input) the two sorts can
 /// order equal rotations differently, so the work factor can change
 /// the output bytes, just as it does in libbzip2.
-fn block_sort(block: &[u8], work_factor: u8) -> Vec<u32> {
+fn block_sort_periodic(block: &[u8], work_factor: u8) -> Vec<u32> {
     let wf = if work_factor == 0 {
         DEFAULT_WORK_FACTOR
     } else {
@@ -117,15 +143,6 @@ fn block_sort(block: &[u8], work_factor: u8) -> Vec<u32> {
     let wf = i32::from(wf).clamp(1, 100);
     let nblock = block.len();
     let full_budget = nblock as i32 * ((wf - 1) / 3);
-    // A primitive block (not a repetition `U^k`) has a unique rotation
-    // order, which any correct sort finds: the suffix sort, faster than
-    // `mainSort` on every kind of data measured, from random bytes to
-    // text and very repetitive input. Only a periodic block, whose equal
-    // rotations libbzip2 orders by the side effects of its sorts, needs
-    // the full port.
-    if let Ok(order) = super::sais::sort_rotations(block) {
-        return order;
-    }
     if nblock < 10000 {
         let mut ptr = vec![0u32; nblock];
         fallback_sort(&mut ptr, block);

@@ -59,17 +59,16 @@ pub(crate) struct DecodeTable {
     /// Min and max non-zero lengths.
     min_len: u8,
     max_len: u8,
-    /// What [`decode_symbol`](Self::decode_symbol) concludes from the
-    /// first [`FAST_BITS`] bits of a code, indexed by them: 0 when it
-    /// needs more bits, else `len << 16 | symbol`, with symbol
-    /// [`FAST_INVALID`] for a pattern no symbol owns.
-    fast: Vec<u32>,
+    /// Inline 10-bit Moffat–Turpin primary lookup table (`2 KiB`, zero heap alloc):
+    /// `0` when more bits are needed, else `(len << 10) | symbol` (`symbol = FAST_INVALID`
+    /// for unassigned bit patterns).
+    fast: [u16; 1 << FAST_BITS],
 }
 
 /// Bits resolved by one lookup in [`DecodeTable::fast`].
 const FAST_BITS: usize = 10;
-/// Symbol value marking an invalid code in [`DecodeTable::fast`].
-const FAST_INVALID: u32 = 0xFFFF;
+/// Symbol value marking an invalid code in [`DecodeTable::fast`] (`bzip2` max symbol is 258).
+const FAST_INVALID: u16 = 0x3FF;
 
 impl DecodeTable {
     /// Build a decode table from a per-symbol code-length array.
@@ -175,7 +174,7 @@ impl DecodeTable {
         }
 
         // Run the canonical decode on every FAST_BITS-bit prefix.
-        let mut fast = vec![0u32; 1 << FAST_BITS];
+        let mut fast = [0u16; 1 << FAST_BITS];
         for (x, slot) in fast.iter_mut().enumerate() {
             for len in (min_len as usize)..=FAST_BITS {
                 let code = (x >> (FAST_BITS - len)) as i32;
@@ -184,9 +183,9 @@ impl DecodeTable {
                     let sym = if pos < 0 || pos as usize >= n {
                         FAST_INVALID
                     } else {
-                        perm[pos as usize] as u32
+                        perm[pos as usize] & 0x3FF
                     };
-                    *slot = (len as u32) << 16 | sym;
+                    *slot = ((len as u16) << 10) | sym;
                     break;
                 }
             }
@@ -211,15 +210,15 @@ impl DecodeTable {
     pub(crate) fn decode_window(&self, w: u32, avail: usize) -> Result<(u16, usize), Error> {
         let e = self.fast[(w >> (32 - FAST_BITS)) as usize];
         if e != 0 {
-            let len = (e >> 16) as usize;
+            let len = (e >> 10) as usize;
             if len > avail {
                 return Err(Error::UnexpectedEnd);
             }
-            let sym = e & 0xFFFF;
+            let sym = e & 0x3FF;
             if sym == FAST_INVALID {
                 return Err(Error::InvalidHuffmanTree);
             }
-            return Ok((sym as u16, len));
+            return Ok((sym, len));
         }
         self.decode_window_long(w, avail)
     }

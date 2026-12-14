@@ -48,28 +48,6 @@ macro_rules! count_match {
     };
 }
 
-/// Searches all of `src` as one block with fresh tables.
-pub(crate) fn compress_dfast(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-) -> Vec<Sequence> {
-    let mut hash_short = MatchTable::zeroed(1usize << params.chain_log);
-    let mut hash_long = MatchTable::zeroed(1usize << params.hash_log);
-    let mut sequences = Vec::new();
-    compress_dfast_block(
-        src,
-        0,
-        src.len(),
-        params,
-        rep_offsets,
-        &mut hash_short,
-        &mut hash_long,
-        &mut sequences,
-    );
-    sequences
-}
-
 /// Finds matches in `src[block_start..block_end]` and writes them to
 /// `sequences`. `hash_short` has 2^`chain_log` entries and `hash_long`
 /// 2^`hash_log`; both hold positions in `src`, and bytes before
@@ -158,71 +136,6 @@ impl AttachedDfastDict<'_> {
         long_log: 0,
         prefix_len: 0,
     };
-}
-
-/// DFast search over `combined[dict.prefix_len..block_end]`: the input's
-/// positions go into `hash_short` and `hash_long`, and a miss there falls
-/// back to the dictionary's tables, as in C zstd's `dictMatchState` mode.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compress_dfast_block_attached(
-    combined: &[u8],
-    block_end: usize,
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    dict: AttachedDfastDict<'_>,
-    hash_short: &mut [u32],
-    hash_long: &mut [u32],
-    sequences: &mut Vec<Sequence>,
-) {
-    crate::rebase::debug_assert_fits(block_end, params.window_log);
-    if short_mls(params.min_match) == 4 {
-        dfast_block_attached::<4>(
-            combined,
-            block_end,
-            params,
-            rep_offsets,
-            dict,
-            hash_short,
-            hash_long,
-            sequences,
-        );
-    } else {
-        dfast_block_attached::<5>(
-            combined,
-            block_end,
-            params,
-            rep_offsets,
-            dict,
-            hash_short,
-            hash_long,
-            sequences,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn dfast_block_attached<const MLS: u32>(
-    combined: &[u8],
-    block_end: usize,
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    dict: AttachedDfastDict<'_>,
-    hash_short: &mut [u32],
-    hash_long: &mut [u32],
-    sequences: &mut Vec<Sequence>,
-) {
-    simd_body!(compress_dfast_block_impl::<0, 0, MLS, true>(
-        combined,
-        dict.prefix_len,
-        block_end,
-        params,
-        rep_offsets,
-        hash_short,
-        hash_long,
-        dict,
-        sequences,
-    ));
 }
 
 /// The four bytes after the first of eight bytes read with `rd64`.
@@ -617,33 +530,6 @@ pub(crate) fn zero_long_slots(window: &[u8], hash_log: u32, hash_long: &mut [u32
         hash_store!(hash_long, h8(rd64!(window, p), hash_log), 0);
     }
     end
-}
-
-/// Searches `src` after `prefix` with fresh tables prefilled from it.
-pub(crate) fn compress_dfast_with_prefix(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    prefix: &[u8],
-) -> Vec<Sequence> {
-    if prefix.is_empty() {
-        return compress_dfast(src, params, rep_offsets);
-    }
-    let mut hash_short = MatchTable::new();
-    let mut hash_long = MatchTable::new();
-    let mut sequences = Vec::new();
-    let mut combined = Vec::new();
-    compress_dfast_with_prefix_reuse(
-        src,
-        params,
-        rep_offsets,
-        prefix,
-        &mut hash_short,
-        &mut hash_long,
-        &mut sequences,
-        &mut combined,
-    );
-    sequences
 }
 
 /// Compresses `src` after `prefix`, with both tables cleared and prefilled

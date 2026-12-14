@@ -1836,6 +1836,11 @@ fn render_entries(
         let mut max_group = 0usize;
         let mut max_size = 0usize;
 
+        let mut uid_cache: rustbox_core::fxhash::FxMap<u32, Vec<u8>> =
+            rustbox_core::fxhash::FxMap::new();
+        let mut gid_cache: rustbox_core::fxhash::FxMap<u32, Vec<u8>> =
+            rustbox_core::fxhash::FxMap::new();
+
         for e in entries.iter().chain(width_entries) {
             let ino_s = if cfg.show_inode {
                 if e.stat_ok {
@@ -1871,9 +1876,13 @@ fn render_entries(
                 } else if cfg.numeric_ids {
                     format!("{}", e.stat.uid).into_bytes()
                 } else {
-                    lookup_passwd_by_uid(&cfg.passwd_db, e.stat.uid)
-                        .map(|r| r.name.to_vec())
-                        .unwrap_or_else(|| format!("{}", e.stat.uid).into_bytes())
+                    uid_cache
+                        .get_or_insert_with(e.stat.uid, || {
+                            lookup_passwd_by_uid(&cfg.passwd_db, e.stat.uid)
+                                .map(|r| r.name.to_vec())
+                                .unwrap_or_else(|| format!("{}", e.stat.uid).into_bytes())
+                        })
+                        .clone()
                 }
             } else {
                 Vec::new()
@@ -1887,9 +1896,13 @@ fn render_entries(
                 } else if cfg.numeric_ids {
                     format!("{}", e.stat.gid).into_bytes()
                 } else {
-                    lookup_group_by_gid(&cfg.group_db, e.stat.gid)
-                        .map(|g| g.to_vec())
-                        .unwrap_or_else(|| format!("{}", e.stat.gid).into_bytes())
+                    gid_cache
+                        .get_or_insert_with(e.stat.gid, || {
+                            lookup_group_by_gid(&cfg.group_db, e.stat.gid)
+                                .map(|g| g.to_vec())
+                                .unwrap_or_else(|| format!("{}", e.stat.gid).into_bytes())
+                        })
+                        .clone()
                 }
             } else {
                 Vec::new()

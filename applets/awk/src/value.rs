@@ -5,12 +5,13 @@ use alloc::{
     rc::Rc,
     string::{String, ToString},
 };
-use core::cell::{OnceCell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 /// Awk scalar: string and/or number (strnum for input fields).
 #[derive(Debug, Clone)]
 pub struct Scalar {
     pub s: OnceCell<String>,
-    pub n: f64,
+    n: Cell<f64>,
+    num_ready: Cell<bool>,
     /// true if value came from input and looks numeric (strnum)
     pub strnum: bool,
     /// true if never assigned (uninitialized)
@@ -23,7 +24,8 @@ impl Scalar {
     pub fn empty() -> Self {
         Scalar {
             s: OnceCell::new(),
-            n: 0.0,
+            n: Cell::new(0.0),
+            num_ready: Cell::new(true),
             strnum: false,
             uninit: true,
             numval: false,
@@ -32,11 +34,10 @@ impl Scalar {
 
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: impl Into<String>) -> Self {
-        let s = s.into();
-        let n = parse_num(&s);
         Scalar {
-            s: OnceCell::from(s),
-            n,
+            s: OnceCell::from(s.into()),
+            n: Cell::new(0.0),
+            num_ready: Cell::new(false),
             strnum: false,
             uninit: false,
             numval: false,
@@ -46,7 +47,8 @@ impl Scalar {
     pub fn from_num(n: f64) -> Self {
         Scalar {
             s: OnceCell::new(),
-            n,
+            n: Cell::new(n),
+            num_ready: Cell::new(true),
             strnum: false,
             uninit: false,
             numval: true,
@@ -55,21 +57,30 @@ impl Scalar {
 
     pub fn from_input(s: impl Into<String>) -> Self {
         let s = s.into();
-        let n = parse_num(&s);
         // input values keep leading/trailing blanks and still count as strnum
         let looks = num_strict(s.trim());
         Scalar {
             s: OnceCell::from(s),
-            n,
+            n: Cell::new(0.0),
+            num_ready: Cell::new(false),
             strnum: looks,
             uninit: false,
             numval: false,
         }
     }
 
-    /// Numeric value for arithmetic (uninit -> 0).
+    /// Numeric value for arithmetic (uninit -> 0), parsed lazily on first numeric coercion.
+    #[inline]
     pub fn num(&self) -> f64 {
-        if self.uninit { 0.0 } else { self.n }
+        if self.uninit {
+            return 0.0;
+        }
+        if !self.num_ready.get() {
+            let parsed = self.s.get().map_or(0.0, |s| parse_num(s));
+            self.n.set(parsed);
+            self.num_ready.set(true);
+        }
+        self.n.get()
     }
 
     /// String value for concatenation/print (uninit -> "").
@@ -77,7 +88,7 @@ impl Scalar {
         if self.uninit {
             ""
         } else {
-            self.s.get_or_init(|| num_to_str(self.n)).as_str()
+            self.s.get_or_init(|| num_to_str(self.n.get())).as_str()
         }
     }
 }

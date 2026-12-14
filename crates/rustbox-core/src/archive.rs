@@ -250,18 +250,38 @@ pub fn write(members: Vec<Member>, symbols: &[IndexName], indexed: bool) -> Resu
         out.extend_from_slice(&table);
     }
     for (member, reference) in members.into_iter().zip(references) {
-        let mut name = Vec::new();
-        if let Some(offset) = reference {
-            name.push(b'/');
-            decimal(&mut name, offset as u64, 15)?;
-            while name.last() == Some(&b' ') {
-                name.pop();
+        let mut ref_buf = [b' '; 16];
+        let name: &[u8] = if let Some(offset) = reference {
+            ref_buf[0] = b'/';
+            let mut n = offset;
+            let mut digits = [0u8; 20];
+            let mut pos = digits.len();
+            if n == 0 {
+                pos -= 1;
+                digits[pos] = b'0';
+            } else {
+                while n > 0 {
+                    pos -= 1;
+                    digits[pos] = b'0' + (n % 10) as u8;
+                    n /= 10;
+                }
             }
+            let d = &digits[pos..];
+            if 1 + d.len() > 16 {
+                return Err("archive field overflow".into());
+            }
+            ref_buf[1..1 + d.len()].copy_from_slice(d);
+            &ref_buf[..1 + d.len()]
         } else {
-            name.extend_from_slice(&member.name);
-            name.push(b'/');
-        }
-        header(&mut out, &name, member.size, false)?;
+            let len = member.name.len();
+            if len + 1 > 16 {
+                return Err("archive field overflow".into());
+            }
+            ref_buf[..len].copy_from_slice(&member.name);
+            ref_buf[len] = b'/';
+            &ref_buf[..len + 1]
+        };
+        header(&mut out, name, member.size, false)?;
         if let Some(contents) = member.contents {
             if member.size != contents.len() as u64 {
                 return Err("archive member changed size".into());

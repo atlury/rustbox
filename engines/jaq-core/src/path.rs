@@ -3,7 +3,7 @@
 use crate::box_iter::{box_once, flat_map_with, map_with, then, BoxIter};
 use crate::val::{ValRs, ValT, ValX, ValXs};
 use crate::RcList;
-use alloc::{boxed::Box, vec::Vec};
+use alloc::vec::Vec;
 
 /// Path such as `.[].a?[1:]`.
 #[derive(Clone, Debug)]
@@ -127,7 +127,7 @@ impl<'a, V: ValT + 'a> Part<V> {
     fn run(&self, v: V) -> ValRs<'a, V> {
         match self {
             Self::Index(idx) => box_once(v.index(idx)),
-            Self::Range(None, None) => Box::new(v.values()),
+            Self::Range(None, None) => v.values(),
             Self::Range(from, upto) => box_once(v.range(from.as_ref()..upto.as_ref())),
         }
     }
@@ -135,7 +135,7 @@ impl<'a, V: ValT + 'a> Part<V> {
     fn paths(&self, (v, p): (V, RcList<V>)) -> ValRs<'a, (V, RcList<V>), V> {
         match self {
             Self::Index(idx) => box_once(v.index(idx).map(|v| (v, p.cons(idx.clone())))),
-            Self::Range(None, None) => Box::new(
+            Self::Range(None, None) => BoxIter::many(
                 v.key_values()
                     .map(move |kv| kv.map(|(k, v)| (v, p.clone().cons(k)))),
             ),
@@ -163,20 +163,20 @@ impl<'a, U: Clone + 'a, F: IntoIterator<Item = U> + Clone + 'a> Part<F> {
     fn into_iter(self) -> BoxIter<'a, Part<U>> {
         use Part::{Index, Range};
         match self {
-            Index(i) => Box::new(i.into_iter().map(Index)),
+            Index(i) => map_with(i.into_iter(), (), |x, ()| Index(x)),
             Range(None, None) => box_once(Range(None, None)),
             Range(Some(from), None) => {
-                Box::new(from.into_iter().map(|from| Range(Some(from), None)))
+                map_with(from.into_iter(), (), |from, ()| Range(Some(from), None))
             }
             Range(None, Some(upto)) => {
-                Box::new(upto.into_iter().map(|upto| Range(None, Some(upto))))
+                map_with(upto.into_iter(), (), |upto, ()| Range(None, Some(upto)))
             }
             Range(Some(from), Some(upto)) => {
-                Box::new(flat_map_with(from.into_iter(), upto, move |from, upto| {
+                flat_map_with(from.into_iter(), upto, move |from, upto| {
                     map_with(upto.into_iter(), from, move |upto, from| {
                         Range(Some(from), Some(upto))
                     })
-                }))
+                })
             }
         }
     }

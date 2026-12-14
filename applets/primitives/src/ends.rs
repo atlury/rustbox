@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{options, stream, write_fd};
-use alloc::{collections::VecDeque, string::String};
+use alloc::{boxed::Box, collections::VecDeque, string::String};
 
 fn count(raw: &[u8]) -> Result<usize, String> {
     let end = raw
@@ -77,6 +77,81 @@ fn prefix(
     Ok(())
 }
 
+// Search each block once. The final byte belongs to the last record even
+// when it is a separator, so it never starts another record.
+struct Backward<'a> {
+    reader: &'a stream::Reader,
+    buf: &'a mut [u8],
+    offset: u64,
+    pos: usize,
+    end: usize,
+}
+
+impl<'a> Backward<'a> {
+    fn new(reader: &'a stream::Reader, buf: &'a mut [u8], size: u64) -> Self {
+        Self { reader, buf, offset: size, pos: 0, end: 0 }
+    }
+
+    fn previous(&mut self, sep: u8) -> Result<u64, String> {
+        loop {
+            if let Some(i) = rustbox_sedes::bytes::memrchr(sep, &self.buf[..self.pos]) {
+                self.pos = i;
+                return Ok(self.offset + i as u64 + 1);
+            }
+            if self.offset == 0 {
+                return Ok(0);
+            }
+            let len = self.offset.min(self.buf.len() as u64) as usize;
+            self.offset -= len as u64;
+            if self.reader.read_at(self.offset, &mut self.buf[..len])? != len {
+                return Err("short read".into());
+            }
+            self.pos = len - usize::from(self.end == 0);
+            self.end = len;
+        }
+    }
+}
+
+fn stream_range(reader: &stream::Reader, mut off: u64, end: u64, buf: &mut [u8]) -> Result<(), String> {
+    while off < end {
+        let len = (end - off).min(buf.len() as u64) as usize;
+        if reader.read_at(off, &mut buf[..len])? != len {
+            return Err("short read".into());
+        }
+        write_fd(1, &buf[..len])?;
+        off += len as u64;
+    }
+    Ok(())
+}
+
+pub(crate) fn tac(reader: &stream::Reader, size: u64, sep: u8) -> Result<(), String> {
+    let mut buf = Box::new([0; 65536]);
+    let mut scan = Backward::new(reader, &mut buf[..], size);
+    let mut out = Box::new([0; 65536]);
+    let mut used = 0;
+    let mut end = size;
+    while end > 0 {
+        let start = scan.previous(sep)?;
+        let block_end = scan.offset + scan.end as u64;
+        let lo = (start - scan.offset) as usize;
+        let hi = (end.min(block_end) - scan.offset) as usize;
+        if used + hi - lo > out.len() {
+            write_fd(1, &out[..used])?;
+            used = 0;
+        }
+        out[used..used + hi - lo].copy_from_slice(&scan.buf[lo..hi]);
+        used += hi - lo;
+        // Stream the remainder of a record crossing blocks in bounded space.
+        if end > block_end {
+            write_fd(1, &out[..used])?;
+            used = 0;
+            stream_range(reader, block_end, end, &mut out[..])?;
+        }
+        end = start;
+    }
+    write_fd(1, &out[..used])
+}
+
 // Retain the last N units in a sliding buffer. For records, an unterminated
 // final record counts once; a delimiter at EOF does not start another record.
 fn suffix(
@@ -92,12 +167,31 @@ fn suffix(
             Ok(())
         };
     }
+    let mut buf = Box::new([0u8; 65536]);
+    if !emit_old
+        && let Some((size, blocks)) = reader.regular_size_and_blocks()
+        && size > 65536
+        && blocks > 0
+    {
+        let mut start = size;
+        if let Some(d) = delim {
+            let mut scan = Backward::new(reader, &mut buf[..], size);
+            for _ in 0..limit {
+                start = scan.previous(d)?;
+                if start == 0 {
+                    break;
+                }
+            }
+        } else {
+            start = size.saturating_sub(limit as u64);
+        }
+        return stream_range(reader, start, size, &mut buf[..]);
+    }
     let mut pending = VecDeque::new();
     let mut units = 0usize;
     let mut at_start = true;
-    let mut buf = [0; 16384];
     loop {
-        let len = reader.read(&mut buf)?;
+        let len = reader.read(&mut buf[..])?;
         if len == 0 {
             break;
         }

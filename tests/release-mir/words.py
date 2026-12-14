@@ -13,6 +13,7 @@ profiles = {
         "major minor": ("u64", "u32"), "makedev": ("u32 u32", "u64"),
         "WIFEXITED WIFSTOPPED WIFCONTINUED WIFSIGNALED WCOREDUMP": ("i32", "bool"),
         "WSTOPSIG WEXITSTATUS WTERMSIG W_STOPCODE": ("i32", "i32"), "W_EXITCODE": ("i32 i32", "i32")},
+    "rustbox_sedes": {"zero_mask": ("u64", "u64")},
     "rustbox_primitive_core": {
         "stat_perm_bits mkdir_default_mode": ("u32", "u32"), "bf16_to_f32_bits": ("u16", "u32")},
     "compcol": {
@@ -126,7 +127,7 @@ def generate(files, dest, ctfe):
             prefix = r"sysreg::<impl at engines/farm64/src/sysreg\.rs:[\d: ]+>::" if crate=="fARM64" else ""
             if not re.fullmatch("fn " + prefix + re.escape(f"{name}({params}) -> {result} {{"), sig):
                 continue
-            if key in ctfe and name == "kind":  # separate const item with its own CFG
+            if key in ctfe and name in ("kind", "zero_mask"):  # only the folded runtime body
                 continue
             binders = " ".join(f"(x{i} : {ty(t)})" for i,t in enumerate(args,1))
             header = f"{binders} : {ty(result)} :=\n  "
@@ -145,7 +146,7 @@ def generate(files, dest, ctfe):
     counts = Counter((proof[5:], key in ctfe) for key, (_, proof) in hits.items())
     if set(controls) != mutations.keys() or counts != Counter({
             (n, const): 1 for n in expected for const in (False, True)
-            if not const or (not n.startswith("sym_") and n != "kind")}):
+            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask"))}):
         raise ValueError(counts)
     source = "import Std\nnamespace Checked\nset_option autoImplicit false\n"
     for name in expected:

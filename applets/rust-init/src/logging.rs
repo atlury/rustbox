@@ -6,12 +6,49 @@ use linux::time::{Duration, Instant};
 
 // 0=stderr, 1=kmsg, 2=file
 static LOG_MODE: AtomicU8 = AtomicU8::new(0);
-static LOG_FILE_PATH: Mutex<Option<String>> = Mutex::new(None);
+static LOG_FILE: Mutex<FileLog> = Mutex::new(FileLog {
+    path: None,
+    file: None,
+});
 static KMSG: Mutex<KernelLog> = Mutex::new(KernelLog {
     file: None,
     window: None,
     closed: false,
 });
+
+struct FileLog {
+    path: Option<String>,
+    file: Option<linux::fs::File>,
+}
+
+impl FileLog {
+    fn write(&mut self, msg: &str) -> bool {
+        let Some(ref path) = self.path else {
+            return false;
+        };
+        let write_one = |f: &linux::fs::File| -> bool {
+            let mut stack = [0u8; 512];
+            if msg.len() < stack.len() {
+                stack[..msg.len()].copy_from_slice(msg.as_bytes());
+                stack[msg.len()] = b'\n';
+                f.write_all(&stack[..=msg.len()]).is_ok()
+            } else {
+                f.write_all(msg.as_bytes()).is_ok() && f.write_all(b"\n").is_ok()
+            }
+        };
+        if self.file.as_ref().is_some_and(write_one) {
+            return true;
+        }
+        self.file = linux::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o640)
+            .open(path)
+            .ok()
+            .filter(write_one);
+        self.file.is_some()
+    }
+}
 
 struct KernelLog {
     file: Option<linux::fs::File>,
@@ -67,11 +104,12 @@ pub fn init() {
     }
 }
 
-/// Drop cached `/dev/kmsg` descriptor prior to unmount/shutdown so no open FD pins mounts.
+/// Drop cached `/dev/kmsg` and log file descriptors prior to unmount/shutdown so no open FD pins mounts.
 pub fn release_for_shutdown() {
     let mut log = KMSG.lock();
     log.closed = true;
     log.file = None;
+    LOG_FILE.lock().file = None;
 }
 
 /// [R5-03] Reconfigure logging target after config is loaded.
@@ -81,8 +119,10 @@ pub fn reconfigure(target: &str, directory: &str) {
     let mode = match target {
         "kmsg" => 1,
         "file" => {
-            if let Some(path) = resolve_writable_log_path(directory) {
-                *LOG_FILE_PATH.lock() = Some(path);
+            if let Some((path, file)) = resolve_writable_log_path(directory) {
+                let mut fl = LOG_FILE.lock();
+                fl.path = Some(path);
+                fl.file = Some(file);
                 2
             } else {
                 u8::from(linux::process::id() == 1 && linux::fs::Path::new("/dev/kmsg").exists())
@@ -94,23 +134,25 @@ pub fn reconfigure(target: &str, directory: &str) {
     if mode != 1 {
         KMSG.lock().file = None;
     }
+    if mode != 2 {
+        LOG_FILE.lock().file = None;
+    }
 }
 
-fn resolve_writable_log_path(directory: &str) -> Option<String> {
+fn resolve_writable_log_path(directory: &str) -> Option<(String, linux::fs::File)> {
     for dir in [directory, RAM_LOG_DIR] {
         if dir.is_empty() {
             continue;
         }
         let _ = linux::fs::create_dir_all(dir);
         let path = format!("{dir}/rust-init.log");
-        if linux::fs::OpenOptions::new()
+        if let Ok(f) = linux::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o640)
             .open(&path)
-            .is_ok()
         {
-            return Some(path);
+            return Some((path, f));
         }
     }
     None
@@ -118,20 +160,8 @@ fn resolve_writable_log_path(directory: &str) -> Option<String> {
 
 pub fn log(msg: &str) {
     let mode = LOG_MODE.load(Ordering::Acquire);
-    if mode == 2 {
-        let path = LOG_FILE_PATH.lock().clone();
-        if let Some(path) = path {
-            if linux::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .mode(0o640)
-                .open(path)
-                .and_then(|f| f.write_all(format!("{msg}\n").as_bytes()))
-                .is_ok()
-            {
-                return;
-            }
-        }
+    if mode == 2 && LOG_FILE.lock().write(msg) {
+        return;
     }
     if mode == 0 || !KMSG.lock().write(msg) {
         eprintln!("rust-init: {msg}");
