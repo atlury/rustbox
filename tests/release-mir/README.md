@@ -36,18 +36,18 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,234 | 1,234 | The declared name and every argument in order, including 617 constant-evaluation copies |
+| Tuple and variant constructors | 1,236 | 1,236 | The declared name and every argument in order, including 618 constant-evaluation copies |
 | Direct copies in derived Clone | 710 | 711 | The returned value is the receiver |
 | Derived Eq markers | 342 | 342 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 180 | 180 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 122 | 122 | Every field is compared once on the all-equal path, with early return on a mismatch |
 | Derived record and enum Clone with fields | 135 | 135 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 70 | 70 | Each field receives its corresponding default result |
+| Derived record Default | 71 | 71 | Each field receives its corresponding default result |
 | Derived Hash | 64 | 64 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
 | Debug calls | 649 | 649 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 321 | 321 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 156 | 156 | Return the exact source string |
-| Field projections | 54 | 54 | Select the declared field or tuple position |
+| Field projections | 56 | 56 | Select the declared field or tuple position |
 | Nonempty tests | 56 | 56 | Negated emptiness agrees with positive length |
 | Index increments | 22 | 22 | Addition by one modulo 2⁶⁴ |
 | ASCII lowercase | 8 | 8 | Shift uppercase ASCII letters and preserve every other byte |
@@ -60,10 +60,11 @@ These proofs trust Rust typing, the readers, the derive and source spans, valid 
 
 ## Fixed-width operations
 
-The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 31 ordinary bodies and 27 constant-evaluation copies. The latter exclude the DEFLATE kind operation whose mask refers to a separate constant control-flow graph.
+The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 32 ordinary bodies and 27 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
 
-[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 38 theorems per target cover the following obligations.
+[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 40 theorems per target cover the following obligations.
 
+* For every 64-bit input, the [byte scan](../../engines/sedes/src/bytes.rs) sets precisely the top bit in each zero byte. A second theorem shows that the previous subtraction formula mislabels a neighboring byte on input 0x0100. The reader covers the mask itself. The scan loops and command outputs have separate execution tests.
 * Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
 * The five ARM64 system register fields partition the 16-bit encoding. Decoding and repacking recover every encoding.
 * DEFLATE table fields and literal and match representations agree with their layouts. For lengths 3 through 258 and distances up to 32,768, unpacking a match recovers the distance and the length biased by three.

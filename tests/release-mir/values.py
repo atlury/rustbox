@@ -577,10 +577,10 @@ def validate(arch, deps, out, types):
     check_lean(proof, proofs.values())
     counts = Counter(f for f, _ in results.values())
     # Coverage can grow. A lost family cannot be offset by a gain in another.
-    floor = Counter(ctor=1234, clone=710 + int(arch == "x86_64"), marker=342,
+    floor = Counter(ctor=1236, clone=710 + int(arch == "x86_64"), marker=342,
                     tags=180, record_eq=122, record_debug=494, unit_debug=29,
-                    enum_debug=78, byte=291, digit=30, record_clone=111, record_default=70,
-                    record_hash=26, tag_hash=38, message=156, nonempty=56, project=54,
+                    enum_debug=78, byte=291, digit=30, record_clone=111, record_default=71,
+                    record_hash=26, tag_hash=38, message=156, nonempty=56, project=56,
                     increment=22, lower=8, payload_clone=24, payload_fmt=48)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))

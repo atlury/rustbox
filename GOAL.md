@@ -258,6 +258,22 @@ The ARM64 developer guest booted with its own glibc, eight rebuilt binutils prog
 
 The first three-stage ARM64 GCC run stopped at libbackend.a because the upstream stage-one default uses debug symbols and the original ar writer rejected outputs above 256 MiB. The [bootstrap profile](tests/toolchain/developer/README.md#three-stage-bootstrap) now passes the single-stage flags explicitly for stage one. A three-stage pass requires the later object comparison and installation checks as well.
 
+### Round 2 qualification
+
+The six optimization commits through `53f9090b` and repairs through `7ebc9a39` built with the strict wrapper and frozen dependencies. The deltas use the module alias baseline on `5eaa87eb`. Totals count each installed executable once, including rust-init and excluding the external package provider.
+
+| Linux target | Compact bytes | Change | Full bytes | Change |
+| --- | ---: | ---: | ---: | ---: |
+| ARM64 | 5,337,344 | +448 | 5,903,096 | −74,392 |
+| x86_64 | 6,365,760 | +2,776 | 6,963,448 | −90,552 |
+
+The full savings come primarily from objdump. The shared command set grew slightly. Storing each service name once and using sorted indices reduced rust-init by 6,592 bytes on ARM64 and 8,064 on x86_64 relative to the uncorrected round. The indices have logarithmic lookup and linear worst-case insertion and removal. Large service sets remain unbenchmarked.
+
+* All eight Linux 6.12 guest boots passed with the extended 26-module exercise, both profiles and both disk and swap fixtures. Each ran [seven stream checks](tests/pkgconf-boot.rs) covering byte counts, backward reads, AWK error output, expression ordering and 80,000 appends. The guest images reused the existing kernels and package fixtures. This run did not rebuild the toolchain.
+* The host matched 2,621,440 x86 and 4,194,304 ARM64 decoder observations and passed 62 unit tests. The byte test exhausts every pair of adjacent byte values at all seven positions within a word.
+* Linux x86_64 passed 208 GNU wc, tail and tac comparisons, eight additional AWK checks, 147 GNU grep comparisons, 59 module checks, 184 archive checks and 29 external decodes. All 63 rust-init and three AWK unit tests passed as child processes. The ARM64 guest separately passed the service index test and three AWK unit tests.
+* For `BEGIN{for(i=0;i<80000;i++) s=s "x";print length(s)}`, the median of three x86_64 container runs was 0.97 s. Before repair, one run exceeded 22 s. Only discarded assignments with simple operands reuse the destination string. Calls and computed subscripts retain ordinary evaluation order.
+
 ### Module alias update
 
 Both strict release profiles use the [archive group's existing glob engine](engines/primitive-core/src/fnmatch_glob.rs) for module aliases. Only rustbox-archive changed relative to each matching profile below. It grew by 3,232 bytes on ARM64 and 5,248 bytes on x86_64. ARM64 totals are 5,336,896 bytes compact and 5,977,488 full. x86_64 totals are 6,362,984 and 7,054,000 bytes respectively. The number of commands and executables stayed the same.
@@ -444,20 +460,20 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The frozen release builds at the last full refinement run (`b02dc3c2`) each emitted 16,161 MIR bodies including generated code and dependencies. These counts predate the module alias change.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The round 2 release builds each emitted 16,037 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
-| [Value operations](proofs/ValueMir.lean) | 4,152 | 4,153 |
-| [Fixed-width operations](tests/release-mir/Words.lean.in) | 58 | 58 |
+| [Value operations](proofs/ValueMir.lean) | 4,128 | 4,129 |
+| [Fixed-width operations](tests/release-mir/Words.lean.in) | 59 | 59 |
 | Overlap | 5 | 5 |
-| Distinct checked bodies | 4,276 | 4,277 |
-| Outside this checker | 11,885 | 11,884 |
+| Distinct checked bodies | 4,253 | 4,254 |
+| Outside this checker | 11,784 | 11,783 |
 
-Each union includes 643 constant-evaluation copies and 345 compiler-generated Eq markers. Excluding those leaves 3,288 ordinary bodies on ARM64 and 3,289 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,689 distinct value certificates and eleven disagreement witnesses per target. The word checks cover 31 routines, three round trips and four altered implementations. The inventory maps each checked value or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 645 constant-evaluation copies and 342 compiler-generated Eq markers. Excluding those leaves 3,266 ordinary bodies on ARM64 and 3,267 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,677 distinct value certificates and eleven disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields and DEFLATE symbol packing. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). The full builds produced the same 13 executable files per target as the previous proof run, totaling 5,974,256 bytes for ARM64 and 7,048,752 for x86_64, including objdump.
+The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
 
 The init and filesystem checker proves 80 theorems per target about clock arithmetic and syscall decisions, timer precedence, condition polling, restart state and eligibility, wait status, destination spelling and [filesystem requests](proofs/FileEffects.lean). [Directory selection](tests/release-mir/Select.lean.in) covers normalization, backup suffixes and first-match priority. [Parent search](tests/release-mir/Parent.lean.in) proves termination, bounds the attempts and checks the complete sequence of directory names and the result against the contract. Lean rejected fifteen changed decisions and verified a concrete counterexample for each.
 

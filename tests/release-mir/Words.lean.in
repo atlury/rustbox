@@ -20,6 +20,39 @@ macro "layout " n:num : tactic => `(tactic| (
 
 abbrev B := BitVec
 
+-- Each byte must contribute exactly one flag iff that byte is zero.
+private def flag (byte : B 8) : B 8 := if byte = 0 then 128 else 0
+
+private theorem byte_flag : ∀ x : B 8,
+    flag x = ~~~(((x &&& 127) + 127) ||| x) &&& 128 := by decide +kernel
+
+private theorem carryStep {w i : Nat} (h : i ≠ 0) (x y : B w) :
+    BitVec.carry i x y false =
+      Bool.atLeastTwo (x.getLsbD (i - 1)) (y.getLsbD (i - 1)) (BitVec.carry (i - 1) x y false) := by
+  cases i with
+  | zero => contradiction
+  | succ i => exact BitVec.carry_succ i x y false
+
+section
+attribute [local simp] BitVec.getElem_add carryStep
+
+theorem word_zero_mask (x : B 64) :
+    zero_mask x =
+      flag (x.extractLsb' 56 8) ++ flag (x.extractLsb' 48 8) ++
+      flag (x.extractLsb' 40 8) ++ flag (x.extractLsb' 32 8) ++
+      flag (x.extractLsb' 24 8) ++ flag (x.extractLsb' 16 8) ++
+      flag (x.extractLsb' 8 8) ++ flag (x.extractLsb' 0 8) := by
+  unfold zero_mask
+  simp only [byte_flag]
+  layout 64
+end
+
+-- A newline followed by a vertical tab becomes bytes 0, 1 after XOR.
+theorem word_borrow_example :
+    let x : B 64 := 0x0100
+    ((x - 0x0101010101010101) &&& ~~~x &&& 0x8080808080808080) ≠ zero_mask x := by
+  decide +kernel
+
 theorem word_makedev (a b : B 32) :
     makedev a b = a.extractLsb' 12 20 ++ b.extractLsb' 8 24 ++
       a.extractLsb' 0 12 ++ b.extractLsb' 0 8 := by
