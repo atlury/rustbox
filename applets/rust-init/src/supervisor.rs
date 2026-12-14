@@ -32,28 +32,48 @@ const STATUS_TMP_FILE: &str = "/run/rust-init/.status.tmp";
 const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct ServiceId(u16);
+struct ServiceId(usize);
 
 #[derive(Default)]
 struct NameTable {
     pool: Vec<String>,
-    ids: BTreeMap<String, ServiceId>,
+    // Sorted by name. Pool positions stay stable across insertions.
+    ids: Vec<ServiceId>,
 }
 
 impl NameTable {
     fn intern(&mut self, name: &str) -> ServiceId {
-        if let Some(&id) = self.ids.get(name) {
-            return id;
+        match self.ids.binary_search_by(|&id| self.get(id).cmp(name)) {
+            Ok(i) => self.ids[i],
+            Err(i) => {
+                let id = ServiceId(self.pool.len());
+                self.pool.push(String::from(name));
+                self.ids.insert(i, id);
+                id
+            }
         }
-        let id = ServiceId(self.pool.len() as u16);
-        let owned = String::from(name);
-        self.pool.push(owned.clone());
-        self.ids.insert(owned, id);
-        id
     }
 
     fn get(&self, id: ServiceId) -> &str {
-        self.pool[id.0 as usize].as_str()
+        &self.pool[id.0]
+    }
+}
+
+// PIDs normally arrive in ascending order. Keep the small live set packed.
+#[derive(Default)]
+struct PidIndex(Vec<(u32, ServiceId)>);
+
+impl PidIndex {
+    fn insert(&mut self, pid: u32, id: ServiceId) {
+        match self.0.binary_search_by_key(&pid, |p| p.0) {
+            Ok(i) => self.0[i].1 = id,
+            Err(i) => self.0.insert(i, (pid, id)),
+        }
+    }
+
+    fn remove(&mut self, pid: u32) -> Option<ServiceId> {
+        let i = self.0.binary_search_by_key(&pid, |p| p.0).ok()?;
+        Some(self.0.remove(i).1)
     }
 }
 
@@ -71,7 +91,7 @@ enum PollTag {
 pub struct Supervisor {
     services: BTreeMap<String, RunningService>,
     name_table: NameTable,
-    pid_index: BTreeMap<u32, ServiceId>,
+    pid_index: PidIndex,
     sockets: crate::socket::SocketManager,
     timers: crate::timer::TimerManager,
     notify: crate::notify::NotifyManager,
@@ -143,7 +163,7 @@ impl Supervisor {
         Self {
             services: BTreeMap::new(),
             name_table: NameTable::default(),
-            pid_index: BTreeMap::new(),
+            pid_index: PidIndex::default(),
             sockets: crate::socket::SocketManager::new(),
             timers: crate::timer::TimerManager::new(),
             notify: crate::notify::NotifyManager::new(),
@@ -1020,7 +1040,7 @@ impl Supervisor {
             let pid = result as u32;
             let (exit_code, term_sig) = decode_wait_status(status);
 
-            let service_id = self.pid_index.remove(&pid).filter(|&id| {
+            let service_id = self.pid_index.remove(pid).filter(|&id| {
                 self.services
                     .get(self.name_table.get(id))
                     .is_some_and(|svc| svc.pid == Some(pid))
@@ -1185,7 +1205,7 @@ impl Supervisor {
         self.notify.unregister(name);
         if let Some(removed) = self.services.remove(name) {
             if let Some(pid) = removed.pid {
-                self.pid_index.remove(&pid);
+                self.pid_index.remove(pid);
             }
         }
         self.prune_unused_log_pipes();
@@ -1222,7 +1242,7 @@ impl Supervisor {
                 }
                 if svc.pid != Some(pid) {
                     if let Some(old_pid) = svc.pid {
-                        self.pid_index.remove(&old_pid);
+                        self.pid_index.remove(old_pid);
                     }
                     svc.pid = Some(pid);
                     self.pid_index.insert(pid, svc_id);
@@ -2472,6 +2492,23 @@ mod tests {
     use crate::notify::NotifyEvent;
     use crate::service::{RunningService, ServiceState};
     use rustbox_init_abi::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn service_ids_survive_sorted_inserts_and_pid_reuse() {
+        let mut table = super::NameTable::default();
+        let mut live = super::PidIndex::default();
+        let z = table.intern("z");
+        let a = table.intern("a");
+        assert_eq!(table.intern("z"), z);
+        assert_eq!(table.get(z), "z");
+        assert_eq!(table.get(a), "a");
+        live.insert(9, z);
+        live.insert(3, a);
+        live.insert(9, a);
+        assert_eq!(live.remove(9), Some(a));
+        assert_eq!(live.remove(9), None);
+        assert_eq!(live.remove(3), Some(a));
+    }
 
     fn svc(name: &str) -> ServiceConfig {
         ServiceConfig {
