@@ -53,7 +53,7 @@ def fixture(pkgs, root, arch, extra=()):
     (root.parent / "kernel").write_bytes(data)
 
 
-def boot(work, arch, stage, packages, log, prepare=None, cmdline=""):
+def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True):
     root = work / "guest"
     if prepare:
         prepare(root, arch, stage, packages)
@@ -78,16 +78,22 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline=""):
            "-accel", "tcg", "-nic", "none", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-no-reboot", "-kernel", "kernel", "-initrd", "image",
            "-append", f"console={console} rdinit=/init panic=1 quiet lsm=landlock {cmdline}"]
-    if prepare:
+    if prepare and lan:
         # Private virtual LAN with QEMU's own DHCP responder, no host forwarding.
         cmd[cmd.index("-nic")+1] = "user,model=virtio-net-pci,restrict=on"
         cmd.extend(["-device", "qemu-xhci"])
     password = secrets.token_hex(24).encode()
     other = secrets.token_hex(24).encode()
-    answers = [] if prepare else [password, password, password, other]
     marker = b"WAVE_PASS" if prepare else b"NINE_PASS"
     login_sent = 0
-    prompts = [b"New password: ", b"Retype password: "]
+    prompts = [(b"New password: ", password), (b"Retype password: ", password)]
+    if console_login:
+        # A fresh account in the RAM guest only. Never serialize its password.
+        prompts.append((b"Password: ", password))
+    elif prepare:
+        prompts.clear()
+    else:
+        prompts.extend([prompts[0], (b"Retype password: ", other)])
     with log.open("wb") as serial:
         proc = sp.Popen(cmd, cwd=work, stdin=sp.PIPE, stdout=serial)
         try:
@@ -96,14 +102,16 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline=""):
                 data = log.read_bytes()
                 if password in data or other in data:
                     raise SystemExit("guest echoed password")
+                if console_login and b"Login incorrect" in data:
+                    break
                 if prepare and login_sent < data.count(b"login: ") and data.endswith(b"login: "):
                     proc.stdin.write(b"waveuser\n")
                     proc.stdin.flush()
                     login_sent += 1
-                if answers and data.endswith(prompts[len(answers) % 2]):
-                    proc.stdin.write(answers.pop(0) + b"\n")
+                if prompts and data.endswith(prompts[0][0]):
+                    proc.stdin.write(prompts.pop(0)[1] + b"\n")
                     proc.stdin.flush()
-                if not answers and marker in data.splitlines():
+                if not prompts and marker in data.splitlines():
                     print(arch, marker.decode())
                     return
                 if proc.poll() is not None or b"NINE_FAIL" in data or b"WAVE_FAIL" in data or b"Kernel panic" in data:

@@ -40,9 +40,25 @@ The full and compact installations on both targets contain **all 70 requested na
 | Network and fetching (10/10) | curl wget dig host nslookup ip ss nft ping nc | — | [Local delivery](tests/rootfs/network.rs) and [fetch tests](tests/rootfs/fetch.py). Signed zpk repository recovery over HTTP. HTTPS repository qualification remains open. |
 | Interactive and developer tools (12/12) | less more ed unzip zip jq useradd passwd su sudo ssh ssh-keygen | — | [Editor](tests/rootfs/editor.py), [pager](tests/rootfs/pager.py), [ZIP](tests/rootfs/zip.py) and [JSON](tests/rootfs/json_query.py) subsets. [Local account changes, identity switching and OpenSSH interoperability](tests/rootfs/README.md#accounts-loopback-networking-and-ssh). |
 
+### P0 through P3 qualification
+
+The current native install adds pidof, renice and run-parts in rustbox-primitives. Both targets passed frozen strict builds and [guest checks](tests/rootfs/wave-jobs.sh) for process selection, job priorities, script order, failures and pinned files. Pidof matches names and selected shell scripts, without executable-path canonicalization or -c. Renice accepts Linux numeric targets and local account names. Run-parts skips symlinks and invokes pinned scripts with a procfs descriptor path. These tests cover a subset of each interface.
+
+| Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Compact | 308 | 13 | 6,004,336 | 7,179,696 |
+| Full | 309 | 14 | 6,570,088 | 7,777,400 |
+
+The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
+
+* **P0** uses the [native compiler and kernel checks](tests/toolchain/developer/README.md). Track each build, collector and boot separately. See [remaining milestones](#remaining-milestones).
+* **P1** includes [local account administration, console login, locked-root rescue timeout and log rotation](tests/rootfs/admin/guest.sh). The [recovery checks](tests/rootfs/RECOVERY.md) cover ext image creation, consistency, repair, resizing and dry-run partition reporting. Physical disk changes remain untested.
+* **P2** includes automatic and requested DHCP renewals, policy routing, OpenSSH terminal sessions and the Rustbox command client on both targets. [Simulated WPA2 radios](tests/rootfs/admin/WIFI.md) passed association, reconnection and packet delivery. These isolated workloads leave real radio and firmware support, DNS publication and live network changes open. Pkg-config uses pkgconf. Git, Python, Perl, Autoconf, Automake and CMake stay external.
+* **P3** covers [virtual consoles](tests/rootfs/kbd/README.md), keymap changes, font readback and terminal settings in QEMU on both targets. Physical keyboard and display tests remain open.
+
 ### Boot and administration expansion
 
-Compared with `a6fd1699`, the two profiles each add 62 command links and no executables. Compact has 305 entries in usr/bin across 13 executables. Full adds objdump for 306 entries across 14. These are command names including aliases and dispatchers. Sizes count each installed executable once and exclude external providers, symlinks, reference tables and test fixtures.
+Before the three job commands above, both profiles added 62 command links and no executables compared with `a6fd1699`. Compact had 305 entries in usr/bin across 13 executables. Full added objdump for 306 entries across 14. These are command names including aliases and dispatchers. Sizes count each installed executable once and exclude external providers, symlinks, reference tables and test fixtures.
 
 | Linux target | Compact bytes | Full bytes | Increase in either profile |
 | --- | ---: | ---: | ---: |

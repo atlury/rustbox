@@ -1,4 +1,4 @@
-"""Two signed offline APK repositories for the disposable rust-init guest."""
+"""Sign two service updates or a tools overlay for the disposable guest."""
 import base64
 import gzip
 import hashlib
@@ -36,6 +36,18 @@ with TemporaryDirectory() as tmp:
         run(['openssl','dgst','-sha256','-verify',public,'-signature',proof],
             input=encoded,check=True)
         return archive(".SIGN.RSA256."+public.name, signature) + encoded
+
+    if len(sys.argv) == 4:
+        arch, overlay = sys.argv[2:]
+        if arch not in ("aarch64", "x86_64"):
+            raise SystemExit("unknown guest architecture")
+        data = Path(overlay).read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            size = sum(entry.size for entry in t)
+        control = (f"pkgname = rb-tools\npkgver = 1.0-r0\narch = {arch}\nsize = {size}\n"
+                   f"pkgdesc = Rustbox guest tools\ndatahash = {hashlib.sha256(data).hexdigest()}\n")
+        (dest / "rb-tools-1.0-r0.apk").write_bytes(sign(archive(".PKGINFO", control.encode())) + data)
+        sys.exit(0)
 
     for v in (1, 2):
         service = (f'[[service]]\nname = "rb-service"\nrunlevel = "sysinit"\n'

@@ -4,7 +4,7 @@ This catalog maps command families to shared operations or to the project that o
 
 The [engine catalog](engines/CATALOG.md) records competing implementations, provider options, compiler checks and workload comparisons for each family.
 
-The source inventory reports 1,786 items. The command lists below contain 1,661 distinct spellings after grouping and deduplication. The full installation matches 267 of them across 306 installed names and 14 executables. Compact matches 266 across 305 names and 13 executables, omitting objdump. Both architectures agree. Exact spelling can overstate coverage when an interface differs, and misses operations provided by Bash, rust-init and external packages.
+The source inventory reports 1,786 items. The command lists below contain 1,661 distinct spellings after grouping and deduplication. The full installation matches 270 of them across 309 installed names and 14 executables. Compact matches 269 across 308 names and 13 executables, omitting objdump. Both architectures agree. Exact spelling can overstate coverage when an interface differs, and misses operations provided by Bash, rust-init and external packages.
 
 Run [the inventory check](tests/rootfs/catalog.py) with `python3 tests/rootfs/catalog.py ARM64_ROOT X86_64_ROOT` on staged roots of the same profile. Add `--missing` to review candidates by family. Choose additions by a demonstrated workload and [check providers first](engines/CATALOG.md#providers-for-remaining-administration-workloads).
 

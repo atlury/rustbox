@@ -33,9 +33,9 @@ The account applets share [the service identity planner](init/src/accounts.rs), 
 
 ### Providers for remaining administration workloads
 
-These are candidates for testing. The source checks below do not qualify a new command. Before importing code, check the exact features and transitive dependencies against the safe no_std profile on both targets. Measure the added installed bytes against the current shared engine and keep optional packages separate.
+The [current provider builds and tests](../tests/rootfs/admin/README.md) use upstream executables for account management, log rotation, recovery, networking and virtual consoles. The table records the initial crate review. For getent the optional overlay uses musl-utils. Native pidof, renice and run-parts share the process engine. Before importing code, check the exact features and transitive dependencies against the safe no_std profile on both targets. Measure the added installed bytes against the current shared engine and keep optional packages separate.
 
-| Workload | Upstream assessment | Proposed integration |
+| Workload | Upstream assessment | Initial integration plan |
 | --- | --- | --- |
 | getent | [uzers 0.12.2](https://docs.rs/crate/uzers/0.12.2/source/src/base.rs), [etc-passwd 0.2.2](https://docs.rs/crate/etc-passwd/0.2.2/source/src/lib.rs) and [passwd-rs 0.2.0](https://docs.rs/crate/passwd-rs/0.2.0/source/src/lib.rs) import std in library code. | Share the [existing passwd and group lookups](primitive-core/src/passwd.rs) for local files. Use glibc getent for guests requiring NSS. |
 | Login, recovery and account management | [uu_shadow 0.6.0](https://docs.rs/crate/uu_shadow/0.6.0/source/src/bin/shadow-rs.rs) uses std in its command dispatcher. | Test packaged login and sulogin with agetty. Evaluate [shadow](https://github.com/shadow-maint/shadow) for usermod, userdel, groupadd, groupmod, groupdel, pwck, grpck and chage. Keep a single writer policy with [rust-init accounts](init/src/accounts.rs). |

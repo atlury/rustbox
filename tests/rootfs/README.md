@@ -1,5 +1,7 @@
 # Package lifecycle in a disposable boot
 
+The [optional upstream overlays](admin/README.md) cover administration, network services, filesystem recovery and virtual consoles. They share one packaging helper and can be selected separately. The [job tests](wave-jobs.sh) exercise native pidof, renice and run-parts.
+
 Use a clean Rustbox full or compact stage, a native Linux 6.12.0 kernel with Landlock and the matching test module. The provider is the separate zpk-rs package engine. This check used version 1.0.3 at commit `ec54237254993c15d4d67e40ed1711af51b37e8a` without its optional OS builder. Cargo uses the provider's own lockfile and needs its dependency cache populated. Set `ZIG` to an absolute path to Zig for cross-compiling the provider's C libraries, or supply the target C toolchain in the environment. The two tested builds used Zig 0.14.1.
 
 Run from the Rustbox checkout with `arch` set to `aarch64` or `x86_64` and an absolute work path.
