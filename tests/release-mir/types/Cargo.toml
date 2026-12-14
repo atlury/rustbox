@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "release-types"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+syn = { version = "=2.0.119", default-features = false, features = ["parsing", "full", "visit"] }

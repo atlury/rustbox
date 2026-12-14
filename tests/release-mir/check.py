@@ -14,6 +14,7 @@ import sys
 sys.dont_write_bytecode = True
 import file_ops
 import slot_reader
+import values
 
 root = Path(__file__).resolve().parents[2]
 used = set()
@@ -457,7 +458,7 @@ def full_release(arch):
     target = arch + "-unknown-linux-musl"
     build = out / "build"
     env = dict(os.environ, RUSTFLAGS="-C force-unwind-tables=no --emit=mir",
-               RUSTC_WRAPPER=str(root / "tests/archive-codecs/strict.py"))
+               RUSTC_WRAPPER=str(Path(__file__).with_name("expand.py").resolve()))
     sp.run(["make", "release", "TARGET=" + target, "TARGET_DIR=" + str(build)], env=env, check=True)
     deps = build / target / "release/deps"
     inputs = []
@@ -468,21 +469,34 @@ def full_release(arch):
 
 
 def inventory(arch, inputs, files):
-    # Count emitted functions, including closures, generated code and dependencies.
-    # Other proof suites have their own coverage and are not counted here.
-    covered = total = 0
+    types = out / "reader"
+    sp.run(["cargo", "build", "--frozen", "--manifest-path", str(values.here / "types/Cargo.toml"),
+            "--target-dir", str(types)], check=True)
+    checked, ctfe = values.validate(arch, files[0].parent, out, types / "debug/release-types")
+    decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
-        print("mir", "line", "checked_here", "signature", sep="\t", file=table)
+        print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",
+              sep="\t", file=table)
         for path in files:
             with path.open() as source:
                 for line, row in enumerate(source, 1):
-                    if row.startswith("fn "):
-                        hit = path in inputs and row.rstrip() in used
-                        print(path.name, line, int(hit), row.rstrip(), sep="\t", file=table)
-                        covered += hit
-                        total += 1
-    check(covered == len(used) == 71, (covered, len(used)))
-    print(arch, covered, "functions including thirteen closures checked among", total, "MIR bodies")
+                    if not row.startswith("fn "):
+                        continue
+                    key = path.name, line, row.rstrip()
+                    constant = key in ctfe
+                    decision = path in inputs and key[2] in used
+                    family, proof = checked.pop(key, ("", ""))
+                    hit = decision or bool(proof)
+                    print(*key[:2], int(hit), key[2], "ctfe" if constant else "runtime", int(decision),
+                          family, proof, sep="\t", file=table)
+                    covered += hit
+                    decisions += decision
+                    duplicates += decision and bool(proof)
+                    constants += constant and hit
+                    total += 1
+    check(not checked and decisions == len(used) == 71, (len(checked), decisions, len(used)))
+    print(arch, covered, "of", total, "emitted bodies checked,", total-covered, "outside this checker,",
+          constants, "constant-evaluation bodies checked,", duplicates, "overlapping checks")
 
 
 def regression(arch, core, abi, app, files):
@@ -583,7 +597,7 @@ def verify(arch, generated, mode=""):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--full", action="store_true", help="build all release binaries and list all MIR bodies")
+    parser.add_argument("--full", action="store_true", help="build all release binaries and check value operations across all MIR files")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)

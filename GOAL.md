@@ -430,13 +430,23 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 72 modules. TLC 2.19 checked 34 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 73 modules. TLC 2.19 checked 34 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory. The [MIR reader and Lean proofs](tests/release-mir/README.md) cover 71 emitted bodies per target, including thirteen closures. The full ARM64 and x86_64 builds each emitted 16,161 bodies. The inventory includes generated code and dependencies. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) also passed on both targets.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The frozen release builds each emit 16,161 MIR bodies including generated code and dependencies.
 
-The checker proves 80 theorems per target about clock arithmetic and syscall decisions, timer precedence, condition polling, restart state and eligibility, wait status, destination spelling and [filesystem requests](proofs/FileEffects.lean). [Directory selection](tests/release-mir/Select.lean.in) covers normalization, backup suffixes and first-match priority. [Parent search](tests/release-mir/Parent.lean.in) proves termination, bounds the attempts and checks the complete sequence of directory names and the result against the contract. Lean rejected fifteen changed decisions and verified a concrete counterexample for each.
+| Release MIR coverage | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Init and filesystem decisions | 71 | 71 |
+| [Value operations](proofs/ValueMir.lean) | 3,493 | 3,494 |
+| Overlap | 4 | 4 |
+| Distinct checked bodies | 3,560 | 3,561 |
+| Outside this checker | 12,601 | 12,600 |
+
+Each union includes 616 constant-evaluation copies of constructors and 345 compiler-generated Eq markers. Excluding those leaves 2,599 ordinary bodies on ARM64 and 2,600 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,244 distinct value certificates and five disagreement witnesses per target. The proof inventory maps each checked value operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+
+The init and filesystem checker proves 80 theorems per target about clock arithmetic and syscall decisions, timer precedence, condition polling, restart state and eligibility, wait status, destination spelling and [filesystem requests](proofs/FileEffects.lean). [Directory selection](tests/release-mir/Select.lean.in) covers normalization, backup suffixes and first-match priority. [Parent search](tests/release-mir/Parent.lean.in) proves termination, bounds the attempts and checks the complete sequence of directory names and the result against the contract. Lean rejected fifteen changed decisions and verified a concrete counterexample for each.
 
 Under the [stable regular file assumptions](tests/release-mir/Files.lean.in), create and rename reject destinations requiring directory resolution. Every attempted mutation must fail. A failed slot selection leaves the create and rename traces empty. For jobs other than Move, successful write selection requires a matching declared output. The proofs rely on valid Rust values, prepared directory tables, ABI responses and the MIR reader. Proving preparation of those tables, concurrent filesystem changes, full applet control flow, Linux and compiler behavior remains open.
 

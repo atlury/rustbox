@@ -9,7 +9,7 @@ python3 tests/release-mir/check.py --full target/release-proofs
 
 The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
 
-## What Lean checks
+## Init and filesystem checks
 
 The reader consumes complete basic blocks for the selected definitions. It follows each supported branch, accounts for integer widths and saturation, checks projections against declaration order and recognizes specific loop shapes. Unsupported instructions or control flow in these definitions stop the run. Generated files combine the extracted expressions, independent contracts and proofs. Inspect them in the output directory and replay a positive result with `lean target/release-proofs/aarch64.lean`. Both positive proofs and counterexamples check their axiom lists against Lean's standard `propext`, `Quot.sound` and `Classical.choice`.
 
@@ -25,6 +25,30 @@ The reader consumes complete basic blocks for the selected definitions. It follo
 Run `bash tests/release-mir/files.sh /absolute/path/to/staged/usr/bin` on Linux with Bash and the full installation. It checks copying and installing from `/dev/null`, nested installation through repeated slashes and dot components, two generations of numbered backups, inode identity, contents and failed operations through command links and group dispatch.
 
 The negative run changes fifteen decisions in a copy of the compiler output. The original proofs must fail in the expected declarations. Lean must also prove a concrete disagreement for each change in the separate witness file. The cases cover a wrong poll unit, clamping a timestamp to boot, retrying the wrong errno, missed loss of a required condition, a blocked manual restart, a lost trailing slash, a rename using the source name twice, a retry on ENOENT instead of EEXIST, a missing directory removal flag, reopening a write target read-only and treating descriptor zero as an error. The path cases change the fallback for the current directory, the error for an unsealed table, the list searched for inputs and the errno permitting a parent retry.
+
+## Value operations across the release
+
+The full run also builds a host-only [declaration reader](types/src/main.rs). Its separate Cargo lockfile pins syn 2.0.119, proc-macro2 and unicode-ident. To populate a fresh host cache once, run `cargo fetch --locked --manifest-path tests/release-mir/types/Cargo.toml --config net.offline=false`. The actual check uses frozen builds. No helper dependency is linked into Rustbox.
+
+The [wrapper](expand.py) runs a separate print-only compiler invocation with the target's release configuration. Only that process sets crate-scoped `RUSTC_BOOTSTRAP` to use Rust 1.99's unstable expanded-source printer. The original compiler command then runs through the existing strict wrapper. The host reader extracts field order, variant names and explicit or sequential discriminants from the expanded declarations. It ignores method bodies. The [MIR reader](values.py) uses the declaration table, signature and derive span to select contracts. For a supported byte closure, it reads the literal or digit test at the closure's source span.
+
+The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations from required results. A certificate applies to all well-formed inputs for one pair of contract and operation. Identical pairs share a theorem, including across crates. Each matching body still has its own inventory row. Replay a certificate file with `lean target/release-proofs/aarch64-values.lean` or the x86_64 equivalent.
+
+| Family | ARM64 | x86_64 | Obligation |
+| --- | ---: | ---: | --- |
+| Tuple and variant constructors | 1,232 | 1,232 | The declared name and every argument in order, including 616 constant-evaluation copies |
+| Direct copies in derived Clone | 715 | 716 | The returned value is the receiver |
+| Derived Eq markers | 345 | 345 | The compiler's marker method returns unit without doing work |
+| Fieldless enum equality | 180 | 180 | Distinct variants have distinct tags and both operands are compared |
+| Record equality | 123 | 123 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Debug calls | 575 | 575 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Byte literal and ASCII digit tests | 323 | 323 | Equality, inequality and digit classification agree with the source for every byte |
+
+The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner also changes constructor argument order, a field projection, a variant name, an equality operand and a byte comparison in temporary MIR. Lean must prove five concrete disagreements using the original contracts.
+
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value proof. Four byte closures belong to both checks. `checked_here` counts the union.
+
+These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The byte checks establish source-to-MIR agreement. Whether a caller chose the correct separator for a particular format requires an independent format specification.
 
 ## Directory resolution
 
