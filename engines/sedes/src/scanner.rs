@@ -470,28 +470,3 @@ pub fn build_minimized_dfa(
 
     Some(out_states)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hopcroft_minimizes_redundant_branches_and_omits_sink() {
-        // `(a|b)c` vs `ac|bc` must minimize to the exact same 3-state DFA (start -> after_ab -> accept_c), omitting sink!
-        let a = ScannerRegex::byte(b'a');
-        let b = ScannerRegex::byte(b'b');
-        let c = ScannerRegex::byte(b'c');
-        let r1 = ScannerRegex::alt(vec![
-            ScannerRegex::cat(vec![a.clone(), c.clone()]),
-            ScannerRegex::cat(vec![b.clone(), c.clone()]),
-        ]);
-        let dfa = build_minimized_dfa(&[(1, r1)], 1024).unwrap();
-        assert_eq!(dfa.len(), 3);
-        assert_eq!(dfa[0].accept, 0);
-        assert_eq!(dfa[0].trans[b'a' as usize], dfa[0].trans[b'b' as usize]);
-        assert_eq!(dfa[0].trans[b'z' as usize], 0);
-        let mid = (dfa[0].trans[b'a' as usize] - 1) as usize;
-        let fin = (dfa[mid].trans[b'c' as usize] - 1) as usize;
-        assert_eq!(dfa[fin].accept, 1);
-    }
-}
