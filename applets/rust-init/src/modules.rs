@@ -185,7 +185,10 @@ fn detect_gpu_modules(modules: &mut Vec<String>) {
             .unwrap_or_default().trim().to_string();
 
         // Check blacklist first
-        if rules.iter().any(|r| r.key == format!("blacklist:{pci_addr}")) {
+        if rules
+            .iter()
+            .any(|r| r.key.strip_prefix("blacklist:") == Some(pci_addr.as_str()))
+        {
             continue;
         }
 
@@ -195,7 +198,7 @@ fn detect_gpu_modules(modules: &mut Vec<String>) {
         // 1. Exact PCI address match
         if matched_mods.is_none() {
             for rule in &rules {
-                if rule.key == format!("pci:{pci_addr}") {
+                if rule.key.strip_prefix("pci:") == Some(pci_addr.as_str()) {
                     matched_mods = Some(&rule.modules);
                     break;
                 }
@@ -204,9 +207,8 @@ fn detect_gpu_modules(modules: &mut Vec<String>) {
 
         // 2. Vendor:device match
         if matched_mods.is_none() {
-            let vd_key = format!("{}:{}", vendor, device);
             for rule in &rules {
-                if rule.key == vd_key {
+                if rule.key.split_once(':') == Some((vendor.as_str(), device.as_str())) {
                     matched_mods = Some(&rule.modules);
                     break;
                 }

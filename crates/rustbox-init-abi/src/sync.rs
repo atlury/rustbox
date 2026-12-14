@@ -14,8 +14,14 @@ impl<T> Mutex<T> {
         Self(AtomicBool::new(false), UnsafeCell::new(v))
     }
     pub fn lock(&self) -> Guard<'_, T> {
-        while self.0.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
-            core::hint::spin_loop()
+        while self
+            .0
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            while self.0.load(Ordering::Relaxed) {
+                core::hint::spin_loop();
+            }
         }
         Guard(self, core::marker::PhantomData)
     }

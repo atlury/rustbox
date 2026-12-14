@@ -41,14 +41,14 @@ fn member(text: &mut String, group: &str, user: &str) -> Result<(), String> {
     let row = record(text, group).ok_or("unknown group")?;
     let members = row.rsplit(':').next().unwrap_or("");
     if !members.split(',').any(|m| m == user) {
-        let offset = text
-            .lines()
-            .take_while(|s| *s != row)
-            .map(|s| s.len() + 1)
-            .sum::<usize>()
-            + row.len();
-        let sep = if members.is_empty() { "" } else { "," };
-        text.insert_str(offset, &format!("{sep}{user}"));
+        let need_comma = !members.is_empty();
+        let offset = (row.as_ptr() as usize - text.as_ptr() as usize) + row.len();
+        if need_comma {
+            text.insert(offset, ',');
+            text.insert_str(offset + 1, user);
+        } else {
+            text.insert_str(offset, user);
+        }
     }
     Ok(())
 }

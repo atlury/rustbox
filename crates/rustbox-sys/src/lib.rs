@@ -295,17 +295,40 @@ pub fn rooted_input(name: &[u8], root: &[u8], limit: usize) -> Result<Vec<u8>, S
 
 fn read_bytes(fd: i32, limit: usize, too_large: &str, st: &libc::stat) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
-    if st.st_mode & libc::S_IFMT == libc::S_IFREG {
+    let is_reg = st.st_mode & libc::S_IFMT == libc::S_IFREG;
+    if is_reg {
         let size = usize::try_from(st.st_size).map_err(|_| too_large)?;
         if size > limit {
             return Err(too_large.into());
         }
-        data.try_reserve_exact(size)
+        data.try_reserve_exact(size.saturating_add(1))
             .map_err(|_| "input exceeds memory budget")?;
     }
-    let mut buf = [0u8; 16384];
     loop {
-        let n = unsafe { read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+        let rem = limit - data.len();
+        let spare = data.spare_capacity_mut();
+        if spare.is_empty() {
+            let chunk = if rem == 0 { 1 } else { rem.min(16384) };
+            if rem == 0 {
+                let mut probe = 0u8;
+                let n = unsafe { read(fd, (&raw mut probe).cast(), 1) };
+                if n < 0 && errno() == libc::EINTR {
+                    continue;
+                }
+                if n < 0 {
+                    return Err(failure("read input"));
+                }
+                if n == 0 {
+                    break;
+                }
+                return Err(too_large.into());
+            }
+            data.try_reserve(chunk)
+                .map_err(|_| "input exceeds memory budget")?;
+            continue;
+        }
+        let cap = spare.len().min(rem.saturating_add(1));
+        let n = unsafe { read(fd, spare.as_mut_ptr().cast(), cap) };
         if n < 0 && errno() == libc::EINTR {
             continue;
         }
@@ -315,12 +338,12 @@ fn read_bytes(fd: i32, limit: usize, too_large: &str, st: &libc::stat) -> Result
         if n == 0 {
             break;
         }
-        if data.len() + n as usize > limit {
+        let new_len = data.len() + n as usize;
+        if new_len > limit {
             return Err(too_large.into());
         }
-        data.try_reserve(n as usize)
-            .map_err(|_| "input exceeds memory budget")?;
-        data.extend_from_slice(&buf[..n as usize]);
+        // SAFETY: `read` initialized `n` bytes starting at `spare.as_mut_ptr()`.
+        unsafe { data.set_len(new_len) };
     }
     Ok(data)
 }

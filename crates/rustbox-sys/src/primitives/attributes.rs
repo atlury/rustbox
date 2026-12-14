@@ -509,7 +509,16 @@ impl Sys {
 pub(super) fn attr_bytes(
     get: impl Fn(*mut core::ffi::c_void, usize) -> isize,
 ) -> Result<Vec<u8>, i32> {
-    let mut buf = alloc::vec![0u8;65536];
+    let mut stack = [0u8; 256];
+    let n = get(stack.as_mut_ptr().cast(), stack.len());
+    if n >= 0 {
+        return Ok(stack[..n as usize].to_vec());
+    }
+    let err = errno();
+    if err != libc::ERANGE {
+        return Err(err);
+    }
+    let mut buf = alloc::vec![0u8; 65536];
     let n = get(buf.as_mut_ptr().cast(), buf.len());
     if n < 0 {
         return Err(errno());

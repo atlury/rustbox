@@ -110,7 +110,7 @@ impl SocketManager {
 
     /// Take one snapshot for both the poll set and its deadline. A listener
     /// that has finished cooling down needs only fd readiness, never a timer.
-    pub fn prepare_poll(&self, now: Instant, mut add: impl FnMut(String, i32)) -> Option<u64> {
+    pub fn prepare_poll<'a>(&'a self, now: Instant, mut add: impl FnMut(&'a str, i32)) -> Option<u64> {
         self.listeners.iter().filter_map(|(name, entry)| {
             if entry.started {
                 return None;
@@ -121,7 +121,7 @@ impl SocketManager {
                     return Some(rustbox_init_core::poll_millis(left));
                 }
             }
-            add(name.clone(), entry.listener.as_raw_fd());
+            add(name.as_str(), entry.listener.as_raw_fd());
             None
         }).min()
     }

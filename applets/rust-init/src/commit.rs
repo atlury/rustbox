@@ -265,27 +265,26 @@ fn cleanup_old_backups(media: &str, hostname: &str, limit: usize) {
     let prefix = format!("{}.apkovl.", hostname);
     let Ok(entries) = linux::fs::read_dir(media) else { return };
 
-    let mut backups: Vec<String> = entries.flatten()
+    let current_ovl = format!("{hostname}.apkovl.tar.gz");
+    let mut backups: Vec<(Option<linux::time::SystemTime>, String)> = entries
+        .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix) && name.ends_with(".tar.gz") && name != format!("{hostname}.apkovl.tar.gz") {
-                Some(e.path().to_string_lossy().to_string())
+            if name.starts_with(&prefix) && name.ends_with(".tar.gz") && name != current_ovl {
+                let path = e.path().to_string_lossy().to_string();
+                let mtime = linux::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                Some((mtime, path))
             } else {
                 None
             }
         })
         .collect();
 
-    // [M-05] Sort by modification time, not filename
-    backups.sort_by(|a, b| {
-        let ma = linux::fs::metadata(a).and_then(|m| m.modified()).ok();
-        let mb = linux::fs::metadata(b).and_then(|m| m.modified()).ok();
-        ma.cmp(&mb)
-    });
-    while backups.len() > limit {
-        if let Some(old) = backups.first() {
+    // [M-05] Sort by modification time (cached once per file), not filename.
+    if backups.len() > limit {
+        backups.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, old) in &backups[..backups.len() - limit] {
             let _ = linux::fs::remove_file(old);
-            backups.remove(0);
         }
     }
 }

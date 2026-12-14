@@ -45,10 +45,20 @@ fn cv(n: i32) -> Result<(), i32> {
     if n == 0 { Ok(()) } else { Err(errno()) }
 }
 impl Entries {
+    fn has_known_dir(&self, p: &[u8]) -> bool {
+        self.known_dirs
+            .binary_search_by(|s| s.as_slice().cmp(p))
+            .is_ok()
+    }
+    fn has_name(&self, p: &[u8]) -> bool {
+        self.names
+            .binary_search_by(|s| s.as_slice().cmp(p))
+            .is_ok()
+    }
     fn at(&self, p: &[u8]) -> Result<(i32, CString), i32> {
         let p = trim(p);
         let (dir, leaf) = parent(p);
-        if !self.names.iter().any(|name| name == p) && self.template.as_deref() != Some(dir) {
+        if !self.has_name(p) && self.template.as_deref() != Some(dir) {
             return Err(libc::EPERM);
         }
         if leaf.is_empty() {
@@ -97,6 +107,10 @@ impl Sys {
                 name = dir;
             }
         }
+        entries.known_dirs.sort_unstable();
+        entries.known_dirs.dedup();
+        entries.names.sort_unstable();
+        entries.names.dedup();
         sandbox::for_entries(op, &entries.dirs.values().collect::<Vec<_>>())?;
         self.entries = Some(entries);
         Ok(())
@@ -137,7 +151,7 @@ impl Sys {
             return Err(libc::EPERM);
         }
         let p = trim(name);
-        if entries.known_dirs.iter().any(|n| n == p) {
+        if entries.has_known_dir(p) {
             return Err(libc::EEXIST);
         }
         let (dir, leaf) = entries.at(p)?;
@@ -168,7 +182,7 @@ impl Sys {
     pub fn entry_is_directory(&self, name: &[u8]) -> bool {
         let Some(e) = &self.entries else { return false };
         let p = trim(name);
-        if e.known_dirs.iter().any(|n| n == p) {
+        if e.has_known_dir(p) {
             return true;
         }
         let Ok((dir, leaf)) = e.at(p) else {

@@ -28,27 +28,59 @@ const SVC_STOP_DIR: &str = "/run/rust-init/svc-stop";
 const SVC_START_DIR: &str = "/run/rust-init/svc-start";
 const SVC_RESTART_DIR: &str = "/run/rust-init/svc-restart";
 const STATUS_FILE: &str = "/run/rust-init/status";
+const STATUS_TMP_FILE: &str = "/run/rust-init/.status.tmp";
 const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct ServiceId(u16);
+
+#[derive(Default)]
+struct NameTable {
+    pool: Vec<String>,
+    ids: BTreeMap<String, ServiceId>,
+}
+
+impl NameTable {
+    fn intern(&mut self, name: &str) -> ServiceId {
+        if let Some(&id) = self.ids.get(name) {
+            return id;
+        }
+        let id = ServiceId(self.pool.len() as u16);
+        let owned = String::from(name);
+        self.pool.push(owned.clone());
+        self.ids.insert(owned, id);
+        id
+    }
+
+    fn get(&self, id: ServiceId) -> &str {
+        self.pool[id.0 as usize].as_str()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 enum PollTag {
     SelfPipe,
     TriggerInotify,
     ControlListener,
     ControlClient,
-    SocketListener(String),
-    NotifySocket(String),
-    NotifyPipe(String),
+    SocketListener(ServiceId),
+    NotifySocket(ServiceId),
+    NotifyPipe(ServiceId),
 }
 
 pub struct Supervisor {
     services: BTreeMap<String, RunningService>,
+    name_table: NameTable,
+    pid_index: BTreeMap<u32, ServiceId>,
     sockets: crate::socket::SocketManager,
     timers: crate::timer::TimerManager,
     notify: crate::notify::NotifyManager,
     ctl_server: Option<crate::signal::ControlServer>,
+    ctl_dirty: bool,
     trigger_inotify_fd: Option<RawFd>,
     triggers_dirty: bool,
+    watchdog_inotify: bool,
+    has_watchdogs: bool,
     /// Persistent supervised log pipes keyed by target logger service name.
     /// Strictly bounded to at most 2 FDs per logger service; kept open across restarts.
     log_pipes: BTreeMap<String, (RawFd, RawFd)>,
@@ -82,15 +114,18 @@ impl Drop for Supervisor {
     }
 }
 
-fn init_trigger_inotify() -> Option<RawFd> {
-    let fd = crate::syscall::inotify_open_nonblock_cloexec().ok()?;
+fn init_trigger_inotify() -> (Option<RawFd>, bool) {
+    let Ok(fd) = crate::syscall::inotify_open_nonblock_cloexec() else {
+        return (None, false);
+    };
     for dir in ["/run/rust-init", SVC_STOP_DIR, SVC_START_DIR, SVC_RESTART_DIR] {
         if crate::syscall::inotify_watch_dir_triggers(fd, dir).is_err() {
             let _ = crate::syscall::close_fd(fd);
-            return None;
+            return (None, false);
         }
     }
-    Some(fd)
+    let watching_wd = crate::syscall::inotify_watch_dir_triggers(fd, "/run/watchdog").is_ok();
+    (Some(fd), watching_wd)
 }
 
 impl Supervisor {
@@ -100,18 +135,24 @@ impl Supervisor {
             let _ = linux::fs::set_permissions(dir, linux::fs::Permissions::from_mode(0o700));
         }
 
-        let trigger_inotify_fd = init_trigger_inotify();
+        let (trigger_inotify_fd, watchdog_inotify) = init_trigger_inotify();
+        let has_watchdogs = crate::watchdog::has_service_watchdogs();
         let now = Instant::now();
         let config_path = "/etc/init.toml".to_string();
         let config_fingerprint = compute_config_fingerprint(&config_path);
         Self {
             services: BTreeMap::new(),
+            name_table: NameTable::default(),
+            pid_index: BTreeMap::new(),
             sockets: crate::socket::SocketManager::new(),
             timers: crate::timer::TimerManager::new(),
             notify: crate::notify::NotifyManager::new(),
             ctl_server: None,
+            ctl_dirty: true,
             trigger_inotify_fd,
             triggers_dirty: true,
+            watchdog_inotify,
+            has_watchdogs,
             log_pipes: BTreeMap::new(),
             logger_targets: BTreeMap::new(),
             logger_services: BTreeSet::new(),
@@ -135,7 +176,10 @@ impl Supervisor {
     /// Bind `/run/rust-init/ctl.sock` for instant SO_PEERCRED request/reply CLI control.
     pub fn bind_control_socket(&mut self) {
         match crate::signal::ControlServer::bind() {
-            Ok(srv) => self.ctl_server = Some(srv),
+            Ok(srv) => {
+                self.ctl_server = Some(srv);
+                self.ctl_dirty = true;
+            }
             Err(e) => crate::logging::log(&format!("  WARNING: control socket unavailable: {e}")),
         }
     }
@@ -143,6 +187,7 @@ impl Supervisor {
     #[cfg(test)]
     pub(crate) fn bind_control_socket_at(&mut self, path: &str) -> Result<(), String> {
         self.ctl_server = Some(crate::signal::ControlServer::bind_at(path)?);
+        self.ctl_dirty = true;
         Ok(())
     }
 
@@ -391,6 +436,7 @@ impl Supervisor {
                 Ok(0) => {
                     let _ = crate::syscall::close_fd(fd);
                     self.trigger_inotify_fd = None;
+                    self.watchdog_inotify = false;
                     self.triggers_dirty = true;
                     break;
                 }
@@ -401,6 +447,7 @@ impl Supervisor {
                 Err(_) => {
                     let _ = crate::syscall::close_fd(fd);
                     self.trigger_inotify_fd = None;
+                    self.watchdog_inotify = false;
                     self.triggers_dirty = true;
                     break;
                 }
@@ -487,6 +534,7 @@ impl Supervisor {
             .get(name)
             .and_then(|target| self.log_pipes.get(target).map(|(_, wr)| *wr));
 
+        let svc_id = self.name_table.intern(name);
         let Some(svc) = self.services.get_mut(name) else {
             return Err(format!("unknown service '{name}'"));
         };
@@ -505,6 +553,9 @@ impl Supervisor {
 
         match svc.start() {
             Ok(()) => {
+                if let Some(pid) = svc.pid {
+                    self.pid_index.insert(pid, svc_id);
+                }
                 self.status_dirty = true;
                 Ok(())
             }
@@ -606,20 +657,23 @@ impl Supervisor {
 
         // 2. Fixed-point evaluation of `Pending` services so multi-hop ready chains
         //    (even in reverse alphabetical order) launch immediately on the same tick.
-        //    Pre-invert `before` edges once in O(V + E) and track runlevel barrier counts
-        //    incrementally in O(1) per transition instead of O(V^2) rescans per pass.
-        let mut reverse_before: BTreeMap<String, Vec<String>> =
-            BTreeMap::new();
-        for (name, other) in &self.services {
-            for target in &other.config.before {
-                if self.services.contains_key(target) {
-                    reverse_before
-                        .entry(target.clone())
-                        .or_default()
-                        .push(name.clone());
+        //    Fast-exit once no runnable `Pending` services remain (zero steady-state overhead).
+        if self
+            .services
+            .values()
+            .any(|s| s.state == ServiceState::Pending && !s.manually_stopped)
+        {
+            let mut reverse_before: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for (name, other) in &self.services {
+                for target in &other.config.before {
+                    if self.services.contains_key(target) {
+                        reverse_before
+                            .entry(target.clone())
+                            .or_default()
+                            .push(name.clone());
+                    }
                 }
             }
-        }
 
         let max_passes = self.services.len().max(1);
         let mut pending_entries: Vec<((u8, usize, usize), String)> = Vec::new();
@@ -832,6 +886,7 @@ impl Supervisor {
                 break;
             }
         }
+        }
 
         // 3. Announce boot completion once no runnable (condition-met) Pending services remain.
         if !self.boot_announced && !self.services.is_empty() {
@@ -925,17 +980,24 @@ impl Supervisor {
     }
 
     fn find_active_conflict(&self, config: &ServiceConfig) -> Option<String> {
-        config.conflicts.iter().find_map(|name| {
-            self.services.get(name).and_then(|svc| {
-                if matches!(
-                    svc.state,
-                    ServiceState::Running | ServiceState::Starting | ServiceState::Oneshot
-                ) {
-                    Some(name.clone())
-                } else {
-                    None
-                }
-            })
+        let is_active = |svc: &RunningService| {
+            matches!(
+                svc.state,
+                ServiceState::Running | ServiceState::Starting | ServiceState::Oneshot
+            )
+        };
+        if let Some(found) = config
+            .conflicts
+            .iter()
+            .find(|name| self.services.get(*name).is_some_and(is_active))
+        {
+            return Some(found.clone());
+        }
+        self.services.iter().find_map(|(name, svc)| {
+            (name != &config.name
+                && is_active(svc)
+                && svc.config.conflicts.iter().any(|c| c == &config.name))
+            .then(|| name.clone())
         })
     }
 
@@ -958,13 +1020,14 @@ impl Supervisor {
             let pid = result as u32;
             let (exit_code, term_sig) = decode_wait_status(status);
 
-            let service_name = self
-                .services
-                .iter()
-                .find(|(_, svc)| svc.pid == Some(pid))
-                .map(|(name, _)| name.clone());
+            let service_id = self.pid_index.remove(&pid).filter(|&id| {
+                self.services
+                    .get(self.name_table.get(id))
+                    .is_some_and(|svc| svc.pid == Some(pid))
+            });
 
-            if let Some(name) = service_name {
+            if let Some(id) = service_id {
+                let name = String::from(self.name_table.get(id));
                 self.status_dirty = true;
                 self.handle_service_process_exit(&name, exit_code, term_sig);
             }
@@ -976,6 +1039,7 @@ impl Supervisor {
         let Some(phase) = self.services.get(name).map(|s| s.phase) else {
             return;
         };
+        let svc_id = self.name_table.intern(name);
 
         match phase {
             ServicePhase::Setup => {
@@ -990,11 +1054,20 @@ impl Supervisor {
                             || !matches!(svc.pending_action, PendingAction::None)
                         {
                             should_finalize = Some(0);
-                        } else if let Err(e) = svc.start_run() {
-                            crate::logging::log(&format!("  ERROR: {e}"));
-                            // If start_run() already scheduled backoff retry, do not double-count in handle_exit().
-                            if svc.state != ServiceState::Starting {
-                                should_finalize = Some(1);
+                        } else {
+                            match svc.start_run() {
+                                Ok(()) => {
+                                    if let Some(new_pid) = svc.pid {
+                                        self.pid_index.insert(new_pid, svc_id);
+                                    }
+                                }
+                                Err(e) => {
+                                    crate::logging::log(&format!("  ERROR: {e}"));
+                                    // If start_run() already scheduled backoff retry, do not double-count in handle_exit().
+                                    if svc.state != ServiceState::Starting {
+                                        should_finalize = Some(1);
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -1024,7 +1097,12 @@ impl Supervisor {
                         );
                     if svc.config.finish_exec.is_some() && !skip_finish {
                         match svc.start_finish(exit_code, term_sig) {
-                            Ok(true) => launched_finish = true,
+                            Ok(true) => {
+                                launched_finish = true;
+                                if let Some(new_pid) = svc.pid {
+                                    self.pid_index.insert(new_pid, svc_id);
+                                }
+                            }
                             Ok(false) => {}
                             Err(e) => crate::logging::log(&format!("  WARNING: {e}")),
                         }
@@ -1035,6 +1113,9 @@ impl Supervisor {
                 }
             }
             ServicePhase::Finish => {
+                if let Some(svc) = self.services.get_mut(name) {
+                    svc.pid = None;
+                }
                 let final_code = self
                     .services
                     .get(name)
@@ -1102,7 +1183,11 @@ impl Supervisor {
         crate::cgroup::cleanup_cgroup(name);
         self.sockets.unregister(name);
         self.notify.unregister(name);
-        self.services.remove(name);
+        if let Some(removed) = self.services.remove(name) {
+            if let Some(pid) = removed.pid {
+                self.pid_index.remove(&pid);
+            }
+        }
         self.prune_unused_log_pipes();
         self.status_dirty = true;
     }
@@ -1129,13 +1214,18 @@ impl Supervisor {
                     ));
                     continue;
                 }
+                let svc_id = self.name_table.intern(&event.service_name);
                 let Some(svc) = self.services.get_mut(&event.service_name) else { continue };
                 if !can_adopt(svc, pid) {
                     crate::logging::log(&format!("  Rejecting MAINPID={pid} for '{}'", event.service_name));
                     continue;
                 }
                 if svc.pid != Some(pid) {
+                    if let Some(old_pid) = svc.pid {
+                        self.pid_index.remove(&old_pid);
+                    }
                     svc.pid = Some(pid);
+                    self.pid_index.insert(pid, svc_id);
                     svc.adopted_mainpid = true;
                     self.status_dirty = true;
                     let pid_path = format!("/run/{}.pid", svc.config.name);
@@ -1226,7 +1316,9 @@ impl Supervisor {
         self.reap_children();
 
         // 3. Process instant SO_PEERCRED request/reply control commands.
-        self.poll_control_server();
+        if self.ctl_dirty {
+            self.poll_control_server();
+        }
 
         // 4. Process fallback trigger files (via single inotify fd when available) + SIGHUP/config reload.
         self.drain_trigger_inotify();
@@ -1234,6 +1326,9 @@ impl Supervisor {
         if check_fs_triggers {
             self.triggers_dirty = false;
             self.poll_service_triggers();
+            if self.watchdog_inotify {
+                self.has_watchdogs = crate::watchdog::has_service_watchdogs();
+            }
         }
         let now = Instant::now();
         let sighup = crate::signal::reload_requested();
@@ -1252,10 +1347,12 @@ impl Supervisor {
         // 6. Restart crashed/restarting services whose backoff elapsed.
         self.process_pending_restarts();
 
-        // 7. Periodic service watchdogs (every 5s, only when files exist).
-        if now.duration_since(self.last_watchdog_check) >= Duration::from_secs(5) {
+        // 7. Periodic service watchdogs (every 5s, skipped completely when inotify knows /run/watchdog is empty).
+        if (!self.watchdog_inotify || self.has_watchdogs)
+            && now.duration_since(self.last_watchdog_check) >= Duration::from_secs(5)
+        {
             self.last_watchdog_check = now;
-            crate::watchdog::check_service_watchdogs(&mut self.services);
+            self.has_watchdogs = crate::watchdog::check_service_watchdogs(&mut self.services);
         }
 
         // 8. Timers & monotonic log rotation (every 5m).
@@ -1354,31 +1451,34 @@ impl Supervisor {
         }
 
         let cooldown = self.sockets.prepare_poll(Instant::now(), |name, fd| {
+            let id = self.name_table.intern(name);
             self.poll_fds.push(crate::syscall::PollFd {
                 fd,
                 events: crate::syscall::POLLIN,
                 revents: 0,
             });
-            self.poll_tags.push(PollTag::SocketListener(name));
+            self.poll_tags.push(PollTag::SocketListener(id));
         });
 
         for (name, fd) in self.notify.poll_fds() {
+            let id = self.name_table.intern(name);
             self.poll_fds.push(crate::syscall::PollFd {
                 fd,
                 events: crate::syscall::POLLIN,
                 revents: 0,
             });
-            self.poll_tags.push(PollTag::NotifySocket(name));
+            self.poll_tags.push(PollTag::NotifySocket(id));
         }
 
         for (name, svc) in &self.services {
             if let Some(fd) = svc.notify_pipe_rd {
+                let id = self.name_table.intern(name);
                 self.poll_fds.push(crate::syscall::PollFd {
                     fd,
                     events: crate::syscall::POLLIN,
                     revents: 0,
                 });
-                self.poll_tags.push(PollTag::NotifyPipe(name.clone()));
+                self.poll_tags.push(PollTag::NotifyPipe(id));
             }
         }
 
@@ -1389,14 +1489,25 @@ impl Supervisor {
             return;
         }
 
+        self.ctl_dirty = self
+            .ctl_server
+            .as_ref()
+            .is_some_and(|ctl| !ctl.listener_ready_for_poll());
+
         let ready = match crate::syscall::poll_fds(&mut self.poll_fds, timeout_ms) {
             Ok(n) => n,
-            Err(_) => return, // EINTR — loop immediately reaps/checks signals
+            Err(_) => {
+                self.ctl_dirty = true;
+                return; // EINTR — loop immediately reaps/checks signals
+            }
         };
 
         if ready <= 0 {
             if let Some(ref mut ctl) = self.ctl_server {
                 ctl.expire_idle_clients();
+                if !ctl.listener_ready_for_poll() || ctl.has_clients() {
+                    self.ctl_dirty = true;
+                }
             }
             return;
         }
@@ -1406,12 +1517,12 @@ impl Supervisor {
         let mut rebind_ctl = false;
         let mut accept_ctl = false;
         let mut notifications = Vec::new();
-        let mut broken_notify: Vec<String> = Vec::new();
-        let mut ready_sockets: Vec<String> = Vec::new();
-        let mut broken_sockets: Vec<String> = Vec::new();
-        let mut ready_notify_pipes: Vec<String> = Vec::new();
+        let mut broken_notify: Vec<ServiceId> = Vec::new();
+        let mut ready_sockets: Vec<ServiceId> = Vec::new();
+        let mut broken_sockets: Vec<ServiceId> = Vec::new();
+        let mut ready_notify_pipes: Vec<ServiceId> = Vec::new();
 
-        for (pfd, tag) in self.poll_fds.iter().zip(self.poll_tags.iter()) {
+        for (pfd, &tag) in self.poll_fds.iter().zip(self.poll_tags.iter()) {
             if pfd.revents == 0 {
                 continue;
             }
@@ -1431,28 +1542,31 @@ impl Supervisor {
                 PollTag::ControlListener => {
                     if has_in {
                         accept_ctl = true;
+                        self.ctl_dirty = true;
                     } else if has_err {
                         rebind_ctl = true;
                     }
                 }
-                PollTag::ControlClient => {}
-                PollTag::SocketListener(name) => {
+                PollTag::ControlClient => {
+                    self.ctl_dirty = true;
+                }
+                PollTag::SocketListener(id) => {
                     if has_in {
-                        ready_sockets.push(name.clone());
+                        ready_sockets.push(id);
                     } else if has_err {
-                        broken_sockets.push(name.clone());
+                        broken_sockets.push(id);
                     }
                 }
-                PollTag::NotifySocket(name) => {
+                PollTag::NotifySocket(id) => {
                     if has_in {
-                        self.notify.drain(name, &mut notifications);
+                        self.notify.drain(self.name_table.get(id), &mut notifications);
                     } else if has_err {
-                        broken_notify.push(name.clone());
+                        broken_notify.push(id);
                     }
                 }
-                PollTag::NotifyPipe(name) => {
+                PollTag::NotifyPipe(id) => {
                     if has_in || has_err {
-                        ready_notify_pipes.push(name.clone());
+                        ready_notify_pipes.push(id);
                     }
                 }
             }
@@ -1471,24 +1585,28 @@ impl Supervisor {
                 ctl.accept_pending();
             }
         }
-        for name in broken_notify {
+        for id in broken_notify {
+            let name = self.name_table.get(id);
             crate::logging::log(&format!("  WARNING: closing broken notify socket for '{name}'"));
-            self.notify.unregister(&name);
+            self.notify.unregister(name);
         }
-        for name in broken_sockets {
+        for id in broken_sockets {
+            let name = self.name_table.get(id);
             crate::logging::log(&format!("  WARNING: closing broken listener socket for '{name}'"));
-            self.sockets.unregister(&name);
+            self.sockets.unregister(name);
         }
 
         if !notifications.is_empty() {
             self.apply_notify_events(notifications);
         }
 
-        for name in ready_notify_pipes {
+        for id in ready_notify_pipes {
+            let name = String::from(self.name_table.get(id));
             self.poll_notify_pipe(&name);
         }
 
-        for name in ready_sockets {
+        for id in ready_sockets {
+            let name = String::from(self.name_table.get(id));
             let eligible = self.services.get(&name).is_some_and(|svc| {
                 svc.pid.is_none() && !svc.manually_stopped && svc.conditions.current.can_start()
             });
@@ -1566,7 +1684,11 @@ impl Supervisor {
         if self.auto_reload {
             clamp(2_000);
         }
-        if crate::watchdog::has_service_watchdogs() {
+        if if self.watchdog_inotify {
+            self.has_watchdogs
+        } else {
+            crate::watchdog::has_service_watchdogs()
+        } {
             clamp(5_000);
         }
         if any_file_logged_running {
@@ -1891,53 +2013,68 @@ impl Supervisor {
 
     /// Format live RAM service status table (served directly by `ctl.sock ps` and written to `status`).
     pub(crate) fn format_status(&self) -> String {
-        let mut buf = String::from("# NAME\tSTATE\tPID\tRUNLEVEL\tRESTARTS\n");
-        let mut names: Vec<&String> = self.services.keys().collect();
-        names.sort();
+        let mut buf = String::with_capacity(40 + self.services.len() * 48);
+        buf.push_str("# NAME\tSTATE\tPID\tRUNLEVEL\tRESTARTS\n");
 
-        for name in names {
-            if let Some(svc) = self.services.get(name) {
-                let state = if svc.manually_stopped && svc.state != ServiceState::Stopping {
-                    "stopped*"
-                } else {
-                    match svc.state {
-                        ServiceState::Pending => "pending",
-                        ServiceState::Starting => "starting",
-                        ServiceState::Running => "running",
-                        ServiceState::Stopping => "stopping",
-                        ServiceState::Stopped => "stopped",
-                        ServiceState::Failed => "failed",
-                        ServiceState::Oneshot => "oneshot",
-                    }
-                };
-                let pid_str = svc
-                    .pid
-                    .map(|p| p.to_string())
-                    .unwrap_or_else(|| "-".into());
-                let _ = core::fmt::Write::write_fmt(
-                    &mut buf,
-                    format_args!(
-                        "{}\t{}\t{}\t{}\t{}\n",
-                        name, state, pid_str, svc.config.runlevel, svc.restart_count
-                    ),
-                );
+        for (name, svc) in &self.services {
+            let state = if svc.manually_stopped && svc.state != ServiceState::Stopping {
+                "stopped*"
+            } else {
+                match svc.state {
+                    ServiceState::Pending => "pending",
+                    ServiceState::Starting => "starting",
+                    ServiceState::Running => "running",
+                    ServiceState::Stopping => "stopping",
+                    ServiceState::Stopped => "stopped",
+                    ServiceState::Failed => "failed",
+                    ServiceState::Oneshot => "oneshot",
+                }
+            };
+            match svc.pid {
+                Some(pid) => {
+                    let _ = core::fmt::Write::write_fmt(
+                        &mut buf,
+                        format_args!(
+                            "{}\t{}\t{}\t{}\t{}\n",
+                            name, state, pid, svc.config.runlevel, svc.restart_count
+                        ),
+                    );
+                }
+                None => {
+                    let _ = core::fmt::Write::write_fmt(
+                        &mut buf,
+                        format_args!(
+                            "{}\t{}\t-\t{}\t{}\n",
+                            name, state, svc.config.runlevel, svc.restart_count
+                        ),
+                    );
+                }
             }
         }
         buf
     }
 
-    /// Write `/run/rust-init/status` snapshot on state transitions.
+    /// Atomically write `/run/rust-init/status` snapshot on state transitions.
     pub(crate) fn write_status(&self) {
         let buf = self.format_status();
-        let _ = {
-            linux::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(0o644)
-                .open(STATUS_FILE)
-                .and_then(|f| f.write_all(buf.as_bytes()))
-        };
+        let wrote_tmp = linux::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o644)
+            .open(STATUS_TMP_FILE)
+            .and_then(|f| f.write_all(buf.as_bytes()))
+            .is_ok();
+        if wrote_tmp && linux::fs::rename(STATUS_TMP_FILE, STATUS_FILE).is_ok() {
+            return;
+        }
+        let _ = linux::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o644)
+            .open(STATUS_FILE)
+            .and_then(|f| f.write_all(buf.as_bytes()));
     }
 
     fn check_reload(&mut self, from_signal: bool) {

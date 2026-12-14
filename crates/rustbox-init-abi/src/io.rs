@@ -86,15 +86,38 @@ impl File {
     }
     pub fn read_bytes(&self, limit: usize) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        let mut buf = [0; 8192];
-        while bytes.len() < limit {
-            let want = buf.len().min(limit - bytes.len());
-            match self.read(&mut buf[..want]) {
-                Ok(0) => break,
-                Ok(n) => bytes.extend_from_slice(&buf[..n]),
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
+        let mut st = core::mem::MaybeUninit::<c::stat>::uninit();
+        if unsafe { c::fstat(self.0, st.as_mut_ptr()) } == 0 {
+            let st = unsafe { st.assume_init() };
+            if st.st_mode & c::S_IFMT == c::S_IFREG && st.st_size > 0 {
+                if let Ok(sz) = usize::try_from(st.st_size) {
+                    let _ = bytes.try_reserve_exact(sz.min(limit).saturating_add(1));
+                }
             }
+        }
+        while bytes.len() < limit {
+            let rem = limit - bytes.len();
+            let spare = bytes.spare_capacity_mut();
+            if spare.is_empty() {
+                if bytes.try_reserve(rem.min(8192)).is_err() {
+                    return Err(Error::from_raw_os_error(c::ENOMEM));
+                }
+                continue;
+            }
+            let want = spare.len().min(rem);
+            let rc = unsafe { c::read(self.0, spare.as_mut_ptr().cast(), want) };
+            if rc < 0 {
+                let e = Error::last_os_error();
+                if e.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if rc == 0 {
+                break;
+            }
+            let n = rc as usize;
+            unsafe { bytes.set_len(bytes.len() + n) };
         }
         Ok(bytes)
     }
@@ -117,17 +140,65 @@ impl File {
         Ok(())
     }
 }
+struct FdWriter {
+    fd: i32,
+    buf: [u8; 512],
+    len: usize,
+}
+impl FdWriter {
+    fn flush(&mut self) {
+        if self.len > 0 {
+            let file = core::mem::ManuallyDrop::new(File(self.fd));
+            let _ = file.write_all(&self.buf[..self.len]);
+            self.len = 0;
+        }
+    }
+}
+impl fmt::Write for FdWriter {
+    fn write_str(&mut self, mut s: &str) -> fmt::Result {
+        while !s.is_empty() {
+            let avail = self.buf.len() - self.len;
+            if s.len() <= avail {
+                self.buf[self.len..self.len + s.len()].copy_from_slice(s.as_bytes());
+                self.len += s.len();
+                break;
+            }
+            if self.len > 0 {
+                self.flush();
+            }
+            if s.len() >= self.buf.len() {
+                let file = core::mem::ManuallyDrop::new(File(self.fd));
+                let _ = file.write_all(s.as_bytes());
+                break;
+            }
+            let take = s.len().min(self.buf.len());
+            self.buf[..take].copy_from_slice(&s.as_bytes()[..take]);
+            self.len = take;
+            s = &s[take..];
+        }
+        Ok(())
+    }
+}
 pub fn print(fd: i32, args: fmt::Arguments<'_>) {
-    let file = core::mem::ManuallyDrop::new(File(fd));
-    let _ = file.write_all(alloc::fmt::format(args).as_bytes());
+    let mut w = FdWriter {
+        fd,
+        buf: [0; 512],
+        len: 0,
+    };
+    let _ = fmt::Write::write_fmt(&mut w, args);
+    w.flush();
 }
 pub fn read_line(input: &mut String) -> Result<()> {
+    const MAX_LINE_BYTES: usize = 65_536;
     let mut buf = [0];
     let mut line = Vec::new();
     loop {
         match read_raw(0, &mut buf) {
             Ok(0) => break,
             Ok(_) => {
+                if line.len() >= MAX_LINE_BYTES {
+                    return Err(ErrorKind::InvalidData.into());
+                }
                 line.push(buf[0]);
                 if buf[0] == b'\n' {
                     break;

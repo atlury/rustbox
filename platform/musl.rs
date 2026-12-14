@@ -19,6 +19,16 @@ unsafe impl GlobalAlloc for Musl {
         }
         p.cast()
     }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if layout.align() <= core::mem::align_of::<libc::max_align_t>() {
+            return unsafe { libc::calloc(1, layout.size()) }.cast();
+        }
+        let ptr = unsafe { self.alloc(layout) };
+        if !ptr.is_null() {
+            unsafe { ptr::write_bytes(ptr, 0, layout.size()) };
+        }
+        ptr
+    }
     unsafe fn dealloc(&self, ptr: *mut u8, _: Layout) {
         // GlobalAlloc requires ptr to be a live allocation from this allocator.
         unsafe { libc::free(ptr.cast()) }

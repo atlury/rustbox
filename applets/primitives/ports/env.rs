@@ -845,26 +845,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
 
-    match sys.env_apply_signals(&actions, &block_sigs, &unblock_sigs) {
-        Ok(sig_status) => {
-            if list_signal_handling {
-                for (sig, blocked, ignored) in sig_status {
-                    if !blocked && !ignored {
-                        continue;
-                    }
-                    let name = sig2str(sig).unwrap_or_else(|| format!("SIG{sig}").into_bytes());
-                    let name_s = core::str::from_utf8(&name).unwrap_or("SIG?");
-                    let act = match (blocked, ignored) {
-                        (true, true) => "BLOCK,IGNORE",
-                        (true, false) => "BLOCK",
-                        (false, true) => "IGNORE",
-                        (false, false) => "",
-                    };
-                    let line = format!("{name_s:<10} ({sig:>2}): {act}\n");
-                    emit_stderr(sys, line.as_bytes());
+    let sig_res = if list_signal_handling {
+        sys.env_apply_signals(&actions, &block_sigs, &unblock_sigs)
+            .map(Some)
+    } else {
+        sys.env_change_signals(&actions, &block_sigs, &unblock_sigs)
+            .map(|()| None)
+    };
+    match sig_res {
+        Ok(Some(sig_status)) => {
+            for (sig, blocked, ignored) in sig_status {
+                if !blocked && !ignored {
+                    continue;
                 }
+                let name = sig2str(sig).unwrap_or_else(|| format!("SIG{sig}").into_bytes());
+                let name_s = core::str::from_utf8(&name).unwrap_or("SIG?");
+                let act = match (blocked, ignored) {
+                    (true, true) => "BLOCK,IGNORE",
+                    (true, false) => "BLOCK",
+                    (false, true) => "IGNORE",
+                    (false, false) => "",
+                };
+                let line = format!("{name_s:<10} ({sig:>2}): {act}\n");
+                emit_stderr(sys, line.as_bytes());
             }
         }
+        Ok(None) => {}
         Err((errno, sig, is_mask)) => {
             let msg = if is_mask {
                 format!("failed to set signal process mask")

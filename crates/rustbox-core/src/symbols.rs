@@ -120,7 +120,21 @@ pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
 #[derive(Default)]
 struct Versions<'a> {
     ids: &'a [u8],
-    names: alloc::collections::BTreeMap<u16, (&'a [u8], bool)>,
+    names: alloc::vec::Vec<Option<(&'a [u8], bool)>>,
+}
+
+impl<'a> Versions<'a> {
+    fn insert(&mut self, raw_id: u16, entry: (&'a [u8], bool)) -> Result<(), String> {
+        let idx = usize::from(raw_id & VER_NDX_VERSION);
+        if self.names.len() <= idx {
+            self.names
+                .try_reserve(idx + 1 - self.names.len())
+                .map_err(|_| "version table exceeds memory budget")?;
+            self.names.resize(idx + 1, None);
+        }
+        self.names[idx] = Some(entry);
+        Ok(())
+    }
 }
 
 fn versions<'a>(
@@ -155,7 +169,7 @@ fn versions<'a>(
         if compressed.is_some() {
             return Err("compressed symbol versions".into());
         }
-        let mut offset = 0;
+        let mut offset = 0usize;
         for n in 0..s.sh_info {
             let start = offset;
             let next = if s.sh_type == SHT_GNU_VERDEF {
@@ -163,34 +177,40 @@ fn versions<'a>(
                 if v.vd_cnt == 0 || v.vd_aux < 20 {
                     return Err("invalid version definition".into());
                 }
-                let mut pos = start + v.vd_aux as usize;
+                let mut pos = start
+                    .checked_add(v.vd_aux as usize)
+                    .ok_or("invalid version definition")?;
                 let a = VerDefAux::parse_at(endian, class, &mut pos, data).map_err(parse)?;
-                result.names.insert(
+                result.insert(
                     v.vd_ndx,
                     (strings.get_raw(a.vda_name as usize).map_err(parse)?, true),
-                );
+                )?;
                 v.vd_next
             } else {
                 let v = VerNeed::parse_at(endian, class, &mut offset, data).map_err(parse)?;
-                let mut pos = start + v.vn_aux as usize;
+                let mut pos = start
+                    .checked_add(v.vn_aux as usize)
+                    .ok_or("invalid version link")?;
                 for i in 0..v.vn_cnt {
                     let base = pos;
                     let a = VerNeedAux::parse_at(endian, class, &mut pos, data).map_err(parse)?;
                     let name = strings.get_raw(a.vna_name as usize).map_err(parse)?;
-                    result
-                        .names
-                        .insert(a.vna_other & VER_NDX_VERSION, (name, false));
+                    result.insert(a.vna_other, (name, false))?;
                     if i + 1 < v.vn_cnt && a.vna_next < 16 {
                         return Err("invalid auxiliary version link".into());
                     }
-                    pos = base + a.vna_next as usize;
+                    pos = base
+                        .checked_add(a.vna_next as usize)
+                        .ok_or("invalid auxiliary version link")?;
                 }
                 v.vn_next
             };
             if n + 1 < s.sh_info && (next as usize) < offset - start {
                 return Err("invalid version link".into());
             }
-            offset = start + next as usize;
+            offset = start
+                .checked_add(next as usize)
+                .ok_or("invalid version link")?;
         }
     }
     Ok(result)
@@ -406,7 +426,11 @@ pub fn read(data: &[u8], options: Options) -> Result<Option<Vec<Symbol<'_>>>, St
                 .map_err(parse)?;
             let id = raw & VER_NDX_VERSION;
             if id > VER_NDX_GLOBAL {
-                let &(suffix, export) = versions.names.get(&id).ok_or("missing symbol version")?;
+                let &(suffix, export) = versions
+                    .names
+                    .get(usize::from(id))
+                    .and_then(Option::as_ref)
+                    .ok_or("missing symbol version")?;
                 if sym.st_shndx != SHN_ABS || name != suffix {
                     charge(suffix)?;
                     version = suffix;
