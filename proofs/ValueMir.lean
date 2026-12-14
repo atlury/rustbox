@@ -25,9 +25,16 @@ structure Input (α β : Type) where
   index : UInt64
   initial : β
   hash : β → Sum Nat α → β
+  order : Bool → Bool → Ordering
+  rendered : String
+  parsed : Except String α
+  lhs : Nat
+  rhs : Nat
 
 inductive Output (α β : Type) where
   | value (a : α)
+  | items (xs : List α)
+  | updated (returnsSelf : Bool) (observed : α)
   | unit
   | make (name : String) (args : List α)
   | test (b : Bool)
@@ -35,8 +42,36 @@ inductive Output (α β : Type) where
   | number (result : Nat)
   | message (text : String)
   | hashed (state : β)
+  | ordered (value : Option Ordering)
+  | parsed (v : Option α)
+  | sum (v : Option Nat)
   | invalid
   deriving DecidableEq
+
+inductive Relation where
+  | eq | ne | lt | le | gt | ge
+  deriving DecidableEq
+
+def accepts (r : Relation) (a b : Nat) : Prop :=
+  match r with
+  | .eq => a = b
+  | .ne => a ≠ b
+  | .lt => a < b
+  | .le => a ≤ b
+  | .gt => a > b
+  | .ge => a ≥ b
+
+instance (r : Relation) (a b : Nat) : Decidable (accepts r a b) := by
+  cases r <;> simp only [accepts] <;> infer_instance
+
+def testNat (r : Relation) (a b : Nat) : Bool :=
+  match r with
+  | .eq => a == b
+  | .ne => a != b
+  | .lt => decide (a < b)
+  | .le => !(decide (b < a))
+  | .gt => decide (b < a)
+  | .ge => !(decide (a < b))
 
 -- Required behavior from the declaration or trait, independent of MIR.
 inductive Spec where
@@ -44,6 +79,9 @@ inductive Spec where
   | digit
   | message (text : String)
   | field (index : Nat)
+  | update (index : Nat) (returnsSelf : Bool)
+  | copySlice
+  | discard
   | nonempty
   | next
   | lower
@@ -52,6 +90,14 @@ inductive Spec where
   | ctor (name : String) (arity : Nat)
   | assemble (name : String) (fields : List String)
   | tagHash
+  | byteSet (positive : Bool) (xs : List Nat)
+  | threshold (r : Relation) (n : Nat)
+  | partialOrder
+  | display (before after : String)
+  | parseInt
+  | count
+  | errno (n : Nat)
+  | checkedSum (limit : Nat)
   | recordHash (count : Nat)
   | recordEq (count : Nat)
   | tags
@@ -66,6 +112,8 @@ inductive Code where
   | asciiDigit
   | string (text : String)
   | project (index : Nat)
+  | store (index : Nat) (returnsSelf : Bool)
+  | toVec
   | notEmpty
   | add (n : UInt64)
   | asciiLower
@@ -74,6 +122,14 @@ inductive Code where
   | build (name : String) (positions : List Nat)
   | construct (name : String) (slots : List (String × Nat))
   | hashTag
+  | switchByte (positive : Bool) (xs : List Nat)
+  | intTest (r : Relation) (n : Nat)
+  | formatArg (before after : String)
+  | ok
+  | len
+  | constant (n : Nat)
+  | checkedAdd (modulus : Nat)
+  | delegateOrd (left right : Bool)
   | hashFields (order : List Nat)
   | chain (positions : List Nat)
   | compare (left right : Bool)
@@ -96,6 +152,9 @@ def run (x : Input α β) : Code → Output α β
   | .asciiDigit => .test (48 ≤ x.byte && x.byte ≤ 57)
   | .string msg => .message msg
   | .project i => .value (x.field i)
+  -- Observe an arbitrary field x.lhs after storing the supplied value.
+  | .store i ret => .updated ret (if i == x.lhs then x.receiver else x.field x.lhs)
+  | .toVec => .items (x.args.map id)
   | .notEmpty => .test (!(x.args.isEmpty))
   | .add n => .number (x.index + n).toNat
   | .asciiLower => .number (if 65 ≤ x.byte && x.byte ≤ 90 then (x.byte + 32).toNat else x.byte.toNat)
@@ -106,6 +165,16 @@ def run (x : Input α β) : Code → Output α β
     | none => .invalid
     | some vs => .make n vs
   | .construct name slots => .make name (slots.map fun slot => x.field slot.2)
+  | .switchByte positive xs => .test (xs.any (· == x.byte.toNat) == positive)
+  | .intTest r n => .test (testNat r x.lhs n)
+  | .formatArg l r => .message ((l ++ x.rendered) ++ r)
+  | .ok => .parsed x.parsed.toOption
+  | .len => .number x.args.length
+  | .constant n => .number n
+  | .checkedAdd m =>
+    let wrapped := (x.lhs + x.rhs) % m
+    .sum (if wrapped < x.lhs then none else some wrapped)
+  | .delegateOrd l r => .ordered (some (x.order l r))
   | .hashTag => .hashed (x.hash x.initial (.inl (x.tag false)))
   | .hashFields order => .hashed (order.foldl (fun h i => x.hash h (.inr (x.field i))) x.initial)
   | .chain positions => .test (positions.all x.fieldEqual)
@@ -120,6 +189,9 @@ def expected (x : Input α β) : Spec → Output α β
   | .digit => .test (decide (x.byte.toNat ∈ List.range' 48 10))
   | .message msg => .message msg
   | .field i => .value (x.field i)
+  | .update i ret => .updated ret (if x.lhs = i then x.receiver else x.field x.lhs)
+  | .copySlice => .items x.args
+  | .discard => .unit
   | .nonempty => .test (decide (0 < x.args.length))
   | .next => .number ((x.index.toNat + 1) % 2^64)
   | .lower => .number (if 65 ≤ x.byte.toNat ∧ x.byte.toNat < 91 then x.byte.toNat + 32 else x.byte.toNat)
@@ -129,6 +201,14 @@ def expected (x : Input α β) : Spec → Output α β
   -- For derived construction, field i denotes the i-th default or clone
   -- result, assuming terminating, pure calls and lawful direct copies.
   | .assemble name fields => .make name ((List.range fields.length).map x.field)
+  | .byteSet positive xs => .test (decide (x.byte.toNat ∈ xs ↔ positive = true))
+  | .threshold r n => .test (decide (accepts r x.lhs n))
+  | .display l r => .message (l ++ (x.rendered ++ r))
+  | .parseInt => .parsed (match x.parsed with | .ok a => some a | .error _ => none)
+  | .count => .number (x.args.map fun _ => 1).sum
+  | .errno n => .number n
+  | .checkedSum m => .sum (if x.lhs + x.rhs < m then some (x.lhs + x.rhs) else none)
+  | .partialOrder => .ordered (some (x.order false true))
   | .tagHash => .hashed (x.hash x.initial (.inl (x.tag false)))
   | .recordHash n => .hashed (((List.range n).map x.field).foldl
       (fun h field => x.hash h (.inr field)) x.initial)
@@ -144,6 +224,9 @@ def required : Spec → Code
   | .digit => .asciiDigit
   | .message msg => .string msg
   | .field i => .project i
+  | .update i ret => .store i ret
+  | .copySlice => .toVec
+  | .discard => .retUnit
   | .nonempty => .notEmpty
   | .next => .add 1
   | .lower => .asciiLower
@@ -151,6 +234,14 @@ def required : Spec → Code
   | .marker => .retUnit
   | .ctor name n => .build name (List.range n)
   | .assemble name fields => .construct name fields.zipIdx
+  | .byteSet positive xs => .switchByte positive xs
+  | .threshold r n => .intTest r n
+  | .display l r => .formatArg l r
+  | .parseInt => .ok
+  | .count => .len
+  | .errno n => .constant n
+  | .checkedSum m => .checkedAdd m
+  | .partialOrder => .delegateOrd false true
   | .tagHash => .hashTag
   | .recordHash n => .hashFields (List.range n)
   | .recordEq n => .chain (List.range n)
@@ -160,6 +251,7 @@ def required : Spec → Code
   | .variants decl => .dispatch decl
 
 def wellFormed (x : Input α β) : Spec → Prop
+  | .checkedSum m => x.lhs < m ∧ x.rhs < m
   | .ctor _ n => x.args.length = n
   | _ => True
 
@@ -194,6 +286,33 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
       exact ⟨x.byte.toNat - 48, by omega, by omega⟩
     · rintro ⟨i, hi, he⟩
       omega
+  | byteSet positive xs =>
+    simp only [run, expected, required]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    cases positive <;> simp [List.any_eq_true, List.any_eq_false]
+    exact ⟨fun h hx => h _ hx rfl, fun h _ hx e => h (e ▸ hx)⟩
+  | threshold r n =>
+    simp only [run, required, expected]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    cases r <;> simp [testNat, accepts]
+  | update i ret => simp only [required, run, expected, beq_iff_eq, (show i = x.lhs ↔ x.lhs = i from eq_comm)]
+  | copySlice => simp [run, required, expected]
+  | display => simp [run, required, expected, String.append_assoc]
+  | parseInt => cases h : x.parsed <;> simp [required, run, expected, h, Except.toOption]
+  | count =>
+    simp only [required, run, expected]
+    congr 1
+    induction x.args with
+    | nil => rfl
+    | cons a xs ih => simp [ih, Nat.add_comm]
+  | checkedSum m =>
+    change x.lhs < m ∧ x.rhs < m at arity
+    simp only [run, required, expected]
+    by_cases h : x.lhs + x.rhs < m
+    · rw [Nat.mod_eq_of_lt h, ite_eq_right (by omega), ite_eq_left h]
+    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega), ite_eq_left (by omega), ite_eq_right h]
   | nonempty => cases h : x.args <;> simp [required, run, expected, h]
   | next => simp [required, run, expected, UInt64.toNat_add]
   | lower =>

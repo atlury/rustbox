@@ -11,6 +11,9 @@ impl Visit<'_> for Shapes {
             Item::Enum(e) => {
                 let mut tag = Some(0u128);
                 for v in &e.variants {
+                    if v.attrs.iter().any(|a| a.path().is_ident("default")) {
+                        println!("{}\t{}#default\t{}", self.0, e.ident, v.ident);
+                    }
                     if let Some((_, expr)) = &v.discriminant {
                         tag = match expr {
                             syn::Expr::Lit(syn::ExprLit {

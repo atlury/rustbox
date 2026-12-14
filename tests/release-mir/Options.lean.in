@@ -1,0 +1,141 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+abbrev Word := BitVec 32
+
+-- MIR values, with negative constants represented by their bit patterns.
+def initial : Bool × Bool × Word × Word := (false, false, 0, @mode@)
+def custom (old extra : Word) := old ||| (extra &&& @allowed@)
+def flag (old mask : Word) (on : Bool) :=
+  if on then old ||| mask else old &&& ~~~mask
+
+def access (test : Word) (rd wr : Bool) (flags : Word) : Option Word :=
+  if wr then some (if rd then @rw@ else @wo@)
+  else
+    let app := flags &&& test != 0
+    if rd then some (if app then @rw@ else @ro@)
+    else if app then some @wo@ else none
+
+def cvt (failure rc errno : Word) : Except Word Word :=
+  if rc == failure then .error errno else .ok rc
+
+-- The request and return value are observable once the path has been converted.
+def request (flags mode acc rc errno : Word) :=
+  ((@cloexec@ ||| flags ||| acc, mode), cvt @failure@ rc errno)
+
+-- Independent Linux musl contract. Each bit selected by the mask receives on.
+def sets (old new mask : Word) (on : Bool) :=
+  ∀ i : Nat, i < 32 → new.getLsbD i = if mask.getLsbD i then on else old.getLsbD i
+
+theorem option_new : initial = (false, false, 0, 0o666) := by rfl
+
+theorem option_custom_flags (x y : Word) :
+    custom x y = x ||| (y &&& ~~~(0o10000003 : Word)) := by rfl
+
+theorem option_flag (x m : Word) (on : Bool) : sets x (flag x m on) m on := by
+  intro i h
+  cases on <;> cases hm : m.getLsbD i <;> simp_all [flag]
+
+theorem option_create (x : Word) (b : Bool) : sets x (flag x @create@ b) 0o100 b :=
+  option_flag x _ b
+
+theorem option_create_new (x : Word) (b : Bool) :
+    sets x (flag x @create_new@ b) (0o100 ||| 0o200) b := option_flag x _ b
+
+theorem option_append (x : Word) (b : Bool) : sets x (flag x @append@ b) 0o2000 b :=
+  option_flag x _ b
+
+theorem option_truncate (x : Word) (b : Bool) : sets x (flag x @truncate@ b) 0o1000 b :=
+  option_flag x _ b
+
+-- Both append-only and write-only request write access. Neither read nor
+-- write nor append means InvalidInput before conversion or an open request.
+theorem option_open (rd wr : Bool) (f : Word) :
+    access @appendTest@ rd wr f =
+      match rd, wr || (f &&& 0o2000 != 0) with
+      | false, false => none
+      | false, true => some 1
+      | true, false => some 0
+      | true, true => some 2 := by
+  cases rd <;> cases wr <;> cases h : (f &&& 1024 != 0) <;> simp_all [access]
+
+theorem option_cvt (rc errno : Word) :
+    cvt @failure@ rc errno = if rc = -1 then .error errno else .ok rc := by
+  simp [cvt]
+
+theorem option_open_request (flags mode acc rc errno : Word) :
+    request flags mode acc rc errno =
+      ((0o2000000 ||| (flags ||| acc), mode), if rc = -1 then .error errno else .ok rc) := by
+  simp only [request, option_cvt, BitVec.or_assoc]
+
+theorem option_bad_create :
+    flag 0 @bad_create_new@ true ≠ (0o100 ||| 0o200) := by decide +kernel
+theorem option_bad_append :
+    access @bad_appendTest@ false false 0o2000 ≠ some 1 := by decide +kernel
+theorem option_bad_fd :
+    cvt @bad_failure@ 0 5 ≠ .ok 0 := by simp [cvt]
+
+-- Record the call made to the continuation. A bounds failure is distinct
+-- from InvalidInput and from a successful call with an empty path.
+inductive PathStep where
+  | invalid | bounds | call (bytes : List UInt8)
+  deriving DecidableEq
+
+def mapNul (_ : List UInt8) : PathStep := .invalid
+
+def owned (xs : List UInt8) : PathStep :=
+  if xs.contains 0 then mapNul xs else .call (xs ++ [0])
+
+def convert (limit : Nat) (xs : List UInt8) : PathStep :=
+  if xs.contains @nul@ then .invalid
+  else if xs.length < limit then
+    if xs.length < 256 then
+      let buf := xs ++ (List.replicate 256 (@fill@ : UInt8)).drop xs.length
+      .call (buf.take (xs.length + 1))
+    else .bounds
+  else owned xs
+
+def pathSpec (xs : List UInt8) : PathStep :=
+  if 0 ∈ xs then .invalid else .call (xs ++ [0])
+
+theorem option_cpath_request (xs : List UInt8) : mapNul xs = .invalid := rfl
+
+theorem option_cpath (xs : List UInt8) : owned xs = pathSpec xs := by
+  simp [owned, mapNul, pathSpec]
+
+theorem option_with_cpath (xs : List UInt8) : convert @limit@ xs = pathSpec xs := by
+  unfold convert
+  by_cases nul : 0 ∈ xs
+  · simp [nul, pathSpec]
+  by_cases h : xs.length < 256
+  · have room : min 1 (256 - xs.length) = 1 := by omega
+    simp only [List.contains_iff_mem, ite_eq_right nul, ite_eq_left h, List.take_length_add_append,
+      List.drop_replicate, List.take_replicate, room, pathSpec]
+    rfl
+  · simp [nul, h, option_cpath]
+
+-- An absent request represents InvalidInput before the system call.
+def submit (rd wr : Bool) (f mode : Word) (path : List UInt8) (rc errno : Word) :=
+  match access @appendTest@ rd wr f with
+  | none => none
+  | some a =>
+    match convert @limit@ path with
+    | .call p => some (p, request f mode a rc errno)
+    | _ => none
+
+theorem option_submit (rd wr : Bool) (f mode : Word) (path : List UInt8) (rc errno : Word) :
+    submit rd wr f mode path rc errno =
+      let w := wr || (f &&& 0o2000 != 0)
+      if 0 ∈ path ∨ (rd || w) = false then none
+      else
+        let acc : Word := if rd then (if w then 2 else 0) else 1
+        some (path ++ [0], (0o2000000 ||| (f ||| acc), mode),
+          if rc = -1 then Except.error errno else Except.ok rc) := by
+  unfold submit
+  rw [option_open, option_with_cpath]
+  generalize (wr || (f &&& 0o2000 != 0)) = w
+  cases rd <;> cases w <;> by_cases h : 0 ∈ path <;> simp [pathSpec, h, option_open_request]
+
+theorem option_bad_limit :
+    convert @bad_limit@ (List.replicate 256 1) = .bounds := by decide +kernel

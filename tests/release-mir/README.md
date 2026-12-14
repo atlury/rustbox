@@ -26,11 +26,27 @@ Run `bash tests/release-mir/files.sh /absolute/path/to/staged/usr/bin` on Linux 
 
 The negative run changes fifteen decisions in a copy of the compiler output. The original proofs must fail in the expected declarations. Lean must also prove a concrete disagreement for each change in the separate witness file. The cases cover a wrong poll unit, clamping a timestamp to boot, retrying the wrong errno, missed loss of a required condition, a blocked manual restart, a lost trailing slash, a rename using the source name twice, a retry on ENOENT instead of EEXIST, a missing directory removal flag, reopening a write target read-only and treating descriptor zero as an error. The path cases change the fallback for the current directory, the error for an unsealed table, the list searched for inputs and the errno permitting a parent retry.
 
+## Init file opening
+
+The [reader](open_options.py) checks 13 bodies in the init ABI. It matches signatures, every basic block, closure spans and the promoted path byte against [graph patterns](Options.mir.in), then supplies the emitted constants to [Lean](Options.lean.in). The three direct setters for read, write and mode are counted separately under value operations.
+
+`option_submit` combines the access decision, path conversion, open request and return code. An embedded NUL or missing access mode means invalid input with no system call. Otherwise the request preserves the original path bytes with one terminator, adds close-on-exec, includes the caller's mode and grants write access for append. A return of −1 forwards errno. Descriptor zero is valid. Separate theorems cover the default mode, custom flags and setting or clearing selected bits while preserving the others. The contract for `create_new(false)` clears both creation bits as a pair.
+
+The proofs assume Rust slice, allocation, CString, error conversion and cleanup contracts, valid callback arguments and the Linux musl ABI. They check the bounds and contents used to construct the borrowed C string. Pointer validity, the syscall implementation and its external effects remain assumptions. Four negative cases drop exclusive creation, confuse append with truncation, admit a 256-byte path into a 256-byte stack buffer or reject descriptor zero.
+
+After the full run, use the following command with QEMU system emulators, cpio and a kernel directory containing `aarch64/Image` and `x86_64/bzImage`.
+
+```sh
+python3 tests/release-mir/options_guest.py target/release-proofs target/kernel-qualification/6.12.0
+```
+
+The [probe](options.rs) links the release ABI and boots as PID 1 in each disposable initramfs. It checks descriptor zero, mode, exclusive creation, no access mode, append, truncation and raw paths of 255, 256 and 257 bytes with and without NUL. A successful guest prints `RUSTBOX_OPTIONS_PASS`. The runner stops that VM and retains the serial log.
+
 ## Value operations across the release
 
 The full run also builds a host-only [declaration reader](types/src/main.rs). Its separate Cargo lockfile pins syn 2.0.119, proc-macro2 and unicode-ident. To populate a fresh host cache once, run `cargo fetch --locked --manifest-path tests/release-mir/types/Cargo.toml --config net.offline=false`. The actual check uses frozen builds. No helper dependency is linked into Rustbox.
 
-The [wrapper](expand.py) runs a separate print-only compiler invocation with the target's release configuration. Only that process sets crate-scoped `RUSTC_BOOTSTRAP` to use Rust 1.99's unstable expanded-source printer. The original compiler command then runs through the existing strict wrapper. The host reader extracts field order, variant names and explicit or sequential discriminants from the expanded declarations. It ignores method bodies. The [MIR reader](values.py) uses the declaration table, signature and derive span to select contracts. For a supported byte closure, it reads the literal or digit test at the closure's source span.
+The [wrapper](expand.py) runs a separate print-only compiler invocation with the target's release configuration. Only that process sets crate-scoped `RUSTC_BOOTSTRAP` to use Rust 1.99's unstable expanded-source printer. The original compiler command then runs through the existing strict wrapper. The host reader extracts field order, variant names, default attributes and explicit or sequential discriminants from the expanded declarations. It ignores method bodies. The [MIR reader](values.py) uses the declaration table, signature and derive span to select contracts. For supported closures, it reads the expression at the closure's source span. The [closure reader](fragments.py) checks calls, literal values, captures and branch targets.
 
 The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations from required results. A certificate applies to all well-formed inputs for one pair of contract and operation. Identical pairs share a theorem, including across crates. Each matching body still has its own inventory row. Replay a certificate file with `lean target/release-proofs/aarch64-values.lean` or the x86_64 equivalent.
 
@@ -41,22 +57,37 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived Eq markers | 342 | 342 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 180 | 180 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 122 | 122 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 135 | 135 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 71 | 71 | Each field receives its corresponding default result |
+| Derived record and enum Clone with fields | 136 | 136 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 97 | 97 | Each field receives its corresponding default result |
 | Derived Hash | 64 | 64 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 649 | 649 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 321 | 321 | Equality, inequality and digit classification agree with the source for every byte |
+| Debug calls | 780 | 780 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Byte literal and ASCII digit tests | 382 | 382 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 156 | 156 | Return the exact source string |
-| Field projections | 56 | 56 | Select the declared field or tuple position |
+| Closure field projections | 99 | 99 | Select the declared field or tuple position |
 | Nonempty tests | 56 | 56 | Negated emptiness agrees with positive length |
 | Index increments | 22 | 22 | Addition by one modulo 2⁶⁴ |
 | ASCII lowercase | 8 | 8 | Shift uppercase ASCII letters and preserve every other byte |
+| Unit Clone and Default | 57 | 57 | Construct the declared unit type |
+| Enum Default | 7 | 7 | Select the variant marked as default |
+| Derived PartialOrd | 21 | 21 | Forward both operands in order to Ord and return its result in Some |
+| Field accessors | 175 | 175 | Read the field named by the method or its reviewed mapping |
+| Setters | 26 | 26 | Change exactly the intended field and return self or unit as declared |
+| Byte sets and ASCII classes | 33 | 33 | Match the intended set for every byte, including negation |
+| Unsigned thresholds | 28 | 28 | Preserve the relation and boundary |
+| Owned literal messages | 55 | 55 | Copy the source string |
+| Display and ToString | 113 | 113 | Preserve the argument and both surrounding literals |
+| Constant error codes | 43 | 43 | Return the numeric literal or Linux errno |
+| Parse to Option | 42 | 42 | Keep integer successes and discard errors |
+| Checked addition | 17 | 17 | Return the exact sum in range and None on overflow |
+| Captured vectors and byte slices | 54 | 54 | Preserve the sequence of elements |
+| Length | 4 | 4 | Count all elements |
+| Discard | 38 | 38 | Return unit after any required argument cleanup |
 
-The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for eleven cases. They cover argument order, field selection, variant names with and without payloads, equality operands, byte comparisons, increments, messages, clone and default field placement, and hash order. Lean must prove concrete disagreements with the original contracts.
+The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 19 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
 
-The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value or word proof. Four byte closures and one index increment also have decision proofs. `checked_here` counts the union.
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option or word proof. Four byte closures, one errno closure and one index increment also have decision proofs. `checked_here` counts the union.
 
-These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Whether a caller chose the correct separator for a particular format requires an independent format specification.
+These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Integer parsing and Display supply arbitrary results under the called library's contract. Allocation, copying, conversion, argument cleanup and formatting are assumed to succeed and terminate where required. In particular, the parser proof checks the mapping from Result to Option, leaving the integer parser itself outside scope. For signed C characters the reader permits only equality or inequality with zero. Setter proofs quantify over an arbitrary observed field. Whether a caller chose the correct separator for a particular format requires an independent format specification.
 
 ## Fixed-width operations
 

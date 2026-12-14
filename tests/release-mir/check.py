@@ -13,6 +13,7 @@ import sys
 
 sys.dont_write_bytecode = True
 import file_ops
+import open_options
 import slot_reader
 import values
 import words
@@ -477,6 +478,10 @@ def inventory(arch, inputs, files):
     layouts = words.validate(arch, files, out, ctfe)
     check(checked.keys().isdisjoint(layouts), "overlapping value and layout proofs")
     checked.update(layouts)
+    fields("crates/rustbox-init-abi/src/fs.rs", "OpenOptions", {0: "read", 1: "write", 2: "flags", 3: "mode"})
+    options = open_options.validate(arch, inputs[1], out)
+    check(checked.keys().isdisjoint(options), "overlapping open option proofs")
+    checked.update(options)
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
         print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",

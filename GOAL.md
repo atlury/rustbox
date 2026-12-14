@@ -469,13 +469,16 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
-| [Value operations](proofs/ValueMir.lean) | 4,128 | 4,129 |
+| [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
+| [Value operations](proofs/ValueMir.lean) | 5,103 | 5,104 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 59 | 59 |
-| Overlap | 5 | 5 |
-| Distinct checked bodies | 4,253 | 4,254 |
-| Outside this checker | 11,784 | 11,783 |
+| Overlap | 6 | 6 |
+| Distinct checked bodies | 5,240 | 5,241 |
+| Outside this checker | 10,797 | 10,796 |
 
-Each union includes 645 constant-evaluation copies and 342 compiler-generated Eq markers. Excluding those leaves 3,266 ordinary bodies on ARM64 and 3,267 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,677 distinct value certificates and eleven disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 669 constant-evaluation copies and 342 compiler-generated Eq markers. Excluding those leaves 4,229 ordinary bodies on ARM64 and 4,230 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,056 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 32 routines, three round trips, four altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+
+Compared with the round 2 inventory, each target gained 963 ordinary bodies and 24 constant-evaluation copies. All previously covered bodies were retained. All 26 full-profile executables still matched the recorded hashes. The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
 The fixed-width checks include Linux device identifiers and wait statuses, ARM64 system register fields, DEFLATE symbol packing and the exact byte mask used by wc, tail and tac. The [Linux test](tests/release-mir/words.sh) passed under QEMU with the packaged 6.12 kernels on both targets, alongside both dispatch routes in [files.sh](tests/release-mir/files.sh). Round 2 reran both shell scripts on Linux x86_64. The ARM64 guest ran the new stream checks.
 

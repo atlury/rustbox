@@ -1,0 +1,83 @@
+new() -> OpenOptions
+_0 = OpenOptions { read: const false, write: const false, flags: const 0_i32, mode: const $mode_u32 }; return;
+
+custom_flags(_1: &mut OpenOptions, _2: i32) -> &mut OpenOptions
+_3 = BitAnd(copy _2, const $allowed_i32); ((*_1).2: i32) = BitOr(copy ((*_1).2: i32), move _3); _0 = copy _1; return;
+
+flag(_1: &mut OpenOptions, _2: i32, _3: bool) -> &mut OpenOptions
+switchInt(copy _3) -> [0: bb2, otherwise: bb1];
+((*_1).2: i32) = BitOr(copy ((*_1).2: i32), copy _2); goto -> bb3;
+_4 = Not(copy _2); ((*_1).2: i32) = BitAnd(copy ((*_1).2: i32), move _4); goto -> bb3;
+_0 = copy _1; return;
+
+$setter(_1: &mut OpenOptions, _2: bool) -> &mut OpenOptions
+_0 = OpenOptions::flag(move _1, const $mask_i32, move _2) -> [return: bb1, unwind unreachable];
+return;
+
+open(_1: &OpenOptions, _2: impl AsRef<[u8]>) -> core::result::Result<File, io::Error>
+_4 = copy ((*_1).0: bool); _6 = copy ((*_1).1: bool); switchInt(move _6) -> [0: bb2, otherwise: bb1];
+switchInt(copy _4) -> [0: bb6, otherwise: bb8];
+_8 = copy ((*_1).2: i32); _7 = BitAnd(move _8, const $appendTest_i32); _5 = Ne(move _7, const 0_i32); switchInt(copy _4) -> [0: bb5, otherwise: bb4];
+_9 = <io::ErrorKind as Into<io::Error>>::into(const io::ErrorKind::InvalidInput) -> [return: bb9, unwind unreachable];
+switchInt(copy _5) -> [0: bb7, otherwise: bb8];
+switchInt(copy _5) -> [0: bb3, otherwise: bb6];
+_3 = const $wo_i32; goto -> bb10;
+_3 = const $ro_i32; goto -> bb10;
+_3 = const $rw_i32; goto -> bb10;
+_0 = core::result::Result::<File, io::Error>::Err(move _9); drop(_2) -> [return: bb12, unwind unreachable];
+_10 = move _2; _12 = &_3; _11 = $closure { self: copy _1, access: copy _12 }; _0 = with_cpath::<File, impl AsRef<[u8]>, $closure>(move _10, move _11) -> [return: bb11, unwind unreachable];
+goto -> bb12;
+return;
+
+open::{closure#0}(_1: $closure, _2: &CStr) -> core::result::Result<File, io::Error>
+_5 = CStr::as_ptr(move _2) -> [return: bb1, unwind unreachable];
+_11 = no_retag copy (_1.0: &fs::OpenOptions); _8 = copy ((*_11).2: i32); _7 = BitOr(const $cloexec_i32, move _8); _12 = no_retag copy (_1.1: &i32); _9 = copy (*_12); _6 = BitOr(move _7, move _9); _10 = copy ((*_11).3: u32); _4 = open64(move _5, move _6, move _10) -> [return: bb2, unwind unreachable];
+_3 = cvt(move _4) -> [return: bb3, unwind unreachable];
+_0 = core::result::Result::<i32, io::Error>::map::<File, fn(i32) -> File {File}>(move _3, File) -> [return: bb4, unwind unreachable];
+return;
+
+cvt(_1: i32) -> core::result::Result<i32, io::Error>
+switchInt(copy _1) -> [$failure: bb1, otherwise: bb3];
+_2 = io::Error::last_os_error() -> [return: bb2, unwind unreachable];
+_0 = core::result::Result::<i32, io::Error>::Err(move _2); goto -> bb4;
+_0 = core::result::Result::<i32, io::Error>::Ok(copy _1); goto -> bb4;
+return;
+
+cpath(_1: impl AsRef<[u8]>) -> core::result::Result<CString, io::Error>
+_4 = &_1; _3 = <impl AsRef<[u8]> as AsRef<[u8]>>::as_ref(move _4) -> [return: bb1, unwind unreachable];
+_2 = CString::new::<&[u8]>(move _3) -> [return: bb2, unwind unreachable];
+_0 = core::result::Result::<CString, NulError>::map_err::<io::Error, $errSpan>(move _2, const ZeroSized: $errSpan) -> [return: bb3, unwind unreachable];
+drop(_1) -> [return: bb4, unwind unreachable];
+return;
+
+cpath::{closure#0}(_1: $errSpan, _2: NulError) -> io::Error
+_0 = <io::ErrorKind as Into<io::Error>>::into(const io::ErrorKind::InvalidInput) -> [return: bb1, unwind unreachable];
+drop(_2) -> [return: bb2, unwind unreachable];
+return;
+
+with_cpath(_1: impl AsRef<[u8]>, _2: impl FnOnce(&CStr) -> Result<T>) -> core::result::Result<T, io::Error>
+_4 = &_1; _3 = <impl AsRef<[u8]> as AsRef<[u8]>>::as_ref(move _4) -> [return: bb1, unwind unreachable];
+_5 = core::slice::<impl [u8]>::contains(copy _3, const fs::with_cpath::<T, impl AsRef<[u8]>, impl FnOnce(&CStr) -> Result<T>>::promoted[0]) -> [return: bb2, unwind unreachable];
+switchInt(move _5) -> [0: bb5, otherwise: bb3];
+_6 = <io::ErrorKind as Into<io::Error>>::into(const io::ErrorKind::InvalidInput) -> [return: bb4, unwind unreachable];
+_0 = core::result::Result::<T, io::Error>::Err(move _6); goto -> bb24;
+_8 = PtrMetadata(copy _3); _7 = Lt(copy _8, const $limit_usize); switchInt(move _7) -> [0: bb12, otherwise: bb6];
+_9 = [const $fill_u8; 256]; _12 = &mut _9; _13 = RangeTo::<usize> { end: copy _8 }; _11 = <[u8; 256] as IndexMut<RangeTo<usize>>>::index_mut(move _12, move _13) -> [return: bb7, unwind unreachable];
+_10 = core::slice::<impl [u8]>::copy_from_slice(move _11, move _3) -> [return: bb8, unwind unreachable];
+_16 = &_9; _17 = core::ops::RangeToInclusive::<usize> { end: copy _8 }; _15 = <[u8; 256] as Index<core::ops::RangeToInclusive<usize>>>::index(move _16, move _17) -> [return: bb9, unwind unreachable];
+_14 = CStr::from_bytes_with_nul_unchecked(move _15) -> [return: bb10, unwind unreachable];
+_18 = move _2; _19 = (copy _14,); _0 = <impl FnOnce(&CStr) -> Result<T> as FnOnce<(&CStr,)>>::call_once(move _18, move _19) -> [return: bb11, unwind unreachable];
+goto -> bb22;
+_22 = cpath::<&[u8]>(move _3) -> [return: bb13, unwind unreachable];
+_21 = <core::result::Result<CString, io::Error> as Try>::branch(move _22) -> [return: bb14, unwind unreachable];
+_23 = discriminant(_21); switchInt(move _23) -> [0: bb16, 1: bb17, otherwise: bb15];
+unreachable;
+_25 = move ((_21 as Continue).0: alloc::ffi::CString); _20 = move _25; _26 = move _2; _29 = &_20; _28 = <CString as Deref>::deref(move _29) -> [return: bb19, unwind unreachable];
+_24 = move ((_21 as Break).0: core::result::Result<core::convert::Infallible, io::Error>); _0 = <core::result::Result<T, io::Error> as FromResidual<core::result::Result<Infallible, io::Error>>>::from_residual(move _24) -> [return: bb18, unwind unreachable];
+goto -> bb24;
+_27 = (copy _28,); _0 = <impl FnOnce(&CStr) -> Result<T> as FnOnce<(&CStr,)>>::call_once(move _26, move _27) -> [return: bb20, unwind unreachable];
+drop(_20) -> [return: bb21, unwind unreachable];
+drop(_1) -> [return: bb23, unwind unreachable];
+drop(_1) -> [return: bb23, unwind unreachable];
+return;
+drop(_2) -> [return: bb22, unwind unreachable];

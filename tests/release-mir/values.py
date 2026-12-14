@@ -1,11 +1,12 @@
 """Bind release value operations to declarations and Lean certificates."""
-import ast
 from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
 import json
 import re
 import subprocess as sp
+
+import fragments
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -38,9 +39,11 @@ def source(path):
 
 
 def derived(signature):
-    signature = signature.replace("core::fmt::Formatter", "Formatter")
+    signature = (signature.replace("core::fmt::Formatter", "Formatter")
+                 .replace(" -> core::result::Result<", " -> Result<")
+                 .replace(" -> core::option::Option<", " -> Option<"))
     hit = re.fullmatch(r"fn ((?:\w+::)*)<impl at ([^:]+):(\d+):(\d+): \3:(\d+)>::"
-                       r"(clone|eq|fmt|hash|default|assert_fields_are_eq)\((.*)\) -> (.+) \{", signature)
+                       r"(clone|eq|fmt|hash|default|assert_fields_are_eq|partial_cmp)\((.*)\) -> (.+) \{", signature)
     if not hit:
         return
     module, path, line, first, last, method, ty, result = hit.groups()
@@ -54,12 +57,13 @@ def derived(signature):
         ty = ty[5:]
         receiver = ty.split(", _2:")[0]
     if (ty, result) != {
+        "partial_cmp": (receiver + ", _2: &" + receiver, "Option<core::cmp::Ordering>"),
         "hash": (receiver + ", _2: &mut __H", "()"), "default": ("", receiver),
         "clone": (receiver, receiver), "eq": (receiver + ", _2: &" + receiver, "bool"),
         "fmt": (receiver + ", _2: &mut Formatter<'_>", "Result<(), core::fmt::Error>"),
         "assert_fields_are_eq": (receiver, "()")}[method]:
         return
-    trait = {"default": "Default", "hash": "Hash", "clone": "Clone", "eq": "PartialEq", "fmt": "Debug", "assert_fields_are_eq": "Eq"}[method]
+    trait = {"partial_cmp": "PartialOrd", "default": "Default", "hash": "Hash", "clone": "Clone", "eq": "PartialEq", "fmt": "Debug", "assert_fields_are_eq": "Eq"}[method]
     token = source(path)[int(line)-1][int(first)-1:int(last)-1]
     if token.split("::")[-1] != trait:
         return
@@ -126,13 +130,13 @@ def aggregate(name, fields, graph, method):
                 return
             call = block[-1][:-len(suffix)]
             if method == "default":
-                hit = re.fullmatch(r"(_\d+) = <.+ as Default>::default\(\)", call)
+                hit = re.fullmatch(r"(_\d+) = <.+ as (?:core::default::)?Default>::default\(\)", call)
                 if not hit or len(block) != 1 or hit[1] in slots:
                     return
                 slots[hit[1]] = calls
                 calls += 1
                 continue
-            hit = re.fullmatch(r"(_\d+) = <.+ as Clone>::clone\(move (_\d+)\)", call)
+            hit = re.fullmatch(r"(_\d+) = <.+ as (?:core::clone::)?Clone>::clone\(move (_\d+)\)", call)
             if not hit or len(block) < 2 or hit[1] in slots:
                 return
             proj = re.fullmatch(r"(_\d+) = &\(\(\*_1\)\.(\d+): .+\);", block[-2])
@@ -171,7 +175,7 @@ def hash_calls(graph, count=None):
     for i, block in enumerate(graph[:-1]):
         if len(block) < 2:
             return
-        hit = re.fullmatch(r"_\d+ = <.+ as Hash>::hash::<__H>\(move (_\d+), (copy|move) _2\) -> "
+        hit = re.fullmatch(r"_\d+ = <.+ as (?:core::hash::)?Hash>::hash::<__H>\(move (_\d+), (copy|move) _2\) -> "
                            r"\[return: bb(\d+), unwind unreachable\];", block[-1])
         if not hit or int(hit[3]) != i+1 or hit[2] == "move" and i+2 != len(graph):
             return
@@ -252,15 +256,96 @@ def payload_enum(sig, graph, decl, method):
         return "payload_" + method, pairs(expected), pairs(actual)
 
 
+# Public method names that differ from their declaration's field names.
+# Keep these independent of the projection number in the implementation.
+accessors = {
+    "Sys": {"getuid": "real_uid", "geteuid": "uid", "getgid": "real_gid", "getegid": "gid"},
+    "Disk": {"size": "1", "logical_sector": "2"},
+    "File": {"as_raw_fd": "0"}, "Permissions": {"mode": "0"}, "Path": {"as_ref": "0"},
+    "LockedDisk": {"disk": "0"}, "View": {"deref_mut": "sys"}, "Files": {"deref_mut": "sys"},
+    "ZipSliceArchive": {"get_ref": "data", "into_inner": "data"},
+    "ZipSliceEntry": {"claim_verifier": "verifier"}, "ZipDataDescriptor": {"crc32": "crc"},
+    "ZipFileHeaderRecord": {"file_path": "file_name", "external_attributes": "external_file_attrs",
+                            "comment": "file_comment"},
+    "EndOfCentralDirectory": {"tail_eocd_offset": "eocd_offset", "entries": "num_entries",
+                              "directory_offset": "central_dir_offset"},
+    "ExtraFields": {"remaining_bytes": "data"}, "Error": {"into_kind": "inner"},
+    "EntryMode": {"value": "0"}, "EntryFlags": {"bits": "0"}, "ZipStr": {"as_bytes": "0"},
+    "DosDateTime": {"packed_time": "time", "packed_date": "date"},
+    "BitReader": {"position": "bit_pos", "bits_available": "nbits"},
+    "BitWriter": {"pending_bits": "nbits"}, "Decoder": {"position": "pos", "in_final_block": "last_block"},
+    "BufSink": {"overflowed": "overflow"}, "Entry": {"pax_records": "pax"},
+    "State": {"deref": "fields", "deref_mut": "fields"},
+    "ElfBytes": {"segments": "phdrs", "section_headers": "shdrs"}, "Dyn": {"d_ptr": "d_un", "d_val": "d_un"},
+    "Tls13ClientStream": {"get_ref": "io"}, "FxHasher": {"finish": "hash"},
+    "SliceLexer": {"as_slice": "slice"}, "Token": {"as_str": "0"},
+}
+
+
+def accessor(sig, graph, table):
+    if len(graph) != 1 or len(graph[0]) != 2 or graph[0][1] != "return;":
+        return
+    head = re.fullmatch(r"fn ((?:\w+::)*)<impl at [^>]+>::(\w+)\(_1: (&(?:mut )?)?([\w:]+)"
+                        r"(?:<[^()]*>)?\) -> [^()]+ \{", sig)
+    if not head:
+        return
+    module, method, borrow, ty = head.groups()
+    origin = r"\(\*_1\)" if borrow else "_1"
+    hit = re.fullmatch(r"_0 = (?:(?:no_retag )?copy |move |&(?:mut )?)\(" + origin + r"\.(\d+): .+\);", graph[0][0])
+    if not hit:
+        return
+    decl = lookup(table, ty, module)
+    if len(decl) != 1 or len(decl[0]) != 1:
+        return
+    style, *labels = decl[0][0].split()
+    name = ty.split("::")[-1]
+    label = accessors.get(name, {}).get(method, method)
+    if style == "tuple" and labels == ["0"] and method in ("as_u8", "as_u16", "to_f64"):
+        label = "0"
+    if name in ("FmtFormatter", "GnuFormatter") and method in ("options", "options_mut"):
+        label = "opts"
+    if name.startswith("Zip") and method in ("compressed_size_hint", "uncompressed_size_hint"):
+        label = method.removesuffix("_hint")
+    if label in labels:
+        return "accessor", f".field {labels.index(label)}", f".project {hit[1]}"
+
+
+def setter(sig, graph, table):
+    if len(graph) != 1 or len(graph[0]) not in (2, 3) or graph[0][-1] != "return;":
+        return
+    head = re.fullmatch(r"fn ((?:\w+::)*)<impl at [^>]+>::(\w+)\(_1: (&mut )?([\w:]+)"
+                        r"(?:<'_>)?, _2: (\w+)\) -> (.+) \{", sig)
+    if not head:
+        return
+    module, method, borrow, ty, arg, result = head.groups()
+    if result != (borrow or "") + ty and not (borrow and result == "()"):
+        return
+    origin = r"\(\*_1\)" if borrow else "_1"
+    store = re.fullmatch(r"\(" + origin + r"\.(\d+): (?:\w+::)*" + arg + r"\) = copy _2;", graph[0][0])
+    if not store or len(graph[0]) == 3 and graph[0][1] not in ("_0 = copy _1;", "_0 = move _1;"):
+        return
+    decl = lookup(table, ty, module)
+    if len(decl) != 1 or len(decl[0]) != 1:
+        return
+    labels = decl[0][0].split()[1:]
+    label = {("EncodeState", "set_content_checksum"): "checksum", ("Instruction", "set_alias"): "mnemonic"}.get(
+        (ty, method), method.removeprefix("set_").removeprefix("with_"))
+    if label in labels:
+        return ("setter", f".update {labels.index(label)} {str(result != '()').lower()}",
+                f".store {store[1]} {str(len(graph[0]) == 3).lower()}")
+
+
 def read(sig, graph, table, text, paired):
     if not graph:
         return
     if "core::fmt::Formatter" in sig:
         graph = [[line.replace("core::fmt::Formatter::", "Formatter::") for line in block] for block in graph]
+    if field := accessor(sig, graph, table) or setter(sig, graph, table):
+        return field
     if paired:
         return constructor(sig, graph)
     if "closure@" in sig:
-        return byte_predicate(sig, graph) or closure(sig, graph, table)
+        return closure(sig, graph, table, text)
     info = derived(sig)
     if not info:
         return
@@ -270,9 +355,24 @@ def read(sig, graph, table, text, paired):
     if method == "clone" and graph in ([["_0 = copy (*_1);", "return;"]],
                                        [["_0 = no_retag copy (*_1);", "return;"]]):
         return "clone", ".clone", ".copySelf"
+    if method == "partial_cmp":
+        if len(graph) != 2 or len(graph[0]) != 1 or len(graph[1]) != 2 or graph[1][-1] != "return;":
+            return
+        call = re.fullmatch(r"_3 = <(.+) as (?:core::cmp::)?Ord>::cmp\(move _([12]), move _([12])\) -> "
+                            r"\[return: bb1, unwind unreachable\];", graph[0][0])
+        if (call and sig.split(" -> ")[0].endswith(f"(_1: &{call[1]}, _2: &{call[1]})")
+                and re.fullmatch(r"_0 = (?:core::option::)?Option::<core::cmp::Ordering>::Some\(move _3\);",graph[1][0])):
+            return "partial_order", ".partialOrder", ".delegateOrd " + " ".join(
+                "false" if arg=="1" else "true" for arg in call.groups()[1:])
+        return
     decl = lookup(table, ty, module)
     if not decl:
         return
+    if method == "default" and len(decl[0]) == 3 and len(graph) == 1:
+        defaults = lookup(table, ty+"#default", module)
+        hit = re.fullmatch(r"_0 = const "+re.escape(ty)+r"::(\w+); return;", " ".join(graph[0]))
+        if hit and len(defaults) == 1 and any(v[0] == defaults[0][0] and v[2] == "unit" for v in decl):
+            return "variant_default", f".assemble {quote(defaults[0][0])} []", f".construct {quote(hit[1])} []"
     if all(len(v) == 3 and v[2] == "unit" for v in decl):
         if method == "hash":
             return hash_calls(graph)
@@ -288,6 +388,8 @@ def read(sig, graph, table, text, paired):
     if len(decl) == 1 and len(decl[0]) == 1:
         fields = decl[0][0].split()
         if method in ("default","clone"):
+            if fields == ["unit"] and graph == [["return;"]]:
+                return "unit_"+method, f".assemble {quote(ty)} []", f".construct {quote(ty)} []"
             return aggregate(ty.split("::")[-1], fields, graph, method)
         if method == "hash":
             return hash_calls(graph, len(fields)-1)
@@ -431,6 +533,13 @@ def record_debug(sig, name, fields, graph, text):
     return "record_debug", spec, plan
 
 
+controls_required = {
+    "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
+    "variant_default", "byte", "record_debug", "ctor", "tags", "enum_debug", "increment",
+    "message", "record_clone", "record_default", "record_hash", "payload_fmt",
+}
+
+
 def generate(deps, table, dest):
     results, proofs, ctfe, controls = {}, {}, set(), {}
     for path in sorted(deps.glob("*.mir")):
@@ -456,15 +565,14 @@ def generate(deps, table, dest):
                 continue
             out.write(f"theorem {name} {{α β : Type}} (x : Input α β) (h : wellFormed x ({s})) :\n"
                       f"    run x ({c}) = expected x ({s}) := sound _ _ (by rfl) x h\n")
-        if set(controls) != {"byte", "record_debug", "ctor", "tags", "enum_debug", "increment", "message",
-                            "record_clone", "record_default", "record_hash", "payload_fmt"}:
+        if set(controls) != controls_required:
             raise ValueError(("missing negative tests", controls))
         for kind, (spec, code, args) in controls.items():
             name = "value_" + kind
             proofs[spec, code] = name
             call = "byTag x run" if kind == "payload_fmt" else "run x"
             want = "byTag x expected" if kind == "payload_fmt" else "expected x"
-            out.write(f"theorem {name} : let x : Input Nat Nat := ⟨0,0,{args},id,Bool.toNat,fun _ => false,fun _ => 0,0,0,fun _ h => h.elim id id⟩\n"
+            out.write(f"theorem {name} : let x : Input Nat Nat := ⟨0,9,{args},id,Bool.toNat,fun _ => false,fun _ => 0,0,0,fun _ h => h.elim id id,fun l r => compare l r,\"arg\",.ok 0,0,1⟩\n"
                       f"    {call} ({code}) ≠ {want} ({spec}) := by decide +kernel\n")
         for name in proofs.values():
             out.write(f"#print axioms {name}\n")
@@ -472,7 +580,7 @@ def generate(deps, table, dest):
     return results, proofs, ctfe
 
 
-def closure(sig, graph, table):
+def closure(sig, graph, table, text):
     """Bind a whole one-line closure body to its argument at the source span."""
     hit = re.search(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+):(\d+): \2:(\d+)\}"
                     r"(?:, _2: (.+))?\) -> (.+) \{$", sig)
@@ -486,6 +594,12 @@ def closure(sig, graph, table):
     arg = bind[1:-1]
     expr = row[int(last)-1:].lstrip()
 
+    if result == "bool":
+        if predicate := fragments.predicate(arg, expr, ty, graph):
+            return predicate
+    if part := fragments.read(arg, expr, ty, result, graph, text):
+        return part
+
     def whole(s):
         return re.match(re.escape(s) + r"\s*[,)]", expr)
 
@@ -496,20 +610,23 @@ def closure(sig, graph, table):
             return "message", f".message {quote(text[1])}", f".string {quote(actual[1])}"
     if not ty:
         return
-    if len(graph)==1 and ty.startswith("&"):
-        hit = re.fullmatch(r"_0 = (?:no_retag )?copy \(\(\*_2\)\.(\d+): .+\); return;", " ".join(graph[0]))
+    if len(graph) == 1:
+        value = ty.removeprefix("&")
+        place = r"\(\*_2\)" if ty.startswith("&") else "_2"
+        ops = " ".join(line for line in graph[0] if not line.startswith("// DBG: "))
+        hit = re.fullmatch(r"_0 = (?:no_retag )?copy \(" + place + r"\.(\d+): .+\); return;", ops)
         if hit:
             pos = None
-            if ty.startswith("&(") and re.fullmatch(r"&\(\w+(?:, \w+)+\)", arg):
-                for i,name in enumerate(arg[2:-1].split(", ")):
-                    if name != "_" and whole(name):
+            if value.startswith("(") and re.fullmatch(r"&?\(\w+(?:, \w+)+\)", arg):
+                for i, name in enumerate(arg.removeprefix("&")[1:-1].split(", ")):
+                    if name != "_" and (whole(name) or (ty.startswith("&") and whole("*" + name))):
                         pos = i
             elif re.fullmatch(r"\w+",arg):
                 field = re.match(re.escape(arg) + r"\.(\w+)\s*[,)]", expr)
-                if field and ty.startswith("&(") and field[1].isdigit():
+                if field and value.startswith("(") and field[1].isdigit():
                     pos = int(field[1])
                 elif field:
-                    decl = lookup(table, ty[1:].split("<")[0])
+                    decl = lookup(table, value.split("<")[0])
                     if len(decl)==1 and len(decl[0])==1:
                         labels = decl[0][0].split()[1:]
                         if field[1] in labels:
@@ -538,36 +655,6 @@ def closure(sig, graph, table):
             return "nonempty", ".nonempty", ".notEmpty"
 
 
-def byte_predicate(sig, graph):
-    hit = re.search(r"::\{closure#\d+\}\(_1: &mut \{closure@([^:]+):(\d+):(\d+): \2:(\d+)\}, _2: &u8\) -> bool \{$", sig)
-    if not hit:
-        return
-    path, line, first, last = hit.groups()
-    row = source(path)[int(line)-1]
-    arg = re.fullmatch(r"\|&?(\w+)\|", row[int(first)-1:int(last)-1])
-    if not arg:
-        return
-    expr = row[int(last)-1:].lstrip()
-    if expr.startswith(arg[1]+".is_ascii_digit())"):
-        if graph == [["_0 = core::num::<impl u8>::is_ascii_digit(move _2) -> [return: bb1, unwind unreachable];"], ["return;"]]:
-            return "digit", ".digit", ".asciiDigit"
-        return
-    if not arg[0].startswith("|&"):
-        return
-    literal = re.match(arg[1] + r""" (==|!=) (b'(?:[^'\\]|\\[nrt0\\'"]|\\x[0-9a-fA-F]{2})'|[0-9]+)\s*[,)]""", expr)
-    if not literal or len(graph) != 1:
-        return
-    raw = literal[2]
-    if raw.startswith("b"):
-        # Only Rust ASCII byte literals, with the shared escape subset above.
-        n = ast.literal_eval(raw)[0]
-    else:
-        n = int(raw)
-    op = re.fullmatch(r"_3 = copy \(\*_2\); _0 = (Eq|Ne)\(copy _3, const (\d+)_u8\); return;", " ".join(graph[0]))
-    if op and n < 256 and int(op[2]) < 256:
-        return "byte", f".byteTest {str(literal[1]=='==').lower()} {n}", f".cmpByte {str(op[1]=='Eq').lower()} {op[2]}"
-
-
 def validate(arch, deps, out, types):
     names = out / (arch + ".types")
     with names.open("w") as file:
@@ -578,13 +665,18 @@ def validate(arch, deps, out, types):
     counts = Counter(f for f, _ in results.values())
     # Coverage can grow. A lost family cannot be offset by a gain in another.
     floor = Counter(ctor=1236, clone=710 + int(arch == "x86_64"), marker=342,
-                    tags=180, record_eq=122, record_debug=494, unit_debug=29,
-                    enum_debug=78, byte=291, digit=30, record_clone=111, record_default=71,
-                    record_hash=26, tag_hash=38, message=156, nonempty=56, project=56,
-                    increment=22, lower=8, payload_clone=24, payload_fmt=48)
+                    tags=180, record_eq=122, record_debug=566, unit_debug=29,
+                    enum_debug=104, byte=334, digit=48, record_clone=112, record_default=97,
+                    record_hash=26, tag_hash=38, message=156, nonempty=56, project=99,
+                    increment=22, lower=8, payload_clone=24, payload_fmt=81, partial_order=21,
+                    unit_clone=30, unit_default=27, variant_default=7, accessor=175, setter=26,
+                    format=89, owned_message=55, to_string=24, errno=43, discard=38,
+                    parse_ok=42, length=4, checked_add=17, clone_capture=40, slice_copy=14,
+                    membership=17, ascii_set=16, threshold=28)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
-    print(arch, len(proofs)-11, "value certificates and eleven witnesses for", len(results), "MIR bodies", counts)
+    print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
+          "witnesses for", len(results), "MIR bodies", counts)
     return results, ctfe
 
 
@@ -592,7 +684,24 @@ def perturb(result, sig, body, table, text, paired):
     """Change MIR, translate it again and require observable disagreement."""
     kind, spec, _ = result
     args = "[]"
-    if kind == "ctor" and spec.endswith(" 2"):
+    if kind == "threshold" and spec == ".threshold .gt 0":
+        edited = body.replace("Gt(", "Ge(")
+    elif kind == "membership" and spec == ".byteSet true [0, 10, 13]":
+        edited = body.replace("0: bb2,", "1: bb2,")
+    elif kind == "format" and spec == '.display "tar: " ""':
+        edited = body.replace("tar: ", "bad: ")
+    elif kind == "errno" and spec == ".errno 22":
+        edited = body.replace("const 22_i32", "const 5_i32")
+    elif kind == "setter" and "::read(" in sig and spec == ".update 0 true":
+        edited = body.replace("((*_1).0: bool)", "((*_1).1: bool)")
+    elif kind == "accessor" and "::getuid(" in sig:
+        labels = lookup(table, "Sys")[0][0].split()[1:]
+        edited = body.replace(f"((*_1).{labels.index('real_uid')}:", f"((*_1).{labels.index('uid')}:")
+    elif kind == "partial_order":
+        edited = body.replace("cmp(move _1, move _2)", "cmp(move _2, move _1)")
+    elif kind == "variant_default" and spec == '.assemble "Ready" []':
+        edited = body.replace("const Gate::Ready;", "const Gate::Blocked;")
+    elif kind == "ctor" and spec.endswith(" 2"):
         edited = body.replace("(move _1, move _2);", "(move _2, move _1);")
         args = "[1,2]"
     elif kind == "payload_fmt" and spec.startswith("[(0,.unitName "):
@@ -659,7 +768,7 @@ def record_equal(n, graph):
             op = re.fullmatch(r"(_\d+) = Eq\(move (_\d+), move (_\d+)\);", row[2])
             tail = row[3:]
         else:
-            op = re.fullmatch(r"(_\d+) = <.+ as PartialEq>::eq\(move (_\d+), move (_\d+)\) -> "
+            op = re.fullmatch(r"(_\d+) = <.+ as (?:core::cmp::)?PartialEq>::eq\(move (_\d+), move (_\d+)\) -> "
                               r"\[return: bb(\d+), unwind unreachable\];", row[2])
             if not op or len(row) != 3 or int(op[4]) in seen:
                 return
