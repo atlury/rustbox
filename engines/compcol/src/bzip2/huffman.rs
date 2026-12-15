@@ -1,85 +1,27 @@
 #![allow(dead_code)] // max_len() exposed for diagnostics / future use
 
-//! Canonical Huffman codes for bzip2, MSB-first.
-//!
-//! bzip2 caps code lengths at 20 bits and uses canonical encoding (the
-//! 5-bit "first length" plus a delta-coded sequence of length changes
-//! is just a compact way to ship per-symbol code-length tables).
-//!
-//! ## Decoding
-//!
-//! Given a length-per-symbol table, we build canonical codes the
-//! standard way:
-//! 1. Sort symbols by (length, symbol_index).
-//! 2. Assign codes starting at 0, incrementing within a length, and
-//!    left-shifting by 1 when length increases.
-//!
-//! For decode-side throughput we precompute per-length tables of
-//! (base_code, base_index) and a sorted permutation of symbols so we
-//! can use the classical "extend code one bit at a time" decode loop.
-//!
-//! ## Encoding (length design + emit)
-//!
-//! For the encoder we need a length-limited prefix code over the
-//! observed symbol frequencies of one Huffman group. We port reference
-//! bzip2's `BZ2_hbMakeCodeLengths` directly: a min-heap tree build whose
-//! key packs the cumulative frequency in the high bits and the subtree
-//! depth in the low 8 bits, so equal-frequency merges prefer the
-//! shallower subtree. That depth-aware tiebreak reproduces bzip2's exact
-//! per-table bit costs. Code lengths are capped at 17 bits (bzip2's
-//! design limit since 1.0.3); if any code exceeds the cap the
-//! frequencies are halved and the build is retried, exactly as in the
-//! reference. The decode side still accepts up to 20 bits for
-//! compatibility with streams from pre-1.0.3 encoders.
-
 extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::error::Error;
 
-/// Maximum code length bzip2 will accept on the wire.
 pub(crate) const MAX_CODE_LEN: usize = 20;
 
-/// A decoded Huffman table: canonical-code metadata plus a symbol
-/// permutation, sufficient to decode one bit at a time.
 pub(crate) struct DecodeTable {
-    /// Number of symbols (0..N inclusive of the EOB).
     n: usize,
-    /// Smallest code value at each length (`MAX_CODE_LEN + 1` entries;
-    /// position 0 is unused).
     base: [i32; MAX_CODE_LEN + 2],
-    /// Largest code value at each length, sentinel-extended to detect
-    /// "consume more bits". Position 0 is unused; we sentinel index
-    /// MAX_CODE_LEN+1 with -1.
     limit: [i32; MAX_CODE_LEN + 2],
-    /// `perm[i]` = symbol at the i-th position of the
-    /// length-then-symbol sorted code list.
     perm: Vec<u16>,
-    /// Min and max non-zero lengths.
     min_len: u8,
     max_len: u8,
-    /// Inline 10-bit Moffat–Turpin primary lookup table (`2 KiB`, zero heap alloc):
-    /// `0` when more bits are needed, else `(len << 10) | symbol` (`symbol = FAST_INVALID`
-    /// for unassigned bit patterns).
     fast: [u16; 1 << FAST_BITS],
 }
 
-/// Bits resolved by one lookup in [`DecodeTable::fast`].
 const FAST_BITS: usize = 10;
-/// Symbol value marking an invalid code in [`DecodeTable::fast`] (`bzip2` max symbol is 258).
 const FAST_INVALID: u16 = 0x3FF;
 
 impl DecodeTable {
-    /// Build a decode table from a per-symbol code-length array.
-    ///
-    /// Like libbzip2 (`BZ2_hbCreateDecodeTables`), any lengths in
-    /// 1..=20 are accepted, whether or not they form a complete prefix
-    /// code: codes are handed out in canonical order, those that no
-    /// longer fit their length are unreachable, and a bit pattern no
-    /// symbol owns is an error only if the stream actually contains it
-    /// (see [`decode_symbol`](Self::decode_symbol)). Rejecting such
-    /// tables up front would refuse streams libbzip2 decodes.
     pub(crate) fn from_lengths(lengths: &[u8]) -> Result<Self, Error> {
         let n = lengths.len();
         if n == 0 {
@@ -103,23 +45,16 @@ impl DecodeTable {
             return Err(Error::InvalidHuffmanTree);
         }
 
-        // Count symbols at each length.
         let mut count = [0i32; MAX_CODE_LEN + 2];
         for &l in lengths {
             count[l as usize] += 1;
         }
 
-        // Build base/limit tables in the bzip2 / RFC1951 canonical style.
-        // base[len]  = first symbol index at length `len` (in the sorted
-        //              symbol order)
-        // limit[len] = largest code value at length `len` (inclusive)
         let mut base = [0i32; MAX_CODE_LEN + 2];
         let mut limit = [0i32; MAX_CODE_LEN + 2];
 
         let mut vec_pos: i32 = 0;
         for len in 1..=MAX_CODE_LEN {
-            // Start of this length's slice in the sorted-by-length symbol
-            // ordering.
             base[len] = vec_pos;
             vec_pos += count[len];
         }
@@ -127,39 +62,16 @@ impl DecodeTable {
         let mut code: i32 = 0;
         for len in 1..=MAX_CODE_LEN {
             let cnt = count[len];
-            // `code` is the first canonical code value at this length.
-            // `limit[len]` is the inclusive upper bound: code + cnt - 1.
-            // If `cnt == 0` we set limit[len] = -1 so the read loop
-            // never matches.
-            //
-            // For symbol lookup we want pos = code - (code_start - perm_start)
-            //                              = code - code_start + perm_start
-            // Storing `base[len] = code_start - perm_start` makes
-            // `pos = read_code - base[len]` give the perm index. Note
-            // this is a *positive* shift of code-toward-start unless
-            // perm_start > code_start (always true once we get past
-            // the first non-empty length, since perm_start grows by
-            // cnt and code_start grows by 2*cnt — until base goes
-            // negative).
             if cnt == 0 {
                 limit[len] = -1;
             } else {
                 limit[len] = code + cnt - 1;
-                // Reinterpret base[len] (currently perm_start) as
-                // (code_start - perm_start). Note: this can go
-                // negative when code_start > perm_start, which is
-                // normal as codes grow faster than perm indices.
                 base[len] = code - base[len];
             }
             code = (code + cnt) << 1;
         }
-        // Final sentinel limit so the decode loop can probe at
-        // (max_len + 1) safely.
         limit[MAX_CODE_LEN + 1] = -1;
 
-        // Build the permutation: symbols sorted by (length, symbol_index).
-        // We need a per-length cursor to drop each symbol into the right
-        // bucket.
         let mut cursor = [0usize; MAX_CODE_LEN + 2];
         let mut acc = 0usize;
         for len in 1..=MAX_CODE_LEN {
@@ -173,7 +85,6 @@ impl DecodeTable {
             cursor[len] += 1;
         }
 
-        // Run the canonical decode on every FAST_BITS-bit prefix.
         let mut fast = [0u16; 1 << FAST_BITS];
         for (x, slot) in fast.iter_mut().enumerate() {
             for len in (min_len as usize)..=FAST_BITS {
@@ -202,10 +113,6 @@ impl DecodeTable {
         })
     }
 
-    /// [`decode_symbol`](Self::decode_symbol) on the 32-bit window `w`
-    /// of which the first `avail` bits exist, returning the symbol and
-    /// its length (the caller consumes it). Same results, errors
-    /// included, as reading the bits one at a time.
     #[inline(always)]
     pub(crate) fn decode_window(&self, w: u32, avail: usize) -> Result<(u16, usize), Error> {
         let e = self.fast[(w >> (32 - FAST_BITS)) as usize];
@@ -239,16 +146,13 @@ impl DecodeTable {
                 return Ok((self.perm[pos as usize], len));
             }
         }
-        // The bit-at-a-time loop reads one more bit before giving up.
         if MAX_CODE_LEN + 1 > avail {
             return Err(Error::UnexpectedEnd);
         }
         Err(Error::InvalidHuffmanTree)
     }
 
-    /// Decode one symbol from a bit reader.
     pub(crate) fn decode_symbol(&self, br: &mut super::bits::BitReader<'_>) -> Result<u16, Error> {
-        // Start by reading `min_len` bits straight up.
         let mut len = self.min_len as usize;
         let mut code = br.read_bits(len as u32)? as i32;
         while len <= MAX_CODE_LEN {
@@ -270,39 +174,11 @@ impl DecodeTable {
     }
 }
 
-// ─── encoder side: canonical lengths + canonical codes ──────────────────
-
-/// Compute per-symbol Huffman code lengths from frequency counts.
-///
-/// `freqs[i] > 0` is treated as "symbol i is used"; symbols with
-/// `freqs[i] == 0` are assigned a small nonzero weight (so the table
-/// still covers them even if they don't appear). The returned lengths
-/// are clamped to `max_len` (reference bzip2 designs with `maxLen = 17`;
-/// callers pass `MAX_CODE_LEN = 20`, but bzip2's own length builder is
-/// run with 17 so the encoder never emits codes longer than that).
-///
-/// This is a faithful port of reference bzip2's `BZ2_hbMakeCodeLengths`
-/// (`huffman.c`). It builds the Huffman tree with a min-heap whose key
-/// packs the cumulative frequency in the high bits and the subtree
-/// depth in the low 8 bits, so that among equal-frequency merge
-/// candidates the **shallower** subtree is preferred. That depth-aware
-/// tiebreak yields more balanced trees (shorter maximum code length and
-/// marginally better total cost on large blocks) than a frequency-only
-/// textbook Huffman build, and is what lets our output match the
-/// reference's per-table bit costs. If any code still exceeds `max_len`
-/// the frequencies are halved and the build is retried, exactly as in
-/// the reference.
 pub(crate) fn build_canonical_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
-    // bzip2 caps the design length at 17; honour whatever the caller
-    // passes but never exceed 17 internally so we stay byte-for-byte
-    // compatible with reference output where it matters.
     let design_max = max_len.min(17);
     hb_make_code_lengths(freqs, design_max)
 }
 
-/// Direct port of `BZ2_hbMakeCodeLengths`. Weights pack
-/// `frequency << 8 | depth`; merges add the frequencies and set the
-/// depth to `1 + max(depth_a, depth_b)`.
 fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
     let alpha_size = freqs.len();
     if alpha_size == 0 {
@@ -312,15 +188,11 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
         return vec![1];
     }
 
-    // Nodes and heap entries are 1-based; index 0 is a sentinel, exactly
-    // as in the C source. `weight`/`parent` need room for up to
-    // `2*alpha_size` nodes (leaves + internal), `heap` for `alpha_size+2`.
     let cap_nodes = alpha_size * 2 + 2;
     let mut weight = vec![0i64; cap_nodes];
     let mut parent = vec![0i32; cap_nodes];
     let mut heap = vec![0i32; alpha_size + 2];
 
-    // Initial leaf weights: (freq or 1) << 8, depth 0 in the low byte.
     let mut cur_freq: Vec<i64> = freqs
         .iter()
         .map(|&f| if f == 0 { 1i64 } else { f as i64 })
@@ -349,12 +221,10 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
         weight[0] = 0;
         parent[0] = -2;
 
-        // UPHEAP / DOWNHEAP operate on `heap`, keyed by `weight`.
         for i in 1..=alpha_size as i32 {
             parent[i as usize] = -1;
             n_heap += 1;
             heap[n_heap as usize] = i;
-            // UPHEAP(n_heap)
             let mut zz = n_heap;
             let tmp = heap[zz as usize];
             while weight[tmp as usize] < weight[heap[(zz >> 1) as usize] as usize] {
@@ -382,7 +252,6 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
             parent[n_nodes as usize] = -1;
             n_heap += 1;
             heap[n_heap as usize] = n_nodes;
-            // UPHEAP(n_heap)
             let mut zz = n_heap;
             let tmp = heap[zz as usize];
             while weight[tmp as usize] < weight[heap[(zz >> 1) as usize] as usize] {
@@ -392,7 +261,6 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
             heap[zz as usize] = tmp;
         }
 
-        // Compute lengths by walking parent links; detect over-long codes.
         let mut lengths = vec![0u8; alpha_size];
         let mut too_long = false;
         for i in 1..=alpha_size {
@@ -412,7 +280,6 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
             return lengths;
         }
 
-        // Scale frequencies: j = weight>>8; j = 1 + j/2.
         for f in cur_freq.iter_mut() {
             let j = *f;
             *f = 1 + (j / 2);
@@ -420,8 +287,6 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
     }
 }
 
-/// DOWNHEAP(z) from the bzip2 source, operating on the 1-based `heap`
-/// array of length `n_heap`, keyed by `weight`.
 fn downheap(heap: &mut [i32], weight: &[i64], n_heap: i32, z: i32) {
     let mut zz = z;
     let tmp = heap[zz as usize];
@@ -444,21 +309,16 @@ fn downheap(heap: &mut [i32], weight: &[i64], n_heap: i32, z: i32) {
     heap[zz as usize] = tmp;
 }
 
-/// Build the canonical (code, length) table from a per-symbol length
-/// array. Returns `(codes, lengths)` where `codes[i]` is the MSB-first
-/// canonical code for symbol `i`, and `lengths[i]` is the bit length.
 pub(crate) fn build_canonical_codes(lengths: &[u8]) -> Vec<u32> {
     let n = lengths.len();
     let max_len = lengths.iter().copied().max().unwrap_or(0) as usize;
 
-    // Count symbols per length.
     let mut bl_count = vec![0u32; max_len + 2];
     for &l in lengths {
         bl_count[l as usize] += 1;
     }
     bl_count[0] = 0;
 
-    // First code at each length.
     let mut next_code = vec![0u32; max_len + 2];
     let mut code = 0u32;
     for bits in 1..=max_len {

@@ -4,8 +4,6 @@
 
 #[macro_use]
 extern crate alloc;
-#[cfg(test)]
-extern crate std;
 
 mod prelude {
     pub use alloc::{boxed::Box,string::{String,ToString},vec::Vec};
@@ -54,7 +52,6 @@ mod disk;
 use rustbox_init_abi as syscall;
 
 use linux::process;
-use alloc::collections::BTreeMap;
 use linux::fs::Path;
 
 const PACKAGE_SERVICE_DIR: &str = "/etc/rust-init/package/services";
@@ -469,7 +466,7 @@ fn set_unit_enabled_from(
     enabled_dir: &Path,
 ) -> Result<bool, String> {
     let inventory = collect_unit_inventory(package_dir, override_dir)?;
-    if !inventory.contains_key(name) {
+    if inventory.binary_search_by(|(k, _)| k.as_str().cmp(name)).is_err() {
         return Err(format!("unknown package/admin unit: {name}"));
     }
 
@@ -490,13 +487,23 @@ fn set_unit_enabled_from(
     }
 }
 
+fn unit_entry(units: &mut Vec<(String, UnitInfo)>, name: String) -> &mut UnitInfo {
+    match units.binary_search_by(|(k, _)| k.cmp(&name)) {
+        Ok(i) => &mut units[i].1,
+        Err(i) => {
+            units.insert(i, (name, UnitInfo::default()));
+            &mut units[i].1
+        }
+    }
+}
+
 fn cmd_services() -> Result<(), String> {
     let mut inventory = collect_unit_inventory(
         Path::new(PACKAGE_SERVICE_DIR),
         Path::new(OVERRIDE_SERVICE_DIR),
     )?;
     for svc in config::collect_script_dir_services(Path::new(config::SV_SERVICE_DIR))? {
-        let info = inventory.entry(svc.name).or_default();
+        let info = unit_entry(&mut inventory, svc.name);
         if info.service.is_none() {
             info.service = Some("sv");
             info.down = svc.disabled_by_default;
@@ -521,14 +528,14 @@ fn cmd_services() -> Result<(), String> {
     Ok(())
 }
 
-fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<BTreeMap<String, UnitInfo>, String> {
-    let mut units = BTreeMap::<String, UnitInfo>::new();
+fn collect_unit_inventory(package: &Path, overrides: &Path) -> Result<Vec<(String, UnitInfo)>, String> {
+    let mut units = Vec::new();
     config::visit_units(package, overrides, &mut |source, cfg| {
         for svc in cfg.services {
-            units.entry(svc.name).or_default().service = Some(source);
+            unit_entry(&mut units, svc.name).service = Some(source);
         }
         for timer in cfg.timers {
-            units.entry(timer.name).or_default().timer = Some(source);
+            unit_entry(&mut units, timer.name).timer = Some(source);
         }
     })?;
     Ok(units)
@@ -561,6 +568,170 @@ fn cmd_ps() -> Result<(), String> {
     }
     Ok(())
 }
+
+fn cmd_top() -> Result<(), String> {
+    let status = fetch_live_status()?;
+
+    println!("{:<20} {:<10} {:<8} {:>10} {:>10} {:>10}",
+        "NAME", "STATE", "PID", "MEM", "MEM_LIMIT", "CPU_us");
+    println!("{}", "=".repeat(78));
+
+    for line in status.lines() {
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 2 {
+            continue;
+        }
+        let name = fields[0];
+
+        // [R6-15] Validate name from status file before building cgroup path
+        if !config::is_valid_service_name(name) {
+            continue;
+        }
+
+        // Read cgroup stats
+        let cg_base = format!("/sys/fs/cgroup/rust-init/{name}");
+        let mem_current = linux::fs::read_to_string(format!("{cg_base}/memory.current"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let mem_max = linux::fs::read_to_string(format!("{cg_base}/memory.max"))
+            .ok()
+            .map(|s| s.trim().to_string());
+        let cpu_usage = linux::fs::read_to_string(format!("{cg_base}/cpu.stat"))
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("usage_usec"))
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .and_then(|v| v.parse::<u64>().ok())
+            });
+
+        let mem_str = mem_current.map(format_bytes).unwrap_or_else(|| "-".into());
+        let limit_str = mem_max
+            .as_deref()
+            .filter(|s| *s != "max")
+            .and_then(|s| s.parse::<u64>().ok())
+            .map(format_bytes)
+            .unwrap_or_else(|| "-".into());
+        let cpu_str = cpu_usage.map(|u| format!("{u}")).unwrap_or_else(|| "-".into());
+
+        let state = if fields.len() >= 2 { fields[1] } else { "?" };
+        let pid = if fields.len() >= 3 { fields[2] } else { "-" };
+
+        println!("{:<20} {:<10} {:<8} {:>10} {:>10} {:>10}",
+            name, state, pid, mem_str, limit_str, cpu_str);
+    }
+    Ok(())
+}
+
+/// Format bytes into human-readable form
+fn format_bytes(bytes: u64) -> String {
+    const K: u64 = 1024;
+    const M: u64 = K * 1024;
+    const G: u64 = M * 1024;
+    if bytes >= G {
+        let tenths = (bytes.saturating_mul(10) + G / 2) / G;
+        format!("{}.{}G", tenths / 10, tenths % 10)
+    } else if bytes >= M {
+        let tenths = (bytes * 10 + M / 2) / M;
+        format!("{}.{}M", tenths / 10, tenths % 10)
+    } else if bytes >= K {
+        format!("{}K", (bytes + K / 2) / K)
+    } else {
+        format!("{bytes}B")
+    }
+}
+
+fn cmd_cond(args: &[String]) -> Result<(), String> {
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("status");
+    let cond_dir = "/run/rust-init/cond";
+
+    match sub {
+        "set" => {
+            let name = args.get(1).ok_or("usage: rust-init cond set <name>")?;
+            if !config::is_valid_service_name(name) {
+                return Err(format!("invalid condition name: {name}"));
+            }
+            let _ = linux::fs::create_dir_all(cond_dir);
+            linux::fs::write(format!("{cond_dir}/{name}"), "")
+                .map_err(|e| format!("cond set: {e}"))?;
+            println!("+usr/{name}");
+            Ok(())
+        }
+        "clear" => {
+            let name = args.get(1).ok_or("usage: rust-init cond clear <name>")?;
+            if !config::is_valid_service_name(name) {
+                return Err(format!("invalid condition name: {name}"));
+            }
+            let path = format!("{cond_dir}/{name}");
+            if linux::fs::Path::new(&path).exists() {
+                linux::fs::remove_file(&path).map_err(|e| format!("cond clear: {e}"))?;
+            }
+            println!("-usr/{name}");
+            Ok(())
+        }
+        "status" => {
+            let entries = linux::fs::read_dir(cond_dir);
+            match entries {
+                Ok(dir) => {
+                    let mut any = false;
+                    for entry in dir.flatten() {
+                        if let Some(name) = entry.file_name().to_str() {
+                            println!("+usr/{name}");
+                            any = true;
+                        }
+                    }
+                    if !any {
+                        println!("(no user conditions set)");
+                    }
+                }
+                Err(_) => println!("(no user conditions set)"),
+            }
+            Ok(())
+        }
+        _ => Err(format!("unknown cond command: {sub}\nusage: rust-init cond [set|clear|status] [name]")),
+    }
+}
+
+fn cmd_status() -> Result<(), String> {
+    let mode = boot::detect_boot_mode();
+    let uptime = linux::fs::read_to_string("/proc/uptime")
+        .unwrap_or_default();
+    let secs: u64 = uptime
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.split('.').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
+
+    let hostname = linux::fs::read_to_string("/etc/hostname")
+        .unwrap_or_else(|_| "unknown".into())
+        .trim().to_string();
+
+    println!("OS — rust-init");
+    println!("  Hostname:  {hostname}");
+    println!("  Boot mode: {:?}", mode);
+    println!("  Uptime:    {}h {}m", hours, mins);
+
+    // Show overlay info
+    if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
+        for line in mounts.lines() {
+            if line.contains("overlay") {
+                println!("  Overlay:   {}", line.split_whitespace().nth(1).unwrap_or("?"));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+extern crate std;
 
 #[cfg(test)]
 mod tests {
@@ -635,8 +806,8 @@ exec = "/usr/bin/demo-override"
 "#).unwrap();
 
         let units = collect_unit_inventory(&pkg, &etc).unwrap();
-        assert_eq!(units["demo"].service, Some("override"));
-        assert_eq!(units["demo"].timer, Some("package"));
+        assert_eq!(units.iter().find(|(n, _)| n == "demo").unwrap().1.service, Some("override"));
+        assert_eq!(units.iter().find(|(n, _)| n == "demo").unwrap().1.timer, Some("package"));
         linux::fs::remove_dir_all(root).unwrap();
     }
 
@@ -681,157 +852,4 @@ exec = "/usr/bin/demo"
         assert!(!enabled.join("demo").exists());
         assert!(trigger.is_file());
     }
-}
-
-fn cmd_top() -> Result<(), String> {
-    let status = fetch_live_status()?;
-
-    println!("{:<20} {:<10} {:<8} {:>10} {:>10} {:>10}",
-        "NAME", "STATE", "PID", "MEM", "MEM_LIMIT", "CPU_us");
-    println!("{}", "=".repeat(78));
-
-    for line in status.lines() {
-        if line.starts_with('#') || line.is_empty() {
-            continue;
-        }
-        let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() < 2 {
-            continue;
-        }
-        let name = fields[0];
-
-        // [R6-15] Validate name from status file before building cgroup path
-        if !config::is_valid_service_name(name) {
-            continue;
-        }
-
-        // Read cgroup stats
-        let cg_base = format!("/sys/fs/cgroup/rust-init/{name}");
-        let mem_current = linux::fs::read_to_string(format!("{cg_base}/memory.current"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok());
-        let mem_max = linux::fs::read_to_string(format!("{cg_base}/memory.max"))
-            .ok()
-            .map(|s| s.trim().to_string());
-        let cpu_usage = linux::fs::read_to_string(format!("{cg_base}/cpu.stat"))
-            .ok()
-            .and_then(|s| {
-                s.lines()
-                    .find(|l| l.starts_with("usage_usec"))
-                    .and_then(|l| l.split_whitespace().nth(1))
-                    .and_then(|v| v.parse::<u64>().ok())
-            });
-
-        let mem_str = mem_current.map(format_bytes).unwrap_or_else(|| "-".into());
-        let limit_str = mem_max
-            .as_deref()
-            .filter(|s| *s != "max")
-            .and_then(|s| s.parse::<u64>().ok())
-            .map(format_bytes)
-            .unwrap_or_else(|| "-".into());
-        let cpu_str = cpu_usage.map(|u| format!("{u}")).unwrap_or_else(|| "-".into());
-
-        let state = if fields.len() >= 2 { fields[1] } else { "?" };
-        let pid = if fields.len() >= 3 { fields[2] } else { "-" };
-
-        println!("{:<20} {:<10} {:<8} {:>10} {:>10} {:>10}",
-            name, state, pid, mem_str, limit_str, cpu_str);
-    }
-    Ok(())
-}
-
-/// Format bytes into human-readable form
-fn format_bytes(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 * 1024 {
-        format!("{:.1}G", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
-    } else if bytes >= 1024 * 1024 {
-        format!("{:.1}M", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{:.0}K", bytes as f64 / 1024.0)
-    } else {
-        format!("{bytes}B")
-    }
-}
-
-fn cmd_cond(args: &[String]) -> Result<(), String> {
-    let sub = args.first().map(|s| s.as_str()).unwrap_or("status");
-    let cond_dir = "/run/rust-init/cond";
-
-    match sub {
-        "set" => {
-            let name = args.get(1).ok_or("usage: rust-init cond set <name>")?;
-            if !config::is_valid_service_name(name) {
-                return Err(format!("invalid condition name: {name}"));
-            }
-            let _ = linux::fs::create_dir_all(cond_dir);
-            linux::fs::write(format!("{cond_dir}/{name}"), "")
-                .map_err(|e| format!("cond set: {e}"))?;
-            println!("+usr/{name}");
-            Ok(())
-        }
-        "clear" => {
-            let name = args.get(1).ok_or("usage: rust-init cond clear <name>")?;
-            if !config::is_valid_service_name(name) {
-                return Err(format!("invalid condition name: {name}"));
-            }
-            let path = format!("{cond_dir}/{name}");
-            if linux::fs::Path::new(&path).exists() {
-                linux::fs::remove_file(&path).map_err(|e| format!("cond clear: {e}"))?;
-            }
-            println!("-usr/{name}");
-            Ok(())
-        }
-        "status" => {
-            let entries = linux::fs::read_dir(cond_dir);
-            match entries {
-                Ok(dir) => {
-                    let mut any = false;
-                    for entry in dir.flatten() {
-                        if let Some(name) = entry.file_name().to_str() {
-                            println!("+usr/{name}");
-                            any = true;
-                        }
-                    }
-                    if !any {
-                        println!("(no user conditions set)");
-                    }
-                }
-                Err(_) => println!("(no user conditions set)"),
-            }
-            Ok(())
-        }
-        _ => Err(format!("unknown cond command: {sub}\nusage: rust-init cond [set|clear|status] [name]")),
-    }
-}
-
-fn cmd_status() -> Result<(), String> {
-    let mode = boot::detect_boot_mode();
-    let uptime = linux::fs::read_to_string("/proc/uptime")
-        .unwrap_or_default();
-    let secs: f64 = uptime.split_whitespace().next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.0);
-
-    let hours = (secs / 3600.0) as u64;
-    let mins = ((secs % 3600.0) / 60.0) as u64;
-
-    let hostname = linux::fs::read_to_string("/etc/hostname")
-        .unwrap_or_else(|_| "unknown".into())
-        .trim().to_string();
-
-    println!("OS — rust-init");
-    println!("  Hostname:  {hostname}");
-    println!("  Boot mode: {:?}", mode);
-    println!("  Uptime:    {}h {}m", hours, mins);
-
-    // Show overlay info
-    if let Ok(mounts) = linux::fs::read_to_string("/proc/mounts") {
-        for line in mounts.lines() {
-            if line.contains("overlay") {
-                println!("  Overlay:   {}", line.split_whitespace().nth(1).unwrap_or("?"));
-            }
-        }
-    }
-
-    Ok(())
 }

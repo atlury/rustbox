@@ -1,195 +1,74 @@
-//! An all-safe-code endian-aware integer parsing implementation via the
-//! [EndianParse] trait.
-//!
-//! This module provides four endian parsing implementations optimized to support the different
-//! common use-cases for an ELF parsing library.  Each trait impl represents a
-//! specification that encapsulates an interface for parsing integers from some
-//! set of allowed byte orderings.
-//!
-//! * [AnyEndian]: Dynamically parsing either byte order at runtime based on the type of ELF object being parsed.
-//! * [BigEndian]/[LittleEndian]: For tools that know they only want to parse a single given byte order known at compile time.
-//! * [type@NativeEndian]: For tools that know they want to parse the same byte order as the target's byte order.
-//
-// Note:
-//   I'd love to see this get replaced with safe transmutes, if that RFC ever gets formalized.
-//   Until then, this crate serves as an example implementation for what's possible with purely safe rust.
-use crate::abi;
-use crate::parse::ParseError;
+use crate::parse::{ParseError, ReadBytesExt};
 
-/// This macro writes out safe code to get a subslice from the the byte slice $data
-/// at the given $off as a [u8; size_of<$typ>], then calls the corresponding safe
-/// endian-aware conversion on it.
-///
-/// This uses safe integer math and returns a ParseError on overflow or if $data did
-/// not contain enough bytes at $off to perform the conversion.
-macro_rules! safe_from {
-    ( $self:ident, $typ:ty, $off:ident, $data:ident) => {{
-        const SIZE: usize = core::mem::size_of::<$typ>();
-
-        let end = (*$off)
-            .checked_add(SIZE)
-            .ok_or(ParseError::IntegerOverflow)?;
-
-        let buf: [u8; SIZE] = $data
-            .get(*$off..end)
-            .ok_or(ParseError::SliceReadError((*$off, end)))?
-            .try_into()?;
-
-        *$off = end;
-
-        // Note: This check evaluates to a constant true/false for the "fixed" types
-        // so the compiler should optimize out the check (LittleEndian, BigEndian, NativeEndian)
-        if $self.is_little() {
-            Ok(<$typ>::from_le_bytes(buf))
-        } else {
-            Ok(<$typ>::from_be_bytes(buf))
-        }
-    }};
-}
-
-/// An all-safe-code endian-aware integer parsing trait.
-///
-/// These methods use safe code to get a subslice from the the byte slice $data
-/// at the given $off as a [u8; size_of<$typ>], then calls the corresponding safe
-/// endian-aware conversion on it.
-///
-/// These use checked integer math and returns a ParseError on overflow or if $data did
-/// not contain enough bytes at $off to perform the conversion.
-pub trait EndianParse: Clone + Copy + Default + PartialEq + Eq {
-    fn parse_u8_at(self, offset: &mut usize, data: &[u8]) -> Result<u8, ParseError> {
-        safe_from!(self, u8, offset, data)
-    }
-
-    fn parse_u16_at(self, offset: &mut usize, data: &[u8]) -> Result<u16, ParseError> {
-        safe_from!(self, u16, offset, data)
-    }
-
-    fn parse_u32_at(self, offset: &mut usize, data: &[u8]) -> Result<u32, ParseError> {
-        safe_from!(self, u32, offset, data)
-    }
-
-    fn parse_u64_at(self, offset: &mut usize, data: &[u8]) -> Result<u64, ParseError> {
-        safe_from!(self, u64, offset, data)
-    }
-
-    fn parse_i32_at(self, offset: &mut usize, data: &[u8]) -> Result<i32, ParseError> {
-        safe_from!(self, i32, offset, data)
-    }
-
-    fn parse_i64_at(self, offset: &mut usize, data: &[u8]) -> Result<i64, ParseError> {
-        safe_from!(self, i64, offset, data)
-    }
-
-    /// Get an endian-aware integer parsing spec for an ELF [FileHeader](crate::file::FileHeader)'s
-    /// `ident[EI_DATA]` byte.
-    ///
-    /// Returns an [UnsupportedElfEndianness](ParseError::UnsupportedElfEndianness) if this spec
-    /// doesn't support parsing the byte-order represented by ei_data. If you're
-    /// seeing this error, are you trying to read files of any endianness? i.e.
-    /// did you want to use AnyEndian?
+pub trait EndianParse: Copy + core::fmt::Debug + PartialEq + Eq {
     fn from_ei_data(ei_data: u8) -> Result<Self, ParseError>;
-
+    fn parse_u8_at(self, offset: &mut usize, data: &[u8]) -> Result<u8, ParseError> {
+        let end = offset.checked_add(1).ok_or(ParseError::IntegerOverflow)?;
+        let b = data.get_bytes(*offset..end)?[0];
+        *offset = end;
+        Ok(b)
+    }
+    fn parse_u16_at(self, offset: &mut usize, data: &[u8]) -> Result<u16, ParseError>;
+    fn parse_u32_at(self, offset: &mut usize, data: &[u8]) -> Result<u32, ParseError>;
+    fn parse_u64_at(self, offset: &mut usize, data: &[u8]) -> Result<u64, ParseError>;
+    fn parse_i32_at(self, offset: &mut usize, data: &[u8]) -> Result<i32, ParseError> {
+        Ok(self.parse_u32_at(offset, data)? as i32)
+    }
+    fn parse_i64_at(self, offset: &mut usize, data: &[u8]) -> Result<i64, ParseError> {
+        Ok(self.parse_u64_at(offset, data)? as i64)
+    }
     fn is_little(self) -> bool;
-
-    #[inline(always)]
     fn is_big(self) -> bool {
         !self.is_little()
     }
 }
 
-/// An endian parsing type that can choose at runtime which byte order to parse integers as.
-/// This is useful for scenarios where a single compiled binary wants to dynamically
-/// interpret ELF files of any byte order.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnyEndian {
-    /// Used for a little-endian ELF structures that have been parsed with AnyEndian
-    #[default]
     Little,
-    /// Used for a big-endian ELF structures that have been parsed with AnyEndian
     Big,
 }
 
-/// A zero-sized type that always parses integers as if they're in little-endian order.
-/// This is useful for scenarios where a combiled binary knows it only wants to interpret
-/// little-endian ELF files and doesn't want the performance penalty of evaluating a match
-/// each time it parses an integer.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct LittleEndian;
-
-/// A zero-sized type that always parses integers as if they're in big-endian order.
-/// This is useful for scenarios where a combiled binary knows it only wants to interpret
-/// big-endian ELF files and doesn't want the performance penalty of evaluating a match
-/// each time it parses an integer.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct BigEndian;
-
-/// A zero-sized type that always parses integers as if they're in the compilation target's native-endian order.
-/// This is useful for toolchain scenarios where a combiled binary knows it only wants to interpret
-/// ELF files compiled for the same target and doesn't want the performance penalty of evaluating a match
-/// each time it parses an integer.
-#[cfg(target_endian = "little")]
-pub type NativeEndian = LittleEndian;
-
-#[cfg(target_endian = "little")]
-#[allow(non_upper_case_globals)]
-#[doc(hidden)]
-pub const NativeEndian: LittleEndian = LittleEndian;
-
-/// A zero-sized type that always parses integers as if they're in the compilation target's native-endian order.
-/// This is useful for toolchain scenarios where a combiled binary knows it only wants to interpret
-/// ELF files compiled for the same target and doesn't want the performance penalty of evaluating a match
-/// each time it parses an integer.
-#[cfg(target_endian = "big")]
-pub type NativeEndian = BigEndian;
-
-#[cfg(target_endian = "big")]
-#[allow(non_upper_case_globals)]
-#[doc(hidden)]
-pub const NativeEndian: BigEndian = BigEndian;
-
-impl EndianParse for LittleEndian {
-    fn from_ei_data(ei_data: u8) -> Result<Self, ParseError> {
-        match ei_data {
-            abi::ELFDATA2LSB => Ok(LittleEndian),
-            _ => Err(ParseError::UnsupportedElfEndianness(ei_data)),
-        }
-    }
-
-    #[inline(always)]
-    fn is_little(self) -> bool {
-        true
-    }
-}
-
-impl EndianParse for BigEndian {
-    fn from_ei_data(ei_data: u8) -> Result<Self, ParseError> {
-        match ei_data {
-            abi::ELFDATA2MSB => Ok(BigEndian),
-            _ => Err(ParseError::UnsupportedElfEndianness(ei_data)),
-        }
-    }
-
-    #[inline(always)]
-    fn is_little(self) -> bool {
-        false
-    }
-}
+#[cfg(test)]
+pub(crate) use AnyEndian::{Little as LittleEndian, Big as BigEndian};
 
 impl EndianParse for AnyEndian {
     fn from_ei_data(ei_data: u8) -> Result<Self, ParseError> {
         match ei_data {
-            abi::ELFDATA2LSB => Ok(AnyEndian::Little),
-            abi::ELFDATA2MSB => Ok(AnyEndian::Big),
+            crate::abi::ELFDATA2LSB => Ok(Self::Little),
+            crate::abi::ELFDATA2MSB => Ok(Self::Big),
             _ => Err(ParseError::UnsupportedElfEndianness(ei_data)),
         }
     }
-
-    #[inline(always)]
+    fn parse_u16_at(self, offset: &mut usize, data: &[u8]) -> Result<u16, ParseError> {
+        let end = offset.checked_add(2).ok_or(ParseError::IntegerOverflow)?;
+        let b: [u8; 2] = data.get_bytes(*offset..end)?.try_into()?;
+        *offset = end;
+        Ok(match self {
+            Self::Little => u16::from_le_bytes(b),
+            Self::Big => u16::from_be_bytes(b),
+        })
+    }
+    fn parse_u32_at(self, offset: &mut usize, data: &[u8]) -> Result<u32, ParseError> {
+        let end = offset.checked_add(4).ok_or(ParseError::IntegerOverflow)?;
+        let b: [u8; 4] = data.get_bytes(*offset..end)?.try_into()?;
+        *offset = end;
+        Ok(match self {
+            Self::Little => u32::from_le_bytes(b),
+            Self::Big => u32::from_be_bytes(b),
+        })
+    }
+    fn parse_u64_at(self, offset: &mut usize, data: &[u8]) -> Result<u64, ParseError> {
+        let end = offset.checked_add(8).ok_or(ParseError::IntegerOverflow)?;
+        let b: [u8; 8] = data.get_bytes(*offset..end)?.try_into()?;
+        *offset = end;
+        Ok(match self {
+            Self::Little => u64::from_le_bytes(b),
+            Self::Big => u64::from_be_bytes(b),
+        })
+    }
     fn is_little(self) -> bool {
-        match self {
-            AnyEndian::Little => true,
-            AnyEndian::Big => false,
-        }
+        matches!(self, Self::Little)
     }
 }
 

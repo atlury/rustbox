@@ -1,5 +1,3 @@
-//! Literals section decoding: raw, RLE, and Huffman-coded literals, with
-//! caches that skip rebuilding an unchanged Huffman table.
 #![forbid(unsafe_code)]
 
 use crate::BlockDecodeWorkspace;
@@ -12,25 +10,16 @@ use zrip_core::huffman::decode::{
 use zrip_core::huffman::weights::{build_huffman_decode_tables_into, parse_huffman_weights_into};
 use zrip_core::huffman::{FAST_LOOP_ROWS, FAST_TABLE_LOG};
 
-/// `Literals_Block_Type`, the low 2 bits of the section header.
 #[derive(Debug, Clone, Copy)]
 pub enum LiteralsBlockType {
-    /// Stored as is.
     Raw,
-    /// One byte, repeated.
     Rle,
-    /// Huffman-coded, after a new tree description.
     Compressed,
-    /// Huffman-coded with the previous tree.
     Treeless,
 }
 
-/// Parses a raw or RLE section header. Returns the literal count and the
-/// header size.
 fn parse_raw_rle_header(data: &[u8]) -> Result<(usize, usize), DecompressError> {
     let header_byte = data[0];
-    // Size format in bits 3-2: x0 is a 5-bit count in 1 byte, 01 a 12-bit
-    // count in 2 bytes, 11 a 20-bit count in 3 bytes.
     let size_format = (header_byte >> 2) & 0x03;
     match size_format {
         0 | 2 => Ok(((header_byte >> 3) as usize, 1)),
@@ -55,12 +44,8 @@ fn parse_raw_rle_header(data: &[u8]) -> Result<(usize, usize), DecompressError> 
     }
 }
 
-/// Parses a compressed or treeless section header. Returns the literal
-/// count, the compressed size, the stream count and the header size.
 fn parse_compressed_header(data: &[u8]) -> Result<(usize, usize, usize, usize), DecompressError> {
     let header_byte = data[0];
-    // Size format in bits 3-2: 0 is one stream, others four. Both sizes are
-    // 10 bits for formats 0 and 1, 14 bits for 2, and 18 bits for 3.
     let size_format = (header_byte >> 2) & 0x03;
     match size_format {
         0 => {
@@ -106,20 +91,13 @@ fn parse_compressed_header(data: &[u8]) -> Result<(usize, usize, usize, usize), 
     }
 }
 
-/// Where [`decode_literals_ws`] left a block's literals.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum LiteralsAt {
-    /// The first `len` bytes of `ws.literal_buf`, followed by
-    /// [`LITERAL_OVERREAD`] zero bytes.
     Buffer(usize),
-    /// Raw literals in place: `len` bytes from `start` of the block, which
-    /// holds at least [`LITERAL_OVERREAD`] more bytes after them.
     Block { start: usize, len: usize },
 }
 
 impl LiteralsAt {
-    /// The literals, given the block they were decoded from and the
-    /// workspace's literal buffer.
     pub(crate) fn resolve<'a>(self, data: &'a [u8], buf: &'a [u8]) -> Literals<'a> {
         match self {
             Self::Buffer(len) => Literals::new(buf, len),
@@ -127,7 +105,6 @@ impl LiteralsAt {
         }
     }
 
-    /// How many literals the block has.
     pub(crate) fn len(self) -> usize {
         match self {
             Self::Buffer(len) | Self::Block { len, .. } => len,
@@ -135,18 +112,6 @@ impl LiteralsAt {
     }
 }
 
-/// Decodes the literals section at the start of `data`, returning its size
-/// and where the literals are. Raw literals stay in the block when it has
-/// enough bytes after them for the executor's chunked copies; all others go
-/// to `ws.literal_buf` with that much zeroed slack.
-///
-/// More than `block_size_max` literals, the frame's `Block_Maximum_Size`,
-/// fail, as in C zstd.
-///
-/// Compiled for x86-64-v3 when the CPU has it, and then kept out of line, so
-/// the
-/// table builds and decode loops use BMI2 and LZCNT in builds for the
-/// baseline target, as C zstd's do.
 #[cfg_attr(
     all(
         feature = "std",
@@ -230,8 +195,6 @@ fn decode_literals_ws_impl(
             if regen_size > block_size_max {
                 return Err(DecompressError::CorruptLiterals);
             }
-            // As C zstd (`MIN_LITERALS_FOR_4_STREAMS`): four streams need six
-            // literals. With six or nine, the fourth stream is empty.
             if num_streams == 4 && regen_size < 6 {
                 return Err(DecompressError::CorruptLiterals);
             }
@@ -241,9 +204,6 @@ fn decode_literals_ws_impl(
 
             let stream_data = &data[header_size..header_size + compressed_size];
 
-            // Treeless reuses the last table of the frame or its dictionary.
-            // A tree description equal to the last one reuses its table
-            // without parsing, and equal weights reuse it without a rebuild.
             let huf_consumed = if treeless {
                 if !ws.huf_valid {
                     return Err(DecompressError::CorruptLiterals);
@@ -266,8 +226,6 @@ fn decode_literals_ws_impl(
                 let can_reuse = ws.huf_last_weights_valid && ws.huf_weights == ws.huf_last_weights;
                 if !can_reuse {
                     ws.huf_is_dict = false;
-                    // Four streams read the fast loop's rows, where it reads
-                    // rows, and the build stores them with the table.
                     let rows = FAST_LOOP_ROWS && num_streams == 4;
                     ws.huf_table_log = build_huffman_decode_tables_into(
                         &ws.huf_weights,
@@ -304,8 +262,6 @@ fn decode_literals_ws_impl(
     Ok((consumed, at))
 }
 
-/// Decodes a section's Huffman streams into `ws.literal_buf` with the table
-/// in `ws`.
 #[inline(always)]
 fn decode_huffman_streams(
     ws: &mut BlockDecodeWorkspace,
@@ -322,14 +278,11 @@ fn decode_huffman_streams(
             &mut ws.literal_buf,
         )?;
     } else if ws.huf_table_log <= FAST_TABLE_LOG {
-        // Tables from a dictionary, or built for one stream, get their rows
-        // here, once.
         if FAST_LOOP_ROWS && !ws.huf_rows_valid {
             build_row_table(&ws.huf_table, ws.huf_table_log, &mut ws.huf_rows)?;
             ws.huf_rows_valid = true;
         }
         if prefers_pairs(regen_size, compressed_stream.len()) {
-            // Two symbols per lookup; the pair table is built lazily.
             if !ws.huf_pairs_valid {
                 build_pair_table(&ws.huf_table, ws.huf_table_log, &mut ws.huf_pairs)?;
                 ws.huf_pairs_valid = true;
@@ -367,6 +320,7 @@ fn decode_huffman_streams(
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
     use super::*;
 
     /// A raw literals section of `len` bytes (two-byte header), followed by

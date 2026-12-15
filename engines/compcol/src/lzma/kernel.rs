@@ -1,124 +1,26 @@
-//! The LZMA decoder kernel shared by every LZMA-based decoder in the crate:
-//! the `.lzma` / ZIP method-14 decoder (`crate::lzma::Decoder`) and the
-//! LZMA2 chunk decoder behind `crate::lzma2` and `crate::xz`.
-//!
-//! The kernel is the range decoder, the probability model and the LZ
-//! state, plus the one loop that decodes packets (literals, matches, the
-//! repeated-distance forms and the end marker). Everything specific to a
-//! framing stays with the caller and reaches the loop as [`Limits`]: how
-//! much compressed input must be buffered before a packet is started, how
-//! many bytes the stream may still produce, whether the end marker is
-//! allowed, and whether a packet is decoded when the output has no room
-//! (the `.lzma` decoder does, so that a buffer of exactly the decoded size
-//! can still see the end marker; the decoded byte is then kept for the
-//! next call).
-//!
-//! Decoded bytes go to an [`Out`]: a byte buffer that is also the history
-//! matches copy from. It is either the decoder's own sliding [`Window`]
-//! (the streaming paths copy each run's new bytes to the caller's buffer
-//! afterwards, see [`run_window`]) or the caller's whole output buffer
-//! (the [`ContiguousDecoder`](crate::ContiguousDecoder) paths, see
-//! [`run_contiguous`]), in which case no window exists at all. Both answer
-//! the same validity question — a distance is valid when it is below both
-//! the bytes decoded since the last dictionary reset and the dictionary
-//! size — so both accept and reject exactly the same streams.
-//!
-//! The loop keeps the range coder, the LZ state and the output position in
-//! locals. Input bytes are read without a per-bit "is there more input"
-//! branch: a byte past the end of the buffered input reads as zero and the
-//! overrun is noticed once the packet is complete (or fails), when it
-//! becomes [`Error::UnexpectedEnd`] and nothing of the packet is written.
-//! Callers that must not fail that way gate each packet on
-//! [`Limits::margin`] buffered bytes, at least the most one packet can
-//! read.
-
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::error::Error;
 
-// ─── constants ───────────────────────────────────────────────────────────
-
 use super::{
     ALIGN_BITS, DIST_MODEL_END, DIST_MODEL_START, LIT_STATES, MATCH_LEN_MIN, PROB_INIT,
     RC_BIT_MODEL_TOTAL, RC_BIT_MODEL_TOTAL_BITS, RC_MOVE_BITS, RC_TOP_VALUE,
 };
 
-/// Size of one literal coder's probability set.
 const LIT_CODER_SIZE: usize = 0x300;
 
-/// Slots one literal coder takes in the decoder's table: its probabilities
-/// padded to a power of two, so that the tree walks (which load both
-/// children of a node before its bit is known, the last step's beyond the
-/// coder's end) index it with a mask instead of a bounds check.
 const LIT_STRIDE: usize = 0x400;
 
-/// Smallest step the lazily grown window buffer is extended by.
 const DICT_GROW_MIN: usize = 4096;
 
-/// Bytes a [`Window`]'s ring holds beyond the dictionary size. They are the
-/// oldest bytes, further back than any match may reach, so a match copy may
-/// write a few bytes past its end into them (see [`copy_match`]): with at
-/// least the longest match (273) plus the widest overrun (16) to spare, every
-/// copy in a full window can take the fast path.
 const WINDOW_SLACK: usize = 512;
 
-/// Longest match.
 const MAX_MATCH_LEN: usize = 273;
 
-/// Literal state after a literal, indexed by the state before it.
 const NEXT_LIT: [u8; 16] = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5, 0, 0, 0, 0];
 
-// ─── test instrumentation ────────────────────────────────────────────────
-//
-// Allocation counters for the regression tests guarding against a crafted
-// stream making a decoder rebuild or re-zero its dictionary over and over.
-// Per thread, so concurrently running tests do not disturb each other.
-
-#[cfg(test)]
-pub(crate) mod test_stats {
-    extern crate std;
-
-    use core::cell::Cell;
-
-    std::thread_local! {
-        /// LZMA2 cores constructed on this thread.
-        static CORES_BUILT: Cell<u64> = const { Cell::new(0) };
-        /// Window bytes allocated (and zero-filled) on this thread.
-        static DICT_BYTES: Cell<u64> = const { Cell::new(0) };
-    }
-
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
-    pub(crate) fn reset() {
-        CORES_BUILT.with(|c| c.set(0));
-        DICT_BYTES.with(|c| c.set(0));
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn cores_built() -> u64 {
-        CORES_BUILT.with(|c| c.get())
-    }
-
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
-    pub(crate) fn dict_bytes() -> u64 {
-        DICT_BYTES.with(|c| c.get())
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn add_core() {
-        CORES_BUILT.with(|c| c.set(c.get() + 1));
-    }
-
-    pub(super) fn add_dict_bytes(n: usize) {
-        DICT_BYTES.with(|c| c.set(c.get() + n as u64));
-    }
-}
-
-// ─── properties ──────────────────────────────────────────────────────────
-
-/// The three LZMA parameters: literal context bits, literal position bits
-/// and position bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Props {
     pub lc: u32,
@@ -127,10 +29,6 @@ pub struct Props {
 }
 
 impl Props {
-    /// Decode a properties byte, `(pb * 5 + lp) * 9 + lc`, with the LZMA2
-    /// constraint `lc + lp <= 4` (which the `.lzma` decoder applies too: it
-    /// bounds the literal tables a tiny header can make us allocate).
-    /// [`Error::Corrupt`] otherwise.
     pub fn parse(byte: u8) -> Result<Self, Error> {
         if byte >= 9 * 5 * 5 {
             return Err(Error::Corrupt);
@@ -146,9 +44,6 @@ impl Props {
     }
 }
 
-// ─── probability model ───────────────────────────────────────────────────
-
-/// One length coder (match lengths, or repeated-match lengths).
 #[derive(Clone)]
 struct LenProbs {
     choice: u16,
@@ -158,24 +53,15 @@ struct LenProbs {
     high: [u16; 256],
 }
 
-/// Every probability but the literal coders. The arrays indexed by a
-/// computed value are sized to a power of two, so that masking the index
-/// keeps it in bounds without a check.
 #[derive(Clone)]
 struct Probs {
-    /// `[state][pos_state]`.
     is_match: [u16; 256],
-    /// `[state][pos_state]`.
     is_rep0_long: [u16; 256],
     is_rep: [u16; 16],
     is_rep0: [u16; 16],
     is_rep1: [u16; 16],
     is_rep2: [u16; 16],
     dist_slot: [[u16; 64]; 4],
-    /// Reverse bit trees of the distance slots 4..=13, indexed by the
-    /// running distance value (as in the LZMA SDK's `SpecPos`). Only the
-    /// first 128 are used: the rest is room for the loads ahead of the
-    /// last bit (at most index 159).
     dist_special: [u16; 256],
     dist_align: [u16; 16],
     len: LenProbs,
@@ -208,75 +94,36 @@ impl Probs {
     };
 }
 
-// ─── output / history ────────────────────────────────────────────────────
-
-/// Where a run of the decoder writes and what its matches read: `buf`,
-/// written from `pos` up to `end`, holding the history behind `pos`.
-///
-/// For the [`Window`] `buf` is a ring of `ring` bytes (the read of a byte
-/// further back than `pos` wraps around); for a contiguous buffer `ring`
-/// is unused, as nothing valid lies before index 0.
-///
-/// Bytes from `pos` to the end of `buf` are dead — not yet written, or
-/// (in a full window) older than any match may reach — so a match copy
-/// may scribble a few bytes past its end into them.
 pub(crate) struct Out<'a> {
     buf: &'a mut [u8],
     pos: usize,
     end: usize,
-    /// Added to `pos` (wrapping) to get the position since the last
-    /// dictionary reset; only its low bits matter (`pb`, `lp`).
     pos_off: usize,
-    /// `pos - vfloor` (wrapping) is at least the history length while that
-    /// is below `dict_size`, and at least `dict_size` otherwise.
     vfloor: usize,
     dict_size: usize,
     ring: usize,
 }
 
-/// Why [`LzmaDec::run`] returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
-    /// Fewer than [`Limits::margin`] compressed bytes are left unread.
     Input,
-    /// No more room in the output, or (with
-    /// [`Limits::decode_when_full`]) a decoded byte waits for room.
     Full,
-    /// [`Limits::hard_left`] reached zero with
-    /// [`Limits::stop_at_limit`] set.
     Limit,
-    /// The end-of-stream marker was decoded.
     Marker,
 }
 
-/// The rules of a framing for one [`LzmaDec::run`].
 #[derive(Clone, Copy)]
 pub(crate) struct Limits {
-    /// A packet is started only with at least this many compressed bytes
-    /// unread (0: decode whatever is there, running out is an error).
     pub margin: usize,
-    /// Bytes the stream (or chunk) may still produce. A packet that would
-    /// go past it is [`Error::Corrupt`].
     pub hard_left: u64,
-    /// Stop once `hard_left` bytes are written, rather than decode on
-    /// (to find an end marker exactly there).
     pub stop_at_limit: bool,
-    /// The end marker is valid only where `hard_left` reaches zero.
     pub exact_end: bool,
-    /// The end marker is allowed at all (`.lzma`), or is corrupt (LZMA2).
     pub marker_ok: bool,
-    /// Decode a packet even when the output has no room left, keeping its
-    /// bytes for the next run.
     pub decode_when_full: bool,
 }
 
-// ─── decoder state ───────────────────────────────────────────────────────
-
-/// The LZMA decoder state: model, LZ state, range coder and the bytes of a
-/// packet not yet written for lack of room.
 pub(crate) struct LzmaDec {
     probs: Box<Probs>,
-    /// One [`LIT_STRIDE`]-slot set per literal context.
     lit: Vec<[u16; LIT_STRIDE]>,
     lc: u32,
     lp_mask: u32,
@@ -287,12 +134,9 @@ pub(crate) struct LzmaDec {
 
     range: u32,
     code: u32,
-    /// Read position in the caller's compressed buffer.
     pub in_pos: usize,
 
-    /// Bytes still owed of the last match (at distance `reps[0]`).
     pending_len: u32,
-    /// A decoded literal (or short rep) still owed.
     pending_lit: Option<u8>,
 }
 
@@ -316,8 +160,6 @@ impl LzmaDec {
         d
     }
 
-    /// Switch to new `lc`/`lp`/`pb`, resizing the literal tables if needed.
-    /// To be followed by [`Self::reset_state`].
     pub fn set_props(&mut self, props: Props) {
         self.lc = props.lc;
         self.lp_mask = (1u32 << props.lp) - 1;
@@ -328,7 +170,6 @@ impl LzmaDec {
         }
     }
 
-    /// Reset the probabilities and the LZ state (not the range coder).
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn reset_state(&mut self) {
         *self.probs = Probs::INIT;
@@ -341,8 +182,6 @@ impl LzmaDec {
         self.pending_lit = None;
     }
 
-    /// Start the range coder on `buf[0..5]` (the first byte must be zero).
-    /// `Ok(false)` if fewer than 5 bytes are there.
     pub fn init_range(&mut self, buf: &[u8]) -> Result<bool, Error> {
         let Some(b) = buf.get(..5) else {
             return Ok(false);
@@ -356,10 +195,6 @@ impl LzmaDec {
         Ok(true)
     }
 
-    /// End-of-data check: normalise once more so that the last byte the
-    /// encoder flushed is read, then report whether `code` is zero, as a
-    /// cleanly flushed encoder leaves it. `None` if that byte has not
-    /// arrived (with `at_eof`, [`Error::UnexpectedEnd`]).
     pub fn finish_range(&mut self, buf: &[u8], at_eof: bool) -> Result<Option<bool>, Error> {
         if self.range < RC_TOP_VALUE {
             let Some(&b) = buf.get(self.in_pos) else {
@@ -376,24 +211,13 @@ impl LzmaDec {
         Ok(Some(self.code == 0))
     }
 
-    /// Whether bytes of an already decoded packet wait for room.
     pub fn has_pending(&self) -> bool {
         self.pending_len != 0 || self.pending_lit.is_some()
     }
 
-    /// Decode from `input` (from [`Self::in_pos`]) into `o` until one of
-    /// the [`Stop`] conditions. On an error, `o.pos` still covers exactly
-    /// the packets that were completed.
-    ///
-    /// Packets are decoded by one of two copies of the same code: while at
-    /// least [`FAST_IN`] input bytes and [`FAST_OUT`] bytes of output room
-    /// (and of the hard limit) are left, nothing a packet does can run out
-    /// of either, and the fast copy skips those checks; near the ends, the
-    /// checked copy decodes one packet at a time.
     #[inline(never)]
     pub fn run(&mut self, input: &[u8], o: &mut Out<'_>, lim: &Limits) -> Result<Stop, Error> {
         let mut hard_left = lim.hard_left;
-        // Bytes of a packet decoded by an earlier run.
         if let Some(b) = self.pending_lit {
             if o.pos >= o.end {
                 return Ok(Stop::Full);
@@ -422,10 +246,8 @@ impl LzmaDec {
         let dict_size = o.dict_size;
         let vfloor = o.vfloor;
         let pos_off = o.pos_off;
-        // Where the hard limit is reached.
         let limit = pos.saturating_add(usize::try_from(hard_left).unwrap_or(usize::MAX));
         let in_len = input.len();
-        // The fast copy runs while `ip <= ip_fast && pos <= pos_fast`.
         let fast = match (
             in_len.checked_sub(FAST_IN),
             end.min(limit).min(buf.len()).checked_sub(FAST_OUT),
@@ -447,28 +269,23 @@ impl LzmaDec {
         let mut pending_lit = None;
         let mut pending_len = 0u32;
 
-        // The number of history bytes a match may reach back into.
         macro_rules! valid {
             () => {
                 pos.wrapping_sub(vfloor).min(dict_size)
             };
         }
-        // Index of the byte `dist1` back from `pos`.
         macro_rules! back {
             ($dist1:expr) => {{
                 let d1: usize = $dist1;
                 if d1 <= pos { pos - d1 } else { pos + ring - d1 }
             }};
         }
-        // The previous byte (the literal context).
         let mut prev: u32 = if valid!() > 0 {
             buf[back!(1)] as u32
         } else {
             0
         };
 
-        // One input byte; past the end of `input` a zero, the overrun
-        // showing as `ip > in_len`.
         macro_rules! normalize {
             () => {
                 if range < RC_TOP_VALUE {
@@ -482,7 +299,6 @@ impl LzmaDec {
                 }
             };
         }
-        // One probability-coded bit, branching on the result.
         macro_rules! bit {
             ($prob:expr) => {{
                 normalize!();
@@ -500,25 +316,6 @@ impl LzmaDec {
                 }
             }};
         }
-        // One probability-coded bit without a branch on the result, for
-        // bits that are hard to predict (literals, tree bits), with the
-        // probability's value `$pr` already loaded; the updated value is
-        // stored to `$slot`. Each `$out = $v0, $v1` then sets `$out` to
-        // `$v0` after a 0 and to `$v1` after a 1 (the next node, the next
-        // probability, ...). Gives whether the bit is a 0.
-        //
-        // All the values that depend on the bit are picked by one select
-        // of a tuple, which the compiler turns into one comparison and a
-        // row of conditional moves on its flags; picked one by one, it
-        // compares again for each.
-        //
-        // The probability update is the usual one written as a single
-        // shift: `pr - pr / 32` after a 1, and after a 0
-        // `pr - (pr - PROB_ZERO_BIAS) / 32` with the division rounding
-        // toward minus infinity, which is `pr + (RC_BIT_MODEL_TOTAL - pr) /
-        // 32`; in wrapping `u32` arithmetic a negative `pr -
-        // PROB_ZERO_BIAS` shifts to that value plus a multiple of `1 << 16`,
-        // which the truncation to `u16` drops.
         macro_rules! bitsel_p {
             ($pr:expr, $slot:expr $(; $out:ident = $v0:expr, $v1:expr)*) => {{
                 normalize!();
@@ -542,13 +339,6 @@ impl LzmaDec {
                 zero
             }};
         }
-        // A `$bits`-bit tree in the array `$arr` (of at least `1 << $bits`
-        // probabilities). Both children's probabilities are loaded while a
-        // bit is being decoded, so that the next bit does not wait for a
-        // load that depends on this one (but for the last bit, which has
-        // none to load). The compiler sees that the node index has `k + 1`
-        // bits after `k` steps, so the indexing needs neither a mask nor a
-        // bounds check: the load addresses come straight from the index.
         macro_rules! tree {
             ($arr:expr, $bits:expr) => {{
                 let t = $arr;
@@ -579,13 +369,8 @@ impl LzmaDec {
             }};
         }
 
-        // One packet. `$fast`: the bounds of the fast copy hold, so input,
-        // room and hard limit cannot run out. A completed packet goes on
-        // with `continue $next`; anything else leaves the loop `$out`.
         macro_rules! packet {
             ($fast:expr, $next:lifetime, $out:lifetime) => {{
-                // A packet cannot be completed: an overrun of the input
-                // takes precedence, as reading stopped there.
                 macro_rules! fail {
                     ($e:expr) => {
                         break $out Err(if !$fast && ip > in_len {
@@ -595,7 +380,6 @@ impl LzmaDec {
                         })
                     };
                 }
-                // The packet's bits are all read: was any of them missing?
                 macro_rules! check_input {
                     () => {
                         if !$fast && ip > in_len {
@@ -603,7 +387,6 @@ impl LzmaDec {
                         }
                     };
                 }
-                // Write one byte (a literal or a short rep).
                 macro_rules! put {
                     ($b:expr) => {{
                         let b: u8 = $b;
@@ -626,7 +409,6 @@ impl LzmaDec {
                 let sp = (state << 4 | ps) & 255;
 
                 if bit!(p.is_match[sp]) == 0 {
-                    // ── literal ──
                     let ctx = (((ppos & lp_mask) << lc) + (prev >> (8 - lc))) as usize;
                     let Some(probs) = lit.get_mut(ctx) else {
                         fail!(Error::Corrupt);
@@ -638,10 +420,6 @@ impl LzmaDec {
                         if rep0 as usize >= valid!() {
                             fail!(Error::Corrupt);
                         }
-                        // Matched literal: while the bits agree with the
-                        // byte at rep0 (`offs` 0x100), the other half of
-                        // the probabilities is used. As in `tree!`, the
-                        // next probability is loaded for both outcomes.
                         let mb0 = buf[back!(rep0 as usize + 1)] as u32;
                         let mut s = 1u32;
                         let mut offs = 0x100u32;
@@ -670,12 +448,10 @@ impl LzmaDec {
                     put!(sym as u8);
                 }
 
-                // ── match family ──
                 let len;
                 if bit!(p.is_rep[state & 15]) != 0 {
                     if bit!(p.is_rep0[state & 15]) == 0 {
                         if bit!(p.is_rep0_long[sp]) == 0 {
-                            // Short rep: one byte from distance rep0.
                             if rep0 as usize >= valid!() {
                                 fail!(Error::Corrupt);
                             }
@@ -703,7 +479,6 @@ impl LzmaDec {
                     state = if state < LIT_STATES { 8 } else { 11 };
                 } else {
                     len = length!(&mut p.len, ps);
-                    // Distance.
                     let ls = (len - MATCH_LEN_MIN).min(3) as usize;
                     let slot = tree!(&mut p.dist_slot[ls], 6) as u32;
                     let dist = if slot < DIST_MODEL_START {
@@ -712,11 +487,6 @@ impl LzmaDec {
                         let nd = (slot >> 1) - 1;
                         let base = (2 | (slot & 1)) << nd;
                         if slot < DIST_MODEL_END {
-                            // Reverse bit tree; `i` runs from `base + 1`
-                            // and the distance bits accumulate inside it.
-                            // As in `tree!`, the next probability is
-                            // loaded for both outcomes (b = 0: `i += m`;
-                            // b = 1: `i += 2 * m`).
                             let ds = &mut p.dist_special;
                             let mut i = base as usize + 1;
                             let mut m = 1usize;
@@ -729,8 +499,6 @@ impl LzmaDec {
                             }
                             (i - m) as u32
                         } else {
-                            // Direct bits, MSB first, then the 4 align
-                            // bits in reverse.
                             let mut direct = 0u32;
                             for _ in 0..nd - ALIGN_BITS {
                                 normalize!();
@@ -824,27 +592,17 @@ impl LzmaDec {
     }
 }
 
-/// `if c { a } else { b }`, compiled without a branch: for the outcomes of
-/// decoded bits, which a branch predictor cannot guess.
 #[inline(always)]
 fn sel<T>(c: bool, a: T, b: T) -> T {
     core::hint::select_unpredictable(c, a, b)
 }
 
-/// See `sel_step!` in [`LzmaDec::run`].
 const PROB_ZERO_BIAS: u32 = RC_BIT_MODEL_TOTAL - (1 << RC_MOVE_BITS) + 1;
 
-/// Input bytes the fast copy of the packet code needs left unread: more
-/// than one packet can read (21, see `IN_REQUIRED` of the LZMA2 decoder).
 const FAST_IN: usize = 24;
 
-/// Output room (and hard limit) the fast copy needs: the longest match
-/// plus the overrun of [`copy_fast`].
 const FAST_OUT: usize = MAX_MATCH_LEN + 16;
 
-/// [`copy_match`] for the fast copy of the packet code: `n` is at most
-/// [`MAX_MATCH_LEN`] and at least 16 more bytes of `buf` follow the match,
-/// dead ones that may be scribbled over.
 #[inline(always)]
 fn copy_fast(buf: &mut [u8], pos: usize, dist1: usize, n: usize, ring: usize) {
     if dist1 >= 16 && dist1 <= pos {
@@ -856,11 +614,9 @@ fn copy_fast(buf: &mut [u8], pos: usize, dist1: usize, n: usize, ring: usize) {
             return;
         }
         if n <= dist1 && n > 64 {
-            // Long and not overlapping: one block move.
             buf.copy_within(src..src + n, pos);
             return;
         }
-        // Each 16-byte step reads bytes already final.
         let mut i = 0;
         while i < n {
             let mut t = [0u8; 16];
@@ -873,15 +629,12 @@ fn copy_fast(buf: &mut [u8], pos: usize, dist1: usize, n: usize, ring: usize) {
     copy_match(buf, pos, dist1, n, ring);
 }
 
-/// Copy `n` bytes of a match `dist1` bytes back to `buf[pos..]`, where
-/// `dist1` is valid (see [`Out`]) and `pos + n` within the run's end.
 #[inline(never)]
 fn copy_match(buf: &mut [u8], pos: usize, dist1: usize, n: usize, ring: usize) {
     if n == 0 {
         return;
     }
     if dist1 > pos {
-        // The source starts before the wrap-around of a full window.
         let src = pos + ring - dist1;
         let first = n.min(ring - src);
         buf.copy_within(src..src + first, pos);
@@ -893,14 +646,11 @@ fn copy_match(buf: &mut [u8], pos: usize, dist1: usize, n: usize, ring: usize) {
     copy_linear(buf, pos, dist1, n);
 }
 
-/// [`copy_match`] for a source that does not wrap (`dist1 <= pos`).
 #[inline(always)]
 fn copy_linear(buf: &mut [u8], pos: usize, dist1: usize, n: usize) {
     let src = pos - dist1;
-    // Bytes past `pos + n` are dead (see `Out`), so a copy may run over.
     let room = buf.len() - pos;
     if dist1 >= n {
-        // No overlap.
         if n <= 16 && room >= 16 {
             let mut t = [0u8; 16];
             t.copy_from_slice(&buf[src..src + 16]);
@@ -909,8 +659,6 @@ fn copy_linear(buf: &mut [u8], pos: usize, dist1: usize, n: usize) {
             buf.copy_within(src..src + n, pos);
         }
     } else if dist1 >= 8 && room >= n + 8 {
-        // Overlapping, but by at least 8: each 8-byte step reads bytes
-        // already final.
         let mut i = 0;
         while i < n {
             let mut t = [0u8; 8];
@@ -922,7 +670,6 @@ fn copy_linear(buf: &mut [u8], pos: usize, dist1: usize, n: usize) {
         let b = buf[src];
         buf[pos..pos + n].fill(b);
     } else {
-        // A short period: replicate it in doubling steps.
         let mut filled = dist1;
         buf.copy_within(src..pos, pos);
         while filled < n {
@@ -933,47 +680,20 @@ fn copy_linear(buf: &mut [u8], pos: usize, dist1: usize, n: usize) {
     }
 }
 
-// ─── the sliding window ──────────────────────────────────────────────────
-
-/// The dictionary of the streaming decoders: a ring of the last decoded
-/// bytes, which matches read from and decoding writes into before the new
-/// bytes are copied out to the caller.
-///
-/// The buffer is grown with the bytes actually produced, up to the ring
-/// size (the dictionary size plus [`WINDOW_SLACK`]), so that a stream that
-/// merely *declares* a large dictionary commits no memory for it. Invariants:
-///   * `pos < buf.len()` or `pos == buf.len() == ring` (then wrapped at
-///     once): the ring is only wrapped when fully grown;
-///   * only bytes written since the last reset are read: reads are guarded
-///     by the validity rule of [`Out`], which before the first wrap admits
-///     only distances below `pos`. Bytes left over from before a reset (the
-///     buffer is neither cleared nor shrunk) are unreachable.
 pub(crate) struct Window {
     buf: Vec<u8>,
     dict_size: usize,
-    /// Ring bytes beyond `dict_size`: [`WINDOW_SLACK`], plus room for
-    /// bytes decoded ahead of the caller (see [`Self::with_lead`]).
     slack: usize,
     pos: usize,
-    /// Wrapped since the last reset: every distance below `dict_size` is
-    /// history.
     full: bool,
-    /// Ring lengths wrapped over since the last reset (wrapping), so that
-    /// `pos + pos_off` is the position since the reset.
     pos_off: usize,
 }
 
 impl Window {
-    /// A window for distances below `dict_size` (at least 1); allocates
-    /// nothing yet.
     pub const fn new(dict_size: usize) -> Self {
         Self::with_lead(dict_size, 0)
     }
 
-    /// A window that can also hold up to `lead` bytes decoded but not yet
-    /// handed out (see [`run_window_ahead`]): its ring is `lead` bytes
-    /// longer, so that writing them overwrites neither history nor the
-    /// bytes still waiting.
     pub const fn with_lead(dict_size: usize, lead: usize) -> Self {
         Self {
             buf: Vec::new(),
@@ -985,13 +705,11 @@ impl Window {
         }
     }
 
-    /// The dictionary size (distance bound) this window was made for.
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn dict_size(&self) -> usize {
         self.dict_size
     }
 
-    /// Bytes allocated.
     pub fn allocated(&self) -> usize {
         self.buf.capacity()
     }
@@ -1000,23 +718,17 @@ impl Window {
         self.dict_size.saturating_add(self.slack)
     }
 
-    /// The first contiguous piece of the `n` bytes that start `back` bytes
-    /// behind the write position (`n <= back`, and `back` at most the
-    /// bytes written since the last reset and below the ring size). Shorter
-    /// than `n` when those bytes wrap around the ring's end.
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn recent(&self, back: usize, n: usize) -> &[u8] {
         if back <= self.pos {
             let s = self.pos - back;
             &self.buf[s..s + n]
         } else {
-            // Wrapped, so the ring is fully grown.
             let s = self.pos + self.buf.len() - back;
             &self.buf[s..s + n.min(self.buf.len() - s)]
         }
     }
 
-    /// Forget the contents (a dictionary reset), keeping the allocation.
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn reset(&mut self) {
         self.pos = 0;
@@ -1024,14 +736,12 @@ impl Window {
         self.pos_off = 0;
     }
 
-    /// Give the memory back (and forget the contents).
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn release(&mut self) {
         self.buf = Vec::new();
         self.reset();
     }
 
-    /// Make room for the next `n` writes (`pos + n <= ring`).
     #[inline]
     fn reserve(&mut self, n: usize) {
         if self.buf.len() < self.ring() {
@@ -1039,14 +749,9 @@ impl Window {
         }
     }
 
-    /// Slow path of [`Self::reserve`]: grow the buffer geometrically (so
-    /// the zero-fill and copying stay proportional to the bytes produced),
-    /// never past the ring size.
     #[cold]
     fn grow(&mut self, n: usize) {
         let ring = self.ring();
-        // A spare byte keeps `pos` below `buf.len()` after the writes
-        // unless the ring is fully grown.
         let need = self.pos.saturating_add(n).saturating_add(1).min(ring);
         let have = self.buf.len();
         if need <= have {
@@ -1062,7 +767,6 @@ impl Window {
         self.buf.resize(new_len, 0);
     }
 
-    /// Step past `n` bytes just written; wrap at the end of the ring.
     #[inline]
     fn advance(&mut self, n: usize) {
         self.pos += n;
@@ -1073,8 +777,6 @@ impl Window {
         }
     }
 
-    /// Append bytes that did not come from the decoder (an LZMA2
-    /// uncompressed chunk) to the history.
     #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn append(&mut self, mut bytes: &[u8]) {
         while !bytes.is_empty() {
@@ -1087,9 +789,6 @@ impl Window {
     }
 }
 
-/// Run `dec` into `win`, copying the new bytes to `out[*written..]` (all of
-/// which is room) and advancing `*written`; see [`LzmaDec::run`]. The
-/// ring's end splits the work into runs that each write contiguously.
 #[inline]
 pub(crate) fn run_window(
     dec: &mut LzmaDec,
@@ -1107,12 +806,6 @@ pub(crate) fn run_window(
     r
 }
 
-/// Run `dec` into `win` without handing the new bytes out: they stay in
-/// the window for the caller to read with [`Window::recent`]. Decodes at
-/// most `room` bytes, which together with those the caller has not read
-/// yet must fit in the window's lead (see [`Window::with_lead`]). Returns
-/// how many bytes were decoded (also with an error: the completed
-/// packets').
 #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
 #[inline]
 pub(crate) fn run_window_ahead(
@@ -1125,8 +818,6 @@ pub(crate) fn run_window_ahead(
     run_window_with(dec, input, win, room, lim, |_| {})
 }
 
-/// The loop of [`run_window`] and [`run_window_ahead`]: up to `room` bytes
-/// decoded into `win`, each run's new bytes passed to `emit`.
 #[inline(always)]
 fn run_window_with(
     dec: &mut LzmaDec,
@@ -1141,10 +832,6 @@ fn run_window_with(
     loop {
         let ring = win.ring();
         let start = win.pos;
-        // The window grows as bytes are produced (by doubling, see
-        // `grow`), not by the caller's room: the run is cut where the
-        // buffer ends and goes on once it has grown. Nothing is grown for
-        // a run that cannot decode anything.
         let idle = !dec.has_pending()
             && ((lim.hard_left == 0 && lim.stop_at_limit)
                 || input.len().saturating_sub(dec.in_pos) < lim.margin);
@@ -1172,8 +859,6 @@ fn run_window_with(
         total += n;
         win.advance(n);
         lim.hard_left = lim.hard_left.saturating_sub(n as u64);
-        // A run cut by the ring's end or the buffer's goes on after the
-        // wrap or the growth.
         if matches!(r, Ok(Stop::Full)) && seg < room {
             room -= n;
             continue;
@@ -1182,9 +867,6 @@ fn run_window_with(
     }
 }
 
-/// Run `dec` straight into the caller's buffer `out`, which holds the
-/// stream's history up to `*pos` from `floor` (the last dictionary reset)
-/// on, and may be written up to `end`; see [`LzmaDec::run`].
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_contiguous(
@@ -1209,4 +891,43 @@ pub(crate) fn run_contiguous(
     let r = dec.run(input, &mut o, lim);
     *pos = o.pos;
     r
+}
+
+#[cfg(test)]
+pub(crate) mod test_stats {
+    extern crate std;
+
+    use core::cell::Cell;
+
+    std::thread_local! {
+        /// LZMA2 cores constructed on this thread.
+        static CORES_BUILT: Cell<u64> = const { Cell::new(0) };
+        /// Window bytes allocated (and zero-filled) on this thread.
+        static DICT_BYTES: Cell<u64> = const { Cell::new(0) };
+    }
+
+    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
+    pub(crate) fn reset() {
+        CORES_BUILT.with(|c| c.set(0));
+        DICT_BYTES.with(|c| c.set(0));
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn cores_built() -> u64 {
+        CORES_BUILT.with(|c| c.get())
+    }
+
+    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
+    pub(crate) fn dict_bytes() -> u64 {
+        DICT_BYTES.with(|c| c.get())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn add_core() {
+        CORES_BUILT.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn add_dict_bytes(n: usize) {
+        DICT_BYTES.with(|c| c.set(c.get() + n as u64));
+    }
 }

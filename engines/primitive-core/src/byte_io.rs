@@ -53,11 +53,6 @@ pub fn read_u16_be(b: &[u8], off: usize) -> u16 {
 }
 
 #[inline]
-pub fn read_u24_le(b: &[u8], off: usize) -> u32 {
-    u32::from(b[off]) | (u32::from(b[off + 1]) << 8) | (u32::from(b[off + 2]) << 16)
-}
-
-#[inline]
 pub fn read_u32_le(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }
@@ -65,11 +60,6 @@ pub fn read_u32_le(b: &[u8], off: usize) -> u32 {
 #[inline]
 pub fn read_u32_be(b: &[u8], off: usize) -> u32 {
     u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-#[inline]
-pub fn read_i32_le(b: &[u8], off: usize) -> i32 {
-    i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }
 
 #[inline]

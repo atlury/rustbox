@@ -1,361 +1,513 @@
-//! Raw FFI bindings to platform system libraries.
-//!
-//! # API Documentation
-//!
-//! `libc` only provides the bindings, not instructions on how to use them. For this, please refer
-//! to the relevant C documentation.
-//!
-//! POSIX provides OS-agnostic API definitions, which most platforms aim to comply with. Its
-//! specifications are often the best place to look:
-//!
-//! * POSIX Base Definitions: <https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/toc.html>.
-//!   Types and structures are defined within the _Headers_ section.
-//! * POSIX System Interfaces: <https://pubs.opengroup.org/onlinepubs/9799919799/functions/toc.html>.
-//!   Functions are defined under the _System Interfaces_ section.
-//!
-//! For platform-specific API and caveats to the standard API, platform-specific manual pages are
-//! usually the place to look. Locally you can run commands like `man 2 stat` or `man 3 printf`
-//! (2 for kernel interfaces, 3 for standard library) to get documentation, but there are also
-//! a number of platforms with manual pages available online:
-//!
-//! * Apple: Official manpages exist at <https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man5/manpages.5.html>
-//!   but are severly outdated. <https://developer.apple.com/documentation/kernel> exists but
-//!   only provides API signatures without documenttion. <https://manp.gs/mac/> or
-//!   <https://ss64.com/mac/> are better options.
-//! * DragonFlyBSD: <https://www.dragonflybsd.org/cgi/web-man>
-//! * FreeBSD: <https://man.freebsd.org/cgi/man.cgi>
-//! * IBM AIX: <https://www.ibm.com/docs/en/aix/7.3.0>
-//! * Illumos: <https://illumos.org/man/>
-//! * Linux:
-//!   * <https://man7.org/linux/man-pages/index.html> or <https://linux.die.net/man/> provide
-//!     documentation of Linux API as well as the C library, with a focus on glibc.
-//!   * Glibc-specific documentation is available at
-//!     <https://sourceware.org/glibc/manual/latest/html_mono/libc.html>.
-//!   * Musl documentation states to refer to POSIX, linked above, and the C standard, available at
-//!     <https://www.open-std.org/JTC1/SC22/WG14/www/projects#9899> (published versions must be
-//!     purchased but the drafts are free).
-//! * NetBSD: <https://man.netbsd.org/>
-//! * OpenBSD: <https://man.openbsd.org/>
-//! * Solaris: <https://docs.oracle.com/cd/E88353_01/>
-//! * Windows MSVC: <https://learn.microsoft.com/en-us/cpp/c-runtime-library/c-run-time-library-reference?view=msvc-180>
-//!
-//! # Usage Guidelines
-//!
-//! `libc` exposes non-Rust interfaces in Rust, which makes for some caveats to its use that are
-//! not present in most Rust libraries. Observing the following guidelines are recommended to help
-//! avoid soundness and stability pitfalls.
-//!
-//! 1. *Never* construct a `libc` struct with `MaybeUninit::uninit()`, call a `libc` function with
-//!    it, then call `assume_init`. Library functions do not always initialize all fields; this
-//!    includes obvious cases like padding fields, but also less obvious cases like fields present
-//!    in the `libc` struct but not on older versions of the platform's C library. It is far too
-//!    easy to end up with a bogus `assume_init` because not all fields have been written.
-//!
-//!    Instead, use `MaybeUninit::zeroed()` or the `Default` implementations that are slowly being
-//!    added. Alternatively, access fields only via raw pointer without ever using `assume_init`.
-//!
-//!    See also the safety docs for `MaybeUninit::assume_init`
-//!    <https://doc.rust-lang.org/beta/std/mem/union.MaybeUninit.html#method.assume_init>.
-//!
-//! 2. Avoid relying on the exact value of constants, the exact length of arrays, or the exact
-//!    types of type aliases, as they may change across `libc` versions. That is, if `libc`
-//!    contains code like:
-//!
-//!    <!-- relevant for how rustdoc displays these structs:
-//!         https://github.com/rust-lang/rust/issues/102456 -->
-//!    ```ignore
-//!    const IFNAMSIZ: usize = 16;
-//!
-//!    pub struct ifreq {
-//!        pub ifr_name: [c_char; IFNAMSIZ],
-//!        // ...
-//!    }
-//!
-//!    extern "C" {
-//!        pub fn time(time: *mut time_t) -> time_t;
-//!    }
-//!    ```
-//!
-//!    Then avoid writing code like:
-//!
-//!    ```ignore
-//!    // Bad assumption that the length will always be 16.
-//!    fn takes_ifr_name(ifr_name: [c_char; 16]) { /* ... */ }
-//!
-//!    fn process_ifr(ifr: ifreq) {
-//!        takes_ifr_name(ifr.ifr_name);
-//!    }
-//!
-//!    // Bad assumption that `time_t` will always be an `i64`. Use `-> time_t` instead, or
-//!    // explicitly cast to an `i64`.`
-//!    fn get_time() -> i64 {
-//!        unsafe { time(ptr::null_mut()) }
-//!    }
-//!
-//!    ```
-//!
-//!    For `takes_ifr_name`, use `[c_char; IFNAMSIZ]` or just `&[c_char]` instead. For `get_time`,
-//!    return a `time_t` or explicitly cast to an `i64`.
-//!
-//!    Along the same lines, if you write code along the lines of `assert_eq!(libc::ELAST, 97)`,
-//!    expect that there may be a release where this starts to fail.
-//!
-//! 3. Do not name `__c_anonymous_*` types anywhere, which exist to represent anonymous fields in
-//!    C. For example, FreeBSD defines:
-//!
-//!    ```c
-//!    struct filestat {
-//!        int fs_type;
-//!        // ...
-//!        struct { struct filestat stqe_next; } next;
-//!    };
-//!    ```
-//!
-//!    Which is represented in `libc`  as:
-//!
-//!    ```ignore
-//!    struct filestat {
-//!        fs_type: c_int,
-//!        // ...
-//!        next: __c_anonymous_filestat,
-//!    }
-//!
-//!    struct __c_anonymous_filestat { stqe_next: *mut filestat }
-//!    ```
-//!
-//!    Accessing `some_filestat.next.stqe_next` is completely fine, but `__c_anonymous_filestat`
-//!    should not be used anywhere (e.g. in a function signature). This is done to permit `libc` to
-//!    switch to anonymous fields if the feature is ever added to Rust.
-//!
-//! 4. Avoid accessing fields with names such as `__reserved`, `_pad`, or `_spare`. Usually the
-//!    platform libraries use these to allow adding new fields without changing the size of a
-//!    struct, but this means their types change frequently.
-//!
-//! 5. Be aware of deprecation warnings. These are used as a way to migrate necessary API changes.
-//!
-//! # Cargo Features
-//!
-//! - `std`: by default `libc` assumes that the standard library contains link directives necessary
-//!   to use the APIs in this crate. If `std` is disabled, `libc` will emit the directives instead.
-//!
-//!   This feature is slated for removal in `libc` 1.0. The intention is that no-std users of
-//!   `libc` should use their own `#[link]` attributes, `rustc-link-lib` build script directives,
-//!   or `-l` arguments for only the system libraries they need to link, rather than `libc`
-//!   possibly linking more than is needed or available. If you are using `libc` without the `std`
-//!   feature, consider starting to add link directives now for a smoother 1.0 transition.
-//!
-//! - `extra_traits`: all types in `libc` implement `Clone`, `Copy`, and `Debug`. The
-//!   `extra_traits` feature adds `Eq`, `Hash`, and `PartialEq`.
-//!
-//!   This feature is expected to be removed in libc 1.0. Libraries should instead hash or check
-//!   equality of only needed fields.
-//!
-//! - The features `const-extern-fn`, `align`, and `use_std` are all deprecated and do nothing.
-//!
-//! # Stability Expectations
-//!
-//! Due to `libc`'s position in the ecosystem, it can effectively never publish semver-breaking
-//! releases. However, the API that `libc` binds changes _all the time_; sometimes in ways that
-//! are harmless, sometimes in ways that are technically API-breaking for all users but unlikely
-//! to be noticed (e.g. removing deprecated API), and sometimes in ways that are nonbreaking in
-//! C but translate to breaking changes in Rust (e.g. changing the type of an integer). `libc`
-//! tries to strike a balance but all of this means that unfortunately, `libc` must occasionally
-//! ship changes within a semver-compatible release that are technically semver-breaking.
-//!
-//! The following are examples of changes that fall into this category:
-//!
-//! - Fields are added to a struct that is otherwise exhaustive.
-//! - Fields with names such as `padding` or `reserved` change type or are removed.
-//! - The length of an array type changes.
-//! - A struct field (with available padding) is changed from `int` to `long`.
-//!
-//! In general, `libc` aims to follow platform API changes, even when this means changes that are
-//! user-visible in Rust. There are a few guidelines used here:
-//!
-//! - Adding struct fields is not considered breaking, nor is changing fields named `reserved`,
-//!   `padding`, or similar. This is because users are expected to use field-by-field
-//!   initialization.
-//! - Changing type aliases, values of constants, or array lengths is not considered breaking.
-//! - If the platform libc has accepted breakage on the C side (typically in the form of removing
-//!   old API), the `libc` crate will follow suit.
-//! - Where possible, `#[deprecated(...)]` will be used to warn about changes before applying them.
-//!   Alternative mitigations may be considered.
-//! - Potentially breaking changes will be well-identified in release notes.
-//! - Beyond this, public API is not expected to change on Tier 1 targets. Tier 2 targets have
-//!   relaxed API stability requirements, and API stability is not enforced on tier 3 targets.
-//!
-//! While this section seems scary, keep in mind that it is meant to cover worst-case scenarios. In
-//! practice, breakage is rare and following the above-discussed [Usage Guidelines](#usage-guidelines)
-//! means that most `libc` users will never encounter a problem.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Minimal zero-fat Linux (`x86_64` & `aarch64`) ABI bindings for Rustbox.
+#![no_std]
+#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_parens, clippy::identity_op)]
 
-// Make it a bit easier to build without Cargo
-#![crate_name = "libc"]
-#![crate_type = "rlib"]
-// Pretty much all C API doesn't match Rust conventions.
-#![allow(nonstandard_style)]
-// Not all macros and all patterns are used on all targets.
-#![allow(unused_macros)]
-#![allow(unused_macro_rules)]
-// All traits should be `Copy` and `Debug`.
-#![warn(missing_copy_implementations)]
-#![warn(missing_debug_implementations)]
-// Downgrade deny to a warning.
-#![warn(overflowing_literals)]
-// Prepare for a future upgrade.
-#![warn(rust_2024_compatibility)]
-// Things missing for 2024 that are blocked on MSRV or breakage.
-#![allow(missing_unsafe_on_extern)]
-#![allow(edition_2024_expr_fragment_specifier)]
-// Allowed globally, the warning is enabled in individual modules as we work through them
-#![allow(unsafe_op_in_unsafe_fn)]
-#![cfg_attr(libc_deny_warnings, deny(warnings))]
-// Attributes needed when building as part of the standard library
-#![cfg_attr(feature = "rustc-dep-of-std", feature(link_cfg, no_core))]
-#![cfg_attr(feature = "rustc-dep-of-std", allow(internal_features))]
-// Some targets don't need `link_cfg` and emit a warning.
-#![cfg_attr(feature = "rustc-dep-of-std", allow(unused_features))]
-// DIFF(1.0): The thread local references that raise this lint were removed in 1.0
-#![cfg_attr(feature = "rustc-dep-of-std", allow(static_mut_refs))]
-#![cfg_attr(not(feature = "rustc-dep-of-std"), no_std)]
-#![cfg_attr(feature = "rustc-dep-of-std", no_core)]
+#[cfg(all(not(feature = "std"), target_env = "gnu"))]
+#[link(name = "c")]
+#[link(name = "m")]
+#[link(name = "rt")]
+#[link(name = "pthread")]
+extern "C" {}
 
-#[macro_use]
-mod macros;
-mod new;
+pub use core::ffi::{
+    c_char, c_double, c_float, c_int, c_long, c_longlong, c_schar, c_short, c_uchar, c_uint,
+    c_ulong, c_ulonglong, c_ushort, c_void,
+};
+pub type intptr_t = isize;
+pub type uintptr_t = usize;
+pub type size_t = usize;
+pub type ssize_t = isize;
 
-cfg_if! {
-    if #[cfg(feature = "rustc-dep-of-std")] {
-        extern crate rustc_std_workspace_core as core;
+mod consts;
+pub use consts::*;
+
+#[cfg(target_arch = "aarch64")]
+mod aarch64;
+#[cfg(target_arch = "aarch64")]
+pub use aarch64::*;
+
+#[cfg(target_arch = "x86_64")]
+mod x86_64;
+#[cfg(target_arch = "x86_64")]
+pub use x86_64::*;
+
+pub type blkcnt_t = i64;
+pub type cc_t = c_uchar;
+pub type clockid_t = c_int;
+pub type dev_t = u64;
+pub type gid_t = u32;
+pub type id_t = c_uint;
+pub type in_addr_t = u32;
+pub type in_port_t = u16;
+pub type ino_t = u64;
+pub type mode_t = u32;
+pub type nfds_t = c_ulong;
+pub type off_t = i64;
+pub type pid_t = i32;
+pub type sa_family_t = u16;
+pub type sighandler_t = size_t;
+pub type socklen_t = u32;
+pub type speed_t = c_uint;
+pub type tcflag_t = c_uint;
+pub type uid_t = u32;
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DIR {
+    _data: (),
+    _marker: ::core::marker::PhantomData<(*mut u8,
+    ::core::marker::PhantomPinned)>,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct dirent {
+    pub d_ino: ino_t,
+    pub d_off: off_t,
+    pub d_reclen: c_ushort,
+    pub d_type: c_uchar,
+    pub d_name: [c_char; 256],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct flock {
+    pub l_type: c_short,
+    pub l_whence: c_short,
+    pub l_start: off_t,
+    pub l_len: off_t,
+    pub l_pid: pid_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct fsid_t {
+    __val: [c_int; 2],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct group {
+    pub gr_name: *mut c_char,
+    pub gr_passwd: *mut c_char,
+    pub gr_gid: gid_t,
+    pub gr_mem: *mut *mut c_char,
+}
+#[repr(C)]
+#[repr(align(4))]
+#[derive(Clone, Copy, Debug)]
+pub struct in6_addr {
+    pub s6_addr: [u8; 16],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct in_addr {
+    pub s_addr: in_addr_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct iovec {
+    pub iov_base: *mut c_void,
+    pub iov_len: size_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct mount_attr {
+    pub attr_set: u64,
+    pub attr_clr: u64,
+    pub propagation: u64,
+    pub userns_fd: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct open_how {
+    pub flags: u64,
+    pub mode: u64,
+    pub resolve: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct option {
+    pub name: *const c_char,
+    pub has_arg: c_int,
+    pub flag: *mut c_int,
+    pub val: c_int,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct pollfd {
+    pub fd: c_int,
+    pub events: c_short,
+    pub revents: c_short,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct rlimit {
+    pub rlim_cur: rlim_t,
+    pub rlim_max: rlim_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sigaction {
+    pub sa_sigaction: sighandler_t,
+    pub sa_mask: sigset_t,
+    pub sa_flags: c_int,
+    pub sa_restorer: Option<extern "C" fn()>,
+}
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug)]
+pub struct siginfo_t {
+    pub si_signo: c_int,
+    pub si_errno: c_int,
+    pub si_code: c_int,
+    _pad0: c_int,
+    _fields: [i32; 28],
+}
+impl siginfo_t {
+    #[inline]
+    pub const unsafe fn si_pid(&self) -> pid_t {
+        self._fields[0]
     }
 }
-
-pub use core::ffi::c_void;
-
-#[allow(unused_imports)] // needed while the module is empty on some platforms
-pub use new::*;
-
-cfg_if! {
-    if #[cfg(windows)] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod windows;
-        pub use crate::windows::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "fuchsia")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod fuchsia;
-        pub use crate::fuchsia::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "switch")] {
-        mod primitives;
-        pub use primitives::*;
-
-        mod switch;
-        pub use switch::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "psp")] {
-        mod primitives;
-        pub use primitives::*;
-
-        mod psp;
-        pub use crate::psp::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "vxworks")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod vxworks;
-        pub use crate::vxworks::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "qurt")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod qurt;
-        pub use crate::qurt::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "solid_asp3")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod solid;
-        pub use crate::solid::*;
-
-        prelude!();
-    } else if #[cfg(unix)] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod unix;
-        pub use crate::unix::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "helenos")] {
-        mod primitives;
-        pub use primitives::*;
-
-        mod helenos;
-        pub use self::helenos::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "hermit")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod hermit;
-        pub use crate::hermit::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "teeos")] {
-        mod primitives;
-        pub use primitives::*;
-
-        mod teeos;
-        pub use teeos::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "trusty")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod trusty;
-        pub use crate::trusty::*;
-
-        prelude!();
-    } else if #[cfg(all(target_env = "sgx", target_vendor = "fortanix"))] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod sgx;
-        pub use crate::sgx::*;
-
-        prelude!();
-    } else if #[cfg(any(target_env = "wasi", target_os = "wasi"))] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod wasi;
-        pub use crate::wasi::*;
-
-        prelude!();
-    } else if #[cfg(target_os = "xous")] {
-        mod primitives;
-        pub use crate::primitives::*;
-
-        mod xous;
-        pub use crate::xous::*;
-
-        prelude!();
-    } else {
-        // non-supported targets: empty...
-    }
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sock_filter {
+    pub code: u16,
+    pub jt: u8,
+    pub jf: u8,
+    pub k: u32,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sock_fprog {
+    pub len: c_ushort,
+    pub filter: *mut sock_filter,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sockaddr {
+    pub sa_family: sa_family_t,
+    pub sa_data: [c_char; 14],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sockaddr_in {
+    pub sin_family: sa_family_t,
+    pub sin_port: in_port_t,
+    pub sin_addr: in_addr,
+    pub sin_zero: [u8; 8],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sockaddr_in6 {
+    pub sin6_family: sa_family_t,
+    pub sin6_port: in_port_t,
+    pub sin6_flowinfo: u32,
+    pub sin6_addr: in6_addr,
+    pub sin6_scope_id: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sockaddr_nl {
+    pub nl_family: sa_family_t,
+    nl_pad: core::mem::MaybeUninit<c_ushort>,
+    pub nl_pid: u32,
+    pub nl_groups: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct sockaddr_un {
+    pub sun_family: sa_family_t,
+    pub sun_path: [c_char; 108],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct statx_timestamp {
+    pub tv_sec: i64,
+    pub tv_nsec: u32,
+    __statx_timestamp_pad1: core::mem::MaybeUninit<[i32; 1]>,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct timespec {
+    pub tv_sec: time_t,
+    pub tv_nsec: c_long,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct timeval {
+    pub tv_sec: time_t,
+    pub tv_usec: suseconds_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct tm {
+    pub tm_sec: c_int,
+    pub tm_min: c_int,
+    pub tm_hour: c_int,
+    pub tm_mday: c_int,
+    pub tm_mon: c_int,
+    pub tm_year: c_int,
+    pub tm_wday: c_int,
+    pub tm_yday: c_int,
+    pub tm_isdst: c_int,
+    pub tm_gmtoff: c_long,
+    pub tm_zone: *const c_char,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ucred {
+    pub pid: pid_t,
+    pub uid: uid_t,
+    pub gid: gid_t,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct utsname {
+    pub sysname: [c_char; 65],
+    pub nodename: [c_char; 65],
+    pub release: [c_char; 65],
+    pub version: [c_char; 65],
+    pub machine: [c_char; 65],
+    pub domainname: [c_char; 65],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct winsize {
+    pub ws_row: c_ushort,
+    pub ws_col: c_ushort,
+    pub ws_xpixel: c_ushort,
+    pub ws_ypixel: c_ushort,
+}
+pub extern "C" fn SIGRTMAX() -> c_int {
+            unsafe { __libc_current_sigrtmax() }
+        }
+pub extern "C" fn SIGRTMIN() -> c_int {
+            unsafe { __libc_current_sigrtmin() }
+        }
+extern "C" {
+    pub fn __errno_location() -> *mut c_int;
+    pub fn __libc_current_sigrtmax() -> c_int;
+    pub fn __libc_current_sigrtmin() -> c_int;
+    pub fn _exit(status: c_int) -> !;
+    pub fn abort() -> !;
+    pub fn accept4(fd: c_int, addr: *mut sockaddr, len: *mut socklen_t, flg: c_int) -> c_int;
+    pub fn access(path: *const c_char, amode: c_int) -> c_int;
+    pub fn bind(socket: c_int, address: *const sockaddr, address_len: socklen_t) -> c_int;
+    pub fn calloc(nobj: size_t, size: size_t) -> *mut c_void;
+    pub fn chdir(dir: *const c_char) -> c_int;
+    pub fn chmod(path: *const c_char, mode: mode_t) -> c_int;
+    pub fn chown(path: *const c_char, uid: uid_t, gid: gid_t) -> c_int;
+    pub fn chroot(name: *const c_char) -> c_int;
+    pub fn clock_getres(clk_id: clockid_t, tp: *mut timespec) -> c_int;
+    pub fn clock_gettime(clk_id: clockid_t, tp: *mut timespec) -> c_int;
+    pub fn clock_settime(clk_id: clockid_t, tp: *const timespec) -> c_int;
+    pub fn close(fd: c_int) -> c_int;
+    pub fn closedir(dirp: *mut DIR) -> c_int;
+    pub fn connect(socket: c_int, address: *const sockaddr, len: socklen_t) -> c_int;
+    pub fn dirfd(dirp: *mut DIR) -> c_int;
+    pub fn dirname(path: *mut c_char) -> *mut c_char;
+    pub fn dup2(src: c_int, dst: c_int) -> c_int;
+    pub fn dup3(oldfd: c_int, newfd: c_int, flags: c_int) -> c_int;
+    pub fn execv(prog: *const c_char, argv: *const *const c_char) -> c_int;
+    pub fn execve(prog: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    pub fn exit(status: c_int) -> !;
+    pub fn fallocate(fd: c_int, mode: c_int, offset: off_t, len: off_t) -> c_int;
+    pub fn fchdir(dirfd: c_int) -> c_int;
+    pub fn fchmod(fd: c_int, mode: mode_t) -> c_int;
+    pub fn fchown(fd: c_int, owner: uid_t, group: gid_t) -> c_int;
+    pub fn fchownat(dirfd: c_int, pathname: *const c_char, owner: uid_t, group: gid_t, flags: c_int) -> c_int;
+    pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    pub fn fdatasync(fd: c_int) -> c_int;
+    pub fn fdopendir(fd: c_int) -> *mut DIR;
+    pub fn fgetxattr(filedes: c_int, name: *const c_char, value: *mut c_void, size: size_t) -> ssize_t;
+    pub fn flistxattr(filedes: c_int, list: *mut c_char, size: size_t) -> ssize_t;
+    pub fn flock(fd: c_int, operation: c_int) -> c_int;
+    pub fn fork() -> pid_t;
+    pub fn free(p: *mut c_void);
+    pub fn fremovexattr(filedes: c_int, name: *const c_char) -> c_int;
+    pub fn fsetxattr(filedes: c_int, name: *const c_char, value: *const c_void, size: size_t, flags: c_int) -> c_int;
+    pub fn fstat(fildes: c_int, buf: *mut stat) -> c_int;
+    pub fn fstatat(dirfd: c_int, pathname: *const c_char, buf: *mut stat, flags: c_int) -> c_int;
+    pub fn fstatfs(fd: c_int, buf: *mut statfs) -> c_int;
+    pub fn fsync(fd: c_int) -> c_int;
+    pub fn ftruncate(fd: c_int, length: off_t) -> c_int;
+    pub fn getauxval(type_: c_ulong) -> c_ulong;
+    pub fn getegid() -> gid_t;
+    pub fn getenv(s: *const c_char) -> *mut c_char;
+    pub fn geteuid() -> uid_t;
+    pub fn getgid() -> gid_t;
+    pub fn getgroups(ngroups_max: c_int, groups: *mut gid_t) -> c_int;
+    pub fn getpgrp() -> pid_t;
+    pub fn getpid() -> pid_t;
+    pub fn getppid() -> pid_t;
+    pub fn getrandom(buf: *mut c_void, buflen: size_t, flags: c_uint) -> ssize_t;
+    pub fn getresgid(rgid: *mut gid_t, egid: *mut gid_t, sgid: *mut gid_t) -> c_int;
+    pub fn getresuid(ruid: *mut uid_t, euid: *mut uid_t, suid: *mut uid_t) -> c_int;
+    pub fn getrusage(resource: c_int, usage: *mut rusage) -> c_int;
+    pub fn getsockopt(sockfd: c_int, level: c_int, optname: c_int, optval: *mut c_void, optlen: *mut socklen_t) -> c_int;
+    pub fn getuid() -> uid_t;
+    pub fn getxattr(path: *const c_char, name: *const c_char, value: *mut c_void, size: size_t) -> ssize_t;
+    pub fn gmtime_r(time_p: *const time_t, result: *mut tm) -> *mut tm;
+    pub fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
+    pub fn inotify_init1(flags: c_int) -> c_int;
+    pub fn ioctl(fd: c_int, request: Ioctl, ...) -> c_int;
+    pub fn isatty(fd: c_int) -> c_int;
+    pub fn kill(pid: pid_t, sig: c_int) -> c_int;
+    pub fn linkat(olddirfd: c_int, oldpath: *const c_char, newdirfd: c_int, newpath: *const c_char, flags: c_int) -> c_int;
+    pub fn listen(socket: c_int, backlog: c_int) -> c_int;
+    pub fn listxattr(path: *const c_char, list: *mut c_char, size: size_t) -> ssize_t;
+    pub fn localtime_r(time_p: *const time_t, result: *mut tm) -> *mut tm;
+    pub fn login_tty(fd: c_int) -> c_int;
+    pub fn lseek(fd: c_int, offset: off_t, whence: c_int) -> off_t;
+    pub fn lstat(path: *const c_char, buf: *mut stat) -> c_int;
+    pub fn malloc(size: size_t) -> *mut c_void;
+    pub fn mkdir(path: *const c_char, mode: mode_t) -> c_int;
+    pub fn mkdirat(dirfd: c_int, pathname: *const c_char, mode: mode_t) -> c_int;
+    pub fn mknodat(dirfd: c_int, pathname: *const c_char, mode: mode_t, dev: dev_t) -> c_int;
+    pub fn mmap(addr: *mut c_void, len: size_t, prot: c_int, flags: c_int, fd: c_int, offset: off_t) -> *mut c_void;
+    pub fn mount(src: *const c_char, target: *const c_char, fstype: *const c_char, flags: c_ulong, data: *const c_void) -> c_int;
+    pub fn mprotect(addr: *mut c_void, len: size_t, prot: c_int) -> c_int;
+    pub fn munmap(addr: *mut c_void, len: size_t) -> c_int;
+    pub fn nanosleep(rqtp: *const timespec, rmtp: *mut timespec) -> c_int;
+    #[link_name = "open"]
+    pub fn open64(path: *const c_char, oflag: c_int, ...) -> c_int;
+    pub fn openat(dirfd: c_int, pathname: *const c_char, flags: c_int, ...) -> c_int;
+    pub fn opendir(dirname: *const c_char) -> *mut DIR;
+    pub fn openpty(amaster: *mut c_int, aslave: *mut c_int, name: *mut c_char, termp: *const termios, winp: *const winsize) -> c_int;
+    pub fn pause() -> c_int;
+    pub fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
+    pub fn poll(fds: *mut pollfd, nfds: nfds_t, timeout: c_int) -> c_int;
+    pub fn posix_fadvise(fd: c_int, offset: off_t, len: off_t, advise: c_int) -> c_int;
+    pub fn posix_memalign(memptr: *mut *mut c_void, align: size_t, size: size_t) -> c_int;
+    pub fn prctl(option: c_int, ...) -> c_int;
+    pub fn pread(fd: c_int, buf: *mut c_void, count: size_t, offset: off_t) -> ssize_t;
+    pub fn printf(format: *const c_char, ...) -> c_int;
+    pub fn pthread_attr_destroy(attr: *mut pthread_attr_t) -> c_int;
+    pub fn pthread_attr_init(attr: *mut pthread_attr_t) -> c_int;
+    pub fn pthread_attr_setstacksize(attr: *mut pthread_attr_t, stack_size: size_t) -> c_int;
+    pub fn pthread_create(native: *mut pthread_t, attr: *const pthread_attr_t, f: extern "C" fn(*mut c_void) -> *mut c_void, value: *mut c_void) -> c_int;
+    pub fn pthread_join(native: pthread_t, value: *mut *mut c_void) -> c_int;
+    pub fn pwrite(fd: c_int, buf: *const c_void, count: size_t, offset: off_t) -> ssize_t;
+    pub fn read(fd: c_int, buf: *mut c_void, count: size_t) -> ssize_t;
+    pub fn readdir(dirp: *mut DIR) -> *mut dirent;
+    pub fn readlink(path: *const c_char, buf: *mut c_char, bufsz: size_t) -> ssize_t;
+    pub fn readlinkat(dirfd: c_int, pathname: *const c_char, buf: *mut c_char, bufsiz: size_t) -> ssize_t;
+    pub fn realloc(p: *mut c_void, size: size_t) -> *mut c_void;
+    pub fn realpath(pathname: *const c_char, resolved: *mut c_char) -> *mut c_char;
+    pub fn reboot(how_to: c_int) -> c_int;
+    pub fn recvfrom(socket: c_int, buf: *mut c_void, len: size_t, flags: c_int, addr: *mut sockaddr, addrlen: *mut socklen_t) -> ssize_t;
+    pub fn rename(oldname: *const c_char, newname: *const c_char) -> c_int;
+    pub fn rmdir(path: *const c_char) -> c_int;
+    pub fn send(socket: c_int, buf: *const c_void, len: size_t, flags: c_int) -> ssize_t;
+    pub fn sendto(socket: c_int, buf: *const c_void, len: size_t, flags: c_int, addr: *const sockaddr, addrlen: socklen_t) -> ssize_t;
+    pub fn setgid(gid: gid_t) -> c_int;
+    pub fn setgroups(ngroups: size_t, ptr: *const gid_t) -> c_int;
+    pub fn sethostname(name: *const c_char, len: size_t) -> c_int;
+    pub fn setns(fd: c_int, nstype: c_int) -> c_int;
+    pub fn setpgid(pid: pid_t, pgid: pid_t) -> c_int;
+    pub fn setresgid(rgid: gid_t, egid: gid_t, sgid: gid_t) -> c_int;
+    pub fn setresuid(ruid: uid_t, euid: uid_t, suid: uid_t) -> c_int;
+    pub fn setsid() -> pid_t;
+    pub fn setsockopt(socket: c_int, level: c_int, name: c_int, value: *const c_void, option_len: socklen_t) -> c_int;
+    pub fn setuid(uid: uid_t) -> c_int;
+    pub fn shutdown(socket: c_int, how: c_int) -> c_int;
+    pub fn sigaction(signum: c_int, act: *const sigaction, oldact: *mut sigaction) -> c_int;
+    pub fn sigaddset(set: *mut sigset_t, signum: c_int) -> c_int;
+    pub fn sigdelset(set: *mut sigset_t, signum: c_int) -> c_int;
+    pub fn sigemptyset(set: *mut sigset_t) -> c_int;
+    pub fn sigismember(set: *const sigset_t, signum: c_int) -> c_int;
+    pub fn signal(signum: c_int, handler: sighandler_t) -> sighandler_t;
+    pub fn sigprocmask(how: c_int, set: *const sigset_t, oldset: *mut sigset_t) -> c_int;
+    pub fn sigtimedwait(set: *const sigset_t, info: *mut siginfo_t, timeout: *const timespec) -> c_int;
+    pub fn sleep(secs: c_uint) -> c_uint;
+    pub fn socket(domain: c_int, ty: c_int, protocol: c_int) -> c_int;
+    pub fn socketpair(domain: c_int, type_: c_int, protocol: c_int, socket_vector: *mut c_int) -> c_int;
+    pub fn stat(path: *const c_char, buf: *mut stat) -> c_int;
+    pub fn statfs(path: *const c_char, buf: *mut statfs) -> c_int;
+    pub fn statx(dirfd: c_int, pathname: *const c_char, flags: c_int, mask: c_uint, statxbuf: *mut statx) -> c_int;
+    pub fn symlink(path1: *const c_char, path2: *const c_char) -> c_int;
+    pub fn symlinkat(target: *const c_char, newdirfd: c_int, linkpath: *const c_char) -> c_int;
+    pub fn sync();
+    pub fn syscall(num: c_long, ...) -> c_long;
+    pub fn sysconf(name: c_int) -> c_long;
+    pub fn tcgetattr(fd: c_int, termios: *mut termios) -> c_int;
+    pub fn tcsetattr(fd: c_int, optional_actions: c_int, termios: *const termios) -> c_int;
+    pub fn tcsetpgrp(fd: c_int, pgrp: pid_t) -> c_int;
+    pub fn time(time: *mut time_t) -> time_t;
+    pub fn timegm(tm: *mut tm) -> time_t;
+    pub fn ttyname_r(fd: c_int, buf: *mut c_char, buflen: size_t) -> c_int;
+    pub fn umask(mask: mode_t) -> mode_t;
+    pub fn umount(target: *const c_char) -> c_int;
+    pub fn umount2(target: *const c_char, flags: c_int) -> c_int;
+    pub fn uname(buf: *mut utsname) -> c_int;
+    pub fn unlink(c: *const c_char) -> c_int;
+    pub fn unlinkat(dirfd: c_int, pathname: *const c_char, flags: c_int) -> c_int;
+    pub fn unshare(flags: c_int) -> c_int;
+    pub fn wait(status: *mut c_int) -> pid_t;
+    pub fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;
+    pub fn write(fd: c_int, buf: *const c_void, count: size_t) -> ssize_t;
+    pub fn writev(fd: c_int, iov: *const iovec, iovcnt: c_int) -> ssize_t;
+}
+
+pub const fn makedev(major: c_uint, minor: c_uint) -> dev_t {
+    let major = major as dev_t;
+    let minor = minor as dev_t;
+    let mut dev = 0;
+    dev |= (major & 0x00000fff) << 8;
+    dev |= (major & 0xfffff000) << 32;
+    dev |= (minor & 0x000000ff) << 0;
+    dev |= (minor & 0xffffff00) << 12;
+    dev
+}
+
+pub const fn major(dev: dev_t) -> c_uint {
+    let mut major = 0;
+    major |= (dev & 0x00000000000fff00) >> 8;
+    major |= (dev & 0xfffff00000000000) >> 32;
+    major as c_uint
+}
+
+pub const fn minor(dev: dev_t) -> c_uint {
+    let mut minor = 0;
+    minor |= (dev & 0x00000000000000ff) >> 0;
+    minor |= (dev & 0x00000ffffff00000) >> 12;
+    minor as c_uint
+}
+
+pub const fn WIFSTOPPED(status: c_int) -> bool {
+    (status & 0xff) == 0x7f
+}
+
+pub const fn WSTOPSIG(status: c_int) -> c_int {
+    (status >> 8) & 0xff
+}
+
+pub const fn WIFCONTINUED(status: c_int) -> bool {
+    status == 0xffff
+}
+
+pub const fn WIFSIGNALED(status: c_int) -> bool {
+    ((status & 0x7f) + 1) as i8 >= 2
+}
+
+pub const fn WTERMSIG(status: c_int) -> c_int {
+    status & 0x7f
+}
+
+pub const fn WIFEXITED(status: c_int) -> bool {
+    (status & 0x7f) == 0
+}
+
+pub const fn WEXITSTATUS(status: c_int) -> c_int {
+    (status >> 8) & 0xff
+}
+
+pub const fn WCOREDUMP(status: c_int) -> bool {
+    (status & 0x80) != 0
+}
+
+pub const fn W_EXITCODE(ret: c_int, sig: c_int) -> c_int {
+    (ret << 8) | sig
+}
+
+pub const fn W_STOPCODE(sig: c_int) -> c_int {
+    (sig << 8) | 0x7f
+}
+pub use open64 as open;

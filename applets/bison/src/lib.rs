@@ -4,7 +4,7 @@ extern crate alloc;
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 use core::fmt::Write;
 use generator_source::{block, quoted, trim};
-use lilytub_lalr::{Action, Grammar};
+use lilytub_lalr::{Action, Assoc, Grammar};
 
 #[derive(Default)]
 struct Spec {
@@ -18,7 +18,7 @@ struct Spec {
     locations: bool,
     types: BTreeMap<String, String>,
     names: Vec<(String, Option<i32>)>,
-    precedence: String,
+    precedence: Vec<(Assoc, Vec<String>)>,
     start: Option<String>,
     destruct: BTreeMap<String, String>,
     rules: Vec<Rule>,
@@ -129,11 +129,16 @@ impl Spec {
                 }
                 "%token" | "%type" | "%nterm" | "%left" | "%right" | "%nonassoc"
                 | "%precedence" => {
-                    let is_prec =
-                        matches!(directive, "%left" | "%right" | "%nonassoc" | "%precedence");
+                    let assoc = match directive {
+                        "%left" => Some(Assoc::Left),
+                        "%right" => Some(Assoc::Right),
+                        "%nonassoc" => Some(Assoc::NonAssoc),
+                        "%precedence" => Some(Assoc::Precedence),
+                        _ => None,
+                    };
                     let mut ty = "";
                     let mut last = None;
-                    let mut line = String::from(directive);
+                    let mut prec_syms = Vec::new();
                     while let Some(n) = next_decl(&mut s)? {
                         if n.starts_with('<') {
                             ty = &n[1..n.len() - 1];
@@ -152,23 +157,22 @@ impl Spec {
                             return Err("token string aliases are unsupported".into());
                         }
                         let n = symbol(n)?;
-                        let n = n.as_str();
                         last = None;
                         if !ty.is_empty() {
-                            self.types.insert(n.into(), ty.into());
+                            self.types.insert(n.clone(), ty.into());
                         }
-                        if directive == "%token" || is_prec {
-                            if !n.starts_with('\'') && !self.names.iter().any(|(x, _)| x == n) {
+                        if directive == "%token" || assoc.is_some() {
+                            if !n.starts_with('\'') && !self.names.iter().any(|(x, _)| x == &n) {
                                 last = Some(self.names.len());
-                                self.names.push((n.into(), None));
+                                self.names.push((n.clone(), None));
                             }
                         }
-                        if is_prec {
-                            write!(line, " {n}").unwrap()
+                        if assoc.is_some() {
+                            prec_syms.push(n);
                         }
                     }
-                    if is_prec {
-                        writeln!(self.precedence, "{line}").unwrap()
+                    if let Some(a) = assoc {
+                        self.precedence.push((a, prec_syms));
                     }
                 }
                 _ => {
@@ -252,23 +256,14 @@ impl Spec {
             }
         }
     }
-    fn normalized(&self) -> String {
-        let mut text = String::new();
-        for (name, _) in &self.names {
-            writeln!(text, "%token {name}").unwrap()
-        }
-        text += &self.precedence;
-        if let Some(s) = &self.start {
-            writeln!(text, "%start {s}").unwrap()
-        }
-        for (i, r) in self.rules.iter().enumerate() {
-            write!(text, "{} {}: {}", i + 1, r.lhs, r.rhs.join(" ")).unwrap();
-            if let Some(p) = &r.precedence {
-                write!(text, " %prec {p}").unwrap()
-            }
-            text.push('\n');
-        }
-        text
+    fn build_grammar(&self) -> Result<Grammar, String> {
+        let tokens: Vec<String> = self.names.iter().map(|(n, _)| n.clone()).collect();
+        let rules: Vec<(String, Vec<String>, Option<String>)> = self
+            .rules
+            .iter()
+            .map(|r| (r.lhs.clone(), r.rhs.clone(), r.precedence.clone()))
+            .collect();
+        Grammar::from_spec(&tokens, &self.precedence, self.start.as_deref(), &rules)
     }
     fn action(&self, mut s: &str, rule: &Rule, destructor: bool) -> Result<String, String> {
         let mut out = String::new();
@@ -417,7 +412,7 @@ fn identifier(s: &str) -> bool {
 fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(String, String), String> {
     let mut spec = Spec::default();
     let epilogue = spec.read(src)?;
-    let grammar = Grammar::parse_with_eof(&spec.normalized(), None)?;
+    let grammar = spec.build_grammar()?;
     let tables = lilytub_lalr::build(&grammar);
     if let Some(expected) = spec.expect {
         if tables.conflicts.len() != expected

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Resolve requested addresses in one pass, retaining no index over other rows.
-use super::{AnyEndian, Class, ElfBytes, EndianParse, Result, String, Vec, err, format, write_fd};
+use super::{
+    AnyEndian, Class, ElfBytes, EndianParse, Result, Vec,
+    dwarf_line::{DwarfSections, walk_units},
+    err, format, write_fd,
+};
 use alloc::{borrow::Cow, collections::BTreeMap};
 use compcol::{Decoder, Status, zlib};
 use elf::abi::{
     ELFCOMPRESS_ZLIB, ET_DYN, ET_EXEC, SHF_EXECINSTR, STB_GLOBAL, STT_FUNC, STT_NOTYPE,
 };
-use gimli::{AttributeValue as Attr, EndianSlice, LittleEndian as LE};
-
-type Reader<'a> = EndianSlice<'a, LE>;
 
 #[derive(Default)]
 struct Location<'a> {
@@ -89,21 +90,20 @@ fn sections<'a>(elf: &ElfBytes<'a, AnyEndian>) -> Result<Sections<'a>> {
     ])
 }
 
-fn dwarf_error(e: gimli::Error) -> String {
-    format!("addr2line: {e}")
-}
 fn lines<'a>(
     elf: &ElfBytes<'_, AnyEndian>,
     sections: &'a Sections<'_>,
     queries: &mut Queries<'a>,
 ) -> Result<()> {
-    let [line, info, abbrev, strings, names, offsets] = sections;
-    let line = gimli::DebugLine::new(line, LE);
-    let info = gimli::DebugInfo::new(info, LE);
-    let abbrev = gimli::DebugAbbrev::new(abbrev, LE);
-    let strings = gimli::DebugStr::new(strings, LE);
-    let names = gimli::DebugLineStr::new(names, LE);
-    let offsets = gimli::DebugStrOffsets::from(Reader::new(offsets, LE));
+    let [line, info, abbrev, str_tab, line_str, str_offsets] = sections;
+    let sec = DwarfSections {
+        line,
+        info,
+        abbrev,
+        str_tab,
+        line_str,
+        str_offsets,
+    };
     // Linkers can leave an entire dead sequence at address zero. Accept
     // only sequences starting in an executable section, including in a PIE.
     let mut code = Vec::new();
@@ -114,85 +114,41 @@ fn lines<'a>(
             }
         }
     }
-    let mut units = info.units();
-    while let Some(unit) = units.next().map_err(dwarf_error)? {
-        let abbreviations = unit.abbreviations(&abbrev).map_err(dwarf_error)?;
-        let mut entries = unit.entries(&abbreviations);
-        let Some(root) = entries.next_dfs().map_err(dwarf_error)? else {
-            continue;
-        };
-        let Some(Attr::DebugLineRef(start)) = root.attr_value(gimli::DW_AT_stmt_list) else {
-            continue;
-        };
-        let base = root.attr_value(gimli::DW_AT_str_offsets_base);
-        let string = |attr: Attr<Reader<'a>>| -> Result<Reader<'a>> {
-            match attr {
-                Attr::String(raw) => Ok(raw),
-                Attr::DebugStrRef(off) => strings.get_str(off).map_err(dwarf_error),
-                Attr::DebugLineStrRef(off) => names.get_str(off).map_err(dwarf_error),
-                Attr::DebugStrOffsetsIndex(i) => {
-                    let Some(Attr::DebugStrOffsetsBase(base)) = base else {
-                        return Err("missing string offsets base".into());
-                    };
-                    let off = offsets
-                        .get_str_offset(unit.encoding().format, base, i)
-                        .map_err(dwarf_error)?;
-                    strings.get_str(off).map_err(dwarf_error)
-                }
-                _ => Err("unsupported DWARF path".into()),
-            }
-        };
-        let dir = root
-            .attr_value(gimli::DW_AT_comp_dir)
-            .map(string)
-            .transpose()?;
-        let name = root.attr_value(gimli::DW_AT_name).map(string).transpose()?;
-        let mut rows = line
-            .program(start, unit.address_size(), dir, name)
-            .map_err(dwarf_error)?
-            .rows();
-        let mut prev: Option<gimli::LineRow> = None;
-        let mut live = false;
-        while let Some((header, row)) = rows.next_row().map_err(dwarf_error)? {
-            if prev.is_none() {
-                live = code.iter().any(|s| s.contains(&row.address()));
-            }
-            // A line row applies up to the next address, excluding the end
-            // sequence marker. Equal-address rows supersede each other.
-            if live
-                && let Some(last) = prev
-                && last.address() < row.address()
-            {
-                for (_, out) in queries.range_mut(last.address()..row.address()) {
-                    if !out.path[2].is_empty() {
-                        continue;
-                    }
-                    let Some(file) = last.file(header) else {
-                        continue;
-                    };
-                    let path = string(file.path_name())?.slice();
-                    if !path.starts_with(b"/") {
-                        let sub = file
-                            .directory(header)
-                            .map(string)
-                            .transpose()?
-                            .map_or(b"".as_slice(), |s| s.slice());
-                        let root = dir.map_or(b"".as_slice(), |s| s.slice());
-                        if !sub.starts_with(b"/") && sub != root {
-                            out.path[0] = root
-                        }
-                        if sub != b"." {
-                            out.path[1] = sub
-                        }
-                    }
-                    out.path[2] = path;
-                    out.line = last.line().map_or(0, |n| n.get());
-                }
-            }
-            prev = (!row.end_sequence()).then_some(*row)
+    let mut prev: Option<(u64, u64, u64)> = None;
+    let mut live = false;
+    walk_units(&sec, |comp_dir, files, row| {
+        if prev.is_none() {
+            live = code.iter().any(|s| s.contains(&row.address));
         }
-    }
-    Ok(())
+        // A line row applies up to the next address, excluding the end
+        // sequence marker. Equal-address rows supersede each other.
+        if live
+            && let Some((last_addr, last_file, last_line)) = prev
+            && last_addr < row.address
+        {
+            for (_, out) in queries.range_mut(last_addr..row.address) {
+                if !out.path[2].is_empty() {
+                    continue;
+                }
+                let Some(file) = files.get(last_file as usize) else {
+                    continue;
+                };
+                let path = file.name;
+                if !path.starts_with(b"/") {
+                    let sub = file.dir;
+                    if !sub.starts_with(b"/") && sub != comp_dir {
+                        out.path[0] = comp_dir;
+                    }
+                    if sub != b"." {
+                        out.path[1] = sub;
+                    }
+                }
+                out.path[2] = path;
+                out.line = last_line;
+            }
+        }
+        prev = (!row.end_sequence).then_some((row.address, row.file, row.line));
+    })
 }
 
 fn functions<'a>(elf: &ElfBytes<'a, AnyEndian>, queries: &mut Queries<'a>) -> Result<()> {

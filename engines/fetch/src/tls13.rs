@@ -51,14 +51,6 @@ impl TlsTrustStore {
             roots: parse_ca_pem(pem),
         }
     }
-
-    pub fn len(&self) -> usize {
-        self.roots.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.roots.is_empty()
-    }
 }
 
 #[inline]
@@ -77,21 +69,21 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 // RFC 7748 X25519 — Constant-time 5x51-bit radix-2^51 arithmetic
 // ---------------------------------------------------------------------------
 
-type Fe = [u64; 5];
+pub(crate) type Fe = [u64; 5];
 const MASK51: u64 = (1u64 << 51) - 1;
 
 #[inline]
-const fn fe_zero() -> Fe {
+pub(crate) const fn fe_zero() -> Fe {
     [0; 5]
 }
 
 #[inline]
-const fn fe_one() -> Fe {
+pub(crate) const fn fe_one() -> Fe {
     [1, 0, 0, 0, 0]
 }
 
 #[inline]
-fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
+pub(crate) fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
     let mask = swap.wrapping_neg();
     for i in 0..5 {
         let t = mask & (p[i] ^ q[i]);
@@ -101,7 +93,7 @@ fn fe_cswap(p: &mut Fe, q: &mut Fe, swap: u64) {
 }
 
 #[inline]
-fn fe_add(a: &Fe, b: &Fe) -> Fe {
+pub(crate) fn fe_add(a: &Fe, b: &Fe) -> Fe {
     [
         a[0] + b[0],
         a[1] + b[1],
@@ -112,21 +104,29 @@ fn fe_add(a: &Fe, b: &Fe) -> Fe {
 }
 
 #[inline]
-fn fe_sub(a: &Fe, b: &Fe) -> Fe {
-    // Add 4*p (`4 * (2^255 - 19)`) so unsigned limbs never underflow even after unreduced `fe_add`.
+pub(crate) fn fe_sub(a: &Fe, b: &Fe) -> Fe {
+    // Add 4*p (`4 * (2^255 - 19)`) and carry once so chained `fe_sub`/`fe_add` never underflow.
     const P4_0: u64 = 0x001f_ffff_ffff_ffb4;
     const P4_I: u64 = 0x001f_ffff_ffff_fffc;
-    [
+    let mut t = [
         (a[0] + P4_0) - b[0],
         (a[1] + P4_I) - b[1],
         (a[2] + P4_I) - b[2],
         (a[3] + P4_I) - b[3],
         (a[4] + P4_I) - b[4],
-    ]
+    ];
+    for i in 0..4 {
+        t[i + 1] += t[i] >> 51;
+        t[i] &= MASK51;
+    }
+    let c = t[4] >> 51;
+    t[4] &= MASK51;
+    t[0] += c * 19;
+    t
 }
 
 #[inline]
-fn fe_mul(a: &Fe, b: &Fe) -> Fe {
+pub(crate) fn fe_mul(a: &Fe, b: &Fe) -> Fe {
     let (a0, a1, a2, a3, a4) = (
         a[0] as u128,
         a[1] as u128,
@@ -153,20 +153,22 @@ fn fe_mul(a: &Fe, b: &Fe) -> Fe {
     r1 += r0 >> 51;
     let mut o1 = (r1 as u64) & MASK51;
     r2 += r1 >> 51;
-    let o2 = (r2 as u64) & MASK51;
+    let mut o2 = (r2 as u64) & MASK51;
     r3 += r2 >> 51;
     let o3 = (r3 as u64) & MASK51;
     r4 += r3 >> 51;
     let o4 = (r4 as u64) & MASK51;
 
-    o0 += ((r4 >> 51) as u64) * 19;
-    o1 += o0 >> 51;
-    o0 &= MASK51;
+    let tot0 = u128::from(o0) + (r4 >> 51) * 19;
+    o0 = (tot0 as u64) & MASK51;
+    let tot1 = u128::from(o1) + (tot0 >> 51);
+    o1 = (tot1 as u64) & MASK51;
+    o2 += (tot1 >> 51) as u64;
     [o0, o1, o2, o3, o4]
 }
 
 #[inline]
-fn fe_sq(a: &Fe) -> Fe {
+pub(crate) fn fe_sq(a: &Fe) -> Fe {
     fe_mul(a, a)
 }
 
@@ -188,7 +190,7 @@ fn fe_mul_a24(a: &Fe) -> Fe {
     [o0, o1, r2 as u64, r3 as u64, (r4 as u64) & MASK51]
 }
 
-fn fe_inv(i: &Fe) -> Fe {
+pub(crate) fn fe_inv(i: &Fe) -> Fe {
     let mut c = *i;
     for a in (0..=253).rev() {
         c = fe_sq(&c);
@@ -199,7 +201,7 @@ fn fe_inv(i: &Fe) -> Fe {
     c
 }
 
-fn fe_unpack(n: &[u8; 32]) -> Fe {
+pub(crate) fn fe_unpack(n: &[u8; 32]) -> Fe {
     let w0 = u64::from_le_bytes([n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]]);
     let w1 = u64::from_le_bytes([n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]]);
     let w2 = u64::from_le_bytes([n[16], n[17], n[18], n[19], n[20], n[21], n[22], n[23]]);
@@ -214,7 +216,7 @@ fn fe_unpack(n: &[u8; 32]) -> Fe {
     ]
 }
 
-fn fe_pack(n: &Fe) -> [u8; 32] {
+pub(crate) fn fe_pack(n: &Fe) -> [u8; 32] {
     let mut t = *n;
     for _ in 0..2 {
         let c0 = t[0] >> 51;
@@ -320,107 +322,64 @@ pub fn x25519_base(k: [u8; 32]) -> [u8; 32] {
 // RFC 2104 Zero-Allocation Streaming HMAC & RFC 5869 / RFC 8446 HKDF
 // ---------------------------------------------------------------------------
 
-fn hmac_sha256_slices(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut k_pad = [0u8; 64];
-    if key.len() > 64 {
-        let hk = sha256(key);
-        k_pad[..32].copy_from_slice(&hk);
-    } else {
-        k_pad[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0u8; 64];
-    let mut opad = [0u8; 64];
-    for i in 0..64 {
-        ipad[i] = k_pad[i] ^ 0x36;
-        opad[i] = k_pad[i] ^ 0x5c;
-    }
-    let mut inner = Sha256::new();
-    inner.update_mut(&ipad);
-    for p in parts {
-        inner.update_mut(p);
-    }
-    let inner_digest = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update_mut(&opad);
-    outer.update_mut(&inner_digest);
-    outer.finalize()
-}
-
-fn hmac_sha384_slices(key: &[u8], parts: &[&[u8]]) -> [u8; 48] {
+fn hmac_slices(is_sha384: bool, key: &[u8], parts: &[&[u8]], out: &mut [u8; 48]) -> usize {
+    let (blk, dlen) = if is_sha384 { (128, 48) } else { (64, 32) };
     let mut k_pad = [0u8; 128];
-    if key.len() > 128 {
-        let hk = sha384(key);
-        k_pad[..48].copy_from_slice(&hk);
+    if key.len() > blk {
+        if is_sha384 {
+            k_pad[..48].copy_from_slice(&sha384(key));
+        } else {
+            k_pad[..32].copy_from_slice(&sha256(key));
+        }
     } else {
         k_pad[..key.len()].copy_from_slice(key);
     }
-    let mut ipad = [0u8; 128];
-    let mut opad = [0u8; 128];
-    for i in 0..128 {
-        ipad[i] = k_pad[i] ^ 0x36;
-        opad[i] = k_pad[i] ^ 0x5c;
+    let mut ipad = [0x36u8; 128];
+    let mut opad = [0x5cu8; 128];
+    for i in 0..blk {
+        ipad[i] ^= k_pad[i];
+        opad[i] ^= k_pad[i];
     }
-    let mut inner = Sha384::new();
-    inner.update_mut(&ipad);
-    for p in parts {
-        inner.update_mut(p);
+    if is_sha384 {
+        let mut inner = Sha384::new();
+        inner.update_mut(&ipad[..128]);
+        for p in parts {
+            inner.update_mut(p);
+        }
+        let d = inner.finalize();
+        let mut outer = Sha384::new();
+        outer.update_mut(&opad[..128]);
+        outer.update_mut(&d);
+        out.copy_from_slice(&outer.finalize());
+    } else {
+        let mut inner = Sha256::new();
+        inner.update_mut(&ipad[..64]);
+        for p in parts {
+            inner.update_mut(p);
+        }
+        let d = inner.finalize();
+        let mut outer = Sha256::new();
+        outer.update_mut(&opad[..64]);
+        outer.update_mut(&d);
+        out[..32].copy_from_slice(&outer.finalize());
     }
-    let inner_digest = inner.finalize();
-
-    let mut outer = Sha384::new();
-    outer.update_mut(&opad);
-    outer.update_mut(&inner_digest);
-    outer.finalize()
+    dlen
 }
 
-pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    hmac_sha256_slices(key, &[data])
-}
-
-pub fn hmac_sha384(key: &[u8], data: &[u8]) -> [u8; 48] {
-    hmac_sha384_slices(key, &[data])
-}
-
-pub fn hkdf_extract_sha256(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
-    let eff_salt = if salt.is_empty() { &[0u8; 32][..] } else { salt };
-    hmac_sha256(eff_salt, ikm)
-}
-
-pub fn hkdf_extract_sha384(salt: &[u8], ikm: &[u8]) -> [u8; 48] {
-    let eff_salt = if salt.is_empty() { &[0u8; 48][..] } else { salt };
-    hmac_sha384(eff_salt, ikm)
-}
-
-pub fn hkdf_expand_sha256(prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
-    let mut okm = Vec::with_capacity(len);
-    let mut prev = [0u8; 32];
-    let mut prev_len = 0usize;
-    let mut counter = 1u8;
-    while okm.len() < len {
-        let ctr = [counter];
-        let t = hmac_sha256_slices(prk, &[&prev[..prev_len], info, &ctr]);
-        let take = (len - okm.len()).min(32);
-        okm.extend_from_slice(&t[..take]);
-        prev = t;
-        prev_len = 32;
-        counter = counter.wrapping_add(1);
-    }
-    okm
-}
-
-pub fn hkdf_expand_sha384(prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
+fn hkdf_expand(is_sha384: bool, prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
+    let dlen = if is_sha384 { 48 } else { 32 };
     let mut okm = Vec::with_capacity(len);
     let mut prev = [0u8; 48];
     let mut prev_len = 0usize;
     let mut counter = 1u8;
     while okm.len() < len {
         let ctr = [counter];
-        let t = hmac_sha384_slices(prk, &[&prev[..prev_len], info, &ctr]);
-        let take = (len - okm.len()).min(48);
-        okm.extend_from_slice(&t[..take]);
-        prev = t;
-        prev_len = 48;
+        let mut next = [0u8; 48];
+        hmac_slices(is_sha384, prk, &[&prev[..prev_len], info, &ctr], &mut next);
+        let take = (len - okm.len()).min(dlen);
+        okm.extend_from_slice(&next[..take]);
+        prev = next;
+        prev_len = dlen;
         counter = counter.wrapping_add(1);
     }
     okm
@@ -433,39 +392,15 @@ pub fn hkdf_expand_label(
     context: &[u8],
     len: usize,
 ) -> Vec<u8> {
-    let mut info = [0u8; 512];
     let total = 2 + 1 + 6 + label.len() + 1 + context.len();
-    if total <= info.len() {
-        let len_be = (len as u16).to_be_bytes();
-        info[0] = len_be[0];
-        info[1] = len_be[1];
-        info[2] = (6 + label.len()) as u8;
-        info[3..9].copy_from_slice(b"tls13 ");
-        let mut off = 9;
-        info[off..off + label.len()].copy_from_slice(label);
-        off += label.len();
-        info[off] = context.len() as u8;
-        off += 1;
-        info[off..off + context.len()].copy_from_slice(context);
-        off += context.len();
-        return if is_sha384 {
-            hkdf_expand_sha384(secret, &info[..off], len)
-        } else {
-            hkdf_expand_sha256(secret, &info[..off], len)
-        };
-    }
-    let mut dyn_info = Vec::with_capacity(total);
-    dyn_info.extend_from_slice(&(len as u16).to_be_bytes());
-    dyn_info.push((6 + label.len()) as u8);
-    dyn_info.extend_from_slice(b"tls13 ");
-    dyn_info.extend_from_slice(label);
-    dyn_info.push(context.len() as u8);
-    dyn_info.extend_from_slice(context);
-    if is_sha384 {
-        hkdf_expand_sha384(secret, &dyn_info, len)
-    } else {
-        hkdf_expand_sha256(secret, &dyn_info, len)
-    }
+    let mut info = Vec::with_capacity(total);
+    info.extend_from_slice(&(len as u16).to_be_bytes());
+    info.push((6 + label.len()) as u8);
+    info.extend_from_slice(b"tls13 ");
+    info.extend_from_slice(label);
+    info.push(context.len() as u8);
+    info.extend_from_slice(context);
+    hkdf_expand(is_sha384, secret, &info, len)
 }
 
 // ---------------------------------------------------------------------------
@@ -548,28 +483,28 @@ fn chacha20_xor_in_place(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &
 }
 
 struct Poly1305State {
-    r: [u128; 5],
-    s: [u128; 4],
-    h: [u128; 5],
-    pad: [u8; 16],
+    r: [u64; 3],
+    h: [u64; 3],
+    pad: u128,
     buf: [u8; 16],
     buf_len: usize,
 }
 
 impl Poly1305State {
+    const M44: u64 = (1u64 << 44) - 1;
+    const M42: u64 = (1u64 << 42) - 1;
+
     #[inline]
     fn new(key: &[u8; 32]) -> Self {
-        let r0 = (u32::from_le_bytes([key[0], key[1], key[2], key[3]]) & 0x03ff_ffff) as u128;
-        let r1 = ((u32::from_le_bytes([key[3], key[4], key[5], key[6]]) >> 2) & 0x03ff_ff03) as u128;
-        let r2 = ((u32::from_le_bytes([key[6], key[7], key[8], key[9]]) >> 4) & 0x03ff_c0ff) as u128;
-        let r3 = ((u32::from_le_bytes([key[9], key[10], key[11], key[12]]) >> 6) & 0x03f0_3fff) as u128;
-        let r4 = ((u32::from_le_bytes([key[12], key[13], key[14], key[15]]) >> 8) & 0x000f_ffff) as u128;
-        let mut pad = [0u8; 16];
-        pad.copy_from_slice(&key[16..32]);
+        let r_lo = u64::from_le_bytes(key[0..8].try_into().unwrap()) & 0x0fff_fffc_0fff_ffff;
+        let r_hi = u64::from_le_bytes(key[8..16].try_into().unwrap()) & 0x0fff_fffc_0fff_fffc;
+        let r0 = r_lo & Self::M44;
+        let r1 = ((r_lo >> 44) | (r_hi << 20)) & Self::M44;
+        let r2 = (r_hi >> 24) & Self::M42;
+        let pad = u128::from_le_bytes(key[16..32].try_into().unwrap());
         Self {
-            r: [r0, r1, r2, r3, r4],
-            s: [r1 * 5, r2 * 5, r3 * 5, r4 * 5],
-            h: [0; 5],
+            r: [r0, r1, r2],
+            h: [0; 3],
             pad,
             buf: [0; 16],
             buf_len: 0,
@@ -581,49 +516,32 @@ impl Poly1305State {
         let mut blk = [0u8; 17];
         blk[..chunk.len()].copy_from_slice(chunk);
         blk[chunk.len()] = 1;
+        let lo = u64::from_le_bytes(blk[0..8].try_into().unwrap());
+        let hi = u64::from_le_bytes(blk[8..16].try_into().unwrap());
+        let hibit = (blk[16] as u64) << 40;
 
-        let t0 = u32::from_le_bytes([blk[0], blk[1], blk[2], blk[3]]) as u128;
-        let t1 = u32::from_le_bytes([blk[3], blk[4], blk[5], blk[6]]) as u128;
-        let t2 = u32::from_le_bytes([blk[6], blk[7], blk[8], blk[9]]) as u128;
-        let t3 = u32::from_le_bytes([blk[9], blk[10], blk[11], blk[12]]) as u128;
-        let t4 = u32::from_le_bytes([blk[12], blk[13], blk[14], blk[15]]) as u128;
-        let hibit = (blk[16] as u128) << 24;
+        let mut h0 = self.h[0] + (lo & Self::M44);
+        let mut h1 = self.h[1] + (((lo >> 44) | (hi << 20)) & Self::M44);
+        let mut h2 = self.h[2] + ((hi >> 24) | hibit);
 
-        let mut h0 = self.h[0] + (t0 & 0x03ff_ffff);
-        let mut h1 = self.h[1] + ((t1 >> 2) & 0x03ff_ffff);
-        let mut h2 = self.h[2] + ((t2 >> 4) & 0x03ff_ffff);
-        let mut h3 = self.h[3] + ((t3 >> 6) & 0x03ff_ffff);
-        let mut h4 = self.h[4] + ((t4 >> 8) | hibit);
+        let [r0, r1, r2] = self.r.map(u128::from);
+        let (s1, s2) = (r1 * 20, r2 * 20);
+        let (x0, x1, x2) = (h0 as u128, h1 as u128, h2 as u128);
 
-        let [r0, r1, r2, r3, r4] = self.r;
-        let [s1, s2, s3, s4] = self.s;
+        let d0 = x0 * r0 + x1 * s2 + x2 * s1;
+        let mut d1 = x0 * r1 + x1 * r0 + x2 * s2;
+        let mut d2 = x0 * r2 + x1 * r1 + x2 * r0;
 
-        let d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
-        let d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
-        let d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
-        let d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
-        let d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
-
-        let mut c = d0 >> 26;
-        h0 = d0 & 0x03ff_ffff;
-        let d1 = d1 + c;
-        c = d1 >> 26;
-        h1 = d1 & 0x03ff_ffff;
-        let d2 = d2 + c;
-        c = d2 >> 26;
-        h2 = d2 & 0x03ff_ffff;
-        let d3 = d3 + c;
-        c = d3 >> 26;
-        h3 = d3 & 0x03ff_ffff;
-        let d4 = d4 + c;
-        c = d4 >> 26;
-        h4 = d4 & 0x03ff_ffff;
+        h0 = (d0 as u64) & Self::M44;
+        d1 += d0 >> 44;
+        h1 = (d1 as u64) & Self::M44;
+        d2 += d1 >> 44;
+        h2 = (d2 as u64) & Self::M42;
+        let c = (d2 >> 42) as u64;
         h0 += c * 5;
-        c = h0 >> 26;
-        h0 &= 0x03ff_ffff;
-        h1 += c;
-
-        self.h = [h0, h1, h2, h3, h4];
+        h1 += h0 >> 44;
+        h0 &= Self::M44;
+        self.h = [h0, h1, h2];
     }
 
     fn update(&mut self, mut data: &[u8]) {
@@ -652,9 +570,7 @@ impl Poly1305State {
 
     fn pad16(&mut self) {
         if self.buf_len > 0 {
-            for b in &mut self.buf[self.buf_len..16] {
-                *b = 0;
-            }
+            self.buf[self.buf_len..16].fill(0);
             let full = self.buf;
             self.buf_len = 0;
             self.process_block(&full);
@@ -668,71 +584,32 @@ impl Poly1305State {
             self.buf_len = 0;
             self.process_block(&tail[..tail_len]);
         }
-        let [mut h0, mut h1, mut h2, mut h3, mut h4] = self.h;
-        let mut c = h1 >> 26;
-        h1 &= 0x03ff_ffff;
+        let [mut h0, mut h1, mut h2] = self.h;
+        let mut c = h1 >> 44;
+        h1 &= Self::M44;
         h2 += c;
-        c = h2 >> 26;
-        h2 &= 0x03ff_ffff;
-        h3 += c;
-        c = h3 >> 26;
-        h3 &= 0x03ff_ffff;
-        h4 += c;
-        c = h4 >> 26;
-        h4 &= 0x03ff_ffff;
+        c = h2 >> 42;
+        h2 &= Self::M42;
         h0 += c * 5;
-        c = h0 >> 26;
-        h0 &= 0x03ff_ffff;
+        c = h0 >> 44;
+        h0 &= Self::M44;
         h1 += c;
 
         let mut g0 = h0 + 5;
-        c = g0 >> 26;
-        g0 &= 0x03ff_ffff;
+        c = g0 >> 44;
+        g0 &= Self::M44;
         let mut g1 = h1 + c;
-        c = g1 >> 26;
-        g1 &= 0x03ff_ffff;
-        let mut g2 = h2 + c;
-        c = g2 >> 26;
-        g2 &= 0x03ff_ffff;
-        let mut g3 = h3 + c;
-        c = g3 >> 26;
-        g3 &= 0x03ff_ffff;
-        let g4 = (h4 + c).wrapping_sub(1 << 26);
-        let mask = ((g4 >> 127) & 1).wrapping_sub(1);
+        c = g1 >> 44;
+        g1 &= Self::M44;
+        let g2 = (h2 + c).wrapping_sub(1 << 42);
+        let mask = (g2 >> 63).wrapping_sub(1);
         h0 = (h0 & !mask) | (g0 & mask);
         h1 = (h1 & !mask) | (g1 & mask);
         h2 = (h2 & !mask) | (g2 & mask);
-        h3 = (h3 & !mask) | (g3 & mask);
-        h4 = (h4 & !mask) | (g4 & mask);
 
-        let f0 = ((h0 | (h1 << 26)) as u64) & 0xffff_ffff;
-        let f1 = (((h1 >> 6) | (h2 << 20)) as u64) & 0xffff_ffff;
-        let f2 = (((h2 >> 12) | (h3 << 14)) as u64) & 0xffff_ffff;
-        let f3 = (((h3 >> 18) | (h4 << 8)) as u64) & 0xffff_ffff;
-
-        let key = &self.pad;
-        let mut acc = f0 + (u32::from_le_bytes([key[0], key[1], key[2], key[3]]) as u64);
-        let w0 = acc as u32;
-        acc = (acc >> 32) + f1 + (u32::from_le_bytes([key[4], key[5], key[6], key[7]]) as u64);
-        let w1 = acc as u32;
-        acc = (acc >> 32) + f2 + (u32::from_le_bytes([key[8], key[9], key[10], key[11]]) as u64);
-        let w2 = acc as u32;
-        acc = (acc >> 32) + f3 + (u32::from_le_bytes([key[12], key[13], key[14], key[15]]) as u64);
-        let w3 = acc as u32;
-
-        let mut tag = [0u8; 16];
-        tag[0..4].copy_from_slice(&w0.to_le_bytes());
-        tag[4..8].copy_from_slice(&w1.to_le_bytes());
-        tag[8..12].copy_from_slice(&w2.to_le_bytes());
-        tag[12..16].copy_from_slice(&w3.to_le_bytes());
-        tag
+        let acc = (h0 as u128) | ((h1 as u128) << 44) | ((h2 as u128) << 88);
+        acc.wrapping_add(self.pad).to_le_bytes()
     }
-}
-
-pub fn poly1305_mac(key: &[u8; 32], msg: &[u8]) -> [u8; 16] {
-    let mut st = Poly1305State::new(key);
-    st.update(msg);
-    st.finalize()
 }
 
 fn poly1305_aead_tag(otk: &[u8; 32], aad: &[u8], ct: &[u8]) -> [u8; 16] {
@@ -777,29 +654,6 @@ fn chacha20_poly1305_open_in_place(
     }
     chacha20_xor_in_place(key, 1, nonce, data);
     Ok(())
-}
-
-pub fn chacha20_poly1305_seal(
-    key: &[u8; 32],
-    nonce: &[u8; 12],
-    aad: &[u8],
-    plaintext: &[u8],
-) -> (Vec<u8>, [u8; 16]) {
-    let mut ct = plaintext.to_vec();
-    let tag = chacha20_poly1305_seal_in_place(key, nonce, aad, &mut ct);
-    (ct, tag)
-}
-
-pub fn chacha20_poly1305_open(
-    key: &[u8; 32],
-    nonce: &[u8; 12],
-    aad: &[u8],
-    ciphertext: &[u8],
-    tag: &[u8; 16],
-) -> Result<Vec<u8>, ()> {
-    let mut pt = ciphertext.to_vec();
-    chacha20_poly1305_open_in_place(key, nonce, aad, &mut pt, tag)?;
-    Ok(pt)
 }
 
 // ---------------------------------------------------------------------------
@@ -994,14 +848,23 @@ fn mix_columns_bs(q: &mut [u64; 8]) {
 }
 
 #[derive(Clone)]
-struct AesGcmPrecomputed {
+pub struct AesGcmPrecomputed {
     nr: usize,
     rk_bs: [[u64; 8]; 15],
     ghash_h: u128,
 }
 
+impl Drop for AesGcmPrecomputed {
+    fn drop(&mut self) {
+        self.rk_bs = [[0; 8]; 15];
+        self.ghash_h = 0;
+        core::hint::black_box(&mut self.rk_bs);
+        core::hint::black_box(&mut self.ghash_h);
+    }
+}
+
 impl AesGcmPrecomputed {
-    fn new(key: &[u8]) -> Self {
+    pub fn new(key: &[u8]) -> Self {
         let nk = key.len() / 4; // 4 for AES-128, 8 for AES-256
         let nr = nk + 6; // 10 or 14
         let total_words = 4 * (nr + 1);
@@ -1108,7 +971,7 @@ impl AesGcmPrecomputed {
         }
     }
 
-    fn seal_in_place(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
+    pub fn seal_in_place(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         let mut j0 = [0u8; 16];
         j0[..12].copy_from_slice(nonce);
         j0[15] = 1;
@@ -1121,7 +984,7 @@ impl AesGcmPrecomputed {
         tag
     }
 
-    fn open_in_place(
+    pub fn open_in_place(
         &self,
         nonce: &[u8; 12],
         aad: &[u8],
@@ -1141,24 +1004,6 @@ impl AesGcmPrecomputed {
         }
         self.ctr_xor_in_place(&j0, data);
         Ok(())
-    }
-
-    fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> (Vec<u8>, [u8; 16]) {
-        let mut ct = plaintext.to_vec();
-        let tag = self.seal_in_place(nonce, aad, &mut ct);
-        (ct, tag)
-    }
-
-    fn open(
-        &self,
-        nonce: &[u8; 12],
-        aad: &[u8],
-        ciphertext: &[u8],
-        tag: &[u8; 16],
-    ) -> Result<Vec<u8>, ()> {
-        let mut pt = ciphertext.to_vec();
-        self.open_in_place(nonce, aad, &mut pt, tag)?;
-        Ok(pt)
     }
 }
 
@@ -1265,25 +1110,6 @@ fn ghash(h: u128, aad: &[u8], ct: &[u8]) -> [u8; 16] {
     lens[8..16].copy_from_slice(&((ct.len() as u64) * 8).to_be_bytes());
     y = gf128_mul(y ^ u128::from_be_bytes(lens), h);
     y.to_be_bytes()
-}
-
-pub fn aes_gcm_seal(
-    key: &[u8],
-    nonce: &[u8; 12],
-    aad: &[u8],
-    plaintext: &[u8],
-) -> (Vec<u8>, [u8; 16]) {
-    AesGcmPrecomputed::new(key).seal(nonce, aad, plaintext)
-}
-
-pub fn aes_gcm_open(
-    key: &[u8],
-    nonce: &[u8; 12],
-    aad: &[u8],
-    ciphertext: &[u8],
-    tag: &[u8; 16],
-) -> Result<Vec<u8>, ()> {
-    AesGcmPrecomputed::new(key).open(nonce, aad, ciphertext, tag)
 }
 
 // ---------------------------------------------------------------------------
@@ -1425,68 +1251,31 @@ struct MontCtx<const N: usize> {
 
 impl<const N: usize> MontCtx<N> {
     fn new(m: FixedUint<N>, active: usize) -> Self {
-        debug_assert!(active > 0 && active <= N && (m.limbs[0] & 1) == 1);
-        let m0 = m.limbs[0];
-        let mut inv = 1u64;
-        for _ in 0..6 {
-            inv = inv.wrapping_mul(2u64.wrapping_sub(m0.wrapping_mul(inv)));
-        }
-        let m0_inv = inv.wrapping_neg();
-
-        // Compute `one = 2^(64 * active) mod m` in <= 64 doublings from `2^(bit_len - 1)`,
-        // then compute `r2 = 2^(128 * active) mod m` in O(log(64 * active)) Montgomery squarings.
-        let bits = m.bit_len();
-        debug_assert!(bits >= 2 && bits <= 64 * active);
-        let top_bit = bits - 1;
+        use rustbox_primitive_core::montgomery::{mont_r_and_r2, n0_inv};
+        let m0_inv = n0_inv(m.limbs[0]);
         let mut one = FixedUint::zero();
-        one.limbs[top_bit / 64] = 1u64 << (top_bit % 64);
-        let rem_shifts = 64 * active - top_bit;
-        for _ in 0..rem_shifts {
-            one = Self::add_mod_raw(&one, &one, &m, active);
-        }
-        let mut ctx = Self {
+        let mut r2 = FixedUint::zero();
+        mont_r_and_r2(&mut one.limbs[..active], &mut r2.limbs[..active], &m.limbs[..active]);
+        Self {
             m,
-            r2: FixedUint::zero(),
+            r2,
             one,
             m0_inv,
             active,
-        };
-        let exp = (64 * active) as u32;
-        let mut r2 = ctx.add(&one, &one); // 2^1 * R mod m
-        let msb = 31 - exp.leading_zeros();
-        for bit in (0..msb).rev() {
-            r2 = ctx.mul(&r2, &r2);
-            if ((exp >> bit) & 1) == 1 {
-                r2 = ctx.add(&r2, &r2);
-            }
         }
-        ctx.r2 = r2;
-        ctx
-    }
-
-    #[inline]
-    fn add_mod_raw(
-        a: &FixedUint<N>,
-        b: &FixedUint<N>,
-        m: &FixedUint<N>,
-        active: usize,
-    ) -> FixedUint<N> {
-        let mut out = FixedUint::zero();
-        let mut carry = 0u128;
-        for i in 0..active {
-            let s = (a.limbs[i] as u128) + (b.limbs[i] as u128) + carry;
-            out.limbs[i] = s as u64;
-            carry = s >> 64;
-        }
-        if carry != 0 || out.cmp_active(m, active) != Ordering::Less {
-            out.sub_in_place(m, active);
-        }
-        out
     }
 
     #[inline]
     fn add(&self, a: &FixedUint<N>, b: &FixedUint<N>) -> FixedUint<N> {
-        Self::add_mod_raw(a, b, &self.m, self.active)
+        let mut out = FixedUint::zero();
+        let l = self.active;
+        rustbox_primitive_core::montgomery::mont_add(
+            &mut out.limbs[..l],
+            &a.limbs[..l],
+            &b.limbs[..l],
+            &self.m.limbs[..l],
+        );
+        out
     }
 
     #[inline]
@@ -1508,41 +1297,20 @@ impl<const N: usize> MontCtx<N> {
         }
     }
 
-    /// CIOS (Coarsely Integrated Operand Scanning) stack Montgomery multiplication.
     #[inline]
     fn mul(&self, a: &FixedUint<N>, b: &FixedUint<N>) -> FixedUint<N> {
+        let mut out = FixedUint::zero();
+        let mut scratch = [0u64; 130];
         let l = self.active;
-        let mut t = FixedUint::<N>::zero();
-        let mut t_n = 0u64;
-        let mut t_n1: u64;
-        for i in 0..l {
-            let mut c = 0u128;
-            let ai = a.limbs[i] as u128;
-            for j in 0..l {
-                let s = (t.limbs[j] as u128) + ai * (b.limbs[j] as u128) + c;
-                t.limbs[j] = s as u64;
-                c = s >> 64;
-            }
-            let s = (t_n as u128) + c;
-            t_n = s as u64;
-            t_n1 = (s >> 64) as u64;
-
-            let q = t.limbs[0].wrapping_mul(self.m0_inv) as u128;
-            let s0 = (t.limbs[0] as u128) + q * (self.m.limbs[0] as u128);
-            c = s0 >> 64;
-            for j in 1..l {
-                let s = (t.limbs[j] as u128) + q * (self.m.limbs[j] as u128) + c;
-                t.limbs[j - 1] = s as u64;
-                c = s >> 64;
-            }
-            let s = (t_n as u128) + c;
-            t.limbs[l - 1] = s as u64;
-            t_n = t_n1 + ((s >> 64) as u64);
-        }
-        if t_n != 0 || t.cmp_active(&self.m, l) != Ordering::Less {
-            t.sub_in_place(&self.m, l);
-        }
-        t
+        rustbox_primitive_core::montgomery::mont_mul(
+            &mut out.limbs[..l],
+            &a.limbs[..l],
+            &b.limbs[..l],
+            &self.m.limbs[..l],
+            self.m0_inv,
+            &mut scratch[..l + 2],
+        );
+        out
     }
 
     #[inline]
@@ -1552,7 +1320,17 @@ impl<const N: usize> MontCtx<N> {
 
     #[inline]
     fn from_mont(&self, x: &FixedUint<N>) -> FixedUint<N> {
-        self.mul(x, &FixedUint::from_u64(1))
+        let mut out = FixedUint::zero();
+        let mut scratch = [0u64; 130];
+        let l = self.active;
+        rustbox_primitive_core::montgomery::mont_from(
+            &mut out.limbs[..l],
+            &x.limbs[..l],
+            &self.m.limbs[..l],
+            self.m0_inv,
+            &mut scratch[..l + 2],
+        );
+        out
     }
 
     fn pow_mont(&self, base_mont: &FixedUint<N>, exp: &FixedUint<N>) -> FixedUint<N> {
@@ -2396,14 +2174,7 @@ fn parse_2_digits(b: &[u8]) -> Option<i64> {
     Some(((b[0] - b'0') as i64) * 10 + ((b[1] - b'0') as i64))
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = y - if m <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
+use rustbox_primitive_core::posixtm::days_from_civil;
 
 fn parse_x509_time(tag: u8, val: &[u8]) -> Option<i64> {
     let (year, rest) = match tag {
@@ -3273,14 +3044,6 @@ impl CipherSuite {
         }
     }
 
-    fn name(self) -> &'static [u8] {
-        match self {
-            Self::Aes128GcmSha256 => b"TLS_AES_128_GCM_SHA256",
-            Self::Aes256GcmSha384 => b"TLS_AES_256_GCM_SHA384",
-            Self::ChaCha20Poly1305Sha256 => b"TLS_CHACHA20_POLY1305_SHA256",
-        }
-    }
-
     fn hash(self, data: &[u8]) -> Vec<u8> {
         if self.is_sha384() {
             sha384(data).to_vec()
@@ -3290,29 +3053,23 @@ impl CipherSuite {
     }
 
     fn hmac(self, key: &[u8], data: &[u8]) -> Vec<u8> {
-        if self.is_sha384() {
-            hmac_sha384(key, data).to_vec()
-        } else {
-            hmac_sha256(key, data).to_vec()
-        }
+        let mut out = [0u8; 48];
+        let n = hmac_slices(self.is_sha384(), key, &[data], &mut out);
+        out[..n].to_vec()
     }
 
     fn hkdf_extract(self, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
-        if self.is_sha384() {
-            hkdf_extract_sha384(salt, ikm).to_vec()
+        let zeros = [0u8; 48];
+        let s = if salt.is_empty() {
+            &zeros[..self.hash_len()]
         } else {
-            hkdf_extract_sha256(salt, ikm).to_vec()
-        }
+            salt
+        };
+        self.hmac(s, ikm)
     }
 
     fn derive_secret_hash(self, secret: &[u8], label: &[u8], th: &[u8]) -> Vec<u8> {
         hkdf_expand_label(self.is_sha384(), secret, label, th, self.hash_len())
-    }
-
-    #[cfg(test)]
-    fn derive_secret(self, secret: &[u8], label: &[u8], transcript: &[u8]) -> Vec<u8> {
-        let th = self.hash(transcript);
-        self.derive_secret_hash(secret, label, &th)
     }
 
     fn derive_traffic_keys(self, secret: &[u8]) -> TrafficKeys {
@@ -3359,20 +3116,6 @@ impl CipherSuite {
         res.map_err(|()| TlsError::Crypto("AEAD authentication failed"))?;
         buf.truncate(split);
         Ok(())
-    }
-
-    #[cfg(test)]
-    fn seal(
-        self,
-        keys: &mut TrafficKeys,
-        aad: &[u8],
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, TlsError> {
-        let mut ct = Vec::with_capacity(plaintext.len() + 16);
-        ct.extend_from_slice(plaintext);
-        let tag = self.seal_in_place(keys, aad, &mut ct)?;
-        ct.extend_from_slice(&tag);
-        Ok(ct)
     }
 }
 
@@ -3493,12 +3236,6 @@ fn read_tls_record_into<S: TlsIo>(
     Ok((rtype, hdr))
 }
 
-fn read_tls_record<S: TlsIo>(io: &mut S) -> Result<(u8, [u8; 5], Vec<u8>), TlsError> {
-    let mut payload = Vec::new();
-    let (rtype, hdr) = read_tls_record_into(io, &mut payload)?;
-    Ok((rtype, hdr, payload))
-}
-
 fn write_encrypted_record_into<S: TlsIo>(
     io: &mut S,
     suite: CipherSuite,
@@ -3526,17 +3263,6 @@ fn write_encrypted_record_into<S: TlsIo>(
     io.write_all(rec).map_err(TlsError::Io)
 }
 
-fn write_encrypted_record<S: TlsIo>(
-    io: &mut S,
-    suite: CipherSuite,
-    keys: &mut TrafficKeys,
-    inner_type: u8,
-    plaintext: &[u8],
-) -> Result<(), TlsError> {
-    let mut rec = Vec::with_capacity(5 + plaintext.len() + 17);
-    write_encrypted_record_into(io, suite, keys, inner_type, plaintext, &mut rec)
-}
-
 fn decrypt_inner_record_in_place(
     suite: CipherSuite,
     keys: &mut TrafficKeys,
@@ -3554,17 +3280,6 @@ fn decrypt_inner_record_in_place(
         return Err(TlsError::Protocol("inner plaintext exceeds 16384 bytes"));
     }
     Ok(content_type)
-}
-
-fn decrypt_inner_record(
-    suite: CipherSuite,
-    keys: &mut TrafficKeys,
-    hdr: &[u8; 5],
-    payload: &[u8],
-) -> Result<(u8, Vec<u8>), TlsError> {
-    let mut inner = payload.to_vec();
-    let content_type = decrypt_inner_record_in_place(suite, keys, hdr, &mut inner)?;
-    Ok((content_type, inner))
 }
 
 fn push_u16_vec(out: &mut Vec<u8>, data: &[u8]) {
@@ -3808,10 +3523,7 @@ fn parse_server_hello(
     Ok((suite, pub_key))
 }
 
-fn parse_encrypted_extensions_alpn(
-    body: &[u8],
-    offered_alpn: &[Vec<u8>],
-) -> Result<Option<Vec<u8>>, TlsError> {
+fn parse_encrypted_extensions_alpn(body: &[u8], offered_alpn: &[Vec<u8>]) -> Result<(), TlsError> {
     if body.len() < 2 {
         return Err(TlsError::Protocol("truncated EncryptedExtensions"));
     }
@@ -3820,7 +3532,6 @@ fn parse_encrypted_extensions_alpn(
         return Err(TlsError::Protocol("malformed EncryptedExtensions"));
     }
     let mut exts = &body[2..];
-    let mut alpn = None;
     let mut seen_exts: Vec<u16> = Vec::new();
     while !exts.is_empty() {
         if exts.len() < 4 {
@@ -3856,10 +3567,9 @@ fn parse_encrypted_extensions_alpn(
             if !offered_alpn.iter().any(|p| p.as_slice() == selected) {
                 return Err(TlsError::Protocol("unoffered ALPN protocol selected"));
             }
-            alpn = Some(selected.to_vec());
         }
     }
-    Ok(alpn)
+    Ok(())
 }
 
 fn parse_certificate_msg(body: &[u8]) -> Result<Vec<X509Cert>, TlsError> {
@@ -3927,7 +3637,6 @@ pub struct Tls13ClientStream<S: TlsIo> {
     server_app_secret: Vec<u8>,
     client_app_keys: TrafficKeys,
     server_app_keys: TrafficKeys,
-    alpn: Option<Vec<u8>>,
     read_buf: Vec<u8>,
     read_pos: usize,
     record_buf: Vec<u8>,
@@ -3938,17 +3647,6 @@ pub struct Tls13ClientStream<S: TlsIo> {
 }
 
 impl<S: TlsIo> Tls13ClientStream<S> {
-    /// Perform an RFC 8446 TLS 1.3 handshake over `io`.
-    ///
-    /// `random_material` must provide at least 64 independent bytes:
-    /// bytes `0..32` supply `ClientHello.random`, and bytes `32..64` supply
-    /// the ephemeral X25519 scalar.
-    pub fn connect(io: S, config: &TlsConfig, random_material: &[u8]) -> Result<Self, TlsError> {
-        Self::connect_with_store(io, config, None, random_material)
-    }
-
-    /// Perform a TLS 1.3 handshake using an optional pre-parsed `TlsTrustStore` (avoiding
-    /// re-parsing system CA PEM bundles across HTTPS redirect hops).
     pub fn connect_with_store(
         mut io: S,
         config: &TlsConfig,
@@ -3970,19 +3668,17 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             return Err(TlsError::InvalidInput);
         }
         let ecdhe_pub = x25519_base(ecdhe_priv);
-
         let sess_id = Sha256::new().update(b"sess").update(&client_random).finalize();
-
         let ch_msg = build_client_hello(config, &client_random, &sess_id, &ecdhe_pub)?;
 
-        let mut ch_rec = Vec::with_capacity(5 + ch_msg.len());
-        ch_rec.push(0x16);
-        ch_rec.extend_from_slice(&[0x03, 0x01]);
-        ch_rec.extend_from_slice(&(ch_msg.len() as u16).to_be_bytes());
-        ch_rec.extend_from_slice(&ch_msg);
-        io.write_all(&ch_rec).map_err(TlsError::Io)?;
+        let mut write_buf = Vec::with_capacity(5 + ch_msg.len());
+        write_buf.push(0x16);
+        write_buf.extend_from_slice(&[0x03, 0x01]);
+        write_buf.extend_from_slice(&(ch_msg.len() as u16).to_be_bytes());
+        write_buf.extend_from_slice(&ch_msg);
+        io.write_all(&write_buf).map_err(TlsError::Io)?;
 
-        // Read ServerHello (bounded handshake records; at most one middlebox CCS [1])
+        let mut record_buf = Vec::with_capacity(16645);
         let mut hs_plain_buf = Vec::new();
         let mut ccs_seen = false;
         let mut hs_recs_seen = 0usize;
@@ -4004,28 +3700,28 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                 return Err(TlsError::Protocol("too many handshake records before ServerHello"));
             }
             hs_recs_seen += 1;
-            let (rtype, _hdr, payload) = read_tls_record(&mut io)?;
+            let (rtype, _hdr) = read_tls_record_into(&mut io, &mut record_buf)?;
             match rtype {
                 0x14 => {
-                    if ccs_seen || payload != [1] {
+                    if ccs_seen || record_buf.as_slice() != [1] {
                         return Err(TlsError::Protocol("unexpected ChangeCipherSpec"));
                     }
                     ccs_seen = true;
                 }
                 0x15 => {
-                    if payload.len() == 2 {
-                        return Err(TlsError::Alert(payload[0], payload[1]));
+                    if record_buf.len() == 2 {
+                        return Err(TlsError::Alert(record_buf[0], record_buf[1]));
                     }
                     return Err(TlsError::Protocol("malformed alert"));
                 }
                 0x16 => {
-                    if payload.is_empty() {
+                    if record_buf.is_empty() {
                         return Err(TlsError::Protocol("zero-length handshake record"));
                     }
-                    if hs_plain_buf.len().saturating_add(payload.len()) > MAX_TLS_HS_BUF {
+                    if hs_plain_buf.len().saturating_add(record_buf.len()) > MAX_TLS_HS_BUF {
                         return Err(TlsError::Protocol("handshake buffer limit exceeded"));
                     }
-                    hs_plain_buf.extend_from_slice(&payload);
+                    hs_plain_buf.extend_from_slice(&record_buf);
                 }
                 _ => return Err(TlsError::Protocol("unexpected record before ServerHello")),
             }
@@ -4061,7 +3757,8 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         let mut hs_enc_buf = Vec::new();
         let mut next_hs_msg = |io: &mut S,
                                s_hs_keys: &mut TrafficKeys,
-                               buf: &mut Vec<u8>|
+                               buf: &mut Vec<u8>,
+                               rec_buf: &mut Vec<u8>|
          -> Result<Vec<u8>, TlsError> {
             loop {
                 if buf.len() >= 4 {
@@ -4081,30 +3778,30 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                     return Err(TlsError::Protocol("too many handshake records"));
                 }
                 hs_recs_seen += 1;
-                let (rtype, hdr, payload) = read_tls_record(io)?;
+                let (rtype, hdr) = read_tls_record_into(io, rec_buf)?;
                 match rtype {
                     0x14 => {
-                        if ccs_seen || payload != [1] {
+                        if ccs_seen || rec_buf.as_slice() != [1] {
                             return Err(TlsError::Protocol("unexpected ChangeCipherSpec"));
                         }
                         ccs_seen = true;
                     }
                     0x17 => {
-                        let (inner_type, inner_data) =
-                            decrypt_inner_record(suite, s_hs_keys, &hdr, &payload)?;
+                        let inner_type =
+                            decrypt_inner_record_in_place(suite, s_hs_keys, &hdr, rec_buf)?;
                         match inner_type {
                             0x16 => {
-                                if inner_data.is_empty() {
+                                if rec_buf.is_empty() {
                                     return Err(TlsError::Protocol("zero-length encrypted handshake record"));
                                 }
-                                if buf.len().saturating_add(inner_data.len()) > MAX_TLS_HS_BUF {
+                                if buf.len().saturating_add(rec_buf.len()) > MAX_TLS_HS_BUF {
                                     return Err(TlsError::Protocol("handshake buffer limit exceeded"));
                                 }
-                                buf.extend_from_slice(&inner_data);
+                                buf.extend_from_slice(rec_buf);
                             }
                             0x15 => {
-                                if inner_data.len() == 2 {
-                                    return Err(TlsError::Alert(inner_data[0], inner_data[1]));
+                                if rec_buf.len() == 2 {
+                                    return Err(TlsError::Alert(rec_buf[0], rec_buf[1]));
                                 }
                                 return Err(TlsError::Protocol("malformed encrypted alert"));
                             }
@@ -4117,16 +3814,16 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         };
 
         // 1. EncryptedExtensions (0x08)
-        let ee_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
+        let ee_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf, &mut record_buf)?;
         if ee_msg[0] != 0x08 {
             return Err(TlsError::Protocol("expected EncryptedExtensions"));
         }
-        let alpn = parse_encrypted_extensions_alpn(&ee_msg[4..], &config.alpn)?;
+        parse_encrypted_extensions_alpn(&ee_msg[4..], &config.alpn)?;
         transcript.update(&ee_msg);
 
         // 2. Optional CertificateRequest (0x0d), then Certificate (0x0b)
         let mut cert_req_ctx: Option<Vec<u8>> = None;
-        let mut msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
+        let mut msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf, &mut record_buf)?;
         if msg[0] == 0x0d {
             if msg.len() < 5 {
                 return Err(TlsError::Protocol("truncated CertificateRequest"));
@@ -4137,7 +3834,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             }
             cert_req_ctx = Some(msg[5..5 + ctx_len].to_vec());
             transcript.update(&msg);
-            msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
+            msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf, &mut record_buf)?;
         }
         if msg[0] != 0x0b {
             return Err(TlsError::Protocol("expected Certificate"));
@@ -4156,7 +3853,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         }
 
         // 3. CertificateVerify (0x0f)
-        let cv_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
+        let cv_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf, &mut record_buf)?;
         if cv_msg[0] != 0x0f || cv_msg.len() < 8 {
             return Err(TlsError::Protocol("expected CertificateVerify"));
         }
@@ -4183,7 +3880,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         transcript.update(&cv_msg);
 
         // 4. Server Finished (0x14)
-        let sf_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
+        let sf_msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf, &mut record_buf)?;
         if sf_msg[0] != 0x14 || sf_msg.len() != 4 + hlen {
             return Err(TlsError::Protocol("expected Server Finished"));
         }
@@ -4198,7 +3895,6 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         }
         transcript.update(&sf_msg);
 
-        // Master secret & application traffic keys
         let derived2 = suite.derive_secret_hash(&hs_secret, b"derived", &empty_th);
         let master_secret = suite.hkdf_extract(&derived2, &zeros[..hlen]);
         let th_ap_len = transcript.current_hash(&mut th_buf);
@@ -4215,10 +3911,9 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             empty_cert.extend_from_slice(&ctx);
             empty_cert.extend_from_slice(&[0x00, 0x00, 0x00]);
             transcript.update(&empty_cert);
-            write_encrypted_record(&mut io, suite, &mut c_hs_keys, 0x16, &empty_cert)?;
+            write_encrypted_record_into(&mut io, suite, &mut c_hs_keys, 0x16, &empty_cert, &mut write_buf)?;
         }
 
-        // Client Finished (0x14)
         let c_fin_key = hkdf_expand_label(suite.is_sha384(), &c_hs_secret, b"finished", b"", hlen);
         let th_cf_len = transcript.current_hash(&mut th_buf);
         let c_verify = suite.hmac(&c_fin_key, &th_buf[..th_cf_len]);
@@ -4226,7 +3921,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         cf_msg.push(0x14);
         push_u24_len(&mut cf_msg, hlen);
         cf_msg.extend_from_slice(&c_verify);
-        write_encrypted_record(&mut io, suite, &mut c_hs_keys, 0x16, &cf_msg)?;
+        write_encrypted_record_into(&mut io, suite, &mut c_hs_keys, 0x16, &cf_msg, &mut write_buf)?;
 
         Ok(Self {
             io,
@@ -4235,11 +3930,10 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             server_app_secret,
             client_app_keys,
             server_app_keys,
-            alpn,
             read_buf: Vec::new(),
             read_pos: 0,
-            record_buf: Vec::with_capacity(16645),
-            write_buf: Vec::new(),
+            record_buf,
+            write_buf,
             post_hs_buf: Vec::new(),
             key_updates_seen: 0,
             eof: false,
@@ -4385,12 +4079,13 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                     self.server_app_keys = self.suite.derive_traffic_keys(&self.server_app_secret);
                     if req_update == 1 {
                         let ku = [0x18, 0x00, 0x00, 0x01, 0x00];
-                        write_encrypted_record(
+                        write_encrypted_record_into(
                             &mut self.io,
                             self.suite,
                             &mut self.client_app_keys,
                             0x16,
                             &ku,
+                            &mut self.write_buf,
                         )?;
                         self.client_app_secret = hkdf_expand_label(
                             self.suite.is_sha384(),
@@ -4403,35 +4098,11 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                             self.suite.derive_traffic_keys(&self.client_app_secret);
                     }
                 }
-                0x04 => {
-                    // NewSessionTicket (0x04) is accepted and ignored.
-                }
+                0x04 => {}
                 _ => return Err(TlsError::Protocol("unexpected post-handshake message type")),
             }
         }
         Ok(())
-    }
-
-    pub fn close_notify(&mut self) -> Result<(), TlsError> {
-        write_encrypted_record(
-            &mut self.io,
-            self.suite,
-            &mut self.client_app_keys,
-            0x15,
-            &[1, 0],
-        )
-    }
-
-    pub fn negotiated_alpn(&self) -> Option<&[u8]> {
-        self.alpn.as_deref()
-    }
-
-    pub fn cipher_suite_name(&self) -> &'static [u8] {
-        self.suite.name()
-    }
-
-    pub fn get_ref(&self) -> &S {
-        &self.io
     }
 }
 
@@ -4439,6 +4110,77 @@ impl<S: TlsIo> Tls13ClientStream<S> {
 mod tests {
     use super::*;
     use rustbox_primitive_core::base_encoding::decode_hex;
+
+    pub fn chacha20_poly1305_seal(
+        key: &[u8; 32],
+        nonce: &[u8; 12],
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> (Vec<u8>, [u8; 16]) {
+        let mut ct = plaintext.to_vec();
+        let tag = chacha20_poly1305_seal_in_place(key, nonce, aad, &mut ct);
+        (ct, tag)
+    }
+
+    pub fn chacha20_poly1305_open(
+        key: &[u8; 32],
+        nonce: &[u8; 12],
+        aad: &[u8],
+        ciphertext: &[u8],
+        tag: &[u8; 16],
+    ) -> Result<Vec<u8>, ()> {
+        let mut pt = ciphertext.to_vec();
+        chacha20_poly1305_open_in_place(key, nonce, aad, &mut pt, tag)?;
+        Ok(pt)
+    }
+
+    impl AesGcmPrecomputed {
+        fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> (Vec<u8>, [u8; 16]) {
+            let mut ct = plaintext.to_vec();
+            let tag = self.seal_in_place(nonce, aad, &mut ct);
+            (ct, tag)
+        }
+
+        fn open(
+            &self,
+            nonce: &[u8; 12],
+            aad: &[u8],
+            ciphertext: &[u8],
+            tag: &[u8; 16],
+        ) -> Result<Vec<u8>, ()> {
+            let mut pt = ciphertext.to_vec();
+            self.open_in_place(nonce, aad, &mut pt, tag)?;
+            Ok(pt)
+        }
+    }
+    impl CipherSuite {
+        fn derive_secret(self, secret: &[u8], label: &[u8], transcript: &[u8]) -> Vec<u8> {
+            let th = self.hash(transcript);
+            self.derive_secret_hash(secret, label, &th)
+        }
+        fn seal(
+            self,
+            keys: &mut TrafficKeys,
+            aad: &[u8],
+            plaintext: &[u8],
+        ) -> Result<Vec<u8>, TlsError> {
+            let mut ct = Vec::with_capacity(plaintext.len() + 16);
+            ct.extend_from_slice(plaintext);
+            let tag = self.seal_in_place(keys, aad, &mut ct)?;
+            ct.extend_from_slice(&tag);
+            Ok(ct)
+        }
+    }
+    fn decrypt_inner_record(
+        suite: CipherSuite,
+        keys: &mut TrafficKeys,
+        hdr: &[u8; 5],
+        payload: &[u8],
+    ) -> Result<(u8, Vec<u8>), TlsError> {
+        let mut inner = payload.to_vec();
+        let content_type = decrypt_inner_record_in_place(suite, keys, hdr, &mut inner)?;
+        Ok((content_type, inner))
+    }
 
     #[test]
     fn rfc7748_x25519_vectors() {
@@ -4509,14 +4251,14 @@ mod tests {
         let ikm = decode_hex(b"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b").unwrap();
         let salt = decode_hex(b"000102030405060708090a0b0c").unwrap();
         let info = decode_hex(b"f0f1f2f3f4f5f6f7f8f9").unwrap();
-        let prk = hkdf_extract_sha256(&salt, &ikm);
+        let prk = CipherSuite::Aes128GcmSha256.hkdf_extract(&salt, &ikm);
         assert_eq!(
             prk.as_slice(),
             decode_hex(b"077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5")
                 .unwrap()
                 .as_slice()
         );
-        let okm = hkdf_expand_sha256(&prk, &info, 42);
+        let okm = hkdf_expand(false, &prk, &info, 42);
         assert_eq!(
             okm,
             decode_hex(
@@ -4592,10 +4334,10 @@ mod tests {
             .try_into()
             .unwrap();
 
-        let (ct, tag) = aes_gcm_seal(&key, &nonce, &aad, &pt);
+        let (ct, tag) = AesGcmPrecomputed::new(&key).seal(&nonce, &aad, &pt);
         assert_eq!(ct, expected_ct);
         assert_eq!(tag, expected_tag);
-        assert_eq!(aes_gcm_open(&key, &nonce, &aad, &ct, &tag).unwrap(), pt);
+        assert_eq!(AesGcmPrecomputed::new(&key).open(&nonce, &aad, &ct, &tag).unwrap(), pt);
     }
 
     #[test]
@@ -4684,7 +4426,7 @@ mod tests {
             &[tbs, alg_ecdsa, der_tlv(0x03, &[0x00, 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01])].concat(),
         );
 
-        let b64 = crate::encode_raw(&cert_der);
+        let b64 = rustbox_primitive_core::base_encoding::encode_base64_std(&cert_der);
         let mut pem = Vec::new();
         pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
         pem.extend_from_slice(&b64);
@@ -4714,7 +4456,7 @@ mod tests {
             z.sub_in_place(&n, 4);
         }
         // k = 1, d = 1 => s = (z + r) mod n
-        let s = MontCtx::<4>::add_mod_raw(&z, &r, &n, 4);
+        let s = MontCtx::new(n, 4).add(&z, &r);
         let mut r_bytes = [0u8; 32];
         let mut s_bytes = [0u8; 32];
         assert!(r.to_be_bytes(&mut r_bytes));
@@ -4821,7 +4563,7 @@ mod tests {
 
         let mut ca_pem = Vec::new();
         ca_pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
-        ca_pem.extend_from_slice(&crate::encode_raw(&cert_der));
+        ca_pem.extend_from_slice(&rustbox_primitive_core::base_encoding::encode_base64_std(&cert_der));
         ca_pem.extend_from_slice(b"\n-----END CERTIFICATE-----\n");
 
         // Mock bidirectional TLS transport that drives the server side lazily on first read!
@@ -5069,12 +4811,11 @@ mod tests {
         for (i, slot) in rand.iter_mut().enumerate() {
             *slot = (i as u8).wrapping_mul(11).wrapping_add(17);
         }
-        let mut stream = Tls13ClientStream::connect(mock, &cfg, &rand).unwrap();
-        assert_eq!(stream.negotiated_alpn(), Some(b"http/1.1".as_slice()));
-        assert_eq!(stream.cipher_suite_name(), b"TLS_CHACHA20_POLY1305_SHA256");
+        let mut stream = Tls13ClientStream::connect_with_store(mock, &cfg, None, &rand).unwrap();
+        assert!(matches!(stream.suite, CipherSuite::ChaCha20Poly1305Sha256));
 
         stream.write_all(b"ping tls13").unwrap();
-        stream.close_notify().unwrap();
+        write_encrypted_record_into(&mut stream.io, stream.suite, &mut stream.client_app_keys, 0x15, &[1, 0], &mut stream.write_buf).unwrap();
 
         let mut out = [0u8; 64];
         let n = stream.read(&mut out).unwrap();
@@ -5184,7 +4925,7 @@ mod tests {
             http_resp: b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nLINUX_\r\n4\r\n6.12\r\n0\r\n\r\n".to_vec(),
             send_close_notify: true,
         };
-        let mut h_stream = TlsHttpTestAdapter(Tls13ClientStream::connect(https_ok, &cfg, &rand).unwrap());
+        let mut h_stream = TlsHttpTestAdapter(Tls13ClientStream::connect_with_store(https_ok, &cfg, None, &rand).unwrap());
         let mut body = Vec::new();
         let mut budget = crate::limits::ResourceBudget::archive_default();
         let (head, _) = crate::http_client::execute_http11_exchange(
@@ -5221,7 +4962,7 @@ mod tests {
             http_resp: b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nPARTIAL_UNAUTHENTICATED_EOF".to_vec(),
             send_close_notify: false,
         };
-        let mut t_stream = TlsHttpTestAdapter(Tls13ClientStream::connect(https_trunc, &cfg, &rand).unwrap());
+        let mut t_stream = TlsHttpTestAdapter(Tls13ClientStream::connect_with_store(https_trunc, &cfg, None, &rand).unwrap());
         let mut t_body = Vec::new();
         let res_trunc = crate::http_client::execute_http11_exchange(
             &mut t_stream,
@@ -5315,14 +5056,14 @@ mod tests {
             now_unix_sec: 1_760_000_000,
         };
         assert!(matches!(
-            Tls13ClientStream::connect(DummyIo, &cfg, &[1u8; 32]),
+            Tls13ClientStream::connect_with_store(DummyIo, &cfg, None, &[1u8; 32]),
             Err(TlsError::InvalidInput)
         ));
         let mut coupled = [0x22u8; 64];
         coupled[..32].copy_from_slice(&[0x55u8; 32]);
         coupled[32..64].copy_from_slice(&[0x55u8; 32]);
         assert!(matches!(
-            Tls13ClientStream::connect(DummyIo, &cfg, &coupled),
+            Tls13ClientStream::connect_with_store(DummyIo, &cfg, None, &coupled),
             Err(TlsError::InvalidInput)
         ));
     }
@@ -5552,10 +5293,7 @@ mod tests {
         };
         assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[]).is_err());
         assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[b"h2".to_vec()]).is_err());
-        assert_eq!(
-            parse_encrypted_extensions_alpn(&ee_alpn, &[b"http/1.1".to_vec()]).unwrap(),
-            Some(b"http/1.1".to_vec())
-        );
+        parse_encrypted_extensions_alpn(&ee_alpn, &[b"http/1.1".to_vec()]).unwrap();
 
         // C48: Post-handshake plaintext close_notify (0x15), plaintext CCS (0x14),
         // and unauthenticated TCP EOF must all return Err (never Ok(0)).
@@ -5594,7 +5332,6 @@ mod tests {
                 &[0x55; 32],
                 [0x66; 12],
             ),
-            alpn: None,
             read_buf: Vec::new(),
             read_pos: 0,
             record_buf: Vec::new(),
@@ -5660,7 +5397,7 @@ mod tests {
         if z384.cmp_active(&n384, 6) != Ordering::Less {
             z384.sub_in_place(&n384, 6);
         }
-        let s384 = MontCtx::<6>::add_mod_raw(&z384, &r384, &n384, 6);
+        let s384 = MontCtx::new(n384, 6).add(&z384, &r384);
         let mut rb = [0u8; 48];
         let mut sb = [0u8; 48];
         assert!(r384.to_be_bytes(&mut rb));

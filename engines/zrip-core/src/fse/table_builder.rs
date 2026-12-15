@@ -1,6 +1,3 @@
-//! FSE table descriptions (parse and write), normalization, and decode
-//! table construction.
-
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "alloc")]
@@ -13,18 +10,8 @@ use crate::error::DecompressError;
 use crate::fse::{FseDecodeEntry, MAX_TABLE_LOG};
 use crate::hint::unlikely;
 
-/// Largest table the fast spread in `build_decode_table_into` handles. It
-/// covers the sequence tables (accuracy log <= 9) and Huffman weights.
 const SPREAD_MAX: usize = 1 << 9;
 
-// Inlined into the decoder's x86-64-v3 dispatch in builds without AVX2, so
-// it runs with BMI2 and LZCNT there. Native builds are faster with it out of
-// line.
-/// Parses an FSE table description into `distribution`: the probabilities
-/// of symbols 0 up to `max_symbol`, -1 for "less than one". It ends at the
-/// last symbol the description gives, which is nonzero, so its length is
-/// C zstd's `maxSymbolValue + 1`. Returns the accuracy log and leaves
-/// `reader` on the next byte boundary.
 #[cfg_attr(
     all(target_arch = "x86_64", not(target_feature = "avx2")),
     inline(always)
@@ -34,9 +21,6 @@ pub fn parse_fse_table_description_into(
     max_symbol: u8,
     distribution: &mut Vec<i16>,
 ) -> Result<u8, DecompressError> {
-    // Each field comes from a 64-bit window at `bit` instead of a
-    // `read_bits` call. `bit > end` after a field means the input ran out
-    // inside it, where `read_bits` would have failed.
     let end = reader.bits_consumed() + reader.bits_remaining();
     let mut bit = reader.bits_consumed();
     if bit + 4 > end {
@@ -50,21 +34,13 @@ pub fn parse_fse_table_description_into(
 
     let table_size = 1i32 << accuracy_log;
     let mut remaining = table_size + 1;
-    // `threshold` is always `1 << (nb_bits - 1)`.
     let mut threshold = table_size;
     let mut nb_bits = accuracy_log as usize + 1;
-    // Probabilities go to a zeroed stack buffer, so a run of zero
-    // probabilities only advances `n`. `n` is capped at `max_len`: reaching
-    // it ends the loop, and a run past it fails (`remaining` stays above 1).
     let max_len = max_symbol as usize + 1;
     let mut out = [0i16; 256];
     let mut n = 0usize;
 
     while remaining > 1 && n < max_len {
-        // A count uses `nb_bits - 1` bits when those are below `max_val`,
-        // else `nb_bits` bits, with the high values shifted down by
-        // `max_val`. Both candidates are computed so the choice can compile
-        // to selects.
         let window = reader.window_at(bit);
         let max_val = (2 * threshold - 1) - remaining;
         let lower = window as i32 & (threshold - 1);
@@ -83,7 +59,6 @@ pub fn parse_fse_table_description_into(
             return Err(DecompressError::InputExhausted);
         }
 
-        // "Less than one" (-1) takes one table cell.
         let prob = count - 1;
         out[n & 255] = prob as i16;
         n += 1;
@@ -93,10 +68,6 @@ pub fn parse_fse_table_description_into(
         }
 
         if prob == 0 {
-            // A zero is followed by 2-bit repeat codes: each `3` adds three
-            // zeros and continues, the first code below 3 adds that many and
-            // ends the run. Count the `3` codes at once. After the count, at
-            // least 44 bits of the window are left, enough for 16 codes.
             let mut run = window >> used;
             loop {
                 let threes = (!run).trailing_zeros() / 2;
@@ -129,8 +100,6 @@ pub fn parse_fse_table_description_into(
         return Err(DecompressError::BadFseTable);
     }
 
-    // The loop ends on the count that brings `remaining` to 1, so `n` is
-    // one past a nonzero probability.
     reader.seek(bit);
     reader.align_to_byte();
     distribution.clear();
@@ -138,7 +107,6 @@ pub fn parse_fse_table_description_into(
     Ok(accuracy_log)
 }
 
-/// Allocating form of [`parse_fse_table_description_into`].
 pub fn parse_fse_table_description(
     reader: &mut BitReader,
     max_symbol: u8,
@@ -148,7 +116,6 @@ pub fn parse_fse_table_description(
     Ok((distribution, accuracy_log))
 }
 
-/// The description of `distribution` as bytes, the last one zero-padded.
 pub fn serialize_fse_table_description(distribution: &[i16], accuracy_log: u8) -> Vec<u8> {
     use crate::bitstream::writer::BitWriter;
 
@@ -158,8 +125,6 @@ pub fn serialize_fse_table_description(distribution: &[i16], accuracy_log: u8) -
     writer.as_bytes().to_vec()
 }
 
-/// Writes the FSE table description bits, LSB first, through `put(value,
-/// bits)`. The caller pads the last byte.
 pub fn write_fse_table_description(
     distribution: &[i16],
     accuracy_log: u8,
@@ -178,7 +143,6 @@ pub fn write_fse_table_description(
         let count = (prob + 1) as i32;
         let max_val = (2 * threshold - 1) - remaining;
 
-        // The parser's count code: low values take `nb_bits - 1` bits.
         if count < max_val {
             put(count as u32, nb_bits - 1);
         } else if count < threshold {
@@ -193,8 +157,6 @@ pub fn write_fse_table_description(
             remaining -= prob as i32;
         }
 
-        // A zero is followed by 2-bit repeat codes: 3 means three more zeros
-        // and another code.
         if prob == 0 {
             let mut zeros = 0;
             let start = i + 1;
@@ -223,15 +185,12 @@ pub fn write_fse_table_description(
     }
 }
 
-/// Allocating form of [`normalize_counts_into`].
 pub fn normalize_counts(freqs: &[u32], accuracy_log: u8) -> Vec<i16> {
     let mut dist = vec![0i16; freqs.len()];
     normalize_counts_into(freqs, accuracy_log, &mut dist);
     dist
 }
 
-/// Normalizes `freqs` to `1 << accuracy_log` into `dist` (same length,
-/// all zero on entry).
 pub fn normalize_counts_into(freqs: &[u32], accuracy_log: u8, dist: &mut [i16]) {
     let table_size = 1i32 << accuracy_log;
     let total: u64 = freqs.iter().map(|&f| f as u64).sum();
@@ -248,10 +207,6 @@ pub fn normalize_counts_into(freqs: &[u32], accuracy_log: u8, dist: &mut [i16]) 
         }
     }
 
-    // Simpler than C zstd's `FSE_normalizeCount`: shares round down, shares
-    // below one become -1, and the most frequent symbol takes the rest.
-    // Once the budget is spent, later symbols get 0, so callers need fewer
-    // symbols than cells.
     let budget = table_size - 1;
     let mut distributed = 0i32;
 
@@ -276,7 +231,6 @@ pub fn normalize_counts_into(freqs: &[u32], accuracy_log: u8, dist: &mut [i16]) 
     dist[largest_idx] = (table_size - distributed) as i16;
 }
 
-/// Allocating form of [`build_decode_table_into`].
 pub fn build_decode_table(
     distribution: &[i16],
     accuracy_log: u8,
@@ -286,9 +240,6 @@ pub fn build_decode_table(
     Ok(table)
 }
 
-/// Builds the decode table for `distribution` into `table`, resized to
-/// `1 << accuracy_log` cells. The probabilities, -1 counting as 1, must
-/// sum to the table size, as parsed ones do.
 #[cfg_attr(
     all(target_arch = "x86_64", not(target_feature = "avx2")),
     inline(always)
@@ -319,8 +270,6 @@ pub fn build_decode_table_into(
             symbol,
         };
     };
-    // Scratch sized to the table: Huffman weights use at most 64 cells and
-    // sequences at most 512.
     match accuracy_log {
         0..=6 => build_decode_rows(distribution, accuracy_log, &mut [0u8; 1 << 6], &mut emit),
         7..=9 => build_decode_rows(distribution, accuracy_log, &mut [0u8; 1 << 9], &mut emit),
@@ -333,12 +282,6 @@ pub fn build_decode_table_into(
     }
 }
 
-/// Spreads `distribution` over the first `1 << accuracy_log` of `cells` as
-/// C zstd does, then hands each cell's row to `emit(cell, symbol,
-/// base_line, num_bits)`, in cell order. The probabilities, -1 counting as
-/// 1, must sum to the table size, as parsed ones do. On an error `emit` is
-/// never called. Callers with their own row type, such as the sequence
-/// tables, build it in this one pass instead of from a decode table.
 #[inline(always)]
 pub fn build_decode_rows(
     distribution: &[i16],
@@ -350,18 +293,11 @@ pub fn build_decode_rows(
     if distribution.len() > 256 || cells.len() < table_size {
         return Err(DecompressError::BadFseTable);
     }
-    // `cells` has exactly `table_size` entries, so indices masked with
-    // `len - 1` need no bounds checks. Symbols are `u8`, so `next` indexed by
-    // symbol needs none either.
     let cells = &mut cells[..table_size];
     let mask = cells.len() - 1;
-    // C zstd's spread step. It is odd, so the walk visits every cell once.
     let step = (table_size >> 1) + (table_size >> 3) + 3;
     let mut next = [0u16; 256];
 
-    // Zero and positive probabilities mix unpredictably, so `next` is set
-    // without a branch. "Less than one" (-1) symbols are rare and take the
-    // branch.
     let mut high_threshold = mask;
     let mut total = 0i32;
     for (s, &prob) in distribution.iter().enumerate() {
@@ -381,12 +317,6 @@ pub fn build_decode_rows(
         && (32..=SPREAD_MAX).contains(&table_size)
         && total == table_size as i32
     {
-        // C zstd's fast spread: lay the symbols down in order, eight bytes
-        // per write, then scatter them with a loop that has no data-dependent
-        // branches. A variable-length loop per symbol mispredicts once per
-        // symbol. Most counts in small tables are at most 8, so the inner
-        // loop rarely runs. `total == table_size` keeps every write inside
-        // `spread`.
         let mut spread = [0u8; SPREAD_MAX + 8];
         let mut pos = 0usize;
         for (s, &prob) in distribution.iter().enumerate() {
@@ -425,15 +355,10 @@ pub fn build_decode_rows(
         }
     }
 
-    // A walk that does not end at 0 means the probabilities do not fill the
-    // table.
     if position != 0 {
         return Err(DecompressError::BadFseTable);
     }
 
-    // The k-th cell of a symbol with probability p gets state number p + k.
-    // It reads `nb` bits so `(p + k) << nb` lands in
-    // `table_size..2 * table_size`; `base_line` removes the offset.
     for (cell, &symbol) in cells.iter().enumerate() {
         let s = symbol as usize;
         let next_state = next[s] as u32;
@@ -447,7 +372,6 @@ pub fn build_decode_rows(
     Ok(())
 }
 
-/// Decode table for a predefined distribution. Panics on an invalid one.
 pub fn build_decode_table_from_default(
     default_dist: &[i16],
     accuracy_log: u8,

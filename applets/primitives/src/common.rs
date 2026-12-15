@@ -67,6 +67,96 @@ pub fn emit_stderr(sys: &mut Sys, bytes: &[u8]) {
     let _ = sys.write_stderr(bytes);
 }
 
+pub fn emit_err(sys: &mut Sys, prog: &[u8], errno: Option<i32>, msg: &[u8]) -> i32 {
+    emit_stderr(sys, &format_error(prog, errno, msg));
+    1
+}
+
+pub fn err_try_help(sys: &mut Sys, prog: &[u8], msg: &[u8]) -> i32 {
+    let mut out = format_error(prog, None, msg);
+    rustbox_core::diag::append_try_help(&mut out, prog);
+    emit_stderr(sys, &out);
+    1
+}
+
+pub fn match_opt<T: Copy + PartialEq>(
+    raw: &[u8],
+    flag: &[u8],
+    entries: &[(&[u8], T)],
+    prog: &[u8],
+    locale: LocaleKind,
+    sys: &mut Sys,
+) -> Result<T, i32> {
+    rustbox_core::argmatch::argmatch(raw, entries).map_err(|err| {
+        emit_stderr(
+            sys,
+            &rustbox_core::argmatch::format_argmatch_error(prog, flag, raw, entries, err, locale),
+        );
+        1
+    })
+}
+
+pub struct StdoutBuf<'a, 'b> {
+    pub sys: &'b mut Sys,
+    pub program_name: &'a [u8],
+    buf: Vec<u8>,
+}
+
+impl<'a, 'b> StdoutBuf<'a, 'b> {
+    pub fn new(sys: &'b mut Sys, program_name: &'a [u8]) -> Self {
+        Self { sys, program_name, buf: Vec::with_capacity(8192) }
+    }
+
+    pub fn flush(&mut self) -> Result<(), i32> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let res = write_stdout_checked(self.sys, self.program_name, &self.buf, 1);
+        self.buf.clear();
+        res
+    }
+
+    pub fn push(&mut self, b: u8) -> Result<(), i32> {
+        if self.buf.len() >= 8192 {
+            self.flush()?;
+        }
+        self.buf.push(b);
+        Ok(())
+    }
+
+    pub fn extend(&mut self, data: &[u8]) -> Result<(), i32> {
+        let mut off = 0usize;
+        while off < data.len() {
+            let space = 8192usize.saturating_sub(self.buf.len());
+            if space == 0 {
+                self.flush()?;
+                continue;
+            }
+            let take = (data.len() - off).min(space);
+            self.buf.extend_from_slice(&data[off..off + take]);
+            off += take;
+            if self.buf.len() >= 8192 {
+                self.flush()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn repeat(&mut self, b: u8, mut count: usize) -> Result<(), i32> {
+        let chunk = [b; 4096];
+        while count > 0 {
+            let take = count.min(chunk.len());
+            self.extend(&chunk[..take])?;
+            count -= take;
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<(), i32> {
+        self.flush()
+    }
+}
+
 pub fn append_line(buf: &mut Vec<u8>, bytes: &[u8]) {
     buf.extend_from_slice(bytes);
     buf.push(b'\n');

@@ -1,4 +1,3 @@
-//! Utilities to drive safe and lazy parsing of ELF structures.
 use core::{marker::PhantomData, ops::Range};
 
 use crate::endian::EndianParse;
@@ -6,56 +5,22 @@ use crate::file::Class;
 
 #[derive(Debug)]
 pub enum ParseError {
-    /// Returned when the ELF File Header's magic bytes weren't ELF's defined
-    /// magic bytes
     BadMagic([u8; 4]),
-    /// Returned when the ELF File Header's `e_ident[EI_CLASS]` wasn't one of the
-    /// defined `ELFCLASS*` constants
     UnsupportedElfClass(u8),
-    /// Returned when the ELF File Header's `e_ident[EI_DATA]` wasn't one of the
-    /// defined `ELFDATA*` constants
     UnsupportedElfEndianness(u8),
-    /// Returned when parsing an ELF struct with a version field whose value wasn't
-    /// something we support and know how to parse.
     UnsupportedVersion((u64, u64)),
-    /// Returned when parsing an ELF structure resulted in an offset which fell
-    /// out of bounds of the requested structure
     BadOffset(u64),
-    /// Returned when parsing a string out of a StringTable failed to find the
-    /// terminating NUL byte
     StringTableMissingNul(u64),
-    /// Returned when parsing a table of ELF structures and the file specified
-    /// an entry size for that table that was different than what we had
-    /// expected
     BadEntsize((u64, u64)),
-    /// Returned when trying to interpret a section's data as the wrong type.
-    /// For example, trying to treat an SHT_PROGBIGS section as a SHT_STRTAB.
     UnexpectedSectionType((u32, u32)),
-    /// Returned when trying to interpret a segment's data as the wrong type.
-    /// For example, trying to treat an PT_LOAD section as a PT_NOTE.
     UnexpectedSegmentType((u32, u32)),
-    /// Returned when a section has a sh_addralign value that was different
-    /// than we expected.
     UnexpectedAlignment(usize),
-    /// Returned when parsing an ELF structure out of an in-memory `&[u8]`
-    /// resulted in a request for a section of file bytes outside the range of
-    /// the slice. Commonly caused by truncated file contents.
     SliceReadError((usize, usize)),
-    /// Returned when doing math with parsed elf fields that resulted in integer overflow.
     IntegerOverflow,
-    /// Returned when parsing a string out of a StringTable that contained
-    /// invalid Utf8
     Utf8Error(core::str::Utf8Error),
-    /// Returned when parsing an ELF structure and the underlying structure data
-    /// was truncated and thus the full structure contents could not be parsed.
     TryFromSliceError(core::array::TryFromSliceError),
-    /// Returned when parsing an ELF structure whose on-disk fields were too big
-    /// to represent in the native machine's usize type for in-memory processing.
-    /// This could be the case when processessing large 64-bit files on a 32-bit machine.
     TryFromIntError(core::num::TryFromIntError),
     #[cfg(feature = "std")]
-    /// Returned when parsing an ELF structure out of an io stream encountered
-    /// an io error.
     IOError(std::io::Error),
 }
 
@@ -197,16 +162,16 @@ impl From<std::io::Error> for ParseError {
     }
 }
 
-/// Trait for safely parsing an ELF structure of a given class (32/64 bit) with
-/// an given endian-awareness at the given offset into the data buffer.
-///
-/// This is the trait that drives our elf parser, where the various ELF
-/// structures implement ParseAt in order to parse their Rust-native representation
-/// from a buffer, all using safe code.
+#[cfg(test)]
+impl ParseAt for u32 {
+    fn parse_at<E: EndianParse>(e: E, _: Class, offset: &mut usize, data: &[u8]) -> Result<Self, ParseError> {
+        e.parse_u32_at(offset, data)
+    }
+
+    fn size_for(_: Class) -> usize { 4 }
+}
+
 pub trait ParseAt: Sized {
-    /// Parse this type by using the given endian-awareness and ELF class layout.
-    /// This is generic on EndianParse in order to allow users to optimize for
-    /// their expectations of data layout. See EndianParse for more details.
     fn parse_at<E: EndianParse>(
         endian: E,
         class: Class,
@@ -214,12 +179,8 @@ pub trait ParseAt: Sized {
         data: &[u8],
     ) -> Result<Self, ParseError>;
 
-    /// Returns the expected size of the type being parsed for the given ELF class
     fn size_for(class: Class) -> usize;
 
-    /// Checks whether the given entsize matches what we need to parse this type
-    ///
-    /// Returns a ParseError for bad/unexpected entsizes that don't match what this type parses.
     fn validate_entsize(class: Class, entsize: usize) -> Result<usize, ParseError> {
         let expected = Self::size_for(class);
         match entsize == expected {
@@ -229,15 +190,12 @@ pub trait ParseAt: Sized {
     }
 }
 
-/// Lazy-parsing iterator which wraps bytes and parses out a `P: ParseAt` on each `next()`
 #[derive(Debug)]
 pub struct ParsingIterator<'data, E: EndianParse, P: ParseAt> {
     endian: E,
     class: Class,
     data: &'data [u8],
     offset: usize,
-    // This struct doesn't technically own a P, but it yields them
-    // as it iterates
     pd: PhantomData<&'data P>,
 }
 
@@ -264,14 +222,11 @@ impl<E: EndianParse, P: ParseAt> Iterator for ParsingIterator<'_, E, P> {
     }
 }
 
-/// Lazy-parsing table which wraps bytes and parses out a `P: ParseAt` at a given index into
-/// the table on each `get()`.
 #[derive(Debug, Clone, Copy)]
 pub struct ParsingTable<'data, E: EndianParse, P: ParseAt> {
     endian: E,
     class: Class,
     data: &'data [u8],
-    // This struct doesn't technically own a P, but it yields them
     pd: PhantomData<&'data P>,
 }
 
@@ -285,22 +240,18 @@ impl<'data, E: EndianParse, P: ParseAt> ParsingTable<'data, E, P> {
         }
     }
 
-    /// Get a lazy-parsing iterator for the table's bytes
     pub fn iter(&self) -> ParsingIterator<'data, E, P> {
         ParsingIterator::new(self.endian, self.class, self.data)
     }
 
-    /// Returns the number of elements of type P in the table.
     pub fn len(&self) -> usize {
         self.data.len() / P::size_for(self.class)
     }
 
-    /// Returns whether the table is empty (contains zero elements).
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Parse the element at `index` in the table.
     pub fn get(&self, index: usize) -> Result<P, ParseError> {
         if self.data.is_empty() {
             return Err(ParseError::BadOffset(index as u64));
@@ -327,7 +278,6 @@ impl<'data, E: EndianParse, P: ParseAt> IntoIterator for ParsingTable<'data, E, 
     }
 }
 
-// Simple convenience extension trait to wrap get() with .ok_or(SliceReadError)
 pub(crate) trait ReadBytesExt<'data> {
     fn get_bytes(self, range: Range<usize>) -> Result<&'data [u8], ParseError>;
 }
@@ -338,43 +288,6 @@ impl<'data> ReadBytesExt<'data> for &'data [u8] {
         let end = range.end;
         self.get(range)
             .ok_or(ParseError::SliceReadError((start, end)))
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn test_parse_for<E: EndianParse, P: ParseAt + core::fmt::Debug + PartialEq>(
-    endian: E,
-    class: Class,
-    expected: P,
-) {
-    let size = P::size_for(class);
-    let mut data = vec![0u8; size];
-    for (n, elem) in data.iter_mut().enumerate().take(size) {
-        *elem = n as u8;
-    }
-
-    let mut offset = 0;
-    let entry = P::parse_at(endian, class, &mut offset, data.as_ref()).expect("Failed to parse");
-
-    assert_eq!(entry, expected);
-    assert_eq!(offset, size);
-}
-
-#[cfg(test)]
-pub(crate) fn test_parse_fuzz_too_short<E: EndianParse, P: ParseAt + core::fmt::Debug>(
-    endian: E,
-    class: Class,
-) {
-    let size = P::size_for(class);
-    let data = vec![0u8; size];
-    for n in 0..size {
-        let buf = data.split_at(n).0;
-        let mut offset: usize = 0;
-        let error = P::parse_at(endian, class, &mut offset, buf).expect_err("Expected an error");
-        assert!(
-            matches!(error, ParseError::SliceReadError(_)),
-            "Unexpected Error type found: {error}"
-        );
     }
 }
 
@@ -498,5 +411,42 @@ mod parsing_table_tests {
         let data = [0u8, 1, 2, 3, 4, 5, 6, 7];
         let table = U32Table::new(LittleEndian, Class::ELF32, data.get(1..).unwrap());
         assert!(matches!(table.get(0), Ok(0x04030201)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_parse_for<E: EndianParse, P: ParseAt + core::fmt::Debug + PartialEq>(
+    endian: E,
+    class: Class,
+    expected: P,
+) {
+    let size = P::size_for(class);
+    let mut data = vec![0u8; size];
+    for (n, elem) in data.iter_mut().enumerate().take(size) {
+        *elem = n as u8;
+    }
+
+    let mut offset = 0;
+    let entry = P::parse_at(endian, class, &mut offset, data.as_ref()).expect("Failed to parse");
+
+    assert_eq!(entry, expected);
+    assert_eq!(offset, size);
+}
+
+#[cfg(test)]
+pub(crate) fn test_parse_fuzz_too_short<E: EndianParse, P: ParseAt + core::fmt::Debug>(
+    endian: E,
+    class: Class,
+) {
+    let size = P::size_for(class);
+    let data = vec![0u8; size];
+    for n in 0..size {
+        let buf = data.split_at(n).0;
+        let mut offset: usize = 0;
+        let error = P::parse_at(endian, class, &mut offset, buf).expect_err("Expected an error");
+        assert!(
+            matches!(error, ParseError::SliceReadError(_)),
+            "Unexpected Error type found: {error}"
+        );
     }
 }

@@ -1,120 +1,31 @@
-//! Parsing the ELF File Header
 use crate::abi;
 use crate::endian::EndianParse;
 use crate::parse::ParseError;
 
-/// Represents the ELF file word size (32-bit vs 64-bit)
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Class {
     ELF32,
     ELF64,
 }
 
-/// C-style 32-bit ELF File Header definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf32_Ehdr {
-    pub e_ident: [u8; abi::EI_NIDENT],
-    pub e_type: u16,
-    pub e_machine: u16,
-    pub e_version: u32,
-    pub e_entry: u32,
-    pub e_phoff: u32,
-    pub e_shoff: u32,
-    pub e_flags: u32,
-    pub e_ehsize: u16,
-    pub e_phentsize: u16,
-    pub e_phnum: u16,
-    pub e_shentsize: u16,
-    pub e_shnum: u16,
-    pub e_shstrndx: u16,
-}
-
-/// C-style 64-bit ELF File Header definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf64_Ehdr {
-    pub e_ident: [u8; abi::EI_NIDENT],
-    pub e_type: u16,
-    pub e_machine: u16,
-    pub e_version: u32,
-    pub e_entry: u64,
-    pub e_phoff: u64,
-    pub e_shoff: u64,
-    pub e_flags: u32,
-    pub e_ehsize: u16,
-    pub e_phentsize: u16,
-    pub e_phnum: u16,
-    pub e_shentsize: u16,
-    pub e_shnum: u16,
-    pub e_shstrndx: u16,
-}
-
-/// Encapsulates the contents of the ELF File Header
-///
-/// The ELF File Header starts off every ELF file and both identifies the
-/// file contents and informs how to interpret said contents. This includes
-/// the width of certain fields (32-bit vs 64-bit), the data endianness, the
-/// file type, and more.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct FileHeader<E: EndianParse> {
-    /// 32-bit vs 64-bit
     pub class: Class,
-    // file byte order
     pub endianness: E,
-    /// elf version
     pub version: u32,
-    /// OS ABI
     pub osabi: u8,
-    /// Version of the OS ABI
     pub abiversion: u8,
-    /// ELF file type
     pub e_type: u16,
-    /// Target machine architecture
     pub e_machine: u16,
-    /// Virtual address of program entry point
-    /// This member gives the virtual address to which the system first transfers control,
-    /// thus starting the process. If the file has no associated entry point, this member holds zero.
-    ///
-    /// Note: Type is Elf32_Addr or Elf64_Addr which are either 4 or 8 bytes. We aren't trying to zero-copy
-    /// parse the FileHeader since there's only one per file and its only ~45 bytes anyway, so we use
-    /// u64 for the three Elf*_Addr and Elf*_Off fields here.
     pub e_entry: u64,
-    /// This member holds the program header table's file offset in bytes. If the file has no program header
-    /// table, this member holds zero.
     pub e_phoff: u64,
-    /// This member holds the section header table's file offset in bytes. If the file has no section header
-    /// table, this member holds zero.
     pub e_shoff: u64,
-    /// This member holds processor-specific flags associated with the file. Flag names take the form EF_machine_flag.
     pub e_flags: u32,
-    /// This member holds the ELF header's size in bytes.
     pub e_ehsize: u16,
-    /// This member holds the size in bytes of one entry in the file's program header table; all entries are the same size.
     pub e_phentsize: u16,
-    /// This member holds the number of entries in the program header table. Thus the product of e_phentsize and e_phnum
-    /// gives the table's size in bytes. If a file has no program header table, e_phnum holds the value zero.
     pub e_phnum: u16,
-    /// This member holds a section header's size in bytes. A section header is one entry in the section header table;
-    /// all entries are the same size.
     pub e_shentsize: u16,
-    /// This member holds the number of entries in the section header table. Thus the product of e_shentsize and e_shnum
-    /// gives the section header table's size in bytes. If a file has no section header table, e_shnum holds the value zero.
-    ///
-    /// If the number of sections is greater than or equal to SHN_LORESERVE (0xff00), this member has the value zero and
-    /// the actual number of section header table entries is contained in the sh_size field of the section header at index 0.
-    /// (Otherwise, the sh_size member of the initial entry contains 0.)
     pub e_shnum: u16,
-    /// This member holds the section header table index of the entry associated with the section name string table. If the
-    /// file has no section name string table, this member holds the value SHN_UNDEF.
-    ///
-    /// If the section name string table section index is greater than or equal to SHN_LORESERVE (0xff00), this member has
-    /// the value SHN_XINDEX (0xffff) and the actual index of the section name string table section is contained in the
-    /// sh_link field of the section header at index 0. (Otherwise, the sh_link member of the initial entry contains 0.)
     pub e_shstrndx: u16,
 }
 
@@ -122,7 +33,6 @@ pub const ELF32_EHDR_TAILSIZE: usize = 36;
 pub const ELF64_EHDR_TAILSIZE: usize = 48;
 
 fn verify_ident(buf: &[u8]) -> Result<(), ParseError> {
-    // Verify the magic number
     let magic = buf.split_at(abi::EI_CLASS).0;
     if magic != abi::ELFMAGIC {
         return Err(ParseError::BadMagic([
@@ -130,7 +40,6 @@ fn verify_ident(buf: &[u8]) -> Result<(), ParseError> {
         ]));
     }
 
-    // Verify ELF Version
     let version = buf[abi::EI_VERSION];
     if version != abi::EV_CURRENT {
         return Err(ParseError::UnsupportedVersion((
@@ -154,7 +63,6 @@ pub fn parse_ident<E: EndianParse>(data: &[u8]) -> Result<(E, Class, u8, u8), Pa
         }
     };
 
-    // Verify endianness is something we know how to parse
     let file_endian = E::from_ei_data(data[abi::EI_DATA])?;
 
     Ok((

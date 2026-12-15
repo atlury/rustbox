@@ -6,7 +6,6 @@ publish = false
 
 [dependencies]
 compcol = { path = "../../engines/compcol", default-features = false, features = ["zlib"] }
-gimli = { path = "../../engines/gimli" }
 elf = { path = "../../engines/elf", default-features = false, features = ["to_str"] }
 rustbox-core = { path = "../../crates/rustbox-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }

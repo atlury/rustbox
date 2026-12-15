@@ -1,6 +1,3 @@
-//! The standard (heap-backed) build of the gzip container. Public items are
-//! re-exported from `crate::gzip`.
-
 use crate::checksum::Crc32;
 use crate::deflate;
 use crate::deflate::Strategy;
@@ -17,25 +14,10 @@ const FHCRC: u8 = 1 << 1;
 const FEXTRA: u8 = 1 << 2;
 const FNAME: u8 = 1 << 3;
 const FCOMMENT: u8 = 1 << 4;
-/// Mask of reserved FLG bits that, if set, mean the file uses an extension
-/// we don't understand.
 const FLG_RESERVED: u8 = !(FTEXT | FHCRC | FEXTRA | FNAME | FCOMMENT);
 
-/// Tunables for the gzip encoder.
-///
-/// `level` is forwarded to the inner deflate encoder, and also surfaces in
-/// the emitted gzip header's XFL (extra-flags) byte: per RFC 1952 §2.3.1,
-/// XFL=2 advertises "maximum compression / slowest algorithm" (level 9),
-/// XFL=4 advertises "fastest algorithm" (levels 0 and 1), and any other
-/// level uses XFL=0.
-///
-/// The default of `6` matches gzip(1) and zlib's default. Level `0` stores
-/// the data uncompressed; values above `9` act as `9`. For strategy, window
-/// bits and memory level use [`Encoder::with_deflate_config`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EncoderConfig {
-    /// Compression level in `0..=9` (`0` = stored blocks only). Higher =
-    /// smaller output, slower encode.
     pub level: u8,
 }
 
@@ -45,33 +27,17 @@ impl Default for EncoderConfig {
     }
 }
 
-// ─── decoder ─────────────────────────────────────────────────────────────
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DecPhase {
-    /// Reading the 10-byte fixed header into `header_bytes`.
     FixedHeader,
-    /// Reading XLEN (2 bytes LE) for the FEXTRA field.
     ExtraLen,
-    /// Skipping `remaining` extra-data bytes.
     ExtraData,
-    /// Skipping bytes of the filename until a NUL is seen.
     Name,
-    /// Skipping bytes of the comment until a NUL is seen.
     Comment,
-    /// Reading the 2-byte header CRC (FHCRC) and checking it.
     HeaderCrc,
-    /// Streaming the deflate payload.
     Deflate,
-    /// Collecting the 8-byte trailer (CRC-32 + ISIZE, little-endian).
     Trailer,
-    /// Previous member's trailer validated. RFC 1952 §2.2 allows
-    /// concatenated members; the next input byte decides whether
-    /// we restart at `FixedHeader` for another member or settle into
-    /// `Done`. With no input available we stay here so `raw_finish`
-    /// can declare success cleanly.
     BetweenMembers,
-    /// All members consumed; nothing more to do.
     Done,
 }
 
@@ -87,13 +53,9 @@ pub struct Decoder {
     aux_remaining: u32, // bytes left to skip in the current sub-phase
     trailer: [u8; 8],
     trailer_idx: u8,
-    /// CRC-32 of the current member's header bytes, for FHCRC.
     hcrc: Crc32,
-    /// The FHCRC field as read so far.
     hcrc_field: [u8; 2],
-    /// Decode concatenated members as one stream (default `true`).
     multi_member: bool,
-    /// Set by [`Decoder::decode_block`] for the duration of the call.
     stop_at_block: bool,
     phase: DecPhase,
     poisoned: bool,
@@ -122,23 +84,11 @@ impl Decoder {
         }
     }
 
-    /// Choose whether concatenated members (RFC 1952 §2.2, `cat a.gz
-    /// b.gz`) decode as one stream. Default `true`, like `gzip -d`.
-    ///
-    /// With `false` the decoder stops after the first member, like
-    /// zlib's `inflate` with `windowBits` 16+: `decode` returns
-    /// `StreamEnd` as soon as the trailer is read and leaves every byte
-    /// after it unconsumed, so the caller can tell exactly where the
-    /// member ended. [`reset`](crate::Decoder::reset) keeps the setting.
     pub fn with_multi_member(mut self, multi_member: bool) -> Self {
         self.multi_member = multi_member;
         self
     }
 
-    /// Like [`decode`](crate::Decoder::decode), but returns at deflate
-    /// block boundaries, like zlib's `inflate(Z_BLOCK)`: once right after
-    /// each member's header (before its first block), then after each
-    /// block but the last. See [`deflate::Decoder::decode_block`].
     pub fn decode_block(
         &mut self,
         input: &[u8],
@@ -152,20 +102,14 @@ impl Decoder {
         r
     }
 
-    /// True when a member's header has been read and its deflate data sits
-    /// at a block boundary (before the first block, or between two blocks).
     pub fn at_block_boundary(&self) -> bool {
         self.phase == DecPhase::Deflate && self.inner.at_block_boundary()
     }
 
-    /// True once the header of the current member's final deflate block
-    /// has been read.
     pub fn in_final_block(&self) -> bool {
         self.inner.in_final_block()
     }
 
-    /// Bits of the deflate data taken from the input but not decoded yet;
-    /// see [`deflate::Decoder::unused_bits`]. 0 outside the deflate data.
     pub fn unused_bits(&self) -> u32 {
         if self.phase == DecPhase::Deflate {
             self.inner.unused_bits()
@@ -195,18 +139,13 @@ impl Decoder {
         Ok(())
     }
 
-    /// Decide which sub-phase comes after `after`, based on the FLG bits.
     fn next_after(&self, after: DecPhase) -> DecPhase {
-        // The optional fields appear in this fixed order:
-        //   FEXTRA, FNAME, FCOMMENT, FHCRC.
-        // For each candidate, only consider it if `after` is strictly before it.
         let order = [
             (DecPhase::FixedHeader, FEXTRA, DecPhase::ExtraLen),
             (DecPhase::ExtraData, FNAME, DecPhase::Name),
             (DecPhase::Name, FCOMMENT, DecPhase::Comment),
             (DecPhase::Comment, FHCRC, DecPhase::HeaderCrc),
         ];
-        // `after` ranks the phases by progress.
         let after_rank = phase_rank(after);
         for &(predecessor, flag, candidate) in &order {
             if phase_rank(predecessor) >= after_rank && self.flg & flag != 0 {
@@ -217,8 +156,6 @@ impl Decoder {
     }
 }
 
-/// Total ordering of optional-header phases by progress; used by
-/// [`Decoder::next_after`] to skip flag bits whose field is already behind us.
 fn phase_rank(p: DecPhase) -> u8 {
     match p {
         DecPhase::FixedHeader => 0,
@@ -274,7 +211,6 @@ impl RawDecoder for Decoder {
                     }
                 }
                 DecPhase::ExtraLen => {
-                    // Read 2 little-endian bytes.
                     while self.aux_idx < 2 && consumed < input.len() {
                         let b = input[consumed];
                         consumed += 1;
@@ -304,10 +240,6 @@ impl RawDecoder for Decoder {
                     self.aux_remaining -= take as u32;
                     if self.aux_remaining == 0 {
                         self.phase = self.next_after(DecPhase::ExtraData);
-                        // ExtraLen leaves `aux_idx == 2`; HeaderCrc reuses the
-                        // same counter, so reset it on the transition into the
-                        // CRC-skip phase or the loop there would consume 0 bytes
-                        // and feed the FHCRC field into the deflate decoder.
                         if self.phase == DecPhase::HeaderCrc {
                             self.aux_idx = 0;
                         }
@@ -333,7 +265,6 @@ impl RawDecoder for Decoder {
                     self.hcrc.update(&input[start..consumed]);
                     if found_nul {
                         self.phase = self.next_after(DecPhase::Name);
-                        // See ExtraData arm: HeaderCrc shares `aux_idx`.
                         if self.phase == DecPhase::HeaderCrc {
                             self.aux_idx = 0;
                         }
@@ -359,7 +290,6 @@ impl RawDecoder for Decoder {
                     self.hcrc.update(&input[start..consumed]);
                     if found_nul {
                         self.phase = self.next_after(DecPhase::Comment);
-                        // See ExtraData arm: HeaderCrc shares `aux_idx`.
                         if self.phase == DecPhase::HeaderCrc {
                             self.aux_idx = 0;
                         }
@@ -372,8 +302,6 @@ impl RawDecoder for Decoder {
                     }
                 }
                 DecPhase::HeaderCrc => {
-                    // RFC 1952 §2.3.1: the two least significant bytes
-                    // of the CRC-32 of every header byte before it.
                     while self.aux_idx < 2 && consumed < input.len() {
                         self.hcrc_field[self.aux_idx as usize] = input[consumed];
                         consumed += 1;
@@ -405,8 +333,6 @@ impl RawDecoder for Decoder {
                     self.isize_count = self.isize_count.wrapping_add(new_bytes.len() as u32);
 
                     if self.inner.is_complete() {
-                        // The deflate decoder leaves every byte after its
-                        // final block unconsumed: the trailer follows.
                         self.phase = DecPhase::Trailer;
                     } else if (p.consumed == 0 && p.written == 0)
                         || (self.stop_at_block && self.inner.at_block_boundary())
@@ -452,11 +378,6 @@ impl RawDecoder for Decoder {
                     if expected_isize != self.isize_count {
                         return Err(self.poison(Error::TrailerMismatch));
                     }
-                    // RFC 1952 §2.2: multiple members can be concatenated.
-                    // Park in BetweenMembers; whether the next byte starts
-                    // another member or signals end-of-stream is decided
-                    // on the next iteration / call. A single-member
-                    // decoder ends here.
                     self.phase = if self.multi_member {
                         DecPhase::BetweenMembers
                     } else {
@@ -465,9 +386,6 @@ impl RawDecoder for Decoder {
                 }
                 DecPhase::BetweenMembers => {
                     if consumed >= input.len() {
-                        // No more bytes to inspect. Caller may either
-                        // hand us another member's bytes in a follow-up
-                        // call or call raw_finish to settle Done.
                         return Ok(RawProgress {
                             consumed,
                             written,
@@ -476,15 +394,6 @@ impl RawDecoder for Decoder {
                     }
                     let next = input[consumed];
                     if next == 0x1F {
-                        // Another member follows. Reset per-member state
-                        // (keep `inner` deflate decoder reusable via reset)
-                        // and re-enter the header. The 0x1F byte itself
-                        // stays in `input` to be consumed by the header
-                        // phase below. We `continue` instead of falling
-                        // through so the outer no-progress check at the
-                        // bottom of the loop doesn't immediately return:
-                        // the transition is real even though no byte was
-                        // consumed yet.
                         self.inner.raw_reset();
                         self.crc.reset();
                         self.isize_count = 0;
@@ -498,25 +407,10 @@ impl RawDecoder for Decoder {
                         self.phase = DecPhase::FixedHeader;
                         continue;
                     }
-                    // Anything other than the gzip magic means the
-                    // stream ended; the bytes are not ours (the input
-                    // could be a gzip+something-else file — gzip(1)
-                    // ignores such trailing garbage). Hand off to Done.
-                    //
-                    // `continue` is required: match arms do not fall
-                    // through, so without it the no-progress check at the
-                    // bottom of the loop returns first (this iteration
-                    // consumed nothing) and the Done arm never runs.
                     self.phase = DecPhase::Done;
                     continue;
                 }
                 DecPhase::Done => {
-                    // The stream is complete, and the bytes after it are
-                    // known not to start another member: report the end so
-                    // the bridge answers `StreamEnd`, as the `Decoder`
-                    // contract requires once the trailer is consumed.
-                    // Trailing bytes stay unconsumed so the caller can see
-                    // where the gzip data stops.
                     return Ok(RawProgress {
                         consumed,
                         written,
@@ -525,7 +419,6 @@ impl RawDecoder for Decoder {
                 }
             }
 
-            // zlib's `Z_BLOCK` also stops right after the header.
             if self.stop_at_block
                 && self.phase == DecPhase::Deflate
                 && initial_phase != DecPhase::Deflate
@@ -556,8 +449,6 @@ impl RawDecoder for Decoder {
         let empty: [u8; 0] = [];
         let p = self.raw_decode(&empty, output)?;
         if matches!(self.phase, DecPhase::Done | DecPhase::BetweenMembers) {
-            // BetweenMembers with no more input == stream ended cleanly.
-            // Promote to Done so subsequent calls are idempotent.
             self.phase = DecPhase::Done;
             Ok(RawProgress {
                 consumed: 0,
@@ -585,8 +476,6 @@ impl RawDecoder for Decoder {
     }
 }
 
-// ─── encoder ─────────────────────────────────────────────────────────────
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EncPhase {
     Header,
@@ -595,12 +484,6 @@ enum EncPhase {
     Done,
 }
 
-/// Map a compression level (`0..=9`) and strategy to gzip's XFL byte
-/// (RFC 1952 §2.3.1), the way zlib picks it:
-///   - level 9 → 2 ("maximum compression, slowest algorithm")
-///   - level 0 or 1, or the huffman-only / RLE / fixed strategies → 4
-///     ("fastest algorithm")
-///   - anything else → 0
 fn xfl_for(level: u8, strategy: Strategy) -> u8 {
     if level >= 9 {
         2
@@ -616,15 +499,6 @@ fn xfl_for(level: u8, strategy: Strategy) -> u8 {
     }
 }
 
-/// Build the minimal 10-byte gzip header for a given XFL.
-///
-/// Bytes:
-///   0,1: ID1, ID2 magic           (0x1F, 0x8B)
-///   2:   CM = deflate             (0x08)
-///   3:   FLG = 0 (no optional fields)
-///   4..8: MTIME = 0 (no timestamp)
-///   8:   XFL = derived from level
-///   9:   OS = 0xFF (unknown)
 fn build_header(xfl: u8) -> [u8; 10] {
     [
         MAGIC_ID1, MAGIC_ID2, CM_DEFLATE, 0x00, 0x00, 0x00, 0x00, 0x00, xfl, 0xFF,
@@ -643,22 +517,14 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// Build a gzip encoder at the default compression level (6).
     pub fn new() -> Self {
         Self::with_config(EncoderConfig::default())
     }
 
-    /// Build a gzip encoder with the supplied configuration. The level is
-    /// forwarded to the inner deflate encoder and surfaced in the emitted
-    /// XFL header byte.
     pub fn with_config(config: EncoderConfig) -> Self {
         Self::with_deflate_config(deflate::EncoderConfig::default().with_level(config.level))
     }
 
-    /// Build a gzip encoder from a full deflate configuration: level,
-    /// strategy, memory level and window (`max_distance`, e.g. set with
-    /// [`deflate::EncoderConfig::with_window_bits`]). gzip has no field for
-    /// the window size and no preset dictionary.
     pub fn with_deflate_config(config: deflate::EncoderConfig) -> Self {
         let inner = deflate::Encoder::with_config(config);
         let (level, strategy) = inner.level_and_strategy();
@@ -674,9 +540,6 @@ impl Encoder {
         }
     }
 
-    /// Change level and strategy mid-stream; see
-    /// [`deflate::Encoder::set_params`]. XFL follows the change only if the
-    /// header has not been written yet.
     pub fn set_params(&mut self, level: u8, strategy: Strategy) {
         self.inner.set_params(level, strategy);
         if self.header_idx == 0 {
@@ -685,13 +548,11 @@ impl Encoder {
         }
     }
 
-    /// zlib's `Z_PARTIAL_FLUSH`; see [`deflate::Encoder::flush_partial`].
     pub fn flush_partial(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
         self.flush_kind(output, FlushKind::Partial)
             .map(flush_result)
     }
 
-    /// zlib's `Z_BLOCK`; see [`deflate::Encoder::flush_block`].
     pub fn flush_block(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
         self.flush_kind(output, FlushKind::Block).map(flush_result)
     }
@@ -829,7 +690,6 @@ impl RawEncoder for Encoder {
         self.inner.raw_reset();
         self.crc.reset();
         self.isize_count = 0;
-        // The header (XFL) is configuration and is kept as is.
         self.header_idx = 0;
         self.trailer = [0u8; 8];
         self.trailer_idx = 0;
@@ -849,9 +709,6 @@ impl Encoder {
     fn flush_kind(&mut self, output: &mut [u8], kind: FlushKind) -> Result<RawProgress, Error> {
         let mut written = 0usize;
 
-        // Drain the 10-byte gzip header first if it hasn't been written
-        // yet, so a "flush before any encode" still produces a valid
-        // gzip prefix in front of the deflate sync marker.
         if matches!(self.phase, EncPhase::Header) {
             if !self.drain_header(output, &mut written) {
                 return Ok(RawProgress {
@@ -864,7 +721,6 @@ impl Encoder {
         }
 
         if !matches!(self.phase, EncPhase::Deflate) {
-            // Trailer / Done — flushing after finish() is meaningless.
             return Err(Error::Corrupt);
         }
 
@@ -873,10 +729,6 @@ impl Encoder {
         Ok(RawProgress {
             consumed: 0,
             written,
-            // Forward the deflate-layer flush-complete signal so the
-            // bridge maps it to `Status::InputEmpty`. `done` here is the
-            // flush-call-complete semantic, not stream-end — the gzip
-            // CRC/ISIZE trailer is not emitted by flush.
             done: p.done,
         })
     }

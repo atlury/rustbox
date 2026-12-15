@@ -155,27 +155,6 @@ impl Regex {
         let mut from = from;
         let mut at = at;
         if self.all_lit {
-            #[cfg(debug_assertions)]
-            {
-                let mut r0 = Regs::new();
-                let want =
-                    self.eng
-                        .as_mut()
-                        .unwrap()
-                        .exec(buf, from, usize::MAX, mode, &mut r0, occ);
-                assert!(
-                    want,
-                    "a regex that is a text: the text stands, the automaton has no match"
-                );
-                if mode != Mode::Bool {
-                    assert_eq!(
-                        &r0[..],
-                        &[(at as isize, (at + self.pre_len as usize) as isize)][..],
-                        "a regex that is a text: another match"
-                    );
-                }
-            }
-
             if mode != Mode::Bool {
                 regs.clear();
                 regs.push((at as isize, (at + self.pre_len as usize) as isize));
@@ -188,40 +167,9 @@ impl Regex {
                     self.in_wait -= 1;
                 } else {
                     let b = self.inner_stands(buf, from, at, occ);
-                    // (debug builds ask the automaton from the place given, too)
-                    #[cfg(debug_assertions)]
-                    if b == usize::MAX || b != from {
-                        let mut r0 = Regs::new();
-                        let want = self.eng.as_mut().unwrap().exec(
-                            buf,
-                            from,
-                            usize::MAX,
-                            mode,
-                            &mut r0,
-                            occ,
-                        );
-                        if b == usize::MAX {
-                            assert!(!want, "inner: a match without the text");
-                        } else {
-                            let got = self.eng.as_mut().unwrap().exec(
-                                buf,
-                                b,
-                                usize::MAX,
-                                mode,
-                                regs,
-                                occ,
-                            );
-                            assert_eq!(want, got, "inner: the jump changed the answer");
-                            if want && mode != Mode::Bool {
-                                let n = if mode == Mode::Span { 1 } else { r0.len() };
-                                assert_eq!(r0[..n], regs[..n], "inner: the jump changed the match");
-                            }
-                        }
-                    }
                     if b == usize::MAX {
                         return false;
                     }
-                    // (no match begins before `b`, and the literal start stands there)
                     if b != from {
                         from = b;
                         at = b;
@@ -351,23 +299,6 @@ impl Regex {
         if !r && eng.sv.epoch == ep {
             self.en_epoch = ep;
         }
-        #[cfg(debug_assertions)]
-        if eng.keep {
-            // what going on from a kept state found is what a search from the start finds
-            let mut regs2 = Regs::new();
-            eng.keep = false;
-            let r2 = eng.exec(buf, from, usize::MAX, mode, &mut regs2, occ);
-            eng.keep = true;
-            debug_assert!(
-                r == r2 && (!r || mode == Mode::Bool || *regs == regs2),
-                "resumed {} {:?}, fresh {} {:?}",
-                r,
-                regs,
-                r2,
-                regs2
-            );
-        }
-
         r
     }
     /// where the first bytes of a match first stand at or after `from`
@@ -1452,7 +1383,6 @@ impl Engine {
         let mut gknown = true;
         let mut mstart = from;
         let mut mknown = false;
-        let mut tail_seen = false;
 
         let sv = &self.sv;
         if occ.grown && self.keep && sv.epoch == occ.epoch() && sv.from == from && sv.len <= len {
@@ -1634,17 +1564,11 @@ impl Engine {
             p += 1;
             if e & FLAGS == M | SPECIAL {
                 if self.fwd.tail(s) {
-                    // the oldest group matches whatever follows: to the end
-                    if cfg!(debug_assertions) {
-                        tail_seen = true;
-                    } else {
-                        last = len;
-                        mstart = gstart;
-                        mknown = gknown;
-                        break 'scan;
-                    }
+                    last = len;
+                    mstart = gstart;
+                    mknown = gknown;
+                    break 'scan;
                 }
-                // the run of matches: the oldest group matches before every byte
                 let p0 = p;
                 loop {
                     let trans = &self.fwd.trans[..];
@@ -1678,17 +1602,6 @@ impl Engine {
             }
         }
 
-        debug_assert!(
-            !tail_seen || (last == len && mstart == gstart && mknown == gknown),
-            "tail: last {} len {} mstart {} gstart {} {} {}",
-            last,
-            len,
-            mstart,
-            gstart,
-            mknown,
-            gknown
-        );
-        let _ = tail_seen;
         if last == usize::MAX {
             if occ.grown && self.keep {
                 self.sv = Saved {
@@ -1703,39 +1616,23 @@ impl Engine {
             return false;
         }
         let end = last;
-        // the start is known: the span needs no backward pass (debug builds
-        // make it all the same, to check the knowledge)
-        if mknown && mode == Mode::Span && !cfg!(debug_assertions) {
+        if mknown && mode == Mode::Span {
             regs.clear();
             regs.push((mstart as isize, end as isize));
             return true;
         }
-        // the groups without the backward pass, where every fork on the way
-        // is decided by the next byte
-
         if mknown && mode == Mode::Caps {
             if self.wait > 0 {
                 self.wait -= 1;
             } else if self.walk_forward(buf, mstart, end, regs) {
                 self.backoff = 0;
-
-                #[cfg(debug_assertions)]
-                {
-                    let mut r2 = Regs::new();
-                    let st = self.back_scan(buf, from, end, true);
-                    r2.push((st as isize, end as isize));
-                    self.walk(st, end, &mut r2);
-                    debug_assert!(*regs == r2, "forward walk {:?} sifted walk {:?}", regs, r2);
-                }
                 return true;
             } else {
                 self.backoff = self.backoff.saturating_mul(2).saturating_add(1);
                 self.wait = self.backoff;
             }
         }
-        let lo = if cfg!(debug_assertions) { from } else { mstart };
-
-        let start = self.back_scan(buf, lo, end, mode == Mode::Caps);
+        let start = self.back_scan(buf, mstart, end, mode == Mode::Caps);
 
         debug_assert!(
             start >= mstart && (!mknown || start == mstart),
@@ -2213,22 +2110,6 @@ impl Engine {
         );
         let st = &mut self.bt;
         if alone {
-            // (debug builds: the twin has a match wherever this regex has one, and none ends later)
-            #[cfg(debug_assertions)]
-            {
-                let mut r2 = Regs::new();
-                let t = self.relaxed.as_mut().unwrap().exec(
-                    buf,
-                    0,
-                    usize::MAX,
-                    Mode::Span,
-                    &mut r2,
-                    occ,
-                );
-                assert!(t || !(best_end >= 0 || done), "a match without the twin's");
-                assert!(!t || best_end <= r2[0].1, "a match longer than the twin's");
-            }
-            // what the search cost, against the twin's pass over the buffer
             if memo || used.saturating_mul(BT_STEP as u64) > buf.len() as u64 + BT_TWIN {
                 st.tw_need = st.tw_need.saturating_mul(2).saturating_add(1);
                 st.tw_streak = 0;

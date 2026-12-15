@@ -1,6 +1,6 @@
 //! OpenSSH Ed25519 key files and the SSH length-prefixed wire format.
 use alloc::{format, string::String, vec::Vec};
-use ed25519_compact::{KeyPair, PublicKey, Seed};
+use rustbox_fetch::ed25519::{KeyPair, PublicKey, Seed};
 use rustbox_core::{
     base_encoding::{decode_base64_exact, encode_base64_std},
     digest::Sha256,
@@ -76,7 +76,7 @@ fn generate(sys: &Sys, comment: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
     sys.random_bytes(&mut check)
         .and_then(|_| sys.random_bytes(&mut seed[..]))
         .map_err(|_| "no randomness")?;
-    let keys = KeyPair::try_from_seed(seed);
+    let keys = KeyPair::try_from_seed(&seed);
     seed.wipe_mut();
     let keys = keys.map_err(|_| "invalid random seed")?;
     let mut block = Sensitive(Vec::with_capacity(160 + comment.len()));

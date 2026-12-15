@@ -1,6 +1,6 @@
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 use rustbox_sedes::{
-    parse::{Set, set_add},
+    parse::{Set, class_set, set_add},
     scanner::ScannerRegex,
 };
 
@@ -107,25 +107,9 @@ impl Parser<'_> {
                     .ok_or("unclosed POSIX class")?;
                 let kind = &self.s[2..end];
                 self.s = &self.s[end + 2..];
-                for b in 0..=255u8 {
-                    let hit = match kind {
-                        b"blank" => b == b' ' || b == 9,
-                        b"space" => b.is_ascii_whitespace() || b == 11,
-                        b"digit" => b.is_ascii_digit(),
-                        b"alpha" => b.is_ascii_alphabetic(),
-                        b"alnum" => b.is_ascii_alphanumeric(),
-                        b"xdigit" => b.is_ascii_hexdigit(),
-                        b"upper" => b.is_ascii_uppercase(),
-                        b"lower" => b.is_ascii_lowercase(),
-                        b"punct" => b.is_ascii_punctuation(),
-                        b"cntrl" => b.is_ascii_control(),
-                        b"graph" => b.is_ascii_graphic(),
-                        b"print" => b.is_ascii_graphic() || b == b' ',
-                        _ => return Err("unsupported POSIX class".into()),
-                    };
-                    if hit {
-                        set_add(&mut set, b);
-                    }
+                let cls = class_set(kind).ok_or("unsupported POSIX class")?;
+                for i in 0..4 {
+                    set[i] |= cls[i];
                 }
                 continue;
             }

@@ -1,6 +1,20 @@
 //! Linux fstab fields and left-to-right mount option semantics.
 use alloc::vec::Vec;
-use libc::*;
+
+const MS_RDONLY: u64 = 1;
+const MS_NOSUID: u64 = 2;
+const MS_NODEV: u64 = 4;
+const MS_NOEXEC: u64 = 8;
+const MS_SYNCHRONOUS: u64 = 16;
+const MS_REMOUNT: u64 = 32;
+const MS_DIRSYNC: u64 = 128;
+const MS_NOATIME: u64 = 1024;
+const MS_NODIRATIME: u64 = 2048;
+const MS_BIND: u64 = 4096;
+const MS_REC: u64 = 16384;
+const MS_RELATIME: u64 = 1 << 21;
+const MS_STRICTATIME: u64 = 1 << 24;
+const MS_LAZYTIME: u64 = 1 << 25;
 
 pub fn decode(field: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(field.len());

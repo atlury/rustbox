@@ -47,12 +47,6 @@ pub fn f16_to_f32(bits: u16) -> f32 {
     f32::from_bits(f32_bits)
 }
 
-/// Exact column pad calculation matching GNU `od` (`Proof: RustboxCore.ExtFloat.odPadAt`).
-#[inline]
-pub const fn od_pad_at(fields: usize, i: usize, pad: usize) -> usize {
-    if fields == 0 { 0 } else { (i * pad) / fields }
-}
-
 #[inline]
 fn apply_sign_f64(v: f64, neg: bool) -> f64 {
     let mag = v.to_bits() & !(1u64 << 63);
@@ -204,22 +198,6 @@ impl ExtFloat80 {
     #[inline]
     pub fn mul(self, other: Self) -> Self {
         Self(self.0 * other.0)
-    }
-
-    /// `sort -g` total order: `NaN < -Inf < finite < +Inf` with `-0 == +0`.
-    pub fn sort_general_cmp(self, other: Self) -> Ordering {
-        match (self.0.is_nan(), other.0.is_nan()) {
-            (true, true) => Ordering::Equal,
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            (false, false) => {
-                if self.0 == 0.0 && other.0 == 0.0 {
-                    Ordering::Equal
-                } else {
-                    self.0.partial_cmp(&other.0).unwrap_or(Ordering::Equal)
-                }
-            }
-        }
     }
 }
 

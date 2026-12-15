@@ -10,8 +10,8 @@ use rustbox_core::{
 };
 use rustbox_fetch::{
     http_client::{
-        BodyDisposition, HttpError, HttpTransport, ParsedUrl, RedirectRelation, RequestSpec,
-        Scheme, build_http11_request, execute_http11_exchange, resolve_redirect_url,
+        BodyDisposition, HttpError, HttpTransport, ParsedUrl, RedirectRelation, Scheme,
+        build_http11_request, execute_http11_exchange, resolve_redirect_url,
     },
     tls13::{Tls13ClientStream, TlsConfig, TlsIo, TlsTrustStore},
 };
@@ -173,18 +173,8 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
             } else {
                 None
             };
-            let request = build_http11_request(&RequestSpec {
-                method: b"GET",
-                url: &url,
-                user_agent: b"Rustbox/1",
-                referer: None,
-                basic_auth: None,
-                range_from: None,
-                extra_headers: &[],
-                body: None,
-                default_content_type: None,
-            })
-            .map_err(|_| "invalid request")?;
+            let request =
+                build_http11_request(b"GET", &url, b"Rustbox/1").map_err(|_| "invalid request")?;
             let ips = addresses(&sys, &url.host)?;
             let next = WebStream::download(&ips, url.port, fd, |socket| {
                 let mut client = if let Some(tls) = tls {

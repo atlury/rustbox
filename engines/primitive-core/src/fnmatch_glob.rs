@@ -253,6 +253,17 @@ pub fn fnmatch_opts(pattern: &[u8], text: &[u8], match_slash: bool) -> bool {
     pi == pattern.len()
 }
 
+/// GNU grep C-locale `fnmatch(pattern, text, 0)`: trailing unescaped `\` fails.
+pub fn fnmatch_grep(pattern: &[u8], text: &[u8]) -> bool {
+    if !pattern.is_empty() {
+        let trailing_bs = pattern.iter().rev().take_while(|&&b| b == b'\\').count();
+        if trailing_bs & 1 == 1 {
+            return false;
+        }
+    }
+    fnmatch_noflags(pattern, text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,15 +283,4 @@ mod tests {
         assert!(!fnmatch_opts(b"a[!x]b", b"a/b", false));
         assert!(fnmatch_opts(b"a/*/b", b"a/dir/b", false));
     }
-}
-
-/// GNU grep C-locale `fnmatch(pattern, text, 0)`: trailing unescaped `\` fails.
-pub fn fnmatch_grep(pattern: &[u8], text: &[u8]) -> bool {
-    if !pattern.is_empty() {
-        let trailing_bs = pattern.iter().rev().take_while(|&&b| b == b'\\').count();
-        if trailing_bs & 1 == 1 {
-            return false;
-        }
-    }
-    fnmatch_noflags(pattern, text)
 }

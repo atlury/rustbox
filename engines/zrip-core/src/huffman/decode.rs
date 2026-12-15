@@ -1,6 +1,3 @@
-//! Huffman stream decoding: single-stream, and 4-stream with an optional
-//! two-symbol table.
-
 #[cfg(feature = "alloc")]
 use alloc::vec;
 #[cfg(feature = "alloc")]
@@ -14,8 +11,6 @@ use crate::huffman::{
     PAIR_TABLE_LOG, PAIR_TABLE_SIZE,
 };
 
-/// Decodes `output_size` symbols from one reverse stream into a new
-/// `Vec`. The stream must end exactly after the last symbol.
 pub fn decode_single_stream(
     table: &[HuffmanDecodeEntry],
     table_log: u8,
@@ -43,7 +38,6 @@ pub fn decode_single_stream(
         if remaining == 0 {
             return Err(DecompressError::BadHuffmanStream);
         }
-        // Near the stream start, missing low bits read as zeros.
         let bits = if remaining >= tl {
             reader.peek_bits(table_log)
         } else {
@@ -64,8 +58,6 @@ pub fn decode_single_stream(
     Ok(output)
 }
 
-/// Decodes one reverse stream into all of `output`. The stream must end
-/// exactly after the last symbol.
 #[inline(always)]
 pub fn decode_single_stream_into(
     table: &[HuffmanDecodeEntry],
@@ -78,8 +70,6 @@ pub fn decode_single_stream_into(
     decode_stream_tail(table, table_log, &mut reader, output)
 }
 
-/// [`decode_single_stream_into`] with `output` resized to `output_size`.
-/// Clears `output` on error.
 #[inline(always)]
 pub fn decode_single_stream_vec(
     table: &[HuffmanDecodeEntry],
@@ -97,8 +87,6 @@ pub fn decode_single_stream_vec(
     result
 }
 
-/// Decodes a 4-stream section, a 6-byte jump table and then the streams,
-/// into a new `Vec` of `output_size` bytes.
 pub fn decode_4_streams(
     table: &[HuffmanDecodeEntry],
     table_log: u8,
@@ -120,8 +108,6 @@ pub fn decode_4_streams(
     Ok(output)
 }
 
-/// [`decode_4_streams`] with `output` resized to `output_size`. Clears
-/// `output` on error.
 #[inline(always)]
 pub fn decode_4_streams_into(
     table: &[HuffmanDecodeEntry],
@@ -142,10 +128,6 @@ pub fn decode_4_streams_into(
     )
 }
 
-/// [`decode_4_streams_into`] with the rows from [`build_row_table`] for the
-/// same tree, which callers that decode many sections keep with the table.
-/// Where the fast loop reads entries ([`FAST_LOOP_ROWS`] is false), `rows`
-/// is not read and may be empty.
 #[inline(always)]
 pub fn decode_4_streams_rows_into(
     table: &[HuffmanDecodeEntry],
@@ -158,12 +140,6 @@ pub fn decode_4_streams_rows_into(
     decode_4_streams_with(table, table_log, None, rows, data, output_size, output)
 }
 
-/// [`decode_4_streams_into`] with a two-symbol table from
-/// [`build_pair_table`] for the same tree: the fast loop decodes up to two
-/// symbols per lookup. Streams still end on the single-symbol table.
-// Out of line in builds that do not dispatch: pairs take sections of at
-// least `PAIR_MIN_LITERALS`, where a call costs nothing, and their fast loop
-// runs 7% slower inlined into the literals decoder.
 #[cfg_attr(
     all(target_arch = "x86_64", not(target_feature = "avx2")),
     inline(always)
@@ -195,11 +171,6 @@ pub fn decode_4_streams_pairs_into(
     )
 }
 
-/// [`decode_4_streams_pairs_into`] with the rows from [`build_row_table`],
-/// as [`decode_4_streams_rows_into`].
-// Out of line in builds that do not dispatch: pairs take sections of at
-// least `PAIR_MIN_LITERALS`, where a call costs nothing, and their fast loop
-// runs 7% slower inlined into the literals decoder.
 #[cfg_attr(
     all(target_arch = "x86_64", not(target_feature = "avx2")),
     inline(always)
@@ -231,9 +202,6 @@ pub fn decode_4_streams_pairs_rows_into(
     )
 }
 
-/// The reference decoder's timing model (`algoTime`): per compression-ratio
-/// bucket, the table build and per-256-symbol decode times of the
-/// single-symbol and the two-symbol decoder.
 const ALGO_TIME: [[(u32, u32); 2]; 16] = [
     [(0, 0), (1, 1)],
     [(0, 0), (1, 1)],
@@ -253,21 +221,8 @@ const ALGO_TIME: [[(u32, u32); 2]; 16] = [
     [(1412, 185), (1695, 202)],
 ];
 
-/// Fewest literals the two-symbol decoder takes. Its 2048-entry table and
-/// the single-symbol stream ends cost more than pairs save on shorter
-/// sections: on Silesia text slices, pairs decode 10% slower at 14 KiB of
-/// literals, 2.5% slower at 20 KiB, and 2% faster at 26 KiB.
 const PAIR_MIN_LITERALS: usize = 24 * 1024;
 
-/// Whether the two-symbol decoder is expected to be faster for `literals`
-/// symbols in `compressed` bytes.
-///
-/// C zstd's timing model (`HUF_selectDecoder`) decides, but only for sections
-/// of at most five bits per symbol: with longer codes few pairs fit in an
-/// 11-bit lookup, and the single-symbol loop is faster (measured on the
-/// Silesia corpus at level 1, where text gains up to 6% and high-entropy
-/// literals lose up to 20% without this limit), and only for sections of at
-/// least `PAIR_MIN_LITERALS`.
 pub fn prefers_pairs(literals: usize, compressed: usize) -> bool {
     if literals < PAIR_MIN_LITERALS || compressed * 8 > literals * 5 {
         return false;
@@ -284,14 +239,6 @@ pub fn prefers_pairs(literals: usize, compressed: usize) -> bool {
     pair + (pair >> 5) < single
 }
 
-/// Builds the single-symbol rows of the 4-stream fast loop from `table`, as
-/// C zstd's `HUF_DEltX1`: the code length in the low byte, so the loop
-/// shifts its container by the whole row, and the symbol in the high byte.
-/// A lookup is then one 16-bit load with its index scaled in the address,
-/// not two byte loads: 13-18% faster on high-entropy literals on Apple M5.
-/// For a table built from weights,
-/// [`build_huffman_decode_tables_into`](super::weights::build_huffman_decode_tables_into)
-/// fills the rows without a second pass.
 pub fn build_row_table(
     table: &[HuffmanDecodeEntry],
     table_log: u8,
@@ -306,15 +253,11 @@ pub fn build_row_table(
     Ok(())
 }
 
-/// The fast-loop row of `entry` ([`build_row_table`]).
 #[inline(always)]
 const fn row_of(entry: HuffmanDecodeEntry) -> u16 {
     super::decode_row(entry.symbol, entry.num_bits)
 }
 
-/// The rows of `table` for a caller without cached ones, on targets whose
-/// fast loop reads them ([`FAST_LOOP_ROWS`]): built only for tables the
-/// fast loop reads, at most [`FAST_TABLE_LOG`] bits.
 fn row_table_for(table: &[HuffmanDecodeEntry], table_log: u8) -> Option<[u16; DECODE_TABLE_SIZE]> {
     if !FAST_LOOP_ROWS {
         return None;
@@ -329,25 +272,16 @@ fn row_table_for(table: &[HuffmanDecodeEntry], table_log: u8) -> Option<[u16; DE
     Some(rows)
 }
 
-/// The rows from [`row_table_for`], empty where the fast loop reads
-/// entries.
 #[inline(always)]
 fn rows_of(rows: Option<&[u16; DECODE_TABLE_SIZE]>) -> &[u16] {
     rows.map_or(&[], |rows| rows)
 }
 
-/// Packs a two-symbol row: the symbols in the low 16 bits, first one in the
-/// low byte, the bits they take in the next byte, and their count in the top
-/// byte.
 #[inline(always)]
 const fn pair_row(symbols: u32, nb_bits: u32, count: u32) -> u32 {
     symbols | (nb_bits << 16) | (count << 24)
 }
 
-/// Builds the two-symbol table of an 11-bit lookup (C zstd's `HUF_DEltX2`)
-/// from a single-symbol table: each row decodes the code at the top of its
-/// index and, when both fit in 11 bits, the code after it. Decoding with it
-/// reads exactly the bits the single-symbol table reads for those symbols.
 pub fn build_pair_table(
     table: &[HuffmanDecodeEntry],
     table_log: u8,
@@ -401,7 +335,6 @@ fn decode_4_streams_with(
     result
 }
 
-/// Rejects table logs outside 1 to 12 and tables shorter than the log.
 fn validate_decode_table(
     table: &[HuffmanDecodeEntry],
     table_log: u8,
@@ -441,8 +374,6 @@ fn prepare_output(output: &mut Vec<u8>, output_size: usize) {
     output.resize(output_size, 0);
 }
 
-/// Decodes the rest of `reader`'s stream into `output` and checks that
-/// the stream ends exactly there.
 #[inline(always)]
 pub(super) fn decode_stream_tail(
     table: &[HuffmanDecodeEntry],
@@ -450,8 +381,6 @@ pub(super) fn decode_stream_tail(
     reader: &mut ReverseBitReader,
     output: &mut [u8],
 ) -> Result<(), DecompressError> {
-    // A refill leaves at least 57 bits: five codes of up to 11 bits, or four
-    // of 12.
     if table_log <= FAST_TABLE_LOG {
         decode_stream_tail_n::<5>(table, table_log, reader, output)
     } else {
@@ -459,7 +388,6 @@ pub(super) fn decode_stream_tail(
     }
 }
 
-/// [`decode_stream_tail`], decoding `N` symbols per refill.
 #[inline(always)]
 fn decode_stream_tail_n<const N: usize>(
     table: &[HuffmanDecodeEntry],
@@ -490,12 +418,6 @@ fn decode_stream_tail_n<const N: usize>(
         }
     }
 
-    // Either fewer than `N` symbols are left and the refill leaves at least
-    // 57 bits in the container, or fewer than `N * table_log` bits remain and
-    // the refill reaches the start of the stream (`ptr == 0`), so the
-    // container holds every remaining bit. Past the start, the shift reads
-    // zeros. A symbol longer than the bits left pushes the count past 64,
-    // which the checks below reject.
     reader.refill();
     let container = reader.container;
     let mut consumed = reader.bits_consumed;

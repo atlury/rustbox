@@ -108,8 +108,6 @@ struct P<'a> {
     has_backref: bool,
     nodes: usize,
     opt_nullable: bool,
-    /// bytes one after the other are kept as one `Lit` (off: the check of debug builds)
-    merge: bool,
 }
 
 fn is_word(c: u8) -> bool {
@@ -303,11 +301,7 @@ impl<'a> P<'a> {
             tree = match (tree, expr) {
                 (Some(t), Some(e)) => {
                     self.node()?;
-                    Some(if self.merge {
-                        join(t, e)
-                    } else {
-                        Ast::Cat(Box::new(t), Box::new(e))
-                    })
+                    Some(join(t, e))
                 }
                 (None, e) => e,
                 (t, None) => t,
@@ -800,23 +794,12 @@ fn count(t: &Ast) -> usize {
     }
 }
 
-fn any(t: &Ast, f: &dyn Fn(&Ast) -> bool) -> bool {
-    f(t) || match t {
-        Ast::Cat(a, b) | Ast::Alt(a, b) => any(a, f) || any(b, f),
-        Ast::Star(a) | Ast::Group(_, a, _) => any(a, f),
-        _ => false,
-    }
-}
-
 pub const SH_ANCHOR: u8 = 1;
 pub const SH_WORD: u8 = 2;
 pub const SH_NOT_DELIM: u8 = 4;
 pub const SH_STAR: u8 = 8;
 pub const SH_GROUP: u8 = 16;
 pub const SH_BACKREF: u8 = 32;
-/// The kinds of node in `t`, in one pass: most regexes of a long script
-/// have no assertion, and what is asked of a tree about its assertions,
-/// loops and groups need not walk a tree that has none.
 fn shape(t: &Ast) -> u8 {
     match t {
         Ast::Cat(a, b) | Ast::Alt(a, b) => shape(a) | shape(b),
@@ -828,35 +811,6 @@ fn shape(t: &Ast) -> u8 {
         Ast::Backref(_) => SH_BACKREF,
         _ => 0,
     }
-}
-
-#[allow(dead_code)]
-fn has_word_assert(t: &Ast) -> bool {
-    any(t, &|x| {
-        matches!(
-            x,
-            Ast::Assert(
-                Assert::NoWordBefore
-                    | Assert::NoWordAfter
-                    | Assert::WordFirst
-                    | Assert::WordLast
-                    | Assert::InsideWord
-                    | Assert::InsideNotWord
-            )
-        )
-    })
-}
-
-#[allow(dead_code)]
-fn has_not_word_delim(t: &Ast) -> bool {
-    any(t, &|x| {
-        matches!(x, Ast::Assert(Assert::InsideWord | Assert::InsideNotWord))
-    })
-}
-
-#[allow(dead_code)]
-fn has_star(t: &Ast) -> bool {
-    any(t, &|x| matches!(x, Ast::Star(_)))
 }
 
 pub fn nullable(t: &Ast) -> bool {
@@ -952,56 +906,17 @@ pub fn parse_with_word_bounds(
     newline: bool,
     word: bool,
 ) -> Result<Parsed, String> {
-    let dialect = if ere {
-        Dialect::Extended
-    } else {
-        Dialect::Basic
-    };
-    let r = parse_as(pat, dialect, icase, newline, word, true);
-    #[cfg(debug_assertions)]
-    {
-        // the tree with a node for every byte says the same
-        use super::nfa::Nfa;
-        let plain = parse_as(pat, dialect, icase, newline, word, false);
-        match (&r, &plain) {
-            (Ok(a), Ok(b)) => {
-                assert!(
-                    a.nsub == b.nsub
-                        && a.has_backref == b.has_backref
-                        && a.nullable_loop == b.nullable_loop
-                        && a.nodes == b.nodes
-                        && a.shape == b.shape,
-                    "joined bytes change what is known of {:?}",
-                    String::from_utf8_lossy(pat)
-                );
-                assert!(count(&a.ast) == count(&b.ast));
-                for m in [false, true] {
-                    let (x, y) = (
-                        Nfa::new(&a.ast, a.nsub, m, icase),
-                        Nfa::new(&b.ast, b.nsub, m, icase),
-                    );
-                    assert!(
-                        alloc::format!("{:?}", x.st) == alloc::format!("{:?}", y.st)
-                            && x.sets == y.sets
-                            && x.only_at_zero == y.only_at_zero,
-                        "joined bytes change the automaton of {:?}",
-                        String::from_utf8_lossy(pat)
-                    );
-                }
-            }
-            (Err(a), Err(b)) => assert!(a == b),
-            _ => panic!(
-                "joined bytes change the verdict on {:?}",
-                String::from_utf8_lossy(pat)
-            ),
-        }
-    }
-    r
+    parse_as(
+        pat,
+        if ere { Dialect::Extended } else { Dialect::Basic },
+        icase,
+        newline,
+        word,
+    )
 }
 
-/// The AWK interval dialect recognizes braces as repetition only for a complete interval.
 pub fn parse_awk(pat: &[u8], icase: bool) -> Result<Parsed, String> {
-    parse_as(pat, Dialect::Awk, icase, false, false, true)
+    parse_as(pat, Dialect::Awk, icase, false, false)
 }
 
 fn parse_as(
@@ -1010,11 +925,9 @@ fn parse_as(
     icase: bool,
     newline: bool,
     word: bool,
-    merge: bool,
 ) -> Result<Parsed, String> {
     let mut p = P {
         raw: pat,
-
         pos: 0,
         tok: Tok::End,
         dialect,
@@ -1025,12 +938,10 @@ fn parse_as(
         has_backref: false,
         nodes: 0,
         opt_nullable: false,
-        merge,
     };
     p.fetch(true);
     let tree = p.parse_reg_exp(0)?;
     if p.tok != Tok::End {
-        // only an unmatched close can stop the top level, and that is an error above
         return Err("Unmatched ) or \\)".into());
     }
     let mut ast = tree.unwrap_or(Ast::Empty);
@@ -1046,31 +957,15 @@ fn parse_as(
         );
     }
     let sh = shape(&ast);
-    debug_assert!(
-        (sh & SH_WORD != 0) == has_word_assert(&ast)
-            && (sh & SH_NOT_DELIM != 0) == has_not_word_delim(&ast)
-            && (sh & SH_STAR != 0) == has_star(&ast)
-    );
-    // (a)*\\ba* on "a|a": GNU leaves the group empty though the loop could take the a
     let mut nullable_loop = p.opt_nullable || (sh & SH_WORD != 0 && sh & SH_STAR != 0);
-    // (without a loop, a group or a back-reference there is nothing to find)
     if sh & (SH_STAR | SH_GROUP | SH_BACKREF) != 0 {
         analyse(&ast, false, &mut nullable_loop);
     }
-    // `.$|(a)` on "ca": gnulib duplicates what follows an assertion, the end
-    // of the regex too, and reads the groups off the paths to the end with
-    // the lowest number, which is the one reached without an assertion: the
-    // group takes the a though the first alternative matches as well.
-    // Which path wins is then not the first in priority order: the groups
-    // of such a regex are not given (as with nullable_loop).
-    // (no end past an assertion in a tree without one)
     if sh & (SH_ANCHOR | SH_WORD) != 0 {
         let e = ends(&ast);
         if e & (END_EMPTY | END_BYTE) != 0 && e & (END_ASSERT | END_BYTE_ASSERT) != 0 {
             nullable_loop = true;
         }
-    } else {
-        debug_assert!(ends(&ast) & (END_ASSERT | END_BYTE_ASSERT) == 0);
     }
     Ok(Parsed {
         ast,

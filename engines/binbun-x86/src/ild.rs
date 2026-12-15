@@ -1,58 +1,26 @@
-//! Instruction-length decoding: prefixes, encoding (legacy, REX2, VEX, EVEX,
-//! XOP), opcode map and opcode, ModRM, SIB, displacement and immediates.
-//!
-//! This follows XED's hand-written ILD (`xed-ild.c`) step for step, so that
-//! lengths and errors match XED exactly; the per-opcode facts come from
-//! `generated/ild.rs`, one packed table entry per opcode. It fills the
-//! decoder [`State`], whose fields are XED's, for the later, generated
-//! stages.
-
 use crate::error::{DecodeError, Mode};
 use crate::generated::ild::{
     DISP_WIDTHS, IMM_WIDTHS, LEGACY_ESCAPES, OPCODES, TABLE_INDEX, WIDTH_ENTER, WIDTH_MAP1_OP78,
     WIDTH_UNSET,
 };
 use crate::generated::state::State;
-
-/// The longest x86 instruction.
 pub const MAX_LENGTH: usize = 15;
-
-/// A legacy map reached through `0F`.
 #[derive(Debug, Clone, Copy)]
 pub struct LegacyMap {
-    /// The byte after `0F` that selects the map, or `None` for map 1.
     pub second: Option<u8>,
     pub map: u8,
-    /// 3DNow!: the opcode is the instruction's last byte.
     pub trailing_opcode: bool,
 }
-
-/// ModRM codes of the packed opcode entries.
 const MODRM_NONE: u16 = 0;
 const MODRM_IGNORE_MOD: u16 = 2;
-
-/// The index in `OPCODES` (and the handler tables) of map `map` in encoding
-/// space `space`: 0, an empty table, if the map does not exist.
 #[inline]
 pub fn table_index(space: u8, map: u8) -> usize {
-    // Map numbers above 31 (only `u8::MAX`, after a bad map) are masked to
-    // 31, which no space has.
     let slot = usize::from(space & 3) << 5 | usize::from(map & 31);
     TABLE_INDEX.get(slot).map_or(0, |&index| usize::from(index))
 }
-
-/// Whether map `map` exists in encoding space `space`.
 fn map_exists(space: u8, map: u8) -> bool {
     map < 32 && table_index(space, map) != 0
 }
-
-/// Decodes the length of the instruction at the start of `bytes`.
-///
-/// # Errors
-///
-/// As XED's `xed_ild_decode`: [`DecodeError::TooShort`] whenever the bytes
-/// end before the instruction does (also when that is past 15 bytes), else
-/// the first prefix or map error found.
 pub fn decode_length(bytes: &[u8], mode: Mode) -> Result<usize, DecodeError> {
     let mut state = State::default();
     state.load(bytes, mode);
@@ -66,28 +34,17 @@ pub fn decode_length(bytes: &[u8], mode: Mode) -> Result<usize, DecodeError> {
     }
     DecodeError::from_code(state.error).map_or(Ok(state.pos), Err)
 }
-
-
 impl State {
-    /// Index of the current `(MODE, 66, 67, REX.W)` in size tables.
     #[inline]
     pub fn size_point(&self) -> usize {
         self.size_point_in::<false>()
     }
-
-    /// [`State::size_point`], for 64-bit mode if `MODE64` (whatever the
-    /// state says).
     #[inline]
     fn size_point_in<const MODE64: bool>(&self) -> usize {
         let mode = if MODE64 { 2 } else { usize::from(self.mode) };
         ((mode * 2 + usize::from(self.osz)) * 2 + usize::from(self.asz)) * 2
             + usize::from(self.rexw)
     }
-
-    /// Starts length-decoding the instruction at the start of `bytes` (at
-    /// most 15 are read) in `mode`; the state must be fresh (all zero).
-    /// [`State::head`] reads up to the opcode; then, unless
-    /// `out_of_bytes`, [`State::tail`] reads the rest.
     #[inline]
     pub fn load(&mut self, bytes: &[u8], mode: Mode) {
         self.max = bytes.len().min(MAX_LENGTH);
@@ -97,30 +54,18 @@ impl State {
             _ => 2,
         };
         self.realmode = u8::from(mode.is_real());
-        // The stack address width is the mode's (XED's `SMODE`, which
-        // `SrSP()` and stack operand sizes read).
         self.smode = self.mode;
-        // XED's dual encodings (PAUSE, TZCNT, LZCNT, ENDBR64/ENDBR32) are
-        // constant-folded directly into the packed identify DAG.
-        // A zero-padded copy: reads past the end are 0 and need no checks,
-        // and eight bytes can be read from any position below 16.
         match (bytes.first_chunk::<16>(), self.buf.first_chunk_mut::<16>()) {
             (Some(head), Some(dest)) => *dest = *head,
             _ => copy_short(&mut self.buf, bytes),
         }
     }
-
-    /// The packed entry (see `generated/ild.rs`) of the opcode read, or 0
-    /// when there is no such map.
     #[inline]
     pub fn opcode_entry(&self) -> u16 {
         OPCODES
             .get(table_index(self.vexvalid, self.map))
             .map_or(0, |table| entry(table, self.nominal_opcode))
     }
-
-    /// ModRM, SIB, displacement and immediates, as the packed opcode entry
-    /// `entry` describes (inlined, so a constant `entry` folds away).
     #[expect(
         clippy::inline_always,
         reason = "callers pass constant entries to fold"
@@ -133,10 +78,6 @@ impl State {
             self.tail_in::<false, false>(entry);
         }
     }
-
-    /// [`State::tail`], specialised for 64-bit mode if `MODE64`, and for a
-    /// legacy encoding that is not 3DNow! if `LEGACY` (no EVEX checks, no
-    /// trailing opcode, no immediate width set before).
     #[expect(
         clippy::inline_always,
         reason = "callers pass constant entries to fold"
@@ -146,9 +87,6 @@ impl State {
         let buf = self.buf;
         self.tail_from::<MODE64, LEGACY>(&buf, entry);
     }
-
-    /// [`State::tail_in`] reading the instruction's bytes from `buf` (as
-    /// `State::buf`).
     #[expect(
         clippy::inline_always,
         reason = "callers pass constant entries to fold"
@@ -163,19 +101,14 @@ impl State {
             self.late_evex();
         }
     }
-
     #[inline]
     fn mode64(&self) -> bool {
         self.mode == 2
     }
-
     #[inline]
     fn byte(&self, at: usize) -> u8 {
         byte_at(&self.buf, at)
     }
-
-    // Inline, though cold: a call would put the fast path's state in
-    // memory.
     #[cold]
     #[expect(
         clippy::inline_always,
@@ -190,45 +123,30 @@ impl State {
             DecodeError::TooShort
         });
     }
-
-    /// Too short, having consumed all bytes (XED sets the length to the
-    /// limit in some scanners).
     #[cold]
     fn too_short_at_end(&mut self) {
         self.pos = self.max;
         self.too_short();
     }
-
     #[inline]
     fn fail(&mut self, error: DecodeError) {
         self.error = error as u8;
     }
-
     #[inline]
     fn failed(&self) -> bool {
         self.error != 0
     }
-
     #[cold]
     fn bad_map(&mut self) {
-        // No map: nothing further (ModRM, immediates) is read.
         self.map = u8::MAX;
         self.fail(DecodeError::BadMap);
     }
-
-    /// Prefixes, encoding prefixes and the opcode (with its map); returns
-    /// the map's [`table_index`].
     #[expect(
         clippy::inline_always,
         reason = "measured: the fast paths need no call or saved registers"
     )]
     #[inline(always)]
     pub fn head(&mut self) -> usize {
-        // Fast paths for the common shapes, with the effects the general
-        // scanners would have: an opcode (or escape) after at most one of
-        // 66/F2/F3, then at most one REX prefix. Each is decided before any
-        // field is written, so that other shapes start the general path
-        // fresh.
         let first = self.byte(0);
         match entry(&FRONT, first) {
             class @ (PLAIN | ESCAPE) if self.max >= 1 => return self.opcode_at(0, first, class),
@@ -237,7 +155,6 @@ impl State {
                 let class = entry(&FRONT, second);
                 if class == PLAIN || class == ESCAPE {
                     self.set_rex(first);
-                    self.nprefixes = 1;
                     return self.opcode_at(1, second, class);
                 }
             }
@@ -246,7 +163,6 @@ impl State {
                 match entry(&FRONT, second) {
                     class @ (PLAIN | ESCAPE) => {
                         self.set_legacy(first);
-                        self.nprefixes = 1;
                         return self.opcode_at(1, second, class);
                     }
                     REX if self.mode64() && self.max >= 3 => {
@@ -255,7 +171,6 @@ impl State {
                         if class == PLAIN || class == ESCAPE {
                             self.set_legacy(first);
                             self.set_rex(second);
-                            self.nprefixes = 2;
                             return self.opcode_at(2, third, class);
                         }
                     }
@@ -266,19 +181,14 @@ impl State {
         }
         self.head_general()
     }
-
-    /// The fast paths' REX prefix `rex`.
     #[inline]
     fn set_rex(&mut self, rex: u8) {
-        self.nrexes = 1;
         self.rex = 1;
         self.rexw = (rex >> 3) & 1;
         self.rexr = (rex >> 2) & 1;
         self.rexx = (rex >> 1) & 1;
         self.rexb = rex & 1;
     }
-
-    /// The fast paths' only legacy prefix: 66, F2 or F3.
     #[inline]
     fn set_legacy(&mut self, prefix: u8) {
         match prefix {
@@ -289,20 +199,15 @@ impl State {
             0xf2 => {
                 self.ild_f2 = 1;
                 self.last_f2f3 = 2;
-                self.first_f2f3 = 2;
                 self.rep = 2;
             }
             _ => {
                 self.ild_f3 = 1;
                 self.last_f2f3 = 3;
-                self.first_f2f3 = 3;
                 self.rep = 3;
             }
         }
     }
-
-    /// The fast paths' opcode byte `byte` at `at`, of [`FRONT`] class
-    /// `class` (a map-0 opcode or the escape): the map's table index.
     #[inline]
     fn opcode_at(&mut self, at: usize, byte: u8, class: u8) -> usize {
         if class == PLAIN {
@@ -313,9 +218,6 @@ impl State {
         self.opcode();
         table_index(0, self.map)
     }
-
-    /// [`State::head`] for any shape: the general prefix and encoding
-    /// prefix scanners.
     #[inline(never)]
     fn head_general(&mut self) -> usize {
         self.prefixes();
@@ -337,8 +239,6 @@ impl State {
         }
         table_index(self.vexvalid, self.map)
     }
-
-    /// A one-byte (map 0) opcode at `pos`.
     #[inline]
     fn plain_opcode(&mut self, pos: usize, opcode: u8) {
         self.map = 0;
@@ -346,9 +246,6 @@ impl State {
         self.srm = opcode & 7;
         self.pos = pos + 1;
     }
-
-    /// The VEX, XOP and EVEX scanners (XED's `vex_scanner`, `evex_scanner`
-    /// and the prefix checks after them).
     #[cold]
     fn vector(&mut self) {
         match self.byte(self.pos) {
@@ -373,12 +270,9 @@ impl State {
                 self.fail(DecodeError::BadLegacyPrefix);
             }
         } else if self.mode64() && self.byte(self.pos) == 0xd5 {
-            // 62 that was BOUND cannot be followed by REX2 here, but C4/C5/8F
-            // that were not vector prefixes leave the byte as is.
             self.rex2();
         }
     }
-
     #[inline]
     fn prefixes(&mut self) {
         let mut pos = self.pos;
@@ -405,7 +299,6 @@ impl State {
                     } else if self.hint != 2 {
                         self.hint = 1;
                     }
-                    self.nseg_prefixes += 1;
                     rex = 0;
                 }
                 0x3e => {
@@ -415,7 +308,6 @@ impl State {
                     } else if !matches!(self.ild_seg, 0x64 | 0x65) {
                         self.hint = 2;
                     }
-                    self.nseg_prefixes += 1;
                     rex = 0;
                 }
                 0x26 | 0x36 => {
@@ -423,13 +315,11 @@ impl State {
                         self.ild_seg = b;
                         self.hint = 0;
                     }
-                    self.nseg_prefixes += 1;
                     rex = 0;
                 }
                 0x64 | 0x65 => {
                     self.ild_seg = b;
                     self.hint = 0;
-                    self.nseg_prefixes += 1;
                     rex = 0;
                 }
                 0xf0 => {
@@ -444,19 +334,14 @@ impl State {
                         self.ild_f3 = 1;
                     }
                     self.last_f2f3 = kind;
-                    if self.first_f2f3 == 0 {
-                        self.first_f2f3 = kind;
-                    }
                     rex = 0;
                 }
                 0x40..=0x4f if self.mode64() => {
-                    self.nrexes += 1;
                     rex = b;
                 }
                 _ => break,
             }
             pos += 1;
-            self.nprefixes += 1;
         }
         self.pos = pos;
         if rex != 0 {
@@ -466,8 +351,6 @@ impl State {
             self.rexx = (rex >> 1) & 1;
             self.rexb = rex & 1;
         }
-        // XED's MODE_FIRST_PREFIX (pre-Pentium chips) is not modelled: the
-        // last of F2/F3 wins.
         self.rep = self.last_f2f3;
         if self.ild_seg != 0 {
             self.seg_ovd = match self.ild_seg {
@@ -483,17 +366,13 @@ impl State {
             self.too_short();
         }
     }
-
     fn set_vex_prefix(&mut self, pp: u8) {
-        // pp: none, 66, F3, F2; XED's VEX_PREFIX: none, 66, F2, F3.
         self.vex_prefix = match pp & 3 {
             2 => 3,
             3 => 2,
             other => other,
         };
     }
-
-    /// The register-extension and vector fields shared by VEX3 and XOP.
     fn vex3_payload(&mut self, p1: u8, p2: u8) {
         self.rexr = !p1 >> 7 & 1;
         self.rexx = !p1 >> 6 & 1;
@@ -504,7 +383,6 @@ impl State {
         self.vl = (p2 >> 2) & 1;
         self.set_vex_prefix(p2);
     }
-
     fn vex2(&mut self) {
         let mut pos = self.pos;
         if pos + 1 >= self.max {
@@ -512,7 +390,6 @@ impl State {
         }
         pos += 1;
         let payload = self.byte(pos);
-        // Outside 64-bit mode, C5 is LDS unless ModRM.mod would be 3.
         if !self.mode64() && payload >> 6 != 3 {
             return;
         }
@@ -529,7 +406,6 @@ impl State {
         self.pos = pos + 1;
         self.vector_opcode();
     }
-
     fn vex3(&mut self) {
         let mut pos = self.pos;
         if pos + 1 >= self.max {
@@ -537,7 +413,6 @@ impl State {
         }
         pos += 1;
         let p1 = self.byte(pos);
-        // Outside 64-bit mode, C4 is LES unless ModRM.mod would be 3.
         if !self.mode64() && p1 >> 6 != 3 {
             return;
         }
@@ -555,13 +430,11 @@ impl State {
         self.vexvalid = 1;
         self.vector_opcode();
     }
-
     fn xop(&mut self) {
         let mut pos = self.pos;
         if pos + 1 >= self.max {
             return self.too_short();
         }
-        // XOP unless ModRM.reg would be 0, which makes 8F a POP.
         if self.byte(pos + 1) & 0x38 == 0 {
             return;
         }
@@ -581,7 +454,6 @@ impl State {
         self.vexvalid = 3;
         self.vector_opcode();
     }
-
     fn evex(&mut self) {
         let pos = self.pos;
         if self.byte(pos) != 0x62 {
@@ -591,12 +463,10 @@ impl State {
             return self.too_short_at_end();
         }
         let p1 = self.byte(pos + 1);
-        // Outside 64-bit mode, 62 is BOUND unless ModRM.mod would be 3.
         if !self.mode64() && p1 >> 6 != 3 {
             return;
         }
         self.vexvalid = 2;
-        // APX (64-bit mode) narrows the map to 3 bits; bit 3 is B4.
         let map = if self.mode64() {
             self.rexb4 = p1 >> 3 & 1;
             p1 & 0x07
@@ -655,8 +525,6 @@ impl State {
         self.pos = pos + 4;
         self.vector_opcode();
     }
-
-    /// APX: for EVEX memory forms, U is the inverted X4.
     #[inline]
     fn late_evex(&mut self) {
         if self.mod_ != 3 && self.mode64() {
@@ -664,7 +532,6 @@ impl State {
             self.ubit = 1;
         }
     }
-
     #[cold]
     fn rex2(&mut self) {
         let pos = self.pos;
@@ -695,14 +562,10 @@ impl State {
         self.srm = opcode & 7;
         self.pos = pos + 3;
     }
-
-    /// The opcode after a VEX, EVEX or XOP prefix (presence checked by the
-    /// caller).
     fn vector_opcode(&mut self) {
         self.nominal_opcode = self.byte(self.pos);
         self.pos += 1;
     }
-
     #[inline]
     fn opcode(&mut self) {
         let mut pos = self.pos;
@@ -749,14 +612,11 @@ impl State {
         }
         self.bad_map();
     }
-
     #[inline]
     fn modrm<const MODE64: bool, const LEGACY: bool>(&mut self, buf: &[u8; 32], kind: u16) {
         if kind == MODRM_NONE {
             return;
         }
-        // XED's codes: 1 present, 2 present but MOD ignored. `UD0` (3) has
-        // ModRM unless MODE_SHORT_UD0, which no chip sets here.
         let ignore_mod = kind == MODRM_IGNORE_MOD;
         let pos = self.pos;
         if pos >= self.max {
@@ -774,7 +634,6 @@ impl State {
         if ignore_mod {
             return;
         }
-        // 16-bit addressing: in 16-bit mode without 67, in 32-bit mode with.
         let addr16 = !MODE64 && (self.mode == 0) != (self.asz != 0) && self.mode != 2;
         let layout = if addr16 {
             entry(&MODRM16, b)
@@ -784,7 +643,6 @@ impl State {
         self.disp_width = layout & 0x7f;
         self.has_sib = layout >> 7;
     }
-
     #[inline]
     fn sib(&mut self, buf: &[u8; 32]) {
         if self.has_sib == 0 {
@@ -803,9 +661,6 @@ impl State {
             self.disp_width = 32;
         }
     }
-
-    /// The width entry of `rule` in `table` for this state: bits, or a
-    /// `WIDTH_*` marker.
     #[inline]
     fn width<const MODE64: bool, const POINTS: usize>(
         &self,
@@ -820,7 +675,6 @@ impl State {
             .copied()
             .unwrap_or(WIDTH_UNSET)
     }
-
     #[inline]
     fn displacement<const MODE64: bool>(&mut self, buf: &[u8; 32], rule: u16) {
         if rule != 0 {
@@ -840,7 +694,6 @@ impl State {
         self.disp = read_signed(read_at(buf, pos), bytes);
         self.pos = pos + bytes;
     }
-
     #[inline]
     fn immediate<const MODE64: bool, const LEGACY: bool>(&mut self, buf: &[u8; 32], rule: u16) {
         if (LEGACY || self.imm_width == 0) && rule != 0 {
@@ -895,15 +748,10 @@ impl State {
         }
     }
 }
-
-/// The byte of `buf` (an instruction's bytes, zero-padded) at `at` (below
-/// 16).
 #[inline]
 fn byte_at(buf: &[u8; 32], at: usize) -> u8 {
     buf.get(at & 15).copied().unwrap_or(0)
 }
-
-/// Eight little-endian bytes of `buf` from `at` (zero past the input).
 #[inline]
 fn read_at(buf: &[u8; 32], at: usize) -> u64 {
     let at = at & 15;
@@ -911,15 +759,11 @@ fn read_at(buf: &[u8; 32], at: usize) -> u64 {
         .and_then(|b| b.first_chunk::<8>())
         .map_or(0, |b| u64::from_le_bytes(*b))
 }
-
-/// The low `bytes` bytes of `value`, sign-extended.
 #[inline]
 fn read_signed(value: u64, bytes: usize) -> i64 {
     let shift = 64 - 8 * u32::try_from(bytes.min(8)).unwrap_or(8);
     (value << shift).cast_signed() >> shift
 }
-
-/// The entry of a per-opcode table.
 #[inline]
 #[expect(
     clippy::indexing_slicing,
@@ -928,11 +772,7 @@ fn read_signed(value: u64, bytes: usize) -> i64 {
 pub fn entry<T: Copy>(table: &[T; 256], opcode: u8) -> T {
     table[usize::from(opcode)]
 }
-
-/// Bytes that may be prefixes: the legacy prefixes and, in 64-bit mode,
-/// REX (40–4F). A quick filter before the full prefix `match`.
 const PREFIXES: [bool; 256] = prefix_table();
-
 #[expect(
     clippy::indexing_slicing,
     reason = "index below 256 by the loop condition"
@@ -946,14 +786,10 @@ const fn prefix_table() -> [bool; 256] {
     }
     table
 }
-
 #[inline]
 fn is_prefix(byte: u8) -> bool {
     entry(&PREFIXES, byte)
 }
-
-/// Copies fewer than 16 `bytes` to `buf` (kept out of line, so that the
-/// common 16-byte copy stays a single move).
 #[cold]
 #[inline(never)]
 fn copy_short(buf: &mut [u8; 32], bytes: &[u8]) {
@@ -961,20 +797,11 @@ fn copy_short(buf: &mut [u8; 32], bytes: &[u8]) {
         *dest = byte;
     }
 }
-
-/// [`FRONT`] classes.
 const SLOW: u8 = 0;
-/// A map-0 opcode in every mode: no prefix, escape, or byte that may start
-/// an encoding prefix (`C4`, `C5`, `8F`, `62`, `D5`).
 pub const PLAIN: u8 = 1;
-/// A REX prefix in 64-bit mode (`INC`/`DEC` otherwise: also not plain).
 pub const REX: u8 = 2;
-/// The `0F` escape to the other legacy maps.
 pub const ESCAPE: u8 = 3;
-/// 66, F2 or F3.
 pub const LEGACY: u8 = 4;
-
-/// How [`State::head`] may take a first byte.
 #[expect(
     clippy::indexing_slicing,
     reason = "the loop stays below the table's 256 entries"
@@ -995,12 +822,8 @@ pub const FRONT: [u8; 256] = {
     }
     table
 };
-
-/// What a ModRM byte implies with 16-bit addressing: displacement bits.
 const MODRM16: [u8; 256] = modrm_layout(false);
-/// With 32/64-bit addressing: displacement bits, plus 0x80 for a SIB byte.
 const MODRM32: [u8; 256] = modrm_layout(true);
-
 #[expect(
     clippy::indexing_slicing,
     reason = "index below 256 by the loop condition"

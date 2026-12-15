@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 mod addr2line;
+mod dwarf_line;
 pub use addr2line::addr2line;
 use alloc::{
     format,

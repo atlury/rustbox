@@ -7,4 +7,3 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 rustbox-primitive-core = { path = "../../engines/primitive-core" }
-ferrotape = { path = "../ferrotape", default-features = false }

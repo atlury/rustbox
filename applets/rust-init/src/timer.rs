@@ -49,15 +49,13 @@ impl TimerManager {
 
     /// Keep the last run of unchanged timers across reloads.
     pub fn sync_configs(&mut self, new_configs: Vec<TimerConfig>) {
-        if linux::process::id()==1 {self.cron.reload()}
-        let mut old: alloc::collections::BTreeMap<String, TimerEntry> = self
-            .timers
-            .drain(..)
-            .map(|e| (e.config.name.clone(), e))
-            .collect();
-
+        if linux::process::id() == 1 {
+            self.cron.reload();
+        }
+        let mut old = core::mem::take(&mut self.timers);
         for cfg in new_configs {
-            if let Some(prev) = old.remove(&cfg.name) {
+            if let Some(pos) = old.iter().position(|e| e.config.name == cfg.name) {
+                let prev = old.swap_remove(pos);
                 if prev.config == cfg {
                     self.timers.push(prev);
                     continue;

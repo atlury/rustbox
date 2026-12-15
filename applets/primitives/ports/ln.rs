@@ -1,10 +1,9 @@
-use crate::resolve::{CanMode, canonicalize_path};
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::resolve::compute_relpath;
+use crate::resolve::{CanMode, canonicalize_path, compute_relpath};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_version};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
@@ -12,10 +11,14 @@ use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
 use rustbox_sys::primitives::{FileStat, Files};
 
 use super::copy_common::{
-    BackupType, check_not_just_created, find_backup_path, record_just_created,
-    resolve_backup_suffix, resolve_backup_type, strip_trailing_slashes_slice,
+    BackupType, check_not_just_created, emit_pair_err, emit_path_err, find_backup_path, join_path,
+    record_just_created, resolve_backup_suffix, resolve_backup_type, same_dir_entry,
+    strip_trailing_slashes_slice,
 };
-use crate::common::{current_locale, emit_stderr, read_yesno, write_stdout_checked};
+use crate::common::{
+    BACKUP_SUFFIX_NOTE, current_locale, emit_err, emit_stderr, emit_stdout_exit, err_try_help,
+    gnu_help, read_yesno, write_stdout_checked,
+};
 
 const BACKUP_VAL: i32 = 256;
 
@@ -38,76 +41,51 @@ const SPECS: [OptSpec<'static>; 15] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    crate::common::gnu_help(
+    let mut tail = BACKUP_SUFFIX_NOTE.to_vec();
+    tail.extend_from_slice(
+        b"\nUsing -s ignores -L and -P.  Otherwise, the last option specified controls\n\
+behavior when a TARGET is a symbolic link, defaulting to -P.\n",
+    );
+    gnu_help(
         program_name,
-        concat!(
-            " [OPTION]... [-T] TARGET LINK_NAME\n",
-            "  or:  @PROG@ [OPTION]... TARGET\n",
-            "  or:  @PROG@ [OPTION]... TARGET... DIRECTORY\n",
-            "  or:  @PROG@ [OPTION]... -t DIRECTORY TARGET...\n",
-            "In the 1st form, create a link to TARGET with the name LINK_NAME.\n",
-            "In the 2nd form, create a link to TARGET in the current directory.\n",
-            "In the 3rd and 4th forms, create links to each TARGET in DIRECTORY.\n",
-            "Create hard links by default, symbolic links with --symbolic.\n",
-            "By default, each destination (name of new link) should not already exist.\n",
-            "When creating hard links, each TARGET must exist.  Symbolic links\n",
-            "can hold arbitrary text; if later resolved, a relative link is\n",
-            "interpreted in relation to its parent directory.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "      --backup[=CONTROL]\n",
-            "         make a backup of each existing destination file\n",
-            "  -b\n",
-            "         like --backup but does not accept an argument\n",
-            "  -d, -F, --directory\n",
-            "         allow the superuser to attempt to hard link directories,\n",
-            "         if supported by the system\n",
-            "  -f, --force\n",
-            "         remove existing destination files\n",
-            "  -i, --interactive\n",
-            "         prompt whether to remove destinations\n",
-            "  -L, --logical\n",
-            "         dereference TARGETs that are symbolic links\n",
-            "  -n, --no-dereference\n",
-            "         treat LINK_NAME as a normal file\n",
-            "         if it is a symbolic link to a directory\n",
-            "  -P, --physical\n",
-            "         make hard links directly to symbolic links\n",
-            "  -r, --relative\n",
-            "         with -s, create links relative to link location\n",
-            "  -s, --symbolic\n",
-            "         make symbolic links instead of hard links\n",
-            "  -S, --suffix=SUFFIX\n",
-            "         override the usual backup suffix\n",
-            "  -t, --target-directory=DIRECTORY\n",
-            "         specify the DIRECTORY in which to create the links\n",
-            "  -T, --no-target-directory\n",
-            "         treat LINK_NAME as a normal file always\n",
-            "  -v, --verbose\n",
-            "         print name of each linked file\n",
-        )
-        .as_bytes(),
-        concat!(
-            "\n",
-            "The backup suffix is '~', unless set with --suffix or SIMPLE_BACKUP_SUFFIX.\n",
-            "The version control method may be selected via the --backup option or through\n",
-            "the VERSION_CONTROL environment variable.  Here are the values:\n\n",
-            "  none, off       never make backups (even if --backup is given)\n",
-            "  numbered, t     make numbered backups\n",
-            "  existing, nil   numbered if numbered backups exist, simple otherwise\n",
-            "  simple, never   always make simple backups\n\n",
-            "Using -s ignores -L and -P.  Otherwise, the last option specified controls\n",
-            "behavior when a TARGET is a symbolic link, defaulting to -P.\n",
-        )
-        .as_bytes(),
+        b" [OPTION]... [-T] TARGET LINK_NAME\n\
+  or:  @PROG@ [OPTION]... TARGET\n\
+  or:  @PROG@ [OPTION]... TARGET... DIRECTORY\n\
+  or:  @PROG@ [OPTION]... -t DIRECTORY TARGET...\n\
+In the 1st form, create a link to TARGET with the name LINK_NAME.\n\
+In the 2nd form, create a link to TARGET in the current directory.\n\
+In the 3rd and 4th forms, create links to each TARGET in DIRECTORY.\n\
+Create hard links by default, symbolic links with --symbolic.\n\
+By default, each destination (name of new link) should not already exist.\n\
+When creating hard links, each TARGET must exist.  Symbolic links\n\
+can hold arbitrary text; if later resolved, a relative link is\n\
+interpreted in relation to its parent directory.\n\n\
+Mandatory arguments to long options are mandatory for short options too.\n\
+      --backup[=CONTROL]\n         make a backup of each existing destination file\n\
+  -b\n         like --backup but does not accept an argument\n\
+  -d, -F, --directory\n         allow the superuser to attempt to hard link directories,\n         if supported by the system\n\
+  -f, --force\n         remove existing destination files\n\
+  -i, --interactive\n         prompt whether to remove destinations\n\
+  -L, --logical\n         dereference TARGETs that are symbolic links\n\
+  -n, --no-dereference\n         treat LINK_NAME as a normal file\n         if it is a symbolic link to a directory\n\
+  -P, --physical\n         make hard links directly to symbolic links\n\
+  -r, --relative\n         with -s, create links relative to link location\n\
+  -s, --symbolic\n         make symbolic links instead of hard links\n\
+  -S, --suffix=SUFFIX\n         override the usual backup suffix\n\
+  -t, --target-directory=DIRECTORY\n         specify the DIRECTORY in which to create the links\n\
+  -T, --no-target-directory\n         treat LINK_NAME as a normal file always\n\
+  -v, --verbose\n         print name of each linked file\n",
+        &tail,
         "ln",
     )
 }
 
 fn convert_abs_rel(from: &[u8], dest: &[u8], sys: &Files) -> Vec<u8> {
     let targetdir = dirname_bytes(dest);
-    let realdest = canonicalize_path(&targetdir, CanMode::Missing, false, &sys.paths()).ok();
-    let realfrom = canonicalize_path(from, CanMode::Missing, false, &sys.paths()).ok();
-    if let (Some(rd), Some(rf)) = (realdest, realfrom) {
+    if let (Ok(rd), Ok(rf)) = (
+        canonicalize_path(&targetdir, CanMode::Missing, false, &sys.paths()),
+        canonicalize_path(from, CanMode::Missing, false, &sys.paths()),
+    ) {
         if let Some(rel) = compute_relpath(&rf, &rd) {
             return rel;
         }
@@ -116,43 +94,7 @@ fn convert_abs_rel(from: &[u8], dest: &[u8], sys: &Files) -> Vec<u8> {
 }
 
 fn join_dir_base(dir: &[u8], file: &[u8]) -> Vec<u8> {
-    let base = base_name(file);
-    let mut trimmed_base = base;
-    while trimmed_base.len() > 1 && trimmed_base.ends_with(b"/") {
-        trimmed_base = &trimmed_base[..trimmed_base.len() - 1];
-    }
-    let mut out = Vec::with_capacity(dir.len() + 1 + trimmed_base.len());
-    out.extend_from_slice(dir);
-    if !dir.is_empty() && !dir.ends_with(b"/") {
-        out.push(b'/');
-    }
-    out.extend_from_slice(trimmed_base);
-    out
-}
-
-fn split_parent_base(p: &[u8]) -> (&[u8], &[u8]) {
-    let clean = strip_trailing_slashes_slice(p);
-    if clean == b"/" {
-        return (b"/", b"/");
-    }
-    if let Some(pos) = clean.iter().rposition(|&b| b == b'/') {
-        let dir = if pos == 0 { &b"/"[..] } else { &clean[..pos] };
-        (dir, &clean[pos + 1..])
-    } else {
-        (b".", clean)
-    }
-}
-
-fn same_dir_entry(a: &[u8], b: &[u8], sys: &Files) -> bool {
-    let (da, ba) = split_parent_base(a);
-    let (db, bb) = split_parent_base(b);
-    if ba != bb {
-        return false;
-    }
-    match (sys.stat(da, true), sys.stat(db, true)) {
-        (Ok(sa), Ok(sb)) => sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino,
-        _ => false,
-    }
+    join_path(dir, strip_trailing_slashes_slice(base_name(file)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -187,8 +129,7 @@ fn do_link(
 
     let mut source_stat: Option<FileStat> = None;
     if link_res.is_err() && !symbolic_link {
-        let follow_for_diag = logical || source.ends_with(b"/");
-        match sys.stat(source, follow_for_diag) {
+        match sys.stat(source, logical || source.ends_with(b"/")) {
             Ok(st) => {
                 if !hard_dir_link && (st.st_mode & 0o170000) == 0o040000 {
                     let mut msg = quote_shell_escape(source, locale);
@@ -199,9 +140,14 @@ fn do_link(
                 source_stat = Some(st);
             }
             Err(errno) => {
-                let mut msg = Vec::from(&b"failed to access "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(source, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to access ",
+                    source,
+                    Some(errno),
+                    locale,
+                );
                 return false;
             }
         }
@@ -209,106 +155,119 @@ fn do_link(
 
     let has_backup = backup_type != BackupType::None;
     let mut backup_path: Option<Vec<u8>> = None;
-    if let Err(err) = link_res {
-        if (force || interactive || has_backup) && err == 17 {
-            match sys.stat(dest, false) {
-                Ok(dest_st) => {
-                    if (dest_st.st_mode & 0o170000) == 0o040000 {
-                        let mut msg = quote_shell_escape(dest, locale);
-                        msg.extend_from_slice(b": cannot overwrite directory");
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
+    if link_res == Err(17) && (force || interactive || has_backup) {
+        match sys.stat(dest, false) {
+            Ok(dest_st) => {
+                if (dest_st.st_mode & 0o170000) == 0o040000 {
+                    let mut msg = quote_shell_escape(dest, locale);
+                    msg.extend_from_slice(b": cannot overwrite directory");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    return false;
+                }
+                if if has_backup { !symbolic_link } else { force } {
+                    if let Some(sst) = source_stat.or_else(|| sys.stat(source, true).ok()) {
+                        if sst.st_dev == dest_st.st_dev
+                            && sst.st_ino == dest_st.st_ino
+                            && (sst.st_nlink == 1 || same_dir_entry(source, dest, sys))
+                        {
+                            emit_pair_err(
+                                sys,
+                                program_name,
+                                b"",
+                                source,
+                                b" and ",
+                                dest,
+                                b" are the same file",
+                                None,
+                                locale,
+                            );
+                            return false;
+                        }
+                    }
+                }
+                if let Some(created) = created_set {
+                    if !check_not_just_created(
+                        &dest_st,
+                        dest,
+                        source_in,
+                        created,
+                        backup_type,
+                        program_name,
+                        locale,
+                        sys,
+                    ) {
                         return false;
                     }
-                    let check_same = if has_backup { !symbolic_link } else { force };
-                    if check_same {
-                        let s_st = source_stat.or_else(|| sys.stat(source, true).ok());
-                        if let Some(sst) = s_st {
-                            if sst.st_dev == dest_st.st_dev
-                                && sst.st_ino == dest_st.st_ino
-                                && (sst.st_nlink == 1 || same_dir_entry(source, dest, sys))
-                            {
-                                let mut msg = quote_shell_escape_always(source, locale);
-                                push_bytes!(
-                                    msg,
-                                    b" and ",
-                                    &quote_shell_escape_always(dest, locale),
-                                    b" are the same file"
-                                );
-                                emit_stderr(sys, &format_error(program_name, None, &msg));
-                                return false;
-                            }
-                        }
+                }
+                if interactive {
+                    let mut p = program_name.to_vec();
+                    push_bytes!(
+                        p,
+                        b": replace ",
+                        &quote_shell_escape_always(dest, locale),
+                        b"? "
+                    );
+                    emit_stderr(sys, &p);
+                    if !read_yesno(sys) {
+                        return false;
                     }
-                    if let Some(created) = created_set {
-                        if !check_not_just_created(
-                            &dest_st,
-                            dest,
-                            source_in,
-                            created,
-                            backup_type,
-                            program_name,
-                            locale,
-                            sys,
-                        ) {
-                            return false;
-                        }
-                    }
-                    if interactive {
-                        let mut p = Vec::from(program_name);
-                        push_bytes!(
-                            p,
-                            b": replace ",
-                            &quote_shell_escape_always(dest, locale),
-                            b"? "
-                        );
-                        emit_stderr(sys, &p);
-                        if !read_yesno(sys) {
-                            return false;
-                        }
-                    }
-                    let mut remove_existing = force || interactive;
-                    if has_backup {
-                        if let Some(bp) = find_backup_path(dest, backup_type, backup_suffix, sys) {
-                            if let Err(e2) = sys.rename_noreplace(dest, &bp, false) {
-                                if e2 != 2 {
-                                    let mut msg = Vec::from(&b"cannot backup "[..]);
-                                    msg.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                                    emit_stderr(sys, &format_error(program_name, Some(e2), &msg));
-                                    return false;
-                                }
-                            } else {
+                }
+                let mut remove_existing = force || interactive;
+                if has_backup {
+                    if let Some(bp) = find_backup_path(dest, backup_type, backup_suffix, sys) {
+                        match sys.rename_noreplace(dest, &bp, false) {
+                            Ok(()) => {
                                 backup_path = Some(bp);
                                 remove_existing = true;
                             }
-                        }
-                    }
-                    // Even after a successful backup rename, dest still exists if dest and the
-                    // backup name were hard links to the same inode; unlink dest before retrying.
-                    if remove_existing {
-                        if let Err(e2) = sys.unlink(dest) {
-                            if e2 != 2 && backup_path.is_none() {
-                                let mut msg = Vec::from(&b"cannot remove "[..]);
-                                msg.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                                emit_stderr(sys, &format_error(program_name, Some(e2), &msg));
+                            Err(2) => {}
+                            Err(e2) => {
+                                emit_path_err(
+                                    sys,
+                                    program_name,
+                                    b"cannot backup ",
+                                    dest,
+                                    Some(e2),
+                                    locale,
+                                );
                                 return false;
                             }
                         }
                     }
-                    link_res = if symbolic_link {
-                        sys.symlink(source, dest)
-                    } else {
-                        sys.linkat_follow(source, dest, logical)
-                    };
                 }
-                Err(e2) => {
-                    if e2 != 2 {
-                        let mut msg = Vec::from(&b"failed to access "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(e2), &msg));
-                        return false;
+                if remove_existing {
+                    if let Err(e2) = sys.unlink(dest) {
+                        if e2 != 2 && backup_path.is_none() {
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"cannot remove ",
+                                dest,
+                                Some(e2),
+                                locale,
+                            );
+                            return false;
+                        }
                     }
                 }
+                link_res = if symbolic_link {
+                    sys.symlink(source, dest)
+                } else {
+                    sys.linkat_follow(source, dest, logical)
+                };
             }
+            Err(e2) if e2 != 2 => {
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"failed to access ",
+                    dest,
+                    Some(e2),
+                    locale,
+                );
+                return false;
+            }
+            Err(_) => {}
         }
     }
 
@@ -323,9 +282,9 @@ fn do_link(
                     line,
                     &quote_shell_escape_always(dest, locale),
                     if symbolic_link { b" -> " } else { b" => " },
-                    &quote_shell_escape_always(source, locale)
+                    &quote_shell_escape_always(source, locale),
+                    b'\n'
                 );
-                line.push(b'\n');
                 let _ = write_stdout_checked(sys, program_name, &line, 1);
             }
             true
@@ -338,17 +297,17 @@ fn do_link(
             let sq = quote_shell_escape_always(source, locale);
             let mut msg = Vec::new();
             if symbolic_link {
-                if errno != 36 && !source.is_empty() {
-                    push_bytes!(msg, b"failed to create symbolic link ", &dq);
-                } else {
-                    push_bytes!(msg, b"failed to create symbolic link ", &dq, b" -> ", &sq);
+                push_bytes!(msg, b"failed to create symbolic link ", &dq);
+                if errno == 36 || source.is_empty() {
+                    push_bytes!(msg, b" -> ", &sq);
                 }
             } else if errno == 31 {
                 push_bytes!(msg, b"failed to create hard link to ", &sq);
-            } else if matches!(errno, 17 | 28 | 30 | 122) {
-                push_bytes!(msg, b"failed to create hard link ", &dq);
             } else {
-                push_bytes!(msg, b"failed to create hard link ", &dq, b" => ", &sq);
+                push_bytes!(msg, b"failed to create hard link ", &dq);
+                if !matches!(errno, 17 | 28 | 30 | 122) {
+                    push_bytes!(msg, b" => ", &sq);
+                }
             }
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             false
@@ -380,28 +339,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     let mut backup_arg: Option<&[u8]> = None;
     let mut suffix_arg: Option<&[u8]> = None;
     let mut target_directory: Option<Vec<u8>> = None;
-    let mut no_target_directory = false;
-    let mut symbolic_link = false;
-    let mut relative = false;
-    let mut logical = false;
-    let mut force = false;
-    let mut interactive = false;
-    let mut verbose = false;
-    let mut hard_dir_link = false;
-    let mut deref_dest_dir = true;
+    let (mut no_target_directory, mut symbolic_link, mut relative, mut logical) =
+        (false, false, false, false);
+    let (mut force, mut interactive, mut verbose, mut hard_dir_link, mut deref_dest_dir) =
+        (false, false, false, false, true);
+
+    let emit_not_target_dir = |sys: &mut Files, d: &[u8]| -> i32 {
+        let mut msg = b"target ".to_vec();
+        push_bytes!(msg, &quote_shell_escape_always(d, locale), b" is not a directory");
+        emit_err(sys, program_name, None, &msg)
+    };
 
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                return crate::common::emit_stdout_exit(
+                return emit_stdout_exit(
                     sys,
                     program_name,
                     &format_version("ln", &["Mike Parker", "David MacKenzie"]),
@@ -417,14 +372,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 }
                 x if x == b'b' as i32 => make_backups = true,
                 x if x == b'F' as i32 || x == b'd' as i32 => hard_dir_link = true,
-                x if x == b'f' as i32 => {
-                    force = true;
-                    interactive = false;
-                }
-                x if x == b'i' as i32 => {
-                    force = false;
-                    interactive = true;
-                }
+                x if x == b'f' as i32 => (force, interactive) = (true, false),
+                x if x == b'i' as i32 => (force, interactive) = (false, true),
                 x if x == b'L' as i32 => logical = true,
                 x if x == b'P' as i32 => logical = false,
                 x if x == b'n' as i32 => deref_dest_dir = false,
@@ -436,33 +385,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 }
                 x if x == b't' as i32 => {
                     if target_directory.is_some() {
-                        emit_stderr(
+                        return emit_err(
                             sys,
-                            &format_error(
-                                program_name,
-                                None,
-                                b"multiple target directories specified",
-                            ),
+                            program_name,
+                            None,
+                            b"multiple target directories specified",
                         );
-                        return 1;
                     }
                     let d = arg.unwrap_or_default();
                     match sys.stat(d, true) {
                         Ok(st) if (st.st_mode & 0o170000) == 0o040000 => {}
-                        Ok(_) => {
-                            let mut msg = Vec::from(&b"target "[..]);
-                            push_bytes!(
-                                msg,
-                                &quote_shell_escape_always(d, locale),
-                                b" is not a directory"
-                            );
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
-                            return 1;
-                        }
+                        Ok(_) => return emit_not_target_dir(sys, d),
                         Err(errno) => {
-                            let mut msg = Vec::from(&b"failed to access "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(d, locale));
-                            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"failed to access ",
+                                d,
+                                Some(errno),
+                                locale,
+                            );
                             return 1;
                         }
                     }
@@ -477,29 +419,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
 
     let files = &parsed.operands;
     if files.is_empty() {
-        let mut msg = format_error(program_name, None, b"missing file operand");
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
+        return err_try_help(sys, program_name, b"missing file operand");
     }
-
     if relative && !symbolic_link {
-        emit_stderr(
+        return emit_err(
             sys,
-            &format_error(
-                program_name,
-                None,
-                b"cannot do --relative without --symbolic",
-            ),
+            program_name,
+            None,
+            b"cannot do --relative without --symbolic",
         );
-        return 1;
     }
 
     let backup_type = if make_backups {
-        match resolve_backup_type(backup_arg, program_name, locale, sys) {
-            Ok(bt) => bt,
-            Err(()) => return 1,
-        }
+        let Ok(bt) = resolve_backup_type(backup_arg, program_name, locale, sys) else {
+            return 1;
+        };
+        bt
     } else {
         BackupType::None
     };
@@ -510,23 +445,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
 
     if no_target_directory {
         if effective_dir.is_some() {
-            emit_stderr(
+            return emit_err(
                 sys,
-                &format_error(
-                    program_name,
-                    None,
-                    b"cannot combine --target-directory and --no-target-directory",
-                ),
+                program_name,
+                None,
+                b"cannot combine --target-directory and --no-target-directory",
             );
-            return 1;
         }
         if files.len() < 2 {
-            let mut msg = Vec::from(&b"missing destination file operand after "[..]);
+            let mut msg = b"missing destination file operand after ".to_vec();
             msg.extend_from_slice(&quote_shell_escape_always(files[0], locale));
-            let mut full = format_error(program_name, None, &msg);
-            append_try_help(&mut full, program_name);
-            emit_stderr(sys, &full);
-            return 1;
+            return err_try_help(sys, program_name, &msg);
         }
         if files.len() > 2 {
             emit_stderr(sys, &format_extra_operand(program_name, files[2], locale));
@@ -541,20 +470,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 effective_dir = Some(last.to_vec());
                 source_count -= 1;
             }
-            Ok(_) if files.len() > 2 => {
-                let mut msg = Vec::from(&b"target "[..]);
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(last, locale),
-                    b" is not a directory"
-                );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return 1;
-            }
+            Ok(_) if files.len() > 2 => return emit_not_target_dir(sys, last),
             Err(errno) if files.len() > 2 => {
-                let mut msg = Vec::from(&b"target "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(last, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(sys, program_name, b"target ", last, Some(errno), locale);
                 return 1;
             }
             _ => {}
@@ -572,12 +490,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     } else {
         (&files[..1], alloc::vec![files[1].to_vec()])
     };
-    // Resolve the logical source before pinning its parent. The destination
-    // basename is still taken from the operand as written.
-    let resolved: Vec<_> = sources.iter().map(|&src| {
-        (logical && !symbolic_link).then(|| canonicalize_path(src, CanMode::Existing, false, &sys.paths()).ok()).flatten()
-    }).collect();
-    let inputs: Vec<_> = sources.iter().zip(&resolved).map(|(&src, path)| path.as_deref().unwrap_or(src)).collect();
+    let resolved: Vec<_> = sources
+        .iter()
+        .map(|&src| {
+            (logical && !symbolic_link)
+                .then(|| canonicalize_path(src, CanMode::Existing, false, &sys.paths()).ok())
+                .flatten()
+        })
+        .collect();
+    let inputs: Vec<_> = sources
+        .iter()
+        .zip(&resolved)
+        .map(|(&src, path)| path.as_deref().unwrap_or(src))
+        .collect();
     if let Err(e) = sys.prepare(
         &inputs,
         &destinations,
@@ -637,5 +562,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         )
     };
 
-    if ok { 0 } else { 1 }
+    i32::from(!ok)
 }

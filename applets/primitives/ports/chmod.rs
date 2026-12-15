@@ -3,106 +3,63 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
-    append_try_help, format_error, format_missing_operand, format_missing_operand_after,
-    format_version,
+    format_error, format_missing_operand, format_missing_operand_after, format_version,
 };
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{ModeChange, mode_adjust, mode_compile};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::primitives::{AttrOp, Sys};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use super::chown_common::{DerefMode, Verbosity, emit_preserve_root_fail};
+use super::copy_common::{emit_path_err, join_path};
+use crate::common::{
+    current_locale, emit_err, emit_stderr, emit_stdout_exit, err_try_help, gnu_help,
+    is_posixly_correct, sort_dir_entries, write_stdout_checked,
+};
 use crate::stat::format_mode_string;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Verbosity {
-    Off,
-    Changes,
-    High,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DerefMode {
-    CliOnly,
-    Always,
-    Never,
-}
-
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    crate::common::gnu_help(
+    gnu_help(
         program_name,
-        concat!(
-            " [OPTION]... MODE[,MODE]... FILE...\n",
-            "  or:  @PROG@ [OPTION]... OCTAL-MODE FILE...\n",
-            "  or:  @PROG@ [OPTION]... --reference=RFILE FILE...\n",
-            "Change the mode of each FILE to MODE.\n",
-            "With --reference, change the mode of each FILE to that of RFILE.\n\n",
-            "  -c, --changes\n",
-            "         like verbose but report only when a change is made\n",
-            "  -f, --silent, --quiet\n",
-            "         suppress most error messages\n",
-            "  -v, --verbose\n",
-            "         output a diagnostic for every file processed\n",
-            "      --dereference\n",
-            "         affect the referent of each symbolic link,\n",
-            "         rather than the symbolic link itself\n",
-            "  -h, --no-dereference\n",
-            "         affect each symbolic link, rather than the referent\n",
-            "      --no-preserve-root\n",
-            "         do not treat '/' specially (the default)\n",
-            "      --preserve-root\n",
-            "         fail to operate recursively on '/'\n",
-            "      --reference=RFILE\n",
-            "         use RFILE's mode instead of specifying MODE values.\n",
-            "         RFILE is always dereferenced if a symbolic link.\n",
-            "  -R, --recursive\n",
-            "         change files and directories recursively\n\n",
-            "The following options modify how a hierarchy is traversed when the -R\n",
-            "option is also specified.  If more than one is specified, only the final\n",
-            "one takes effect. -H is the default.\n\n",
-            "  -H\n",
-            "         if a command line argument is a symlink to a directory, traverse it\n",
-            "  -L\n",
-            "         traverse every symbolic link to a directory encountered\n",
-            "  -P\n",
-            "         do not traverse any symbolic links\n\n",
-        )
-        .as_bytes(),
-        concat!(
-            "\n",
-            "Each MODE is of the form '[ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=][0-7]+'.\n",
-        )
-        .as_bytes(),
+        b" [OPTION]... MODE[,MODE]... FILE...\n\
+  or:  @PROG@ [OPTION]... OCTAL-MODE FILE...\n\
+  or:  @PROG@ [OPTION]... --reference=RFILE FILE...\n\
+Change the mode of each FILE to MODE.\n\
+With --reference, change the mode of each FILE to that of RFILE.\n\n\
+  -c, --changes\n         like verbose but report only when a change is made\n\
+  -f, --silent, --quiet\n         suppress most error messages\n\
+  -v, --verbose\n         output a diagnostic for every file processed\n\
+      --dereference\n         affect the referent of each symbolic link,\n         rather than the symbolic link itself\n\
+  -h, --no-dereference\n         affect each symbolic link, rather than the referent\n\
+      --no-preserve-root\n         do not treat '/' specially (the default)\n\
+      --preserve-root\n         fail to operate recursively on '/'\n\
+      --reference=RFILE\n         use RFILE's mode instead of specifying MODE values.\n         RFILE is always dereferenced if a symbolic link.\n\
+  -R, --recursive\n         change files and directories recursively\n\n\
+The following options modify how a hierarchy is traversed when the -R\n\
+option is also specified.  If more than one is specified, only the final\n\
+one takes effect. -H is the default.\n\n\
+  -H\n         if a command line argument is a symlink to a directory, traverse it\n\
+  -L\n         traverse every symbolic link to a directory encountered\n\
+  -P\n         do not traverse any symbolic links\n\n",
+        b"\nEach MODE is of the form '[ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=][0-7]+'.\n",
         "chmod",
     )
 }
 
 fn is_dash_mode(arg: &[u8]) -> bool {
-    if !arg.starts_with(b"-") || arg.len() < 2 {
-        return false;
-    }
-    matches!(
-        arg[1],
-        b'r' | b'w' | b'x' | b'X' | b's' | b't' | b'u' | b'g' | b'o' | b'a' | b'0'..=b'7' | b'-'
-    ) && arg[1..].iter().all(|b| {
-        matches!(
-            b,
-            b'r' | b'w'
-                | b'x'
-                | b'X'
-                | b's'
-                | b't'
-                | b'u'
-                | b'g'
-                | b'o'
-                | b'a'
-                | b','
-                | b'+'
-                | b'-'
-                | b'='
-                | b'0'..=b'7'
+    arg.starts_with(b"-")
+        && arg.len() >= 2
+        && matches!(
+            arg[1],
+            b'r' | b'w' | b'x' | b'X' | b's' | b't' | b'u' | b'g' | b'o' | b'a' | b'0'..=b'7' | b'-'
         )
-    })
+        && arg[1..].iter().all(|b| {
+            matches!(
+                b,
+                b'r' | b'w' | b'x' | b'X' | b's' | b't' | b'u' | b'g' | b'o' | b'a'
+                    | b',' | b'+' | b'-' | b'=' | b'0'..=b'7'
+            )
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -125,14 +82,11 @@ fn apply_chmod_recursive(
     locale: LocaleKind,
     sys: &mut Sys,
 ) -> bool {
-    let lst_res = sys.attr_stat(path, false);
-    let lst = match lst_res {
+    let lst = match sys.attr_stat(path, false) {
         Ok(s) => s,
         Err(errno) => {
             if !force_silent {
-                let mut msg = Vec::from(&b"cannot access "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(sys, program_name, b"cannot access ", path, Some(errno), locale);
             }
             return false;
         }
@@ -147,14 +101,18 @@ fn apply_chmod_recursive(
 
     let (eff_stat, is_dir) =
         if is_symlink && ((is_cli_arg && !no_deref) || deref == DerefMode::Always) {
-            let st_res = sys.attr_stat(path, true);
-            match st_res {
+            match sys.attr_stat(path, true) {
                 Ok(s) => (s, (s.st_mode & 0o170000) == 0o040000),
                 Err(_) => {
                     if !force_silent {
-                        let mut msg = Vec::from(&b"cannot operate on dangling symlink "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                        emit_path_err(
+                            sys,
+                            program_name,
+                            b"cannot operate on dangling symlink ",
+                            path,
+                            None,
+                            locale,
+                        );
                     }
                     return false;
                 }
@@ -163,36 +121,13 @@ fn apply_chmod_recursive(
             (lst, (lst.st_mode & 0o170000) == 0o040000)
         };
 
-    if recursive && preserve_root && is_dir && (!is_symlink || follow_sym) {
-        if path == b"/" || root_id == Some((eff_stat.st_dev, eff_stat.st_ino)) {
-            if path == b"/" {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        None,
-                        b"it is dangerous to operate recursively on '/'",
-                    ),
-                );
-            } else {
-                let mut msg = Vec::from(b"it is dangerous to operate recursively on ");
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(path, locale),
-                    b" (same as '/')"
-                );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-            }
-            emit_stderr(
-                sys,
-                &format_error(
-                    program_name,
-                    None,
-                    b"use --no-preserve-root to override this failsafe",
-                ),
-            );
-            return false;
-        }
+    if recursive
+        && preserve_root
+        && is_dir
+        && (!is_symlink || follow_sym)
+        && (path == b"/" || root_id == Some((eff_stat.st_dev, eff_stat.st_ino)))
+    {
+        return emit_preserve_root_fail(sys, program_name, path, locale);
     }
 
     let mut ok = true;
@@ -200,62 +135,62 @@ fn apply_chmod_recursive(
     let old_perm = eff_stat.st_mode & 0o7777;
     let mut final_new_perm = old_perm;
     if !is_symlink || no_deref || follow_sym {
-        let new_perm = if let Some(rm) = ref_mode {
-            rm & 0o7777
-        } else {
-            mode_adjust(eff_stat.st_mode, is_dir, umask_val, changes) & 0o7777
-        };
+        let new_perm = ref_mode
+            .map_or_else(
+                || mode_adjust(eff_stat.st_mode, is_dir, umask_val, changes),
+                |rm| rm,
+            )
+            & 0o7777;
         final_new_perm = new_perm;
 
-        let chmod_res = sys.change_mode(path, new_perm, !no_deref);
-        match chmod_res {
+        match sys.change_mode(path, new_perm, !no_deref) {
             Ok(()) => {
                 status_applied = true;
                 if verbosity != Verbosity::Off {
                     let post_perm = sys
                         .attr_stat(path, !no_deref)
-                        .map(|s| s.st_mode & 0o7777)
-                        .unwrap_or(new_perm);
+                        .map_or(new_perm, |s| s.st_mode & 0o7777);
                     let changed = post_perm != old_perm;
                     if verbosity == Verbosity::High || (verbosity == Verbosity::Changes && changed)
                     {
                         let old_mode_str = format_mode_string(eff_stat.st_mode);
                         let new_mode_str =
                             format_mode_string((eff_stat.st_mode & !0o7777) | post_perm);
-                        let mut msg = Vec::from(b"mode of ");
+                        let mut msg = b"mode of ".to_vec();
                         msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        let new_rwx = core::str::from_utf8(&new_mode_str[1..]).unwrap_or("---------");
                         if changed {
+                            let old_rwx =
+                                core::str::from_utf8(&old_mode_str[1..]).unwrap_or("---------");
                             msg.extend_from_slice(
                                 format!(
-                                    " changed from {old_perm:04o} ({}) to {post_perm:04o} ({})\n",
-                                    core::str::from_utf8(&old_mode_str[1..]).unwrap_or("---------"),
-                                    core::str::from_utf8(&new_mode_str[1..]).unwrap_or("---------"),
+                                    " changed from {old_perm:04o} ({old_rwx}) to {post_perm:04o} ({new_rwx})\n"
                                 )
                                 .as_bytes(),
                             );
                         } else {
                             msg.extend_from_slice(
-                                format!(
-                                    " retained as {post_perm:04o} ({})\n",
-                                    core::str::from_utf8(&new_mode_str[1..]).unwrap_or("---------"),
-                                )
-                                .as_bytes(),
+                                format!(" retained as {post_perm:04o} ({new_rwx})\n").as_bytes(),
                             );
                         }
                         let _ = write_stdout_checked(sys, program_name, &msg, 1);
                     }
                 }
             }
-            Err(errno) => {
-                if !(is_symlink && no_deref && errno == 95) {
-                    if !force_silent {
-                        let mut msg = Vec::from(&b"changing permissions of "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    }
-                    ok = false;
+            Err(errno) if !(is_symlink && no_deref && errno == 95) => {
+                if !force_silent {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"changing permissions of ",
+                        path,
+                        Some(errno),
+                        locale,
+                    );
                 }
+                ok = false;
             }
+            Err(_) => {}
         }
     }
 
@@ -265,13 +200,7 @@ fn apply_chmod_recursive(
             let new_ms = format_mode_string((eff_stat.st_mode & !0o7777) | final_new_perm);
             let exp_ms = format_mode_string((eff_stat.st_mode & !0o7777) | naive);
             let mut msg = quote_shell_escape_always(path, locale);
-            push_bytes!(
-                msg,
-                b": new permissions are ",
-                &new_ms[1..],
-                b", not ",
-                &exp_ms[1..]
-            );
+            push_bytes!(msg, b": new permissions are ", &new_ms[1..], b", not ", &exp_ms[1..]);
             emit_stderr(sys, &format_error(program_name, None, &msg));
             ok = false;
         }
@@ -283,21 +212,15 @@ fn apply_chmod_recursive(
             return ok;
         }
         ancestors.push(dev_ino);
-        let entries = sys.read_dir(path);
-        match entries {
+        match sys.read_dir(path) {
             Ok(mut entries) => {
-                crate::common::sort_dir_entries(&mut entries);
+                sort_dir_entries(&mut entries);
                 for (name, _) in entries {
                     if name == b"." || name == b".." {
                         continue;
                     }
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
-                    }
-                    child.extend_from_slice(&name);
                     if !apply_chmod_recursive(
-                        &child,
+                        &join_path(path, &name),
                         false,
                         changes,
                         ref_mode,
@@ -321,9 +244,14 @@ fn apply_chmod_recursive(
             }
             Err(errno) => {
                 if !force_silent {
-                    let mut msg = Vec::from(&b"cannot read directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"cannot read directory ",
+                        path,
+                        Some(errno),
+                        locale,
+                    );
                 }
                 ok = false;
             }
@@ -362,61 +290,42 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             continue;
         }
         if a.starts_with(b"--") {
-            if a == b"--help" {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
-            }
-            if a == b"--version" {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &format_version("chmod", &["David MacKenzie", "Jim Meyering"]),
-                    1,
-                );
-            }
-            if a == b"--changes" {
-                verbosity = Verbosity::Changes;
-            } else if a == b"--silent" || a == b"--quiet" {
-                force_silent = true;
-            } else if a == b"--verbose" {
-                verbosity = Verbosity::High;
-            } else if a == b"--recursive" {
-                recursive = true;
-            } else if a == b"--dereference" {
-                no_deref = false;
-            } else if a == b"--no-dereference" {
-                no_deref = true;
-            } else if a == b"--preserve-root" {
-                preserve_root = true;
-            } else if a == b"--no-preserve-root" {
-                preserve_root = false;
-            } else if let Some(val) = a.strip_prefix(b"--reference=") {
-                ref_file = Some(val);
-            } else if a == b"--reference" {
-                if idx + 1 >= args.len() {
-                    emit_stderr(
+            match a {
+                b"--help" => return emit_stdout_exit(sys, program_name, &help_text(program_name), 1),
+                b"--version" => {
+                    return emit_stdout_exit(
                         sys,
-                        &format_error(
+                        program_name,
+                        &format_version("chmod", &["David MacKenzie", "Jim Meyering"]),
+                        1,
+                    );
+                }
+                b"--changes" => verbosity = Verbosity::Changes,
+                b"--silent" | b"--quiet" => force_silent = true,
+                b"--verbose" => verbosity = Verbosity::High,
+                b"--recursive" => recursive = true,
+                b"--dereference" => no_deref = false,
+                b"--no-dereference" => no_deref = true,
+                b"--preserve-root" => preserve_root = true,
+                b"--no-preserve-root" => preserve_root = false,
+                b"--reference" => {
+                    let Some(&next) = args.get(idx + 1) else {
+                        return emit_err(
+                            sys,
                             program_name,
                             None,
                             b"option '--reference' requires an argument",
-                        ),
-                    );
-                    return 1;
+                        );
+                    };
+                    idx += 1;
+                    ref_file = Some(next);
                 }
-                idx += 1;
-                ref_file = Some(args[idx]);
-            } else {
-                let mut out = Vec::from(b"unrecognized option '");
-                push_bytes!(out, a, b'\'');
-                let mut msg = format_error(program_name, None, &out);
-                append_try_help(&mut msg, program_name);
-                emit_stderr(sys, &msg);
-                return 1;
+                _ if a.starts_with(b"--reference=") => ref_file = Some(&a[12..]),
+                _ => {
+                    let mut out = b"unrecognized option '".to_vec();
+                    push_bytes!(out, a, b'\'');
+                    return err_try_help(sys, program_name, &out);
+                }
             }
             idx += 1;
             continue;
@@ -446,14 +355,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     b'L' => deref = DerefMode::Always,
                     b'P' => deref = DerefMode::Never,
                     _ => {
-                        let mut msg = format_error(
+                        return err_try_help(
+                            sys,
                             program_name,
-                            None,
                             format!("invalid option -- '{}'", char::from(ch)).as_bytes(),
                         );
-                        append_try_help(&mut msg, program_name);
-                        emit_stderr(sys, &msg);
-                        return 1;
                     }
                 }
             }
@@ -468,71 +374,62 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     if mode_str.is_some() && ref_file.is_some() {
-        let mut msg = format_error(
-            program_name,
-            None,
-            b"cannot combine mode and --reference options",
-        );
-        append_try_help(&mut msg, program_name);
-        emit_stderr(sys, &msg);
-        return 1;
+        return err_try_help(sys, program_name, b"cannot combine mode and --reference options");
     }
+
+    let compile_or_err = |raw: &[u8], sys: &mut Sys| -> Result<Vec<ModeChange>, i32> {
+        mode_compile(raw).ok_or_else(|| {
+            let mut msg = b"invalid mode: ".to_vec();
+            msg.extend_from_slice(&quote_locale(raw, locale));
+            err_try_help(sys, program_name, &msg)
+        })
+    };
 
     let (changes, ref_mode, target_files): (Vec<ModeChange>, Option<u32>, &[&[u8]]) =
         if let Some(rf) = ref_file {
             let st = match Sys::reference_stat(rf, true) {
                 Ok(s) => s,
                 Err(errno) => {
-                    let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(rf, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"failed to get attributes of ",
+                        rf,
+                        Some(errno),
+                        locale,
+                    );
                     return 1;
                 }
             };
             (Vec::new(), Some(st.st_mode), &files)
         } else if let Some(m) = mode_str {
-            let Some(ch) = mode_compile(&m) else {
-                let mut msg = Vec::from(&b"invalid mode: "[..]);
-                msg.extend_from_slice(&quote_locale(&m, locale));
-                let mut full = format_error(program_name, None, &msg);
-                append_try_help(&mut full, program_name);
-                emit_stderr(sys, &full);
-                return 1;
-            };
-            (ch, None, &files)
+            match compile_or_err(&m, sys) {
+                Ok(ch) => (ch, None, &files),
+                Err(code) => return code,
+            }
         } else if files.is_empty() {
             emit_stderr(sys, &format_missing_operand(program_name));
             return 1;
         } else {
-            let Some(ch) = mode_compile(files[0]) else {
-                let mut msg = Vec::from(&b"invalid mode: "[..]);
-                msg.extend_from_slice(&quote_locale(files[0], locale));
-                let mut full = format_error(program_name, None, &msg);
-                append_try_help(&mut full, program_name);
-                emit_stderr(sys, &full);
-                return 1;
-            };
-            (ch, None, &files[1..])
+            match compile_or_err(files[0], sys) {
+                Ok(ch) => (ch, None, &files[1..]),
+                Err(code) => return code,
+            }
         };
 
     if target_files.is_empty() {
-        let msg = if let Some(last) = files.last() {
-            format_missing_operand_after(program_name, last, locale)
-        } else {
-            format_missing_operand(program_name)
-        };
+        let msg = files.last().map_or_else(
+            || format_missing_operand(program_name),
+            |last| format_missing_operand_after(program_name, last, locale),
+        );
         emit_stderr(sys, &msg);
         return 1;
     }
 
     let umask_val = sys.get_umask();
-    let root_id = if preserve_root && recursive {
-        Sys::reference_stat(b"/", true)
-            .ok()
-            .map(|s| (s.st_dev, s.st_ino))
-    } else {
-        None
-    };
+    let root_id = (preserve_root && recursive)
+        .then(|| Sys::reference_stat(b"/", true).ok().map(|s| (s.st_dev, s.st_ino)))
+        .flatten();
     let mut ancestors = Vec::new();
     let mut ok = true;
     pin_attrs!(

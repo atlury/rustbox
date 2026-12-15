@@ -1,5 +1,3 @@
-//! Hash-chain Lazy (levels 5-12) and forward-DP Optimal (levels 13-22)
-//! match finders for unified Zstandard compression in `zrip-encode`.
 #![forbid(unsafe_code)]
 
 use alloc::{vec, vec::Vec};
@@ -161,7 +159,6 @@ fn find_match(
             && primitives::rd32(buf, cur_pos) == pat4
         {
             let len = 4 + match_extend(buf, cur_pos + 4, pos + 4, max_len - 4);
-            // A 4-byte match past 32 KiB costs more in offset extra bits than 4 literals.
             if len > best_len && (len >= 5 || dist <= 32_768) {
                 best_len = len;
                 best_dist = dist;
@@ -342,7 +339,6 @@ fn advance_reps(distance: u32, ll: u32, reps: &[u32; 3]) -> [u32; 3] {
     r
 }
 
-/// Hash-chain lazy match finder (levels 5..=12).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compress_lazy_block(
     src: &[u8],
@@ -507,8 +503,6 @@ impl PriceModel {
         fill_costs(&mut m.ll, &LL_DEFAULT_DIST, LL_DEFAULT_ACCURACY);
         fill_costs(&mut m.ml, &ML_DEFAULT_DIST, ML_DEFAULT_ACCURACY);
         fill_costs(&mut m.of, &OF_DEFAULT_DIST, OF_DEFAULT_ACCURACY);
-        // Estimate order-0 byte literal prices from the block's histogram so even pass 0
-        // accurately weighs Huffman literal bits against sequence bits.
         if !src.is_empty() {
             let mut freq = [0u32; 256];
             for &b in src {
@@ -655,8 +649,6 @@ fn fill_hist_costs(dst: &mut [u32], hist: &[u32], total: u32) {
     }
 }
 
-/// Forward-DP price-optimal match finder (levels 13..=22) with cached pass-0
-/// match arena for O(M) multi-pass statistics repricing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compress_optimal_block(
     src: &[u8],
@@ -679,7 +671,6 @@ pub(crate) fn compress_optimal_block(
     let hash_log = params.hash_log;
     let passes = (params.search_strength as usize) + 1;
 
-    // Pass 0: collect all hash-chain match candidates once into a flat CSR arena.
     let hash_end = block_end.saturating_sub(3);
     let mut cand_arena: Vec<Match> = Vec::with_capacity(m * 2);
     let mut cand_offs: Vec<u32> = Vec::with_capacity(m + 1);

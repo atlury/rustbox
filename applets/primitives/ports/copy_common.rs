@@ -1,6 +1,6 @@
-use crate::resolve::{CanMode, canonicalize_path};
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::resolve::{CanMode, canonicalize_path};
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
@@ -9,9 +9,73 @@ use rustbox_core::diag::format_error;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::quote_shell_escape_always;
-use rustbox_sys::primitives::{FileKind, FileStat, Files};
+use rustbox_sys::primitives::{FileKind, FileStat, Files, Sys};
 
-use crate::common::{emit_stderr, read_yesno};
+use crate::common::{emit_stderr, err_try_help, read_yesno};
+use crate::stat::format_mode_string;
+
+pub fn emit_path_err(
+    sys: &mut Sys,
+    prog: &[u8],
+    prefix: &[u8],
+    path: &[u8],
+    errno: Option<i32>,
+    locale: LocaleKind,
+) {
+    let mut msg = prefix.to_vec();
+    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+    emit_stderr(sys, &format_error(prog, errno, &msg));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn emit_pair_err(
+    sys: &mut Sys,
+    prog: &[u8],
+    prefix: &[u8],
+    p1: &[u8],
+    mid: &[u8],
+    p2: &[u8],
+    tail: &[u8],
+    errno: Option<i32>,
+    locale: LocaleKind,
+) {
+    let mut msg = prefix.to_vec();
+    push_bytes!(
+        msg,
+        &quote_shell_escape_always(p1, locale),
+        mid,
+        &quote_shell_escape_always(p2, locale),
+        tail
+    );
+    emit_stderr(sys, &format_error(prog, errno, &msg));
+}
+
+pub fn emit_verbose_arrow(
+    out: &mut Vec<u8>,
+    prefix: &[u8],
+    src: &[u8],
+    arrow: &[u8],
+    dst: &[u8],
+    backup: Option<&[u8]>,
+    locale: LocaleKind,
+) {
+    push_bytes!(
+        out,
+        prefix,
+        &quote_shell_escape_always(src, locale),
+        arrow,
+        &quote_shell_escape_always(dst, locale)
+    );
+    if let Some(bkp) = backup {
+        push_bytes!(
+            out,
+            b" (backup: ",
+            &quote_shell_escape_always(bkp, locale),
+            b')'
+        );
+    }
+    out.push(b'\n');
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BackupType {
@@ -68,38 +132,31 @@ pub fn resolve_backup_type(
             );
         });
     }
-    if let Some(env_val) = sys.env_var(b"VERSION_CONTROL") {
-        if !env_val.is_empty() {
-            return argmatch(&env_val, &BACKUP_ENTRIES).map_err(|err| {
-                emit_stderr(
-                    sys,
-                    &format_argmatch_error(
-                        program_name,
-                        b"$VERSION_CONTROL",
-                        &env_val,
-                        &BACKUP_ENTRIES,
-                        err,
-                        locale,
-                    ),
-                );
-            });
-        }
+    if let Some(env_val) = sys.env_var(b"VERSION_CONTROL").filter(|v| !v.is_empty()) {
+        return argmatch(&env_val, &BACKUP_ENTRIES).map_err(|err| {
+            emit_stderr(
+                sys,
+                &format_argmatch_error(
+                    program_name,
+                    b"$VERSION_CONTROL",
+                    &env_val,
+                    &BACKUP_ENTRIES,
+                    err,
+                    locale,
+                ),
+            );
+        });
     }
     Ok(BackupType::Existing)
 }
 
-pub fn resolve_backup_suffix<'a>(opt_suffix: Option<&'a [u8]>, sys: &Files) -> Vec<u8> {
-    if let Some(s) = opt_suffix {
-        if !s.is_empty() && !s.contains(&b'/') {
-            return s.to_vec();
-        }
+pub fn resolve_backup_suffix(opt_suffix: Option<&[u8]>, sys: &Files) -> Vec<u8> {
+    if let Some(s) = opt_suffix.filter(|s| !s.is_empty() && !s.contains(&b'/')) {
+        return s.to_vec();
     }
-    if let Some(env_s) = sys.env_var(b"SIMPLE_BACKUP_SUFFIX") {
-        if !env_s.is_empty() && !env_s.contains(&b'/') {
-            return env_s;
-        }
-    }
-    b"~".to_vec()
+    sys.env_var(b"SIMPLE_BACKUP_SUFFIX")
+        .filter(|s| !s.is_empty() && !s.contains(&b'/'))
+        .unwrap_or_else(|| b"~".to_vec())
 }
 
 pub fn strip_trailing_slashes_slice(p: &[u8]) -> &[u8] {
@@ -123,46 +180,46 @@ pub fn join_path(dir: &[u8], name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn split_dir_file(path: &[u8]) -> (&[u8], &[u8]) {
-    if let Some(pos) = path.iter().rposition(|&b| b == b'/') {
-        let dir = if pos == 0 { &path[..1] } else { &path[..pos] };
-        (dir, &path[pos + 1..])
+pub fn split_parent_and_base(p: &[u8]) -> (&[u8], &[u8]) {
+    let clean = strip_trailing_slashes_slice(p);
+    if clean == b"/" {
+        return (b"/", b"/");
+    }
+    if let Some(pos) = clean.iter().rposition(|&b| b == b'/') {
+        (if pos == 0 { &b"/"[..] } else { &clean[..pos] }, &clean[pos + 1..])
     } else {
-        (b".", path)
+        (b".", clean)
     }
 }
 
 fn parse_tilde_version(name: &[u8], prefix: &[u8]) -> Option<u64> {
-    let rest = name.strip_prefix(prefix)?;
-    let num_part = rest.strip_prefix(b".~")?.strip_suffix(b"~")?;
-    if num_part.is_empty() || !num_part.iter().all(|b| b.is_ascii_digit()) {
+    let num_part = name
+        .strip_prefix(prefix)?
+        .strip_prefix(b".~")?
+        .strip_suffix(b"~")?;
+    if num_part.is_empty() || !num_part.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let mut v = 0u64;
-    for &b in num_part {
-        v = v.saturating_mul(10).saturating_add(u64::from(b - b'0'));
-    }
-    Some(v)
+    Some(
+        num_part
+            .iter()
+            .fold(0u64, |v, &b| v.saturating_mul(10).saturating_add(u64::from(b - b'0'))),
+    )
 }
 
 fn find_max_backup_version(dir: &[u8], fname: &[u8], sys: &Files) -> Option<u64> {
-    let mut max_ver: Option<u64> = None;
-    if let Ok(entries) = sys.read_dir(dir) {
-        for (ename, _) in entries {
-            if let Some(v) = parse_tilde_version(&ename, fname) {
-                max_ver = Some(max_ver.map_or(v, |m| m.max(v)));
-            }
-        }
-    }
-    max_ver
+    sys.read_dir(dir)
+        .ok()?
+        .into_iter()
+        .filter_map(|(ename, _)| parse_tilde_version(&ename, fname))
+        .max()
 }
 
 pub fn will_make_numbered_backup(dst: &[u8], btype: BackupType, sys: &Files) -> bool {
     match btype {
         BackupType::Numbered => true,
         BackupType::Existing => {
-            let dst_base = strip_trailing_slashes_slice(dst);
-            let (dir, fname) = split_dir_file(dst_base);
+            let (dir, fname) = split_parent_and_base(dst);
             find_max_backup_version(dir, fname, sys).is_some()
         }
         _ => false,
@@ -179,22 +236,17 @@ pub fn find_backup_path(
         return None;
     }
     let dst_base = strip_trailing_slashes_slice(dst);
-    let (dir, fname) = split_dir_file(dst_base);
-    let max_ver = if btype == BackupType::Existing || btype == BackupType::Numbered {
-        find_max_backup_version(dir, fname, sys)
-    } else {
-        None
-    };
+    let (dir, fname) = split_parent_and_base(dst_base);
+    let max_ver = matches!(btype, BackupType::Existing | BackupType::Numbered)
+        .then(|| find_max_backup_version(dir, fname, sys))
+        .flatten();
+    let mut out = dst_base.to_vec();
     if btype == BackupType::Numbered || (btype == BackupType::Existing && max_ver.is_some()) {
-        let next = max_ver.unwrap_or(0).saturating_add(1);
-        let mut out = Vec::from(dst_base);
-        out.extend_from_slice(format!(".~{next}~").as_bytes());
-        Some(out)
+        out.extend_from_slice(format!(".~{}~", max_ver.unwrap_or(0).saturating_add(1)).as_bytes());
     } else {
-        let mut out = Vec::from(dst_base);
         out.extend_from_slice(suffix);
-        Some(out)
     }
+    Some(out)
 }
 
 pub fn make_backup(
@@ -209,9 +261,7 @@ pub fn make_backup(
         return Ok(None);
     };
     if let Err(errno) = sys.rename_noreplace(dst, &bkp, false) {
-        let mut msg = Vec::from(&b"cannot backup "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        emit_path_err(sys, program_name, b"cannot backup ", dst, Some(errno), locale);
         return Err(());
     }
     Ok(Some(bkp))
@@ -254,6 +304,7 @@ pub enum InteractiveMode {
     AlwaysSkip,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn copy_reg_bytes(
     src: &[u8],
     dst: &[u8],
@@ -319,10 +370,11 @@ fn write_sparse_chunked(
         off = end;
     }
     if in_hole {
+        let pos = (base_off + data.len() as u64) as i64;
         if is_eof {
-            sys.ftruncate_fd(fd, (base_off + data.len() as u64) as i64)?;
+            sys.ftruncate_fd(fd, pos)?;
         } else {
-            sys.lseek_set(fd, (base_off + data.len() as u64) as i64)?;
+            sys.lseek_set(fd, pos)?;
         }
     }
     Ok(())
@@ -347,18 +399,7 @@ pub struct CopyRegResult {
     pub src_stat_updated: FileStat,
 }
 
-fn format_errno_open_fail(
-    program_name: &[u8],
-    dst: &[u8],
-    errno: i32,
-    locale: LocaleKind,
-    sys: &mut Files,
-) {
-    let mut msg = Vec::from(&b"cannot create regular file "[..]);
-    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-}
-
+#[allow(clippy::too_many_arguments)]
 pub fn copy_reg_stream(
     src: &[u8],
     dst: &[u8],
@@ -370,39 +411,34 @@ pub fn copy_reg_stream(
     sys: &mut Files,
     verbose_lines: &mut Vec<u8>,
 ) -> Result<CopyRegResult, ()> {
-    // Pin the input before opening the destination. Compare the open inodes before changing any bytes.
     let sfd = match sys.open_file_read(src) {
         Ok(fd) => fd,
         Err(errno) => {
-            let mut msg = Vec::from(&b"cannot open "[..]);
-            push_bytes!(
-                msg,
-                &quote_shell_escape_always(src, locale),
-                b" for reading"
-            );
+            let mut msg = b"cannot open ".to_vec();
+            push_bytes!(msg, &quote_shell_escape_always(src, locale), b" for reading");
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             return Err(());
         }
     };
 
     let src_stat_updated = {
-        let fd = sfd;
-        let fst = match sys.fstat_fd(fd) {
+        let fst = match sys.fstat_fd(sfd) {
             Ok(s) => s,
             Err(errno) => {
-                let _ = sys.close_fd(fd);
-                let mut msg = Vec::from(&b"cannot fstat "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                let _ = sys.close_fd(sfd);
+                emit_path_err(sys, program_name, b"cannot fstat ", src, Some(errno), locale);
                 return Err(());
             }
         };
         if let Some((exp_dev, exp_ino)) = params.expected_src_dev_ino {
             if (exp_dev != 0 || exp_ino != 0) && (fst.st_dev != exp_dev || fst.st_ino != exp_ino) {
-                let _ = sys.close_fd(fd);
-                let mut msg = Vec::from(&b"skipping file "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(b", as it was replaced while being copied");
+                let _ = sys.close_fd(sfd);
+                let mut msg = b"skipping file ".to_vec();
+                push_bytes!(
+                    msg,
+                    &quote_shell_escape_always(src, locale),
+                    b", as it was replaced while being copied"
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 return Err(());
             }
@@ -414,8 +450,7 @@ pub fn copy_reg_stream(
     let mut dst_errno = 0i32;
 
     if !new_dst {
-        let open_res = sys.open_wr_only_existing(dst);
-        match open_res {
+        match sys.open_wr_only_existing(dst) {
             Ok(fd) => dst_fd_opt = Some(fd),
             Err(errno) => {
                 dst_errno = errno;
@@ -423,9 +458,9 @@ pub fn copy_reg_stream(
                     match sys.unlink(dst) {
                         Ok(()) => {
                             if params.verbose {
-                                verbose_lines.extend_from_slice(b"removed ");
                                 push_bytes!(
                                     verbose_lines,
+                                    b"removed ",
                                     &quote_shell_escape_always(dst, locale),
                                     b'\n'
                                 );
@@ -435,9 +470,14 @@ pub fn copy_reg_stream(
                         Err(2) => dst_errno = 2,
                         Err(uerr) => {
                             let _ = sys.close_fd(sfd);
-                            let mut msg = Vec::from(&b"cannot remove "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                            emit_stderr(sys, &format_error(program_name, Some(uerr), &msg));
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"cannot remove ",
+                                dst,
+                                Some(uerr),
+                                locale,
+                            );
                             return Err(());
                         }
                     }
@@ -460,9 +500,14 @@ pub fn copy_reg_stream(
                     }
                 } else {
                     let _ = sys.close_fd(sfd);
-                    let mut msg = Vec::from(&b"not writing through dangling symlink "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"not writing through dangling symlink ",
+                        dst,
+                        None,
+                        locale,
+                    );
                     return Err(());
                 }
             }
@@ -475,7 +520,14 @@ pub fn copy_reg_stream(
 
     let Some(dst_fd) = dst_fd_opt else {
         let _ = sys.close_fd(sfd);
-        format_errno_open_fail(program_name, dst, dst_errno, locale, sys);
+        emit_path_err(
+            sys,
+            program_name,
+            b"cannot create regular file ",
+            dst,
+            Some(dst_errno),
+            locale,
+        );
         return Err(());
     };
 
@@ -486,11 +538,7 @@ pub fn copy_reg_stream(
             let _ = sys.close_fd(sfd);
             emit_stderr(
                 sys,
-                &format_error(
-                    program_name,
-                    other.err(),
-                    b"cannot copy onto the input inode",
-                ),
+                &format_error(program_name, other.err(), b"cannot copy onto the input inode"),
             );
             return Err(());
         }
@@ -519,14 +567,17 @@ pub fn copy_reg_stream(
                 if params.reflink == ReflinkMode::Always || errno == 5 {
                     let _ = sys.close_fd(dst_fd);
                     let _ = sys.close_fd(sfd);
-                    let mut msg = Vec::from(&b"failed to clone "[..]);
-                    push_bytes!(
-                        msg,
-                        &quote_shell_escape_always(dst, locale),
+                    emit_pair_err(
+                        sys,
+                        program_name,
+                        b"failed to clone ",
+                        dst,
                         b" from ",
-                        &quote_shell_escape_always(src, locale)
+                        src,
+                        b"",
+                        Some(errno),
+                        locale,
                     );
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                     if new_dst {
                         let _ = sys.unlink(dst);
                     }
@@ -547,7 +598,9 @@ pub fn copy_reg_stream(
 
     let dst_is_reg = (dst_mode_now & 0o170000) == 0o100000;
     if data_copy {
-        if dst_is_reg && let Err(e) = sys.ftruncate_fd(dst_fd, 0) {
+        if dst_is_reg
+            && let Err(e) = sys.ftruncate_fd(dst_fd, 0)
+        {
             let _ = sys.close_fd(dst_fd);
             let _ = sys.close_fd(sfd);
             emit_stderr(
@@ -580,15 +633,14 @@ pub fn copy_reg_stream(
             }
 
             let mut buf = [0u8; 65536];
-            let src_maybe_sparse = dst_is_reg && params.sparse != SparseMode::Never && {
-                let st = &src_stat_updated;
-                (st.st_mode & 0o170000) == 0o100000
-                    && st.st_size > 0
-                    && (st.st_blocks as i64) < st.st_size / 512
-            };
+            let st = &src_stat_updated;
+            let src_maybe_sparse = dst_is_reg
+                && params.sparse != SparseMode::Never
+                && (st.st_mode & 0o170000) == 0o100000
+                && st.st_size > 0
+                && (st.st_blocks as i64) < st.st_size / 512;
 
             let seek_plan = if src_maybe_sparse {
-                let st = &src_stat_updated;
                 let file_size = st.st_size;
                 match sys.lseek_whence(sfd, 0, SEEK_DATA) {
                     Err(ENXIO) => SeekPlan::AllHole(file_size),
@@ -624,6 +676,14 @@ pub fn copy_reg_stream(
                 }
             };
 
+            let write_chunk = |dst_fd: i32, slice: &[u8], off: u64, sparse: bool, sys: &mut Files| {
+                if sparse {
+                    write_sparse_chunked(dst_fd, slice, off, false, sys)
+                } else {
+                    sys.write_fd(dst_fd, slice)
+                }
+            };
+
             match seek_plan {
                 SeekPlan::AllHole(file_size) => {
                     sparse_status = if sparse_always {
@@ -648,17 +708,13 @@ pub fn copy_reg_stream(
                     let mut last_written_end = 0i64;
                     let mut effective_size = file_size;
                     let mut saw_eof_early = false;
-                    loop {
-                        if data_off >= file_size {
-                            break;
-                        }
-                        let hole_off = match first_hole.take() {
-                            Some(h) => h,
-                            None => match sys.lseek_whence(sfd, data_off, SEEK_HOLE) {
+                    while data_off < file_size {
+                        let hole_off = first_hole.take().unwrap_or_else(|| {
+                            match sys.lseek_whence(sfd, data_off, SEEK_HOLE) {
                                 Ok(h) if h > data_off => h.min(file_size),
                                 _ => file_size,
-                            },
-                        };
+                            }
+                        });
                         if let Err(e) = sys
                             .lseek_set(sfd, data_off)
                             .and_then(|_| sys.lseek_set(dst_fd, data_off))
@@ -676,18 +732,13 @@ pub fn copy_reg_stream(
                                     break;
                                 }
                                 Ok(n) => {
-                                    let wr = if sparse_always {
-                                        write_sparse_chunked(
-                                            dst_fd,
-                                            &buf[..n],
-                                            cur_off as u64,
-                                            false,
-                                            sys,
-                                        )
-                                    } else {
-                                        sys.write_fd(dst_fd, &buf[..n])
-                                    };
-                                    if let Err(e) = wr {
+                                    if let Err(e) = write_chunk(
+                                        dst_fd,
+                                        &buf[..n],
+                                        cur_off as u64,
+                                        sparse_always,
+                                        sys,
+                                    ) {
                                         res = Err(e);
                                         break;
                                     }
@@ -745,18 +796,9 @@ pub fn copy_reg_stream(
                                         break;
                                     }
                                     Ok(n) => {
-                                        let wr = if sparse_always {
-                                            write_sparse_chunked(
-                                                dst_fd,
-                                                &buf[..n],
-                                                total,
-                                                false,
-                                                sys,
-                                            )
-                                        } else {
-                                            sys.write_fd(dst_fd, &buf[..n])
-                                        };
-                                        if let Err(e) = wr {
+                                        if let Err(e) =
+                                            write_chunk(dst_fd, &buf[..n], total, sparse_always, sys)
+                                        {
                                             res = Err(e);
                                             break;
                                         }
@@ -777,26 +819,22 @@ pub fn copy_reg_stream(
                     let mut total = 0u64;
                     let mut res = Ok(());
                     let mut done = false;
-                    let src_is_reg = (src_stat_updated.st_mode & 0o170000) == 0o100000;
                     if !sparse_fallback
                         && dst_is_reg
-                        && src_is_reg
+                        && (src_stat_updated.st_mode & 0o170000) == 0o100000
                         && params.reflink != ReflinkMode::Never
                         && src_stat_updated.st_size > 0
                     {
                         loop {
                             match sys.copy_file_range_fd(sfd, dst_fd, 1 << 30) {
                                 Ok(0) => {
-                                    if total > 0 {
-                                        done = true;
-                                    }
+                                    done = total > 0;
                                     break;
                                 }
                                 Ok(n) => {
                                     offload_status = "yes";
                                     total += n as u64;
                                 }
-                                // EPERM=1, EBADF=9, EXDEV=18, EINVAL=22, ENOSYS=38, EOPNOTSUPP=95
                                 Err(e) if matches!(e, 1 | 9 | 18 | 22 | 38 | 95) => {
                                     if total == 0 {
                                         offload_status = "no";
@@ -822,12 +860,9 @@ pub fn copy_reg_stream(
                                 break;
                             }
                             Ok(n) => {
-                                let wr = if sparse_fallback {
-                                    write_sparse_chunked(dst_fd, &buf[..n], total, false, sys)
-                                } else {
-                                    sys.write_fd(dst_fd, &buf[..n])
-                                };
-                                if let Err(e) = wr {
+                                if let Err(e) =
+                                    write_chunk(dst_fd, &buf[..n], total, sparse_fallback, sys)
+                                {
                                     res = Err(e);
                                     break;
                                 }
@@ -847,34 +882,28 @@ pub fn copy_reg_stream(
         if let Err(errno) = copy_res {
             let _ = sys.close_fd(dst_fd);
             let _ = sys.close_fd(sfd);
-            let mut msg = Vec::from(&b"error writing "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(sys, program_name, b"error writing ", dst, Some(errno), locale);
             return Err(());
         }
     }
 
     if let Err(errno) = sys.close_fd(dst_fd) {
         let _ = sys.close_fd(sfd);
-        let mut msg = Vec::from(&b"failed to close "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        emit_path_err(sys, program_name, b"failed to close ", dst, Some(errno), locale);
         return Err(());
     }
-    {
-        if let Err(errno) = sys.close_fd(sfd) {
-            let mut msg = Vec::from(&b"failed to close "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-            return Err(());
-        }
+    if let Err(errno) = sys.close_fd(sfd) {
+        emit_path_err(sys, program_name, b"failed to close ", src, Some(errno), locale);
+        return Err(());
     }
 
     if params.debug && params.data_copy_required {
-        let dbg = format!(
-            "copy offload: {offload_status}, reflink: {reflink_status}, sparse detection: {sparse_status}\n"
+        verbose_lines.extend_from_slice(
+            format!(
+                "copy offload: {offload_status}, reflink: {reflink_status}, sparse detection: {sparse_status}\n"
+            )
+            .as_bytes(),
         );
-        verbose_lines.extend_from_slice(dbg.as_bytes());
     }
 
     Ok(CopyRegResult {
@@ -889,7 +918,6 @@ pub fn remove_tree(path: &[u8], sys: &mut Files) -> Result<(), i32> {
     if (root_st.st_mode & 0o170000) != 0o040000 {
         return sys.unlink(path);
     }
-    // Iterative post-order directory removal with `d_type` leaf fast-path and `(dev, ino)` cycle guard.
     let mut stack: Vec<(Vec<u8>, (u64, u64), bool)> =
         alloc::vec![(path.to_vec(), (root_st.st_dev, root_st.st_ino), false)];
     let mut active_ancestors: Vec<(u64, u64)> = Vec::new();
@@ -900,7 +928,7 @@ pub fn remove_tree(path: &[u8], sys: &mut Files) -> Result<(), i32> {
             continue;
         }
         if active_ancestors.contains(&dev_ino) {
-            return Err(40); // ELOOP
+            return Err(40);
         }
         let entries = sys.read_dir(&cur)?;
         active_ancestors.push(dev_ino);
@@ -910,7 +938,6 @@ pub fn remove_tree(path: &[u8], sys: &mut Files) -> Result<(), i32> {
                 continue;
             }
             let child = join_path(&cur, &name);
-            // DT_UNKNOWN == 0, DT_DIR == 4
             if dt != 0 && dt != 4 {
                 sys.unlink(&child)?;
             } else {
@@ -933,46 +960,40 @@ pub fn check_missing_operands(
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut Files,
-) -> Result<(bool /* target_is_dir */, Vec<u8>), ()> {
+) -> Result<(bool, Vec<u8>), ()> {
     if operands.is_empty() {
-        let mut out = format_error(program_name, None, b"missing file operand");
-        rustbox_core::diag::append_try_help(&mut out, program_name);
-        emit_stderr(sys, &out);
+        let _ = err_try_help(sys, program_name, b"missing file operand");
         return Err(());
     }
     if let Some(tdir) = target_directory {
         if no_target_directory {
-            let mut out = format_error(
+            let _ = err_try_help(
+                sys,
                 program_name,
-                None,
                 b"cannot combine --target-directory (-t) and --no-target-directory (-T)",
             );
-            rustbox_core::diag::append_try_help(&mut out, program_name);
-            emit_stderr(sys, &out);
             return Err(());
         }
-        match sys.stat(tdir, true) {
-            Ok(st) if (st.st_mode & 0o170000) == 0o040000 => return Ok((true, tdir.to_vec())),
-            Ok(_) => {
-                let mut msg = Vec::from(&b"target directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(20), &msg));
-                return Err(());
+        return match sys.stat(tdir, true) {
+            Ok(st) if (st.st_mode & 0o170000) == 0o040000 => Ok((true, tdir.to_vec())),
+            other => {
+                let errno = other.err().unwrap_or(20);
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"target directory ",
+                    tdir,
+                    Some(errno),
+                    locale,
+                );
+                Err(())
             }
-            Err(errno) => {
-                let mut msg = Vec::from(&b"target directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                return Err(());
-            }
-        }
+        };
     }
     if operands.len() == 1 {
-        let mut msg = Vec::from(&b"missing destination file operand after "[..]);
+        let mut msg = b"missing destination file operand after ".to_vec();
         msg.extend_from_slice(&quote_shell_escape_always(operands[0], locale));
-        let mut out = format_error(program_name, None, &msg);
-        rustbox_core::diag::append_try_help(&mut out, program_name);
-        emit_stderr(sys, &out);
+        let _ = err_try_help(sys, program_name, &msg);
         return Err(());
     }
     let last = operands[operands.len() - 1];
@@ -980,23 +1001,22 @@ pub fn check_missing_operands(
     let last_is_dir = matches!(last_stat, Ok(ref st) if (st.st_mode & 0o170000) == 0o040000);
     if no_target_directory {
         if operands.len() > 2 {
-            let mut msg = Vec::from(&b"extra operand "[..]);
+            let mut msg = b"extra operand ".to_vec();
             msg.extend_from_slice(&quote_shell_escape_always(operands[2], locale));
-            let mut out = format_error(program_name, None, &msg);
-            rustbox_core::diag::append_try_help(&mut out, program_name);
-            emit_stderr(sys, &out);
+            let _ = err_try_help(sys, program_name, &msg);
             return Err(());
         }
         return Ok((false, last.to_vec()));
     }
     if operands.len() > 2 && !last_is_dir {
-        let errno = match last_stat {
-            Ok(_) => 20,
-            Err(e) => e,
-        };
-        let mut msg = Vec::from(&b"target "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(last, locale));
-        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        emit_path_err(
+            sys,
+            program_name,
+            b"target ",
+            last,
+            Some(last_stat.err().unwrap_or(20)),
+            locale,
+        );
         return Err(());
     }
     Ok((last_is_dir, last.to_vec()))
@@ -1041,14 +1061,17 @@ pub fn check_not_just_created(
         && created.contains(&created_key(dst, dst_st))
         && !will_make_numbered_backup(dst, btype, sys)
     {
-        let mut msg = Vec::from(&b"will not overwrite just-created "[..]);
-        push_bytes!(
-            msg,
-            &quote_shell_escape_always(dst, locale),
+        emit_pair_err(
+            sys,
+            program_name,
+            b"will not overwrite just-created ",
+            dst,
             b" with ",
-            &quote_shell_escape_always(src, locale)
+            src,
+            b"",
+            None,
+            locale,
         );
-        emit_stderr(sys, &format_error(program_name, None, &msg));
         return false;
     }
     true
@@ -1064,14 +1087,17 @@ pub fn check_not_just_created_symlink(
 ) -> bool {
     if let Ok(lst) = sys.stat(dst, false) {
         if (lst.st_mode & 0o170000) == 0o120000 && created.contains(&created_key(dst, &lst)) {
-            let mut msg = Vec::from(&b"will not copy "[..]);
-            push_bytes!(
-                msg,
-                &quote_shell_escape_always(src, locale),
+            emit_pair_err(
+                sys,
+                program_name,
+                b"will not copy ",
+                src,
                 b" through just-created symlink ",
-                &quote_shell_escape_always(dst, locale)
+                dst,
+                b"",
+                None,
+                locale,
             );
-            emit_stderr(sys, &format_error(program_name, None, &msg));
             return false;
         }
     }
@@ -1084,6 +1110,7 @@ pub fn record_just_created(created: &mut BTreeSet<(u64, u64, Vec<u8>)>, dst: &[u
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn check_backup_not_src(
     src: &[u8],
     src_st: &FileStat,
@@ -1105,19 +1132,17 @@ pub fn check_backup_not_src(
     if let Some(bkp) = find_backup_path(dst, BackupType::Simple, suffix, sys) {
         if let Ok(bst) = sys.stat(&bkp, false) {
             if bst.st_dev == src_st.st_dev && bst.st_ino == src_st.st_ino {
-                let mut msg = Vec::from(&b"backing up "[..]);
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(dst, locale),
+                emit_pair_err(
+                    sys,
+                    program_name,
+                    b"backing up ",
+                    dst,
                     b" might destroy source;  ",
-                    &quote_shell_escape_always(src, locale),
-                    if move_mode {
-                        b" not moved".as_slice()
-                    } else {
-                        b" not copied"
-                    }
+                    src,
+                    if move_mode { b" not moved" } else { b" not copied" },
+                    None,
+                    locale,
                 );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
                 return false;
             }
         }
@@ -1125,29 +1150,14 @@ pub fn check_backup_not_src(
     true
 }
 
-fn split_parent_and_base(p: &[u8]) -> (&[u8], &[u8]) {
-    let clean = strip_trailing_slashes_slice(p);
-    if clean == b"/" {
-        return (b"/", b"/");
-    }
-    if let Some(pos) = clean.iter().rposition(|&b| b == b'/') {
-        let dir = if pos == 0 { &b"/"[..] } else { &clean[..pos] };
-        (dir, &clean[pos + 1..])
-    } else {
-        (b".", clean)
-    }
-}
-
 pub fn same_dir_entry(a: &[u8], b: &[u8], sys: &Files) -> bool {
     let (da, ba) = split_parent_and_base(a);
     let (db, bb) = split_parent_and_base(b);
-    if ba != bb {
-        return false;
-    }
-    match (sys.stat(da, true), sys.stat(db, true)) {
-        (Ok(sa), Ok(sb)) => sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino,
-        _ => false,
-    }
+    ba == bb
+        && match (sys.stat(da, true), sys.stat(db, true)) {
+            (Ok(sa), Ok(sb)) => sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino,
+            _ => false,
+        }
 }
 
 pub struct SameFileOpts {
@@ -1167,7 +1177,7 @@ pub fn same_file_ok(
     dst_st: &FileStat,
     opts: &SameFileOpts,
     sys: &Files,
-) -> (bool /*ok*/, bool /*return_now*/) {
+) -> (bool, bool) {
     let is_lnk = |st: &FileStat| (st.st_mode & 0o170000) == 0o120000;
     let same = check_same_file(src_st, dst_st);
 
@@ -1175,11 +1185,8 @@ pub fn same_file_ok(
         return (true, true);
     }
 
-    let tmp_src_storage: FileStat;
-    let tmp_dst_storage: FileStat;
-    let src_sb_link: &FileStat;
-    let dst_sb_link: &FileStat;
-    let same_link: bool;
+    let (tmp_src_storage, tmp_dst_storage);
+    let (src_sb_link, dst_sb_link, same_link);
 
     if opts.dereference == DerefMode::Never {
         same_link = same;
@@ -1201,10 +1208,7 @@ pub fn same_file_ok(
         if !same {
             return (true, false);
         }
-        let Ok(td) = sys.stat(dst, false) else {
-            return (true, false);
-        };
-        let Ok(ts) = sys.stat(src, false) else {
+        let (Ok(td), Ok(ts)) = (sys.stat(dst, false), sys.stat(src, false)) else {
             return (true, false);
         };
         tmp_dst_storage = td;
@@ -1220,14 +1224,13 @@ pub fn same_file_ok(
 
     if opts.backup_type != BackupType::None {
         if !same_link {
-            if !opts.move_mode
-                && opts.dereference != DerefMode::Never
-                && is_lnk(src_sb_link)
-                && !is_lnk(dst_sb_link)
-            {
-                return (false, false);
-            }
-            return (true, false);
+            return (
+                !(!opts.move_mode
+                    && opts.dereference != DerefMode::Never
+                    && is_lnk(src_sb_link)
+                    && !is_lnk(dst_sb_link)),
+                false,
+            );
         }
         return (!same_dir_entry(src, dst, sys), false);
     }
@@ -1286,44 +1289,6 @@ pub fn same_file_ok(
     (false, false)
 }
 
-pub fn format_mode_rwx(mode: u32) -> [u8; 9] {
-    let mut b = [b'-'; 9];
-    if mode & 0o400 != 0 {
-        b[0] = b'r';
-    }
-    if mode & 0o200 != 0 {
-        b[1] = b'w';
-    }
-    if mode & 0o100 != 0 {
-        b[2] = if mode & 0o4000 != 0 { b's' } else { b'x' };
-    } else if mode & 0o4000 != 0 {
-        b[2] = b'S';
-    }
-    if mode & 0o040 != 0 {
-        b[3] = b'r';
-    }
-    if mode & 0o020 != 0 {
-        b[4] = b'w';
-    }
-    if mode & 0o010 != 0 {
-        b[5] = if mode & 0o2000 != 0 { b's' } else { b'x' };
-    } else if mode & 0o2000 != 0 {
-        b[5] = b'S';
-    }
-    if mode & 0o004 != 0 {
-        b[6] = b'r';
-    }
-    if mode & 0o002 != 0 {
-        b[7] = b'w';
-    }
-    if mode & 0o001 != 0 {
-        b[8] = if mode & 0o1000 != 0 { b't' } else { b'x' };
-    } else if mode & 0o1000 != 0 {
-        b[8] = b'T';
-    }
-    b
-}
-
 pub fn is_writable_dest(dst: &[u8], dst_st: &FileStat, sys: &Files) -> bool {
     (dst_st.st_mode & 0o170000) == 0o120000 || sys.geteuid() == 0 || sys.euidaccess(dst, 2).is_ok()
 }
@@ -1339,11 +1304,11 @@ pub fn prompt_overwrite(
 ) -> bool {
     let prog = rustbox_core::diag::short_program_name(program_name);
     let quoted = quote_shell_escape_always(dst, locale);
-    let mut msg = Vec::from(prog);
+    let mut msg = prog.to_vec();
     if !is_writable_dest(dst, dst_st, sys) {
         let bits = dst_st.st_mode & 0o7777;
-        let rwx = format_mode_rwx(dst_st.st_mode);
-        let rwx_str = core::str::from_utf8(&rwx).unwrap_or("---------");
+        let full_mode = format_mode_string(dst_st.st_mode);
+        let rwx_str = core::str::from_utf8(&full_mode[1..]).unwrap_or("---------");
         if move_mode || unlink_dest {
             push_bytes!(
                 msg,
@@ -1366,6 +1331,7 @@ pub fn prompt_overwrite(
     read_yesno(sys)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn copy_attr_and_mode(
     src: &[u8],
     src_st: &FileStat,
@@ -1402,9 +1368,14 @@ pub fn copy_attr_and_mode(
             ]),
             is_symlink,
         ) {
-            let mut msg = Vec::from(&b"preserving times for "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"preserving times for ",
+                dst,
+                Some(errno),
+                locale,
+            );
             if require_preserve {
                 return false;
             }
@@ -1412,39 +1383,31 @@ pub fn copy_attr_and_mode(
     }
 
     let mut effective_mode = src_st.st_mode;
-    if !is_symlink && preserve_ownership {
-        let need_chown = new_dst
+    if preserve_ownership {
+        let need_chown = is_symlink
+            || new_dst
             || sys.stat(dst, false).map_or(true, |ds| {
                 ds.st_uid != src_st.st_uid || ds.st_gid != src_st.st_gid
             });
         if need_chown {
-            match sys.chown_path(dst, Some(src_st.st_uid), Some(src_st.st_gid), true) {
-                Ok(()) => {}
-                Err(errno) => {
-                    let chown_priv = sys.geteuid() == 0;
-                    if chown_priv || !matches!(errno, 1 | 13 | 22) {
-                        let mut msg = Vec::from(&b"failed to preserve ownership for "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                        if require_preserve {
-                            return false;
-                        }
-                    } else {
-                        let _ = sys.chown_path(dst, None, Some(src_st.st_gid), true);
-                        effective_mode &= !0o7000;
+            if let Err(errno) =
+                sys.chown_path(dst, Some(src_st.st_uid), Some(src_st.st_gid), !is_symlink)
+            {
+                if sys.geteuid() == 0 || !matches!(errno, 1 | 13 | 22) {
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"failed to preserve ownership for ",
+                        dst,
+                        Some(errno),
+                        locale,
+                    );
+                    if require_preserve {
+                        return false;
                     }
-                }
-            }
-        }
-    } else if is_symlink && preserve_ownership {
-        if let Err(errno) = sys.chown_path(dst, Some(src_st.st_uid), Some(src_st.st_gid), false) {
-            let chown_priv = sys.geteuid() == 0;
-            if chown_priv || !matches!(errno, 1 | 13 | 22) {
-                let mut msg = Vec::from(&b"failed to preserve ownership for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                if require_preserve {
-                    return false;
+                } else if !is_symlink {
+                    let _ = sys.chown_path(dst, None, Some(src_st.st_gid), true);
+                    effective_mode &= !0o7000;
                 }
             }
         }
@@ -1472,11 +1435,7 @@ pub fn copy_attr_and_mode(
     }
 
     if preserve_mode || move_mode {
-        // Copy POSIX ACL xattrs explicitly so mode + ACL stay aligned even without --preserve=xattr.
-        for acl_attr in [
-            &b"system.posix_acl_access"[..],
-            &b"system.posix_acl_default"[..],
-        ] {
+        for acl_attr in [&b"system.posix_acl_access"[..], &b"system.posix_acl_default"[..]] {
             if acl_attr == b"system.posix_acl_default" && !is_dir {
                 continue;
             }
@@ -1484,9 +1443,14 @@ pub fn copy_attr_and_mode(
                 Ok(val) => {
                     if let Err(errno) = sys.xattr_set(dst, acl_attr, &val, 0, true) {
                         if !matches!(errno, 38 | 95 | 61) && require_preserve {
-                            let mut msg = Vec::from(&b"preserving permissions for "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"preserving permissions for ",
+                                dst,
+                                Some(errno),
+                                locale,
+                            );
                             return false;
                         }
                     }
@@ -1498,17 +1462,21 @@ pub fn copy_attr_and_mode(
             }
         }
         if let Err(errno) = sys.chmod_path(dst, effective_mode & 0o7777) {
-            let mut msg = Vec::from(&b"preserving permissions for "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"preserving permissions for ",
+                dst,
+                Some(errno),
+                locale,
+            );
             if require_preserve {
                 return false;
             }
             ok = false;
         }
     } else if explicit_no_preserve_mode && new_dst {
-        let ftype = src_st.st_mode & 0o170000;
-        let mut def = if matches!(ftype, 0o040000 | 0o140000) {
+        let mut def = if matches!(src_st.st_mode & 0o170000, 0o040000 | 0o140000) {
             0o777
         } else {
             0o666
@@ -1524,14 +1492,11 @@ pub fn copy_attr_and_mode(
         if om != 0 {
             if let Ok(ds) = sys.stat(dst, false) {
                 cur_mode = ds.st_mode;
-                if (om & !cur_mode) != 0 {
-                    restore = true;
-                }
+                restore = (om & !cur_mode) != 0;
             }
         }
         if restore || extra_permissions {
-            let target_m = ((src_st.st_mode & 0o7777) & !umask) | (cur_mode & om);
-            let _ = sys.chmod_path(dst, target_m);
+            let _ = sys.chmod_path(dst, ((src_st.st_mode & 0o7777) & !umask) | (cur_mode & om));
         }
     }
 
@@ -1549,14 +1514,16 @@ pub fn copy_xattrs(
 ) -> Result<(), ()> {
     let names = match sys.xattr_list(src, follow) {
         Ok(n) => n,
-        Err(errno) if matches!(errno, 38 | 61 | 95) => return Ok(()),
+        Err(errno) if matches!(errno, 38 | 61 | 95) || !required => return Ok(()),
         Err(errno) => {
-            if !required {
-                return Ok(());
-            }
-            let mut msg = Vec::from(&b"getting extended attributes for "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            emit_path_err(
+                sys,
+                program_name,
+                b"getting extended attributes for ",
+                src,
+                Some(errno),
+                locale,
+            );
             return Err(());
         }
     };
@@ -1574,9 +1541,14 @@ pub fn copy_xattrs(
             Err(61 | 95 | 38) => continue,
             Err(errno) => {
                 if required {
-                    let mut msg = Vec::from(&b"getting extended attribute "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(&name, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_path_err(
+                        sys,
+                        program_name,
+                        b"getting extended attribute ",
+                        &name,
+                        Some(errno),
+                        locale,
+                    );
                     ok = false;
                 }
                 continue;
@@ -1586,9 +1558,14 @@ pub fn copy_xattrs(
             let ignorable_optional = !required
                 && (matches!(errno, 38 | 61 | 95) || (errno == 1 && !name.starts_with(b"user.")));
             if !ignorable_optional {
-                let mut msg = Vec::from(&b"setting attributes for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_path_err(
+                    sys,
+                    program_name,
+                    b"setting attributes for ",
+                    dst,
+                    Some(errno),
+                    locale,
+                );
                 ok = false;
             }
         }

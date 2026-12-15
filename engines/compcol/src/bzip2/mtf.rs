@@ -1,39 +1,7 @@
-//! Move-to-front transform over an arbitrary byte alphabet.
-//!
-//! Used in bzip2 between BWT and RLE-2/Huffman: the BWT exposes a
-//! locally biased byte distribution (long runs of the same byte), MTF
-//! turns that bias into a heavy concentration of zeros (because most
-//! symbols match the most-recently-seen symbol).
-//!
-//! Both halves of bzip2 work over a **reduced alphabet** containing
-//! only the bytes that actually appear in the block (so the MTF list is
-//! the sorted list of those `N ≤ 256` bytes). We expose two flavours:
-//!
-//! - `mtf_forward_reduced(input, alphabet)` — encode side. Caller has
-//!   already computed the sorted reduced alphabet; we return a vector
-//!   of MTF indices in `0..alphabet.len()`.
-//! - `mtf_inverse_reduced(indices, alphabet)` — decode side. Inverse
-//!   of the above.
-
 extern crate alloc;
 use alloc::vec::Vec;
 
 use super::mtf_ops::Encoder;
-
-/// Encode `input` under MTF, given an initial list `alphabet` of the
-/// distinct bytes present in the block (sorted ascending — bzip2's
-/// canonical initial MTF order).
-///
-/// The returned vector has the same length as `input`. Each element is
-/// the MTF position (0-based) of the corresponding input byte at the
-/// moment it was emitted; the byte is then moved to the front of the
-/// list.
-#[cfg(test)]
-pub(crate) fn mtf_forward_reduced(input: &[u8], alphabet: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    mtf_forward_into(input, alphabet, &mut out);
-    out
-}
 
 pub(crate) fn mtf_forward_into(input: &[u8], alphabet: &[u8], out: &mut Vec<u8>) {
     debug_assert!(alphabet.len() <= 256);
@@ -47,30 +15,6 @@ pub(crate) fn mtf_forward_into(input: &[u8], alphabet: &[u8], out: &mut Vec<u8>)
     list.encode(&rev[..alen], &mut scratch[..alen]);
     out.resize(input.len(), 0);
     list.encode(input, out);
-}
-
-/// Inverse of `mtf_forward_reduced`: turn a stream of MTF indices back
-/// into the original byte stream. (The decoder inverts MTF inline as
-/// it decodes symbols; this is the reference for the tests.)
-#[cfg(test)]
-pub(crate) fn mtf_inverse_reduced(indices: &[u8], alphabet: &[u8]) -> Vec<u8> {
-    debug_assert!(alphabet.len() <= 256);
-    let mut list: [u8; 256] = [0u8; 256];
-    let n = alphabet.len();
-    list[..n].copy_from_slice(alphabet);
-
-    let mut out = Vec::with_capacity(indices.len());
-    for &idx in indices {
-        let pos = idx as usize;
-        debug_assert!(pos < n);
-        let b = list[pos];
-        out.push(b);
-        if pos > 0 {
-            list.copy_within(0..pos, 1);
-            list[0] = b;
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -99,4 +43,32 @@ mod tests {
         // MTF list is still [a], so every position is 0.
         assert!(f.iter().all(|&x| x == 0));
     }
+}
+
+#[cfg(test)]
+pub(crate) fn mtf_forward_reduced(input: &[u8], alphabet: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    mtf_forward_into(input, alphabet, &mut out);
+    out
+}
+
+#[cfg(test)]
+pub(crate) fn mtf_inverse_reduced(indices: &[u8], alphabet: &[u8]) -> Vec<u8> {
+    debug_assert!(alphabet.len() <= 256);
+    let mut list: [u8; 256] = [0u8; 256];
+    let n = alphabet.len();
+    list[..n].copy_from_slice(alphabet);
+
+    let mut out = Vec::with_capacity(indices.len());
+    for &idx in indices {
+        let pos = idx as usize;
+        debug_assert!(pos < n);
+        let b = list[pos];
+        out.push(b);
+        if pos > 0 {
+            list.copy_within(0..pos, 1);
+            list[0] = b;
+        }
+    }
+    out
 }

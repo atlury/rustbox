@@ -1,10 +1,5 @@
-//! zstd dictionaries: parsing, and FastCOVER training with the
-//! `dict_builder` feature.
-
 #![forbid(unsafe_code)]
 
-/// Empty: zrip trains with FastCOVER only. Kept so code that names the
-/// module still builds.
 #[cfg(feature = "dict_builder")]
 #[doc(hidden)]
 pub mod cover;
@@ -26,18 +21,11 @@ use crate::fse::{
 use crate::huffman::HuffmanDecodeEntry;
 use crate::huffman::weights::{build_huffman_decode_table, parse_huffman_weights};
 
-/// Magic number at the start of a zstd dictionary.
 pub const DICT_MAGIC: u32 = 0xEC30_A437;
 
-/// Least dictionary size, in bytes, that training builds: smaller sizes
-/// count as this one. C zstd's `ZDICT_DICTSIZE_MIN`, which rejects them.
 #[cfg(feature = "dict_builder")]
 pub const MIN_DICT_SIZE: usize = 256;
 
-/// A pre-trained zstd dictionary for improved compression of small data.
-///
-/// Load from raw bytes with [`Dictionary::from_bytes`], or train with
-/// `train_dict_fastcover` (requires `dict_builder` feature).
 #[cfg(feature = "alloc")]
 #[derive(Clone)]
 pub struct Dictionary {
@@ -52,13 +40,11 @@ pub struct Dictionary {
 
 #[cfg(feature = "alloc")]
 impl Dictionary {
-    /// Raw-content dictionary without embedded entropy tables.
     pub fn raw(content: Vec<u8>) -> Self {
         Self { id: 0, content, huf_table: None, of_table: None, ml_table: None,
             ll_table: None, rep_offsets: [1, 4, 8] }
     }
 
-    /// Parses a dictionary from its raw byte representation.
     pub fn from_bytes(data: &[u8]) -> Result<Self, DecompressError> {
         if data.len() < 8 {
             return Err(DecompressError::InvalidDictionary);
@@ -75,8 +61,6 @@ impl Dictionary {
         }
         let mut pos = 8;
 
-        // Entropy tables in format order: Huffman, then the OF, ML, LL FSE
-        // tables.
         let huf_table = parse_dict_huffman(&data[pos..])?;
         pos += huf_table.1;
         let huf_decode = if huf_table.0.is_some() {
@@ -97,7 +81,6 @@ impl Dictionary {
             parse_dict_fse_checked(&data[pos..], LL_MAX_SYMBOL, LL_MAX_ACCURACY_LOG)?;
         pos += ll_consumed;
 
-        // Three repeat offsets, then the content.
         if pos + 12 > data.len() {
             return Err(DecompressError::InvalidDictionary);
         }
@@ -108,7 +91,6 @@ impl Dictionary {
             u32::from_le_bytes([data[pos + 8], data[pos + 9], data[pos + 10], data[pos + 11]]);
         pos += 12;
 
-        // As C zstd: each repeat offset reaches into the content.
         let content = data[pos..].to_vec();
         if [rep1, rep2, rep3]
             .iter()
@@ -128,37 +110,30 @@ impl Dictionary {
         })
     }
 
-    /// Returns the dictionary ID embedded in the header.
     pub fn id(&self) -> u32 {
         self.id
     }
 
-    /// Returns the raw content segment used as match-finding history prefix.
     pub fn content(&self) -> &[u8] {
         &self.content
     }
 
-    /// Returns the three initial repeat offsets stored in the dictionary.
     pub fn rep_offsets(&self) -> &[u32; 3] {
         &self.rep_offsets
     }
 
-    /// Returns the Huffman decode table and its log2 size, if present.
     pub fn huf_table(&self) -> Option<(&[HuffmanDecodeEntry], u8)> {
         self.huf_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the offset-code FSE decode table and accuracy log, if present.
     pub fn of_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.of_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the match-length FSE decode table and accuracy log, if present.
     pub fn ml_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.ml_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
 
-    /// Returns the literal-length FSE decode table and accuracy log, if present.
     pub fn ll_table(&self) -> Option<(&[FseDecodeEntry], u8)> {
         self.ll_table.as_ref().map(|(t, l)| (t.as_slice(), *l))
     }
@@ -283,20 +258,4 @@ mod tests {
         let result = Dictionary::from_bytes(&dict_bytes);
         assert!(result.is_ok(), "accuracy_log=8 should be accepted for OF");
     }
-}
-
-#[cfg(feature = "dict_builder")]
-/// Trains a dictionary from sample data using the FastCOVER algorithm.
-///
-/// `dict_size` is the size of the dictionary in bytes, header and tables
-/// included. The dictionary fills it unless the samples are too few. Sizes
-/// under [`MIN_DICT_SIZE`] count as `MIN_DICT_SIZE`.
-pub fn train_dict_fastcover(
-    samples: &[&[u8]],
-    dict_size: usize,
-    params: fastcover::FastCoverParams,
-) -> Dictionary {
-    let content = fastcover::select_segments(samples, dict_size, &params);
-    let dict_bytes = finalize::finalize_dictionary(&content, samples, dict_size);
-    Dictionary::from_bytes(&dict_bytes).expect("finalized dictionary must be valid")
 }

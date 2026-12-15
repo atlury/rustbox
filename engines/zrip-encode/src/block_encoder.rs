@@ -1,6 +1,3 @@
-//! Block encoder: turns a block's sequences into a literals section and an
-//! FSE-coded sequences section, or writes the block raw when that does not
-//! save [`min_gain`].
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "alloc")]
@@ -21,13 +18,6 @@ use zrip_core::fse::{
 };
 use zrip_core::huffman::encode::{HuffmanEncodeTable, byte_histogram};
 
-/// Defines `$name!(p)`, which appends the extra bits of packed sequence `p`
-/// after its three state transitions.
-///
-/// At most 7 + 26 bits are pending after the transitions, so up to 30 extra
-/// bits fit without a flush, as in C zstd. Longer extras flush first, and
-/// more than 56 (a long literal run, a long match, and a far offset in one
-/// sequence) go in two parts, so the container never holds 64 bits.
 macro_rules! add_extra_bits_macro {
     ($name:ident, $add_bits:ident, $flush:ident) => {
         macro_rules! $name {
@@ -49,15 +39,10 @@ macro_rules! add_extra_bits_macro {
     };
 }
 
-/// The least a literals section or a block must save to be coded, as C
-/// zstd's `ZSTD_minGain` at its fast strategies: 1/64 of its size plus two
-/// bytes. Smaller savings do not pay for decoding Huffman streams or
-/// sequences instead of copying raw bytes.
 fn min_gain(size: usize) -> usize {
     (size >> 6) + 2
 }
 
-/// Bytes [`write_seq_count`] writes for `num_seq`.
 fn seq_count_len(num_seq: usize) -> usize {
     if num_seq < 128 {
         1
@@ -68,7 +53,6 @@ fn seq_count_len(num_seq: usize) -> usize {
     }
 }
 
-/// Writes the Number_of_Sequences field, 1 to 3 bytes.
 #[inline]
 fn write_seq_count(output: &mut Vec<u8>, num_seq: u32) {
     if num_seq < 128 {
@@ -84,8 +68,6 @@ fn write_seq_count(output: &mut Vec<u8>, num_seq: u32) {
     }
 }
 
-/// A sequence's three codes and their extra bits, packed from the low bit:
-/// literal length, then match length, then offset.
 #[derive(Clone, Copy, Default)]
 struct PackedSeq {
     extra_bits: u64,
@@ -95,9 +77,6 @@ struct PackedSeq {
     extra_nbits: u8,
 }
 
-/// Code counts of the last packed block, counted while packing. The tables
-/// have a slot for every `u8` code, so the counting needs neither masks nor
-/// bounds checks.
 #[derive(Clone)]
 struct SeqFreqs {
     ll: [u32; 256],
@@ -117,23 +96,16 @@ impl Default for SeqFreqs {
     }
 }
 
-/// A dictionary's entropy tables in encoder form, built once and shared by
-/// every frame that starts with them.
 pub(crate) struct DictEntropy {
     huffman: Option<HuffmanEncodeTable>,
     ll: Option<FseEncodeTable>,
     of: Option<FseEncodeTable>,
     ml: Option<FseEncodeTable>,
-    /// What repeating the sequence tables costs over the predefined ones,
-    /// when the dictionary has all three and they can cost less. Tables
-    /// with the predefined distributions, as zrip's trainer writes, cannot.
     repeat_cost: Option<RepeatCost>,
 }
 
 impl DictEntropy {
     pub fn new(dict: &Dictionary) -> Arc<Self> {
-        // Largest codes: 35 for literal lengths, 31 for offsets, 52 for
-        // match lengths.
         let mut entropy = Self {
             huffman: dict
                 .huf_table()
@@ -156,14 +128,10 @@ impl DictEntropy {
         Arc::new(entropy)
     }
 
-    /// The three sequence tables, when the dictionary has all of them.
     fn seq_tables(&self) -> Option<(&FseEncodeTable, &FseEncodeTable, &FseEncodeTable)> {
         Some((self.ll.as_ref()?, self.of.as_ref()?, self.ml.as_ref()?))
     }
 
-    /// The three sequence tables, if they have a state for every code in
-    /// `packed` and code it in fewer bits than the predefined tables, by
-    /// estimate.
     fn cheaper_seq_tables(
         &self,
         packed: &[PackedSeq],
@@ -176,24 +144,12 @@ impl DictEntropy {
     }
 }
 
-/// Cost of a code in a [`RepeatCost`] entry: the dictionary's minus the
-/// predefined table's, in 1/16 bits, plus this bias, so entries add up as
-/// unsigned numbers.
 const COST_BIAS: u64 = 256;
 
-/// [`RepeatCost`] entry of a code the dictionary's table has no state for:
-/// more than the entries of every code in a block add up to.
 const UNCOVERED: u64 = 1 << 40;
 
-/// Bits a dictionary's sequence tables take over the predefined tables, per
-/// code, so blocks that keep literals raw pick the cheaper ones without
-/// encoding both.
 struct RepeatCost {
-    /// [`COST_BIAS`] plus the cost difference per literal length, offset
-    /// and match length code, or [`UNCOVERED`].
     code: [[u64; MAX_SYMBOLS]; 3],
-    /// The bits of the final states, the dictionary's minus the predefined,
-    /// in 1/16 bits.
     final_states: i64,
 }
 
@@ -209,8 +165,6 @@ impl RepeatCost {
         for (costs, (dict, predefined)) in code.iter_mut().zip(pairs) {
             for (s, cost) in costs.iter_mut().enumerate() {
                 if dict.present >> s & 1 == 1 {
-                    // The predefined offset table lacks codes past 28,
-                    // which no window reaches.
                     let pred = if predefined.present >> s & 1 == 1 {
                         predefined.bit_cost(s)
                     } else {
@@ -229,13 +183,10 @@ impl RepeatCost {
         }
     }
 
-    /// Whether some block codes in fewer bits with the dictionary's tables:
-    /// some code or the final states take fewer bits there.
     fn can_win(&self) -> bool {
         self.final_states < 0 || self.code.iter().flatten().any(|&c| c < COST_BIAS)
     }
 
-    /// The entries of the codes of `p`.
     #[inline(always)]
     fn seq(&self, p: &PackedSeq) -> u64 {
         let [ll, of, ml] = &self.code;
@@ -244,37 +195,28 @@ impl RepeatCost {
             + ml[usize::from(p.ml_c) & (MAX_SYMBOLS - 1)]
     }
 
-    /// Whether the dictionary's tables cover the codes of `packed` and,
-    /// by estimate, code them in fewer bits than the predefined tables.
     fn beats_predefined(&self, packed: &[PackedSeq]) -> bool {
         let total: u64 = packed.iter().map(|p| self.seq(p)).sum();
         if total >= UNCOVERED {
             return false;
         }
-        // The last sequence's codes only pick the initial states, which the
-        // final states cost.
         let Some(last) = packed.last() else {
             return false;
         };
         let codes = (packed.len() - 1) as i64;
         let diff = (total - self.seq(last)) as i64 - codes * 3 * COST_BIAS as i64;
-        // Ties keep the predefined tables, which are smaller to decode with.
         diff + self.final_states < 0
     }
 }
 
-/// Which Huffman table the decoder holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HuffmanPrev {
     None,
-    /// The dictionary's.
     Dict,
-    /// The one in this workspace slot.
     Slot(usize),
 }
 
 impl HuffmanPrev {
-    /// The slot a table built for the next block goes to.
     fn fresh_slot(self) -> usize {
         match self {
             Self::Slot(i) => 1 - i,
@@ -283,47 +225,34 @@ impl HuffmanPrev {
     }
 }
 
-/// Buffers and entropy tables kept across the blocks of a frame.
 pub(crate) struct BlockEncodeWorkspace {
-    /// Literals of the last packed block in `lit_buf[..lit_len]`. The buffer
-    /// only grows, so packing a block does not clear it.
     pub lit_buf: Vec<u8>,
     lit_len: usize,
-    /// Literals section header, then the Huffman streams when the literals
-    /// are coded. Raw literals stay in `lit_buf`.
     pub lit_section: Vec<u8>,
-    /// Sequences section with the predefined tables.
     pub pred_seq: Vec<u8>,
-    /// Sequences section with tables built for the block.
     pub cust_seq: Vec<u8>,
-    /// Sequences section in repeat mode, with the dictionary's tables.
     pub repeat_seq: Vec<u8>,
-    /// Huffman literal streams; bytes past the encoded length are scratch.
     pub huf_concat: Vec<u8>,
-    /// Sequences of the last packed block in `packed_seqs[..num_packed]`.
     packed_seqs: Vec<PackedSeq>,
     num_packed: usize,
     seq_freqs: SeqFreqs,
     custom_seq_tables: CustomSeqTables,
-    /// Huffman tables built for blocks. `huffman_prev` names the one the
-    /// decoder has: the dictionary's, or the last one a compressed block
-    /// sent, which raw literals and raw blocks leave in place, as in C zstd.
-    /// The fresh slot holds a table built for the block being encoded, which
-    /// takes over by index once that block is written compressed, so no table
-    /// is copied.
     huffman: [Option<HuffmanEncodeTable>; 2],
     huffman_prev: HuffmanPrev,
-    /// The dictionary's tables for this frame, shared rather than copied.
     dict: Option<Arc<DictEntropy>>,
-    /// Whether the decoder still holds the dictionary's FSE tables, for
-    /// repeat mode. `encode_compressed_block` clears it once it codes a
-    /// block's sequences, `encode_compressed_block_raw` once it codes them
-    /// with the predefined tables.
     dict_seq: bool,
 }
 
 impl BlockEncodeWorkspace {
-    /// Empty buffers, no previous tables.
+    #[cfg(test)]
+    fn prev_huffman(&self) -> Option<&HuffmanEncodeTable> {
+        match self.huffman_prev {
+            HuffmanPrev::None => None,
+            HuffmanPrev::Dict => self.dict.as_ref().and_then(|d| d.huffman.as_ref()),
+            HuffmanPrev::Slot(i) => self.huffman[i].as_ref(),
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             lit_buf: Vec::new(),
@@ -344,18 +273,6 @@ impl BlockEncodeWorkspace {
         }
     }
 
-    /// The Huffman table the decoder holds.
-    #[cfg(test)]
-    fn prev_huffman(&self) -> Option<&HuffmanEncodeTable> {
-        match self.huffman_prev {
-            HuffmanPrev::None => None,
-            HuffmanPrev::Dict => self.dict.as_ref().and_then(|d| d.huffman.as_ref()),
-            HuffmanPrev::Slot(i) => self.huffman[i].as_ref(),
-        }
-    }
-
-    /// Starts a frame whose decoder holds `dict`'s tables, or none. With
-    /// `huffman` false the dictionary's Huffman table is left out.
     pub fn start_frame(&mut self, dict: Option<Arc<DictEntropy>>, huffman: bool) {
         self.huffman = [None, None];
         self.huffman_prev = match &dict {
@@ -366,15 +283,12 @@ impl BlockEncodeWorkspace {
         self.dict = dict;
     }
 
-    /// Forgets the decoder's Huffman table, as at a frame start without a
-    /// dictionary.
     pub fn reset_huffman(&mut self) {
         self.huffman = [None, None];
         self.huffman_prev = HuffmanPrev::None;
     }
 }
 
-/// The decoder's Huffman table and the slot for a fresh one.
 fn huffman_slots<'a>(
     huffman: &'a mut [Option<HuffmanEncodeTable>; 2],
     prev: HuffmanPrev,
@@ -392,9 +306,6 @@ fn huffman_slots<'a>(
     }
 }
 
-/// C zstd-style symbolTT entry. Two fields per symbol encode the
-/// variable-width bit emission and state transition in one lookup.
-/// An [`FseEncodeTable`] holds 64 of them and 512 states, about 1.5 KB.
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct SymbolTT {
@@ -402,17 +313,12 @@ struct SymbolTT {
     delta_find_state: i32,
 }
 
-/// FSE encoding table for literal length, offset or match length codes.
 #[derive(Clone)]
 pub(crate) struct FseEncodeTable {
     symbol_tt: [SymbolTT; MAX_SYMBOLS],
-    /// `table_size + slot` for each decode table slot, grouped by symbol,
-    /// as C zstd's `stateTable`.
     state_table: [u16; MAX_TABLE_SIZE],
     table_size: u32,
     table_log: u8,
-    /// Bit `s` is set when symbol `s` has a state. Encoding any other symbol
-    /// writes garbage, so repeat mode checks the block's codes first.
     present: u64,
 }
 
@@ -431,7 +337,6 @@ impl Default for FseEncodeTable {
     }
 }
 
-/// Symbols with a nonzero count, as a bit set.
 fn present_mask(count: &[u32; MAX_SYMBOLS]) -> u64 {
     count
         .iter()
@@ -439,14 +344,10 @@ fn present_mask(count: &[u32; MAX_SYMBOLS]) -> u64 {
         .fold(0, |mask, (s, &c)| mask | u64::from(c > 0) << s)
 }
 
-/// Symbol slots per table: 53 codes rounded up to a power of two, so the
-/// encoders mask symbol indices instead of bounds-checking them.
 const MAX_SYMBOLS: usize = 64;
 const MAX_TABLE_SIZE: usize = 512;
 
 impl FseEncodeTable {
-    /// The encode table for a dictionary's decode table of
-    /// 2^`accuracy_log` entries and codes up to `max_symbol`.
     pub(crate) fn from_decode_table(
         decode_table: &[FseDecodeEntry],
         accuracy_log: u8,
@@ -475,9 +376,6 @@ impl FseEncodeTable {
             cumul[s + 1] = cumul[s] + count[s];
         }
 
-        // As C zstd's `FSE_buildCTable`: a symbol emits
-        // `(state + delta_nb_bits) >> 16` bits, and its next state is
-        // `state_table[(state >> bits) + delta_find_state]`.
         let default_delta = (table_log as u32 + 1) << 16;
         let mut symbol_tt = [SymbolTT {
             delta_nb_bits: default_delta,
@@ -519,14 +417,10 @@ impl FseEncodeTable {
         }
     }
 
-    /// Whether every symbol set in `seen` has a state.
     fn covers(&self, seen: u64) -> bool {
         seen & !self.present == 0
     }
 
-    /// About the bits symbol `s` takes, in 1/16 bits, as C zstd's
-    /// `FSE_bitCost`: the most it takes, less a share for the states that
-    /// take a bit less.
     fn bit_cost(&self, s: usize) -> u32 {
         let delta_nb_bits = self.symbol_tt[s].delta_nb_bits;
         let max_bits = (delta_nb_bits >> 16) + 1;
@@ -534,9 +428,6 @@ impl FseEncodeTable {
         max_bits * 16 - ((below_max << 4) >> self.table_log)
     }
 
-    /// Rebuilds the table from a normalized `distribution`, where -1 marks
-    /// a low-probability symbol. Returns false, leaving the table as it
-    /// was, if the distribution does not fill a table.
     #[allow(
         clippy::disallowed_methods,
         reason = "rebuilds a small FSE table in place"
@@ -592,8 +483,6 @@ impl FseEncodeTable {
             total += c as i32;
         }
 
-        // The format's symbol spread: -1 symbols take the last slots, the
-        // rest step through the others by `step`.
         let step = (table_size >> 1) + (table_size >> 3) + 3;
         let mask = table_size - 1;
         let mut high_threshold = table_size - 1;
@@ -610,7 +499,6 @@ impl FseEncodeTable {
         }
 
         let mut position = 0usize;
-        // Without -1 symbols no slot is skipped, so four go at a time.
         if high_threshold == table_size - 1 {
             for (s, &probability) in distribution.iter().enumerate().take(num_symbols) {
                 if probability <= 0 {
@@ -675,9 +563,6 @@ impl FseEncodeTable {
         true
     }
 
-    /// Encodes `symbol` from `state`. Returns the low state bits to emit,
-    /// their count, and the next state. The masks keep indices in bounds
-    /// without a check; valid tables never need them.
     #[inline(always)]
     fn transition(&self, symbol: u8, state: u32) -> (u32, u32, u32) {
         let tt = &self.symbol_tt[usize::from(symbol) & (MAX_SYMBOLS - 1)];
@@ -687,8 +572,6 @@ impl FseEncodeTable {
         (state & ((1u32 << nb) - 1), nb, next)
     }
 
-    /// The starting state for `symbol`, the block's last code, as C zstd's
-    /// `FSE_initCState2`.
     #[inline]
     fn init_state(&self, symbol: u8) -> u32 {
         let tt = &self.symbol_tt[symbol as usize];
@@ -709,13 +592,11 @@ fn predefined_tables() -> &'static PredefinedEncodeTables {
     &PREDEFINED_TABLES
 }
 
-/// Without `std` there is no `LazyLock`, so each call builds the tables.
 #[cfg(not(feature = "std"))]
 fn predefined_tables() -> PredefinedEncodeTables {
     PredefinedEncodeTables::build()
 }
 
-/// Encode tables for the format's predefined distributions.
 struct PredefinedEncodeTables {
     ll: FseEncodeTable,
     ml: FseEncodeTable,
@@ -753,15 +634,12 @@ impl PredefinedEncodeTables {
     }
 }
 
-/// Writes `data` as a raw block. `last` marks the frame's last block.
 pub fn encode_raw_block(
     data: &[u8],
     last: bool,
     output: &mut impl OutputSink,
 ) -> Result<(), CompressError> {
     let block_size = data.len() as u32;
-    // Block_Header, 3 bytes: Last_Block in bit 0, Block_Type in bits 1-2
-    // (0 raw, 2 compressed), Block_Size above.
     let header = (block_size << 3) | if last { 1 } else { 0 };
     output.push(header as u8)?;
     output.push((header >> 8) as u8)?;
@@ -769,10 +647,6 @@ pub fn encode_raw_block(
     output.extend_from_slice(data)
 }
 
-/// Writes `src` as one block coded from `sequences`, or raw if that does not
-/// save [`min_gain`]. The sequences cover `src` from its start; bytes past
-/// the last one are literals. `rep_offsets` advances unless the block goes
-/// out raw.
 pub(crate) fn encode_compressed_block(
     src: &[u8],
     sequences: &[Sequence],
@@ -805,14 +679,12 @@ fn encode_compressed_block_impl(
 ) -> Result<(), CompressError> {
     let n = sequences.len();
     let total_match: usize = sequences.iter().map(|s| s.match_length as usize).sum();
-    // Matches of 3 bytes on average do not pay for their sequences.
     if n == 0 || total_match <= n * 3 {
         return encode_literals_only_block(src, last, output, workspace, policy);
     }
 
     let policy = policy.for_matches(src.len(), total_match);
 
-    // Restored if the block goes out raw.
     let saved_rep = *rep_offsets;
 
     pack_sequences_and_literals::<true>(
@@ -838,9 +710,6 @@ fn encode_compressed_block_impl(
         policy,
     );
 
-    // Repeat mode reuses the dictionary's tables, which a literals-only block
-    // leaves in place, so they must hold every code this block uses: a far
-    // offset can need a code the dictionary never saw.
     let f = &workspace.seq_freqs;
     let repeat = workspace
         .dict
@@ -865,12 +734,6 @@ fn encode_compressed_block_impl(
         );
     }
 
-    // As C zstd at its fast strategies: with valid repeat tables, up to 1000
-    // sequences skip building custom ones, unless the repeat tables fit them
-    // badly. Custom tables cost about the codes' order-0 entropy plus their
-    // descriptions, so within 1/10 and 48 bytes of it they rarely pay off.
-    // Tables trained on short samples can fit longer blocks worse than
-    // that.
     let do_codes = policy.custom_tables
         && n >= 64
         && !(has_repeat
@@ -920,11 +783,6 @@ fn encode_compressed_block_impl(
             }
         }
     {
-        // Per-code costs pick the dictionary's tables when they are cheaper.
-        // A dictionary without them holds the predefined distributions, or
-        // tables that rarely beat them, so the predefined tables are only
-        // encoded when their rough estimate comes within 1/5 of the repeat
-        // section.
         &workspace.repeat_seq
     } else {
         encode_seq_predefined(
@@ -941,7 +799,6 @@ fn encode_compressed_block_impl(
         seq_data
     };
 
-    // The decoder now holds this block's sequence tables.
     workspace.dict_seq = false;
 
     let literal_section_len =
@@ -949,7 +806,6 @@ fn encode_compressed_block_impl(
     let block_len = literal_section_len + seq_data.len();
     if block_len + min_gain(src.len()) >= src.len() {
         *rep_offsets = saved_rep;
-        // The decoder never sees this block's table and keeps the previous one.
         workspace.huffman[workspace.huffman_prev.fresh_slot()] = None;
         return encode_raw_block(src, last, output);
     }
@@ -967,7 +823,6 @@ fn encode_compressed_block_impl(
     output.extend_from_slice(seq_data)
 }
 
-/// Makes the table the block just written sent the decoder's previous one.
 fn commit_fresh_huffman(huffman: &mut [Option<HuffmanEncodeTable>; 2], prev: &mut HuffmanPrev) {
     let fresh = prev.fresh_slot();
     if huffman[fresh].is_some() {
@@ -978,9 +833,6 @@ fn commit_fresh_huffman(huffman: &mut [Option<HuffmanEncodeTable>; 2], prev: &mu
     }
 }
 
-/// Encodes a block without sequences: Huffman-coded literals and an empty
-/// sequence section. Falls back to a raw block when that does not save
-/// [`min_gain`].
 fn encode_literals_only_block(
     src: &[u8],
     last: bool,
@@ -1002,10 +854,8 @@ fn encode_literals_only_block(
         fresh_huffman,
         policy,
     );
-    // One byte for the empty sequence section (Number_of_Sequences = 0).
     let block_len = workspace.lit_section.len() + 1;
     if raw_literals || block_len + min_gain(src.len()) >= src.len() {
-        // The decoder never sees this block's table and keeps the previous one.
         workspace.huffman[workspace.huffman_prev.fresh_slot()] = None;
         return encode_raw_block(src, last, output);
     }
@@ -1018,19 +868,12 @@ fn encode_literals_only_block(
     output.push(0)
 }
 
-/// Encoding choices for a raw-literal block that is almost all literals:
-/// Huffman literals for runs over 32 KiB below 6.09 bits per byte, with the
-/// predefined sequence tables. The gate sits below the other negative
-/// levels' 6.25, so L-7 compresses such data a little, less than L-6.
 const LITERAL_HEAVY_POLICY: BlockPolicy = BlockPolicy {
     custom_tables: false,
     max_literal_entropy_fp8: 6 * 256 + 24,
     max_matched_literal_entropy_fp8: 6 * 256 + 24,
 };
 
-/// [`encode_compressed_block`] for parameters that keep literals raw: raw
-/// literals and the predefined sequence tables. Blocks over 32 KiB that
-/// are almost all literals may take Huffman literals.
 pub(crate) fn encode_compressed_block_raw(
     src: &[u8],
     sequences: &[Sequence],
@@ -1060,10 +903,6 @@ fn encode_compressed_block_raw_impl(
 ) -> Result<(), CompressError> {
     let n = sequences.len();
     let total_match: usize = sequences.iter().map(|s| s.match_length as usize).sum();
-    // Matches covering under 1/8 of the block leave raw literals almost no
-    // compression, so such blocks try Huffman literals. Only runs over
-    // 32 KiB can take them, and a sample of the block, which is nearly all
-    // literals, rules out dense ones before the literals are gathered.
     if total_match < src.len() / 8
         && src.len() > 32 * 1024
         && !histogram_too_dense(
@@ -1098,9 +937,6 @@ fn encode_compressed_block_raw_impl(
     workspace.lit_section.clear();
     encode_raw_literals_header(workspace.lit_len, &mut workspace.lit_section);
 
-    // While the decoder holds the dictionary's tables, blocks repeat them
-    // when they cost less than the predefined ones and have a state for
-    // every code: a far offset can need a code the dictionary never saw.
     let packed = &workspace.packed_seqs[..workspace.num_packed];
     let repeat = workspace
         .dict
@@ -1132,8 +968,6 @@ fn encode_compressed_block_raw_impl(
         return encode_raw_block(src, last, output);
     }
 
-    // After the predefined tables, later blocks must not repeat the
-    // dictionary's.
     if repeat.is_none() {
         workspace.dict_seq = false;
     }
@@ -1148,8 +982,6 @@ fn encode_compressed_block_raw_impl(
     output.extend_from_slice(seq_data)
 }
 
-/// Packs `sequences` for the entropy coders and gathers their `lit_total`
-/// literals. With `COUNT`, also counts the codes for custom tables.
 fn pack_sequences_and_literals<const COUNT: bool>(
     src: &[u8],
     sequences: &[Sequence],
@@ -1177,16 +1009,12 @@ fn pack_sequences_and_literals_impl<const COUNT: bool>(
     let n = sequences.len();
     let src_len = src.len();
 
-    // Sized to the literals, not the block, so a fresh buffer only zeroes
-    // what the literals use.
     if workspace.lit_buf.len() < lit_total + 32 {
         workspace.lit_buf.resize(lit_total + 32, 0);
     }
     if workspace.packed_seqs.len() < n {
         workspace.packed_seqs.resize(n, PackedSeq::default());
     }
-    // The exact length lets the compiler check literal stores at positions
-    // clamped to `lit_total` against nothing.
     let lit_buf = &mut workspace.lit_buf[..lit_total + 32];
     let freqs = &mut workspace.seq_freqs;
     if COUNT {
@@ -1205,7 +1033,6 @@ fn pack_sequences_and_literals_impl<const COUNT: bool>(
     for (seq, packed) in sequences.iter().zip(&mut workspace.packed_seqs[..n]) {
         let ll = seq.literal_length as usize;
         debug_assert!(lit_offset + ll <= src_len);
-        // Short runs copy a fixed 32 bytes; `lit_buf` has 32 bytes of slack.
         if ll <= 32 && lit_offset + 32 <= src_len {
             let s32: &[u8; 32] = src[lit_offset..].first_chunk().unwrap();
             let d32: &mut [u8; 32] = lit_buf[lit_pos.min(lit_total)..].first_chunk_mut().unwrap();
@@ -1216,9 +1043,6 @@ fn pack_sequences_and_literals_impl<const COUNT: bool>(
         lit_pos += ll;
         lit_offset += ll + seq.match_length as usize;
 
-        // Repeat offsets for codes 1 to 3. Without literals, code 1 means the
-        // second offset and code 3 the first offset minus one. Selects instead
-        // of branches: rep and new offsets interleave unpredictably.
         let off = seq.offset;
         let no_lits = seq.literal_length == 0;
         let (c1, c2, c3) = if no_lits {
@@ -1233,8 +1057,6 @@ fn pack_sequences_and_literals_impl<const COUNT: bool>(
         if off == c1 {
             ov = 1;
         }
-        // Code 1 with literals keeps the history; the code naming the second
-        // offset swaps the first two; every other code shifts in `off`.
         let keep = !no_lits && ov == 1;
         let swap = ov == 2 - u32::from(no_lits);
         if !(keep || swap) {
@@ -1284,7 +1106,6 @@ fn pack_sequences_and_literals_impl<const COUNT: bool>(
     workspace.num_packed = n;
 }
 
-/// Approximate log2(x) in 8.8 fixed point (result = log2(x) * 256).
 pub(crate) fn log2_fp8(x: u32) -> u32 {
     if x <= 1 {
         return 0;
@@ -1298,18 +1119,12 @@ pub(crate) fn log2_fp8(x: u32) -> u32 {
     msb * 256 + (shifted - 256)
 }
 
-/// Whether a fresh Huffman table is worth trying for literals whose policy
-/// does not ask for one: above 32 KiB.
 fn huf_worth_trying(data: &[u8]) -> bool {
     data.len() > 32 * 1024
 }
 
-/// Literals the entropy gate samples. Shorter literal runs are measured
-/// from their full histogram.
 const DENSITY_SAMPLE: usize = 4096;
 
-/// Whether any count exceeds `limit`. Chunks of 16 vectorize, and a common
-/// byte stops the scan early.
 #[inline(never)]
 fn any_count_over(counts: &[u32; 256], limit: u32) -> bool {
     counts
@@ -1319,8 +1134,6 @@ fn any_count_over(counts: &[u32; 256], limit: u32) -> bool {
         .any(|chunk| chunk.iter().fold(false, |over, &c| over | (c > limit)))
 }
 
-/// Whether bytes with these counts have an order-0 entropy above
-/// `limit_fp8` bits per byte (8.8 fixed point).
 fn histogram_too_dense(counts: &[u32; 256], limit_fp8: u32) -> bool {
     let n: u32 = counts.iter().sum();
     if n == 0 {
@@ -1329,8 +1142,6 @@ fn histogram_too_dense(counts: &[u32; 256], limit_fp8: u32) -> bool {
     entropy_bits_fp8(counts, n) > u64::from(limit_fp8) * u64::from(n)
 }
 
-/// Order-0 entropy of symbols with these counts, summing to `n`, in bits
-/// (8.8 fixed point).
 fn entropy_bits_fp8(counts: &[u32], n: u32) -> u64 {
     let log2_n = log2_fp8(n);
     counts
@@ -1340,8 +1151,6 @@ fn entropy_bits_fp8(counts: &[u32], n: u32) -> u64 {
         .sum()
 }
 
-/// The order-0 entropy of the `n` sequences' codes plus their extra bits, in
-/// bytes: about the least custom tables can code them in.
 fn sequence_entropy_bytes(f: &SeqFreqs, n: usize) -> usize {
     let n = n as u32;
     let code_bits = (entropy_bits_fp8(&f.ll[..36], n)
@@ -1351,19 +1160,10 @@ fn sequence_entropy_bytes(f: &SeqFreqs, n: usize) -> usize {
     (code_bits + f.extra_bits).div_ceil(8) as usize
 }
 
-/// Literals sampled from each end before the full histogram when they look
-/// incompressible.
 const SUSPECT_SAMPLE: usize = 4096;
 
-/// Literals above this order-0 entropy (bits per byte, 8.8 fixed point) stay
-/// raw: Huffman would save under 0.4%, less than its table costs. Random bytes
-/// measure about 8.02 with the `log2_fp8` estimate.
 const FLAT_LITERALS_FP8: u32 = 8 * 256 - 8;
 
-/// Writes the literals section for `lits` to `output`: its header, and the
-/// Huffman streams when they win. Returns true if the literals stay raw;
-/// the caller then appends them. A table built here goes to
-/// `fresh_huffman`.
 fn encode_literals_section(
     lits: &[u8],
     num_seq: usize,
@@ -1375,11 +1175,6 @@ fn encode_literals_section(
 ) -> bool {
     output.clear();
 
-    // As C zstd's `ZSTD_minLiteralsToCompress` at its fast strategies, a
-    // fresh table never repays its description below 64 literals, so only
-    // the previous table is tried there, from 6 literals. Unlike C, it is
-    // tried even when it may lack codes; the estimate skips it then. Keeping
-    // it over a table built for a few literals also serves later blocks.
     let min_literals = if prev_huffman.is_some() { 6 } else { 64 };
     if lits.len() < min_literals {
         encode_raw_literals_header(lits.len(), output);
@@ -1388,8 +1183,6 @@ fn encode_literals_section(
 
     let try_huffman_literals = policy.custom_tables;
 
-    // Like C zstd: from 256 literals, four streams decode in parallel and
-    // repay their 6-byte jump table.
     let use_4_streams = lits.len() >= 256;
     let encode = |table: &HuffmanEncodeTable, concat: &mut Vec<u8>| {
         if use_4_streams {
@@ -1399,16 +1192,11 @@ fn encode_literals_section(
         }
     };
 
-    // Pick between reusing the previous table, a fresh table with its
-    // description, and raw bytes by estimated size, as C zstd does. Reuse is
-    // only a win when the old table still fits these literals.
     let want_fresh = lits.len() >= 64 && (try_huffman_literals || huf_worth_trying(lits));
     if prev_huffman.is_none() && !want_fresh {
         encode_raw_literals_header(lits.len(), output);
         return true;
     }
-    // Dense literals stay raw. Long runs are judged by a sample, so they
-    // skip the full histogram when they fail.
     let limit = policy.max_literal_entropy_fp8;
     let sample = (limit != u32::MAX && lits.len() > DENSITY_SAMPLE)
         .then(|| byte_histogram(&lits[..DENSITY_SAMPLE]));
@@ -1416,8 +1204,6 @@ fn encode_literals_section(
         encode_raw_literals_header(lits.len(), output);
         return true;
     }
-    // Few sequences per literal suggest incompressible bytes. As in C zstd,
-    // two small samples then rule out Huffman before the full histogram.
     let suspect = num_seq == 0 || lits.len() / num_seq >= 20;
     if suspect && lits.len() >= 2 * SUSPECT_SAMPLE {
         let head = byte_histogram(&lits[..SUSPECT_SAMPLE]);
@@ -1428,7 +1214,6 @@ fn encode_literals_section(
             return true;
         }
     }
-    // The density sample already counted the head.
     let freqs = match sample {
         Some(head) => {
             let rest = byte_histogram(&lits[DENSITY_SAMPLE..]);
@@ -1437,13 +1222,7 @@ fn encode_literals_section(
         None => byte_histogram(lits),
     };
     let reuse_bits = prev_huffman.and_then(|p| p.estimate_bits(&freqs));
-    // As C zstd at its fast strategies: short literals keep a table that can
-    // encode them. A fresh one rarely repays its description there, and
-    // building it costs more than encoding them.
     let prefer_reuse = reuse_bits.is_some() && lits.len() <= 1024;
-    // The flatness check only saves building a fresh table for random bytes.
-    // A reused table needs none, and its exact estimate below sends random
-    // bytes raw anyway.
     if !prefer_reuse && histogram_too_dense(&freqs, FLAT_LITERALS_FP8) {
         encode_raw_literals_header(lits.len(), output);
         return true;
@@ -1452,10 +1231,6 @@ fn encode_literals_section(
         encode_raw_literals_header(lits.len(), output);
         return true;
     }
-    // As C zstd's `HUF_compress_internal`: when no byte is common, a fresh
-    // table does not repay its description. Short random runs pass the
-    // entropy checks above, as a few bytes cannot show more than log2(n)
-    // bits each. Longer runs keep Huffman for 7-bit data, which C sends raw.
     if want_fresh
         && reuse_bits.is_none()
         && lits.len() <= DENSITY_SAMPLE
@@ -1474,9 +1249,6 @@ fn encode_literals_section(
         None
     };
     let fresh_bits = fresh.as_ref().map_or(u64::MAX, |f| f.1);
-    // As C zstd, Huffman must save `min_gain`, table description included.
-    // That covers the longer Huffman header too. The estimates are lower
-    // bounds: when neither can, skip the encode.
     let max_huf = lits.len() - min_gain(lits.len());
     if reuse_bits.unwrap_or(u64::MAX).min(fresh_bits) / 8 >= max_huf as u64 {
         encode_raw_literals_header(lits.len(), output);
@@ -1527,8 +1299,6 @@ fn encode_compressed_literals_header(
     encode_huf_literals_header(0x02, regen_size, comp_size, four_streams, output);
 }
 
-/// Writes a Huffman literals header of 3 to 5 bytes. Size_Format 0 means
-/// one stream; 1 to 3 mean four streams with 10-, 14- or 18-bit sizes.
 fn encode_huf_literals_header(
     block_type: u8,
     regen_size: usize,
@@ -1558,7 +1328,6 @@ fn encode_huf_literals_header(
     }
 }
 
-/// Writes a raw literals header of 1 to 3 bytes.
 fn encode_raw_literals_header(size: usize, output: &mut Vec<u8>) {
     if size <= 31 {
         output.push((size as u8) << 3);
@@ -1577,121 +1346,23 @@ fn encode_raw_literals_header(size: usize, output: &mut Vec<u8>) {
     }
 }
 
-/// Writes the sequences section of `packed` with the predefined tables.
-fn encode_seq_predefined(packed: &[PackedSeq], output: &mut Vec<u8>, extra_bits: u64) {
-    simd_body!(encode_seq_predefined_impl(packed, output, extra_bits));
-}
-
-/// Bytes a sequence bitstream can take, so its buffer is sized once: each
-/// sequence adds its extra bits and at most one table log of state bits per
-/// code, the final states one log each, and the end mark one bit. The last
-/// 8-byte store reaches 8 bytes past the end.
 fn seq_stream_bound(n: usize, extra_bits: u64, state_bits: u32) -> usize {
     let bits = extra_bits + (n as u64 + 1) * u64::from(state_bits) + 1;
     bits.div_ceil(8) as usize + 8
 }
 
-#[inline(always)]
-fn encode_seq_predefined_impl(packed: &[PackedSeq], output: &mut Vec<u8>, extra_bits: u64) {
-    let n = packed.len();
-    let num_seq = n as u32;
-    output.clear();
+static RLE_FSE_TABLE: FseEncodeTable = FseEncodeTable {
+    symbol_tt: [SymbolTT {
+        delta_nb_bits: 0,
+        delta_find_state: 0,
+    }; MAX_SYMBOLS],
+    state_table: [0; MAX_TABLE_SIZE],
+    table_size: 0,
+    table_log: 0,
+    present: 0,
+};
 
-    write_seq_count(output, num_seq);
-
-    // Symbol compression modes: predefined for all three.
-    output.push(0x00);
-
-    let tables = predefined_tables();
-    let last = &packed[n - 1];
-
-    let state_bits = u32::from(LL_DEFAULT_ACCURACY + ML_DEFAULT_ACCURACY + OF_DEFAULT_ACCURACY);
-    let max_out = seq_stream_bound(n, extra_bits, state_bits);
-    let mut bitstream = primitives::BitstreamScratch::new(output, max_out);
-
-    let mut ll_state = tables.ll.init_state(last.ll_c);
-    let mut of_state = tables.of.init_state(last.of_c);
-    let mut ml_state = tables.ml.init_state(last.ml_c);
-
-    let mut pos: usize = 0;
-    let mut bits: u64 = 0;
-    let mut bits_used: u32 = 0;
-
-    macro_rules! add_bits {
-        ($val:expr, $n:expr) => {
-            bits |= ($val as u64) << bits_used;
-            bits_used += $n as u32;
-        };
-    }
-    macro_rules! flush_fast {
-        () => {
-            bitstream.flush(pos, bits);
-            let nb = (bits_used >> 3) as usize;
-            pos += nb;
-            bits >>= (nb << 3) as u64;
-            bits_used &= 7;
-        };
-    }
-    add_extra_bits_macro!(add_extra_bits, add_bits, flush_fast);
-    macro_rules! encode_transition {
-        ($table:expr, $symbol:expr, $state:expr) => {{
-            let (out, nb, next) = $table.transition($symbol, $state);
-            add_bits!(out, nb);
-            $state = next;
-        }};
-    }
-
-    // The decoder reads the stream from its end, so sequences go in
-    // backward. The last one only seeds the states and adds its extra bits.
-    add_bits!(last.extra_bits, last.extra_nbits);
-
-    for k in (0..n - 1).rev() {
-        let p = &packed[k];
-
-        flush_fast!();
-        encode_transition!(tables.of, p.of_c, of_state);
-        encode_transition!(tables.ml, p.ml_c, ml_state);
-        encode_transition!(tables.ll, p.ll_c, ll_state);
-        add_extra_bits!(p);
-    }
-
-    flush_fast!();
-    // Final states, then the end mark.
-    let ll_ts = tables.ll.table_size;
-    let of_ts = tables.of.table_size;
-    let ml_ts = tables.ml.table_size;
-    add_bits!(ml_state - ml_ts, ML_DEFAULT_ACCURACY);
-    add_bits!(of_state - of_ts, OF_DEFAULT_ACCURACY);
-    add_bits!(ll_state - ll_ts, LL_DEFAULT_ACCURACY);
-
-    add_bits!(1u32, 1u8);
-    flush_fast!();
-    while bits_used > 0 {
-        bitstream.write_byte(pos, bits as u8);
-        bits >>= 8;
-        bits_used = bits_used.saturating_sub(8);
-        pos += 1;
-    }
-    bitstream.finish(pos);
-}
-
-/// Writes the sequences section of `packed` in repeat mode with the given
-/// tables.
-fn encode_seq_repeat(
-    packed: &[PackedSeq],
-    ll_t: &FseEncodeTable,
-    of_t: &FseEncodeTable,
-    ml_t: &FseEncodeTable,
-    output: &mut Vec<u8>,
-    extra_bits: u64,
-) {
-    simd_body!(encode_seq_repeat_impl(
-        packed, ll_t, of_t, ml_t, output, extra_bits
-    ));
-}
-
-#[inline(always)]
-fn encode_seq_repeat_impl(
+fn encode_sequences_bitstream(
     packed: &[PackedSeq],
     ll_t: &FseEncodeTable,
     of_t: &FseEncodeTable,
@@ -1700,16 +1371,7 @@ fn encode_seq_repeat_impl(
     extra_bits: u64,
 ) {
     let n = packed.len();
-    let num_seq = n as u32;
-    output.clear();
-
-    write_seq_count(output, num_seq);
-
-    // Mode byte: repeat (3) for all three streams
-    output.push((3 << 6) | (3 << 4) | (3 << 2));
-
     let last = &packed[n - 1];
-
     let state_bits = u32::from(ll_t.table_log + of_t.table_log + ml_t.table_log);
     let max_out = seq_stream_bound(n, extra_bits, state_bits);
     let mut bitstream = primitives::BitstreamScratch::new(output, max_out);
@@ -1743,23 +1405,16 @@ fn encode_seq_repeat_impl(
 
     for k in (0..n - 1).rev() {
         let p = &packed[k];
-
         flush_fast!();
-        {
-            let (out, nb, next) = of_t.transition(p.of_c, of_s);
-            add_bits!(out, nb);
-            of_s = next;
-        }
-        {
-            let (out, nb, next) = ml_t.transition(p.ml_c, ml_s);
-            add_bits!(out, nb);
-            ml_s = next;
-        }
-        {
-            let (out, nb, next) = ll_t.transition(p.ll_c, ll_s);
-            add_bits!(out, nb);
-            ll_s = next;
-        }
+        let (out, nb, next) = of_t.transition(p.of_c, of_s);
+        add_bits!(out, nb);
+        of_s = next;
+        let (out, nb, next) = ml_t.transition(p.ml_c, ml_s);
+        add_bits!(out, nb);
+        ml_s = next;
+        let (out, nb, next) = ll_t.transition(p.ll_c, ll_s);
+        add_bits!(out, nb);
+        ll_s = next;
         add_extra_bits!(p);
     }
 
@@ -1767,7 +1422,6 @@ fn encode_seq_repeat_impl(
     add_bits!(ml_s - ml_t.table_size, ml_t.table_log);
     add_bits!(of_s - of_t.table_size, of_t.table_log);
     add_bits!(ll_s - ll_t.table_size, ll_t.table_log);
-
     add_bits!(1u32, 1u8);
     flush_fast!();
     while bits_used > 0 {
@@ -1779,22 +1433,46 @@ fn encode_seq_repeat_impl(
     bitstream.finish(pos);
 }
 
-/// How a custom table codes one code type: FSE, or RLE of one code.
+fn encode_seq_predefined(packed: &[PackedSeq], output: &mut Vec<u8>, extra_bits: u64) {
+    output.clear();
+    write_seq_count(output, packed.len() as u32);
+    output.push(0x00);
+    let tables = predefined_tables();
+    encode_sequences_bitstream(
+        packed,
+        &tables.ll,
+        &tables.of,
+        &tables.ml,
+        output,
+        extra_bits,
+    );
+}
+
+fn encode_seq_repeat(
+    packed: &[PackedSeq],
+    ll_t: &FseEncodeTable,
+    of_t: &FseEncodeTable,
+    ml_t: &FseEncodeTable,
+    output: &mut Vec<u8>,
+    extra_bits: u64,
+) {
+    output.clear();
+    write_seq_count(output, packed.len() as u32);
+    output.push((3 << 6) | (3 << 4) | (3 << 2));
+    encode_sequences_bitstream(packed, ll_t, of_t, ml_t, output, extra_bits);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TableMode {
     Compressed,
     Rle(u8),
 }
 
-/// A custom table for one code type, rebuilt per block.
 struct TableEnc {
     mode: TableMode,
     enc_table: FseEncodeTable,
-    /// The serialized table description.
     header: Vec<u8>,
-    /// The normalized distribution.
     dist: Vec<i16>,
-    /// Accuracy log of `dist`.
     log: u8,
 }
 
@@ -1809,7 +1487,6 @@ impl TableEnc {
         }
     }
 
-    /// Bytes of the table's description: one for RLE.
     fn description_len(&self) -> usize {
         match self.mode {
             TableMode::Compressed => self.header.len(),
@@ -1817,7 +1494,6 @@ impl TableEnc {
         }
     }
 
-    /// Bits of the final state the table adds to the stream.
     fn state_bits(&self) -> usize {
         match self.mode {
             TableMode::Compressed => usize::from(self.log),
@@ -1825,9 +1501,6 @@ impl TableEnc {
         }
     }
 
-    /// Bits the codes with counts `freqs` take under the normalized
-    /// distribution, 8.8 fixed point: log2(table size / count) each, as FSE
-    /// codes them. RLE codes take none.
     fn coded_bits_fp8(&self, freqs: &[u32]) -> u64 {
         if let TableMode::Rle(_) = self.mode {
             return 0;
@@ -1837,13 +1510,10 @@ impl TableEnc {
             .iter()
             .zip(freqs)
             .filter(|&(_, &f)| f > 0)
-            // -1 marks a code of count 1.
             .map(|(&d, &f)| u64::from(f) * u64::from(table - log2_fp8(d.max(1) as u32)))
             .sum()
     }
 
-    /// Builds the encoding table for the description. Returns false if the
-    /// distribution does not fill a table.
     fn build(&mut self) -> bool {
         match self.mode {
             TableMode::Compressed => {
@@ -1872,120 +1542,22 @@ impl CustomSeqTables {
     }
 }
 
-/// Scales `freqs` to a distribution that sums to 2^`accuracy_log`. Codes
-/// that would round to 0 get -1, and the most frequent code takes the
-/// remainder. Simpler than C zstd's `FSE_normalizeCount`.
 fn normalize_counts_into(freqs: &[u32], accuracy_log: u8, dist: &mut Vec<i16>) {
-    let table_size = 1i32 << accuracy_log;
-    let total: u64 = freqs.iter().map(|&f| f as u64).sum();
-
     dist.resize(freqs.len(), 0);
-    // Measured faster on tiny inputs than clearing, then resizing.
-    #[allow(clippy::disallowed_methods, reason = "a few dozen entries per table")]
     dist.fill(0);
-
-    if total == 0 {
-        return;
-    }
-
-    let mut largest_idx = 0;
-    let mut largest_freq = 0u32;
-    for (i, &freq) in freqs.iter().enumerate() {
-        if freq > largest_freq {
-            largest_freq = freq;
-            largest_idx = i;
-        }
-    }
-
-    let budget = table_size - 1;
-    let mut distributed = 0i32;
-
-    for (i, &freq) in freqs.iter().enumerate() {
-        if freq == 0 || i == largest_idx {
-            continue;
-        }
-        if distributed >= budget {
-            break;
-        }
-        let prob = ((freq as u64) * (table_size as u64) / total) as i32;
-        if prob < 1 {
-            dist[i] = -1;
-            distributed += 1;
-        } else {
-            let capped = prob.min(budget - distributed);
-            dist[i] = capped as i16;
-            distributed += capped;
-        }
-    }
-
-    dist[largest_idx] = (table_size - distributed) as i16;
+    zrip_core::fse::table_builder::normalize_counts_into(freqs, accuracy_log, dist);
 }
 
-/// Writes the format's FSE table description of `distribution` to `out`.
 fn serialize_fse_table_description_into(distribution: &[i16], accuracy_log: u8, out: &mut Vec<u8>) {
-    let buf = core::mem::take(out);
-    let mut writer = BitWriter::from_vec(buf);
-    writer.write_bits((accuracy_log - 5) as u32, 4);
-
-    let table_size = 1i32 << accuracy_log;
-    let mut remaining = table_size + 1;
-    let mut threshold = table_size;
-    let mut nb_bits = accuracy_log + 1;
-
-    let mut i = 0;
-    while i < distribution.len() && remaining > 1 {
-        let prob = distribution[i];
-        let count = (prob + 1) as i32;
-        let max_val = (2 * threshold - 1) - remaining;
-
-        if count < max_val {
-            writer.write_bits(count as u32, nb_bits - 1);
-        } else if count < threshold {
-            writer.write_bits(count as u32, nb_bits);
-        } else {
-            writer.write_bits((count + max_val) as u32, nb_bits);
-        }
-
-        if prob == -1 {
-            remaining -= 1;
-        } else if prob > 0 {
-            remaining -= prob as i32;
-        }
-
-        if prob == 0 {
-            let mut zeros = 0;
-            let start = i + 1;
-            while start + zeros < distribution.len() && distribution[start + zeros] == 0 {
-                zeros += 1;
-            }
-            let mut z = zeros;
-            loop {
-                if z >= 3 {
-                    writer.write_bits(3, 2);
-                    z -= 3;
-                } else {
-                    writer.write_bits(z as u32, 2);
-                    break;
-                }
-            }
-            i += 1 + zeros;
-        } else {
-            i += 1;
-        }
-
-        while remaining < threshold {
-            nb_bits -= 1;
-            threshold >>= 1;
-        }
-    }
-
+    let mut writer = BitWriter::from_vec(core::mem::take(out));
+    zrip_core::fse::table_builder::write_fse_table_description(
+        distribution,
+        accuracy_log,
+        |v, n| writer.write_bits(v, n),
+    );
     *out = writer.into_bytes();
 }
 
-/// Describes `out` for `n` codes up to `max_sym`: RLE for a single distinct
-/// code, else a normalized distribution of at most `max_log` and its
-/// serialized description. [`TableEnc::build`] then builds the encoding
-/// table. Returns false if no valid table fits.
 fn describe_table(
     out: &mut TableEnc,
     freqs: &[u32],
@@ -2025,9 +1597,6 @@ fn describe_table(
     true
 }
 
-/// Writes the sequences section of `packed` with tables built for it.
-/// Returns false, with nothing usable in `output`, if the estimate does not
-/// beat `pred_size` or a table cannot be built.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 fn encode_seq_custom(
@@ -2074,8 +1643,6 @@ fn encode_seq_custom_impl(
         return false;
     }
 
-    // The format's largest accuracy logs: 9 for literal and match
-    // lengths, 8 for offsets.
     if !describe_table(&mut tables.ll, ll_freq, ll_max, 9, n)
         || !describe_table(&mut tables.of, of_freq, of_max, 8, n)
         || !describe_table(&mut tables.ml, ml_freq, ml_max, 9, n)
@@ -2083,10 +1650,6 @@ fn encode_seq_custom_impl(
         return false;
     }
 
-    // With the descriptions' sizes and the codes' cost under the normalized
-    // tables known, a section that would not beat the predefined tables'
-    // is neither built nor written. On sequences in small blocks it often
-    // would not.
     let code_bits = (tables.ll.coded_bits_fp8(ll_freq)
         + tables.of.coded_bits_fp8(of_freq)
         + tables.ml.coded_bits_fp8(ml_freq))
@@ -2094,7 +1657,6 @@ fn encode_seq_custom_impl(
     let state_bits = tables.ll.state_bits() + tables.of.state_bits() + tables.ml.state_bits();
     let descriptions =
         tables.ll.description_len() + tables.of.description_len() + tables.ml.description_len();
-    // Sequence count, then the modes byte; the stream ends with a marker bit.
     let section_header = seq_count_len(n) + 1;
     let described_bytes =
         (code_bits + extra_bits as usize + state_bits + 8) / 8 + descriptions + section_header;
@@ -2105,7 +1667,6 @@ fn encode_seq_custom_impl(
         return false;
     }
 
-    // Symbol compression modes: 1 RLE, 2 FSE compressed.
     let ll_mode: u8 = match tables.ll.mode {
         TableMode::Compressed => 2,
         TableMode::Rle(_) => 1,
@@ -2137,140 +1698,23 @@ fn encode_seq_custom_impl(
         TableMode::Compressed => output.extend_from_slice(&tables.ml.header),
     }
 
-    let last = &packed[n - 1];
-
-    let log = |t: &TableEnc| match t.mode {
-        TableMode::Compressed => u32::from(t.enc_table.table_log),
-        TableMode::Rle(_) => 0,
-    };
-    let state_bits = log(&tables.ll) + log(&tables.of) + log(&tables.ml);
-    let max_out = seq_stream_bound(n, extra_bits, state_bits);
-    let mut bitstream = primitives::BitstreamScratch::new(output, max_out);
-    let mut pos: usize = 0;
-    let mut bits: u64 = 0;
-    let mut bits_used: u32 = 0;
-
-    macro_rules! add_bits {
-        ($val:expr, $n:expr) => {
-            bits |= ($val as u64) << bits_used;
-            bits_used += $n as u32;
-        };
-    }
-    macro_rules! flush_fast {
-        () => {
-            bitstream.flush(pos, bits);
-            let nb = (bits_used >> 3) as usize;
-            pos += nb;
-            bits >>= (nb << 3) as u64;
-            bits_used &= 7;
-        };
-    }
-    add_extra_bits_macro!(add_extra_bits, add_bits, flush_fast);
-
-    add_bits!(last.extra_bits, last.extra_nbits);
-
-    match (tables.ll.mode, tables.of.mode, tables.ml.mode) {
-        (TableMode::Compressed, TableMode::Compressed, TableMode::Compressed) => {
-            let ll_t = &tables.ll.enc_table;
-            let of_t = &tables.of.enc_table;
-            let ml_t = &tables.ml.enc_table;
-            let mut ll_s = ll_t.init_state(last.ll_c);
-            let mut of_s = of_t.init_state(last.of_c);
-            let mut ml_s = ml_t.init_state(last.ml_c);
-
-            for k in (0..n - 1).rev() {
-                let p = &packed[k];
-
-                flush_fast!();
-                {
-                    let (out, nb, next) = of_t.transition(p.of_c, of_s);
-                    add_bits!(out, nb);
-                    of_s = next;
-                }
-                {
-                    let (out, nb, next) = ml_t.transition(p.ml_c, ml_s);
-                    add_bits!(out, nb);
-                    ml_s = next;
-                }
-                {
-                    let (out, nb, next) = ll_t.transition(p.ll_c, ll_s);
-                    add_bits!(out, nb);
-                    ll_s = next;
-                }
-                add_extra_bits!(p);
-            }
-
-            flush_fast!();
-            add_bits!(ml_s - ml_t.table_size, ml_t.table_log);
-            add_bits!(of_s - of_t.table_size, of_t.table_log);
-            add_bits!(ll_s - ll_t.table_size, ll_t.table_log);
-        }
-        _ => {
-            let ll_table = match tables.ll.mode {
-                TableMode::Compressed => Some(&tables.ll.enc_table),
-                TableMode::Rle(_) => None,
-            };
-            let of_table = match tables.of.mode {
-                TableMode::Compressed => Some(&tables.of.enc_table),
-                TableMode::Rle(_) => None,
-            };
-            let ml_table = match tables.ml.mode {
-                TableMode::Compressed => Some(&tables.ml.enc_table),
-                TableMode::Rle(_) => None,
-            };
-
-            let mut ll_state = ll_table.as_ref().map(|t| t.init_state(last.ll_c));
-            let mut of_state = of_table.as_ref().map(|t| t.init_state(last.of_c));
-            let mut ml_state = ml_table.as_ref().map(|t| t.init_state(last.ml_c));
-
-            macro_rules! encode_transition_opt {
-                ($table:expr, $state:expr, $symbol:expr) => {
-                    if let (Some(t), Some(s)) = (&$table, &mut $state) {
-                        let (out, nb, next) = t.transition($symbol, *s);
-                        add_bits!(out, nb);
-                        *s = next;
-                    }
-                };
-            }
-
-            for k in (0..n - 1).rev() {
-                let p = &packed[k];
-
-                flush_fast!();
-                encode_transition_opt!(of_table, of_state, p.of_c);
-                encode_transition_opt!(ml_table, ml_state, p.ml_c);
-                encode_transition_opt!(ll_table, ll_state, p.ll_c);
-                add_extra_bits!(p);
-            }
-
-            flush_fast!();
-            if let (Some(t), Some(s)) = (&ml_table, ml_state) {
-                add_bits!(s - t.table_size, t.table_log);
-            }
-            if let (Some(t), Some(s)) = (&of_table, of_state) {
-                add_bits!(s - t.table_size, t.table_log);
-            }
-            if let (Some(t), Some(s)) = (&ll_table, ll_state) {
-                add_bits!(s - t.table_size, t.table_log);
-            }
+    fn tbl(t: &TableEnc) -> &FseEncodeTable {
+        match t.mode {
+            TableMode::Compressed => &t.enc_table,
+            TableMode::Rle(_) => &RLE_FSE_TABLE,
         }
     }
-
-    add_bits!(1u32, 1u8);
-    flush_fast!();
-    while bits_used > 0 {
-        bitstream.write_byte(pos, bits as u8);
-        bits >>= 8;
-        bits_used = bits_used.saturating_sub(8);
-        pos += 1;
-    }
-    bitstream.finish(pos);
-
+    encode_sequences_bitstream(
+        packed,
+        tbl(&tables.ll),
+        tbl(&tables.of),
+        tbl(&tables.ml),
+        output,
+        extra_bits,
+    );
     true
 }
 
-// Predefined FSE bit costs per symbol, in 256ths of a bit.
-// cost_256 = 256 * (accuracy_log - log2(max(1, |dist[s]|)))
 #[rustfmt::skip]
 static LL_PRED_COST_256: [u16; 36] = [
     1024, 1130, 1280, 1280, 1280, 1280, 1280, 1280, 1280, 1280, 1280, 1280, 1280,
@@ -2300,8 +1744,6 @@ static OF_PRED_COST_256: [u16; 32] = [
     1280, 1280, 1280, 1280, 1280, 1280, 1280, 1280,
 ];
 
-/// Bytes of the sequences section with the predefined tables: code costs,
-/// extra bits, 17 bits of final states, the end mark, and the header.
 fn estimate_predefined_cost(
     ll_freq: &[u32; 36],
     ml_freq: &[u32; 53],
@@ -2331,8 +1773,6 @@ fn estimate_predefined_cost(
     (total_bits as usize + 17 + 8) / 8 + header_bytes
 }
 
-/// Bit `c` is set when code `c` below `N` has a count. Branchless, so it
-/// vectorizes.
 fn seen_mask<const N: usize>(counts: &[u32; 256]) -> u64 {
     const { assert!(N <= 64) };
     let mut mask = 0u64;
@@ -2342,7 +1782,6 @@ fn seen_mask<const N: usize>(counts: &[u32; 256]) -> u64 {
     mask
 }
 
-/// [`estimate_predefined_cost`] for the codes counted in `f`.
 fn predefined_estimate(f: &SeqFreqs, n: usize) -> usize {
     estimate_predefined_cost(
         f.ll.first_chunk::<36>().unwrap(),
@@ -2353,8 +1792,6 @@ fn predefined_estimate(f: &SeqFreqs, n: usize) -> usize {
     )
 }
 
-/// Rough FSE cost of codes with counts `freqs`, in bits: about
-/// log2(`total` / f) per code, with integer logs.
 fn estimate_fse_bits(freqs: &[u32], total: usize) -> usize {
     if total == 0 {
         return 0;
@@ -2371,9 +1808,6 @@ fn estimate_fse_bits(freqs: &[u32], total: usize) -> usize {
     bits as usize
 }
 
-/// Accuracy log for a custom table of `num_seq` codes: about
-/// log2(`num_seq`) - 2, at least 5 and wide enough for `max_symbol`, at
-/// most `max_log`.
 fn optimal_table_log(max_log: u8, num_seq: usize, max_symbol: usize) -> u8 {
     let min_log = 5u8;
     if num_seq <= 1 {
@@ -2389,7 +1823,6 @@ fn optimal_table_log(max_log: u8, num_seq: usize, max_symbol: usize) -> u8 {
     target.max(min_log).max(min_bits_sym).min(max_log)
 }
 
-/// Literal length code of each length below 64.
 #[rustfmt::skip]
 const LL_CODE_TABLE: [u8; 64] = [
      0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
@@ -2400,7 +1833,6 @@ const LL_CODE_TABLE: [u8; 64] = [
 
 #[rustfmt::skip]
 const ML_CODE_TABLE: [u8; 128] = [
-    // mlBase = matchLength - 3, indexed 0..127
      0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 36, 36, 37, 37, 37, 37,
@@ -2411,15 +1843,11 @@ const ML_CODE_TABLE: [u8; 128] = [
     42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42,
 ];
 
-/// Offset code: the high bit of the Offset_Value.
 #[inline]
 fn of_code(offset_value: u32) -> u8 {
     (31 - offset_value.leading_zeros()) as u8
 }
 
-/// Rows `code | extra_bits << 8 | baseline << 16` for each index of a code
-/// table. Each code covers a run of indices whose length is a power of two,
-/// so the run gives the baseline and the extra-bit count.
 const fn code_rows<const N: usize>(codes: &[u8; N]) -> [u32; N] {
     let mut rows = [0u32; N];
     let mut i = 0;
@@ -2440,27 +1868,20 @@ const fn code_rows<const N: usize>(codes: &[u8; N]) -> [u32; N] {
     rows
 }
 
-/// [`code_rows`] of literal lengths below 64.
 const LL_ROWS: [u32; 64] = code_rows(&LL_CODE_TABLE);
-/// [`code_rows`] of match lengths less 3, below 128.
 const ML_ROWS: [u32; 128] = code_rows(&ML_CODE_TABLE);
 
-/// A literal length's code, extra-bit count and extra bits. One row lookup
-/// replaces the code, bit-count and baseline tables.
 #[inline(always)]
 fn ll_split(ll: u32) -> (u8, u32, u32) {
     if ll < 64 {
         let row = LL_ROWS[ll as usize];
         (row as u8, (row >> 8) & 0xFF, ll - (row >> 16))
     } else {
-        // Past the table, the code is the high bit plus 19 (36 for match
-        // lengths), as in C zstd.
         let high_bit = 31 - ll.leading_zeros();
         (high_bit as u8 + 19, high_bit, ll - (1 << high_bit))
     }
 }
 
-/// A match length's code, extra-bit count and extra bits, as [`ll_split`].
 #[inline(always)]
 fn ml_split(ml: u32) -> (u8, u32, u32) {
     let ml_base = ml - 3;
@@ -2939,11 +2360,8 @@ mod tests {
 
     #[test]
     fn predefined_dictionary_tables_skip_the_estimate() {
-        let fixture = include_bytes!("../../../tests/fixtures/corpus_dict_roundtrip.bin");
-        let len = u32::from_le_bytes([fixture[0], fixture[1], fixture[2], fixture[3]]) as usize;
-        let dict = DictEntropy::new(&Dictionary::from_bytes(&fixture[4..4 + len]).unwrap());
-        assert!(dict.seq_tables().is_some());
-        assert!(dict.repeat_cost.is_none());
+        let tables = predefined_tables();
+        assert!(!RepeatCost::new((&tables.ll, &tables.of, &tables.ml)).can_win());
         assert!(trained_dict().repeat_cost.is_some());
     }
     /// The sequence table modes of the raw-literals block in `out`.

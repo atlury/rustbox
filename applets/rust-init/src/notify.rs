@@ -1,15 +1,5 @@
 use crate::prelude::*;
 /// Readiness notification protocol — systemd-compatible NOTIFY_SOCKET.
-///
-/// Services can signal readiness by:
-/// 1. Writing "READY=1" to the NOTIFY_SOCKET unix socket
-/// 2. Writing their main PID with "MAINPID=<pid>"
-/// 3. Sending status with "STATUS=Serving 42 connections"
-///
-/// Each socket is mode 0600 (and chown'd to the service's UID/GID when non-root)
-/// inside `/run/rust-init/notify` (0711), preventing cross-service spoofing.
-
-use alloc::collections::BTreeMap;
 use alloc::ffi::CString;
 use linux::RawFd;
 use linux::net::UnixDatagram;
@@ -25,7 +15,7 @@ pub struct NotifyEvent {
 }
 
 pub struct NotifyManager {
-    sockets: BTreeMap<String, (UnixDatagram, rustbox_init_core::Notification)>,
+    sockets: Vec<(String, UnixDatagram, rustbox_init_core::Notification)>,
 }
 
 impl Drop for NotifyManager {
@@ -38,13 +28,13 @@ impl NotifyManager {
     pub fn new() -> Self {
         let _ = linux::fs::create_dir_all(NOTIFY_DIR);
         let _ = linux::fs::set_permissions(NOTIFY_DIR, linux::fs::Permissions::from_mode(0o711));
-        Self {
-            sockets: BTreeMap::new(),
-        }
+        Self { sockets: Vec::new() }
     }
 
-    /// Create a per-service notification socket owned by `owner` (or root if `None`),
-    /// mode 0600 so unprivileged services can only signal their own socket.
+    fn find(&self, name: &str) -> Result<usize, usize> {
+        self.sockets.binary_search_by(|(k, _, _)| k.as_str().cmp(name))
+    }
+
     pub fn register(
         &mut self,
         service_name: &str,
@@ -56,7 +46,7 @@ impl NotifyManager {
         let _ = linux::fs::create_dir_all(NOTIFY_DIR);
         let _ = linux::fs::set_permissions(NOTIFY_DIR, linux::fs::Permissions::from_mode(0o711));
 
-        let sock_path = format!("{}/{}", NOTIFY_DIR, service_name);
+        let sock_path = format!("{NOTIFY_DIR}/{service_name}");
         let _ = linux::fs::remove_file(&sock_path);
 
         let sock = UnixDatagram::bind(&sock_path)
@@ -67,29 +57,26 @@ impl NotifyManager {
                 let _ = crate::syscall::chown_path(&c_path, uid, gid);
             }
         }
+        sock.0.nonblocking().map_err(|e| format!("set_nonblocking: {e}"))?;
 
-        sock.0.nonblocking()
-            .map_err(|e| format!("set_nonblocking: {e}"))?;
-
-        self.sockets.insert(service_name.to_string(), (sock, Default::default()));
-
+        match self.find(service_name) {
+            Ok(i) => self.sockets[i] = (service_name.to_string(), sock, Default::default()),
+            Err(i) => self.sockets.insert(i, (service_name.to_string(), sock, Default::default())),
+        }
         Ok(sock_path)
     }
 
     pub fn poll_fds(&self) -> impl Iterator<Item = (&str, RawFd)> + '_ {
-        self.sockets
-            .iter()
-            .map(|(name, (socket, _))| (name.as_str(), socket.0.as_raw_fd()))
+        self.sockets.iter().map(|(name, socket, _)| (name.as_str(), socket.0.as_raw_fd()))
     }
 
-    /// Drain only the service reported by poll. The per-socket budget keeps
-    /// a busy sender from monopolizing the supervisor.
     pub fn drain(&mut self, name: &str, events: &mut Vec<NotifyEvent>) {
-        let Some((sock, state)) = self.sockets.get_mut(name) else { return };
+        let Ok(idx) = self.find(name) else { return };
         let mut buf = [0u8; 4096];
         for _ in 0..MAX_DATAGRAMS_PER_POLL {
-            let Ok(n) = sock.recv(&mut buf) else { return };
-            let (ready, main_pid) = state.receive(&String::from_utf8_lossy(&buf[..n]));
+            let Ok(n) = self.sockets[idx].1.recv(&mut buf) else { return };
+            let (ready, main_pid) =
+                self.sockets[idx].2.receive(&String::from_utf8_lossy(&buf[..n]));
             if ready {
                 crate::logging::log(&format!("  Service '{name}' is ready (notify)"));
             }
@@ -97,29 +84,23 @@ impl NotifyManager {
                 events.push(NotifyEvent { service_name: name.into(), ready, main_pid });
             }
         }
-        if sock.recv(&mut buf).is_ok() {
+        if self.sockets[idx].1.recv(&mut buf).is_ok() {
             crate::logging::log(&format!("  WARNING: closing flooded NOTIFY_SOCKET for '{name}'"));
             self.unregister(name);
         }
     }
 
-    #[allow(dead_code)]
-    pub fn get_status(&self, name: &str) -> Option<&str> {
-        self.sockets.get(name)?.1.status.as_deref()
-    }
-
-    /// Cleanup socket for a stopped service
     pub fn unregister(&mut self, service_name: &str) {
-        self.sockets.remove(service_name);
-        let sock_path = format!("{}/{}", NOTIFY_DIR, service_name);
-        let _ = linux::fs::remove_file(&sock_path);
+        if let Ok(i) = self.find(service_name) {
+            self.sockets.remove(i);
+        }
+        let _ = linux::fs::remove_file(format!("{NOTIFY_DIR}/{service_name}"));
     }
 
-    /// Close all notify sockets before shutdown/unmount.
     pub fn clear(&mut self) {
-        let names: Vec<String> = self.sockets.keys().cloned().collect();
-        for name in names {
-            self.unregister(&name);
+        for (name, sock, _) in core::mem::take(&mut self.sockets) {
+            drop(sock);
+            let _ = linux::fs::remove_file(format!("{NOTIFY_DIR}/{name}"));
         }
     }
 }
@@ -130,12 +111,12 @@ mod tests {
 
     #[test]
     fn readiness_is_local_to_the_polled_registration() {
-        let mut manager = NotifyManager { sockets: BTreeMap::new() };
+        let mut manager = NotifyManager::new();
         let mut senders = Vec::new();
         for name in ["a", "b"] {
             let (rx, tx) = UnixDatagram::pair().unwrap();
             rx.0.nonblocking().unwrap();
-            manager.sockets.insert(name.into(), (rx, Default::default()));
+            manager.sockets.push((name.into(), rx, Default::default()));
             tx.0.write(b"STATUS=busy\nREADY=1").unwrap();
             senders.push(tx);
         }
@@ -143,12 +124,12 @@ mod tests {
         manager.drain("a", &mut events);
         assert_eq!(events.len(), 1);
         assert!(events[0].ready);
-        assert_eq!(manager.get_status("a"), Some("busy"));
-        assert_eq!(manager.get_status("b"), None);
+        assert_eq!(manager.sockets[0].2.status.as_deref(), Some("busy"));
+        assert_eq!(manager.sockets[1].2.status.as_deref(), None);
         senders[0].0.write(b"READY=1\nSTATUS=idle").unwrap();
         manager.drain("a", &mut events);
         assert_eq!(events.len(), 1);
-        assert_eq!(manager.get_status("a"), Some("idle"));
+        assert_eq!(manager.sockets[0].2.status.as_deref(), Some("idle"));
         manager.drain("b", &mut events);
         assert_eq!(events[1].service_name, "b");
         manager.sockets.clear();

@@ -7,10 +7,6 @@ name = "binbun-x86"
 version = "0.1.0"
 
 [[package]]
-name = "cfg-if"
-version = "1.0.5"
-
-[[package]]
 name = "compcol"
 version = "0.8.3"
 dependencies = [
@@ -18,20 +14,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "croner"
-version = "5.0.1"
-
-[[package]]
 name = "diffy"
 version = "0.5.2"
-
-[[package]]
-name = "ed25519-compact"
-version = "2.6.1"
-dependencies = [
- "rustbox-primitive-core",
- "rustbox-sys",
-]
 
 [[package]]
 name = "elf"
@@ -42,24 +26,8 @@ name = "fARM64"
 version = "0.1.0"
 
 [[package]]
-name = "ferrotape"
-version = "0.1.1"
-
-[[package]]
 name = "generator-source"
 version = "0.1.0"
-
-[[package]]
-name = "gimli"
-version = "0.34.0"
-
-[[package]]
-name = "hifijson"
-version = "0.5.1"
-
-[[package]]
-name = "jaq-core"
-version = "3.1.2"
 
 [[package]]
 name = "libc"
@@ -70,17 +38,9 @@ name = "lilytub-lalr"
 version = "0.1.17"
 
 [[package]]
-name = "rawzip"
-version = "0.5.3"
-dependencies = [
- "rustbox-primitive-core",
-]
-
-[[package]]
 name = "rust-init"
 version = "1.0.2"
 dependencies = [
- "croner",
  "rustbox-init-abi",
  "rustbox-init-core",
  "rustbox-sys",
@@ -110,7 +70,6 @@ version = "0.1.0"
 dependencies = [
  "elf",
  "libc",
- "rawzip",
  "rustbox-compression",
  "rustbox-cpio",
  "rustbox-primitive-core",
@@ -244,16 +203,11 @@ dependencies = [
 [[package]]
 name = "rustbox-init-core"
 version = "0.1.0"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "rustbox-jq"
 version = "0.1.0"
 dependencies = [
- "hifijson",
- "jaq-core",
  "rustbox-sys",
 ]
 
@@ -292,7 +246,6 @@ name = "rustbox-primitives"
 version = "0.1.0"
 dependencies = [
  "compcol",
- "ed25519-compact",
  "elf",
  "rustbox-core",
  "rustbox-fetch",
@@ -300,7 +253,6 @@ dependencies = [
  "rustbox-primitive-core",
  "rustbox-sedes",
  "rustbox-sys",
- "sntpc",
 ]
 
 [[package]]
@@ -309,7 +261,6 @@ version = "0.1.0"
 dependencies = [
  "compcol",
  "elf",
- "gimli",
  "rustbox-core",
  "rustbox-sys",
 ]
@@ -358,15 +309,7 @@ dependencies = [
 name = "rustbox-tar"
 version = "0.1.0"
 dependencies = [
- "ferrotape",
  "rustbox-primitive-core",
-]
-
-[[package]]
-name = "sntpc"
-version = "0.11.0"
-dependencies = [
- "cfg-if",
 ]
 
 [[package]]

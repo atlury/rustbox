@@ -1,5 +1,58 @@
 # Rustbox code and size review
 
+## R3 qualification
+
+Compared `073cd054` with the repaired `zero-fat-r3` code at `9d336e06`.
+The installed name and alias maps match on both targets. Full retains 309
+names and 14 executables. Compact omits objdump. Sizes count each ELF once.
+
+| Linux musl | Before | After | Saved |
+|---|---:|---:|---:|
+| ARM64 full | 6,570,088 | 5,727,216 | 842,872 (12.83%) |
+| x86_64 full | 7,777,400 | 6,731,448 | 1,045,952 (13.45%) |
+| ARM64 compact | 6,004,336 | 5,231,072 | 773,264 (12.88%) |
+| x86_64 compact | 7,179,696 | 6,207,008 | 972,688 (13.55%) |
+
+The largest full-profile reductions were jq on ARM64 and rustbox-archive on
+x86_64. The sole increase was 56 bytes in x86_64 flex. The prior locate and
+pager experiment remains unapplied. The new local SNTP implementation no
+longer depends on cfg-if. The [catalog](CATALOG.md) identifies other local
+replacements. These transfers of maintenance responsibility need continued
+comparison with upstream implementations.
+
+The inventory covers 5,217 tracked files and 1,594,963 text lines. The four
+Rust source trees fell from 442,221 to 218,271 lines, including tests and
+comments. The Linux ABI trim accounts for 132,141 of the removed lines.
+501 of 508 Rust files appear in release inputs, with rows in 464. Diagnostic
+builds attribute 69,726 distinct lines. The remaining 148,545 require
+classification before any deletion. The branch removed test modules along
+with production code. Reinstated checks exercise the retained interfaces,
+including service slots, the typed grammar and bounded sequence output.
+
+* Frozen strict full and compact builds matched all 54 installed executables.
+  [Release MIR](../GOAL.md#release-mir-and-proof-coverage) checked 4,175 of
+  14,115 full bodies per target. Lean rejected 15 altered decisions per target.
+  Both disposable Linux guests passed the init file options probe.
+* Each QEMU guest passed 177 unit and integration tests including 63 init
+  tests. Each ran five codec round trips and cp, install, jq, awk and ZIP checks.
+  The host passed 100 ELF, 75 compcol including the separate SA-IS probe,
+  and 107 zrip checks. [Decoder comparison](../tests/compact-decoders.sh)
+  matched 2,621,440 x86 and 4,194,304 ARM64 observations.
+* The bzip2 inverse now walks stable occurrence ranks forward. An independent
+  stable sort checks arbitrary columns, including multiple cycles. XZ and
+  Zstandard allocation checks rely on restored test-only counters.
+* x86_64 Linux passed 184 archive checks including 2,343 GMP members, 29
+  external decodes, ZIP, 108 jq comparisons, 87 repair checks, file effects,
+  pager sessions, partition comparisons on private images and loopback HTTP
+  and HTTPS fetches. A host calendar comparison checked 650 next-wakeup
+  values including the skipped leap year in 2100.
+* These results leave full CLI parity, the complete boot and toolchain matrix,
+  native speed, peak memory, independent review of new cryptographic code
+  and whole-program refinement open. Tests for removed upstream APIs are
+  outside the current suite.
+
+## Original research baseline
+
 Snapshot `e56c30ca`, Rust 1.99.0, Linux musl, full release, 309 names under
 `/usr/bin` including dispatchers and aliases. The counts exclude external
 providers and optional overlays. No production change was applied in this review.

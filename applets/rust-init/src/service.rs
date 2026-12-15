@@ -233,33 +233,40 @@ impl RunningService {
         }
     }
 
+    fn build_hook_command(
+        &self,
+        raw: &str,
+        label: &str,
+        extra: &[String],
+    ) -> Result<Option<linux::process::Command>, String> {
+        let parts = parse_exec_argv(raw)
+            .map_err(|e| format!("service '{}' {label}: {e}", self.config.name))?;
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let creds = resolve_service_credentials(&self.config.user, &self.config.group)
+            .map_err(|error| format!("service '{}': {error}", self.config.name))?;
+        let mut command = linux::process::Command::new(&parts[0]);
+        command.args(&parts[1..]).args(extra);
+        self.apply_common_command_env(&mut command);
+        if self.log_out_fd.is_none() {
+            attach_fallback_log_stdio(&mut command, &self.config.name);
+        }
+        command.stdin(linux::process::Stdio::Null);
+        ChildSetup { output: self.log_out_fd, credentials: creds, ..Default::default() }
+            .apply(&mut command);
+        Ok(Some(command))
+    }
+
     /// Start the optional `setup` hook before `run`.
     pub fn start_setup(&mut self) -> Result<(), String> {
         self.validate_name()?;
         let Some(setup_cmd) = self.config.setup_exec.clone() else {
             return self.start_run();
         };
-        let parts = parse_exec_argv(&setup_cmd)
-            .map_err(|e| format!("service '{}' setup: {e}", self.config.name))?;
-        if parts.is_empty() {
+        let Some(mut command) = self.build_hook_command(&setup_cmd, "setup", &[])? else {
             return self.start_run();
-        }
-
-        let need_creds = resolve_service_credentials(&self.config.user, &self.config.group)
-            .map_err(|error| format!("service '{}': {error}", self.config.name))?;
-        let log_out_fd = self.log_out_fd;
-
-        let mut command = linux::process::Command::new(&parts[0]);
-        command.args(&parts[1..]);
-        self.apply_common_command_env(&mut command);
-
-        if log_out_fd.is_none() {
-            attach_fallback_log_stdio(&mut command, &self.config.name);
-        }
-
-        command.stdin(linux::process::Stdio::Null);
-        ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
-
+        };
         match command.spawn() {
             Ok(child) => {
                 let pid = child.id();
@@ -275,7 +282,12 @@ impl RunningService {
                 self.ready = false;
                 self.stop_deadline = None;
                 self.last_start = now;
-                self.start_deadline = Some(now + self.config.oneshot_timeout.unwrap_or(linux::time::Duration::from_secs(120)));
+                self.start_deadline = Some(
+                    now + self
+                        .config
+                        .oneshot_timeout
+                        .unwrap_or(linux::time::Duration::from_secs(120)),
+                );
                 Ok(())
             }
             Err(e) => {
@@ -441,43 +453,21 @@ impl RunningService {
         let Some(finish_cmd) = self.config.finish_exec.clone() else {
             return Ok(false);
         };
-        let parts = parse_exec_argv(&finish_cmd)
-            .map_err(|e| format!("service '{}' finish: {e}", self.config.name))?;
-        if parts.is_empty() {
+        let extra = [exit_code.to_string(), term_sig.to_string()];
+        let Some(mut command) = self.build_hook_command(&finish_cmd, "finish", &extra)? else {
             return Ok(false);
-        }
-
-        let need_creds = resolve_service_credentials(&self.config.user, &self.config.group)
-            .map_err(|error| format!("service '{}': {error}", self.config.name))?;
-        let log_out_fd = self.log_out_fd;
-
-        let mut command = linux::process::Command::new(&parts[0]);
-        command.args(&parts[1..]);
-        command.arg(exit_code.to_string());
-        command.arg(term_sig.to_string());
-        self.apply_common_command_env(&mut command);
-
-        if log_out_fd.is_none() {
-            attach_fallback_log_stdio(&mut command, &self.config.name);
-        }
-
-        command.stdin(linux::process::Stdio::Null);
-        ChildSetup { output: log_out_fd, credentials: need_creds, ..Default::default() }.apply(&mut command);
-
+        };
         match command.spawn() {
             Ok(child) => {
-                let pid = child.id();
-                self.pid = Some(pid);
+                self.pid = Some(child.id());
                 self.phase = ServicePhase::Finish;
                 self.state = ServiceState::Stopping;
-                self.stop_deadline = Some(linux::time::Instant::now() + linux::time::Duration::from_secs(10));
+                self.stop_deadline =
+                    Some(linux::time::Instant::now() + linux::time::Duration::from_secs(10));
                 self.adopted_mainpid = false;
                 Ok(true)
             }
-            Err(e) => Err(format!(
-                "service '{}': finish spawn failed: {e}",
-                self.config.name
-            )),
+            Err(e) => Err(format!("service '{}': finish spawn failed: {e}", self.config.name)),
         }
     }
 

@@ -193,32 +193,6 @@ impl TabStops {
     }
 }
 
-/// Pure function matching `proofs/RustboxCore/Expand.lean::nextTabColumn`.
-pub fn next_tab_column_spec(
-    col: u64,
-    tab_size: u64,
-    extend_size: u64,
-    increment_size: u64,
-    tabs: &[u64],
-) -> u64 {
-    if tab_size != 0 {
-        return col + (tab_size - (col % tab_size));
-    }
-    for &t in tabs {
-        if col < t {
-            return t;
-        }
-    }
-    if extend_size != 0 {
-        col + (extend_size - (col % extend_size))
-    } else if increment_size != 0 {
-        let end_tab = tabs.last().copied().unwrap_or(0);
-        col + (increment_size - ((col - end_tab) % increment_size))
-    } else {
-        col + 1
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

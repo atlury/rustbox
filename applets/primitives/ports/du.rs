@@ -3,15 +3,13 @@
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
+use rustbox_core::argmatch::argmatch;
+use rustbox_core::diag::{Author, format_error, format_version_authors};
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
-use rustbox_core::quote::{
-    QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style,
-};
+use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_with_style};
 use rustbox_core::size::{
     RoundedUnit, autoscaled_size, grouped_decimal, parse_unsigned_with_radix_and_suffix,
     parse_unsigned_with_suffix,
@@ -19,8 +17,10 @@ use rustbox_core::size::{
 use rustbox_core::tz_datetime::TzRule;
 use rustbox_sys::primitives::{Listing, Sys};
 
+use super::copy_common::{emit_path_err, join_path};
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
+    current_locale, emit_err, emit_stderr, emit_stdout_exit, err_try_help, gnu_help,
+    is_posixly_correct, match_opt, resolve_quoting_style, write_stdout_checked,
 };
 
 const SI_VAL: i32 = 256;
@@ -62,92 +62,48 @@ const SPECS: [OptSpec<'static>; 27] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    crate::common::gnu_help(
+    gnu_help(
         program_name,
-        concat!(
-            " [OPTION]... [FILE]...\n",
-            "  or:  @PROG@ [OPTION]... --files0-from=F\n",
-            "Summarize device usage of the set of FILEs, recursively for directories.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "  -0, --null\n",
-            "         end each output line with NUL, not newline\n",
-            "  -a, --all\n",
-            "         write counts for all files, not just directories\n",
-            "  -A, --apparent-size\n",
-            "         print apparent sizes rather than device usage;\n",
-            "         although the apparent size is usually smaller, it may be\n",
-            "         larger due to holes in ('sparse') files,\n",
-            "         internal fragmentation, indirect blocks, etc.\n",
-            "  -B, --block-size=SIZE\n",
-            "         scale sizes by SIZE before printing them; See SIZE format below;\n",
-            "         E.g., '-BM' prints sizes in units of 1,048,576 bytes\n",
-            "  -b, --bytes\n",
-            "         equivalent to '--apparent-size --block-size=1'\n",
-            "  -c, --total\n",
-            "         produce a grand total\n",
-            "  -D, --dereference-args\n",
-            "         dereference only symlinks that are listed on the command line\n",
-            "  -d, --max-depth=N\n",
-            "         print the total for a directory (or file, with --all)\n",
-            "         only if it is N or fewer levels below the command\n",
-            "         line argument;  --max-depth=0 is the same as --summarize\n",
-            "      --files0-from=F\n",
-            "         summarize device usage of the NUL-terminated file names\n",
-            "         specified in file F;  if F is -, read names from standard input\n",
-            "  -H\n",
-            "         equivalent to --dereference-args (-D)\n",
-            "  -h, --human-readable\n",
-            "         print sizes in human readable format (e.g., 1K 234M 2G)\n",
-            "      --inodes\n",
-            "         list inode usage information instead of block usage\n",
-            "  -k\n",
-            "         like --block-size=1K\n",
-            "  -L, --dereference\n",
-            "         dereference all symbolic links\n",
-            "  -l, --count-links\n",
-            "         count sizes many times if hard linked\n",
-            "  -m\n",
-            "         like --block-size=1M\n",
-            "  -P, --no-dereference\n",
-            "         don't follow any symbolic links (this is the default)\n",
-            "  -S, --separate-dirs\n",
-            "         for directories do not include size of subdirectories\n",
-            "      --si\n",
-            "         like -h, but use powers of 1000 not 1024\n",
-            "  -s, --summarize\n",
-            "         display only a total for each argument\n",
-            "  -t, --threshold=SIZE\n",
-            "         exclude entries smaller than SIZE if positive,\n",
-            "         or entries greater than SIZE if negative\n",
-            "      --time\n",
-            "         show time of the last modification of any file in the directory,\n",
-            "         or any of its subdirectories\n",
-            "      --time=WORD\n",
-            "         show time as WORD instead of modification time:\n",
-            "         atime, access, use, ctime or status\n",
-            "      --time-style=STYLE\n",
-            "         time/date format with --time; see TIME_STYLE below\n",
-            "  -X, --exclude-from=FILE\n",
-            "         exclude files that match any pattern in FILE\n",
-            "      --exclude=PATTERN\n",
-            "         exclude files that match PATTERN\n",
-            "  -x, --one-file-system\n",
-            "         skip directories on different file systems\n",
-        )
-        .as_bytes(),
-        concat!(
-            "\n",
-            "Display values are in units of the first available SIZE from --block-size,\n",
-            "and the DU_BLOCK_SIZE, BLOCK_SIZE and BLOCKSIZE environment variables.\n",
-            "Otherwise, units default to 1024 bytes (or 512 if POSIXLY_CORRECT is set).\n\n",
-            "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
-            "Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n",
-            "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n",
-            "The --time-style STYLE argument can be full-iso, long-iso, iso, or +FORMAT.\n",
-            "FORMAT is interpreted like in date(1).\n",
-            "Also the TIME_STYLE environment variable sets the default style to use.\n",
-        )
-        .as_bytes(),
+        b" [OPTION]... [FILE]...\n\
+  or:  @PROG@ [OPTION]... --files0-from=F\n\
+Summarize device usage of the set of FILEs, recursively for directories.\n\n\
+Mandatory arguments to long options are mandatory for short options too.\n\
+  -0, --null\n         end each output line with NUL, not newline\n\
+  -a, --all\n         write counts for all files, not just directories\n\
+  -A, --apparent-size\n         print apparent sizes rather than device usage;\n         although the apparent size is usually smaller, it may be\n         larger due to holes in ('sparse') files,\n         internal fragmentation, indirect blocks, etc.\n\
+  -B, --block-size=SIZE\n         scale sizes by SIZE before printing them; See SIZE format below;\n         E.g., '-BM' prints sizes in units of 1,048,576 bytes\n\
+  -b, --bytes\n         equivalent to '--apparent-size --block-size=1'\n\
+  -c, --total\n         produce a grand total\n\
+  -D, --dereference-args\n         dereference only symlinks that are listed on the command line\n\
+  -d, --max-depth=N\n         print the total for a directory (or file, with --all)\n         only if it is N or fewer levels below the command\n         line argument;  --max-depth=0 is the same as --summarize\n\
+      --files0-from=F\n         summarize device usage of the NUL-terminated file names\n         specified in file F;  if F is -, read names from standard input\n\
+  -H\n         equivalent to --dereference-args (-D)\n\
+  -h, --human-readable\n         print sizes in human readable format (e.g., 1K 234M 2G)\n\
+      --inodes\n         list inode usage information instead of block usage\n\
+  -k\n         like --block-size=1K\n\
+  -L, --dereference\n         dereference all symbolic links\n\
+  -l, --count-links\n         count sizes many times if hard linked\n\
+  -m\n         like --block-size=1M\n\
+  -P, --no-dereference\n         don't follow any symbolic links (this is the default)\n\
+  -S, --separate-dirs\n         for directories do not include size of subdirectories\n\
+      --si\n         like -h, but use powers of 1000 not 1024\n\
+  -s, --summarize\n         display only a total for each argument\n\
+  -t, --threshold=SIZE\n         exclude entries smaller than SIZE if positive,\n         or entries greater than SIZE if negative\n\
+      --time\n         show time of the last modification of any file in the directory,\n         or any of its subdirectories\n\
+      --time=WORD\n         show time as WORD instead of modification time:\n         atime, access, use, ctime or status\n\
+      --time-style=STYLE\n         time/date format with --time; see TIME_STYLE below\n\
+  -X, --exclude-from=FILE\n         exclude files that match any pattern in FILE\n\
+      --exclude=PATTERN\n         exclude files that match PATTERN\n\
+  -x, --one-file-system\n         skip directories on different file systems\n",
+        b"\nDisplay values are in units of the first available SIZE from --block-size,\n\
+and the DU_BLOCK_SIZE, BLOCK_SIZE and BLOCKSIZE environment variables.\n\
+Otherwise, units default to 1024 bytes (or 512 if POSIXLY_CORRECT is set).\n\n\
+The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n\
+Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n\
+Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n\
+The --time-style STYLE argument can be full-iso, long-iso, iso, or +FORMAT.\n\
+FORMAT is interpreted like in date(1).\n\
+Also the TIME_STYLE environment variable sets the default style to use.\n",
         "du",
     )
 }
@@ -205,10 +161,21 @@ struct DuCfg {
     qstyle: Option<QuotingStyle>,
 }
 
-fn max_time(a: Option<(i64, i64)>, b: Option<(i64, i64)>) -> Option<(i64, i64)> {
-    match (a, b) {
-        (None, x) | (x, None) => x,
-        (Some(ta), Some(tb)) => Some(if tb > ta { tb } else { ta }),
+impl DuCfg {
+    fn set_fixed_block(&mut self, bs: u64) {
+        self.block_size = bs;
+        self.human_1024 = false;
+        self.human_1000 = false;
+        self.group_digits = false;
+        self.unit_suffix.clear();
+    }
+
+    fn set_human(&mut self, base_1024: bool, group: bool) {
+        self.block_size = 1;
+        self.human_1024 = base_1024;
+        self.human_1000 = !base_1024;
+        self.group_digits = group;
+        self.unit_suffix.clear();
     }
 }
 
@@ -244,32 +211,29 @@ fn is_excluded(path: &[u8], patterns: &[Vec<u8>]) -> bool {
 }
 
 fn locale_thousands_sep_bytes(sys: &Sys) -> Vec<u8> {
-    let raw = sys
-        .env_var(b"LC_ALL")
-        .filter(|v| !v.is_empty())
-        .or_else(|| sys.env_var(b"LC_NUMERIC").filter(|v| !v.is_empty()))
-        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()));
+    let raw = [b"LC_ALL".as_slice(), b"LC_NUMERIC", b"LANG"]
+        .into_iter()
+        .find_map(|k| sys.env_var(k).filter(|v| !v.is_empty()));
     let Some(raw) = raw else {
         return Vec::new();
     };
     if raw == b"C" || raw == b"POSIX" || raw.starts_with(b"C.") {
-        return Vec::new();
-    }
-    if raw.starts_with(b"tr_") {
-        return b".".to_vec();
-    }
-    if raw.starts_with(b"fr_") {
+        Vec::new()
+    } else if raw.starts_with(b"tr_") {
+        b".".to_vec()
+    } else if raw.starts_with(b"fr_") {
         if raw.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
             || raw.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
         {
-            return vec![0xe2, 0x80, 0xaf];
+            vec![0xe2, 0x80, 0xaf]
+        } else {
+            vec![0xa0]
         }
-        return vec![0xa0];
+    } else if raw.starts_with(b"en_") || raw.starts_with(b"ja_") {
+        b",".to_vec()
+    } else {
+        Vec::new()
     }
-    if raw.starts_with(b"en_") || raw.starts_with(b"ja_") {
-        return b",".to_vec();
-    }
-    Vec::new()
 }
 
 fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
@@ -284,22 +248,14 @@ fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
         return Err(());
     }
     if let Ok(is_1024) = argmatch(spec, &BLOCK_ARGS) {
-        cfg.block_size = 1;
-        cfg.human_1024 = is_1024;
-        cfg.human_1000 = !is_1024;
-        cfg.group_digits = group;
-        cfg.unit_suffix.clear();
+        cfg.set_human(is_1024, group);
         return Ok(());
     }
     let val = parse_unsigned_with_radix_and_suffix(spec, 0, b"eEgGkKmMpPtTyYzZrRqQ", true, true)
         .map_err(|_| ())?;
-    if val == 0 || val > u64::MAX as u128 {
-        return Err(());
-    }
-    let block_size = val as u64;
+    let block_size = u64::try_from(val).ok().filter(|&v| v > 0).ok_or(())?;
     let mut suffix = Vec::new();
-    let has_digit = spec.iter().any(|b| b.is_ascii_digit());
-    if !has_digit {
+    if !spec.iter().any(u8::is_ascii_digit) {
         let has_b = spec.ends_with(b"B");
         let base_1024 = !has_b || spec.ends_with(b"iB");
         let base: u64 = if base_1024 { 1024 } else { 1000 };
@@ -311,12 +267,7 @@ fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
             power = power.saturating_mul(base);
         }
         if exp > 0 {
-            let ch = if !base_1024 && exp == 1 {
-                b'k'
-            } else {
-                letters[exp]
-            };
-            suffix.push(ch);
+            suffix.push(if !base_1024 && exp == 1 { b'k' } else { letters[exp] });
         }
         if has_b {
             if base_1024 && exp > 0 {
@@ -325,9 +276,7 @@ fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
             suffix.push(b'B');
         }
     }
-    cfg.block_size = block_size;
-    cfg.human_1024 = false;
-    cfg.human_1000 = false;
+    cfg.set_fixed_block(block_size);
     cfg.group_digits = group;
     cfg.unit_suffix = suffix;
     Ok(())
@@ -356,10 +305,9 @@ fn append_du_entry(
     label: &[u8],
     cfg: &DuCfg,
     locale: LocaleKind,
-    write_err: &mut Option<i32>,
     program_name: &[u8],
     sys: &mut Sys,
-) {
+) -> Result<(), i32> {
     out.extend_from_slice(&format_size(size_val, cfg));
     if let Some(ref tfmt) = cfg.time_fmt {
         out.push(b'\t');
@@ -379,11 +327,10 @@ fn append_du_entry(
     }
     out.push(cfg.eol);
     if out.len() >= 4096 {
-        if let Err(code) = write_stdout_checked(sys, program_name, out, 1) {
-            *write_err = Some(code);
-        }
+        write_stdout_checked(sys, program_name, out, 1)?;
         out.clear();
     }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -394,7 +341,10 @@ struct Total {
 impl Total {
     fn add(&mut self, other: Self) {
         self.size += other.size;
-        self.time = max_time(self.time, other.time);
+        self.time = match (self.time, other.time) {
+            (None, x) | (x, None) => x,
+            (Some(ta), Some(tb)) => Some(ta.max(tb)),
+        };
     }
 }
 struct Directory {
@@ -430,11 +380,7 @@ fn measure(
                 (
                     path,
                     dir.all,
-                    if cfg.separate_dirs {
-                        dir.direct
-                    } else {
-                        dir.all
-                    },
+                    if cfg.separate_dirs { dir.direct } else { dir.all },
                     true,
                 )
             }
@@ -446,9 +392,7 @@ fn measure(
                 let st = match listing.stat(&path, follow) {
                     Ok(st) => st,
                     Err(e) => {
-                        let mut msg = b"cannot access ".to_vec();
-                        msg.extend(quote_shell_escape_always(&path, locale));
-                        emit_stderr(sys, &format_error(program, Some(e), &msg));
+                        emit_path_err(sys, program, b"cannot access ", &path, Some(e), locale);
                         ok = false;
                         continue;
                     }
@@ -491,22 +435,21 @@ fn measure(
                                 direct: total,
                                 all: total,
                             });
-                            let mut prefix = path.clone();
-                            if !prefix.ends_with(b"/") {
-                                prefix.push(b'/');
-                            }
-                            work.push(Visit::Leave(path));
-                            for (name, _) in entries.into_iter().rev() {
-                                let mut child = prefix.clone();
-                                child.extend(name);
-                                work.push(Visit::Entry(child));
+                            work.push(Visit::Leave(path.clone()));
+                            for (ename, _) in entries.into_iter().rev() {
+                                work.push(Visit::Entry(join_path(&path, &ename)));
                             }
                             continue;
                         }
                         Err(e) => {
-                            let mut msg = b"cannot read directory ".to_vec();
-                            msg.extend(quote_shell_escape_always(&path, locale));
-                            emit_stderr(sys, &format_error(program, Some(e), &msg));
+                            emit_path_err(
+                                sys,
+                                program,
+                                b"cannot read directory ",
+                                &path,
+                                Some(e),
+                                locale,
+                            );
                             ok = false;
                         }
                     }
@@ -532,7 +475,6 @@ fn measure(
             && cfg.max_depth.is_none_or(|d| depth <= d)
             && threshold
         {
-            let mut err = None;
             append_du_entry(
                 output,
                 display.size,
@@ -540,13 +482,9 @@ fn measure(
                 &path,
                 cfg,
                 locale,
-                &mut err,
                 program,
                 sys,
-            );
-            if let Some(code) = err {
-                return Err(code);
-            }
+            )?;
         }
     }
     Ok((root, ok))
@@ -604,12 +542,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version_authors(
@@ -634,7 +567,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     ],
                     locale,
                 );
-                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
+                return emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'0' as i32 => cfg.eol = 0,
@@ -642,130 +575,84 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 x if x == b'A' as i32 => cfg.apparent_size = true,
                 x if x == b'b' as i32 => {
                     cfg.apparent_size = true;
-                    cfg.block_size = 1;
-                    cfg.human_1024 = false;
-                    cfg.human_1000 = false;
-                    cfg.group_digits = false;
-                    cfg.unit_suffix.clear();
+                    cfg.set_fixed_block(1);
                     explicit_block_spec = true;
                 }
                 x if x == b'B' as i32 => {
                     let raw = arg.unwrap_or_default();
                     if apply_block_spec(raw, &mut cfg).is_err() {
-                        let mut msg = Vec::from(&b"invalid --block-size argument "[..]);
+                        let mut msg = b"invalid --block-size argument ".to_vec();
                         msg.extend_from_slice(&quote_locale(raw, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
-                        return 1;
+                        return emit_err(sys, program_name, None, &msg);
                     }
                     explicit_block_spec = true;
                 }
                 x if x == b'c' as i32 => show_total = true,
                 x if x == b'D' as i32 || x == b'H' as i32 => cfg.deref_args = true,
                 x if x == b'L' as i32 => cfg.deref_all = true,
-                x if x == b'P' as i32 => {
-                    cfg.deref_all = false;
-                    cfg.deref_args = false;
-                }
+                x if x == b'P' as i32 => (cfg.deref_all, cfg.deref_args) = (false, false),
                 x if x == b'd' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    let mut n = 0usize;
-                    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
-                        let mut msg = Vec::from(&b"invalid maximum depth "[..]);
+                    if raw.is_empty() || !raw.iter().all(u8::is_ascii_digit) {
+                        let mut msg = b"invalid maximum depth ".to_vec();
                         msg.extend_from_slice(&quote_locale(raw, locale));
-                        let mut err = format_error(program_name, None, &msg);
-                        append_try_help(&mut err, program_name);
-                        emit_stderr(sys, &err);
-                        return 1;
+                        return err_try_help(sys, program_name, &msg);
                     }
-                    for &b in raw {
-                        n = n.saturating_mul(10).saturating_add(usize::from(b - b'0'));
-                    }
-                    cfg.max_depth = Some(n);
+                    cfg.max_depth = Some(
+                        raw.iter().fold(0usize, |n, &b| {
+                            n.saturating_mul(10).saturating_add(usize::from(b - b'0'))
+                        }),
+                    );
                 }
                 FILES0_FROM_VAL => files_from = arg,
                 x if x == b's' as i32 => cfg.max_depth = Some(0),
-                x if x == b'h' as i32 => {
-                    cfg.human_1024 = true;
-                    cfg.human_1000 = false;
-                    cfg.group_digits = false;
-                    cfg.unit_suffix.clear();
-                    explicit_block_spec = true;
-                }
-                SI_VAL => {
-                    cfg.human_1000 = true;
-                    cfg.human_1024 = false;
-                    cfg.group_digits = false;
-                    cfg.unit_suffix.clear();
+                x if x == b'h' as i32 || x == SI_VAL => {
+                    cfg.set_human(x == b'h' as i32, false);
                     explicit_block_spec = true;
                 }
                 INODES_VAL => cfg.inodes_mode = true,
-                x if x == b'k' as i32 => {
-                    cfg.block_size = 1024;
-                    cfg.human_1024 = false;
-                    cfg.human_1000 = false;
-                    cfg.group_digits = false;
-                    cfg.unit_suffix.clear();
-                    explicit_block_spec = true;
-                }
-                x if x == b'm' as i32 => {
-                    cfg.block_size = 1024 * 1024;
-                    cfg.human_1024 = false;
-                    cfg.human_1000 = false;
-                    cfg.group_digits = false;
-                    cfg.unit_suffix.clear();
+                x if x == b'k' as i32 || x == b'm' as i32 => {
+                    cfg.set_fixed_block(if x == b'k' as i32 { 1024 } else { 1024 * 1024 });
                     explicit_block_spec = true;
                 }
                 x if x == b'l' as i32 => cfg.count_links = true,
                 x if x == b'S' as i32 => cfg.separate_dirs = true,
                 v if v == THRESHOLD_VAL || v == b't' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    if raw.trim_ascii_start().starts_with(b"-0")
-                        && raw.trim_ascii_start().len() == 2
-                    {
-                        emit_stderr(
+                    if raw.trim_ascii_start() == b"-0" {
+                        return emit_err(
                             sys,
-                            &format_error(program_name, None, b"invalid --threshold argument '-0'"),
+                            program_name,
+                            None,
+                            b"invalid --threshold argument '-0'",
                         );
-                        return 1;
                     }
                     match parse_threshold(raw) {
                         Ok(th) => cfg.threshold = Some(th),
                         Err(()) => {
-                            let label = if v == b't' as i32 {
-                                &b"invalid -t argument "[..]
+                            let mut msg = (if v == b't' as i32 {
+                                b"invalid -t argument ".as_slice()
                             } else {
-                                &b"invalid --threshold argument "[..]
-                            };
-                            let mut msg = Vec::from(label);
+                                b"invalid --threshold argument "
+                            })
+                            .to_vec();
                             msg.extend_from_slice(&quote_locale(raw, locale));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
-                            return 1;
+                            return emit_err(sys, program_name, None, &msg);
                         }
                     }
                 }
                 TIME_VAL => {
                     show_time = true;
-                    if let Some(raw) = arg {
-                        match argmatch(raw, &TIME_ENTRIES) {
-                            Ok(tt) => cfg.time_type = tt,
-                            Err(err) => {
-                                emit_stderr(
-                                    sys,
-                                    &format_argmatch_error(
-                                        program_name,
-                                        b"--time",
-                                        raw,
-                                        &TIME_ENTRIES,
-                                        err,
-                                        locale,
-                                    ),
-                                );
-                                return 1;
-                            }
-                        }
+                    cfg.time_type = if let Some(raw) = arg {
+                        let Ok(tt) =
+                            match_opt(raw, b"--time", &TIME_ENTRIES, program_name, locale, sys)
+                        else {
+                            return 1;
+                        };
+                        tt
                     } else {
-                        cfg.time_type = TimeType::Mtime;
-                    }
+                        TimeType::Mtime
+                    };
                 }
                 TIME_STYLE_VAL => time_style_arg = arg,
                 x if x == b'X' as i32 => {
@@ -773,25 +660,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     match Sys::named_read(file) {
                         Ok(data) => {
                             for line in data.split(|&b| b == b'\n') {
-                                let mut pat = line;
-                                while pat.last().is_some_and(|b| b.is_ascii_whitespace()) {
-                                    pat = &pat[..pat.len() - 1];
-                                }
+                                let pat = line.trim_ascii_end();
                                 if !pat.is_empty() {
                                     cfg.excludes.push(pat.to_vec());
                                 }
                             }
                         }
                         Err(errno) => {
-                            emit_stderr(
+                            return emit_err(
                                 sys,
-                                &format_error(
-                                    program_name,
-                                    Some(errno),
-                                    &quote_shell_escape(file, locale),
-                                ),
+                                program_name,
+                                Some(errno),
+                                &quote_shell_escape(file, locale),
                             );
-                            return 1;
                         }
                     }
                 }
@@ -820,8 +701,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
         };
         if let Some(after_plus) = raw_style.strip_prefix(b"+") {
-            let fmt = after_plus.split(|&b| b == b'\n').next().unwrap_or(b"");
-            cfg.time_fmt = Some(fmt.to_vec());
+            cfg.time_fmt = Some(after_plus.split(|&b| b == b'\n').next().unwrap_or(b"").to_vec());
         } else {
             let mut candidate = raw_style;
             if from_env {
@@ -829,31 +709,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                     candidate = rest;
                 }
             }
-            match argmatch(candidate, &TIME_STYLE_ENTRIES) {
-                Ok(fmt) => cfg.time_fmt = Some(fmt.to_vec()),
-                Err(err) => {
-                    emit_stderr(
-                        sys,
-                        &format_argmatch_error(
-                            program_name,
-                            b"--time-style",
-                            candidate,
-                            &TIME_STYLE_ENTRIES,
-                            err,
-                            locale,
-                        ),
-                    );
-                    return 1;
-                }
-            }
+            let Ok(fmt) = match_opt(
+                candidate,
+                b"--time-style",
+                &TIME_STYLE_ENTRIES,
+                program_name,
+                locale,
+                sys,
+            ) else {
+                return 1;
+            };
+            cfg.time_fmt = Some(fmt.to_vec());
         }
     }
 
     if !explicit_block_spec {
-        if let Some(env_bs) = sys
-            .env_var(b"DU_BLOCK_SIZE")
-            .or_else(|| sys.env_var(b"BLOCK_SIZE"))
-            .or_else(|| sys.env_var(b"BLOCKSIZE"))
+        if let Some(env_bs) = [b"DU_BLOCK_SIZE".as_slice(), b"BLOCK_SIZE", b"BLOCKSIZE"]
+            .into_iter()
+            .find_map(|k| sys.env_var(k))
         {
             let _ = apply_block_spec(&env_bs, &mut cfg);
         }
@@ -880,22 +753,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut ok = true;
     let targets: Vec<&[u8]> = if let Some(file) = files_from {
         if !parsed.operands.is_empty() {
-            emit_stderr(
+            return emit_err(
                 sys,
-                &format_error(
-                    program_name,
-                    None,
-                    b"file operands cannot be combined with --files0-from",
-                ),
+                program_name,
+                None,
+                b"file operands cannot be combined with --files0-from",
             );
-            return 1;
         }
         data = match Sys::named_read(file) {
             Ok(data) => data,
-            Err(e) => {
-                emit_stderr(sys, &format_error(program_name, Some(e), file));
-                return 1;
-            }
+            Err(e) => return emit_err(sys, program_name, Some(e), file),
         };
         let mut names = Vec::new();
         let mut rest = data.as_slice();
@@ -931,15 +798,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut out = Vec::new();
     let mut grand = Total::default();
     for target in targets {
-        match measure(
-            target,
-            &cfg,
-            &listing,
-            &mut seen,
-            &mut out,
-            program_name,
-            sys,
-        ) {
+        match measure(target, &cfg, &listing, &mut seen, &mut out, program_name, sys) {
             Ok((size, success)) => {
                 grand.add(size);
                 ok &= success;
@@ -948,19 +807,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
     if show_total {
-        let mut err = None;
-        append_du_entry(
+        if let Err(code) = append_du_entry(
             &mut out,
             grand.size,
             grand.time,
             b"total",
             &cfg,
             locale,
-            &mut err,
             program_name,
             sys,
-        );
-        if let Some(code) = err {
+        ) {
             return code;
         }
     }

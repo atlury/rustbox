@@ -9,14 +9,13 @@ use crate::prelude::*;
 ///   r /tmp/old-*                           # remove matching paths
 ///   L /var/run - - - - /run               # create symlink
 
-use alloc::collections::BTreeMap;
 use linux::fs::{Path, PathBuf};
 
 /// Collect `*.conf` files across `dirs` in priority order (earlier directories mask
 /// duplicate basenames from later directories) and return them sorted lexicographically
 /// by basename (`00-base.conf` before `10-app.conf`).
 fn collect_tmpfile_confs(dirs: &[&Path]) -> Vec<PathBuf> {
-    let mut selected: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut selected: Vec<(String, PathBuf)> = Vec::new();
     for dir in dirs {
         let Ok(entries) = linux::fs::read_dir(dir) else { continue };
         for entry in entries.flatten() {
@@ -27,10 +26,12 @@ fn collect_tmpfile_confs(dirs: &[&Path]) -> Vec<PathBuf> {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            selected.entry(name.to_string()).or_insert(path);
+            if let Err(i) = selected.binary_search_by(|(k, _)| k.as_str().cmp(name)) {
+                selected.insert(i, (name.to_string(), path));
+            }
         }
     }
-    selected.into_values().collect()
+    selected.into_iter().map(|(_, p)| p).collect()
 }
 
 #[derive(Default)]
@@ -75,12 +76,6 @@ pub fn process_tmpfiles() {
             }
         }
     }
-}
-
-#[cfg(test)]
-fn process_tmpfile_line(line: &str) -> Result<(), String> {
-    let mut cache = IdDbCache::default();
-    process_tmpfile_line_with_cache(line, &mut cache)
 }
 
 fn process_tmpfile_line_with_cache(line: &str, cache: &mut IdDbCache) -> Result<(), String> {
@@ -208,6 +203,12 @@ fn clean_old_files(dir: &str, max_age: linux::time::Duration) {
             }
         }
     }
+}
+
+#[cfg(test)]
+fn process_tmpfile_line(line: &str) -> Result<(), String> {
+    let mut cache = IdDbCache::default();
+    process_tmpfile_line_with_cache(line, &mut cache)
 }
 
 #[cfg(test)]

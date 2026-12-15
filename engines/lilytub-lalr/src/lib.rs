@@ -66,29 +66,13 @@ pub struct Grammar {
   pub prec: Vec<(u16, Assoc)>,
 }
 
-fn unquote(alias: &str) -> String {
-  let inner = &alias[1..alias.len() - 1];
-  let mut out = String::new();
-  let mut chars = inner.chars();
-  while let Some(c) = chars.next() {
-    if c == '\\' {
-      if let Some(n) = chars.next() {
-        out.push(n);
-      }
-    } else {
-      out.push(c);
-    }
-  }
-  out
-}
-
 impl Grammar {
-  pub fn parse(text: &str) -> Result<Grammar, String> {
-    Self::parse_with_eof(text, Some("END_OF_FILE"))
-  }
-
-  /// Parse the numbered grammar, optionally binding a named token to code zero.
-  pub fn parse_with_eof(text: &str, eof: Option<&str>) -> Result<Grammar, String> {
+  pub fn from_spec(
+    tokens: &[String],
+    prec_decls: &[(Assoc, Vec<String>)],
+    start: Option<&str>,
+    raw_rules: &[(String, Vec<String>, Option<String>)],
+  ) -> Result<Grammar, String> {
     let mut terminals = vec![
       "$end".to_owned(),
       "error".to_owned(),
@@ -101,84 +85,25 @@ impl Grammar {
     ];
     let mut term_index: BTreeMap<String, u16> = BTreeMap::new();
     term_index.insert("error".to_owned(), T_ERROR);
-    let mut prec_decls: Vec<(Assoc, Vec<String>)> = Vec::new();
-    let mut start: Option<String> = None;
-    let mut raw_rules: Vec<(usize, String, Vec<String>, Option<String>)> =
-      Vec::new();
-
-    for (lineno, line) in text.lines().enumerate() {
-      let line = line.trim();
-      if line.is_empty() || line.starts_with('#') {
-        continue;
-      }
-      let err = |msg: &str| format!("grammar line {}: {msg}", lineno + 1);
-      if let Some(rest) = line.strip_prefix("%token ") {
-        let (name, alias) = match rest.split_once(' ') {
-          Some((n, a)) if a.trim().starts_with('"') => (n, Some(a.trim())),
-          Some(_) => return Err(err("expected one token per %token line")),
-          None => (rest, None),
-        };
-        if Some(name) == eof {
-          term_index.insert(name.to_owned(), T_END);
-          continue;
-        }
-        let index = u16::try_from(terminals.len()).map_err(|_| err("too many terminals"))?;
-        term_index.insert(name.to_owned(), index);
-        terminals.push(name.to_owned());
-        display.push(alias.map_or_else(|| name.to_owned(), unquote));
-      } else if let Some(rest) = line.strip_prefix("%start ") {
-        start = Some(rest.trim().to_owned());
-      } else if line.starts_with('%') {
-        let (word, rest) = line
-          .split_once(' ')
-          .ok_or_else(|| err("malformed declaration"))?;
-        let assoc = match word {
-          "%left" => Assoc::Left,
-          "%right" => Assoc::Right,
-          "%nonassoc" => Assoc::NonAssoc,
-          "%precedence" => Assoc::Precedence,
-          _ => return Err(err("unknown declaration")),
-        };
-        prec_decls
-          .push((assoc, rest.split_whitespace().map(str::to_owned).collect()));
-      } else {
-        let (head, body) =
-          line.split_once(':').ok_or_else(|| err("expected a rule"))?;
-        let (number, lhs) = head
-          .trim()
-          .split_once(' ')
-          .ok_or_else(|| err("expected `N lhs:`"))?;
-        let number: usize =
-          number.parse().map_err(|_| err("bad rule number"))?;
-        let mut rhs = Vec::new();
-        let mut prec = None;
-        let mut words = body.split_whitespace();
-        while let Some(w) = words.next() {
-          if w == "%prec" {
-            prec = Some(
-              words
-                .next()
-                .ok_or_else(|| err("missing symbol after %prec"))?
-                .to_owned(),
-            );
-          } else {
-            rhs.push(w.to_owned());
-          }
-        }
-        raw_rules.push((number, lhs.to_owned(), rhs, prec));
-      }
+    for name in tokens {
+      let idx = u16::try_from(terminals.len()).map_err(|_| "too many terminals")?;
+      term_index.insert(name.clone(), idx);
+      terminals.push(name.clone());
+      display.push(name.clone());
     }
 
     let mut nonterminals = vec!["$accept".to_owned()];
     let mut nt_index: BTreeMap<String, u16> = BTreeMap::new();
-    for (_, lhs, _, _) in &raw_rules {
+    for (lhs, _, _) in raw_rules {
       if !nt_index.contains_key(lhs) {
-        nt_index.insert(lhs.clone(), u16::try_from(nonterminals.len()).map_err(|_| "too many nonterminals")?);
+        nt_index.insert(
+          lhs.clone(),
+          u16::try_from(nonterminals.len()).map_err(|_| "too many nonterminals")?,
+        );
         nonterminals.push(lhs.clone());
       }
     }
-    // Any other symbol is a terminal: a character literal, or a token
-    // that only appears in precedence declarations.
+
     let mut terminal = |name: &str| -> Result<u16, String> {
       if let Some(&t) = term_index.get(name) {
         return Ok(t);
@@ -186,72 +111,60 @@ impl Grammar {
       let t = u16::try_from(terminals.len()).map_err(|_| "too many terminals")?;
       term_index.insert(name.to_owned(), t);
       terminals.push(name.to_owned());
-      // Character tokens are displayed with their quotes, as bison does.
       display.push(name.to_owned());
       Ok(t)
     };
 
     let start = start
-      .or_else(|| raw_rules.first().map(|r| r.1.clone()))
+      .or_else(|| raw_rules.first().map(|r| r.0.as_str()))
       .ok_or("empty grammar")?;
     let start_nt = *nt_index
-      .get(&start)
+      .get(start)
       .ok_or_else(|| format!("start symbol `{start}' has no rules"))?;
-    // A complete grammar supplies each rule from 1 through raw_rules.len().
-    // Size the table from the actual input, even for invalid rule numbers.
-    let mut rules: Vec<Option<Rule>> = vec![None; raw_rules.len() + 1];
-    rules[0] = Some(Rule {
+
+    let mut rules = Vec::with_capacity(raw_rules.len() + 1);
+    rules.push(Rule {
       lhs: 0,
       rhs: vec![Sym::N(start_nt), Sym::T(T_END)],
       prec: None,
     });
-    for (number, lhs, rhs, prec) in &raw_rules {
-      let slot = rules
-        .get_mut(*number)
-        .ok_or_else(|| format!("rule number {number} exceeds the number of supplied rules"))?;
-      if slot.is_some() {
-        return Err(format!("duplicate rule number {number}"));
-      }
+    for (lhs, rhs, prec) in raw_rules {
       let rhs: Vec<Sym> = rhs
         .iter()
-        .map(|name| Ok::<_, String>(match nt_index.get(name) {
-          Some(&n) => Sym::N(n),
-          None => Sym::T(terminal(name)?),
-        }))
+        .map(|name| {
+          Ok::<_, String>(match nt_index.get(name) {
+            Some(&n) => Sym::N(n),
+            None => Sym::T(terminal(name)?),
+          })
+        })
         .collect::<Result<_, _>>()?;
       let prec = match prec {
         Some(name) => Some(terminal(name)?),
-        // The last terminal of the rule, whether or not it has a
-        // declared precedence.
         None => rhs.iter().rev().find_map(|s| match s {
           Sym::T(t) => Some(*t),
           Sym::N(_) => None,
         }),
       };
-      *slot = Some(Rule {
+      rules.push(Rule {
         lhs: nt_index[lhs],
         rhs,
         prec,
       });
     }
-    let mut prec_table: Vec<(String, u16, Assoc)> = Vec::new();
+
+    let mut prec_entries = Vec::new();
     for (level, (assoc, names)) in prec_decls.iter().enumerate() {
+      let lvl = u16::try_from(level + 1).map_err(|_| "too many precedence levels")?;
       for name in names {
-        prec_table.push((name.clone(), u16::try_from(level + 1).map_err(|_| "too many precedence levels")?, *assoc));
+        let t = terminal(name)?;
+        prec_entries.push((t, lvl, *assoc));
       }
     }
-    for (name, _, _) in &prec_table {
-      terminal(name)?;
-    }
     let mut prec = vec![(0u16, Assoc::Precedence); terminals.len()];
-    for (name, level, assoc) in prec_table {
-      prec[term_index[&name] as usize] = (level, assoc);
+    for (t, lvl, assoc) in prec_entries {
+      prec[t as usize] = (lvl, assoc);
     }
-    let rules: Vec<Rule> = rules
-      .into_iter()
-      .enumerate()
-      .map(|(i, r)| r.ok_or(format!("missing rule number {i}")))
-      .collect::<Result<_, _>>()?;
+
     Ok(Grammar {
       terminals,
       display,
@@ -825,36 +738,24 @@ mod tests {
     }
   }
 
-  const EXPR: &str = "
-%token NUM
-%left '+' '-'
-%left '*' '/'
-%right '^'
-%nonassoc '<'
-%left NEG
-%start expr
-1 expr: NUM
-2 expr: expr '+' expr
-3 expr: expr '-' expr
-4 expr: expr '*' expr
-5 expr: expr '/' expr
-6 expr: expr '^' expr
-7 expr: '-' expr %prec NEG
-8 expr: '(' expr ')'
-9 expr: expr '<' expr
-";
-
   #[test]
-  fn sparse_rule_numbers_do_not_determine_allocation_size() {
-    for number in [2, usize::MAX] {
-      assert!(Grammar::parse(&format!("{number} expr: NUM")).is_err());
-    }
-    assert!(Grammar::parse("2 expr: NUM\n1 expr: VAL").is_ok());
+  fn start_must_have_a_rule() {
+    assert!(Grammar::from_spec(&[], &[], Some("absent"), &[]).is_err());
   }
 
   #[test]
   fn precedence_and_associativity() {
-    let g = Grammar::parse(EXPR).unwrap();
+    let g = Grammar::from_spec(&["NUM".into()], &[(Assoc::Left, vec!["'+'".into(), "'-'".into()]), (Assoc::Left, vec!["'*'".into(), "'/'".into()]), (Assoc::Right, vec!["'^'".into()]), (Assoc::NonAssoc, vec!["'<'".into()]), (Assoc::Left, vec!["NEG".into()])], Some("expr"), &[
+      ("expr".into(), vec!["NUM".into()], None),
+      ("expr".into(), vec!["expr".into(), "'+'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'-'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'*'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'/'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'^'".into(), "expr".into()], None),
+      ("expr".into(), vec!["'-'".into(), "expr".into()], Some("NEG".into())),
+      ("expr".into(), vec!["'('".into(), "expr".into(), "')'".into()], None),
+      ("expr".into(), vec!["expr".into(), "'<'".into(), "expr".into()], None),
+    ]).unwrap();
     let t = build(&g);
     assert!(t.conflicts.is_empty(), "{:?}", t.conflicts);
     // 1 + 2 * 3: multiply first.
@@ -885,17 +786,11 @@ mod tests {
 
   #[test]
   fn unresolved_conflicts_are_reported_and_default_to_shift() {
-    let g = Grammar::parse(
-      "
-%token IF
-%token ELSE
-%token X
-%start stmt
-1 stmt: IF stmt
-2 stmt: IF stmt ELSE stmt
-3 stmt: X
-",
-    )
+    let g = Grammar::from_spec(&["IF".into(), "ELSE".into(), "X".into()], &[], Some("stmt"), &[
+      ("stmt".into(), vec!["IF".into(), "stmt".into()], None),
+      ("stmt".into(), vec!["IF".into(), "stmt".into(), "ELSE".into(), "stmt".into()], None),
+      ("stmt".into(), vec!["X".into()], None),
+    ])
     .unwrap();
     let t = build(&g);
     assert_eq!(t.conflicts.len(), 1);
@@ -909,22 +804,15 @@ mod tests {
   #[test]
   fn lalr_lookaheads_with_empty_rules() {
     // Needs LALR(1) lookahead (not SLR) and nullable nonterminals.
-    let g = Grammar::parse(
-      "
-%token A
-%token B
-%token C
-%token D
-%start s
-1 s: opt A x C
-2 s: opt B x D
-3 opt:
-4 opt: D
-5 x: y
-6 y:
-7 y: A
-",
-    )
+    let g = Grammar::from_spec(&["A".into(), "B".into(), "C".into(), "D".into()], &[], Some("s"), &[
+      ("s".into(), vec!["opt".into(), "A".into(), "x".into(), "C".into()], None),
+      ("s".into(), vec!["opt".into(), "B".into(), "x".into(), "D".into()], None),
+      ("opt".into(), vec![], None),
+      ("opt".into(), vec!["D".into()], None),
+      ("x".into(), vec!["y".into()], None),
+      ("y".into(), vec![], None),
+      ("y".into(), vec!["A".into()], None),
+    ])
     .unwrap();
     let t = build(&g);
     assert!(t.conflicts.is_empty(), "{:?}", t.conflicts);
@@ -938,15 +826,10 @@ mod tests {
 
   #[test]
   fn consistent_states_need_no_lookahead() {
-    let g = Grammar::parse(
-      "
-%token A
-%token B
-%start s
-1 s: a B
-2 a: A
-",
-    )
+    let g = Grammar::from_spec(&["A".into(), "B".into()], &[], Some("s"), &[
+      ("s".into(), vec!["a".into(), "B".into()], None),
+      ("a".into(), vec!["A".into()], None),
+    ])
     .unwrap();
     let t = build(&g);
     // After shifting A the only action is reducing rule 2.

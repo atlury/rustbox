@@ -80,6 +80,10 @@ impl BigUint {
         cmp_slices(&self.limbs, &other.limbs)
     }
 
+    fn cmp_num_slice(&self, other: &[u64]) -> Ordering {
+        cmp_slices(&self.limbs, other)
+    }
+
     pub fn add(&self, other: &Self) -> Self {
         let mut out = add_slices(&self.limbs, &other.limbs);
         trim_vec(&mut out);
@@ -860,25 +864,61 @@ fn factor_u64(n: u64, out: &mut Vec<u64>) {
 // Arbitrary-precision (> 2^64) fallback with Knuth-D, Brent Rho & Pocklington
 // ---------------------------------------------------------------------------
 
-fn product_mod(a: &BigUint, b: &BigUint, n: &BigUint) -> BigUint {
-    if let (Some(av), Some(bv), Some(mv)) = (a.to_u128(), b.to_u128(), n.to_u128())
-        && let Some(p) = av.checked_mul(bv)
-    {
-        return BigUint::from_u128(p % mv);
-    }
-    a.mul(b).div_rem(n).1
+struct MontBig<'a> {
+    m: &'a [u64],
+    n0i: u64,
+    one: Vec<u64>,
+    r2: Vec<u64>,
 }
 
-fn pow_mod(base: &BigUint, exp: &BigUint, n: &BigUint) -> BigUint {
-    let mut a = base.div_rem(n).1;
-    let mut result = BigUint::one();
-    for bit in 0..exp.bit_len() {
-        if exp.bit(bit) {
-            result = product_mod(&result, &a, n);
-        }
-        a = product_mod(&a, &a, n);
+impl<'a> MontBig<'a> {
+    fn new(n: &'a BigUint) -> Self {
+        let m = &n.limbs;
+        let k = m.len();
+        let n0i = crate::montgomery::n0_inv(m[0]);
+        let mut one = vec![0u64; k];
+        let mut r2 = vec![0u64; k];
+        crate::montgomery::mont_r_and_r2(&mut one, &mut r2, m);
+        Self { m, n0i, one, r2 }
     }
-    result
+
+    fn to_mont(&self, x: &BigUint, scratch: &mut [u64]) -> Vec<u64> {
+        let r = if x.cmp_num_slice(self.m).is_lt() {
+            x.clone()
+        } else {
+            x.div_rem(&BigUint {
+                limbs: self.m.to_vec(),
+            })
+            .1
+        };
+        let mut padded = vec![0u64; self.m.len()];
+        padded[..r.limbs.len()].copy_from_slice(&r.limbs);
+        let mut out = vec![0u64; self.m.len()];
+        crate::montgomery::mont_mul(&mut out, &padded, &self.r2, self.m, self.n0i, scratch);
+        out
+    }
+
+    fn from_mont(&self, xm: &[u64], scratch: &mut [u64]) -> BigUint {
+        let mut out = vec![0u64; self.m.len()];
+        crate::montgomery::mont_from(&mut out, xm, self.m, self.n0i, scratch);
+        trim_vec(&mut out);
+        BigUint { limbs: out }
+    }
+
+    fn pow_mont(&self, base_mont: &[u64], exp: &BigUint, scratch: &mut [u64]) -> Vec<u64> {
+        let k = self.m.len();
+        let mut res = self.one.clone();
+        let mut tmp = vec![0u64; k];
+        for bit in (0..exp.bit_len()).rev() {
+            crate::montgomery::mont_mul(&mut tmp, &res, &res, self.m, self.n0i, scratch);
+            res.copy_from_slice(&tmp);
+            if exp.bit(bit) {
+                crate::montgomery::mont_mul(&mut tmp, &res, base_mont, self.m, self.n0i, scratch);
+                res.copy_from_slice(&tmp);
+            }
+        }
+        res
+    }
 }
 
 fn gcd_big(mut a: BigUint, mut b: BigUint) -> BigUint {
@@ -897,6 +937,9 @@ fn prime_big(n: &BigUint) -> bool {
     if let Some(v) = n.to_u64() {
         return is_prime_u64(v);
     }
+    if !n.bit(0) {
+        return false;
+    }
     let one = BigUint::one();
     let minus = n.sub(&one);
     let mut twos = 0usize;
@@ -905,20 +948,36 @@ fn prime_big(n: &BigUint) -> bool {
     }
     let odd = minus.shr_bits(twos);
 
-    // 12-prime Miller-Rabin pre-filter rejects >99.999999999999% of composites before Pocklington.
+    let ctx = MontBig::new(n);
+    let k = ctx.m.len();
+    let mut scratch = vec![0u64; k + 2];
+    let mut tmp = vec![0u64; k];
+    // `-1 mod N` in Montgomery space is `N - (R mod N)` (since `1_mont = R mod N != 0`).
+    let mut minus_mont = vec![0u64; k];
+    let mut borrow = 0u64;
+    for i in 0..k {
+        let (d1, b1) = ctx.m[i].overflowing_sub(ctx.one[i]);
+        let (d2, b2) = d1.overflowing_sub(borrow);
+        minus_mont[i] = d2;
+        borrow = u64::from(b1 | b2);
+    }
+
+    // 12-prime Miller-Rabin pre-filter in Montgomery space rejects >99.999999999999% of composites.
     for a in [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
-        let a_big = BigUint::from_u64(a).div_rem(n).1;
-        if a_big.is_zero() {
+        let a_big = BigUint::from_u64(a);
+        if a_big.cmp_num(n).is_ge() {
             continue;
         }
-        let mut x = pow_mod(&a_big, &odd, n);
-        if x == one || x == minus {
+        let a_mont = ctx.to_mont(&a_big, &mut scratch);
+        let mut x = ctx.pow_mont(&a_mont, &odd, &mut scratch);
+        if x == ctx.one || x == minus_mont {
             continue;
         }
         let mut comp = true;
         for _ in 1..twos {
-            x = product_mod(&x, &x, n);
-            if x == minus {
+            crate::montgomery::mont_mul(&mut tmp, &x, &x, ctx.m, ctx.n0i, &mut scratch);
+            x.copy_from_slice(&tmp);
+            if x == minus_mont {
                 comp = false;
                 break;
             }
@@ -935,10 +994,12 @@ fn prime_big(n: &BigUint) -> bool {
         let exp = minus.div_rem(&q).0;
         let mut a = BigUint::from_u64(2);
         loop {
-            if pow_mod(&a, &minus, n) != one {
+            let a_mont = ctx.to_mont(&a, &mut scratch);
+            if ctx.pow_mont(&a_mont, &minus, &mut scratch) != ctx.one {
                 return false;
             }
-            let x = pow_mod(&a, &exp, n);
+            let x_mont = ctx.pow_mont(&a_mont, &exp, &mut scratch);
+            let x = ctx.from_mont(&x_mont, &mut scratch);
             if !x.is_zero() && gcd_big(x.sub(&one), n.clone()) == one {
                 break;
             }
@@ -956,50 +1017,54 @@ fn divisor_big(n: &BigUint) -> BigUint {
         return BigUint::from_u64(pollard_brent_u64(v));
     }
     let one = BigUint::one();
-    let mut constant = one.clone();
+    let ctx = MontBig::new(n);
+    let k = ctx.m.len();
+    let mut scratch = vec![0u64; k + 2];
+    let mut tmp = vec![0u64; k];
+    let mut diff = vec![0u64; k];
+    let mut c_mont = ctx.one.clone();
+    let two_mont = ctx.to_mont(&BigUint::from_u64(2), &mut scratch);
+
     loop {
-        let step = |x: &BigUint| {
-            let r = product_mod(x, x, n).add(&constant);
-            if r.cmp_num(n).is_lt() { r } else { r.sub(n) }
+        let step_mont = |v: &mut [u64], tmp: &mut [u64], scratch: &mut [u64]| {
+            crate::montgomery::mont_mul(tmp, v, v, ctx.m, ctx.n0i, scratch);
+            crate::montgomery::mont_add(v, tmp, &c_mont, ctx.m);
         };
-        let mut y = BigUint::from_u64(2);
+        let mut y = two_mont.clone();
         let mut r = 1usize;
-        let mut q = one.clone();
+        let mut q = ctx.one.clone();
         let mut g = one.clone();
         let mut ys = y.clone();
         let mut x = y.clone();
         while g == one {
-            x = y.clone();
+            x.copy_from_slice(&y);
             for _ in 0..r {
-                y = step(&y);
+                step_mont(&mut y, &mut tmp, &mut scratch);
             }
-            let mut k = 0usize;
-            while k < r && g == one {
-                ys = y.clone();
-                let batch = 32usize.min(r - k);
+            let mut idx = 0usize;
+            while idx < r && g == one {
+                ys.copy_from_slice(&y);
+                let batch = 32usize.min(r - idx);
                 for _ in 0..batch {
-                    y = step(&y);
-                    let diff = if x.cmp_num(&y).is_lt() {
-                        y.sub(&x)
-                    } else {
-                        x.sub(&y)
-                    };
-                    q = product_mod(&q, &diff, n);
+                    step_mont(&mut y, &mut tmp, &mut scratch);
+                    crate::montgomery::limbs_abs_diff(&mut diff, &x, &y);
+                    crate::montgomery::mont_mul(&mut tmp, &q, &diff, ctx.m, ctx.n0i, &mut scratch);
+                    q.copy_from_slice(&tmp);
                 }
-                g = gcd_big(q.clone(), n.clone());
-                k += batch;
+                let mut q_limbs = q.clone();
+                trim_vec(&mut q_limbs);
+                g = gcd_big(BigUint { limbs: q_limbs }, n.clone());
+                idx += batch;
             }
             r <<= 1;
         }
         if &g == n {
             loop {
-                ys = step(&ys);
-                let diff = if x.cmp_num(&ys).is_lt() {
-                    ys.sub(&x)
-                } else {
-                    x.sub(&ys)
-                };
-                g = gcd_big(diff, n.clone());
+                step_mont(&mut ys, &mut tmp, &mut scratch);
+                crate::montgomery::limbs_abs_diff(&mut diff, &x, &ys);
+                let mut d_limbs = diff.clone();
+                trim_vec(&mut d_limbs);
+                g = gcd_big(BigUint { limbs: d_limbs }, n.clone());
                 if g != one {
                     break;
                 }
@@ -1008,9 +1073,11 @@ fn divisor_big(n: &BigUint) -> BigUint {
         if g != one && &g != n {
             return g;
         }
-        constant = constant.add(&one);
-        if &constant == n {
-            constant = one.clone();
+        crate::montgomery::mont_add(&mut tmp, &c_mont, &ctx.one, ctx.m);
+        if tmp.iter().all(|&w| w == 0) {
+            c_mont.copy_from_slice(&ctx.one);
+        } else {
+            c_mont.copy_from_slice(&tmp);
         }
     }
 }

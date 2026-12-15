@@ -147,25 +147,6 @@ pub fn load_modules(config_modules: &[String]) {
     load(&all_modules);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn early_names() {
-        assert_eq!(module_args(" loop max_loop=8 max_part=4 # disks").unwrap(),
-            ["loop", "max_loop=8", "max_part=4"]);
-        assert_eq!(module_args("test name='a b'").unwrap(), ["test", "name=a b"]);
-        assert!(module_args(" -r loop").is_none());
-        assert!(module_args("  ; comment").is_none());
-        let mut list = Vec::new();
-        from_cmdline(&mut list, "modules=loop,loop,-n,foo/bar console=ttyS0 modules=ext4");
-        assert_eq!(list, ["loop", "ext4"]);
-        for suffix in ["", ".gz", ".xz", ".zst"] {
-            assert_eq!(feature_name(&format!("kernel/fs/ext4.ko{suffix}")), "ext4");
-        }
-    }
-}
-
 /// Auto-detect PCI devices and load appropriate kernel modules.
 /// Reads rules from /etc/gpu-modules.conf (supports vendor, vendor:device,
 /// pci:addr, class: matching, and blacklist).
@@ -306,4 +287,23 @@ fn load_pci_module_rules() -> Vec<PciModuleRule> {
     }
 
     rules
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn early_names() {
+        assert_eq!(module_args(" loop max_loop=8 max_part=4 # disks").unwrap(),
+            ["loop", "max_loop=8", "max_part=4"]);
+        assert_eq!(module_args("test name='a b'").unwrap(), ["test", "name=a b"]);
+        assert!(module_args(" -r loop").is_none());
+        assert!(module_args("  ; comment").is_none());
+        let mut list = Vec::new();
+        from_cmdline(&mut list, "modules=loop,loop,-n,foo/bar console=ttyS0 modules=ext4");
+        assert_eq!(list, ["loop", "ext4"]);
+        for suffix in ["", ".gz", ".xz", ".zst"] {
+            assert_eq!(feature_name(&format!("kernel/fs/ext4.ko{suffix}")), "ext4");
+        }
+    }
 }

@@ -4,11 +4,8 @@ use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
 use core::ops::{Deref, DerefMut};
-use rustbox_core::argmatch::{ArgMatchError, argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::argmatch::{ArgMatchError, argmatch};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
@@ -26,7 +23,10 @@ use rustbox_sys::{
     primitives::{Listing, Sys},
 };
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, emit_stdout_exit, gnu_help, is_posixly_correct, match_opt,
+    write_stdout_checked,
+};
 use crate::sort::filevercmp;
 use crate::stat::format_mode_string;
 
@@ -52,7 +52,6 @@ const CLASSIFY_VAL: i32 = 274;
 
 const LS_FAILURE: i32 = 2;
 const LS_MINOR_PROBLEM: i32 = 1;
-const LS_ARGMATCH_FAILURE: i32 = 1;
 
 const DT_UNKNOWN: u8 = 0;
 const DT_FIFO: u8 = 1;
@@ -63,7 +62,7 @@ const DT_REG: u8 = 8;
 const DT_LNK: u8 = 10;
 const DT_SOCK: u8 = 12;
 
-const SPECS: [OptSpec<'static>; 58] = [
+const SPECS: [OptSpec<'static>; 59] = [
     OptSpec::flag("all", b'a'),
     OptSpec::flag("almost-all", b'A'),
     OptSpec::long_flag("author", AUTHOR_VAL),
@@ -125,8 +124,8 @@ const SPECS: [OptSpec<'static>; 58] = [
     OptSpec::short_flag(b'X'),
     OptSpec::flag("context", b'Z'),
     OptSpec::long_flag("zero", ZERO_VAL),
+    OptSpec::short_flag(b'1'),
 ];
-const ONE_SPEC: OptSpec<'static> = OptSpec::short_flag(b'1');
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LsPersonality {
@@ -252,199 +251,97 @@ const QUOTING_ENTRIES: [(&[u8], QuotingStyle); 10] = [
     (b"escape", QuotingStyle::Escape),
 ];
 
-fn quoting_style_name(qs: QuotingStyle) -> &'static str {
-    match qs {
-        QuotingStyle::Literal => "literal",
-        QuotingStyle::Shell => "shell",
-        QuotingStyle::ShellAlways => "shell-always",
-        QuotingStyle::ShellEscape => "shell-escape",
-        QuotingStyle::ShellEscapeAlways => "shell-escape-always",
-        QuotingStyle::C => "c",
-        QuotingStyle::CMaybe => "c-maybe",
-        QuotingStyle::Escape => "escape",
-        QuotingStyle::Locale => "locale",
-        QuotingStyle::Clocale => "clocale",
-    }
+fn quoting_style_name(qs: QuotingStyle) -> &'static [u8] {
+    QUOTING_ENTRIES
+        .iter()
+        .find(|(_, q)| *q == qs)
+        .map_or(b"literal", |(n, _)| *n)
 }
 
-fn help_text(program_name: &[u8], _pers: LsPersonality) -> Vec<u8> {
-    let doc_name = "ls";
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... [FILE]...\n",
-            "List information about the FILEs (the current directory by default).\n",
-            "Sort entries alphabetically if none of -cftuvSUX nor --sort is specified.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "  -a, --all\n",
-            "         do not ignore entries starting with .\n",
-            "  -A, --almost-all\n",
-            "         do not list implied . and ..\n",
-            "      --author\n",
-            "         with -l, print the author of each file\n",
-            "  -b, --escape\n",
-            "         print C-style escapes for nongraphic characters\n",
-            "      --block-size=SIZE\n",
-            "         with -l, scale sizes by SIZE when printing them;\n",
-            "         e.g., '--block-size=M'; see SIZE format below\n",
-            "  -B, --ignore-backups\n",
-            "         do not list implied entries ending with ~\n",
-            "  -c\n",
-            "         with -lt: sort by, and show, ctime\n",
-            "           (time of last change of file status information);\n",
-            "         with -l: show ctime and sort by name;\n",
-            "         otherwise: sort by ctime, newest first\n",
-            "  -C\n",
-            "         list entries by columns\n",
-            "      --color[=WHEN]\n",
-            "         color the output WHEN; more info below\n",
-            "  -d, --directory\n",
-            "         list directories themselves, not their contents\n",
-            "  -D, --dired\n",
-            "         generate output designed for Emacs' dired mode\n",
-            "  -f\n",
-            "         same as -a -U\n",
-            "  -F, --classify[=WHEN]\n",
-            "         append indicator (one of */=>@|) to entries WHEN\n",
-            "      --file-type\n",
-            "         like -F, except do not append '*'\n",
-            "      --format=WORD\n",
-            "         across,horizontal (-x), commas (-m), long (-l),\n",
-            "         single-column (-1), verbose (-l), vertical (-C)\n",
-            "      --full-time\n",
-            "         like -l --time-style=full-iso\n",
-            "  -g\n",
-            "         like -l, but do not list owner\n",
-            "      --group-directories-first\n",
-            "         group directories before files\n",
-            "  -G, --no-group\n",
-            "         in a long listing, don't print group names\n",
-            "  -h, --human-readable\n",
-            "         with -l and -s, print sizes like 1K 234M 2G etc.\n",
-            "      --si\n",
-            "         likewise, but use powers of 1000 not 1024\n",
-            "  -H, --dereference-command-line\n",
-            "         follow symbolic links listed on the command line\n",
-            "      --dereference-command-line-symlink-to-dir\n",
-            "         follow each command line symbolic link that points to a directory\n",
-            "      --hide=PATTERN\n",
-            "         do not list implied entries matching shell PATTERN\n",
-            "         (overridden by -a or -A)\n",
-            "      --hyperlink[=WHEN]\n",
-            "         hyperlink file names WHEN\n",
-            "      --indicator-style=WORD\n",
-            "         append indicator with style WORD to entry names:\n",
-            "           none (default), slash (-p), file-type (--file-type), classify (-F)\n",
-            "  -i, --inode\n",
-            "         print the index number of each file\n",
-            "  -I, --ignore=PATTERN\n",
-            "         do not list implied entries matching shell PATTERN\n",
-            "  -k, --kibibytes\n",
-            "         default to 1024-byte blocks for file system usage;\n",
-            "         used only with -s and per directory totals\n",
-            "  -l\n",
-            "         use a long listing format\n",
-            "  -L, --dereference\n",
-            "         when showing file information for a symbolic link,\n",
-            "         show information for the file the link references\n",
-            "         rather than for the link itself\n",
-            "  -m\n",
-            "         fill width with a comma separated list of entries\n",
-            "  -n, --numeric-uid-gid\n",
-            "         like -l, but list numeric user and group IDs\n",
-            "  -N, --literal\n",
-            "         print entry names without quoting\n",
-            "  -o\n",
-            "         like -l, but do not list group information\n",
-            "  -p, --indicator-style=slash\n",
-            "         append / indicator to directories\n",
-            "  -q, --hide-control-chars\n",
-            "         print ? instead of nongraphic characters\n",
-            "      --show-control-chars\n",
-            "         show nongraphic characters as-is;\n",
-            "         the default, unless program is 'ls' and output is a terminal\n",
-            "  -Q, --quote-name\n",
-            "         enclose entry names in double quotes\n",
-            "      --quoting-style=WORD\n",
-            "         use quoting style WORD for entry names:\n",
-            "           literal, locale, shell, shell-always,\n",
-            "           shell-escape, shell-escape-always, c, escape\n",
-            "         (overrides QUOTING_STYLE environment variable)\n",
-            "  -r, --reverse\n",
-            "         reverse order while sorting\n",
-            "  -R, --recursive\n",
-            "         list subdirectories recursively\n",
-            "  -s, --size\n",
-            "         print the allocated size of each file, in blocks\n",
-            "  -S\n",
-            "         sort by file size, largest first\n",
-            "      --sort=WORD\n",
-            "         change default 'name' sort to WORD:\n",
-            "           none (-U), size (-S), time (-t),\n",
-            "           version (-v), extension (-X), name, width\n",
-            "      --time=WORD\n",
-            "         select which timestamp used to display or sort;\n",
-            "           access time (-u): atime, access, use;\n",
-            "           metadata change time (-c): ctime, status;\n",
-            "           modified time (default): mtime, modification;\n",
-            "           birth time: birth, creation;\n",
-            "         with -l, WORD determines which time to show;\n",
-            "         with --sort=time, sort by WORD (newest first)\n",
-            "      --time-style=TIME_STYLE\n",
-            "         time/date format with -l; see TIME_STYLE below\n",
-            "  -t\n",
-            "         sort by time, newest first; see --time\n",
-            "  -T, --tabsize=COLS\n",
-            "         assume tab stops at each COLS instead of 8\n",
-            "  -u\n",
-            "         with -lt: sort by, and show, access time;\n",
-            "         with -l: show access time and sort by name;\n",
-            "         otherwise: sort by access time, newest first\n",
-            "  -U\n",
-            "         do not sort directory entries\n",
-            "  -v\n",
-            "         natural sort of (version) numbers within text\n",
-            "  -w, --width=COLS\n",
-            "         set output width to COLS.  0 means no limit\n",
-            "  -x\n",
-            "         list entries by lines instead of by columns\n",
-            "  -X\n",
-            "         sort alphabetically by entry extension\n",
-            "  -Z, --context\n",
-            "         print any security context of each file\n",
-            "      --zero\n",
-            "         end each output line with NUL, not newline\n",
-            "  -1\n",
-            "         list one file per line\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
-        concat!(
-            "\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
-            "Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n",
-            "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n",
-            "The TIME_STYLE argument can be full-iso, long-iso, iso, locale, or +FORMAT.\n",
-            "FORMAT is interpreted like in date(1).  If FORMAT is FORMAT1<newline>FORMAT2,\n",
-            "then FORMAT1 applies to non-recent files and FORMAT2 to recent files.\n",
-            "TIME_STYLE prefixed with 'posix-' takes effect only outside the POSIX locale.\n",
-            "Also the TIME_STYLE environment variable sets the default style to use.\n\n",
-            "The WHEN argument defaults to 'always' and can also be 'auto' or 'never'.\n\n",
-            "Using color to distinguish file types is disabled both by default and\n",
-            "with --color=never.  With --color=auto, ls emits color codes only when\n",
-            "standard output is connected to a terminal.  The LS_COLORS environment\n",
-            "variable can change the settings.  Use the dircolors(1) command to set it.\n\n",
-            "Exit status:\n",
-            " 0  if OK,\n",
-            " 1  if minor problems (e.g., cannot access subdirectory),\n",
-            " 2  if serious trouble (e.g., cannot access command-line argument).\n",
-        )
-        .as_bytes(),
-    );
-    append_ancillary_info(&mut out, doc_name);
-    out
+fn help_text(program_name: &[u8]) -> Vec<u8> {
+    gnu_help(
+        program_name,
+        b" [OPTION]... [FILE]...\n\
+List information about the FILEs (the current directory by default).\n\
+Sort entries alphabetically if none of -cftuvSUX nor --sort is specified.\n\n\
+Mandatory arguments to long options are mandatory for short options too.\n\
+  -a, --all\n         do not ignore entries starting with .\n\
+  -A, --almost-all\n         do not list implied . and ..\n\
+      --author\n         with -l, print the author of each file\n\
+  -b, --escape\n         print C-style escapes for nongraphic characters\n\
+      --block-size=SIZE\n         with -l, scale sizes by SIZE when printing them;\n         e.g., '--block-size=M'; see SIZE format below\n\
+  -B, --ignore-backups\n         do not list implied entries ending with ~\n\
+  -c\n         with -lt: sort by, and show, ctime\n           (time of last change of file status information);\n         with -l: show ctime and sort by name;\n         otherwise: sort by ctime, newest first\n\
+  -C\n         list entries by columns\n\
+      --color[=WHEN]\n         color the output WHEN; more info below\n\
+  -d, --directory\n         list directories themselves, not their contents\n\
+  -D, --dired\n         generate output designed for Emacs' dired mode\n\
+  -f\n         same as -a -U\n\
+  -F, --classify[=WHEN]\n         append indicator (one of */=>@|) to entries WHEN\n\
+      --file-type\n         like -F, except do not append '*'\n\
+      --format=WORD\n         across,horizontal (-x), commas (-m), long (-l),\n         single-column (-1), verbose (-l), vertical (-C)\n\
+      --full-time\n         like -l --time-style=full-iso\n\
+  -g\n         like -l, but do not list owner\n\
+      --group-directories-first\n         group directories before files\n\
+  -G, --no-group\n         in a long listing, don't print group names\n\
+  -h, --human-readable\n         with -l and -s, print sizes like 1K 234M 2G etc.\n\
+      --si\n         likewise, but use powers of 1000 not 1024\n\
+  -H, --dereference-command-line\n         follow symbolic links listed on the command line\n\
+      --dereference-command-line-symlink-to-dir\n         follow each command line symbolic link that points to a directory\n\
+      --hide=PATTERN\n         do not list implied entries matching shell PATTERN\n         (overridden by -a or -A)\n\
+      --hyperlink[=WHEN]\n         hyperlink file names WHEN\n\
+      --indicator-style=WORD\n         append indicator with style WORD to entry names:\n           none (default), slash (-p), file-type (--file-type), classify (-F)\n\
+  -i, --inode\n         print the index number of each file\n\
+  -I, --ignore=PATTERN\n         do not list implied entries matching shell PATTERN\n\
+  -k, --kibibytes\n         default to 1024-byte blocks for file system usage;\n         used only with -s and per directory totals\n\
+  -l\n         use a long listing format\n\
+  -L, --dereference\n         when showing file information for a symbolic link,\n         show information for the file the link references\n         rather than for the link itself\n\
+  -m\n         fill width with a comma separated list of entries\n\
+  -n, --numeric-uid-gid\n         like -l, but list numeric user and group IDs\n\
+  -N, --literal\n         print entry names without quoting\n\
+  -o\n         like -l, but do not list group information\n\
+  -p, --indicator-style=slash\n         append / indicator to directories\n\
+  -q, --hide-control-chars\n         print ? instead of nongraphic characters\n\
+      --show-control-chars\n         show nongraphic characters as-is;\n         the default, unless program is 'ls' and output is a terminal\n\
+  -Q, --quote-name\n         enclose entry names in double quotes\n\
+      --quoting-style=WORD\n         use quoting style WORD for entry names:\n           literal, locale, shell, shell-always,\n           shell-escape, shell-escape-always, c, escape\n         (overrides QUOTING_STYLE environment variable)\n\
+  -r, --reverse\n         reverse order while sorting\n\
+  -R, --recursive\n         list subdirectories recursively\n\
+  -s, --size\n         print the allocated size of each file, in blocks\n\
+  -S\n         sort by file size, largest first\n\
+      --sort=WORD\n         change default 'name' sort to WORD:\n           none (-U), size (-S), time (-t),\n           version (-v), extension (-X), name, width\n\
+      --time=WORD\n         select which timestamp used to display or sort;\n           access time (-u): atime, access, use;\n           metadata change time (-c): ctime, status;\n           modified time (default): mtime, modification;\n           birth time: birth, creation;\n         with -l, WORD determines which time to show;\n         with --sort=time, sort by WORD (newest first)\n\
+      --time-style=TIME_STYLE\n         time/date format with -l; see TIME_STYLE below\n\
+  -t\n         sort by time, newest first; see --time\n\
+  -T, --tabsize=COLS\n         assume tab stops at each COLS instead of 8\n\
+  -u\n         with -lt: sort by, and show, access time;\n         with -l: show access time and sort by name;\n         otherwise: sort by access time, newest first\n\
+  -U\n         do not sort directory entries\n\
+  -v\n         natural sort of (version) numbers within text\n\
+  -w, --width=COLS\n         set output width to COLS.  0 means no limit\n\
+  -x\n         list entries by lines instead of by columns\n\
+  -X\n         sort alphabetically by entry extension\n\
+  -Z, --context\n         print any security context of each file\n\
+      --zero\n         end each output line with NUL, not newline\n\
+  -1\n         list one file per line\n",
+        b"\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n\
+Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n\
+Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n\
+The TIME_STYLE argument can be full-iso, long-iso, iso, locale, or +FORMAT.\n\
+FORMAT is interpreted like in date(1).  If FORMAT is FORMAT1<newline>FORMAT2,\n\
+then FORMAT1 applies to non-recent files and FORMAT2 to recent files.\n\
+TIME_STYLE prefixed with 'posix-' takes effect only outside the POSIX locale.\n\
+Also the TIME_STYLE environment variable sets the default style to use.\n\n\
+The WHEN argument defaults to 'always' and can also be 'auto' or 'never'.\n\n\
+Using color to distinguish file types is disabled both by default and\n\
+with --color=never.  With --color=auto, ls emits color codes only when\n\
+standard output is connected to a terminal.  The LS_COLORS environment\n\
+variable can change the settings.  Use the dircolors(1) command to set it.\n\n\
+Exit status:\n\
+ 0  if OK,\n\
+ 1  if minor problems (e.g., cannot access subdirectory),\n\
+ 2  if serious trouble (e.g., cannot access command-line argument).\n",
+        "ls",
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -477,21 +374,11 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
         grouping = true;
         s = rest;
     }
-    if s == b"human-readable" {
+    if s == b"human-readable" || s == b"si" {
         return Ok(HumanOpts {
             block_size: 1,
             autoscale: true,
-            base_1000: false,
-            grouping,
-            unit_suffix: None,
-            si_b_suffix: false,
-        });
-    }
-    if s == b"si" {
-        return Ok(HumanOpts {
-            block_size: 1,
-            autoscale: true,
-            base_1000: true,
+            base_1000: s == b"si",
             grouping,
             unit_suffix: None,
             si_b_suffix: false,
@@ -512,8 +399,7 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
     }
     if !has_digits {
         num = 1;
-    }
-    if has_digits && num == 0 {
+    } else if num == 0 {
         return Err(());
     }
     let suf = &s[pos..];
@@ -521,14 +407,10 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
         if !has_digits {
             return Err(());
         }
-        let bs = u64::try_from(num).map_err(|_| ())?;
         return Ok(HumanOpts {
-            block_size: bs,
-            autoscale: false,
-            base_1000: false,
+            block_size: u64::try_from(num).map_err(|_| ())?,
             grouping,
-            unit_suffix: None,
-            si_b_suffix: false,
+            ..HumanOpts::default()
         });
     }
     let (pow, base, unit_char, add_b): (u32, u128, u8, bool) = match suf {
@@ -555,15 +437,10 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
                 b'Q' => 10,
                 _ => return Err(()),
             };
-            let rest = &suf[1..];
-            let (base, add_b, uch) = if rest.is_empty() {
-                (1024u128, false, if suf[0] == b'k' { b'K' } else { suf[0] })
-            } else if rest == b"iB" {
-                (1024u128, false, if suf[0] == b'k' { b'K' } else { suf[0] })
-            } else if rest == b"B" {
-                (1000u128, true, if p == 1 { b'k' } else { suf[0] })
-            } else {
-                return Err(());
+            let (base, add_b, uch) = match &suf[1..] {
+                b"" | b"iB" => (1024u128, false, if suf[0] == b'k' { b'K' } else { suf[0] }),
+                b"B" => (1000u128, true, if p == 1 { b'k' } else { suf[0] }),
+                _ => return Err(()),
             };
             (p, base, uch, add_b)
         }
@@ -572,18 +449,13 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
     for _ in 0..pow {
         mul = mul.checked_mul(base).ok_or(())?;
     }
-    let total = num.checked_mul(mul).ok_or(())?;
-    let bs = u64::try_from(total).map_err(|_| ())?;
+    let bs = u64::try_from(num.checked_mul(mul).ok_or(())?).map_err(|_| ())?;
     Ok(HumanOpts {
         block_size: bs,
         autoscale: false,
         base_1000: base == 1000,
         grouping,
-        unit_suffix: if !has_digits && pow > 0 {
-            Some(unit_char)
-        } else {
-            None
-        },
+        unit_suffix: (!has_digits && pow > 0).then_some(unit_char),
         si_b_suffix: !has_digits && pow > 0 && add_b,
     })
 }
@@ -614,22 +486,14 @@ fn format_human_size(bytes: u64, opts: HumanOpts, thousands_sep: &[u8]) -> Vec<u
     out
 }
 
-fn locale_env_bytes<'a>(vars: &[&[u8]], sys: &Sys) -> Option<Vec<u8>> {
-    for v in vars {
-        if let Some(val) = sys.env_var(v) {
-            if !val.is_empty() {
-                return Some(val);
-            }
-        }
-    }
-    None
+fn locale_env_bytes(vars: &[&[u8]], sys: &Sys) -> Option<Vec<u8>> {
+    vars.iter()
+        .find_map(|v| sys.env_var(v).filter(|val| !val.is_empty()))
 }
 
 fn is_posix_time_locale(sys: &Sys) -> bool {
-    match locale_env_bytes(&[b"LC_ALL", b"LC_TIME", b"LANG"], sys) {
-        None => true,
-        Some(v) => v == b"C" || v == b"POSIX" || v.starts_with(b"C."),
-    }
+    locale_env_bytes(&[b"LC_ALL", b"LC_TIME", b"LANG"], sys)
+        .is_none_or(|v| v == b"C" || v == b"POSIX" || v.starts_with(b"C."))
 }
 
 fn detect_lang_tag(vars: &[&[u8]], sys: &Sys) -> Vec<u8> {
@@ -639,22 +503,20 @@ fn detect_lang_tag(vars: &[&[u8]], sys: &Sys) -> Vec<u8> {
 fn locale_thousands_sep(sys: &Sys) -> &'static [u8] {
     let v = detect_lang_tag(&[b"LC_ALL", b"LC_NUMERIC", b"LANG"], sys);
     if v.is_empty() || v == b"C" || v == b"POSIX" || v.starts_with(b"C.") {
-        return b"";
-    }
-    if v.starts_with(b"sv_") || v.starts_with(b"fi_") {
-        return b" ";
-    }
-    if v.starts_with(b"fr_") {
-        return "\u{202f}".as_bytes();
-    }
-    if v.starts_with(b"de_")
+        b""
+    } else if v.starts_with(b"sv_") || v.starts_with(b"fi_") {
+        b" "
+    } else if v.starts_with(b"fr_") {
+        "\u{202f}".as_bytes()
+    } else if v.starts_with(b"de_")
         || v.starts_with(b"es_")
         || v.starts_with(b"it_")
         || v.starts_with(b"tr_")
     {
-        return b".";
+        b"."
+    } else {
+        b","
     }
-    b","
 }
 
 fn locale_month_abbr(month: u32, locale: LocaleKind, time_lang: &[u8]) -> &'static [u8] {
@@ -664,35 +526,15 @@ fn locale_month_abbr(month: u32, locale: LocaleKind, time_lang: &[u8]) -> &'stat
         .any(|w| w.eq_ignore_ascii_case(b"tr_tr"))
     {
         const TR_MON: [&[u8]; 12] = [
-            b"Oca",
-            b"\xc5\x9eub",
-            b"Mar",
-            b"Nis",
-            b"May",
-            b"Haz",
-            b"Tem",
-            b"A\xc4\x9fu",
-            b"Eyl",
-            b"Eki",
-            b"Kas",
-            b"Ara",
+            b"Oca", b"\xc5\x9eub", b"Mar", b"Nis", b"May", b"Haz", b"Tem", b"A\xc4\x9fu", b"Eyl",
+            b"Eki", b"Kas", b"Ara",
         ];
         return TR_MON[idx];
     }
     if time_lang.starts_with(b"fr_") && matches!(locale, LocaleKind::Iso88591) {
         const FR_MON: [&[u8]; 12] = [
-            b"janv.",
-            b"f\xe9vr.",
-            b"mars ",
-            b"avril",
-            b"mai  ",
-            b"juin ",
-            b"juil.",
-            b"ao\xfbt ",
-            b"sept.",
-            b"oct. ",
-            b"nov. ",
-            b"d\xe9c. ",
+            b"janv.", b"f\xe9vr.", b"mars ", b"avril", b"mai  ", b"juin ", b"juil.", b"ao\xfbt ",
+            b"sept.", b"oct. ", b"nov. ", b"d\xe9c. ",
         ];
         return FR_MON[idx];
     }
@@ -709,18 +551,17 @@ fn format_ls_time(
     tz_rule: &TzRule,
 ) -> Vec<u8> {
     let (off, _, _) = tz_rule.resolve_utc(sec);
-    let local_sec = sec + i64::from(off);
-    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(local_sec);
+    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(sec + i64::from(off));
     let ns = u32::try_from(nsec).unwrap_or(0).min(999_999_999);
     let recent = sec <= now_sec && now_sec.saturating_sub(sec) <= 15_778_476;
     match style {
         TimeStyle::FullIso => {
             let sign = if off < 0 { '-' } else { '+' };
             let abs = off.unsigned_abs();
-            let zh = abs / 3600;
-            let zm = (abs % 3600) / 60;
             format!(
-                "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} {sign}{zh:02}{zm:02}"
+                "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} {sign}{:02}{:02}",
+                abs / 3600,
+                (abs % 3600) / 60
             )
             .into_bytes()
         }
@@ -735,8 +576,7 @@ fn format_ls_time(
             }
         }
         TimeStyle::Locale => {
-            let mut v = Vec::new();
-            v.extend_from_slice(locale_month_abbr(u32::from(month), locale, time_lang));
+            let mut v = locale_month_abbr(u32::from(month), locale, time_lang).to_vec();
             if recent {
                 v.extend_from_slice(format!(" {day:2} {hour:02}:{min:02}").as_bytes());
             } else {
@@ -745,22 +585,14 @@ fn format_ls_time(
             v
         }
         TimeStyle::Custom(spec) => {
-            let pat = if let Some(nl) = spec.iter().position(|&b| b == b'\n') {
-                if recent { &spec[nl + 1..] } else { &spec[..nl] }
-            } else {
-                spec.as_slice()
+            let pat = match spec.iter().position(|&b| b == b'\n') {
+                Some(nl) if recent => &spec[nl + 1..],
+                Some(nl) => &spec[..nl],
+                None => spec.as_slice(),
             };
             super::date::format_date_with_tz_rule(sec, i64::from(ns), pat, tz_rule)
         }
     }
-}
-
-fn char_display_width(ch: char) -> usize {
-    let cp = ch as u32;
-    if cp == 0x00ad {
-        return 1;
-    }
-    rustbox_core::wc_core::unicode_char_width(cp)
 }
 
 fn display_width(bytes: &[u8], locale: LocaleKind) -> usize {
@@ -770,23 +602,25 @@ fn display_width(bytes: &[u8], locale: LocaleKind) -> usize {
         let b = bytes[i];
         if locale == LocaleKind::Utf8 {
             if b < 0x80 {
-                if (0x20..=0x7e).contains(&b) {
-                    w += 1;
-                }
+                w += usize::from((0x20..=0x7e).contains(&b));
                 i += 1;
             } else if let Some((ch, len)) = decode_utf8_char(&bytes[i..]) {
-                w += char_display_width(ch);
+                let cp = ch as u32;
+                w += if cp == 0x00ad {
+                    1
+                } else {
+                    rustbox_core::wc_core::unicode_char_width(cp)
+                };
                 i += len;
             } else {
                 w += 1;
                 i += 1;
             }
         } else {
-            if (0x20..=0x7e).contains(&b)
-                || (locale == LocaleKind::Iso88591 && (0xa0..=0xff).contains(&b))
-            {
-                w += 1;
-            }
+            w += usize::from(
+                (0x20..=0x7e).contains(&b)
+                    || (locale == LocaleKind::Iso88591 && (0xa0..=0xff).contains(&b)),
+            );
             i += 1;
         }
     }
@@ -813,10 +647,10 @@ fn qmark_sanitize(buf: Vec<u8>, qmark_funny: bool, qmark_nl: bool, locale: Local
                 i += 1;
             } else if let Some((ch, len)) = decode_utf8_char(&buf[i..]) {
                 let cp = ch as u32;
-                let printable = cp >= 0x20
+                if cp >= 0x20
                     && !(0x7f..=0x9f).contains(&cp)
-                    && !matches!(cp, 0x00ad | 0x2028 | 0x2029);
-                if printable {
+                    && !matches!(cp, 0x00ad | 0x2028 | 0x2029)
+                {
                     out.extend_from_slice(&buf[i..i + len]);
                 } else {
                     out.push(b'?');
@@ -908,24 +742,29 @@ struct LsColors {
 
 impl LsColors {
     fn defaults(enabled: bool) -> Self {
+        const DEFAULTS: &[(ColorIdx, &[u8])] = &[
+            (ColorIdx::Left, b"\x1b["),
+            (ColorIdx::Right, b"m"),
+            (ColorIdx::Reset, b"0"),
+            (ColorIdx::Dir, b"01;34"),
+            (ColorIdx::Link, b"01;36"),
+            (ColorIdx::Fifo, b"33"),
+            (ColorIdx::Sock, b"01;35"),
+            (ColorIdx::Blk, b"01;33"),
+            (ColorIdx::Chr, b"01;33"),
+            (ColorIdx::Exec, b"01;32"),
+            (ColorIdx::Door, b"01;35"),
+            (ColorIdx::Setuid, b"37;41"),
+            (ColorIdx::Setgid, b"30;43"),
+            (ColorIdx::Sticky, b"37;44"),
+            (ColorIdx::OtherWritable, b"34;42"),
+            (ColorIdx::StickyOtherWritable, b"30;42"),
+            (ColorIdx::ClrToEol, b"\x1b[K"),
+        ];
         let mut indicators: [Option<Vec<u8>>; 24] = core::array::from_fn(|_| None);
-        indicators[ColorIdx::Left as usize] = Some(b"\x1b[".to_vec());
-        indicators[ColorIdx::Right as usize] = Some(b"m".to_vec());
-        indicators[ColorIdx::Reset as usize] = Some(b"0".to_vec());
-        indicators[ColorIdx::Dir as usize] = Some(b"01;34".to_vec());
-        indicators[ColorIdx::Link as usize] = Some(b"01;36".to_vec());
-        indicators[ColorIdx::Fifo as usize] = Some(b"33".to_vec());
-        indicators[ColorIdx::Sock as usize] = Some(b"01;35".to_vec());
-        indicators[ColorIdx::Blk as usize] = Some(b"01;33".to_vec());
-        indicators[ColorIdx::Chr as usize] = Some(b"01;33".to_vec());
-        indicators[ColorIdx::Exec as usize] = Some(b"01;32".to_vec());
-        indicators[ColorIdx::Door as usize] = Some(b"01;35".to_vec());
-        indicators[ColorIdx::Setuid as usize] = Some(b"37;41".to_vec());
-        indicators[ColorIdx::Setgid as usize] = Some(b"30;43".to_vec());
-        indicators[ColorIdx::Sticky as usize] = Some(b"37;44".to_vec());
-        indicators[ColorIdx::OtherWritable as usize] = Some(b"34;42".to_vec());
-        indicators[ColorIdx::StickyOtherWritable as usize] = Some(b"30;42".to_vec());
-        indicators[ColorIdx::ClrToEol as usize] = Some(b"\x1b[K".to_vec());
+        for &(idx, seq) in DEFAULTS {
+            indicators[idx as usize] = Some(seq.to_vec());
+        }
         Self {
             enabled,
             indicators,
@@ -935,55 +774,19 @@ impl LsColors {
     }
 
     fn is_colored(&self, idx: ColorIdx) -> bool {
-        match &self.indicators[idx as usize] {
-            None => false,
-            Some(s) => {
-                if s.is_empty() {
-                    false
-                } else if s.len() > 2 {
-                    true
-                } else {
-                    s[0] != b'0' || s[s.len() - 1] != b'0'
-                }
-            }
-        }
+        self.indicators[idx as usize]
+            .as_deref()
+            .is_some_and(|s| !s.is_empty() && (s.len() > 2 || s[0] != b'0' || s[s.len() - 1] != b'0'))
     }
 }
 
 fn known_term_type(term: &[u8]) -> bool {
     const KNOWN_TERMS: [&[u8]; 32] = [
-        b"Eterm",
-        b"ansi",
-        b"*color*",
-        b"con[0-9]*x[0-9]*",
-        b"cons25",
-        b"console",
-        b"cygwin",
-        b"dtterm",
-        b"foot*",
-        b"gnome*",
-        b"hurd",
-        b"jfbterm",
-        b"konsole*",
-        b"kterm",
-        b"*direct*",
-        b"linux",
-        b"linux-c",
-        b"mach-color",
-        b"mach-gnu-color",
-        b"mlterm",
-        b"oka*",
-        b"putty*",
-        b"rxvt*",
-        b"screen*",
-        b"st",
-        b"st-*",
-        b"terminator",
-        b"tmux*",
-        b"vt100",
-        b"wezterm*",
-        b"xterm*",
-        b"*256*",
+        b"Eterm", b"ansi", b"*color*", b"con[0-9]*x[0-9]*", b"cons25", b"console", b"cygwin",
+        b"dtterm", b"foot*", b"gnome*", b"hurd", b"jfbterm", b"konsole*", b"kterm", b"*direct*",
+        b"linux", b"linux-c", b"mach-color", b"mach-gnu-color", b"mlterm", b"oka*", b"putty*",
+        b"rxvt*", b"screen*", b"st", b"st-*", b"terminator", b"tmux*", b"vt100", b"wezterm*",
+        b"xterm*", b"*256*",
     ];
     KNOWN_TERMS.iter().any(|pat| fnmatch_noflags(pat, term))
 }
@@ -1020,11 +823,10 @@ fn parse_funky_string(s: &[u8], pos: &mut usize, equals_end: bool) -> Result<Vec
                     let mut v = 0u8;
                     let mut digits = 0;
                     while digits < 2 && *pos < s.len() {
-                        let c = s[*pos];
-                        let d = match c {
-                            b'0'..=b'9' => c - b'0',
-                            b'a'..=b'f' => c - b'a' + 10,
-                            b'A'..=b'F' => c - b'A' + 10,
+                        let d = match s[*pos] {
+                            c @ b'0'..=b'9' => c - b'0',
+                            c @ b'a'..=b'f' => c - b'a' + 10,
+                            c @ b'A'..=b'F' => c - b'A' + 10,
                             _ => break,
                         };
                         v = v.wrapping_mul(16).wrapping_add(d);
@@ -1037,7 +839,7 @@ fn parse_funky_string(s: &[u8], pos: &mut usize, equals_end: bool) -> Result<Vec
                     out.push(v);
                 }
                 _ => {
-                    let ch = match esc {
+                    out.push(match esc {
                         b'a' => 0x07,
                         b'b' => 0x08,
                         b'e' => 0x1b,
@@ -1049,24 +851,20 @@ fn parse_funky_string(s: &[u8], pos: &mut usize, equals_end: bool) -> Result<Vec
                         b'?' => 0x7f,
                         b'_' => b' ',
                         other => other,
-                    };
-                    out.push(ch);
+                    });
                     *pos += 1;
                 }
             }
         } else if b == b'^' {
             *pos += 1;
-            if *pos >= s.len() {
-                return Err(());
-            }
-            let c = s[*pos];
-            if c == b'?' {
-                out.push(0x7f);
+            let &c = s.get(*pos).ok_or(())?;
+            out.push(if c == b'?' {
+                0x7f
             } else if (b'@'..=b'_').contains(&c) || (b'a'..=b'z').contains(&c) {
-                out.push(c & 0x1f);
+                c & 0x1f
             } else {
                 return Err(());
-            }
+            });
             *pos += 1;
         } else {
             out.push(b);
@@ -1103,7 +901,7 @@ fn parse_ls_colors(program_name: &[u8], locale: LocaleKind, sys: &mut Sys) -> Ls
                 parse_failed = true;
                 break;
             };
-            if pos >= raw_env.len() || raw_env[pos] != b'=' {
+            if raw_env.get(pos) != Some(&b'=') {
                 parse_failed = true;
                 break;
             }
@@ -1122,30 +920,20 @@ fn parse_ls_colors(program_name: &[u8], locale: LocaleKind, sys: &mut Sys) -> Ls
                 },
             );
         } else {
-            let l0 = raw_env[pos];
-            pos += 1;
-            if pos >= raw_env.len() {
+            if pos + 2 >= raw_env.len() || raw_env[pos + 2] != b'=' {
                 parse_failed = true;
                 break;
             }
-            let l1 = raw_env[pos];
-            pos += 1;
-            if pos >= raw_env.len() || raw_env[pos] != b'=' {
-                parse_failed = true;
-                break;
-            }
-            pos += 1;
-            if let Some(ind_idx) = INDICATOR_NAMES
-                .iter()
-                .position(|n| n[0] == l0 && n[1] == l1)
-            {
+            let pair = [raw_env[pos], raw_env[pos + 1]];
+            pos += 3;
+            if let Some(ind_idx) = INDICATOR_NAMES.iter().position(|n| *n == pair) {
                 let Ok(val) = parse_funky_string(&raw_env, &mut pos, false) else {
                     parse_failed = true;
                     break;
                 };
                 cfg.indicators[ind_idx] = Some(val);
             } else {
-                unrecognized_prefix = Some([l0, l1]);
+                unrecognized_prefix = Some(pair);
                 parse_failed = true;
                 break;
             }
@@ -1154,7 +942,7 @@ fn parse_ls_colors(program_name: &[u8], locale: LocaleKind, sys: &mut Sys) -> Ls
 
     if parse_failed {
         if let Some(pfx) = unrecognized_prefix {
-            let mut m = Vec::from(&b"unrecognized prefix: "[..]);
+            let mut m = b"unrecognized prefix: ".to_vec();
             m.extend_from_slice(&quote_with_style(&pfx, QuotingStyle::Locale, locale));
             emit_stderr(sys, &format_error(program_name, None, &m));
         }
@@ -1192,11 +980,22 @@ fn parse_ls_colors(program_name: &[u8], locale: LocaleKind, sys: &mut Sys) -> Ls
         }
     }
 
-    if cfg.indicators[ColorIdx::Link as usize].as_deref() == Some(b"target") {
-        cfg.color_symlink_as_referent = true;
-    }
-
+    cfg.color_symlink_as_referent =
+        cfg.indicators[ColorIdx::Link as usize].as_deref() == Some(b"target");
     cfg
+}
+
+fn dtype_to_mode(d_type: u8) -> u32 {
+    match d_type {
+        DT_FIFO => 0o010000,
+        DT_CHR => 0o020000,
+        DT_DIR => 0o040000,
+        DT_BLK => 0o060000,
+        DT_REG => 0o100000,
+        DT_LNK => 0o120000,
+        DT_SOCK => 0o140000,
+        _ => 0,
+    }
 }
 
 fn indicator_char(stat_ok: bool, mode: u32, d_type: u8, style: IndicatorStyle) -> Option<u8> {
@@ -1206,16 +1005,7 @@ fn indicator_char(stat_ok: bool, mode: u32, d_type: u8, style: IndicatorStyle) -
     let ft = if stat_ok {
         mode & 0o170000
     } else {
-        match d_type {
-            DT_FIFO => 0o010000,
-            DT_CHR => 0o020000,
-            DT_DIR => 0o040000,
-            DT_BLK => 0o060000,
-            DT_REG => 0o100000,
-            DT_LNK => 0o120000,
-            DT_SOCK => 0o140000,
-            _ => 0,
-        }
+        dtype_to_mode(d_type)
     };
     match ft {
         0o040000 => Some(b'/'),
@@ -1230,7 +1020,7 @@ fn indicator_char(stat_ok: bool, mode: u32, d_type: u8, style: IndicatorStyle) -
 }
 
 fn locale_name_cmp(a: &[u8], b: &[u8], locale: LocaleKind) -> core::cmp::Ordering {
-    fn key_primary(s: &[u8]) -> impl Iterator<Item = u8> + '_ {
+    fn key(s: &[u8]) -> impl Iterator<Item = u8> + '_ {
         s.iter()
             .copied()
             .filter(|c| c.is_ascii_alphanumeric() || *c >= 0x80)
@@ -1239,7 +1029,7 @@ fn locale_name_cmp(a: &[u8], b: &[u8], locale: LocaleKind) -> core::cmp::Orderin
     if locale == LocaleKind::Posix {
         return a.cmp(b);
     }
-    key_primary(a).cmp(key_primary(b)).then_with(|| a.cmp(b))
+    key(a).cmp(key(b)).then_with(|| a.cmp(b))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1258,7 +1048,7 @@ struct LsEntry {
     group_as_dir: bool,
     link_target: Option<Vec<u8>>,
     link_target_mode: u32,
-    link_ok: i8, // 1 = ok/non-link, 0 = broken link, -1 = missing target for symlink_target
+    link_ok: i8,
     has_capability: bool,
     acl: AclKind,
     absolute_name: Option<Vec<u8>>,
@@ -1278,9 +1068,13 @@ fn entry_color<'a>(e: &LsEntry, symlink_target: bool, colors: &'a LsColors) -> O
         return None;
     }
     let (name, mode, stat_ok, link_ok, d_type) = if symlink_target {
-        let nm = e.link_target.as_deref().unwrap_or(b"");
-        let lok = if e.link_ok > 0 { 0i8 } else { -1i8 };
-        (nm, e.link_target_mode, e.link_ok > 0, lok, DT_UNKNOWN)
+        (
+            e.link_target.as_deref().unwrap_or(b""),
+            e.link_target_mode,
+            e.link_ok > 0,
+            if e.link_ok > 0 { 0i8 } else { -1i8 },
+            DT_UNKNOWN,
+        )
     } else {
         let m = if !e.stat_ok {
             0
@@ -1329,10 +1123,7 @@ fn entry_color<'a>(e: &LsEntry, symlink_target: bool, colors: &'a LsColors) -> O
                 }
             }
             0o040000 => {
-                if (mode & 0o1000) != 0
-                    && (mode & 0o002) != 0
-                    && colors.is_colored(ColorIdx::StickyOtherWritable)
-                {
+                if (mode & 0o1002) == 0o1002 && colors.is_colored(ColorIdx::StickyOtherWritable) {
                     ColorIdx::StickyOtherWritable
                 } else if (mode & 0o002) != 0 && colors.is_colored(ColorIdx::OtherWritable) {
                     ColorIdx::OtherWritable
@@ -1354,25 +1145,25 @@ fn entry_color<'a>(e: &LsEntry, symlink_target: bool, colors: &'a LsColors) -> O
 
     if idx == ColorIdx::File {
         for ext in &colors.ext_list {
-            if ext.ignored || ext.ext.len() > name.len() {
-                continue;
-            }
-            let tail = &name[name.len() - ext.ext.len()..];
-            let matched = if ext.exact_match {
-                tail == ext.ext.as_slice()
-            } else {
-                tail.eq_ignore_ascii_case(&ext.ext)
-            };
-            if matched {
-                return Some(ext.seq.as_slice());
+            if !ext.ignored && ext.ext.len() <= name.len() {
+                let tail = &name[name.len() - ext.ext.len()..];
+                let matched = if ext.exact_match {
+                    tail == ext.ext.as_slice()
+                } else {
+                    tail.eq_ignore_ascii_case(&ext.ext)
+                };
+                if matched {
+                    return Some(ext.seq.as_slice());
+                }
             }
         }
     }
 
-    if idx == ColorIdx::Link && link_ok <= 0 {
-        if colors.color_symlink_as_referent || colors.is_colored(ColorIdx::Orphan) {
-            idx = ColorIdx::Orphan;
-        }
+    if idx == ColorIdx::Link
+        && link_ok <= 0
+        && (colors.color_symlink_as_referent || colors.is_colored(ColorIdx::Orphan))
+    {
+        idx = ColorIdx::Orphan;
     }
 
     colors.indicators[idx as usize].as_deref()
@@ -1390,21 +1181,20 @@ fn prep_non_filename_text(out: &mut Vec<u8>, colors: &LsColors) {
     if let Some(ec) = &colors.indicators[ColorIdx::End as usize] {
         out.extend_from_slice(ec);
     } else {
-        if let Some(lc) = &colors.indicators[ColorIdx::Left as usize] {
-            out.extend_from_slice(lc);
-        }
-        if let Some(rs) = &colors.indicators[ColorIdx::Reset as usize] {
-            out.extend_from_slice(rs);
-        }
-        if let Some(rc) = &colors.indicators[ColorIdx::Right as usize] {
-            out.extend_from_slice(rc);
+        for idx in [ColorIdx::Left, ColorIdx::Reset, ColorIdx::Right] {
+            if let Some(s) = &colors.indicators[idx as usize] {
+                out.extend_from_slice(s);
+            }
         }
     }
 }
 
-fn restore_default_color(out: &mut Vec<u8>, colors: &LsColors, used_color: &mut bool) {
+fn emit_color_seq(out: &mut Vec<u8>, code: Option<&[u8]>, colors: &LsColors, used_color: &mut bool) {
     if let Some(lc) = &colors.indicators[ColorIdx::Left as usize] {
         push_indicator(out, lc, colors, used_color);
+    }
+    if let Some(c) = code {
+        push_indicator(out, c, colors, used_color);
     }
     if let Some(rc) = &colors.indicators[ColorIdx::Right as usize] {
         push_indicator(out, rc, colors, used_color);
@@ -1413,15 +1203,12 @@ fn restore_default_color(out: &mut Vec<u8>, colors: &LsColors, used_color: &mut 
 
 fn set_normal_color(out: &mut Vec<u8>, colors: &LsColors, used_color: &mut bool) {
     if colors.enabled && colors.is_colored(ColorIdx::Norm) {
-        if let Some(lc) = &colors.indicators[ColorIdx::Left as usize] {
-            push_indicator(out, lc, colors, used_color);
-        }
-        if let Some(no) = &colors.indicators[ColorIdx::Norm as usize] {
-            push_indicator(out, no, colors, used_color);
-        }
-        if let Some(rc) = &colors.indicators[ColorIdx::Right as usize] {
-            push_indicator(out, rc, colors, used_color);
-        }
+        emit_color_seq(
+            out,
+            colors.indicators[ColorIdx::Norm as usize].as_deref(),
+            colors,
+            used_color,
+        );
     }
 }
 
@@ -1435,35 +1222,34 @@ fn print_color_indicator(
         return false;
     };
     if colors.is_colored(ColorIdx::Norm) {
-        restore_default_color(out, colors, used_color);
+        emit_color_seq(out, None, colors, used_color);
     }
-    if let Some(lc) = &colors.indicators[ColorIdx::Left as usize] {
-        push_indicator(out, lc, colors, used_color);
-    }
-    push_indicator(out, code, colors, used_color);
-    if let Some(rc) = &colors.indicators[ColorIdx::Right as usize] {
-        push_indicator(out, rc, colors, used_color);
-    }
+    emit_color_seq(out, Some(code), colors, used_color);
     true
 }
 
 fn file_escape_uri(raw: &[u8], convert_slashes: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len() + 16);
     for &b in raw {
-        if convert_slashes && b == b'/' {
-            out.push(b'/');
-        } else if matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~')
+        if matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~')
             || (convert_slashes && b == b'/')
         {
             out.push(b);
         } else {
             const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.push(b'%');
-            out.push(HEX[(b >> 4) as usize]);
-            out.push(HEX[(b & 0x0f) as usize]);
+            push_bytes!(out, b'%', HEX[(b >> 4) as usize], HEX[(b & 0x0f) as usize]);
         }
     }
     out
+}
+
+fn write_hyperlink_open(out: &mut Vec<u8>, abs: &[u8], hostname_esc: &[u8]) {
+    let esc_path = file_escape_uri(abs, true);
+    push_bytes!(out, b"\x1b]8;;file://", hostname_esc);
+    if !esc_path.starts_with(b"/") {
+        out.push(b'/');
+    }
+    push_bytes!(out, &esc_path, b"\x1b\\");
 }
 
 fn normalize_logical_path(path: &[u8]) -> Vec<u8> {
@@ -1478,13 +1264,12 @@ fn normalize_logical_path(path: &[u8]) -> Vec<u8> {
             comps.push(seg);
         }
     }
-    let mut out = Vec::new();
     if comps.is_empty() {
-        out.push(b'/');
-    } else {
-        for c in comps {
-            push_bytes!(out, b'/', c);
-        }
+        return b"/".to_vec();
+    }
+    let mut out = Vec::new();
+    for c in comps {
+        push_bytes!(out, b'/', c);
     }
     out
 }
@@ -1502,19 +1287,12 @@ fn join_path_bytes(base: &[u8], rel: &[u8]) -> Vec<u8> {
 }
 
 fn canonicalize_can_missing(path: &[u8], cwd: &[u8], sys: &mut View) -> Vec<u8> {
-    let mut cur = if path.starts_with(b"/") {
-        path.to_vec()
-    } else {
-        join_path_bytes(cwd, path)
-    };
+    let mut cur = join_path_bytes(cwd, path);
     for _ in 0..40 {
         let norm = normalize_logical_path(&cur);
         let mut prefix = Vec::new();
         let mut replaced = false;
-        let parts: Vec<&[u8]> = norm
-            .split(|&b| b == b'/')
-            .filter(|s| !s.is_empty())
-            .collect();
+        let parts: Vec<&[u8]> = norm.split(|&b| b == b'/').filter(|s| !s.is_empty()).collect();
         for (idx, part) in parts.iter().enumerate() {
             push_bytes!(prefix, b'/', part);
             if let Ok(tgt) = sys.listing.readlink(&prefix) {
@@ -1522,12 +1300,14 @@ fn canonicalize_can_missing(path: &[u8], cwd: &[u8], sys: &mut View) -> Vec<u8> 
                     tgt
                 } else {
                     let parent_len = prefix.iter().rposition(|&b| b == b'/').unwrap_or(0);
-                    let parent = if parent_len == 0 {
-                        b"/"
-                    } else {
-                        &prefix[..parent_len]
-                    };
-                    join_path_bytes(parent, &tgt)
+                    join_path_bytes(
+                        if parent_len == 0 {
+                            b"/"
+                        } else {
+                            &prefix[..parent_len]
+                        },
+                        &tgt,
+                    )
                 };
                 for rem in &parts[idx + 1..] {
                     push_bytes!(next, b'/', rem);
@@ -1556,7 +1336,6 @@ fn indent_columns(out: &mut Vec<u8>, mut from: usize, to: usize, tabsize: usize)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sort_entries(
     entries: &mut [LsEntry],
     sort_kind: SortKind,
@@ -1581,21 +1360,15 @@ fn sort_entries(
                 .size
                 .cmp(&a.stat.size)
                 .then_with(|| locale_name_cmp(&a.name, &b.name, locale)),
-            SortKind::Time => {
-                let (as_, an) = entry_timestamp(&a.stat, time_kind);
-                let (bs, bn) = entry_timestamp(&b.stat, time_kind);
-                bs.cmp(&as_)
-                    .then_with(|| bn.cmp(&an))
-                    .then_with(|| locale_name_cmp(&a.name, &b.name, locale))
-            }
+            SortKind::Time => entry_timestamp(&b.stat, time_kind)
+                .cmp(&entry_timestamp(&a.stat, time_kind))
+                .then_with(|| locale_name_cmp(&a.name, &b.name, locale)),
             SortKind::Extension => {
                 fn ext_of(n: &[u8]) -> &[u8] {
-                    if let Some(pos) = n.iter().rposition(|&c| c == b'.') {
-                        if pos > 0 {
-                            return &n[pos + 1..];
-                        }
+                    match n.iter().rposition(|&c| c == b'.') {
+                        Some(pos) if pos > 0 => &n[pos + 1..],
+                        _ => b"",
                     }
-                    b""
                 }
                 locale_name_cmp(ext_of(&a.name), ext_of(&b.name), locale)
                     .then_with(|| locale_name_cmp(&a.name, &b.name, locale))
@@ -1667,9 +1440,9 @@ impl LsConfig<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_rendered_name(
     out: &mut Vec<u8>,
-    raw: &[u8],
     quoted_buf: &[u8],
     pad_outer_space: bool,
     skip_quotes: bool,
@@ -1683,11 +1456,9 @@ fn write_rendered_name(
     if pad_outer_space {
         out.push(b' ');
     }
-    let _colored = if cfg.colors.enabled {
-        print_color_indicator(out, color_ind, &cfg.colors, &mut cfg.used_color)
-    } else {
-        false
-    };
+    if cfg.colors.enabled {
+        let _ = print_color_indicator(out, color_ind, &cfg.colors, &mut cfg.used_color);
+    }
     let used_color_here =
         cfg.colors.enabled && (color_ind.is_some() || cfg.colors.is_colored(ColorIdx::Norm));
     let outer_pair = skip_quotes && quoted_buf.len() >= 2;
@@ -1695,23 +1466,16 @@ fn write_rendered_name(
         out.push(quoted_buf[0]);
     }
     if let Some(abs) = abs_uri_path {
-        let esc_path = file_escape_uri(abs, true);
-        out.extend_from_slice(b"\x1b]8;;file://");
-        out.extend_from_slice(&cfg.hostname_esc);
-        if !esc_path.starts_with(b"/") {
-            out.push(b'/');
-        }
-        push_bytes!(out, &esc_path, b"\x1b\\");
+        write_hyperlink_open(out, abs, &cfg.hostname_esc);
     }
     let start_pos = out.len();
-    if outer_pair {
-        out.extend_from_slice(&quoted_buf[1..quoted_buf.len() - 1]);
+    out.extend_from_slice(if outer_pair {
+        &quoted_buf[1..quoted_buf.len() - 1]
     } else {
-        out.extend_from_slice(quoted_buf);
-    }
-    let end_pos = out.len();
+        quoted_buf
+    });
     if record_dired && cfg.dired {
-        cfg.dired_offsets.push((start_pos, end_pos));
+        cfg.dired_offsets.push((start_pos, out.len()));
     }
     if abs_uri_path.is_some() {
         out.extend_from_slice(b"\x1b]8;;\x1b\\");
@@ -1730,7 +1494,6 @@ fn write_rendered_name(
             }
         }
     }
-    let _ = raw;
     qwidth + usize::from(pad_outer_space)
 }
 
@@ -1738,11 +1501,8 @@ fn format_long_size_field(st: &FileStat, stat_ok: bool, cfg: &LsConfig<'_>) -> V
     if !stat_ok {
         return b"?".to_vec();
     }
-    let ft = st.mode & 0o170000;
-    if ft == 0o020000 || ft == 0o060000 {
-        let maj = linux_major(st.rdev);
-        let min = linux_minor(st.rdev);
-        return format!("{maj}, {min}").into_bytes();
+    if matches!(st.mode & 0o170000, 0o020000 | 0o060000) {
+        return format!("{}, {}", linux_major(st.rdev), linux_minor(st.rdev)).into_bytes();
     }
     format_human_size(st.size.max(0) as u64, cfg.file_opts, cfg.thousands_sep)
 }
@@ -1751,8 +1511,11 @@ fn format_blocks_field(e: &LsEntry, cfg: &LsConfig<'_>) -> Vec<u8> {
     if !e.stat_ok {
         return b"?".to_vec();
     }
-    let bytes = (e.stat.blocks_512.max(0) as u64).saturating_mul(512);
-    format_human_size(bytes, cfg.block_opts, cfg.thousands_sep)
+    format_human_size(
+        (e.stat.blocks_512.max(0) as u64).saturating_mul(512),
+        cfg.block_opts,
+        cfg.thousands_sep,
+    )
 }
 
 fn name_extra_quoted(cfg: &LsConfig<'_>) -> &'static [u8] {
@@ -1778,6 +1541,21 @@ fn name_extra_quoted(cfg: &LsConfig<'_>) -> &'static [u8] {
         (false, IndicatorStyle::Slash, false) => b"/",
         (false, IndicatorStyle::None, false) => b"",
     }
+}
+
+fn push_padded(out: &mut Vec<u8>, s: &[u8], width: usize, target: usize, left_align: bool) {
+    if left_align {
+        out.extend_from_slice(s);
+        for _ in width..target {
+            out.push(b' ');
+        }
+    } else {
+        for _ in width..target {
+            out.push(b' ');
+        }
+        out.extend_from_slice(s);
+    }
+    out.push(b' ');
 }
 
 fn render_entries(
@@ -1812,29 +1590,25 @@ fn render_entries(
         let tot_blocks = format_human_size(tot_bytes, cfg.block_opts, cfg.thousands_sep);
         cfg.emit_dired_indent(out);
         set_normal_color(out, &cfg.colors, &mut cfg.used_color);
-        push_bytes!(out, b"total ", &tot_blocks);
-        out.push(cfg.eol);
+        push_bytes!(out, b"total ", &tot_blocks, cfg.eol);
+    }
+
+    if entries.is_empty() {
+        return;
     }
 
     if cfg.format == LsFormat::Long {
-        if entries.is_empty() {
-            return;
-        }
-
         let any_acl = entries.iter().any(|e| e.acl != AclKind::None);
-        let mut ino_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
-        let mut blk_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
-        let mut nlink_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
-        let mut owner_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
-        let mut group_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
-        let mut size_strs: Vec<Vec<u8>> = Vec::with_capacity(entries.len());
+        let cap = entries.len() + width_entries.len();
+        let mut ino_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
+        let mut blk_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
+        let mut nlink_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
+        let mut owner_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
+        let mut group_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
+        let mut size_strs: Vec<Vec<u8>> = Vec::with_capacity(cap);
 
-        let mut max_ino = 0usize;
-        let mut max_blk = 0usize;
-        let mut max_nlink = 0usize;
-        let mut max_owner = 0usize;
-        let mut max_group = 0usize;
-        let mut max_size = 0usize;
+        let (mut max_ino, mut max_blk, mut max_nlink) = (0usize, 0usize, 0usize);
+        let (mut max_owner, mut max_group, mut max_size) = (0usize, 0usize, 0usize);
 
         let mut uid_cache: rustbox_core::fxhash::FxMap<u32, Vec<u8>> =
             rustbox_core::fxhash::FxMap::new();
@@ -1842,14 +1616,12 @@ fn render_entries(
             rustbox_core::fxhash::FxMap::new();
 
         for e in entries.iter().chain(width_entries) {
-            let ino_s = if cfg.show_inode {
-                if e.stat_ok {
-                    format!("{}", e.stat.ino).into_bytes()
-                } else {
-                    b"?".to_vec()
-                }
-            } else {
+            let ino_s = if !cfg.show_inode {
                 Vec::new()
+            } else if e.stat_ok {
+                format!("{}", e.stat.ino).into_bytes()
+            } else {
+                b"?".to_vec()
             };
             max_ino = max_ino.max(ino_s.len());
             ino_strs.push(ino_s);
@@ -1870,42 +1642,38 @@ fn render_entries(
             max_nlink = max_nlink.max(nl_s.len());
             nlink_strs.push(nl_s);
 
-            let ow_s = if !cfg.omit_owner {
-                if !e.stat_ok {
-                    b"?".to_vec()
-                } else if cfg.numeric_ids {
-                    format!("{}", e.stat.uid).into_bytes()
-                } else {
-                    uid_cache
-                        .get_or_insert_with(e.stat.uid, || {
-                            lookup_passwd_by_uid(&cfg.passwd_db, e.stat.uid)
-                                .map(|r| r.name.to_vec())
-                                .unwrap_or_else(|| format!("{}", e.stat.uid).into_bytes())
-                        })
-                        .clone()
-                }
-            } else {
+            let ow_s = if cfg.omit_owner {
                 Vec::new()
+            } else if !e.stat_ok {
+                b"?".to_vec()
+            } else if cfg.numeric_ids {
+                format!("{}", e.stat.uid).into_bytes()
+            } else {
+                uid_cache
+                    .get_or_insert_with(e.stat.uid, || {
+                        lookup_passwd_by_uid(&cfg.passwd_db, e.stat.uid)
+                            .map(|r| r.name.to_vec())
+                            .unwrap_or_else(|| format!("{}", e.stat.uid).into_bytes())
+                    })
+                    .clone()
             };
             max_owner = max_owner.max(display_width(&ow_s, cfg.locale));
             owner_strs.push(ow_s);
 
-            let gr_s = if !cfg.omit_group {
-                if !e.stat_ok {
-                    b"?".to_vec()
-                } else if cfg.numeric_ids {
-                    format!("{}", e.stat.gid).into_bytes()
-                } else {
-                    gid_cache
-                        .get_or_insert_with(e.stat.gid, || {
-                            lookup_group_by_gid(&cfg.group_db, e.stat.gid)
-                                .map(|g| g.to_vec())
-                                .unwrap_or_else(|| format!("{}", e.stat.gid).into_bytes())
-                        })
-                        .clone()
-                }
-            } else {
+            let gr_s = if cfg.omit_group {
                 Vec::new()
+            } else if !e.stat_ok {
+                b"?".to_vec()
+            } else if cfg.numeric_ids {
+                format!("{}", e.stat.gid).into_bytes()
+            } else {
+                gid_cache
+                    .get_or_insert_with(e.stat.gid, || {
+                        lookup_group_by_gid(&cfg.group_db, e.stat.gid)
+                            .map(|g| g.to_vec())
+                            .unwrap_or_else(|| format!("{}", e.stat.gid).into_bytes())
+                    })
+                    .clone()
             };
             max_group = max_group.max(display_width(&gr_s, cfg.locale));
             group_strs.push(gr_s);
@@ -1916,23 +1684,16 @@ fn render_entries(
         }
 
         for (idx, e) in entries.iter().enumerate() {
-            let line_start = out.len();
             cfg.emit_dired_indent(out);
             set_normal_color(out, &cfg.colors, &mut cfg.used_color);
             let mut vis_col = usize::from(cfg.dired) * 2;
             if cfg.show_inode {
-                for _ in ino_strs[idx].len()..max_ino {
-                    out.push(b' ');
-                }
-                push_bytes!(out, &ino_strs[idx], b' ');
+                push_padded(out, &ino_strs[idx], ino_strs[idx].len(), max_ino, false);
                 vis_col += max_ino + 1;
             }
             if cfg.show_size_blocks {
                 let bw = display_width(&blk_strs[idx], cfg.locale);
-                for _ in bw..max_blk {
-                    out.push(b' ');
-                }
-                push_bytes!(out, &blk_strs[idx], b' ');
+                push_padded(out, &blk_strs[idx], bw, max_blk, false);
                 vis_col += max_blk + 1;
             }
             if e.stat_ok {
@@ -1942,56 +1703,43 @@ fn render_entries(
             }
             vis_col += 10;
             if any_acl {
-                let ch = match e.acl {
+                out.push(match e.acl {
                     AclKind::Yes => b'+',
                     AclKind::LsmOnly => b'.',
                     AclKind::Unknown => b'?',
                     AclKind::None => b' ',
-                };
-                out.push(ch);
+                });
                 vis_col += 1;
             }
             out.push(b' ');
             vis_col += 1;
 
-            for _ in nlink_strs[idx].len()..max_nlink {
-                out.push(b' ');
-            }
-            push_bytes!(out, &nlink_strs[idx], b' ');
+            push_padded(
+                out,
+                &nlink_strs[idx],
+                nlink_strs[idx].len(),
+                max_nlink,
+                false,
+            );
             vis_col += max_nlink + 1;
 
             if !cfg.omit_owner {
                 let ow = display_width(&owner_strs[idx], cfg.locale);
-                out.extend_from_slice(&owner_strs[idx]);
-                for _ in ow..max_owner {
-                    out.push(b' ');
-                }
-                out.push(b' ');
+                push_padded(out, &owner_strs[idx], ow, max_owner, true);
                 vis_col += max_owner + 1;
             }
             if !cfg.omit_group {
                 let gw = display_width(&group_strs[idx], cfg.locale);
-                out.extend_from_slice(&group_strs[idx]);
-                for _ in gw..max_group {
-                    out.push(b' ');
-                }
-                out.push(b' ');
+                push_padded(out, &group_strs[idx], gw, max_group, true);
                 vis_col += max_group + 1;
             }
             if cfg.show_author {
                 let ow = display_width(&owner_strs[idx], cfg.locale);
-                out.extend_from_slice(&owner_strs[idx]);
-                for _ in ow..max_owner {
-                    out.push(b' ');
-                }
-                out.push(b' ');
+                push_padded(out, &owner_strs[idx], ow, max_owner, true);
                 vis_col += max_owner + 1;
             }
             let sw = display_width(&size_strs[idx], cfg.locale);
-            for _ in sw..max_size {
-                out.push(b' ');
-            }
-            push_bytes!(out, &size_strs[idx], b' ');
+            push_padded(out, &size_strs[idx], sw, max_size, false);
             vis_col += max_size + 1;
 
             let time_bytes = if e.stat_ok {
@@ -2011,15 +1759,13 @@ fn render_entries(
             vis_col += display_width(&time_bytes, cfg.locale) + 1;
             push_bytes!(out, &time_bytes, b' ');
 
-            let _ = line_start;
             let (ref qn, oq) = quoted_names[idx];
             let pad = some_quoted && !oq;
             let skip_q = some_quoted && !pad && cfg.hyperlink;
             let color_ind = entry_color(e, false, &cfg.colors).map(|s| s.to_vec());
             let abs = e.absolute_name.as_deref().map(|a| a.to_vec());
-            let nw = write_rendered_name(
+            vis_col += write_rendered_name(
                 out,
-                &e.name,
                 qn,
                 pad,
                 skip_q,
@@ -2029,7 +1775,6 @@ fn render_entries(
                 true,
                 cfg,
             );
-            vis_col += nw;
 
             if let Some(tgt) = &e.link_target {
                 out.extend_from_slice(b" -> ");
@@ -2043,9 +1788,8 @@ fn render_entries(
                     cfg.qmark_nl,
                 );
                 let tgt_ind = entry_color(e, true, &cfg.colors).map(|s| s.to_vec());
-                let tw = write_rendered_name(
+                let _ = write_rendered_name(
                     out,
-                    tgt,
                     &qtgt,
                     false,
                     false,
@@ -2055,7 +1799,6 @@ fn render_entries(
                     false,
                     cfg,
                 );
-                let _ = tw;
                 if e.link_ok > 0 && cfg.indicator != IndicatorStyle::Slash {
                     if let Some(ind) =
                         indicator_char(true, e.link_target_mode, DT_UNKNOWN, cfg.indicator)
@@ -2070,10 +1813,6 @@ fn render_entries(
             }
             out.push(cfg.eol);
         }
-        return;
-    }
-
-    if entries.is_empty() {
         return;
     }
 
@@ -2111,57 +1850,51 @@ fn render_entries(
         width: usize,
         pad_name: bool,
     }
-    let mut cells: Vec<Cell> = Vec::with_capacity(entries.len());
-    for (idx, e) in entries.iter().enumerate() {
-        let mut w = 0usize;
-        if cfg.show_inode {
-            w += if cfg.format == LsFormat::WithCommas {
-                ino_strs[idx].len()
-            } else {
-                max_ino
-            } + 1;
-        }
-        if cfg.show_size_blocks {
-            let bw = if cfg.format == LsFormat::WithCommas {
-                display_width(&blk_strs[idx], cfg.locale)
-            } else {
-                max_blk
-            };
-            w += bw + 1;
-        }
-        let (ref qn, oq) = quoted_names[idx];
-        let pad_name = some_quoted && !oq;
-        w += display_width(qn, cfg.locale) + usize::from(pad_name);
-        if indicator_char(e.stat_ok, e.stat.mode, e.d_type, cfg.indicator).is_some() {
-            w += 1;
-        }
-        cells.push(Cell { width: w, pad_name });
-    }
+    let cells: Vec<Cell> = entries
+        .iter()
+        .enumerate()
+        .map(|(idx, e)| {
+            let mut w = 0usize;
+            if cfg.show_inode {
+                w += if cfg.format == LsFormat::WithCommas {
+                    ino_strs[idx].len()
+                } else {
+                    max_ino
+                } + 1;
+            }
+            if cfg.show_size_blocks {
+                w += if cfg.format == LsFormat::WithCommas {
+                    display_width(&blk_strs[idx], cfg.locale)
+                } else {
+                    max_blk
+                } + 1;
+            }
+            let (ref qn, oq) = quoted_names[idx];
+            let pad_name = some_quoted && !oq;
+            w += display_width(qn, cfg.locale)
+                + usize::from(pad_name)
+                + usize::from(
+                    indicator_char(e.stat_ok, e.stat.mode, e.d_type, cfg.indicator).is_some(),
+                );
+            Cell { width: w, pad_name }
+        })
+        .collect();
 
     let emit_cell =
         |out: &mut Vec<u8>, idx: usize, start_col: usize, cfg: &mut LsConfig<'_>| -> usize {
             set_normal_color(out, &cfg.colors, &mut cfg.used_color);
             let mut col = start_col;
+            let commas = cfg.format == LsFormat::WithCommas;
             if cfg.show_inode {
-                if cfg.format != LsFormat::WithCommas {
-                    for _ in ino_strs[idx].len()..max_ino {
-                        out.push(b' ');
-                        col += 1;
-                    }
-                }
-                push_bytes!(out, &ino_strs[idx], b' ');
-                col += ino_strs[idx].len() + 1;
+                let tgt = if commas { ino_strs[idx].len() } else { max_ino };
+                push_padded(out, &ino_strs[idx], ino_strs[idx].len(), tgt, false);
+                col += tgt + 1;
             }
             if cfg.show_size_blocks {
                 let bw = display_width(&blk_strs[idx], cfg.locale);
-                if cfg.format != LsFormat::WithCommas {
-                    for _ in bw..max_blk {
-                        out.push(b' ');
-                        col += 1;
-                    }
-                }
-                push_bytes!(out, &blk_strs[idx], b' ');
-                col += bw + 1;
+                let tgt = if commas { bw } else { max_blk };
+                push_padded(out, &blk_strs[idx], bw, tgt, false);
+                col += tgt + 1;
             }
             let e = &entries[idx];
             let (ref qn, _) = quoted_names[idx];
@@ -2169,9 +1902,8 @@ fn render_entries(
             let skip_q = some_quoted && !pad && cfg.hyperlink;
             let color_ind = entry_color(e, false, &cfg.colors).map(|s| s.to_vec());
             let abs = e.absolute_name.as_deref().map(|a| a.to_vec());
-            let nw = write_rendered_name(
+            col += write_rendered_name(
                 out,
-                &e.name,
                 qn,
                 pad,
                 skip_q,
@@ -2181,7 +1913,6 @@ fn render_entries(
                 false,
                 cfg,
             );
-            col += nw;
             if let Some(ind) = indicator_char(e.stat_ok, e.stat.mode, e.d_type, cfg.indicator) {
                 out.push(ind);
                 col += 1;
@@ -2202,8 +1933,7 @@ fn render_entries(
                 if idx > 0 {
                     let sep_w = cells[idx].width + usize::from(idx + 1 < entries.len());
                     if cfg.line_width > 0 && col + 2 + sep_w > cfg.line_width {
-                        out.push(b',');
-                        out.push(cfg.eol);
+                        push_bytes!(out, b',', cfg.eol);
                         col = 0;
                     } else {
                         out.extend_from_slice(b", ");
@@ -2230,22 +1960,19 @@ fn render_entries(
             let n = cells.len();
             let horizontal = cfg.format == LsFormat::Horizontal;
             let mut chosen_cols = 1usize;
-            let max_cols = (cfg.line_width / 3 + usize::from(cfg.line_width % 3 != 0))
-                .max(1)
-                .min(n);
+            let max_cols = cfg.line_width.div_ceil(3).max(1).min(n);
             let mut col_w = alloc::vec![0usize; max_cols];
             for ncols in (1..=max_cols).rev() {
                 let nrows = n.div_ceil(ncols);
                 col_w[..ncols].fill(0);
                 let mut total_w = ncols.saturating_sub(1) * 2;
                 let mut fits = true;
-                for i in 0..n {
+                for (i, cell) in cells.iter().enumerate() {
                     let c = if horizontal { i % ncols } else { i / nrows };
-                    let w = cells[i].width;
-                    if w > col_w[c] {
-                        total_w += w - col_w[c];
-                        col_w[c] = w;
-                        if cfg.line_width != 0 && ncols > 1 && total_w > cfg.line_width {
+                    if cell.width > col_w[c] {
+                        total_w += cell.width - col_w[c];
+                        col_w[c] = cell.width;
+                        if ncols > 1 && total_w > cfg.line_width {
                             fits = false;
                             break;
                         }
@@ -2257,7 +1984,6 @@ fn render_entries(
                     break;
                 }
             }
-            let chosen_widths = col_w;
             let nrows = n.div_ceil(chosen_cols);
             for r in 0..nrows {
                 let mut pos = 0usize;
@@ -2270,15 +1996,16 @@ fn render_entries(
                     if idx >= n {
                         continue;
                     }
-                    let has_next = if horizontal {
-                        c + 1 < chosen_cols && (r * chosen_cols + c + 1) < n
-                    } else {
-                        c + 1 < chosen_cols && ((c + 1) * nrows + r) < n
-                    };
+                    let has_next = c + 1 < chosen_cols
+                        && if horizontal {
+                            r * chosen_cols + c + 1
+                        } else {
+                            (c + 1) * nrows + r
+                        } < n;
                     let written_w = emit_cell(out, idx, pos, cfg);
                     pos += written_w;
                     if has_next {
-                        let target = pos - written_w + chosen_widths[c] + 2;
+                        let target = pos - written_w + col_w[c] + 2;
                         indent_columns(out, pos, target, cfg.tabsize);
                         pos = target;
                     }
@@ -2298,25 +2025,11 @@ fn should_hide(name: &[u8], cfg: &LsConfig<'_>) -> bool {
     if name == b"." || name == b".." {
         return cfg.ignore_mode != IgnoreMode::Minimal;
     }
-    if name.starts_with(b".") && cfg.ignore_mode == IgnoreMode::Default {
-        return true;
-    }
-    if cfg.ignore_backups && name.ends_with(b"~") {
-        return true;
-    }
-    if cfg.ignore_mode == IgnoreMode::Default {
-        for pat in &cfg.hide_pats {
-            if fnmatch_noflags(pat, name) {
-                return true;
-            }
-        }
-    }
-    for pat in &cfg.ignore_pats {
-        if fnmatch_noflags(pat, name) {
-            return true;
-        }
-    }
-    false
+    (name.starts_with(b".") && cfg.ignore_mode == IgnoreMode::Default)
+        || (cfg.ignore_backups && name.ends_with(b"~"))
+        || (cfg.ignore_mode == IgnoreMode::Default
+            && cfg.hide_pats.iter().any(|p| fnmatch_noflags(p, name)))
+        || cfg.ignore_pats.iter().any(|p| fnmatch_noflags(p, name))
 }
 
 fn link_target_full_path(full_path: &[u8], target: &[u8]) -> Vec<u8> {
@@ -2324,8 +2037,7 @@ fn link_target_full_path(full_path: &[u8], target: &[u8]) -> Vec<u8> {
         return target.to_vec();
     }
     if let Some(pos) = full_path.iter().rposition(|&b| b == b'/') {
-        let dir = if pos == 0 { b"/" } else { &full_path[..pos] };
-        join_path_bytes(dir, target)
+        join_path_bytes(if pos == 0 { b"/" } else { &full_path[..pos] }, target)
     } else {
         target.to_vec()
     }
@@ -2375,6 +2087,7 @@ struct FileStat {
     btime_sec: Option<i64>,
     btime_nsec: i64,
 }
+
 impl From<Status> for FileStat {
     fn from(s: Status) -> Self {
         Self {
@@ -2398,6 +2111,7 @@ impl From<Status> for FileStat {
         }
     }
 }
+
 struct View<'a> {
     listing: Listing,
     sys: &'a mut Sys,
@@ -2419,6 +2133,23 @@ impl View<'_> {
     }
 }
 
+fn emit_cannot_access(sys: &mut Sys, prog: &[u8], path: &[u8], errno: i32, locale: LocaleKind) {
+    let mut msg = b"cannot access ".to_vec();
+    msg.extend_from_slice(&quote_with_style(
+        path,
+        QuotingStyle::ShellEscapeAlways,
+        locale,
+    ));
+    emit_stderr(sys, &format_error(prog, Some(errno), &msg));
+}
+
+fn emit_quoted_err(sys: &mut Sys, prog: &[u8], prefix: &[u8], val: &[u8], locale: LocaleKind) {
+    let mut msg = prefix.to_vec();
+    msg.extend_from_slice(&quote_with_style(val, QuotingStyle::Locale, locale));
+    emit_stderr(sys, &format_error(prog, None, &msg));
+}
+
+#[allow(clippy::too_many_arguments)]
 fn stat_entry_with_type(
     full_path: &[u8],
     display_name: &[u8],
@@ -2430,9 +2161,9 @@ fn stat_entry_with_type(
     exit_status: &mut i32,
     sys: &mut View,
 ) -> Option<LsEntry> {
-    let is_reg_type = d_type == DT_REG || d_type == DT_UNKNOWN;
-    let is_dir_type = d_type == DT_DIR || d_type == DT_UNKNOWN;
-    let is_sym_type = d_type == DT_LNK || d_type == DT_UNKNOWN;
+    let is_reg_type = matches!(d_type, DT_REG | DT_UNKNOWN);
+    let is_dir_type = matches!(d_type, DT_DIR | DT_UNKNOWN);
+    let is_sym_type = matches!(d_type, DT_LNK | DT_UNKNOWN);
 
     let check_stat = is_cli
         || cfg.hyperlink
@@ -2457,18 +2188,11 @@ fn stat_entry_with_type(
                         || cfg.colors.is_colored(ColorIdx::Setgid)
                         || cfg.colors.is_colored(ColorIdx::MultiHardlink)))));
 
-    let absolute_name = if cfg.hyperlink {
-        Some(canonicalize_can_missing(full_path, &cfg.cwd, sys))
-    } else {
-        None
-    };
+    let absolute_name = cfg
+        .hyperlink
+        .then(|| canonicalize_can_missing(full_path, &cfg.cwd, sys));
 
     if !check_stat && pre_stat.is_none() {
-        let has_capability = if cfg.format_needs_capability && d_type == DT_REG {
-            sys.listing.has_capability(full_path, false)
-        } else {
-            false
-        };
         return Some(LsEntry {
             name: display_name.to_vec(),
             d_type,
@@ -2478,7 +2202,9 @@ fn stat_entry_with_type(
             link_target: None,
             link_target_mode: 0,
             link_ok: 1,
-            has_capability,
+            has_capability: cfg.format_needs_capability
+                && d_type == DT_REG
+                && sys.listing.has_capability(full_path, false),
             acl: AclKind::None,
             absolute_name,
         });
@@ -2497,19 +2223,16 @@ fn stat_entry_with_type(
             DerefMode::CliArgs | DerefMode::CliSymlinkToDir if is_cli => {
                 do_deref = true;
                 let r = sys.stat(full_path, true);
-                if cfg.deref == DerefMode::CliArgs {
-                    r
-                } else {
-                    let need_lstat = match &r {
+                if cfg.deref == DerefMode::CliSymlinkToDir
+                    && match &r {
                         Ok(s) => (s.mode & 0o170000) != 0o040000,
-                        Err(e) => *e == 2 || *e == 40,
-                    };
-                    if need_lstat {
-                        do_deref = false;
-                        sys.stat(full_path, false)
-                    } else {
-                        r
+                        Err(e) => matches!(e, 2 | 40),
                     }
+                {
+                    do_deref = false;
+                    sys.stat(full_path, false)
+                } else {
+                    r
                 }
             }
             _ => sys.stat(full_path, false),
@@ -2519,24 +2242,15 @@ fn stat_entry_with_type(
     let st = match stat_res {
         Ok(s) => s,
         Err(errno) => {
-            if !is_cli && ignorable_traversal_errno(errno) {
-                let dangling_link = do_deref && is_sym_type && sys.stat(full_path, false).is_ok();
-                if !dangling_link {
-                    return None;
-                }
-            }
-            let mut msg = Vec::from(&b"cannot access "[..]);
-            msg.extend_from_slice(&quote_with_style(
-                full_path,
-                QuotingStyle::ShellEscapeAlways,
-                cfg.locale,
-            ));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-            *exit_status = (*exit_status).max(if is_cli { LS_FAILURE } else { LS_MINOR_PROBLEM });
-            if is_cli {
+            if !is_cli
+                && ignorable_traversal_errno(errno)
+                && !(do_deref && is_sym_type && sys.stat(full_path, false).is_ok())
+            {
                 return None;
             }
-            return Some(LsEntry {
+            emit_cannot_access(sys, program_name, full_path, errno, cfg.locale);
+            *exit_status = (*exit_status).max(if is_cli { LS_FAILURE } else { LS_MINOR_PROBLEM });
+            return (!is_cli).then(|| LsEntry {
                 name: display_name.to_vec(),
                 d_type,
                 stat: FileStat::default(),
@@ -2564,11 +2278,9 @@ fn stat_entry_with_type(
         _ => d_type,
     };
 
-    let link_target = if cfg.format == LsFormat::Long && is_sym {
-        sys.listing.readlink(full_path).ok()
-    } else {
-        None
-    };
+    let link_target = (cfg.format == LsFormat::Long && is_sym)
+        .then(|| sys.listing.readlink(full_path).ok())
+        .flatten();
 
     let mut link_ok: i8 = 1;
     let mut link_target_mode = 0u32;
@@ -2580,19 +2292,13 @@ fn stat_entry_with_type(
                     IndicatorStyle::FileType | IndicatorStyle::Classify
                 )))
     {
-        let tgt_stat = match sys.stat(full_path, true) {
-            Ok(ts) => Some(ts),
-            Err(_) => {
-                if let Some(ref rel) = link_target {
-                    sys.stat(&link_target_full_path(full_path, rel), true).ok()
-                } else {
-                    None
-                }
-            }
-        };
+        let tgt_stat = sys.stat(full_path, true).ok().or_else(|| {
+            link_target
+                .as_ref()
+                .and_then(|rel| sys.stat(&link_target_full_path(full_path, rel), true).ok())
+        });
         if let Some(ts) = tgt_stat {
             link_target_mode = ts.mode;
-            link_ok = 1;
         } else {
             link_ok = 0;
         }
@@ -2600,18 +2306,6 @@ fn stat_entry_with_type(
 
     let group_as_dir = (st.mode & 0o170000) == 0o040000
         || (is_sym && link_ok > 0 && (link_target_mode & 0o170000) == 0o040000);
-
-    let has_capability = if cfg.format_needs_capability && eff_dtype == DT_REG {
-        sys.listing.has_capability(full_path, do_deref)
-    } else {
-        false
-    };
-
-    let acl = if cfg.format == LsFormat::Long {
-        detect_acl(full_path, is_sym, do_deref, sys)
-    } else {
-        AclKind::None
-    };
 
     Some(LsEntry {
         name: display_name.to_vec(),
@@ -2622,8 +2316,14 @@ fn stat_entry_with_type(
         link_target,
         link_target_mode,
         link_ok,
-        has_capability,
-        acl,
+        has_capability: cfg.format_needs_capability
+            && eff_dtype == DT_REG
+            && sys.listing.has_capability(full_path, do_deref),
+        acl: if cfg.format == LsFormat::Long {
+            detect_acl(full_path, is_sym, do_deref, sys)
+        } else {
+            AclKind::None
+        },
         absolute_name,
     })
 }
@@ -2675,7 +2375,7 @@ fn list_directory(
                 active_dirs.remove(&k);
             }
             if is_cli || !ignorable_traversal_errno(errno) {
-                let mut msg = Vec::from(&b"cannot open directory "[..]);
+                let mut msg = b"cannot open directory ".to_vec();
                 msg.extend_from_slice(&quote_with_style(
                     dir_path,
                     QuotingStyle::ShellEscapeAlways,
@@ -2689,32 +2389,23 @@ fn list_directory(
         }
     };
 
-    let mut filtered: Vec<(Vec<u8>, u8)> = Vec::with_capacity(raw_entries.len() + 2);
-    for (n, dt) in raw_entries {
-        if !should_hide(&n, cfg) {
-            filtered.push((n, dt));
-        }
-    }
-
-    let mut entries: Vec<LsEntry> = Vec::with_capacity(filtered.len());
-    for (name, dt) in filtered {
-        let mut full = dir_path.to_vec();
-        if !full.ends_with(b"/") {
-            full.push(b'/');
-        }
-        full.extend_from_slice(&name);
-        if let Some(ent) = stat_entry_with_type(
-            &full,
-            &name,
-            dt,
-            None,
-            false,
-            cfg,
-            program_name,
-            exit_status,
-            sys,
-        ) {
-            entries.push(ent);
+    let mut entries: Vec<LsEntry> = Vec::with_capacity(raw_entries.len());
+    for (name, dt) in raw_entries {
+        if !should_hide(&name, cfg) {
+            let full = join_path_bytes(dir_path, &name);
+            if let Some(ent) = stat_entry_with_type(
+                &full,
+                &name,
+                dt,
+                None,
+                false,
+                cfg,
+                program_name,
+                exit_status,
+                sys,
+            ) {
+                entries.push(ent);
+            }
         }
     }
 
@@ -2738,7 +2429,7 @@ fn list_directory(
         } else {
             b":"
         };
-        let (qdir, oq) = quote_ls_name(
+        let (qdir, _) = quote_ls_name(
             dir_path,
             cfg.quoting,
             cfg.locale,
@@ -2746,26 +2437,14 @@ fn list_directory(
             cfg.qmark_funny,
             cfg.qmark_nl,
         );
-        let abs_hdr = if cfg.hyperlink {
-            Some(canonicalize_can_missing(dir_path, &cfg.cwd, sys))
-        } else {
-            None
-        };
-        if let Some(abs) = abs_hdr {
-            let esc = file_escape_uri(&abs, true);
-            out.extend_from_slice(b"\x1b]8;;file://");
-            out.extend_from_slice(&cfg.hostname_esc);
-            if !esc.starts_with(b"/") {
-                out.push(b'/');
-            }
-            push_bytes!(out, &esc, b"\x1b\\");
+        if cfg.hyperlink {
+            let abs = canonicalize_can_missing(dir_path, &cfg.cwd, sys);
+            write_hyperlink_open(out, &abs, &cfg.hostname_esc);
         }
-        let _ = oq;
         let hdr_start = out.len();
         out.extend_from_slice(&qdir);
-        let hdr_end = out.len();
         if cfg.dired {
-            cfg.subdired_offsets.push((hdr_start, hdr_end));
+            cfg.subdired_offsets.push((hdr_start, out.len()));
         }
         if cfg.hyperlink {
             out.extend_from_slice(b"\x1b]8;;\x1b\\");
@@ -2785,25 +2464,19 @@ fn list_directory(
         out.clear();
     }
     if recursive {
-        let mut subdirs: Vec<Vec<u8>> = Vec::new();
-        for e in &entries {
-            if e.name == b"." || e.name == b".." {
-                continue;
-            }
-            let is_dir = if e.stat_ok {
-                (e.stat.mode & 0o170000) == 0o040000
-            } else {
-                e.d_type == DT_DIR
-            };
-            if is_dir {
-                let mut sub = dir_path.to_vec();
-                if !sub.ends_with(b"/") {
-                    sub.push(b'/');
-                }
-                sub.extend_from_slice(&e.name);
-                subdirs.push(sub);
-            }
-        }
+        let subdirs: Vec<Vec<u8>> = entries
+            .iter()
+            .filter(|e| {
+                e.name != b"."
+                    && e.name != b".."
+                    && if e.stat_ok {
+                        (e.stat.mode & 0o170000) == 0o040000
+                    } else {
+                        e.d_type == DT_DIR
+                    }
+            })
+            .map(|e| join_path_bytes(dir_path, &e.name))
+            .collect();
         for sub in subdirs {
             list_directory(
                 &sub,
@@ -2882,18 +2555,13 @@ fn emit_time_style_invalid(
             b"invalid argument "
         },
         &quote_with_style(raw, QuotingStyle::Locale, locale),
-        b" for 'time style'\n"
-    );
-    msg.extend_from_slice(
-        concat!(
-            "Valid arguments are:\n",
-            "  - [posix-]full-iso\n",
-            "  - [posix-]long-iso\n",
-            "  - [posix-]iso\n",
-            "  - [posix-]locale\n",
-            "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format",
-        )
-        .as_bytes(),
+        b" for 'time style'\n\
+Valid arguments are:\n\
+  - [posix-]full-iso\n\
+  - [posix-]long-iso\n\
+  - [posix-]iso\n\
+  - [posix-]locale\n\
+  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
     );
     let mut full = format_error(program_name, None, &msg);
     append_try_help(&mut full, program_name);
@@ -2911,13 +2579,7 @@ fn parse_time_style_env_or_cli(raw: &[u8], posix_time: bool) -> Result<TimeStyle
         return Ok(TimeStyle::Locale);
     }
     if let Some(fmt) = s.strip_prefix(b"+") {
-        let mut nl_count = 0usize;
-        for &b in fmt {
-            if b == b'\n' {
-                nl_count += 1;
-            }
-        }
-        if nl_count > 1 {
+        if fmt.iter().filter(|&&b| b == b'\n').count() > 1 {
             return Err(false);
         }
         return Ok(TimeStyle::Custom(fmt.to_vec()));
@@ -2945,13 +2607,10 @@ pub(crate) fn run_with_personality(
     sys: &mut Sys,
 ) -> i32 {
     let locale = current_locale(sys);
-    let mut all_specs = SPECS.to_vec();
-    all_specs.push(ONE_SPEC);
-
     let parsed = parse_cli_or_ret!(
         program_name,
         args,
-        &all_specs,
+        &SPECS,
         GetoptMode::Permute,
         locale,
         LS_FAILURE,
@@ -2994,15 +2653,10 @@ pub(crate) fn run_with_personality(
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name, pers),
-                    LS_FAILURE,
-                );
+                return emit_stdout_exit(sys, program_name, &help_text(program_name), LS_FAILURE);
             }
             OptEvent::Version => {
-                return crate::common::emit_stdout_exit(
+                return emit_stdout_exit(
                     sys,
                     program_name,
                     &format_version(
@@ -3022,21 +2676,20 @@ pub(crate) fn run_with_personality(
                     match parse_human_opts_spec(raw) {
                         Ok(o) => cli_block_opts = Some(o),
                         Err(()) => {
-                            let mut msg = Vec::from(&b"invalid --block-size argument "[..]);
-                            msg.extend_from_slice(&quote_with_style(
+                            emit_quoted_err(
+                                sys,
+                                program_name,
+                                b"invalid --block-size argument ",
                                 raw,
-                                QuotingStyle::Locale,
                                 locale,
-                            ));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            );
                             return LS_FAILURE;
                         }
                     }
                 }
                 x if x == b'B' as i32 => {
                     ignore_backups = true;
-                    hide_pats.push(b"*~");
-                    hide_pats.push(b".*~");
+                    hide_pats.extend_from_slice(&[b"*~", b".*~"]);
                 }
                 x if x == b'c' as i32 => {
                     time_kind = TimeKind::Ctime;
@@ -3044,24 +2697,17 @@ pub(crate) fn run_with_personality(
                 }
                 x if x == b'C' as i32 => format_opt = Some(LsFormat::ManyPerLine),
                 COLOR_VAL => {
-                    let raw = arg.unwrap_or(b"always");
-                    match argmatch(raw, &WHEN_ENTRIES) {
-                        Ok(w) => print_with_color = w == 2 || (w == 1 && stdout_tty),
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--color",
-                                    raw,
-                                    &WHEN_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(w) = match_opt(
+                        arg.unwrap_or(b"always"),
+                        b"--color",
+                        &WHEN_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    print_with_color = w == 2 || (w == 1 && stdout_tty);
                 }
                 x if x == b'd' as i32 => dir_as_file = true,
                 x if x == b'D' as i32 => {
@@ -3075,51 +2721,35 @@ pub(crate) fn run_with_personality(
                 }
                 x if x == b'F' as i32 => indicator = IndicatorStyle::Classify,
                 CLASSIFY_VAL => {
-                    let raw = arg.unwrap_or(b"always");
-                    match argmatch(raw, &WHEN_ENTRIES) {
-                        Ok(w) => {
-                            if w == 2 || (w == 1 && stdout_tty) {
-                                indicator = IndicatorStyle::Classify;
-                            } else {
-                                indicator = IndicatorStyle::None;
-                            }
-                        }
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--classify",
-                                    raw,
-                                    &WHEN_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(w) = match_opt(
+                        arg.unwrap_or(b"always"),
+                        b"--classify",
+                        &WHEN_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    indicator = if w == 2 || (w == 1 && stdout_tty) {
+                        IndicatorStyle::Classify
+                    } else {
+                        IndicatorStyle::None
+                    };
                 }
                 FILE_TYPE_VAL => indicator = IndicatorStyle::FileType,
                 FORMAT_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &FORMAT_ENTRIES) {
-                        Ok(f) => format_opt = Some(f),
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--format",
-                                    raw,
-                                    &FORMAT_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(f) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--format",
+                        &FORMAT_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    format_opt = Some(f);
                 }
                 FULL_TIME_VAL => {
                     format_opt = Some(LsFormat::Long);
@@ -3131,24 +2761,12 @@ pub(crate) fn run_with_personality(
                 }
                 GROUP_DIRS_FIRST_VAL => group_dirs_first = true,
                 x if x == b'G' as i32 => omit_group = true,
-                x if x == b'h' as i32 => {
+                x if x == b'h' as i32 || x == SI_VAL => {
                     cli_block_opts = Some(HumanOpts {
                         block_size: 1,
                         autoscale: true,
-                        base_1000: false,
-                        grouping: false,
-                        unit_suffix: None,
-                        si_b_suffix: false,
-                    });
-                }
-                SI_VAL => {
-                    cli_block_opts = Some(HumanOpts {
-                        block_size: 1,
-                        autoscale: true,
-                        base_1000: true,
-                        grouping: false,
-                        unit_suffix: None,
-                        si_b_suffix: false,
+                        base_1000: x == SI_VAL,
+                        ..HumanOpts::default()
                     });
                 }
                 x if x == b'H' as i32 => deref = DerefMode::CliArgs,
@@ -3159,44 +2777,30 @@ pub(crate) fn run_with_personality(
                     }
                 }
                 HYPERLINK_VAL => {
-                    let raw = arg.unwrap_or(b"always");
-                    match argmatch(raw, &WHEN_ENTRIES) {
-                        Ok(w) => hyperlink = w == 2 || (w == 1 && stdout_tty),
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--hyperlink",
-                                    raw,
-                                    &WHEN_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(w) = match_opt(
+                        arg.unwrap_or(b"always"),
+                        b"--hyperlink",
+                        &WHEN_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    hyperlink = w == 2 || (w == 1 && stdout_tty);
                 }
                 INDICATOR_STYLE_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &INDICATOR_ENTRIES) {
-                        Ok(ind) => indicator = ind,
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--indicator-style",
-                                    raw,
-                                    &INDICATOR_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(ind) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--indicator-style",
+                        &INDICATOR_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    indicator = ind;
                 }
                 x if x == b'i' as i32 => show_inode = true,
                 x if x == b'I' as i32 => {
@@ -3222,71 +2826,48 @@ pub(crate) fn run_with_personality(
                 SHOW_CONTROL_CHARS_VAL => hide_control_chars_opt = Some(false),
                 x if x == b'Q' as i32 => quoting_opt = Some(QuotingStyle::C),
                 QUOTING_STYLE_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &QUOTING_ENTRIES) {
-                        Ok(st) => quoting_opt = Some(st),
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--quoting-style",
-                                    raw,
-                                    &QUOTING_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(st) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--quoting-style",
+                        &QUOTING_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    quoting_opt = Some(st);
                 }
                 x if x == b'r' as i32 => reverse = true,
                 x if x == b'R' as i32 => recursive = true,
                 x if x == b's' as i32 => show_size_blocks = true,
                 x if x == b'S' as i32 => sort_opt = Some(SortKind::Size),
                 SORT_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &SORT_ENTRIES) {
-                        Ok(sk) => sort_opt = Some(sk),
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--sort",
-                                    raw,
-                                    &SORT_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(sk) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--sort",
+                        &SORT_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    sort_opt = Some(sk);
                 }
                 TIME_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &TIME_ENTRIES) {
-                        Ok(tk) => {
-                            time_kind = tk;
-                            explicit_time = true;
-                        }
-                        Err(err) => {
-                            emit_stderr(
-                                sys,
-                                &format_argmatch_error(
-                                    program_name,
-                                    b"--time",
-                                    raw,
-                                    &TIME_ENTRIES,
-                                    err,
-                                    locale,
-                                ),
-                            );
-                            return LS_ARGMATCH_FAILURE;
-                        }
-                    }
+                    let Ok(tk) = match_opt(
+                        arg.unwrap_or_default(),
+                        b"--time",
+                        &TIME_ENTRIES,
+                        program_name,
+                        locale,
+                        sys,
+                    ) else {
+                        return 1;
+                    };
+                    time_kind = tk;
+                    explicit_time = true;
                 }
                 TIME_STYLE_VAL => time_style_opt = arg,
                 x if x == b't' as i32 => sort_opt = Some(SortKind::Time),
@@ -3295,13 +2876,7 @@ pub(crate) fn run_with_personality(
                     match parse_c_uint_auto(raw) {
                         Ok(v) => tabsize_opt = Some(usize::try_from(v).unwrap_or(usize::MAX)),
                         Err(_) => {
-                            let mut msg = Vec::from(&b"invalid tab size: "[..]);
-                            msg.extend_from_slice(&quote_with_style(
-                                raw,
-                                QuotingStyle::Locale,
-                                locale,
-                            ));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            emit_quoted_err(sys, program_name, b"invalid tab size: ", raw, locale);
                             return LS_FAILURE;
                         }
                     }
@@ -3316,15 +2891,15 @@ pub(crate) fn run_with_personality(
                     let raw = arg.unwrap_or_default();
                     match parse_c_uint_auto(raw) {
                         Ok(v) => width_opt = Some(usize::try_from(v).unwrap_or(0)),
-                        Err(true) => width_opt = Some(0), // SIZE_MAX capped to unlimited
+                        Err(true) => width_opt = Some(0),
                         Err(false) => {
-                            let mut msg = Vec::from(&b"invalid line width: "[..]);
-                            msg.extend_from_slice(&quote_with_style(
+                            emit_quoted_err(
+                                sys,
+                                program_name,
+                                b"invalid line width: ",
                                 raw,
-                                QuotingStyle::Locale,
                                 locale,
-                            ));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            );
                             return LS_FAILURE;
                         }
                     }
@@ -3356,8 +2931,10 @@ pub(crate) fn run_with_personality(
         let env_ls = sys.env_var(b"LS_BLOCK_SIZE");
         let env_bs = sys.env_var(b"BLOCK_SIZE");
         let env_b = sys.env_var(b"BLOCKSIZE");
-        let chosen_env = env_ls.as_deref().or(env_bs.as_deref()).or(env_b.as_deref());
-        let env_opts = chosen_env
+        let env_opts = env_ls
+            .as_deref()
+            .or(env_bs.as_deref())
+            .or(env_b.as_deref())
             .and_then(|v| parse_human_opts_spec(v).ok())
             .unwrap_or_else(|| HumanOpts {
                 block_size: if is_posixly_correct(sys) { 512 } else { 1024 },
@@ -3372,10 +2949,7 @@ pub(crate) fn run_with_personality(
             }
         };
         let block_o = if kibibytes_specified {
-            HumanOpts {
-                block_size: 1024,
-                ..HumanOpts::default()
-            }
+            HumanOpts::default()
         } else {
             env_opts
         };
@@ -3406,49 +2980,45 @@ pub(crate) fn run_with_personality(
     });
 
     let posix_time = is_posix_time_locale(sys);
-    let time_style = if format == LsFormat::Long {
-        if let Some(raw) = time_style_opt {
-            match parse_time_style_env_or_cli(raw, posix_time) {
-                Ok(ts) => ts,
-                Err(ambig) => {
-                    emit_time_style_invalid(program_name, raw, ambig, locale, sys);
-                    return LS_FAILURE;
-                }
+    let time_style = if format != LsFormat::Long {
+        TimeStyle::Locale
+    } else if let Some(raw) = time_style_opt {
+        match parse_time_style_env_or_cli(raw, posix_time) {
+            Ok(ts) => ts,
+            Err(ambig) => {
+                emit_time_style_invalid(program_name, raw, ambig, locale, sys);
+                return LS_FAILURE;
             }
-        } else if let Some(env_ts) = sys.env_var(b"TIME_STYLE") {
-            match parse_time_style_env_or_cli(&env_ts, posix_time) {
-                Ok(ts) => ts,
-                Err(_) => TimeStyle::Locale,
-            }
-        } else {
-            TimeStyle::Locale
         }
     } else {
-        TimeStyle::Locale
+        sys.env_var(b"TIME_STYLE")
+            .and_then(|v| parse_time_style_env_or_cli(&v, posix_time).ok())
+            .unwrap_or(TimeStyle::Locale)
     };
 
+    let grid_or_comma = matches!(
+        format,
+        LsFormat::ManyPerLine | LsFormat::Horizontal | LsFormat::WithCommas
+    );
     let line_width = if let Some(w) = width_opt {
         w
-    } else if format == LsFormat::ManyPerLine
-        || format == LsFormat::Horizontal
-        || format == LsFormat::WithCommas
-        || print_with_color
-    {
+    } else if grid_or_comma || print_with_color {
         if stdout_tty {
-            if let Some(cols) = sys.terminal_columns() {
-                if cols > 0 { usize::from(cols) } else { 80 }
-            } else {
-                80
-            }
+            sys.terminal_columns()
+                .filter(|&c| c > 0)
+                .map_or(80, usize::from)
         } else if let Some(cols_env) = sys.env_var(b"COLUMNS").filter(|v| !v.is_empty()) {
             match parse_c_uint_auto(&cols_env) {
                 Ok(v) => usize::try_from(v).unwrap_or(0),
                 Err(true) => 0,
                 Err(false) => {
-                    let mut m =
-                        Vec::from(&b"ignoring invalid width in environment variable COLUMNS: "[..]);
-                    m.extend_from_slice(&quote_with_style(&cols_env, QuotingStyle::Locale, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &m));
+                    emit_quoted_err(
+                        sys,
+                        program_name,
+                        b"ignoring invalid width in environment variable COLUMNS: ",
+                        &cols_env,
+                        locale,
+                    );
                     80
                 }
             }
@@ -3469,19 +3039,18 @@ pub(crate) fn run_with_personality(
         0
     } else if let Some(t) = tabsize_opt {
         t
-    } else if matches!(
-        format,
-        LsFormat::ManyPerLine | LsFormat::Horizontal | LsFormat::WithCommas
-    ) {
+    } else if grid_or_comma {
         if let Some(ts_env) = sys.env_var(b"TABSIZE").filter(|v| !v.is_empty()) {
             match parse_c_uint_auto(&ts_env) {
                 Ok(v) => usize::try_from(v).unwrap_or(usize::MAX),
                 Err(_) => {
-                    let mut m = Vec::from(
-                        &b"ignoring invalid tab size in environment variable TABSIZE: "[..],
+                    emit_quoted_err(
+                        sys,
+                        program_name,
+                        b"ignoring invalid tab size in environment variable TABSIZE: ",
+                        &ts_env,
+                        locale,
                     );
-                    m.extend_from_slice(&quote_with_style(&ts_env, QuotingStyle::Locale, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &m));
                     8
                 }
             }
@@ -3510,11 +3079,7 @@ pub(crate) fn run_with_personality(
     let qmark_nl = !dired
         && hide_control_chars_opt != Some(false)
         && eol == b'\n'
-        && ((line_width > 0
-            && matches!(
-                format,
-                LsFormat::WithCommas | LsFormat::ManyPerLine | LsFormat::Horizontal
-            ))
+        && ((line_width > 0 && grid_or_comma)
             || matches!(format, LsFormat::SingleColumn | LsFormat::Long));
 
     let align_var_quotes = (format == LsFormat::Long
@@ -3540,8 +3105,7 @@ pub(crate) fn run_with_personality(
                 || (colors.is_colored(ColorIdx::Exec) && colors.color_symlink_as_referent)
                 || (colors.is_colored(ColorIdx::Missing) && format == LsFormat::Long)));
 
-    let format_needs_stat = sort_kind == SortKind::Time
-        || sort_kind == SortKind::Size
+    let format_needs_stat = matches!(sort_kind, SortKind::Time | SortKind::Size)
         || format == LsFormat::Long
         || show_size_blocks
         || hyperlink;
@@ -3549,19 +3113,11 @@ pub(crate) fn run_with_personality(
         && (recursive || colors.enabled || group_dirs_first || indicator != IndicatorStyle::None);
     let format_needs_capability = colors.enabled && colors.is_colored(ColorIdx::Cap);
 
-    let hostname_esc = if hyperlink {
-        sys.uname()
-            .map(|u| file_escape_uri(&u.nodename, false))
-            .unwrap_or_default()
+    let tz_rule = if format == LsFormat::Long {
+        super::local_zone(sys)
     } else {
-        Vec::new()
+        TzRule::utc()
     };
-    let cwd = if hyperlink {
-        sys.cwd().unwrap_or_else(|_| b"/".to_vec())
-    } else {
-        Vec::new()
-    };
-
     let mut cfg = LsConfig {
         format,
         ignore_mode,
@@ -3595,27 +3151,25 @@ pub(crate) fn run_with_personality(
         eol,
         dired,
         hyperlink,
-        hostname_esc,
-        cwd,
+        hostname_esc: if hyperlink {
+            sys.uname()
+                .map(|u| file_escape_uri(&u.nodename, false))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
+        cwd: if hyperlink {
+            sys.cwd().unwrap_or_else(|_| b"/".to_vec())
+        } else {
+            Vec::new()
+        },
         colors,
         check_symlink_mode,
         format_needs_stat,
         format_needs_type,
         format_needs_capability,
         now_sec: Sys::wall_time().map_or(0, |t| t.0),
-        tz_rule: if format == LsFormat::Long {
-            match sys.env_var(b"TZ") {
-                Some(tz) => rustbox_core::tz_datetime::load_tz_rule(&tz, &mut |p| {
-                    Sys::timezone_bytes(p).ok()
-                }),
-                None => TzRule::from_env_or_zoneinfo(
-                    b"localtime",
-                    Sys::timezone_bytes(b"/etc/localtime").ok().as_deref(),
-                ),
-            }
-        } else {
-            TzRule::utc()
-        },
+        tz_rule,
         passwd_db: if format == LsFormat::Long && !numeric_ids && !omit_owner {
             Sys::named_read(b"/etc/passwd").unwrap_or_default()
         } else {
@@ -3637,14 +3191,15 @@ pub(crate) fn run_with_personality(
         parsed.operands
     };
 
+    let cli_follow = matches!(
+        cfg.deref,
+        DerefMode::Always | DerefMode::CliArgs | DerefMode::CliSymlinkToDir
+    );
     let listing = match Listing::prepare(
         &targets,
         !dir_as_file,
         cfg.ignore_mode == IgnoreMode::Minimal,
-        matches!(
-            cfg.deref,
-            DerefMode::Always | DerefMode::CliArgs | DerefMode::CliSymlinkToDir
-        ),
+        cli_follow,
     ) {
         Ok(l) => l,
         Err(e) => {
@@ -3658,12 +3213,7 @@ pub(crate) fn run_with_personality(
     let mut exit_status = 0i32;
 
     for &t in &targets {
-        let cli_follow = match cfg.deref {
-            DerefMode::Always | DerefMode::CliArgs | DerefMode::CliSymlinkToDir => true,
-            _ => false,
-        };
-        let stat_res = sys.stat(t, cli_follow);
-        match stat_res {
+        match sys.stat(t, cli_follow) {
             Ok(st) => {
                 let is_dir = (st.mode & 0o170000) == 0o040000;
                 if is_dir && !dir_as_file {
@@ -3678,15 +3228,15 @@ pub(crate) fn run_with_personality(
                         &mut exit_status,
                         sys,
                     ) {
-                        dir_targets.push(ent)
+                        dir_targets.push(ent);
                     }
-                } else if cfg.deref == DerefMode::CliSymlinkToDir && !is_dir {
-                    // Command line target wasn't a dir; stat_entry will use lstat.
+                } else {
+                    let pre = (cfg.deref != DerefMode::CliSymlinkToDir || is_dir).then_some(st);
                     if let Some(ent) = stat_entry_with_type(
                         t,
                         t,
                         DT_UNKNOWN,
-                        None,
+                        pre,
                         true,
                         &cfg,
                         program_name,
@@ -3695,22 +3245,9 @@ pub(crate) fn run_with_personality(
                     ) {
                         file_entries.push(ent);
                     }
-                } else if let Some(ent) = stat_entry_with_type(
-                    t,
-                    t,
-                    DT_UNKNOWN,
-                    Some(st),
-                    true,
-                    &cfg,
-                    program_name,
-                    &mut exit_status,
-                    sys,
-                ) {
-                    file_entries.push(ent);
                 }
             }
             Err(errno) if cfg.deref == DerefMode::CliSymlinkToDir && matches!(errno, 2 | 40) => {
-                // Dangling or looped symlink on CLI: fall back to lstat.
                 match sys.stat(t, false) {
                     Ok(lst) => {
                         if let Some(ent) = stat_entry_with_type(
@@ -3728,25 +3265,13 @@ pub(crate) fn run_with_personality(
                         }
                     }
                     Err(e2) => {
-                        let mut msg = Vec::from(&b"cannot access "[..]);
-                        msg.extend_from_slice(&quote_with_style(
-                            t,
-                            QuotingStyle::ShellEscapeAlways,
-                            locale,
-                        ));
-                        emit_stderr(sys, &format_error(program_name, Some(e2), &msg));
+                        emit_cannot_access(sys, program_name, t, e2, locale);
                         exit_status = LS_FAILURE;
                     }
                 }
             }
             Err(errno) => {
-                let mut msg = Vec::from(&b"cannot access "[..]);
-                msg.extend_from_slice(&quote_with_style(
-                    t,
-                    QuotingStyle::ShellEscapeAlways,
-                    locale,
-                ));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_cannot_access(sys, program_name, t, errno, locale);
                 exit_status = LS_FAILURE;
             }
         }
@@ -3797,22 +3322,24 @@ pub(crate) fn run_with_personality(
     }
 
     if cfg.dired {
-        if !cfg.dired_offsets.is_empty() {
-            out.extend_from_slice(b"//DIRED//");
-            for (s, e) in &cfg.dired_offsets {
-                out.extend_from_slice(format!(" {s} {e}").as_bytes());
+        for (tag, offsets) in [
+            (&b"//DIRED//"[..], &cfg.dired_offsets),
+            (&b"//SUBDIRED//"[..], &cfg.subdired_offsets),
+        ] {
+            if !offsets.is_empty() {
+                out.extend_from_slice(tag);
+                for (s, e) in offsets {
+                    out.extend_from_slice(format!(" {s} {e}").as_bytes());
+                }
+                out.push(b'\n');
             }
-            out.push(b'\n');
         }
-        if !cfg.subdired_offsets.is_empty() {
-            out.extend_from_slice(b"//SUBDIRED//");
-            for (s, e) in &cfg.subdired_offsets {
-                out.extend_from_slice(format!(" {s} {e}").as_bytes());
-            }
-            out.push(b'\n');
-        }
-        out.extend_from_slice(b"//DIRED-OPTIONS// --quoting-style=");
-        push_bytes!(out, quoting_style_name(cfg.quoting).as_bytes(), b'\n');
+        push_bytes!(
+            out,
+            b"//DIRED-OPTIONS// --quoting-style=",
+            quoting_style_name(cfg.quoting),
+            b'\n'
+        );
     }
 
     if !out.is_empty() {

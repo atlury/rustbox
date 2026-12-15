@@ -344,20 +344,6 @@ fn run_cmd(cmd: &str, args: &[&str], stdin_data: Option<&str>) -> Result<(), Str
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::detect_grub_efi_target;
-
-    #[test]
-    fn grub_efi_target_matches_supported_arches() {
-        match std::env::consts::ARCH {
-            "x86_64" => assert_eq!(detect_grub_efi_target(), Some("x86_64-efi")),
-            "aarch64" => assert_eq!(detect_grub_efi_target(), Some("arm64-efi")),
-            _ => assert_eq!(detect_grub_efi_target(), None),
-        }
-    }
-}
-
 fn get_uuid(device: &str) -> String {
     linux::process::Command::new("blkid")
         .args(["-s", "UUID", "-o", "value", device])
@@ -392,4 +378,18 @@ fn find_kernel_in(target: &str) -> String {
         }
     }
     "/boot/vmlinuz".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_grub_efi_target;
+
+    #[test]
+    fn grub_efi_target_matches_supported_arches() {
+        match std::env::consts::ARCH {
+            "x86_64" => assert_eq!(detect_grub_efi_target(), Some("x86_64-efi")),
+            "aarch64" => assert_eq!(detect_grub_efi_target(), Some("arm64-efi")),
+            _ => assert_eq!(detect_grub_efi_target(), None),
+        }
+    }
 }

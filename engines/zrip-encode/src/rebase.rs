@@ -1,26 +1,13 @@
 #![forbid(unsafe_code)]
 
-//! Keeps `u32` table positions in range on inputs past 4 GiB.
-
 use zrip_core::frame::MAX_BLOCK_SIZE;
 
-/// Longest stretch of input the `u32` positions in the match finder tables
-/// can address.
-///
-/// Unit tests use a short one, so they reach a rebase with small inputs.
 const MAX_SPAN: usize = if cfg!(test) {
     1 << 20
 } else {
     u32::MAX as usize
 };
 
-/// Where table positions count from.
-///
-/// One-shot encoders search the whole input, so its positions can outgrow the
-/// tables. A wrapped position looks out of the window, and the finders would
-/// stop matching. When a block would pass `MAX_SPAN`, `advance` moves the base
-/// up to one window behind the block, and the caller moves the table entries
-/// down by the same amount. The finders then search from the base.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PositionBase {
     base: usize,
@@ -35,11 +22,6 @@ impl PositionBase {
         }
     }
 
-    /// Prepares for the block at `block_start..block_end` of the input, and
-    /// returns how far to move table entries down, if at all.
-    ///
-    /// Call it for every block, including those that skip the search, so the
-    /// shift always fits a `u32`.
     #[inline]
     pub(crate) fn advance(&mut self, block_start: usize, block_end: usize) -> Option<u32> {
         if block_end - self.base <= MAX_SPAN {
@@ -53,14 +35,12 @@ impl PositionBase {
         Some(shift as u32)
     }
 
-    /// Returns the input position that table positions count from.
     #[inline]
     pub(crate) fn base(&self) -> usize {
         self.base
     }
 }
 
-/// Moves table entries down by `shift` and clears those that fall off.
 pub(crate) fn reduce_hash_table(table: &mut [u32], shift: u32) {
     for entry in table.iter_mut() {
         if *entry < shift {
@@ -71,9 +51,6 @@ pub(crate) fn reduce_hash_table(table: &mut [u32], shift: u32) {
     }
 }
 
-/// Asserts that a search up to `block_end` stores positions the tables can
-/// hold. `FrameEncoder` keeps up to two windows and a block behind its own
-/// compaction, so the bound allows that much.
 #[inline(always)]
 pub(crate) fn debug_assert_fits(block_end: usize, window_log: u32) {
     debug_assert!(

@@ -1,90 +1,8 @@
 #![allow(dead_code)] // rle2_inverse is unused but kept symmetric for tests
 
-//! bzip2's two run-length passes.
-//!
-//! ## RLE-1 (pre-BWT)
-//!
-//! Run-length encode the **raw input** before BWT: any run of 4..=255
-//! identical bytes is replaced with 4 copies of the byte followed by a
-//! single "extra count" byte holding `(run_length - 4) in 0..=251`.
-//! Runs of 1..=3 bytes are emitted as-is. The decoder must run the
-//! inverse pass after BWT⁻¹/MTF⁻¹/RLE-2⁻¹.
-//!
-//! Why: bzip2's BWT is O(n log n) on the average sort cost; runs of
-//! identical bytes blow that up to O(n²) on the comparison side
-//! (suffixes starting inside a long run all share an arbitrarily long
-//! prefix). Capping runs at 4-then-count keeps the suffix sort
-//! manageable.
-//!
-//! ## RLE-2 (post-MTF, zero-only)
-//!
-//! After MTF, the symbol stream is dominated by zeros (because BWT
-//! concentrates runs of the same byte and MTF turns each such run into
-//! a long stretch of zeros). RLE-2 encodes runs of zeros as a pair of
-//! synthetic symbols `RUNA = 0` and `RUNB = 1`:
-//!
-//! ```text
-//! run_length = 1·(RUNA?1:2) + 2·(RUNA?1:2) + 4·(RUNA?1:2) + ... + 1
-//! ```
-//!
-//! That is, each subsequent RUNA/RUNB in the run doubles the
-//! contribution; RUNA contributes `1×2^k`, RUNB contributes `2×2^k`.
-//! The final `+1` makes the encoding self-delimiting (no run of zero
-//! length).
-//!
-//! All non-zero MTF indices `i` are emitted as the symbol `i + 1` (so
-//! symbol 2 = MTF index 1, etc.); the post-RLE-2 alphabet is
-//! `{ RUNA, RUNB, mtf+1 ... }` followed by an explicit end-of-block
-//! marker `EOB = alphabet_size_after_rle2 - 1`.
-
 extern crate alloc;
 use alloc::vec::Vec;
 
-// ─── RLE-1 (raw bytes, encoder side) ─────────────────────────────────────
-
-/// Apply bzip2's RLE-1 pre-pass to `input`.
-///
-/// Replace any run of `R` (3 < R ≤ 255) identical bytes with 4 copies of
-/// the byte followed by a single byte holding `R - 4` (0..=251). Runs of
-/// 1, 2, 3, or 4 bytes are emitted verbatim — but a run of exactly 4
-/// must still be followed by a zero "extra-count" byte, because the
-/// decoder always reads the count byte after seeing the 4th identical
-/// byte in a row.
-///
-/// The encoder applies this pass incrementally as input arrives (see
-/// `Encoder::add_char`); this one-shot form is the tests' reference.
-#[cfg(test)]
-pub(crate) fn rle1_forward(input: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(input.len());
-    let mut i = 0;
-    while i < input.len() {
-        let b = input[i];
-        // Find run length, capped at 255 (the max we can encode in one
-        // 4+count token).
-        let mut run = 1usize;
-        while i + run < input.len() && input[i + run] == b && run < 255 {
-            run += 1;
-        }
-        if run < 4 {
-            // Emit raw.
-            for _ in 0..run {
-                out.push(b);
-            }
-        } else {
-            // 4 copies + 1 byte holding (run - 4).
-            out.push(b);
-            out.push(b);
-            out.push(b);
-            out.push(b);
-            out.push((run - 4) as u8);
-        }
-        i += run;
-    }
-    out
-}
-
-/// Invert bzip2's RLE-1 pre-pass. Streaming-friendly: consumes the full
-/// `input` and returns the reconstituted raw bytes.
 pub(crate) fn rle1_inverse(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len());
     let mut i = 0;
@@ -105,10 +23,8 @@ pub(crate) fn rle1_inverse(input: &[u8]) -> Vec<u8> {
         if i >= input.len() || input[i] != b {
             continue;
         }
-        // Fourth copy.
         out.push(b);
         i += 1;
-        // Next byte is the extra-count.
         if i < input.len() {
             let extra = input[i] as usize;
             i += 1;
@@ -116,29 +32,7 @@ pub(crate) fn rle1_inverse(input: &[u8]) -> Vec<u8> {
                 out.push(b);
             }
         }
-        // If we ran off the end before seeing the count byte, the
-        // stream is malformed; let the caller's framing layer notice.
     }
-    out
-}
-
-// ─── RLE-2 (post-MTF, zero-only) ─────────────────────────────────────────
-
-/// Symbols emitted by RLE-2. Layout (encoder-side view):
-/// - 0: RUNA  (contribution 1 × 2^k)
-/// - 1: RUNB  (contribution 2 × 2^k)
-/// - 2..: original MTF index `i ≥ 1` becomes the symbol `i + 1`
-///
-/// The caller adds the end-of-block marker (alphabet size - 1) after
-/// the last symbol — that's outside RLE-2's purview.
-///
-/// Returns the symbol stream and the alphabet size used so far,
-/// **without** the EOB marker counted.
-#[cfg(test)]
-pub(crate) fn rle2_forward(mtf_indices: &[u8], alphabet_size: usize) -> Vec<u16> {
-    let _ = alphabet_size;
-    let mut out = Vec::new();
-    rle2_forward_into(mtf_indices, &mut out);
     out
 }
 
@@ -159,17 +53,6 @@ pub(crate) fn rle2_forward_into(mtf_indices: &[u8], out: &mut Vec<u16>) {
 }
 
 fn emit_run(out: &mut Vec<u16>, mut run: u32) {
-    // bzip2 encodes (run + 1) in a sort of bijective base-2 using
-    // {RUNA, RUNB}: bit value 1 → RUNA, bit value 2 → RUNB, low order
-    // first, with the implicit final +1 lost on encode (handled by
-    // the encoder writing (run + 1) and stripping the high "1" bit).
-    //
-    // The classical recipe (see bzip2's encoder pseudo-code):
-    //   while run > 0:
-    //     if run odd:
-    //       emit RUNA; run = (run - 1) / 2
-    //     else:
-    //       emit RUNB; run = (run - 2) / 2
     if run == 0 {
         return;
     }
@@ -187,22 +70,12 @@ fn emit_run(out: &mut Vec<u16>, mut run: u32) {
     }
 }
 
-/// Inverse of `rle2_forward`. Given a stream of decoded symbols
-/// (RUNA=0, RUNB=1, MTF+1=2..=alphabet_size, plus EOB at
-/// alphabet_size+1), return the MTF index stream that produced it.
-///
-/// The EOB is **not** expected to be present in `symbols` — the decoder
-/// strips it before handing us the rest.
 pub(crate) fn rle2_inverse(symbols: &[u16]) -> Vec<u8> {
     let mut out = Vec::with_capacity(symbols.len());
     let mut i = 0;
     while i < symbols.len() {
         let s = symbols[i];
         if s <= 1 {
-            // Decode a run of zeros. Read consecutive RUNA/RUNB symbols
-            // and accumulate the value. The run length is:
-            //   sum over k of contribution(symbol_k) × 2^k
-            // where contribution(RUNA) = 1, contribution(RUNB) = 2.
             let mut run: u32 = 0;
             let mut weight: u32 = 1;
             while i < symbols.len() && symbols[i] <= 1 {
@@ -213,7 +86,6 @@ pub(crate) fn rle2_inverse(symbols: &[u16]) -> Vec<u8> {
             }
             out.extend(core::iter::repeat_n(0u8, run as usize));
         } else {
-            // s >= 2 means MTF index (s - 1) >= 1.
             out.push((s - 1) as u8);
             i += 1;
         }
@@ -281,4 +153,42 @@ mod tests {
         assert!(sym.is_empty());
         assert!(rle2_inverse(&sym).is_empty());
     }
+}
+
+#[cfg(test)]
+pub(crate) fn rle1_forward(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut i = 0;
+    while i < input.len() {
+        let b = input[i];
+        // Find run length, capped at 255 (the max we can encode in one
+        // 4+count token).
+        let mut run = 1usize;
+        while i + run < input.len() && input[i + run] == b && run < 255 {
+            run += 1;
+        }
+        if run < 4 {
+            // Emit raw.
+            for _ in 0..run {
+                out.push(b);
+            }
+        } else {
+            // 4 copies + 1 byte holding (run - 4).
+            out.push(b);
+            out.push(b);
+            out.push(b);
+            out.push(b);
+            out.push((run - 4) as u8);
+        }
+        i += run;
+    }
+    out
+}
+
+#[cfg(test)]
+pub(crate) fn rle2_forward(mtf_indices: &[u8], alphabet_size: usize) -> Vec<u16> {
+    let _ = alphabet_size;
+    let mut out = Vec::new();
+    rle2_forward_into(mtf_indices, &mut out);
+    out
 }

@@ -1,5 +1,3 @@
-//! Shared LZMA range-coder engine and decoder kernel used by `xz` (`lzma2_internal`).
-
 pub(crate) mod engine;
 pub(crate) mod kernel;
 mod match_finder;

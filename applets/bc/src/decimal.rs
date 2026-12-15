@@ -80,9 +80,16 @@ impl BigDec {
         if self.is_zero() {
             return self.scale.max(1);
         }
-        let mut dec = Vec::new();
-        self.mag.append_decimal(&mut dec);
-        dec.len().max(self.scale)
+        let b = self.mag.bit_len() as u128;
+        // 1292913986 / 2^32 < log10(2) < 1292913987 / 2^32 (exact to within 1 digit up to 10^9 bits).
+        let lo = (((b - 1) * 1_292_913_986) >> 32) as usize;
+        let hi = ((b * 1_292_913_987) >> 32) as usize;
+        let digits = if lo == hi || self.mag.cmp_num(&BigUint::pow10(hi)).is_lt() {
+            lo + 1
+        } else {
+            hi + 1
+        };
+        digits.max(self.scale)
     }
 }
 
@@ -519,6 +526,6 @@ mod tests {
             format_bc_num(&dec_pow(&tiny, -3, 0, 1024).unwrap(), 10),
             b"1000000000"
         );
-        assert!(super::super::parser::parse(b"1 2").is_err());
+        assert!(super::super::parser::parse(b"1 2", &mut super::super::parser::BcInterner::new()).is_err());
     }
 }

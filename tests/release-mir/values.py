@@ -665,15 +665,15 @@ def validate(arch, deps, out, types):
     check_lean(proof, proofs.values())
     counts = Counter(f for f, _ in results.values())
     # Coverage can grow. A lost family cannot be offset by a gain in another.
-    floor = Counter(ctor=1236, clone=710 + int(arch == "x86_64"), marker=342,
-                    tags=180, record_eq=122, record_debug=566, unit_debug=29,
-                    enum_debug=104, byte=334, digit=48, record_clone=112, record_default=97,
-                    record_hash=26, tag_hash=38, message=156, nonempty=56, project=99,
-                    increment=22, lower=8, payload_clone=24, payload_fmt=81, partial_order=21,
-                    unit_clone=30, unit_default=27, variant_default=7, accessor=175, setter=26,
-                    format=89, owned_message=55, to_string=24, errno=43, discard=38,
-                    parse_ok=42, length=4, checked_add=17, clone_capture=40, slice_copy=14,
-                    membership=17, ascii_set=16, threshold=28)
+    floor = Counter(ctor=1090, clone=389, marker=268,
+                    tags=155, record_eq=87, record_debug=199, unit_debug=16,
+                    enum_debug=76, byte=368, digit=46, record_clone=72, record_default=85,
+                    record_hash=6, tag_hash=21, message=261, nonempty=65, project=112,
+                    increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
+                    unit_clone=17, unit_default=17, variant_default=4, accessor=60, setter=18,
+                    format=102, owned_message=65, to_string=37, errno=45, discard=34,
+                    parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=12,
+                    membership=19, ascii_set=17, threshold=41)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),

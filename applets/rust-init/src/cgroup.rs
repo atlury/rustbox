@@ -115,22 +115,45 @@ fn parse_size(s: &str) -> Result<u64, String> {
 /// Examples: "200%" → 2 cores → (200000, 100000)
 ///           "50%"  → half a core → (50000, 100000)
 ///           "1.5"  → 1.5 cores → (150000, 100000)
+fn parse_fixed_u64(s: &str, scale: u64) -> Option<u64> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let (whole_s, frac_s) = match s.split_once('.') {
+        Some((w, f)) => {
+            if (w.is_empty() && f.is_empty()) || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            (w, f)
+        }
+        None => (s, ""),
+    };
+    let whole = if whole_s.is_empty() {
+        0
+    } else {
+        whole_s.parse::<u64>().ok()?
+    };
+    let mut frac_num = 0u64;
+    let mut frac_den = 1u64;
+    for &b in frac_s.as_bytes().iter().take(6) {
+        frac_num = frac_num * 10 + u64::from(b - b'0');
+        frac_den *= 10;
+    }
+    whole
+        .checked_mul(scale)?
+        .checked_add(frac_num.saturating_mul(scale) / frac_den)
+}
+
 fn parse_cpu_limit(s: &str) -> Result<(u64, u64), String> {
     let s = s.trim();
     let period: u64 = 100_000; // 100ms default period
-
-    if s.ends_with('%') {
-        let pct: f64 = s[..s.len() - 1].parse()
-            .map_err(|e| format!("invalid cpu limit '{s}': {e}"))?;
-        let quota = (pct / 100.0 * period as f64) as u64;
-        Ok((quota, period))
-    } else {
-        // Treat as number of cores (e.g., "1.5" = 150% of one core)
-        let cores: f64 = s.parse()
-            .map_err(|e| format!("invalid cpu limit '{s}': {e}"))?;
-        let quota = (cores * period as f64) as u64;
-        Ok((quota, period))
-    }
+    let (val, scale) = match s.strip_suffix('%') {
+        Some(pct) => (pct, period / 100),
+        None => (s, period),
+    };
+    let quota = parse_fixed_u64(val, scale).ok_or_else(|| format!("invalid cpu limit '{s}'"))?;
+    Ok((quota, period))
 }
 
 #[cfg(test)]

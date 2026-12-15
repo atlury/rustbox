@@ -1,70 +1,20 @@
-//! Parsing the Section Header table
 use crate::endian::EndianParse;
 use crate::file::Class;
 use crate::parse::{ParseAt, ParseError, ParsingTable};
 
 pub type SectionHeaderTable<'data, E> = ParsingTable<'data, E, SectionHeader>;
 
-/// C-style 32-bit ELF Section Header definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf32_Shdr {
-    pub sh_name: u32,
-    pub sh_type: u32,
-    pub sh_flags: u32,
-    pub sh_addr: u32,
-    pub sh_offset: u32,
-    pub sh_size: u32,
-    pub sh_link: u32,
-    pub sh_info: u32,
-    pub sh_addralign: u32,
-    pub sh_entsize: u32,
-}
-
-/// C-style 64-bit ELF Section Header definition
-///
-/// These C-style definitions are for users who want to implement their own ELF manipulation logic.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Elf64_Shdr {
-    pub sh_name: u32,
-    pub sh_type: u32,
-    pub sh_flags: u64,
-    pub sh_addr: u64,
-    pub sh_offset: u64,
-    pub sh_size: u64,
-    pub sh_link: u32,
-    pub sh_info: u32,
-    pub sh_addralign: u64,
-    pub sh_entsize: u64,
-}
-
-/// Encapsulates the contents of an ELF Section Header
-///
-/// This is a Rust-native type that represents a Section Header that is bit-width-agnostic.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct SectionHeader {
-    /// Section Name
     pub sh_name: u32,
-    /// Section Type
     pub sh_type: u32,
-    /// Section Flags
     pub sh_flags: u64,
-    /// in-memory address where this section is loaded
     pub sh_addr: u64,
-    /// Byte-offset into the file where this section starts
     pub sh_offset: u64,
-    /// Section size in bytes
     pub sh_size: u64,
-    /// Defined by section type
     pub sh_link: u32,
-    /// Defined by section type
     pub sh_info: u32,
-    /// address alignment
     pub sh_addralign: u64,
-    /// size of an entry if section data is an array of entries
     pub sh_entsize: u64,
 }
 
@@ -113,8 +63,6 @@ impl ParseAt for SectionHeader {
 }
 
 impl SectionHeader {
-    /// Helper method which uses checked integer math to get a tuple of (start,end) for
-    /// this SectionHeader's (sh_offset, sh_offset + sh_size)
     pub(crate) fn get_data_range(&self) -> Result<(usize, usize), ParseError> {
         let start: usize = self.sh_offset.try_into()?;
         let size: usize = self.sh_size.try_into()?;

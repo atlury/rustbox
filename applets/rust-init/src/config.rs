@@ -1,8 +1,10 @@
 //! Filesystem discovery and precedence for PID 1 configuration.
 use crate::prelude::*;
 use linux::fs::{Path, PathBuf};
-pub use rustbox_init_core::{Config, ServiceConfig, is_valid_service_name,
-    parse_down_signal, promote_logger_runlevels, runlevel_rank};
+pub use rustbox_init_core::{
+    Config, ServiceConfig, is_valid_service_name, parse_down_signal, promote_logger_runlevels,
+    runlevel_rank,
+};
 use rustbox_init_core::{default_config, parse_config};
 
 pub const SV_SERVICE_DIR: &str = "/etc/rust-init/sv";
@@ -45,34 +47,20 @@ fn load_runtime_config_with_sv(
         Err(e) => return Err(format!("read {path}: {e}")),
     };
     let enabled = load_enabled_markers(enabled_dir);
-
     visit_units(package_dir, override_dir, &mut |_, file| cfg.apply_units(file, &enabled))?;
 
-    // Discover zero-compilation script service directories under `/etc/rust-init/sv/`.
-    // Explicit TOML services with the same name take precedence.
-    for sv_dir in sv_dirs {
-        for svc in collect_script_dir_services(sv_dir)? {
+    for dir in sv_dirs {
+        for svc in collect_script_dir_services(dir)? {
             if !cfg.services.iter().any(|existing| existing.name == svc.name) {
                 cfg.services.push(svc);
             }
         }
     }
-
     promote_logger_runlevels(&mut cfg.services);
-
     Ok(cfg)
 }
 
-/// Discover script-directory services under `sv_dir` (no configuration compilation step).
-///
-/// Each subdirectory `<sv_dir>/<name>/` may contain:
-/// - `run` (executable main service)
-/// - `setup` (executable setup hook run before `run`, or standalone oneshot if `run` is absent)
-/// - `finish` (executable hook called as `finish <exit_code> <term_sig>` after `run` exits)
-/// - `down` (marker file: register service stopped by default until manually started)
-/// - `down-signal` (custom stop signal name or number, e.g. `HUP`, `INT`, `USR1`)
-/// - `notification-fd` (numeric fd >= 3 for newline readiness signaling)
-/// - `log` (symlink pointing to a sibling logger service directory inside `sv_dir`)
+/// Discover zero-compilation script-directory services under `sv_dir`.
 pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, String> {
     let mut services = Vec::new();
     if !sv_dir.is_dir() {
@@ -82,19 +70,15 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
     let canon_sv = linux::fs::canonicalize(sv_dir).unwrap_or_else(|_| sv_dir.to_path_buf());
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
 
-    let entries = linux::fs::read_dir(sv_dir)
-        .map_err(|e| format!("read_dir {}: {e}", sv_dir.display()))?;
+    let entries =
+        linux::fs::read_dir(sv_dir).map_err(|e| format!("read_dir {}: {e}", sv_dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = linux::fs::symlink_metadata(&path) else {
-            continue;
-        };
+        let Ok(meta) = linux::fs::symlink_metadata(&path) else { continue };
         if !meta.file_type().is_dir() {
             continue;
         }
-        let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else {
-            continue;
-        };
+        let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else { continue };
         if name == "SYS" || name.ends_with('@') || !is_valid_service_name(&name) {
             continue;
         }
@@ -114,21 +98,9 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
         }
 
         let oneshot = !has_run;
-        let exec = if has_run {
-            quote_exec_path(&run_path)
-        } else {
-            String::new()
-        };
-        let setup_exec = if has_setup {
-            Some(quote_exec_path(&setup_path))
-        } else {
-            None
-        };
-        let finish_exec = if is_executable_file(&finish_path) {
-            Some(quote_exec_path(&finish_path))
-        } else {
-            None
-        };
+        let exec = if has_run { quote_exec_path(&run_path) } else { String::new() };
+        let setup_exec = has_setup.then(|| quote_exec_path(&setup_path));
+        let finish_exec = is_executable_file(&finish_path).then(|| quote_exec_path(&finish_path));
 
         let disabled_by_default = linux::fs::symlink_metadata(dir.join("down")).is_ok();
         let down_signal = read_small_regular_file(&dir.join("down-signal"), 64)
@@ -136,23 +108,14 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
         let notification_fd = read_small_regular_file(&dir.join("notification-fd"), 64)
             .and_then(|s| s.trim().parse::<i32>().ok())
             .filter(|fd| (3..=1024).contains(fd));
-
         let log_service = resolve_log_symlink(&dir, &canon_sv, &name);
 
         services.push(ServiceConfig {
             name: name.clone(),
-            runlevel: if name == "LOG" {
-                "sysinit".into()
-            } else {
-                "default".into()
-            },
+            runlevel: if name == "LOG" { "sysinit".into() } else { "default".into() },
             exec,
             oneshot,
-            restart: if oneshot {
-                "never".into()
-            } else {
-                "always".into()
-            },
+            restart: if oneshot { "never".into() } else { "always".into() },
             restart_delay: 1,
             restart_max_delay: 60,
             log_service,
@@ -165,26 +128,20 @@ pub fn collect_script_dir_services(sv_dir: &Path) -> Result<Vec<ServiceConfig>, 
             ..Default::default()
         });
     }
-
     Ok(services)
 }
 
 fn is_executable_file(path: &Path) -> bool {
-    match linux::fs::symlink_metadata(path) {
-        Ok(meta) => meta.file_type().is_file() && (meta.permissions().mode() & 0o111) != 0,
-        Err(_) => false,
-    }
+    linux::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.file_type().is_file() && (meta.permissions().mode() & 0o111) != 0)
 }
 
-/// Read at most `max_bytes` from a non-symlink regular file (prevents blocking on
-/// FIFOs or OOM on device files like `/dev/zero`).
 fn read_small_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
     let meta = linux::fs::symlink_metadata(path).ok()?;
     if !meta.file_type().is_file() {
         return None;
     }
-    let file = linux::fs::File::open(path).ok()?;
-    file.read_text(max_bytes as usize).ok()
+    linux::fs::File::open(path).ok()?.read_text(max_bytes as usize).ok()
 }
 
 fn quote_exec_path(path: &Path) -> String {
@@ -202,8 +159,6 @@ fn quote_exec_path(path: &Path) -> String {
     out
 }
 
-/// Resolve `<service_dir>/log` symlink safely: target must be a sibling directory
-/// inside `canon_sv` (rejecting traversal outside the service directory tree).
 fn resolve_log_symlink(service_dir: &Path, canon_sv: &Path, self_name: &str) -> Option<String> {
     let log_link = service_dir.join("log");
     let meta = linux::fs::symlink_metadata(&log_link).ok()?;
@@ -211,11 +166,7 @@ fn resolve_log_symlink(service_dir: &Path, canon_sv: &Path, self_name: &str) -> 
         return None;
     }
     let raw_target = linux::fs::read_link(&log_link).ok()?;
-    let joined = if raw_target.is_absolute() {
-        raw_target
-    } else {
-        service_dir.join(raw_target)
-    };
+    let joined = if raw_target.is_absolute() { raw_target } else { service_dir.join(raw_target) };
     let canon_target = linux::fs::canonicalize(&joined).ok()?;
     if !canon_target.is_dir() || canon_target.parent() != Some(canon_sv) {
         return None;
@@ -244,8 +195,8 @@ pub fn visit_units(
 
 fn sorted_toml_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
-    let entries = linux::fs::read_dir(dir)
-        .map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
+    let entries =
+        linux::fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("read_dir entry {}: {e}", dir.display()))?;
         let path = entry.path();

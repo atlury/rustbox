@@ -33,12 +33,12 @@ git archive HEAD .cargo/config.toml Cargo.lock Cargo.toml Makefile applets crate
 
 The size check requires GNU readelf or `READELF=llvm-readelf`. It checks the command inventory difference, symbol stripping and the objdump limits on both targets. The x86 [table packer](binbun-x86/compact.py) reads the original XED tables from Git revision `4155c1a9`. Run `bash tests/compact-decoders.sh` from the repository root with that revision available to compare both decoder outputs. Release builds use the packed sources directly.
 
-The full graph contains 45 packages, including 21 engine packages. Compact contains 42, including 19 engine packages. Omitting objdump drops its applet and the [binbun-x86](binbun-x86/) and [fARM64](farm64/) decoders. The two architectures select the same packages in each profile.
+The full graph contains 42 packages, including 17 engine packages. Compact contains 39, including 15 engine packages. Omitting objdump drops its applet and the [binbun-x86](binbun-x86/) and [fARM64](farm64/) decoders. The two architectures select the same packages in each profile.
 
 | Consumer | Engine and provenance | Rustbox changes |
 | --- | --- | --- |
 | Flex | [Shared sedes scanner](sedes/src/scanner.rs) | Builds a byte scanner from multiple rules and minimizes the DFA using Hopcroft partition refinement. |
-| Bison | [lilytub-lalr 0.1.17](https://crates.io/crates/lilytub-lalr/0.1.17) | Uses `core` and `alloc` with ordered maps for symbols and state lookup. Accepts numbered productions and computes LALR tables. |
+| Bison | [lilytub-lalr 0.1.17](https://crates.io/crates/lilytub-lalr/0.1.17) | Uses `core` and `alloc` with ordered maps for symbols and state lookup. Accepts typed grammar rules and computes LALR tables. |
 
 Both are library targets. Their upstream license and attribution files accompany the source. The allocation exception in the [project goal](../GOAL.md#allocation-exception) applies to both. Their Linux frontends and startup code are outside the engines. Both generators passed the [Linux 6.12 Kbuild workload](../GOAL.md#flex-and-bison-qualification).
 

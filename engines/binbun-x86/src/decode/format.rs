@@ -1,19 +1,4 @@
-//! Intel-syntax text, as XED's `xed_format_context` prints it with its
-//! default options and no symbol callback (`xed-disas.c`).
-//!
-//! The text is: prefixes XED shows as keywords, the mnemonic, then the
-//! operands that are not suppressed, in table order, separated by `, `.
-//! Registers are lower case; memory operands get a size word (`dword ptr`);
-//! numbers are lower-case hexadecimal without leading zeros; branch targets
-//! are absolute, from the instruction's address.
-//!
-//! The printer collects the line in a stack buffer ([`Line`]), numbers
-//! written by hand, and hands it to the formatter in one `write_str`:
-//! writing token by token through `core::fmt` cost more than the rest of
-//! the printer (as for the AArch64 printer).
-
 use core::fmt::{self, Write};
-
 use super::{
     FLAG_APX_NF, FLAG_ATOMIC, FLAG_BYTEOP, FLAG_CATEGORY_STRINGOP, FLAG_DEFAULT_FLAGS,
     FLAG_HLE_ACQ_ABLE, FLAG_HLE_REL_ABLE, FLAG_INDEX_REG_IS_POINTER, FLAG_ISA_AMX, FLAG_LOCKED,
@@ -23,7 +8,6 @@ use super::operand::{OperandTemplate, Visibility};
 use crate::generated::operand::{Conversion, OperandName, OperandWidth, SEQUENCES, template};
 use crate::generated::state::Fields;
 use crate::Register;
-
 #[inline]
 fn relative_target(instruction: &Instruction, address: u64, displacement: i64) -> u64 {
     let s = &instruction.fields;
@@ -38,45 +22,32 @@ fn relative_target(instruction: &Instruction, address: u64, displacement: i64) -
     }
     target
 }
-
 use super::operand::ElementBase;
-
-/// An instruction in Intel syntax, at an address (for branch targets).
 #[derive(Debug, Clone, Copy)]
 pub struct Intel<'a> {
     instruction: &'a Instruction,
     address: u64,
 }
-
 impl Instruction {
-    /// The instruction in Intel syntax, as XED prints it; `address` is
-    /// where the instruction is, for branch targets.
     pub const fn intel(&self, address: u64) -> Intel<'_> {
         Intel {
             instruction: self,
             address,
         }
     }
-
-    /// The mnemonic as [`intel`](Self::intel) writes it after any prefix
-    /// words, lower case (`movsb` for `REP_MOVSB`, `call far` for
-    /// `CALL_FAR`).
     pub fn intel_mnemonic(&self) -> &'static str {
         self.info().intel()
     }
 }
-
 impl fmt::Display for Intel<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut line = Line::new();
         if self.print(&mut line).is_ok() {
             return f.write_str(line.as_str());
         }
-        // Longer than any instruction's text should be: token by token.
         self.print(&mut Direct(f))
     }
 }
-
 impl Intel<'_> {
     fn print(&self, out: &mut impl Out) -> fmt::Result {
         Printer {
@@ -89,44 +60,29 @@ impl Intel<'_> {
         .instruction()
     }
 }
-
-/// Where the printer writes: text, and numbers it writes itself.
 trait Out: Write {
-    /// `value` in lower-case hexadecimal without leading zeros.
     fn hex(&mut self, value: u64) -> fmt::Result;
-
-    /// `value` in decimal.
     fn decimal(&mut self, value: u64) -> fmt::Result;
 }
-
-/// Any text writer, with numbers through `core::fmt`.
 struct Direct<'a, W: Write + ?Sized>(&'a mut W);
-
 impl<W: Write + ?Sized> Write for Direct<'_, W> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.0.write_str(text)
     }
 }
-
 impl<W: Write + ?Sized> Out for Direct<'_, W> {
     fn hex(&mut self, value: u64) -> fmt::Result {
         write!(self.0, "{value:x}")
     }
-
     fn decimal(&mut self, value: u64) -> fmt::Result {
         write!(self.0, "{value}")
     }
 }
-
-/// A line of ASCII text on the stack; writing past its end fails.
 struct Line {
     bytes: [u8; LINE],
     len: usize,
 }
-
-/// Bytes of a [`Line`]: more than any instruction's text.
 const LINE: usize = 128;
-
 impl Line {
     const fn new() -> Self {
         Self {
@@ -134,18 +90,13 @@ impl Line {
             len: 0,
         }
     }
-
-    /// The next `n` bytes, appended, for the caller to fill with ASCII.
     fn reserve(&mut self, n: usize) -> Result<&mut [u8], fmt::Error> {
         let start = self.len;
         let bytes = self.bytes.get_mut(start..start + n).ok_or(fmt::Error)?;
         self.len = start + n;
         Ok(bytes)
     }
-
     fn as_str(&self) -> &str {
-        // Validated in whole 16-byte blocks, which `from_utf8` checks for
-        // ASCII a word at a time; the bytes after `len` are zeros.
         let validated = self.len.next_multiple_of(16).min(LINE);
         self.bytes
             .get(..validated)
@@ -154,20 +105,17 @@ impl Line {
             .unwrap_or_default()
     }
 }
-
 impl Write for Line {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         copy(self.reserve(text.len())?, text.as_bytes());
         Ok(())
     }
-
     fn write_char(&mut self, c: char) -> fmt::Result {
         let byte = u8::try_from(c).map_err(|_| fmt::Error)?;
         *self.reserve(1)?.first_mut().ok_or(fmt::Error)? = byte;
         Ok(())
     }
 }
-
 impl Out for Line {
     fn hex(&mut self, value: u64) -> fmt::Result {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -180,7 +128,6 @@ impl Out for Line {
         }
         Ok(())
     }
-
     fn decimal(&mut self, value: u64) -> fmt::Result {
         let digits = value.checked_ilog10().unwrap_or(0) as usize + 1;
         let mut rest = value;
@@ -191,10 +138,6 @@ impl Out for Line {
         Ok(())
     }
 }
-
-/// Copies `source` to `target`, of the same length: pieces of text are
-/// short, and two overlapping fixed-size copies cost less than a call of
-/// `memcpy`.
 fn copy(target: &mut [u8], source: &[u8]) {
     fn halves<const N: usize>(target: &mut [u8], source: &[u8]) {
         if let (Some(target), Some(source)) = (target.first_chunk_mut::<N>(), source.first_chunk())
@@ -214,29 +157,22 @@ fn copy(target: &mut [u8], source: &[u8]) {
         _ => target.copy_from_slice(source),
     }
 }
-
-/// The formatter's state while printing (XED's `xed_print_info_t`).
 struct Printer<'a, 'f, W: Out> {
     instruction: &'a Instruction,
     s: &'a Fields,
     out: &'f mut W,
-    /// Whether something was printed that a separator must follow.
     emitted: bool,
     address: u64,
 }
-
 impl<W: Out> Printer<'_, '_, W> {
     fn has(&self, flag: u32) -> bool {
         self.instruction.info().has(flag)
     }
-
-    /// The instruction's operand templates (static order).
     fn templates(&self) -> &'static [u16] {
         let info = self.instruction.info();
         let (first, count) = (usize::from(info.operands), usize::from(info.operand_count()));
         SEQUENCES.get(first..first + count).unwrap_or_default()
     }
-
     fn instruction(&mut self) -> fmt::Result {
         self.prefixes()?;
         self.out.write_str(self.instruction.info().intel())?;
@@ -263,8 +199,6 @@ impl<W: Out> Printer<'_, '_, W> {
         }
         Ok(())
     }
-
-    /// XED's `xed_decoded_inst_dump_common_pre_mne`.
     fn prefixes(&mut self) -> fmt::Result {
         let s = self.s;
         let long_mode = s.mode == 2;
@@ -325,9 +259,6 @@ impl<W: Out> Printer<'_, '_, W> {
         }
         Ok(())
     }
-
-    /// Whether a memory operand is printed (XED's
-    /// `xed_decoded_inst_explicit_memop`).
     fn explicit_memory_operand(&self) -> bool {
         self.templates().iter().any(|&index| {
             let t = template(index);
@@ -337,31 +268,22 @@ impl<W: Out> Printer<'_, '_, W> {
             ) && (t.visibility != Visibility::Suppressed || self.string_memory(t))
         })
     }
-
-    /// Whether an operand is printed (XED's `xed_decoded_inst_explicit_operand`).
     fn explicit_operand(&self) -> bool {
         self.templates().iter().any(|&index| {
             let t = template(index);
             t.visibility != Visibility::Suppressed || self.string_memory(t)
         })
     }
-
-    /// A string instruction's memory operand, printed though suppressed.
     fn string_memory(&self, t: &OperandTemplate) -> bool {
         self.has(FLAG_CATEGORY_STRINGOP)
             && matches!(t.name, OperandName::Mem0 | OperandName::Mem1)
     }
-
     fn spacer(&mut self) -> fmt::Result {
         if self.emitted {
             self.out.write_str(", ")?;
         }
         Ok(())
     }
-
-    /// Operand `position` (template `t`); returns whether the next operand
-    /// (a write mask printed here) is to be skipped. XED's
-    /// `xed_print_operand`.
     fn operand(
         &mut self,
         position: usize,
@@ -370,8 +292,6 @@ impl<W: Out> Printer<'_, '_, W> {
     ) -> Result<bool, fmt::Error> {
         let s = self.s;
         if t.visibility == Visibility::Suppressed && !self.string_memory(t) {
-            // A suppressed memory operand with a segment override shows
-            // the segment.
             let segment = if t.name == OperandName::Mem0 && s.using_default_segment0 == 0 {
                 Register::from_raw(s.seg0)
             } else if t.name == OperandName::Mem1 && s.using_default_segment1 == 0 {
@@ -424,7 +344,6 @@ impl<W: Out> Printer<'_, '_, W> {
         self.decorations(t)?;
         Ok(skip)
     }
-
     fn register_of(&self, name: OperandName) -> Option<Register> {
         let s = self.s;
         let raw = match name {
@@ -437,8 +356,6 @@ impl<W: Out> Printer<'_, '_, W> {
         };
         Register::from_raw(raw)
     }
-
-    /// A register; an implicit `ST0` is `st` (XED's `print_reg`).
     fn register(&mut self, register: Option<Register>, implicit: bool) -> fmt::Result {
         match register {
             Some(Register::ST0) if implicit => self.out.write_str("st"),
@@ -446,10 +363,6 @@ impl<W: Out> Printer<'_, '_, W> {
             None => self.out.write_str("invalid"),
         }
     }
-
-    /// After the first operand: the AVX-512 write mask that is the next
-    /// operand, `{k1}`, with its decorations (none for `k0`). Returns
-    /// whether the next operand was such a mask, to be skipped.
     fn write_mask(&mut self, position: usize) -> Result<bool, fmt::Error> {
         if position != 0 {
             return Ok(false);
@@ -470,7 +383,6 @@ impl<W: Out> Printer<'_, '_, W> {
         }
         Ok(true)
     }
-
     fn decorations(&mut self, t: &OperandTemplate) -> fmt::Result {
         for &conversion in t.conversions() {
             if let Conversion::Multireg(count) = conversion {
@@ -482,14 +394,9 @@ impl<W: Out> Printer<'_, '_, W> {
         }
         Ok(())
     }
-
-    /// Bits of operand `position` (XED's `xed_decoded_inst_operand_length_bits`).
     fn length_bits(&self, position: usize) -> u32 {
         self.instruction.operand_bits(position)
     }
-
-    /// Bits of one element of operand `position` (XED's
-    /// `xed_decoded_inst_operand_element_size_bits`).
     fn element_bits(&self, position: usize) -> u32 {
         let Some(&index) = self.templates().get(position) else {
             return 0;
@@ -525,9 +432,6 @@ impl<W: Out> Printer<'_, '_, W> {
             }
         }
     }
-
-    /// `MEM0` or `AGEN`; returns whether a write mask after it is to be
-    /// skipped.
     fn memory0(
         &mut self,
         position: usize,
@@ -595,8 +499,6 @@ impl<W: Out> Printer<'_, '_, W> {
         self.out.write_char(']')?;
         self.write_mask(position)
     }
-
-    /// `MEM1`: segment and base only.
     fn memory1(&mut self, position: usize) -> fmt::Result {
         let s = self.s;
         let bytes = self.length_bits(position) >> 3;
@@ -616,12 +518,10 @@ impl<W: Out> Printer<'_, '_, W> {
         }
         self.out.write_char(']')
     }
-
     fn immediate(&mut self, position: usize) -> fmt::Result {
         let s = self.s;
         self.out.write_str("0x")?;
         if s.imm0signed != 0 {
-            // Truncated to 32 bits, then sign-extended, as XED does.
             #[expect(clippy::cast_possible_truncation, reason = "XED's (xed_int32_t) cast")]
             let value = i64::from(signed_immediate(s) as i32);
             hex(
@@ -633,9 +533,6 @@ impl<W: Out> Printer<'_, '_, W> {
             hex(self.out, s.uimm0, self.element_bits(position))
         }
     }
-
-    /// Width a signed immediate is shown at (XED's
-    /// `xed_get_imm_sign_extend_display_bits`).
     fn signed_immediate_bits(&self) -> u32 {
         let s = self.s;
         if s.vexvalid == 2 {
@@ -654,8 +551,6 @@ impl<W: Out> Printer<'_, '_, W> {
             self.instruction.operand_width()
         }
     }
-
-    /// XED's `print_rel_sym` for a branch, without symbols.
     fn relative_branch(&mut self) -> fmt::Result {
         let s = self.s;
         let displacement = if matches!(s.brdisp_width, 8 | 16 | 32 | 64) {
@@ -667,14 +562,10 @@ impl<W: Out> Printer<'_, '_, W> {
         self.out.write_str("0x")?;
         hex(self.out, target, if s.mode == 2 { 64 } else { 32 })
     }
-
-    /// XED's `xed_classify_amx`.
     fn amx(&self) -> bool {
         self.has(FLAG_ISA_AMX)
     }
 }
-
-/// The first immediate sign-extended from its width.
 fn signed_immediate(s: &Fields) -> i64 {
     let raw = s.uimm0;
     #[expect(
@@ -689,8 +580,6 @@ fn signed_immediate(s: &Fields) -> i64 {
         _ => 0,
     }
 }
-
-/// The memory displacement, scaled for EVEX compressed displacements.
 fn memory_displacement(s: &Fields) -> i64 {
     match s.disp_width {
         8 if s.nelem != 0 => s.disp * ((i64::from(s.nelem) * i64::from(s.element_size)) >> 3),
@@ -698,9 +587,6 @@ fn memory_displacement(s: &Fields) -> i64 {
         _ => 0,
     }
 }
-
-/// The width a memory displacement is shown at (XED's
-/// `xed_operand_values_get_memory_displacement_length_bits`).
 fn displacement_bits(s: &Fields) -> u32 {
     if s.disp_width == 8 && s.nelem != 0 && u32::from(s.element_size) * u32::from(s.nelem) > 1 {
         16
@@ -708,8 +594,6 @@ fn displacement_bits(s: &Fields) -> u32 {
         u32::from(s.disp_width)
     }
 }
-
-/// XED's `xed_pointer_name`: the size word of a memory operand.
 fn pointer_name(bytes: u32) -> &'static str {
     match bytes {
         1 => "byte ",
@@ -722,10 +606,6 @@ fn pointer_name(bytes: u32) -> &'static str {
         _ => "",
     }
 }
-
-/// `value` masked to `bits` (all of it at 64; x86 shift semantics above),
-/// in lower-case hexadecimal without leading zeros (XED's
-/// `xed_itoa_hex_ul`).
 fn hex(out: &mut impl Out, value: u64, bits: u32) -> fmt::Result {
     let masked = if bits == 64 {
         value

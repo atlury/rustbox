@@ -20,20 +20,6 @@ const DEBUG_VAL: i32 = 256;
 const RESOLUTION_VAL: i32 = 257;
 const RFC3339_VAL: i32 = 258;
 
-const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec::req("date", b'd'),
-    OptSpec::long_flag("debug", DEBUG_VAL),
-    OptSpec::req("file", b'f'),
-    OptSpec::opt("iso-8601", b'I'),
-    OptSpec::long_flag("resolution", RESOLUTION_VAL),
-    OptSpec::flag("rfc-email", b'R'),
-    OptSpec::long_flag("rfc-2822", b'R' as i32),
-    OptSpec::long_req("rfc-3339", RFC3339_VAL),
-    OptSpec::req("reference", b'r'),
-    OptSpec::req("set", b's'),
-    OptSpec::flag("utc", b'u'),
-];
-
 const EXTRA_UTC_SPECS: [OptSpec<'static>; 14] = [
     OptSpec::req("date", b'd'),
     OptSpec::long_flag("debug", DEBUG_VAL),
@@ -943,70 +929,33 @@ fn format_date_to_sink_depth(
             b'P' => pad_ascii_text(out, if hour < 12 { b"am" } else { b"pm" }, width, flag)?,
             b'z' => format_zone_offset(out, offset_sec, colons, flag, width)?,
             b'Z' => pad_ascii_text(out, tz_abbr, width, flag)?,
-            b'F' => {
-                let exp = format_date_full_depth(sec, ns, b"%Y-%m-%d", offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'T' => {
-                let exp = format_date_full_depth(sec, ns, b"%H:%M:%S", offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'X' => {
-                let sub = loc_data
-                    .and_then(|l| if l.t_fmt.is_empty() { None } else { Some(l.t_fmt.as_slice()) })
-                    .unwrap_or(b"%H:%M:%S");
-                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'R' => {
-                let exp = format_date_full_depth(sec, ns, b"%H:%M", offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'D' => {
-                let exp = format_date_full_depth(sec, ns, b"%m/%d/%y", offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'x' => {
-                let sub = loc_data
-                    .and_then(|l| if l.d_fmt.is_empty() { None } else { Some(l.d_fmt.as_slice()) })
-                    .unwrap_or(b"%m/%d/%y");
-                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'r' => {
-                let sub = loc_data
-                    .and_then(|l| {
-                        if l.t_fmt_ampm.is_empty() {
-                            None
+            b'F' | b'T' | b'X' | b'R' | b'D' | b'x' | b'r' | b'c' => {
+                let sub: &[u8] = match spec {
+                    b'F' => b"%Y-%m-%d",
+                    b'T' => b"%H:%M:%S",
+                    b'X' => loc_data.and_then(|l| (!l.t_fmt.is_empty()).then_some(l.t_fmt.as_slice())).unwrap_or(b"%H:%M:%S"),
+                    b'R' => b"%H:%M",
+                    b'D' => b"%m/%d/%y",
+                    b'x' => loc_data.and_then(|l| (!l.d_fmt.is_empty()).then_some(l.d_fmt.as_slice())).unwrap_or(b"%m/%d/%y"),
+                    b'r' => loc_data.and_then(|l| (!l.t_fmt_ampm.is_empty()).then_some(l.t_fmt_ampm.as_slice())).unwrap_or(b"%I:%M:%S %p"),
+                    _ => loc_data
+                        .and_then(|l| (!l.d_t_fmt.is_empty()).then_some(l.d_t_fmt.as_slice()))
+                        .unwrap_or(if cal == DateLocaleCal::En12Hour {
+                            b"%a %d %b %Y %I:%M:%S %p %Z"
                         } else {
-                            Some(l.t_fmt_ampm.as_slice())
-                        }
-                    })
-                    .unwrap_or(b"%I:%M:%S %p");
-                let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
-                pad_ascii_text(out, &exp, width, flag)?;
-            }
-            b'c' => {
-                let sub = if let Some(l) = loc_data.filter(|l| !l.d_t_fmt.is_empty()) {
-                    l.d_t_fmt.as_slice()
-                } else if cal == DateLocaleCal::En12Hour {
-                    b"%a %d %b %Y %I:%M:%S %p %Z".as_slice()
-                } else {
-                    b"%a %b %e %H:%M:%S %Y".as_slice()
+                            b"%a %b %e %H:%M:%S %Y"
+                        }),
                 };
                 let exp = format_date_full_depth(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data, depth + 1);
                 pad_ascii_text(out, &exp, width, flag)?;
             }
-            _ => {
-                out.extend(&fmt[pct_start..i])?;
-            }
+            _ => out.extend(&fmt[pct_start..i])?,
         }
     }
     Ok(())
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
-    let _ = SPECS;
     let locale = current_locale(sys);
     let parsed = parse_cli_or_ret!(
         program_name, args, &EXTRA_UTC_SPECS, GetoptMode::Permute, locale, 1, sys

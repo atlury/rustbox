@@ -142,13 +142,14 @@ fn file_value(
     let n: u64 = match code {
         b'n' => return Ok(name.to_vec()),
         b'N' => {
-            let mut out = super::quote::shell(name, false);
+            use rustbox_core::{locale::LocaleKind, quote::quote_shell_escape};
+            let mut out = quote_shell_escape(name, LocaleKind::Posix);
             if mode & 0o170000 == 0o120000 {
                 out.extend_from_slice(b" -> ");
                 let link = inode
                     .target()
                     .map_err(|e| format!("stat: cannot read symlink: Linux errno {e}"))?;
-                out.extend(super::quote::shell(&link, false));
+                out.extend(quote_shell_escape(&link, LocaleKind::Posix));
             }
             return Ok(out);
         }

@@ -3,12 +3,14 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use rustbox_core::diag::{append_try_help, format_error, format_version};
+use rustbox_core::diag::format_version;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_sys::primitives::{Sys, Terminal, TermiosState};
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_err, emit_stdout_exit, err_try_help, write_stdout_checked,
+};
 
 const VALID_ONEARG_SETTINGS: &[&str] = &[
     "intr", "quit", "erase", "kill", "eof", "eol", "eol2", "swtch", "start", "stop", "susp",
@@ -25,9 +27,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         b" [-F DEVICE | --file=DEVICE] [SETTING]...\n  or:  ",
         program_name,
         b" [-F DEVICE | --file=DEVICE] [-a|--all]\n  or:  ",
-        program_name
-    );
-    out.extend_from_slice(
+        program_name,
         concat!(
             " [-F DEVICE | --file=DEVICE] [-g|--save]\n",
             "Print or change terminal characteristics.\n\n",
@@ -35,10 +35,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -a, --all          print all current settings in human-readable form\n",
             "  -g, --save         print all current settings in a stty-readable form\n",
             "  -F, --file=DEVICE  open and use DEVICE instead of standard input\n",
-            "      --help\n",
-            "         display this help and exit\n",
-            "      --version\n",
-            "         output version information and exit\n\n",
+            "      --help\n         display this help and exit\n",
+            "      --version\n         output version information and exit\n\n",
             "Optional - before SETTING indicates negation.  An * marks non-POSIX\n",
             "settings.  The underlying system defines which settings are available.\n\n",
             "Special characters:\n",
@@ -198,8 +196,7 @@ fn baud_to_cflag(rate: u32) -> Option<u32> {
     Some((i & 15) | ((i & 16) << 8))
 }
 fn speed_text(bits: u32, verbose: bool) -> String {
-    let output = baud_rate(bits);
-    let input = baud_rate(bits >> 16);
+    let (output, input) = (baud_rate(bits), baud_rate(bits >> 16));
     match (input != 0 && input != output, verbose) {
         (true, true) => format!("ispeed {input} baud; ospeed {output} baud;"),
         (true, false) => format!("{input} {output}\n"),
@@ -208,69 +205,48 @@ fn speed_text(bits: u32, verbose: bool) -> String {
     }
 }
 fn format_stty_save(st: &TermiosState) -> Vec<u8> {
-    let mut s = format!(
-        "{:x}:{:x}:{:x}:{:x}",
-        st.c_iflag, st.c_oflag, st.c_cflag, st.c_lflag
-    );
+    let mut s = format!("{:x}:{:x}:{:x}:{:x}", st.c_iflag, st.c_oflag, st.c_cflag, st.c_lflag);
     for b in st.c_cc {
-        s.push(':');
-        s.push_str(&format!("{b:x}"));
+        s.push_str(&format!(":{b:x}"));
     }
     s.push('\n');
     s.into_bytes()
 }
-
 fn parse_stty_save(tok: &[u8]) -> Option<TermiosState> {
-    let s = core::str::from_utf8(tok).ok()?;
-    let parts: Vec<&str> = s.split(':').collect();
+    let parts: Vec<&str> = core::str::from_utf8(tok).ok()?.split(':').collect();
     if parts.len() != 36 {
         return None;
     }
-    let c_iflag = u32::from_str_radix(parts[0], 16).ok()?;
-    let c_oflag = u32::from_str_radix(parts[1], 16).ok()?;
-    let c_cflag = u32::from_str_radix(parts[2], 16).ok()?;
-    let c_lflag = u32::from_str_radix(parts[3], 16).ok()?;
+    let mut f = [0u32; 4];
+    for i in 0..4 {
+        f[i] = u32::from_str_radix(parts[i], 16).ok()?;
+    }
     let mut c_cc = [0u8; 32];
     for (idx, p) in parts[4..].iter().enumerate() {
         c_cc[idx] = u8::from_str_radix(p, 16).ok()?;
     }
-    Some(TermiosState {
-        c_iflag,
-        c_oflag,
-        c_cflag,
-        c_lflag,
-        c_line: 0,
-        c_cc,
-    })
+    Some(TermiosState { c_iflag: f[0], c_oflag: f[1], c_cflag: f[2], c_lflag: f[3], c_line: 0, c_cc })
 }
 
 fn parse_cc_char(tok: &[u8]) -> Option<u8> {
-    if tok == b"^-" || tok == b"undef" {
-        return Some(0);
-    }
-    if tok == b"^?" {
-        return Some(0x7f);
-    }
-    if tok.len() == 2 && tok[0] == b'^' {
-        let ch = tok[1].to_ascii_uppercase();
-        if (b'@'..=b'_').contains(&ch) {
-            return Some(ch - b'@');
+    match tok {
+        b"^-" | b"undef" => return Some(0),
+        b"^?" => return Some(0x7f),
+        [b'^', c] => {
+            let ch = c.to_ascii_uppercase();
+            return (b'@'..=b'_').contains(&ch).then(|| ch - b'@');
         }
-        return None;
-    }
-    if tok.len() == 1 {
-        return Some(tok[0]);
+        [c] => return Some(*c),
+        _ => {}
     }
     let s = core::str::from_utf8(tok).ok()?;
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        return u8::from_str_radix(hex, 16).ok();
+        u8::from_str_radix(hex, 16).ok()
+    } else if let Some(oct) = s.strip_prefix('0').filter(|o| !o.is_empty()) {
+        u8::from_str_radix(oct, 8).ok()
+    } else {
+        s.parse::<u8>().ok()
     }
-    if let Some(oct) = s.strip_prefix('0') {
-        if !oct.is_empty() {
-            return u8::from_str_radix(oct, 8).ok();
-        }
-    }
-    s.parse::<u8>().ok()
 }
 
 const CBAUD_MASK: u32 = 0o010017;
@@ -332,10 +308,9 @@ const ECHOCTL: u32 = 0o001000;
 const ECHOPRT: u32 = 0o002000;
 const ECHOKE: u32 = 0o004000;
 const FLUSHO: u32 = 0o010000;
-const EXTPROC: u32 = 0o200000;
 const IEXTEN: u32 = 0o100000;
+const EXTPROC: u32 = 0o200000;
 
-// name, flag word, bits, mask, reversible, sane setting, display
 const MODES: &[(&str, u8, u32, u32, bool, i8, bool)] = &[
     ("parenb", 0, PARENB, PARENB, true, 0, true),
     ("parodd", 0, PARODD, PARODD, true, 0, true),
@@ -410,6 +385,7 @@ const MODES: &[(&str, u8, u32, u32, bool, i8, bool)] = &[
     ("flusho", 3, FLUSHO, FLUSHO, true, -1, true),
     ("extproc", 3, EXTPROC, EXTPROC, true, -1, true),
 ];
+
 const CC: &[(&str, usize, u8)] = &[
     ("intr", 0, 3),
     ("quit", 1, 28),
@@ -427,6 +403,7 @@ const CC: &[(&str, usize, u8)] = &[
     ("lnext", 15, 22),
     ("discard", 13, 15),
 ];
+
 fn visible(mut c: u8) -> String {
     if c == 0 {
         return "<undef>".into();
@@ -446,8 +423,11 @@ fn visible(mut c: u8) -> String {
     }
     s
 }
+
 fn describe(st: &TermiosState, all: bool, window: Option<(u16, u16)>, width: usize) -> Vec<u8> {
-    fn word(out: &mut Vec<u8>, col: &mut usize, width: usize, s: &str) {
+    let mut out = Vec::new();
+    let mut col = 0;
+    let word = |out: &mut Vec<u8>, col: &mut usize, s: &str| {
         if *col != 0 {
             if col.saturating_add(s.len()) >= width {
                 out.push(b'\n');
@@ -459,46 +439,26 @@ fn describe(st: &TermiosState, all: bool, window: Option<(u16, u16)>, width: usi
         }
         out.extend(s.bytes());
         *col += s.len();
-    }
-    let mut out = Vec::new();
-    let mut col = 0;
-    word(&mut out, &mut col, width, &speed_text(st.c_cflag, true));
+    };
+    word(&mut out, &mut col, &speed_text(st.c_cflag, true));
     if all && let Some((r, c)) = window {
-        word(
-            &mut out,
-            &mut col,
-            width,
-            &format!("rows {r}; columns {c};"),
-        );
+        word(&mut out, &mut col, &format!("rows {r}; columns {c};"));
     }
-    word(&mut out, &mut col, width, &format!("line = {};", st.c_line));
+    word(&mut out, &mut col, &format!("line = {};", st.c_line));
     out.push(b'\n');
     col = 0;
     for &(name, idx, def) in CC {
         if all || st.c_cc[idx] != def {
-            word(
-                &mut out,
-                &mut col,
-                width,
-                &format!("{name} = {};", visible(st.c_cc[idx])),
-            );
+            word(&mut out, &mut col, &format!("{name} = {};", visible(st.c_cc[idx])));
         }
     }
     if all || st.c_lflag & ICANON == 0 {
-        word(
-            &mut out,
-            &mut col,
-            width,
-            &format!("min = {}; time = {};", st.c_cc[6], st.c_cc[5]),
-        );
+        word(&mut out, &mut col, &format!("min = {}; time = {};", st.c_cc[6], st.c_cc[5]));
     }
     if col != 0 {
         out.push(b'\n');
     }
-    for (i, bits) in [st.c_cflag, st.c_iflag, st.c_oflag, st.c_lflag]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, bits) in [st.c_cflag, st.c_iflag, st.c_oflag, st.c_lflag].into_iter().enumerate() {
         col = 0;
         for &(name, group, value, mask, rev, sane, display) in MODES {
             if !display || usize::from(group) != i {
@@ -506,9 +466,9 @@ fn describe(st: &TermiosState, all: bool, window: Option<(u16, u16)>, width: usi
             }
             let on = bits & mask == value;
             if on && (all || sane < 0) {
-                word(&mut out, &mut col, width, name);
+                word(&mut out, &mut col, name);
             } else if !on && rev && (all || sane > 0) {
-                word(&mut out, &mut col, width, &format!("-{name}"));
+                word(&mut out, &mut col, &format!("-{name}"));
             }
         }
         if col != 0 {
@@ -517,15 +477,20 @@ fn describe(st: &TermiosState, all: bool, window: Option<(u16, u16)>, width: usi
     }
     out
 }
+
+fn flag_mut(st: &mut TermiosState, group: u8) -> &mut u32 {
+    match group {
+        0 => &mut st.c_cflag,
+        1 => &mut st.c_iflag,
+        2 => &mut st.c_oflag,
+        _ => &mut st.c_lflag,
+    }
+}
+
 fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>, ()> {
     let name = tok.strip_prefix('-').unwrap_or(tok);
     if let Some(m) = MODES.iter().find(|m| m.0 == name) {
-        let bits = match m.1 {
-            0 => &mut st.c_cflag,
-            1 => &mut st.c_iflag,
-            2 => &mut st.c_oflag,
-            _ => &mut st.c_lflag,
-        };
+        let bits = flag_mut(st, m.1);
         if tok.starts_with('-') {
             if !m.4 {
                 return Err(());
@@ -541,12 +506,13 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
         st.c_cflag = (st.c_cflag & !(CBAUD_MASK | CBAUD_MASK << 16)) | bits | bits << 16;
         return Ok(None);
     }
-
     match tok {
         "drain" => return Ok(Some(true)),
         "-drain" => return Ok(Some(false)),
+        "cbreak" => st.c_lflag &= !ICANON,
+        "-cbreak" => st.c_lflag |= ICANON,
         "tabs" => st.c_oflag &= !TABDLY,
-        "-tabs" => st.c_oflag = (st.c_oflag & !TABDLY) | TABDLY,
+        "-tabs" => st.c_oflag |= TABDLY,
         "decctlq" => st.c_iflag &= !IXANY,
         "-decctlq" => st.c_iflag |= IXANY,
         "crt" => st.c_lflag |= ECHOE | ECHOCTL | ECHOKE,
@@ -557,23 +523,12 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
                 st.c_cc[i] = value;
             }
             st.c_cc[5] = 0;
-            st.c_cc[0] = 3; // ^C
-            st.c_cc[2] = 0x7f; // erase
-            st.c_cc[3] = 21; // ^U
+            (st.c_cc[0], st.c_cc[2], st.c_cc[3]) = (3, 0x7f, 21);
         }
-        "ek" => {
-            st.c_cc[2] = 0x7f;
-            st.c_cc[3] = 21;
-        }
-        "evenp" | "parity" => {
-            st.c_cflag = (st.c_cflag & !(CSIZE | PARODD)) | PARENB | CS7;
-        }
-        "-evenp" | "-parity" | "-oddp" => {
-            st.c_cflag = (st.c_cflag & !(CSIZE | PARENB)) | CS8;
-        }
-        "oddp" => {
-            st.c_cflag = (st.c_cflag & !CSIZE) | PARENB | PARODD | CS7;
-        }
+        "ek" => (st.c_cc[2], st.c_cc[3]) = (0x7f, 21),
+        "evenp" | "parity" => st.c_cflag = (st.c_cflag & !(CSIZE | PARODD)) | PARENB | CS7,
+        "-evenp" | "-parity" | "-oddp" => st.c_cflag = (st.c_cflag & !(CSIZE | PARENB)) | CS8,
+        "oddp" => st.c_cflag = (st.c_cflag & !CSIZE) | PARENB | PARODD | CS7,
         "pass8" => {
             st.c_cflag = (st.c_cflag & !(CSIZE | PARENB)) | CS8;
             st.c_iflag &= !ISTRIP;
@@ -592,20 +547,9 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
             st.c_iflag |= ISTRIP;
             st.c_oflag |= OPOST;
         }
-        "lcase" | "LCASE" => {
-            st.c_lflag |= XCASE;
-            st.c_iflag |= IUCLC;
-            st.c_oflag |= OLCUC;
-        }
-        "-lcase" | "-LCASE" => {
-            st.c_lflag &= !XCASE;
-            st.c_iflag &= !IUCLC;
-            st.c_oflag &= !OLCUC;
-        }
-        "nl" => {
-            st.c_iflag &= !ICRNL;
-            st.c_oflag &= !ONLCR;
-        }
+        "lcase" | "LCASE" => { st.c_lflag |= XCASE; st.c_iflag |= IUCLC; st.c_oflag |= OLCUC; }
+        "-lcase" | "-LCASE" => { st.c_lflag &= !XCASE; st.c_iflag &= !IUCLC; st.c_oflag &= !OLCUC; }
+        "nl" => { st.c_iflag &= !ICRNL; st.c_oflag &= !ONLCR; }
         "-nl" => {
             st.c_iflag = (st.c_iflag & !(INLCR | IGNCR)) | ICRNL;
             st.c_oflag = (st.c_oflag & !(OCRNL | ONLRET)) | ONLCR;
@@ -614,8 +558,7 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
             st.c_iflag = 0;
             st.c_oflag &= !OPOST;
             st.c_lflag &= !(ISIG | ICANON | XCASE);
-            st.c_cc[6] = 1; // VMIN
-            st.c_cc[5] = 0; // VTIME
+            (st.c_cc[6], st.c_cc[5]) = (1, 0);
         }
         "-raw" | "cooked" => {
             st.c_iflag |= BRKINT | IGNPAR | ISTRIP | ICRNL | IXON;
@@ -626,15 +569,9 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
             for &(_, i, value) in CC {
                 st.c_cc[i] = value;
             }
-            st.c_cc[5] = 0;
-            st.c_cc[6] = 1;
+            (st.c_cc[5], st.c_cc[6]) = (0, 1);
             for &(_, group, value, mask, _, sane, _) in MODES {
-                let bits = match group {
-                    0 => &mut st.c_cflag,
-                    1 => &mut st.c_iflag,
-                    2 => &mut st.c_oflag,
-                    _ => &mut st.c_lflag,
-                };
+                let bits = flag_mut(st, group);
                 if sane > 0 {
                     *bits = (*bits & !mask) | value;
                 } else if sane < 0 {
@@ -650,78 +587,40 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
 fn emit_invalid_arg(program_name: &[u8], arg: &[u8], locale: LocaleKind, sys: &mut Sys) -> i32 {
     let mut msg = Vec::from(&b"invalid argument "[..]);
     msg.extend_from_slice(&quote_locale(arg, locale));
-    let mut err = format_error(program_name, None, &msg);
-    append_try_help(&mut err, program_name);
-    emit_stderr(sys, &err);
-    1
+    err_try_help(sys, program_name, &msg)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let locale = current_locale(sys);
-    let mut show_all = false;
-    let mut show_save = false;
+    let (mut show_all, mut show_save, mut past_double_dash) = (false, false, false);
     let mut device: Option<&[u8]> = None;
     let mut settings: Vec<&[u8]> = Vec::new();
-    let mut past_double_dash = false;
 
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i];
         if !past_double_dash {
-            if a == b"--help" {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &help_text(program_name),
-                    1,
-                );
-            }
-            if a == b"--version" {
-                return crate::common::emit_stdout_exit(
-                    sys,
-                    program_name,
-                    &format_version("stty", &["David MacKenzie"]),
-                    1,
-                );
-            }
-            if a == b"--" {
-                past_double_dash = true;
-                i += 1;
-                continue;
-            }
-            if a == b"-a" || a == b"--all" {
-                show_all = true;
-                i += 1;
-                continue;
-            }
-            if a == b"-g" || a == b"--save" {
-                show_save = true;
-                i += 1;
-                continue;
-            }
-            if let Some(d) = a.strip_prefix(b"--file=") {
-                device = Some(d);
-                i += 1;
-                continue;
-            }
-            if a == b"-F" || a == b"--file" {
-                let Some(&d) = args.get(i + 1) else {
-                    let mut msg = Vec::from(&b"option requires an argument -- '"[..]);
-                    msg.push(b'F');
-                    msg.push(b'\'');
-                    let mut err = format_error(program_name, None, &msg);
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
-                };
-                device = Some(d);
-                i += 2;
-                continue;
-            }
-            if let Some(d) = a.strip_prefix(b"-F") {
-                device = Some(d);
-                i += 1;
-                continue;
+            match a {
+                b"--help" => return emit_stdout_exit(sys, program_name, &help_text(program_name), 1),
+                b"--version" => return emit_stdout_exit(sys, program_name, &format_version("stty", &["David MacKenzie"]), 1),
+                b"--" => { past_double_dash = true; i += 1; continue; }
+                b"-a" | b"--all" => { show_all = true; i += 1; continue; }
+                b"-g" | b"--save" => { show_save = true; i += 1; continue; }
+                b"-F" | b"--file" => {
+                    let Some(&d) = args.get(i + 1) else {
+                        return err_try_help(sys, program_name, b"option requires an argument -- 'F'");
+                    };
+                    device = Some(d);
+                    i += 2;
+                    continue;
+                }
+                _ => {
+                    if let Some(d) = a.strip_prefix(b"--file=").or_else(|| a.strip_prefix(b"-F")) {
+                        device = Some(d);
+                        i += 1;
+                        continue;
+                    }
+                }
             }
         }
         settings.push(a);
@@ -729,18 +628,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     if (show_all && show_save) || (show_all || show_save) && !settings.is_empty() {
-        emit_stderr(
+        return emit_err(
             sys,
-            &format_error(
-                program_name,
-                None,
-                b"the options for verbose and stty-readable output styles are\nmutually exclusive with setting terminal modes",
-            ),
+            program_name,
+            None,
+            b"the options for verbose and stty-readable output styles are\nmutually exclusive with setting terminal modes",
         );
-        return 1;
     }
 
-    // Validate all settings tokens before opening/querying tty so invalid tokens match GNU stty.
     let mut k = 0usize;
     while k < settings.len() {
         let tok = settings[k];
@@ -749,38 +644,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             continue;
         }
         if let Ok(s) = core::str::from_utf8(tok) {
-            if matches!(s, "size" | "speed")
-                || apply_termios_noarg(&mut TermiosState::default(), s).is_ok()
-            {
+            if matches!(s, "size" | "speed") || apply_termios_noarg(&mut TermiosState::default(), s).is_ok() {
                 k += 1;
                 continue;
             }
             if VALID_ONEARG_SETTINGS.contains(&s) {
-                if k + 1 >= settings.len() {
+                let Some(&val_arg) = settings.get(k + 1) else {
                     let mut msg = Vec::from(&b"missing argument to "[..]);
                     msg.extend_from_slice(&quote_locale(tok, locale));
-                    let mut err = format_error(program_name, None, &msg);
-                    append_try_help(&mut err, program_name);
-                    emit_stderr(sys, &err);
-                    return 1;
-                }
-                if !matches!(
-                    s,
-                    "min" | "time" | "line" | "ispeed" | "ospeed" | "rows" | "cols" | "columns"
-                ) {
-                    if parse_cc_char(settings[k + 1]).is_none() {
-                        return emit_invalid_arg(program_name, settings[k + 1], locale, sys);
-                    }
-                } else if !core::str::from_utf8(settings[k + 1])
-                    .ok()
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .is_some_and(|v| match s {
+                    return err_try_help(sys, program_name, &msg);
+                };
+                let valid = if !matches!(s, "min" | "time" | "line" | "ispeed" | "ospeed" | "rows" | "cols" | "columns") {
+                    parse_cc_char(val_arg).is_some()
+                } else {
+                    core::str::from_utf8(val_arg).ok().and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| match s {
                         "ispeed" | "ospeed" => baud_to_cflag(v).is_some(),
                         "rows" | "cols" | "columns" => v <= u16::MAX.into(),
                         _ => v <= 255,
                     })
-                {
-                    return emit_invalid_arg(program_name, settings[k + 1], locale, sys);
+                };
+                if !valid {
+                    return emit_invalid_arg(program_name, val_arg, locale, sys);
                 }
                 k += 2;
                 continue;
@@ -791,31 +675,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     let dev_name = device.unwrap_or(b"standard input");
     let changing = settings.iter().any(|v| !matches!(*v, b"speed" | b"size"));
-    let display_cols = sys.terminal_columns().filter(|&n| n > 0).map(usize::from);
-    let cols_env = sys
-        .env_var(b"COLUMNS")
-        .and_then(|v| core::str::from_utf8(&v).ok()?.parse::<usize>().ok())
-        .filter(|&v| v > 0);
+    let display_cols = sys
+        .terminal_columns()
+        .filter(|&n| n > 0)
+        .map(usize::from)
+        .or_else(|| sys.env_var(b"COLUMNS").and_then(|v| core::str::from_utf8(&v).ok()?.parse::<usize>().ok()).filter(|&v| v > 0));
     let tty = match Terminal::open(device, changing) {
         Ok(t) => t,
-        Err(e) => {
-            emit_stderr(sys, &format_error(program_name, Some(e), dev_name));
-            return 1;
-        }
+        Err(e) => return emit_err(sys, program_name, Some(e), dev_name),
+    };
+    let emit_dev_err = |sys: &mut Sys, errno: i32| -> i32 {
+        emit_err(sys, program_name, Some(errno), &quote_shell_escape_colon(dev_name, locale))
     };
     let mut state = match tty.state() {
         Ok(st) => st,
-        Err(errno) => {
-            emit_stderr(
-                sys,
-                &format_error(
-                    program_name,
-                    Some(errno),
-                    &quote_shell_escape_colon(dev_name, locale),
-                ),
-            );
-            return 1;
-        }
+        Err(errno) => return emit_dev_err(sys, errno),
     };
 
     let mut out = Vec::new();
@@ -824,28 +698,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     } else if settings.as_slice() == [b"size".as_slice()] {
         match tty.size() {
             Ok((r, c)) => out = format!("{r} {c}\n").into_bytes(),
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        Some(errno),
-                        &quote_shell_escape_colon(dev_name, locale),
-                    ),
-                );
-                return 1;
-            }
+            Err(errno) => return emit_dev_err(sys, errno),
         }
     } else if settings.as_slice() == [b"speed".as_slice()] {
         out = speed_text(state.c_cflag, false).into_bytes();
     } else if settings.is_empty() || show_all {
-        let w = tty.size().ok();
-        out = describe(&state, show_all, w, display_cols.or(cols_env).unwrap_or(80));
+        out = describe(&state, show_all, tty.size().ok(), display_cols.unwrap_or(80));
     } else {
-        let mut mutated_termios = false;
-        let mut drain = true;
-        let mut new_rows: Option<u16> = None;
-        let mut new_cols: Option<u16> = None;
+        let (mut mutated_termios, mut drain) = (false, true);
+        let (mut new_rows, mut new_cols) = (None, None);
         let mut idx = 0usize;
         while idx < settings.len() {
             let tok = settings[idx];
@@ -860,71 +721,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             let s = core::str::from_utf8(tok).unwrap_or("");
             if VALID_ONEARG_SETTINGS.contains(&s) {
                 let val_tok = settings[idx + 1];
+                let parse_u32 = || core::str::from_utf8(val_tok).ok().and_then(|v| v.parse::<u32>().ok());
                 match s {
-                    "rows" => {
-                        let r = core::str::from_utf8(val_tok)
-                            .ok()
-                            .and_then(|v| v.parse::<u16>().ok())
-                            .unwrap();
-                        new_rows = Some(r);
-                    }
-                    "cols" | "columns" => {
-                        let c = core::str::from_utf8(val_tok)
-                            .ok()
-                            .and_then(|v| v.parse::<u16>().ok())
-                            .unwrap();
-                        new_cols = Some(c);
-                    }
+                    "rows" => new_rows = parse_u32().map(|v| v as u16),
+                    "cols" | "columns" => new_cols = parse_u32().map(|v| v as u16),
                     "ispeed" | "ospeed" => {
-                        if let Some(bits) = core::str::from_utf8(val_tok)
-                            .ok()
-                            .and_then(|v| v.parse::<u32>().ok())
-                            .and_then(baud_to_cflag)
-                        {
+                        if let Some(bits) = parse_u32().and_then(baud_to_cflag) {
                             let shift = if s == "ispeed" { 16 } else { 0 };
-                            state.c_cflag =
-                                (state.c_cflag & !(CBAUD_MASK << shift)) | bits << shift;
+                            state.c_cflag = (state.c_cflag & !(CBAUD_MASK << shift)) | bits << shift;
                             mutated_termios = true;
                         }
                     }
                     "line" => {
-                        state.c_line = core::str::from_utf8(val_tok)
-                            .ok()
-                            .and_then(|v| v.parse::<u8>().ok())
-                            .unwrap_or(0);
+                        state.c_line = parse_u32().unwrap_or(0) as u8;
+                        mutated_termios = true;
+                    }
+                    "time" | "min" => {
+                        state.c_cc[if s == "time" { 5 } else { 6 }] = parse_u32().unwrap_or(0) as u8;
                         mutated_termios = true;
                     }
                     _ => {
-                        let cc_idx = match s {
-                            "intr" => Some(0usize),
-                            "quit" => Some(1),
-                            "erase" => Some(2),
-                            "kill" => Some(3),
-                            "eof" => Some(4),
-                            "time" => Some(5),
-                            "min" => Some(6),
-                            "swtch" => Some(7),
-                            "start" => Some(8),
-                            "stop" => Some(9),
-                            "susp" => Some(10),
-                            "eol" => Some(11),
-                            "rprnt" => Some(12),
-                            "discard" => Some(13),
-                            "werase" => Some(14),
-                            "lnext" => Some(15),
-                            "eol2" => Some(16),
-                            _ => None,
-                        };
-                        if let (Some(ci), Some(v)) = (
-                            cc_idx,
-                            if matches!(s, "min" | "time") {
-                                core::str::from_utf8(val_tok)
-                                    .ok()
-                                    .and_then(|s| s.parse::<u8>().ok())
-                            } else {
-                                parse_cc_char(val_tok)
-                            },
-                        ) {
+                        if let (Some(&(_, ci, _)), Some(v)) = (CC.iter().find(|c| c.0 == s), parse_cc_char(val_tok)) {
                             state.c_cc[ci] = v;
                             mutated_termios = true;
                         }
@@ -933,60 +750,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 idx += 2;
                 continue;
             }
-            if s == "size" || s == "speed" {
-                if s == "size" {
-                    match tty.size() {
-                        Ok((r, c)) => out.extend(format!("{r} {c}\n").bytes()),
-                        Err(_) => return 1,
-                    }
-                } else {
-                    out.extend(speed_text(state.c_cflag, false).bytes());
-                }
-                idx += 1;
-                continue;
-            }
-            if let Ok(opt_drain) = apply_termios_noarg(&mut state, s) {
-                if let Some(d) = opt_drain {
-                    drain = d;
-                } else {
-                    mutated_termios = true;
-                }
+            if s == "size" {
+                let Ok((r, c)) = tty.size() else { return 1 };
+                out.extend(format!("{r} {c}\n").bytes());
+            } else if s == "speed" {
+                out.extend(speed_text(state.c_cflag, false).bytes());
+            } else if let Ok(opt_drain) = apply_termios_noarg(&mut state, s) {
+                if let Some(d) = opt_drain { drain = d; } else { mutated_termios = true; }
             } else {
                 return emit_invalid_arg(program_name, tok, locale, sys);
             }
             idx += 1;
         }
-        if new_rows.is_some() || new_cols.is_some() {
-            if let Err(errno) = tty.resize(new_rows, new_cols) {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        Some(errno),
-                        &quote_shell_escape_colon(dev_name, locale),
-                    ),
-                );
-                return 1;
-            }
+        if (new_rows.is_some() || new_cols.is_some()) && let Err(errno) = tty.resize(new_rows, new_cols) {
+            return emit_dev_err(sys, errno);
         }
-        if mutated_termios {
-            if let Err(errno) = tty.set(drain, &state) {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        Some(errno),
-                        &quote_shell_escape_colon(dev_name, locale),
-                    ),
-                );
-                return 1;
-            }
+        if mutated_termios && let Err(errno) = tty.set(drain, &state) {
+            return emit_dev_err(sys, errno);
         }
     }
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
-        }
+    if !out.is_empty() && let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+        return code;
     }
     0
 }
