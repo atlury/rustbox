@@ -588,6 +588,42 @@ def cases(spec, code):
     return norm, [lookup[k] for k in order]
 
 
+def declaration_names(spec, table):
+    """Place already evaluated operands into declaration order, without changing evaluation."""
+    if not spec:
+        return spec
+    if isinstance(spec, list):
+        return [declaration_names(s, table) for s in spec]
+    calls, result = spec
+
+    def variant(x):
+        if m := re.fullmatch(r"\$(\w+)::(\w+)", x):
+            aliases = {name for name, in table.get("$alias"+m[1], [])}
+            if len(aliases) == 1 and not lookup(table, m[1]):
+                full, = aliases
+                ty = full.split("::")[-1]
+                rows = table.get(full.removeprefix("crate::"))
+                if full.startswith("crate::") and rows and rows is lookup(table, ty):
+                    if any(r[0] == m[2] and r[-1] == "unit" for r in rows):
+                        return "$"+ty+"::"+m[2]
+        return x
+
+    ops = []
+    for op, args in calls:
+        if op.startswith("#record ") and not op.startswith("#record @closure "):
+            _, ty, *names = op.split()
+            rows = lookup(table, ty)
+            if len(rows) == 1 and len(rows[0]) == 1:
+                order = rows[0][0].split()
+                if (order[:1] == ["named"] and len(names) == len(args) == len(set(names))
+                        and sorted(names) == sorted(order[1:])):
+                    values = dict(zip(names, args))
+                    op = "#record "+ty+" "+" ".join(order[1:])
+                    args = [values[k] for k in order[1:]]
+        ops.append((op, list(map(variant, args))))
+    return ops, variant(result)
+
+
 def expand(spec, values, body):
     if not spec:
         return spec
@@ -628,6 +664,10 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 continue
             if m := method.match(sig):
                 paths.add(m[1])
+            # The trace assumes enough constant-evaluation fuel. Only the compiler's
+            # dedicated counter in a marked CTFE body is unobservable under that premise.
+            if text.endswith("// MIR FOR CTFE\n", 0, pos):
+                body = re.sub(r"^        ConstEvalCounter;\n", "", body, flags=re.M)
             pending.append((key, body, tables[f.stem], constants))
     spans = sources(reader, paths)
     tables = bindings.crate_layouts(tables)
@@ -660,7 +700,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             except (IndexError, KeyError):
                 code = None
             if code and not matches(spec, code):
-                spec = expand(spec, literals[key[0]], body)
+                spec = declaration_names(expand(spec, literals[key[0]], body), table)
             if not selection and isinstance(spec, list) and code and all(code) and all(spec) and any(
                     name.startswith("#case ") for c in code for name, _ in c[0]):
                 try:
@@ -988,9 +1028,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1023, closure=803+2*extra, arithmetic=55+extra,
-                       branching=376, paths=1123, callbacks=274+extra, cleanup=22, captures=76,
-                       scalar=127, indices=253, indexed=139)
+    required = Counter(function=1054, closure=808+2*extra, arithmetic=55+extra,
+                       branching=382, paths=1142, callbacks=274+extra, cleanup=22, captures=76,
+                       scalar=130, indices=253, indexed=139)
     required.update({"#try Option": 43, "#try Result": 66})
     missing = required - counts
     if missing:

@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,131 | 277,113 |
-| Blocks in bodies with functional checks | 32,037 | 32,043 |
+| Blocks in bodies with functional checks | 32,254 | 32,260 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,116 | 4,115 |
+| Acyclic without functional checks | 4,080 | 4,079 |
 | Cyclic without functional checks | 1,779 | 1,778 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -367,8 +367,8 @@ The checker skips subsequent calls and reads that may depend on a write.
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
 integer constants it requires a unique declaration and a matching typed
-MIR constant. The reader rejected 2,254 method substitutions on ARM64
-and 2,258 on x86_64.
+MIR constant. The reader rejected 2,264 method substitutions on ARM64
+and 2,268 on x86_64.
 
 For 109 additional methods the reader uses the file and span of the
 `impl` header, method name and arity to recover the owner and expression.
@@ -378,6 +378,19 @@ include associated functions without a receiver. The reader rejected
 545 changed source records and all 109 removals of matching declarations
 per target. Three methods already had decision proofs. Of the remaining
 106 bodies, 102 are runtime bodies and four are constant-evaluation copies.
+
+The reader binds evaluated operands to fields in declaration order without
+moving the calls that produce them. For `RawProgress` and `FileStat`, it
+rejected all 139 pairwise field swaps, 20 changed values and 18 duplicate
+field names. Lean rejected a swapped result in each record. Thirteen more
+bodies use a renamed enum. Removing, shadowing or changing the import, or
+introducing an ambiguous import, excluded all thirteen in each case.
+
+The 21 additional constant-evaluation bodies assume sufficient evaluator
+fuel. Only the 33 explicit `ConstEvalCounter` statements in marked bodies
+are erased for these traces. Removing the marker or changing the counter
+to an unknown instruction excluded all 21. The checks make no claim
+about the compiler's evaluation budget.
 
 The [LZMA check](lzma_states.py) interprets the guards and results of
 the four state updates as 64-bit unsigned operations. For each of the
@@ -425,11 +438,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,023 | 1,023 |
-| Closures | 803 | 805 |
+| Functions | 1,054 | 1,054 |
+| Closures | 808 | 810 |
 | Also checked as decisions | 17 | 17 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,736 | 1,739 |
+| Distinct trace and arithmetic theorems | 1,766 | 1,769 |
 
 For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
@@ -458,7 +471,7 @@ values, 87 name changes and 11 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,123 paths through 376 bodies and
+Each architecture covers 1,142 paths through 382 bodies and
 109 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

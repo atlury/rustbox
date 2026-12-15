@@ -6,6 +6,19 @@ use syn::{
 };
 struct Shapes(String);
 impl Visit<'_> for Shapes {
+    fn visit_item_use(&mut self, item: &syn::ItemUse) {
+        use syn::UseTree;
+        fn aliases(path: &str, t: &UseTree) {
+            match t {
+                UseTree::Path(p) => aliases(&format!("{path}{}::", p.ident), &p.tree),
+                UseTree::Group(g) => g.items.iter().for_each(|child| aliases(path, child)),
+                UseTree::Rename(r) => println!("$alias\t{}\t{path}{}", r.rename, r.ident),
+                _ => (),
+            }
+        }
+        aliases("", &item.tree);
+    }
+
     fn visit_item(&mut self, item: &Item) {
         match item {
             Item::Fn(f) => {
