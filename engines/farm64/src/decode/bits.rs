@@ -112,81 +112,21 @@ pub struct BitMasks {
     }
     false
 }
-#[inline] pub fn adv_simd_expand_imm(op: u32, cmode: u32, imm8: u32) -> u64 {
-    let op = op & 1;
-    let cmode = cmode & 0xf;
-    let imm8 = (imm8 & 0xff) as u64;
-    let cmode_hi = (cmode >> 1) & 0x7; // cmode<3:1>
-    let cmode0 = cmode & 1; // cmode<0>
-    match cmode_hi {
-        0b000 => replicate(imm8, 32, 64),
-        0b001 => replicate(imm8 << 8, 32, 64),
-        0b010 => replicate(imm8 << 16, 32, 64),
-        0b011 => replicate(imm8 << 24, 32, 64),
-        0b100 => replicate(imm8, 16, 64),
-        0b101 => replicate(imm8 << 8, 16, 64),
-        0b110 => {
-            let elem = if cmode0 == 0 {
-                (imm8 << 8) | 0xff
-            } else {
-                (imm8 << 16) | 0xffff
-            };
-            replicate(elem, 32, 64)
-        }
-        _ => {
-            if cmode0 == 0 {
-                if op == 0 {
-                    replicate(imm8, 8, 64)
-                } else {
-                    let mut imm64 = 0u64;
-                    let mut i = 0;
-                    while i < 8 {
-                        if (imm8 >> i) & 1 != 0 {
-                            imm64 |= 0xffu64 << (i * 8);
-                        }
-                        i += 1;
-                    }
-                    imm64
-                }
-            } else if op == 0 {
-                let imm32 = fp_imm32(imm8);
-                replicate(imm32, 32, 64)
-            } else {
-                fp_imm64(imm8)
-            }
-        }
+
+// Each immediate bit selects a whole byte of the MOVI operand.
+#[inline] pub fn byte_mask(imm8: u32) -> u64 {
+    let mut mask = 0;
+    let mut i = 0;
+    while i < 8 {
+        if imm8 & (1 << i) != 0 { mask |= 0xffu64 << (8 * i); }
+        i += 1;
     }
+    mask
 }
-#[inline] const fn fp_imm32(imm8: u64) -> u64 {
-    let sign = (imm8 >> 7) & 1;
-    let b6 = (imm8 >> 6) & 1;
-    let not_b6 = b6 ^ 1;
-    let exp = (not_b6 << 5) | (replicate(b6, 1, 5) & 0x1f);
-    let frac = imm8 & 0x3f; // imm8<5:0>
-    (sign << 31) | (exp << 25) | (frac << 19)
-}
-#[inline] const fn fp_imm64(imm8: u64) -> u64 {
-    let sign = (imm8 >> 7) & 1;
-    let b6 = (imm8 >> 6) & 1;
-    let not_b6 = b6 ^ 1;
-    let exp = (not_b6 << 8) | (replicate(b6, 1, 8) & 0xff);
-    let frac = imm8 & 0x3f; // imm8<5:0>
-    (sign << 63) | (exp << 54) | (frac << 48)
-}
-#[inline] const fn fp_imm16(imm8: u64) -> u64 {
-    let sign = (imm8 >> 7) & 1;
-    let b6 = (imm8 >> 6) & 1;
-    let not_b6 = b6 ^ 1;
-    let exp = (not_b6 << 2) | (replicate(b6, 1, 2) & 0x3); // 3-bit exponent (NOT(b6):b6:b6)
-    let frac = imm8 & 0x3f; // imm8<5:0>
-    (sign << 15) | (exp << 12) | (frac << 6)
-}
-#[inline] pub fn vfp_expand_imm(imm8: u32, n: u32) -> u64 {
-    let imm8 = (imm8 & 0xff) as u64;
-    match n {
-        16 => fp_imm16(imm8),
-        32 => fp_imm32(imm8),
-        64 => fp_imm64(imm8),
-        _ => 0,
-    }
+
+// H, S and D encode the same values. All have four fraction bits and
+// an exponent in -3..=4, so the operand fits exactly in f32.
+#[inline] pub fn fp_immediate(imm8: u32) -> f32 {
+    let base = if imm8 & 64 == 0 { 128 } else { 124 };
+    f32::from_bits(((imm8 & 128) << 24) | (base << 23) | ((imm8 & 63) << 19))
 }

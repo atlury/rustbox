@@ -1,4 +1,4 @@
-use crate::decode::bits::{bit, bits, vfp_expand_imm};
+use crate::decode::bits::{bit, bits, fp_immediate};
 use crate::enums::Condition;
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
@@ -396,48 +396,9 @@ fn decode_fprcvt(
         Some(p) => p,
         None => return,
     };
-    let bits_val = match p {
-        Prec::S => vfp_expand_imm(imm8, 32),
-        Prec::D => vfp_expand_imm(imm8, 64),
-        Prec::H => vfp_expand_imm(imm8, 16),
-    };
-    let f = fp_value_as_f32(p, bits_val);
     out.set(Mnemonic::Fmov);
     out.push_operand(fp_reg(p, rd));
-    out.push_operand(Operand::FpImm(f));
-}
-#[inline] fn fp_value_as_f32(p: Prec, bits_val: u64) -> f32 {
-    match p {
-        Prec::S => f32::from_bits(bits_val as u32),
-        Prec::D => f64::from_bits(bits_val) as f32,
-        Prec::H => f16_bits_to_f32(bits_val as u16),
-    }
-}
-#[inline] pub(crate) fn f16_bits_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let frac = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if frac == 0 {
-            sign << 31
-        } else {
-            let mut e = -1i32;
-            let mut f = frac;
-            while (f & 0x400) == 0 {
-                f <<= 1;
-                e -= 1;
-            }
-            f &= 0x3ff;
-            let exp32 = (e + 127 - 15) as u32;
-            (sign << 31) | (exp32 << 23) | (f << 13)
-        }
-    } else if exp == 0x1f {
-        (sign << 31) | (0xff << 23) | (frac << 13)
-    } else {
-        let exp32 = exp + (127 - 15);
-        (sign << 31) | (exp32 << 23) | (frac << 13)
-    };
-    f32::from_bits(bits)
+    out.push_operand(Operand::FpImm(fp_immediate(imm8)));
 }
 #[inline] fn v_d1(n: u32) -> Operand {
     Operand::Reg {

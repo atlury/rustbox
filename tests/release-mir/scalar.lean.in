@@ -41,7 +41,7 @@ def ccmp (p e : Nat) : Trace :=
 def sel (p : Nat) : Trace := [tag "Fcsel", fp p "d", fp p "n", fp p "m", tag "cond"]
 def imm (p reserved : Nat) : Trace :=
   if reserved ≠ 0 then [] else
-  [tag "Fmov", fp p "d", ("imm8", p, if p = 0 then "32" else if p = 1 then "64" else "16")]
+  [tag "Fmov", fp p "d", tag "fp8"]
 
 def convert (m : String) (p sf : Nat) : Trace :=
   if m = "" then [] else if m = "Scvtf" ∨ m = "Ucvtf" then
@@ -77,3 +77,57 @@ def integer (t sf r op : Nat) : Trace :=
     convert (["Fcvtns","Fcvtnu","Fcvtps","Fcvtpu","Fcvtms","Fcvtmu","Fcvtzs","Fcvtzu"][2*r+op]?.getD "") p sf
   else if r = 0 then convert (["Scvtf","Ucvtf","Fcvtas","Fcvtau"][op-2]?.getD "") p sf
   else rounding r op sf p
+
+-- Symbolic slots preserve the low five and high three bits of the
+-- split immediate. A delegation records all arguments to the emitter.
+def modified (q op mode ext : Nat) : Trace :=
+  let s := if q = 0 then "V2S" else "V4S"
+  let h := if q = 0 then "V4H" else "V8H"
+  if mode = 15 then
+    if op = 1 ∧ (ext = 1 ∨ q = 0) then [] else
+    [tag "Fmov", tag (if op = 1 then "V2D" else if ext = 1 then h else s), tag "fp8"]
+  else if ext = 1 then []
+  else if mode = 14 then
+    if op = 1 then [tag "Movi", tag (if q = 0 then "D" else "V2D"), tag "mask"]
+    else [tag "Movi", tag (if q = 0 then "V8B" else "V16B"), tag "imm8"]
+  else if mode ≥ 12 then
+    [tag (if op = 0 then "Movi" else "Mvni"), tag s, ("msl", 8*(mode-11), "imm8")]
+  else [("emit", mode%2, "d"), ("op", op, if mode < 8 then s else h),
+        ("lsl", 8*(mode%8/2), "imm8")]
+
+def predicated (size fixed mid : Nat) : Trace :=
+  if size = 0 ∨ fixed ≠ 1 ∨ mid ≠ 6 then [] else
+  [tag "Fmov", ("z", size, "d"), tag "pg/m", tag "fp8"]
+
+def duplicate (size fixed mid : Nat) : Trace :=
+  if size = 0 ∨ fixed ≠ 57 ∨ mid ≠ 6 then [] else
+  [tag "Fmov", ("z", size, "d"), tag "fp8"]
+
+-- One byte per input bit in little-endian order.
+def expand (n : Nat) : Nat → Nat
+  | 0 => 0
+  | i+1 =>
+    let a := expand n i
+    if n &&& (1 <<< i) = 0 then a else a ||| (255 <<< (8*i))
+
+def bytes (n : Nat) : Nat → Nat
+  | 0 => 0
+  | i+1 => bytes n i + (n / 2^i % 2) * 255 * 256^i
+
+theorem scalar_byte_mask : ∀ n : Fin 256, expand n.val 8 = bytes n.val 8 ∧ expand n.val 8 < 2^64 := by
+  decide +kernel
+
+theorem scalar_mask_bounds (i : Nat) (h : i < 8) :
+    i < 32 ∧ 8*i < 64 ∧ 8-(i+1) < 8-i := by omega
+
+def immediate (n : Nat) : Nat :=
+  let base := if n &&& 64 = 0 then 128 else 124
+  ((n &&& 128) <<< 24) ||| (base <<< 23) ||| ((n &&& 63) <<< 19)
+
+-- Binary32 encoding of ±(1 + fraction/16) * 2^e with -3 ≤ e ≤ 4.
+def encoding (n : Nat) : Nat :=
+  let exponent := 127 + (n / 16 + 4) % 8 - 3
+  (n / 128) * 2^31 + exponent * 2^23 + (n % 16) * 2^19
+
+theorem scalar_fp_immediate : ∀ n : Fin 256, immediate n.val = encoding n.val ∧ immediate n.val < 2^32 := by
+  decide +kernel

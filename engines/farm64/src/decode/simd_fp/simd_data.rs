@@ -1,4 +1,4 @@
-use crate::decode::bits::{adv_simd_expand_imm, bit, bits, vfp_expand_imm};
+use crate::decode::bits::{byte_mask, bit, bits, fp_immediate};
 use crate::enums::VectorArrangement;
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
@@ -450,52 +450,23 @@ use crate::register::BANK_Q as Q_BANK;
             out.push_operand(Operand::ImmUnsigned(imm8 as u64));
             return;
         }
-        let val = adv_simd_expand_imm(op, cmode, imm8);
-        if q == 0 {
-            out.set(Mnemonic::Movi);
-            out.push_operand(scalar_reg(rd, 64));
-            out.push_operand(Operand::ImmUnsigned(val));
-        } else {
-            out.set(Mnemonic::Movi);
-            out.push_operand(vreg(rd, VectorArrangement::V2D));
-            out.push_operand(Operand::ImmUnsigned(val));
-        }
+        out.set(Mnemonic::Movi);
+        out.push_operand(if q == 0 { scalar_reg(rd, 64) } else { vreg(rd, VectorArrangement::V2D) });
+        out.push_operand(Operand::ImmUnsigned(byte_mask(imm8)));
         return;
     }
     if cmode == 0b1111 {
-        if op == 0 && o2 == 0 {
-            let arr = if q == 1 {
-                VectorArrangement::V4S
-            } else {
-                VectorArrangement::V2S
-            };
-            let f = f32::from_bits(vfp_expand_imm(imm8, 32) as u32);
-            out.set(Mnemonic::Fmov);
-            out.push_operand(vreg(rd, arr));
-            out.push_operand(Operand::FpImm(f));
-            return;
-        }
-        if op == 0 && o2 == 1 {
-                        let arr = if q == 1 {
-                VectorArrangement::V8H
-            } else {
-                VectorArrangement::V4H
-            };
-            let f =
-                crate::decode::simd_fp::scalar_fp::f16_bits_to_f32(vfp_expand_imm(imm8, 16) as u16);
-            out.set(Mnemonic::Fmov);
-            out.push_operand(vreg(rd, arr));
-            out.push_operand(Operand::FpImm(f));
-            return;
-        }
-        if op == 1 && o2 == 0 {
-            if q == 0 { return; }
-            let f = f64::from_bits(vfp_expand_imm(imm8, 64)) as f32;
-            out.set(Mnemonic::Fmov);
-            out.push_operand(vreg(rd, VectorArrangement::V2D));
-            out.push_operand(Operand::FpImm(f));
-            return;
-        }
+        let arr = match (op, o2, q) {
+            (0, 0, 0) => VectorArrangement::V2S,
+            (0, 0, _) => VectorArrangement::V4S,
+            (0, 1, 0) => VectorArrangement::V4H,
+            (0, 1, _) => VectorArrangement::V8H,
+            (1, 0, 1) => VectorArrangement::V2D,
+            _ => return,
+        };
+        out.set(Mnemonic::Fmov);
+        out.push_operand(vreg(rd, arr));
+        out.push_operand(Operand::FpImm(fp_immediate(imm8)));
         return;
     }
     if o2 != 0 { return; }

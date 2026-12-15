@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,384 | 14,384 |
-| Blocks | 276,959 | 276,941 |
-| Blocks in bodies with functional checks | 36,277 | 36,283 |
-| Acyclic bodies | 12,511 | 12,512 |
-| Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,587 | 3,586 |
-| Cyclic without functional checks | 1,775 | 1,774 |
+| Function bodies | 14,374 | 14,374 |
+| Blocks | 276,833 | 276,815 |
+| Blocks in bodies with functional checks | 36,417 | 36,423 |
+| Acyclic bodies | 12,503 | 12,504 |
+| Cyclic bodies | 1,871 | 1,870 |
+| Acyclic without functional checks | 3,580 | 3,579 |
+| Cyclic without functional checks | 1,772 | 1,771 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -298,7 +298,7 @@ The rounding helper must also return whether it wrote a result. Its caller
 supplies the rounding mode, opcode, width, precision and register fields.
 The move helper assumes the width agrees with bit 31. The checks trust
 Rust typing, the reader and returning helper contracts, including bit
-extraction, immediate expansion, register construction and output updates.
+extraction, float construction, register construction and output updates.
 They cover local dispatch, leaving architectural completeness and the
 outer choice of decoder open.
 
@@ -310,6 +310,26 @@ entry points over 704,768 words in each overflow mode. Installed objdump
 output matched byte for byte on an ELF file with 3,584 floating-point
 moves assembled by LLVM and 65,536 seeded words. Only objdump changed,
 saving 32 bytes on ARM64 and 96 bytes on x86_64.
+
+The next six checks cover three vector decoders, five scalar register
+banks, byte masks and floating-point immediates. The SIMD proof observes
+the arguments passed to the logical-immediate emitter. SVE checks include
+the predicate and destination slots. The reader matches the mask loop
+and float construction to fixed graphs. Lean checks both results for
+all 256 immediate values, including output bounds, and checks the loop
+rank and shift bounds. The float specification computes a binary32 word
+from a sign, an exponent from −3 to 4 and four fraction bits.
+
+At `d62623c2` the private scalar half converter disagreed with Python
+on all 2,046 nonzero subnormal inputs. No such value is reachable through
+these immediates. Sharing one expansion removes both half converters.
+Twelve bodies disappeared, including six previously checked bodies.
+The reader rejected 24 MIR edits per target and Lean rejected seven
+changes. Both guest modes recovered all 3,584 LLVM values in 14 forms,
+and checked both helpers with and without high bits set. The installed
+output comparison also included 32,768 SIMD words, for 101,888 words
+per target. Full installations saved a further 1,072 bytes on ARM64
+and 1,472 bytes on x86_64. Compact installations stayed identical.
 
 ## x86 decoder state
 
@@ -661,11 +681,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,221 | 1,221 |
+| Functions | 1,215 | 1,215 |
 | Closures | 936 | 938 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 63 | 64 |
-| Distinct trace and arithmetic theorems | 2,044 | 2,047 |
+| Distinct trace and arithmetic theorems | 2,038 | 2,041 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.

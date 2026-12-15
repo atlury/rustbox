@@ -1,4 +1,4 @@
-use crate::decode::bits::{bit, bits, vfp_expand_imm};
+use crate::decode::bits::{bit, bits, fp_immediate};
 use crate::enums::VectorArrangement as VA;
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
@@ -1237,78 +1237,29 @@ use crate::register::BANK_D as DR;
     }
 }
 #[inline] pub fn decode_fcpy_05(word: u32, out: &mut Instruction) {
-        let size = bits(word, 22, 2);
+    let size = bits(word, 22, 2);
     if size == 0 { return; }
     if bits(word, 20, 2) != 0b01 || bits(word, 13, 3) != 0b110 { return; }
     let a = arr(size);
     let pg = bits(word, 16, 4); // word<19:16> (governing predicate, /M)
     let imm8 = bits(word, 5, 8);
-    let n = match size {
-        1 => 16,
-        2 => 32,
-        _ => 64,
-    };
     out.set(Mnemonic::Fmov);
-    out.set_alias(Mnemonic::Fmov);
     out.push_operand(zreg(zd_of(word), a));
     out.push_operand(preg_q(pg, PredQual::Merging));
-    out.push_operand(fpimm_for(imm8, n));
+    out.push_operand(Operand::FpImm(fp_immediate(imm8)));
 }
 #[inline] pub fn decode_fdup_25(word: u32, out: &mut Instruction) {
-        let size = bits(word, 22, 2);
+    let size = bits(word, 22, 2);
     if size == 0 { return; }
     if bits(word, 16, 6) != 0b111001 || bits(word, 13, 3) != 0b110 { return; }
     let a = arr(size);
     let imm8 = bits(word, 5, 8);
-    let n = match size {
-        1 => 16,
-        2 => 32,
-        _ => 64,
-    };
     out.set(Mnemonic::Fmov);
-    out.set_alias(Mnemonic::Fmov);
     out.push_operand(zreg(zd_of(word), a));
-    out.push_operand(fpimm_for(imm8, n));
+    out.push_operand(Operand::FpImm(fp_immediate(imm8)));
 }
 #[inline] fn zd_of(word: u32) -> u32 {
     bits(word, 0, 5)
-}
-#[inline] fn fpimm_for(imm8: u32, n: u32) -> Operand {
-    let raw = vfp_expand_imm(imm8, n);
-    let val = match n {
-        16 => f16_bits_to_f32(raw as u16),
-        32 => f32::from_bits(raw as u32),
-        _ => f64::from_bits(raw) as f32,
-    };
-    Operand::FpImm(val)
-}
-#[inline] fn f16_bits_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1) as u32;
-    let exp = ((h >> 10) & 0x1f) as u32;
-    let mant = (h & 0x3ff) as u32;
-    let bits = if exp == 0 {
-        if mant == 0 {
-            sign << 31
-        } else {
-            let mut e = -1i32;
-            let mut m = mant;
-            loop {
-                e += 1;
-                m <<= 1;
-                if m & 0x400 != 0 {
-                    break;
-                }
-            }
-            let exp32 = (127 - 15 - e) as u32;
-            (sign << 31) | (exp32 << 23) | ((m & 0x3ff) << 13)
-        }
-    } else if exp == 0x1f {
-        (sign << 31) | (0xff << 23) | (mant << 13)
-    } else {
-        let exp32 = exp + (127 - 15);
-        (sign << 31) | (exp32 << 23) | (mant << 13)
-    };
-    f32::from_bits(bits)
 }
 const ZERO: u64 = 0x0000_0000; // 0.0f
 const HALF: u64 = 0x3f00_0000; // 0.5f
