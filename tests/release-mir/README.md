@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,089 | 5,089 |
+| Acyclic without functional checks | 5,009 | 5,009 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -276,6 +276,16 @@ continuation for a bound operand. The test function on abstract values
 is arbitrary. These comparisons assume stable logical inputs and do
 not prove the meaning of an opaque predicate.
 
+For `?`, the MIR reader checks the discriminant register, both edges,
+the unreachable default, the success projection when used and the
+failure path through `FromResidual` to return. It accepts no intervening
+cleanup or extra call on that exit. The Lean model continues with the
+success payload or ends the trace with the conversion of the actual
+error or `None`. Decoding the response and performing that conversion
+are supplied contracts. The reader trusts rustc for the resolved types
+and uses the existing [Linux errno table](fragments.py) for literal
+error codes.
+
 The [Lean interpreter](chains.lean.in) loads those registers and fails
 on an unbound read. Each operation takes the current state and arguments
 and returns a new state and value. The theorem compares every operation
@@ -307,13 +317,19 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 447 | 447 |
-| Closures | 421 | 422 |
+| Functions | 485 | 485 |
+| Closures | 463 | 464 |
 | Also checked as decisions | 9 | 9 |
 | With additional arithmetic proof | 49 | 50 |
-| Distinct theorems including arithmetic | 815 | 817 |
+| Distinct theorems including arithmetic | 895 | 897 |
 
-On each target Lean checked 222 paths for 101 bodies with switches.
+On each target 117 bodies cover 254 Boolean paths. The 80 additions
+since `d4659555` include 20 bodies using `?` on `Option` and 20 on
+`Result`. The reader rejected 1,373 mutations per target, including
+300 edits to error paths. Lean rejected seven changes to the input,
+response kind, conversion target, state, error, absent value and return.
+
+At `d4659555` Lean checked 222 paths for 101 bodies with switches.
 One already had a decision proof. Four more bodies had constant
 conditions. The 104 additions since `b9145539` exclude the overlap.
 The reader rejected 2,700 mutations per target. Lean rejected eight

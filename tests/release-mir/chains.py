@@ -4,6 +4,7 @@ import re
 import subprocess as sp
 
 import bindings
+from fragments import errno
 from values import bodies, check_lean, declarations, function_contract, instructions, quote, here
 
 closure = re.compile(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+:\d+: \d+:\d+)\}")
@@ -38,13 +39,53 @@ def contract(sig, table, spans):
 def expression(row):
     if not row or not row[-1].startswith("="):
         return
+    def constant(x):
+        if x.startswith("$libc::") and x[7:] in errno:
+            return str(errno[x[7:]])
+        return x
+
     ops = []
     for arg in row[:-1]:
         if arg.startswith("!"):
             ops.append((arg[1:], []))
         elif arg:
-            ops[-1][1].append(arg)
-    return ops, row[-1][1:]
+            ops[-1][1].append(constant(arg))
+    return ops, constant(row[-1][1:])
+
+
+def residual(graph, seen, n, reg, kind):
+    """Require the Break payload to reach the conversion and then exit."""
+    seen.add(n)
+    switch = re.fullmatch(r"(_\d+) = discriminant\("+reg+r"\); switchInt\(move \1\) -> "
+                          r"\[0: bb(\d+), 1: bb(\d+), otherwise: bb(\d+)\];", " ".join(graph[n]))
+    if not switch:
+        raise KeyError(n)
+    success, fail, dead = map(int, switch.groups()[1:])
+    if graph[dead] != ["unreachable;"]:
+        raise KeyError(dead)
+    seen.update((fail, dead))
+    convert = (r"_0 = <(?:core::\w+::)?"+kind+r"<[^;]+> as FromResidual<"
+               r"(?:core::\w+::)?"+kind+r"<[^;]+>>>::from_residual")
+    if kind == "Result":
+        pattern = (r"(_\d+) = (?:move|copy) \(\("+reg+r" as Break\).0: [^;]+\); "+convert+
+                   r"\((?:move|copy) \1\)")
+    else:
+        pattern = convert+r"\(const (?:core::option::)?Option::<(?:core::convert::)?Infallible>::None\)"
+    err = re.fullmatch(pattern+r" -> \[return: bb(\d+), unwind unreachable\];", " ".join(graph[fail]))
+    if not err:
+        raise KeyError(fail)
+    exits = set()
+    i = int(err.groups()[-1])
+    while i not in exits:
+        exits.add(i)
+        if graph[i] == ["return;"]:
+            seen.update(exits)
+            return success
+        jump = re.fullmatch(r"goto -> bb(\d+);", " ".join(graph[i]))
+        if not jump:
+            break
+        i = int(jump[1])
+    raise KeyError(i)
 
 
 def branches(graph, limit):
@@ -61,8 +102,12 @@ def branches(graph, limit):
                 seen.update(visited)
                 break
             if call := re.fullmatch(r"(_\d+ = .+) -> \[return: bb(\d+), unwind unreachable\];", edge):
-                steps.append(call[1]+";")
                 n = int(call[2])
+                if t := re.fullmatch(r"(_\d+) = <(?:core::\w+::)?(Option|Result)<.+> as Try>::branch\((.+)\)", call[1]):
+                    n = residual(graph, seen, n, t[1], t[2])
+                    steps.append(f"{t[1]} = #try {t[2]}({t[3]});")
+                else:
+                    steps.append(call[1]+";")
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
             elif test := re.fullmatch(r"switchInt\((.+)\) -> \[0: bb(\d+), otherwise: bb(\d+)\];", edge):
@@ -86,7 +131,11 @@ def translate(sig, body, table, tables, widths=None, path=None):
     regs, operand, steps, start = parsed
     types = dict(re.findall(r"^\s+let (?:mut )?(_\d+): (.*);$", body.partition("    bb0:")[0], re.M))
 
+    continued = {}
+
     def atom(x):
+        if m := re.fullmatch(r"(?:copy|move) \(\((_\d+) as Continue\).0: (.+)\)", x):
+            return continued[m[1]], m[2]
         if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
             return "$None", "constant"
         if re.fullmatch(r"const '(?:[^']|\\.)'", x):
@@ -156,7 +205,10 @@ def translate(sig, body, table, tables, widths=None, path=None):
         xs = [x for x, _ in operands]
         if widths is not None:
             widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
-        regs[reg] = "%"+str(len(calls)), types[reg]
+        if name.startswith("#try "):
+            continued[reg] = "%"+str(len(calls))
+        else:
+            regs[reg] = "%"+str(len(calls)), types[reg]
         calls.append((name, xs))
         targets.append(reg)
     if (stores or "_0" not in regs) and not sig.endswith(" -> () {"):
@@ -165,6 +217,8 @@ def translate(sig, body, table, tables, widths=None, path=None):
 
 
 def callee(name, op):
+    if name == "#try":
+        return op in ("#try Option", "#try Result")
     if name.startswith("#record ") and op.startswith("#record "):
         _, want, *keys = name.split()
         _, got, *fields = op.split()
@@ -175,6 +229,8 @@ def callee(name, op):
         return True
     if "::" in name:
         ty, method = name.rsplit("::", 1)
+        if op.endswith(f"::<impl {ty}>::{method}"):
+            return True
         match = re.fullmatch(r"<((?:\w+::)*\w+) as [^()]+>::(\w+)", op)
         if match and method == match[2] and match[1].endswith("::"+ty):
             return True
@@ -224,6 +280,9 @@ def discover(arch, files, out, checked, reader, typed=False):
                 if isinstance(spec, list):
                     paths = branches(instructions(body), len(spec))
                     code = paths and [translate(sig, body, table, tables, path=p) for p in paths]
+                elif any(op == "#try" for op, _ in spec[0]):
+                    paths = branches(instructions(body), 1)
+                    code = paths and translate(sig, body, table, tables, path=paths[0])
                 else:
                     code = translate(sig, body, table, tables, widths)
             except (IndexError, KeyError):
@@ -243,12 +302,14 @@ def theorem(spec, code):
     calls, out, aliases, targets = code
 
     def value(x, mir):
-        name, *fields = [x] if x.startswith(('"', "'")) else x.split(".")
+        name, *fields = [x] if x.startswith(('"', "'", 'b"')) else x.split(".")
         if name.startswith("@_"):
             v = ".reg "+name[2:]
         elif name.startswith("%"):
             n = int(name[1:])
             v = ".reg "+targets[n][1:] if mir else f"v{n}.2"
+            if not mir and want[n][0] == "#try":
+                v = f"_ok{n}"
         else:
             v = (".read " if mir else "read ")+quote(name)
         for field in fields:
@@ -272,12 +333,23 @@ def theorem(spec, code):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src.startswith("#when "):
-            instructions.append(f".guard {op.split()[1]} {actual}")
+        if src == "#try" or src.startswith("#when "):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
+            if src == "#try":
+                kind = op.split()[1]
+                instructions.append(f".attempt {targets[i][1:]} {quote(kind)} {actual}")
+                convert = quote(kind+"::from_residual")
+                err = 'read "$None"' if kind == "Option" else "e"
+                source.append(f"(match split {quote(kind)} {args} with "
+                              f"| .error {'_' if kind == 'Option' else 'e'} => let z := f {state} {convert} [{err}]; "
+                              f"some ([({convert}, [{err}], z)], z.2) "
+                              f"| .ok _ok{i} => (")
+                closing.append("))")
+                continue
+            instructions.append(f".guard {op.split()[1]} {actual}")
             source.append(f"if test {args} == {src.split()[1]} then (")
             closing.append(") else none")
             continue
@@ -313,8 +385,8 @@ def theorem(spec, code):
     expected = "\n    ".join(source)
     tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
     return (f"(read : String → V) (get : V → String → V) (pack : Aggregate V → V) "
-            f"(test : V → Bool) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
-            f"  run read get pack test {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
+            f"(test : V → Bool) (split : String → V → Except V V) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
+            f"  run read get pack test split {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
             f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})"
             f"{''.join(reversed(closing))}) := by {tactic}")
 
@@ -413,6 +485,9 @@ def validate(arch, files, out, checked):
         claim = theorem(spec, code)
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
         counts[kind] += 1
+        for attempt in {op for ops, *_ in (code if isinstance(spec, list) else [code])
+                        for op, _ in ops if op.startswith("#try ")}:
+            counts[attempt] += 1
         if isinstance(spec, list):
             counts["branching"] += 1
             counts["paths"] += len(spec)
@@ -426,7 +501,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    missing = Counter(function=447, closure=421+extra, arithmetic=49+extra, branching=101, paths=222) - counts
+    required = Counter(function=485, closure=463+extra, arithmetic=49+extra, branching=117, paths=254)
+    required.update({"#try Option": 20, "#try Result": 20})
+    missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
     dest = out/(arch+"-chains.lean")

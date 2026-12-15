@@ -59,6 +59,10 @@ impl Chain {
                 let x = self.expr(owner, &u.expr)?;
                 self.call("Not".into(), vec![x])
             }
+            Expr::Try(t) => {
+                let value = self.expr(owner, &t.expr)?;
+                self.call("#try".into(), vec![value])
+            }
             Expr::If(i) => {
                 if self.choose(owner, &i.cond)? {
                     self.block(owner, &i.then_branch)?
@@ -130,6 +134,9 @@ impl Chain {
                 Lit::Bool(x) => x.value.to_string(),
                 Lit::Char(x) if x.value().is_ascii() => format!("{:?}", x.value()),
                 Lit::Str(x) if x.value().is_ascii() => format!("{:?}", x.value()),
+                Lit::ByteStr(x) if x.value().is_ascii() => {
+                    format!("b{:?}", String::from_utf8(x.value()).ok()?)
+                }
                 _ => return None,
             },
             Expr::Block(b) if b.label.is_none() => self.block(owner, &b.block)?,
