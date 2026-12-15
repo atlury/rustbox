@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 273,959 | 273,941 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,865 | 1,864 |
-| Acyclic without functional checks | 8,128 | 8,129 |
+| Acyclic without functional checks | 7,852 | 7,853 |
 | Cyclic without functional checks | 1,860 | 1,859 |
 
 The independent compiler run used a fresh target directory per build and
@@ -96,7 +96,7 @@ The [probe](options.rs) links the release ABI and boots as PID 1 in each disposa
 
 The full run also builds a host-only [declaration reader](types/src/main.rs). Its separate Cargo lockfile pins syn 2.0.119, proc-macro2 and unicode-ident. To populate a fresh host cache once, run `cargo fetch --locked --manifest-path tests/release-mir/types/Cargo.toml --config net.offline=false`. The actual check uses frozen builds. No helper dependency is linked into Rustbox.
 
-The [wrapper](expand.py) runs a separate print-only compiler invocation with the target's release configuration. Only that process sets crate-scoped `RUSTC_BOOTSTRAP` to use Rust 1.99's unstable expanded-source printer. The original compiler command then runs through the existing strict wrapper. The host reader extracts field order, variant names, default attributes and explicit or sequential discriminants from the expanded declarations. It ignores method bodies. The [MIR reader](values.py) uses the declaration table, signature and derive span to select contracts. For supported closures, it reads the expression at the closure's source span. The [closure reader](fragments.py) checks calls, literal values, captures and branch targets.
+The [wrapper](expand.py) runs a separate print-only compiler invocation with the target's release configuration. Only that process sets crate-scoped `RUSTC_BOOTSTRAP` to use Rust 1.99's unstable expanded-source printer. The original compiler command then runs through the existing strict wrapper. The host reader extracts field order, variant names, default attributes and explicit or sequential discriminants from the expanded declarations. For single-call functions and methods it also extracts the destination and ordered operands. It records other declarations to detect ambiguous names. The [MIR reader](values.py) uses the declaration table, signature and derive span to select contracts. For supported closures, it reads the expression at the closure's source span. The [closure reader](fragments.py) checks calls, literal values, captures and branch targets.
 
 The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations from required results. A certificate applies to all well-formed inputs for one pair of contract and operation. Identical pairs share a theorem, including across crates. Each matching body still has its own inventory row. Replay a certificate file with `lean target/release-proofs/aarch64-values.lean` or the x86_64 equivalent.
 
@@ -112,7 +112,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived Hash | 28 | 28 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
 | Debug calls | 342 | 342 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 264 | 264 | Return the exact source string |
+| Literal messages | 270 | 270 | Return the exact source string |
 | Closure field projections | 129 | 129 | Select the declared field or tuple position |
 | Nonempty tests | 65 | 65 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
@@ -130,15 +130,25 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Constant error codes | 46 | 46 | Return the numeric literal or Linux errno |
 | Parse to Option | 47 | 47 | Keep integer successes and discard errors |
 | Checked addition | 12 | 12 | Return the exact sum in range and None on overflow |
-| Captured vectors and byte slices | 49 | 49 | Preserve the sequence of elements |
+| Direct call forwarding | 179 | 179 | Preserve the destination, argument order, literals and arbitrary response |
+| Byte equality | 30 | 30 | Compare the complete input with the promoted constant, respecting negation |
+| Literal prefix and suffix | 26 | 26 | Return the exact remainder on a match and None otherwise |
+| Byte literal copies | 11 | 11 | Copy every byte in order |
+| Unsigned casts | 13 | 13 | Retain the low bits at the destination width |
+| Checked integer conversions | 9 | 9 | An unsigned input survives exactly when representable in the target type |
+| Captured vectors and byte slices | 53 | 53 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |
 | Discard | 34 | 34 | Return unit after any required argument cleanup |
 
-The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 21 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 26 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+
+The direct call reader requires one returning call into `_0` and a second block containing only a return. It uses a single expanded declaration for a given crate, owner, name and arity or an expression at the closure span. Lean checks the translation from zero-based source positions to one-based argument registers, including the extra closure environment slot. The model observes the target, all forwarded values and the response. It trusts Rust name resolution, type inference, shortened paths, passing modes and the behavior of the callee. A changed Boolean selector between chown and chgrp yields a concrete disagreement.
+
+For literal matching the reader resolves the promoted value within the same function section. Lean checks the prefix operation against list prefix membership. The `removed` theorem characterizes success by concatenation with the exact remainder. Suffix handling reverses both sequences. Results concern byte contents under the Rust slice and UTF-8 contracts. Integer casts compare fixed-width truncation against modular arithmetic. Checked conversions compare round trips against the mathematical range. Additional witnesses change an equality operator, the hexadecimal prefix, the root path literal and a cast width.
 
 For captured comparisons, the reader binds a borrowed scalar by rustc debug name and follows copies and projections through the complete block. The Lean inputs are the selected argument and the captured value. Signed comparisons are restricted to equality and inequality on bit patterns. For file types the reader locates `st_mode` in the target libc declaration. Lean compares the extracted mask with division and remainder on the mode value. Additional witnesses reverse a greater-than comparison and substitute zero for the directory bits.
 
-The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option or word proof. Four byte closures, one errno closure and one index increment also have decision proofs. `checked_here` counts the union.
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option or word proof. Four byte closures, an errno closure, an index increment, a byte sequence comparison and a prefix removal also have decision proofs. `checked_here` counts the union.
 
 These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Integer parsing and Display supply arbitrary results under the called library's contract. Allocation, copying, conversion, argument cleanup and formatting are assumed to succeed and terminate where required. In particular, the parser proof checks the mapping from Result to Option, leaving the integer parser itself outside scope. For signed C characters the reader permits only equality or inequality with zero. Setter proofs quantify over an arbitrary observed field. Whether a caller chose the correct separator for a particular format requires an independent format specification.
 

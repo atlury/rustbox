@@ -7,6 +7,21 @@ struct Shapes(String);
 impl Visit<'_> for Shapes {
     fn visit_item(&mut self, item: &Item) {
         match item {
+            Item::Fn(f) => {
+                record("", &f.sig, &f.block);
+                visit::visit_item(self, item);
+            }
+            Item::Impl(i) => {
+                if let syn::Type::Path(t) = &*i.self_ty {
+                    let owner = t.path.segments.last().unwrap().ident.to_string();
+                    for item in &i.items {
+                        if let syn::ImplItem::Fn(f) = item {
+                            record(&owner, &f.sig, &f.block);
+                        }
+                    }
+                }
+                visit::visit_item(self, item);
+            }
             Item::Struct(s) => println!("{}\t{}\t{}", self.0, s.ident, fields(&s.fields)),
             Item::Enum(e) => {
                 let mut tag = Some(0u128);
@@ -44,6 +59,81 @@ impl Visit<'_> for Shapes {
         }
     }
 }
+// Retain non-matching signatures as well to detect ambiguous short names.
+fn record(owner: &str, sig: &syn::Signature, body: &syn::Block) {
+    let name = &sig.ident;
+    let n = sig.inputs.len();
+    let expr = delegation(owner, sig, body).unwrap_or_default();
+    println!("$call\t{owner}/{name}/{n}\t{expr}");
+}
+
+fn delegation(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
+    use syn::{Expr, FnArg, Lit, Pat, Stmt};
+    if !owner.is_empty() && sig.receiver().is_none() && sig.ident != "new" && sig.ident != "default"
+    {
+        return None;
+    }
+    let [Stmt::Expr(expr, semi)] = body.stmts.as_slice() else {
+        return None;
+    };
+    if semi.is_some() && !matches!(sig.output, syn::ReturnType::Default) {
+        return None;
+    }
+    let mut names = Vec::new();
+    for input in &sig.inputs {
+        names.push(match input {
+            FnArg::Receiver(_) => "self".to_string(),
+            FnArg::Typed(t) => match &*t.pat {
+                Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none() => p.ident.to_string(),
+                Pat::Wild(_) => String::new(),
+                _ => return None,
+            },
+        });
+    }
+    let (mut call, args) = match expr {
+        Expr::Call(c) => {
+            let Expr::Path(p) = &*c.func else { return None };
+            if p.qself.is_some() {
+                return None;
+            }
+            let path = p
+                .path
+                .segments
+                .iter()
+                .map(|s| match s.ident.to_string().as_str() {
+                    "Self" => owner.to_owned(),
+                    other => other.to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join("::");
+            (path, &c.args)
+        }
+        Expr::MethodCall(c) if matches!(&*c.receiver, Expr::Path(p) if p.path.is_ident("self")) => {
+            (format!("{owner}::{}\t#0", c.method), &c.args)
+        }
+        _ => return None,
+    };
+    for a in args {
+        let token = match a {
+            Expr::Path(p) => format!(
+                "#{}",
+                names
+                    .iter()
+                    .position(|s| !s.is_empty() && p.path.is_ident(s.as_str()))?
+            ),
+            Expr::Lit(x) => match &x.lit {
+                Lit::Int(i) => i.base10_digits().to_owned(),
+                Lit::Bool(b) => b.value.to_string(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        call.push('\t');
+        call.push_str(&token);
+    }
+    Some(call)
+}
+
 fn fields(fs: &Fields) -> String {
     let mut names = vec![
         match fs {

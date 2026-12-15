@@ -10,6 +10,7 @@ inductive Style where
   deriving DecidableEq
 
 inductive Request (α : Type) where
+  | call (target : String) (args : List (α ⊕ String))
   | fields (style : Style) (name : String) (items : List (String × α))
   | text (name : String)
   deriving DecidableEq
@@ -21,7 +22,7 @@ structure Input (α β : Type) where
   field : Nat → α
   tag : Bool → Nat
   fieldEqual : Nat → Bool
-  format : Request α → β
+  respond : Request α → β
   index : UInt64
   initial : β
   hash : β → Sum Nat α → β
@@ -30,6 +31,7 @@ structure Input (α β : Type) where
   parsed : Except String α
   lhs : Nat
   rhs : Nat
+  bytes : List UInt8
 
 inductive Output (α β : Type) where
   | value (a : α)
@@ -45,6 +47,7 @@ inductive Output (α β : Type) where
   | ordered (value : Option Ordering)
   | parsed (v : Option α)
   | sum (v : Option Nat)
+  | slice (result : Option (List UInt8))
   | invalid
   deriving DecidableEq
 
@@ -91,6 +94,12 @@ inductive Spec where
   | assemble (name : String) (fields : List String)
   | tagHash
   | byteSet (positive : Bool) (xs : List Nat)
+  | lowBits (width : Nat)
+  | representable (bits : Nat)
+  | trim (suffix : Bool) (pattern : List UInt8)
+  | bytesEqual (same : Bool) (pattern : List UInt8)
+  | bytesLiteral (data : List UInt8)
+  | forward (target : String) (args : List (Nat ⊕ String))
   | fileKind (same : Bool) (tag : Nat)
   | related (r : Relation) (reverse : Bool)
   | threshold (r : Relation) (n : Nat)
@@ -125,6 +134,12 @@ inductive Code where
   | construct (name : String) (slots : List (String × Nat))
   | hashTag
   | switchByte (positive : Bool) (xs : List Nat)
+  | truncate (width : Nat)
+  | tryCast (bits : Nat)
+  | strip (suffix : Bool) (pattern : List UInt8)
+  | bytesCmp (same : Bool) (pattern : List UInt8)
+  | bytesCopy (data : List UInt8)
+  | invoke (target : String) (args : List (Nat ⊕ String))
   | masked (same : Bool) (mask tag : Nat)
   | compareInt (r : Relation) (reverse : Bool)
   | intTest (r : Relation) (n : Nat)
@@ -144,12 +159,35 @@ inductive Code where
 
 variable {α β : Type}
 
-def write (x : Input α β) (r : Request α) : Output α β := .write r (x.format r)
+def write (x : Input α β) (r : Request α) : Output α β := .write r (x.respond r)
 
 def label (x : Input α β) (cases : List (Nat × String)) : Output α β :=
   match cases.lookup (x.tag false) with
   | none => .invalid
   | some s => write x (.text s)
+
+def removeHead (xs pat : List UInt8) : Option (List UInt8) :=
+  if xs.take pat.length == pat then some (xs.drop pat.length) else none
+
+def remainder (xs pat : List UInt8) : Option (List UInt8) :=
+  if pat <+: xs then some (xs.drop pat.length) else none
+
+theorem removed (xs pat rest : List UInt8) :
+    removeHead xs pat = some rest ↔ xs = pat ++ rest := by
+  constructor
+  · intro h
+    unfold removeHead at h
+    split at h
+    · rename_i eq
+      rw [← Option.some.inj h, ← beq_iff_eq.mp eq]
+      rw [show (xs.take pat.length).length = pat.length from congrArg List.length (beq_iff_eq.mp eq)]
+      exact (List.take_append_drop _ _).symm
+    · contradiction
+  · rintro rfl
+    simp [removeHead]
+
+theorem removeCorrect (xs pat : List UInt8) : removeHead xs pat = remainder xs pat := by
+  simp only [removeHead, remainder, List.prefix_iff_eq_take, beq_iff_eq, eq_comm (a := pat)]
 
 def run (x : Input α β) : Code → Output α β
   | .cmpByte same k => .test (if same then x.byte == k else x.byte != k)
@@ -170,6 +208,16 @@ def run (x : Input α β) : Code → Output α β
     | some vs => .make n vs
   | .construct name slots => .make name (slots.map fun slot => x.field slot.2)
   | .switchByte positive xs => .test (xs.any (· == x.byte.toNat) == positive)
+  | .truncate w => .number (BitVec.ofNat w x.lhs).toNat
+  | .tryCast w =>
+    let n := (BitVec.ofNat w x.lhs).toNat
+    .sum (if n = x.lhs then some n else none)
+  | .strip suffix pat => .slice (if suffix then
+      (removeHead x.bytes.reverse pat.reverse).map List.reverse else removeHead x.bytes pat)
+  | .bytesCmp same pat => .test ((x.bytes == pat) == same)
+  | .bytesCopy data => .slice (some (data.map id))
+  | .invoke target operands =>
+    write x (.call target (operands.map (Sum.map (fun reg => x.field (reg - 1)) id)))
   | .masked same mask bits => .test (((x.lhs &&& mask) == bits) == same)
   | .compareInt r rev => .test (if rev then testNat r x.rhs x.lhs else testNat r x.lhs x.rhs)
   | .intTest r n => .test (testNat r x.lhs n)
@@ -208,6 +256,14 @@ def expected (x : Input α β) : Spec → Output α β
   -- result, assuming terminating, pure calls and lawful direct copies.
   | .assemble name fields => .make name ((List.range fields.length).map x.field)
   | .byteSet positive xs => .test (decide (x.byte.toNat ∈ xs ↔ positive = true))
+  | .lowBits w => .number (x.lhs % 2^w)
+  | .representable w => .sum (if x.lhs < 2^w then some x.lhs else none)
+  | .trim suffix pat => .slice (if suffix then
+      (remainder x.bytes.reverse pat.reverse).map List.reverse else remainder x.bytes pat)
+  | .bytesEqual same pat => .test (decide (x.bytes = pat ↔ same = true))
+  | .bytesLiteral data => .slice (some data)
+  | .forward target params =>
+    write x (.call target (params.map (Sum.map x.field id)))
   | .fileKind same tag => .test (decide (x.lhs / 4096 % 16 = tag ↔ same = true))
   | .related r rev => .test (decide (accepts r (if rev then x.rhs else x.lhs) (if rev then x.lhs else x.rhs)))
   | .threshold r n => .test (decide (accepts r x.lhs n))
@@ -243,6 +299,12 @@ def required : Spec → Code
   | .ctor name n => .build name (List.range n)
   | .assemble name fields => .construct name fields.zipIdx
   | .byteSet positive xs => .switchByte positive xs
+  | .lowBits w => .truncate w
+  | .representable w => .tryCast w
+  | .trim suffix pat => .strip suffix pat
+  | .bytesEqual same pat => .bytesCmp same pat
+  | .bytesLiteral data => .bytesCopy data
+  | .forward target params => .invoke target (params.map (Sum.map Nat.succ id))
   | .fileKind same tag => .masked same 61440 (tag * 4096)
   | .related r rev => .compareInt r rev
   | .threshold r n => .intTest r n
@@ -313,6 +375,27 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
     apply Bool.eq_iff_iff.mpr
     cases positive <;> simp [List.any_eq_true, List.any_eq_false]
     exact ⟨fun h hx => h _ hx rfl, fun h _ hx e => h (e ▸ hx)⟩
+  | lowBits w => rfl
+  | representable w =>
+    simp only [run, required, expected, BitVec.toNat_ofNat]
+    by_cases h : x.lhs < 2^w
+    · simp [h, Nat.mod_eq_of_lt h]
+    · have small := Nat.mod_lt x.lhs (Nat.two_pow_pos w)
+      simp [h, show x.lhs % 2^w ≠ x.lhs by omega]
+  | trim suffix pat => simp only [required, run, expected, removeCorrect]
+  | bytesLiteral data => simp [required, run, expected]
+  | bytesEqual same pat =>
+    simp only [run, required, expected]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    cases same <;> simp
+  | forward target params =>
+    -- Parameter slots start at zero. MIR reserves _0 for the result.
+    simp only [run, required, expected, List.map_map]
+    congr 2
+    apply List.map_congr_left
+    intro arg _
+    cases arg <;> rfl
   | fileKind same tag =>
     simp only [run, required, expected, modeBits]
     congr 1

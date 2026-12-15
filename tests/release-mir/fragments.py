@@ -64,10 +64,110 @@ def display(arg, expr, ty, ops, captures):
             ".formatArg " + " ".join(map(json.dumps, literals)))
 
 
+# Restrict Rust escapes to the common subset decoded identically by Python.
+quoted_text = r'"(?:[ -!#-\[\]-~]|\\(?:["\\nrt]|x[0-7][\da-fA-F]))*"'
+literal_text = "b?" + quoted_text
+
+
+def octets(s):
+    data = ast.literal_eval(s)
+    return list(data if isinstance(data, bytes) else data.encode())
+
+
+def literals(arg, expr, ty, result, ops, text):
+    """Bind literal comparisons, prefix/suffix removal and explicit byte copies."""
+    if arg in ("", "_") and result in ("Vec<u8>", "alloc::vec::Vec<u8>"):
+        copy = re.match(rf'(b{quoted_text})\.to_vec\(\)\s*[,)]', expr)
+        slot = "_3" if ty else "_2"
+        code = re.fullmatch(rf'{slot} = const (b{quoted_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\); '
+                            rf'_0 = alloc::slice::<impl \[u8\]>::to_vec\(move {slot}\);', ops)
+        if copy and code:
+            return "literal_copy", f".bytesLiteral {octets(copy[1])}", f".bytesCopy {octets(code[1])}"
+    strip = re.match(rf'(\w+)\.strip_(prefix|suffix)\(({literal_text})\)\s*[,)]', expr)
+    if strip:
+        typ = "&[u8]" if strip[3].startswith("b") else "&str"
+        if result not in (f"Option<{typ}>", f"core::option::Option<{typ}>"):
+            return
+        if arg == "" and not ty:
+            capture = f"(_1.0: {typ})"
+            if f"    debug {strip[1]} => (*{capture});\n" not in text.split("    bb0:")[0]:
+                return
+            start = f"_2 = no_retag copy {capture}; "
+        elif arg == strip[1] and ty == typ:
+            start = ""
+        else:
+            return
+        method = r'slice::<impl \[u8\]>' if typ == "&[u8]" else 'str::<impl str>'
+        call = re.fullmatch(re.escape(start) + rf'_0 = (?:core::)?{method}::strip_(prefix|suffix)::<'
+                            rf'(&str|\[u8; \d+\])>\(move _2, const ({literal_text})\);', ops)
+        if call:
+            actual = octets(call[3])
+            if call[2] == (f"[u8; {len(actual)}]" if typ == "&[u8]" else "&str"):
+                return ("strip", f".trim {str(strip[2]=='suffix').lower()} {octets(strip[3])}",
+                        f".strip {str(call[1]=='suffix').lower()} {actual}")
+    if result != "bool" or not ty or not re.fullmatch(r"\w+", arg):
+        return
+    test = re.match(rf'(\*?){arg} (==|!=) ({literal_text})\s*[,)]', expr)
+    if not test:
+        return
+    src = ty[1:] if test[1] and ty.startswith("&&") else ty
+    if src not in ("&[u8]", "&str", "&alloc::vec::Vec<u8>", "&Vec<u8>"):
+        return
+    lhs = "move _2" if test[1] else "move _3"
+    pre = "" if test[1] else "_3 = &_2; "
+    call = re.fullmatch(re.escape(pre + "_0 = <" + src) + r" as (?:core::cmp::)?PartialEq(?:<&\[u8; (\d+)\]>)?>::"
+                        rf"(eq|ne)\({lhs}, const ([^;]+::promoted\[0\])\);", ops)
+    if not call:
+        return
+    # Resolve the exact promoted reference within this closure's own section.
+    rhs = f"&[u8; {call[1]}]" if call[1] else "&str"
+    names = re.findall(r"^const ([^\n]+::promoted\[0\]): ", text, re.M)
+    if len(names) != 1 or not ("::" + call[3]).endswith("::" + names[0]):
+        return
+    short = names[0]
+    block = re.findall(rf"^const {re.escape(short)}: &{re.escape(rhs)} = \{{\n"
+                       rf"    let mut _0: &{re.escape(rhs)};\n    let mut _1: {re.escape(rhs)};\n\n"
+                       rf"    bb0: \{{\n        _1 = const ({literal_text});\n        _0 = &_1;\n"
+                       r"        return;\n    \}\n\}$", text, re.M)
+    if len(block) == 1 and (not call[1] or len(octets(block[0])) == int(call[1])):
+        return ("bytes_equal", f".bytesEqual {str(test[2]=='==').lower()} {octets(test[3])}",
+                f".bytesCmp {str(call[2]=='eq').lower()} {octets(block[0])}")
+
+
+def conversion(arg, expr, ty, result, ops):
+    """Unsigned sources and Unicode scalar values, with 64-bit usize."""
+    width = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "usize": 64, "u128": 128}
+    if not ty or not re.fullmatch(r"&?\w+", arg) or ty.lstrip("&") not in (*width, "char"):
+        return
+    if result in width and ty.startswith("&") == arg.startswith("&"):
+        cast = re.match(re.escape(arg.lstrip("&")) + r" as (\w+)\s*[,)]", expr)
+        load, reg = (r"_3 = copy \(\*_2\); ", "_3") if ty.startswith("&") else ("", "_2")
+        op = re.fullmatch(load + rf"_0 = copy {reg} as (\w+) \(IntToInt\);", ops)
+        if cast and op and cast[1] in width and op[1] in width:
+            return "cast", f".lowBits {width[cast[1]]}", f".truncate {width[op[1]]}"
+    opt = re.fullmatch(r"(?:core::option::)?Option<([ui](?:8|16|32|64|128|size))>", result)
+    if not opt or ty not in width:
+        return
+    to = opt[1]
+    if re.match(rf"{to}::try_from\({arg}\)\.ok\(\)\s*[,)]", expr):
+        method = rf"<{to} as (?:core::convert::)?TryFrom<{ty}>>::try_from"
+    elif re.match(rf"{arg}\.try_into\(\)\.ok\(\)\s*[,)]", expr):
+        method = rf"<{ty} as (?:core::convert::)?TryInto<{to}>>::try_into"
+    else:
+        return
+    if re.fullmatch(rf"_3 = {method}\(move _2\); _0 = (?:core::result::)?Result::<{to}, "
+                    r"(?:core::num::TryFromIntError|TryFromIntError|Infallible|core::convert::Infallible)>::ok\(move _3\);", ops):
+        bits = width["u" + to[1:]] - int(to.startswith("i"))
+        return "checked_cast", f".representable {bits}", f".tryCast {bits}"
+
+
 def read(arg, expr, ty, result, graph, text):
     ops = straight(graph)
     if ops is None:
         return
+
+    if special := literals(arg, expr, ty, result, ops, text) or conversion(arg, expr, ty, result, ops):
+        return special
 
     def whole(code):
         return re.match(re.escape(code) + r"\s*[,)]", expr)
@@ -102,8 +202,9 @@ def read(arg, expr, ty, result, graph, text):
             return "to_string", '.display "" ""', '.formatArg "" ""'
     if not ty or not re.fullmatch(r"\w+", arg):
         return
-    if ty == "&[u8]" and result in ("Vec<u8>", "alloc::vec::Vec<u8>") and whole(arg + ".to_vec()"):
-        if ops == "_0 = alloc::slice::<impl [u8]>::to_vec(move _2);":
+    if ty in ("&[u8]", "&&[u8]") and result in ("Vec<u8>", "alloc::vec::Vec<u8>") and whole(arg + ".to_vec()"):
+        prefix, slot = ("", "_2") if ty == "&[u8]" else ("_3 = no_retag copy (*_2); ", "_3")
+        if ops == f"{prefix}_0 = alloc::slice::<impl [u8]>::to_vec(move {slot});":
             return "slice_copy", ".copySlice", ".toVec"
     if result == "usize" and whole(arg+".len()"):
         owner = {"&Vec<u8>":"Vec::<u8>", "&[u8]":"core::slice::<impl [u8]>",

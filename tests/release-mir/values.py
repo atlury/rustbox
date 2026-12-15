@@ -335,6 +335,62 @@ def setter(sig, graph, table):
                 f".store {store[1]} {str(len(graph[0]) == 3).lower()}")
 
 
+def delegation(sig, graph, table):
+    """Check an entire single-call wrapper against its expanded Rust declaration."""
+    head = re.fullmatch(r"fn (?:\w+::)*(<impl at [^>]+>::)?(\w+)\((.*)\) -> (.+) \{", sig)
+    if not head:
+        return
+    impl, name, params, result = head.groups()
+    arity = len(re.findall(r"(?:^|, )_\d+: ", params))
+    owner = ""
+    if impl:
+        ty = re.match(r"_1: (?:&(?:mut )?)?((?:\w+::)*\w+)", params)
+        if name in ("new", "default"):
+            ty = re.match(r"((?:\w+::)*\w+)", result)
+        if not ty:
+            return
+        owner = ty[1].split("::")[-1]
+    candidates = table.get(f"$call{owner}/{name}/{arity}", [])
+    if len(candidates) != 1 or not candidates[0][0]:
+        return
+    return relay(candidates[0], graph, arity)
+
+
+def relay(want, graph, arity):
+    if len(graph) != 2 or graph[1] != ["return;"] or len(graph[0]) != 1:
+        return
+    hit = re.fullmatch(r"_0 = ([\w:]+)\((.*)\) -> \[return: bb1, unwind unreachable\];", graph[0][0])
+    if not hit:
+        return
+    name, *args = want
+    actual = hit[1]
+    # rustc shortens unambiguous paths. Preserve every printed qualifier.
+    if name.endswith("::" + actual):
+        actual = name
+    elif actual.endswith("::" + name):
+        name = actual
+    if name != actual:
+        return
+    operands = []
+    items = [hit[2]] if '"' in hit[2] else hit[2].split(", ") if hit[2] else []
+    for arg in items:
+        if m := re.fullmatch(r"(?:move|copy) _(\d+)", arg):
+            if not 1 <= int(m[1]) <= arity:
+                return
+            operands.append("#" + m[1])
+        elif m := re.fullmatch(r"const (\d+)_[iu](?:8|16|32|64|128|size)|const (true|false)", arg):
+            operands.append(m[1] or m[2])
+        elif re.fullmatch(r'const ' + fragments.literal_text, arg):
+            operands.append(arg[6:])
+        else:
+            return
+
+    def plan(xs):
+        return "[" + ", ".join(".inl " + x[1:] if x.startswith("#") else ".inr " + quote(x) for x in xs) + "]"
+
+    return "delegate", f".forward {quote(name)} {plan(args)}", f".invoke {quote(actual)} {plan(operands)}"
+
+
 def read(sig, graph, table, text, paired):
     if not graph:
         return
@@ -348,7 +404,7 @@ def read(sig, graph, table, text, paired):
         return closure(sig, graph, table, text)
     info = derived(sig)
     if not info:
-        return
+        return delegation(sig, graph, table)
     module, ty, method = info
     if method == "assert_fields_are_eq" and graph == [["return;"]] and sig.endswith(") -> () {"):
         return "marker", ".marker", ".retUnit"
@@ -534,7 +590,7 @@ def record_debug(sig, name, fields, graph, text):
 
 
 controls_required = {
-    "file_kind", "captured", "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
+    "cast", "strip", "bytes_equal", "literal_copy", "delegate", "file_kind", "captured", "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
     "variant_default", "byte", "record_debug", "ctor", "tags", "enum_debug", "increment",
     "message", "record_clone", "record_default", "record_hash", "payload_fmt",
 }
@@ -577,7 +633,8 @@ def generate(deps, table, dest):
             proofs[spec, code] = name
             call = "byTag x run" if kind == "payload_fmt" else "run x"
             want = "byTag x expected" if kind == "payload_fmt" else "expected x"
-            out.write(f"theorem {name} : let x : Input Nat Nat := ⟨0,9,{args},id,Bool.toNat,fun _ => false,fun _ => 0,0,0,fun _ h => h.elim id id,fun l r => compare l r,\"arg\",.ok 0,0,1⟩\n"
+            lhs = 256 if kind == "cast" else 0
+            out.write(f"theorem {name} : let x : Input Nat Nat := ⟨0,9,{args},id,Bool.toNat,fun _ => false,fun _ => 0,0,0,fun _ h => h.elim id id,fun l r => compare l r,\"arg\",.ok 0,{lhs},1,[48,88]⟩\n"
                       f"    {call} ({code}) ≠ {want} ({spec}) := by decide +kernel\n")
         for name in proofs.values():
             out.write(f"#print axioms {name}\n")
@@ -694,6 +751,25 @@ def closure(sig, graph, table, text):
     arg = bind[1:-1]
     expr = row[int(last)-1:].lstrip()
 
+    # _1 is the closure environment. Forward only parameters and literals.
+    if re.fullmatch(r"(?:\w+(?:, \w+)*)?", arg):
+        bindings = arg.split(", ") if arg else []
+        call = re.match(r'([\w:]+)\(("(?:[ -!#-\[\]-~]|\\.)*"|[\w, ]*)\)\s*[,)]', expr)
+        if call:
+            args = call[2]
+            items = [args] if args.startswith('"') else args.split(", ") if args else []
+            want = [call[1]]
+            for item in items:
+                if item != "_" and item in bindings:
+                    want.append("#" + str(1 + bindings.index(item)))
+                elif item.isdecimal() or item in ("true", "false") or item.startswith('"'):
+                    want.append(item)
+                else:
+                    break
+            else:
+                if direct := relay(want, graph, 1 + len(bindings)):
+                    return direct
+
     if result == "bool":
         if len(graph) == 1 and (kind := mode_test(arg, expr, ty, graph, table)):
             return kind
@@ -707,9 +783,9 @@ def closure(sig, graph, table, text):
     def whole(s):
         return re.match(re.escape(s) + r"\s*[,)]", expr)
 
-    if result == "&str" and arg in ("","_") and len(graph)==1:
+    if result == "&str" and arg in ("","_") and (ops := fragments.straight(graph)):
         text = re.match(r'"([ -!#-\[\]-~]*)"\s*[,)]', expr)
-        actual = re.fullmatch(r'_0 = const "([ -!#-\[\]-~]*)"; return;', " ".join(graph[0]))
+        actual = re.fullmatch(r'_0 = const "([ -!#-\[\]-~]*)";', ops)
         if text and actual:
             return "message", f".message {quote(text[1])}", f".string {quote(actual[1])}"
     if not ty:
@@ -772,12 +848,13 @@ def validate(arch, deps, out, types):
     floor = Counter(ctor=1108, clone=390, marker=266,
                     tags=152, record_eq=88, record_debug=201, unit_debug=12,
                     enum_debug=74, byte=371, digit=46, record_clone=75, record_default=85,
-                    record_hash=7, tag_hash=21, message=264, nonempty=65, project=129,
+                    record_hash=7, tag_hash=21, message=270, nonempty=65, project=129,
                     increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
-                    parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=13,
-                    membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16)
+                    parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=17,
+                    membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16,
+                    delegate=179, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
@@ -789,7 +866,17 @@ def perturb(result, sig, body, table, text, paired):
     """Change MIR, translate it again and require observable disagreement."""
     kind, spec, _ = result
     args = "[]"
-    if kind == "file_kind" and spec == ".fileKind true 4":
+    if kind == "cast" and spec == ".lowBits 16":
+        edited = body.replace("as u16 (IntToInt)", "as u8 (IntToInt)")
+    elif kind == "strip" and spec == ".trim false [48, 88]":
+        edited = body.replace('"0X"', '"0Y"')
+    elif kind == "bytes_equal" and spec == ".bytesEqual true [46, 46]":
+        edited = body.replace("::eq(", "::ne(")
+    elif kind == "literal_copy" and spec == ".bytesLiteral [47]":
+        edited = body.replace('b"/"', 'b"-"')
+    elif kind == "delegate" and "fn run_chown(" in sig:
+        edited = body.replace("const true,", "const false,")
+    elif kind == "file_kind" and spec == ".fileKind true 4":
         edited = body.replace("const 16384_u32", "const 0_u32")
     elif kind == "captured" and spec == ".related .gt true":
         edited = body.replace("Gt(move _3, copy _2)", "Gt(copy _2, move _3)")
