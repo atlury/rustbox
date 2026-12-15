@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,432 | 14,432 |
-| Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,860 | 35,866 |
-| Acyclic bodies | 12,559 | 12,560 |
+| Function bodies | 14,384 | 14,384 |
+| Blocks | 276,959 | 276,941 |
+| Blocks in bodies with functional checks | 36,277 | 36,283 |
+| Acyclic bodies | 12,511 | 12,512 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,611 | 3,610 |
+| Acyclic without functional checks | 3,587 | 3,586 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -286,6 +286,30 @@ append, reset, mask, flip and number definitions failed their proofs.
 Linux guests checked 344 register numbers, all byte inputs and initial
 counts, and 65,536 eight-step sequences of pushes and resets per mode.
 The guest builds used the engine sources with a test entry point.
+
+## Scalar FP decoder
+
+[The reader](scalar.py) follows nine A64 scalar decoder graphs and four
+helpers. It maps slices to control fields and symbolic operand slots.
+[Lean](scalar.lean.in) checks the precision selector, the three register
+banks and their bounds, and the mnemonic and ordered pushes for every
+selector combination. An empty trace means the instruction is unchanged.
+The rounding helper must also return whether it wrote a result. Its caller
+supplies the rounding mode, opcode, width, precision and register fields.
+The move helper assumes the width agrees with bit 31. The checks trust
+Rust typing, the reader and returning helper contracts, including bit
+extraction, immediate expansion, register construction and output updates.
+They cover local dispatch, leaving architectural completeness and the
+outer choice of decoder open.
+
+Compared with `9dd07842` the simplification removes 48 bodies, including
+37 with ordered-expression proofs. The 13 newly checked bodies span 466
+blocks. Per target, the reader rejected 30 altered MIR inputs and Lean
+rejected 13 changed claims. Both Linux guests compared the old and new
+entry points over 704,768 words in each overflow mode. Installed objdump
+output matched byte for byte on an ELF file with 3,584 floating-point
+moves assembled by LLVM and 65,536 seeded words. Only objdump changed,
+saving 32 bytes on ARM64 and 96 bytes on x86_64.
 
 ## x86 decoder state
 
@@ -637,11 +661,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,258 | 1,258 |
+| Functions | 1,221 | 1,221 |
 | Closures | 936 | 938 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 63 | 64 |
-| Distinct trace and arithmetic theorems | 2,081 | 2,084 |
+| Distinct trace and arithmetic theorems | 2,044 | 2,047 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.
@@ -775,7 +799,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,463 paths through 489 bodies and
+Each architecture covers 1,460 paths through 488 bodies and
 135 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

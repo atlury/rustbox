@@ -1404,9 +1404,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1258, closure=936+2*extra, arithmetic=63+extra,
-                       branching=489, paths=1463, callbacks=334+extra, cleanup=33, captures=105,
-                       scalar=171, indices=361, indexed=192)
+    required = Counter(function=1221, closure=936+2*extra, arithmetic=63+extra,
+                       branching=488, paths=1460, callbacks=334+extra, cleanup=33, captures=105,
+                       scalar=170, indices=361, indexed=192)
     required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts
     if missing:

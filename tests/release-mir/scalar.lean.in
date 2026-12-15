@@ -1,0 +1,79 @@
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 8192
+
+-- The first entry selects the instruction. Remaining entries describe
+-- operand construction in push order. Register slots name bit fields,
+-- so the checks do not need to enumerate actual register numbers.
+abbrev Entry := String × Nat × String
+abbrev Trace := List Entry
+def tag (s : String) : Entry := (s, 0, "")
+def fp (p : Nat) (slot : String) : Entry := ("fp", p, slot)
+def gp (w : Nat) (slot : String) : Entry := ("gp", w, slot)
+def prec (t : Nat) := if t < 2 then t else if t = 3 then 2 else 3
+def binary (m : String) (p : Nat) : Trace :=
+  if m = "" then [] else [tag m, fp p "d", fp p "n"]
+
+def dp1 (p op : Nat) : Trace :=
+  if op = 6 then
+    if p = 1 then [tag "Bfcvt", fp 2 "d", fp 0 "n"] else []
+  else if op / 4 = 1 then
+    let dst := prec (op % 4)
+    if dst = p then [] else [tag "Fcvt", fp dst "d", fp p "n"]
+  else if p = 2 ∧ op ≥ 16 then []
+  else binary (["Fmov","Fabs","Fneg","Fsqrt","","","","","Frintn","Frintp","Frintm",
+    "Frintz","Frinta","","Frintx","Frinti","Frint32z","Frint32x","Frint64z","Frint64x"][op]?.getD "") p
+
+def dp2 (p op : Nat) : Trace :=
+  if let some m := ["Fmul","Fdiv","Fadd","Fsub","Fmax","Fmin","Fmaxnm","Fminnm","Fnmul"][op]? then
+    binary m p ++ [fp p "m"] else []
+
+def dp3 (p hi lo : Nat) : Trace :=
+  binary (["Fmadd","Fmsub","Fnmadd","Fnmsub"][2*hi+lo]?.getD "") p ++ [fp p "m", fp p "a"]
+
+def cmp (p op alt : Nat) : Trace :=
+  if op + alt % 8 ≠ 0 then [] else
+  [tag (if alt < 16 then "Fcmp" else "Fcmpe"), fp p "n",
+    if alt / 8 % 2 = 1 then tag "zero" else fp p "m"]
+
+def ccmp (p e : Nat) : Trace :=
+  [tag (if e = 0 then "Fccmp" else "Fccmpe"), fp p "n", fp p "m", tag "nzcv", tag "cond"]
+
+def sel (p : Nat) : Trace := [tag "Fcsel", fp p "d", fp p "n", fp p "m", tag "cond"]
+def imm (p reserved : Nat) : Trace :=
+  if reserved ≠ 0 then [] else
+  [tag "Fmov", fp p "d", ("imm8", p, if p = 0 then "32" else if p = 1 then "64" else "16")]
+
+def convert (m : String) (p sf : Nat) : Trace :=
+  if m = "" then [] else if m = "Scvtf" ∨ m = "Ucvtf" then
+    [tag m, fp p "d", gp sf "n"] else [tag m, gp sf "d", fp p "n"]
+
+def fixed (p sf r op top : Nat) : Trace :=
+  let m := match 8*r + op with
+    | 2 => "Scvtf" | 3 => "Ucvtf" | 24 => "Fcvtzs" | 25 => "Fcvtzu" | _ => ""
+  if sf + top = 0 ∨ m = "" then [] else convert m p sf ++ [tag "64-scale"]
+
+def rounding (r op sf p : Nat) : Trace :=
+  let m := match 8*r + op with
+    | 10 => "Fcvtns" | 11 => "Fcvtnu" | 18 => "Fcvtps" | 19 => "Fcvtpu"
+    | 20 => "Fcvtms" | 21 => "Fcvtmu" | 22 => "Fcvtzs" | 23 => "Fcvtzu"
+    | 26 => "Fcvtas" | 27 => "Fcvtau" | 28 => "Scvtf" | 29 => "Ucvtf" | _ => ""
+  if p = sf ∨ m = "" then [] else
+  if r = 3 ∧ op ≥ 4 then [tag m, fp p "d", fp sf "n"]
+  else [tag m, fp sf "d", fp p "n"]
+
+def transfer (p sf op : Nat) : Trace :=
+  if p ≠ 2 ∧ p ≠ sf then [] else
+  if op = 6 then [tag "Fmov", gp sf "d", fp p "n"] else [tag "Fmov", fp p "d", gp sf "n"]
+
+def integer (t sf r op : Nat) : Trace :=
+  let p := prec t
+  if t = 2 then
+    if sf = 0 ∨ r ≠ 1 ∨ op < 6 then []
+    else if op = 6 then [tag "Fmov", gp 1 "d", tag "n.d1"]
+    else [tag "Fmov", tag "d.d1", gp 1 "n"]
+  else if sf = 0 ∧ p = 1 ∧ r = 3 ∧ op = 6 then [tag "Fjcvtzs", gp 0 "d", fp 1 "n"]
+  else if r = 0 ∧ op ≥ 6 then transfer p sf op
+  else if op < 2 then
+    convert (["Fcvtns","Fcvtnu","Fcvtps","Fcvtpu","Fcvtms","Fcvtmu","Fcvtzs","Fcvtzu"][2*r+op]?.getD "") p sf
+  else if r = 0 then convert (["Scvtf","Ucvtf","Fcvtas","Fcvtau"][op-2]?.getD "") p sf
+  else rounding r op sf p
