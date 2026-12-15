@@ -2,11 +2,12 @@
 
 /// POSIX timestamp parsing and UTC epoch conversion matching GNU `lib/posixtm.c`.
 
-pub(crate) fn is_leap_year(y: i64) -> bool {
+pub fn is_leap_year(y: i64) -> bool {
     y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 }
 
-pub(crate) fn days_in_month(y: i64, m: i64) -> i64 {
+/// Gregorian month length, or zero outside January through December.
+pub fn days_in_month(y: i64, m: i64) -> i64 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,

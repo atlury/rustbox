@@ -3,7 +3,7 @@
 use super::*;
 use rustbox_primitive_core::{
     crc::Crc32Ieee,
-    posixtm::days_from_civil,
+    posixtm::{days_from_civil, days_in_month},
     utmp::unix_to_ymd_hms_utc,
 };
 
@@ -99,23 +99,14 @@ fn u64_le(b: &[u8], off: usize) -> u64 {
     ])
 }
 
-fn days_in_month(y: i64, m: u8) -> u8 {
-    match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-        _ => 28,
-    }
-}
-
 fn dos_to_unix(dos_time: u16, dos_date: u16) -> i64 {
     let y = 1980 + ((dos_date >> 9) & 0x7f) as i64;
-    let m = (((dos_date >> 5) & 0x0f) as u8).clamp(1, 12);
-    let d = ((dos_date & 0x1f) as u8).clamp(1, days_in_month(y, m));
+    let m = i64::from((dos_date >> 5) & 15).clamp(1, 12);
+    let d = i64::from(dos_date & 31).clamp(1, days_in_month(y, m));
     let hh = (((dos_time >> 11) & 0x1f) as u8).min(23) as i64;
     let mm = (((dos_time >> 5) & 0x3f) as u8).min(59) as i64;
     let ss = (((dos_time & 0x1f) as u8) * 2).min(59) as i64;
-    days_from_civil(y, m as i64, d as i64) * 86_400 + hh * 3600 + mm * 60 + ss
+    days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss
 }
 
 fn extract_mtime(extra: &[u8], dos_time: u16, dos_date: u16) -> i64 {

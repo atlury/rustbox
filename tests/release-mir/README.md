@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,435 | 14,435 |
-| Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 34,178 | 34,184 |
-| Acyclic bodies | 12,562 | 12,563 |
+| Function bodies | 14,432 | 14,432 |
+| Blocks | 277,110 | 277,092 |
+| Blocks in bodies with functional checks | 34,233 | 34,239 |
+| Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,903 | 3,902 |
+| Acyclic without functional checks | 3,896 | 3,895 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -262,6 +262,23 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## Gregorian month lengths
+
+The [four release graphs](gregorian.py) include cron's constant-evaluation
+copy. [Lean](calendar.lean.in) checks signed remainder tests against
+divisibility, the century exception and the alternating month lengths
+on either side of July. Invalid months return zero. Both graphs for
+cron remain independent of the shared time library. Changing any one
+of the 53 blocks failed the graph check on each target.
+
+The Linux probes compared 292,194 dates from 1600 through 2399 with
+Python calendar results, including days since the epoch, day of year
+and ISO week and year. They checked all 65,536 packed ZIP date values
+and all 65,536 time values separately. The earlier and shared helpers
+agreed in both assertion modes on both targets. Each installed profile
+also passed 80 date and 32 ZIP timestamp checks. General conversion
+between civil dates and epoch days remains open.
 
 ## Byte string dictionaries
 

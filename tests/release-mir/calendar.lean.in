@@ -1,0 +1,40 @@
+import Std
+namespace Checked
+
+def days (y m : Int) : Int :=
+  if m < 1 ∨ m > 12 then 0
+  else if m = 2 then
+    if 400 ∣ y ∨ (4 ∣ y ∧ ¬100 ∣ y) then 29 else 28
+  else if m ≤ 7 then 30 + m%2 else 31 - m%2
+
+def sharedLeap (y : Int) : Bool :=
+  if y.tmod 4 = 0 then
+    if y.tmod 100 = 0 then decide (y.tmod 400 = 0) else true
+  else false
+
+def cronLeap (y : Int) : Bool :=
+  if y.tmod 4 = 0 then
+    if y.tmod 100 = 0 then decide (y.tmod 400 = 0) else true
+  else decide (y.tmod 400 = 0)
+
+theorem leap (y : Int) :
+    sharedLeap y = decide (400 ∣ y ∨ (4 ∣ y ∧ ¬100 ∣ y)) ∧ cronLeap y = sharedLeap y := by
+  simp only [sharedLeap, cronLeap, ← Int.dvd_iff_tmod_eq_zero]
+  have h : 400 ∣ y → 4 ∣ y := fun p => Int.dvd_trans (by decide) p
+  by_cases a : 4 ∣ y <;> by_cases b : 100 ∣ y <;> by_cases c : 400 ∣ y <;> simp_all
+#print axioms leap
+
+theorem month (y m : Int) (f : Int → Bool) (h : f = sharedLeap ∨ f = cronLeap) :
+    (match m with
+     | 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
+     | 4 | 6 | 9 | 11 => 30
+     | 2 => if f y then 29 else 28
+     | _ => 0) = days y m := by
+  have e : f y = decide (400 ∣ y ∨ (4 ∣ y ∧ ¬100 ∣ y)) := by
+    rcases h with rfl | rfl
+    · exact (leap y).1
+    · exact (leap y).2.trans (leap y).1
+  rw [e]
+  unfold days
+  split <;> simp_all <;> split <;> omega
+#print axioms month

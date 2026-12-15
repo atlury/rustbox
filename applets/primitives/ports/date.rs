@@ -7,6 +7,7 @@ use rustbox_core::diag::{
     append_try_help, format_error, format_extra_operand, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
+use rustbox_core::posixtm::{days_in_month, is_leap_year};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime_debug};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
@@ -183,25 +184,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         .as_bytes(),
     );
     out
-}
-
-fn is_leap(y: i64) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
-}
-
-fn days_in_month(y: i64, m: u8) -> u8 {
-    match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap(y) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 30,
-    }
 }
 
 const THAI_MONTH_FULL: [&str; 12] = [
@@ -421,7 +403,7 @@ fn localized_year(year: i64, month: u8, day: u8, cal: DateLocaleCal) -> i64 {
     match cal {
         DateLocaleCal::Thai => year + 543,
         DateLocaleCal::Ethiopian => {
-            let ny_day = if is_leap(year + 1) { 12 } else { 11 };
+            let ny_day = if is_leap_year(year + 1) { 12 } else { 11 };
             if (month > 9) || (month == 9 && day >= ny_day) {
                 year - 7
             } else {
@@ -446,11 +428,11 @@ fn iso_week_and_year(year: i64, yday: u16, iso_u: i64) -> (i64, i64) {
     let thu_doy = doy + (4 - iso_u);
     if thu_doy < 1 {
         let prev_y = year - 1;
-        let prev_days = if is_leap(prev_y) { 366 } else { 365 };
+        let prev_days = if is_leap_year(prev_y) { 366 } else { 365 };
         let thu_prev = prev_days + thu_doy;
         (prev_y, (thu_prev - 1) / 7 + 1)
     } else {
-        let cur_days = if is_leap(year) { 366 } else { 365 };
+        let cur_days = if is_leap_year(year) { 366 } else { 365 };
         if thu_doy > cur_days {
             (year + 1, 1)
         } else {
@@ -462,7 +444,7 @@ fn iso_week_and_year(year: i64, yday: u16, iso_u: i64) -> (i64, i64) {
 fn day_of_year(y: i64, m: u8, d: u8) -> u16 {
     let mut doy = u16::from(d);
     for mm in 1..m {
-        doy += u16::from(days_in_month(y, mm));
+        doy += days_in_month(y, i64::from(mm)) as u16;
     }
     doy
 }
