@@ -153,101 +153,121 @@ mod stty;
 mod tty;
 #[path = "../ports/unlink.rs"]
 mod unlink;
-pub(super) fn filesystem(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
-    let main: Main = match name {
-        b"pwd" => return invoke(Access::Metadata, pwd::run, name, args),
-        b"pathchk" => return invoke(Access::Metadata, pathchk::run, name, args),
-        b"sync" => sync::run,
-        b"df" => df::run,
-        b"du" => du::run,
-        b"dircolors" => dircolors::run,
-        b"mkfifo" => mkfifo::run,
-        b"shred" => shred::run,
-        b"mknod" => mknod::run,
-        b"link" => link::run,
-        b"unlink" => unlink::run,
-        b"truncate" => truncate::run,
-        b"ls" | b"dir" | b"vdir" => ls::run_ls,
-        b"ln" => ln::run,
-        b"cp" => cp::run,
-        b"mv" => mv::run,
-        b"install" => install::run,
-        b"rm" => rm::run,
-        b"touch" => touch::run,
-        b"chmod" => chmod::run,
-        b"chown" => chown_common::run_chown,
-        b"chgrp" => chown_common::run_chgrp,
-        b"getfacl" => acl_tools::run_getfacl,
-        b"setfacl" => acl_tools::run_setfacl,
-        b"chacl" => acl_tools::run_chacl,
-        b"getfattr" => attr_tools::run_getfattr,
-        b"setfattr" => attr_tools::run_setfattr,
-        b"attr" => attr_tools::run_attr,
-        b"mkdir" => mkdir::run,
-        b"rmdir" => rmdir::run,
-        b"mktemp" => mktemp::run,
-        _ => return Err("unknown filesystem primitive".into()),
-    };
-    invoke(Access::NamedInputs, main, name, args)
-}
 type Main = fn(&[u8], &[&[u8]], &mut Sys) -> i32;
-pub(super) fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
-    match name {
-        b"tac" => return invoke(Access::NamedInputs, tac::run, name, args),
-        b"nl" => return invoke(Access::NamedInputs, nl::run, name, args),
-        b"numfmt" => return invoke(Access::NamedInputs, numfmt::run, name, args),
-        b"fold" => return invoke(Access::NamedInputs, fold::run, name, args),
-        b"unexpand" => return invoke(Access::NamedInputs, unexpand::run, name, args),
-        b"expand" => return invoke(Access::NamedInputs, expand::run, name, args),
-        b"split" => return invoke(Access::NamedInputs, split::run, name, args),
-        b"dd" => return invoke(Access::Dd, dd::run, name, args),
-        b"tee" => return invoke(Access::Tee, tee::run, name, args),
-        _ => {}
-    }
-    let main: Main = match name {
-        b"seq" => seq::run,
-        b"printf" => printf::run,
-        b"echo" => echo::run,
-        b"yes" => yes::run,
-        _ => return Err("unknown text primitive".into()),
-    };
-    invoke(Access::Output, main, name, args)
-}
-pub(super) fn environment(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
-    let (access, main): (Access, Main) = match name {
-        b"getopt" => (Access::Output, ul_getopt::run),
-        b"nohup" => (Access::Env, nohup::run),
-        b"chroot" => (Access::Env, chroot::run),
-        b"timeout" => (Access::Env, timeout::run),
-        b"nice" => (Access::Env, nice::run),
-        b"stty" => (Access::NamedInputs,stty::run),
-        b"tty" => (Access::TerminalName, tty::run),
-        b"kill" => (Access::Signal, kill::run),
-        b"arch" => (Access::Uname, uname_arch::run_arch),
-        b"groups" => (Access::Identity, groups::run),
-        b"whoami" => (Access::Identity, whoami::run),
-        b"printenv" => (Access::Output, printenv::run),
-        b"locate"=>return locate::locate(args),
-        b"updatedb"=>return locate::updatedb(args),
-        b"find" => (Access::Search,findutils::run_find_applet),
-        b"xargs" => (Access::Env,findutils::run_xargs_applet),
-        b"file" => (Access::Search,file_cmd::run_file),
-        b"env" => (Access::Env, env::run),
-        b"id" => (Access::Identity, id::run),
-        b"date" => (Access::Date, date::run),
-        b"expr" => (Access::Output, expr::run),
-        b"true" => (Access::Output, true_false::run_true),
-        b"false" => (Access::Output, true_false::run_false),
-        b"test" => (Access::Predicate, test_applet::run),
-        b"[" => (Access::Predicate, test_applet::run_bracket),
-        b"nproc" => (Access::Processors, nproc::run),
-        b"sleep" => (Access::Sleep, sleep::run),
-        b"uname" => (Access::Uname, uname_arch::run_uname),
-        _ => return Err("rustbox-env: unknown applet".into()),
-    };
+
+const FS_PORTS: &[(&[u8], Access, Main)] = &[
+    (b"attr", Access::NamedInputs, attr_tools::run_attr),
+    (b"chacl", Access::NamedInputs, acl_tools::run_chacl),
+    (b"chgrp", Access::NamedInputs, chown_common::run_chgrp),
+    (b"chmod", Access::NamedInputs, chmod::run),
+    (b"chown", Access::NamedInputs, chown_common::run_chown),
+    (b"cp", Access::NamedInputs, cp::run),
+    (b"df", Access::NamedInputs, df::run),
+    (b"dir", Access::NamedInputs, ls::run_ls),
+    (b"dircolors", Access::NamedInputs, dircolors::run),
+    (b"du", Access::NamedInputs, du::run),
+    (b"getfacl", Access::NamedInputs, acl_tools::run_getfacl),
+    (b"getfattr", Access::NamedInputs, attr_tools::run_getfattr),
+    (b"ginstall", Access::NamedInputs, install::run),
+    (b"install", Access::NamedInputs, install::run),
+    (b"link", Access::NamedInputs, link::run),
+    (b"ln", Access::NamedInputs, ln::run),
+    (b"ls", Access::NamedInputs, ls::run_ls),
+    (b"mkdir", Access::NamedInputs, mkdir::run),
+    (b"mkfifo", Access::NamedInputs, mkfifo::run),
+    (b"mknod", Access::NamedInputs, mknod::run),
+    (b"mktemp", Access::NamedInputs, mktemp::run),
+    (b"mv", Access::NamedInputs, mv::run),
+    (b"pathchk", Access::Metadata, pathchk::run),
+    (b"pwd", Access::Metadata, pwd::run),
+    (b"rm", Access::NamedInputs, rm::run),
+    (b"rmdir", Access::NamedInputs, rmdir::run),
+    (b"setfacl", Access::NamedInputs, acl_tools::run_setfacl),
+    (b"setfattr", Access::NamedInputs, attr_tools::run_setfattr),
+    (b"shred", Access::NamedInputs, shred::run),
+    (b"sync", Access::NamedInputs, sync::run),
+    (b"touch", Access::NamedInputs, touch::run),
+    (b"truncate", Access::NamedInputs, truncate::run),
+    (b"unlink", Access::NamedInputs, unlink::run),
+    (b"vdir", Access::NamedInputs, ls::run_ls),
+];
+
+const TEXT_PORTS: &[(&[u8], Access, Main)] = &[
+    (b"dd", Access::Dd, dd::run),
+    (b"echo", Access::Output, echo::run),
+    (b"expand", Access::NamedInputs, expand::run),
+    (b"fold", Access::NamedInputs, fold::run),
+    (b"nl", Access::NamedInputs, nl::run),
+    (b"numfmt", Access::NamedInputs, numfmt::run),
+    (b"printf", Access::Output, printf::run),
+    (b"seq", Access::Output, seq::run),
+    (b"split", Access::NamedInputs, split::run),
+    (b"tac", Access::NamedInputs, tac::run),
+    (b"tee", Access::Tee, tee::run),
+    (b"unexpand", Access::NamedInputs, unexpand::run),
+    (b"yes", Access::Output, yes::run),
+];
+
+const ENV_PORTS: &[(&[u8], Access, Main)] = &[
+    (b"[", Access::Predicate, test_applet::run_bracket),
+    (b"arch", Access::Uname, uname_arch::run_arch),
+    (b"chroot", Access::Env, chroot::run),
+    (b"date", Access::Date, date::run),
+    (b"env", Access::Env, env::run),
+    (b"expr", Access::Output, expr::run),
+    (b"false", Access::Output, true_false::run_false),
+    (b"file", Access::Search, file_cmd::run_file),
+    (b"find", Access::Search, findutils::run_find_applet),
+    (b"getopt", Access::Output, ul_getopt::run),
+    (b"groups", Access::Identity, groups::run),
+    (b"id", Access::Identity, id::run),
+    (b"kill", Access::Signal, kill::run),
+    (b"nice", Access::Env, nice::run),
+    (b"nohup", Access::Env, nohup::run),
+    (b"nproc", Access::Processors, nproc::run),
+    (b"printenv", Access::Output, printenv::run),
+    (b"sleep", Access::Sleep, sleep::run),
+    (b"stty", Access::NamedInputs, stty::run),
+    (b"test", Access::Predicate, test_applet::run),
+    (b"timeout", Access::Env, timeout::run),
+    (b"true", Access::Output, true_false::run_true),
+    (b"tty", Access::TerminalName, tty::run),
+    (b"uname", Access::Uname, uname_arch::run_uname),
+    (b"whoami", Access::Identity, whoami::run),
+    (b"xargs", Access::Env, findutils::run_xargs_applet),
+];
+
+#[inline(never)]
+fn dispatch_port(
+    table: &[(&[u8], Access, Main)],
+    name: &[u8],
+    args: &[&[u8]],
+    unknown: &'static str,
+) -> Result<(), String> {
+    let idx = table
+        .binary_search_by_key(&name, |&(k, _, _)| k)
+        .map_err(|_| String::from(unknown))?;
+    let (_, access, main) = table[idx];
     invoke(access, main, name, args)
 }
-#[inline(always)]
+
+pub(super) fn filesystem(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    dispatch_port(FS_PORTS, name, args, "unknown filesystem primitive")
+}
+
+pub(super) fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    dispatch_port(TEXT_PORTS, name, args, "unknown text primitive")
+}
+
+pub(super) fn environment(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    match name {
+        b"locate" => locate::locate(args),
+        b"updatedb" => locate::updatedb(args),
+        _ => dispatch_port(ENV_PORTS, name, args, "rustbox-env: unknown applet"),
+    }
+}
+
+#[inline(never)]
 fn invoke(access: Access, main: Main, name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let mut sys = Sys::confine(access)?;
     let rc = main(name, args, &mut sys);
@@ -286,4 +306,18 @@ pub(super) fn local_zone(sys: &Sys) -> rustbox_core::tz_datetime::TzRule {
 }
 pub(super) fn local_clock(sys:&Sys, now:i64) -> i64 {
     now.saturating_add(i64::from(local_zone(sys).resolve_utc(now).0))
+}
+
+#[cfg(test)]
+pub(super) fn assert_port_tables_sorted() {
+    for tbl in [FS_PORTS, TEXT_PORTS, ENV_PORTS] {
+        for w in tbl.windows(2) {
+            assert!(
+                w[0].0 < w[1].0,
+                "unsorted port entries: {:?} >= {:?}",
+                core::str::from_utf8(w[0].0),
+                core::str::from_utf8(w[1].0)
+            );
+        }
+    }
 }

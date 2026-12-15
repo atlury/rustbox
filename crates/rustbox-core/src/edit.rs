@@ -65,28 +65,28 @@ fn aligned(n: usize, a: u64) -> Result<usize> {
 }
 
 struct NameFilter<'a> {
-    exact: alloc::collections::BTreeSet<&'a [u8]>,
+    exact: Vec<&'a [u8]>,
     prefixes: Vec<&'a [u8]>,
 }
 
 impl<'a> NameFilter<'a> {
     fn new(list: &[&'a [u8]]) -> Self {
-        let mut exact = alloc::collections::BTreeSet::new();
+        let mut exact = Vec::new();
         let mut prefixes = Vec::new();
         for &pattern in list {
             match pattern.strip_suffix(b"*") {
                 Some(prefix) => prefixes.push(prefix),
-                None => {
-                    exact.insert(pattern);
-                }
+                None => exact.push(pattern),
             }
         }
+        exact.sort_unstable();
+        exact.dedup();
         Self { exact, prefixes }
     }
 
     #[inline]
     fn matches(&self, name: &[u8]) -> bool {
-        self.exact.contains(name) || self.prefixes.iter().any(|p| name.starts_with(p))
+        self.exact.binary_search(&name).is_ok() || self.prefixes.iter().any(|p| name.starts_with(p))
     }
 }
 

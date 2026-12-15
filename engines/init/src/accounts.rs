@@ -219,6 +219,44 @@ impl Accounts {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccountRow<'a> {
+    pub name: &'a [u8],
+    pub uid: u32,
+    pub gid: u32,
+    pub dir: &'a [u8],
+    pub shell: &'a [u8],
+}
+
+pub fn lookup_passwd<'a>(passwd: &'a str, user: &str) -> Option<AccountRow<'a>> {
+    let row = passwd
+        .lines()
+        .find(|l| !l.is_empty() && !l.starts_with('#') && l.split(':').next() == Some(user))?;
+    let mut f = row.split(':');
+    let name = f.next()?.as_bytes();
+    let _pw = f.next()?;
+    let uid = f.next()?.parse().ok()?;
+    let gid = f.next()?.parse().ok()?;
+    let _gecos = f.next().unwrap_or("");
+    let dir = f.next().unwrap_or("").as_bytes();
+    let shell = f.next().unwrap_or("").as_bytes();
+    Some(AccountRow { name, uid, gid, dir, shell })
+}
+
+pub fn user_groups(group_text: &str, user: &str, primary_gid: u32) -> Vec<u32> {
+    let mut gids = alloc::vec![primary_gid];
+    for row in group_text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let mut f = row.split(':');
+        let (Some(_), Some(_), Some(gid_s)) = (f.next(), f.next(), f.next()) else { continue };
+        let Ok(gid) = gid_s.parse::<u32>() else { continue };
+        let members = f.next().unwrap_or("");
+        if gid != primary_gid && members.split(',').any(|m| m == user) && !gids.contains(&gid) {
+            gids.push(gid);
+        }
+    }
+    gids
+}
+
 fn append(text: &mut String, row: &str) {
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');

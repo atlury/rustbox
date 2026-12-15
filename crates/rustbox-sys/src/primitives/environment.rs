@@ -7,6 +7,17 @@ unsafe extern "C" {
     static environ: *const *const libc::c_char;
 }
 impl Sys {
+    pub fn inherited_env(key: &[u8]) -> Option<Vec<u8>> {
+        let mut p = unsafe { environ };
+        while !p.is_null() && !unsafe { *p }.is_null() {
+            let entry = unsafe { CStr::from_ptr(*p) }.to_bytes();
+            if entry.starts_with(key) && entry.get(key.len()) == Some(&b'=') {
+                return Some(entry[key.len() + 1..].to_vec());
+            }
+            p = unsafe { p.add(1) };
+        }
+        None
+    }
     pub fn env_raw_entries(&self) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
         // musl supplies a null-terminated table of live strings. These processes

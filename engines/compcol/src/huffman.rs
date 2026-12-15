@@ -159,170 +159,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 #[cfg(feature = "alloc")]
-pub fn length_limited_huffman(freqs: &[u32], max_length: u8) -> Vec<u8> {
-    assert!(
-        max_length > 0 && max_length <= 15,
-        "max_length must be 1..=15"
-    );
-
-    let mut out = vec![0u8; freqs.len()];
-    let mut coins_stack = [(0u32, 0u16); 320];
-    let mut coins_heap = Vec::new();
-    let coins: &mut [(u32, u16)] = if freqs.len() <= 320 {
-        let mut n = 0usize;
-        for (i, &f) in freqs.iter().enumerate() {
-            if f > 0 {
-                coins_stack[n] = (f, i as u16);
-                n += 1;
-            }
-        }
-        &mut coins_stack[..n]
-    } else {
-        for (i, &f) in freqs.iter().enumerate() {
-            if f > 0 {
-                coins_heap.push((f, i as u16));
-            }
-        }
-        coins_heap.as_mut_slice()
-    };
-
-    let n = coins.len();
-    if n == 0 {
-        return out;
-    }
-    if n == 1 {
-        out[coins[0].1 as usize] = 1;
-        return out;
-    }
-    assert!(n <= 1usize << max_length, "alphabet too big for max_length");
-    coins.sort_unstable_by_key(|&(f, s)| (f, s));
-
-    if n <= 320 {
-        let mut curr_w = [0u64; 640];
-        let mut next_w = [0u64; 640];
-        let mut is_pkg = [[0u64; 10]; 15];
-        for (i, &(f, _)) in coins.iter().enumerate() {
-            curr_w[i] = f as u64;
-        }
-        let mut curr_len = n;
-        let levels = max_length as usize;
-        for row in is_pkg.iter_mut().take(levels).skip(1) {
-            let num_pkg = curr_len / 2;
-            let (mut ci, mut pi, mut mi) = (0usize, 0usize, 0usize);
-            while ci < n && pi < num_pkg {
-                let cw = coins[ci].0 as u64;
-                let pw = curr_w[2 * pi] + curr_w[2 * pi + 1];
-                if cw <= pw {
-                    next_w[mi] = cw;
-                    ci += 1;
-                } else {
-                    next_w[mi] = pw;
-                    row[mi >> 6] |= 1u64 << (mi & 63);
-                    pi += 1;
-                }
-                mi += 1;
-            }
-            while ci < n {
-                next_w[mi] = coins[ci].0 as u64;
-                ci += 1;
-                mi += 1;
-            }
-            while pi < num_pkg {
-                next_w[mi] = curr_w[2 * pi] + curr_w[2 * pi + 1];
-                row[mi >> 6] |= 1u64 << (mi & 63);
-                pi += 1;
-                mi += 1;
-            }
-            curr_w[..mi].copy_from_slice(&next_w[..mi]);
-            curr_len = mi;
-        }
-
-        let mut prefix_add = [0u8; 321];
-        let mut take = 2 * n - 2;
-        for row in is_pkg[1..levels].iter().rev() {
-            let full = take >> 6;
-            let rem = take & 63;
-            let mut pkgs = 0usize;
-            for &w in &row[..full] {
-                pkgs += w.count_ones() as usize;
-            }
-            if rem > 0 {
-                pkgs += (row[full] & ((1u64 << rem) - 1)).count_ones() as usize;
-            }
-            prefix_add[take - pkgs] += 1;
-            take = 2 * pkgs;
-        }
-        prefix_add[take] += 1;
-
-        let mut acc = 0u8;
-        for i in (0..n).rev() {
-            acc += prefix_add[i + 1];
-            out[coins[i].1 as usize] = acc;
-        }
-        return out;
-    }
-
-    let words = (2 * n).div_ceil(64);
-    let levels = max_length as usize;
-    let mut curr_w: Vec<u64> = coins.iter().map(|&(f, _)| f as u64).collect();
-    let mut next_w = Vec::with_capacity(2 * n);
-    let mut is_pkg = vec![0u64; levels * words];
-    for lvl in 1..levels {
-        next_w.clear();
-        let row = &mut is_pkg[lvl * words..(lvl + 1) * words];
-        let num_pkg = curr_w.len() / 2;
-        let (mut ci, mut pi) = (0usize, 0usize);
-        while ci < n && pi < num_pkg {
-            let cw = coins[ci].0 as u64;
-            let pw = curr_w[2 * pi] + curr_w[2 * pi + 1];
-            let mi = next_w.len();
-            if cw <= pw {
-                next_w.push(cw);
-                ci += 1;
-            } else {
-                next_w.push(pw);
-                row[mi >> 6] |= 1u64 << (mi & 63);
-                pi += 1;
-            }
-        }
-        while ci < n {
-            next_w.push(coins[ci].0 as u64);
-            ci += 1;
-        }
-        while pi < num_pkg {
-            let mi = next_w.len();
-            next_w.push(curr_w[2 * pi] + curr_w[2 * pi + 1]);
-            row[mi >> 6] |= 1u64 << (mi & 63);
-            pi += 1;
-        }
-        core::mem::swap(&mut curr_w, &mut next_w);
-    }
-    let mut prefix_add = vec![0u8; n + 1];
-    let mut take = 2 * n - 2;
-    for lvl in (1..levels).rev() {
-        let row = &is_pkg[lvl * words..(lvl + 1) * words];
-        let full = take >> 6;
-        let rem = take & 63;
-        let mut pkgs = 0usize;
-        for &w in &row[..full] {
-            pkgs += w.count_ones() as usize;
-        }
-        if rem > 0 {
-            pkgs += (row[full] & ((1u64 << rem) - 1)).count_ones() as usize;
-        }
-        prefix_add[take - pkgs] += 1;
-        take = 2 * pkgs;
-    }
-    prefix_add[take] += 1;
-    let mut acc = 0u8;
-    for i in (0..n).rev() {
-        acc += prefix_add[i + 1];
-        out[coins[i].1 as usize] = acc;
-    }
-    out
-}
-
-#[cfg(feature = "alloc")]
 pub fn canonical_codes_from_lengths(lengths: &[u8]) -> Vec<u16> {
     let mut count = [0u32; 16];
     for &len in lengths {
@@ -352,6 +188,13 @@ pub fn canonical_codes_from_lengths(lengths: &[u8]) -> Vec<u16> {
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
     use super::*;
+    use crate::deflate::encoder::huffman_lengths;
+
+    fn limited_lengths(freqs: &[u32], max_len: u8) -> Vec<u8> {
+        let mut out = vec![0u8; freqs.len()];
+        huffman_lengths(freqs, max_len, &mut out);
+        out
+    }
 
     #[test]
     fn canonical_decoder_rfc1951_example() {
@@ -390,7 +233,7 @@ mod tests {
     #[test]
     fn length_limited_basic() {
         // Frequencies [1, 1, 1, 1]: all equal -> all codes get length 2 with no limit.
-        let lens = length_limited_huffman(&[1, 1, 1, 1], 15);
+        let lens = limited_lengths(&[1, 1, 1, 1], 15);
         assert_eq!(lens, vec![2, 2, 2, 2]);
     }
 
@@ -398,19 +241,24 @@ mod tests {
     fn length_limited_enforces_cap() {
         // Highly skewed frequencies that would naturally produce a very deep
         // tree but must be clamped to max_length = 3.
-        // 8 symbols force codes of at least 3 bits with max_length=3.
         let freqs = [1u32, 1, 1, 1, 1, 1, 1, 100];
-        let lens = length_limited_huffman(&freqs, 3);
-        // Every symbol gets at most 3 bits.
+        let lens = limited_lengths(&freqs, 3);
         assert!(lens.iter().all(|&l| l <= 3));
-        // The most frequent symbol gets the shortest code.
         let min_len = *lens.iter().filter(|&&l| l > 0).min().unwrap();
-        assert!(lens[7] <= min_len); // 7 (freq 100) is among shortest
+        assert!(lens[7] <= min_len);
+
+        // Fibonacci-skewed 7-symbol tree clamped to max_length = 3 satisfies exact Kraft sum.
+        let fib = [1u32, 1, 2, 3, 5, 8, 13];
+        let fib_lens = limited_lengths(&fib, 3);
+        assert!(fib_lens.iter().all(|&l| (1..=3).contains(&l)));
+        let kraft: u32 = fib_lens.iter().map(|&l| 1u32 << (3 - l)).sum();
+        assert_eq!(kraft, 1 << 3);
+        assert!(fib_lens[6] <= fib_lens[0]);
     }
 
     #[test]
     fn single_symbol_gets_length_one() {
-        let lens = length_limited_huffman(&[0, 0, 5, 0], 15);
+        let lens = limited_lengths(&[0, 0, 5, 0], 15);
         assert_eq!(lens[2], 1);
         assert!(lens.iter().enumerate().all(|(i, &l)| (i == 2) == (l > 0)));
     }

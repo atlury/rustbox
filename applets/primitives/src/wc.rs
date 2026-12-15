@@ -1,87 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{options, stream, write_fd};
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use super::{common::inherited_locale, options, stream, write_fd};
+use alloc::{format, string::String, vec::Vec};
+use rustbox_core::{
+    locale::LocaleKind,
+    wc_core::{WcCounts, WcStream},
+};
+use rustbox_sys::primitives::Sys;
 
-#[derive(Default)]
-struct Counts {
-    lines: u64,
-    words: u64,
-    bytes: u64,
-    longest: u64,
-}
-impl Counts {
-    fn read(reader: stream::Reader, flags: &[u8]) -> Result<Self, String> {
-        let mut c = Counts::default();
-        let scan = flags.iter().any(|k| b"wlL".contains(k));
-        if !scan
-            && let Some((sz, blocks)) = reader.regular_size_and_blocks()
-            && sz > 0
-            && blocks > 0
-        {
-            c.bytes = sz;
-            return Ok(c);
-        }
-        let lines_only = scan && !flags.contains(&b'w') && !flags.contains(&b'L');
-        let mut inside = false;
-        let mut col = 0;
-        let mut buf = Box::new([0u8; 65536]);
-        let width = flags.contains(&b'L');
+fn read_counts(
+    reader: stream::Reader,
+    flags: &[u8],
+    locale: LocaleKind,
+    posixly_correct: bool,
+) -> Result<WcCounts, String> {
+    let need_chars = flags.contains(&b'm') && locale == LocaleKind::Utf8;
+    let need_words = flags.contains(&b'w');
+    let need_width = flags.contains(&b'L');
+    let need_lines = flags.contains(&b'l');
+    let scan = need_chars || need_words || need_width || need_lines;
+    if !scan
+        && let Some((sz, blocks)) = reader.regular_size_and_blocks()
+        && sz > 0
+        && blocks > 0
+    {
+        return Ok(WcCounts {
+            bytes: sz,
+            chars: sz,
+            ..WcCounts::default()
+        });
+    }
+    let lines_only = need_lines && !need_chars && !need_words && !need_width;
+    let mut buf = [0u8; 32768];
+    if !scan || lines_only {
+        let mut c = WcCounts::default();
         loop {
-            let n = reader.read(&mut buf[..])?;
+            let n = reader.read(&mut buf)?;
             if n == 0 {
                 break;
             }
             c.bytes += n as u64;
-            if !scan {
-                continue;
-            }
             if lines_only {
                 c.lines += rustbox_sedes::bytes::count_byte(b'\n', &buf[..n]) as u64;
-                continue;
-            }
-            for &b in &buf[..n] {
-                c.lines += u64::from(b == b'\n');
-                let word = !matches!(b, 9..=13 | b' ');
-                c.words += u64::from(!inside && word);
-                inside = word;
-                if width {
-                    match b {
-                        b'\t' => col += 8 - col % 8,
-                        b'\n' | b'\r' | 12 => {
-                            c.longest = c.longest.max(col);
-                            col = 0;
-                        }
-                        32..=126 => col += 1,
-                        _ => {}
-                    }
-                }
             }
         }
-        c.longest = c.longest.max(col);
-        Ok(c)
+        c.chars = c.bytes;
+        return Ok(c);
     }
+    let mut st = WcStream::new();
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        st.feed(&buf[..n], locale, posixly_correct, need_width);
+    }
+    Ok(st.finish(locale, posixly_correct, need_width))
+}
 
-    fn print(&self, flags: &[u8], width: usize, name: Option<&[u8]>) -> Result<(), String> {
-        let mut out = Vec::new();
-        for (flag, value) in
-            b"lwmcL"
-                .iter()
-                .zip([self.lines, self.words, self.bytes, self.bytes, self.longest])
-        {
-            if flags.contains(flag) {
-                if !out.is_empty() {
-                    out.push(b' ');
-                }
-                out.extend_from_slice(format!("{value:width$}").as_bytes());
+fn print_counts(c: &WcCounts, flags: &[u8], width: usize, name: Option<&[u8]>) -> Result<(), String> {
+    let mut out = Vec::new();
+    for (flag, value) in b"lwmcL"
+        .iter()
+        .zip([c.lines, c.words, c.chars, c.bytes, c.max_line_length])
+    {
+        if flags.contains(flag) {
+            if !out.is_empty() {
+                out.push(b' ');
             }
+            out.extend_from_slice(format!("{value:width$}").as_bytes());
         }
-        if let Some(name) = name {
-            out.push(b' ');
-            out.extend_from_slice(name);
-        }
-        out.push(b'\n');
-        write_fd(1, &out)
     }
+    if let Some(name) = name {
+        out.push(b' ');
+        out.extend_from_slice(name);
+    }
+    out.push(b'\n');
+    write_fd(1, &out)
 }
 
 pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
@@ -112,6 +106,8 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     if implicit {
         opt.operands.push(b"-");
     }
+    let locale = inherited_locale();
+    let posixly_correct = Sys::inherited_env(b"POSIXLY_CORRECT").is_some();
     let files = stream::confine(&opt.operands)?;
     let mut width = 1;
     if mode != b"only"
@@ -127,17 +123,24 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         }
         width = width.max(size.checked_ilog10().unwrap_or(0) as usize + 1);
     }
-    let mut total = Counts::default();
+    let mut total = WcCounts::default();
     let mut failed = false;
     for (&path, file) in opt.operands.iter().zip(&files) {
-        match file.open().and_then(|r| Counts::read(r, &opt.flags)) {
+        match file
+            .open()
+            .and_then(|r| read_counts(r, &opt.flags, locale, posixly_correct))
+        {
             Ok(c) => {
                 if mode != b"only" {
-                    c.print(&opt.flags, width, (!implicit).then_some(path))?;
+                    print_counts(&c, &opt.flags, width, (!implicit).then_some(path))?;
                 }
                 total.bytes = total
                     .bytes
                     .checked_add(c.bytes)
+                    .ok_or("wc: total overflow")?;
+                total.chars = total
+                    .chars
+                    .checked_add(c.chars)
                     .ok_or("wc: total overflow")?;
                 total.words = total
                     .words
@@ -147,7 +150,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
                     .lines
                     .checked_add(c.lines)
                     .ok_or("wc: total overflow")?;
-                total.longest = total.longest.max(c.longest);
+                total.max_line_length = total.max_line_length.max(c.max_line_length);
             }
             Err(e) => {
                 for b in [b"wc: ".as_slice(), path, b": ", e.as_bytes(), b"\n"] {
@@ -158,7 +161,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     if mode == b"only" || mode == b"always" || (mode == b"auto" && files.len() > 1) {
-        total.print(&opt.flags, width, (mode != b"only").then_some(b"total"))?;
+        print_counts(&total, &opt.flags, width, (mode != b"only").then_some(b"total"))?;
     }
     if failed {
         stream::exit(1);

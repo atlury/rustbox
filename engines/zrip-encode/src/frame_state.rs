@@ -5,15 +5,12 @@ use alloc::vec::Vec;
 
 use crate::block_encoder::{self, BlockEncodeWorkspace, DictEntropy};
 use crate::chain;
-use crate::context;
 use crate::dfast;
 use crate::fast;
-#[cfg(feature = "ldm")]
-use crate::ldm::LdmState;
 use crate::rebase::reduce_hash_table;
 use crate::strategy::{self, LevelParams, Strategy};
 use crate::table::MatchTable;
-use crate::write_frame_header_without_content_size;
+use crate::{write_frame_header_with_checksum, write_frame_header_without_content_size};
 use zrip_core::Sequence;
 use zrip_core::dict::Dictionary;
 use zrip_core::error::CompressError;
@@ -29,7 +26,9 @@ pub(crate) fn slot_clear_pays(window: usize, tables: usize, entries: usize) -> b
 }
 
 pub(crate) struct EncodeState {
+    base_params: LevelParams,
     params: LevelParams,
+    stale_params: LevelParams,
     rep_offsets: [u32; 3],
     checksum: bool,
     hasher: Xxh64State,
@@ -45,10 +44,6 @@ pub(crate) struct EncodeState {
     tables_ready: bool,
     skip: strategy::DfastSkip,
     stale_window: Vec<u8>,
-    dict_hash: MatchTable,
-    combined: Vec<u8>,
-    #[cfg(feature = "ldm")]
-    ldm_state: Option<LdmState>,
 }
 
 impl EncodeState {
@@ -63,14 +58,16 @@ impl EncodeState {
         }
         let block_start = window_buf.len();
         let dict_entropy = dict.as_ref().map(DictEntropy::new);
-        #[cfg(feature = "ldm")]
-        let ldm_state = params.ldm_params.as_ref().map(LdmState::new);
+        let mut workspace = BlockEncodeWorkspace::new();
+        workspace.start_frame(dict_entropy.clone(), dict.is_some());
         Self {
+            base_params: params,
             params,
+            stale_params: params,
             rep_offsets,
             checksum: true,
             hasher: Xxh64State::new(0),
-            workspace: BlockEncodeWorkspace::new(),
+            workspace,
             dict,
             dict_entropy,
             first_block,
@@ -82,10 +79,6 @@ impl EncodeState {
             tables_ready: false,
             skip: strategy::DfastSkip::for_input(usize::MAX),
             stale_window: Vec::new(),
-            dict_hash: MatchTable::new(),
-            combined: Vec::new(),
-            #[cfg(feature = "ldm")]
-            ldm_state,
         }
     }
 
@@ -95,37 +88,30 @@ impl EncodeState {
         params: &LevelParams,
         out: &mut Vec<u8>,
     ) -> Result<(), CompressError> {
-        let src = match input {
-            Some(input) => input,
-            None => &self.window_buf[self.block_start..],
-        };
-        #[cfg(feature = "ldm")]
-        if params.ldm_params.is_some() {
-            return crate::compress_frame(src, params, self.checksum, out);
-        }
-        self.stale_window.clear();
-        let (dict_id, prefix, rep_offsets) = match &self.dict {
-            Some(d) => {
-                self.workspace.start_frame(self.dict_entropy.clone(), true);
-                (Some(d.id()), d.content(), *d.rep_offsets())
-            }
-            None => (None, &[][..], [1, 4, 8]),
-        };
-        context::compress_core(
-            src,
-            *params,
-            dict_id,
-            prefix,
-            rep_offsets,
-            &mut self.hash_table,
-            &mut self.hash_long,
-            &mut self.dict_hash,
-            &mut self.sequences,
+        self.params = *params;
+        let total_len = input.map_or_else(|| self.buffered(), <[u8]>::len);
+        self.skip = strategy::DfastSkip::for_input(total_len);
+        out.reserve(total_len.min(crate::OUTPUT_RESERVE_LIMIT) + 32);
+        write_frame_header_with_checksum(
             out,
-            &mut self.workspace,
-            &mut self.combined,
+            total_len,
+            self.dict.as_ref().map(Dictionary::id),
+            self.params.window_log,
             self.checksum,
-        )
+        )?;
+        match input {
+            None => self.encode_block_inner(true, Some(total_len), out)?,
+            Some([]) => self.encode_block_inner(true, Some(0), out)?,
+            Some(src) => {
+                let mut pos = 0;
+                while pos < src.len() {
+                    pos += self.take_input(&src[pos..]);
+                    self.encode_block_inner(pos == src.len(), Some(total_len), out)?;
+                }
+            }
+        }
+        self.write_checksum(out);
+        Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
@@ -133,9 +119,11 @@ impl EncodeState {
             self.stale_window.clear();
             if self.slot_clear_pays() {
                 self.stale_window.extend_from_slice(&self.window_buf);
+                self.stale_params = self.params;
             }
             self.tables_ready = false;
         }
+        self.params = self.base_params;
         self.first_block = self.dict.is_some();
         self.skip = strategy::DfastSkip::for_input(usize::MAX);
         self.rep_offsets = match &self.dict {
@@ -143,23 +131,16 @@ impl EncodeState {
             None => [1, 4, 8],
         };
         self.hasher = Xxh64State::new(0);
-        self.workspace.reset_huffman();
+        self.workspace
+            .start_frame(self.dict_entropy.clone(), self.dict.is_some());
         self.window_buf.clear();
         if let Some(ref d) = self.dict {
             self.window_buf.extend_from_slice(d.content());
         }
         self.block_start = self.window_buf.len();
-        #[cfg(feature = "ldm")]
-        if let Some(ref mut ldm) = self.ldm_state {
-            ldm.reset();
-        }
     }
 
     fn slot_clear_pays(&self) -> bool {
-        #[cfg(feature = "ldm")]
-        if self.ldm_state.is_some() {
-            return false;
-        }
         let tables = if self.hash_long.is_empty() { 1 } else { 2 };
         slot_clear_pays(
             self.window_buf.len(),
@@ -169,24 +150,24 @@ impl EncodeState {
     }
 
     fn ready_tables(&mut self) {
-        let p = &self.params;
         if !self.stale_window.is_empty() {
+            let sp = &self.stale_params;
             let window = &self.stale_window;
-            match p.strategy {
-                Strategy::Fast => self
-                    .hash_table
-                    .clear_slots(|t| fast::zero_position_slots(window, p.hash_log, p.min_match, t)),
+            match sp.strategy {
+                Strategy::Fast => self.hash_table.clear_slots(|t| {
+                    fast::zero_position_slots(window, sp.hash_log, sp.min_match, t)
+                }),
                 Strategy::DFast => {
                     self.hash_table.clear_slots(|t| {
-                        dfast::zero_short_slots(window, p.chain_log, p.min_match, t)
+                        dfast::zero_short_slots(window, sp.chain_log, sp.min_match, t)
                     });
                     self.hash_long
-                        .clear_slots(|t| dfast::zero_long_slots(window, p.hash_log, t));
+                        .clear_slots(|t| dfast::zero_long_slots(window, sp.hash_log, t));
                 }
                 Strategy::Lazy | Strategy::Optimal => {
                     chain::zero_chain_slots(
                         window,
-                        p.hash_log,
+                        sp.hash_log,
                         &mut self.hash_table,
                         &mut self.hash_long,
                     );
@@ -194,6 +175,7 @@ impl EncodeState {
             }
             self.stale_window.clear();
         }
+        let p = &self.params;
         match p.strategy {
             Strategy::Fast => self.hash_table.clear(1usize << p.hash_log),
             Strategy::DFast => {
@@ -270,6 +252,15 @@ impl EncodeState {
         last: bool,
         out: &mut Vec<u8>,
     ) -> Result<(), CompressError> {
+        self.encode_block_inner(last, None, out)
+    }
+
+    fn encode_block_inner(
+        &mut self,
+        last: bool,
+        known_total_len: Option<usize>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CompressError> {
         if self.buffered() == 0 {
             if last {
                 block_encoder::encode_raw_block(&[], true, out)?;
@@ -279,11 +270,12 @@ impl EncodeState {
 
         let seed_dict = self.first_block && self.dict.is_some();
         let plen = self.block_start;
+        let policy_len = known_total_len.unwrap_or(self.buffered());
         out.reserve(self.buffered() + 32);
         let written = out.len();
         let raw = {
             let chunk = &self.window_buf[plen..];
-            crate::skip_match_search(&self.params, chunk.len(), chunk)
+            !seed_dict && crate::skip_match_search(&self.params, policy_len, chunk)
         };
         if !raw && !self.tables_ready {
             self.ready_tables();
@@ -328,75 +320,53 @@ impl EncodeState {
             }
 
             let block_params = self.skip.params(&self.params);
-            #[cfg(feature = "ldm")]
-            let used_ldm = if let Some(ref mut ldm) = self.ldm_state {
-                ldm.compress_block(
-                    &self.window_buf,
-                    plen,
-                    self.window_buf.len(),
-                    1usize << self.params.window_log,
-                    &block_params,
-                    &self.rep_offsets,
-                    &mut self.hash_table,
-                    &mut self.hash_long,
-                    &mut self.sequences,
-                );
-                true
-            } else {
-                false
-            };
-            #[cfg(not(feature = "ldm"))]
-            let used_ldm = false;
-
-            if !used_ldm {
-                match self.params.strategy {
-                    Strategy::Fast => {
-                        fast::compress_fast_block(
-                            &self.window_buf,
-                            plen,
-                            self.window_buf.len(),
-                            &self.params,
-                            &self.rep_offsets,
-                            &mut self.hash_table,
-                            &mut self.sequences,
-                        );
-                    }
-                    Strategy::DFast => {
-                        dfast::compress_dfast_block(
-                            &self.window_buf,
-                            plen,
-                            self.window_buf.len(),
-                            &block_params,
-                            &self.rep_offsets,
-                            &mut self.hash_table,
-                            &mut self.hash_long,
-                            &mut self.sequences,
-                        );
-                    }
-                    Strategy::Lazy => {
-                        chain::compress_lazy_block(
-                            &self.window_buf,
-                            plen,
-                            self.window_buf.len(),
-                            &self.params,
-                            &self.rep_offsets,
-                            &mut self.hash_table,
-                            &mut self.hash_long,
-                            &mut self.sequences,
-                        );
-                    }
-                    Strategy::Optimal => {
-                        chain::compress_optimal_block(
-                            &self.window_buf,
-                            plen,
-                            self.window_buf.len(),
-                            &self.params,
-                            &self.rep_offsets,
-                            &mut self.hash_table,
-                            &mut self.hash_long,
-                            &mut self.sequences,
-                        );
-                    }
+            match self.params.strategy {
+                Strategy::Fast => {
+                    fast::compress_fast_block(
+                        &self.window_buf,
+                        plen,
+                        self.window_buf.len(),
+                        &self.params,
+                        &self.rep_offsets,
+                        &mut self.hash_table,
+                        &mut self.sequences,
+                    );
+                }
+                Strategy::DFast => {
+                    dfast::compress_dfast_block(
+                        &self.window_buf,
+                        plen,
+                        self.window_buf.len(),
+                        &block_params,
+                        &self.rep_offsets,
+                        &mut self.hash_table,
+                        &mut self.hash_long,
+                        &mut self.sequences,
+                    );
+                }
+                Strategy::Lazy => {
+                    chain::compress_lazy_block(
+                        &self.window_buf,
+                        plen,
+                        self.window_buf.len(),
+                        &self.params,
+                        &self.rep_offsets,
+                        &mut self.hash_table,
+                        &mut self.hash_long,
+                        &mut self.sequences,
+                    );
+                }
+                Strategy::Optimal => {
+                    chain::compress_optimal_block(
+                        &self.window_buf,
+                        plen,
+                        self.window_buf.len(),
+                        &self.params,
+                        &self.rep_offsets,
+                        &mut self.hash_table,
+                        &mut self.hash_long,
+                        &mut self.sequences,
+                    );
                 }
             }
 
@@ -417,7 +387,7 @@ impl EncodeState {
                     last,
                     out,
                     &mut self.workspace,
-                    strategy::block_policy(&self.params, chunk.len()),
+                    strategy::block_policy(&self.params, policy_len),
                 )?;
             }
         }
@@ -435,10 +405,6 @@ impl EncodeState {
                     reduce_hash_table(&mut self.hash_long, shift as u32);
                 }
             }
-            #[cfg(feature = "ldm")]
-            if let Some(ref mut ldm) = self.ldm_state {
-                ldm.reduce_positions(shift as u32);
-            }
             self.window_buf.copy_within(shift.., 0);
             self.window_buf.truncate(window_size);
         }
@@ -446,5 +412,44 @@ impl EncodeState {
         self.block_start = self.window_buf.len();
         self.first_block = false;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_dict_entropy(&self) -> bool {
+        self.workspace.has_dict_entropy()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::push::{EndOp, PushEncoder};
+
+    #[test]
+    fn streaming_multi_block_with_dict_preserves_dict_entropy_across_frames() {
+        let dict_bytes: Vec<u8> = (0..16_384).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
+        let dict = Dictionary::raw(dict_bytes.clone());
+        let mut enc = PushEncoder::with_dict(3, dict).unwrap();
+        assert!(enc.has_dict_entropy());
+
+        // Stream 300 KiB in small chunks (exceeding 128 KiB block_size -> multi-block streaming path)
+        let payload: Vec<u8> = (0..300_000)
+            .map(|i| dict_bytes[i % dict_bytes.len()] ^ ((i >> 15) as u8))
+            .collect();
+        let mut out = Vec::new();
+        for chunk in payload.chunks(19_997) {
+            enc.encode_to_vec(chunk, &mut out, EndOp::Continue).unwrap();
+        }
+        enc.encode_to_vec(&[], &mut out, EndOp::End).unwrap();
+        assert!(!out.is_empty());
+        // After end_frame -> reset(), dictionary entropy must still be armed for the next frame!
+        assert!(enc.has_dict_entropy());
+
+        // Follow immediately with a small one-pass frame and another streaming frame to test stale_params slot clearing.
+        let mut out2 = Vec::new();
+        enc.encode_to_vec(&payload[..512], &mut out2, EndOp::End)
+            .unwrap();
+        assert!(!out2.is_empty());
+        assert!(enc.has_dict_entropy());
     }
 }

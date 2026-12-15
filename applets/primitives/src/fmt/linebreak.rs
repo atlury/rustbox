@@ -338,10 +338,10 @@ fn compute_demerits(delta_len: isize, stretch: usize, wlen: usize, prev_rat: f32
     let ratio = if delta_len == 0 {
         0.0f32
     } else {
-        delta_len as f32 / stretch as f32
+        delta_len as f32 / stretch.max(1) as f32
     };
     let bad_linelen = (BAD_MULT * cube(ratio).abs()) as i64;
-    let bad_wordlen = if wlen >= stretch {
+    let bad_wordlen = if wlen >= stretch || stretch <= 1 {
         0
     } else {
         (DL_MULT * cube((stretch - wlen) as f32 / (stretch - 1) as f32).abs()) as i64
@@ -408,4 +408,20 @@ fn write_with_spaces(word: &[u8], slen: usize, ostream: &mut Output) -> IoResult
         ostream.write_all(b" ")?;
     }
     ostream.write_all(word)
+}
+
+#[cfg(test)]
+mod r4_tests {
+    use super::compute_demerits;
+
+    #[test]
+    fn compute_demerits_zero_and_unit_stretch_never_produce_nan() {
+        for stretch in [0usize, 1] {
+            let (d1, r1) = compute_demerits(-5, stretch, 0, 0.0);
+            assert!(!r1.is_nan() && r1.is_finite());
+            let (d2, r2) = compute_demerits(3, stretch, 0, r1);
+            assert!(!r2.is_nan() && r2.is_finite());
+            assert!(d1 >= 1 && d2 >= 1);
+        }
+    }
 }

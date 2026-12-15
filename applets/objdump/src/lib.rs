@@ -3,7 +3,6 @@
 extern crate alloc;
 
 use alloc::{
-    collections::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
@@ -155,11 +154,11 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
     let headers = headers.ok_or("objdump: missing sections")?;
     let names = names.ok_or("objdump: missing section names")?;
     let mut scan_budget = 256 * 1024 * 1024usize;
-    let mut mappings = BTreeMap::new();
+    let mut raw_mappings: Vec<((usize, u64), usize, bool)> = Vec::new();
     if matches!(arch, Arch::AArch64)
         && let Some((table, sym_names)) = file.symbol_table().map_err(err)?
     {
-        for symbol in table {
+        for (seq, symbol) in table.into_iter().enumerate() {
             if symbol.st_bind() != STB_LOCAL || symbol.st_symtype() != STT_NOTYPE {
                 continue;
             }
@@ -175,7 +174,18 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
             if symbol.st_shndx == SHN_XINDEX {
                 return Err("objdump: extended mapping-symbol index unsupported".into());
             }
-            mappings.insert((usize::from(symbol.st_shndx), symbol.st_value), code);
+            raw_mappings.push(((usize::from(symbol.st_shndx), symbol.st_value), seq, code));
+        }
+    }
+    raw_mappings.sort_unstable_by_key(|&(k, seq, _)| (k, seq));
+    let mut mappings: Vec<((usize, u64), bool)> = Vec::with_capacity(raw_mappings.len());
+    for (k, _, code) in raw_mappings {
+        if let Some(last) = mappings.last_mut()
+            && last.0 == k
+        {
+            last.1 = code;
+        } else {
+            mappings.push((k, code));
         }
     }
     let mut found = alloc::vec![false; selected.len()];
@@ -215,7 +225,9 @@ fn disassemble(path: &[u8], bytes: &[u8], selected: &[&[u8]]) -> Result<(), Stri
         write_fd(1, b":\n")?;
         let mut offset = 0;
         let mut code = true;
-        for (&(_, address), &next_code) in mappings.range((i, 0)..=(i, u64::MAX)) {
+        let lo = mappings.partition_point(|&(k, _)| k < (i, 0));
+        let hi = mappings[lo..].partition_point(|&(k, _)| k <= (i, u64::MAX));
+        for &((_, address), next_code) in &mappings[lo..lo + hi] {
             if address < h.sh_addr || address > end {
                 return Err("objdump: mapping symbol outside section".into());
             }

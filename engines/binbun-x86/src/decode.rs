@@ -1,6 +1,6 @@
 pub mod format;
 pub mod operand;
-use crate::generated::form::{INSTRUCTIONS, INTEL_TEXT};
+use crate::generated::form::{FLAGS, INSTRUCTIONS, INTEL_TEXT, MNEM_OFFS, OPSEQS};
 use crate::generated::state::{Fields, State};
 use crate::generated::{dynamic, identify};
 use crate::{DecodeError, Mode, Register, RegisterClass};
@@ -29,26 +29,24 @@ pub const FLAG_ISA_AMX: u32 = 1 << 21;
 const FINALIZED: u32 =
     FLAG_NO_SRC_DEST_MATCH | FLAG_NO_REG_MATCH | FLAG_GATHER | FLAG_NO_RIP_REL;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InstructionInfo {
-    pub flags: u8,
-    pub operands: u16,
-    pub intel_off: u16,
-    pub lengths: u8,
-}
-const _: () = assert!(core::mem::size_of::<InstructionInfo>() == 6);
+pub struct InstructionInfo(pub u32);
+const _: () = assert!(core::mem::size_of::<InstructionInfo>() == 4);
 impl InstructionInfo {
-    pub const fn operand_count(&self) -> u8 {
-        self.lengths / 18
+    #[inline]
+    pub fn operand_range(self) -> (usize, usize) {
+        let entry = OPSEQS[((self.0 >> 11) & 0xFFF) as usize];
+        (usize::from(entry & 0x1FFF), usize::from(entry >> 13))
     }
     #[inline]
     pub fn intel(self) -> &'static str {
-        let start = usize::from(self.intel_off);
-        let end = start + usize::from(self.lengths % 18);
+        let id = (self.0 & 0x7FF) as usize;
+        let start = usize::from(MNEM_OFFS[id]);
+        let end = usize::from(MNEM_OFFS[id + 1]);
         INTEL_TEXT.get(start..end).unwrap_or("")
     }
     #[inline]
     pub const fn has(self, flag: u32) -> bool {
-        (crate::generated::form::FLAGS[self.flags as usize] & flag) != 0
+        (FLAGS[((self.0 >> 23) & 0x3F) as usize] & flag) != 0
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,8 +62,8 @@ impl Instruction {
         false
     }
     #[inline]
-    pub(crate) fn info(&self) -> &'static InstructionInfo {
-        &INSTRUCTIONS[usize::from(self.number) - 1]
+    pub(crate) fn info(&self) -> InstructionInfo {
+        InstructionInfo(INSTRUCTIONS[usize::from(self.number) - 1])
     }
 }
 fn generic(s: &mut State) -> u16 {
@@ -99,9 +97,9 @@ pub fn decode(bytes: &[u8], mode: Mode) -> Result<Instruction, DecodeError> {
     }
     let info = usize::from(number)
         .checked_sub(1)
-        .and_then(|index| INSTRUCTIONS.get(index))
+        .and_then(|index| INSTRUCTIONS.get(index).copied().map(InstructionInfo))
         .ok_or(DecodeError::Invalid)?;
-    if let Some(error) = finalize(&state, info) {
+    if let Some(error) = finalize(&state, &info) {
         return Err(error);
     }
     Ok(Instruction {

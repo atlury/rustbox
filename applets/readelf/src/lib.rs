@@ -412,8 +412,16 @@ fn inspect<'a>(data: &'a [u8], o: &Options) -> Result<()> {
                         "{i:6}: {:0digits$x} {:5} {:7} {:6} {:8} {ndx:>3} ",
                         sym.st_value,
                         sym.st_size,
-                        text(st_symtype_to_str(sym.st_symtype())),
-                        text(st_bind_to_str(sym.st_bind())),
+                        if sym.st_symtype() == STT_GNU_IFUNC {
+                            "IFUNC"
+                        } else {
+                            text(st_symtype_to_str(sym.st_symtype()))
+                        },
+                        if sym.st_bind() == STB_GNU_UNIQUE {
+                            "UNIQUE"
+                        } else {
+                            text(st_bind_to_str(sym.st_bind()))
+                        },
                         text(st_vis_to_str(sym.st_vis()))
                     ))?;
                     out.emit(symname)?;
@@ -700,26 +708,26 @@ fn dump_section(
                 .iter()
                 .position(|&b| b == 0)
                 .map_or(data.len(), |n| i + n);
-            let mut pfx = [b' '; 12];
-            pfx[2] = b'[';
+            let mut hex_buf = [b' '; 16];
             let mut v = i;
-            let mut p = 9usize;
+            let mut p = 16usize;
             if v == 0 {
-                p -= 1;
-                pfx[p] = b'0';
+                p = 15;
+                hex_buf[15] = b'0';
             } else {
                 while v > 0 {
                     p -= 1;
-                    pfx[p] = HEX[v & 0xf];
+                    hex_buf[p] = HEX[v & 0xf];
                     v >>= 4;
                 }
             }
-            if 9 - p > 6 {
-                emit(format!("  [{i:6x}]  ").as_bytes())?;
-            } else {
-                pfx[9] = b']';
-                emit(&pfx)?;
-            }
+            let start = p.min(10);
+            let w = 16 - start;
+            let mut pfx = [b' '; 22];
+            pfx[2] = b'[';
+            pfx[3..3 + w].copy_from_slice(&hex_buf[start..16]);
+            pfx[3 + w] = b']';
+            emit(&pfx[..w + 6])?;
             for &b in &data[i..end] {
                 match b {
                     32..=126 => emit(&[b])?,

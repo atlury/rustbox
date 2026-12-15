@@ -65,6 +65,36 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+#[inline]
+fn wipe_slice(buf: &mut [u8]) {
+    buf.fill(0);
+    core::hint::black_box(buf);
+}
+
+struct Zeroize32([u8; 32]);
+
+impl Drop for Zeroize32 {
+    fn drop(&mut self) {
+        wipe_slice(&mut self.0);
+    }
+}
+
+struct ZeroizeVec(Vec<u8>);
+
+impl core::ops::Deref for ZeroizeVec {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for ZeroizeVec {
+    fn drop(&mut self) {
+        wipe_slice(&mut self.0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // RFC 7748 X25519 — Constant-time 5x51-bit radix-2^51 arithmetic
 // ---------------------------------------------------------------------------
@@ -1116,82 +1146,127 @@ fn ghash(h: u128, aad: &[u8], ct: &[u8]) -> [u8; 16] {
 // Zero-Heap Fixed-Limb Stack Montgomery Engine for RSA (2048..8192) & ECDSA (P-256 / P-384)
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FixedUint<const N: usize> {
-    limbs: [u64; N],
+fn limbs_from_be_bytes(bytes: &[u8], limbs: &mut [u64]) -> Option<(usize, usize)> {
+    let mut nz = 0usize;
+    while nz < bytes.len() && bytes[nz] == 0 {
+        nz += 1;
+    }
+    let s = &bytes[nz..];
+    if s.len() > limbs.len() * 8 {
+        return None;
+    }
+    limbs.fill(0);
+    let mut end = s.len();
+    let mut idx = 0usize;
+    while end > 0 {
+        let start = end.saturating_sub(8);
+        let mut w = 0u64;
+        for &b in &s[start..end] {
+            w = (w << 8) | (b as u64);
+        }
+        limbs[idx] = w;
+        idx += 1;
+        end = start;
+    }
+    let bit_len = if idx == 0 {
+        0
+    } else {
+        (idx - 1) * 64 + (64 - limbs[idx - 1].leading_zeros() as usize)
+    };
+    Some((idx, bit_len))
 }
 
-impl<const N: usize> FixedUint<N> {
+fn limbs_to_be_bytes(limbs: &[u64], out: &mut [u8]) -> bool {
+    let mut al = limbs.len();
+    while al > 0 && limbs[al - 1] == 0 {
+        al -= 1;
+    }
+    let bit_len = if al == 0 {
+        0
+    } else {
+        (al - 1) * 64 + (64 - limbs[al - 1].leading_zeros() as usize)
+    };
+    if bit_len.div_ceil(8) > out.len() {
+        return false;
+    }
+    out.fill(0);
+    let mut pos = out.len();
+    let mut limb_idx = 0usize;
+    while pos > 0 && limb_idx < limbs.len() {
+        let bytes = limbs[limb_idx].to_be_bytes();
+        let take = pos.min(8);
+        out[pos - take..pos].copy_from_slice(&bytes[8 - take..]);
+        pos -= take;
+        limb_idx += 1;
+    }
+    true
+}
+
+#[inline]
+fn limbs_cmp(a: &[u64], b: &[u64]) -> Ordering {
+    for i in (0..a.len()).rev() {
+        if a[i] != b[i] {
+            return a[i].cmp(&b[i]);
+        }
+    }
+    Ordering::Equal
+}
+
+#[inline]
+fn limbs_sub_in_place(a: &mut [u64], b: &[u64]) {
+    let mut borrow = 0u128;
+    for i in 0..a.len() {
+        let av = a[i] as u128;
+        let bv = (b[i] as u128) + borrow;
+        if av >= bv {
+            a[i] = (av - bv) as u64;
+            borrow = 0;
+        } else {
+            a[i] = ((1u128 << 64) + av - bv) as u64;
+            borrow = 1;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EcUint {
+    limbs: [u64; 6],
+}
+
+impl EcUint {
     #[inline]
     const fn zero() -> Self {
-        Self { limbs: [0; N] }
+        Self { limbs: [0; 6] }
     }
 
     #[inline]
     const fn from_u64(v: u64) -> Self {
-        let mut limbs = [0; N];
-        limbs[0] = v;
-        Self { limbs }
-    }
-
-    fn is_zero(&self, active: usize) -> bool {
-        for i in 0..active {
-            if self.limbs[i] != 0 {
-                return false;
-            }
+        Self {
+            limbs: [v, 0, 0, 0, 0, 0],
         }
-        true
     }
 
     fn from_be_bytes(bytes: &[u8]) -> Option<Self> {
-        let mut nz = 0usize;
-        while nz < bytes.len() && bytes[nz] == 0 {
-            nz += 1;
-        }
-        let s = &bytes[nz..];
-        if s.len() > N * 8 {
-            return None;
-        }
-        let mut limbs = [0u64; N];
-        let mut end = s.len();
-        let mut idx = 0usize;
-        while end > 0 {
-            let start = end.saturating_sub(8);
-            let mut w = 0u64;
-            for &b in &s[start..end] {
-                w = (w << 8) | (b as u64);
-            }
-            limbs[idx] = w;
-            idx += 1;
-            end = start;
-        }
+        let mut limbs = [0u64; 6];
+        limbs_from_be_bytes(bytes, &mut limbs)?;
         Some(Self { limbs })
     }
 
+    #[cfg(test)]
     fn to_be_bytes(&self, out: &mut [u8]) -> bool {
-        let active_bytes = self.bit_len().div_ceil(8);
-        if active_bytes > out.len() {
-            return false;
-        }
-        out.fill(0);
-        let mut pos = out.len();
-        let mut limb_idx = 0usize;
-        while pos > 0 && limb_idx < N {
-            let bytes = self.limbs[limb_idx].to_be_bytes();
-            let take = pos.min(8);
-            out[pos - take..pos].copy_from_slice(&bytes[8 - take..]);
-            pos -= take;
-            limb_idx += 1;
-        }
-        true
+        limbs_to_be_bytes(&self.limbs, out)
     }
 
     fn active_limbs(&self) -> usize {
-        let mut i = N;
+        let mut i = 6;
         while i > 0 && self.limbs[i - 1] == 0 {
             i -= 1;
         }
         i
+    }
+
+    fn is_zero(&self, active: usize) -> bool {
+        self.limbs[..active].iter().all(|&w| w == 0)
     }
 
     fn bit_len(&self) -> usize {
@@ -1206,7 +1281,7 @@ impl<const N: usize> FixedUint<N> {
     #[inline]
     fn bit(&self, idx: usize) -> u64 {
         let w = idx / 64;
-        if w >= N {
+        if w >= 6 {
             0
         } else {
             (self.limbs[w] >> (idx % 64)) & 1
@@ -1215,47 +1290,35 @@ impl<const N: usize> FixedUint<N> {
 
     #[inline]
     fn cmp_active(&self, other: &Self, active: usize) -> Ordering {
-        for i in (0..active).rev() {
-            if self.limbs[i] != other.limbs[i] {
-                return self.limbs[i].cmp(&other.limbs[i]);
-            }
-        }
-        Ordering::Equal
+        limbs_cmp(&self.limbs[..active], &other.limbs[..active])
     }
 
     #[inline]
     fn sub_in_place(&mut self, other: &Self, active: usize) {
-        let mut borrow = 0u128;
-        for i in 0..active {
-            let a = self.limbs[i] as u128;
-            let b = (other.limbs[i] as u128) + borrow;
-            if a >= b {
-                self.limbs[i] = (a - b) as u64;
-                borrow = 0;
-            } else {
-                self.limbs[i] = ((1u128 << 64) + a - b) as u64;
-                borrow = 1;
-            }
-        }
+        limbs_sub_in_place(&mut self.limbs[..active], &other.limbs[..active]);
     }
 }
 
 #[derive(Clone, Copy)]
-struct MontCtx<const N: usize> {
-    m: FixedUint<N>,
-    r2: FixedUint<N>,
-    one: FixedUint<N>,
+struct EcMont {
+    m: EcUint,
+    r2: EcUint,
+    one: EcUint,
     m0_inv: u64,
     active: usize,
 }
 
-impl<const N: usize> MontCtx<N> {
-    fn new(m: FixedUint<N>, active: usize) -> Self {
+impl EcMont {
+    fn new(m: EcUint, active: usize) -> Self {
         use rustbox_primitive_core::montgomery::{mont_r_and_r2, n0_inv};
         let m0_inv = n0_inv(m.limbs[0]);
-        let mut one = FixedUint::zero();
-        let mut r2 = FixedUint::zero();
-        mont_r_and_r2(&mut one.limbs[..active], &mut r2.limbs[..active], &m.limbs[..active]);
+        let mut one = EcUint::zero();
+        let mut r2 = EcUint::zero();
+        mont_r_and_r2(
+            &mut one.limbs[..active],
+            &mut r2.limbs[..active],
+            &m.limbs[..active],
+        );
         Self {
             m,
             r2,
@@ -1266,8 +1329,8 @@ impl<const N: usize> MontCtx<N> {
     }
 
     #[inline]
-    fn add(&self, a: &FixedUint<N>, b: &FixedUint<N>) -> FixedUint<N> {
-        let mut out = FixedUint::zero();
+    fn add(&self, a: &EcUint, b: &EcUint) -> EcUint {
+        let mut out = EcUint::zero();
         let l = self.active;
         rustbox_primitive_core::montgomery::mont_add(
             &mut out.limbs[..l],
@@ -1279,13 +1342,13 @@ impl<const N: usize> MontCtx<N> {
     }
 
     #[inline]
-    fn sub(&self, a: &FixedUint<N>, b: &FixedUint<N>) -> FixedUint<N> {
+    fn sub(&self, a: &EcUint, b: &EcUint) -> EcUint {
         if a.cmp_active(b, self.active) != Ordering::Less {
             let mut out = *a;
             out.sub_in_place(b, self.active);
             out
         } else {
-            let mut out = FixedUint::zero();
+            let mut out = EcUint::zero();
             let mut carry = 0u128;
             for i in 0..self.active {
                 let s = (a.limbs[i] as u128) + (self.m.limbs[i] as u128) + carry;
@@ -1298,9 +1361,9 @@ impl<const N: usize> MontCtx<N> {
     }
 
     #[inline]
-    fn mul(&self, a: &FixedUint<N>, b: &FixedUint<N>) -> FixedUint<N> {
-        let mut out = FixedUint::zero();
-        let mut scratch = [0u64; 130];
+    fn mul(&self, a: &EcUint, b: &EcUint) -> EcUint {
+        let mut out = EcUint::zero();
+        let mut scratch = [0u64; 8];
         let l = self.active;
         rustbox_primitive_core::montgomery::mont_mul(
             &mut out.limbs[..l],
@@ -1314,14 +1377,14 @@ impl<const N: usize> MontCtx<N> {
     }
 
     #[inline]
-    fn to_mont(&self, x: &FixedUint<N>) -> FixedUint<N> {
+    fn to_mont(&self, x: &EcUint) -> EcUint {
         self.mul(x, &self.r2)
     }
 
     #[inline]
-    fn from_mont(&self, x: &FixedUint<N>) -> FixedUint<N> {
-        let mut out = FixedUint::zero();
-        let mut scratch = [0u64; 130];
+    fn from_mont(&self, x: &EcUint) -> EcUint {
+        let mut out = EcUint::zero();
+        let mut scratch = [0u64; 8];
         let l = self.active;
         rustbox_primitive_core::montgomery::mont_from(
             &mut out.limbs[..l],
@@ -1333,7 +1396,7 @@ impl<const N: usize> MontCtx<N> {
         out
     }
 
-    fn pow_mont(&self, base_mont: &FixedUint<N>, exp: &FixedUint<N>) -> FixedUint<N> {
+    fn pow_mont(&self, base_mont: &EcUint, exp: &EcUint) -> EcUint {
         let mut res = self.one;
         let bits = exp.bit_len();
         for i in (0..bits).rev() {
@@ -1343,22 +1406,6 @@ impl<const N: usize> MontCtx<N> {
             }
         }
         res
-    }
-
-    fn pow_u64(&self, base: &FixedUint<N>, exp: u64) -> FixedUint<N> {
-        let mut res = self.one;
-        let bm = self.to_mont(base);
-        if exp == 0 {
-            return self.from_mont(&res);
-        }
-        let bits = 64 - exp.leading_zeros();
-        for i in (0..bits).rev() {
-            res = self.mul(&res, &res);
-            if ((exp >> i) & 1) == 1 {
-                res = self.mul(&res, &bm);
-            }
-        }
-        self.from_mont(&res)
     }
 }
 
@@ -1409,35 +1456,80 @@ const MAX_RSA_MOD_BITS: usize = 8192;
 const MAX_RSA_EXP_BITS: usize = 32;
 const RSA_LIMBS: usize = 128; // 8192 bits on stack (1 KiB, 0 heap allocs)
 
-fn validate_rsa_bytes(n: &[u8], e: &[u8]) -> Result<(FixedUint<RSA_LIMBS>, u64, usize), ()> {
-    let n_int = FixedUint::<RSA_LIMBS>::from_be_bytes(n).ok_or(())?;
-    let e_int = FixedUint::<2>::from_be_bytes(e).ok_or(())?;
-    let mod_bits = n_int.bit_len();
-    if !(MIN_RSA_MOD_BITS..=MAX_RSA_MOD_BITS).contains(&mod_bits) || n_int.bit(0) == 0 {
+fn validate_rsa_bytes(n: &[u8], e: &[u8]) -> Result<([u64; RSA_LIMBS], usize, u64, usize), ()> {
+    let mut n_limbs = [0u64; RSA_LIMBS];
+    let mut e_limbs = [0u64; 2];
+    let (active, mod_bits) = limbs_from_be_bytes(n, &mut n_limbs).ok_or(())?;
+    let (_, exp_bits) = limbs_from_be_bytes(e, &mut e_limbs).ok_or(())?;
+    if !(MIN_RSA_MOD_BITS..=MAX_RSA_MOD_BITS).contains(&mod_bits) || (n_limbs[0] & 1) == 0 {
         return Err(());
     }
-    let exp_bits = e_int.bit_len();
-    if !(2..=MAX_RSA_EXP_BITS).contains(&exp_bits) || e_int.bit(0) == 0 {
+    if !(2..=MAX_RSA_EXP_BITS).contains(&exp_bits) || (e_limbs[0] & 1) == 0 {
         return Err(());
     }
-    Ok((n_int, e_int.limbs[0], mod_bits))
+    Ok((n_limbs, active, e_limbs[0], mod_bits))
 }
 
 fn rsa_mod_exp_padded(n: &[u8], e: &[u8], sig: &[u8]) -> Result<(usize, Vec<u8>), ()> {
-    let (n_int, e_val, mod_bits) = validate_rsa_bytes(n, e)?;
+    use rustbox_primitive_core::montgomery::{mont_from, mont_mul, mont_r_and_r2, n0_inv};
+    let (n_limbs, active, e_val, mod_bits) = validate_rsa_bytes(n, e)?;
     let k = mod_bits.div_ceil(8);
     if sig.len() != k || k < 11 {
         return Err(());
     }
-    let s_int = FixedUint::<RSA_LIMBS>::from_be_bytes(sig).ok_or(())?;
-    let active = n_int.active_limbs();
-    if s_int.active_limbs() > active || s_int.cmp_active(&n_int, active) != Ordering::Less {
+    let mut s_limbs = [0u64; RSA_LIMBS];
+    let (s_active, _) = limbs_from_be_bytes(sig, &mut s_limbs).ok_or(())?;
+    if s_active > active || limbs_cmp(&s_limbs[..active], &n_limbs[..active]) != Ordering::Less {
         return Err(());
     }
-    let mont = MontCtx::new(n_int, active);
-    let m_int = mont.pow_u64(&s_int, e_val);
+    let m0_inv = n0_inv(n_limbs[0]);
+    let mut res = [0u64; RSA_LIMBS];
+    let mut r2 = [0u64; RSA_LIMBS];
+    let mut bm = [0u64; RSA_LIMBS];
+    let mut tmp = [0u64; RSA_LIMBS];
+    let mut scratch = [0u64; RSA_LIMBS + 2];
+    let nl = &n_limbs[..active];
+    mont_r_and_r2(&mut res[..active], &mut r2[..active], nl);
+    mont_mul(
+        &mut bm[..active],
+        &s_limbs[..active],
+        &r2[..active],
+        nl,
+        m0_inv,
+        &mut scratch[..active + 2],
+    );
+    let bits = 64 - e_val.leading_zeros();
+    for i in (0..bits).rev() {
+        mont_mul(
+            &mut tmp[..active],
+            &res[..active],
+            &res[..active],
+            nl,
+            m0_inv,
+            &mut scratch[..active + 2],
+        );
+        res[..active].copy_from_slice(&tmp[..active]);
+        if ((e_val >> i) & 1) == 1 {
+            mont_mul(
+                &mut tmp[..active],
+                &res[..active],
+                &bm[..active],
+                nl,
+                m0_inv,
+                &mut scratch[..active + 2],
+            );
+            res[..active].copy_from_slice(&tmp[..active]);
+        }
+    }
+    mont_from(
+        &mut tmp[..active],
+        &res[..active],
+        nl,
+        m0_inv,
+        &mut scratch[..active + 2],
+    );
     let mut em = vec![0u8; k];
-    if !m_int.to_be_bytes(&mut em) {
+    if !limbs_to_be_bytes(&tmp[..active], &mut em) {
         return Err(());
     }
     Ok((mod_bits, em))
@@ -1630,26 +1722,26 @@ const P384_GY: [u8; 48] = [
 ];
 
 #[derive(Clone, Copy)]
-struct JacPt<const N: usize> {
-    x: FixedUint<N>,
-    y: FixedUint<N>,
-    z: FixedUint<N>,
+struct JacPt {
+    x: EcUint,
+    y: EcUint,
+    z: EcUint,
     inf: bool,
 }
 
-impl<const N: usize> JacPt<N> {
+impl JacPt {
     #[inline]
     const fn infinity() -> Self {
         Self {
-            x: FixedUint::zero(),
-            y: FixedUint::zero(),
-            z: FixedUint::zero(),
+            x: EcUint::zero(),
+            y: EcUint::zero(),
+            z: EcUint::zero(),
             inf: true,
         }
     }
 }
 
-fn ec_double(pt: &JacPt<6>, fp: &MontCtx<6>) -> JacPt<6> {
+fn ec_double(pt: &JacPt, fp: &EcMont) -> JacPt {
     if pt.inf || pt.y.is_zero(fp.active) {
         return JacPt::infinity();
     }
@@ -1683,7 +1775,7 @@ fn ec_double(pt: &JacPt<6>, fp: &MontCtx<6>) -> JacPt<6> {
     }
 }
 
-fn ec_add(a: &JacPt<6>, b: &JacPt<6>, fp: &MontCtx<6>) -> JacPt<6> {
+fn ec_add(a: &JacPt, b: &JacPt, fp: &EcMont) -> JacPt {
     if a.inf {
         return *b;
     }
@@ -1761,12 +1853,12 @@ fn ecdsa_verify_curve(
     if pub_uncompressed.len() != 1 + 2 * coord_len || pub_uncompressed[0] != 0x04 {
         return Err(());
     }
-    let p = FixedUint::<6>::from_be_bytes(p_be).ok_or(())?;
-    let n = FixedUint::<6>::from_be_bytes(n_be).ok_or(())?;
-    let b_raw = FixedUint::<6>::from_be_bytes(b_be).ok_or(())?;
+    let p = EcUint::from_be_bytes(p_be).ok_or(())?;
+    let n = EcUint::from_be_bytes(n_be).ok_or(())?;
+    let b_raw = EcUint::from_be_bytes(b_be).ok_or(())?;
 
-    let qx_raw = FixedUint::<6>::from_be_bytes(&pub_uncompressed[1..1 + coord_len]).ok_or(())?;
-    let qy_raw = FixedUint::<6>::from_be_bytes(&pub_uncompressed[1 + coord_len..]).ok_or(())?;
+    let qx_raw = EcUint::from_be_bytes(&pub_uncompressed[1..1 + coord_len]).ok_or(())?;
+    let qy_raw = EcUint::from_be_bytes(&pub_uncompressed[1 + coord_len..]).ok_or(())?;
     if qx_raw.active_limbs() > active
         || qy_raw.active_limbs() > active
         || qx_raw.cmp_active(&p, active) != Ordering::Less
@@ -1775,7 +1867,7 @@ fn ecdsa_verify_curve(
         return Err(());
     }
 
-    let fp = MontCtx::new(p, active);
+    let fp = EcMont::new(p, active);
     let qx = fp.to_mont(&qx_raw);
     let qy = fp.to_mont(&qy_raw);
     let b_m = fp.to_mont(&b_raw);
@@ -1805,8 +1897,8 @@ fn ecdsa_verify_curve(
     {
         return Err(());
     }
-    let r = FixedUint::<6>::from_be_bytes(r_bytes).ok_or(())?;
-    let s = FixedUint::<6>::from_be_bytes(s_bytes).ok_or(())?;
+    let r = EcUint::from_be_bytes(r_bytes).ok_or(())?;
+    let s = EcUint::from_be_bytes(s_bytes).ok_or(())?;
     if r.active_limbs() > active
         || s.active_limbs() > active
         || r.is_zero(active)
@@ -1818,21 +1910,21 @@ fn ecdsa_verify_curve(
     }
 
     let digest = alg.hash(msg);
-    let mut z = FixedUint::<6>::from_be_bytes(&digest[..digest.len().min(coord_len)]).ok_or(())?;
+    let mut z = EcUint::from_be_bytes(&digest[..digest.len().min(coord_len)]).ok_or(())?;
     if z.cmp_active(&n, active) != Ordering::Less {
         z.sub_in_place(&n, active);
     }
 
-    let fn_ctx = MontCtx::new(n, active);
+    let fn_ctx = EcMont::new(n, active);
     let mut n_minus_2 = n;
-    n_minus_2.sub_in_place(&FixedUint::from_u64(2), active);
+    n_minus_2.sub_in_place(&EcUint::from_u64(2), active);
     let s_mont = fn_ctx.to_mont(&s);
     let w_mont = fn_ctx.pow_mont(&s_mont, &n_minus_2);
     let u1 = fn_ctx.from_mont(&fn_ctx.mul(&fn_ctx.to_mont(&z), &w_mont));
     let u2 = fn_ctx.from_mont(&fn_ctx.mul(&fn_ctx.to_mont(&r), &w_mont));
 
-    let gx_m = fp.to_mont(&FixedUint::<6>::from_be_bytes(gx_be).ok_or(())?);
-    let gy_m = fp.to_mont(&FixedUint::<6>::from_be_bytes(gy_be).ok_or(())?);
+    let gx_m = fp.to_mont(&EcUint::from_be_bytes(gx_be).ok_or(())?);
+    let gy_m = fp.to_mont(&EcUint::from_be_bytes(gy_be).ok_or(())?);
     let g_pt = JacPt {
         x: gx_m,
         y: gy_m,
@@ -1863,7 +1955,7 @@ fn ecdsa_verify_curve(
     }
 
     let mut p_minus_2 = p;
-    p_minus_2.sub_in_place(&FixedUint::from_u64(2), active);
+    p_minus_2.sub_in_place(&EcUint::from_u64(2), active);
     let z_inv = fp.pow_mont(&acc.z, &p_minus_2);
     let z_inv2 = fp.mul(&z_inv, &z_inv);
     let mut x1 = fp.from_mont(&fp.mul(&acc.x, &z_inv2));
@@ -2328,11 +2420,15 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     debug_assert_eq!(&der[sig_start..], &sv_body[1..]);
 
     let mut cur = tbs_body;
-    // Optional version [0]
-    if let Some((t, _, next)) = read_der_tlv(cur) {
-        if t == 0xa0 {
-            cur = next;
+    // Optional version [0] EXPLICIT Version DEFAULT v1 (RFC 5280 §4.1.2.1; DER forbids explicit DEFAULT v1 = 0)
+    let mut version = 0u8;
+    if let Some((0xa0, ver_body, next)) = read_der_tlv(cur) {
+        let (vtag, vval, vrem) = read_der_tlv(ver_body).ok_or_else(err)?;
+        if vtag != 0x02 || !vrem.is_empty() || vval.len() != 1 || !matches!(vval[0], 1 | 2) {
+            return Err(TlsError::Certificate("invalid X.509 version"));
         }
+        version = vval[0];
+        cur = next;
     }
     // serialNumber
     let (ser_tag, _, next) = read_der_tlv(cur).ok_or_else(err)?;
@@ -2409,10 +2505,27 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     let mut has_san_extension = false;
     let mut sans = Vec::new();
     let mut seen_ext_oids: Vec<&[u8]> = Vec::new();
+    let mut last_opt_tag = 0u8;
     while !cur.is_empty() {
         let (tag, body, next) = read_der_tlv(cur).ok_or_else(err)?;
         cur = next;
-        if tag == 0xa3 {
+        if tag <= last_opt_tag {
+            return Err(err());
+        }
+        last_opt_tag = tag;
+        if matches!(tag, 0x81 | 0x82) {
+            if version < 1 || body.is_empty() || body[0] > 7 || (body.len() == 1 && body[0] != 0) {
+                return Err(TlsError::Certificate("invalid X.509 unique ID"));
+            }
+            continue;
+        }
+        if tag != 0xa3 {
+            return Err(err());
+        }
+        if version != 2 {
+            return Err(TlsError::Certificate("X.509 extensions require v3"));
+        }
+        if true {
             let (exts_tag, exts_body, rem) = read_der_tlv(body).ok_or_else(err)?;
             if exts_tag != 0x30 || !rem.is_empty() {
                 return Err(err());
@@ -3125,11 +3238,27 @@ enum PrecomputedAead {
     ChaCha20([u8; 32]),
 }
 
+impl Drop for PrecomputedAead {
+    fn drop(&mut self) {
+        if let Self::ChaCha20(k) = self {
+            wipe_slice(k);
+        }
+    }
+}
+
 #[derive(Clone)]
 struct TrafficKeys {
     aead: PrecomputedAead,
     iv: [u8; 12],
     seq: u64,
+}
+
+impl Drop for TrafficKeys {
+    fn drop(&mut self) {
+        wipe_slice(&mut self.iv);
+        self.seq = 0;
+        core::hint::black_box(&mut self.seq);
+    }
 }
 
 impl TrafficKeys {
@@ -3659,15 +3788,15 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         let mut client_random = [0u8; 32];
         client_random.copy_from_slice(&random_material[..32]);
 
-        let mut ecdhe_priv = [0u8; 32];
-        ecdhe_priv.copy_from_slice(&random_material[32..64]);
-        if client_random == ecdhe_priv
+        let mut ecdhe_priv = Zeroize32([0u8; 32]);
+        ecdhe_priv.0.copy_from_slice(&random_material[32..64]);
+        if client_random == ecdhe_priv.0
             || client_random.iter().all(|&b| b == 0)
-            || ecdhe_priv.iter().all(|&b| b == 0)
+            || ecdhe_priv.0.iter().all(|&b| b == 0)
         {
             return Err(TlsError::InvalidInput);
         }
-        let ecdhe_pub = x25519_base(ecdhe_priv);
+        let ecdhe_pub = x25519_base(ecdhe_priv.0);
         let sess_id = Sha256::new().update(b"sess").update(&client_random).finalize();
         let ch_msg = build_client_hello(config, &client_random, &sess_id, &ecdhe_pub)?;
 
@@ -3735,21 +3864,23 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         drop(ch_msg);
         drop(sh_msg);
 
-        let shared_secret = x25519(ecdhe_priv, server_pub);
-        if shared_secret.iter().all(|&b| b == 0) {
+        let shared_secret = Zeroize32(x25519(ecdhe_priv.0, server_pub));
+        drop(ecdhe_priv);
+        if shared_secret.0.iter().all(|&b| b == 0) {
             return Err(TlsError::Crypto("X25519 shared secret is all zeros"));
         }
 
         let hlen = suite.hash_len();
         let zeros = [0u8; 48];
         let empty_th = suite.hash(b"");
-        let early_secret = suite.hkdf_extract(&zeros[..hlen], &zeros[..hlen]);
-        let derived1 = suite.derive_secret_hash(&early_secret, b"derived", &empty_th);
-        let hs_secret = suite.hkdf_extract(&derived1, &shared_secret);
+        let early_secret = ZeroizeVec(suite.hkdf_extract(&zeros[..hlen], &zeros[..hlen]));
+        let derived1 = ZeroizeVec(suite.derive_secret_hash(&early_secret, b"derived", &empty_th));
+        let hs_secret = ZeroizeVec(suite.hkdf_extract(&derived1, &shared_secret.0));
+        drop(shared_secret);
         let mut th_buf = [0u8; 48];
         let th_len = transcript.current_hash(&mut th_buf);
-        let c_hs_secret = suite.derive_secret_hash(&hs_secret, b"c hs traffic", &th_buf[..th_len]);
-        let s_hs_secret = suite.derive_secret_hash(&hs_secret, b"s hs traffic", &th_buf[..th_len]);
+        let c_hs_secret = ZeroizeVec(suite.derive_secret_hash(&hs_secret, b"c hs traffic", &th_buf[..th_len]));
+        let s_hs_secret = ZeroizeVec(suite.derive_secret_hash(&hs_secret, b"s hs traffic", &th_buf[..th_len]));
 
         let mut c_hs_keys = suite.derive_traffic_keys(&c_hs_secret);
         let mut s_hs_keys = suite.derive_traffic_keys(&s_hs_secret);
@@ -3887,7 +4018,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         if !hs_enc_buf.is_empty() {
             return Err(TlsError::Protocol("trailing handshake bytes after Server Finished"));
         }
-        let s_fin_key = hkdf_expand_label(suite.is_sha384(), &s_hs_secret, b"finished", b"", hlen);
+        let s_fin_key = ZeroizeVec(hkdf_expand_label(suite.is_sha384(), &s_hs_secret, b"finished", b"", hlen));
         let th_sf_len = transcript.current_hash(&mut th_buf);
         let expected_sf = suite.hmac(&s_fin_key, &th_buf[..th_sf_len]);
         if !ct_eq(&expected_sf, &sf_msg[4..]) {
@@ -3895,8 +4026,8 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         }
         transcript.update(&sf_msg);
 
-        let derived2 = suite.derive_secret_hash(&hs_secret, b"derived", &empty_th);
-        let master_secret = suite.hkdf_extract(&derived2, &zeros[..hlen]);
+        let derived2 = ZeroizeVec(suite.derive_secret_hash(&hs_secret, b"derived", &empty_th));
+        let master_secret = ZeroizeVec(suite.hkdf_extract(&derived2, &zeros[..hlen]));
         let th_ap_len = transcript.current_hash(&mut th_buf);
         let client_app_secret = suite.derive_secret_hash(&master_secret, b"c ap traffic", &th_buf[..th_ap_len]);
         let server_app_secret = suite.derive_secret_hash(&master_secret, b"s ap traffic", &th_buf[..th_ap_len]);
@@ -3914,7 +4045,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             write_encrypted_record_into(&mut io, suite, &mut c_hs_keys, 0x16, &empty_cert, &mut write_buf)?;
         }
 
-        let c_fin_key = hkdf_expand_label(suite.is_sha384(), &c_hs_secret, b"finished", b"", hlen);
+        let c_fin_key = ZeroizeVec(hkdf_expand_label(suite.is_sha384(), &c_hs_secret, b"finished", b"", hlen));
         let th_cf_len = transcript.current_hash(&mut th_buf);
         let c_verify = suite.hmac(&c_fin_key, &th_buf[..th_cf_len]);
         let mut cf_msg = Vec::with_capacity(4 + hlen);
@@ -4069,13 +4200,15 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                     if req_update > 1 {
                         return Err(TlsError::Protocol("invalid KeyUpdate value"));
                     }
-                    self.server_app_secret = hkdf_expand_label(
+                    let next_s = hkdf_expand_label(
                         self.suite.is_sha384(),
                         &self.server_app_secret,
                         b"traffic upd",
                         b"",
                         hlen,
                     );
+                    wipe_slice(&mut self.server_app_secret);
+                    self.server_app_secret = next_s;
                     self.server_app_keys = self.suite.derive_traffic_keys(&self.server_app_secret);
                     if req_update == 1 {
                         let ku = [0x18, 0x00, 0x00, 0x01, 0x00];
@@ -4087,13 +4220,15 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                             &ku,
                             &mut self.write_buf,
                         )?;
-                        self.client_app_secret = hkdf_expand_label(
+                        let next_c = hkdf_expand_label(
                             self.suite.is_sha384(),
                             &self.client_app_secret,
                             b"traffic upd",
                             b"",
                             hlen,
                         );
+                        wipe_slice(&mut self.client_app_secret);
+                        self.client_app_secret = next_c;
                         self.client_app_keys =
                             self.suite.derive_traffic_keys(&self.client_app_secret);
                     }
@@ -4103,6 +4238,17 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             }
         }
         Ok(())
+    }
+}
+
+impl<S: TlsIo> Drop for Tls13ClientStream<S> {
+    fn drop(&mut self) {
+        wipe_slice(&mut self.client_app_secret);
+        wipe_slice(&mut self.server_app_secret);
+        wipe_slice(&mut self.read_buf);
+        wipe_slice(&mut self.record_buf);
+        wipe_slice(&mut self.write_buf);
+        wipe_slice(&mut self.post_hs_buf);
     }
 }
 
@@ -4445,18 +4591,18 @@ mod tests {
     }
 
     fn p256_sign_d1(alg: HashAlg, msg: &[u8]) -> Vec<u8> {
-        let n = FixedUint::<4>::from_be_bytes(&P256_N).unwrap();
-        let mut r = FixedUint::<4>::from_be_bytes(&P256_GX).unwrap();
+        let n = EcUint::from_be_bytes(&P256_N).unwrap();
+        let mut r = EcUint::from_be_bytes(&P256_GX).unwrap();
         if r.cmp_active(&n, 4) != Ordering::Less {
             r.sub_in_place(&n, 4);
         }
         let digest = alg.hash(msg);
-        let mut z = FixedUint::<4>::from_be_bytes(&digest[..digest.len().min(32)]).unwrap();
+        let mut z = EcUint::from_be_bytes(&digest[..digest.len().min(32)]).unwrap();
         if z.cmp_active(&n, 4) != Ordering::Less {
             z.sub_in_place(&n, 4);
         }
         // k = 1, d = 1 => s = (z + r) mod n
-        let s = MontCtx::new(n, 4).add(&z, &r);
+        let s = EcMont::new(n, 4).add(&z, &r);
         let mut r_bytes = [0u8; 32];
         let mut s_bytes = [0u8; 32];
         assert!(r.to_be_bytes(&mut r_bytes));
@@ -5386,18 +5532,18 @@ mod tests {
         assert_eq!(sched.open(&nonce, aad, &ct, &tag).unwrap(), big_pt);
 
         // 2. P-384 generator on-curve + ECDSA P-384 sign (d = 1, k = 1) & Shamir verification
-        let n384 = FixedUint::<6>::from_be_bytes(&P384_N).unwrap();
-        let mut r384 = FixedUint::<6>::from_be_bytes(&P384_GX).unwrap();
+        let n384 = EcUint::from_be_bytes(&P384_N).unwrap();
+        let mut r384 = EcUint::from_be_bytes(&P384_GX).unwrap();
         if r384.cmp_active(&n384, 6) != Ordering::Less {
             r384.sub_in_place(&n384, 6);
         }
         let msg = b"TLS 1.3 P-384 CertificateVerify";
         let digest = HashAlg::Sha384.hash(msg);
-        let mut z384 = FixedUint::<6>::from_be_bytes(&digest).unwrap();
+        let mut z384 = EcUint::from_be_bytes(&digest).unwrap();
         if z384.cmp_active(&n384, 6) != Ordering::Less {
             z384.sub_in_place(&n384, 6);
         }
-        let s384 = MontCtx::new(n384, 6).add(&z384, &r384);
+        let s384 = EcMont::new(n384, 6).add(&z384, &r384);
         let mut rb = [0u8; 48];
         let mut sb = [0u8; 48];
         assert!(r384.to_be_bytes(&mut rb));
@@ -5437,5 +5583,18 @@ mod tests {
             decrypt_inner_record(suite, &mut r_keys, &hdr, &payload),
             Err(TlsError::Protocol(_))
         ));
+
+        // 5. RFC 5280 §4.1.2.1 / §4.1.2.9: X.509 extensions require v3 (2), and explicit DEFAULT v1 (0) is invalid DER
+        let valid_v3 = build_signed_cert(b"ca", b"leaf.example", b"leaf.example", Vec::new());
+        assert!(parse_x509_cert(&valid_v3).is_ok());
+        // Mutate explicit version [0] INTEGER 2 -> 1 (v2 with extensions -> rejected) and 0 (explicit DEFAULT v1 -> rejected)
+        let ver_pat = [0xa0, 0x03, 0x02, 0x01, 0x02];
+        let ver_pos = valid_v3.windows(ver_pat.len()).position(|w| w == ver_pat).unwrap();
+        let mut v2_with_exts = valid_v3.clone();
+        v2_with_exts[ver_pos + 4] = 1;
+        assert!(parse_x509_cert(&v2_with_exts).is_err());
+        let mut explicit_v1 = valid_v3.clone();
+        explicit_v1[ver_pos + 4] = 0;
+        assert!(parse_x509_cert(&explicit_v1).is_err());
     }
 }

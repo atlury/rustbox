@@ -4,15 +4,27 @@ use crate::{mnemonic::Mnemonic, sysop::SysToken};
 
 #[derive(Clone, Copy)]
 pub(crate) struct SysInsEntry {
-    pub op1: u8,
-    pub crn: u8,
-    pub crm: u8,
-    pub op2: u8,
-    pub read: bool,
     pub mnem: Mnemonic,
     pub token: SysToken,
     pub needs_rt: bool,
     pub kw_first: bool,
+}
+
+#[derive(Clone, Copy)]
+struct RawEntry {
+    op1: u8,
+    crn: u8,
+    crm: u8,
+    op2: u8,
+    read: bool,
+    mnem: Mnemonic,
+    packed: u16,
+}
+
+#[derive(Clone, Copy)]
+struct SysInsRt {
+    mnem: Mnemonic,
+    packed: u16,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -26,27 +38,27 @@ const fn e(
     name: &'static str,
     needs_rt: bool,
     kw_first: bool,
-) -> SysInsEntry {
-    SysInsEntry {
+) -> RawEntry {
+    let tok = SysToken::of(name).0;
+    assert!(tok < 0x4000);
+    RawEntry {
         op1,
         crn,
         crm,
         op2,
         read: read != 0,
         mnem,
-        token: SysToken::of(name),
-        needs_rt,
-        kw_first,
+        packed: tok | ((needs_rt as u16) << 14) | ((kw_first as u16) << 15),
     }
 }
 
-const SYS_LOOKUP: ([u8; 256], [[u16; 128]; 18]) = {
+static SYS_LOOKUP: ([u8; 256], [[u16; 128]; 18]) = {
     let mut dir = [0u8; 256];
     let mut pages = [[0u16; 128]; 18];
     let mut next_page = 0usize;
     let mut i = 0usize;
-    while i < SYS_INS_TABLE.len() {
-        let t = &SYS_INS_TABLE[i];
+    while i < SYS_INS_RAW.len() {
+        let t = &SYS_INS_RAW[i];
         let pkey = ((t.read as usize) << 7) | (((t.op1 as usize) & 7) << 4) | ((t.crn as usize) & 15);
         let mut p = dir[pkey] as usize;
         if p == 0 {
@@ -63,6 +75,22 @@ const SYS_LOOKUP: ([u8; 256], [[u16; 128]; 18]) = {
     (dir, pages)
 };
 
+static SYS_INS_RT: [SysInsRt; SYS_INS_RAW.len()] = {
+    let mut out = [SysInsRt {
+        mnem: Mnemonic::Invalid,
+        packed: 0,
+    }; SYS_INS_RAW.len()];
+    let mut i = 0usize;
+    while i < SYS_INS_RAW.len() {
+        out[i] = SysInsRt {
+            mnem: SYS_INS_RAW[i].mnem,
+            packed: SYS_INS_RAW[i].packed,
+        };
+        i += 1;
+    }
+    out
+};
+
 /// O(1) two-load lookup of a named `SYS`/`SYSL` alias by `(read, op1, CRn, CRm, op2)`.
 #[inline]
 pub(crate) fn lookup(
@@ -71,7 +99,7 @@ pub(crate) fn lookup(
     crn: u32,
     crm: u32,
     op2: u32,
-) -> Option<&'static SysInsEntry> {
+) -> Option<SysInsEntry> {
     let pkey = ((read as usize) << 7) | (((op1 as usize) & 7) << 4) | ((crn as usize) & 15);
     let p = SYS_LOOKUP.0[pkey] as usize;
     if p == 0 {
@@ -82,11 +110,17 @@ pub(crate) fn lookup(
     if idx == 0 {
         None
     } else {
-        Some(&SYS_INS_TABLE[idx - 1])
+        let rt = SYS_INS_RT[idx - 1];
+        Some(SysInsEntry {
+            mnem: rt.mnem,
+            token: SysToken(rt.packed & 0x3FFF),
+            needs_rt: (rt.packed & 0x4000) != 0,
+            kw_first: (rt.packed & 0x8000) != 0,
+        })
     }
 }
 
-pub(crate) static SYS_INS_TABLE: &[SysInsEntry] = &[
+const SYS_INS_RAW: &[RawEntry] = &[
     e(0, 7, 1, 0, 0, Mnemonic::Ic, "ialluis", false, true),
     e(0, 7, 5, 0, 0, Mnemonic::Ic, "iallu", false, true),
     e(0, 7, 6, 1, 0, Mnemonic::Dc, "ivac", true, true),

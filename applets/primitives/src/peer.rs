@@ -151,9 +151,14 @@ fn echo(
             break;
         }
         if count.is_none_or(|n| sent < u64::from(n)) {
-            let left = 1000000 - (micros()? - start);
-            if left > 0 {
-                conn.ready(sys, true, false, ((left + 999) / 1000) as i32)?;
+            loop {
+                let left = 1_000_000 - (micros()? - start);
+                if left <= 0 {
+                    break;
+                }
+                if conn.ready(sys, true, false, ((left + 999) / 1000) as i32)?.0 {
+                    let _ = conn.read(&mut buf);
+                }
             }
         }
     }

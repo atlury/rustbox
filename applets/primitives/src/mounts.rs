@@ -387,7 +387,7 @@ pub fn unmount(args: &[&[u8]]) -> Result<(), String> {
             return Err("umount: incomplete mount table".into());
         }
         if types.is_some() {
-            let mut seen = alloc::collections::BTreeSet::new();
+            let mut seen = rustbox_core::fxhash::FxSet::new();
             if table.iter().any(|m| !seen.insert(&m.target)) {
                 return Err("umount: ambiguous type selection on stacked mounts".into());
             }

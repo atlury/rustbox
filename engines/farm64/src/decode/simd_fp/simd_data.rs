@@ -4,12 +4,12 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
 use crate::register::{gp_register, RegWidth, Register};
-const V_BANK: [Register; 32] = crate::register::BANK_V;
-const B_BANK: [Register; 32] = crate::register::BANK_B;
-const H_BANK: [Register; 32] = crate::register::BANK_H;
-const S_BANK: [Register; 32] = crate::register::BANK_S;
-const D_BANK: [Register; 32] = crate::register::BANK_D;
-const Q_BANK: [Register; 32] = crate::register::BANK_Q;
+use crate::register::BANK_V as V_BANK;
+use crate::register::BANK_B as B_BANK;
+use crate::register::BANK_H as H_BANK;
+use crate::register::BANK_S as S_BANK;
+use crate::register::BANK_D as D_BANK;
+use crate::register::BANK_Q as Q_BANK;
 #[inline] fn vreg(n: u32, arr: VectorArrangement) -> Operand {
     Operand::Reg {
         reg: V_BANK[(n & 0x1f) as usize],

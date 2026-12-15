@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Process priorities and ordered maintenance scripts.
 use super::*;
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
+use rustbox_core::fxhash::FxSet;
 use linux::Priority;
 
 pub(super) fn renice(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
@@ -153,7 +154,8 @@ pub(super) fn parts(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
         }
     }
     let list = has(b'l');
-    let mut jobs = BTreeMap::new();
+    let mut seen = FxSet::new();
+    let mut jobs = Vec::new();
     for dir in p.operands {
         let (root, names) = linux::Parts::open(dir)?;
         for name in names {
@@ -164,21 +166,22 @@ pub(super) fn parts(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
                     .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(c)),
             };
             if matches
-                && !jobs.contains_key(&name)
+                && !seen.contains(&name)
                 && let Some(prog) = root.program(&name, list)?
             {
                 let full = crate::ports::copy_common::join_path(dir, &name);
-                jobs.insert(name, (prog, full));
+                seen.insert(name.clone());
+                jobs.push((name, prog, full));
             }
         }
     }
+    drop(seen);
+    jobs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    if has(b'r') {
+        jobs.reverse();
+    }
     let mut failed = false;
-    let mut iter = jobs.into_values();
-    while let Some((program, path)) = if has(b'r') {
-        iter.next_back()
-    } else {
-        iter.next()
-    } {
+    for (_, program, path) in jobs {
         if list || has(b't') {
             write_fd(1, &path)?;
             write_fd(1, b"\n")?;

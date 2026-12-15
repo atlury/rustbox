@@ -138,3 +138,13 @@ fn allocation_trace() {
         std::fs::write(path, trace).unwrap();
     }
 }
+
+#[test]
+fn lookup_passwd_and_supplemental_groups() {
+    let pw = "# comment\nroot:x:0:0:root:/root:/bin/sh\nalice:x:1001:1001:Alice:/home/alice:/bin/sh\n";
+    let gr = "wheel:x:10:root,alice\nalice:x:1001:\naudio:x:29:bob,alice,carol\n";
+    let row = rustbox_init_core::accounts::lookup_passwd(pw, "alice").unwrap();
+    assert_eq!((row.uid, row.gid, row.dir, row.shell), (1001, 1001, &b"/home/alice"[..], &b"/bin/sh"[..]));
+    assert!(rustbox_init_core::accounts::lookup_passwd(pw, "missing").is_none());
+    assert_eq!(rustbox_init_core::accounts::user_groups(gr, "alice", 1001), vec![1001, 10, 29]);
+}

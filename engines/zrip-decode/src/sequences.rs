@@ -4,7 +4,7 @@
 use alloc::boxed::Box;
 
 use crate::BlockDecodeWorkspace;
-use crate::seq_table::SeqTable;
+use crate::seq_table::{PREDEFINED_LL, PREDEFINED_ML, PREDEFINED_OF, SeqEntry, SeqTable};
 use zrip_core::bitstream::reader::BitReader;
 use zrip_core::error::DecompressError;
 use zrip_core::fse::table_builder::parse_fse_table_description_into;
@@ -15,19 +15,26 @@ use zrip_core::fse::{
 };
 use zrip_core::hint::likely;
 
+#[derive(Clone, Copy)]
+pub(crate) struct ActiveSeqTables<'a> {
+    pub(crate) ll: &'a [SeqEntry],
+    pub(crate) of: &'a [SeqEntry],
+    pub(crate) ml: &'a [SeqEntry],
+    pub(crate) ll_accuracy: u8,
+    pub(crate) of_accuracy: u8,
+    pub(crate) ml_accuracy: u8,
+}
+
 pub(crate) struct SequenceDecodeTables {
     pub(crate) ll_table: SeqTable,
     pub(crate) ll_accuracy: u8,
     pub(crate) ll_source: TableSource,
-    pub(crate) ll_rows: OwnRows,
     pub(crate) of_table: SeqTable,
     pub(crate) of_accuracy: u8,
     pub(crate) of_source: TableSource,
-    pub(crate) of_rows: OwnRows,
     pub(crate) ml_table: SeqTable,
     pub(crate) ml_accuracy: u8,
     pub(crate) ml_source: TableSource,
-    pub(crate) ml_rows: OwnRows,
     pub(crate) ll_set: bool,
     pub(crate) of_set: bool,
     pub(crate) ml_set: bool,
@@ -42,15 +49,12 @@ impl Clone for SequenceDecodeTables {
 
     fn clone_from(&mut self, source: &Self) {
         if source.ll_source == TableSource::Own {
-            self.ll_rows = OwnRows::Other;
             self.ll_table.clone_from(&source.ll_table);
         }
         if source.of_source == TableSource::Own {
-            self.of_rows = OwnRows::Other;
             self.of_table.clone_from(&source.of_table);
         }
         if source.ml_source == TableSource::Own {
-            self.ml_rows = OwnRows::Other;
             self.ml_table.clone_from(&source.ml_table);
         }
         self.copy_modes(source);
@@ -64,46 +68,18 @@ pub(crate) enum TableSource {
     Own,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OwnRows {
-    Other,
-    Predefined,
-    Dict,
-}
-
-pub(crate) static PREDEFINED: SequenceDecodeTables = SequenceDecodeTables {
-    ll_table: SeqTable::predefined_ll(),
-    ll_accuracy: LL_DEFAULT_ACCURACY,
-    ll_source: TableSource::Own,
-    ll_rows: OwnRows::Other,
-    of_table: SeqTable::predefined_of(),
-    of_accuracy: OF_DEFAULT_ACCURACY,
-    of_source: TableSource::Own,
-    of_rows: OwnRows::Other,
-    ml_table: SeqTable::predefined_ml(),
-    ml_accuracy: ML_DEFAULT_ACCURACY,
-    ml_source: TableSource::Own,
-    ml_rows: OwnRows::Other,
-    ll_set: true,
-    of_set: true,
-    ml_set: true,
-};
-
 impl SequenceDecodeTables {
     pub(crate) const fn new_default() -> Self {
         Self {
             ll_table: SeqTable::empty(0),
             ll_accuracy: LL_DEFAULT_ACCURACY,
             ll_source: TableSource::Predefined,
-            ll_rows: OwnRows::Other,
             of_table: SeqTable::empty(0),
             of_accuracy: OF_DEFAULT_ACCURACY,
             of_source: TableSource::Predefined,
-            of_rows: OwnRows::Other,
             ml_table: SeqTable::empty(0),
             ml_accuracy: ML_DEFAULT_ACCURACY,
             ml_source: TableSource::Predefined,
-            ml_rows: OwnRows::Other,
             ll_set: false,
             of_set: false,
             ml_set: false,
@@ -142,21 +118,18 @@ impl SequenceDecodeTables {
 
     pub(crate) fn load_dict(&mut self, dict: &zrip_core::dict::Dictionary) {
         if let Some((t, l)) = dict.of_table() {
-            self.of_rows = OwnRows::Other;
             self.of_table.load_of(t);
             self.of_accuracy = l;
             self.of_source = TableSource::Own;
             self.of_set = true;
         }
         if let Some((t, l)) = dict.ml_table() {
-            self.ml_rows = OwnRows::Other;
             self.ml_table.load_ml(t);
             self.ml_accuracy = l;
             self.ml_source = TableSource::Own;
             self.ml_set = true;
         }
         if let Some((t, l)) = dict.ll_table() {
-            self.ll_rows = OwnRows::Other;
             self.ll_table.load_ll(t);
             self.ll_accuracy = l;
             self.ll_source = TableSource::Own;
@@ -184,62 +157,31 @@ impl SequenceDecodeTables {
     }
 
     #[inline]
-    pub(crate) fn for_block<'a>(&'a mut self, dict: Option<&'a Self>) -> &'a Self {
-        use TableSource::{Dict, Predefined};
-        let sources = [self.ll_source, self.of_source, self.ml_source];
-        if sources == [Predefined; 3] {
-            return &PREDEFINED;
+    pub(crate) fn for_block<'a>(&'a self, dict: Option<&'a Self>) -> ActiveSeqTables<'a> {
+        let pick = |src: TableSource,
+                    own: &'a SeqTable,
+                    pred: &'static [SeqEntry],
+                    from_dict: fn(&'a Self) -> &'a [SeqEntry]| match src {
+            TableSource::Predefined => pred,
+            TableSource::Own => own.as_slice(),
+            TableSource::Dict => {
+                from_dict(dict.expect("only a context with a dictionary reads its tables"))
+            }
+        };
+        ActiveSeqTables {
+            ll: pick(self.ll_source, &self.ll_table, &PREDEFINED_LL, |d| {
+                d.ll_table.as_slice()
+            }),
+            of: pick(self.of_source, &self.of_table, &PREDEFINED_OF, |d| {
+                d.of_table.as_slice()
+            }),
+            ml: pick(self.ml_source, &self.ml_table, &PREDEFINED_ML, |d| {
+                d.ml_table.as_slice()
+            }),
+            ll_accuracy: self.ll_accuracy,
+            of_accuracy: self.of_accuracy,
+            ml_accuracy: self.ml_accuracy,
         }
-        if let Some(dict) = dict
-            && sources == [Dict; 3]
-        {
-            return dict;
-        }
-        let dict = dict.map(|d| [&d.ll_table, &d.of_table, &d.ml_table]);
-        fill_rows(
-            &mut self.ll_table,
-            &mut self.ll_rows,
-            self.ll_source,
-            &PREDEFINED.ll_table,
-            dict.map(|d| d[0]),
-        );
-        fill_rows(
-            &mut self.of_table,
-            &mut self.of_rows,
-            self.of_source,
-            &PREDEFINED.of_table,
-            dict.map(|d| d[1]),
-        );
-        fill_rows(
-            &mut self.ml_table,
-            &mut self.ml_rows,
-            self.ml_source,
-            &PREDEFINED.ml_table,
-            dict.map(|d| d[2]),
-        );
-        self
-    }
-}
-
-#[inline]
-fn fill_rows(
-    table: &mut SeqTable,
-    rows: &mut OwnRows,
-    source: TableSource,
-    predefined: &SeqTable,
-    dict: Option<&SeqTable>,
-) {
-    let (wanted, from) = match source {
-        TableSource::Own => return,
-        TableSource::Predefined => (OwnRows::Predefined, predefined),
-        TableSource::Dict => (
-            OwnRows::Dict,
-            dict.expect("only a context with a dictionary reads its tables"),
-        ),
-    };
-    if *rows != wanted {
-        table.clone_from(from);
-        *rows = wanted;
     }
 }
 
@@ -361,7 +303,6 @@ fn parse_sequence_tables_ws_impl(
             if sym >= LL_BITS_TABLE.len() {
                 return Err(DecompressError::CorruptSequences);
             }
-            prev.ll_rows = OwnRows::Other;
             prev.ll_table.set_single(FseSeqDecodeEntry {
                 base_line: 0,
                 num_bits: 0,
@@ -377,7 +318,6 @@ fn parse_sequence_tables_ws_impl(
             if acc > LL_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
             }
-            prev.ll_rows = OwnRows::Other;
             prev.ll_table.build_ll(&ws.fse_dist, acc)?;
             prev.ll_accuracy = acc;
             prev.ll_source = TableSource::Own;
@@ -401,7 +341,6 @@ fn parse_sequence_tables_ws_impl(
             if sym > 31 {
                 return Err(DecompressError::CorruptSequences);
             }
-            prev.of_rows = OwnRows::Other;
             prev.of_table.set_single(FseSeqDecodeEntry {
                 base_line: 0,
                 num_bits: 0,
@@ -417,7 +356,6 @@ fn parse_sequence_tables_ws_impl(
             if acc > OF_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
             }
-            prev.of_rows = OwnRows::Other;
             prev.of_table.build_of(&ws.fse_dist, acc)?;
             prev.of_accuracy = acc;
             prev.of_source = TableSource::Own;
@@ -441,7 +379,6 @@ fn parse_sequence_tables_ws_impl(
             if sym >= ML_BITS_TABLE.len() {
                 return Err(DecompressError::CorruptSequences);
             }
-            prev.ml_rows = OwnRows::Other;
             prev.ml_table.set_single(FseSeqDecodeEntry {
                 base_line: 0,
                 num_bits: 0,
@@ -457,7 +394,6 @@ fn parse_sequence_tables_ws_impl(
             if acc > ML_MAX_ACCURACY_LOG {
                 return Err(DecompressError::BadFseTable);
             }
-            prev.ml_rows = OwnRows::Other;
             prev.ml_table.build_ml(&ws.fse_dist, acc)?;
             prev.ml_accuracy = acc;
             prev.ml_source = TableSource::Own;

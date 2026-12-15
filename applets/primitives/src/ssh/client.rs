@@ -16,7 +16,7 @@ const ALGS: [&[u8]; 8] = [KEX, ED, AES, AES, MAC, MAC, b"none", b"none"];
 const WINDOW: u32 = 1 << 20;
 
 struct Cipher {
-    gcm: AesGcmPrecomputed,
+    gcm: alloc::boxed::Box<AesGcmPrecomputed>,
     iv: [u8; 12],
 }
 impl Drop for Cipher {
@@ -26,7 +26,7 @@ impl Drop for Cipher {
 }
 impl Cipher {
     fn new(key: &mut [u8; 16], iv: [u8; 12]) -> Self {
-        let gcm = AesGcmPrecomputed::new(key);
+        let gcm = alloc::boxed::Box::new(AesGcmPrecomputed::new(key));
         wipe_bytes(key);
         Self { gcm, iv }
     }

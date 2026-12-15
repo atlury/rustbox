@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeMap;
+use rustbox_core::fxhash::FxMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -105,14 +105,14 @@ const SETFACL_SPECS: [OptSpec<'static>; 20] = [
 ];
 
 struct IdTables {
-    uid_to_name: BTreeMap<u32, String>,
-    name_to_uid: BTreeMap<String, u32>,
-    gid_to_name: BTreeMap<u32, String>,
-    name_to_gid: BTreeMap<String, u32>,
+    uid_to_name: FxMap<u32, String>,
+    name_to_uid: FxMap<String, u32>,
+    gid_to_name: FxMap<u32, String>,
+    name_to_gid: FxMap<String, u32>,
 }
 
-fn load_colon_map(path: &[u8]) -> (BTreeMap<u32, String>, BTreeMap<String, u32>) {
-    let (mut id_to_name, mut name_to_id) = (BTreeMap::new(), BTreeMap::new());
+fn load_colon_map(path: &[u8]) -> (FxMap<u32, String>, FxMap<String, u32>) {
+    let (mut id_to_name, mut name_to_id) = (FxMap::new(), FxMap::new());
     if let Ok(data) = Sys::named_read(path) {
         for line in data.split(|&b| b == b'\n') {
             let mut it = line.split(|&b| b == b':');
@@ -120,8 +120,8 @@ fn load_colon_map(path: &[u8]) -> (BTreeMap<u32, String>, BTreeMap<String, u32>)
                 && let Ok(id) = core::str::from_utf8(id_b).unwrap_or("").parse::<u32>()
             {
                 let nm = String::from_utf8_lossy(nm_b).into_owned();
-                name_to_id.entry(nm.clone()).or_insert(id);
-                id_to_name.entry(id).or_insert(nm);
+                name_to_id.get_or_insert_with(nm.clone(), || id);
+                id_to_name.get_or_insert_with(id, || nm);
             }
         }
     }

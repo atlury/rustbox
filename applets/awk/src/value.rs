@@ -1,7 +1,6 @@
 //! Runtime values: dual string/number scalars and associative arrays.
 
 use alloc::{
-    collections::BTreeMap,
     rc::Rc,
     string::{String, ToString},
 };
@@ -94,7 +93,7 @@ impl Scalar {
 }
 
 /// Array shared by reference.
-pub type ArrayRef = Rc<RefCell<BTreeMap<String, Value>>>;
+pub type ArrayRef = Rc<RefCell<rustbox_primitive_core::fxhash::FxMap<String, Value>>>;
 
 #[derive(Debug, Clone)]
 pub enum Value {

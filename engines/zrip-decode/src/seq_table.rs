@@ -142,6 +142,78 @@ enum Extra {
     Offset,
 }
 
+const fn build_predefined<const N: usize>(
+    distribution: &[i16],
+    accuracy_log: u8,
+    extra: Extra,
+) -> [SeqEntry; N] {
+    let size = 1usize << accuracy_log;
+    assert!(size == N);
+    let mask = size - 1;
+    let step = (size >> 1) + (size >> 3) + 3;
+    let mut cells = [0u8; N];
+    let mut next = [0u16; 256];
+    let mut high_threshold = mask;
+    let mut s = 0;
+    while s < distribution.len() {
+        if distribution[s] == -1 {
+            cells[high_threshold] = s as u8;
+            high_threshold -= 1;
+            next[s] = 1;
+        } else {
+            next[s] = distribution[s] as u16;
+        }
+        s += 1;
+    }
+    let mut position = 0;
+    s = 0;
+    while s < distribution.len() {
+        let mut k = 0;
+        while k < distribution[s] {
+            cells[position] = s as u8;
+            position = (position + step) & mask;
+            while position > high_threshold {
+                position = (position + step) & mask;
+            }
+            k += 1;
+        }
+        s += 1;
+    }
+    assert!(position == 0, "a predefined distribution fills its table");
+
+    let mut data = [SeqEntry::new(0, 0, 0, 0); N];
+    let mut cell = 0;
+    while cell < size {
+        let symbol = cells[cell] as usize;
+        let state = next[symbol] as u32;
+        next[symbol] += 1;
+        let nb = accuracy_log as u32 - (31 - state.leading_zeros());
+        let base_line = (state << nb) - size as u32;
+        let (extra_bits, baseline_value) = match extra {
+            Extra::Tables(bits, baselines) => (bits[symbol], baselines[symbol]),
+            Extra::Offset => (symbol as u8, 1u32 << symbol),
+        };
+        data[cell] = SeqEntry::new(base_line as u16, nb as u8, extra_bits, baseline_value);
+        cell += 1;
+    }
+    data
+}
+
+pub(crate) static PREDEFINED_LL: [SeqEntry; 1 << LL_DEFAULT_ACCURACY] = build_predefined(
+    &LL_DEFAULT_DIST,
+    LL_DEFAULT_ACCURACY,
+    Extra::Tables(&LL_BITS_TABLE, &LL_BASELINE_TABLE),
+);
+
+pub(crate) static PREDEFINED_OF: [SeqEntry; 1 << OF_DEFAULT_ACCURACY] =
+    build_predefined(&OF_DEFAULT_DIST, OF_DEFAULT_ACCURACY, Extra::Offset);
+
+pub(crate) static PREDEFINED_ML: [SeqEntry; 1 << ML_DEFAULT_ACCURACY] = build_predefined(
+    &ML_DEFAULT_DIST,
+    ML_DEFAULT_ACCURACY,
+    Extra::Tables(&ML_BITS_TABLE, &ML_BASELINE_TABLE),
+);
+
 impl SeqTable {
     pub(crate) const fn empty(initialized: usize) -> Self {
         Self {
@@ -150,77 +222,9 @@ impl SeqTable {
         }
     }
 
-    pub(crate) const fn predefined_ll() -> Self {
-        Self::predefined(
-            &LL_DEFAULT_DIST,
-            LL_DEFAULT_ACCURACY,
-            Extra::Tables(&LL_BITS_TABLE, &LL_BASELINE_TABLE),
-        )
-    }
-
-    pub(crate) const fn predefined_ml() -> Self {
-        Self::predefined(
-            &ML_DEFAULT_DIST,
-            ML_DEFAULT_ACCURACY,
-            Extra::Tables(&ML_BITS_TABLE, &ML_BASELINE_TABLE),
-        )
-    }
-
-    pub(crate) const fn predefined_of() -> Self {
-        Self::predefined(&OF_DEFAULT_DIST, OF_DEFAULT_ACCURACY, Extra::Offset)
-    }
-
-    const fn predefined(distribution: &[i16], accuracy_log: u8, extra: Extra) -> Self {
-        let size = 1usize << accuracy_log;
-        let mask = size - 1;
-        let step = (size >> 1) + (size >> 3) + 3;
-        let mut cells = [0u8; FSE_SEQ_TABLE_CAPACITY];
-        let mut next = [0u16; 256];
-        let mut high_threshold = mask;
-        let mut s = 0;
-        while s < distribution.len() {
-            if distribution[s] == -1 {
-                cells[high_threshold] = s as u8;
-                high_threshold -= 1;
-                next[s] = 1;
-            } else {
-                next[s] = distribution[s] as u16;
-            }
-            s += 1;
-        }
-        let mut position = 0;
-        s = 0;
-        while s < distribution.len() {
-            let mut k = 0;
-            while k < distribution[s] {
-                cells[position] = s as u8;
-                position = (position + step) & mask;
-                while position > high_threshold {
-                    position = (position + step) & mask;
-                }
-                k += 1;
-            }
-            s += 1;
-        }
-        assert!(position == 0, "a predefined distribution fills its table");
-
-        let mut table = Self::empty(size);
-        let mut cell = 0;
-        while cell < size {
-            let symbol = cells[cell] as usize;
-            let state = next[symbol] as u32;
-            next[symbol] += 1;
-            let nb = accuracy_log as u32 - (31 - state.leading_zeros());
-            let base_line = (state << nb) - size as u32;
-            let (extra_bits, baseline_value) = match extra {
-                Extra::Tables(bits, baselines) => (bits[symbol], baselines[symbol]),
-                Extra::Offset => (symbol as u8, 1u32 << symbol),
-            };
-            table.data[cell] =
-                SeqEntry::new(base_line as u16, nb as u8, extra_bits, baseline_value);
-            cell += 1;
-        }
-        table
+    #[inline(always)]
+    pub(crate) fn as_slice(&self) -> &[SeqEntry] {
+        &self.data[..self.initialized]
     }
 
     #[inline(always)]
@@ -426,19 +430,19 @@ mod tests {
         use zrip_core::fse::table_builder::build_decode_table_from_default;
         let cases = [
             (
-                SeqTable::predefined_ll(),
+                &PREDEFINED_LL[..],
                 &LL_DEFAULT_DIST[..],
                 LL_DEFAULT_ACCURACY,
                 ll_extra as fn(u8) -> (u8, u32),
             ),
             (
-                SeqTable::predefined_ml(),
+                &PREDEFINED_ML[..],
                 &ML_DEFAULT_DIST[..],
                 ML_DEFAULT_ACCURACY,
                 ml_extra,
             ),
             (
-                SeqTable::predefined_of(),
+                &PREDEFINED_OF[..],
                 &OF_DEFAULT_DIST[..],
                 OF_DEFAULT_ACCURACY,
                 of_extra,
@@ -447,9 +451,9 @@ mod tests {
         for (table, dist, accuracy, extra) in cases {
             let mut built = SeqTable::empty(0);
             built.fill(&build_decode_table_from_default(dist, accuracy), extra);
-            assert_eq!(table.initialized, 1 << accuracy);
-            assert_eq!(table.initialized, built.initialized);
-            for (a, b) in table.data.iter().zip(&built.data) {
+            assert_eq!(table.len(), 1 << accuracy);
+            assert_eq!(table.len(), built.initialized);
+            for (a, b) in table.iter().zip(built.as_slice()) {
                 assert_eq!(
                     (a.base_line, a.num_bits, a.extra_bits, a.baseline_value),
                     (b.base_line, b.num_bits, b.extra_bits, b.baseline_value)

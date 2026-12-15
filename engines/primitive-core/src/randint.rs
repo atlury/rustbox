@@ -2,7 +2,7 @@
 
 extern crate alloc;
 
-use alloc::collections::BTreeMap;
+use crate::fxhash::FxMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -111,7 +111,7 @@ where
         _ => {
             let sparse = (n >= 128 * 1024) && (n / h >= 32);
             if sparse {
-                let mut sv: BTreeMap<usize, usize> = BTreeMap::new();
+                let mut sv: FxMap<usize, usize> = FxMap::with_capacity(h.saturating_mul(2));
                 let mut v = Vec::with_capacity(h);
                 let mut i = 0usize;
                 while i < h {

@@ -91,10 +91,7 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
     let [a, b] = args else {
         return Err("expected two files".into());
     };
-    if context.is_some_and(|n| n > 1 << 18)
-        || labels.len() > 2
-        || context.is_some() && !ignore.is_empty()
-    {
+    if context.is_some_and(|n| n > 1 << 18) || labels.len() > 2 {
         return Err("unsupported context or option combination".into());
     }
     if recursive && (!labels.is_empty() || !ignore.is_empty()) {
@@ -135,25 +132,49 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
             let patch = DiffOptions::new()
                 .set_context_len(context.unwrap_or(0))
                 .create_patch_bytes(&left, &right);
+            let mut hunk_ignored = |lines: &[Line<'_>]| -> bool {
+                !ignore.is_empty()
+                    && lines.iter().all(|line| {
+                        let line = match line {
+                            Line::Context(_) => return true,
+                            Line::Insert(s) | Line::Delete(s) => s,
+                        };
+                        let line = line.strip_suffix(b"\n").unwrap_or(line);
+                        ignore
+                            .iter_mut()
+                            .any(|pat| opts.find(pat, line, 0, &mut occ, &mut regs).is_some())
+                    })
+            };
             if context.is_some() {
-                for (i, prefix) in [b"--- ", b"+++ "].iter().enumerate() {
-                    let name = if Some(i) == missing {
-                        b"/dev/null".as_slice()
-                    } else {
-                        labels.get(i).copied().unwrap_or([a, b][i])
-                    };
-                    if name.iter().any(|b| matches!(*b, b'\r' | b'\n' | b'\t')) {
-                        return Err("invalid patch label".into());
-                    }
-                    write_fd(1, *prefix)?;
-                    if labels.get(i).is_some() {
-                        write_fd(1, name)?;
-                    } else {
-                        write_fd(1, &diffy::quote_path(name))?;
-                    }
-                    write_fd(1, b"\n")?;
-                }
+                let mut wrote_header = false;
                 for h in patch.hunks() {
+                    if hunk_ignored(h.lines()) {
+                        continue;
+                    }
+                    if brief {
+                        return report();
+                    }
+                    if !wrote_header {
+                        for (i, prefix) in [b"--- ", b"+++ "].iter().enumerate() {
+                            let name = if Some(i) == missing {
+                                b"/dev/null".as_slice()
+                            } else {
+                                labels.get(i).copied().unwrap_or([a, b][i])
+                            };
+                            if name.iter().any(|b| matches!(*b, b'\r' | b'\n' | b'\t')) {
+                                return Err("invalid patch label".into());
+                            }
+                            write_fd(1, *prefix)?;
+                            if labels.get(i).is_some() {
+                                write_fd(1, name)?;
+                            } else {
+                                write_fd(1, &diffy::quote_path(name))?;
+                            }
+                            write_fd(1, b"\n")?;
+                        }
+                        wrote_header = true;
+                    }
+                    status = 1;
                     write_fd(
                         1,
                         format!("@@ -{} +{} @@\n", h.old_range(), h.new_range()).as_bytes(),
@@ -166,21 +187,12 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
                         }
                     }
                 }
-                return Ok(1);
+                return Ok(status);
             }
             for hunk in patch.hunks() {
                 let (old, new) = (hunk.old_range(), hunk.new_range());
                 // -I suppresses a whole change only when every affected line matches.
-                if hunk.lines().iter().all(|line| {
-                    let line = match line {
-                        Line::Context(_) => return true,
-                        Line::Insert(s) | Line::Delete(s) => s,
-                    };
-                    let line = line.strip_suffix(b"\n").unwrap_or(line);
-                    ignore
-                        .iter_mut()
-                        .any(|pat| opts.find(pat, line, 0, &mut occ, &mut regs).is_some())
-                }) {
+                if hunk_ignored(hunk.lines()) {
                     continue;
                 }
                 if brief {
@@ -279,13 +291,20 @@ fn tree(
             if kinds.contains(&Some(false)) {
                 return Err("file and directory types differ".into());
             }
-            let mut entries = alloc::collections::BTreeMap::new();
+            let mut entries: Vec<(Vec<u8>, [Option<bool>; 2])> = Vec::new();
             for i in 0..2 {
                 if kinds[i].is_none() {
                     continue;
                 }
                 for (name, dir) in roots.children(i, if rel.is_empty() { b"." } else { &rel })? {
-                    entries.entry(name).or_insert([None; 2])[i] = Some(dir);
+                    match entries.binary_search_by(|(k, _)| k.as_slice().cmp(&name)) {
+                        Ok(pos) => entries[pos].1[i] = Some(dir),
+                        Err(pos) => {
+                            let mut pair = [None; 2];
+                            pair[i] = Some(dir);
+                            entries.insert(pos, (name, pair));
+                        }
+                    }
                 }
             }
             pending.extend(

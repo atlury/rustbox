@@ -276,7 +276,7 @@ pub(super) enum BcExpr {
     },
     UnaryMinus(Box<BcExpr>),
     Not(Box<BcExpr>),
-    Bin(u8, Box<BcExpr>, Box<BcExpr>),
+    Chain(Box<BcExpr>, Vec<(u8, BcExpr)>),
     Call(u16, Vec<BcCallArg>),
     Paren(Box<BcExpr>),
 }
@@ -638,36 +638,33 @@ impl<'a> BcParser<'a> {
         res
     }
 
-    fn parse_expr_inner(&mut self) -> Result<BcExpr, usize> {
-        if self.toks[self.pos..]
-            .iter()
-            .take_while(|(t, _)| {
-                !matches!(
-                    t,
-                    BcTok::Newline | BcTok::Semi | BcTok::LBrace | BcTok::RBrace
-                )
-            })
-            .take(257)
-            .count()
-            > 256
-        {
-            return Err(self.cur_line());
+    #[inline]
+    fn chain(l: BcExpr, rest: Vec<(u8, BcExpr)>) -> BcExpr {
+        if rest.is_empty() {
+            l
+        } else {
+            BcExpr::Chain(Box::new(l), rest)
         }
-        let mut l = self.parse_and()?;
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<BcExpr, usize> {
+        let l = self.parse_and()?;
+        let mut rest = Vec::new();
         while self.peek() == Some(&BcTok::OrOr) {
             self.pos += 1;
-            l = BcExpr::Bin(b'|', Box::new(l), Box::new(self.parse_and()?));
+            rest.push((b'|', self.parse_and()?));
         }
-        Ok(l)
+        Ok(Self::chain(l, rest))
     }
 
     fn parse_and(&mut self) -> Result<BcExpr, usize> {
-        let mut l = self.parse_not()?;
+        let l = self.parse_not()?;
+        let mut rest = Vec::new();
         while self.peek() == Some(&BcTok::AndAnd) {
             self.pos += 1;
-            l = BcExpr::Bin(b'&', Box::new(l), Box::new(self.parse_not()?));
+            rest.push((b'&', self.parse_not()?));
         }
-        Ok(l)
+        Ok(Self::chain(l, rest))
     }
 
     fn parse_not(&mut self) -> Result<BcExpr, usize> {
@@ -675,12 +672,13 @@ impl<'a> BcParser<'a> {
             self.pos += 1;
             return Ok(BcExpr::Not(Box::new(self.parse_not()?)));
         }
-        let mut l = self.parse_assign()?;
+        let l = self.parse_assign()?;
+        let mut rest = Vec::new();
         while let Some(&BcTok::Rel(op)) = self.peek() {
             self.pos += 1;
-            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_assign()?));
+            rest.push((op, self.parse_assign()?));
         }
-        Ok(l)
+        Ok(Self::chain(l, rest))
     }
 
     fn parse_assign(&mut self) -> Result<BcExpr, usize> {
@@ -703,20 +701,22 @@ impl<'a> BcParser<'a> {
     }
 
     fn parse_add(&mut self) -> Result<BcExpr, usize> {
-        let mut l = self.parse_mul()?;
+        let l = self.parse_mul()?;
+        let mut rest = Vec::new();
         while let Some(op) = match self.peek() {
             Some(BcTok::Plus) => Some(b'+'),
             Some(BcTok::Minus) => Some(b'-'),
             _ => None,
         } {
             self.pos += 1;
-            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_mul()?));
+            rest.push((op, self.parse_mul()?));
         }
-        Ok(l)
+        Ok(Self::chain(l, rest))
     }
 
     fn parse_mul(&mut self) -> Result<BcExpr, usize> {
-        let mut l = self.parse_pow()?;
+        let l = self.parse_pow()?;
+        let mut rest = Vec::new();
         while let Some(op) = match self.peek() {
             Some(BcTok::Star) => Some(b'*'),
             Some(BcTok::Slash) => Some(b'/'),
@@ -724,9 +724,9 @@ impl<'a> BcParser<'a> {
             _ => None,
         } {
             self.pos += 1;
-            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_pow()?));
+            rest.push((op, self.parse_pow()?));
         }
-        Ok(l)
+        Ok(Self::chain(l, rest))
     }
 
     fn parse_pow(&mut self) -> Result<BcExpr, usize> {
@@ -739,7 +739,7 @@ impl<'a> BcParser<'a> {
             self.depth += 1;
             let rhs = self.parse_pow();
             self.depth -= 1;
-            Ok(BcExpr::Bin(b'^', Box::new(base), Box::new(rhs?)))
+            Ok(BcExpr::Chain(Box::new(base), alloc::vec![(b'^', rhs?)]))
         } else {
             Ok(base)
         }

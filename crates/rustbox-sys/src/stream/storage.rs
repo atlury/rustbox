@@ -78,6 +78,17 @@ impl LockedDisk {
     pub fn read_at(&self, offset: u64, data: &mut [u8]) -> Result<usize, String> {
         self.0.read_at(offset, data)
     }
+    pub fn next_data(&self, offset: u64) -> Option<u64> {
+        let off = i64::try_from(offset).ok()?;
+        let rc = unsafe { libc::lseek(self.0.0.descriptor(), off, 3) };
+        if rc >= 0 {
+            Some(rc as u64)
+        } else if errno() == 6 {
+            Some(self.size())
+        } else {
+            None
+        }
+    }
     pub fn header(self, bytes: &[u8]) -> Result<(), String> {
         self.replace(0, None, bytes)
     }

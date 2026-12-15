@@ -1,7 +1,7 @@
 //! Resize only regular inodes and create only explicitly named missing leaves.
 use super::{entries::EXCLUSIVE, removal::part};
 use crate::{Fd, errno, sandbox};
-use alloc::{collections::BTreeMap, ffi::CString, string::String, vec::Vec};
+use alloc::{ffi::CString, string::String, vec::Vec};
 
 enum Target {
     Open(Fd),
@@ -27,7 +27,7 @@ impl Resize {
     fn prepare_for(names:&[&[u8]], create:bool, write:bool, entropy:bool, reads:&[&Fd]) -> Result<Self,String> {
         let mut targets = Vec::new();
         let mut order = Vec::new();
-        let mut pending = BTreeMap::new();
+        let mut pending: Vec<((u64, u64, CString), usize)> = Vec::new();
         for &name in names {
             let result = match super::attributes::pin_operand(name, true) {
                 Ok(pin) => (|| {
@@ -47,11 +47,13 @@ impl Resize {
                     Ok((dir, leaf)) => {
                         let st = crate::stat(dir.0)?;
                         let key = (st.st_dev, st.st_ino, leaf.clone());
-                        if let Some(&index) = pending.get(&key) {
-                            order.push(index);
-                            continue;
+                        match pending.binary_search_by(|(k, _)| k.cmp(&key)) {
+                            Ok(pos) => {
+                                order.push(pending[pos].1);
+                                continue;
+                            }
+                            Err(pos) => pending.insert(pos, (key, targets.len())),
                         }
-                        pending.insert(key, targets.len());
                         Ok(Target::Missing(dir, leaf))
                     }
                     Err(e) => Err(e),

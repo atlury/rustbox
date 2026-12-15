@@ -2,8 +2,8 @@
 //! GNU LOCATE02 only. Each record stores the change in shared prefix length
 //! relative to the preceding record, then a NUL-terminated byte suffix.
 use super::findutils::Input;
-use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
-use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use alloc::{format, string::String, vec::Vec};
+use rustbox_core::{fnmatch_glob::fnmatch_noflags, fxhash::FxSet};
 use rustbox_sedes::compat::{RegexSyntax, compile_regex_icase};
 use rustbox_sys::{
     primitives::{Access, Sys},
@@ -196,11 +196,12 @@ pub(super) fn updatedb(args: &[&[u8]]) -> Result<(), String> {
         .map(|p| p[..p.iter().rposition(|&c| c != b'/').map_or(1, |i| i + 1)].to_vec())
         .collect();
     sys.start_search(&roots, false, true)?;
-    let mut pending = BTreeSet::from_iter(roots);
-    let root_set = pending.clone();
-    let (mut previous, mut prefix) = (Vec::new(), 0);
-    let mut index = MAGIC.to_vec();
-    while let Some(path) = pending.pop_first() {
+    let root_set: FxSet<Vec<u8>> = roots.iter().cloned().collect();
+    let mut seen = root_set.clone();
+    let mut pending: Vec<Vec<u8>> = root_set.iter().cloned().collect();
+    let mut paths: Vec<Vec<u8>> = Vec::new();
+    let mut total_path_bytes = 0usize;
+    while let Some(path) = pending.pop() {
         if prune.contains(&path.as_slice()) || path == output {
             continue;
         }
@@ -222,13 +223,26 @@ pub(super) fn updatedb(args: &[&[u8]]) -> Result<(), String> {
                             child.push(b'/');
                         }
                         child.extend_from_slice(&name);
-                        pending.insert(child);
+                        if seen.insert(child.clone()) {
+                            pending.push(child);
+                        }
                     }
                 }
                 Err(e) if !is_root && matches!(e, 1 | 2 | 13 | 20 | 40) => {}
                 Err(e) => return Err(format!("updatedb: directory read failed ({e})")),
             }
         }
+        total_path_bytes = total_path_bytes.saturating_add(path.len() + 2);
+        if total_path_bytes > 256 << 20 {
+            return Err("updatedb: index exceeds 128 MiB".into());
+        }
+        paths.push(path);
+    }
+    drop(seen);
+    paths.sort_unstable();
+    let (mut previous, mut prefix) = (Vec::new(), 0i16);
+    let mut index = MAGIC.to_vec();
+    for path in paths {
         let common = previous.iter().zip(&path).take_while(|(a, b)| a == b).count();
         let delta = common as i16 - prefix;
         if (-127..=127).contains(&delta) {

@@ -687,7 +687,8 @@ fn find_middle_snake(old: Span<'_>, new: Span<'_>, vf: &mut V, vb: &mut V) -> (u
     let odd = delta & 1 != 0;
     vf[1] = 0;
     vb[1] = 0;
-    let d_max = ((n + m).div_ceil(2) + 1).min(513) as isize;
+    const MAX_SNAKE_D: isize = 4096;
+    let d_max = ((n + m).div_ceil(2) + 1).min((MAX_SNAKE_D + 1) as usize) as isize;
 
     for d in 0..d_max {
         for k in (-d..=d).rev().step_by(2) {
@@ -725,7 +726,7 @@ fn find_middle_snake(old: Span<'_>, new: Span<'_>, vf: &mut V, vb: &mut V) -> (u
             }
         }
 
-        if d >= 512 {
+        if d >= MAX_SNAKE_D {
             let mut best_k = 0isize;
             let mut best_score = -1isize;
             for k in (-d..=d).step_by(2) {
@@ -1054,7 +1055,7 @@ impl DiffOptions {
                     Span::new(&new_ids, 0, prefix),
                 ));
             }
-            let alloc_d = (((old_suf - prefix) + (new_suf - prefix)).div_ceil(2) + 1).min(514);
+            let alloc_d = (((old_suf - prefix) + (new_suf - prefix)).div_ceil(2) + 1).min(4098);
             let mut vf = V::new(alloc_d);
             let mut vb = V::new(alloc_d);
             conquer(
@@ -1255,9 +1256,13 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
     }
 
     let mut image: Vec<(bool, &[u8])> = base_lines.into_iter().map(|l| (false, l)).collect();
+    let mut offset: isize = 0;
     for (i, hunk) in patch.hunks.iter().enumerate() {
         let pre_len = pre_image(&hunk.lines).count();
-        let start = cmp::min(hunk.new_range.start().saturating_sub(1), image.len());
+        let raw_start = hunk.new_range.start().saturating_sub(1) as isize;
+        let start = raw_start
+            .saturating_add(offset)
+            .clamp(0, image.len() as isize) as usize;
         let matches_at = |pos: usize, img: &[(bool, &[u8])]| -> bool {
             let Some(win) = img.get(pos..pos + pre_len) else {
                 return false;
@@ -1283,6 +1288,7 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
             }
         }
         let pos = found.ok_or(ApplyError(i + 1))?;
+        offset = pos as isize - raw_start;
         image.splice(pos..pos + pre_len, post_image(&hunk.lines).map(|l| (true, l)));
     }
     let total: usize = image.iter().map(|(_, l)| l.len()).sum();
@@ -1291,4 +1297,27 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
         out.extend_from_slice(l);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_bytes, create_patch_bytes};
+
+    #[test]
+    fn fuzzy_multi_hunk_apply_tracks_cumulative_offset_across_duplicate_contexts() {
+        let orig = b"a\nb\nc\nsep1\nctx\ntarget\nend\nsep2\nctx\ntarget\nend\n";
+        let modified = b"a\nB1\nB2\nc\nsep1\nctx\ntarget\nend\nsep2\nctx\nCHANGED\nend\n";
+        let patch = create_patch_bytes(orig, modified);
+        assert_eq!(patch.hunks().len(), 2);
+
+        // Prepend 6 unrelated lines so hunk 1 shifts by +6; hunk 2 must search from
+        // its shifted offset and hit the SECOND `ctx/target/end` block, not the first!
+        let mut shifted = b"p1\np2\np3\np4\np5\np6\n".to_vec();
+        shifted.extend_from_slice(orig);
+        let applied = apply_bytes(&shifted, &patch).unwrap();
+
+        let mut expected = b"p1\np2\np3\np4\np5\np6\n".to_vec();
+        expected.extend_from_slice(modified);
+        assert_eq!(applied, expected);
+    }
 }

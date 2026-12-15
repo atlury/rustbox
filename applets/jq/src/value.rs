@@ -1,6 +1,5 @@
 use alloc::{
     boxed::Box,
-    collections::BTreeMap,
     rc::Rc,
     string::{String, ToString},
     vec,
@@ -63,10 +62,25 @@ impl fmt::Display for RcStr {
 
 const OBJ_INDEX_THRESHOLD: usize = 16;
 
+#[inline]
+fn hash_key(s: &str) -> usize {
+    let mut h = 0u64;
+    let mut b = s.as_bytes();
+    while b.len() >= 8 {
+        let w = u64::from_le_bytes(b[..8].try_into().unwrap());
+        h = (h.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+        b = &b[8..];
+    }
+    for &x in b {
+        h = (h.rotate_left(5) ^ u64::from(x)).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    h as usize
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ObjMap {
     entries: Vec<(RcStr, V)>,
-    index: Option<BTreeMap<RcStr, usize>>,
+    index: Option<Vec<u32>>,
 }
 
 impl ObjMap {
@@ -87,42 +101,48 @@ impl ObjMap {
         self.entries.iter()
     }
 
-    fn ensure_index(&mut self) {
-        if self.index.is_none() && self.entries.len() >= OBJ_INDEX_THRESHOLD {
-            let mut map = BTreeMap::new();
-            for (idx, (k, _)) in self.entries.iter().enumerate() {
-                map.insert(k.clone(), idx);
-            }
-            self.index = Some(map);
-        }
-    }
-
-    fn rebuild_index_if_present(&mut self) {
+    fn rebuild_index(&mut self) {
         if self.entries.len() < OBJ_INDEX_THRESHOLD {
             self.index = None;
-        } else if let Some(map) = &mut self.index {
-            map.clear();
-            for (idx, (k, _)) in self.entries.iter().enumerate() {
-                map.insert(k.clone(), idx);
-            }
+            return;
         }
+        let cap = (self.entries.len().saturating_mul(2))
+            .next_power_of_two()
+            .max(32);
+        let mask = cap - 1;
+        let mut slots = vec![u32::MAX; cap];
+        for (idx, (k, _)) in self.entries.iter().enumerate() {
+            let mut s = hash_key(k) & mask;
+            while slots[s] != u32::MAX {
+                s = (s + 1) & mask;
+            }
+            slots[s] = idx as u32;
+        }
+        self.index = Some(slots);
     }
 
     pub fn get(&self, key: &str) -> Option<&V> {
-        if let Some(map) = &self.index {
-            map.get(key).map(|&idx| &self.entries[idx].1)
-        } else {
-            self.entries.iter().find(|p| &*p.0 == key).map(|p| &p.1)
-        }
+        self.position(key).map(|idx| &self.entries[idx].1)
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.get(key).is_some()
+        self.position(key).is_some()
     }
 
     pub fn position(&self, key: &str) -> Option<usize> {
-        if let Some(map) = &self.index {
-            map.get(key).copied()
+        if let Some(slots) = &self.index {
+            let mask = slots.len() - 1;
+            let mut s = hash_key(key) & mask;
+            loop {
+                let cur = slots[s];
+                if cur == u32::MAX {
+                    return None;
+                }
+                if &*self.entries[cur as usize].0 == key {
+                    return Some(cur as usize);
+                }
+                s = (s + 1) & mask;
+            }
         } else {
             self.entries.iter().position(|p| &*p.0 == key)
         }
@@ -134,11 +154,20 @@ impl ObjMap {
             return;
         }
         let idx = self.entries.len();
-        self.entries.push((k.clone(), v));
-        if let Some(map) = &mut self.index {
-            map.insert(k, idx);
-        } else {
-            self.ensure_index();
+        self.entries.push((k, v));
+        if let Some(slots) = &mut self.index {
+            if (self.entries.len() + 1) * 10 >= slots.len() * 7 {
+                self.rebuild_index();
+            } else {
+                let mask = slots.len() - 1;
+                let mut s = hash_key(&self.entries[idx].0) & mask;
+                while slots[s] != u32::MAX {
+                    s = (s + 1) & mask;
+                }
+                slots[s] = idx as u32;
+            }
+        } else if self.entries.len() >= OBJ_INDEX_THRESHOLD {
+            self.rebuild_index();
         }
     }
 
@@ -148,7 +177,9 @@ impl ObjMap {
 
     pub fn remove_at(&mut self, idx: usize) {
         self.entries.remove(idx);
-        self.rebuild_index_if_present();
+        if self.index.is_some() {
+            self.rebuild_index();
+        }
     }
 
     pub fn into_entries(self) -> Vec<(RcStr, V)> {

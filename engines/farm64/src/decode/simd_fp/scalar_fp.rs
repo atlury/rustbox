@@ -514,10 +514,10 @@ fn fmov_general(
         pred: None,
     }
 }
-const H_BANK: [Register; 32] = crate::register::BANK_H;
-const S_BANK: [Register; 32] = crate::register::BANK_S;
-const D_BANK: [Register; 32] = crate::register::BANK_D;
-const V_BANK: [Register; 32] = crate::register::BANK_V;
+use crate::register::BANK_H as H_BANK;
+use crate::register::BANK_S as S_BANK;
+use crate::register::BANK_D as D_BANK;
+use crate::register::BANK_V as V_BANK;
 macro_rules! by_prec {
     ($name:ident, $m:ident) => {
 #[inline] fn $name(_p: Prec) -> Mnemonic { Mnemonic::$m }

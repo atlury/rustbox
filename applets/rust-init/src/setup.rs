@@ -409,14 +409,17 @@ fn run_answer_file(path: &str) -> Result<(), String> {
 
     println!("rust-init setup — unattended mode from {path}");
 
+    let write_cfg = |p: &str, data: String| {
+        linux::fs::write(p, data).map_err(|e| format!("write {p}: {e}"))
+    };
     // Hostname — validate same as interactive mode
     let hostname = get("HOSTNAME", "localhost");
     if !hostname.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
         return Err(format!("invalid hostname in answer file: {hostname}"));
     }
-    linux::fs::write("/etc/hostname", format!("{hostname}\n")).ok();
+    write_cfg("/etc/hostname", format!("{hostname}\n"))?;
     let hosts = format!("127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t{hostname}\n");
-    linux::fs::write("/etc/hosts", hosts).ok();
+    write_cfg("/etc/hosts", hosts)?;
     println!("  Hostname: {hostname}");
 
     // Timezone — reject path traversal
@@ -426,10 +429,9 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     }
     let tz_file = format!("/usr/share/zoneinfo/{tz}");
     if linux::fs::Path::new(&tz_file).exists() {
-        let _ = linux::fs::remove_file("/etc/localtime");
-        let _ = linux::fs::symlink(&tz_file, "/etc/localtime");
+        let _ = linux::fs::symlink_pinned(&tz_file, "/etc/localtime", true);
     }
-    linux::fs::write("/etc/timezone", format!("{tz}\n")).ok();
+    write_cfg("/etc/timezone", format!("{tz}\n"))?;
     println!("  Timezone: {tz}");
 
     // Networking — validate fields
@@ -437,10 +439,10 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     if !iface.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
         return Err(format!("invalid interface name in answer file: {iface}"));
     }
-    let _ = linux::fs::create_dir_all("/etc/network");
+    linux::fs::create_dir_all("/etc/network").map_err(|e| format!("mkdir /etc/network: {e}"))?;
     if get("DHCP", "yes") == "yes" {
         let config = format!("auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet dhcp\n");
-        linux::fs::write("/etc/network/interfaces", config).ok();
+        write_cfg("/etc/network/interfaces", config)?;
         println!("  Network: {iface} DHCP");
     } else {
         let addr = get("IPADDR", "192.168.1.100/24");
@@ -455,8 +457,8 @@ fn run_answer_file(path: &str) -> Result<(), String> {
         let config = format!(
             "auto lo\niface lo inet loopback\n\nauto {iface}\niface {iface} inet static\n    address {addr}\n    gateway {gw}\n"
         );
-        linux::fs::write("/etc/network/interfaces", config).ok();
-        linux::fs::write("/etc/resolv.conf", format!("nameserver {dns}\n")).ok();
+        write_cfg("/etc/network/interfaces", config)?;
+        write_cfg("/etc/resolv.conf", format!("nameserver {dns}\n"))?;
         println!("  Network: {iface} {addr} gw {gw}");
     }
 

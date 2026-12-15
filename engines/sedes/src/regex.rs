@@ -3,10 +3,8 @@
 //! groups from the first path in priority order over exactly that span.
 
 pub use crate::parse;
-use crate::{bytes, dfa, nfa};
+use crate::{FxMap, FxSet, bytes, dfa, nfa};
 use alloc::{boxed::Box, vec, vec::Vec};
-
-use alloc::collections::{BTreeMap, BTreeSet};
 use dfa::{Back, Fwd, Skip, BORN, FLAGS, M, M_FRESH, M_LOST, NEXT, SHIFT, SPECIAL, STRETCH, UNK};
 use nfa::starts_at_zero;
 use nfa::*;
@@ -371,7 +369,6 @@ impl Regex {
                 back: rb,
                 nfa: rn,
                 posbuf: Vec::new(),
-                prev: Vec::new(),
                 relaxed: None,
                 bt: BtState::default(),
                 first: Vec::new(),
@@ -434,7 +431,6 @@ impl Regex {
             back,
             nfa,
             posbuf: Vec::new(),
-            prev: Vec::new(),
             relaxed,
             bt: BtState::default(),
             first: Vec::new(),
@@ -982,13 +978,13 @@ impl Occ {
 
 #[derive(Default)]
 struct BtState {
-    memo: BTreeSet<(u32, u32, u32)>,
-    intern: BTreeMap<(Regs, Regs), u32>,
+    memo: FxSet<(u32, u32, u32)>,
+    intern: FxMap<Regs, u32>,
     /// the next number `intern` gives out (never one given before in the same search)
     next_id: u32,
     /// (loop, the end of its run, id) -> the lowest place the loop has been
     /// entered at: every way out from there to the end has been started
-    cover: BTreeMap<(u32, u32, u32), u32>,
+    cover: FxMap<(u32, u32, u32), u32>,
     /// how many entries `memo`, `cover` and `intern` may hold together
     /// before it is asked whether they pay (`Bt::full`); how many there
     /// were when it was last asked; the paths they have cut short since
@@ -999,10 +995,8 @@ struct BtState {
     forks: usize,
     /// the places of the buffer a search can stand at
     room0: usize,
-    /// the groups whose registers what is still to come can depend on
-    /// (bit g: group g + 1), and whether the copy of the registers is read
+    /// the groups whose registers what is still to come can depend on (bit g: group g + 1)
     key_mask: u64,
-    track: bool,
     /// per node: for a fork whose first way only ever comes back to the
     /// fork (a loop), the groups opened on the way round; u64::MAX otherwise
     heads: Vec<u64>,
@@ -1020,7 +1014,6 @@ struct BtState {
     ahead_from: usize,
     ahead_at: usize,
     regs: Regs,
-    prev: Regs,
     best: Regs,
     /// undo log: before each change of the registers, their old values
     /// (where the copy is never read, `track` false: only the register
@@ -1077,22 +1070,14 @@ const NK_MORE: u8 = 3;
 
 /// The bytes that must stand where the way `b` is taken, as `Bt::needle`
 /// finds them, when no register is read on the way (None: one may be).
-fn bt_fixed(nfa: &Nfa, mut b: u32, track: bool) -> Option<Vec<u8>> {
+fn bt_fixed(nfa: &Nfa, mut b: u32) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut touched = 0u64;
     while out.len() < 256 {
         match nfa.st[b as usize] {
             St::Eps(nx) => b = nx,
-            St::Open(g, nx) => {
+            St::Open(g, nx) | St::Close(g, _, nx) => {
                 touched |= 1 << (g & 63);
-                b = nx;
-            }
-            St::Close(g, opt, nx) => {
-                touched |= if opt && track {
-                    u64::MAX
-                } else {
-                    1 << (g & 63)
-                };
                 b = nx;
             }
             St::Byte(set, nx) => match parse::one_byte(&nfa.sets[set as usize]) {
@@ -1129,52 +1114,17 @@ fn bt_fixed(nfa: &Nfa, mut b: u32, track: bool) -> Option<Vec<u8>> {
 /// the same key has no end that the first visit did not find.
 /// (Keyed by all registers, `\(.*\n\)*` made a new key of every round and
 /// the memory grew with the cube of the buffer.)
-fn bt_key(nfa: &Nfa) -> (u64, bool) {
+fn bt_key(nfa: &Nfa) -> u64 {
     if nfa.nsub > 63 {
-        return (u64::MAX, nfa.has_opt);
+        return u64::MAX;
     }
     let mut refd = 0u64;
-    let mut empty = 0u64;
-    let mut track = false;
-    let mut seen = vec![u32::MAX; nfa.st.len()];
-    let mut stack = Vec::new();
-    for (i, s) in nfa.st.iter().enumerate() {
-        match *s {
-            St::Backref(g, _) => refd |= 1 << g,
-            St::Open(g, nx) => {
-                stack.clear();
-                stack.push(nx);
-                while let Some(x) = stack.pop() {
-                    if seen[x as usize] == i as u32 {
-                        continue;
-                    }
-                    seen[x as usize] = i as u32;
-                    match nfa.st[x as usize] {
-                        St::Close(h, opt, _) if h == g => {
-                            empty |= 1 << g;
-                            track |= opt;
-                        }
-                        St::Eps(nx)
-                        | St::Assert(_, nx)
-                        | St::Open(_, nx)
-                        | St::Close(_, _, nx)
-                        | St::Backref(_, nx) => stack.push(nx),
-                        St::Split(a, b) => {
-                            stack.push(a);
-                            stack.push(b);
-                        }
-                        St::Byte(..) | St::Match => {}
-                    }
-                }
-            }
-            _ => {}
+    for s in &nfa.st {
+        if let St::Backref(g, _) = *s {
+            refd |= 1 << g;
         }
     }
-    if track {
-        (refd | empty, true)
-    } else {
-        (refd, false)
-    }
+    refd
 }
 
 /// The forks that are loops: no way from the first branch to the end of
@@ -1307,7 +1257,6 @@ struct Engine {
     relaxed: Option<Box<Engine>>,
     bt: BtState,
     posbuf: Vec<u32>,
-    prev: Regs,
     /// for the walk without the backward pass: what `firsts` says, and how
     /// many matches to let go by before it is tried again (doubled each
     /// time it has to give up)
@@ -1719,15 +1668,11 @@ impl Engine {
         let nfa = &self.nfa;
         let first = &self.first[..];
         let leave = &self.leave[..];
-        let (prev, stack, trail) = (&mut self.prev, &mut self.wstack, &mut self.wtrail);
+        let (stack, trail) = (&mut self.wstack, &mut self.wtrail);
         let n = self.nsub + 1;
         regs.clear();
         regs.push((start as isize, end as isize));
         regs.resize(n, (-1, -1));
-        if nfa.has_opt {
-            prev.clear();
-            prev.extend_from_slice(regs);
-        }
         let has = |s: &parse::Set, c: u8| s[(c >> 6) as usize] >> (c & 63) & 1 != 0;
         stack.clear();
         trail.clear();
@@ -1903,19 +1848,12 @@ impl Engine {
                     node = nx;
                     continue 'walk;
                 }
-                St::Close(g, opt, nx) => {
+                St::Close(g, _, nx) => {
                     let g = g as usize + 1;
                     if !stack.is_empty() {
-                        if nfa.has_opt {
-                            for i in 0..n {
-                                trail.push((i as u32, regs[i]));
-                                trail.push(((n + i) as u32, prev[i]));
-                            }
-                        } else {
-                            trail.push((g as u32, regs[g]));
-                        }
+                        trail.push((g as u32, regs[g]));
                     }
-                    close_reg(regs, prev, g, p as isize, opt, nfa.has_opt);
+                    regs[g].1 = p as isize;
                     node = nx;
                     continue 'walk;
                 }
@@ -1946,11 +1884,7 @@ impl Engine {
                 }
                 while trail.len() > f.mark as usize {
                     let (i, v) = trail.pop().unwrap();
-                    if (i as usize) < n {
-                        regs[i as usize] = v;
-                    } else {
-                        prev[i as usize - n] = v;
-                    }
+                    regs[i as usize] = v;
                 }
                 if found {
                     node = f.node;
@@ -1972,8 +1906,6 @@ impl Engine {
     fn walk(&mut self, start: usize, end: usize, regs: &mut Regs) {
         let nfa = &self.nfa;
         regs.resize(self.nsub + 1, (-1, -1));
-        self.prev.clear();
-        self.prev.extend_from_slice(regs);
         let mut node = nfa.start;
         let mut p = start;
         loop {
@@ -2005,15 +1937,8 @@ impl Engine {
                     regs[g as usize + 1] = (p as isize, -1);
                     node = nx;
                 }
-                St::Close(g, opt, nx) => {
-                    close_reg(
-                        regs,
-                        &mut self.prev,
-                        g as usize + 1,
-                        p as isize,
-                        opt,
-                        nfa.has_opt,
-                    );
+                St::Close(g, _, nx) => {
+                    regs[g as usize + 1].1 = p as isize;
                     node = nx;
                 }
                 St::Backref(..) => unreachable!(),
@@ -2156,8 +2081,6 @@ impl Engine {
             st.lv_backoff = 0;
             st.regs.clear();
             st.regs.resize(n, (-1, -1));
-            st.prev.clear();
-            st.prev.resize(n, (-1, -1));
         }
         if self.nfa.only_at_zero && from == 0 {
             return self.run_bt_zero(buf, mode, regs, occ, budget);
@@ -2178,9 +2101,6 @@ impl Engine {
             let bound = regs[0].1;
             let st = &mut self.bt;
             for r in st.regs.iter_mut() {
-                *r = (-1, -1);
-            }
-            for r in st.prev.iter_mut() {
                 *r = (-1, -1);
             }
             st.trail.clear();
@@ -2237,12 +2157,12 @@ impl Engine {
 fn bt_tables(nfa: &Nfa, st: &mut BtState) {
     st.first = firsts(nfa);
     st.loops = bt_loops(nfa, &st.first);
-    (st.key_mask, st.track) = bt_key(nfa);
+    st.key_mask = bt_key(nfa);
     st.heads = bt_heads(nfa);
     for (i, (l, h)) in st.loops.iter_mut().zip(st.heads.iter()).enumerate() {
-        l.head = *h != u64::MAX && !st.track && l.rkind == LV_NONE;
+        l.head = *h != u64::MAX && l.rkind == LV_NONE;
         if let (true, St::Split(_, b)) = (l.rkind != LV_NONE, nfa.st[i]) {
-            (l.nk, l.nb) = match bt_fixed(nfa, b, st.track) {
+            (l.nk, l.nb) = match bt_fixed(nfa, b) {
                 None => (NK_ASK, 0),
                 Some(v) if v.is_empty() => (NK_NONE, 0),
                 Some(v) if v.len() == 1 => (NK_ONE, v[0]),
@@ -2395,13 +2315,6 @@ fn leaves(nfa: &Nfa, first: &[(parse::Set, u8)], minlen: &[u32]) -> Vec<Leave> {
     out
 }
 
-/// gnulib update_regs at a group's end
-#[inline]
-fn close_reg(regs: &mut Regs, prev: &mut Regs, g: usize, p: isize, opt: bool, track: bool) {
-    let _ = (prev, opt, track);
-    regs[g].1 = p;
-}
-
 struct Bt<'a> {
     nfa: &'a Nfa,
     buf: &'a [u8],
@@ -2438,22 +2351,15 @@ impl<'a> Bt<'a> {
     fn intern(&mut self) -> u32 {
         let mask = self.st.key_mask;
         let capture_mode = self.capture_mode;
-        let part = |r: &Regs| -> Regs {
-            r.iter()
-                .enumerate()
-                .skip(1)
-                .filter(|(i, _)| capture_mode || *i > 64 || mask >> (i - 1) & 1 != 0)
-                .map(|(_, x)| *x)
-                .collect()
-        };
-        let key = (
-            part(&self.st.regs),
-            if self.st.track {
-                part(&self.st.prev)
-            } else {
-                Regs::new()
-            },
-        );
+        let key: Regs = self
+            .st
+            .regs
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(i, _)| capture_mode || *i > 64 || mask >> (i - 1) & 1 != 0)
+            .map(|(_, x)| *x)
+            .collect();
         if let Some(&id) = self.st.intern.get(&key) {
             return id;
         }
@@ -2539,39 +2445,16 @@ impl<'a> Bt<'a> {
     /// before the register of group `g` (its index) changes
     #[inline]
     fn save(&mut self, g: usize) {
-        if !self.st.track {
-            // (the end of a group changes nothing but its own register)
-            self.st.trail.push(self.st.regs[g]);
-            self.st.trail_g.push(g as u32);
-            self.st.trail_id.push(self.id);
-            return;
-        }
-        self.st.trail.extend_from_slice(&self.st.regs);
-        self.st.trail.extend_from_slice(&self.st.prev);
+        self.st.trail.push(self.st.regs[g]);
+        self.st.trail_g.push(g as u32);
         self.st.trail_id.push(self.id);
     }
     #[inline]
     fn unwind(&mut self, mark: usize) {
-        if !self.st.track {
-            while self.st.trail_id.len() > mark {
-                self.id = self.st.trail_id.pop().unwrap();
-                let g = self.st.trail_g.pop().unwrap();
-                self.st.regs[g as usize] = self.st.trail.pop().unwrap();
-            }
-            if self.id == BT_NO_ID && self.memo {
-                self.id = self.intern();
-            }
-            return;
-        }
         while self.st.trail_id.len() > mark {
             self.id = self.st.trail_id.pop().unwrap();
-            let t = self.st.trail.len();
-            let n = self.n;
-            self.st.prev.copy_from_slice(&self.st.trail[t - n..]);
-            self.st
-                .regs
-                .copy_from_slice(&self.st.trail[t - 2 * n..t - n]);
-            self.st.trail.truncate(t - 2 * n);
+            let g = self.st.trail_g.pop().unwrap();
+            self.st.regs[g as usize] = self.st.trail.pop().unwrap();
         }
         if self.id == BT_NO_ID && self.memo {
             self.id = self.intern();
@@ -2586,18 +2469,9 @@ impl<'a> Bt<'a> {
         while out.len() < 256 {
             match self.nfa.st[b as usize] {
                 St::Eps(nx) => b = nx,
-                St::Open(g, nx) => {
+                St::Open(g, nx) | St::Close(g, _, nx) => {
                     // (a group past the 64th marks a lower one too: only ever a shorter needle)
                     touched |= 1 << (g & 63);
-                    b = nx;
-                }
-                St::Close(g, opt, nx) => {
-                    // (an empty round of an optional group puts every register back)
-                    touched |= if opt && self.st.track {
-                        u64::MAX
-                    } else {
-                        1 << (g & 63)
-                    };
                     b = nx;
                 }
                 St::Byte(set, nx) => match parse::one_byte(&self.nfa.sets[set as usize]) {
@@ -3027,21 +2901,10 @@ impl<'a> Bt<'a> {
                     }
                     node = nx;
                 }
-                St::Close(g, opt, nx) => {
+                St::Close(g, _, nx) => {
                     self.save(g as usize + 1);
-                    close_reg(
-                        &mut self.st.regs,
-                        &mut self.st.prev,
-                        g as usize + 1,
-                        pos as isize,
-                        opt,
-                        self.st.track,
-                    );
-                    if self.memo
-                        && (self.capture_mode
-                            || self.st.track
-                            || g > 63
-                            || self.st.key_mask >> g & 1 != 0)
+                    self.st.regs[g as usize + 1].1 = pos as isize;
+                    if self.memo && (self.capture_mode || g > 63 || self.st.key_mask >> g & 1 != 0)
                     {
                         self.id = self.intern();
                     }

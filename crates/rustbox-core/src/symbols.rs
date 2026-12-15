@@ -75,21 +75,24 @@ pub fn section_index(
         .map_err(|error| error.to_string())
 }
 
-pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
+pub fn archive_index_symbols(
+    data: &[u8],
+    member: u32,
+    out: &mut crate::archive::SymbolIndex,
+) -> Result<bool, String> {
     if !data.starts_with(b"\x7fELF") {
-        return Ok(None);
+        return Ok(false);
     }
     let parse = |error: elf::ParseError| error.to_string();
     let file = crate::read_elf(data)?;
     let Some((table, names)) = file.symbol_table().map_err(parse)? else {
-        return Ok(Some(Vec::new()));
+        return Ok(true);
     };
     let headers = file
         .section_headers()
         .ok_or("symbol table without section headers")?;
     let extended = extended_indices(&file, &headers, SHT_SYMTAB, table.len())?;
     let mut scan_budget = 256 * 1024 * 1024usize;
-    let mut result = Vec::new();
     for (ordinal, symbol) in table.into_iter().enumerate() {
         let index = section_index(&file, ordinal, symbol.st_shndx, extended)?;
         if symbol.st_name == 0
@@ -109,10 +112,16 @@ pub fn archive_index_names(data: &[u8]) -> Result<Option<Vec<&[u8]>>, String> {
             .checked_sub(name.len() + 1)
             .ok_or("ELF name scan exceeds 256 MiB")?;
         if !name.is_empty() {
-            result.push(name);
+            out.names
+                .try_reserve(name.len() + 1)
+                .and_then(|_| out.members.try_reserve(1))
+                .map_err(|_| "archive index exceeds memory budget")?;
+            out.names.extend_from_slice(name);
+            out.names.push(0);
+            out.members.push(member);
         }
     }
-    Ok(Some(result))
+    Ok(true)
 }
 
 // Build the index once. A linear scan of VERNEED for each dynamic symbol

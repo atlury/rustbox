@@ -4,12 +4,12 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::{Operand, PredQual, SveMemMode};
 use crate::register::{gp_register, RegWidth, Register};
-const Z: [Register; 32] = crate::register::BANK_Z;
-const P: [Register; 16] = crate::register::BANK_P;
-const BR: [Register; 32] = crate::register::BANK_B;
-const HR: [Register; 32] = crate::register::BANK_H;
-const SR: [Register; 32] = crate::register::BANK_S;
-const DR: [Register; 32] = crate::register::BANK_D;
+use crate::register::BANK_Z as Z;
+use crate::register::BANK_P as P;
+use crate::register::BANK_B as BR;
+use crate::register::BANK_H as HR;
+use crate::register::BANK_S as SR;
+use crate::register::BANK_D as DR;
 #[inline] fn arr(size: u32) -> VA {
     match size & 3 {
         0 => VA::Sb,
@@ -411,7 +411,7 @@ const DR: [Register; 32] = crate::register::BANK_D;
 }
 #[inline] fn scalar_fp_q(n: u32, esize: u32) -> Operand {
     if esize >= 4 {
-        const QR: [Register; 32] = crate::register::BANK_Q;
+        use crate::register::BANK_Q as QR;
         Operand::Reg { reg: QR[(n & 0x1f) as usize], arr: None, lane: None, shift: None, extend: None, pred: None, }
     } else {
         scalar_fp(n, esize)

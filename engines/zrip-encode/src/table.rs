@@ -127,6 +127,7 @@ pub(crate) mod audit {
     }
 
     /// One clear that wrote zeros.
+    #[allow(dead_code)]
     #[derive(Clone, Copy, Debug)]
     pub(crate) struct Zeroing {
         pub table: usize,

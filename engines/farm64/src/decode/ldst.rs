@@ -36,16 +36,11 @@ use crate::sysop::SysToken;
         _ => Q[n],
     }
 }
-#[rustfmt::skip]
-const B: [Register; 32] = crate::register::BANK_B;
-#[rustfmt::skip]
-const H: [Register; 32] = crate::register::BANK_H;
-#[rustfmt::skip]
-const S: [Register; 32] = crate::register::BANK_S;
-#[rustfmt::skip]
-const D: [Register; 32] = crate::register::BANK_D;
-#[rustfmt::skip]
-const Q: [Register; 32] = crate::register::BANK_Q;
+use crate::register::BANK_B as B;
+use crate::register::BANK_H as H;
+use crate::register::BANK_S as S;
+use crate::register::BANK_D as D;
+use crate::register::BANK_Q as Q;
 #[inline] fn mem_off(rn: u32, imm: i64) -> Operand {
     Operand::MemImm { base: gp_register(true, RegWidth::X64, (rn & 0x1f) as u8), imm, mode: MemIndexMode::Offset, }
 }

@@ -291,4 +291,9 @@ impl PushEncoder {
         self.header_written = false;
         self.frame.reset();
     }
+
+    #[cfg(test)]
+    pub(crate) fn has_dict_entropy(&self) -> bool {
+        self.frame.has_dict_entropy()
+    }
 }

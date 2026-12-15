@@ -2,12 +2,12 @@
 //! Reports from procfs and sysfs. Inputs are pinned before parsing.
 use super::{lsblk::human, options, parse_options, stream, write_fd};
 use alloc::{
-    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec::Vec,
 };
 use core::fmt::Write;
+use rustbox_core::fxhash::FxMap;
 use rustbox_sys::primitives::read_limited;
 
 pub(super) fn text(input: stream::Reader) -> Result<String, String> {
@@ -376,8 +376,8 @@ pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
     if has(b'e') {
         let _ = writeln!(out, "{}", cols.replace(',', " "));
     }
-    let mut sockets = BTreeMap::new();
-    let mut cores = BTreeMap::new();
+    let mut sockets = FxMap::new();
+    let mut cores = FxMap::new();
     let mut total = 0;
     for id in root.ids("cpu")? {
         if !cpu_in(id, &present)? {
@@ -391,10 +391,10 @@ pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
         if up {
             let pkg = field("physical_package_id")?;
             let n = sockets.len();
-            socket = sockets.entry(pkg.clone()).or_insert(n).to_string();
+            socket = sockets.get_or_insert_with(pkg.clone(), || n).to_string();
             let key = (pkg, field("core_id")?);
             let n = cores.len();
-            core = cores.entry(key).or_insert(n).to_string();
+            core = cores.get_or_insert_with(key, || n).to_string();
         }
         if !list
             || (has(b'c') && up)

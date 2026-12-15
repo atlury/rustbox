@@ -1,5 +1,6 @@
-use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+use alloc::{string::String, vec, vec::Vec};
 use rustbox_sedes::{
+    FxMap,
     parse::{Set, class_set, set_add},
     scanner::ScannerRegex,
 };
@@ -11,7 +12,7 @@ const MAX_PATTERN_NODES: usize = 16_384;
 
 struct Parser<'a> {
     s: &'a [u8],
-    defs: &'a BTreeMap<String, String>,
+    defs: &'a FxMap<String, String>,
     depth: usize,
     nodes: usize,
 }
@@ -294,7 +295,7 @@ fn width(r: &R) -> Option<usize> {
     }
 }
 
-pub(crate) fn parse(text: &str, defs: &BTreeMap<String, String>) -> Result<(R, usize), String> {
+pub(crate) fn parse(text: &str, defs: &FxMap<String, String>) -> Result<(R, usize), String> {
     let mut p = Parser {
         s: text.as_bytes(),
         defs,

@@ -60,9 +60,23 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn fill_random_xs(slice: &mut [u8], sys: &mut Sys) -> Result<(), i32> {
-    sys.random_bytes(slice)?;
-    for byte in slice {
-        *byte = BASE62[usize::from(*byte) % BASE62.len()];
+    // 62 * 4 = 248: reject [248..=255] so `% 62` has zero modulo bias.
+    const UNBIASED_LIMIT: u8 = (BASE62.len() * 4) as u8;
+    let mut pool = [0u8; 32];
+    let mut idx = pool.len();
+    for out in slice {
+        let b = loop {
+            if idx == pool.len() {
+                sys.random_bytes(&mut pool)?;
+                idx = 0;
+            }
+            let cand = pool[idx];
+            idx += 1;
+            if cand < UNBIASED_LIMIT {
+                break cand;
+            }
+        };
+        *out = BASE62[usize::from(b) % BASE62.len()];
     }
     Ok(())
 }

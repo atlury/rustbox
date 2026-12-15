@@ -6,7 +6,7 @@ use rustbox_sys::primitives::read_limited;
 
 // pci.ids and usb.ids share vendor/product syntax. Index only vendor and
 // class headers. The usually much larger set of product rows stays borrowed.
-struct Names<'a>(alloc::collections::BTreeMap<u32, (&'a str, &'a str)>);
+struct Names<'a>(rustbox_core::fxhash::FxMap<u32, (&'a str, &'a str)>);
 fn pair(line: &str, width: usize) -> Option<(u32, &str)> {
     let (id, name) = line.split_at_checked(width)?;
     let id = u32::from_str_radix(id, 16).ok()?;
@@ -18,7 +18,7 @@ fn pair(line: &str, width: usize) -> Option<(u32, &str)> {
 }
 impl<'a> Names<'a> {
     fn parse(db: &'a str) -> Self {
-        let mut groups = alloc::collections::BTreeMap::new();
+        let mut groups = rustbox_core::fxhash::FxMap::new();
         let mut rest = db;
         while !rest.is_empty() {
             let (line, tail) = rest.split_once('\n').unwrap_or((rest, ""));

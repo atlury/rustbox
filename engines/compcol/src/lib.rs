@@ -9,7 +9,7 @@ mod error;
 mod traits;
 
 pub use error::Error;
-pub use traits::{Algorithm, ContiguousDecoder, Decoder, Encoder, Flush, Progress, Status};
+pub use traits::{ContiguousDecoder, Decoder, Encoder, Progress, Status};
 
 #[cfg(feature = "deflate")]
 mod bits;

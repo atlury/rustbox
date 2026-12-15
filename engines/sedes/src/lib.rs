@@ -5,6 +5,8 @@
 
 extern crate alloc;
 
+pub use rustbox_primitive_core::fxhash::{FxMap, FxSet};
+
 pub mod bytes;
 pub mod compat;
 mod dfa;

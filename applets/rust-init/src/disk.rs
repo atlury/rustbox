@@ -180,7 +180,7 @@ fn copy_rootfs(target: &str) -> Result<(), String> {
     println!("  Copying rootfs to {target}...");
 
     // Exclude virtual filesystems and the target itself
-    let source_child = linux::process::Command::new("tar")
+    let mut source_child = linux::process::Command::new("tar")
         .args([
             "cf", "-",
             "--one-file-system",
@@ -197,13 +197,19 @@ fn copy_rootfs(target: &str) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("tar source: {e}"))?;
 
-    let extract = linux::process::Command::new("tar")
+    let pipe_out = source_child.stdout.take().ok_or("no stdout")?;
+    let extract_res = linux::process::Command::new("tar")
         .args(["xf", "-", "-C", target])
-        .stdin(source_child.stdout.ok_or("no stdout")?)
+        .stdin(pipe_out)
         .status()
-        .map_err(|e| format!("tar extract: {e}"))?;
+        .map_err(|e| format!("tar extract: {e}"));
+    let source_res = source_child
+        .wait()
+        .map_err(|e| format!("tar source wait: {e}"));
+    let extract = extract_res?;
+    let source_status = source_res?;
 
-    if !extract.success() {
+    if !extract.success() || !source_status.success() {
         return Err("rootfs copy failed".into());
     }
 

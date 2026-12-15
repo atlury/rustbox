@@ -5,13 +5,13 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use rustbox_core::fxhash::FxMap;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
-use rustbox_core::passwd::{
-    lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid,
-};
+use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name};
 use rustbox_core::posixtm::days_from_civil;
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
+use rustbox_core::tz_datetime::TzRule;
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_sys::primitives::{FileKind, FileStat, Sys, TimeoutOutcome};
@@ -223,12 +223,62 @@ struct FindCtx {
     now_nsec: i64,
     cur_day_start_sec: i64,
     cur_day_start_nsec: i64,
-    passwd: Vec<u8>,
-    group_db: Vec<u8>,
+    tz: Option<TzRule>,
+    uid_map: Option<FxMap<u32, Vec<u8>>>,
+    gid_map: Option<FxMap<u32, Vec<u8>>>,
     prog: Vec<u8>,
 }
 
+fn parse_col_u32(s: &[u8]) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut v = 0u32;
+    for &b in s {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        v = v.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(v)
+}
+
+fn parse_id_table(raw: &[u8]) -> FxMap<u32, Vec<u8>> {
+    let mut map = FxMap::new();
+    for line in raw.split(|&b| b == b'\n') {
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        let mut cols = line.split(|&b| b == b':');
+        let (Some(name), Some(_pw), Some(id_bytes)) = (cols.next(), cols.next(), cols.next())
+        else {
+            continue;
+        };
+        if let Some(id) = parse_col_u32(id_bytes) {
+            map.get_or_insert_with(id, || name.to_vec());
+        }
+    }
+    map
+}
+
 impl FindCtx {
+    fn zone(&mut self, sys: &Sys) -> &TzRule {
+        self.tz.get_or_insert_with(|| crate::ports::local_zone(sys))
+    }
+
+    fn user_name(&mut self, sys: &Sys, uid: u32) -> Option<&[u8]> {
+        self.uid_map
+            .get_or_insert_with(|| parse_id_table(&sys.env_file(b"/etc/passwd").unwrap_or_default()))
+            .get(&uid)
+            .map(Vec::as_slice)
+    }
+
+    fn group_name(&mut self, sys: &Sys, gid: u32) -> Option<&[u8]> {
+        self.gid_map
+            .get_or_insert_with(|| parse_id_table(&sys.env_file(b"/etc/group").unwrap_or_default()))
+            .get(&gid)
+            .map(Vec::as_slice)
+    }
     fn open_out_file(&mut self, sys: &mut Sys, path: &[u8]) -> Result<OutTarget, Vec<u8>> {
         if path == b"/dev/stdout" {
             return Ok(OutTarget::Stdout);
@@ -916,7 +966,10 @@ fn parse_unary(
         }
         b"-daystart" => {
             ctx.opts.daystart = true;
-            ctx.cur_day_start_sec = ctx.now_sec - ctx.now_sec.rem_euclid(DAY_SECS);
+            let now = ctx.now_sec;
+            let off = i64::from(ctx.zone(sys).resolve_utc(now).0);
+            let local_now = now.saturating_add(off);
+            ctx.cur_day_start_sec = (local_now - local_now.rem_euclid(DAY_SECS)).saturating_sub(off);
             ctx.cur_day_start_nsec = 0;
             Ok(FindExpr::True)
         }
@@ -999,10 +1052,15 @@ fn parse_unary(
                     ),
                 );
             }
+            let icase = matches!(t, b"-iname" | b"-ipath" | b"-iwholename" | b"-ilname");
             Ok(FindExpr::Glob {
                 kind,
-                pat: pat.to_vec(),
-                icase: matches!(t, b"-iname" | b"-ipath" | b"-iwholename" | b"-ilname"),
+                pat: if icase {
+                    pat.iter().map(u8::to_ascii_lowercase).collect()
+                } else {
+                    pat.to_vec()
+                },
+                icase,
             })
         }
         b"-regex" | b"-iregex" => {
@@ -1049,9 +1107,11 @@ fn parse_unary(
             let arg = need_arg(toks, pos, t, &prog)?;
             let is_user = t == b"-user";
             let resolved = if is_user {
-                lookup_passwd_by_name(&ctx.passwd, arg).map(|r| u64::from(r.uid))
+                let raw = sys.env_file(b"/etc/passwd").unwrap_or_default();
+                lookup_passwd_by_name(&raw, arg).map(|r| u64::from(r.uid))
             } else {
-                lookup_group_by_name(&ctx.group_db, arg).map(u64::from)
+                let raw = sys.env_file(b"/etc/group").unwrap_or_default();
+                lookup_group_by_name(&raw, arg).map(u64::from)
             }
             .or_else(|| parse_u64_digits(arg).filter(|&v| v <= u64::from(u32::MAX)));
             let Some(val) = resolved else {
@@ -1403,9 +1463,11 @@ fn format_field(
     out
 }
 
-fn format_find_time_char(sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
-    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(sec);
-    let days_since_epoch = sec.div_euclid(DAY_SECS);
+fn format_find_time_char(tz: &TzRule, sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
+    let (gmtoff, _, abbr) = tz.resolve_utc(sec);
+    let local_sec = sec.saturating_add(i64::from(gmtoff));
+    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(local_sec);
+    let days_since_epoch = local_sec.div_euclid(DAY_SECS);
     let wday = (days_since_epoch + 4).rem_euclid(7);
     let yday = days_since_epoch - days_from_civil(y, 1, 1);
     let ns_clamped = nsec.clamp(0, 999_999_999);
@@ -1442,7 +1504,7 @@ fn format_find_time_char(sec: i64, nsec: i64, ch: u8) -> Vec<u8> {
         b'U' => format!("{:02}", (yday + 7 - wday) / 7).into_bytes(),
         b'W' => format!("{:02}", (yday + 7 - ((wday + 6) % 7)) / 7).into_bytes(),
         b's' => format!("{sec}").into_bytes(),
-        b'Z' => b"UTC".to_vec(),
+        b'Z' => abbr,
         b'c' => format!(
             "{} {} {d:2} {hh:02}:{mm:02}:{ss:02}.{ns_clamped:09}0 {y:04}",
             WDAY_ABBR[wday as usize],
@@ -1474,7 +1536,7 @@ fn resolve_type_y(sys: &Sys, path: &[u8], follow_effective: bool) -> u8 {
 #[allow(clippy::too_many_arguments)]
 fn format_printf(
     sys: &Sys,
-    ctx: &FindCtx,
+    ctx: &mut FindCtx,
     fmt: &[u8],
     path: &[u8],
     root: &[u8],
@@ -1597,14 +1659,16 @@ fn format_printf(
                     is_num = true;
                     format!("{}", st.st_uid).into_bytes()
                 }
-                b'u' => lookup_passwd_by_uid(&ctx.passwd, st.st_uid)
-                    .map(|r| r.name.to_vec())
+                b'u' => ctx
+                    .user_name(sys, st.st_uid)
+                    .map(|r| r.to_vec())
                     .unwrap_or_else(|| format!("{}", st.st_uid).into_bytes()),
                 b'G' => {
                     is_num = true;
                     format!("{}", st.st_gid).into_bytes()
                 }
-                b'g' => lookup_group_by_gid(&ctx.group_db, st.st_gid)
+                b'g' => ctx
+                    .group_name(sys, st.st_gid)
                     .map(|r| r.to_vec())
                     .unwrap_or_else(|| format!("{}", st.st_gid).into_bytes()),
                 b'D' => {
@@ -1624,9 +1688,9 @@ fn format_printf(
                 } else {
                     mode_to_type_char(st.st_mode)
                 }],
-                b'a' => format_find_time_char(st.st_atime, st.st_atime_nsec, b'c'),
-                b'c' => format_find_time_char(st.st_ctime, st.st_ctime_nsec, b'c'),
-                b't' => format_find_time_char(st.st_mtime, st.st_mtime_nsec, b'c'),
+                b'a' => format_find_time_char(ctx.zone(sys), st.st_atime, st.st_atime_nsec, b'c'),
+                b'c' => format_find_time_char(ctx.zone(sys), st.st_ctime, st.st_ctime_nsec, b'c'),
+                b't' => format_find_time_char(ctx.zone(sys), st.st_mtime, st.st_mtime_nsec, b'c'),
                 b'A' | b'C' | b'T' | b'B' => {
                     let sub = if i < fmt.len() {
                         let c = fmt[i];
@@ -1644,7 +1708,7 @@ fn format_printf(
                         },
                         _ => (st.st_mtime, st.st_mtime_nsec),
                     };
-                    format_find_time_char(sec, nsec, sub)
+                    format_find_time_char(ctx.zone(sys), sec, nsec, sub)
                 }
                 other => alloc::vec![b'%', other],
             };
@@ -1657,15 +1721,20 @@ fn format_printf(
     (out, stop_c)
 }
 
-fn format_ls_line(sys: &Sys, ctx: &FindCtx, path: &[u8], st: &FileStat) -> Vec<u8> {
+fn format_ls_line(sys: &Sys, ctx: &mut FindCtx, path: &[u8], st: &FileStat) -> Vec<u8> {
     let mode_str = format_mode_string(st.st_mode);
-    let user = lookup_passwd_by_uid(&ctx.passwd, st.st_uid)
-        .map(|r| String::from_utf8_lossy(r.name).into_owned())
+    let user = ctx
+        .user_name(sys, st.st_uid)
+        .map(|r| String::from_utf8_lossy(r).into_owned())
         .unwrap_or_else(|| format!("{}", st.st_uid));
-    let group = lookup_group_by_gid(&ctx.group_db, st.st_gid)
+    let group = ctx
+        .group_name(sys, st.st_gid)
         .map(|r| String::from_utf8_lossy(r).into_owned())
         .unwrap_or_else(|| format!("{}", st.st_gid));
-    let (_, m, d, hh, mm, _) = unix_to_ymd_hms_utc(st.st_mtime);
+    let local_mtime = st
+        .st_mtime
+        .saturating_add(i64::from(ctx.zone(sys).resolve_utc(st.st_mtime).0));
+    let (_, m, d, hh, mm, _) = unix_to_ymd_hms_utc(local_mtime);
     let mon = String::from_utf8_lossy(MONTH_ABBR[(m as usize).saturating_sub(1).min(11)]);
     let mut line = format!(
         "{:>9} {:>4} {} {:>3} {:<8} {:<8} {:>8} {mon} {d:2} {hh:02}:{mm:02} ",
@@ -1788,20 +1857,15 @@ fn match_glob(pat: &[u8], text: &[u8], icase: bool) -> bool {
     if !icase {
         return fnmatch_noflags(pat, text);
     }
-    if pat.len() <= 256 && text.len() <= 256 {
-        let mut p_buf = [0u8; 256];
+    if text.len() <= 256 {
         let mut t_buf = [0u8; 256];
-        for (d, &s) in p_buf[..pat.len()].iter_mut().zip(pat) {
-            *d = s.to_ascii_lowercase();
-        }
         for (d, &s) in t_buf[..text.len()].iter_mut().zip(text) {
             *d = s.to_ascii_lowercase();
         }
-        fnmatch_noflags(&p_buf[..pat.len()], &t_buf[..text.len()])
+        fnmatch_noflags(pat, &t_buf[..text.len()])
     } else {
-        let p_low: Vec<u8> = pat.iter().map(u8::to_ascii_lowercase).collect();
         let t_low: Vec<u8> = text.iter().map(u8::to_ascii_lowercase).collect();
-        fnmatch_noflags(&p_low, &t_low)
+        fnmatch_noflags(pat, &t_low)
     }
 }
 
@@ -2041,10 +2105,14 @@ fn eval_find_expr(
             };
             cmp_u64(actual, *val, *cmp)
         }
-        FindExpr::NoUser => ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
-            .is_some_and(|st| lookup_passwd_by_uid(&ctx.passwd, st.st_uid).is_none()),
-        FindExpr::NoGroup => ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
-            .is_some_and(|st| lookup_group_by_gid(&ctx.group_db, st.st_gid).is_none()),
+        FindExpr::NoUser => {
+            let uid = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache).map(|s| s.st_uid);
+            uid.is_some_and(|u| ctx.user_name(sys, u).is_none())
+        }
+        FindExpr::NoGroup => {
+            let gid = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache).map(|s| s.st_gid);
+            gid.is_some_and(|g| ctx.group_name(sys, g).is_none())
+        }
         FindExpr::SameFile { dev, ino } => {
             ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
                 .is_some_and(|st| st.st_dev == *dev && st.st_ino == *ino)
@@ -2065,8 +2133,9 @@ fn eval_find_expr(
                 CmpKind::Gt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec).is_gt(),
                 CmpKind::Lt => cmp_ts(ts_sec, ts_nsec, *ref_sec, *ref_nsec).is_lt(),
                 CmpKind::Eq => {
-                    let delta = (ts_sec - *ref_sec) as f64 + ((ts_nsec - *ref_nsec) as f64) / 1.0e9;
-                    delta > 0.0 && delta <= (*window as f64)
+                    let delta_ns = i128::from(ts_sec - *ref_sec) * 1_000_000_000
+                        + i128::from(ts_nsec - *ref_nsec);
+                    delta_ns > 0 && delta_ns <= i128::from(*window) * 1_000_000_000
                 }
             }
         }
@@ -2161,7 +2230,7 @@ fn eval_find_expr(
                 emit_stderr(sys, &prompt);
                 let mut first_ch: Option<u8> = None;
                 let mut pos_ch = [0u8; 1];
-                for _ in 0..64 {
+                loop {
                     match sys.read_stdin(&mut pos_ch) {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
@@ -2388,8 +2457,9 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         now_nsec,
         cur_day_start_sec: now_sec - DAY_SECS,
         cur_day_start_nsec: now_nsec,
-        passwd: sys.env_file(b"/etc/passwd").unwrap_or_default(),
-        group_db: sys.env_file(b"/etc/group").unwrap_or_default(),
+        tz: None,
+        uid_map: None,
+        gid_map: None,
         prog: prog.to_vec(),
     };
 

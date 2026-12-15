@@ -682,7 +682,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if parsed.operands.is_empty() {
         let mut selected: Vec<&MountEntry> = Vec::new();
-        let mut devices = alloc::collections::BTreeMap::new();
+        let mut devices = rustbox_core::fxhash::FxMap::new();
         for m in &mounts {
             if (!include_all && is_pseudo_fs(&m.fstype))
                 || (local_only && (m.source.contains(&b':') || m.fstype.starts_with(b"nfs")))

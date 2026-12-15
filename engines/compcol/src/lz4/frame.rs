@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::error::Error;
-use crate::traits::{Algorithm, RawDecoder, RawEncoder, RawProgress};
+use crate::traits::{RawDecoder, RawEncoder, RawProgress};
 
 use super::block;
 
@@ -112,21 +112,6 @@ impl DecoderConfig {
     pub fn with_multi_frame(mut self, multi_frame: bool) -> Self {
         self.multi_frame = multi_frame;
         self
-    }
-}
-
-impl Algorithm for LZ4Frame {
-    const NAME: &'static str = "lz4-frame";
-    type Encoder = Encoder;
-    type Decoder = Decoder;
-    type EncoderConfig = EncoderConfig;
-    type DecoderConfig = DecoderConfig;
-
-    fn encoder_with(c: EncoderConfig) -> Encoder {
-        Encoder::with_config(c)
-    }
-    fn decoder_with(c: DecoderConfig) -> Decoder {
-        Decoder::with_config(c)
     }
 }
 

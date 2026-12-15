@@ -275,43 +275,6 @@ pub(crate) fn zero_long_slots(window: &[u8], hash_log: u32, hash_long: &mut [u32
     end
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compress_dfast_with_prefix_reuse(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    prefix: &[u8],
-    hash_short: &mut MatchTable,
-    hash_long: &mut MatchTable,
-    sequences: &mut Vec<Sequence>,
-    combined: &mut Vec<u8>,
-) {
-    combined.clear();
-    combined.reserve(prefix.len() + src.len());
-    combined.extend_from_slice(prefix);
-    combined.extend_from_slice(src);
-    let plen = prefix.len();
-    prefill_hash_tables(
-        combined,
-        plen,
-        params.hash_log,
-        params.chain_log,
-        params.min_match,
-        hash_short,
-        hash_long,
-    );
-    compress_dfast_block(
-        combined,
-        plen,
-        combined.len(),
-        params,
-        rep_offsets,
-        hash_short,
-        hash_long,
-        sequences,
-    );
-}
-
 #[inline(always)]
 fn h4(val: u32, hash_log: u32) -> usize {
     (val.wrapping_mul(PRIME32_1) >> (32 - hash_log)) as usize

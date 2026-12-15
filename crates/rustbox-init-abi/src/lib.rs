@@ -320,7 +320,26 @@ pub fn watchdog_timeout(fd: RawFd, mut seconds: c_int) -> c_int {
     seconds
 }
 
-pub fn local_clock_hm() -> Option<(u64, u64)> {
+pub fn real_uid() -> u32 {
+    unsafe { getuid() }
+}
+
+pub fn random_fill(mut buf: &mut [u8]) -> io::Result<()> {
+    while !buf.is_empty() {
+        let rc = unsafe { getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) };
+        if rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err);
+        }
+        buf = &mut buf[rc as usize..];
+    }
+    Ok(())
+}
+
+pub fn local_clock_hms() -> Option<(u64, u64, u64)> {
     let mut local = core::mem::MaybeUninit::<tm>::uninit();
     // localtime_r initializes the result on success and borrows no caller data.
     unsafe {
@@ -329,8 +348,12 @@ pub fn local_clock_hm() -> Option<(u64, u64)> {
             return None;
         }
         let t = local.assume_init();
-        Some((t.tm_hour as u64, t.tm_min as u64))
+        Some((t.tm_hour as u64, t.tm_min as u64, (t.tm_sec as u64).min(59)))
     }
+}
+
+pub fn local_clock_hm() -> Option<(u64, u64)> {
+    local_clock_hms().map(|(h, m, _)| (h, m))
 }
 
 fn create_session() -> io::Result<c_int> {

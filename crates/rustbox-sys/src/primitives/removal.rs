@@ -1,13 +1,13 @@
 //! Pin explicit parents and descend only through verified directory handles.
-use super::Sys;
+use super::{ByteMap, Sys};
 use crate::{Fd, errno, sandbox};
-use alloc::{rc::Rc, collections::BTreeMap, ffi::CString, string::String, vec::Vec};
+use alloc::{ffi::CString, rc::Rc, string::String, vec::Vec};
 
 pub const AT_FDCWD: i32 = libc::AT_FDCWD;
 pub(crate) const DIR: i32 = libc::O_DIRECTORY | libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 pub(crate) const PIN: i32 = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 
-pub(crate) struct Removal(BTreeMap<Vec<u8>, Result<(Rc<Fd>, CString), i32>>);
+pub(crate) struct Removal(ByteMap<Result<(Rc<Fd>, CString), i32>>);
 pub(super) fn part(p: &[u8]) -> Result<(Fd, CString), i32> {
     part_with(p, |parent| crate::pin_directory(parent).map_err(|_| errno()))
 }
@@ -46,15 +46,16 @@ fn open(fd: i32, leaf: &core::ffi::CStr, flags: i32) -> Result<Fd, i32> {
 }
 impl Sys {
     pub fn remove_inputs(&mut self, paths: &[&[u8]], enumerate: bool) -> Result<(), String> {
-        let mut entries = BTreeMap::new();
+        let mut entries = ByteMap::new();
         let mut trees = Vec::new();
         // A large expansion such as rm *.os needs one pin per parent spelling.
-        let mut dirs = BTreeMap::new();
+        let mut dirs = ByteMap::new();
         for &p in paths {
             let entry = part_with(p, |parent| {
-                dirs.entry(parent)
-                    .or_insert_with(|| crate::pin_directory(parent).map(Rc::new).map_err(|_| errno()))
-                    .clone()
+                dirs.or_insert_with(parent, || {
+                    crate::pin_directory(parent).map(Rc::new).map_err(|_| errno())
+                })
+                .clone()
             });
             if enumerate
                 && let Ok((dir, leaf)) = &entry

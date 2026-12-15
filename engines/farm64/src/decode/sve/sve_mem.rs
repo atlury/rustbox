@@ -5,8 +5,8 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::{Operand, PredQual, SveMemMode};
 use crate::register::{gp_register, RegWidth, Register};
-const Z: [Register; 32] = crate::register::BANK_Z;
-const P: [Register; 16] = crate::register::BANK_P;
+use crate::register::BANK_Z as Z;
+use crate::register::BANK_P as P;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Form {
     Imm,

@@ -52,7 +52,6 @@ version = "0.1.0"
 dependencies = [
  "rustbox-init-abi",
  "rustbox-init-core",
- "rustbox-primitive-core",
  "rustbox-sys",
 ]
 

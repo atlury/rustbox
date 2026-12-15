@@ -37,12 +37,7 @@ pub fn decode_length(bytes: &[u8], mode: Mode) -> Result<usize, DecodeError> {
 impl State {
     #[inline]
     pub fn size_point(&self) -> usize {
-        self.size_point_in::<false>()
-    }
-    #[inline]
-    fn size_point_in<const MODE64: bool>(&self) -> usize {
-        let mode = if MODE64 { 2 } else { usize::from(self.mode) };
-        ((mode * 2 + usize::from(self.osz)) * 2 + usize::from(self.asz)) * 2
+        ((usize::from(self.mode) * 2 + usize::from(self.osz)) * 2 + usize::from(self.asz)) * 2
             + usize::from(self.rexw)
     }
     #[inline]
@@ -66,38 +61,13 @@ impl State {
             .get(table_index(self.vexvalid, self.map))
             .map_or(0, |table| entry(table, self.nominal_opcode))
     }
-    #[expect(
-        clippy::inline_always,
-        reason = "callers pass constant entries to fold"
-    )]
-    #[inline(always)]
     pub fn tail(&mut self, entry: u16) {
-        if self.mode == 2 && self.vexvalid == 0 && self.amd3dnow == 0 && self.imm_width == 0 {
-            self.tail_in::<true, true>(entry);
-        } else {
-            self.tail_in::<false, false>(entry);
-        }
-    }
-    #[expect(
-        clippy::inline_always,
-        reason = "callers pass constant entries to fold"
-    )]
-    #[inline(always)]
-    fn tail_in<const MODE64: bool, const LEGACY: bool>(&mut self, entry: u16) {
         let buf = self.buf;
-        self.tail_from::<MODE64, LEGACY>(&buf, entry);
-    }
-    #[expect(
-        clippy::inline_always,
-        reason = "callers pass constant entries to fold"
-    )]
-    #[inline(always)]
-    fn tail_from<const MODE64: bool, const LEGACY: bool>(&mut self, buf: &[u8; 32], entry: u16) {
-        self.modrm::<MODE64, LEGACY>(buf, entry & 3);
-        self.sib(buf);
-        self.displacement::<MODE64>(buf, entry >> 8);
-        self.immediate::<MODE64, LEGACY>(buf, entry >> 2 & 63);
-        if !LEGACY && self.vexvalid == 2 {
+        self.modrm(&buf, entry & 3);
+        self.sib(&buf);
+        self.displacement(&buf, entry >> 8);
+        self.immediate(&buf, (entry >> 2) & 63);
+        if self.vexvalid == 2 {
             self.late_evex();
         }
     }
@@ -613,7 +583,7 @@ impl State {
         self.bad_map();
     }
     #[inline]
-    fn modrm<const MODE64: bool, const LEGACY: bool>(&mut self, buf: &[u8; 32], kind: u16) {
+    fn modrm(&mut self, buf: &[u8; 32], kind: u16) {
         if kind == MODRM_NONE {
             return;
         }
@@ -628,13 +598,13 @@ impl State {
         self.mod_ = mod_;
         self.reg = (b >> 3) & 7;
         self.rm = b & 7;
-        if !LEGACY && self.llrc == 3 && (mod_ != 3 || self.bcrc == 0) && self.vexvalid == 2 {
+        if self.llrc == 3 && (mod_ != 3 || self.bcrc == 0) && self.vexvalid == 2 {
             self.fail(DecodeError::BadEvexLength);
         }
         if ignore_mod {
             return;
         }
-        let addr16 = !MODE64 && (self.mode == 0) != (self.asz != 0) && self.mode != 2;
+        let addr16 = (self.mode == 0) != (self.asz != 0) && self.mode != 2;
         let layout = if addr16 {
             entry(&MODRM16, b)
         } else {
@@ -662,13 +632,9 @@ impl State {
         }
     }
     #[inline]
-    fn width<const MODE64: bool, const POINTS: usize>(
-        &self,
-        table: &[[u8; POINTS]],
-        rule: u16,
-    ) -> u8 {
-        let point = (self.size_point_in::<MODE64>() * 8 + usize::from(self.reg)) * 2
-            + usize::from(self.rex2);
+    fn width<const POINTS: usize>(&self, table: &[[u8; POINTS]], rule: u16) -> u8 {
+        let point =
+            (self.size_point() * 8 + usize::from(self.reg)) * 2 + usize::from(self.rex2);
         table
             .get(usize::from(rule))
             .and_then(|widths| widths.get(point))
@@ -676,9 +642,9 @@ impl State {
             .unwrap_or(WIDTH_UNSET)
     }
     #[inline]
-    fn displacement<const MODE64: bool>(&mut self, buf: &[u8; 32], rule: u16) {
+    fn displacement(&mut self, buf: &[u8; 32], rule: u16) {
         if rule != 0 {
-            let bits = self.width::<MODE64, _>(&DISP_WIDTHS, rule);
+            let bits = self.width(&DISP_WIDTHS, rule);
             if bits != WIDTH_UNSET {
                 self.disp_width = bits;
             }
@@ -695,9 +661,9 @@ impl State {
         self.pos = pos + bytes;
     }
     #[inline]
-    fn immediate<const MODE64: bool, const LEGACY: bool>(&mut self, buf: &[u8; 32], rule: u16) {
-        if (LEGACY || self.imm_width == 0) && rule != 0 {
-            match self.width::<MODE64, _>(&IMM_WIDTHS, rule) {
+    fn immediate(&mut self, buf: &[u8; 32], rule: u16) {
+        if self.imm_width == 0 && rule != 0 {
+            match self.width(&IMM_WIDTHS, rule) {
                 WIDTH_ENTER => {
                     self.imm_width = 16;
                     self.imm1_bytes = 1;
@@ -713,7 +679,7 @@ impl State {
             }
         }
         let mut pos = self.pos;
-        if !LEGACY && self.amd3dnow != 0 {
+        if self.amd3dnow != 0 {
             if pos >= self.max {
                 return self.too_short();
             }

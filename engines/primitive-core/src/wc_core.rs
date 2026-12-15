@@ -182,6 +182,227 @@ fn decode_utf8_at(data: &[u8], i: usize) -> Option<(u32, usize)> {
     crate::mcel::decode_utf8_char(data.get(i..)?).map(|(ch, len)| (ch as u32, len))
 }
 
+#[inline]
+fn incomplete_utf8_tail(tail: &[u8]) -> bool {
+    match tail {
+        [0xc2..=0xdf] => true,
+        [b0 @ 0xe0..=0xef] => true.then_some(b0).is_some(),
+        [0xe0, 0xa0..=0xbf] | [0xed, 0x80..=0x9f] => true,
+        [0xe1..=0xec | 0xee..=0xef, 0x80..=0xbf] => true,
+        [0xf0..=0xf4] => true,
+        [0xf0, b1 @ 0x90..=0xbf] | [0xf4, b1 @ 0x80..=0x8f] => (0x80..=0xbf).contains(b1),
+        [0xf1..=0xf3, 0x80..=0xbf] => true,
+        [0xf0, 0x90..=0xbf, 0x80..=0xbf]
+        | [0xf1..=0xf3, 0x80..=0xbf, 0x80..=0xbf]
+        | [0xf4, 0x80..=0x8f, 0x80..=0xbf] => true,
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct WcStream {
+    counts: WcCounts,
+    linepos: usize,
+    in_word: bool,
+    carry: [u8; 3],
+    carry_len: u8,
+}
+
+impl WcStream {
+    pub const fn new() -> Self {
+        Self {
+            counts: WcCounts {
+                lines: 0,
+                words: 0,
+                chars: 0,
+                bytes: 0,
+                max_line_length: 0,
+            },
+            linepos: 0,
+            in_word: false,
+            carry: [0; 3],
+            carry_len: 0,
+        }
+    }
+
+    fn process_bytes(
+        &mut self,
+        data: &[u8],
+        locale: LocaleKind,
+        posixly_correct: bool,
+        need_linelength: bool,
+        is_eof: bool,
+    ) {
+        match locale {
+            LocaleKind::Posix | LocaleKind::Iso88591 => {
+                let iso_latin1 = locale == LocaleKind::Iso88591;
+                for &b in data {
+                    match b {
+                        b'\n' => {
+                            self.counts.lines += 1;
+                            self.counts.max_line_length =
+                                self.counts.max_line_length.max(self.linepos as u64);
+                            self.linepos = 0;
+                            self.in_word = false;
+                        }
+                        b'\r' | b'\x0c' => {
+                            self.counts.max_line_length =
+                                self.counts.max_line_length.max(self.linepos as u64);
+                            self.linepos = 0;
+                            self.in_word = false;
+                        }
+                        b'\t' => {
+                            self.linepos = wc_tab_advance(self.linepos);
+                            self.in_word = false;
+                        }
+                        b' ' => {
+                            self.linepos += 1;
+                            self.in_word = false;
+                        }
+                        0x0b => {
+                            self.in_word = false;
+                        }
+                        _ => {
+                            if need_linelength && is_iso88591_print(b, iso_latin1) {
+                                self.linepos += 1;
+                            }
+                            let in_word2 = !is_iso88591_space(b, posixly_correct);
+                            if !self.in_word && in_word2 {
+                                self.counts.words += 1;
+                            }
+                            self.in_word = in_word2;
+                        }
+                    }
+                }
+                self.counts.chars += data.len() as u64;
+            }
+            LocaleKind::Utf8 => {
+                let mut i = 0usize;
+                while i < data.len() {
+                    if !is_eof && data.len() - i < 4 && decode_utf8_at(data, i).is_none() {
+                        let tail = &data[i..];
+                        if incomplete_utf8_tail(tail) {
+                            self.carry[..tail.len()].copy_from_slice(tail);
+                            self.carry_len = tail.len() as u8;
+                            break;
+                        }
+                    }
+                    let Some((cp, len)) = decode_utf8_at(data, i) else {
+                        if !self.in_word {
+                            self.counts.words += 1;
+                        }
+                        self.in_word = true;
+                        i += 1;
+                        continue;
+                    };
+                    match cp {
+                        0x0a => {
+                            self.counts.lines += 1;
+                            self.counts.max_line_length =
+                                self.counts.max_line_length.max(self.linepos as u64);
+                            self.linepos = 0;
+                            self.in_word = false;
+                        }
+                        0x0d | 0x0c => {
+                            self.counts.max_line_length =
+                                self.counts.max_line_length.max(self.linepos as u64);
+                            self.linepos = 0;
+                            self.in_word = false;
+                        }
+                        0x09 => {
+                            self.linepos = wc_tab_advance(self.linepos);
+                            self.in_word = false;
+                        }
+                        0x20 => {
+                            self.linepos += 1;
+                            self.in_word = false;
+                        }
+                        0x0b => {
+                            self.in_word = false;
+                        }
+                        _ => {
+                            if need_linelength {
+                                self.linepos += unicode_char_width(cp);
+                            }
+                            let in_word2 = !is_unicode_space(cp, posixly_correct);
+                            if !self.in_word && in_word2 {
+                                self.counts.words += 1;
+                            }
+                            self.in_word = in_word2;
+                        }
+                    }
+                    i += len;
+                    self.counts.chars += 1;
+                }
+            }
+        }
+    }
+
+    pub fn feed(
+        &mut self,
+        mut chunk: &[u8],
+        locale: LocaleKind,
+        posixly_correct: bool,
+        need_linelength: bool,
+    ) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.counts.bytes += chunk.len() as u64;
+        if self.carry_len > 0 {
+            let clen = self.carry_len as usize;
+            let take = chunk.len().min(4 - clen);
+            let mut stitch = [0u8; 6];
+            stitch[..clen].copy_from_slice(&self.carry[..clen]);
+            stitch[clen..clen + take].copy_from_slice(&chunk[..take]);
+            self.carry_len = 0;
+            if let Some((_, ulen)) = decode_utf8_at(&stitch[..clen + take], 0) {
+                self.process_bytes(
+                    &stitch[..ulen],
+                    locale,
+                    posixly_correct,
+                    need_linelength,
+                    true,
+                );
+                chunk = &chunk[ulen - clen..];
+            } else if chunk.len() < 4 - clen && incomplete_utf8_tail(&stitch[..clen + take]) {
+                self.carry[..clen + take].copy_from_slice(&stitch[..clen + take]);
+                self.carry_len = (clen + take) as u8;
+                return;
+            } else {
+                // First carried byte is invalid UTF-8; flush the carry bytes against chunk.
+                self.process_bytes(&stitch[..1], locale, posixly_correct, need_linelength, true);
+                if clen > 1 {
+                    let rem_carry = stitch[1..clen].len();
+                    self.carry[..rem_carry].copy_from_slice(&stitch[1..clen]);
+                    self.carry_len = rem_carry as u8;
+                    let saved = self.counts.bytes;
+                    self.feed(chunk, locale, posixly_correct, need_linelength);
+                    self.counts.bytes = saved;
+                    return;
+                }
+            }
+        }
+        self.process_bytes(chunk, locale, posixly_correct, need_linelength, false);
+    }
+
+    pub fn finish(
+        mut self,
+        locale: LocaleKind,
+        posixly_correct: bool,
+        need_linelength: bool,
+    ) -> WcCounts {
+        if self.carry_len > 0 {
+            let clen = self.carry_len as usize;
+            let tail = self.carry;
+            self.carry_len = 0;
+            self.process_bytes(&tail[..clen], locale, posixly_correct, need_linelength, true);
+        }
+        self.counts.max_line_length = self.counts.max_line_length.max(self.linepos as u64);
+        self.counts
+    }
+}
+
 /// Count lines, words, characters, bytes, and max line display width matching GNU `wc`.
 pub fn count_wc_slice(
     data: &[u8],
@@ -189,129 +410,10 @@ pub fn count_wc_slice(
     posixly_correct: bool,
     need_linelength: bool,
 ) -> WcCounts {
-    let mut lines = 0u64;
-    let mut words = 0u64;
-    let mut chars = 0u64;
-    let bytes = data.len() as u64;
-    let mut max_line_length = 0u64;
-    let mut linepos = 0usize;
-    let mut in_word = false;
-
-    match locale {
-        LocaleKind::Posix | LocaleKind::Iso88591 => {
-            let iso_latin1 = locale == LocaleKind::Iso88591;
-            for &b in data {
-                match b {
-                    b'\n' => {
-                        lines += 1;
-                        if (linepos as u64) > max_line_length {
-                            max_line_length = linepos as u64;
-                        }
-                        linepos = 0;
-                        in_word = false;
-                    }
-                    b'\r' | b'\x0c' => {
-                        if (linepos as u64) > max_line_length {
-                            max_line_length = linepos as u64;
-                        }
-                        linepos = 0;
-                        in_word = false;
-                    }
-                    b'\t' => {
-                        linepos = wc_tab_advance(linepos);
-                        in_word = false;
-                    }
-                    b' ' => {
-                        linepos += 1;
-                        in_word = false;
-                    }
-                    0x0b => {
-                        in_word = false;
-                    }
-                    _ => {
-                        if need_linelength && is_iso88591_print(b, iso_latin1) {
-                            linepos += 1;
-                        }
-                        let in_word2 = !is_iso88591_space(b, posixly_correct);
-                        if !in_word && in_word2 {
-                            words += 1;
-                        }
-                        in_word = in_word2;
-                    }
-                }
-            }
-            chars = bytes;
-        }
-        LocaleKind::Utf8 => {
-            let mut i = 0usize;
-            while i < data.len() {
-                let decoded = decode_utf8_at(data, i).map(|(cp, len)| {
-                    let w = if need_linelength { unicode_char_width(cp) } else { 0 };
-                    (cp, len, w)
-                });
-                let Some((cp, len, width)) = decoded else {
-                    if !in_word {
-                        words += 1;
-                    }
-                    in_word = true;
-                    i += 1;
-                    continue;
-                };
-                match cp {
-                    0x0a => {
-                        lines += 1;
-                        if (linepos as u64) > max_line_length {
-                            max_line_length = linepos as u64;
-                        }
-                        linepos = 0;
-                        in_word = false;
-                    }
-                    0x0d | 0x0c => {
-                        if (linepos as u64) > max_line_length {
-                            max_line_length = linepos as u64;
-                        }
-                        linepos = 0;
-                        in_word = false;
-                    }
-                    0x09 => {
-                        linepos = wc_tab_advance(linepos);
-                        in_word = false;
-                    }
-                    0x20 => {
-                        linepos += 1;
-                        in_word = false;
-                    }
-                    0x0b => {
-                        in_word = false;
-                    }
-                    _ => {
-                        if need_linelength {
-                            linepos += width;
-                        }
-                        let in_word2 = !is_unicode_space(cp, posixly_correct);
-                        if !in_word && in_word2 {
-                            words += 1;
-                        }
-                        in_word = in_word2;
-                    }
-                }
-                i += len;
-                chars += 1;
-            }
-        }
-    }
-
-    if (linepos as u64) > max_line_length {
-        max_line_length = linepos as u64;
-    }
-
-    WcCounts {
-        lines,
-        words,
-        chars,
-        bytes,
-        max_line_length,
-    }
+    let mut s = WcStream::new();
+    s.counts.bytes = data.len() as u64;
+    s.process_bytes(data, locale, posixly_correct, need_linelength, true);
+    s.finish(locale, posixly_correct, need_linelength)
 }
 
 #[cfg(test)]
@@ -361,5 +463,19 @@ mod tests {
         assert_eq!(unicode_char_width(0x2fffe), 1);
         assert_eq!(unicode_char_width(0x3ffff), 1);
         assert_eq!(unicode_char_width(0x20000), 2);
+    }
+
+    #[test]
+    fn wc_stream_matches_slice_across_arbitrary_utf8_chunk_splits() {
+        let mut sample = alloc::vec::Vec::from("héllo\t世界\u{1f680} a\u{0301}\n".as_bytes());
+        sample.extend_from_slice(b"bad-\xf0\x90\x28-tail-\xe2\x82");
+        let expected = count_wc_slice(&sample, LocaleKind::Utf8, false, true);
+        for step in [1usize, 2, 3, 5, 7] {
+            let mut st = WcStream::new();
+            for ch in sample.chunks(step) {
+                st.feed(ch, LocaleKind::Utf8, false, true);
+            }
+            assert_eq!(st.finish(LocaleKind::Utf8, false, true), expected, "step={step}");
+        }
     }
 }

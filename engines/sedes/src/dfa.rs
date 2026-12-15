@@ -27,7 +27,7 @@
 use alloc::{vec::Vec, vec, boxed::Box};
 use super::nfa::*;
 use super::parse::set_has;
-use alloc::collections::BTreeMap;
+use crate::FxMap;
 use alloc::rc::Rc;
 
 pub const UNK: u32 = u32::MAX;
@@ -139,7 +139,7 @@ pub struct Fwd {
     /// per NFA node: a loop over every byte, then the end of the regex
     tailnode: Vec<bool>,
     states: Vec<(Rc<[u32]>, u8, bool)>,
-    map: BTreeMap<(Rc<[u32]>, u8, bool), u32>,
+    map: FxMap<(Rc<[u32]>, u8, bool), u32>,
     /// which bytes stay, for the states that more than three bytes leave
     tables: Vec<[bool; 256]>,
     stamp: Vec<u32>,
@@ -155,7 +155,7 @@ impl Fwd {
             w: nfa.ncls + 2,
             trans: Vec::new(),
             states: Vec::new(),
-            map: BTreeMap::new(),
+            map: FxMap::new(),
             unanchored,
             init_cache: [UNK; 4],
             idle: UNK,
@@ -504,10 +504,10 @@ pub struct Back {
     pub trans: Vec<u32>,
     pub cid: Vec<u32>,
     states: Vec<(Rc<[u32]>, u8)>,
-    map: BTreeMap<(Rc<[u32]>, u8), u32>,
+    map: FxMap<(Rc<[u32]>, u8), u32>,
     pub closures: Vec<Vec<u64>>,
     init_cache: [u32; 4],
-    cmap: BTreeMap<Vec<u64>, u32>,
+    cmap: FxMap<Vec<u64>, u32>,
     stamp: Vec<u32>,
     gen: u32,
     stack: Vec<u32>,
@@ -520,10 +520,10 @@ impl Back {
             trans: Vec::new(),
             cid: Vec::new(),
             states: Vec::new(),
-            map: BTreeMap::new(),
+            map: FxMap::new(),
             closures: Vec::new(),
             init_cache: [UNK; 4],
-            cmap: BTreeMap::new(),
+            cmap: FxMap::new(),
             stamp: Vec::new(),
             gen: 0,
             stack: Vec::new(),

@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::error::Error;
-use crate::traits::{Flush, RawEncoder, RawProgress};
+use crate::traits::{RawEncoder, RawProgress};
 
 use super::bits::BitWriter;
 use super::bwt::{DEFAULT_WORK_FACTOR, bwt_forward_into};
@@ -537,24 +537,6 @@ impl RawEncoder for Encoder {
             consumed: 0,
             written,
             done: matches!(self.phase, Phase::Done),
-        })
-    }
-
-    fn raw_flush(&mut self, output: &mut [u8], _mode: Flush) -> Result<RawProgress, Error> {
-        let mut written = 0usize;
-        if matches!(self.phase, Phase::Accepting) {
-            self.ensure_header();
-            self.flush_run();
-            if self.nblock != 0 {
-                self.encode_block();
-            }
-            self.flush_full_bytes();
-        }
-        self.drain_out(output, &mut written);
-        Ok(RawProgress {
-            consumed: 0,
-            written,
-            done: self.out.is_empty(),
         })
     }
 

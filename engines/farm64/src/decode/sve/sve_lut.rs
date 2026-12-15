@@ -4,7 +4,7 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
 use crate::register::Register;
-const Z: [Register; 32] = crate::register::BANK_Z;
+use crate::register::BANK_Z as Z;
 #[inline] fn zreg(n: u32, a: VA) -> Operand {
     Operand::Reg { reg: Z[(n & 0x1f) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
 }

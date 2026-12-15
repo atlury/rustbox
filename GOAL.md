@@ -46,10 +46,10 @@ The current native install adds pidof, renice and run-parts in rustbox-primitive
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 308 | 13 | 5,231,072 | 6,207,008 |
-| Full | 309 | 14 | 5,727,216 | 6,731,448 |
+| Compact | 308 | 13 | 5,057,520 | 6,011,488 |
+| Full | 309 | 14 | 5,527,464 | 6,508,624 |
 
-The size table reflects the [R3 review](engines/OPTIMIZATION.md#r3-qualification). Earlier workload results below apply to the revisions tested.
+The size table reflects the [R4 review](engines/OPTIMIZATION.md#r4-qualification). Earlier workload results below apply to the revisions tested.
 
 The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
 
@@ -541,21 +541,21 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The R3 release builds at `9d336e06` each emitted 14,115 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The R4 release builds at `d09e878d` each emitted 14,314 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
-| [Value operations](proofs/ValueMir.lean) | 4,029 | 4,029 |
+| [Value operations](proofs/ValueMir.lean) | 4,065 | 4,065 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 68 | 68 |
 | Overlap | 6 | 6 |
-| Distinct checked bodies | 4,175 | 4,175 |
-| Outside this checker | 9,940 | 9,940 |
+| Distinct checked bodies | 4,211 | 4,211 |
+| Outside this checker | 10,103 | 10,103 |
 
-Each union includes 583 constant-evaluation copies and 268 compiler-generated Eq markers. Excluding those leaves 3,324 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,591 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 592 constant-evaluation copies and 266 compiler-generated Eq markers. Excluding those leaves 3,353 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,603 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 3,877 of 12,736 compact bodies checked. The replacement engines changed the population of emitted functions. The revised per-family floors record this smaller set. A lower unchecked count alone does not establish additional proof coverage.
+The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 3,908 of 12,931 compact bodies checked. Compared with R3, each full build has 36 more checked and 163 more unchecked bodies. The family thresholds changed with the emitted code. Counts alone do not establish behavioral equivalence.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 

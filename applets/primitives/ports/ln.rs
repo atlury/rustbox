@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::resolve::{CanMode, canonicalize_path, compute_relpath};
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_extra_operand, format_version};
+use rustbox_core::fxhash::FxSet;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
@@ -111,7 +111,7 @@ fn do_link(
     backup_suffix: &[u8],
     hard_dir_link: bool,
     verbose: bool,
-    created_set: Option<&BTreeSet<(u64, u64, Vec<u8>)>>,
+    created_set: Option<&FxSet<(u64, u64, Vec<u8>)>>,
     locale: LocaleKind,
     sys: &mut Files,
 ) -> bool {
@@ -515,7 +515,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     }
     let ok = if let Some(dir) = effective_dir {
         let mut all_ok = true;
-        let mut created_set = BTreeSet::new();
+        let mut created_set = FxSet::new();
         let track_created = source_count >= 2;
         for (&src, &original) in inputs.iter().zip(sources) {
             let dest = join_dir_base(&dir, original);

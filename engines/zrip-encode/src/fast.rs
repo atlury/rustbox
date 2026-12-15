@@ -12,21 +12,6 @@ use zrip_core::hint::unlikely;
 const PRIME6: u64 = 227_718_039_650_203;
 const PRIME7: u64 = 58_295_818_150_454_627;
 
-#[derive(Clone, Copy)]
-pub(crate) struct AttachedDict<'a> {
-    pub(crate) table: &'a [u32],
-    pub(crate) hash_log: u32,
-    pub(crate) prefix_len: usize,
-}
-
-impl AttachedDict<'_> {
-    const NONE: AttachedDict<'static> = AttachedDict {
-        table: &[],
-        hash_log: 0,
-        prefix_len: 0,
-    };
-}
-
 pub(crate) fn compress_fast_block(
     src: &[u8],
     block_start: usize,
@@ -38,52 +23,6 @@ pub(crate) fn compress_fast_block(
 ) {
     crate::rebase::debug_assert_fits(block_end, params.window_log);
     sequences.clear();
-    fast_block(
-        src,
-        block_start,
-        block_end,
-        params,
-        rep_offsets,
-        hash_table,
-        AttachedDict::NONE,
-        sequences,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compress_fast_block_attached(
-    combined: &[u8],
-    block_end: usize,
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    dict: AttachedDict<'_>,
-    hash_table: &mut [u32],
-    sequences: &mut Vec<Sequence>,
-) {
-    sequences.clear();
-    fast_block(
-        combined,
-        dict.prefix_len,
-        block_end,
-        params,
-        rep_offsets,
-        hash_table,
-        dict,
-        sequences,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fast_block(
-    src: &[u8],
-    block_start: usize,
-    block_end: usize,
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    hash_table: &mut [u32],
-    dict: AttachedDict<'_>,
-    sequences: &mut Vec<Sequence>,
-) {
     let mls = (params.min_match as usize).clamp(4, 8);
     let confirm = if mls >= 8 { 8 } else { 4 };
     if block_end - block_start < 8 {
@@ -92,9 +31,8 @@ fn fast_block(
     let hash_log = params.hash_log;
     let mask = (1usize << hash_log) - 1;
     let hash_table = &mut hash_table[..=mask];
-    let has_dict = dict.prefix_len > 0 && !dict.table.is_empty();
 
-    let (step_size, search_strength) = if !has_dict && hash_log == 14 && mls == 4 {
+    let (step_size, search_strength) = if hash_log == 14 && mls == 4 {
         (2usize, 8usize)
     } else {
         (
@@ -102,7 +40,7 @@ fn fast_block(
             params.search_strength as usize,
         )
     };
-    let skip_shift = if !has_dict && hash_log == 14 && mls == 4 {
+    let skip_shift = if hash_log == 14 && mls == 4 {
         5
     } else if params.min_match == 4 && params.target_length == 1 {
         search_strength.min(3)
@@ -177,7 +115,7 @@ fn fast_block(
                 continue 'start;
             }
 
-            if let Some(m_idx) = find_match(src, ip0, match_idx, v0, mls, max_distance, has_dict, dict)
+            if let Some(m_idx) = find_match(src, ip0, match_idx, v0, mls, max_distance)
             {
                 hash_table[h1] = ip1 as u32;
                 let fill_pos = ip0;
@@ -230,7 +168,7 @@ fn fast_block(
 
             hash_table[h0] = ip0 as u32;
 
-            if let Some(m_idx) = find_match(src, ip0, match_idx, v0, mls, max_distance, has_dict, dict)
+            if let Some(m_idx) = find_match(src, ip0, match_idx, v0, mls, max_distance)
             {
                 if step_size + ((ip0 - anchor) >> search_strength) <= 4 {
                     hash_table[h1] = ip1 as u32;
@@ -292,7 +230,6 @@ fn fast_block(
 }
 
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn find_match(
     src: &[u8],
     ip: usize,
@@ -300,17 +237,9 @@ fn find_match(
     v: u64,
     mls: usize,
     max_distance: usize,
-    has_dict: bool,
-    dict: AttachedDict<'_>,
 ) -> Option<usize> {
     if in_window(ip, idx, max_distance) && confirms(src, idx, v, mls) {
         return Some(idx);
-    }
-    if has_dict {
-        let idx = dict.table[hash_val(v, mls, dict.hash_log)] as usize;
-        if idx < dict.prefix_len && in_window(ip, idx, max_distance) && confirms(src, idx, v, mls) {
-            return Some(idx);
-        }
     }
     None
 }
@@ -428,45 +357,6 @@ pub(crate) fn zero_position_slots(
         table[hash_pos(window, p, mls, hash_log) & mask] = 0;
     }
     end
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compress_fast_with_prefix_reuse(
-    src: &[u8],
-    params: &LevelParams,
-    rep_offsets: &[u32; 3],
-    prefix: &[u8],
-    dict_hash: &mut MatchTable,
-    hash_table: &mut MatchTable,
-    sequences: &mut Vec<Sequence>,
-    combined: &mut Vec<u8>,
-) {
-    combined.clear();
-    combined.reserve(prefix.len() + src.len());
-    combined.extend_from_slice(prefix);
-    combined.extend_from_slice(src);
-    prefill_hash_table(
-        combined,
-        prefix.len(),
-        params.hash_log,
-        params.min_match,
-        dict_hash,
-    );
-    hash_table.clear(1usize << params.hash_log);
-    let dict = AttachedDict {
-        table: dict_hash,
-        hash_log: params.hash_log,
-        prefix_len: prefix.len(),
-    };
-    compress_fast_block_attached(
-        combined,
-        combined.len(),
-        params,
-        rep_offsets,
-        dict,
-        hash_table,
-        sequences,
-    );
 }
 
 #[inline(always)]

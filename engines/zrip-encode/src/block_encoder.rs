@@ -253,6 +253,11 @@ impl BlockEncodeWorkspace {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_dict_entropy(&self) -> bool {
+        self.dict.is_some()
+    }
+
     pub fn new() -> Self {
         Self {
             lit_buf: Vec::new(),
@@ -281,11 +286,6 @@ impl BlockEncodeWorkspace {
         };
         self.dict_seq = dict.as_ref().is_some_and(|d| d.seq_tables().is_some());
         self.dict = dict;
-    }
-
-    pub fn reset_huffman(&mut self) {
-        self.huffman = [None, None];
-        self.huffman_prev = HuffmanPrev::None;
     }
 }
 

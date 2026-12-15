@@ -72,6 +72,7 @@ fn span(ns: i128) -> Duration {
     let n = ns.clamp(0, Duration::MAX.as_nanos() as i128);
     Duration::new((n / 1_000_000_000) as u64, (n % 1_000_000_000) as u32)
 }
+#[cfg(test)]
 #[test]
 fn deadlines_on_either_side_of_boot() {
     let now = Instant(1_000_000_000);

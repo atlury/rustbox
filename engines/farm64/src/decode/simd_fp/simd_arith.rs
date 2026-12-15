@@ -4,12 +4,12 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
 use crate::register::Register;
-const V: [Register; 32] = crate::register::BANK_V;
-const BR: [Register; 32] = crate::register::BANK_B;
-const HR: [Register; 32] = crate::register::BANK_H;
-const SR: [Register; 32] = crate::register::BANK_S;
-const DR: [Register; 32] = crate::register::BANK_D;
-const QR: [Register; 32] = crate::register::BANK_Q;
+use crate::register::BANK_V as V;
+use crate::register::BANK_B as BR;
+use crate::register::BANK_H as HR;
+use crate::register::BANK_S as SR;
+use crate::register::BANK_D as DR;
+use crate::register::BANK_Q as QR;
 #[inline] fn plain(reg: Register) -> Operand {
     Operand::Reg { reg, arr: None, lane: None, shift: None, extend: None, pred: None, }
 }

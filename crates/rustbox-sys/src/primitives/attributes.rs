@@ -1,7 +1,7 @@
 //! Inode handles for metadata operations. Descendant symlinks resolve beneath the pinned root.
-use super::Sys;
+use super::{ByteMap, Sys};
 use crate::{Fd, errno, metadata::dirent, sandbox, stat, stream};
-use alloc::{collections::BTreeMap, ffi::CString, string::String, vec::Vec};
+use alloc::{ffi::CString, string::String, vec::Vec};
 use core::mem::size_of;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ struct Target {
     children: Result<Vec<(Vec<u8>, u8)>, i32>,
 }
 #[derive(Default)]
-pub(crate) struct Attributes(BTreeMap<Vec<u8>, Target>);
+pub(crate) struct Attributes(ByteMap<Target>);
 
 fn opened(raw: i32) -> Result<Fd, i32> {
     if raw < 0 { Err(errno()) } else { Ok(Fd(raw)) }

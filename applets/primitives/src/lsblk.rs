@@ -73,7 +73,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             devs.push((dev, name));
         }
     }
-    let index: alloc::collections::BTreeMap<_, _> =
+    let index: rustbox_core::fxhash::FxMap<_, _> =
         devs.iter().map(|&(id, name)| (name, id)).collect();
     let mut rows = Vec::new();
     let mut wanted = alloc::vec![false;p.operands.len()];

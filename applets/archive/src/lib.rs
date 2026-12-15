@@ -78,13 +78,36 @@ fn input(
     } else {
         fs.open_file_read(path).map_err(err)?
     };
+    let mut buf = [0u8; 32768];
+    let mut pos = 0usize;
+    let mut cap = 0usize;
     let r = fs.fstat_fd(fd).map_err(err).and_then(|st| {
         use_input(
-            &mut |b| loop {
-                match fs.read_fd(fd, b) {
-                    Err(libc::EINTR) => continue,
-                    x => break x.map_err(err),
+            &mut |b| {
+                if pos < cap {
+                    let n = (cap - pos).min(b.len());
+                    b[..n].copy_from_slice(&buf[pos..pos + n]);
+                    pos += n;
+                    return Ok(n);
                 }
+                if b.len() >= buf.len() {
+                    return loop {
+                        match fs.read_fd(fd, b) {
+                            Err(libc::EINTR) => continue,
+                            x => break x.map_err(err),
+                        }
+                    };
+                }
+                cap = loop {
+                    match fs.read_fd(fd, &mut buf) {
+                        Err(libc::EINTR) => continue,
+                        x => break x.map_err(err)?,
+                    }
+                };
+                let n = cap.min(b.len());
+                b[..n].copy_from_slice(&buf[..n]);
+                pos = n;
+                Ok(n)
             },
             &st,
         )

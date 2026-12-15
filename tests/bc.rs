@@ -189,6 +189,11 @@ fn main() {
             seed % 9
         );
     }
+    // Flat chains still associate left, except power. Skipped operands have no effects.
+    expressions += "24/4/3;20-5-4;2+3*4-5;2^3^2\n";
+    expressions += "x=0;(1 || ++x || ++x);(0 && ++x && ++x);x\n";
+    expressions += &"1+".repeat(4096);
+    expressions += "1\n";
     compare(&[], expressions.as_bytes());
     for (args, input) in [
         (&["--compile"][..], ""),

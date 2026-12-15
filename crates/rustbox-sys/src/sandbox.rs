@@ -17,7 +17,9 @@ const REMOVE: u64 = (1 << 4) | (1 << 5);
 
 const BPF_JA: u16 = 0x05;
 const BPF_RET: u16 = 0x06;
+const BPF_TAX: u16 = 0x07;
 const BPF_EQUAL: u16 = 0x15;
+const BPF_EQUAL_X: u16 = 0x1d;
 const BPF_LOAD: u16 = 0x20;
 const BPF_JGT: u16 = 0x25;
 const BPF_JGE: u16 = 0x35;
@@ -831,7 +833,7 @@ fn filter(
                     None
                 }
                 Some(ExtraIo::DiskWrite(fd)) => {
-                    for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync] {
+                    for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync, libc::SYS_lseek] {
                         emit_arg_eq(&mut code, call, 16, fd as u32);
                     }
                     None
@@ -1082,62 +1084,82 @@ fn filter(
                     None
                 }
                 Some(ExtraIo::Wipe { files, remove }) => {
-                    let mut one_fd = |nr: libc::c_long, fd: i32| {
-                        emit_on_syscall(
-                            &mut code,
-                            nr,
-                            &[
-                                ins(BPF_LOAD, 0, 0, 16),
-                                ins(BPF_EQUAL, 0, 1, fd as u32),
-                                ALLOW,
-                                ins(BPF_LOAD, 0, 0, 0),
-                            ],
-                        )
+                    let push_fds = |out: &mut Vec<sock_filter>, fds: &[i32]| {
+                        for chunk in fds.chunks(253) {
+                            for (idx, &fd) in chunk.iter().enumerate() {
+                                out.push(ins(BPF_EQUAL, (chunk.len() - idx) as u8, 0, fd as u32));
+                            }
+                            out.extend([ins(BPF_JA, 0, 0, 1), ALLOW]);
+                        }
                     };
-                    for &fd in files {
-                        for nr in [libc::SYS_lseek, libc::SYS_write, libc::SYS_fdatasync, libc::SYS_fsync] {
-                            one_fd(nr, fd)?;
-                        }
-                        if remove {
-                            one_fd(libc::SYS_ftruncate, fd)?;
-                        }
+                    let dir_fds: Vec<i32> = input_pins.iter().map(|d| d.0).collect();
+                    let mut check_file_fds = Vec::with_capacity(files.len() + 8);
+                    push_fds(&mut check_file_fds, files);
+                    check_file_fds.push(DENY);
+
+                    let file_nrs: &[libc::c_long] = if remove {
+                        &[
+                            libc::SYS_lseek,
+                            libc::SYS_write,
+                            libc::SYS_fdatasync,
+                            libc::SYS_ftruncate,
+                        ]
+                    } else {
+                        &[libc::SYS_lseek, libc::SYS_write, libc::SYS_fdatasync]
+                    };
+
+                    let mut fsync_sub = vec![ins(BPF_LOAD, 0, 0, 16)];
+                    push_fds(&mut fsync_sub, &dir_fds);
+                    fsync_sub.push(ins(BPF_JA, 0, 0, (file_nrs.len() + 2) as u32));
+                    code.extend([
+                        ins(BPF_EQUAL, 1, 0, libc::SYS_fsync as u32),
+                        ins(BPF_JA, 0, 0, fsync_sub.len() as u32),
+                    ]);
+                    code.extend(fsync_sub);
+
+                    for (idx, &nr) in file_nrs.iter().enumerate() {
+                        code.push(ins(
+                            BPF_EQUAL,
+                            (file_nrs.len() - idx) as u8,
+                            0,
+                            nr as u32,
+                        ));
                     }
-                    for dir in input_pins {
-                        one_fd(libc::SYS_fsync, dir.0)?;
-                    }
+                    code.extend([
+                        ins(BPF_JA, 0, 0, (1 + check_file_fds.len()) as u32),
+                        ins(BPF_LOAD, 0, 0, 16),
+                    ]);
+                    code.extend(check_file_fds);
+
                     allow_nrs.push(libc::SYS_getrandom as u32);
-                    for dir in input_pins {
-                        for (nr, arg, flags) in [
-                            (libc::SYS_unlinkat, 32, 0),
-                            (libc::SYS_newfstatat, 40, libc::AT_SYMLINK_NOFOLLOW as u32),
-                        ] {
-                            emit_on_syscall(
-                                &mut code,
-                                nr,
-                                &[
-                                    ins(BPF_LOAD, 0, 0, 16),
-                                    ins(BPF_EQUAL, 0, 3, dir.0 as u32),
-                                    ins(BPF_LOAD, 0, 0, arg),
-                                    ins(BPF_EQUAL, 0, 1, flags),
-                                    ALLOW,
-                                    ins(BPF_LOAD, 0, 0, 0),
-                                ],
-                            )?;
-                        }
-                        emit_on_syscall(
-                            &mut code,
-                            libc::SYS_renameat2,
-                            &[
-                                ins(BPF_LOAD, 0, 0, 16),
-                                ins(BPF_EQUAL, 0, 5, dir.0 as u32),
-                                ins(BPF_LOAD, 0, 0, 32),
-                                ins(BPF_EQUAL, 0, 3, dir.0 as u32),
-                                ins(BPF_LOAD, 0, 0, 48),
-                                ins(BPF_EQUAL, 0, 1, libc::RENAME_NOREPLACE as u32),
-                                ALLOW,
-                                ins(BPF_LOAD, 0, 0, 0),
-                            ],
-                        )?;
+                    if !dir_fds.is_empty() {
+                        let mut rest = Vec::with_capacity(dir_fds.len() + 8);
+                        rest.push(ins(BPF_LOAD, 0, 0, 16));
+                        push_fds(&mut rest, &dir_fds);
+                        rest.push(DENY);
+                        code.extend([
+                            ins(BPF_EQUAL, 0, 4, libc::SYS_unlinkat as u32),
+                            ins(BPF_LOAD, 0, 0, 32),
+                            ins(BPF_EQUAL, 1, 0, 0),
+                            DENY,
+                            ins(BPF_JA, 0, 0, 15),
+                            ins(BPF_EQUAL, 0, 4, libc::SYS_newfstatat as u32),
+                            ins(BPF_LOAD, 0, 0, 40),
+                            ins(BPF_EQUAL, 1, 0, libc::AT_SYMLINK_NOFOLLOW as u32),
+                            DENY,
+                            ins(BPF_JA, 0, 0, 10),
+                            ins(BPF_EQUAL, 1, 0, libc::SYS_renameat2 as u32),
+                            ins(BPF_JA, 0, 0, (8 + rest.len()) as u32),
+                            ins(BPF_LOAD, 0, 0, 48),
+                            ins(BPF_EQUAL, 1, 0, libc::RENAME_NOREPLACE as u32),
+                            DENY,
+                            ins(BPF_LOAD, 0, 0, 32),
+                            ins(BPF_TAX, 0, 0, 0),
+                            ins(BPF_LOAD, 0, 0, 16),
+                            ins(BPF_EQUAL_X, 1, 0, 0),
+                            DENY,
+                        ]);
+                        code.extend(rest);
                     }
                     None
                 }

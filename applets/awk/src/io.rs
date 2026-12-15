@@ -1,4 +1,5 @@
-use alloc::{borrow::Cow, boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, string::String, vec::Vec};
+use rustbox_primitive_core::fxhash::FxMap;
 use rustbox_sys::stream::{BuildRoot, Operand, Reader};
 
 // One scalar per input byte keeps field positions and regex offsets in the C locale.
@@ -23,7 +24,7 @@ pub fn encode(s: &str) -> Result<Vec<u8>, String> {
 }
 
 pub struct Files {
-    pub named: BTreeMap<String, Operand>,
+    pub named: FxMap<String, Operand>,
     pub root: Option<BuildRoot>,
 }
 impl Files {

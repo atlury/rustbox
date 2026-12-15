@@ -523,6 +523,25 @@ pub fn emit_path_errno(sys: &mut Sys, prog: &[u8], path: &[u8], errno: i32) {
     emit_stderr(sys, &msg);
 }
 
+pub fn inherited_locale() -> LocaleKind {
+    detect_locale(
+        Sys::inherited_env(b"LC_ALL").as_deref(),
+        Sys::inherited_env(b"LC_CTYPE").as_deref(),
+        Sys::inherited_env(b"LANG").as_deref(),
+    )
+}
+
+pub fn inherited_tz() -> rustbox_core::tz_datetime::TzRule {
+    use rustbox_core::tz_datetime::{TzRule, load_tz_rule};
+    if let Some(spec) = Sys::inherited_env(b"TZ") {
+        load_tz_rule(&spec, &mut |p| Sys::zone_file(p).ok())
+    } else if let Ok(b) = Sys::named_read(b"/etc/localtime") {
+        TzRule::from_env_or_zoneinfo(b"localtime", Some(&b))
+    } else {
+        TzRule::utc()
+    }
+}
+
 /// Gather the pinned descendants in byte order and report inaccessible subtrees.
 pub fn attr_walk(
     sys: &mut Sys,
@@ -532,6 +551,21 @@ pub fn attr_walk(
     follow: bool,
     device: Option<u64>,
     out: &mut Vec<Vec<u8>>,
+) -> bool {
+    let mut ancestors = Vec::new();
+    attr_walk_inner(sys, prog, path, recursive, follow, device, out, &mut ancestors)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attr_walk_inner(
+    sys: &mut Sys,
+    prog: &[u8],
+    path: &[u8],
+    recursive: bool,
+    follow: bool,
+    device: Option<u64>,
+    out: &mut Vec<Vec<u8>>,
+    ancestors: &mut Vec<(u64, u64)>,
 ) -> bool {
     let st = match sys.attr_stat(path, follow) {
         Ok(st) => st,
@@ -543,8 +577,13 @@ pub fn attr_walk(
     if device.is_some_and(|d| d != st.st_dev) {
         return true;
     }
+    let is_dir = st.st_mode & 0o170000 == 0o040000;
+    if is_dir && ancestors.contains(&(st.st_dev, st.st_ino)) {
+        emit_path_errno(sys, prog, path, 40);
+        return false;
+    }
     out.push(path.to_vec());
-    if !recursive || st.st_mode & 0o170000 != 0o040000 {
+    if !recursive || !is_dir {
         return true;
     }
     let mut entries = match sys.read_dir(path) {
@@ -555,6 +594,7 @@ pub fn attr_walk(
         }
     };
     sort_dir_entries(&mut entries);
+    ancestors.push((st.st_dev, st.st_ino));
     let mut complete = true;
     for (leaf, _) in entries {
         let mut child = path.to_vec();
@@ -562,8 +602,9 @@ pub fn attr_walk(
             child.push(b'/');
         }
         child.extend_from_slice(&leaf);
-        complete &= attr_walk(sys, prog, &child, true, follow, device, out);
+        complete &= attr_walk_inner(sys, prog, &child, true, follow, device, out, ancestors);
     }
+    ancestors.pop();
     complete
 }
 

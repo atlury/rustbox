@@ -68,8 +68,56 @@ pub enum Access {
     Dd,
     NamedInputs,
 }
+pub(crate) struct ByteMap<V>(Vec<(Vec<u8>, V)>);
+impl<V> Default for ByteMap<V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+impl<V> ByteMap<V> {
+    pub(crate) fn new() -> Self {
+        Self(Vec::new())
+    }
+    pub(crate) fn insert(&mut self, key: Vec<u8>, val: V) {
+        match self.0.binary_search_by(|(k, _)| k.as_slice().cmp(&key)) {
+            Ok(i) => self.0[i].1 = val,
+            Err(i) => self.0.insert(i, (key, val)),
+        }
+    }
+    pub(crate) fn or_insert_with(&mut self, key: &[u8], f: impl FnOnce() -> V) -> &mut V {
+        match self.0.binary_search_by(|(k, _)| k.as_slice().cmp(key)) {
+            Ok(i) => &mut self.0[i].1,
+            Err(i) => {
+                self.0.insert(i, (key.to_vec(), f()));
+                &mut self.0[i].1
+            }
+        }
+    }
+    pub(crate) fn get(&self, key: &[u8]) -> Option<&V> {
+        self.0
+            .binary_search_by(|(k, _)| k.as_slice().cmp(key))
+            .ok()
+            .map(|i| &self.0[i].1)
+    }
+    pub(crate) fn get_mut(&mut self, key: &[u8]) -> Option<&mut V> {
+        self.0
+            .binary_search_by(|(k, _)| k.as_slice().cmp(key))
+            .ok()
+            .map(|i| &mut self.0[i].1)
+    }
+    pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
+        self.0.iter().map(|(_, v)| v)
+    }
+}
+impl<V> core::ops::Index<&[u8]> for ByteMap<V> {
+    type Output = V;
+    fn index(&self, key: &[u8]) -> &V {
+        self.get(key).expect("missing ByteMap key")
+    }
+}
+
 pub struct Sys {
-    touch_new: alloc::collections::BTreeMap<Vec<u8>, (crate::Fd, CString)>,
+    touch_new: ByteMap<(crate::Fd, CString)>,
     removal: Option<removal::Removal>,
     attrs: Option<attributes::Attributes>,
     entries: Option<entries::Entries>,
@@ -103,6 +151,7 @@ pub enum FileKind {
     Other,
 }
 impl Sys {
+    #[inline]
     pub fn confine(access: Access) -> Result<Self, String> {
         let mut s = Self {
             removal: None,

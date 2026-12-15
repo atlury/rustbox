@@ -7,7 +7,8 @@ use super::{
     ports::local_zone,
     stream, write_fd,
 };
-use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
+use rustbox_core::fxhash::FxMap;
 use rustbox_core::{
     dns,
     passwd::{lookup_group_by_name, lookup_passwd_by_name},
@@ -49,7 +50,7 @@ struct Row {
     suffix: Vec<u8>,
 }
 fn report(rows: Vec<Row>, lookup: bool, sys: &Sys) -> Result<(), String> {
-    let mut names = BTreeMap::new();
+    let mut names = FxMap::new();
     if lookup {
         let hosts = Sys::named_read(b"/etc/hosts").unwrap_or_default();
         for row in &rows {
@@ -57,7 +58,7 @@ fn report(rows: Vec<Row>, lookup: bool, sys: &Sys) -> Result<(), String> {
             if name.is_empty() || dns::parse_ip_literal(name).is_some() {
                 continue;
             }
-            names.entry(name.to_vec()).or_insert_with(|| {
+            names.get_or_insert_with(name.to_vec(), || {
                 hosts.split(|&b| b == b'\n').find_map(|line| {
                     let mut fields = line
                         .split(|&b| b == b'#')

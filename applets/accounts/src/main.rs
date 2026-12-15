@@ -11,8 +11,7 @@ use alloc::{
     vec::Vec,
 };
 use rustbox_init_abi::{self as linux, fs::Path, io::Error};
-use rustbox_init_core::accounts::Accounts;
-use rustbox_primitive_core::passwd::{lookup_passwd_by_name, user_groups_from_etc_group};
+use rustbox_init_core::accounts::{Accounts, lookup_passwd, user_groups};
 use rustbox_sys::{
     Startup,
     primitives::{Access, Sys},
@@ -128,9 +127,7 @@ fn password(sys: &Sys, mut db: Accounts, args: &[&str]) -> Result<Accounts, Stri
         _ => return Err("expected an operation and login name".into()),
     };
     db = db.plan("")?;
-    if !rustbox_init_core::accounts::valid_name(user)
-        || lookup_passwd_by_name(db.passwd.as_bytes(), user.as_bytes()).is_none()
-    {
+    if !rustbox_init_core::accounts::valid_name(user) || lookup_passwd(&db.passwd, user).is_none() {
         return Err("unknown account".into());
     }
     let row = db
@@ -228,8 +225,7 @@ fn switch(sys: &Sys, cmd: &str, mut args: &[&str]) -> Result<(), String> {
     };
     let users = load("/etc/passwd")?;
     let groups = load("/etc/group")?;
-    let account =
-        lookup_passwd_by_name(users.as_bytes(), name.as_bytes()).ok_or("unknown account")?;
+    let account = lookup_passwd(&users, name).ok_or("unknown account")?;
     let shell = shell.map(str::as_bytes).unwrap_or(account.shell);
     if !shell.starts_with(b"/")
         || !account.dir.starts_with(b"/")
@@ -239,7 +235,7 @@ fn switch(sys: &Sys, cmd: &str, mut args: &[&str]) -> Result<(), String> {
     {
         return Err("expected a non-root local account".into());
     }
-    let gids = user_groups_from_etc_group(groups.as_bytes(), account.name, account.gid);
+    let gids = user_groups(&groups, name, account.gid);
     let mut argv: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
     let login_name;
     let file = if sudo {

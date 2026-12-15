@@ -76,6 +76,21 @@ impl BigUint {
         self.limbs.len().saturating_mul(8)
     }
 
+    /// Extract big-endian bytes without leading zero bytes (`[0]` when `self == 0`) in O(L).
+    pub fn to_be_bytes_trimmed(&self) -> Vec<u8> {
+        let Some(&top) = self.limbs.last() else {
+            return vec![0];
+        };
+        let skip = (top.leading_zeros() / 8) as usize;
+        let rem = self.limbs.len() - 1;
+        let mut out = Vec::with_capacity((8 - skip) + rem * 8);
+        out.extend_from_slice(&top.to_be_bytes()[skip..]);
+        for &w in self.limbs[..rem].iter().rev() {
+            out.extend_from_slice(&w.to_be_bytes());
+        }
+        out
+    }
+
     pub fn cmp_num(&self, other: &Self) -> Ordering {
         cmp_slices(&self.limbs, &other.limbs)
     }
