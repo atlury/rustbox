@@ -1,0 +1,179 @@
+import Std
+namespace Checked
+
+-- The trace lists only the calls made by this body. The output prefix is arbitrary.
+inductive Canonical : Nat → List Nat → Prop
+  | last (b : Nat) (h : b < 128) : Canonical b [b]
+  | more {n : Nat} {bs} (b : Nat) (h : b < 128) (pos : 0 < n) (tail : Canonical n bs) :
+      Canonical (b + 128*n) ((b+128)::bs)
+
+def varint (n : Nat) : List Nat :=
+  if h : n ≥ 128 then (((n &&& 127) % 256) ||| 128) :: varint (n >>> 7)
+  else [n % 256]
+termination_by n
+decreasing_by rw [Nat.shiftRight_eq_div_pow]; omega
+
+theorem xzVarint (n : Nat) : Canonical n (varint n) := by
+  rw [varint]
+  split
+  · rw [Nat.shiftRight_eq_div_pow, show 127 = 2^7-1 from rfl,
+        Nat.and_two_pow_sub_one_eq_mod]
+    have mark : ∀ b : Fin 128, (b.val ||| 128) = b.val+128 := by decide
+    have h := mark ⟨n%128, by omega⟩
+    change Canonical n ((((n % 128) % 256) ||| 128) :: varint (n/128))
+    rw [Nat.mod_eq_of_lt (show n%128 < 256 by omega), h]
+    have step := Canonical.more (n%128) (by omega)
+      (show 0 < n/128 by omega) (xzVarint (n/128))
+    rw [Nat.mod_add_div] at step
+    exact step
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    exact .last _ (by omega)
+termination_by n
+decreasing_by omega
+
+def drain (n x : Nat) : List Nat × Nat × Nat :=
+  if h : n ≥ 8 then
+    let r := drain (n-8) (x >>> 8)
+    (x%256 :: r.1, r.2)
+  else ([], n, x)
+termination_by n
+
+def unpack : List Nat → Nat → Nat
+  | [], x => x
+  | b::bs, x => b + 256 * unpack bs x
+
+theorem flushBytes (n x : Nat) :
+    let r := drain n x
+    r.1.length = n/8 ∧ r.2.1 = n%8 ∧ (∀ b ∈ r.1, b < 256) ∧ unpack r.1 r.2.2 = x := by
+  rw [drain]
+  split
+  · obtain ⟨len, rem, ok, eq⟩ := flushBytes (n-8) (x >>> 8)
+    simp only [List.length_cons, List.mem_cons, unpack, eq]
+    exact ⟨by omega, by omega, fun b hb => hb.elim (by intro; omega) (ok b), by rw [Nat.shiftRight_eq_div_pow]; omega⟩
+  · simp only [List.length_nil, List.not_mem_nil, false_implies, implies_true, unpack]
+    exact ⟨by omega, by omega, by trivial, by trivial⟩
+termination_by n
+decreasing_by omega
+
+def direct (x : Nat) : Nat → List Nat
+  | 0 => []
+  | i+1 => ((x >>> i) &&& 1) :: direct x i
+
+def binary : List Nat → Nat
+  | [] => 0
+  | b::bs => b * 2^bs.length + binary bs
+
+theorem directBits (x n : Nat) (width : n ≤ 32) :
+    (direct x n).length = n ∧ (∀ b ∈ direct x n, b < 2) ∧ binary (direct x n) = x % 2^n := by
+  induction n with
+  | zero => simp [direct, binary, Nat.mod_one]
+  | succ i ih =>
+    have shift : i < 32 := by omega
+    obtain ⟨len, bits, value⟩ := ih (by omega)
+    have mask (a : Nat) : a &&& 1 = a % 2 := Nat.and_two_pow_sub_one_eq_mod a 1
+    simp only [direct, List.length_cons, len, binary, value, List.mem_cons,
+      Nat.shiftRight_eq_div_pow, mask]
+    refine ⟨by trivial, fun b hb => hb.elim (by intro; omega) (bits b), ?_⟩
+    rw [Nat.pow_succ, Nat.mod_mul, Nat.add_comm, Nat.mul_comm]
+
+def window (d i : Nat) : Nat :=
+  if h : (1 <<< i) < d ∧ i < 15 then window d (i+1) else i
+termination_by 15-i
+
+private theorem leastWindow (d i : Nat) (bound : d ≤ 32768) (lo : 9 ≤ i) (hi : i ≤ 15)
+    (prev : ∀ j, 9 ≤ j → j < i → 2^j < d) :
+    let b := window d i
+    9 ≤ b ∧ b ≤ 15 ∧ d ≤ 2^b ∧ ∀ j, 9 ≤ j → j < b → 2^j < d := by
+  have fits : 1 <<< i = 2^i := by simp [Nat.shiftLeft_eq]
+  have safe : 2^i < d → i < 15 := by
+    by_cases h : i = 15
+    · subst i; omega
+    · omega
+  rw [window, fits]
+  split
+  · rename_i h
+    exact leastWindow d (i+1) bound (by omega) (by omega) (by
+      intro j hj hlt
+      by_cases e : j = i
+      · exact e.symm ▸ h.1
+      · exact prev j hj (by omega))
+  · exact ⟨lo, hi, by omega, prev⟩
+termination_by 15-i
+decreasing_by omega
+
+theorem windowBits (distance : Nat) :
+    let d := min (max distance 1) 32768
+    let b := window d 9
+    9 ≤ b ∧ b ≤ 15 ∧ d ≤ 2^b ∧ ∀ j, 9 ≤ j → j < b → 2^j < d :=
+  leastWindow _ 9 (by omega) (by decide) (by decide) (by intros; omega)
+
+-- Track every call and its intermediate effect, even when two final states coincide.
+def each (step : σ → α → σ) (s : σ) (seen : List α) : List α → List α × σ
+  | [] => (seen, s)
+  | x::xs => each step (step s x) (x::seen) xs
+
+theorem emitAll (step : σ → α → σ) (s : σ) (seen xs : List α) :
+    each step s seen xs = ((seen.reverse ++ xs).reverse, xs.foldl step s) := by
+  induction xs generalizing seen s with
+  | nil => simp [each]
+  | cons x xs ih => simp [each, ih]
+
+theorem rangeFlush (shift : σ → σ) (s : σ) :
+    each (fun t (_ : Int) => shift t) s [] [0,1,2,3,4] =
+      ([4,3,2,1,0], shift (shift (shift (shift (shift s))))) := rfl
+
+-- A finite reader returns -1 and advances once more at exhaustion.
+def nonblank : List Nat → Int × Nat
+  | [] => (-1, 1)
+  | c::cs => if c = 32 ∨ c = 9 then
+               let r := nonblank cs
+               (r.1, r.2+1)
+             else (c, 1)
+
+theorem readNonblank (xs : List Nat) :
+    let skipped := xs.takeWhile (fun b => b == 9 || b == 32)
+    nonblank xs = (((xs.drop skipped.length).head?.map Int.ofNat).getD (-1), skipped.length+1) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : x = 32 ∨ x = 9
+    · rcases h with rfl | rfl <;> simp [nonblank, List.takeWhile, ih]
+    · simp only [not_or] at h
+      have f : (x == 9 || x == 32) = false := by simp [h.1, h.2]
+      simp [nonblank, List.takeWhile, f, h.1, h.2]
+
+-- For nonzero u32, leading_zeros returns 31 - floor(log2 x).
+def slot (x : Nat) :=
+  let n := 31 - (31 - x.log2)
+  if x < 4 then x else 2*n + ((x >>> (n-1)) &&& 1)
+
+theorem distanceSlot (x : Nat) (word : x < 2^32) :
+    let s := slot x
+    s < 64 ∧ (s < 4 ↔ x < 4) ∧
+    (s < 4 → s = x) ∧
+    (4 ≤ s → x / 2^(s/2-1) = 2 + s%2) ∧
+    (14 ≤ s → 2 ≤ s/2-1-4 ∧ s/2-1-4 ≤ 26) := by
+  by_cases h : x < 4
+  · simp [slot, h]; omega
+  have nz : x ≠ 0 := by omega
+  have hi := (Nat.log2_lt nz).mpr word
+  have lo : 2 ≤ x.log2 := by
+    apply Nat.le_of_not_gt; intro hc
+    exact h ((Nat.log2_lt nz).mp (by omega : x.log2 < 2))
+  have p : 2 ^ x.log2 = 2^(x.log2-1) * 2 := by
+    rw [← Nat.pow_succ, show (x.log2-1).succ = x.log2 by omega]
+  have a := Nat.log2_self_le nz
+  have b := Nat.lt_log2_self (n := x)
+  rw [p] at a
+  rw [Nat.pow_succ, p] at b
+  have range : 2 ≤ x / 2^(x.log2-1) ∧ x / 2^(x.log2-1) < 4 := by
+    have pos := Nat.two_pow_pos (x.log2-1)
+    constructor
+    · rw [Nat.le_div_iff_mul_le pos]; omega
+    · rw [Nat.div_lt_iff_lt_mul pos]; omega
+  have mask (v : Nat) : v &&& 1 = v % 2 := Nat.and_two_pow_sub_one_eq_mod v 1
+  simp only [slot, ite_eq_right h, show 31-(31-x.log2) = x.log2 by omega, Nat.shiftRight_eq_div_pow, mask]
+  refine ⟨by omega, by omega, by omega, ?_, by omega⟩
+  intro _
+  rw [show (2*x.log2+x/2^(x.log2-1)%2)/2 = x.log2 by omega]
+  omega

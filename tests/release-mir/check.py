@@ -25,6 +25,7 @@ import bzip_bits
 import chains
 import cli_ops
 import codec_calls
+import emission
 import elf_headers
 import elf_meta
 import elf_notes
@@ -525,7 +526,7 @@ def inventory(arch, inputs, files):
     fields("engines/elf/src/section.rs", "SectionHeader", {1: "sh_type"})
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
-    for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
+    for family in (emission, sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, numeric, parse_ops, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):

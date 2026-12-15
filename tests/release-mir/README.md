@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,652 | 4,652 |
-| Cyclic without functional checks | 1,788 | 1,787 |
+| Acyclic without functional checks | 4,651 | 4,651 |
+| Cyclic without functional checks | 1,779 | 1,778 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -258,6 +258,27 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## Encoder output and scanner loops
+
+[The reader](emission.py) matches all blocks, arguments, transitions and
+exits of nine loops and the LZMA distance slot helper. It checks the DEFLATE
+field indices against the expanded declarations. [Lean](emission.lean.in)
+proves canonical base-128 emission, minimal clamped window size, exact
+reconstruction of the accumulator from the emitted bytes and remaining
+state, and most-significant-bit-first output for counts up to 32.
+The slot proof gives counts from 2 through 26 for slots at least 14
+under the distance caller's arithmetic. The end marker passes 26.
+The two callers remain outside these proofs.
+
+The remaining checks cover five range-encoder shifts, ordered calls on
+each element in bc, zrip and SSH field writing, and the byte and cursor
+advance returned by sed's nonblank reader, including EOF. The loop
+models use structural or decreasing natural arguments and assume returning
+callees, standard iteration, Vec append, leading-zero semantics and a
+finite reader with room for the EOF advance. The graph-to-model mapping
+is trusted. These claims concern individual operations and traces.
+They leave stream validity and the effects of the called routines open.
 
 ## Ordered expressions
 
