@@ -6,7 +6,7 @@ import subprocess as sp
 import bindings
 import lzma_states
 from fragments import errno
-from values import bodies, check_lean, declarations, function_contract, instructions, quote, here
+from values import bodies, check_lean, declarations, function_contract, instructions, quote, here, lookup
 
 site = r"\{closure@([^:]+):(\d+:\d+: \d+:\d+)\}"
 closure = re.compile(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?"+site)
@@ -90,9 +90,9 @@ def residual(graph, seen, n, reg, kind):
     raise KeyError(i)
 
 
-def branches(graph, limit):
+def branches(graph, limit, start=0, before=None, covered=None):
     """Walk explicit and default edges. Reject partial or cyclic graphs."""
-    pending, paths, seen = [(0, set(), [])], [], set()
+    pending, paths, seen = [(start, set(), before or [])], [], set()
     while pending:
         n, visited, steps = pending.pop()
         while n not in visited and n < len(graph) and graph[n]:
@@ -123,7 +123,9 @@ def branches(graph, limit):
                 return
         else:
             return
-    if len(paths) == limit and len(seen) == len(graph):
+    if covered is not None:
+        covered.update(seen)
+    if len(paths) == limit and (covered is not None or len(seen) == len(graph)):
         return paths
 
 
@@ -202,6 +204,14 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         # The suffix may only store independent values and return unit.
         if stores and stmt != "_0 = const ();":
             return
+        if path and stmt.startswith("select "):
+            _, kind, mode, reg, guard = stmt.split(" ", 4)
+            x, ty = operand(mode+" "+reg)
+            if kind == "number" and not re.fullmatch(r"u(?:8|16|32|64|128|size)", ty):
+                return
+            calls.append((guard, [x]))
+            targets.append(None)
+            continue
         if path and stmt.startswith(("equal ", "other ")):
             side, literal, arg = stmt.split(" ", 2)
             x, ty = operand(arg)
@@ -371,6 +381,84 @@ def literal_values(text, table):
     return found
 
 
+def selections(sig, graph, spec, table):
+    """Pair simple match arms by their scalar labels, before comparing the returned expressions."""
+    if not graph or not graph[0] or not all(spec):
+        raise KeyError(sig)
+    *prefix, end = graph[0]
+    switch = re.fullmatch(r"switchInt\(((?:copy|move) _\d+)\) -> \[((?:\d+: bb\d+, )+)otherwise: bb(\d+)\];", end)
+    if not switch:
+        raise KeyError(end)
+    subject, raw, default = switch.groups()
+    arms = re.findall(r"(\d+): bb(\d+), ", raw)
+    tags = sorted(n for n, _ in arms)
+    if len(set(tags)) != len(tags):
+        raise KeyError(raw)
+    enum, valid = {}, set()
+    if prefix and "discriminant(" in prefix[-1]:
+        discr = re.fullmatch(r"(_\d+) = discriminant\((_\d+|\(\*_\d+\))\);", prefix[-1])
+        if not discr or subject != "move "+discr[1]:
+            raise KeyError(subject)
+        prefix.pop()
+        reg = discr[2].removeprefix("(*").removesuffix(")")
+        subject = "copy "+reg
+        ty = re.search(r"\b"+reg+r": (?:&)?([\w:]+)(?=, _\d+: |\) -> )", sig)
+        if not ty:
+            raise KeyError(sig)
+        layout = lookup(table, ty[1])
+        for row in layout:
+            if len(row) != 3:
+                raise KeyError(ty[1])
+            variant, n, shape = row
+            if not n.isdecimal() or n in valid or shape != "unit":
+                raise KeyError(variant)
+            valid.add(n)
+            enum[ty[1].split("::")[-1]+"::"+variant] = n
+        if not set(tags) <= valid:
+            raise KeyError(tags)
+
+    def label(xs):
+        return "#default "+" ".join(sorted(xs))
+
+    expected, numbers = [], []
+    for ops, result in spec:
+        if not ops:
+            raise KeyError(sig)
+        guard, xs = ops[0]
+        if not guard.startswith("#select "):
+            raise KeyError(guard)
+        pat = guard[8:]
+        if pat == "_" and len(expected)+1 == len(spec):
+            guard = label(numbers)
+        else:
+            tag = enum[pat] if enum else pat
+            if not tag.isdecimal():
+                raise KeyError(tag)
+            numbers.append(tag)
+            guard = "#case equal "+tag
+        expected.append(([(guard, xs), *ops[1:]], result))
+    if tags != sorted(numbers):
+        raise KeyError(tags)
+
+    seen, paths = {0}, {}
+    if graph[int(default)] == ["unreachable;"]:
+        if valid != set(tags):
+            raise KeyError(default)
+        seen.add(int(default))
+    else:
+        arms.append(("_", default))
+    for tag, target in arms:
+        guard = label(tags) if tag == "_" else "#case equal "+tag
+        steps = [*prefix, "select "+("enum" if enum else "number")+" "+subject+" "+guard]
+        branch = branches(graph, 1, int(target), steps, seen)
+        if not branch:
+            raise KeyError(target)
+        paths[guard] = branch[0]
+    if len(seen) != len(graph) or len(paths) != len(expected):
+        raise KeyError(raw)
+    return expected, [paths[ops[0][0]] for ops, _ in expected]
+
+
 def cases(spec, code):
     """Normalize Eq/Ne and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
@@ -456,8 +544,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             try:
                 widths = []
                 graph = instructions(body)
+                selection = isinstance(spec, list) and spec[0] and any(
+                    op.startswith("#select ") for op, _ in spec[0][0])
                 if isinstance(spec, list):
-                    paths = branches(graph, len(spec))
+                    if selection:
+                        spec, paths = selections(sig, graph, spec, table)
+                    else:
+                        paths = branches(graph, len(spec))
                     code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
                 elif drops is not None and (slot := owned(sig, body, spec[1])):
                     paths = cleanup(graph, slot[1]) and branches(graph, 1)
@@ -475,7 +568,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 code = None
             if code and not matches(spec, code):
                 spec = expand(spec, literals[key[0]], body)
-            if isinstance(spec, list) and code and all(code) and all(spec) and any(
+            if not selection and isinstance(spec, list) and code and all(code) and all(spec) and any(
                     name.startswith("#case ") for c in code for name, _ in c[0]):
                 try:
                     spec, code = cases(spec, code)
@@ -541,11 +634,19 @@ def theorem(spec, code, drop=None):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src in ("#try", "#index") or src.startswith(("#when ", "#case ")):
+        if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#default ")):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
+            if src.startswith("#default "):
+                if not views:
+                    views = "(num : V → Nat) "
+                for tag, num in zip(op.split()[1:], src.split()[1:]):
+                    instructions.append(f".caseOf num false {tag} {actual}")
+                    source.append(f"if (num {args} == {num}) == false then (")
+                    closing.append(") else none")
+                continue
             if src.startswith("#case "):
                 if not views:
                     views = "(num : V → Nat) "
@@ -778,9 +879,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=798, closure=763+2*extra, arithmetic=55+extra,
-                       branching=308, paths=772, callbacks=196+extra, cleanup=22,
-                       scalar=74, indices=133, indexed=100)
+    required = Counter(function=842, closure=764+2*extra, arithmetic=55+extra,
+                       branching=353, paths=1046, callbacks=196+extra, cleanup=22,
+                       scalar=119, indices=133, indexed=100)
     required.update({"#try Option": 38, "#try Result": 56})
     missing = required - counts
     if missing:
@@ -790,6 +891,6 @@ def validate(arch, files, out, checked):
         print((here / "chains.lean.in").read_text(), file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", "dispatch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     return hits

@@ -174,5 +174,11 @@ theorem scalarBranch (x tag : Nat) :
 
 #print axioms scalarBranch
 
+theorem dispatch (tags : List Nat) (v : Nat) (unique : tags.Nodup) :
+    tags.count v + (if tags.all (· != v) then 1 else 0) = 1 := by
+  rw [unique.count]
+  by_cases h : v ∈ tags <;> simp [List.all_eq_true, h] <;> grind
+#print axioms dispatch
+
 -- Long paths nest one continuation per intermediate result.
 set_option maxRecDepth 4096

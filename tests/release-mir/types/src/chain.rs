@@ -5,7 +5,8 @@ use syn::{Expr, Lit, Member, Pat, Stmt, UnOp};
 struct Chain {
     names: Vec<(String, String)>,
     ops: Vec<String>,
-    choices: Vec<bool>,
+    choices: Vec<usize>,
+    alternatives: usize,
     at: usize,
     returned: Option<String>,
 }
@@ -24,7 +25,8 @@ impl Chain {
             return Some(fixed);
         }
         self.at += 1;
-        let yes = *self.choices.get(self.at - 1)?;
+        self.alternatives = 2;
+        let yes = *self.choices.get(self.at - 1)? == 1;
         self.call(format!("#when {yes}"), vec![arg]);
         Some(yes)
     }
@@ -66,6 +68,40 @@ impl Chain {
                     return None;
                 }
                 format!("closure{}{:?}", c.inputs.len(), body)
+            }
+            Expr::Match(m) if self.at == 0 && self.ops.is_empty() => {
+                let x = self.expr(owner, &m.expr)?;
+                let mut arms = Vec::new();
+                for arm in &m.arms {
+                    if arm.guard.is_some() {
+                        return None;
+                    }
+                    let pats = match &arm.pat {
+                        Pat::Or(o) => o.cases.iter().collect(),
+                        p => vec![p],
+                    };
+                    for p in pats {
+                        let tag = match p {
+                            Pat::Path(q) if q.qself.is_none() => super::path(owner, &q.path),
+                            Pat::Lit(l) => match &l.lit {
+                                Lit::Int(i) => i.base10_digits().to_owned(),
+                                Lit::Byte(b) => b.value().to_string(),
+                                _ => return None,
+                            },
+                            Pat::Wild(_) => "_".into(),
+                            _ => return None,
+                        };
+                        arms.push((tag, &arm.body));
+                    }
+                }
+                if !(2..=64).contains(&arms.len()) || !self.ops.is_empty() {
+                    return None;
+                }
+                self.at = 1;
+                self.alternatives = arms.len();
+                let (tag, body) = &arms[*self.choices.first()?];
+                self.call(format!("#select {tag}"), vec![x]);
+                self.expr(owner, body)?
             }
             Expr::Return(r) => {
                 let value = match &r.expr {
@@ -283,7 +319,7 @@ fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
         if let Some(x) = read(&mut c).or(c.returned.take()) {
             out.push(c.finish(x));
         } else if c.at > c.choices.len() && c.at <= 5 {
-            for yes in [true, false] {
+            for yes in (0..c.alternatives).rev() {
                 let mut next = c.choices.clone();
                 next.push(yes);
                 pending.push(next);

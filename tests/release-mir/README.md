@@ -33,10 +33,14 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,131 | 277,113 |
+| Blocks in bodies with functional checks | 31,097 | 31,103 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,378 | 4,377 |
+| Acyclic without functional checks | 4,333 | 4,332 |
 | Cyclic without functional checks | 1,779 | 1,778 |
+
+The block subtotal counts whole bodies with at least one functional claim.
+It measures their size and says nothing about individual block execution.
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -280,6 +284,15 @@ finite reader with room for the EOF advance. The graph-to-model mapping
 is trusted. These claims concern individual operations and traces.
 They leave stream validity and the effects of the called routines open.
 
+Linux guest probes on both targets compiled the production helpers
+with overflow checks and debug assertions both enabled and disabled.
+Each run passed 48 state transitions and 65,729 input cases for window
+selection, distance slots, base-128 encoding, byte draining and direct
+bits. Direct bits were compared with single-bit calls followed by five
+explicit shifts. The nonblank scanner passed 16,448 cursor and result
+checks per run. These probes exercise the extracted functions separately
+from installed executables.
+
 ## Ordered expressions
 
 The [Rust reader](types/src/chain.rs) uses syn to read call sequences
@@ -308,6 +321,17 @@ rejecting duplicates and missing paths. Lean checks the selected edge
 against equality on the numeric view of the operand. Per target the
 reader rejected 404 tag changes, 404 edge inversions and 316 changed
 return values. Lean rejected six altered claims.
+
+The 45 additional `match` bodies use 37 fieldless enum switches and
+eight integer switches. The source reader expands alternatives and
+accepts at most 64 labels, including a final wildcard. It obtains enum
+discriminants from the expanded declarations. Each explicit tag must
+have exactly one path and the wildcard must exclude all explicit tags.
+Lean proves unique selection for distinct tags with a default. An
+unreachable default requires all valid enum tags to be covered. The
+reader rejected 256 missing and 256 duplicated labels per target, 45
+changes to default reachability and 45 extra blocks. These checks
+assume valid Rust enum values and the corresponding numeric projection.
 
 For `?`, the MIR reader checks the discriminant register, both edges,
 the unreachable default, the success projection when used and the
@@ -343,8 +367,8 @@ The checker skips subsequent calls and reads that may depend on a write.
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
 integer constants it requires a unique declaration and a matching typed
-MIR constant. The reader rejected 1,916 method substitutions on ARM64
-and 1,920 on x86_64.
+MIR constant. The reader rejected 1,927 method substitutions on ARM64
+and 1,931 on x86_64.
 
 The [LZMA check](lzma_states.py) interprets the guards and results of
 the four state updates as 64-bit unsigned operations. For each of the
@@ -377,11 +401,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 798 | 798 |
-| Closures | 763 | 765 |
+| Functions | 842 | 842 |
+| Closures | 764 | 766 |
 | Also checked as decisions | 14 | 14 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,486 | 1,489 |
+| Distinct trace and arithmetic theorems | 1,521 | 1,524 |
 
 For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
@@ -403,7 +427,7 @@ at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
 These proofs leave the behavior of iterator methods under contract.
 
-Each architecture covers 772 paths through 308 bodies and
+Each architecture covers 1,046 paths through 353 bodies and
 94 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
