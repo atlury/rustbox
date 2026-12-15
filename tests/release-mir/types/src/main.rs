@@ -14,8 +14,15 @@ impl Visit<'_> for Shapes {
             Item::Impl(i) => {
                 if let syn::Type::Path(t) = &*i.self_ty {
                     let owner = t.path.segments.last().unwrap().ident.to_string();
+                    let auto = i
+                        .attrs
+                        .iter()
+                        .any(|a| a.path().is_ident("automatically_derived"));
                     for item in &i.items {
                         if let syn::ImplItem::Fn(f) = item {
+                            if auto {
+                                println!("$auto\t{owner}\t{}", f.sig.ident);
+                            }
                             record(&owner, &f.sig, &f.block);
                         }
                     }

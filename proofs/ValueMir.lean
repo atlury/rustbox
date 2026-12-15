@@ -95,6 +95,7 @@ inductive Spec where
   | ctor (name : String) (arity : Nat)
   | assemble (name : String) (fields : List String)
   | tagHash
+  | payloadHash (count : Nat)
   | byteSet (positive : Bool) (xs : List Nat)
   | hasFlag (positive : Bool)
   | lowBits (width : Nat)
@@ -137,6 +138,7 @@ inductive Code where
   | build (name : String) (positions : List Nat)
   | construct (name : String) (slots : List (String × Nat))
   | hashTag
+  | hashVariant (order : List Nat)
   | switchByte (positive : Bool) (xs : List Nat)
   | containsByte (positive : Bool)
   | truncate (width : Nat)
@@ -237,6 +239,8 @@ def run (x : Input α β) : Code → Output α β
     .sum (if wrapped < x.lhs then none else some wrapped)
   | .delegateOrd l r => .ordered (some (x.order l r))
   | .hashTag => .hashed (x.hash x.initial (.inl (x.tag false)))
+  | .hashVariant order => .hashed (order.foldl (fun h i => x.hash h (.inr (x.field i)))
+      (x.hash x.initial (.inl (x.tag false))))
   | .hashFields order => .hashed (order.foldl (fun h i => x.hash h (.inr (x.field i))) x.initial)
   | .chain positions => .test (positions.all x.fieldEqual)
   | .compare a b => .test (x.tag a == x.tag b)
@@ -283,6 +287,8 @@ def expected (x : Input α β) : Spec → Output α β
   | .checkedSum m => .sum (if x.lhs + x.rhs < m then some (x.lhs + x.rhs) else none)
   | .partialOrder => .ordered (some (x.order false true))
   | .tagHash => .hashed (x.hash x.initial (.inl (x.tag false)))
+  | .payloadHash n => .hashed (((List.range n).map x.field).foldl
+      (fun h field => x.hash h (.inr field)) (x.hash x.initial (.inl (x.tag false))))
   | .recordHash n => .hashed (((List.range n).map x.field).foldl
       (fun h field => x.hash h (.inr field)) x.initial)
   | .recordEq n => .test ((List.range n).all x.fieldEqual)
@@ -326,6 +332,7 @@ def required : Spec → Code
   | .checkedSum m => .checkedAdd m
   | .partialOrder => .delegateOrd false true
   | .tagHash => .hashTag
+  | .payloadHash n => .hashVariant (List.range n)
   | .recordHash n => .hashFields (List.range n)
   | .recordEq n => .chain (List.range n)
   | .tags => .compare false true
@@ -450,13 +457,13 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
     change Output.make (β := β) name (fields.zipIdx.map (x.field ∘ Prod.snd)) = _
     rw [← List.map_map, List.zipIdx_map_snd]
     rw [List.range_eq_range']
-  | recordHash n => simp [run, expected, required, List.foldl_map]
+  | payloadHash n | recordHash n => simp [run, expected, required, List.foldl_map]
   | _ => rfl
 
 -- Each enum arm has a separate obligation. Only well-typed projections from
 -- the active variant are admitted by the reader.
 def allowed : Spec → Bool
-  | .unitName _ | .record .. | .assemble .. => true
+  | .unitName _ | .record .. | .assemble .. | .payloadHash _ => true
   | _ => false
 
 def byTag {γ : Type} (x : Input α β) (step : Input α β → γ → Output α β)

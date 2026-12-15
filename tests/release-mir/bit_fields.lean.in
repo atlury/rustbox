@@ -1,0 +1,57 @@
+import Std
+namespace Checked
+def mask (w n : Nat) := if n = 0 then 0 else if n ≥ w then 2^w-1 else (1 <<< n)-1
+theorem mask_ok (w n : Nat) : mask w n = 2^(min n w)-1 := by
+  by_cases z : n = 0
+  · simp [z, mask]
+  by_cases h : w ≤ n
+  · simp [mask, z, h, Nat.min_eq_right h]
+  simp [mask, z, h, Nat.min_eq_left (Nat.le_of_not_ge h), Nat.shiftLeft_eq]
+def unsigned (w x s n : Nat) := if n = 0 then 0 else (x >>> s) &&& mask w n
+theorem extract_ok (w x s n : Nat) :
+    unsigned w x s n = x / 2^s % 2^(min n w) := by
+  unfold unsigned
+  rw [mask_ok, Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+  split
+  · subst n; simp [Nat.mod_one]
+  · rfl
+
+theorem signed_ok {w n : Nat} (x : BitVec w) (nz : 0 < n) (fit : n ≤ w) :
+   (x <<< (w-n)).sshiftRight (w-n) = (x.setWidth n).signExtend w := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [BitVec.getLsbD_signExtend, BitVec.getLsbD_sshiftRight]
+  by_cases h : i < n
+  · have h' : w-n+i < w := by omega
+    simp [hi, h, h', Nat.not_le_of_gt hi]
+  · have h' : ¬ w-n+i < w := by omega
+    simp [hi, h, h', Nat.not_le_of_gt hi, BitVec.msb_eq_getLsbD_last,
+      show w-1 < w by omega, show ¬w-1 < w-n by omega, show n-1 < n by omega,
+      show w-1-(w-n) = n-1 by omega]
+    rfl
+def signed {w : Nat} (x : BitVec w) (n : Nat) :=
+  if n = 0 ∨ n ≥ w then x else (x <<< (w-n)).sshiftRight (w-n)
+
+theorem signed_field {w : Nat} (x : BitVec w) (n : Nat) :
+    signed x n = (if 0 < n ∧ n < w then (x.setWidth n).signExtend w else x) ∧
+    (0 < n → n < w → w-n < w) := by
+  refine ⟨?_, by omega⟩
+  unfold signed
+  split
+  · rw [ite_eq_right (by omega)]
+  · rw [ite_eq_left (by omega)]
+    exact signed_ok x (by omega) (by omega)
+
+-- The only left shift in the mask is guarded. Its intermediate value fits
+-- the destination word and subtracting one cannot underflow.
+theorem mask_range (w n : Nat) (h : n < w) : 0 < 1 <<< n ∧ 1 <<< n < 2^w := by
+  simp only [Nat.shiftLeft_eq, Nat.one_mul]
+  exact ⟨Nat.pow_pos (by decide), Nat.pow_lt_pow_right (by decide) h⟩
+
+theorem select_ok (actual expected : List String) (bits x : Nat)
+    (h : actual = expected) (sz : expected.length = 2^bits) :
+    actual[x &&& (2^bits - 1)]? = some (expected[x % 2^bits]'(by
+      rw [sz]; exact Nat.mod_lt _ (Nat.pow_pos (by decide)))) := by
+  have lt : x % 2^bits < expected.length := by
+    rw [sz]; exact Nat.mod_lt _ (Nat.pow_pos (by decide))
+  rw [h, Nat.and_two_pow_sub_one_eq_mod, List.getElem?_eq_getElem lt]

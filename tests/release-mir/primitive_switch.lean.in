@@ -1,0 +1,20 @@
+import Std
+namespace Checked
+def dispatch {α : Type} (cases : List (Nat × Nat)) (labels : Nat → α) (fallback key : Nat) : α :=
+  labels ((cases.lookup key).getD fallback)
+
+theorem matches_spec {α : Type} (cases : List (Nat × Nat)) (labels : Nat → α) (fallback : Nat)
+    (expected : List (Nat × α)) (other : α)
+    (cases_ok : cases.map (fun x => (x.1, labels x.2)) = expected)
+    (other_ok : labels fallback = other) (key : Nat) :
+    dispatch cases labels fallback key = (expected.lookup key).getD other := by
+  subst expected other
+  unfold dispatch
+  induction cases with
+  | nil => rfl
+  | cons p ps ih =>
+    rcases p with ⟨n, v⟩
+    cases h : key == n <;> simp [List.lookup, h, ih]
+
+-- None denotes an unreachable target, distinct from a returned Option.none.
+def atBlock {α : Type} (blocks : List (Option α)) (n : Nat) := blocks[n]?.join

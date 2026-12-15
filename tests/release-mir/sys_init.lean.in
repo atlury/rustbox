@@ -1,0 +1,42 @@
+-- Mode's four file type bits are independent of all permission bits.
+def masked (mask tag mode : BitVec 32) := mode &&& mask == tag
+def kind (key : BitVec 4) (mode : BitVec 32) := (0#16 ++ mode.extractLsb' 12 4 ++ 0#12) == (0#16 ++ key ++ 0#12)
+
+-- stat fields are indexed by name. MIR indexes by target declaration order.
+def projection {A : Type} (layout : List String) (index : Nat) (row : String → A) :=
+  row layout[index]!
+
+-- A returning libc call supplies state, the raw 32-bit result and the errno
+-- sampled on failure. An effect may include writes through mutable arguments.
+abbrev Sample (S : Type) := S × BitVec 32 × BitVec 32
+def converted {S A : Type} (wrap : BitVec 32 → A) (sample : Sample S) :
+    S × (BitVec 32 ⊕ A) :=
+  (sample.1, Sum.map id wrap (if sample.2.1 == 4294967295 then .inl sample.2.2 else .inr sample.2.1))
+
+def resultOf {S A : Type} (wrap : BitVec 32 → A) (sample : Sample S) :
+    S × (BitVec 32 ⊕ A) :=
+  match sample with
+  | (s, rc, err) => if rc = -1 then (s, .inl err) else (s, .inr (wrap rc))
+
+theorem resultOf_eq {S A : Type} (wrap : BitVec 32 → A) (sample : Sample S) :
+    converted wrap sample = resultOf wrap sample := by
+  rcases sample with ⟨s, rc, e⟩
+  simp only [converted, resultOf, beq_iff_eq, show (4294967295 : BitVec 32) = -1 by decide]
+  split <;> rfl
+
+theorem typeBits (m : BitVec 32) : m &&& 61440 = 0#16 ++ m.extractLsb' 12 4 ++ 0#12 := by
+  layout 32
+
+-- A command edit drops the previous selection, stores the replacement,
+-- and returns the original command, preserving the other two descriptors.
+def selectFd {A R : Type} (close : Option A → R) (slots : List (Option A))
+    (i : Nat) (v : A) := (close (slots[i]?.join), slots.set i (some v))
+
+def mapSocket {E : Type} (wrap : Nat → Nat) (outcome : E ⊕ Nat) :=
+  Sum.map id wrap outcome
+def socketResult {E : Type} (wrap : Nat → Nat) : E ⊕ Nat → E ⊕ Nat
+  | .inl e => .inl e
+  | .inr f => .inr (wrap f)
+
+theorem socketResult_eq {E : Type} (wrap : Nat → Nat) (r : E ⊕ Nat) :
+    mapSocket wrap r = socketResult wrap r := by cases r <;> rfl

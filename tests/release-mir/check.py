@@ -5,6 +5,7 @@ valid Rust values, and successful Linux clock samples. Reject other control flow
 side effects, incomplete matches, new operations and unvisited blocks.
 """
 import argparse
+from collections import Counter
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,9 @@ sys.dont_write_bytecode = True
 import abi
 import arm_fields
 import arm_gp
+import bit_fields
 import budget
+import byte_rules
 import codec_calls
 import enum_eq
 import file_ops
@@ -23,10 +26,13 @@ import flow
 import help_text
 import open_options
 import option_values
+import ordering
 import primitive_bytes
+import primitive_switch
 import sets
 import slot_reader
 import sys_calls
+import sys_init
 import values
 import words
 
@@ -486,7 +492,7 @@ def inventory(arch, inputs, files):
     types = out / "reader"
     sp.run(["cargo", "build", "--frozen", "--manifest-path", str(values.here / "types/Cargo.toml"),
             "--target-dir", str(types)], check=True)
-    checked, ctfe = values.validate(arch, files[0].parent, out, types / "debug/release-types")
+    checked, ctfe, expected = values.validate(arch, files[0].parent, out, types / "debug/release-types")
     layouts = words.validate(arch, files, out, ctfe)
     check(checked.keys().isdisjoint(layouts), "overlapping value and layout proofs")
     checked.update(layouts)
@@ -501,10 +507,11 @@ def inventory(arch, inputs, files):
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
     for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
-                   primitive_bytes, option_values, sys_calls):
+                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, primitive_switch, sys_init, byte_rules):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
         checked.update(additions)
+    derived = Counter()
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
         print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",
@@ -519,6 +526,9 @@ def inventory(arch, inputs, files):
                     decision = path in inputs and key[2] in used
                     family, proof = checked.pop(key, ("", ""))
                     hit = decision or bool(proof)
+                    if info := values.derived(key[2]):
+                        check(hit, f"unproved generated method {key}")
+                        derived[path.stem, info[1].split("::")[-1], info[2]] += 1
                     print(*key[:2], int(hit), key[2], "ctfe" if constant else "runtime", int(decision),
                           family, proof, sep="\t", file=table)
                     covered += hit
@@ -526,6 +536,8 @@ def inventory(arch, inputs, files):
                     duplicates += decision and bool(proof)
                     constants += constant and hit
                     total += 1
+    check(derived == expected and expected, ("derive mismatch", expected-derived, derived-expected))
+    print(arch, sum(derived.values()), "generated methods matched and checked")
     check(not checked and decisions == len(used) == 71, (len(checked), decisions, len(used)))
     print(arch, covered, "of", total, "emitted bodies checked,", total-covered, "outside this checker,",
           constants, "constant-evaluation bodies checked,", duplicates, "overlapping checks")

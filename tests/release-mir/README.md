@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 7,365 | 7,366 |
+| Acyclic without functional checks | 7,118 | 7,119 |
 | Cyclic without functional checks | 1,863 | 1,862 |
 
 The independent compiler run used a fresh target directory per build and
@@ -127,6 +127,15 @@ remove vertical tab from C whitespace and plus from AWK literal commands.
 These contracts
 specify the local classification policy and leave its use by the caller
 outside the check.
+
+[Byte predicates](byte_rules.py) check 87 more bodies in 18 crates. The reader
+follows both sides of branches, resolves promoted ranges and splits aliases
+from the byte value. Lean checks 63 distinct translations against byte sets
+for all 256 inputs. These include permission digits, ASCII names, quoting,
+tar numeric fields and text classes. Changing the continuation mask admits
+0xc0 and changing the octal upper bound admits 8. Both changes have Lean
+counterexamples. This assumes pure helper calls under the stated alphabets
+and valid references. Predicates reading captured tables need separate inputs.
 
 The [Linux observation test](scans.rs) uses the release libraries and a
 scalar reference. With `a` set to either target architecture, compile
@@ -225,6 +234,21 @@ thread error and successful results retain the declared shape. It trusts
 returning callees and their effects. Three negative controls change the
 zero boundary, swap child and monitor arguments and change the seek origin.
 
+[Another 47 bodies](sys_init.py) cover 40 init ABI and seven system
+operations. The checks bind metadata to the target layout and cover file
+types, arguments, descriptor flags and result conversion. They assume
+returning calls and the declared effects of external functions. Negative
+controls change the UID source, the file type and the close-on-exec flag.
+
+[Scalar fields](bit_fields.py) cover 24 runtime and nine constant-evaluation
+bodies for register fields and codec words. The proofs assume valid shift
+positions for nonempty fields, 16-bit Adler accumulators and 16/8/8-bit
+Huffman components. Calling code must establish these bounds.
+[Classifier checks](primitive_switch.py) cover nine enum switches, nine
+direct classifications and ten predicates. They check default branches
+and use the target declarations, valid Rust values and the contracts of
+ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
 ## Installed builds
 
 After a successful full run, build the compact profile in a fresh directory with the same compiler and wrapper. Set `full_bin` and `small_bin` to the respective staged usr/bin directories for the selected architecture. Repeat on the other target.
@@ -293,21 +317,21 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
 | Tuple and variant constructors | 1,108 | 1,108 | The declared name and every argument in order, including constant-evaluation copies |
-| Direct copies in derived Clone | 391 | 391 | The returned value is the receiver |
-| Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
-| Fieldless enum equality | 153 | 153 | Distinct variants have distinct tags and both operands are compared |
+| Direct copies in derived Clone | 393 | 393 | The returned value is the receiver |
+| Derived Eq markers | 267 | 267 | The compiler's marker method returns unit without doing work |
+| Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 88 | 88 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 104 | 104 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 87 | 87 | Each field receives its corresponding default result |
-| Derived Hash | 28 | 28 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
-| Debug calls | 342 | 342 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Derived record and enum Clone with fields | 126 | 126 | Active variant and placement of copied and cloned fields |
+| Derived record Default | 88 | 88 | Each field receives its corresponding default result |
+| Derived Hash | 33 | 33 | Hash the enum tag where required, then the active fields in order with the same hasher |
+| Debug calls | 344 | 344 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 422 | 422 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 272 | 272 | Return the exact source string |
 | Closure field projections | 168 | 168 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |
-| Enum Default | 4 | 4 | Select the variant marked as default |
+| Enum Default | 5 | 5 | Select the variant marked as default |
 | Derived PartialOrd | 17 | 17 | Forward both operands in order to Ord and return its result in Some |
 | Field accessors | 59 | 59 | Read the field named by the method or its reviewed mapping |
 | Setters | 18 | 18 | Change exactly the intended field and return self or unit as declared |
@@ -335,7 +359,20 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Identity closures | 7 | 7 | Copy the selected input value |
 | Discard | 34 | 34 | Return unit after any required argument cleanup |
 
-The reader binds eleven libc stat field selections to the target declaration. The two old cut decoding loops now share one scalar length projection, which is required separately. The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 31 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+The expanded declaration reader separately records automatically derived
+methods on named types. The inventory must match the multiset of crate,
+short type name and method, and every match must have a functional check.
+Both targets have 1,598 such methods. These comprise 533 Clone, 344 Debug,
+281 PartialEq, 267 Eq markers, 106 Default, 33 Hash, 17 PartialOrd and 17 Ord.
+These counts overlap the tables above. [Ord](ordering.py) checks operand
+order for eight wrappers and tag comparisons for nine enums, including
+payload dispatch on ties. Clone checks track outstanding field borrows across
+calls. Hash checks thread the state through the tag and active fields.
+These checks assume valid Rust projections and the contracts of nested
+calls. Trait laws for arbitrary callees and all compiler-generated glue
+remain outside this comparison.
+
+The reader binds eleven libc stat field selections to the target declaration. The two old cut decoding loops now share one scalar length projection, which is required separately. The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 32 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
 
 The direct call reader requires one returning call into `_0` and a second block containing only a return. Fourteen errno closures allow a drop of the ignored argument between the call and return. The check assumes that cleanup completes. It uses a single expanded declaration for a given crate, owner, name and arity or an expression at the closure span. Lean checks the translation from zero-based source positions to one-based argument registers, including the extra closure environment slot. The model observes the target, all forwarded values and the response. It trusts Rust name resolution, type inference, shortened paths, passing modes and the behavior of the callee. A changed Boolean selector between chown and chgrp yields a concrete disagreement.
 
