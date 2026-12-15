@@ -52,6 +52,7 @@ import primitive_switch
 import sets
 import trie
 import gregorian
+import x86_state
 import display
 import slot_reader
 import stream_ops
@@ -531,7 +532,7 @@ def inventory(arch, inputs, files):
     fields("engines/elf/src/section.rs", "SectionHeader", {1: "sh_type"})
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
-    for family in (patch_search, diff_spans, emission, trie, gregorian, sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
+    for family in (patch_search, diff_spans, emission, trie, gregorian, x86_state, sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, numeric, parse_ops, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):

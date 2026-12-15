@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 34,591 | 34,597 |
+| Blocks in bodies with functional checks | 34,789 | 34,795 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,840 | 3,839 |
+| Acyclic without functional checks | 3,805 | 3,804 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -262,6 +262,28 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## x86 decoder state
+
+The full installation includes the x86 decoder in `objdump` on both targets.
+[Independent rules](x86_state.py) specify 35 updates to operand widths,
+element counts, prefix flags and related fields. The reader checks the
+shared and mutable projections to `State.fields` and resolves field indices
+through the emitted declarations. It follows every switch arm and fallback
+to return, rejecting cycles, unvisited blocks and unexpected operations.
+Lean compares the resulting ordered writes against the rules for all
+selector values. The [preservation proof](x86_state.lean.in) shows that a
+field absent from the writes keeps its original value. This assumes
+ordinary Rust field accesses and the recorded layout. The rules describe
+local decoder state transitions. Instruction selection and agreement with
+the complete x86 instruction set remain separate questions.
+
+For each target, Lean rejected 274 altered write sequences, including
+missing, extra and reordered writes. The reader rejected 25 changed
+selectors and a spurious jump in each of 198 blocks. Linux guests exercised
+the original functions on all 256 selector bytes and four initial state
+patterns. All 35,840 complete state comparisons passed in each of the two
+overflow-check modes.
 
 ## Diagnostic templates
 

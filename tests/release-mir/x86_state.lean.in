@@ -1,0 +1,20 @@
+import Std
+namespace Checked
+
+abbrev Writes := List (String × Nat)
+abbrev State := String → Nat
+
+def update (s : State) : Writes → State
+  | [] => s
+  | (k, v) :: rest => update (fun x => if x = k then v else s x) rest
+
+theorem preserve (s : State) (ws : Writes) (k : String)
+    (absent : k ∉ ws.map Prod.fst) : update s ws k = s k := by
+  induction ws generalizing s with
+  | nil => rfl
+  | cons w ws ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at absent
+    rw [update, ih _ absent.2]
+    exact ite_eq_right absent.1
+
+#print axioms preserve
