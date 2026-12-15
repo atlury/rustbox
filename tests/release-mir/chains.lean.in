@@ -184,6 +184,12 @@ theorem branch (read : String → V) (get : V → String → V) (pack : Aggregat
 
 #print axioms branch
 
+theorem negatedBranch (v wanted : Bool) :
+    ((!v) == wanted) = (v == !wanted) := by
+  cases v <;> cases wanted <;> rfl
+
+#print axioms negatedBranch
+
 theorem scalarBranch (x tag : Nat) :
     ((x == tag) == true) = decide (x = tag) ∧
     ((x == tag) == false) = decide (x ≠ tag) := by

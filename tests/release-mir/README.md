@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,070 | 35,076 |
+| Blocks in bodies with functional checks | 35,346 | 35,352 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,748 | 3,747 |
+| Acyclic without functional checks | 3,729 | 3,728 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -532,8 +532,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 152 bodies the reader checks 305 index operations across all paths.
-These include 42 vector element reads, 133 guarded loads, 28 fixed array
+For 153 bodies the reader checks 307 index operations across all paths.
+These include 42 vector element reads, 135 guarded loads, 28 fixed array
 projections and 102 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -580,11 +580,30 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,184 | 1,184 |
-| Closures | 871 | 873 |
-| Also checked as decisions | 18 | 18 |
+| Functions | 1,199 | 1,199 |
+| Closures | 877 | 879 |
+| Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 59 | 60 |
-| Distinct trace and arithmetic theorems | 1,955 | 1,958 |
+| Distinct trace and arithmetic theorems | 1,976 | 1,979 |
+
+A Boolean negation immediately consumed by a branch may reverse the
+selected edge. Lean proves the guard identity for both truth values.
+The reader pairs whole paths by the resulting guard sequence and checks
+their operands and actions. This added 21 traces per target, including
+two bodies already checked as decisions. Across the additional 71 paths,
+changing each of 148 guards or replacing its operand led to rejection.
+
+For `RunningService::record_spawn_failure` the `spawnFailure` theorem
+requires exactly one outcome for each combination of the four conditions.
+Only an automatic, non-oneshot service without a socket, with restart
+policy `always` and no manual stop, schedules an unstable retry and enters
+`Starting`. All other combinations enter `Failed` without scheduling.
+Lean rejected 24 changes to guards, scheduling and final state. Linux
+guests exercised the in-tree service methods with a test entry point
+and the frozen release dependencies. Each mode passed 1,728 cases per
+target varying the configuration, starting state, counter, delay and cap.
+The check covers the method and its retry effects, excluding the live
+supervisor event loop.
 
 [Folded integer arguments](folded.py) use expanded declarations, typed
 MIR literals, explicit import paths and the in-tree libc constant exports.
@@ -650,8 +669,8 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 316 ARM64 callers to 395 callback references
-and 317 x86_64 callers to 397 references.
+`ARCH-callbacks.tsv` index links 324 ARM64 callers to 406 callback references
+and 325 x86_64 callers to 408 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -668,13 +687,13 @@ The behavior of iterator methods remains under contract.
 Another 22 callers per target pass captured values into nested callbacks.
 The checker uses the nested expression to identify enclosing bindings and
 checks the new closure against both layouts. Shifting the debug slots
-excluded all 101 callers on each target. Lean rejected 51 altered claims
+excluded the 101 then-covered callers on each target. Lean rejected 51 altered claims
 per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-Each architecture covers 1,340 paths through 449 bodies and
-123 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,411 paths through 469 bodies and
+129 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

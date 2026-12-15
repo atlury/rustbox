@@ -662,8 +662,8 @@ def selections(sig, graph, spec, table, tables):
     return expected, [paths[ops[0][0]] for ops, _ in expected]
 
 
-def cases(spec, code):
-    """Normalize Eq/Ne and the immediate guard. Match paths by guard sequence only."""
+def cases(spec, code, invert=False):
+    """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
         return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ")))
 
@@ -674,6 +674,12 @@ def cases(spec, code):
         while i < len(ops):
             op, args = ops[i]
             xs = [rename(names, x) for x in args]
+            if invert and op == "Not" and i+1 < len(ops):
+                branch, refs = ops[i+1]
+                if branch in ("#when true", "#when false") and refs == [f"%{i}"]:
+                    out.append(("#when false" if branch == "#when true" else "#when true", xs))
+                    i += 2
+                    continue
             if op in ("Eq", "Ne") and i+1 < len(ops):
                 branch, refs = ops[i+1]
                 literal = xs[1]
@@ -815,10 +821,12 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 code = None
             if code and not matches(spec, code):
                 spec = declaration_names(expand(spec, literals[key[0]], body), table)
-            if not selection and isinstance(spec, list) and code and all(code) and all(spec) and any(
-                    name.startswith("#case ") for c in code for name, _ in c[0]):
+            if not selection and isinstance(spec, list) and code and all(code) and all(spec):
                 try:
-                    spec, code = cases(spec, code)
+                    if any(name.startswith("#case ") for c in code for name, _ in c[0]):
+                        spec, code = cases(spec, code)
+                    if not matches(spec, code) and any(name == "Not" for s in spec for name, _ in s[0]):
+                        spec, code = cases(spec, code, invert=True)
                 except KeyError:
                     continue
             if code and links is not None:
@@ -1101,6 +1109,34 @@ def linked(candidates, links, checked):
         ready.update(new)
 
 
+def spawn_failure(candidates, hits):
+    key, = [k for k in hits if k[0].startswith("rust_init-") and
+            k[2].endswith("::record_spawn_failure(_1: &mut RunningService) -> () {")]
+    branches = []
+    for ops, result in candidates[key][0]:
+        values = {"arg0.config.oneshot": "once", "arg0.manually_stopped": "stopped"}
+        tests = []
+        for i, (name, args) in enumerate(ops[:-1]):
+            if name == "is_none" and args == ["arg0.config.socket"]:
+                values[f"%{i}"] = "!socket"
+            elif name == "Eq" and args == ["arg0.config.restart", '"always"']:
+                values[f"%{i}"] = "always"
+            elif name in ("#when true", "#when false"):
+                x, = args
+                tests.append(f"({values[x]} == {name.split()[1]})")
+            elif i != len(ops)-2 or (name, args) != ("schedule_retry", ["arg0", "false"]):
+                raise ValueError((name, args))
+        state, (tag,) = ops[-1]
+        if result != "()" or state != "#store arg0.state" or not tests:
+            raise ValueError(key)
+        retry = str(ops[-2][0] == "schedule_retry").lower()
+        start = {"$ServiceState::Starting": "true", "$ServiceState::Failed": "false"}[tag]
+        branches.append(f"if {' && '.join(tests)} then [({retry}, {start})] else []")
+    return ("∀ once socket always stopped : Bool,\n"
+            "  let restart := always && !(once || socket || stopped)\n"
+            "  (" + ") ++\n  (".join(branches) + ") = [(restart, restart)] := by decide +kernel")
+
+
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
@@ -1140,6 +1176,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
     word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
@@ -1154,19 +1191,20 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1184, closure=871+2*extra, arithmetic=59+extra,
-                       branching=449, paths=1340, callbacks=316+extra, cleanup=22, captures=101,
-                       scalar=165, indices=305, indexed=152)
-    required.update({"#try Option": 47, "#try Result": 76})
+    required = Counter(function=1199, closure=877+2*extra, arithmetic=59+extra,
+                       branching=469, paths=1411, callbacks=324+extra, cleanup=22, captures=102,
+                       scalar=165, indices=307, indexed=153)
+    required.update({"#try Option": 51, "#try Result": 78})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
     dest = out/(arch+"-chains.lean")
     with dest.open("w") as f:
         print((here / "chains.lean.in").read_text(), file=f)
+        print(f"theorem spawnFailure : {retry}\n#print axioms spawnFailure", file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "scalarBranch", "dispatch", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
