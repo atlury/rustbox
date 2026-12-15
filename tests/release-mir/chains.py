@@ -663,13 +663,31 @@ def matches(spec, code):
     return result == resolve(out) and all(args == list(map(resolve, xs)) for (_, args), (_, xs) in zip(want, got))
 
 
-def owned(sig, body, result):
+def owned(sig, body, result, table, tables):
+    if result == "arg0.entries" and sig.endswith("(_1: ObjMap) -> Vec<(RcStr, V)> {"):
+        if lookup(table, "ObjMap") == [["named entries index"]]:
+            return "arg0.index", "(_1.1: core::option::Option<alloc::vec::Vec<u32>>)"
+    if result == "arg0.answer" and sig.endswith(") -> DnsAnswer {"):
+        if "_2: rustbox_primitive_core::dns::Record)" in sig:
+            table = tables["rustbox_primitive_core"]
+        elif "_2: Record)" not in sig:
+            return
+        if lookup(table, "Record") == [["named owner ttl answer"]]:
+            return "arg0.owner", "(_2.0: alloc::vec::Vec<u8>)"
     arg = re.search(r"\{closure@[^}]+\}, _2: (.+)\) -> ", sig)
     if not arg or re.search(r"\bmove _2\b", body):
         return
-    if arg[1] == "(decimal::BigDec, decimal::BigDec)" and result in ("arg0.0", "arg0.1"):
+    pair = re.fullmatch(r"\(([^,()]+), ([^,()]+)\)", arg[1])
+    if pair and result in ("arg0.0", "arg0.1"):
         other = 1-int(result[-1])
-        return f"arg0.{other}", f"(_2.{other}: decimal::BigDec)"
+        # Decide which sibling needs dropping from the signature, even if
+        # the corresponding MIR edge is absent. Only accept known owners.
+        owners = {"decimal::BigDec": "decimal::BigDec", "Fd": "Fd",
+                  "PathBuf": "rustbox_init_abi::fs::PathBuf", "V": "value::V",
+                  "RcStr": "value::RcStr", "alloc::string::String": "alloc::string::String",
+                  "Option<BuildRoot>": "core::option::Option<stream::BuildRoot>"}
+        if ty := owners.get(pair[other+1]):
+            return f"arg0.{other}", f"(_2.{other}: {ty})"
     if arg[1] in ("alloc::vec::Vec<u8>", "alloc::string::String", "MatchState"):
         return "arg0", "_2"
 
@@ -932,13 +950,17 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     else:
                         paths = branches(graph, len(spec))
                     code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
-                elif drops is not None and (slot := owned(sig, body, spec[1])):
+                elif drops is not None and (slot := owned(sig, body, spec[1], table, tables)):
                     paths = cleanup(graph, slot[1]) and branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                     if paths == [[["return;"]]] and sig.endswith(" -> core::fmt::Error {"):
                         code = [], "$core::fmt::Error", [], []
                     if code:
-                        drops[key] = slot[0]
+                        _, resolve, _ = bindings.operands(sig, body, table, tables)
+                        observed, _ = resolve("move "+slot[1])
+                        if observed != slot[0]:
+                            continue
+                        drops[key] = observed
                 elif any(op == "#try" for op, _ in spec[0]) or "assert(" in body:
                     paths = branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
@@ -1382,8 +1404,8 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1256, closure=926+2*extra, arithmetic=63+extra,
-                       branching=489, paths=1463, callbacks=333+extra, cleanup=22, captures=105,
+    required = Counter(function=1258, closure=936+2*extra, arithmetic=63+extra,
+                       branching=489, paths=1463, callbacks=334+extra, cleanup=33, captures=105,
                        scalar=171, indices=361, indexed=192)
     required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts

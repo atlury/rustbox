@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,835 | 35,841 |
+| Blocks in bodies with functional checks | 35,860 | 35,866 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,623 | 3,622 |
+| Acyclic without functional checks | 3,611 | 3,610 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -637,11 +637,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,256 | 1,256 |
-| Closures | 926 | 928 |
+| Functions | 1,258 | 1,258 |
+| Closures | 936 | 938 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 63 | 64 |
-| Distinct trace and arithmetic theorems | 2,078 | 2,081 |
+| Distinct trace and arithmetic theorems | 2,081 | 2,084 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.
@@ -723,11 +723,20 @@ must return normally. The reader rejected 66 changed cleanup edges
 per target and Lean rejected six altered claims. One other closure is
 an explicit empty unit callback, counted as a unit return.
 
+Eleven additional bodies move one field and release another. Seven use
+pairs, three return a DNS answer and one returns the entries of a jq
+object. The signature determines the expected sibling and the declared
+layout resolves MIR field numbers. Per target the reader rejected 44
+altered edges and 11 wrong moves. Lean rejected 22 changes to the moved
+or released field. Linux guests replayed the projections with instrumented
+values in both overflow modes, checking release order and the empty case.
+The tests substitute observable destructors for the production ones.
+
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 333 ARM64 callers to 417 callback references
-and 334 x86_64 callers to 419 references.
+`ARCH-callbacks.tsv` index links 334 ARM64 callers to 418 callback references
+and 335 x86_64 callers to 420 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
