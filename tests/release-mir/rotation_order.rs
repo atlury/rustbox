@@ -29,7 +29,128 @@ fn check_block(s: &[u8], ws: &mut Workspace) {
     }
 }
 
+// Exact suffix order by direct slice comparison, without the rotation
+// reduction. Seed both induction paths with the same sorted LMS positions.
+fn check_suffixes<T: Sym + Ord>(s: &[T], k: usize, sc: &mut Scratch) {
+    let n = s.len();
+    let mut want: Vec<_> = (0..n as u32).collect();
+    want.sort_unstable_by_key(|&i| &s[i as usize..]);
+    let mut sa = vec![u32::MAX; n];
+    let flags = Types::new(s, vec![u64::MAX; 8]);
+    let smaller = |i: usize| i + 1 < n && s[i..] < s[i + 1..];
+    let mut count = vec![0; k];
+    for (i, x) in s.iter().enumerate() {
+        assert_eq!(flags.s(i), smaller(i));
+        count[x.ix()] += 1;
+    }
+    for j in n..flags.0.len() * 64 {
+        assert!(!flags.s(j));
+    }
+    sais_in(s, &mut sa, k, None, sc);
+    assert_eq!(sa, want);
+    let marked: Vec<_> = want
+        .iter()
+        .copied()
+        .filter(|&v| {
+            let i = v as usize;
+            i > 0 && smaller(i) && !smaller(i - 1)
+        })
+        .collect();
+    for flat in [false, true] {
+        sa.fill(u32::MAX);
+        sa[..marked.len()].copy_from_slice(&marked);
+        stage3(
+            s,
+            &mut sa,
+            marked.len(),
+            &count,
+            &mut vec![u32::MAX; k],
+            flat,
+        );
+        assert_eq!(sa, want);
+    }
+}
+
+fn induction_cases() {
+    let mut sc = Scratch::default();
+    let mut cases = 0;
+    let mut check = |s: &[u8]| {
+        check_suffixes(s, 4, &mut sc);
+        let reduced: Vec<_> = s.iter().map(|&x| u32::from(x) * 257).collect();
+        check_suffixes(&reduced, 772, &mut sc);
+        cases += 2;
+    };
+    for n in 1..=9 {
+        for v in 0..3usize.pow(n) {
+            check(
+                &(0..n)
+                    .map(|i| (v / 3usize.pow(i) % 3) as u8)
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    for n in [63, 64, 65, 127, 128, 129, 193, 257] {
+        for j in 0..n {
+            for x in [0, 2] {
+                let mut s = vec![1; n];
+                s[j] = x;
+                check(&s);
+            }
+        }
+    }
+    println!("INDUCTION_PASS {cases}");
+}
+
+// A unique first byte fixes the least rotation. Long common prefixes
+// exercise depth fallback while a small budget forces an early retry.
+fn direct_cases() {
+    let mut sc = Scratch::default();
+    for n in [16383, 16384, 16385, 32769] {
+        let mut a: Vec<_> = (0..n)
+            .map(|i| {
+                if i % 67 == 66 {
+                    4 + ((i / 67) % 251) as u8
+                } else {
+                    // Exercise both odd and even two-byte bucket indices.
+                    1 + ((i % 2) * (1 + n % 2)) as u8
+                }
+            })
+            .collect();
+        a[0] = 0;
+        let mut cyc = vec![];
+        cyclic_from(&a, 0, &mut cyc);
+        let ty = Types::new(&a, vec![]);
+        let mut sorted: Vec<_> = (0..n as u32).collect();
+        sorted.sort_unstable_by_key(|&i| &a[i as usize..]);
+        let marks: Vec<_> = sorted
+            .iter()
+            .copied()
+            .filter(|&p| ty.lms(p as usize))
+            .collect();
+        let mut sa = vec![u32::MAX; n];
+        let mut budget = 0;
+        assert_eq!(
+            sort_lms_direct(&cyc, n, &ty, &mut sa, 100, &mut budget, &mut sc),
+            None
+        );
+        assert!(budget < 0);
+        let mut budget = n as isize * 128;
+        assert_eq!(
+            sort_lms_direct(&cyc, n, &ty, &mut sa, 100, &mut budget, &mut sc),
+            Some(marks.len())
+        );
+        assert!(sa[..marks.len()] == marks, "direct LMS order at length {n}");
+        for pct in [0, 60, 100] {
+            sais_in(&a, &mut sa, 256, Some((&cyc, pct)), &mut sc);
+            assert_eq!(sa, sorted);
+        }
+    }
+    println!("DIRECT_PASS");
+}
+
 fn main() {
+    induction_cases();
+    direct_cases();
     let mut ws = Workspace::default();
     let mut blocks = 0;
     for n in 1..=14 {

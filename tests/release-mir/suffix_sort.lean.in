@@ -1,0 +1,490 @@
+import Std
+namespace Checked
+open BitVec
+abbrev Word := BitVec 64
+def bit (b : Bool) : Word := (ofBool b).setWidth 64
+
+-- The two machine additions expose two overflow bits. Either one
+-- contributes the carry out of lane 63.
+theorem top (a g : Word) (c : Bool) :
+    (a.uaddOverflow g || (a+g).uaddOverflow (bit c)) = carry 64 a g c := by
+  rw [carry_width]
+  unfold uaddOverflow
+  apply Bool.eq_iff_iff.mpr
+  have e : (bit c).toNat = c.toNat := by cases c <;> decide
+  rw [e,BitVec.toNat_add]
+  simp only [Bool.or_eq_true,decide_eq_true_eq]
+  cases c <;> simp <;> omega
+
+def outgoing (a g : Word) (c : Bool) : Word :=
+  let sum := a+g+bit c
+  let overflow := a.uaddOverflow g || (a+g).uaddOverflow (bit c)
+  ((sum ^^^ a ^^^ g) >>> 1) ||| (bit overflow <<< @topBit@)
+
+theorem allCarries (a g : Word) (c : Bool) (i : Nat) (hi : i < 64) :
+    (outgoing a g c).getLsbD i = carry (i+1) a g c := by
+  unfold outgoing
+  rw [getLsbD_or,getLsbD_ushiftRight,getLsbD_shiftLeft,top,decide_eq_true hi]
+  by_cases lt : i < 63
+  · rw [decide_eq_true lt,getLsbD_xor,getLsbD_xor,Nat.add_comm 1]
+    unfold bit
+    rw [getLsbD_add_add_bool (by omega)]
+    cases a.getLsbD i.succ <;> cases g.getLsbD i.succ <;> cases carry i.succ a g c <;> rfl
+  · rw [show i = 63 by omega,getLsbD_of_ge _ _ (by decide)]
+    simp [bit]
+
+def result (lt eq : Word) (c : Bool) :=
+  (outgoing (lt.reverse ||| eq.reverse) lt.reverse c).reverse
+
+theorem reversed (lt eq : Word) (c : Bool) (i : Nat) (hi : i < 64) :
+    (result lt eq c).getLsbD i =
+      carry (64-i) (lt.reverse ||| eq.reverse) lt.reverse c := by
+  rw [result,getLsbD_reverse,getMsbD_eq_getLsbD,decide_eq_true hi,Bool.true_and,
+    allCarries _ _ _ _ (by omega),show 64-1-i+1 = 64-i by omega]
+
+-- A less-than lane generates a carry, an equal lane propagates its
+-- successor and a greater-than lane clears it.
+theorem step (lt eq : Word) (c : Bool) (i : Nat) (hi : i < 64) :
+    (result lt eq c).getLsbD i =
+    (lt.getLsbD i || (eq.getLsbD i && (if i = 63 then c else (result lt eq c).getLsbD (i+1)))) := by
+  rw [reversed lt eq c i hi,show 64-i = (63-i)+1 by omega,carry_succ,getLsbD_or,
+      getLsbD_reverse,getLsbD_reverse,getMsbD_eq_getLsbD,getMsbD_eq_getLsbD,
+      decide_eq_true (show 63-i < 64 by omega),show 64-1-(63-i) = i by omega]
+  have h : (if i = 63 then c else (result lt eq c).getLsbD (i+1)) =
+      carry (63-i) (lt.reverse ||| eq.reverse) lt.reverse c := by
+    split
+    · subst i; simp
+    · rw [reversed _ _ _ _ (by omega),show 64-(i+1) = 63-i by omega]
+  rw [h]
+  cases lt.getLsbD i <;> cases eq.getLsbD i <;> simp [Bool.atLeastTwo]
+
+theorem layout : @width@ = 2^@wordShift@ ∧ @wordShift@ = 6 ∧ @look@ = @width@+1 ∧
+    @topBit@+1 = @width@ ∧ @factor@ = 16 ∧ @jump@ = 8 ∧ @depth@ = 32 ∧ @cap@ = 2^31 := by decide
+
+-- Independent specification for byte and reduced integer alphabets.
+def small (s : List Nat) (i : Nat) := decide (s.drop i < s.drop (i+1))
+def flagAt (cmp : Nat → Nat → Bool) (s : List Nat) (i : Nat) :=
+  decide (i+1 < s.length) && cmp (s[i]?.getD 0) (s[i+1]?.getD 0)
+abbrev less := flagAt (fun x y => decide (x < y))
+abbrev equal := flagAt (fun x y => decide (x = y))
+
+theorem lexStep (s : List Nat) (i : Nat) :
+    small s i = (less s i || (equal s i && small s (i+1))) := by
+  unfold small less equal flagAt
+  by_cases h : i+1 < s.length
+  · have a : i < s.length := by omega
+    have left := List.drop_eq_getElem_cons a
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq,left,List.drop_eq_getElem_cons h,List.cons_lt_cons_iff]
+    simp [a,h]
+  · simp [h,List.drop_eq_nil_of_le (show s.length ≤ i+1 by omega)]
+
+def Encodes (pred : Nat → Bool) (start : Nat) (v : Word) :=
+  ∀ j < 64, v.getLsbD j = pred (start+j)
+
+theorem block (s : List Nat) (start : Nat) (lt eq : Word)
+    (hl : Encodes (less s) start lt) (he : Encodes (equal s) start eq) :
+    Encodes (small s) start (result lt eq (small s (start+64))) := by
+  intro j hj
+  generalize dEq : 63-j = d
+  induction d generalizing j with
+  | zero =>
+    have hj' : j = 63 := by omega
+    rw [step _ _ _ _ hj,hl _ hj,he _ hj,ite_eq_left hj',lexStep s (start+j)]
+    rw [show start+j+1 = start+64 by omega]
+  | succ d ih =>
+    rw [step _ _ _ _ hj,hl _ hj,he _ hj,ite_eq_right (show j ≠ 63 by omega),
+        ih (j+1) (by omega) (by omega),lexStep s (start+j),Nat.add_assoc]
+
+-- Each block consumes just the low bit of the block on its right.
+inductive Built (s : List Nat) : Nat → List Word → Prop where
+  | endAt {start} : s.length ≤ start → Built s start []
+  | push {start ws lt eq} : Encodes (less s) start lt → Encodes (equal s) start eq →
+      Built s (start+64) ws →
+      Built s start (result lt eq ((ws.head?.getD 0).getLsbD 0) :: ws)
+
+theorem table {s : List Nat} {start : Nat} {ws : List Word} (h : Built s start ws)
+    (i : Nat) : (ws[i/64]?.getD 0).getLsbD (i%64) = small s (start+i) := by
+  induction h generalizing i with
+  | @endAt start done =>
+    simp [small,List.drop_eq_nil_of_le (show s.length ≤ start+i by omega),
+          List.drop_eq_nil_of_le (show s.length ≤ start+i+1 by omega)]
+  | @push start ws lt eq hl he _ ih =>
+    by_cases l : i < 64
+    · have c : (ws.head?.getD 0).getLsbD 0 = small s (start+64) := by
+        simpa [List.head?_eq_getElem?] using ih 0
+      rw [c,Nat.div_eq_of_lt l,Nat.mod_eq_of_lt l,List.getElem?_cons_zero]
+      exact block _ _ _ _ hl he i l
+    · rw [show i/64 = (i-64)/64+1 by omega,List.getElem?_cons_succ,
+          show i%64 = (i-64)%64 by omega,ih,show start+64+(i-64) = start+i by omega]
+
+-- A partial word omits the last symbol, which has no successor.
+-- All unused bits, including the last symbol's bit, stay clear.
+def gather (f : Nat → Bool) : Nat → Word
+  | 0 => 0
+  | i+1 => gather f i ||| (bit (f i) <<< i)
+
+theorem gatherLane (f : Nat → Bool) (len j : Nat) (hj : j < 64) :
+    (gather f len).getLsbD j = (decide (j < len) && f j) := by
+  induction len with
+  | zero => simp [gather]
+  | succ i ih =>
+    rw [gather,getLsbD_or,ih,getLsbD_shiftLeft]
+    by_cases eq : j = i
+    · subst i; simp [bit,hj]
+    by_cases lt : j < i
+    · simp [lt,show j < i+1 by omega]
+    · have gt : i < j := by omega
+      simp [bit,hj,lt,show ¬j < i+1 by omega,show j-i ≠ 0 by omega]
+
+def masks (s : List Nat) (start : Nat) (cmp : Nat → Nat → Bool) :=
+  gather (fun j => cmp (s[start+j]?.getD 0) (s[start+j+1]?.getD 0))
+    (min 64 (s.length-1-start))
+
+theorem maskSpec (s : List Nat) (start : Nat) (cmp : Nat → Nat → Bool) :
+    Encodes (flagAt cmp s) start (masks s start cmp) := by
+  intro j hj
+  rw [masks,gatherLane _ _ _ hj,flagAt]
+  simp only [show (j < min 64 (s.length-1-start)) = (start+j+1 < s.length) by apply propext; omega]
+
+-- Right-to-left construction with no assumed incoming type bits.
+def buildTable (s : List Nat) (start : Nat) : Nat → List Word
+  | 0 => []
+  | blocks+1 =>
+    let rest := buildTable s (start+64) blocks
+    let lt := masks s start (fun x y => decide (x < y))
+    let eq := masks s start (fun x y => decide (x = y))
+    result lt eq ((rest.head?.getD 0).getLsbD 0) :: rest
+
+theorem built (s : List Nat) (start blocks : Nat) (h : s.length ≤ start + 64*blocks) :
+    let ws := buildTable s start blocks
+    Built s start ws ∧ ws.length = blocks := by
+  induction blocks generalizing start with
+  | zero => exact ⟨.endAt (by omega),rfl⟩
+  | succ b ih =>
+    obtain ⟨a,e⟩ := ih (start+64) (by omega)
+    exact ⟨.push (maskSpec s start _) (maskSpec s start _) a,by simp [buildTable,e]⟩
+
+theorem suffixTypes (s : List Nat) (i : Nat) (hi : i < s.length) :
+    let ws := buildTable s 0 ((s.length+63)/64)
+    i/64 < ws.length ∧ (ws[i/64]?.getD 0).getLsbD (i%64) = small s i := by
+  have ⟨a,e⟩ := built s 0 ((s.length+63)/64) (by omega)
+  exact ⟨by omega,by simpa using table a i⟩
+
+-- The predicate is a signed comparison on an unsigned slot. Complementing
+-- a valid index makes it inactive, and complementing it again restores it.
+def active (p : UInt32) := decide (0 < p.toInt32.toInt)
+theorem marker (p : UInt32) (hp : p.toNat < 2^31) :
+    (active p = true ↔ 0 < p.toNat) ∧ active (~~~p) = false ∧ ~~~(~~~p) = p := by
+  have val (v : UInt32) : v.toInt32.toInt =
+      (if 2*v.toNat < 2^32 then (v.toNat : Int) else (v.toNat : Int)-2^32) := by
+    change v.toBitVec.toInt = _
+    rw [BitVec.toInt_eq_toNat_cond]
+    rfl
+  simp only [active,val,UInt32.toNat_not,UInt32.not_not,decide_eq_true_eq,decide_eq_false_iff_not]
+  simp only [show UInt32.size-1 = 4294967295 by decide]
+  split <;> split <;> simp <;> omega
+
+abbrev ArrayFn := Nat → UInt32
+def put (a : ArrayFn) (i : Nat) (v : UInt32) : ArrayFn :=
+  fun j => if j = i then v else a j
+
+-- The flat path always does its final store. For inactive suffixes it
+-- redirects that store to the current position, including the reverse pass.
+-- Writes are ordered, so this also covers destination = current position.
+def flat (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :=
+  let p := a i
+  let ok := active p
+  let atPos := if back then b-ok.toNat else b
+  let before := if back then a else put a i (~~~p)
+  let dest := if ok then atPos else i
+  (put before dest (if ok then v else ~~~p),
+   if back then atPos else b+ok.toNat)
+
+def branch (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :=
+  let p := a i
+  if active p then
+    if back then (put a (b-1) v,b-1) else (put (put a i (~~~p)) b v,b+1)
+  else (put a i (~~~p),b)
+
+theorem flatStep (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :
+    flat back a i b v = branch back a i b v := by
+  cases back <;> cases h : active (a i) <;> simp [flat,branch,h]
+  funext j
+  by_cases eq : j = i <;> simp [put,eq]
+
+-- A cached bucket is logically overlaid on the backing table. A
+-- bucket change flushes it before reading the next bucket.
+abbrev Counts := Nat → Nat
+def write (f : Counts) (i v : Nat) : Counts := fun j => if j = i then v else f j
+
+structure Cache where
+  saved : Counts
+  key : Nat
+  cursor : Nat
+
+def view (c : Cache) := write c.saved c.key c.cursor
+def selectKey (c : Cache) (k : Nat) :=
+  if k = c.key then c else Cache.mk (view c) k (c.saved k)
+
+theorem reload (c : Cache) (k v : Nat) :
+    (selectKey c k).cursor = view c k ∧
+    view {selectKey c k with cursor := v} = write (view c) k v := by
+  unfold selectKey
+  split
+  · subst k
+    refine ⟨by simp [view,write],?_⟩
+    funext j
+    by_cases eq : j = c.key <;> simp [view,write,eq]
+  · rename_i ne
+    exact ⟨by simp [view,write,ne],rfl⟩
+
+theorem cachedStep (back : Bool) (a : ArrayFn) (i : Nat) (v : UInt32) (c : Cache) (k : Nat) :
+    let next := if active (a i) then selectKey c k else c
+    let (out,b) := branch back a i next.cursor v
+    let (refOut,refB) := flat back a i (view c k) v
+    out = refOut ∧ view {next with cursor := b} = write (view c) k refB := by
+  rw [flatStep]
+  cases h : active (a i)
+  · simp only [h,Bool.false_eq_true,ite_false,branch,true_and]
+    funext j
+    by_cases eq : j = k <;> simp [write,view,eq]
+  · simp only [ite_true,(reload c k 0).1]
+    exact ⟨trivial,(reload ..).2⟩
+
+-- The key and candidate may depend on the live suffix array. The
+-- comparison is over a whole sweep, in either traversal order.
+abbrev Pick := Nat → ArrayFn → Nat × UInt32
+def slow (back : Bool) (pick : Pick) (st : ArrayFn × Cache) (i : Nat) :=
+  let (a,c) := st
+  let (k,v) := pick i a
+  let next := if active (a i) then selectKey c k else c
+  let (out,b) := branch back a i next.cursor v
+  (out,{next with cursor := b})
+def fast (back : Bool) (pick : Pick) (st : ArrayFn × Counts) (i : Nat) :=
+  let (a,f) := st
+  let (k,v) := pick i a
+  let (out,b) := flat back a i (f k) v
+  (out,write f k b)
+
+theorem sweep (back : Bool) (pick : Pick) (order : List Nat) (a : ArrayFn) (c : Cache) :
+    let (out,c') := order.foldl (slow back pick) (a,c)
+    (out,view c') = order.foldl (fast back pick) (a,view c) := by
+  induction order generalizing a c with
+  | nil => rfl
+  | cons i is ih =>
+    simp only [List.foldl_cons]
+    rw [ih]
+    congr 1
+    exact Prod.ext (cachedStep back a i (pick i a).2 c (pick i a).1).1
+      (cachedStep back a i (pick i a).2 c (pick i a).1).2
+
+def inc (f : Counts) (k : Nat) := write f k (f k + 1)
+theorem histogram (xs : List Nat) (f : Counts) (x : Nat) :
+    xs.foldl inc f x = f x + xs.count x := by
+  induction xs generalizing f with
+  | nil => simp
+  | cons k ks ih =>
+    rw [List.foldl_cons, ih, List.count_cons]
+    by_cases h : x = k <;> simp [inc,write,h,Ne.symm] <;> omega
+
+-- Because leftmost S suffixes start after an L suffix, their /2 slots
+-- are distinct. Every rank table and recursive subarray fits in n.
+def mark (s : List Nat) (i : Nat) := 0 < i ∧ small s i ∧ ¬ small s (i-1)
+
+theorem separated {s : List Nat} {i j : Nat} (a : mark s i) (b : mark s j) (lt : i < j) :
+    i+2 ≤ j ∧ i/2 < j/2 := by
+  have ne : j-1 ≠ i := fun h => b.2.2 (h.symm ▸ a.2.1)
+  omega
+
+theorem half (s : List Nat) (ps : List Nat) (lo n : Nat)
+    (ordered : ps.Pairwise (· < ·)) (ok : ∀ p ∈ ps, mark s p ∧ lo < p ∧ p < n) :
+    2*ps.length + lo ≤ n ∨ ps = [] := by
+  induction ps generalizing lo with
+  | nil => exact Or.inr rfl
+  | cons p ps ih =>
+    obtain ⟨a,lt,hp⟩ := ok p (by simp)
+    obtain ⟨ltAll,sorted⟩ := List.pairwise_cons.mp ordered
+    have next (j : Nat) (hj : j ∈ ps) : mark s j ∧ p+1 < j ∧ j < n := by
+      obtain ⟨b,_,bound⟩ := ok j (by simp [hj])
+      exact ⟨b,(separated a b (ltAll j hj)).1,bound⟩
+    left
+    rw [List.length_cons]
+    rcases ih (p+1) sorted next with h|h
+    · omega
+    · subst ps; simp; omega
+
+theorem reduction (s : List Nat) (ps : List Nat) (hn : 0 < s.length)
+    (ordered : ps.Pairwise (· < ·)) (ok : ∀ p ∈ ps, mark s p ∧ p < s.length) :
+    ps.length < s.length ∧ ps.length ≤ s.length-ps.length ∧
+    ∀ p ∈ ps, ps.length + p/2 < s.length := by
+  have bound := half s ps 0 s.length ordered
+    (fun p hp => ⟨(ok p hp).1,(ok p hp).1.1,(ok p hp).2⟩)
+  have count : 2*ps.length ≤ s.length := by
+    rcases bound with h|h
+    · omega
+    · simp [h]
+  exact ⟨by omega,by omega,fun p hp => by have := (ok p hp).2; omega⟩
+
+-- Adjacent reduced names compare symbols through a lossless index.
+theorem nameEq (x y : Nat) (hx : x < 2^32) (hy : y < 2^32) :
+    (x%2^64 = y%2^64) ↔ x = y := by omega
+
+-- In the final reverse scatter all later equal-key markers have
+-- already consumed their slots. A new write cannot clobber unread input.
+theorem scatter (allKeys left right : List Nat) (k : Nat)
+    (sub : (left ++ k::right).Sublist allKeys)
+    (lo : ∀ x ∈ left, x ≤ k) (hi : ∀ x ∈ right, k ≤ x) :
+    let endPos := (allKeys.filter (· ≤ k)).length
+    let dest := endPos - right.count k - 1
+    left.length ≤ dest ∧ dest < allKeys.length ∧ dest + right.count k + 1 = endPos := by
+  have l : left.filter (· ≤ k) = left := List.filter_eq_self.mpr (by simpa using lo)
+  have r : (right.filter (· ≤ k)).length = right.count k := by
+    clear sub
+    induction right with
+    | nil => rfl
+    | cons x xs ih =>
+      have h := hi x (by simp)
+      specialize ih (fun t ht => hi t (by simp [ht]))
+      rw [List.count_cons,List.filter_cons]
+      by_cases e : x = k
+      · subst x; simp [ih]
+      · simp [e,ih,show ¬x ≤ k by omega]
+  have lower := (sub.filter (fun x => decide (x ≤ k))).length_le
+  rw [List.filter_append,l,List.filter_cons,List.length_append] at lower
+  simp only [Nat.le_refl,decide_true,ite_true,List.length_cons,r] at lower
+  have upper := List.length_filter_le (fun x => decide (x ≤ k)) allKeys
+  dsimp; omega
+
+-- The odd radix stride visits each bucket exactly once. Its inverse
+-- also shows that bucket zero has no predecessor lookup.
+theorem radix (k : Nat) (hk : k < 65536) :
+    let b := k*@stride@ &&& @mask@
+    b < 65536 ∧ (b*30599)%65536 = k := by
+  rw [show 65535 = 2^16-1 by decide,Nat.and_two_pow_sub_one_eq_mod]
+  change k*40503%65536 < 65536 ∧ k*40503%65536*30599%65536 = k
+  omega
+
+-- The initial radix scatter writes to the head while its input
+-- positions are still being read from the disjoint tail.
+theorem partitionSpace (n m t : Nat) (bound : 2*m ≤ n) (ht : t < m) :
+    t < n-m ∧ n-m+t < n ∧ n-m+t < 2*n := by omega
+
+def shifted (p h n : Nat) := if p+h ≥ n then p+h-n else p+h
+theorem cyclicShift (p h n : Nat) (hp : p < n) (hh : h < n) :
+    shifted p h n = (p+h)%n := by
+  unfold shifted
+  split
+  · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+  · exact (Nat.mod_eq_of_lt (by omega)).symm
+
+theorem validShift (f : Nat → Bool) (ps : List Nat) (n h : Nat)
+    (hp : ∀ p ∈ ps, p < n) (hh : h < n) :
+    ps.all (fun p => f (shifted p h n)) ↔ ∀ p ∈ ps, f ((p+h)%n) := by
+  rw [List.all_eq_true]
+  exact ⟨fun a p mem => by rw [← cyclicShift p h n (hp p mem) hh]; exact a p mem,
+    fun a p mem => by rw [cyclicShift p h n (hp p mem) hh]; exact a p mem⟩
+
+theorem shiftLimit (p q d n : Nat) (lo : p+1 ≤ q) (hi : q ≤ min (p+d) (n-1)) :
+    0 < q-p ∧ q-p ≤ d ∧ q-p < n ∧ q-1 < q := by omega
+
+-- The halved rank lookup is within the tail even for an odd input.
+theorem rankIndex (p h n m : Nat) (hp : p < n) (hh : h < n) (size : 2*m ≤ n) :
+    (shifted p h n >>> 1) < n-m := by
+  rw [cyclicShift p h n hp hh,Nat.shiftRight_eq_div_pow]
+  have := Nat.mod_lt (p+h) (show n > 0 by omega)
+  omega
+
+theorem depthLimit (d h k : Nat) (hd : d ≤ 2^31) (hh : h < 2^31) (hk : k ≤ 2^31) :
+    let next := min (max (h+k) d) @cap@
+    d ≤ next ∧ next < 2^32 ∧ h+k < 2^64 ∧ d < d+8 ∧ d+8 < 2^32 := by
+  dsimp; omega
+
+-- A pair in the same equal-key run gets the same end rank. Distinct
+-- disjoint runs have strictly ordered ranks.
+theorem rankGroup (a b c d m : Nat) (a0 : a < b) (disjoint : b ≤ c)
+    (c0 : c < d) (bound : d ≤ m) :
+    a ≤ b-1 ∧ b-1 < c ∧ b-1 < d-1 ∧ d-1 < m := by omega
+
+-- A depth-limited insertion that falls back must restore the held
+-- position after shifting any number of strictly greater predecessors.
+theorem insertion (pre moved tail : List Nat) (v : Nat) :
+    (pre ++ v::(moved ++ tail)).Perm (pre ++ moved ++ v::tail) := by
+  rw [List.append_assoc]
+  exact List.Perm.append_left _ (List.perm_middle.symm)
+
+abbrev Key := Nat × Nat
+def tagged (key : Nat → Nat) (i : Nat) : Key := (key i,i)
+theorem taggedEntry (key : Nat → Nat) (i : Nat) :
+    (tagged key i).2 = i ∧ (tagged key i).1 = key i := ⟨rfl,rfl⟩
+theorem compareKey (key : Nat → Nat) (i j : Nat) :
+    (tagged key i).1 < (tagged key j).1 ↔ key i < key j := Iff.rfl
+
+-- Sorting pairs by the key alone may reorder ties. The output positions
+-- are a permutation of the input and every pair is ordered by key.
+theorem fill (key : Nat → Nat) (ps : List Nat) (xs : List Key)
+    (perm : xs.Perm (ps.map (tagged key))) (sorted : xs.Pairwise (fun a b => a.1 ≤ b.1)) :
+    (xs.map Prod.snd).Perm ps ∧
+    (xs.map Prod.snd).Pairwise (fun i j => key i ≤ key j) := by
+  constructor
+  · simpa [List.map_map,Function.comp_def,tagged] using perm.map Prod.snd
+  · rw [List.pairwise_map]
+    have pair (a : Key) (ha : a ∈ xs) : key a.2 = a.1 := by
+      obtain ⟨i,_,rfl⟩ := List.mem_map.mp (perm.mem_iff.mp ha)
+      rfl
+    exact sorted.imp_of_mem (by
+      intro a b ha hb le
+      simpa [pair a ha,pair b hb] using le)
+
+-- Sorted endpoints of equal value enclose only that key.
+theorem run (xs : List Key) (lo hi : Nat) (sorted : xs.Pairwise (fun a b => a.1 ≤ b.1))
+    (hl : lo < hi) (bound : hi ≤ xs.length)
+    (eq : xs[lo].1 = xs[hi-1].1) :
+    (hi-1 > lo ↔ 2 ≤ hi-lo) ∧
+    ∀ i (h : lo ≤ i) (u : i < hi), xs[i].1 = xs[lo].1 := by
+  refine ⟨by omega,?_⟩
+  intro i h u
+  rw [List.pairwise_iff_getElem] at sorted
+  by_cases e : i = lo
+  · subst i; rfl
+  by_cases f : i = hi-1
+  · subst i; exact eq.symm
+  exact Nat.le_antisymm (by rw [eq]; exact sorted i _ (by omega) (by omega) (by omega))
+    (sorted _ _ (by omega) (by omega) (by omega))
+
+theorem chunkOffset (n p d : Nat) (hp : p < n) (hn : n < 2^31) (hd : d < 2^32) :
+    let i := if p+d ≥ n then (p+d)%n else p+d
+    i = (p+d)%n ∧ i+8 ≤ n+8 ∧ p+d < 2^64 := by
+  have := Nat.mod_lt (p+d) (show n > 0 by omega)
+  split
+  · exact ⟨rfl,by omega,by omega⟩
+  · exact ⟨(Nat.mod_eq_of_lt (by omega)).symm,by omega,by omega⟩
+
+theorem subgroup (lo hi a b : Nat) (inside : b ≤ hi-lo) (multi : a+1 < b)
+    (bound : hi < 2^31) :
+    lo ≤ lo+a ∧ lo+b ≤ hi ∧ lo+b < 2^32 ∧ (lo+b)-(lo+a) = b-a ∧ b-a ≥ 2 := by omega
+
+-- A group continues at another eight-byte key or moves to the deep
+-- list. Every nonempty group consumes budget even on the fallback path.
+theorem groupStep (d size : Nat) (hd : d < 32) (m : 2 ≤ size) (budget : Int) :
+    budget - size < budget ∧
+    (if d+@jump@ ≥ @depth@ then d+8 < 40 else 32-(d+8) < 32-d) := by
+  split <;> omega
+
+-- The old work queues and deep count cannot participate in a new sort.
+-- Keys and ranks are scratch, overwritten before use by their consumers.
+structure Queues where
+  stack : List (Nat × Nat × Nat)
+  deep : List (Nat × Nat × Nat)
+  count : Nat
+  budget : Int
+
+def reset (q : Queues) (budget : Int) : Queues :=
+  {q with stack := [], deep := [], count := 0, budget := budget}
+
+theorem restart (a b : Queues) (n : Nat) (hn : n < 2^31) (sort : Queues → Option Nat × Queues) :
+    let budget : Int := n*@factor@
+    0 ≤ budget ∧ budget < 2^63 ∧ sort (reset a budget) = sort (reset b budget) := by
+  exact ⟨by omega,by omega,rfl⟩
+
+end Checked

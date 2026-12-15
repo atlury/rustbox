@@ -98,6 +98,22 @@ def validate(arch, files, out):
                           ["prefixTable", "positions", "uniqueRanks", "bias", "limits", "invert",
                            "copyPrefix", "maskBound", "padding", "suffixOrder", "primitive", "scanStep",
                            "restart", "matched", "firstByte", "appendFlags", "slot", "cutoff", "bigLt"]))
+    if layouts["bzip2::sais::Scratch"] != [["named types counts bkt radix stack keys deep next depth"]]:
+        raise ValueError("suffix scratch")
+    defs = [(i, s, b) for i, s, b in bodies(text)
+            if s.startswith(("fn sais::", "fn sais_", "fn stage3(", "fn sort_lms_direct(", "fn direct_sort(",
+                             "fn split_runs(", "fn find_shift", "fn induce", "fn pos("))]
+    shapes = (here/"suffix_sort.mir.in").read_text().strip()
+    for key in set(re.findall(r"sais\.rs:\$([a-z_]+-[01])}", shapes)):
+        name, depth = key.split("-")
+        sig, = [s for _, s, _ in defs if f"{name}::{{closure#{depth}}}(" in s]
+        span, = re.findall(r"sais\.rs:([0-9: ]+)}", sig)
+        shapes = shapes.replace("rs:$"+key+"}", "rs:"+span+"}")
+    suffix = contracts(arch, out, path, text, defs, shapes, "suffix_sort", 24,
+                       ["layout", "top", "allCarries", "step", "block", "lexStep", "cachedStep",
+                        "separated", "partitionSpace", "shiftLimit", "suffixTypes"])
+    # The pair-key projection already has a value certificate.
+    hits.update((k, v) for k, v in suffix.items() if v[1] != "compareKey")
     return hits
 
 

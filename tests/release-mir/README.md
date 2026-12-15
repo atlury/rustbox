@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,958 | 5,959 |
-| Cyclic without functional checks | 1,801 | 1,800 |
+| Acyclic without functional checks | 5,948 | 5,949 |
+| Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -639,9 +639,10 @@ Other checks cover big-endian comparison, flag packing, leftmost S-type
 suffixes at word boundaries, enumeration, counts and predecessor cutoffs.
 They assume the standard meanings of trailing zero count, population
 count and iterator operations. The predecessor check assumes the greatest
-set bit within the upper bound has been located. The full word traversal,
-construction of the type table, induced sorting and the translation
-from optimized comparison steps to search traces remain open.
+set bit within the upper bound has been located. The full predecessor traversal and
+the translation from optimized comparisons to search traces remain open.
+See [suffix types and induction](#suffix-types-and-induction) for the
+separate table and sweep checks.
 
 Compile the [scalar comparison probe](rotation_order.rs) on the build
 host and run each binary in the corresponding Linux guest.
@@ -662,6 +663,51 @@ effects. Both targets rejected three altered constants in Lean, fourteen
 changed graph operations and three changed implementations in the guest.
 The guest changes selected the larger final index, scanned the mask from
 the wrong end or shifted the word-boundary carry by one bit.
+
+### Suffix types and induction
+
+The [sorter graphs](suffix_sort.mir.in) cover 24 bodies and 655 blocks.
+The pair-key projection already had a value certificate. The new count
+is 23 distinct bodies and 654 blocks.
+
+The [Lean checks](suffix_sort.lean.in) use the following specifications.
+
+* A position is S-type exactly when its suffix is lexicographically
+  smaller than the next suffix. `suffixTypes` derives every bit by
+  starting with an empty right boundary, generating the less-than and
+  equality masks, then propagating carries through reversed 64-bit
+  words. The full-word packing identity is checked separately by
+  `pack` in the rotation model. The scalar tail leaves padding clear.
+* `sweep` compares cached and flat bucket updates in either direction,
+  including a destination aliasing the current slot. It compares the
+  logical cursor table with the live cache entry overlaid. It assumes
+  the same candidate function, valid indices and enough bucket space.
+* `reduction` bounds the recursive input and the halved position slots.
+  `scatter` shows that placing sorted marked positions in reverse cannot
+  overwrite unread positions. `radix` uses the modular inverse of 40503
+  to check that all 65,536 buckets are visited exactly once.
+* The remaining checks cover local properties of key permutations,
+  equal runs, position recovery on insertion fallback, shifts, budget
+  charges and rank bounds. They assume library sort and iterator
+  semantics. They do not prove that the candidate rules, recursive
+  naming and deep-group refinement produce a sorted permutation for
+  every input. Graph matching checks the emitted operations separately
+  from the mathematical proofs.
+
+The [same probe](rotation_order.rs) now compares direct suffix sorting
+with the recursive path and both final induction paths. Each mode on
+each target passed 63,150 cases including all nonempty ternary strings
+through length nine, boundary runs and stale scratch space. Every input
+ran with both byte symbols and sparse 32-bit indices. Four more blocks
+of lengths 16,383, 16,384, 16,385 and 32,769 tested forced budget failure,
+workspace reuse, direct LMS order and three fallback thresholds.
+
+Each target rejected ten changed constants in Lean and twelve changed
+operations in the graph checker. A changed radix stride initially passed
+the guest checks because the repeated keys occupied even buckets. After
+adding odd buckets, both guests rejected all four changed binaries,
+covering overflow carry, inactive slots, traversal stride and scatter
+direction.
 
 ## Canonical Huffman codes
 

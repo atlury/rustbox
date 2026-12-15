@@ -1,0 +1,702 @@
+table new(_1: &[T], _2: Vec<u64>) -> Types
+_3 = PtrMetadata(copy _1); _5 = &mut _2; _4 = Vec::<u64>::clear(move _5) =>1
+_7 = &mut _2; _8 = core::num::<impl usize>::div_ceil(copy _3, const @width@_usize) =>2
+_6 = Vec::<u64>::resize(move _7, move _8, const 0_u64) =>3
+_9 = const 0_u64; _15 = &mut _2; _14 = <Vec<u64> as DerefMut>::deref_mut(move _15) =>4
+_13 = core::slice::<impl [u64]>::iter_mut(move _14) =>5
+_12 = <core::slice::IterMut<'_, u64> as Iterator>::enumerate(move _13) =>6
+_11 = <Enumerate<core::slice::IterMut<'_, u64>> as Iterator>::rev(move _12) =>7
+_10 = <Rev<Enumerate<core::slice::IterMut<'_, u64>>> as IntoIterator>::into_iter(move _11) =>8
+_16 = move _10; goto -> bb9;
+_18 = &mut _16; _17 = <Rev<Enumerate<core::slice::IterMut<'_, u64>>> as Iterator>::next(move _18) =>10
+_19 = discriminant(_17); switchInt(move _19) -> [0: bb13, 1: bb12, otherwise: bb11];
+unreachable;
+_20 = copy (((_17 as Some).0: (usize, &mut u64)).0: usize); _21 = copy (((_17 as Some).0: (usize, &mut u64)).1: &mut u64); _22 = Shl(copy _20, const @wordShift@_i32); _50 = const 0_u64; _52 = const 0_u64; _24 = Add(copy _22, const 64_usize); _23 = Lt(move _24, copy _3); switchInt(move _23) -> [0: bb31, otherwise: bb14];
+_94 = move _2; _0 = Types(move _94); return;
+_27 = Add(copy _22, const @look@_usize); _26 = core::ops::Range::<usize> { start: copy _22, end: move _27 }; _25 = <[T] as Index<core::ops::Range<usize>>>::index(copy _1, move _26) =>15
+_30 = [const 0_u8; 64]; _28 = copy _30; _29 = copy _30; _31 = <core::ops::Range<usize> as IntoIterator>::into_iter(const core::ops::Range::<usize> {{ start: 0_usize, end: 64_usize }}) =>16
+_32 = move _31; goto -> bb17;
+_34 = &mut _32; _33 = <core::ops::Range<usize> as Iterator>::next(move _34) =>18
+_35 = discriminant(_33); switchInt(move _35) -> [0: bb20, 1: bb19, otherwise: bb11];
+_36 = copy ((_33 as Some).0: usize); _39 = PtrMetadata(copy _25); _40 = Lt(copy _36, copy _39); assert(move _40, "$bounds", copy _39, copy _36) -> [success: bb21
+_51 = &_28; _50 = pack_flags(move _51) =>29
+_38 = copy (*_25)[_36]; _37 = <T as Sym>::ix(move _38) =>22
+_43 = Add(copy _36, const 1_usize); _44 = Lt(copy _43, copy _39); assert(move _44, "$bounds", copy _39, copy _43) -> [success: bb23
+_42 = copy (*_25)[_43]; _41 = <T as Sym>::ix(move _42) =>24
+_46 = Lt(copy _37, copy _41); _45 = <u8 as From<bool>>::from(move _46) =>25
+_47 = Lt(copy _36, const 64_usize); assert(copy _47, "$bounds", const 64_usize, copy _36) -> [success: bb26
+_28[_36] = move _45; _49 = Eq(copy _37, copy _41); _48 = <u8 as From<bool>>::from(move _49) =>27
+assert(copy _47, "$bounds", const 64_usize, copy _36) -> [success: bb28
+_29[_36] = move _48; goto -> bb17;
+_53 = &_29; _52 = pack_flags(move _53) =>30
+goto -> bb43;
+_56 = Sub(copy _3, const 1_usize); _55 = core::ops::Range::<usize> { start: copy _22, end: move _56 }; _54 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _55) =>32
+_57 = move _54; goto -> bb33;
+_59 = &mut _57; _58 = <core::ops::Range<usize> as Iterator>::next(move _59) =>34
+_60 = discriminant(_58); switchInt(move _60) -> [0: bb36, 1: bb35, otherwise: bb11];
+_61 = copy ((_58 as Some).0: usize); _64 = Lt(copy _61, copy _3); assert(move _64, "$bounds", copy _3, copy _61) -> [success: bb37
+goto -> bb43;
+_63 = copy (*_1)[_61]; _62 = <T as Sym>::ix(move _63) =>38
+_67 = Add(copy _61, const 1_usize); _68 = Lt(copy _67, copy _3); assert(move _68, "$bounds", copy _3, copy _67) -> [success: bb39
+_66 = copy (*_1)[_67]; _65 = <T as Sym>::ix(move _66) =>40
+_71 = Lt(copy _62, copy _65); _70 = <u64 as From<bool>>::from(move _71) =>41
+_72 = Sub(copy _61, copy _22); _69 = Shl(move _70, copy _72); _50 = BitOr(copy _50, move _69); _75 = Eq(copy _62, copy _65); _74 = <u64 as From<bool>>::from(move _75) =>42
+_73 = Shl(move _74, copy _72); _52 = BitOr(copy _52, move _73); goto -> bb33;
+_76 = core::num::<impl u64>::reverse_bits(move _50) =>44
+_77 = core::num::<impl u64>::reverse_bits(move _52) =>45
+_78 = BitOr(copy _76, copy _77); _81 = core::num::<impl u64>::overflowing_add(copy _78, copy _76) =>46
+_79 = copy (_81.0: u64); _80 = copy (_81.1: bool); _84 = core::num::<impl u64>::overflowing_add(move _79, move _9) =>47
+_82 = copy (_84.0: u64); _83 = copy (_84.1: bool); _86 = BitXor(copy _82, copy _78); _85 = BitXor(move _86, copy _76); _88 = Shr(copy _85, const 1_i32); _91 = BitOr(copy _80, copy _83); _90 = <u64 as From<bool>>::from(move _91) =>48
+_89 = Shl(move _90, const @topBit@_i32); _87 = BitOr(move _88, move _89); _92 = core::num::<impl u64>::reverse_bits(move _87) =>49
+(*_21) = move _92; _93 = copy (*_21); _9 = BitAnd(move _93, const 1_u64); goto -> bb9;
+
+histogram sais_in(_1: &[T], _2: &mut [u32], _3: usize, _4: core::option::Option<(&[u8], usize)>, _5: &mut Scratch) -> ()
+_6 = PtrMetadata(copy _1); switchInt(copy _6) -> [0: bb1, otherwise: bb2];
+goto -> bb28;
+switchInt(copy _6) -> [1: bb3, otherwise: bb4];
+_10 = PtrMetadata(copy _2); _11 = Lt(const 0_usize, copy _10); assert(move _11, "$bounds", move _10, const 0_usize) -> [success: bb5
+_14 = &mut ((*_5).0: alloc::vec::Vec<u64>); _13 = core::mem::take::<Vec<u64>>(move _14) =>6
+(*_2)[0 of 1] = const 0_u32; goto -> bb28;
+_12 = Types::new::<T>(copy _1, move _13) =>7
+_16 = &mut ((*_5).1: alloc::vec::Vec<u32>); _15 = core::mem::take::<Vec<u32>>(move _16) =>8
+_18 = &mut _15; _17 = Vec::<u32>::clear(move _18) =>9
+_20 = &mut _15; _19 = Vec::<u32>::resize(move _20, copy _3, const 0_u32) =>10
+_21 = <&[T] as IntoIterator>::into_iter(copy _1) =>11
+_22 = move _21; goto -> bb12;
+_24 = &mut _22; _23 = <core::slice::Iter<'_, T> as Iterator>::next(move _24) =>13
+_25 = discriminant(_23); switchInt(move _25) -> [0: bb16, 1: bb15, otherwise: bb14];
+unreachable;
+_45 = no_retag copy ((_23 as Some).0: &T); _26 = copy (*_45); _28 = &mut _15; _29 = <T as Sym>::ix(move _26) =>17
+_31 = &mut ((*_5).2: alloc::vec::Vec<u32>); _30 = core::mem::take::<Vec<u32>>(move _31) =>19
+_27 = <Vec<u32> as IndexMut<usize>>::index_mut(move _28, move _29) =>18
+(*_27) = Add(copy (*_27), const 1_u32); goto -> bb12;
+_33 = &mut _30; _32 = Vec::<u32>::clear(move _33) =>20
+_35 = &mut _30; _34 = Vec::<u32>::resize(move _35, move _3, const 0_u32) =>21
+_37 = &_12; _39 = &_15; _38 = <Vec<u32> as Deref>::deref(move _39) =>22
+_41 = &mut _30; _40 = <Vec<u32> as DerefMut>::deref_mut(move _41) =>23
+_36 = sais_body::<T>(move _1, move _2, move _4, copy _5, move _37, move _38, move _40) =>24
+_42 = move (_12.0: alloc::vec::Vec<u64>); drop(((*_5).0: alloc::vec::Vec<u64>)) =>25
+((*_5).0: alloc::vec::Vec<u64>) = move _42; _43 = move _15; drop(((*_5).1: alloc::vec::Vec<u32>)) =>26
+((*_5).1: alloc::vec::Vec<u32>) = move _43; _44 = move _30; drop(((*_5).2: alloc::vec::Vec<u32>)) =>27
+((*_5).2: alloc::vec::Vec<u32>) = move _44; goto -> bb29;
+goto -> bb29;
+return;
+
+reduction sais_body(_1: &[T], _2: &mut [u32], _3: core::option::Option<(&[u8], usize)>, _4: &mut Scratch, _5: &Types, _6: &[u32], _7: &mut [u32]) -> ()
+_8 = PtrMetadata(copy _1); _9 = discriminant(_3); switchInt(move _9) -> [1: bb1, 0: bb6, otherwise: bb13];
+_10 = copy (((_3 as Some).0: (&[u8], usize)).0: &[u8]); _11 = copy (((_3 as Some).0: (&[u8], usize)).1: usize); _15 = copy _8 as isize (IntToInt); _14 = Mul(move _15, const @factor@_isize); _13 = &mut _14; _12 = sort_lms_direct(move _10, copy _8, copy _5, copy _2, move _11, move _13, copy _4) =>2
+_16 = discriminant(_12); switchInt(move _16) -> [1: bb3, 0: bb5, otherwise: bb13];
+_17 = copy ((_12 as Some).0: usize); _20 = Div(copy _8, const 8_usize); _19 = Ge(copy _17, move _20); _18 = stage3::<T>(move _1, move _2, move _17, move _6, move _7, move _19) =>4
+goto -> bb110;
+goto -> bb6;
+_21 = core::slice::<impl [u32]>::fill(copy _2, const 0_u32) =>7
+_22 = bucket_ends(copy _6, copy _7) =>8
+_23 = const 0_usize; _25 = Types::lms_positions(copy _5) =>9
+_24 = <FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}> as IntoIterator>::into_iter(move _25) =>10
+_26 = move _24; goto -> bb11;
+_28 = &mut _26; _27 = <FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}> as Iterator>::next(move _28) =>12
+_29 = discriminant(_27); switchInt(move _29) -> [0: bb15, 1: bb14, otherwise: bb13];
+unreachable;
+_30 = copy ((_27 as Some).0: usize); _33 = Lt(copy _30, copy _8); assert(move _33, "$bounds", copy _8, copy _30) -> [success: bb16
+_40 = induce::<T>(copy _1, copy _2, copy _6, copy _7, const false) =>21
+_32 = copy (*_1)[_30]; _31 = <T as Sym>::ix(move _32) =>17
+_34 = PtrMetadata(copy _7); _35 = Lt(copy _31, copy _34); assert(copy _35, "$bounds", copy _34, copy _31) -> [success: bb18
+(*_7)[_31] = Sub(copy (*_7)[_31], const 1_u32); assert(copy _35, "$bounds", copy _34, copy _31) -> [success: bb19
+_37 = copy (*_7)[_31]; _36 = move _37 as usize (IntToInt); _38 = PtrMetadata(copy _2); _39 = Lt(copy _36, copy _38); assert(move _39, "$bounds", move _38, copy _36) -> [success: bb20
+(*_2)[_36] = copy _30 as u32 (IntToInt); _23 = Add(copy _23, const 1_usize); goto -> bb11;
+_41 = const 0_usize; _43 = core::ops::Range::<usize> { start: const 0_usize, end: copy _8 }; _42 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _43) =>22
+_44 = move _42; goto -> bb23;
+_46 = &mut _44; _45 = <core::ops::Range<usize> as Iterator>::next(move _46) =>24
+_47 = discriminant(_45); switchInt(move _47) -> [0: bb26, 1: bb25, otherwise: bb13];
+_48 = copy ((_45 as Some).0: usize); _50 = PtrMetadata(copy _2); _51 = Lt(copy _48, copy _50); assert(move _51, "$bounds", copy _50, copy _48) -> [success: bb27
+_62 = copy _23; _61 = core::ops::RangeFrom::<usize> { start: move _62 }; _60 = <[u32] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(copy _2, move _61) =>33
+_49 = copy (*_2)[_48]; _53 = copy _49 as usize (IntToInt); _52 = Types::lms(copy _5, move _53) =>28
+switchInt(move _52) -> [0: bb31, otherwise: bb29];
+_54 = copy _41; _55 = Lt(copy _54, copy _50); assert(move _55, "$bounds", copy _50, copy _54) -> [success: bb30
+(*_2)[_54] = copy _49; _41 = Add(copy _41, const 1_usize); goto -> bb32;
+goto -> bb32;
+goto -> bb23;
+_59 = core::slice::<impl [u32]>::fill(move _60, const u32::MAX) =>34
+_63 = const core::option::Option::<usize>::None; _65 = Types::lms_positions(copy _5) =>35
+_64 = <FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}> as IntoIterator>::into_iter(move _65) =>36
+_66 = move _64; goto -> bb37;
+_68 = &mut _66; _67 = <FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}> as Iterator>::next(move _68) =>38
+_69 = discriminant(_67); switchInt(move _69) -> [0: bb40, 1: bb39, otherwise: bb13];
+_70 = copy ((_67 as Some).0: usize); _71 = discriminant(_63); switchInt(move _71) -> [1: bb41, 0: bb43, otherwise: bb13];
+_80 = discriminant(_63); switchInt(move _80) -> [1: bb44, 0: bb46, otherwise: bb13];
+_72 = copy ((_63 as Some).0: usize); _74 = Sub(copy _70, copy _72); _73 = Add(move _74, const 1_usize); _76 = copy _23; _77 = Div(copy _72, const 2_usize); _75 = Add(move _76, move _77); _78 = PtrMetadata(copy _2); _79 = Lt(copy _75, copy _78); assert(move _79, "$bounds", move _78, copy _75) -> [success: bb42
+(*_2)[_75] = move _73 as u32 (IntToInt); goto -> bb43;
+_63 = copy _67; goto -> bb37;
+_81 = copy ((_63 as Some).0: usize); _83 = copy _23; _84 = Div(copy _81, const 2_usize); _82 = Add(move _83, move _84); _85 = PtrMetadata(copy _2); _86 = Lt(copy _82, copy _85); assert(move _86, "$bounds", move _85, copy _82) -> [success: bb45
+(*_2)[_82] = const 0_u32; goto -> bb46;
+_87 = const 0_u32; _88 = const 0_usize; _89 = const 0_u32; _92 = copy _23; _91 = core::ops::Range::<usize> { start: const 0_usize, end: move _92 }; _90 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _91) =>47
+_93 = move _90; goto -> bb48;
+_95 = &mut _93; _94 = <core::ops::Range<usize> as Iterator>::next(move _95) =>49
+_96 = discriminant(_94); switchInt(move _96) -> [0: bb51, 1: bb50, otherwise: bb13];
+_97 = copy ((_94 as Some).0: usize); _100 = PtrMetadata(copy _2); _101 = Lt(copy _97, copy _100); assert(move _101, "$bounds", copy _100, copy _97) -> [success: bb52
+_125 = copy _8; _129 = copy _23; _128 = core::ops::Range::<usize> { start: move _129, end: copy _8 }; _127 = <core::ops::Range<usize> as Iterator>::rev(move _128) =>67
+_99 = copy (*_2)[_97]; _98 = move _99 as usize (IntToInt); _104 = copy _23; _105 = Div(copy _98, const 2_usize); _103 = Add(move _104, copy _105); _106 = Lt(copy _103, copy _100); assert(move _106, "$bounds", copy _100, copy _103) -> [success: bb53
+_102 = copy (*_2)[_103]; _108 = Gt(copy _97, const 0_usize); switchInt(move _108) -> [0: bb58, otherwise: bb54];
+switchInt(copy _102) -> [0: bb58, otherwise: bb55];
+_109 = Eq(copy _102, move _89); switchInt(move _109) -> [0: bb57, otherwise: bb56];
+_112 = copy _88; _114 = copy _102 as usize (IntToInt); _113 = Add(move _88, copy _114); _111 = core::ops::Range::<usize> { start: move _112, end: move _113 }; _110 = <[T] as Index<core::ops::Range<usize>>>::index(copy _1, move _111) =>59
+goto -> bb58;
+_107 = const false; goto -> bb64;
+_117 = Add(copy _98, copy _114); _116 = core::ops::Range::<usize> { start: copy _98, end: move _117 }; _115 = <[T] as Index<core::ops::Range<usize>>>::index(copy _1, move _116) =>60
+_120 = core::slice::<impl [T]>::iter(move _110) =>61
+_119 = <core::slice::Iter<'_, T> as Iterator>::zip::<&[T]>(move _120, move _115) =>62
+_118 = &mut _119; _107 = <Zip<core::slice::Iter<'_, T>, core::slice::Iter<'_, T>> as Iterator>::all::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sais_body-0}>(move _118, const ZeroSized: {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sais_body-0}) =>63
+switchInt(move _107) -> [0: bb64, otherwise: bb65];
+_87 = Add(copy _87, const 1_u32); goto -> bb65;
+_88 = copy _98; _89 = copy _102; _121 = copy _87; _123 = copy _23; _122 = Add(move _123, copy _105); _124 = Lt(copy _122, copy _100); assert(move _124, "$bounds", copy _100, copy _122) -> [success: bb66
+(*_2)[_122] = Sub(move _121, const 1_u32); goto -> bb48;
+_126 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _127) =>68
+_130 = move _126; goto -> bb69;
+_132 = &mut _130; _131 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _132) =>70
+_133 = discriminant(_131); switchInt(move _133) -> [0: bb72, 1: bb71, otherwise: bb13];
+_134 = copy ((_131 as Some).0: usize); _136 = PtrMetadata(copy _2); _137 = Lt(copy _134, copy _136); assert(copy _137, "$bounds", copy _136, copy _134) -> [success: bb73
+_145 = copy _23; _144 = Sub(copy _8, move _145); _143 = core::slice::<impl [u32]>::split_at_mut(copy _2, move _144) =>79
+_135 = copy (*_2)[_134]; switchInt(copy _135) -> [4294967295: bb77, otherwise: bb74];
+_125 = Sub(copy _125, const 1_usize); assert(copy _137, "$bounds", copy _136, copy _134) -> [success: bb75
+_138 = copy (*_2)[_134]; _139 = copy _125; _140 = Lt(copy _139, copy _136); assert(move _140, "$bounds", copy _136, copy _139) -> [success: bb76
+(*_2)[_139] = move _138; goto -> bb78;
+goto -> bb78;
+goto -> bb69;
+_141 = copy (_143.0: &mut [u32]); _142 = copy (_143.1: &mut [u32]); _148 = copy _23; _147 = RangeTo::<usize> { end: move _148 }; _146 = <[u32] as IndexMut<RangeTo<usize>>>::index_mut(move _141, move _147) =>80
+_151 = copy _87; _150 = move _151 as usize (IntToInt); _152 = copy _23; _149 = Lt(move _150, move _152); switchInt(move _149) -> [0: bb84, otherwise: bb81];
+_155 = &(*_142); _154 = <[u32] as Index<RangeFull>>::index(move _155, const RangeFull) =>82
+_156 = move _87 as usize (IntToInt); _157 = core::option::Option::<(&[u8], usize)>::None; _153 = sais_in::<u32>(move _154, copy _146, move _156, move _157, move _4) =>83
+goto -> bb93;
+_161 = &(*_142); _160 = core::slice::<impl [u32]>::iter(move _161) =>85
+_159 = <core::slice::Iter<'_, u32> as Iterator>::enumerate(move _160) =>86
+_158 = <Enumerate<core::slice::Iter<'_, u32>> as IntoIterator>::into_iter(move _159) =>87
+_162 = move _158; goto -> bb88;
+_164 = &mut _162; _163 = <Enumerate<core::slice::Iter<'_, u32>> as Iterator>::next(move _164) =>89
+_165 = discriminant(_163); switchInt(move _165) -> [0: bb91, 1: bb90, otherwise: bb13];
+_166 = copy (((_163 as Some).0: (usize, &u32)).0: usize); _194 = no_retag copy (((_163 as Some).0: (usize, &u32)).1: &u32); _167 = copy (*_194); _168 = copy _167 as usize (IntToInt); _169 = PtrMetadata(copy _146); _170 = Lt(copy _168, copy _169); assert(move _170, "$bounds", move _169, copy _168) -> [success: bb92
+goto -> bb93;
+(*_146)[_168] = copy _166 as u32 (IntToInt); goto -> bb88;
+_173 = core::slice::<impl [u32]>::iter_mut(copy _142) =>94
+_174 = Types::lms_positions(move _5) =>95
+_172 = <core::slice::IterMut<'_, u32> as Iterator>::zip::<FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>>(move _173, move _174) =>96
+_171 = <Zip<core::slice::IterMut<'_, u32>, FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>> as IntoIterator>::into_iter(move _172) =>97
+_175 = move _171; goto -> bb98;
+_177 = &mut _175; _176 = <Zip<core::slice::IterMut<'_, u32>, FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>> as Iterator>::next(move _177) =>99
+_178 = discriminant(_176); switchInt(move _178) -> [0: bb101, 1: bb100, otherwise: bb13];
+_179 = copy (((_176 as Some).0: (&mut u32, usize)).0: &mut u32); _180 = copy (((_176 as Some).0: (&mut u32, usize)).1: usize); (*_179) = copy _180 as u32 (IntToInt); goto -> bb98;
+_182 = core::slice::<impl [u32]>::iter_mut(move _146) =>102
+_181 = <core::slice::IterMut<'_, u32> as IntoIterator>::into_iter(move _182) =>103
+_183 = move _181; goto -> bb104;
+_185 = &mut _183; _184 = <core::slice::IterMut<'_, u32> as Iterator>::next(move _185) =>105
+_186 = discriminant(_184); switchInt(move _186) -> [0: bb107, 1: bb106, otherwise: bb13];
+_187 = copy ((_184 as Some).0: &mut u32); _190 = copy (*_187); _189 = move _190 as usize (IntToInt); _191 = PtrMetadata(copy _142); _192 = Lt(copy _189, copy _191); assert(move _192, "$bounds", move _191, copy _189) -> [success: bb108
+_193 = stage3::<T>(move _1, move _2, move _23, move _6, move _7, const false) =>109
+_188 = copy (*_142)[_189]; (*_187) = move _188; goto -> bb104;
+goto -> bb110;
+return;
+
+nameEq sais_body::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sais_body-0}, _2: (&T, &T)) -> bool
+_3 = copy (_2.0: &T); _4 = copy (_2.1: &T); _6 = copy (*_3); _5 = <T as Sym>::ix(move _6) =>1
+_8 = copy (*_4); _7 = <T as Sym>::ix(move _8) =>2
+_0 = Eq(move _5, move _7); return;
+
+scatter stage3(_1: &[T], _2: &mut [u32], _3: usize, _4: &[u32], _5: &mut [u32], _6: bool) -> ()
+_9 = core::ops::RangeFrom::<usize> { start: copy _3 }; _8 = <[u32] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(copy _2, move _9) =>1
+_7 = core::slice::<impl [u32]>::fill(move _8, const 0_u32) =>2
+_10 = bucket_ends(copy _4, copy _5) =>3
+_13 = core::ops::Range::<usize> { start: const 0_usize, end: copy _3 }; _12 = <core::ops::Range<usize> as Iterator>::rev(move _13) =>4
+_11 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _12) =>5
+_14 = move _11; goto -> bb6;
+_16 = &mut _14; _15 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _16) =>7
+_17 = discriminant(_15); switchInt(move _17) -> [0: bb10, 1: bb9, otherwise: bb8];
+unreachable;
+_18 = copy ((_15 as Some).0: usize); _20 = PtrMetadata(copy _2); _21 = Lt(copy _18, copy _20); assert(copy _21, "$bounds", copy _20, copy _18) -> [success: bb11
+_32 = induce::<T>(move _1, move _2, move _4, move _5, move _6) =>18
+_19 = copy (*_2)[_18]; assert(copy _21, "$bounds", copy _20, copy _18) -> [success: bb12
+(*_2)[_18] = const 0_u32; _24 = copy _19 as usize (IntToInt); _25 = PtrMetadata(copy _1); _26 = Lt(copy _24, copy _25); assert(move _26, "$bounds", move _25, copy _24) -> [success: bb13
+_23 = copy (*_1)[_24]; _22 = <T as Sym>::ix(move _23) =>14
+_27 = PtrMetadata(copy _5); _28 = Lt(copy _22, copy _27); assert(copy _28, "$bounds", copy _27, copy _22) -> [success: bb15
+(*_5)[_22] = Sub(copy (*_5)[_22], const 1_u32); assert(copy _28, "$bounds", copy _27, copy _22) -> [success: bb16
+_30 = copy (*_5)[_22]; _29 = move _30 as usize (IntToInt); _31 = Lt(copy _29, copy _20); assert(move _31, "$bounds", copy _20, copy _29) -> [success: bb17
+(*_2)[_29] = copy _19; goto -> bb6;
+return;
+
+restart sort_lms_direct(_1: &[u8], _2: usize, _3: &Types, _4: &mut [u32], _5: usize, _6: &mut isize, _7: &mut Scratch) -> core::option::Option<usize>
+_9 = copy (*_6); _11 = &mut ((*_7).4: alloc::vec::Vec<(u32, u32, u32)>); _10 = core::mem::take::<Vec<(u32, u32, u32)>>(move _11) =>1
+_13 = &mut ((*_7).5: alloc::vec::Vec<(u64, u32)>); _12 = core::mem::take::<Vec<(u64, u32)>>(move _13) =>2
+_15 = &mut ((*_7).6: alloc::vec::Vec<(u32, u32, u32)>); _14 = core::mem::take::<Vec<(u32, u32, u32)>>(move _15) =>3
+_17 = &mut ((*_7).7: alloc::vec::Vec<(u32, u32, u32)>); _16 = core::mem::take::<Vec<(u32, u32, u32)>>(move _17) =>4
+_19 = &mut ((*_7).8: alloc::vec::Vec<u32>); _18 = core::mem::take::<Vec<u32>>(move _19) =>5
+_8 = Direct::<'_> { cyc: copy _1, n: copy _2, budget: move _9, stack: move _10, keys: move _12, deep: move _14, deep_count: const 0_usize, next: move _16, depth: move _18 }; _21 = &mut (_8.3: alloc::vec::Vec<(u32, u32, u32)>); _20 = Vec::<(u32, u32, u32)>::clear(move _21) =>6
+_23 = &mut (_8.5: alloc::vec::Vec<(u32, u32, u32)>); _22 = Vec::<(u32, u32, u32)>::clear(move _23) =>7
+_25 = &mut ((*_7).3: alloc::vec::Vec<u32>); _24 = core::mem::take::<Vec<u32>>(move _25) =>8
+_26 = &mut _8; _27 = &mut _24; _0 = direct_sort(move _26, move _3, move _4, move _5, move _27) =>9
+_28 = copy (_8.2: isize); (*_6) = move _28; _29 = move _24; drop(((*_7).3: alloc::vec::Vec<u32>)) =>10
+((*_7).3: alloc::vec::Vec<u32>) = move _29; _30 = move (_8.3: alloc::vec::Vec<(u32, u32, u32)>); drop(((*_7).4: alloc::vec::Vec<(u32, u32, u32)>)) =>11
+((*_7).4: alloc::vec::Vec<(u32, u32, u32)>) = move _30; _31 = move (_8.4: alloc::vec::Vec<(u64, u32)>); drop(((*_7).5: alloc::vec::Vec<(u64, u32)>)) =>12
+((*_7).5: alloc::vec::Vec<(u64, u32)>) = move _31; _32 = move (_8.5: alloc::vec::Vec<(u32, u32, u32)>); drop(((*_7).6: alloc::vec::Vec<(u32, u32, u32)>)) =>13
+((*_7).6: alloc::vec::Vec<(u32, u32, u32)>) = move _32; _33 = move (_8.7: alloc::vec::Vec<(u32, u32, u32)>); drop(((*_7).7: alloc::vec::Vec<(u32, u32, u32)>)) =>14
+((*_7).7: alloc::vec::Vec<(u32, u32, u32)>) = move _33; _34 = move (_8.8: alloc::vec::Vec<u32>); drop(((*_7).8: alloc::vec::Vec<u32>)) =>15
+((*_7).8: alloc::vec::Vec<u32>) = move _34; return;
+
+radix direct_sort(_1: &mut Direct<'_>, _2: &Types, _3: &mut [u32], _4: usize, _5: &mut Vec<u32>) -> core::option::Option<usize>
+_6 = copy ((*_1).0: &[u8]); _7 = copy ((*_1).1: usize); _11 = Types::lms_count(copy _2) =>1
+_12 = Sub(copy _7, copy _11); _17 = core::ops::RangeFrom::<usize> { start: copy _12 }; _16 = <[u32] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(copy _3, copy _17) =>2
+_15 = core::slice::<impl [u32]>::iter_mut(move _16) =>3
+_18 = Types::lms_positions(copy _2) =>4
+_14 = <core::slice::IterMut<'_, u32> as Iterator>::zip::<FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>>(move _15, move _18) =>5
+_13 = <Zip<core::slice::IterMut<'_, u32>, FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>> as IntoIterator>::into_iter(move _14) =>6
+_19 = move _13; goto -> bb7;
+_21 = &mut _19; _20 = <Zip<core::slice::IterMut<'_, u32>, FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:239:33: 239:40}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:237:36: 237:44}>> as Iterator>::next(move _21) =>8
+_22 = discriminant(_20); switchInt(move _22) -> [0: bb11, 1: bb10, otherwise: bb9];
+unreachable;
+_23 = copy (((_20 as Some).0: (&mut u32, usize)).0: &mut u32); _24 = copy (((_20 as Some).0: (&mut u32, usize)).1: usize); (*_23) = copy _24 as u32 (IntToInt); goto -> bb7;
+_25 = Vec::<u32>::clear(copy _5) =>12
+_26 = Vec::<u32>::resize(copy _5, const 65536_usize, const 0_u32) =>13
+_27 = <Vec<u32> as IndexMut<RangeFull>>::index_mut(move _5, const RangeFull) =>14
+_30 = &(*_3); _29 = <[u32] as Index<core::ops::RangeFrom<usize>>>::index(move _30, move _17) =>15
+_28 = <&[u32] as IntoIterator>::into_iter(move _29) =>16
+_31 = move _28; goto -> bb17;
+_33 = &mut _31; _32 = <core::slice::Iter<'_, u32> as Iterator>::next(move _33) =>18
+_34 = discriminant(_32); switchInt(move _34) -> [0: bb20, 1: bb19, otherwise: bb9];
+_106 = no_retag copy ((_32 as Some).0: &u32); _35 = copy (*_106); _37 = copy _35 as usize (IntToInt); _36 = key2(copy _6, move _37) =>21
+_40 = const 0_u32; _42 = core::slice::<impl [u32]>::iter_mut(copy _27) =>23
+_38 = PtrMetadata(copy _27); _39 = Lt(copy _36, copy _38); assert(move _39, "$bounds", move _38, copy _36) -> [success: bb22
+(*_27)[_36] = Add(copy (*_27)[_36], const 1_u32); goto -> bb17;
+_41 = <core::slice::IterMut<'_, u32> as IntoIterator>::into_iter(move _42) =>24
+_43 = move _41; goto -> bb25;
+_45 = &mut _43; _44 = <core::slice::IterMut<'_, u32> as Iterator>::next(move _45) =>26
+_46 = discriminant(_44); switchInt(move _46) -> [0: bb28, 1: bb27, otherwise: bb9];
+_47 = copy ((_44 as Some).0: &mut u32); _48 = copy (*_47); _49 = copy _40; (*_47) = move _49; _40 = Add(copy _40, copy _48); goto -> bb25;
+_51 = core::ops::Range::<usize> { start: copy _12, end: copy _7 }; _50 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _51) =>29
+_52 = move _50; goto -> bb30;
+_54 = &mut _52; _53 = <core::ops::Range<usize> as Iterator>::next(move _54) =>31
+_55 = discriminant(_53); switchInt(move _55) -> [0: bb33, 1: bb32, otherwise: bb9];
+_56 = copy ((_53 as Some).0: usize); _58 = PtrMetadata(copy _3); _59 = Lt(copy _56, copy _58); assert(move _59, "$bounds", copy _58, copy _56) -> [success: bb34
+_67 = const 0_usize; _68 = <core::ops::Range<usize> as IntoIterator>::into_iter(const core::ops::Range::<usize> {{ start: 0_usize, end: 65536_usize }}) =>39
+_57 = copy (*_3)[_56]; _61 = copy _57 as usize (IntToInt); _60 = key2(copy _6, move _61) =>35
+_64 = PtrMetadata(copy _27); _65 = Lt(copy _60, copy _64); assert(copy _65, "$bounds", copy _64, copy _60) -> [success: bb36
+_63 = copy (*_27)[_60]; _62 = move _63 as usize (IntToInt); _66 = Lt(copy _62, copy _58); assert(move _66, "$bounds", copy _58, copy _62) -> [success: bb37
+(*_3)[_62] = copy _57; assert(copy _65, "$bounds", copy _64, copy _60) -> [success: bb38
+(*_27)[_60] = Add(copy (*_27)[_60], const 1_u32); goto -> bb30;
+_69 = move _68; goto -> bb40;
+_71 = &mut _69; _70 = <core::ops::Range<usize> as Iterator>::next(move _71) =>41
+_72 = discriminant(_70); switchInt(move _72) -> [0: bb43, 1: bb42, otherwise: bb9];
+_73 = copy ((_70 as Some).0: usize); _75 = core::num::<impl usize>::wrapping_mul(move _73, const @stride@_usize) =>44
+_104 = copy ((*_1).6: usize); switchInt(copy _104) -> [0: bb62, otherwise: bb63];
+_74 = BitAnd(move _75, const @mask@_usize); switchInt(copy _74) -> [0: bb45, otherwise: bb46];
+_76 = const 0_usize; goto -> bb48;
+_78 = Sub(copy _74, const 1_usize); _79 = PtrMetadata(copy _27); _80 = Lt(copy _78, copy _79); assert(move _80, "$bounds", move _79, copy _78) -> [success: bb47
+_77 = copy (*_27)[_78]; _76 = move _77 as usize (IntToInt); goto -> bb48;
+_83 = PtrMetadata(copy _27); _84 = Lt(copy _74, copy _83); assert(move _84, "$bounds", move _83, copy _74) -> [success: bb49
+_82 = copy (*_27)[_74]; _81 = move _82 as usize (IntToInt); _87 = copy _76; _86 = Sub(copy _81, move _87); _85 = Gt(move _86, const 1_usize); switchInt(move _85) -> [0: bb55, otherwise: bb50];
+_89 = &mut ((*_1).3: alloc::vec::Vec<(u32, u32, u32)>); _92 = copy _76; _91 = move _92 as u32 (IntToInt); _93 = copy _81 as u32 (IntToInt); _90 = (move _91, move _93, const 2_u32); _88 = Vec::<(u32, u32, u32)>::push(move _89, move _90) =>51
+_94 = Direct::<'_>::sort_groups(copy _1, copy _3) =>52
+switchInt(move _94) -> [0: bb54, otherwise: bb53];
+goto -> bb56;
+_0 = const core::option::Option::<usize>::None; goto -> bb66;
+goto -> bb56;
+_95 = Sub(copy _81, move _76); _67 = Add(copy _67, move _95); _97 = copy _67; _98 = Div(copy _11, const 16_usize); _96 = Ge(move _97, move _98); switchInt(move _96) -> [0: bb60, otherwise: bb57];
+_101 = copy ((*_1).6: usize); _100 = Mul(move _101, const 100_usize); _103 = copy _67; _102 = Mul(move _103, copy _4); _99 = Gt(move _100, move _102); switchInt(move _99) -> [0: bb59, otherwise: bb58];
+_0 = const core::option::Option::<usize>::None; goto -> bb66;
+goto -> bb61;
+goto -> bb61;
+goto -> bb40;
+_105 = const true; goto -> bb64;
+_105 = Direct::<'_>::resolve_deep(move _1, move _2, move _3, copy _11) =>64
+_0 = core::bool::<impl bool>::then_some::<usize>(move _105, move _11) =>65
+goto -> bb67;
+goto -> bb67;
+return;
+
+groupStep sort_groups(_1: &mut Direct<'_>, _2: &mut [u32]) -> bool
+goto -> bb1;
+_4 = &mut ((*_1).3: alloc::vec::Vec<(u32, u32, u32)>); _3 = Vec::<(u32, u32, u32)>::pop(move _4) =>2
+_5 = discriminant(_3); switchInt(move _5) -> [1: bb3, 0: bb17, otherwise: bb19];
+_6 = copy (((_3 as Some).0: (u32, u32, u32)).0: u32); _7 = copy (((_3 as Some).0: (u32, u32, u32)).1: u32); _8 = copy (((_3 as Some).0: (u32, u32, u32)).2: u32); _11 = copy _6 as usize (IntToInt); _12 = copy _7 as usize (IntToInt); _13 = copy _8 as usize (IntToInt); _9 = copy _11; _10 = copy _13; _14 = Sub(copy _12, copy _11); _15 = copy _14 as isize (IntToInt); ((*_1).2: isize) = Sub(copy ((*_1).2: isize), move _15); _17 = copy ((*_1).2: isize); _16 = Lt(move _17, const 0_isize); switchInt(move _16) -> [0: bb5, otherwise: bb4];
+_0 = const false; goto -> bb18;
+_18 = Le(copy _14, const 16_usize); switchInt(move _18) -> [0: bb11, otherwise: bb6];
+_21 = core::ops::Range::<usize> { start: copy _11, end: copy _12 }; _20 = <[u32] as IndexMut<core::ops::Range<usize>>>::index_mut(copy _2, move _21) =>7
+_19 = Direct::<'_>::insertion(copy _1, move _20, copy _13) =>8
+switchInt(move _19) -> [0: bb10, otherwise: bb9];
+goto -> bb1;
+goto -> bb11;
+_23 = copy ((*_1).0: &[u8]); _24 = copy ((*_1).1: usize); _22 = copy _24; _27 = &(*_2); _28 = core::ops::Range::<usize> { start: copy _11, end: copy _12 }; _26 = <[u32] as Index<core::ops::Range<usize>>>::index(move _27, copy _28) =>12
+_30 = &_22; _31 = &_10; _29 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-0} { cyc: copy _23, n: copy _30, d: copy _31 }; _25 = Direct::<'_>::fill_keys::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-0}>(copy _1, move _26, move _29) =>13
+_32 = Add(copy _13, const @jump@_usize); _33 = Ge(copy _32, const @depth@_usize); _34 = &mut ((*_1).3: alloc::vec::Vec<(u32, u32, u32)>); _35 = &mut ((*_1).5: alloc::vec::Vec<(u32, u32, u32)>); _36 = &mut ((*_1).6: usize); _39 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _38 = <Vec<(u64, u32)> as Deref>::deref(move _39) =>14
+_40 = <[u32] as IndexMut<core::ops::Range<usize>>>::index_mut(copy _2, move _28) =>15
+_42 = &_9; _43 = &_32; _44 = &_33; _41 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-1} { lo: copy _42, dd: copy _43, deep: copy _44, deep_list: copy _35, deep_count: copy _36, stack: copy _34 }; _37 = split_runs::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-1}>(move _38, move _40, move _41) =>16
+goto -> bb1;
+_0 = const true; goto -> bb18;
+return;
+unreachable;
+
+chunkOffset sort_groups::{closure#0}(_1: &{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-0}, _2: u32) -> u64
+_6 = no_retag copy ((*_1).0: &[u8]); _7 = no_retag copy ((*_1).1: &usize); _3 = copy (*_7); _4 = copy _2 as usize (IntToInt); _8 = no_retag copy ((*_1).2: &usize); _5 = copy (*_8); _0 = chunk(move _6, move _3, move _4, move _5) =>1
+return;
+
+subgroup sort_groups::{closure#1}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$sort_groups-1}, _2: usize, _3: usize, _4: u64) -> ()
+_18 = no_retag copy ((*_1).0: &usize); _8 = copy (*_18); _7 = Add(move _8, copy _2); _6 = move _7 as u32 (IntToInt); _19 = no_retag copy ((*_1).0: &usize); _11 = copy (*_19); _10 = Add(move _11, copy _3); _9 = move _10 as u32 (IntToInt); _20 = no_retag copy ((*_1).1: &usize); _13 = copy (*_20); _12 = move _13 as u32 (IntToInt); _5 = (move _6, move _9, move _12); _21 = no_retag copy ((*_1).2: &bool); _14 = copy (*_21); switchInt(move _14) -> [0: bb3, otherwise: bb1];
+_22 = no_retag copy ((*_1).3: &mut alloc::vec::Vec<(u32, u32, u32)>); _15 = Vec::<(u32, u32, u32)>::push(move _22, move _5) =>2
+_16 = Sub(copy _3, copy _2); _23 = no_retag copy ((*_1).4: &mut usize); _24 = no_retag copy ((*_1).4: &mut usize); (*_23) = Add(copy (*_24), move _16); goto -> bb4;
+_25 = no_retag copy ((*_1).5: &mut alloc::vec::Vec<(u32, u32, u32)>); _17 = Vec::<(u32, u32, u32)>::push(move _25, move _5) =>4
+return;
+
+fill fill_keys(_1: &mut Direct<'_>, _2: &[u32], _3: impl Fn(u32) -> u64) -> ()
+_5 = &mut ((*_1).4: alloc::vec::Vec<(u64, u32)>); _4 = Vec::<(u64, u32)>::clear(move _5) =>1
+_7 = &mut ((*_1).4: alloc::vec::Vec<(u64, u32)>); _9 = core::slice::<impl [u32]>::iter(move _2) =>2
+_11 = &_3; _10 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-0} { key: copy _11 }; _8 = <core::slice::Iter<'_, u32> as Iterator>::map::<(u64, u32), {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-0}>(move _9, move _10) =>3
+_6 = <Vec<(u64, u32)> as Extend<(u64, u32)>>::extend::<Map<core::slice::Iter<'_, u32>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-0}>>(move _7, move _8) =>4
+_14 = &mut ((*_1).4: alloc::vec::Vec<(u64, u32)>); _13 = <Vec<(u64, u32)> as DerefMut>::deref_mut(move _14) =>5
+_12 = core::slice::<impl [(u64, u32)]>::sort_unstable_by_key::<u64, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-1}>(move _13, const ZeroSized: {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-1}) =>6
+drop(_3) =>7
+return;
+
+taggedEntry fill_keys::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-0}, _2: &u32) -> (u64, u32)
+_3 = copy (*_2); _6 = no_retag copy ((*_1).0: &impl Fn(u32) -> u64); _5 = (copy _3,); _4 = <impl Fn(u32) -> u64 as Fn<(u32,)>>::call(move _6, move _5) =>1
+_0 = (move _4, copy _3); return;
+
+compareKey fill_keys::{closure#1}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$fill_keys-1}, _2: &(u64, u32)) -> u64
+_0 = copy ((*_2).0: u64); return;
+
+insertion insertion(_1: &mut Direct<'_>, _2: &mut [u32], _3: usize) -> bool
+_6 = PtrMetadata(copy _2); _5 = core::ops::Range::<usize> { start: const 1_usize, end: copy _6 }; _4 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _5) =>1
+_7 = move _4; goto -> bb2;
+_9 = &mut _7; _8 = <core::ops::Range<usize> as Iterator>::next(move _9) =>3
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_11 = copy ((_8 as Some).0: usize); _13 = Lt(copy _11, copy _6); assert(move _13, "$bounds", copy _6, copy _11) -> [success: bb7
+_0 = const true; goto -> bb22;
+_12 = copy (*_2)[_11]; goto -> bb8;
+_15 = copy _11; _14 = Gt(move _15, const 0_usize); switchInt(move _14) -> [0: bb19, otherwise: bb9];
+_17 = copy _12 as usize (IntToInt); _21 = copy _11; _20 = Sub(move _21, const 1_usize); _22 = Lt(copy _20, copy _6); assert(move _22, "$bounds", copy _6, copy _20) -> [success: bb10
+_19 = copy (*_2)[_20]; _18 = move _19 as usize (IntToInt); _16 = Direct::<'_>::rotation_less(copy _1, move _17, move _18, copy _3) =>11
+_23 = discriminant(_16); switchInt(move _23) -> [0: bb13, 1: bb12, otherwise: bb4];
+switchInt(copy ((_16 as Some).0: bool)) -> [0: bb14, otherwise: bb15];
+_30 = Lt(copy _11, copy _6); assert(move _30, "$bounds", copy _6, copy _11) -> [success: bb18
+goto -> bb20;
+_26 = copy _11; _25 = Sub(move _26, const 1_usize); _27 = Lt(copy _25, copy _6); assert(move _27, "$bounds", copy _6, copy _25) -> [success: bb16
+_24 = copy (*_2)[_25]; _28 = copy _11; _29 = Lt(copy _28, copy _6); assert(move _29, "$bounds", copy _6, copy _28) -> [success: bb17
+(*_2)[_28] = move _24; _11 = Sub(copy _11, const 1_usize); goto -> bb8;
+(*_2)[_11] = copy _12; _0 = const false; goto -> bb22;
+goto -> bb20;
+_31 = Lt(copy _11, copy _6); assert(move _31, "$bounds", copy _6, copy _11) -> [success: bb21
+(*_2)[_11] = copy _12; goto -> bb2;
+return;
+
+rankGroup resolve_deep(_1: &mut Direct<'_>, _2: &Types, _3: &mut [u32], _4: usize) -> bool
+_7 = core::slice::<impl [u32]>::split_at_mut(move _3, copy _4) =>1
+_5 = copy (_7.0: &mut [u32]); _6 = copy (_7.1: &mut [u32]); _11 = &(*_5); _10 = core::slice::<impl [u32]>::iter(move _11) =>2
+_9 = <core::slice::Iter<'_, u32> as Iterator>::enumerate(move _10) =>3
+_8 = <Enumerate<core::slice::Iter<'_, u32>> as IntoIterator>::into_iter(move _9) =>4
+_12 = move _8; goto -> bb5;
+_14 = &mut _12; _13 = <Enumerate<core::slice::Iter<'_, u32>> as Iterator>::next(move _14) =>6
+_15 = discriminant(_13); switchInt(move _15) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_16 = copy (((_13 as Some).0: (usize, &u32)).0: usize); _68 = no_retag copy (((_13 as Some).0: (usize, &u32)).1: &u32); _17 = copy (*_68); _19 = copy _17 as usize (IntToInt); _18 = Shr(move _19, const 1_i32); _20 = PtrMetadata(copy _6); _21 = Lt(copy _18, copy _20); assert(move _21, "$bounds", move _20, copy _18) -> [success: bb10
+_23 = &mut ((*_1).8: alloc::vec::Vec<u32>); _22 = core::mem::take::<Vec<u32>>(move _23) =>11
+(*_6)[_18] = copy _16 as u32 (IntToInt); goto -> bb5;
+_25 = &mut _22; _24 = Vec::<u32>::clear(move _25) =>12
+_27 = &mut _22; _26 = Vec::<u32>::resize(move _27, move _4, const 0_u32) =>13
+_29 = &mut ((*_1).5: alloc::vec::Vec<(u32, u32, u32)>); _28 = core::mem::take::<Vec<(u32, u32, u32)>>(move _29) =>14
+_31 = &_28; _30 = <&Vec<(u32, u32, u32)> as IntoIterator>::into_iter(move _31) =>15
+_32 = move _30; goto -> bb16;
+_34 = &mut _32; _33 = <core::slice::Iter<'_, (u32, u32, u32)> as Iterator>::next(move _34) =>17
+_35 = discriminant(_33); switchInt(move _35) -> [0: bb19, 1: bb18, otherwise: bb7];
+_69 = no_retag copy ((_33 as Some).0: &(u32, u32, u32)); _36 = copy ((*_69).0: u32); _37 = copy ((*_69).1: u32); _38 = copy ((*_69).2: u32); _41 = &(*_5); _43 = copy _36 as usize (IntToInt); _44 = copy _37 as usize (IntToInt); _42 = core::ops::Range::<usize> { start: move _43, end: copy _44 }; _40 = <[u32] as Index<core::ops::Range<usize>>>::index(move _41, move _42) =>20
+_58 = &mut ((*_1).7: alloc::vec::Vec<(u32, u32, u32)>); _57 = core::mem::take::<Vec<(u32, u32, u32)>>(move _58) =>28
+_39 = <&[u32] as IntoIterator>::into_iter(move _40) =>21
+_45 = move _39; goto -> bb22;
+_47 = &mut _45; _46 = <core::slice::Iter<'_, u32> as Iterator>::next(move _47) =>23
+_48 = discriminant(_46); switchInt(move _48) -> [0: bb25, 1: bb24, otherwise: bb7];
+_70 = no_retag copy ((_46 as Some).0: &u32); _49 = copy (*_70); _51 = copy _49 as usize (IntToInt); _50 = Shr(move _51, const 1_i32); _52 = PtrMetadata(copy _6); _53 = Lt(copy _50, copy _52); assert(move _53, "$bounds", move _52, copy _50) -> [success: bb26
+_55 = &mut _22; _56 = Sub(copy _44, const 1_usize); _54 = <Vec<u32> as IndexMut<usize>>::index_mut(move _55, move _56) =>27
+(*_6)[_50] = Sub(copy _37, const 1_u32); goto -> bb22;
+(*_54) = copy _38; goto -> bb16;
+_60 = &mut _57; _59 = Vec::<(u32, u32, u32)>::clear(move _60) =>29
+_61 = &mut _28; _62 = &mut _57; _64 = &mut _22; _63 = <Vec<u32> as DerefMut>::deref_mut(move _64) =>30
+_0 = Direct::<'_>::deepen(copy _1, move _2, move _5, move _6, move _61, move _62, move _63) =>31
+_65 = move _28; drop(((*_1).5: alloc::vec::Vec<(u32, u32, u32)>)) =>32
+((*_1).5: alloc::vec::Vec<(u32, u32, u32)>) = move _65; _66 = move _57; drop(((*_1).7: alloc::vec::Vec<(u32, u32, u32)>)) =>33
+((*_1).7: alloc::vec::Vec<(u32, u32, u32)>) = move _66; _67 = move _22; drop(((*_1).8: alloc::vec::Vec<u32>)) =>34
+((*_1).8: alloc::vec::Vec<u32>) = move _67; return;
+
+depthLimit deepen(_1: &mut Direct<'_>, _2: &Types, _3: &mut [u32], _4: &mut [u32], _5: &mut Vec<(u32, u32, u32)>, _6: &mut Vec<(u32, u32, u32)>, _7: &mut [u32]) -> bool
+_8 = copy ((*_1).1: usize); goto -> bb1;
+_10 = &(*_5); _9 = Vec::<(u32, u32, u32)>::is_empty(move _10) =>2
+switchInt(move _9) -> [0: bb4, otherwise: bb3];
+_0 = const true; goto -> bb64;
+_14 = &(*_5); _13 = <Vec<(u32, u32, u32)> as Deref>::deref(move _14) =>5
+_12 = core::slice::<impl [(u32, u32, u32)]>::iter(move _13) =>6
+_11 = <core::slice::Iter<'_, (u32, u32, u32)> as IntoIterator>::into_iter(move _12) =>7
+_15 = move _11; goto -> bb8;
+_17 = &mut _15; _16 = <core::slice::Iter<'_, (u32, u32, u32)> as Iterator>::next(move _17) =>9
+_18 = discriminant(_16); switchInt(move _18) -> [0: bb12, 1: bb11, otherwise: bb10];
+unreachable;
+_125 = no_retag copy ((_16 as Some).0: &(u32, u32, u32)); _19 = copy ((*_125).0: u32); _20 = copy ((*_125).1: u32); _21 = copy ((*_125).2: u32); _23 = copy _19 as usize (IntToInt); _24 = copy _20 as usize (IntToInt); _25 = copy _21 as usize (IntToInt); _22 = copy _25; _27 = Sub(copy _24, copy _23); _26 = move _27 as isize (IntToInt); ((*_1).2: isize) = Sub(copy ((*_1).2: isize), move _26); _29 = copy ((*_1).2: isize); _28 = Lt(move _29, const 0_isize); switchInt(move _28) -> [0: bb14, otherwise: bb13];
+_123 = core::mem::swap::<Vec<(u32, u32, u32)>>(copy _5, copy _6) =>62
+_0 = const false; goto -> bb64;
+_31 = core::ops::Range::<usize> { start: copy _23, end: copy _24 }; _30 = <[u32] as IndexMut<core::ops::Range<usize>>>::index_mut(copy _3, move _31) =>15
+_33 = &(*_30); _34 = &mut ((*_1).2: isize); _32 = find_shift(copy _2, move _33, copy _25, copy _8, move _34) =>16
+_35 = discriminant(_32); switchInt(copy _35) -> [0: bb17, 1: bb18, otherwise: bb10];
+_43 = copy ((*_1).0: &[u8]); _45 = &(*_30); _47 = &_8; _48 = &_22; _46 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-1} { cyc: copy _43, n: copy _47, d: copy _48 }; _44 = Direct::<'_>::fill_keys::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-1}>(copy _1, move _45, move _46) =>20
+_36 = copy ((_32 as Some).0: usize); _37 = &(*_4); _39 = &(*_30); _41 = &_36; _42 = &_8; _40 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-0} { h: copy _41, n: copy _42, rank: copy _37 }; _38 = Direct::<'_>::fill_keys::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-0}>(copy _1, move _39, move _40) =>19
+goto -> bb21;
+goto -> bb21;
+_51 = core::slice::<impl [u32]>::iter_mut(move _30) =>22
+_52 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _50 = <core::slice::IterMut<'_, u32> as Iterator>::zip::<&Vec<(u64, u32)>>(move _51, move _52) =>23
+_49 = <Zip<core::slice::IterMut<'_, u32>, core::slice::Iter<'_, (u64, u32)>> as IntoIterator>::into_iter(move _50) =>24
+_53 = move _49; goto -> bb25;
+_55 = &mut _53; _54 = <Zip<core::slice::IterMut<'_, u32>, core::slice::Iter<'_, (u64, u32)>> as Iterator>::next(move _55) =>26
+_56 = discriminant(_54); switchInt(move _56) -> [0: bb28, 1: bb27, otherwise: bb10];
+_57 = copy (((_54 as Some).0: (&mut u32, &(u64, u32))).0: &mut u32); _58 = copy (((_54 as Some).0: (&mut u32, &(u64, u32))).1: &(u64, u32)); _59 = copy ((*_58).1: u32); (*_57) = move _59; goto -> bb25;
+_60 = const 0_usize; goto -> bb29;
+_62 = copy _60; _64 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _63 = Vec::<(u64, u32)>::len(move _64) =>30
+_61 = Lt(move _62, move _63); switchInt(move _61) -> [0: bb61, otherwise: bb31];
+_67 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _68 = copy _60; _66 = <Vec<(u64, u32)> as Index<usize>>::index(move _67, move _68) =>32
+_65 = copy ((*_66).0: u64); _70 = copy _60; _69 = Add(move _70, const 1_usize); goto -> bb33;
+_72 = copy _69; _74 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _73 = Vec::<(u64, u32)>::len(move _74) =>34
+_71 = Lt(move _72, move _73); switchInt(move _71) -> [0: bb39, otherwise: bb35];
+_78 = &((*_1).4: alloc::vec::Vec<(u64, u32)>); _79 = copy _69; _77 = <Vec<(u64, u32)> as Index<usize>>::index(move _78, move _79) =>36
+_76 = copy ((*_77).0: u64); _75 = Eq(move _76, copy _65); switchInt(move _75) -> [0: bb38, otherwise: bb37];
+_69 = Add(copy _69, const 1_usize); goto -> bb33;
+goto -> bb40;
+goto -> bb40;
+_80 = Add(copy _23, move _60); _82 = copy _69; _81 = Add(copy _23, move _82); _83 = Sub(copy _81, copy _80); switchInt(copy _83) -> [1: bb41, otherwise: bb42];
+_87 = PtrMetadata(copy _3); _88 = Lt(copy _80, copy _87); assert(move _88, "$bounds", move _87, copy _80) -> [success: bb43
+switchInt(copy _35) -> [0: bb45, 1: bb46, otherwise: bb10];
+_86 = copy (*_3)[_80]; _85 = move _86 as usize (IntToInt); _84 = Shr(move _85, const 1_i32); _89 = PtrMetadata(copy _4); _90 = Lt(copy _84, copy _89); assert(move _90, "$bounds", move _89, copy _84) -> [success: bb44
+(*_4)[_84] = copy _80 as u32 (IntToInt); goto -> bb60;
+_91 = Add(copy _25, const 8_usize); goto -> bb50;
+_92 = copy ((_32 as Some).0: usize); _97 = copy _65 as usize (IntToInt); _98 = PtrMetadata(copy _7); _99 = Lt(copy _97, copy _98); assert(move _99, "$bounds", move _98, copy _97) -> [success: bb47
+_96 = copy (*_7)[_97]; _95 = move _96 as usize (IntToInt); _94 = Add(copy _92, move _95); _93 = <usize as Ord>::max(move _94, copy _25) =>48
+_91 = <usize as Ord>::min(move _93, const @cap@_usize) =>49
+goto -> bb50;
+_102 = &(*_3); _103 = core::ops::Range::<usize> { start: copy _80, end: copy _81 }; _101 = <[u32] as Index<core::ops::Range<usize>>>::index(move _102, move _103) =>51
+_100 = <&[u32] as IntoIterator>::into_iter(move _101) =>52
+_104 = move _100; goto -> bb53;
+_106 = &mut _104; _105 = <core::slice::Iter<'_, u32> as Iterator>::next(move _106) =>54
+_107 = discriminant(_105); switchInt(move _107) -> [0: bb56, 1: bb55, otherwise: bb10];
+_126 = no_retag copy ((_105 as Some).0: &u32); _108 = copy (*_126); _109 = copy _81 as u32 (IntToInt); _111 = copy _108 as usize (IntToInt); _110 = Shr(move _111, const 1_i32); _112 = PtrMetadata(copy _4); _113 = Lt(copy _110, copy _112); assert(move _113, "$bounds", move _112, copy _110) -> [success: bb57
+_114 = copy _91; _115 = Sub(copy _81, const 1_usize); _116 = PtrMetadata(copy _7); _117 = Lt(copy _115, copy _116); assert(move _117, "$bounds", move _116, copy _115) -> [success: bb58
+(*_4)[_110] = Sub(move _109, const 1_u32); goto -> bb53;
+(*_7)[_115] = move _114 as u32 (IntToInt); _120 = copy _80 as u32 (IntToInt); _121 = copy _81 as u32 (IntToInt); _122 = move _91 as u32 (IntToInt); _119 = (move _120, move _121, move _122); _118 = Vec::<(u32, u32, u32)>::push(copy _6, move _119) =>59
+goto -> bb60;
+_60 = move _69; goto -> bb29;
+goto -> bb8;
+_124 = Vec::<(u32, u32, u32)>::clear(copy _6) =>63
+goto -> bb1;
+return;
+
+rankIndex deepen::{closure#0}(_1: &{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-0}, _2: u32) -> u64
+_4 = copy _2 as usize (IntToInt); _14 = no_retag copy ((*_1).0: &usize); _5 = copy (*_14); _3 = Add(move _4, move _5); _15 = no_retag copy ((*_1).1: &usize); _8 = copy (*_15); _7 = Ge(copy _3, move _8); switchInt(move _7) -> [0: bb2, otherwise: bb1];
+_16 = no_retag copy ((*_1).1: &usize); _9 = copy (*_16); _6 = Sub(copy _3, move _9); goto -> bb3;
+_6 = copy _3; goto -> bb3;
+_11 = Shr(move _6, const 1_i32); _17 = no_retag copy ((*_1).2: &[u32]); _12 = PtrMetadata(copy _17); _13 = Lt(copy _11, copy _12); assert(move _13, "$bounds", move _12, copy _11) -> [success: bb4
+_18 = no_retag copy ((*_1).2: &[u32]); _10 = copy (*_18)[_11]; _0 = <u64 as From<u32>>::from(move _10) =>5
+return;
+
+chunkOffset deepen::{closure#1}(_1: &{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$deepen-1}, _2: u32) -> u64
+_6 = no_retag copy ((*_1).0: &[u8]); _7 = no_retag copy ((*_1).1: &usize); _3 = copy (*_7); _4 = copy _2 as usize (IntToInt); _8 = no_retag copy ((*_1).2: &usize); _5 = copy (*_8); _0 = chunk(move _6, move _3, move _4, move _5) =>1
+return;
+
+run split_runs(_1: &[(u64, u32)], _2: &mut [u32], _3: impl FnMut(usize, usize, u64)) -> ()
+_4 = PtrMetadata(copy _1); _5 = const 0_usize; _7 = core::ops::Range::<usize> { start: const 0_usize, end: copy _4 }; _6 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _7) =>1
+_8 = move _6; goto -> bb2;
+_10 = &mut _8; _9 = <core::ops::Range<usize> as Iterator>::next(move _10) =>3
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_12 = copy ((_9 as Some).0: usize); _14 = Lt(copy _12, copy _4); assert(copy _14, "$bounds", copy _4, copy _12) -> [success: bb7
+drop(_3) =>21
+_13 = copy ((*_1)[_12].1: u32); _15 = PtrMetadata(copy _2); _16 = Lt(copy _12, copy _15); assert(move _16, "$bounds", move _15, copy _12) -> [success: bb8
+(*_2)[_12] = move _13; _18 = Add(copy _12, const 1_usize); _17 = Eq(copy _18, copy _4); switchInt(move _17) -> [0: bb9, otherwise: bb13];
+_21 = Lt(copy _18, copy _4); assert(move _21, "$bounds", copy _4, copy _18) -> [success: bb10
+_20 = copy ((*_1)[_18].0: u64); assert(copy _14, "$bounds", copy _4, copy _12) -> [success: bb11
+_22 = copy ((*_1)[_12].0: u64); _19 = Ne(move _20, move _22); switchInt(move _19) -> [0: bb19, otherwise: bb12];
+goto -> bb13;
+_24 = copy _5; _23 = Gt(copy _12, move _24); switchInt(move _23) -> [0: bb17, otherwise: bb14];
+_26 = &mut _3; assert(copy _14, "$bounds", copy _4, copy _12) -> [success: bb15
+_28 = copy ((*_1)[_12].0: u64); _27 = (move _5, copy _18, move _28); _25 = <impl FnMut(usize, usize, u64) as FnMut<(usize, usize, u64)>>::call_mut(move _26, move _27) =>16
+goto -> bb18;
+goto -> bb18;
+_5 = copy _18; goto -> bb20;
+goto -> bb20;
+goto -> bb2;
+return;
+
+validShift find_shift(_1: &Types, _2: &[u32], _3: usize, _4: usize, _5: &mut isize) -> core::option::Option<usize>
+_8 = PtrMetadata(copy _2); _9 = Lt(const 0_usize, copy _8); assert(move _9, "$bounds", copy _8, const 0_usize) -> [success: bb1
+_7 = copy (*_2)[0 of 1]; _6 = move _7 as usize (IntToInt); _11 = Add(copy _6, copy _3); _12 = Sub(copy _4, const 1_usize); _10 = <usize as Ord>::min(move _11, move _12) =>2
+_13 = <core::ops::Range<i32> as IntoIterator>::into_iter(const core::ops::Range::<i32> {{ start: 0_i32, end: 4_i32 }}) =>3
+_14 = move _13; goto -> bb4;
+_16 = &mut _14; _15 = <core::ops::Range<i32> as Iterator>::next(move _16) =>5
+_17 = discriminant(_15); switchInt(move _17) -> [0: bb8, 1: bb7, otherwise: bb6];
+unreachable;
+_20 = Add(copy _6, const 1_usize); _19 = prev_lms(copy _1, move _10, move _20, copy _5) =>9
+_0 = const core::option::Option::<usize>::None; goto -> bb19;
+_18 = <core::option::Option<usize> as Try>::branch(move _19) =>10
+_21 = discriminant(_18); switchInt(move _21) -> [0: bb11, 1: bb12, otherwise: bb6];
+_22 = copy ((_18 as Continue).0: usize); _23 = Sub(copy _22, copy _6); _24 = copy _8 as isize (IntToInt); (*_5) = Sub(copy (*_5), move _24); _27 = core::slice::<impl [u32]>::iter(copy _2) =>14
+_0 = <core::option::Option<usize> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) =>13
+goto -> bb18;
+_26 = &mut _27; _29 = &_23; _30 = &_4; _28 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$find_shift-0} { h: copy _29, ty: copy _1, n: copy _30 }; _25 = <core::slice::Iter<'_, u32> as Iterator>::all::<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$find_shift-0}>(move _26, move _28) =>15
+switchInt(move _25) -> [0: bb17, otherwise: bb16];
+_0 = core::option::Option::<usize>::Some(copy _23); goto -> bb18;
+_10 = Sub(copy _22, const 1_usize); goto -> bb4;
+goto -> bb19;
+return;
+
+cyclicShift find_shift::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$find_shift-0}, _2: &u32) -> bool
+_3 = copy (*_2); _5 = copy _3 as usize (IntToInt); _11 = no_retag copy ((*_1).0: &usize); _6 = copy (*_11); _4 = Add(move _5, move _6); _12 = no_retag copy ((*_1).1: &bzip2::sais::Types); _13 = no_retag copy ((*_1).2: &usize); _9 = copy (*_13); _8 = Ge(copy _4, move _9); switchInt(move _8) -> [0: bb2, otherwise: bb1];
+_14 = no_retag copy ((*_1).2: &usize); _10 = copy (*_14); _7 = Sub(copy _4, move _10); goto -> bb3;
+_7 = copy _4; goto -> bb3;
+_0 = Types::lms(move _12, move _7) =>4
+return;
+
+sweep induce(_1: &[T], _2: &mut [u32], _3: &[u32], _4: &mut [u32], _5: bool) -> ()
+switchInt(copy _5) -> [0: bb2, otherwise: bb1];
+_0 = induce_flat::<T>(move _1, move _2, move _3, move _4) =>70
+_6 = PtrMetadata(copy _1); _7 = bucket_starts(copy _3, copy _4) =>3
+_8 = Sub(copy _6, const 1_usize); _11 = Lt(copy _8, copy _6); assert(move _11, "$bounds", copy _6, copy _8) -> [success: bb4
+_10 = copy (*_1)[_8]; _9 = <T as Sym>::ix(move _10) =>5
+_14 = copy _9; _15 = PtrMetadata(copy _4); _16 = Lt(copy _14, copy _15); assert(move _16, "$bounds", copy _15, copy _14) -> [success: bb6
+_13 = copy (*_4)[_14]; _12 = move _13 as usize (IntToInt); _18 = Gt(copy _8, const 0_usize); switchInt(move _18) -> [0: bb12, otherwise: bb7];
+_22 = Sub(copy _8, const 1_usize); _23 = Lt(copy _22, copy _6); assert(move _23, "$bounds", copy _6, copy _22) -> [success: bb8
+_21 = copy (*_1)[_22]; _20 = <T as Sym>::ix(move _21) =>9
+_24 = copy _9; _19 = Lt(move _20, move _24); switchInt(move _19) -> [0: bb11, otherwise: bb10];
+_25 = copy _8 as u32 (IntToInt); _17 = Not(move _25); goto -> bb13;
+goto -> bb12;
+_17 = copy _8 as u32 (IntToInt); goto -> bb13;
+_26 = copy _12; _27 = PtrMetadata(copy _2); _28 = Lt(copy _26, copy _27); assert(move _28, "$bounds", copy _27, copy _26) -> [success: bb14
+(*_2)[_26] = move _17; _12 = Add(copy _12, const 1_usize); _30 = core::ops::Range::<usize> { start: const 0_usize, end: copy _6 }; _29 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _30) =>15
+_31 = move _29; goto -> bb16;
+_33 = &mut _31; _32 = <core::ops::Range<usize> as Iterator>::next(move _33) =>17
+_34 = discriminant(_32); switchInt(move _34) -> [0: bb20, 1: bb19, otherwise: bb18];
+unreachable;
+_35 = copy ((_32 as Some).0: usize); _37 = Lt(copy _35, copy _27); assert(copy _37, "$bounds", copy _27, copy _35) -> [success: bb21
+_61 = bucket_ends(move _3, copy _4) =>41
+_36 = copy (*_2)[_35]; assert(copy _37, "$bounds", copy _27, copy _35) -> [success: bb22
+(*_2)[_35] = Not(copy _36); _38 = pos(copy _36) =>23
+switchInt(move _38) -> [0: bb40, otherwise: bb24];
+_40 = copy _36 as usize (IntToInt); _39 = Sub(move _40, const 1_usize); _43 = Lt(copy _39, copy _6); assert(move _43, "$bounds", copy _6, copy _39) -> [success: bb25
+_42 = copy (*_1)[_39]; _41 = <T as Sym>::ix(move _42) =>26
+_45 = copy _9; _44 = Ne(copy _41, move _45); switchInt(move _44) -> [0: bb30, otherwise: bb27];
+_46 = Lt(copy _9, copy _15); assert(move _46, "$bounds", copy _15, copy _9) -> [success: bb28
+(*_4)[_9] = move _12 as u32 (IntToInt); _9 = copy _41; _48 = copy _9; _49 = Lt(copy _48, copy _15); assert(move _49, "$bounds", copy _15, copy _48) -> [success: bb29
+_47 = copy (*_4)[_48]; _12 = move _47 as usize (IntToInt); goto -> bb31;
+goto -> bb31;
+_51 = Gt(copy _39, const 0_usize); switchInt(move _51) -> [0: bb37, otherwise: bb32];
+_55 = Sub(copy _39, const 1_usize); _56 = Lt(copy _55, copy _6); assert(move _56, "$bounds", copy _6, copy _55) -> [success: bb33
+_54 = copy (*_1)[_55]; _53 = <T as Sym>::ix(move _54) =>34
+_57 = copy _9; _52 = Lt(move _53, move _57); switchInt(move _52) -> [0: bb36, otherwise: bb35];
+_58 = copy _39 as u32 (IntToInt); _50 = Not(move _58); goto -> bb38;
+goto -> bb37;
+_50 = copy _39 as u32 (IntToInt); goto -> bb38;
+_59 = copy _12; _60 = Lt(copy _59, copy _27); assert(move _60, "$bounds", copy _27, copy _59) -> [success: bb39
+(*_2)[_59] = move _50; _12 = Add(copy _12, const 1_usize); goto -> bb40;
+goto -> bb16;
+_62 = const 0_usize; _65 = Lt(const 0_usize, copy _15); assert(move _65, "$bounds", copy _15, const 0_usize) -> [success: bb42
+_64 = copy (*_4)[0 of 1]; _63 = move _64 as usize (IntToInt); _67 = <core::ops::Range<usize> as Iterator>::rev(move _30) =>43
+_66 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _67) =>44
+_68 = move _66; goto -> bb45;
+_70 = &mut _68; _69 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _70) =>46
+_71 = discriminant(_69); switchInt(move _71) -> [0: bb48, 1: bb47, otherwise: bb18];
+_72 = copy ((_69 as Some).0: usize); _74 = Lt(copy _72, copy _27); assert(copy _74, "$bounds", copy _27, copy _72) -> [success: bb49
+goto -> bb70;
+_73 = copy (*_2)[_72]; _75 = pos(copy _73) =>50
+switchInt(move _75) -> [0: bb67, otherwise: bb51];
+_77 = copy _73 as usize (IntToInt); _76 = Sub(move _77, const 1_usize); _80 = Lt(copy _76, copy _6); assert(move _80, "$bounds", copy _6, copy _76) -> [success: bb52
+_79 = copy (*_1)[_76]; _78 = <T as Sym>::ix(move _79) =>53
+_82 = copy _62; _81 = Ne(copy _78, move _82); switchInt(move _81) -> [0: bb57, otherwise: bb54];
+_83 = Lt(copy _62, copy _15); assert(move _83, "$bounds", copy _15, copy _62) -> [success: bb55
+(*_4)[_62] = move _63 as u32 (IntToInt); _62 = copy _78; _85 = copy _62; _86 = Lt(copy _85, copy _15); assert(move _86, "$bounds", copy _15, copy _85) -> [success: bb56
+_84 = copy (*_4)[_85]; _63 = move _84 as usize (IntToInt); goto -> bb58;
+goto -> bb58;
+_63 = Sub(copy _63, const 1_usize); switchInt(copy _76) -> [0: bb63, otherwise: bb59];
+_91 = Sub(copy _76, const 1_usize); _92 = Lt(copy _91, copy _6); assert(move _92, "$bounds", copy _6, copy _91) -> [success: bb60
+_90 = copy (*_1)[_91]; _89 = <T as Sym>::ix(move _90) =>61
+_93 = copy _62; _88 = Gt(move _89, move _93); switchInt(move _88) -> [0: bb64, otherwise: bb62];
+goto -> bb63;
+_94 = copy _76 as u32 (IntToInt); _87 = Not(move _94); goto -> bb65;
+_87 = copy _76 as u32 (IntToInt); goto -> bb65;
+_95 = copy _63; _96 = Lt(copy _95, copy _27); assert(move _96, "$bounds", copy _27, copy _95) -> [success: bb66
+(*_2)[_95] = move _87; goto -> bb69;
+assert(copy _74, "$bounds", copy _27, copy _72) -> [success: bb68
+(*_2)[_72] = Not(copy _73); goto -> bb69;
+goto -> bb45;
+return;
+
+marker pos(_1: u32) -> bool
+_2 = copy _1 as i32 (IntToInt); _0 = Gt(move _2, const 0_i32); return;
+
+flatStep induce_flat(_1: &[T], _2: &mut [u32], _3: &[u32], _4: &mut [u32]) -> ()
+_5 = PtrMetadata(copy _1); _6 = bucket_starts(copy _3, copy _4) =>1
+_7 = Sub(copy _5, const 1_usize); _10 = Lt(copy _7, copy _5); assert(move _10, "$bounds", copy _5, copy _7) -> [success: bb2
+_9 = copy (*_1)[_7]; _8 = <T as Sym>::ix(move _9) =>3
+_13 = PtrMetadata(copy _4); _14 = Lt(copy _8, copy _13); assert(copy _14, "$bounds", copy _13, copy _8) -> [success: bb4
+_12 = copy (*_4)[_8]; _11 = move _12 as usize (IntToInt); _16 = Gt(copy _7, const 0_usize); switchInt(move _16) -> [0: bb10, otherwise: bb5];
+_20 = Sub(copy _7, const 1_usize); _21 = Lt(copy _20, copy _5); assert(move _21, "$bounds", copy _5, copy _20) -> [success: bb6
+_19 = copy (*_1)[_20]; _18 = <T as Sym>::ix(move _19) =>7
+_17 = Lt(move _18, copy _8); switchInt(move _17) -> [0: bb9, otherwise: bb8];
+_22 = copy _7 as u32 (IntToInt); _15 = Not(move _22); goto -> bb11;
+goto -> bb10;
+_15 = copy _7 as u32 (IntToInt); goto -> bb11;
+_23 = PtrMetadata(copy _2); _24 = Lt(copy _11, copy _23); assert(move _24, "$bounds", copy _23, copy _11) -> [success: bb12
+(*_2)[_11] = move _15; assert(copy _14, "$bounds", copy _13, copy _8) -> [success: bb13
+(*_4)[_8] = Add(copy (*_4)[_8], const 1_u32); _26 = core::ops::Range::<usize> { start: const 0_usize, end: copy _5 }; _25 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _26) =>14
+_27 = move _25; goto -> bb15;
+_29 = &mut _27; _28 = <core::ops::Range<usize> as Iterator>::next(move _29) =>16
+_30 = discriminant(_28); switchInt(move _30) -> [0: bb19, 1: bb18, otherwise: bb17];
+unreachable;
+_31 = copy ((_28 as Some).0: usize); _33 = Lt(copy _31, copy _23); assert(copy _33, "$bounds", copy _23, copy _31) -> [success: bb20
+_58 = bucket_ends(move _3, copy _4) =>42
+_32 = copy (*_2)[_31]; _35 = copy _32 as i32 (IntToInt); _34 = Gt(move _35, const 0_i32); switchInt(copy _34) -> [0: bb22, otherwise: bb21];
+_37 = copy _32 as usize (IntToInt); _36 = Sub(move _37, const 1_usize); goto -> bb23;
+_36 = const 0_usize; goto -> bb23;
+_40 = copy _36; _41 = Lt(copy _40, copy _5); assert(move _41, "$bounds", copy _5, copy _40) -> [success: bb24
+_39 = copy (*_1)[_40]; _38 = <T as Sym>::ix(move _39) =>25
+_45 = copy _36; _44 = core::num::<impl usize>::saturating_sub(move _45, const 1_usize) =>26
+_46 = Lt(copy _44, copy _5); assert(move _46, "$bounds", copy _5, copy _44) -> [success: bb27
+_43 = copy (*_1)[_44]; _42 = <T as Sym>::ix(move _43) =>28
+_48 = copy _36; _47 = Gt(move _48, const 0_usize); switchInt(move _47) -> [0: bb31, otherwise: bb29];
+_49 = Lt(copy _42, copy _38); switchInt(move _49) -> [0: bb32, otherwise: bb30];
+_50 = move _36 as u32 (IntToInt); _54 = Not(move _50); goto -> bb33;
+goto -> bb32;
+_54 = move _36 as u32 (IntToInt); goto -> bb33;
+_53 = Lt(copy _38, copy _13); assert(copy _53, "$bounds", copy _13, copy _38) -> [success: bb34
+_52 = copy (*_4)[_38]; _51 = move _52 as usize (IntToInt); switchInt(copy _34) -> [0: bb36, otherwise: bb35];
+_91 = copy _51; goto -> bb37;
+_54 = Not(copy _32); _91 = copy _31; goto -> bb37;
+assert(copy _33, "$bounds", copy _23, copy _31) -> [success: bb38
+(*_2)[_31] = Not(copy _32); _55 = Lt(copy _91, copy _23); assert(move _55, "$bounds", copy _23, copy _91) -> [success: bb39
+(*_2)[_91] = copy _54; _57 = <usize as From<bool>>::from(move _34) =>40
+_56 = Add(copy _51, move _57); assert(copy _53, "$bounds", copy _13, copy _38) -> [success: bb41
+(*_4)[_38] = move _56 as u32 (IntToInt); goto -> bb15;
+_60 = <core::ops::Range<usize> as Iterator>::rev(move _26) =>43
+_59 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _60) =>44
+_61 = move _59; goto -> bb45;
+_63 = &mut _61; _62 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _63) =>46
+_64 = discriminant(_62); switchInt(move _64) -> [0: bb48, 1: bb47, otherwise: bb17];
+_65 = copy ((_62 as Some).0: usize); _67 = Lt(copy _65, copy _23); assert(move _67, "$bounds", copy _23, copy _65) -> [success: bb49
+return;
+_66 = copy (*_2)[_65]; _69 = copy _66 as i32 (IntToInt); _68 = Gt(move _69, const 0_i32); switchInt(copy _68) -> [0: bb51, otherwise: bb50];
+_71 = copy _66 as usize (IntToInt); _70 = Sub(move _71, const 1_usize); goto -> bb52;
+_70 = const 0_usize; goto -> bb52;
+_74 = copy _70; _75 = Lt(copy _74, copy _5); assert(move _75, "$bounds", copy _5, copy _74) -> [success: bb53
+_73 = copy (*_1)[_74]; _72 = <T as Sym>::ix(move _73) =>54
+_79 = copy _70; _78 = core::num::<impl usize>::saturating_sub(move _79, const 1_usize) =>55
+_80 = Lt(copy _78, copy _5); assert(move _80, "$bounds", copy _5, copy _78) -> [success: bb56
+_77 = copy (*_1)[_78]; _76 = <T as Sym>::ix(move _77) =>57
+_81 = copy _70; switchInt(copy _81) -> [0: bb58, otherwise: bb59];
+goto -> bb60;
+_82 = Gt(copy _76, copy _72); switchInt(move _82) -> [0: bb61, otherwise: bb60];
+_83 = move _70 as u32 (IntToInt); _89 = Not(move _83); goto -> bb62;
+_89 = move _70 as u32 (IntToInt); goto -> bb62;
+_87 = Lt(copy _72, copy _13); assert(copy _87, "$bounds", copy _13, copy _72) -> [success: bb63
+_86 = copy (*_4)[_72]; _85 = move _86 as usize (IntToInt); _88 = <usize as From<bool>>::from(copy _68) =>64
+_84 = Sub(move _85, move _88); switchInt(copy _68) -> [0: bb66, otherwise: bb65];
+_65 = copy _84; goto -> bb67;
+_89 = Not(copy _66); goto -> bb67;
+_90 = Lt(copy _65, copy _23); assert(move _90, "$bounds", copy _23, copy _65) -> [success: bb68
+(*_2)[_65] = copy _89; assert(copy _87, "$bounds", copy _13, copy _72) -> [success: bb69
+(*_4)[_72] = copy _84 as u32 (IntToInt); goto -> bb45;
