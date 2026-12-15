@@ -167,7 +167,7 @@ abbrev run := @execute V S none
 
 -- BitVec casts and arithmetic on the left, modular Nat on the right.
 macro "bit_formula" : tactic => `(tactic|
-  simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul,
+  simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_udiv, BitVec.toNat_umod,
     BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_or,
     BitVec.toNat_xor, BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
     BitVec.lt_def, BitVec.le_def, ne_eq, ← BitVec.toNat_inj] <;> first | rfl | decide)
@@ -205,3 +205,40 @@ theorem dispatch (tags : List Nat) (v : Nat) (unique : tags.Nodup) :
 
 -- Long paths nest one continuation per intermediate result.
 set_option maxRecDepth 4096
+
+theorem blockCeiling (n b : Nat) (hn : n < 18446744073709551616) :
+    (if b = 0 then n else if n % b = 0 then n else min 18446744073709551615 (n + (b - n % b))) =
+    (if b = 0 then n else min 18446744073709551615 (b * (n / b + if n % b = 0 then 0 else 1))) := by
+  by_cases zero : b = 0
+  · simp [zero]
+  have h := Nat.mod_add_div n b
+  have hr := Nat.mod_lt n (by omega : 0 < b)
+  simp only [ite_eq_right zero]
+  split
+  · simp only [Nat.add_zero]
+    omega
+  · rw [Nat.mul_add, Nat.mul_one]
+    omega
+#print axioms blockCeiling
+
+theorem dayParts (t : Int) :
+    let d := (t % 86400).toNat % 4294967296
+    let h := d / 3600 % 256
+    let m := d % 3600 / 60 % 256
+    let s := d % 60 % 256
+    h < 24 ∧ m < 60 ∧ s < 60 ∧ (↑(h * 3600 + m * 60 + s) : Int) = t % 86400 := by
+  dsimp only
+  omega
+#print axioms dayParts
+
+theorem tabs (n : Nat) :
+    (n + (8 - n % 8)) % 18446744073709551616 =
+        (8 * (n / 8 + 1)) % 18446744073709551616 ∧
+    n < 8 * (n / 8 + 1) ∧ 8 * (n / 8 + 1) ≤ n + 8 := by omega
+#print axioms tabs
+
+theorem sizeEstimate (n k : Nat) (hn : n < 9223372036854775808) (hk : k = 2 ∨ k = 255) :
+    ((n + n / k) % 18446744073709551616 + 16) % 18446744073709551616 =
+      n + n / k + 16 ∧ n + n / k + 16 < 18446744073709551616 := by
+  rcases hk with rfl | rfl <;> omega
+#print axioms sizeEstimate

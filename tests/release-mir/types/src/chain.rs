@@ -173,6 +173,8 @@ impl Chain {
                     Add(_) => "Add",
                     Sub(_) => "Sub",
                     Mul(_) => "Mul",
+                    Div(_) => "Div",
+                    Rem(_) => "Rem",
                     BitXor(_) => "BitXor",
                     BitAnd(_) => "BitAnd",
                     BitOr(_) => "BitOr",

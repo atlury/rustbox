@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,548 | 35,554 |
+| Blocks in bodies with functional checks | 35,663 | 35,669 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,693 | 3,692 |
+| Acyclic without functional checks | 3,666 | 3,665 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -532,9 +532,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 177 bodies the reader checks 342 index operations across all paths.
-These include 45 vector element selections, 143 guarded loads, 28 fixed array
-projections and 126 slice ranges. A range must
+For 183 bodies the reader checks 350 index operations across all paths.
+These include 48 vector element selections, 145 guarded loads, 28 fixed array
+projections and 129 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -604,16 +604,32 @@ from MIR and a natural-number formula from source operands. It uses the
 compiler's integer widths on both sides. Signed narrowing concerns the
 result bits. It skips signed widening, signed order and signed right shifts.
 The formulas use modular release arithmetic and masked shift counts.
+Division and remainder require a positive literal or an unsigned divisor
+already separated from zero by a switch on that operand. The bit-vector
+proofs exclude signed division and remainder. For constant evaluation,
+the reader pairs the divisor comparison, diagnostic and guarded operation.
+
+`ARCH-quotients.tsv` links seven checked traces to four further rules.
+The UTC components reconstruct the Euclidean remainder modulo one day,
+including negative timestamps. Tab advancement selects the next multiple
+of eight modulo 2^64. Block rounding saturates at the largest u64 and
+keeps the original size for a zero block size. The LZ4 and Huffman size
+expressions fit in 64 bits for byte slices shorter than 2^63. Their
+adequacy as bounds on encoder output remains open. Per target the reader
+rejected 88 changed operands, 44 swapped operators and six guard edits.
+Lean rejected all four altered arithmetic claims. Linux guests ran
+2,575,827 cases per overflow-check mode including rust-init watchdog
+intervals and four days of timestamp values.
 `ARCH-chain-bits.tsv` links each formula and trace to its body. Two
 bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,230 | 1,230 |
-| Closures | 882 | 884 |
+| Functions | 1,247 | 1,247 |
+| Closures | 892 | 894 |
 | Also checked as decisions | 20 | 20 |
-| With additional arithmetic proof | 59 | 60 |
-| Distinct trace and arithmetic theorems | 2,007 | 2,010 |
+| With additional arithmetic proof | 63 | 64 |
+| Distinct trace and arithmetic theorems | 2,037 | 2,040 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.
@@ -698,8 +714,8 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 326 ARM64 callers to 409 callback references
-and 327 x86_64 callers to 411 references.
+`ARCH-callbacks.tsv` index links 328 ARM64 callers to 412 callback references
+and 329 x86_64 callers to 414 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -721,7 +737,7 @@ per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-Each architecture covers 1,425 paths through 475 bodies and
+Each architecture covers 1,452 paths through 484 bodies and
 132 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

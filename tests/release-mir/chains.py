@@ -206,6 +206,15 @@ def checked_reads(steps):
         if not row.startswith("assert("):
             result.append(row)
             continue
+        if guard := re.fullmatch(r'assert\(!move (_\d+), "attempt to (divide `\{\}` by zero|'
+                                r'calculate the remainder of `\{\}` with a divisor of zero)", copy (_\d+)\)', row):
+            op = "Div" if guard[2].startswith("divide") else "Rem"
+            step = next(rows, "")
+            m = re.fullmatch(r"_\d+ = "+op+r"\(move "+guard[3]+r", const ([1-9]\d*)_(u\d+|usize)\);", step)
+            if not m or not result or result.pop() != f"{guard[1]} = Eq(const {m[1]}_{m[2]}, const 0_{m[2]});":
+                raise KeyError(row)
+            result.append(step)
+            continue
         test = re.fullmatch(r'assert\((?:move|copy) (_\d+), "index out of bounds: the length is \{\} '
                             r'but the index is \{\}", ((?:move|copy) _\d+|const \d+_usize), '
                             r'(copy _\d+|const \d+_usize)\)', row)
@@ -479,6 +488,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if callback:
             operands.insert(0, callback)
         xs = [x for x, _ in operands]
+        if name in ("Div", "Rem"):
+            if len(xs) != 2 or not re.fullmatch(bindings.scalar, types[reg]):
+                return
+            if not (xs[1].isdecimal() and int(xs[1]) > 0 or types[reg].startswith("u")
+                    and ("#case other 0", xs[1:]) in calls):
+                return
         if widths is not None:
             widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
         if name.startswith("#try "):
@@ -1043,7 +1058,7 @@ def theorem(spec, code, drop=None):
 
 def arithmetic(spec, code, widths):
     """Compare the raw result bits with the source formula in natural numbers."""
-    ops = {"Add": "+", "Sub": "-", "Mul": "*", "BitAnd": "&&&", "BitOr": "|||",
+    ops = {"Div": "/", "Rem": "%", "Add": "+", "Sub": "-", "Mul": "*", "BitAnd": "&&&", "BitOr": "|||",
            "BitXor": "^^^", "Shl": "<<<", "Shr": ">>>",
            "Eq": "=", "Ne": "≠", "Ge": "≥", "Gt": ">", "Le": "≤", "Lt": "<"}
     if not widths or not all(name in ops or name.startswith("as_") for name, _ in code[0]):
@@ -1097,7 +1112,7 @@ def arithmetic(spec, code, widths):
                 e = f"(BitVec.setWidth {w} {x})" if mir else f"({x} % 2^{w})"
             else:
                 y = xs[1]
-                if op in ("Lt", "Gt", "Le", "Ge", "Shr") and tys[0].startswith("i"):
+                if op in ("Lt", "Gt", "Le", "Ge", "Shr", "Div", "Rem") and tys[0].startswith("i"):
                     raise KeyError(op)
                 if op in ("Shl", "Shr"):
                     y = f"({y}{'.toNat' if mir else ''} % {bits(result)})"
@@ -1163,6 +1178,40 @@ def spawn_failure(candidates, hits):
             "  (" + ") ++\n  (".join(branches) + ") = [(restart, restart)] := by decide +kernel")
 
 
+def quotient_rules(arch, out, candidates, hits):
+    # Require each independently specified arithmetic rule to match the full
+    # source trace, including branch conditions and every returned operand.
+    def size(k):
+        return ([("Div", ["arg0", k]), ("Add", ["arg0", "%0"]), ("Add", ["%1", "16"])], "%2")
+
+    nonzero = [("#case other 0", ["arg1"]), ("Rem", ["arg0", "arg1"])]
+    rules = {
+        ("compcol", "compress_bound"): ("sizeEstimate", 1, size("255")),
+        ("zrip_core", "stream_bound"): ("sizeEstimate", 2, size("2")),
+        ("rustbox_primitive_core", "wc_tab_advance"): ("tabs", 2, ([
+            ("Rem", ["arg0", "8"]), ("Sub", ["8", "%0"]), ("Add", ["arg0", "%1"])], "%2")),
+        ("rustbox_primitive_core", "hms_utc"): ("dayParts", 1, ([
+            ("rem_euclid", ["arg0", "86400"]), ("as_u32", ["%0"]), ("Div", ["%1", "3600"]),
+            ("as_u8", ["%2"]), ("Rem", ["%1", "3600"]), ("Div", ["%4", "60"]),
+            ("as_u8", ["%5"]), ("Rem", ["%1", "60"]), ("as_u8", ["%7"]),
+            ("#tuple", ["%3", "%6", "%8"])], "%9")),
+        ("rustbox_primitive_core", "shred_round_up"): ("blockCeiling", 1, [
+            (nonzero+[("#case other 0", ["%1"]), ("Sub", ["arg1", "%1"]),
+                      ("saturating_add", ["arg0", "%3"])], "%4"),
+            (nonzero+[("#case equal 0", ["%1"])], "arg0"), ([("#case equal 0", ["arg1"])], "arg0")]),
+    }
+    with (out/(arch+"-quotients.tsv")).open("w") as rows:
+        print("mir", "line", "trace", "rule", sep="\t", file=rows)
+        for (crate, fn), (rule, count, expected) in rules.items():
+            sig = {"blockCeiling": "(_1: u64, _2: u64) -> u64 {", "dayParts": "(_1: i64) -> (u8, u8, u8) {"}
+            signature = "fn "+fn+sig.get(rule, "(_1: usize) -> usize {")
+            keys = [k for k in hits if k[0].startswith(crate+"-") and k[2] == signature]
+            if len(keys) != count or any(candidates[k][0] != expected for k in keys):
+                raise ValueError((fn, keys))
+            for k in keys:
+                print(*k[:2], hits[k][1], rule, sep="\t", file=rows)
+
+
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
@@ -1202,6 +1251,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    quotient_rules(arch, out, candidates, hits)
     retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
     word_reads.validate(arch, out, candidates, hits)
@@ -1217,9 +1267,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1230, closure=882+2*extra, arithmetic=59+extra,
-                       branching=475, paths=1425, callbacks=326+extra, cleanup=22, captures=103,
-                       scalar=168, indices=342, indexed=177)
+    required = Counter(function=1247, closure=892+2*extra, arithmetic=63+extra,
+                       branching=484, paths=1452, callbacks=328+extra, cleanup=22, captures=103,
+                       scalar=171, indices=350, indexed=183)
     required.update({"#try Option": 52, "#try Result": 80})
     missing = required - counts
     if missing:
@@ -1230,7 +1280,8 @@ def validate(arch, files, out, checked):
         print(f"theorem spawnFailure : {retry}\n#print axioms spawnFailure", file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "spawnFailure", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "blockCeiling",
+                      "dayParts", "tabs", "sizeEstimate", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
