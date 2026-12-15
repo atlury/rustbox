@@ -6,6 +6,7 @@ import subprocess as sp
 
 import bindings
 import lzma_states
+import sha2
 import word_reads
 import patch_reverse
 from fragments import errno
@@ -539,12 +540,16 @@ def cleanup(graph, place):
 
 
 def literal_values(text, table):
-    """Require a unique expanded integer declaration and the same typed MIR literal."""
+    """Match typed integer literals. The SHA-2 arrays have separate arithmetic checks."""
     found = {}
     for name, ty, n in re.findall(r"^const (\w+): ("+bindings.scalar+r") = const (\d+)_\2;$", text, re.M):
         rows = table.get("$literal"+name, ())
         if len(rows) == 1 and rows[0][1:] == [ty, n]:
             found["$"+name] = ("$"+rows[0][0], n)
+    for name in ("H224", "H256", "H384", "H512"):
+        full = "digest::"+name
+        if table.get("$literal"+name) == [[full, ""]]:
+            found["$"+name] = ("$"+full, "$"+full)
     return found
 
 
@@ -1113,6 +1118,7 @@ def validate(arch, files, out, checked):
             counts["arithmetic"] += 1
     word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
+    sha2.validate(arch, files, out, candidates, hits)
     with (out/(arch+"-callbacks.tsv")).open("w") as table:
         print("mir", "caller", "callee", sep="\t", file=table)
         for key in hits:
@@ -1123,10 +1129,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1076, closure=820+2*extra, arithmetic=55+extra,
-                       branching=390, paths=1162, callbacks=288+extra, cleanup=22, captures=79,
-                       scalar=132, indices=253, indexed=139)
-    required.update({"#try Option": 43, "#try Result": 68})
+    required = Counter(function=1112, closure=857+2*extra, arithmetic=55+extra,
+                       branching=422, paths=1258, callbacks=314+extra, cleanup=22, captures=101,
+                       scalar=156, indices=253, indexed=139)
+    required.update({"#try Option": 45, "#try Result": 70})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

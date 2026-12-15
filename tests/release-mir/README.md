@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,898 | 32,904 |
+| Blocks in bodies with functional checks | 32,922 | 32,928 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,976 | 3,975 |
+| Acyclic without functional checks | 3,964 | 3,963 |
 | Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -457,11 +457,23 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,100 | 1,100 |
+| Functions | 1,112 | 1,112 |
 | Closures | 857 | 859 |
 | Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,860 | 1,863 |
+| Distinct trace and arithmetic theorems | 1,868 | 1,871 |
+
+[SHA-2 initialization](sha2.py) follows [FIPS 180-4, sections 4.2 and 5.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
+The `ARCH-sha2.tsv` index identifies the eight runtime and four constant
+evaluation bodies for construction and reset, plus four previously checked
+core constructors. The trace must select the right core, copy its initial
+state, and start with a zero buffer and counters. Lean checks the SHA-224
+words directly and bounds the scaled square or cube roots for the other
+168 words using integer powers. Each target rejected all 176 single-bit
+changes and 18 malformed declarations. Each Linux guest matched Python
+`hashlib` across 2,060 input and variant pairs per assertion mode for both
+one-shot and reset followed by chunked updates. The compression loops
+and padding still need general proofs.
 
 The reader pairs integer range literals with compiler-promoted
 initializers of the same kind and type as the `contains` call. Lean
