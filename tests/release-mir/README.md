@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,922 | 32,928 |
+| Blocks in bodies with functional checks | 33,212 | 33,218 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,964 | 3,963 |
+| Acyclic without functional checks | 3,916 | 3,915 |
 | Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -420,8 +420,13 @@ bodies to these extra proofs. Changing the first threshold in each
 body failed all eight claims. This check assumes
 a valid starting state and leaves the encoder's symbol choice open.
 
-For 139 bodies the reader checks 253 index operations across all paths.
-These include 42 vector element reads, 112 guarded loads and 99 slice ranges. A range must
+For all four recent-distance slots, the separate `reorder` theorem checks
+that moving the selected element to the front preserves the other three
+in order. The proof works for arbitrary words, including equal distances.
+
+For 148 bodies the reader checks 289 index operations across all paths.
+These include 42 vector element reads, 117 guarded loads, 28 fixed array
+projections and 102 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -432,7 +437,17 @@ Rust values. It leaves panic diagnostics and caller bounds open.
 Per target the reader rejected 726 changes to operands or range kinds
 and Lean rejected eleven incorrect claims.
 
-For the 112 guarded loads, the comparison, assertion arguments, index and
+Fixed projections require a declared array, an in-bounds constant
+index, the corresponding minimum length and a matching element type.
+The reader skips these projections in bodies containing mutable borrows.
+For direct unit variants it checks the declared owner and variant, or
+matches the payload type of a standard `Option::None`. On each target
+Lean rejected 79 distinct changes to variant and index traces plus three
+wrong distance permutations. Both Linux guests checked nine option
+constructors for every short byte, ten long return codes and the extracted
+distance helper at all four slots with assertions on and off.
+
+For guarded loads, the comparison, assertion arguments, index and
 load on the success edge must agree. The length must come from the same
 slice or the array type. The reader rejected 672 changes per target.
 The [word reader proofs](word_reads.py) separately check ten 16-, 32-
@@ -457,11 +472,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,112 | 1,112 |
-| Closures | 857 | 859 |
+| Functions | 1,152 | 1,152 |
+| Closures | 865 | 867 |
 | Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,868 | 1,871 |
+| Distinct trace and arithmetic theorems | 1,913 | 1,916 |
 
 [SHA-2 initialization](sha2.py) follows [FIPS 180-4, sections 4.2 and 5.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 The `ARCH-sha2.tsv` index identifies the eight runtime and four constant
@@ -504,8 +519,8 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 314 ARM64 callers to 392 callback references
-and 315 x86_64 callers to 394 references.
+`ARCH-callbacks.tsv` index links 315 ARM64 callers to 394 callback references
+and 316 x86_64 callers to 396 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -527,8 +542,8 @@ per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-Each architecture covers 1,258 paths through 422 bodies and
-115 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,305 paths through 437 bodies and
+121 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

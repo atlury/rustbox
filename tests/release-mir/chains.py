@@ -357,14 +357,39 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             return
         reg, rhs = m.groups()
         try:
-            value, ty = atom(rhs)
+            if unit := re.fullmatch(r"((?:\w+::)*\w+)(?:::(<.+>))?::(\w+)", rhs):
+                owner, params, variant = unit.groups()
+                ty = types[reg]
+                if owner in ("Option", "core::option::Option") and params and variant == "None":
+                    # Pretty-printed constructors may omit type qualifiers.
+                    pattern = re.sub(r"(?<![\w:])([A-Z]\w*)(?![\w:])", r"(?:\\w+::)*\1", re.escape(params))
+                    if not re.fullmatch("core::option::Option"+pattern, ty):
+                        return
+                    value = "$None"
+                elif (not params and (ty == owner or ty.endswith("::"+owner)) and
+                      lookup(table, ty) is lookup(table, owner) and
+                      any(r[0] == variant and r[-1] == "unit" for r in lookup(table, ty))):
+                    value = "$"+rhs
+                else:
+                    return
+            else:
+                value, ty = atom(rhs)
             aliases.append((len(calls), reg, value))
             regs[reg] = "@"+reg, ty
             continue
         except KeyError:
             pass
         callback = item = None
-        if checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+)\)", rhs):
+        if fixed := re.fullmatch(r"copy (.+)\[(\d+) of (\d+)\]", rhs):
+            base, index, bound = fixed.groups()
+            _, ty = operand("copy "+base)
+            size = re.fullmatch(r"\[(.+); (\d+)\]", ty.lstrip("&").removeprefix("mut "))
+            # A mutable borrow could change the array before the projection.
+            if ("&mut " in body or not size or size[1] != types[reg]
+                    or not int(index) + 1 == int(bound) <= int(size[2])):
+                return
+            name, args = "#index checked", "copy "+base+", const "+index+"_usize"
+        elif checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+)\)", rhs):
             size, index, base = checked.groups()
             base = "copy "+base
             _, ty = operand(base)

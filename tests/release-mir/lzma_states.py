@@ -61,6 +61,29 @@ def validate(arch, files, out, candidates, hits, literals):
                   f"  let expected := {transitions[kind]}[s.val]\n"
                   f"  expected < 12 ∧ ({observed}) = [expected] := by decide\n"
                   f"#print axioms {name}", file=lean)
+        key, = [k for k in hits if k[0] == mir.name and
+                k[2] == "fn reorder_reps(_1: [u32; 4], _2: u32) -> [u32; 4] {"]
+        print(*key[:2], hits[key][1], "reorder", sep="\t", file=rows)
+        paths = candidates[key][0]
+        names.append("reorder")
+        claims = []
+        for i in range(4):
+            test = (f"#case equal {i}" if i < 3 else "#default 0 1 2", ["arg1"])
+            ops, result = paths[i]
+            if i == 0:
+                if (ops, result) != ([test], "arg0"):
+                    raise ValueError(key)
+                out_list = "xs"
+            else:
+                order = [int(args[1]) for _, args in ops[1:-1]]
+                reads = [("#index", ["arg0", str(n)]) for n in order]
+                pack = ("#array", ["%1", "%2", "%3", "%4"])
+                if len(order) != 4 or (ops, result) != ([test, *reads, pack], "%5"):
+                    raise ValueError(key)
+                out_list = "[" + ", ".join(f"xs[{n}]'(by simp [xs])" for n in order) + "]"
+            claims.append(f"{out_list} = xs[{i}]'(by simp [xs]) :: xs.eraseIdx {i}")
+        print("theorem reorder (a b c d : UInt32) : let xs := [a,b,c,d]; " +
+              " ∧ ".join(claims) + " := by exact ⟨rfl, rfl, rfl, rfl⟩\n#print axioms reorder", file=lean)
     if counts != {k: 2 for k in transitions}:
         raise ValueError(("missing LZMA transition", counts))
     check_lean(proof, names)
