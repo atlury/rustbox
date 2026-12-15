@@ -58,19 +58,25 @@ def prepend (e : String × List V × S × V) (rest : Option (Trace S V)) :
   let z ← rest
   return (e :: z.1, z.2)
 
-def run (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
+def finish (drop : Option V) (f : S → String → List V → S × V) (s : S) (v : V) :
+    Trace S V :=
+  match drop with
+  | none => ([], v)
+  | some x => ([("drop", [x], f s "drop" [x])], v)
+
+def execute (drop : Option V) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
     List Instr → Option (Trace S V)
-  | [] => (load read get regs ret).map ([], ·)
+  | [] => (load read get regs ret).map (finish drop f s)
   | .copy dst x :: rest => do
     let v ← load read get regs x
-    run read get pack test split put f ret (fun i => if i == dst then some v else regs i) s rest
+    execute drop read get pack test split put f ret (fun i => if i == dst then some v else regs i) s rest
   | .build dst shape args :: rest => do
     let xs ← args.mapM (load read get regs)
     let a ← assemble shape xs
-    run read get pack test split put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+    execute drop read get pack test split put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
   | .attempt dst kind x :: rest => do
     let v ← load read get regs x
     match split kind v with
@@ -78,21 +84,23 @@ def run (read : String → V) (get : V → String → V) (pack : Aggregate V →
       let args := [if kind == "Option" then read "$None" else e]
       let op := kind ++ "::from_residual"
       let z := f s op args
-      some ([(op, args, z)], z.2)
+      prepend (op, args, z) (some (finish drop f z.1 z.2))
     | .ok value =>
-      run read get pack test split put f ret
+      execute drop read get pack test split put f ret
         (fun i => if i == dst then some value else regs i) s rest
   | .guard expected x :: rest => do
     let v ← load read get regs x
-    if test v == expected then run read get pack test split put f ret regs s rest else none
+    if test v == expected then execute drop read get pack test split put f ret regs s rest else none
   | .store key x :: rest => do
     let v ← load read get regs x
     let y := (put s key v, v)
-    prepend (key, [v], y) (run read get pack test split put f ret regs y.1 rest)
+    prepend (key, [v], y) (execute drop read get pack test split put f ret regs y.1 rest)
   | .call dst name args :: rest => do
     let xs ← args.mapM (load read get regs)
     let y := f s name xs
-    prepend (name, xs, y) (run read get pack test split put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest)
+    prepend (name, xs, y) (execute drop read get pack test split put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest)
+
+abbrev run := @execute V S none
 
 -- BitVec casts and arithmetic on the left, modular Nat on the right.
 macro "bit_formula" : tactic => `(tactic|
@@ -109,6 +117,6 @@ theorem branch (read : String → V) (get : V → String → V) (pack : Aggregat
     let step := run read get pack test split put f ret regs s
     (step (.guard false x :: left), step (.guard true x :: right)) =
       if test v then (none, step right) else (step left, none) := by
-  cases e : test v <;> simp [run, h, e]
+  cases e : test v <;> simp [run, execute, h, e]
 
 #print axioms branch

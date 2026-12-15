@@ -9,14 +9,20 @@ space = b" \t\n\v\f\r"
 base_acl = [1, 4, 32]  # owner, owning group, other
 # Name after stripping the impl location, operand type, and complete accepted set.
 contracts = {
+    "rustbox_archive": {"eq_mod_name#0": ("(&u8, &u8)", [45, 95])},
     "rustbox_awk": {"do_printf#2": ("&u8", b"hlLztj")},
     "rustbox_core": {"versions#2": ("&SectionHeader", [0x6ffffffd, 0x6ffffffe])},
     "rustbox_fetch": {"resolve_redirect_url#1": ("&u8", b"/?#")},
     "rustbox_flex": {"pattern::group#2": ("&&u8", b"?+*"), "pattern_end#0": ("&u8", b":.=")},
     "rustbox_grep": {"compare::execute#2#3": ("&u8", b"\t\n\r")},
     "rustbox_pkgconf": {"requirements#0": ("char", b"<>=!")},
-    "rustbox_primitive_core": {"is_blank": ("u8", b" \t")},
+    "rustbox_primitive_core": {
+        "is_blank": ("u8", b" \t"),
+        "is_minimal_acl#0": ("&PosixAclEntry", [2, 8, 16]),
+        "has_named_acl_entries#0": ("&PosixAclEntry", [2, 8]),
+    },
     "rustbox_primitives": {
+        "mask_of#0": ("&&PosixAclEntry", [16]),
         "ranges#0": ("&u8", b", \t"),
         "is_fmt_whitespace_byte": ("u8", space),
         "join::run#1": ("&u8", b", \t"),
@@ -88,6 +94,8 @@ def token(body, ty, closure, negate):
 
 def arms(body, ty, closure):
     g = instructions(body)
+    if ty.endswith("PosixAclEntry") and "Eq(" in body:
+        return acl_tags(g, ty)
     if g[1:] != [["_0 = const false;", "goto -> bb3;"], ["_0 = const true;", "goto -> bb3;"], ["return;"]]:
         raise ValueError("unexpected membership result blocks")
     addr = "_2" if closure else "_1"
@@ -99,6 +107,50 @@ def arms(body, ty, closure):
     if g[0][:-1] != prefix or not m:
         raise ValueError(("unexpected membership operand", g[0]))
     return sorted(map(int, re.findall(r"(\d+): bb2", m[1])))
+
+
+def acl_tags(g, ty):
+    """Each earlier equality jumps to the same true result."""
+    keys = []
+    if ty.startswith("&&"):
+        if len(g) != 1 or g[0][:2] != ["_4 = no_retag copy (*_2);", "_3 = copy ((*_4).0: u16);"]:
+            raise ValueError(g)
+        tail, end = g[0][2:], "return;"
+    else:
+        n = len(g)-3
+        end = f"goto -> bb{n+2};"
+        if n < 1 or g[-1] != ["return;"] or g[n] != ["_0 = const true;", end]:
+            raise ValueError(g)
+        tail = g[n+1]
+        for i, block in enumerate(g[:n]):
+            prefix = [] if i else ["_3 = copy ((*_2).0: u16);"]
+            other = i+1 if i+1 < n else n+1
+            m = re.fullmatch(rf"switchInt\(copy _3\) -> \[(\d+): bb{n}, otherwise: bb{other}\];", block[-1])
+            if not m or block[:-1] != prefix:
+                raise ValueError(block)
+            keys.append(int(m[1]))
+    last = re.fullmatch(r"_0 = Eq\((?:copy|move) _3, const (\d+)_u16\);", tail[0])
+    if not last or tail[1:] != [end]:
+        raise ValueError(tail)
+    return sorted(keys+[int(last[1])])
+
+
+def module_byte_pair(body, proof, allowed):
+    g = instructions(body)
+    if len(g) != 7 or g[0][:-1] != [
+        "_5 = no_retag copy (_2.0: &u8);", "_3 = copy (*_5);",
+        "_6 = no_retag copy (_2.1: &u8);", "_4 = copy (*_6);"
+    ] or g[6] != ["_0 = Eq(move _3, move _4);", "return;"]:
+        raise ValueError(g)
+    sides = []
+    for i, reg, x in [(0, 3, "x"), (3, 4, "y")]:
+        guard = re.fullmatch(rf"switchInt\(copy _{reg}\) -> \[(\d+): bb{i+1}, otherwise: bb{i+2}\];", g[i][-1])
+        value = re.fullmatch(rf"_{reg} = const (\d+)_u8;", g[i+1][0])
+        if not guard or not value or (i and len(g[i]) != 1) or g[i+1][1:] != g[i+2] or g[i+2] != [f"goto -> bb{i+3};"]:
+            raise ValueError(g)
+        sides.append(f"(if {x} = {guard[1]} then {value[1]} else {x})")
+    return (f"theorem {proof} (x y : Nat) : {sides[0]} = {sides[1]} ↔ "
+            f"x = y ∨ (x ∈ {allowed} ∧ y ∈ {allowed}) := by simp; split <;> split <;> omega\n")
 
 
 def validate(arch, files, out):
@@ -123,11 +175,14 @@ private theorem membership (keys allowed : List Nat) (h : keys = allowed) (n : N
             args = r"_1: (?:&(?:mut )?)?\{closure@[^}]+\}, _2: " if closure else "_1: "
             if not re.search(r"\(" + args + re.escape(ty) + r"\) -> bool \{$", sig):
                 raise ValueError(sig)
-            actual = (token(body, ty, closure, name in negative) if name in tokens.get(crate, {})
-                      else arms(body, ty, closure))
             proof = "accept_" + re.sub(r"::|#", "_", name)
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "set", proof
             proofs.append(proof)
+            if name == "eq_mod_name#0":
+                source += module_byte_pair(body, proof, allowed)
+                continue
+            actual = (token(body, ty, closure, name in negative) if name in tokens.get(crate, {})
+                      else arms(body, ty, closure))
             source += (f"theorem {proof} (n : Nat) : ({actual} : List Nat).any (· == n) = true ↔ "
                        f"n ∈ ({sorted(allowed)} : List Nat) := membership _ _ (by decide) n\n")
             if crate == "rustbox_awk" and name == "builtin#0":

@@ -106,7 +106,9 @@ def linear(sig, body, graph, table, tables, cleanup=True):
         if not owner.startswith("("):
             crate, sep, short = owner.partition("::")
             # A local module can share its name with a binary (e.g. m4).
-            if sep and owner not in table and crate in tables:
+            if owner == "PosixAclEntry" and "/ports/acl_tools.rs:" in sig:
+                layout = lookup(tables["rustbox_primitive_core"], "acl_xattr::PosixAclEntry")
+            elif sep and owner not in table and crate in tables:
                 layout = lookup(tables[crate], short)
             else:
                 layout = lookup(table, owner)
@@ -339,7 +341,7 @@ def validate(arch, files, out, checked):
             claim = theorem(kind, spec, code)
             hits[key] = "binding_"+kind, proofs.setdefault(claim, f"binding_{len(proofs)}")
             counts[kind] += 1
-    minimum = Counter(invoke=657, test=76, pack=54, record=29, convert=62)
+    minimum = Counter(invoke=657, test=79, pack=54, record=29, convert=62)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

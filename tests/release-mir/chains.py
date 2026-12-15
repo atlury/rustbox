@@ -137,6 +137,8 @@ def promotions(text):
 
 
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
+    if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
+        return [], "()", [], []
     parsed = bindings.linear(sig, body, path or instructions(body), table, tables, cleanup=False)
     if not parsed:
         return
@@ -148,7 +150,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     def atom(x):
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\])", x):
             scope = sig.split("(", 1)[0][3:]
-            if not re.fullmatch(r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope))), promoted[1]):
+            owner = promoted[1]
+            while generic := re.search(r"::<[^<>]*(?:<[^<>]*>[^<>]*)*>", owner):
+                owner = owner[:generic.start()]+owner[generic.end():]
+            pattern = r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope)))
+            if not re.fullmatch(r"(?:\w+::)*"+pattern, owner):
                 raise KeyError(x)
             x = "const "+constants[scope+promoted[2]]
         if m := re.fullmatch("const ZeroSized: "+site, x):
@@ -164,6 +170,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if re.fullmatch(r"const '(?:[^']|\\.)'", x):
             return x[6:], "char"
         if re.fullmatch(r"const (?:\w+::)+\w+", x):
+            if m := closure.search(sig):
+                module = m[1].rsplit("/", 1)[-1].removesuffix(".rs")
+                local = re.fullmatch(r"const (?:\w+::)*"+re.escape(module)+r"::([A-Z_][A-Z_0-9]*)", x)
+                if local and sig.startswith("fn "+module+"::"):
+                    return "$"+local[1], "constant"
             return "$"+x[6:], "constant"
         if re.match(r"^<(?:alloc::)?(?:rc::)?Rc<[^;]+> as Deref>::deref\(", x) or re.match(
                 r"^<(?:alloc::vec::)?Vec<[^;]+> as DerefMut>::deref_mut\(", x):
@@ -173,6 +184,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     calls, aliases, targets = [], [], []
     stores = False
     for stmt in steps:
+        if stmt.startswith("// DBG: "):
+            continue
         if write := re.fullmatch(r"(\(\(\*(_\d+)\)\.\d+: .+\)) = (.+);", stmt):
             if not regs[write[2]][1].startswith("&mut "):
                 return
@@ -220,11 +233,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name, args = "#array", rhs[1:-1]
         elif cast := re.fullmatch(r"(.+) as ("+bindings.scalar+r"|char) \(IntToInt\)", rhs):
             name, args = "as_"+cast[2], cast[1]
-        elif call := re.fullmatch(r"([^()]+)\((.*)\)", rhs):
+        elif call := re.fullmatch(r"((?:[^()]|\([^()]*\))+)\((.*)\)", rhs):
             name, args = call.groups()
         else:
             return
-        operands = [atom(x) for x in args.split(", ")] if args else []
+        operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
         xs = [x for x, _ in operands]
         if widths is not None:
             widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
@@ -278,7 +291,35 @@ def matches(spec, code):
     return result == resolve(out) and all(args == list(map(resolve, xs)) for (_, args), (_, xs) in zip(want, got))
 
 
-def discover(arch, files, out, checked, reader, typed=False, links=None):
+def owned(sig, body, result):
+    arg = re.search(r"\{closure@[^}]+\}, _2: (.+)\) -> ", sig)
+    if not arg or re.search(r"\bmove _2\b", body):
+        return
+    if arg[1] == "(decimal::BigDec, decimal::BigDec)" and result in ("arg0.0", "arg0.1"):
+        other = 1-int(result[-1])
+        return f"arg0.{other}", f"(_2.{other}: decimal::BigDec)"
+    if arg[1] in ("alloc::vec::Vec<u8>", "alloc::string::String", "MatchState"):
+        return "arg0", "_2"
+
+
+def cleanup(graph, place):
+    """Factor one owned argument drop out of every incoming return edge."""
+    if not graph or graph[-1] != ["return;"]:
+        return
+    dest = f"bb{len(graph)-1}"
+    count = 0
+    for block in graph[:-1]:
+        if not block or block[-1] == "return;":
+            return
+        if block[-1] == f"drop({place}) -> [return: {dest}, unwind unreachable];":
+            count += 1
+            block[-1] = f"goto -> {dest};"
+        elif dest in block[-1] or block[-1].startswith("drop("):
+            return
+    return count
+
+
+def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None):
     tables = declarations(out/(arch+".types"))
     pending = []
     paths = set()
@@ -304,11 +345,19 @@ def discover(arch, files, out, checked, reader, typed=False, links=None):
         if spec := contract(sig, table, spans):
             try:
                 widths = []
+                graph = instructions(body)
                 if isinstance(spec, list):
-                    paths = branches(instructions(body), len(spec))
+                    paths = branches(graph, len(spec))
                     code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
+                elif drops is not None and (slot := owned(sig, body, spec[1])):
+                    paths = cleanup(graph, slot[1]) and branches(graph, 1)
+                    code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
+                    if paths == [[["return;"]]] and sig.endswith(" -> core::fmt::Error {"):
+                        code = [], "$core::fmt::Error", [], []
+                    if code:
+                        drops[key] = slot[0]
                 elif any(op == "#try" for op, _ in spec[0]):
-                    paths = branches(instructions(body), 1)
+                    paths = branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                 else:
                     code = translate(sig, body, table, tables, spans, constants, widths)
@@ -324,7 +373,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None):
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
-def theorem(spec, code):
+def theorem(spec, code, drop=None):
     if isinstance(spec, list):
         cases, tactics = [], []
         for s, c in zip(spec, code):
@@ -353,6 +402,12 @@ def theorem(spec, code):
     # The LHS runs the emitted register assignments. The RHS is a
     # composition of source calls, with no register identifiers.
     instructions, source, events = [], [], []
+    runner = "run" if not drop else f"execute (some {value(drop,False)})"
+
+    def release(s):
+        arg = value(drop, False)
+        return f'("drop", [{arg}], f {s} "drop" [{arg}])'
+
     closing = []
     state, rewrites = "s", set()
     params, put, ty = "(put : S → String → V → S) ", "put", "S"
@@ -379,7 +434,7 @@ def theorem(spec, code):
                 err = 'read "$None"' if kind == "Option" else "e"
                 source.append(f"(match split {quote(kind)} {args} with "
                               f"| .error {'_' if kind == 'Option' else 'e'} => let z := f {state} {convert} [{err}]; "
-                              f"some ([({convert}, [{err}], z)], z.2) "
+                              f"some ([({convert}, [{err}], z){', '+release('z.1') if drop else ''}], z.2) "
                               f"| .ok _ok{i} => (")
                 closing.append("))")
                 continue
@@ -415,12 +470,14 @@ def theorem(spec, code):
         source.append(f"let a{i} := [{args}]; let v{i} := f {state} {quote(op)} a{i};")
         events.append(f"({quote(op)}, a{i}, v{i})")
         state = f"v{i}.1"
+    if drop:
+        events.append(release(state))
     prog = ",\n    ".join(instructions)
     expected = "\n    ".join(source)
     tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
     return (f"(read : String → V) (get : V → String → V) (pack : Aggregate V → V) "
             f"(test : V → Bool) (split : String → V → Except V V) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
-            f"  run read get pack test split {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
+            f"  {runner} read get pack test split {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
             f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})"
             f"{''.join(reversed(closing))}) := by {tactic}")
 
@@ -522,15 +579,17 @@ def linked(candidates, links, checked):
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
-    links = {}
-    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links)
+    links, drops = {}, {}
+    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops)
                   if c and matches(s, c)}
     ready = linked(candidates, links, checked)
     for key, (spec, code, widths) in candidates.items():
         if key not in ready:
             continue
         kind = "closure" if closure.search(key[2]) else "function"
-        claim = theorem(spec, code)
+        claim = theorem(spec, code, drops.get(key))
+        if key in drops:
+            counts["cleanup"] += 1
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
         counts[kind] += 1
         if key in links:
@@ -556,9 +615,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=543, closure=530+extra, arithmetic=50+extra,
-                       branching=136, paths=306, callbacks=97)
-    required.update({"#try Option": 21, "#try Result": 32})
+    required = Counter(function=617, closure=670+extra, arithmetic=50+extra,
+                       branching=186, paths=416, callbacks=140, cleanup=20)
+    required.update({"#try Option": 29, "#try Result": 46})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

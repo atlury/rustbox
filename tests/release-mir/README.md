@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,872 | 4,872 |
+| Acyclic without functional checks | 4,652 | 4,652 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -119,6 +119,9 @@ against explicit accepted sets. They cover delimiters and whitespace,
 format flags, errno decisions, partition types, ELF section types and
 base ACL entries. The input is a scalar or the selected record field.
 The three record field positions are checked against their declarations.
+Three more proofs compare ACL tag tests with the user, group and mask
+sets. The module-name proof shows that two bytes compare equal exactly
+when identical or both drawn from hyphen and underscore.
 Another 15 checks cover ASCII alphanumerics combined with literal byte sets.
 The reader checks both branches and the polarity of the result. It assumes
 the Rust semantics of ASCII classification and byte slice membership.
@@ -263,7 +266,7 @@ from expanded functions and closures at their original source spans.
 It assigns results by evaluation order. The [MIR reader](chains.py)
 follows basic blocks to a normal return. It tracks
 temporary registers, captures, field projections and implicit unit
-returns. It skips ambiguous declarations, unsupported operands and explicit drops.
+returns. It skips ambiguous declarations and unsupported operands.
 
 For `if`, `&&` and `||` the source reader replays the expression on
 both outcomes of each encountered condition, up to five decisions
@@ -278,8 +281,8 @@ not prove the meaning of an opaque predicate.
 
 For `?`, the MIR reader checks the discriminant register, both edges,
 the unreachable default, the success projection when used and the
-failure path through `FromResidual` to return. It accepts no intervening
-cleanup or extra call on that exit. The Lean model continues with the
+failure path through `FromResidual` to return. It rejects extra calls on that exit
+except for the checked cleanup below. The Lean model continues with the
 success payload or ends the trace with the conversion of the actual
 error or `None`. Decoding the response and performing that conversion
 are supplied contracts. The reader trusts rustc for the resolved types
@@ -317,25 +320,33 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 543 | 543 |
-| Closures | 530 | 531 |
-| Also checked as decisions | 12 | 12 |
+| Functions | 617 | 617 |
+| Closures | 670 | 671 |
+| Also checked as decisions | 13 | 13 |
 | With additional arithmetic proof | 50 | 51 |
-| Distinct theorems including arithmetic | 1,021 | 1,023 |
+| Distinct theorems including arithmetic | 1,213 | 1,215 |
 
-The 137 additions since `e46b23c4` on each target include cross-crate
-field reads and callback arguments. The reader matches a zero-sized
+For 20 closures the checker requires a single owned value to be dropped
+on each return edge. This includes two closures with an early error
+return. When returning one of two owned decimals, cleanup must release
+the other element. Lean checks the drop argument, ordering, incoming
+state and preservation of the returned value. The destructor itself
+must return normally. The reader rejected 66 changed cleanup edges
+per target and Lean rejected six altered claims. One other closure is
+an explicit empty unit callback, counted as a unit return.
+
+The reader matches a zero-sized
 closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 97 callers to 103 callback references.
-Removing each dependency in turn excluded its caller. Thirteen more
-callers remain out of the count. The reader rejected 218 changes to
+`ARCH-callbacks.tsv` index links 140 callers to 151 callback references.
+Removing each dependency in turn excluded its caller. All thirteen callers left open
+at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
 These proofs leave the behavior of iterator methods under contract.
 
-Each architecture covers 306 Boolean paths through 136 bodies and
-53 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 416 Boolean paths through 186 bodies and
+75 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
@@ -365,8 +376,8 @@ wraparound.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 878 bodies per architecture using
-721 distinct Lean certificates. It reads closure patterns at the source span
+The [operand reader](bindings.py) checks 881 bodies per architecture using
+724 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
@@ -378,7 +389,7 @@ operands with the values obtained by following those bindings.
 * 62 other calls check the conversion of each possible response to a Boolean
   or optional value. For example, `ok()` must retain every success payload
   and discard an error.
-* 76 integer predicates compare against mathematical relations, including
+* 79 integer predicates compare against mathematical relations, including
   slice and byte vector lengths. Inputs denote represented integer values.
 * 54 projections or tuple constructions preserve the selected values in order.
 * 29 record constructors check field names and associated values.
