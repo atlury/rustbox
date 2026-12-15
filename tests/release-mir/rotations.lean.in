@@ -398,12 +398,645 @@ theorem restore (n m v : Nat) (hn : n ≤ @maxBlock@) (hm : m < n) (hv : v < n) 
     v+m < 2^32 ∧ (if v+m ≥ n then v+m-n else v+m) = (v+m)%n :=
   ⟨by omega,wrap _ _ (by omega)⟩
 
--- The suffix sorter must supply an in-range first suffix. On a repeated
--- word its shortest minimal suffix has the length of one primitive copy.
-theorem dispatch (s : Text) (n first : Nat) (equal : Bool) (hf : first < n)
+-- Regard a nonempty input as its infinite cyclic extension.
+def Repeats (s : Text) (n : Nat) := ∀ i, s (i+n) = s i
+def Same (s : Text) (i j k : Nat) := ∀ t < k, s (i+t) = s (j+t)
+def Wins (s : Text) (i j k : Nat) :=
+  Same s i j k ∧ (s (i+k)).toNat < (s (j+k)).toNat
+def Best (s : Text) (i : Nat) := ∀ j k, ¬ Wins s j i k
+
+theorem swapSame {s : Text} {i j k : Nat} (h : Same s i j k) : Same s j i k :=
+  fun t ht => (h t ht).symm
+
+theorem reduceIndex {s : Text} {n : Nat} (h : Repeats s n) (i : Nat) :
+    s (i%n) = s i := by
+  by_cases lt : i < n
+  · rw [Nat.mod_eq_of_lt lt]
+  by_cases zero : n = 0
+  · simp [zero]
+  rw [Nat.mod_eq_sub_mod (by omega),reduceIndex h (i-n),← h (i-n),Nat.sub_add_cancel (by omega)]
+termination_by i
+
+theorem tiles {s : Text} {n p : Nat} (hn : Repeats s n)
+    (hp : Period s n p) (hd : p ∣ n) : Repeats s p := by
+  have localEq (i : Nat) (hi : i < n) : s (i%p) = s i := by
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      by_cases lt : i < p
+      · rw [Nat.mod_eq_of_lt lt]
+      have := hp.1
+      have e := hp.2.2 (i-p) (by omega)
+      rw [Nat.sub_add_cancel (by omega)] at e
+      rw [Nat.mod_eq_sub_mod (by omega),ih (i-p) (by omega) (by omega),e]
+  have allEq (i : Nat) : s i = s (i%p) := by
+    have pos := hp.1
+    have le := hp.2.1
+    rw [← reduceIndex hn i,← localEq (i%n) (Nat.mod_lt _ (by omega)),Nat.mod_mod_of_dvd _ hd]
+  intro i
+  rw [allEq (i+p),Nat.add_mod_right,← allEq]
+
+-- A comparison of finite suffixes of the least rotation either finds
+-- a differing byte or runs out of the left suffix first.
+def Earlier (s : Text) (n i j : Nat) :=
+  (∃ k, i+k < n ∧ j+k < n ∧ Wins s i j k) ∨ (j < i ∧ Same s i j (n-i))
+
+-- If the shorter suffix is a prefix, its continuation starts at the
+-- least rotation. Hence it cannot lose the cyclic comparison either.
+theorem suffixOrder {s : Text} {n i j : Nat} (rep : Repeats s n) (best : Best s 0)
+    (hi : i < n) (ord : Earlier s n i j) (k : Nat) : ¬ Wins s j i k := by
+  rintro ⟨eq,lt⟩
+  rcases ord with ⟨d,_,_,agree,h⟩ | ⟨_,agree⟩
+  · by_cases a : k < d
+    · rw [agree _ a] at lt; omega
+    by_cases b : d < k
+    · rw [eq _ b] at h; omega
+    rw [show k = d by omega] at lt; omega
+  · by_cases a : k < n-i
+    · rw [agree _ a] at lt; omega
+    have shift (t : Nat) : s (i+(n-i+t)) = s (0+t) := by
+      rw [show i+(n-i+t) = t+n by omega,rep,Nat.zero_add]
+    apply best (j+(n-i)) (k-(n-i))
+    constructor
+    · intro t ht
+      rw [Nat.add_assoc,eq _ (by omega),shift]
+    · rw [Nat.add_assoc,← shift,show n-i+(k-(n-i)) = k by omega]
+      exact lt
+
+theorem tied {s : Text} {i j : Nat} (a : ∀ k, ¬ Wins s i j k) (b : ∀ k, ¬ Wins s j i k)
+    (k : Nat) : s (i+k) = s (j+k) := by
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    have h : Same s i j k := ih
+    have l : ¬ (s (i+k)).toNat < (s (j+k)).toNat := fun e => a k ⟨h,e⟩
+    have r : ¬ (s (j+k)).toNat < (s (i+k)).toNat := fun e => b k ⟨swapSame h,e⟩
+    exact UInt8.toNat_inj.mp (by omega)
+
+-- A globally least suffix has the length of one primitive copy.
+theorem firstLength {s : Text} {n i : Nat} (rep : Repeats s n) (best : Best s 0)
+    (hi : i < n) (least : ∀ j < n, j ≠ i → Earlier s n i j) :
+    Repeats s (n-i) ∧ ∀ p > 0, Repeats s p → n-i ≤ p := by
+  have tie (k : Nat) : s (i+k) = s (0+k) := by
+    by_cases z : i = 0
+    · rw [z]
+    exact tied (best i) (suffixOrder rep best hi (least 0 (by omega) (Ne.symm z))) k
+  constructor
+  · intro k
+    have a := tie (k+(n-i))
+    rw [show i+(k+(n-i)) = k+n by omega,rep,Nat.zero_add] at a
+    exact a.symm
+  · intro p hp h
+    apply Nat.le_of_not_gt
+    intro lt
+    have eq (t : Nat) : s (n-p+t) = s (i+t) := by
+      rw [← h (n-p+t),show n-p+t+p = t+n by omega,rep,tie,Nat.zero_add]
+    rcases least (n-p) (by omega) (by omega) with ⟨k,_,_,_,l⟩ | ⟨l,_⟩
+    · rw [eq] at l; omega
+    · omega
+
+def rotate (s : Text) (m : Nat) : Text := fun k => s (m+k)
+
+theorem unrotate {s : Text} {m n p : Nat} (rep : Repeats s n) (hm : m < n) :
+    Repeats (rotate s m) p ↔ Repeats s p := by
+  constructor
+  · intro h i
+    have a := h (n-m+i)
+    unfold rotate at a
+    rw [show m+(n-m+i+p) = i+p+n by omega,show m+(n-m+i) = i+n by omega,rep,rep] at a
+    exact a
+  · intro h i
+    unfold rotate
+    rw [← Nat.add_assoc,h]
+
+theorem primitive {s : Text} {n i m : Nat} (rep : Repeats s n) (best : Best s m)
+    (hm : m < n) (hi : i < n)
+    (least : ∀ j < n, j ≠ i → Earlier (rotate s m) n i j) :
+    let p := n-build s n (n-1)
+    i = n - (if n%p = 0 then p else n) := by
+  have h : Best (rotate s m) 0 := by
+    intro j k
+    simpa [Wins,Same,rotate,Nat.add_assoc] using best (m+j) k
+  obtain ⟨r,a⟩ := firstLength ((unrotate rep hm).mpr rep) h hi least
+  have rep' := (unrotate rep hm).mp r
+  have least' (k : Nat) (hk : 0 < k) (e : Repeats s k) := a k hk ((unrotate rep hm).mpr e)
+  have dvd : (n-i) ∣ n := by
+    apply Nat.dvd_of_mod_eq_zero
+    apply Classical.byContradiction; intro ne
+    have e : Repeats s (n%(n-i)) := by
+      intro t
+      rw [← reduceIndex rep' (t+n%(n-i)),Nat.add_mod_mod,reduceIndex rep',rep]
+    have := least' _ (by omega) e
+    have := Nat.mod_lt n (show 0 < n-i by omega)
+    omega
+  have small := smallest s n (by omega)
+  dsimp only at small ⊢
+  generalize n-build s n (n-1) = p at *
+  generalize (if n%p = 0 then p else n) = q at *
+  have := least' q small.1.1 (tiles rep small.1 small.2.1)
+  have := small.2.2 (n-i) ⟨by omega,by omega,fun t _ => (rep' t).symm⟩ dvd
+  omega
+
+-- Lexicographic comparison has a concrete first differing byte.
+theorem chain {s : Text} {x y z a b : Nat} (h : Wins s x y a) (g : Wins s y z b) :
+    Wins s x z (min a b) := by
+  refine ⟨fun t ht => (h.1 t (by omega)).trans (g.1 t (by omega)),?_⟩
+  have l := h.2
+  have r := g.2
+  by_cases lt : a < b
+  · rw [g.1 a lt] at l
+    rwa [Nat.min_eq_left (by omega)]
+  by_cases gt : b < a
+  · rw [← h.1 b gt] at r
+    rwa [Nat.min_eq_right (by omega)]
+  subst_vars
+  rw [show b = a by omega] at r ⊢
+  rw [Nat.min_self]
+  exact Nat.lt_trans l r
+
+theorem bestIn (s : Text) (n : Nat) (hn : 0 < n) :
+    ∃ m < n, ∀ j < n, ∀ k, ¬ Wins s j m k := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    by_cases z : n = 0
+    · subst n
+      exact ⟨0,by decide,fun j hj k h => by
+        have := h.2; rw [show j = 0 by omega] at this; omega⟩
+    obtain ⟨m,hm,h⟩ := ih (by omega)
+    by_cases lt : ∃ k, Wins s n m k
+    · obtain ⟨k,win⟩ := lt
+      refine ⟨n,by omega,?_⟩
+      intro j hj d w
+      by_cases eq : j = n
+      · have := w.2; rw [eq] at this; omega
+      exact h j (by omega) _ (chain w win)
+    · refine ⟨m,by omega,?_⟩
+      intro j hj d w
+      by_cases eq : j = n
+      · subst j; exact lt ⟨d,w⟩
+      exact h j (by omega) d w
+
+theorem earliest (s : Text) (n : Nat) (hn : 0 < n) (rep : Repeats s n) :
+    ∃ m < n, Best s m ∧ ∀ j < m, ¬ Best s j := by
+  have pick (m : Nat) (hm : Best s m) : ∃ i ≤ m, Best s i ∧ ∀ j < i, ¬ Best s j := by
+    induction m using Nat.strongRecOn with
+    | ind m ih =>
+      by_cases a : ∃ j < m, Best s j
+      · obtain ⟨j,hj,b⟩ := a
+        obtain ⟨i,hi,h⟩ := ih j hj b
+        exact ⟨i,by omega,h⟩
+      exact ⟨m,Nat.le_refl _,hm,fun j hj b => a ⟨j,hj,b⟩⟩
+  obtain ⟨m,hm,h⟩ := bestIn s n hn
+  have eq (j t : Nat) : s (j%n+t) = s (j+t) := by
+    rw [← reduceIndex rep (j%n+t),Nat.mod_add_mod,reduceIndex rep]
+  have b : Best s m := by
+    intro j k w
+    apply h (j%n) (Nat.mod_lt _ hn) k
+    exact ⟨fun t ht => by rw [eq,w.1 t ht],by rw [eq]; exact w.2⟩
+  obtain ⟨i,hi,g⟩ := pick _ b
+  exact ⟨i,by omega,g⟩
+
+-- Every offset through the mismatch loses to the corresponding
+-- offset of the winning rotation, so the whole interval can be skipped.
+theorem skip {s : Text} {m i j k : Nat} (h : Best s m) (le : i ≤ m)
+    (w : Wins s j i k) : i+k < m := by
+  apply Nat.lt_of_not_ge
+  intro bad
+  apply h (j+(m-i)) (i+k-m)
+  constructor
+  · intro t ht
+    rw [Nat.add_assoc,w.1 _ (by omega),show i+(m-i+t) = m+t by omega]
+  · rw [show j+(m-i)+(i+k-m) = j+k by omega,show m+(i+k-m) = i+k by omega]
+    exact w.2
+
+-- Tied candidates imply a smaller candidate at the same difference
+-- for every later index. In particular the earliest optimum precedes j.
+theorem tieBound {s : Text} {n i j m : Nat} (rep : Repeats s n) (hn : 0 < n)
+    (h : Best s m) (first : ∀ t < m, ¬ Best s t) (lt : i < j)
+    (eq : Same s i j n) : m < j := by
+  have shift (x t : Nat) : s (x+(t%n)) = s (x+t) := by
+    rw [← reduceIndex rep (x+(t%n)),Nat.add_mod_mod,reduceIndex rep]
+  apply Nat.lt_of_not_ge
+  intro le
+  have a (t : Nat) : s (i+(m-j)+t) = s (m+t) := by
+    have b := eq ((m-j+t)%n) (Nat.mod_lt _ hn)
+    rwa [shift,shift,← Nat.add_assoc,show j+(m-j+t) = m+t by omega] at b
+  apply first (i+(m-j)) (by omega)
+  intro x k w
+  apply h x k
+  exact ⟨fun t ht => (w.1 t ht).trans (a t),by rw [← a]; exact w.2⟩
+
+def Scan (s : Text) (n : Nat) (lo : UInt8) (next : Nat → Nat) :=
+  ∀ p, min p n ≤ next p ∧ next p ≤ n ∧ ∀ t, p ≤ t → t < next p → s t ≠ lo
+
+-- One failed word comparison may first advance past its equal bytes.
+-- Both forms of advance admit a decreasing lexicographic measure.
+inductive Search (s : Text) (n : Nat) (next : Nat → Nat) : Nat → Nat → Nat → Nat → Prop where
+  | done {i j k} : (n ≤ i ∨ n ≤ j ∨ n ≤ k) → Search s n next i j k (min i j)
+  | advance {i j k d r} : k < d → d ≤ n → Same s i j d →
+      Search s n next i j d r → Search s n next i j k r
+  | left {i j k r} : i < n → j < n → Wins s j i k →
+      Search s n next (next (i+k+1)) (if next (i+k+1) = j then next (j+1) else j) 0 r →
+      Search s n next i j k r
+  | right {i j k r} : i < n → j < n → Wins s i j k →
+      Search s n next i (if i = next (j+k+1) then next (i+1) else next (j+k+1)) 0 r →
+      Search s n next i j k r
+
+def Candidate (m i j : Nat) := m = i ∨ m = j ∨ (i < m ∧ j < m)
+
+theorem scanStep {s : Text} {n : Nat} {lo : UInt8} {next : Nat → Nat}
+    (scan : Scan s n lo next) (i k : Nat) (h : i < n) :
+    i < next (i+k+1) ∧ next (i+k+1) ≤ n := by
+  have := scan (i+k+1)
+  omega
+
+-- A single natural measure handles both dropping a candidate and
+-- increasing the matched length. Restarting at zero costs at most n.
+def remaining (n i j k : Nat) := (2*n-i-j)*(n+1) + (n-k)
+
+theorem restart (n i j k a b : Nat) (ha : a ≤ n) (hb : b ≤ n) (step : i+j < a+b) :
+    remaining n a b 0 < remaining n i j k := by
+  have h := Nat.mul_le_mul_right (n+1) (show (2*n-a-b)+1 ≤ 2*n-i-j by omega)
+  rw [Nat.succ_mul] at h
+  unfold remaining
+  omega
+
+theorem matched (n i j k d : Nat) (lt : k < d) (le : d ≤ n) :
+    remaining n i j d < remaining n i j k := by unfold remaining; omega
+
+theorem least {s : Text} {n : Nat} {lo : UInt8} {next : Nat → Nat}
+    (rep : Repeats s n) (hn : 0 < n) (scan : Scan s n lo next)
+    (low : ∃ t, s t = lo ∧ ∀ i < n, lo.toNat ≤ (s i).toNat)
+    {r : Nat} (run : Search s n next (next 0) (next (next 0+1)) 0 r) :
+    r < n ∧ Best s r ∧ ∀ j < r, ¬ Best s j := by
+  obtain ⟨m,hm,b,first⟩ := earliest s n hn rep
+  have e : s m = lo := by
+    obtain ⟨t,ht,h⟩ := low
+    have a := h m hm
+    have c : ¬ (s t).toNat < (s m).toNat := fun lt => b t 0 ⟨by intro x hx; omega,lt⟩
+    rw [ht] at c
+    exact UInt8.toNat_inj.mp (by omega)
+  have seek (p : Nat) (hp : p ≤ m) : next p ≤ m := by
+    exact Nat.le_of_not_gt (fun gt => (scan p).2.2 _ hp gt e)
+  have walk {i j k v : Nat} (path : Search s n next i j k v)
+      (inv : Candidate m i j) (ne : i ≠ j) (same : Same s i j k) : m = v := by
+    induction path with
+    | @done i j k exit =>
+      unfold Candidate at inv
+      rcases exit with a|a|a
+      · omega
+      · omega
+      · have eq : Same s i j n := fun t ht => same _ (by omega)
+        by_cases lt : i < j
+        · have := tieBound rep hn b first lt eq
+          omega
+        · have := tieBound rep hn b first (show j < i by omega) (swapSame eq)
+          omega
+    | advance _ _ eq _ ih => exact ih inv ne eq
+    | @left i j k r hi hj w _ ih =>
+      have step := scanStep scan i k hi
+      have bump := scanStep scan j 0 hj
+      simp only [Nat.add_zero] at bump
+      have keep (le : i ≤ m) := seek (i+k+1) (skip b le w)
+      have move (lt : j < m) := seek (j+1) lt
+      have lost : i ≠ m := fun eq => b j k (eq ▸ w)
+      apply ih
+      · unfold Candidate at *
+        split <;> omega
+      · split <;> omega
+      · intro t ht; omega
+    | @right i j k r hi hj w _ ih =>
+      have step := scanStep scan j k hj
+      have bump := scanStep scan i 0 hi
+      simp only [Nat.add_zero] at bump
+      have keep (le : j ≤ m) := seek (j+k+1) (skip b le w)
+      have move (lt : i < m) := seek (i+1) lt
+      have lost : j ≠ m := fun eq => b i k (eq ▸ w)
+      apply ih
+      · unfold Candidate at *
+        split <;> omega
+      · split <;> omega
+      · intro t ht; omega
+  have start := seek 0 (Nat.zero_le _)
+  have bump := scanStep scan (next 0) 0 (by omega)
+  simp only [Nat.add_zero] at bump
+  have inv : Candidate m (next 0) (next (next 0+1)) := by
+    unfold Candidate
+    by_cases lt : next 0 < m
+    · have := seek (next 0+1) lt
+      omega
+    · omega
+  rw [← walk run inv (by omega) (by intro t ht; omega)]
+  exact ⟨hm,b,first⟩
+
+-- Byte search. Subtracting 0x01 in parallel can borrow into a later
+-- lane. Only the first set high bit has to indicate a true match.
+def byteAt (x i : Nat) := x / 2^(8*i) % 256
+def adjust (i : Nat) := 2^64 / 2^(8*i) - 72340172838076673 / 2^(8*i)
+
+theorem steps : ∀ i : Fin 8, adjust i.val % 256 = 255 ∧
+    (i.val < 7 → adjust i.val + 1 = 256 * adjust (i.val+1)) := by decide +kernel
+
+theorem noBorrow (x i : Nat) (hi : i < 8) (prev : ∀ j < i, byteAt x j ≠ 0) :
+    (x+adjust 0)/2^(8*i) = x/2^(8*i) + adjust i := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    have step := (steps ⟨i,by omega⟩).2 (by simp; omega)
+    have nz := prev i (by omega)
+    unfold byteAt at nz
+    change adjust i + 1 = 256 * adjust (i+1) at step
+    rw [Nat.mul_succ,Nat.pow_add,← Nat.div_div_eq_div_mul,← Nat.div_div_eq_div_mul,
+      ih (by omega) (fun j hj => prev j (by omega))]
+    change (x/2^(8*i)+adjust i)/256 = x/2^(8*i)/256+adjust (i+1)
+    omega
+
+def highMask (x : Nat) :=
+  ((x+adjust 0)%2^64) &&& ((2^64-1) ^^^ x) &&& 9259542123273814144
+
+theorem marks : ∀ j : Fin 64, (@high@ : Nat).testBit j.val =
+    decide (j.val % 8 = 7) := by decide +kernel
+
+theorem firstByte (x i : Nat) (hi : i < 8) (prev : ∀ j < i, byteAt x j ≠ 0) :
+    (highMask x).testBit (8*i+7) = decide (byteAt x i = 0) := by
+  have h : 8*i+7 < 64 := by omega
+  have a : adjust i % 256 = 255 := (steps ⟨i,hi⟩).1
+  have m : (9259542123273814144 : Nat).testBit (8*i+7) = true := by
+    rw [marks ⟨_,h⟩]; simp
+  unfold highMask byteAt
+  rw [Nat.testBit_and,m,Nat.testBit_and,Nat.testBit_mod_two_pow,Nat.testBit_xor,
+      Nat.testBit_two_pow_sub_one,decide_eq_true h,Nat.testBit_eq_decide_div_mod_eq,
+      Nat.testBit_eq_decide_div_mod_eq,Nat.pow_add,← Nat.div_div_eq_div_mul,
+      ← Nat.div_div_eq_div_mul,noBorrow x i hi prev]
+  simp only [Bool.true_and,Bool.and_true,Bool.true_xor]
+  simp only [show 2^7 = 128 by decide]
+  apply Bool.eq_iff_iff.mpr
+  simp
+  omega
+
+theorem repeated : ∀ b : Fin 256, ∀ i : Fin 8,
+    byteAt (@pattern@*b.val) i.val = b.val := by decide +kernel
+
+theorem xorByte (x b i : Nat) (hb : b < 256) (hi : i < 8) :
+    byteAt (x ^^^ (72340172838076673*b)) i = 0 ↔ byteAt x i = b := by
+  have eq : (72340172838076673*b)/2^(8*i)%2^8 = b := repeated ⟨b,hb⟩ ⟨i,hi⟩
+  unfold byteAt
+  rw [show 256 = 2^8 by decide,Nat.xor_div_two_pow,Nat.xor_mod_two_pow,eq]
+  constructor
+  · intro e
+    have t := congrArg (fun y => y ^^^ b) e
+    simpa [Nat.xor_assoc] using t
+  · intro e; rw [e,Nat.xor_self]
+
+-- A zero mask uses the sentinel 64. Otherwise z is trailing_zeros.
+theorem byteScan (x b z : Nat) (hb : b < 256) (hz : z ≤ 64)
+    (off : ∀ j < z, (highMask (x ^^^ (72340172838076673*b))).testBit j = false)
+    (onBit : z < 64 → (highMask (x ^^^ (72340172838076673*b))).testBit z = true) :
+    (∀ i < z/8, byteAt x i ≠ b) ∧ (z < 64 → byteAt x (z/8) = b) := by
+  let w := x ^^^ (72340172838076673*b)
+  have a (i : Nat) (hi : i < z/8) : byteAt w i ≠ 0 := by
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      have h := firstByte w i (by omega) (fun j hj => ih j hj (by omega))
+      rw [off _ (by omega)] at h
+      exact fun eq => by simp [eq] at h
+  constructor
+  · exact fun i hi e => a i hi ((xorByte x b i hb (by omega)).mpr e)
+  · intro lt
+    have mark : (9259542123273814144 : Nat).testBit z = decide (z%8 = 7) := marks ⟨z,lt⟩
+    have bit := onBit lt
+    have pos : z%8 = 7 := by
+      unfold highMask at bit
+      rw [Nat.testBit_and,mark] at bit
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp bit).2
+    have h := firstByte w (z/8) (by omega) a
+    rw [show 8*(z/8)+7 = z by omega,bit] at h
+    exact (xorByte _ _ _ hb (by omega)).mp (of_decide_eq_true h.symm)
+
+-- Eight flags in little-endian byte lanes become eight consecutive bits.
+def spread (v : Nat) : Nat :=
+  v%2 + v/2%2*256 + v/4%2*256^2 + v/8%2*256^3 + v/16%2*256^4 +
+  v/32%2*256^5 + v/64%2*256^6 + v/128%2*256^7
+
+theorem pack : ∀ v : Fin 256, (spread v.val * @multiplier@ % 2^64) >>> 56 = v.val :=
+  by decide +kernel
+
+theorem appendFlags (v w i j : Nat) (hw : w < 2^(8*i)) :
+    (w ||| (v <<< (8*i))).testBit j =
+      if j < 8*i then w.testBit j else v.testBit (j-8*i) := by
+  rw [Nat.testBit_or,Nat.testBit_shiftLeft]
+  split
+  · simp [show ¬ 8*i ≤ j by omega]
+  · have : w.testBit j = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hw (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [this,show 8*i ≤ j by omega]
+
+theorem readFlag (v i : Nat) :
+    i >>> 6 = i/64 ∧ ((v >>> (i &&& 63)) &&& 1 != 0) = v.testBit (i%64) := by
+  rw [Nat.shiftRight_eq_div_pow,show 63 = 2^6-1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod,Nat.and_one_is_mod,Nat.shiftRight_eq_div_pow,
+      Nat.testBit_eq_decide_div_mod_eq]
+  simp only [show 2^6 = 64 by decide]
+  constructor
+  · trivial
+  · apply Bool.eq_iff_iff.mpr
+    simp
+
+-- The artificial predecessor of position zero is S, so position zero
+-- never counts as a leftmost S-type suffix.
+theorem lmsWord (v c j : Nat) (hc : c ≤ 1) (hj : j < 64) :
+    (v &&& ((2^64-1) ^^^ (v <<< 1 ||| c))).testBit j =
+    (v.testBit j && !(if j = 0 then c.testBit 0 else v.testBit (j-1))) := by
+  rw [Nat.testBit_and,Nat.testBit_xor,Nat.testBit_two_pow_sub_one,decide_eq_true hj,
+      Nat.testBit_or,Nat.testBit_shiftLeft]
+  by_cases z : j = 0
+  · simp [z]
+  have off : c.testBit j = false :=
+    Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by omega : c < 2^1)
+      (Nat.pow_le_pow_right (by decide) (by omega)))
+  simp [off,z,show 1 ≤ j by omega]
+
+theorem boundary (f : Nat → Bool) (i : Nat) :
+    (decide (i > 0) && f i && !f (i-1)) =
+    (f i && !(if i = 0 then true else f (i-1))) := by
+  cases i <;> simp
+
+-- Clearing the lowest set bit preserves every other bit, including bit 63.
+theorem pop (v k : Nat) (onBit : v.testBit k = true)
+    (off : ∀ j < k, v.testBit j = false) (j : Nat) :
+    (v &&& (v-1)).testBit j = (decide (k < j) && v.testBit j) := by
+  induction k generalizing v j with
+  | zero =>
+    rw [Nat.testBit_zero] at onBit
+    simp only [decide_eq_true_eq] at onBit
+    cases j with
+    | zero => simp [Nat.testBit_zero,show (v-1)%2 = 0 by omega]
+    | succ j =>
+      rw [Nat.testBit_and,Nat.testBit_succ,Nat.testBit_succ,show (v-1)/2 = v/2 by omega]
+      simp
+  | succ k ih =>
+    have a := off 0 (by omega)
+    rw [Nat.testBit_zero] at a
+    simp only [decide_eq_false_iff_not] at a
+    cases j with
+    | zero => simp [a]
+    | succ j =>
+      rw [Nat.testBit_succ,Nat.and_div_two,show (v-1)/2 = v/2-1 by omega,Nat.testBit_succ]
+      simp only [Nat.succ_lt_succ_iff]
+      exact ih _ (by rwa [Nat.testBit_succ] at onBit)
+        (fun t ht => by simpa [Nat.testBit_succ] using off (t+1) (by omega)) _
+
+theorem slot (w b : Nat) (hb : b < 64) :
+    (w <<< 6 ||| b)/64 = w ∧ (w <<< 6 ||| b)%64 = b := by
+  change _ / 2^6 = w ∧ _ % 2^6 = b
+  rw [Nat.or_div_two_pow,Nat.or_mod_two_pow,Nat.shiftLeft_eq,Nat.mul_mod_left,
+    Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_eq_of_lt hb,Nat.div_eq_of_lt hb,
+    Nat.zero_or,Nat.or_zero]
+  exact ⟨rfl,rfl⟩
+
+def lanes (v : Nat) := (List.range 64).filter (fun i => v.testBit i)
+def positionsOf (w v : Nat) := (lanes v).map (fun b => w <<< 6 ||| b)
+
+theorem eachWord (w v i : Nat) :
+    i ∈ positionsOf w v ↔ i/64 = w ∧ v.testBit (i%64) = true := by
+  simp only [positionsOf,lanes,List.mem_map,List.mem_filter,List.mem_range]
+  constructor
+  · rintro ⟨b,⟨hb,h⟩,rfl⟩
+    exact ⟨(slot _ _ hb).1,by rwa [(slot _ _ hb).2]⟩
+  · rintro ⟨rfl,h⟩
+    refine ⟨i%64,⟨by omega,h⟩,?_⟩
+    have a := slot (i/64) (i%64) (by omega)
+    omega
+
+def allPositions (ws : List Nat) :=
+  (List.range ws.length).flatMap fun w => positionsOf w (ws[w]?.getD 0)
+
+theorem allWords (ws : List Nat) (i : Nat) :
+    i ∈ allPositions ws ↔ i/64 < ws.length ∧ (ws[i/64]?.getD 0).testBit (i%64) = true := by
+  simp [allPositions,List.mem_flatMap,eachWord]
+  exact ⟨fun ⟨_,h,e,a⟩ => by subst_vars; exact ⟨h,a⟩,fun ⟨h,a⟩ => ⟨_,h,rfl,a⟩⟩
+
+theorem population (w v : Nat) : (positionsOf w v).length = (lanes v).length :=
+  List.length_map _
+
+theorem countWords (ws : List Nat) :
+    (allPositions ws).length =
+      ((List.range ws.length).map fun w => (lanes (ws[w]?.getD 0)).length).sum := by
+  simp [allPositions,List.length_flatMap,population]
+
+theorem exhausted (v : Nat) (hv : v < 2^64) : lanes v = [] ↔ v = 0 := by
+  constructor
+  · intro h
+    apply Nat.eq_of_testBit_eq
+    intro i
+    by_cases lt : i < 64
+    · have no : i ∉ lanes v := by simp [h]
+      simpa [lanes,lt] using no
+    · rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega)))]
+      simp
+  · intro h; simp [lanes,h]
+
+theorem cutoff (v b j : Nat) (hb : b < 64) :
+    (v &&& ((2^64-1) >>> (63-b))).testBit j = (v.testBit j && decide (j ≤ b)) := by
+  rw [Nat.testBit_and,Nat.testBit_shiftRight,Nat.testBit_two_pow_sub_one]
+  simp only [show (63-b+j < 64) = (j ≤ b) by apply propext; omega]
+
+theorem previous (f : Nat → Prop) (q lo x : Nat) (hit : f q) (bound : q ≤ x)
+    (last : ∀ j, q < j → j ≤ x → ¬ f j) :
+    if q ≥ lo then (lo ≤ q ∧ q ≤ x ∧ f q ∧ ∀ j, lo ≤ j → j ≤ x → f j → j ≤ q)
+    else ∀ j, lo ≤ j → j ≤ x → ¬ f j := by
+  split
+  · exact ⟨by omega,bound,hit,fun j _ hj h => Nat.le_of_not_gt (fun gt => last j gt hj h)⟩
+  · exact fun j hj h => last j (by omega) h
+
+-- Big-endian chunk comparison agrees with the first differing byte.
+def big (s : Text) (i : Nat) : Nat → Nat
+  | 0 => 0
+  | k+1 => big s i k * 256 + (s (i+k)).toNat
+
+theorem bigEq (s : Text) (x y k : Nat) : big s x k = big s y k ↔ Same s x y k := by
+  induction k with
+  | zero => simp [big,Same]
+  | succ k ih =>
+    have ax : (s (x+k)).toNat < 256 := (s (x+k)).toNat_lt
+    have ay : (s (y+k)).toNat < 256 := (s (y+k)).toNat_lt
+    rw [big,big]
+    constructor
+    · intro e t ht
+      by_cases lt : t < k
+      · exact ih.mp (by omega) t lt
+      · rw [show t = k by omega]
+        exact UInt8.toNat_inj.mp (by omega)
+    · intro h
+      rw [ih.mpr (fun t ht => h t (by omega)),h k (by omega)]
+
+theorem bigLt (s : Text) (x y k : Nat) :
+    big s x k < big s y k ↔ ∃ j < k, Wins s x y j := by
+  induction k with
+  | zero => simp [big]
+  | succ k ih =>
+    have ax : (s (x+k)).toNat < 256 := (s (x+k)).toNat_lt
+    have ay : (s (y+k)).toNat < 256 := (s (y+k)).toNat_lt
+    rw [big,big]
+    constructor
+    · intro e
+      by_cases lt : big s x k < big s y k
+      · obtain ⟨j,h,w⟩ := ih.mp lt
+        exact ⟨j,by omega,w⟩
+      · exact ⟨k,by omega,(bigEq ..).mp (by omega),by omega⟩
+    · rintro ⟨j,h,w⟩
+      by_cases lt : j < k
+      · have := ih.mpr ⟨j,lt,w⟩; omega
+      · rw [show j = k by omega] at w
+        rw [(bigEq ..).mpr w.1]
+        have := w.2; omega
+
+-- A depth cap causes an explicit fallback without a comparison result.
+def compareChunks (s : Text) (x y d : Nat) : Nat → Option Bool
+  | 0 => none
+  | fuel+1 =>
+    if big s (x+d) 8 = big s (y+d) 8 then compareChunks s x y (d+8) fuel
+    else some (decide (big s (x+d) 8 < big s (y+d) 8))
+
+theorem compareOrder (s : Text) (x y d fuel : Nat) (h : Same s x y d) :
+    match compareChunks s x y d fuel with
+    | none => Same s x y (d+8*fuel)
+    | some true => ∃ k < d+8*fuel, Wins s x y k
+    | some false => ∃ k < d+8*fuel, Wins s y x k := by
+  have joinEq {x y d b : Nat} (hx : Same s x y d) (e : Same s (x+d) (y+d) b) :
+      Same s x y (d+b) := by
+    intro t ht
+    by_cases lt : t < d
+    · exact hx _ lt
+    · have := e (t-d) (by omega)
+      rwa [Nat.add_assoc,Nat.add_assoc, Nat.add_sub_of_le (by omega)] at this
+  have joinLt {x y d : Nat} (hx : Same s x y d) (e : big s (x+d) 8 < big s (y+d) 8) :
+      ∃ k < d+8, Wins s x y k := by
+    obtain ⟨j,hj,w⟩ := (bigLt ..).mp e
+    exact ⟨d+j,by omega,joinEq hx w.1,by rw [← Nat.add_assoc,← Nat.add_assoc]; exact w.2⟩
+  induction fuel generalizing d with
+  | zero => simpa [compareChunks] using h
+  | succ fuel ih =>
+    rw [compareChunks]
+    by_cases eq : big s (x+d) 8 = big s (y+d) 8
+    · rw [ite_eq_left eq]
+      rw [show d+8*(fuel+1) = d+8+8*fuel by omega]
+      exact ih _ (joinEq h ((bigEq ..).mp eq))
+    · rw [ite_eq_right eq]
+      by_cases lt : big s (x+d) 8 < big s (y+d) 8
+      · rw [decide_eq_true lt]
+        obtain ⟨k,hk,w⟩ := joinLt h lt
+        exact ⟨k,by omega,w⟩
+      · rw [decide_eq_false lt]
+        obtain ⟨k,hk,w⟩ := joinLt (swapSame h) (by omega)
+        exact ⟨k,by omega,w⟩
+
+theorem dispatch (s : Text) (n first m : Nat) (equal : Bool) (hf : first < n)
+    (rep : Repeats s n) (lo : UInt8) (next : Nat → Nat)
+    (scan : Scan s n lo next) (low : ∃ t, s t = lo ∧ ∀ i < n, lo.toNat ≤ (s i).toNat)
+    (run : Search s n next (next 0) (next (next 0+1)) 0 m)
     (suffix : let p := n-build s n (n-1)
               let q := if n%p = 0 then p else n
-              ¬ (equal ∧ q < n) → first = n-q) :
+              ¬ (equal ∧ q < n) → ∀ j < n, j ≠ first → Earlier (rotate s m) n first j) :
     let p := n-build s n (n-1)
     let q := if n%p = 0 then p else n
     let res := if equal && decide (q < n) then some q else
@@ -411,15 +1044,17 @@ theorem dispatch (s : Text) (n first : Nat) (equal : Bool) (hf : first < n)
     res = (if q < n then some q else none) ∧ Period s n q ∧ q ∣ n ∧
       ∀ k, Period s n k → k ∣ n → q ≤ k := by
   have h := smallest s n (by omega)
+  obtain ⟨hm,best,_⟩ := least rep (by omega) scan low run
+  have fromOrder := primitive rep best hm hf
   refine ⟨?_,h⟩
-  dsimp only at suffix h ⊢
+  dsimp only at suffix fromOrder h ⊢
   generalize n-build s n (n-1) = p at *
   generalize (if n%p = 0 then p else n) = q at *
   have := h.1.2.1
   simp only [Bool.and_eq_true,decide_eq_true_eq]
   by_cases early : equal ∧ q < n
   · rw [ite_eq_left early,ite_eq_left early.2]
-  · have firstEq := suffix early
+  · have firstEq := fromOrder (suffix early)
     rw [ite_eq_right early]
     split <;> split <;> first | rfl | omega | (congr 1; omega)
 

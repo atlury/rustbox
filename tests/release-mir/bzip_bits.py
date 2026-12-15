@@ -75,20 +75,29 @@ def validate(arch, files, out):
     # The generic cast proof already counts the depth conversion.
     hits.update((k, v) for k, v in tree.items() if k[2] != closure)
     for kind, fields in (("mtf_ops::Encoder", "list pos ranked"), ("mtf_ops::DecodeList", "list"),
-                         ("sais::Workspace", "w sa scratch")):
+                         ("sais::Workspace", "w sa scratch"),
+                         ("sais::Direct", "cyc n budget stack keys deep deep_count next depth")):
         if layouts["bzip2::"+kind] != [["named "+fields]]:
             raise ValueError(kind)
+    if layouts["bzip2::sais::Types"] != [["tuple 0"]]:
+        raise ValueError("suffix types")
     defs = [(i, s, b) for i, s, b in bodies(text)
-            if s.startswith(("fn mtf_ops::", "fn sais::", "fn sort_rotations", "fn smallest_period(",
+            if s.startswith(("fn least_rotation", "fn next_byte(", "fn pack_flags(", "fn prev_lms(",
+                             "fn mtf_ops::", "fn sais::", "fn sort_rotations", "fn smallest_period(",
                              "fn cyclic_from(", "fn wrap(", "fn key2(", "fn chunk(", "fn bucket_", "fn load_be("))]
     shapes = (here/"rotations.mir.in").read_text().strip()
-    for index, key in enumerate(("ahead", "behind")):
-        sig, = [s for _, s, _ in defs if "encode_ranked::{closure#%d}(" % index in s]
-        span, = re.findall(r"ops\.rs:([0-9: ]+)}", sig)
-        shapes = shapes.replace("rs:$"+key+"}", "rs:"+span+"}")
-    hits.update(contracts(arch, out, path, text, defs, shapes, "rotations", 20,
+    for name, keys in (("encode_ranked", ("ahead", "behind")), ("least_rotation", ("minimum", "next")),
+                       ("lms_positions", ("words", "lanes", "pop")), ("lms_count", ("count",))):
+        for depth, key in enumerate(keys):
+            closure = "::{closure#0}" * (depth+1) if name == "lms_positions" else f"::{{closure#{depth}}}"
+            sig, = [s for _, s, _ in defs if name+closure+"(" in s]
+            # Only the first span names this closure. The return type may name a nested closure.
+            span = re.search(r"(?:ops|sais)\.rs:([0-9: ]+)}", sig)[1]
+            shapes = shapes.replace("rs:$"+key+"}", "rs:"+span+"}")
+    hits.update(contracts(arch, out, path, text, defs, shapes, "rotations", 34,
                           ["prefixTable", "positions", "uniqueRanks", "bias", "limits", "invert",
-                           "copyPrefix", "maskBound", "padding"]))
+                           "copyPrefix", "maskBound", "padding", "suffixOrder", "primitive", "scanStep",
+                           "restart", "matched", "firstByte", "appendFlags", "slot", "cutoff", "bigLt"]))
     return hits
 
 

@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,967 | 5,968 |
-| Cyclic without functional checks | 1,806 | 1,805 |
+| Acyclic without functional checks | 5,958 | 5,959 |
+| Cyclic without functional checks | 1,801 | 1,800 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -589,7 +589,7 @@ bytes in the CRC failed their respective runtime checks.
 
 ## Rotations and move-to-front
 
-The [graphs](rotations.mir.in) pin 251 blocks across 20 additional
+The [graphs](rotations.mir.in) pin 380 blocks across 34 additional
 bodies. The [Lean proofs](rotations.lean.in) use byte equality, lexical
 indexing and a one-symbol move as their specifications.
 
@@ -597,11 +597,10 @@ indexing and a one-symbol move as their specifications.
   A failed extension follows a strictly shorter border. `smallest` proves
   that the answer is the shortest shift that tiles the entire block.
   For example, `ababa` has a shift of two but needs a period of five.
-* `dispatch` checks the early period return. On the suffix-sort path it
-  assumes the first suffix of the least rotation has the primitive length.
-  The least rotation search and induced suffix ordering remain open.
-  Other checks cover rotation offsets, padding, prefix sums for bucket
-  boundaries and eight-byte slice bounds.
+* `dispatch` checks both the early period return and the fallback from
+  the [suffix order](#suffix-order-and-byte-search). Other checks cover
+  rotation offsets, padding, prefix sums for bucket boundaries and
+  eight-byte slice bounds.
 * `batch` compares ranks computed from the old permutation with sequential
   moves for distinct symbols. `positions` recovers their final ranks.
   `bias` checks all 256 signed conversions. `maskBound` and `decodeHead`
@@ -618,6 +617,51 @@ were skipped. The new encoder matched the output and primary index from
 omitting the rank correction for a symbol initially at the front.
 Each target rejected eight changed constants in Lean and ten altered
 operations in the graph checker.
+
+### Suffix order and byte search
+
+Fourteen of these bodies cover 129 blocks in the rotation search and
+suffix helpers. The [Lean model](rotations.lean.in) compares cyclic
+byte sequences at their first difference. `least` proves that a search
+trace preserves the earliest minimum, including ties and collisions.
+Dropping a candidate decreases `remaining` even when the matched length
+resets to zero. A successful comparison decreases it by the bytes matched.
+
+`suffixOrder` proves that a sorted pair of suffixes of the least rotation
+cannot be reversed in cyclic order. When the shorter suffix is a prefix,
+its continuation starts at the least rotation. `primitive` proves the
+length of the least suffix equals the smallest whole-block period.
+`dispatch` now uses those results under the ordinary suffix order contract.
+
+`byteScan` checks the first matching byte of a word. A borrow can mark
+later bytes too. The proof only uses bits through the first match.
+Other checks cover big-endian comparison, flag packing, leftmost S-type
+suffixes at word boundaries, enumeration, counts and predecessor cutoffs.
+They assume the standard meanings of trailing zero count, population
+count and iterator operations. The predecessor check assumes the greatest
+set bit within the upper bound has been located. The full word traversal,
+construction of the type table, induced sorting and the translation
+from optimized comparison steps to search traces remain open.
+
+Compile the [scalar comparison probe](rotation_order.rs) on the build
+host and run each binary in the corresponding Linux guest.
+
+```sh
+for arch in aarch64 x86_64; do
+  for mode in yes no; do
+    rustc -O --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld \
+      -C overflow-checks=$mode -C debug-assertions=$mode -Dwarnings \
+      tests/release-mir/rotation_order.rs -o "$out/rotation-$arch-$mode"
+  done
+done
+```
+
+Each mode on each target passed 32,926 blocks, 589,824 byte searches,
+82,320 predecessor queries and 49,392 chunk comparisons including budget
+effects. Both targets rejected three altered constants in Lean, fourteen
+changed graph operations and three changed implementations in the guest.
+The guest changes selected the larger final index, scanned the mask from
+the wrong end or shifted the word-boundary carry by one bit.
 
 ## Canonical Huffman codes
 

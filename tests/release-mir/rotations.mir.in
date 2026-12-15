@@ -288,3 +288,160 @@ _3 = [const 0_u8; 8]; _6 = &mut _3; _5 = copy _6 as &mut [u8] (PointerCoercion(U
 _4 = core::slice::<impl [u8]>::copy_from_slice(move _5, move _7) =>2
 _10 = copy _3; _0 = core::num::<impl u64>::from_be_bytes(move _10) =>3
 return;
+
+least least_rotation(_1: &[u8]) -> (usize, bool)
+_2 = PtrMetadata(copy _1); _4 = core::slice::<impl [u8]>::iter(copy _1) =>1
+_3 = <core::slice::Iter<'_, u8> as Iterator>::fold::<u8, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$minimum}>(move _4, const u8::MAX, const ZeroSized: {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$minimum}) =>2
+_6 = &_3; _5 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} { s: copy _1, lo: copy _6 }; _7 = &_5; _45 = <{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} as Fn<(usize,)>>::call(move _7, const (0_usize,)) =>3
+_8 = &_5; _11 = copy _45; _10 = Add(move _11, const 1_usize); _9 = (move _10,); _55 = <{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} as Fn<(usize,)>>::call(move _8, move _9) =>4
+_12 = const 0_usize; goto -> bb5;
+_14 = copy _45; _13 = Lt(move _14, copy _2); switchInt(move _13) -> [0: bb37, otherwise: bb6];
+_16 = copy _55; _15 = Lt(move _16, copy _2); switchInt(move _15) -> [0: bb36, otherwise: bb7];
+_18 = copy _12; _17 = Lt(move _18, copy _2); switchInt(move _17) -> [0: bb35, otherwise: bb8];
+_20 = copy _45; _21 = copy _12; _19 = Add(move _20, move _21); _23 = copy _55; _24 = copy _12; _22 = Add(move _23, move _24); _27 = Add(copy _19, const 8_usize); _26 = Le(move _27, copy _2); switchInt(move _26) -> [0: bb17, otherwise: bb9];
+_29 = Add(copy _22, const 8_usize); _28 = Le(move _29, copy _2); switchInt(move _28) -> [0: bb16, otherwise: bb10];
+_30 = load_be(copy _1, move _19) =>11
+_31 = load_be(copy _1, move _22) =>12
+_32 = Eq(copy _30, copy _31); switchInt(move _32) -> [0: bb14, otherwise: bb13];
+_12 = Add(copy _12, const 8_usize); goto -> bb39;
+_36 = BitXor(copy _30, copy _31); _35 = core::num::<impl u64>::leading_zeros(move _36) =>15
+_34 = Div(move _35, const 8_u32); _33 = move _34 as usize (IntToInt); _12 = Add(copy _12, move _33); _25 = Gt(copy _30, copy _31); goto -> bb25;
+goto -> bb18;
+goto -> bb18;
+_38 = wrap(move _19, copy _2) =>19
+_39 = Lt(copy _38, copy _2); assert(move _39, "$bounds", copy _2, copy _38) -> [success: bb20
+_37 = copy (*_1)[_38]; _41 = wrap(move _22, copy _2) =>21
+_42 = Lt(copy _41, copy _2); assert(move _42, "$bounds", copy _2, copy _41) -> [success: bb22
+_40 = copy (*_1)[_41]; _43 = Eq(copy _37, copy _40); switchInt(move _43) -> [0: bb24, otherwise: bb23];
+_12 = Add(copy _12, const 1_usize); goto -> bb39;
+_25 = Gt(copy _37, copy _40); goto -> bb25;
+_44 = Add(move _12, const 1_usize); switchInt(move _25) -> [0: bb28, otherwise: bb26];
+_46 = &_5; _48 = Add(move _45, copy _44); _47 = (move _48,); _45 = <{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} as Fn<(usize,)>>::call(move _46, move _47) =>27
+goto -> bb30;
+_49 = &_5; _51 = Add(move _55, copy _44); _50 = (move _51,); _55 = <{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} as Fn<(usize,)>>::call(move _49, move _50) =>29
+goto -> bb30;
+_53 = copy _45; _54 = copy _55; _52 = Eq(move _53, move _54); switchInt(move _52) -> [0: bb33, otherwise: bb31];
+_56 = &_5; _58 = Add(move _55, const 1_usize); _57 = (move _58,); _55 = <{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$next} as Fn<(usize,)>>::call(move _56, move _57) =>32
+goto -> bb34;
+goto -> bb34;
+_12 = const 0_usize; goto -> bb5;
+goto -> bb38;
+goto -> bb38;
+goto -> bb38;
+_59 = <usize as Ord>::min(move _45, move _55) =>40
+goto -> bb5;
+_60 = Ge(move _12, copy _2); _0 = (move _59, move _60); return;
+
+byteScan next_byte(_1: &[u8], _2: u8, _3: usize) -> usize
+_5 = <u64 as From<u8>>::from(copy _2) =>1
+_4 = Mul(const @pattern@_u64, move _5); goto -> bb2;
+_8 = copy _3; _7 = Add(move _8, const 8_usize); _9 = PtrMetadata(copy _1); _6 = Le(move _7, copy _9); switchInt(move _6) -> [0: bb11, otherwise: bb3];
+_10 = [const 0_u8; 8]; _13 = &mut _10; _12 = copy _13 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _16 = copy _3; _18 = copy _3; _17 = Add(move _18, const 8_usize); _15 = core::ops::Range::<usize> { start: move _16, end: move _17 }; _14 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _1, move _15) =>4
+_11 = core::slice::<impl [u8]>::copy_from_slice(move _12, move _14) =>5
+_21 = copy _10; _20 = core::num::<impl u64>::from_le_bytes(move _21) =>6
+_19 = BitXor(move _20, copy _4); _24 = core::num::<impl u64>::wrapping_sub(copy _19, const 72340172838076673_u64) =>7
+_25 = Not(copy _19); _23 = BitAnd(move _24, move _25); _22 = BitAnd(move _23, const @high@_u64); switchInt(copy _22) -> [0: bb10, otherwise: bb8];
+_28 = core::num::<impl u64>::trailing_zeros(move _22) =>9
+_27 = Div(move _28, const 8_u32); _26 = move _27 as usize (IntToInt); _0 = Add(move _3, move _26); goto -> bb20;
+_3 = Add(copy _3, const 8_usize); goto -> bb2;
+goto -> bb12;
+_30 = copy _3; _29 = Lt(move _30, copy _9); switchInt(move _29) -> [0: bb17, otherwise: bb13];
+_33 = copy _3; _34 = Lt(copy _33, copy _9); assert(move _34, "$bounds", copy _9, copy _33) -> [success: bb14
+_32 = copy (*_1)[_33]; _31 = Ne(move _32, copy _2); switchInt(move _31) -> [0: bb16, otherwise: bb15];
+_3 = Add(copy _3, const 1_usize); goto -> bb12;
+goto -> bb18;
+goto -> bb18;
+_0 = <usize as Ord>::min(move _3, move _9) =>19
+goto -> bb20;
+return;
+
+pack pack_flags(_1: &[u8; 64]) -> u64
+_0 = const 0_u64; _6 = copy _1 as &[u8] (PointerCoercion(Unsize, Implicit)); _5 = core::slice::<impl [u8]>::as_chunks::<8>(move _6) =>1
+_19 = no_retag copy (_5.0: &[[u8; 8]]); _4 = core::slice::<impl [[u8; 8]]>::iter(move _19) =>2
+_3 = <core::slice::Iter<'_, [u8; 8]> as Iterator>::enumerate(move _4) =>3
+_2 = <Enumerate<core::slice::Iter<'_, [u8; 8]>> as IntoIterator>::into_iter(move _3) =>4
+_7 = move _2; goto -> bb5;
+_9 = &mut _7; _8 = <Enumerate<core::slice::Iter<'_, [u8; 8]>> as Iterator>::next(move _9) =>6
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_11 = copy (((_8 as Some).0: (usize, &[u8; 8])).0: usize); _12 = copy (((_8 as Some).0: (usize, &[u8; 8])).1: &[u8; 8]); _17 = copy (*_12); _16 = core::num::<impl u64>::from_le_bytes(move _17) =>10
+return;
+_15 = core::num::<impl u64>::wrapping_mul(move _16, const @multiplier@_u64) =>11
+_14 = Shr(move _15, const 56_i32); _18 = Mul(const 8_usize, copy _11); _13 = Shl(move _14, move _18); _0 = BitOr(copy _0, move _13); goto -> bb5;
+
+lmsWord lms_word(_1: &Types, _2: usize) -> u64
+_5 = &((*_1).0: alloc::vec::Vec<u64>); _4 = <Vec<u64> as Index<usize>>::index(move _5, copy _2) =>1
+_3 = copy (*_4); switchInt(copy _2) -> [0: bb2, otherwise: bb3];
+_6 = const 1_u64; goto -> bb5;
+_9 = &((*_1).0: alloc::vec::Vec<u64>); _10 = Sub(copy _2, const 1_usize); _8 = <Vec<u64> as Index<usize>>::index(move _9, move _10) =>4
+_7 = copy (*_8); _6 = Shr(move _7, const 63_i32); goto -> bb5;
+_13 = Shl(copy _3, const 1_i32); _12 = BitOr(move _13, move _6); _11 = Not(move _12); _0 = BitAnd(copy _3, move _11); return;
+
+allWords lms_positions(_1: &Types) -> FlatMap<core::ops::Range<usize>, core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$words}>
+_4 = &((*_1).0: alloc::vec::Vec<u64>); _3 = Vec::<u64>::len(move _4) =>1
+_2 = core::ops::Range::<usize> { start: const 0_usize, end: move _3 }; _5 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$words} { self: copy _1 }; _0 = <core::ops::Range<usize> as Iterator>::flat_map::<core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes}>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$words}>(move _2, move _5) =>2
+return;
+
+eachWord lms_positions::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$words}, _2: usize) -> core::iter::FromFn<{closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes}>
+_5 = no_retag copy ((*_1).0: &bzip2::sais::Types); _3 = Types::lms_word(move _5, copy _2) =>1
+_4 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes} { m: copy _3, w: copy _2 }; _0 = core::iter::from_fn::<usize, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes}>(move _4) =>2
+return;
+
+exhausted lms_positions::{closure#0}::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$lanes}) -> core::option::Option<usize>
+_3 = copy ((*_1).0: u64); _2 = Ne(move _3, const 0_u64); _5 = &mut ((*_1).0: u64); _6 = &((*_1).1: usize); _4 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$pop} { m: copy _5, w: copy _6 }; _0 = core::bool::<impl bool>::then::<usize, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$pop}>(move _2, move _4) =>1
+return;
+
+pop lms_positions::{closure#0}::{closure#0}::{closure#0}(_1: {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$pop}) -> usize
+_9 = no_retag copy (_1.0: &mut u64); _4 = copy (*_9); _3 = core::num::<impl u64>::trailing_zeros(move _4) =>1
+_2 = move _3 as usize (IntToInt); _6 = copy (*_9); _5 = Sub(move _6, const 1_u64); (*_9) = BitAnd(copy (*_9), move _5); _10 = no_retag copy (_1.1: &usize); _8 = copy (*_10); _7 = Shl(move _8, const 6_i32); _0 = BitOr(move _7, copy _2); return;
+
+countWords lms_count(_1: &Types) -> usize
+_5 = &((*_1).0: alloc::vec::Vec<u64>); _4 = Vec::<u64>::len(move _5) =>1
+_3 = core::ops::Range::<usize> { start: const 0_usize, end: move _4 }; _6 = {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$count} { self: copy _1 }; _2 = <core::ops::Range<usize> as Iterator>::map::<usize, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$count}>(move _3, move _6) =>2
+_0 = <Map<core::ops::Range<usize>, {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$count}> as Iterator>::sum::<usize>(move _2) =>3
+return;
+
+population lms_count::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/../bwt/sais.rs:$count}, _2: usize) -> usize
+_5 = no_retag copy ((*_1).0: &bzip2::sais::Types); _4 = Types::lms_word(move _5, move _2) =>1
+_3 = core::num::<impl u64>::count_ones(move _4) =>2
+_0 = move _3 as usize (IntToInt); return;
+
+readFlag s(_1: &Types, _2: usize) -> bool
+_7 = &((*_1).0: alloc::vec::Vec<u64>); _8 = Shr(copy _2, const 6_i32); _6 = <Vec<u64> as Index<usize>>::index(move _7, move _8) =>1
+_5 = copy (*_6); _9 = BitAnd(copy _2, const 63_usize); _4 = Shr(move _5, move _9); _3 = BitAnd(move _4, const 1_u64); _0 = Ne(move _3, const 0_u64); return;
+
+boundary lms(_1: &Types, _2: usize) -> bool
+_3 = Gt(copy _2, const 0_usize); switchInt(move _3) -> [0: bb4, otherwise: bb1];
+_4 = Types::s(copy _1, copy _2) =>2
+switchInt(move _4) -> [0: bb4, otherwise: bb3];
+_6 = Sub(copy _2, const 1_usize); _5 = Types::s(move _1, move _6) =>5
+_0 = const false; goto -> bb6;
+_0 = Not(move _5); goto -> bb6;
+return;
+
+previous prev_lms(_1: &Types, _2: usize, _3: usize, _4: &mut isize) -> core::option::Option<usize>
+_5 = Lt(copy _2, copy _3); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+_0 = const core::option::Option::<usize>::None; goto -> bb13;
+_6 = Shr(copy _2, const 6_i32); _8 = copy _6; _7 = Types::lms_word(copy _1, move _8) =>3
+_11 = BitAnd(copy _2, const 63_usize); _10 = Sub(const 63_usize, move _11); _9 = Shr(const u64::MAX, move _10); _22 = BitAnd(move _7, move _9); goto -> bb4;
+_12 = copy _22; switchInt(copy _12) -> [0: bb8, otherwise: bb5];
+_14 = Shl(move _6, const 6_i32); _17 = core::num::<impl u64>::leading_zeros(move _22) =>6
+_16 = move _17 as usize (IntToInt); _15 = Sub(const 63_usize, move _16); _13 = BitOr(move _14, move _15); _18 = Ge(copy _13, copy _3); _0 = core::bool::<impl bool>::then_some::<usize>(move _18, move _13) =>7
+goto -> bb12;
+_21 = copy _6; _20 = Shl(move _21, const 6_i32); _19 = Le(move _20, copy _3); switchInt(move _19) -> [0: bb10, otherwise: bb9];
+_0 = const core::option::Option::<usize>::None; goto -> bb12;
+(*_4) = Sub(copy (*_4), const 1_isize); _6 = Sub(copy _6, const 1_usize); _23 = copy _6; _22 = Types::lms_word(copy _1, move _23) =>11
+goto -> bb4;
+goto -> bb13;
+return;
+
+compareOrder rotation_less(_1: &mut Direct<'_>, _2: usize, _3: usize, _4: usize) -> core::option::Option<bool>
+goto -> bb1;
+_6 = copy _4; _5 = Lt(move _6, const 32_usize); switchInt(move _5) -> [0: bb7, otherwise: bb2];
+_15 = no_retag copy ((*_1).0: &[u8]); _8 = copy ((*_1).1: usize); _9 = copy _4; _7 = chunk(move _15, move _8, copy _2, move _9) =>3
+_16 = no_retag copy ((*_1).0: &[u8]); _11 = copy ((*_1).1: usize); _12 = copy _4; _10 = chunk(move _16, move _11, copy _3, move _12) =>4
+_13 = Ne(copy _7, copy _10); switchInt(move _13) -> [0: bb6, otherwise: bb5];
+_14 = Lt(copy _7, copy _10); _0 = core::option::Option::<bool>::Some(move _14); goto -> bb8;
+((*_1).2: isize) = Sub(copy ((*_1).2: isize), const 1_isize); _4 = Add(copy _4, const 8_usize); goto -> bb1;
+_0 = const core::option::Option::<bool>::None; goto -> bb8;
+return;
