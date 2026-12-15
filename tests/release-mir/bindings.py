@@ -119,6 +119,10 @@ def operands(sig, body, table, tables):
             # A local module can share its name with a binary (e.g. m4).
             if owner == "PosixAclEntry" and "/ports/acl_tools.rs:" in sig:
                 layout = lookup(tables["rustbox_primitive_core"], "acl_xattr::PosixAclEntry")
+            elif owner in ("SectionHeader", "ProgramHeader", "Dyn") and not lookup(table, owner) and any(
+                    path in sig for path in ("/ports/file_cmd.rs:", "crates/rustbox-core/src/symbols.rs:",
+                                             "applets/primitives/src/helpers.rs:", "applets/readelf/src/lib.rs:")):
+                layout = lookup(tables["elf"], owner)
             elif sep and owner not in table and crate in tables:
                 layout = lookup(tables[crate], short)
             else:

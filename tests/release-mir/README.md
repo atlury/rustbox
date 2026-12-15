@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,374 | 14,374 |
 | Blocks | 276,833 | 276,815 |
-| Blocks in bodies with functional checks | 36,417 | 36,423 |
+| Blocks in bodies with functional checks | 36,456 | 36,462 |
 | Acyclic bodies | 12,503 | 12,504 |
 | Cyclic bodies | 1,871 | 1,870 |
-| Acyclic without functional checks | 3,580 | 3,579 |
+| Acyclic without functional checks | 3,555 | 3,554 |
 | Cyclic without functional checks | 1,772 | 1,771 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -682,10 +682,19 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,215 | 1,215 |
-| Closures | 936 | 938 |
+| Closures | 961 | 963 |
 | Also checked as decisions | 20 | 20 |
-| With additional arithmetic proof | 63 | 64 |
-| Distinct trace and arithmetic theorems | 2,038 | 2,041 |
+| With additional arithmetic proof | 81 | 82 |
+| Distinct trace and arithmetic theorems | 2,066 | 2,069 |
+
+For 18 of 25 ELF and ACL closures the checker also fixes the expected
+field, comparison and tag number independently of the imported constant.
+Changing any one of these or removing the corresponding arithmetic proof
+failed all 72 checks per target. Lean also rejected all 18 altered tags.
+Linux guest runs exercised the 25 source expressions with parsed ELF
+records and every 16-bit ACL tag. Each overflow mode passed 282,576
+comparisons per architecture. The tests use a reduced section wrapper
+and observe arguments to callbacks. They exclude callback internals.
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.
@@ -779,8 +788,8 @@ The tests substitute observable destructors for the production ones.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 334 ARM64 callers to 418 callback references
-and 335 x86_64 callers to 420 references.
+`ARCH-callbacks.tsv` index links 335 ARM64 callers to 419 callback references
+and 336 x86_64 callers to 421 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -819,7 +828,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,460 paths through 488 bodies and
+Each architecture covers 1,466 paths through 491 bodies and
 135 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

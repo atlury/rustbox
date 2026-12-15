@@ -931,6 +931,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 body = re.sub(r"^        ConstEvalCounter;\n", "", body, flags=re.M)
             pending.append((key, body, tables[f.stem], constants))
     folded.imports(files, tables, literals)
+    # Only accept the short ABI names in the four sources with this glob.
+    users = {"crates/rustbox-core/src/edit.rs", "crates/rustbox-core/src/symbols.rs",
+             "applets/readelf/src/lib.rs", "applets/primitives/src/helpers.rs"}
+    if any(not re.search(r"use elf::\{[^;]*\babi::\*", (here.parents[1]/p).read_text()) for p in users):
+        raise ValueError("ELF ABI import")
+    elf, = [literals[f.name] for f in files if f.name.startswith("elf-")]
+    abi = {key: value for key, value in elf.items() if value[0] == "$abi::"+key[1:] and key.startswith(("$SHT_", "$DT_"))}
     folded.validate(arch, out, claims)
     spans = sources(reader, paths)
     tables = bindings.crate_layouts(tables)
@@ -969,7 +976,10 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             except (IndexError, KeyError):
                 code = None
             if code and not matches(spec, code):
-                spec = declaration_names(expand(spec, literals[key[0]], body), table)
+                values = literals[key[0]]
+                if (m := closure.search(sig)) and m[1] in users:
+                    values = abi | values
+                spec = declaration_names(expand(spec, values, body), table)
             if not selection and isinstance(spec, list) and code and all(code) and all(spec):
                 try:
                     if any(name.startswith("#case ") for c in code for name, _ in c[0]):
@@ -1335,6 +1345,33 @@ def quotient_rules(arch, out, candidates, hits):
                 print(*k[:2], hits[k][1], rule, sep="\t", file=rows)
 
 
+def tag_rules(candidates, formulas):
+    # Independent tag numbers, fields and polarities for the ABI predicates.
+    # Also require a bit-vector certificate for every comparison.
+    rules = {
+        "DT_NULL": ("d_tag", "Ne", 0, 3), "DT_NEEDED": ("d_tag", "Eq", 1, 1),
+        "PT_DYNAMIC": ("p_type", "Eq", 2, 1), "PT_INTERP": ("p_type", "Eq", 3, 2),
+        "PT_NOTE": ("p_type", "Eq", 4, 1), "SHT_NOTE": ("sh_type", "Eq", 7, 1),
+        "SHT_SYMTAB": ("sh_type", "Eq", 2, 1), "SHT_STRTAB": ("h.sh_type", "Ne", 3, 3),
+        "SHT_GNU_VERSYM": ("sh_type", "Eq", 0x6fffffff, 1),
+        "ACL_MASK": ("tag", "Eq", 16, 3), "ACL_GROUP_OBJ": ("tag", "Eq", 4, 1),
+    }
+    found = Counter()
+    arithmetic = {row[:2] for row in formulas}
+    for key, (spec, _, _) in candidates.items():
+        if key[:2] not in arithmetic or not (raw := bindings.rust(key[2])):
+            continue
+        for arg in raw[1]:
+            if not arg.startswith("$") or arg[1:] not in rules:
+                continue
+            field, comparison, number, _ = rules[arg[1:]]
+            if spec != ([(comparison, ["arg0."+field, str(number)])], "%0"):
+                raise ValueError((key, spec))
+            found[arg[1:]] += 1
+    if found != Counter({k: r[3] for k, r in rules.items()}):
+        raise ValueError(("ELF or ACL comparisons", found))
+
+
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
@@ -1387,6 +1424,7 @@ def validate(arch, files, out, checked):
         for k in keys:
             if [x for x in candidates[k][0][0] if x[0] in ("BitAnd", "Shr")] != fields:
                 raise ValueError(k)
+    tag_rules(candidates, formulas)
     block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
     retry = spawn_failure(candidates, hits)
@@ -1404,9 +1442,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1215, closure=936+2*extra, arithmetic=63+extra,
-                       branching=488, paths=1460, callbacks=334+extra, cleanup=33, captures=105,
-                       scalar=170, indices=361, indexed=192)
+    required = Counter(function=1215, closure=961+2*extra, arithmetic=81+extra,
+                       branching=491, paths=1466, callbacks=335+extra, cleanup=33, captures=105,
+                       scalar=172, indices=361, indexed=192)
     required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts
     if missing:
