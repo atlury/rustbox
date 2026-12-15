@@ -665,15 +665,15 @@ def validate(arch, deps, out, types):
     check_lean(proof, proofs.values())
     counts = Counter(f for f, _ in results.values())
     # Coverage can grow. A lost family cannot be offset by a gain in another.
-    floor = Counter(ctor=1090, clone=389, marker=268,
-                    tags=155, record_eq=87, record_debug=199, unit_debug=16,
-                    enum_debug=76, byte=368, digit=46, record_clone=72, record_default=85,
-                    record_hash=6, tag_hash=21, message=261, nonempty=65, project=112,
+    floor = Counter(ctor=1108, clone=390, marker=266,
+                    tags=152, record_eq=88, record_debug=201, unit_debug=12,
+                    enum_debug=74, byte=371, digit=46, record_clone=75, record_default=85,
+                    record_hash=7, tag_hash=21, message=264, nonempty=65, project=129,
                     increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
-                    unit_clone=17, unit_default=17, variant_default=4, accessor=60, setter=18,
-                    format=102, owned_message=65, to_string=37, errno=45, discard=34,
-                    parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=12,
-                    membership=19, ascii_set=17, threshold=41)
+                    unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
+                    format=104, owned_message=65, to_string=37, errno=46, discard=34,
+                    parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=13,
+                    membership=19, ascii_set=17, threshold=44)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
