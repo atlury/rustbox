@@ -1,0 +1,449 @@
+import Std
+namespace Checked
+
+-- A proper border matches the prefix and suffix at every position.
+abbrev Text := Nat → UInt8
+def Border (s : Text) (n k : Nat) :=
+  k < n ∧ ∀ i < k, s i = s (n-k+i)
+def Longest (s : Text) (n k : Nat) :=
+  Border s n k ∧ ∀ j, Border s n j → j ≤ k
+
+theorem nested (s : Text) (n k j : Nat) (hk : Border s n k) (hj : j < k) :
+    Border s n j ↔ Border s k j := by
+  have hn := hk.1
+  have h (i : Nat) (hi : i < j) : s (k-j+i) = s (n-j+i) := by
+    rw [hk.2 _ (show k-j+i < k by omega)]
+    congr 1; omega
+  exact ⟨fun b => ⟨hj,fun i hi => (b.2 i hi).trans (h i hi).symm⟩,
+         fun b => ⟨by omega,fun i hi => (b.2 i hi).trans (h i hi)⟩⟩
+
+theorem grows (s : Text) (n k : Nat) :
+    Border s (n+1) (k+1) ↔ Border s n k ∧ s n = s k := by
+  simp only [Border,Nat.succ_lt_succ_iff,Nat.succ_sub_succ]
+  constructor
+  · rintro ⟨hk,h⟩
+    exact ⟨⟨hk,fun i hi => h i (by omega)⟩,by simpa [Nat.sub_add_cancel (show k ≤ n by omega)] using
+      (h k (by omega)).symm⟩
+  · rintro ⟨⟨hk,h⟩,e⟩
+    refine ⟨hk,?_⟩
+    intro i hi
+    by_cases lt : i < k
+    · exact h i lt
+    · rw [show i = k by omega,Nat.sub_add_cancel (show k ≤ n by omega),e]
+
+-- Fuel is the current candidate length. A failed extension falls
+-- back to a strictly shorter border of that prefix.
+def extend (s : Text) (pi : Nat → Nat) (n k : Nat) : Nat → Nat
+  | 0 => if s n = s k then k+1 else 0
+  | fuel+1 => if s n = s k then k+1 else if k = 0 then 0
+              else extend s pi n (pi (k-1)) fuel
+
+theorem fallback (s : Text) (pi : Nat → Nat) (n : Nat)
+    (ok : ∀ i < n, Longest s (i+1) (pi i)) (fuel k : Nat)
+    (hk : Border s n k) (fit : k ≤ fuel)
+    (upper : ∀ j, Border s n j → s n = s j → j ≤ k) :
+    Longest s (n+1) (extend s pi n k fuel) := by
+  by_cases matchAt : s n = s k
+  · have e : extend s pi n k fuel = k+1 := by cases fuel <;> simp [extend,matchAt]
+    rw [e]
+    refine ⟨(grows _ _ _).mpr ⟨hk,matchAt⟩,?_⟩
+    rintro (_|j) b
+    · omega
+    · obtain ⟨h,m⟩ := (grows _ _ _).mp b
+      exact Nat.succ_le_succ (upper _ h m)
+  · by_cases zero : k = 0
+    · have e : extend s pi n k fuel = 0 := by subst k; cases fuel <;> simp [extend,matchAt]
+      rw [e]
+      refine ⟨⟨by omega,by intros; omega⟩,?_⟩
+      rintro (_|j) b
+      · omega
+      · obtain ⟨h,m⟩ := (grows _ _ _).mp b
+        have := upper _ h m
+        exact (matchAt (by rwa [show k = j by omega])).elim
+    · cases fuel with
+      | zero => omega
+      | succ fuel =>
+        have := hk.1
+        have hp := ok (k-1) (by omega)
+        rw [Nat.sub_add_cancel (by omega)] at hp
+        have lt := hp.1.1
+        rw [extend,ite_eq_right matchAt,ite_eq_right zero]
+        apply fallback s pi n ok fuel _ ((nested s n _ _ hk lt).mpr hp.1) (by omega)
+        intro j b m
+        have le := upper j b m
+        have ne : j ≠ k := by rintro rfl; contradiction
+        exact hp.2 j ((nested s n _ j hk (by omega)).mp b)
+termination_by fuel
+
+def Period (s : Text) (n p : Nat) :=
+  0 < p ∧ p ≤ n ∧ ∀ i, i+p < n → s i = s (i+p)
+
+-- A proper divisor q cannot be a period unless the least shift divides q.
+theorem divides (s : Text) (n p : Nat) (hp : Period s n p)
+    (least : ∀ q, Period s n q → p ≤ q)
+    (q : Nat) (hq : Period s n q) (short : 2*q ≤ n) : p ∣ q := by
+  have le := least q hq
+  have := hp.1
+  by_cases eq : q = p
+  · rw [eq]; exact Nat.dvd_refl _
+  have smaller : Period s n (q-p) := by
+    refine ⟨by omega,by omega,?_⟩
+    intro i hi
+    by_cases right : i+q < n
+    · rw [hq.2.2 i right,hp.2.2 (i+(q-p)) (by omega),show i+(q-p)+p = i+q by omega]
+    · have t := hq.2.2 (i-p) (by omega)
+      rw [show i-p+q = i+(q-p) by omega] at t
+      have u := hp.2.2 (i-p) (by omega)
+      rw [Nat.sub_add_cancel (by omega)] at u
+      rw [← u]
+      exact t
+  have d := divides s n p hp least (q-p) smaller (by omega)
+  simpa [Nat.sub_add_cancel le] using Nat.dvd_add d (Nat.dvd_refl p)
+termination_by q
+
+theorem period (s : Text) (n k : Nat) (h : Longest s n k) :
+    let p := n-k
+    let r := if n%p = 0 then p else n
+    Period s n r ∧ r ∣ n ∧ ∀ q, Period s n q → q ∣ n → r ≤ q := by
+  have hk := h.1.1
+  have hp : Period s n (n-k) := by
+    refine ⟨by omega,by omega,?_⟩
+    intro i hi
+    rw [Nat.add_comm i]
+    exact h.1.2 i (by omega)
+  have least : ∀ q, Period s n q → n-k ≤ q := by
+    rintro q ⟨pos,le,e⟩
+    have : n-q ≤ k := h.2 (n-q) ⟨by omega,fun i hi => by
+      rw [show n-(n-q)+i = i+q by omega]; exact e i (by omega)⟩
+    omega
+  dsimp only
+  split
+  · exact ⟨hp,Nat.dvd_of_mod_eq_zero (by assumption),fun q hq _ => least q hq⟩
+  · rename_i no
+    refine ⟨⟨by omega,by omega,by intros; omega⟩,Nat.dvd_refl _,?_⟩
+    intro q hq d
+    by_cases short : 2*q ≤ n
+    · exact (no (Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (divides s n _ hp least q hq short) d))).elim
+    · obtain ⟨m,hm⟩ := d
+      have : m < 2 := by
+        apply Nat.lt_of_not_ge; intro he
+        have := Nat.mul_le_mul_left q (show 2 ≤ m by omega)
+        omega
+      have e : m = 0 ∨ m = 1 := by omega
+      rcases e with rfl | rfl <;> simp at hm <;> omega
+
+-- pi[i] is the longest proper border of the prefix ending at i.
+def build (s : Text) : Nat → Nat → Nat
+  | 0 => fun _ => 0
+  | i+1 =>
+    let pi := build s i
+    let k := if i = 0 then 0 else extend s pi i (pi (i-1)) (pi (i-1))
+    fun j => if j = i then k else pi j
+
+theorem prefixTable (s : Text) (n i : Nat) (hi : i < n) :
+    Longest s (i+1) (build s n i) := by
+  induction n generalizing i with
+  | zero => omega
+  | succ n ih =>
+    rw [build]
+    by_cases eq : i = n
+    · subst i
+      simp only [ite_true]
+      split
+      · subst n; simp [Longest,Border]
+      · have h := ih (n-1) (by omega)
+        rw [Nat.sub_add_cancel (by omega)] at h
+        exact fallback s _ n ih _ _ h.1 (Nat.le_refl _) (fun j b _ => h.2 j b)
+    · simp only [ite_eq_right eq]
+      exact ih i (by omega)
+
+theorem smallest (s : Text) (n : Nat) (hn : 0 < n) :
+    let p := n-build s n (n-1)
+    let r := if n%p = 0 then p else n
+    Period s n r ∧ r ∣ n ∧ ∀ q, Period s n q → q ∣ n → r ≤ q := by
+  have h := prefixTable s n (n-1) (by omega)
+  rw [Nat.sub_add_cancel hn] at h
+  exact period _ _ _ h
+
+-- Independent one-at-a-time move-to-front semantics. A symbol jumps
+-- to zero. Only symbols that were in front of it move back one slot.
+abbrev Rank := UInt8 → Nat
+def move (r : Rank) (x y : UInt8) :=
+  if y = x then 0 else r y + if r y < r x then 1 else 0
+
+def ahead (r : Rank) (xs : List UInt8) (y : UInt8) :=
+  (xs.filter (fun x => r y < r x)).length
+
+def Distinct (r : Rank) := ∀ a b, a ≠ b → r a ≠ r b
+
+theorem bijection (r : Rank) (x : UInt8) (h : Distinct r) : Distinct (move r x) := by
+  intro a b ne
+  have ab := h a b ne
+  have ax := h a x
+  have bx := h b x
+  unfold move
+  split <;> split <;> grind
+
+theorem order (r : Rank) (x a b : UInt8) (h : Distinct r) (ha : a ≠ x) (hb : b ≠ x) :
+    move r x a < move r x b ↔ r a < r b := by
+  have := h b x hb
+  have := h a x ha
+  simp only [move,ite_eq_right ha,ite_eq_right hb]
+  split <;> split <;> omega
+
+theorem uniqueRanks (r : Rank) (xs : List UInt8) (h : Distinct r) :
+    Distinct (xs.foldl move r) := by
+  induction xs generalizing r with
+  | nil => exact h
+  | cons x xs ih => exact ih _ (bijection _ _ h)
+
+-- Unseen symbols retain relative order. The emitted rank is computed
+-- from the old permutation without touching the whole array per byte.
+theorem outside (r : Rank) (xs : List UInt8) (y : UInt8) (hy : y ∉ xs) (nd : xs.Nodup) (inj : Distinct r) :
+    xs.foldl move r y = r y + ahead r xs y ∧
+    ∀ z ∉ xs, (xs.foldl move r y < xs.foldl move r z ↔ r y < r z) := by
+  rw [← List.reverse_reverse xs] at *
+  generalize xs.reverse = ys at *
+  induction ys with
+  | nil => simp [ahead]
+  | cons x ys ih =>
+    rw [List.reverse_cons] at *
+    generalize ys.reverse = xs at *
+    simp only [List.mem_append,List.mem_singleton,not_or] at hy
+    have ⟨nd0,_,dis⟩ := List.nodup_append.mp nd
+    have hx : x ∉ xs := fun hx => dis x hx x (by simp) rfl
+    obtain ⟨e,o⟩ := ih hy.1 nd0
+    simp only [List.foldl_append,List.foldl_cons,List.foldl_nil]
+    constructor
+    · rw [move,ite_eq_right hy.2]
+      simp only [o x hx, ahead,List.filter_append,List.length_append,List.filter_cons,
+                 List.filter_nil,decide_eq_true_eq]
+      rw [e]
+      split <;> simp [ahead,Nat.add_assoc]
+    · intro z hz
+      simp only [List.mem_append,List.mem_singleton,not_or] at hz
+      exact (order _ x y z (uniqueRanks r xs inj) hy.2 hz.2).trans (o z hz.1)
+
+-- A touched symbol is exactly its distance from the end of the batch.
+-- All untouched symbols are behind the batch.
+theorem positions (r : Rank) (xs : List UInt8) (h : Distinct r) (nd : xs.Nodup) :
+    (∀ i (hi : i < xs.length), xs.foldl move r xs[i] = xs.length-1-i) ∧
+    (∀ y ∉ xs, xs.length ≤ xs.foldl move r y) := by
+  rw [← List.reverse_reverse xs] at *
+  generalize xs.reverse = ys at *
+  induction ys with
+  | nil => simp
+  | cons x ys ih =>
+    rw [List.reverse_cons] at *
+    generalize ys.reverse = xs at *
+    have ⟨nd0,_,dis⟩ := List.nodup_append.mp nd
+    have hx : x ∉ xs := fun hx => dis x hx x (by simp) rfl
+    obtain ⟨prev,unseen⟩ := ih nd0
+    have behind := unseen x hx
+    simp only [List.length_append,List.length_cons,List.length_nil,List.foldl_append,
+      List.foldl_cons,List.foldl_nil]
+    constructor
+    · intro i hi
+      by_cases lt : i < xs.length
+      · have ne := dis _ (List.getElem_mem lt) x (by simp)
+        rw [List.getElem_append_left lt,move,ite_eq_right ne,prev i lt,ite_eq_left (by omega)]
+        omega
+      · have eq : i = xs.length := by omega
+        subst i
+        simp [move]
+    · intro y hy
+      simp only [List.mem_append,List.mem_singleton,not_or] at hy
+      have := unseen y hy.1
+      have ne := uniqueRanks r xs h y x hy.2
+      rw [move,ite_eq_right hy.2]
+      split <;> omega
+
+theorem bounded (r : Rank) (x : UInt8) (h : ∀ i, r i < 256) :
+    ∀ i, move r x i < 256 := by
+  intro i
+  have := h i
+  have := h x
+  unfold move
+  split
+  · decide
+  · split <;> omega
+
+theorem batch (r : Rank) (xs : List UInt8) (x : UInt8) (nd : xs.Nodup)
+    (fresh : x ∉ xs) (h : Distinct r) (ok : ∀ i, r i < 256) :
+    r x + ahead r xs x = xs.foldl move r x ∧ r x + ahead r xs x < 256 := by
+  rw [← (outside r xs x fresh nd h).1]
+  refine ⟨rfl,?_⟩
+  clear nd fresh h
+  induction xs generalizing r with
+  | nil => exact ok x
+  | cons b bs ih => exact ih _ (bounded r b ok)
+
+set_option maxRecDepth 4096 in
+theorem bias : ∀ i : Fin 256,
+    ((i.val.toUInt8 ^^^ 128).toInt8).toInt = (i.val : Int)-128 := by decide +kernel
+
+-- Bias maps unsigned ranks to the signed comparison order. Empty
+-- lanes use -128 and therefore never count as a greater rank.
+theorem lane (a b : Nat) (ha : a < 256) (hb : b < 256) :
+    let signed (i : Nat) := (i : Int)-128
+    signed a < 128 ∧ (signed a > signed b ↔ b < a) ∧ ¬ (-128 > signed b) := by dsimp; omega
+
+-- The input and output chunk iterators must split at identical offsets.
+-- The wide decoder operates on exactly sixteen bytes.
+theorem limits : @window@ = 512 ∧ @head@ * 8 = 128 ∧ @maxBlock@ = 2^31-1 := by decide
+
+theorem switchMode (n sum : Nat) (hn : n ≤ @window@) (hs : sum ≤ n*255) :
+    sum ≤ 130560 ∧ (sum > @threshold@*n ↔ 10*n < sum) := by omega
+
+-- Conversion by enumerating the inverse table writes every slot once.
+theorem invert (f g : UInt8 → UInt8) (left : ∀ x, g (f x) = x)
+    (right : ∀ y, f (g y) = y) (slot : UInt8) :
+    f (g slot) = slot ∧ ∀ x, f x = slot → x = g slot :=
+  ⟨right slot,fun x h => by rw [← h,left]⟩
+
+theorem copyPrefix (pre tail : List UInt8) (b : UInt8) :
+    let xs := pre ++ b::tail
+    xs[pre.length]? = some b ∧ b :: (xs.take pre.length ++ xs.drop (pre.length+1)) =
+      b :: (pre ++ tail) := by simp
+
+-- The list loop carries the displaced byte through the prefix until
+-- the first matching byte. The tail remains in its original order.
+def carry (a x : UInt8) : List UInt8 → List UInt8
+  | [] => []
+  | y::ys => a :: if y = x then ys else carry y x ys
+
+theorem listMove (a x : UInt8) (pre tail : List UInt8) (h : x ∉ pre) :
+    carry a x (pre ++ x::tail) = a :: (pre ++ tail) := by
+  induction pre generalizing a with
+  | nil => simp [carry]
+  | cons y ys ih =>
+    simp only [List.mem_cons,not_or] at h
+    simp [carry,Ne.symm h.1,ih _ h.2]
+
+theorem front (a : UInt8) (tail : List UInt8) : (a::tail)[0]? = some a := rfl
+
+-- The wrapped mask also works for rank 15, where 1 << 128 truncates to 0.
+theorem maskBound (r : Nat) (h : r < @head@) :
+    ((2^(8*r)*256)%2^128+2^128-1)%2^128 = 2^(8*r+8)-1 := by
+  rw [Nat.pow_add]
+  have b := Nat.pow_le_pow_right (by decide : 0 < 2) (show 8*r+8 ≤ 128 by omega)
+  have := Nat.two_pow_pos (8*r+8)
+  rw [Nat.pow_add] at b this
+  change ((2^(8*r)*256)%2^128+2^128-1)%2^128 = 2^(8*r)*256-1
+  change 2^(8*r)*256 ≤ 2^128 at b
+  change 0 < 2^(8*r)*256 at this
+  omega
+
+theorem decodeHead (x b r i : Nat) (hb : b < 256) (hi : i < 128) :
+    let mask := 2^(8*r+8)-1
+    let high := (2^128-1) ^^^ mask
+    let new := (x &&& high) ||| (((x <<< 8 ||| b) &&& mask))
+    new.testBit i = if i < 8 then b.testBit i else
+      if i < 8*r+8 then x.testBit (i-8) else x.testBit i := by
+  have hb' : b = b%2^8 := (Nat.mod_eq_of_lt hb).symm
+  have h : b.testBit i = (decide (i < 8) && b.testBit i) := by
+    conv => lhs; rw [hb',Nat.testBit_mod_two_pow]
+  simp only [Nat.testBit_and,Nat.testBit_xor,Nat.testBit_or,Nat.testBit_shiftLeft,
+    Nat.testBit_two_pow_sub_one,decide_eq_true hi]
+  by_cases small : i < 8
+  · simp [small,show i < 8*r+8 by omega,show ¬i ≥ 8 by omega]
+  · simp [small] at h
+    by_cases ht : i < 8*r+8 <;> simp [ht,h,small,Nat.le_of_not_lt small]
+
+theorem wrap (n x : Nat) (bound : x < 2*n) :
+    (if x ≥ n then x-n else x) = x%n := by
+  split
+  · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+  · exact (Nat.mod_eq_of_lt (by omega)).symm
+
+theorem cyclic (xs : List UInt8) (m : Nat) (hm : m < xs.length) :
+    let rotated := xs.drop m ++ xs.take m
+    rotated.length = xs.length ∧
+    ∀ i < xs.length, rotated[i]? = xs[(m+i)%xs.length]? := by
+  refine ⟨by simp; omega,?_⟩
+  intro i hi
+  rw [List.getElem?_append,List.length_drop,← wrap xs.length (m+i) (by omega)]
+  split
+  · rw [List.getElem?_drop,ite_eq_right (by omega)]
+  · rw [List.getElem?_take,ite_eq_left (by omega),ite_eq_left (by omega)]
+    congr 1; omega
+
+theorem workspace (w : List UInt8) (sa : List Nat) (n : Nat)
+    (hw : w.length ≥ n) (ha : sa.length ≥ n) :
+    (w.take n).length = n ∧ (sa.take n).length = n := by simp; omega
+
+theorem chunk (p d n : Nat) (h : 0 < n) :
+    let i := if p+d ≥ n then (p+d)%n else p+d
+    i = (p+d)%n ∧ i+8 ≤ n+8 := by
+  have := Nat.mod_lt (p+d) h
+  split
+  · exact ⟨rfl, by omega⟩
+  · exact ⟨(Nat.mod_eq_of_lt (by omega)).symm,by omega⟩
+
+theorem key (a b : Nat) (h : a < 256) (hb : b < 256) :
+    let v := a <<< @keyShift@ ||| b
+    v/256 = a ∧ v%256 = b ∧ v < 65536 := by
+  have t := Nat.mod_add_div (a <<< 8 ||| b) (2^8)
+  rw [Nat.or_mod_two_pow,Nat.or_div_two_pow,Nat.shiftLeft_eq,Nat.mul_mod_left,
+    Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_eq_of_lt hb,Nat.div_eq_of_lt hb,
+    Nat.zero_or,Nat.or_zero] at t
+  dsimp
+  rw [Nat.shiftLeft_eq] at *
+  omega
+
+theorem widen (x : Nat) (hx : x < 2^32) : x % 2^64 = x :=
+  Nat.mod_eq_of_lt (by omega)
+
+theorem restore (n m v : Nat) (hn : n ≤ @maxBlock@) (hm : m < n) (hv : v < n) :
+    v+m < 2^32 ∧ (if v+m ≥ n then v+m-n else v+m) = (v+m)%n :=
+  ⟨by omega,wrap _ _ (by omega)⟩
+
+-- The suffix sorter must supply an in-range first suffix. On a repeated
+-- word its shortest minimal suffix has the length of one primitive copy.
+theorem dispatch (s : Text) (n first : Nat) (equal : Bool) (hf : first < n)
+    (suffix : let p := n-build s n (n-1)
+              let q := if n%p = 0 then p else n
+              ¬ (equal ∧ q < n) → first = n-q) :
+    let p := n-build s n (n-1)
+    let q := if n%p = 0 then p else n
+    let res := if equal && decide (q < n) then some q else
+               if first ≠ 0 then some (n-first) else none
+    res = (if q < n then some q else none) ∧ Period s n q ∧ q ∣ n ∧
+      ∀ k, Period s n k → k ∣ n → q ≤ k := by
+  have h := smallest s n (by omega)
+  refine ⟨?_,h⟩
+  dsimp only at suffix h ⊢
+  generalize n-build s n (n-1) = p at *
+  generalize (if n%p = 0 then p else n) = q at *
+  have := h.1.2.1
+  simp only [Bool.and_eq_true,decide_eq_true_eq]
+  by_cases early : equal ∧ q < n
+  · rw [ite_eq_left early,ite_eq_left early.2]
+  · have firstEq := suffix early
+    rw [ite_eq_right early]
+    split <;> split <;> first | rfl | omega | (congr 1; omega)
+
+def bounds (acc : Nat) : List Nat → List (Nat × Nat)
+  | [] => []
+  | c::cs => (acc,acc+c)::bounds (acc+c) cs
+
+theorem buckets (xs : List Nat) (i acc : Nat) (hi : i < xs.length) :
+    (bounds acc xs)[i]? = some (acc+(xs.take i).sum,acc+(xs.take (i+1)).sum) := by
+  induction xs generalizing i acc with
+  | nil => simp at hi
+  | cons c cs ih =>
+    cases i with
+    | zero => simp [bounds]
+    | succ i => simp [bounds,ih i (acc+c) (by simpa using hi),Nat.add_assoc]
+
+theorem padding (n i : Nat) (hn : 0 < n) (hi : i < 8) :
+    n+i < n+8 ∧ i%n < n ∧ (n+i)%n = i%n := ⟨by omega,Nat.mod_lt _ hn, Nat.add_mod_left ..⟩
+
+theorem load (xs : List UInt8) (i : Nat) (hi : i+8 ≤ xs.length) :
+    ((xs.drop i).take 8).length = 8 ∧
+      ∀ j < 8, ((xs.drop i).take 8)[j]? = xs[i+j]? := by
+  refine ⟨by simp; omega,?_⟩
+  intro j hj
+  simp [hj]
+
+end Checked

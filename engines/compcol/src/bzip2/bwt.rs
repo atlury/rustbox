@@ -1,25 +1,7 @@
 extern crate alloc;
-use alloc::vec;
 use alloc::vec::Vec;
 
 pub(crate) const DEFAULT_WORK_FACTOR: u8 = 30;
-
-fn primitive_period(s: &[u8]) -> usize {
-    let n = s.len();
-    let mut pi = vec![0u32; n];
-    let mut j = 0usize;
-    for i in 1..n {
-        while j > 0 && s[i] != s[j] {
-            j = pi[j - 1] as usize;
-        }
-        if s[i] == s[j] {
-            j += 1;
-        }
-        pi[i] = j as u32;
-    }
-    let p = n - j;
-    if n % p == 0 { p } else { n }
-}
 
 pub(crate) fn bwt_forward_into(
     input: &[u8],
@@ -33,24 +15,25 @@ pub(crate) fn bwt_forward_into(
         return 0;
     }
     l.reserve(n);
-    if let Ok(m) = super::sais::sort_rotations_in(input, ws) {
-        let (_, sa) = ws.rotated(n);
-        let (m32, n32) = (m as u32, n as u32);
-        let mut origin = 0u32;
-        for (i, &r) in sa.iter().enumerate() {
-            let p = r + m32;
-            let p = (if p >= n32 { p - n32 } else { p }) as usize;
-            if p == 0 {
-                origin = i as u32;
-                l.push(input[n - 1]);
-            } else {
-                l.push(input[p - 1]);
+    let p = match super::sais::sort_rotations_in(input, ws) {
+        Err(period) => period,
+        Ok(m) => {
+            let (_, sa) = ws.rotated(n);
+            let (m32, n32) = (m as u32, n as u32);
+            let mut origin = 0u32;
+            for (i, &r) in sa.iter().enumerate() {
+                let p = r + m32;
+                let p = (if p >= n32 { p - n32 } else { p }) as usize;
+                if p == 0 {
+                    origin = i as u32;
+                    l.push(input[n - 1]);
+                } else {
+                    l.push(input[p - 1]);
+                }
             }
+            return origin;
         }
-        return origin;
-    }
-
-    let p = primitive_period(input);
+    };
     if p <= 1 {
         l.resize(n, input[0]);
         return 0;

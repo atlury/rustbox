@@ -74,6 +74,21 @@ def validate(arch, files, out):
                       "leafLengths", "canonical", "interval", "rowBounds", "treeCodes"])
     # The generic cast proof already counts the depth conversion.
     hits.update((k, v) for k, v in tree.items() if k[2] != closure)
+    for kind, fields in (("mtf_ops::Encoder", "list pos ranked"), ("mtf_ops::DecodeList", "list"),
+                         ("sais::Workspace", "w sa scratch")):
+        if layouts["bzip2::"+kind] != [["named "+fields]]:
+            raise ValueError(kind)
+    defs = [(i, s, b) for i, s, b in bodies(text)
+            if s.startswith(("fn mtf_ops::", "fn sais::", "fn sort_rotations", "fn smallest_period(",
+                             "fn cyclic_from(", "fn wrap(", "fn key2(", "fn chunk(", "fn bucket_", "fn load_be("))]
+    shapes = (here/"rotations.mir.in").read_text().strip()
+    for index, key in enumerate(("ahead", "behind")):
+        sig, = [s for _, s, _ in defs if "encode_ranked::{closure#%d}(" % index in s]
+        span, = re.findall(r"ops\.rs:([0-9: ]+)}", sig)
+        shapes = shapes.replace("rs:$"+key+"}", "rs:"+span+"}")
+    hits.update(contracts(arch, out, path, text, defs, shapes, "rotations", 20,
+                          ["prefixTable", "positions", "uniqueRanks", "bias", "limits", "invert",
+                           "copyPrefix", "maskBound", "padding"]))
     return hits
 
 
@@ -81,7 +96,7 @@ def contracts(arch, out, path, text, defs, shapes, family, count, extra):
     shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
     def signature_of(i, s):
         prefix = "ctfe " if text.endswith("// MIR FOR CTFE\n", 0, i) else ""
-        s = re.sub(r"^fn bzip2::(?:bits|huffman|encoder|crc)::<impl at [^>]+>::", "fn ", s)
+        s = re.sub(r"^fn (?:bzip2::(?:bits|huffman|encoder|crc)|mtf_ops|sais)::<impl at [^>]+>::", "fn ", s)
         return prefix+s[3:-2]
 
     shapes = re.sub(r" =>(\d+)", r" -> [return: bb\1, unwind unreachable];", shapes)

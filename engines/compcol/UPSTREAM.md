@@ -18,3 +18,9 @@ The local bzip2 encoder uses one heap insertion routine, stores node
 indices in 16 bits and reuses parent slots for depths. It keeps the
 17-bit encoder limit, tie order and frequency rescaling. The decoder
 still accepts widths through 20. See the [Huffman checks](../../tests/release-mir/README.md#canonical-huffman-codes).
+
+The bzip2 forward transform reuses the primitive period returned by
+`sort_rotations_in`. This avoids a second prefix scan and a temporary
+`u32` per input byte on periodic blocks. The scans ran consecutively,
+so this saves allocation traffic without implying a lower peak.
+See the [rotation checks](../../tests/release-mir/README.md#rotations-and-move-to-front).

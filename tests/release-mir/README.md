@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after Huffman encoder qualification | ARM64 | x86_64 |
+| Control flow after rotation checks | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,436 | 14,436 |
-| Blocks | 277,159 | 277,141 |
+| Function bodies | 14,435 | 14,435 |
+| Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
-| Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 5,979 | 5,980 |
-| Cyclic without functional checks | 1,815 | 1,814 |
+| Cyclic bodies | 1,873 | 1,872 |
+| Acyclic without functional checks | 5,967 | 5,968 |
+| Cyclic without functional checks | 1,806 | 1,805 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -550,8 +550,8 @@ contracts. These are local functional checks.
   rotation. `rotation` checks repetition and origin placement given a
   valid period and order. `prime` and `reducedRank` explain why feeding
   the reversed distinct alphabet to a move-to-front list works.
-  These assume the rotation sorter, period finder and optimized
-  move-to-front engine meet their contracts.
+  See the [rotation and rank checks](#rotations-and-move-to-front) for
+  the properties established separately for these callees.
 * `ranks` shows that the zero-run digit stream expands to the original
   ranks, fits in the input length and leaves EOB distinct.
 * `consumed` and `crcSlice` identify the consumed prefix. The
@@ -586,6 +586,38 @@ one, four or five bytes before the level-1 block limit. Each target rejected
 nine MIR changes through Lean and eight through graph matching. Separate
 builds that stopped copying a run one byte early or included unconsumed
 bytes in the CRC failed their respective runtime checks.
+
+## Rotations and move-to-front
+
+The [graphs](rotations.mir.in) pin 251 blocks across 20 additional
+bodies. The [Lean proofs](rotations.lean.in) use byte equality, lexical
+indexing and a one-symbol move as their specifications.
+
+* `prefixTable` proves that each prefix stores its longest proper border.
+  A failed extension follows a strictly shorter border. `smallest` proves
+  that the answer is the shortest shift that tiles the entire block.
+  For example, `ababa` has a shift of two but needs a period of five.
+* `dispatch` checks the early period return. On the suffix-sort path it
+  assumes the first suffix of the least rotation has the primitive length.
+  The least rotation search and induced suffix ordering remain open.
+  Other checks cover rotation offsets, padding, prefix sums for bucket
+  boundaries and eight-byte slice bounds.
+* `batch` compares ranks computed from the old permutation with sequential
+  moves for distinct symbols. `positions` recovers their final ranks.
+  `bias` checks all 256 signed conversions. `maskBound` and `decodeHead`
+  check the masked shift bit by bit, including the wrapped mask at rank
+  15. These local checks assume valid permutations, correct batch splits,
+  library copy semantics and enough storage. They do not yet compose the
+  two encoding modes across arbitrary chunk sequences.
+
+On each Linux target 19 module tests passed. Two optional timing probes
+were skipped. The new encoder matched the output and primary index from
+`74e4a3e5` on all 32,766 nonempty binary strings through length 14 and
+54 periodic or modified inputs up to 900,000 bytes. The independent
+[input probe](bzip_input.rs) caught both forcing every period to one and
+omitting the rank correction for a symbol initially at the front.
+Each target rejected eight changed constants in Lean and ten altered
+operations in the graph checker.
 
 ## Canonical Huffman codes
 
