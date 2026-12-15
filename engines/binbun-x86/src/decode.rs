@@ -62,8 +62,8 @@ impl Instruction {
         false
     }
     #[inline]
-    pub(crate) fn info(&self) -> &'static InstructionInfo {
-        &INSTRUCTIONS[usize::from(self.number) - 1]
+    pub(crate) fn info(&self) -> InstructionInfo {
+        InstructionInfo(INSTRUCTIONS[usize::from(self.number) - 1])
     }
 }
 fn generic(s: &mut State) -> u16 {
@@ -97,9 +97,9 @@ pub fn decode(bytes: &[u8], mode: Mode) -> Result<Instruction, DecodeError> {
     }
     let info = usize::from(number)
         .checked_sub(1)
-        .and_then(|index| INSTRUCTIONS.get(index))
+        .and_then(|index| INSTRUCTIONS.get(index).copied().map(InstructionInfo))
         .ok_or(DecodeError::Invalid)?;
-    if let Some(error) = finalize(&state, info) {
+    if let Some(error) = finalize(&state, &info) {
         return Err(error);
     }
     Ok(Instruction {

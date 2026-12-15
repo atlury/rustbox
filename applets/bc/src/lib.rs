@@ -40,7 +40,7 @@ enum EvalArg {
 }
 
 struct BcVm {
-    input: Lines,
+    input: Option<Lines>,
     interner: BcInterner,
     vars: Vec<BigDec>,
     arrays: Vec<Option<Array>>,
@@ -255,24 +255,32 @@ impl BcVm {
             }
             BcExpr::UnaryMinus(e) => Ok(self.eval_expr(e)?.negate()),
             BcExpr::Not(e) => Ok(BigDec::from_i64(i64::from(self.eval_expr(e)?.is_zero()))),
-            BcExpr::Bin(b'&', l, r) => {
-                if self.eval_expr(l)?.is_zero() {
-                    Ok(BigDec::zero())
-                } else {
-                    Ok(BigDec::from_i64(i64::from(!self.eval_expr(r)?.is_zero())))
+            BcExpr::Chain(first, rest) => {
+                let mut acc = self.eval_expr(first)?;
+                for (op, rhs) in rest {
+                    self.tick()?;
+                    acc = match *op {
+                        b'&' => {
+                            if acc.is_zero() {
+                                BigDec::zero()
+                            } else {
+                                BigDec::from_i64(i64::from(!self.eval_expr(rhs)?.is_zero()))
+                            }
+                        }
+                        b'|' => {
+                            if !acc.is_zero() {
+                                BigDec::from_i64(1)
+                            } else {
+                                BigDec::from_i64(i64::from(!self.eval_expr(rhs)?.is_zero()))
+                            }
+                        }
+                        other => {
+                            let rv = self.eval_expr(rhs)?;
+                            Self::eval_bin(self.scale, other, acc, rv).map_err(BcStop::Runtime)?
+                        }
+                    };
                 }
-            }
-            BcExpr::Bin(b'|', l, r) => {
-                if !self.eval_expr(l)?.is_zero() {
-                    Ok(BigDec::from_i64(1))
-                } else {
-                    Ok(BigDec::from_i64(i64::from(!self.eval_expr(r)?.is_zero())))
-                }
-            }
-            BcExpr::Bin(op, l, r) => {
-                let lv = self.eval_expr(l)?;
-                let rv = self.eval_expr(r)?;
-                Self::eval_bin(self.scale, *op, lv, rv).map_err(BcStop::Runtime)
+                Ok(acc)
             }
             BcExpr::Call(name, args) => {
                 let mut eval_args = Vec::with_capacity(args.len());
@@ -291,8 +299,10 @@ impl BcVm {
 
     fn read_stdin_expr(&mut self) -> Result<BigDec, BcStop> {
         let mut line = Vec::new();
-        if !self
-            .input
+        let Some(input) = self.input.as_mut() else {
+            return Err(BcStop::Runtime(b"read() at end of input"));
+        };
+        if !input
             .line(&mut line)
             .map_err(|_| BcStop::Runtime(b"read() I/O error"))?
         {
@@ -589,7 +599,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut pinned = stream::confine(&paths)?;
     let stdin = pinned.pop().ok_or("bc: missing stdin")?.open()?;
     let mut vm = BcVm {
-        input: Lines::new(stdin),
+        input: Some(Lines::new(stdin)),
         interner: BcInterner::new(),
         vars: Vec::new(),
         arrays: Vec::new(),
@@ -612,7 +622,12 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut unit = Vec::new();
     for (&name, operand) in paths.iter().zip(pinned) {
         if name == b"-" {
-            while let Some(stmts) = vm.input.unit(&mut unit, &mut vm.interner)? {
+            while let Some(stmts) = vm
+                .input
+                .as_mut()
+                .ok_or("bc: missing stdin")?
+                .unit(&mut unit, &mut vm.interner)?
+            {
                 if vm.program(stmts)? {
                     return Ok(());
                 }
@@ -631,7 +646,12 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     if !stdin_explicit {
-        while let Some(stmts) = vm.input.unit(&mut unit, &mut vm.interner)? {
+        while let Some(stmts) = vm
+            .input
+            .as_mut()
+            .ok_or("bc: missing stdin")?
+            .unit(&mut unit, &mut vm.interner)?
+        {
             if vm.program(stmts)? {
                 break;
             }

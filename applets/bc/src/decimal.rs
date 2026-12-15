@@ -564,18 +564,40 @@ mod tests {
 
     #[test]
     fn flat_long_sum_and_hash_comment_backslash() {
-        use crate::parser::{BcInterner, parse};
+        use crate::{
+            BcVm,
+            parser::{BcInterner, parse},
+        };
         let mut src = alloc::vec::Vec::from(b"# trailing backslash in comment\\\n".as_slice());
-        for i in 0..300 {
-            if i > 0 {
+        for i in 1..=300 {
+            if i > 1 {
                 src.extend_from_slice(b" + ");
             }
-            src.push(b'1');
+            src.extend_from_slice(alloc::format!("{i}").as_bytes());
         }
-        src.push(b'\n');
-        let mut interner = BcInterner::new();
-        let stmts = parse(&src, &mut interner).expect("flat >256-token expression must parse");
-        assert_eq!(stmts.len(), 1);
+        src.extend_from_slice(b"\n0 && (x = 9) && (y = 8)\n1 || (x = 7) || (y = 6)\nx + y\n");
+        let mut vm = BcVm {
+            input: None,
+            interner: BcInterner::new(),
+            vars: alloc::vec::Vec::new(),
+            arrays: alloc::vec::Vec::new(),
+            funcs: alloc::vec::Vec::new(),
+            scale: 0,
+            ibase: 10,
+            obase: 10,
+            last: BigDec::zero(),
+            out: alloc::vec::Vec::new(),
+            out_col: 0,
+            call_depth: 0,
+            eval_depth: 0,
+            steps: 0,
+        };
+        let stmts = parse(&src, &mut vm.interner).expect("flat >256-token expression must parse");
+        vm.sync_slots();
+        for st in &stmts {
+            assert!(matches!(vm.exec_stmt(st), Ok(crate::Flow::None)));
+        }
+        assert_eq!(vm.out, b"45150\n0\n1\n0\n");
     }
 
     #[test]
