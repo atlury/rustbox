@@ -73,9 +73,44 @@ def copied(spec, width, order):
             "  simp only [(range4 n i hn hi).1]\n  split\n  · apply congrArg some\n    omega\n  · rfl")
 
 
+def written(spec, order, fixed):
+    i, x = (0, "arg1") if fixed else (1, "arg2")
+    ops = [("#record RangeTo end", ["4"])] if fixed else [
+        ("Add", ["arg1", "4"]), ("#record Range start end", ["arg1", "%0"])]
+    ops += [("#index", ["arg0", f"%{i}"]), (f"to_{order}_bytes", [x]),
+            ("copy_from_slice", [f"%{i+1}", f"%{i+2}"])]
+    if spec != (ops, "()"):
+        raise ValueError(spec)
+    # The conversion contract gives the four radix-256 digits. Decode them
+    # independently and split the destination into the unchanged flanks.
+    digits = [f"(v / {256**j} % 256)" for j in (range(4) if order == "le" else reversed(range(4)))]
+    start = "0" if fixed else "i"
+    args = "" if fixed else "(i : Nat) (hi : i < 18446744073709551616) "
+    stop = "4" if fixed else "((i + 4) % 18446744073709551616)"
+    return f"""(xs : List Nat) (v : Nat) (hv : v < 4294967296) {args}
+    (hn : xs.length < 9223372036854775808) :
+    let data := [{", ".join(digits)}]
+    let result := if {start} ≤ {stop} ∧ {stop} ≤ xs.length
+        then xs.take {start} ++ data ++ xs.drop {stop} else xs
+    {horner(digits, order)} = v ∧
+      (if {start} + 4 ≤ xs.length then
+        result.length = xs.length ∧ result.take {start} = xs.take {start} ∧
+        (result.drop {start}).take 4 = data ∧ result.drop ({start} + 4) = xs.drop ({start} + 4)
+       else result = xs) := by
+  dsimp only
+  constructor
+  · omega
+  · split
+    · rename_i h
+      have stop : {stop} = {start} + 4 := by omega
+      rw [stop, ite_eq_left (by omega)]
+      exact overwrite4 xs _ {start} h rfl
+    · rw [ite_eq_right (by omega)]"""
+
+
 def validate(arch, out, candidates, hits):
     proof = out/(arch+"-reads.lean")
-    names = ["masked", "range4"]
+    names = ["masked", "range4", "overwrite4"]
     with proof.open("w") as lean, proof.with_suffix(".tsv").open("w") as rows:
         print("import Std\nnamespace Checked", file=lean)
         print("""theorem masked (i : Nat) :
@@ -93,17 +128,48 @@ theorem range4 (n i : Nat) (hn : n < 9223372036854775808) (hi : i < 184467440737
   omega
 #print axioms masked
 #print axioms range4
+
+theorem overwrite4 (xs data : List Nat) (i : Nat) (h : i + 4 ≤ xs.length) (hd : data.length = 4) :
+    let ys := xs.take i ++ data ++ xs.drop (i + 4)
+    ys.length = xs.length ∧ ys.take i = xs.take i ∧
+      (ys.drop i).take 4 = data ∧ ys.drop (i + 4) = xs.drop (i + 4) := by
+  have hp : (xs.take i).length = i := by rw [List.length_take, Nat.min_eq_left (by omega)]
+  have hq : (xs.take i ++ data).length = i + 4 := by rw [List.length_append, hp, hd]
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [List.length_append, hq, List.length_drop]
+    omega
+  · rw [List.append_assoc]
+    have eq := @List.take_left _ (xs.take i) (data ++ xs.drop (i + 4))
+    rw [hp] at eq
+    exact eq
+  · rw [List.append_assoc]
+    have eq := @List.drop_left _ (xs.take i) (data ++ xs.drop (i + 4))
+    rw [hp] at eq
+    rw [eq]
+    have ht := @List.take_left _ data (xs.drop (i + 4))
+    rw [hd] at ht
+    exact ht
+  · have eq := @List.drop_left _ (xs.take i ++ data) (xs.drop (i + 4))
+    rw [hq] at eq
+    exact eq
+#print axioms overwrite4
 """, file=lean)
         print("mir", "line", "trace", "word", sep="\t", file=rows)
         for key, (_, trace) in hits.items():
             crate = key[0].split("-")[0]
-            if crate not in ("compcol", "rustbox_archive", "rustbox_primitive_core"):
+            if crate not in ("compcol", "rustbox_archive", "rustbox_primitive_core", "rustbox_core"):
                 continue
             m = re.fullmatch(r"fn (rd_(le|be)32|(?:read_)?u(?:16|32|64)_(le|be))"
                              r"\(_1: &\[u8\](, _2: usize)?\) -> u(16|32|64) \{", key[2])
             if m:
                 name = m[1]
                 spec = claim(candidates[key][1], int(m[5])//8, m[2] or m[3], not m[4])
+            elif crate == "compcol" and (writer := re.fullmatch(
+                    r"fn (wr_(le|be)32)\(_1: &mut \[u8\], _2: u32\) -> \(\) \{", key[2])):
+                name, spec = writer[1], written(candidates[key][0], writer[2], True)
+            elif crate == "rustbox_core" and key[2] == "fn put32(_1: &mut [u8], _2: usize, _3: u32) -> () {":
+                name, spec = "put32", written(candidates[key][0], "le", False)
             elif crate == "compcol" and key[2] == "fn word(_1: &[u8; 520], _2: usize) -> u64 {":
                 name, spec = "word", copied(candidates[key][0], 8, "be")
             elif crate == "compcol" and key[2] == "fn read_u32(_1: &[u8], _2: usize) -> u32 {":
@@ -113,6 +179,6 @@ theorem range4 (n i : Nat) (hn : n < 9223372036854775808) (hi : i < 184467440737
             names.append(name)
             print(f"theorem {name} {spec}\n#print axioms {name}", file=lean)
             print(*key[:2], trace, name, sep="\t", file=rows)
-    if len(names) != 14:
+    if len(names) != 18:
         raise ValueError(names)
     check_lean(proof, names)

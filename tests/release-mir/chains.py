@@ -445,11 +445,31 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name, args = call.groups()
         else:
             return
-        if m := re.fullmatch(r"<(\[.+\]|(?:alloc::vec::)?Vec<.+>) as (?:core::ops::)?Index<((?:core::ops::)?Range(?:To|From)?)<usize>>>::index", name):
-            name = "#index " + m[2].split("::")[-1]
-        elif re.fullmatch(r"<(?:alloc::vec::)?Vec<.+> as (?:core::ops::)?Index<usize>>::index", name):
-            name = "#index element"
-        operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
+        index = re.fullmatch(r"<(\[.+\]|(?:alloc::vec::)?Vec<.+>) as (?:core::ops::)?"
+                             r"Index(Mut)?<((?:(?:core::ops::)?Range(?:To|From)?<usize>)|usize)>>::index(_mut)?", name)
+        if index:
+            if bool(index[2]) != bool(index[4]) or bool(index[2]) != types[reg].startswith("&mut "):
+                return
+            kind = index[3].split("::")[-1].split("<")[0]
+            name = "#index "+("element" if kind == "usize" else kind)
+        operands = []
+        for token in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args) if args else []:
+            # rustc may fold a half-open range into the final call argument.
+            if literal := re.fullmatch(r"const (?:core::ops::)?Range(To|From)?::<usize> \{\{ "
+                                       r"(start: \d+_usize(?:, end: \d+_usize)?|end: \d+_usize) \}\}", token):
+                suffix, record = literal.groups()
+                keys, vals = zip(*re.findall(r"(start|end): (\d+)_usize", record))
+                if keys != {None: ("start", "end"), "To": ("end",), "From": ("start",)}[suffix]:
+                    return
+                tag = "Range"+(suffix or "")
+                operands.append(("%"+str(len(calls)), tag+"<usize>"))
+                calls.append(("#record "+tag+" "+" ".join(keys), list(vals)))
+                # A synthetic destination must be disjoint from every MIR local and argument.
+                targets.append("_"+str(len(calls)+max(int(n) for n in re.findall(r"_(\d+): ", sig+body))))
+                if widths is not None:
+                    widths.append((["usize"]*len(keys), tag+"<usize>"))
+            else:
+                operands.append(atom(token))
         if operands and operands[0][0].startswith("#between "):
             if len(operands) != 2 or name != "core::ops::"+operands[0][1]:
                 return
@@ -1197,10 +1217,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1199, closure=877+2*extra, arithmetic=59+extra,
-                       branching=469, paths=1411, callbacks=324+extra, cleanup=22, captures=102,
-                       scalar=165, indices=307, indexed=153)
-    required.update({"#try Option": 51, "#try Result": 78})
+    required = Counter(function=1230, closure=882+2*extra, arithmetic=59+extra,
+                       branching=475, paths=1425, callbacks=326+extra, cleanup=22, captures=103,
+                       scalar=168, indices=342, indexed=177)
+    required.update({"#try Option": 52, "#try Result": 80})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
