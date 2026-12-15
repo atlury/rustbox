@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,374 | 14,374 |
-| Blocks | 276,833 | 276,815 |
-| Blocks in bodies with functional checks | 36,456 | 36,462 |
-| Acyclic bodies | 12,503 | 12,504 |
-| Cyclic bodies | 1,871 | 1,870 |
-| Acyclic without functional checks | 3,555 | 3,554 |
-| Cyclic without functional checks | 1,772 | 1,771 |
+| Function bodies | 14,362 | 14,362 |
+| Blocks | 276,744 | 276,726 |
+| Blocks in bodies with functional checks | 36,435 | 36,441 |
+| Acyclic bodies | 12,492 | 12,493 |
+| Cyclic bodies | 1,870 | 1,869 |
+| Acyclic without functional checks | 3,553 | 3,552 |
+| Cyclic without functional checks | 1,770 | 1,769 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -254,7 +254,7 @@ types, arguments, descriptor flags and result conversion. They assume
 returning calls and the declared effects of external functions. Negative
 controls change the UID source, the file type and the close-on-exec flag.
 
-[Scalar fields](bit_fields.py) cover 24 runtime and nine constant-evaluation
+[Scalar fields](bit_fields.py) cover 24 runtime and eight constant-evaluation
 bodies for register fields and codec words. The proofs assume valid shift
 positions for nonempty fields, 16-bit Adler accumulators and 16/8/8-bit
 Huffman components. Calling code must establish these bounds.
@@ -262,6 +262,23 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+For A64 logical immediates both callers need only the rotated word.
+The reader checks the full graph against a fixed template. Under the
+highest-set-bit contract Lean checks the reserved encodings, shift bounds,
+termination in at most five doublings and each output bit for arbitrary
+rotation. The independent specification selects widths by intervals
+and compares the rotated position within a lane to the encoded run length.
+A separate theorem checks that high input bits cannot affect selection.
+
+Replacing the old pair removed 13 bodies, nine previously checked, and
+added one checked loop. The reader rejected 78 edits per target and Lean
+disproved seven altered claims. Linux guests compared all 8,192 encodings
+against the old code and a per-bit reference, with 36,864 cases per
+overflow mode per target including extra high bits and 32-bit truncation.
+Installed disassembly matched `4f8543eb` byte for byte on 229,376 words.
+Full installations saved 576 ARM64 bytes and 608 x86_64 bytes.
+The compact executables stayed identical.
 
 ## ARM64 instructions and fields
 
@@ -681,11 +698,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,215 | 1,215 |
+| Functions | 1,214 | 1,214 |
 | Closures | 961 | 963 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 81 | 82 |
-| Distinct trace and arithmetic theorems | 2,066 | 2,069 |
+| Distinct trace and arithmetic theorems | 2,065 | 2,068 |
 
 For 18 of 25 ELF and ACL closures the checker also fixes the expected
 field, comparison and tag number independently of the imported constant.
@@ -788,8 +805,8 @@ The tests substitute observable destructors for the production ones.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 335 ARM64 callers to 419 callback references
-and 336 x86_64 callers to 421 references.
+`ARCH-callbacks.tsv` index links 334 ARM64 callers to 418 callback references
+and 335 x86_64 callers to 420 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -828,7 +845,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,466 paths through 491 bodies and
+Each architecture covers 1,464 paths through 490 bodies and
 135 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
@@ -1723,17 +1740,17 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
 | Tuple and variant constructors | 1,108 | 1,108 | The declared name and every argument in order, including constant-evaluation copies |
-| Direct copies in derived Clone | 393 | 393 | The returned value is the receiver |
-| Derived Eq markers | 267 | 267 | The compiler's marker method returns unit without doing work |
+| Direct copies in derived Clone | 392 | 392 | The returned value is the receiver |
+| Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
-| Record equality | 88 | 88 | Every field is compared once on the all-equal path, with early return on a mismatch |
+| Record equality | 87 | 87 | Every field is compared once on the all-equal path, with early return on a mismatch |
 | Derived record and enum Clone with fields | 126 | 126 | Active variant and placement of copied and cloned fields |
 | Derived record Default | 88 | 88 | Each field receives its corresponding default result |
-| Derived Hash | 33 | 33 | Hash the enum tag where required, then the active fields in order with the same hasher |
-| Debug calls | 344 | 344 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Derived Hash | 32 | 32 | Hash the enum tag where required, then the active fields in order with the same hasher |
+| Debug calls | 343 | 343 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 422 | 422 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 272 | 272 | Return the exact source string |
-| Closure field projections | 168 | 168 | Select the declared field or tuple position |
+| Closure field projections | 167 | 167 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |
@@ -1768,8 +1785,8 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 The expanded declaration reader separately records automatically derived
 methods on named types. The inventory must match the multiset of crate,
 short type name and method, and every match must have a functional check.
-Both targets have 1,598 such methods. These comprise 533 Clone, 344 Debug,
-281 PartialEq, 267 Eq markers, 106 Default, 33 Hash, 17 PartialOrd and 17 Ord.
+Both targets have 1,593 such methods. These comprise 532 Clone, 343 Debug,
+280 PartialEq, 266 Eq markers, 106 Default, 32 Hash, 17 PartialOrd and 17 Ord.
 These counts overlap the tables above. [Ord](ordering.py) checks operand
 order for eight wrappers and tag comparisons for nine enums, including
 payload dispatch on ties. Clone checks track outstanding field borrows across

@@ -1,4 +1,4 @@
-use crate::decode::bits::{bit, bits, bits64, decode_bit_masks, sign_extend};
+use crate::decode::bits::{bit, bits, bits64, logical_mask, sign_extend};
 use crate::enums::{ExtendType, VectorArrangement as VA};
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
@@ -79,7 +79,7 @@ use crate::register::BANK_D as DR;
     let imm_n = bit(imm13, 12);
     let immr = bits(imm13, 6, 6);
     let imms = bits(imm13, 0, 6);
-    decode_bit_masks(imm_n, imms, immr, true, 64).map(|m| m.wmask)
+    logical_mask(imm_n, imms, immr)
 }
 #[inline] fn sve_move_mask_preferred(imm: u64) -> bool {
     let f = |hi: u32, lo: u32| -> u64 { bits64(imm, lo, hi - lo + 1) };

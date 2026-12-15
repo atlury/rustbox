@@ -55,3 +55,82 @@ theorem select_ok (actual expected : List String) (bits x : Nat)
   have lt : x % 2^bits < expected.length := by
     rw [sz]; exact Nat.mod_lt _ (Nat.pow_pos (by decide))
   rw [h, Nat.and_two_pow_sub_one_eq_mod, List.getElem?_eq_getElem lt]
+
+-- Exhaustion, an unsafe shift or a bad final width is a proof failure.
+def fillWord : Nat → Nat → BitVec 64 → Option (BitVec 64)
+  | 0, _, _ => none
+  | k+1, w, x => if w < 64 then fillWord k (w*2) (x ||| (x <<< w))
+                 else if w = 64 then some x else none
+
+def element (n s : Nat) : Option (Option (BitVec 64)) :=
+  let len := ((n <<< 6) ||| (63-s)).log2
+  if len < 1 then some none else
+  if len > 6 then none else
+  let w := 1 <<< len
+  let count := (s &&& (w-1))+1
+  if count = w then some none else
+  if count < w then (fillWord 6 w ((1 <<< count)-1)).map some else none
+
+def laneWidth (n s : Nat) :=
+  if n = 1 then 64 else if s < 32 then 32 else if s < 48 then 16
+  else if s < 56 then 8 else if s < 60 then 4 else if s < 62 then 2 else 1
+
+set_option maxHeartbeats 8000000 in
+theorem lanes : ∀ n : Fin 2, ∀ s : Fin 64,
+    let w := laneWidth n s
+    (match element n s with
+    | none => false
+    | some none => decide (s.val % w + 1 = w)
+    | some (some x) => decide (s.val % w + 1 < w ∧ w ∣ 64 ∧
+        ∀ i : Fin 64, x.getLsbD i = decide (i.val % w ≤ s.val % w))) = true := by
+  decide +kernel
+
+-- Normalizing to the two low fields preserves both the length selector
+-- and every possible element mask tested in the successful branch.
+theorem low_fields (n s : BitVec 32) (w : BitVec 32) (h : w < 64) :
+    (((n &&& 1) <<< 6) ||| (~~~s &&& (63 : BitVec 32))) =
+      ((n &&& 1) <<< 6 ||| (63 - (s &&& 63))) ∧
+    (s &&& w) = ((s &&& 63) &&& w) := by
+  have six (x : BitVec 32) : (x &&& 63).toNat = x.toNat % 64 := by
+    rw [BitVec.toNat_and]
+    exact Nat.and_two_pow_sub_one_eq_mod _ 6
+  constructor
+  · congr 1
+    apply BitVec.eq_of_toNat_eq
+    rw [six, BitVec.toNat_not, BitVec.toNat_sub, six]
+    have := s.isLt
+    change _ = (2^32 - s.toNat % 64 + 63) % 2^32
+    omega
+  · have hw : 63 &&& w = w := by
+      rw [BitVec.and_comm]
+      apply BitVec.eq_of_toNat_eq
+      rw [six, Nat.mod_eq_of_lt]
+      exact h
+    rw [BitVec.and_assoc, hw]
+
+theorem field_logical_mask (n : Fin 2) (s : Fin 64) (r : Nat) (i : Fin 64) :
+    let w := laneWidth n s
+    match element n s with
+    | none => False
+    | some none => s.val % w + 1 = w
+    | some (some x) => s.val % w + 1 < w ∧
+        (x.rotateRight r).getLsbD i = decide ((i.val+r) % w ≤ s.val % w) := by
+  have h := lanes n s
+  dsimp only at h ⊢
+  cases e : element n s with
+  | none => simp [e] at h
+  | some o =>
+    cases o with
+    | none => simpa [e] using h
+    | some x =>
+      simp only [e, decide_eq_true_eq] at h
+      obtain ⟨ok,d,bits⟩ := h
+      refine ⟨ok, ?_⟩
+      have hi := i.isLt
+      have turn : (x.rotateRight r).getLsbD i = x.getLsbD ((i.val+r)%64) := by
+        rw [BitVec.getLsbD_rotateRight]
+        split
+        · congr 1; omega
+        · simp only [hi, decide_true, Bool.true_and]; congr 1; omega
+      rw [turn, bits ⟨_, Nat.mod_lt (i.val+r) (by decide : 0 < 64)⟩]
+      simp only [Nat.mod_mod_of_dvd _ d]

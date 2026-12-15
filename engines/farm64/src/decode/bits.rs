@@ -34,65 +34,20 @@ pub const fn bits(word: u32, lsb: u32, width: u32) -> u32 {
         63 - value.leading_zeros() as i32
     }
 }
-#[inline] pub const fn replicate(value: u64, from: u32, to: u32) -> u64 {
-    if from == 0 || from > 64 || to == 0 || to > 64 || from > to { return value; }
-    let unit = bits64(value, 0, from);
-    let mut acc: u64 = 0;
-    let mut shift = 0u32;
-    while shift < to {
-        acc |= unit << shift;
-        shift += from;
-    }
-    bits64(acc, 0, to)
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BitMasks {
-    pub wmask: u64,
-    pub tmask: u64,
-}
-#[inline] pub fn decode_bit_masks(
-    imm_n: u32,
-    imms: u32,
-    immr: u32,
-    immediate: bool,
-    m: u32,
-) -> Option<BitMasks> {
-    let imms = imms & 0x3f;
-    let immr = immr & 0x3f;
-    let imm_n = imm_n & 1;
-    let concat = (imm_n << 6) | ((!imms) & 0x3f);
-    let len = highest_set_bit(concat as u64);
+// Logical immediates repeat a rotated run of ones. Since the element
+// width divides 64, rotating the whole repeated word gives the same bits.
+#[inline] pub fn logical_mask(n: u32, imms: u32, immr: u32) -> Option<u64> {
+    let len = highest_set_bit((((n & 1) << 6) | (!imms & 63)) as u64);
     if len < 1 { return None; }
-    let len = len as u32;
-    let levels = ones(len) as u32; // len <= 6 here, fits in 6 bits.
-    if immediate && (imms & levels) == levels { return None; }
-    let s = (imms & levels) as u64; // UInt(imms AND levels)
-    let r = (immr & levels) as u64; // UInt(immr AND levels)
-    let diff = s.wrapping_sub(r); // len-bit subtraction (we mask below)
-    let esize = 1u32 << len; // 1 << len, in range 2..=64.
-    let d = bits64(diff, 0, len);
-    let welem = ones(s as u32 + 1);
-    let telem = ones(d as u32 + 1);
-    let welem_ror = ror(welem, r as u32 % esize, esize);
-    let wmask = replicate(welem_ror, esize, m);
-    let tmask = replicate(telem, esize, m);
-    Some(BitMasks { wmask, tmask })
-}
-#[inline] const fn ones(n: u32) -> u64 {
-    if n == 0 {
-        0
-    } else if n >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << n) - 1
+    let mut width = 1u32 << len;
+    let count = (imms & (width - 1)) + 1;
+    if count == width { return None; }
+    let mut mask = (1u64 << count) - 1;
+    while width < 64 {
+        mask |= mask << width;
+        width *= 2;
     }
-}
-#[inline] const fn ror(x: u64, shift: u32, width: u32) -> u64 {
-    let x = bits64(x, 0, width);
-    if shift == 0 { return x; }
-    let lo = x >> shift;
-    let hi = x << (width - shift);
-    bits64(lo | hi, 0, width)
+    Some(mask.rotate_right(immr))
 }
 #[inline] pub fn move_wide_preferred(sf: u32, imm_n: u32, imms: u32, immr: u32) -> bool {
     let sf = sf & 1;

@@ -1,4 +1,4 @@
-use crate::decode::bits::{bit, bits, decode_bit_masks, move_wide_preferred, sign_extend};
+use crate::decode::bits::{bit, bits, logical_mask, move_wide_preferred, sign_extend};
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
@@ -170,25 +170,14 @@ use crate::register::{gp_register, RegWidth};
     let rd = bits(word, 0, 5);
     if sf == 0 && n == 1 { return; }
     let datasize = if sf == 1 { 64 } else { 32 };
-    let masks = match decode_bit_masks(n, imms, immr, true, datasize) {
-        Some(m) => m,
-        None => return, // reserved encoding
-    };
-    let imm = if datasize == 32 {
-        (masks.wmask as u32) as u64
-    } else {
-        masks.wmask
-    };
+    let Some(imm) = logical_mask(n, imms, immr) else { return; };
+    let imm = if sf == 0 { imm as u32 as u64 } else { imm };
     let w = width_of(sf);
-    let code = match (sf, opc) {
-        (0, 0b00) => Mnemonic::And,
-        (1, 0b00) => Mnemonic::And,
-        (0, 0b01) => Mnemonic::Orr,
-        (1, 0b01) => Mnemonic::Orr,
-        (0, 0b10) => Mnemonic::Eor,
-        (1, 0b10) => Mnemonic::Eor,
-        (0, _) => Mnemonic::Ands,
-        (_, _) => Mnemonic::Ands,
+    let code = match opc {
+        0 => Mnemonic::And,
+        1 => Mnemonic::Orr,
+        2 => Mnemonic::Eor,
+        _ => Mnemonic::Ands,
     };
     out.set(code);
     if opc == 0b11 && rd == 31 {
