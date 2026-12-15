@@ -100,6 +100,17 @@ with tempfile.TemporaryDirectory() as work:
         assert 100*len(packed) < size
         denied = size > 1<<20
         assert run("zcat", data=packed, fail=denied) == (b"" if denied else bytes(size))
+    # A limit failure before the first flush publishes nothing. After a
+    # successful flush only complete accepted chunks may appear. A decoder
+    # read can cross a member boundary and holds at most 16 KiB.
+    buf = bytes(range(256)) * 8192
+    tail = b"after the boundary" * 2048
+    stream = run("gzip", "-c", data=buf) + run("gzip", "-c", data=tail)
+    limit = str(len(buf) + len(tail))
+    assert run("gunzip", "-c", data=stream, fail=True, RUSTBOX_MAX_ITEM_BYTES=str(len(buf))) == b""
+    assert run("gunzip", "-c", data=stream, RUSTBOX_MAX_ITEM_BYTES=limit) == buf + tail
+    sent = run("gunzip", "-c", data=stream*2, fail=True, RUSTBOX_MAX_ITEM_BYTES=limit)
+    assert int(limit) - 16384 < len(sent) and (buf + tail).startswith(sent), len(sent)
     packed = run("lz4","-l","-c1","stdin","stdout",data=legacy)
     (out/"legacy").write_bytes(packed)
     assert run("lz4","-dc",data=packed)==legacy

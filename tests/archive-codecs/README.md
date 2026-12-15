@@ -8,10 +8,10 @@ Cargo builds one `rustbox-archive` target. Both profiles install `rustbox-compre
 
 | Stripped executable | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: |
-| Full combined | 936,088 | 1,108,544 |
-| Compact combined | 936,088 | 1,108,544 |
-| Previous full pair | 1,484,320 | 1,740,768 |
-| Difference from previous pair | 548,232 | 632,224 |
+| Full combined | 618,600 | 718,760 |
+| Compact combined | 618,600 | 718,760 |
+| Historical full pair | 1,484,320 | 1,740,768 |
+| Original combined build | 936,088 | 1,108,544 |
 
 Zrip adds trained and raw dictionary support. The original comparison below used isolated probes. See the local source records for [compcol](../../engines/compcol/UPSTREAM.md), [zrip-core](../../engines/zrip-core/UPSTREAM.md), [zrip-encode](../../engines/zrip-encode/UPSTREAM.md) and [zrip-decode](../../engines/zrip-decode/UPSTREAM.md). Each vendor manifest selects only the modules in the offline build.
 
@@ -32,7 +32,14 @@ python3 tests/archive-codecs/refine.py
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC ArchiveWorkers)
 ```
 
-Both full and compact installations passed 201 command checks each on ARM64 and x86_64 with GNU cpio available. The [archive qualification](../qualification/README.md) includes named-output preservation at item limits and display ratio boundaries. Checks cover legacy LZ4 across 8 MiB, concatenation, truncated input, prior-output preservation, directory suffixes, selection, links, non-UTF-8 names and extraction of GMP 6.3.0. The GMP test compares all 2,343 listed names and the contents of `configure`. An earlier run across all four installations produced byte-identical samples and passed 29 independent decodes each. These include two-worker batches for all five standard formats, XZ x86 and ARM64 BCJ, trained and raw Zstandard dictionaries, and enabled and disabled Zstandard checksums at levels 3 and 19.
+Both full and compact installations passed 206 command checks each on ARM64 and x86_64 in Linux 6.12.121 guests with Landlock and GNU cpio available. The [archive qualification](../qualification/README.md) includes named-output preservation at item limits and display ratio boundaries. Checks cover legacy LZ4 across 8 MiB, concatenation, truncated input, prior-output preservation, directory suffixes, selection, links, non-UTF-8 names and extraction of GMP 6.3.0. The GMP test compares all 2,343 listed names and the contents of `configure`. An earlier run across all four installations produced byte-identical samples and passed 29 independent decodes each. These include two-worker batches for all five standard formats, XZ x86 and ARM64 BCJ, trained and raw Zstandard dictionaries, and enabled and disabled Zstandard checksums at levels 3 and 19.
+
+The [installed tests](installed.py) also check the 2 MiB stdout buffer with
+concatenated gzip members. Rejection before the first flush leaves stdout
+empty. After a flush, output must be a prefix of the accepted bytes and end
+less than one 16 KiB read short of the limit. A single decoder read can span
+members. The [callback proofs](../release-mir/README.md#streaming-callbacks-and-adapters)
+use the same rule for each supplied chunk.
 
 ## Functional regressions
 

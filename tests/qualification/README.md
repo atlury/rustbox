@@ -75,14 +75,14 @@ The previous archive and system changes remain covered.
   before streaming. A late failure can leave earlier stdout visible.
   gzip -l reports aggregate sizes per input.
 
-Each installation also passed [201 archive checks](../archive-codecs/installed.py),
+A follow-up on Linux 6.12.121 passed [206 archive checks per installation](../archive-codecs/installed.py),
 including rejected named writes for five formats, the legacy LZ4 fixture,
-the 1 MiB boundary and 2,343 GMP members. The [mount checks](../rootfs/mounts.py)
+the 1 MiB display guard, the 2 MiB stdout buffer and 2,343 GMP members. The [mount checks](../rootfs/mounts.py)
 passed 31 util-linux comparisons, the live tmpfs list and five fstab cases.
 [ArchiveSpec.lean](../../proofs/ArchiveSpec.lean) proves the saturating
 budget comparison equivalent to a bounded sum and unbounded ratio checks.
-The proof assumes accurate byte counts. The streaming loop still requires
-implementation refinement. TLC explored 226 publication states and 53
+The [callback checks](../release-mir/budget.py) cover the read counter,
+output budget and ordered writes. The enclosing loop remains open. TLC explored 226 publication states and 53
 worker states in the existing archive models without an invariant failure.
 
 | Installed executable bytes | Full | Compact | Increase per profile |
