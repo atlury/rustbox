@@ -242,3 +242,21 @@ theorem sizeEstimate (n k : Nat) (hn : n < 9223372036854775808) (hk : k = 2 ∨ 
       n + n / k + 16 ∧ n + n / k + 16 < 18446744073709551616 := by
   rcases hk with rfl | rfl <;> omega
 #print axioms sizeEstimate
+
+-- A callback writes and reports a prefix. The rest of the zeroed buffer
+-- survives the call, and the vector wrapper only returns complete reads.
+theorem blockRead (n : Nat) (bytes : List UInt8) (h : bytes.length ≤ n) :
+    let buf := bytes ++ (List.replicate n (0 : UInt8)).drop bytes.length
+    buf.length = n ∧ buf.take bytes.length = bytes ∧
+    buf.drop bytes.length = List.replicate (n - bytes.length) 0 ∧
+    (if bytes.length ≥ n then some buf else none) =
+      (if bytes.length = n then some bytes else none) := by
+  dsimp only
+  refine ⟨?_, List.take_left, ?_, ?_⟩
+  · rw [List.length_append, List.length_drop, List.length_replicate]
+    omega
+  · rw [List.drop_left, List.drop_replicate]
+  · by_cases he : bytes.length = n
+    · simp [he]
+    · rw [ite_eq_right (by omega), ite_eq_right he]
+#print axioms blockRead

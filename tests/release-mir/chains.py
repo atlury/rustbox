@@ -111,6 +111,11 @@ def nested(spec, captured):
                 out.append(("#record @closure @body "+" ".join(fields), [arg, *fields.values()]))
             else:
                 xs.append(arg)
+        if "$"+op in captured:
+            if xs:
+                out.append(("#tuple", xs))
+            xs = ["$"+op, "%"+str(len(out)-1) if xs else "()"]
+            op = "#apply"
         names["%"+str(i)] = "%"+str(len(out))
         out.append((op, xs))
     return out, rename(names, result)
@@ -424,7 +429,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name = "#record @closure @body "+" ".join(key for key, _, _ in fields)
             args = ", ".join(v for _, _, v in fields)
         elif rhs.startswith("(") and rhs.endswith(")"):
-            name, args = "#tuple", rhs[1:-1]
+            name, args = "#tuple", rhs[1:-1].removesuffix(",")
         elif record := re.fullmatch(r"([\w:]+?)(?:::<[^>]+>)? \{ (.+) \}", rhs):
             pairs = [x.partition(": ") for x in record[2].split(", ")]
             if any(not sep or not k.isidentifier() for k, sep, _ in pairs):
@@ -508,6 +513,9 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
 
 def callee(name, op):
+    if name == "#apply":
+        m = re.fullmatch(r"<.+ as (?:core::ops::)?(Fn|FnMut|FnOnce)<\(.*\)>>::(\w+)", op)
+        return m is not None and {"Fn": "call", "FnMut": "call_mut", "FnOnce": "call_once"}[m[1]] == m[2]
     if name == "#index":
         return op.startswith("#index ")
     if name == "#try":
@@ -554,7 +562,22 @@ def matches(spec, code):
     # Require a fresh range in both trees. Resolve its fields before packing
     # so a pack/get round trip is not an assumption of the bounds proof.
     for i, (op, args) in enumerate(got):
-        if op in ("#index element", "#index checked"):
+        if want[i][0] == "#apply":
+            # Only direct calls with a fresh tuple (or the unit value).
+            if len(args) != 2:
+                return False
+            if args[1] == "()":
+                if "<()>>::call" not in op:
+                    return False
+            else:
+                if not i or args[1] != f"%{i-1}" or got[i-1][0] != "#tuple":
+                    return False
+                fields = op.rsplit("<(", 1)[-1].split(")>>::")[0]
+                count = len(got[i-1][1])
+                if (not fields or fields.endswith(",") != (count == 1)
+                        or len(fields.removesuffix(",").split(", ")) != count):
+                    return False
+        elif op in ("#index element", "#index checked"):
             if len(args) != 2:
                 return False
         elif op.startswith("#index "):
@@ -1178,6 +1201,21 @@ def spawn_failure(candidates, hits):
             "  (" + ") ++\n  (".join(branches) + ") = [(restart, restart)] := by decide +kernel")
 
 
+def block_reads(candidates, hits):
+    invoke = "<F as FnMut<(u64, &mut [u8])>>::call_mut"
+    names = ["fn blkid_superblocks::read_buf(_1: &mut F, _2: u64, _3: &mut [u8]) -> usize {",
+             "fn read_vec(_1: &mut F, _2: u64, _3: usize) -> Option<Vec<u8>> {"]
+    for i, sig in enumerate(names):
+        k, = [k for k in hits if k[0].startswith("rustbox_primitive_core-") and k[2] == sig]
+        spec, code, _ = candidates[k]
+        ops = [("alloc::vec::from_elem", ["0", "arg2"]) if i else ("fill", ["arg2", "0"]),
+               ("#tuple", ["arg1", "%0" if i else "arg2"]), ("#apply", ["arg0", "%1"])]
+        if i:
+            ops.extend([("Ge", ["%2", "arg2"]), ("then_some", ["%3", "%0"])])
+        if spec != (ops, f"%{len(ops)-1}") or code[0][2][0] != invoke:
+            raise ValueError(k)
+
+
 def quotient_rules(arch, out, candidates, hits):
     # Require each independently specified arithmetic rule to match the full
     # source trace, including branch conditions and every returned operand.
@@ -1251,6 +1289,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
     retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
@@ -1267,10 +1306,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1247, closure=892+2*extra, arithmetic=63+extra,
-                       branching=484, paths=1452, callbacks=328+extra, cleanup=22, captures=103,
-                       scalar=171, indices=350, indexed=183)
-    required.update({"#try Option": 52, "#try Result": 80})
+    required = Counter(function=1249, closure=924+2*extra, arithmetic=63+extra,
+                       branching=489, paths=1463, callbacks=333+extra, cleanup=22, captures=105,
+                       scalar=171, indices=353, indexed=185)
+    required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1281,7 +1320,7 @@ def validate(arch, files, out, checked):
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "blockCeiling",
-                      "dayParts", "tabs", "sizeEstimate", "spawnFailure", *proofs.values()])
+                      "dayParts", "tabs", "sizeEstimate", "blockRead", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:

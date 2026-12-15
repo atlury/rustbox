@@ -318,10 +318,22 @@ impl Chain {
                 let (name, args, mut xs) = match e {
                     Expr::Call(c) => {
                         let Expr::Path(p) = &*c.func else { return None };
-                        if p.qself.is_some()
-                            || self.names.iter().any(|(n, _)| p.path.is_ident(n.as_str()))
-                        {
+                        if p.qself.is_some() {
                             return None;
+                        }
+                        if self.names.iter().any(|(n, _)| p.path.is_ident(n.as_str())) {
+                            let callee = self.expr(owner, &c.func)?;
+                            let args = c
+                                .args
+                                .iter()
+                                .map(|e| self.expr(owner, e))
+                                .collect::<Option<_>>()?;
+                            let tuple = if c.args.is_empty() {
+                                "()".into()
+                            } else {
+                                self.call("#tuple".into(), args)
+                            };
+                            return Some(self.call("#apply".into(), vec![callee, tuple]));
                         }
                         (super::path(owner, &p.path), &c.args, vec![])
                     }
