@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,343 | 5,343 |
+| Acyclic without functional checks | 5,193 | 5,193 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -276,6 +276,17 @@ dereferences preserve their identity. It trusts rustc for name resolution,
 types and borrow validity. It assumes returning operations and leaves
 their implementations, memory effects and termination to separate proofs.
 
+For records, Lean pairs the MIR field names with their values and fails
+if the counts differ. The source side supplies named pairs directly.
+Array literals preserve order. Repetition is checked against the value
+at every index in the specified extent. The mapping from aggregates
+to logical values remains abstract. For terminal writes to named fields
+through mutable arguments, the state is a function from field paths to
+values. The source specifies the new value at the selected field and the
+old value everywhere else. This comparison holds after each write. It
+assumes distinct logical field paths and does not model physical layout.
+The checker skips subsequent calls and reads that may depend on a write.
+
 For integer expressions the reader also emits bit-vector operations
 from MIR and a natural-number formula from source operands. It uses the
 compiler's integer widths on both sides. Signed narrowing concerns the
@@ -286,13 +297,20 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 256 | 256 |
-| Closures | 357 | 358 |
+| Functions | 389 | 389 |
+| Closures | 374 | 375 |
 | Also checked as decisions | 8 | 8 |
 | With additional arithmetic proof | 49 | 50 |
-| Distinct theorems including arithmetic | 577 | 579 |
+| Distinct theorems including arithmetic | 714 | 716 |
 
-For the additions since `5db7546b`, the reader rejected 3,116 ARM64
+The 150 additions since `1e4763c4` on each target include 68 record
+constructions, 18 array repetitions, five array literals and 31 field
+writes. A body may contain multiple operations. The reader rejected
+1,197 mutations per target. Lean rejected fourteen altered claims,
+including a field permutation, missing field, wrong array length,
+wrong element, misdirected write and failure to preserve other fields.
+
+For the additions between `5db7546b` and `1e4763c4`, the reader rejected 3,116 ARM64
 and 3,119 x86_64 mutations. On each target Lean rejected nine altered
 claims covering the output, input, intermediate result, order, unbound
 register, alias, capture, state and target. Concrete counterexamples

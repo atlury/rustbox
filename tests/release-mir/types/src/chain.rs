@@ -96,6 +96,39 @@ impl Chain {
                 _ => return None,
             },
             Expr::Block(b) if b.label.is_none() => self.block(owner, &b.block)?,
+            Expr::Assign(a) if matches!(&*a.left, Expr::Field(_)) => {
+                let value = self.expr(owner, &a.right)?;
+                let place = self.expr(owner, &a.left)?;
+                self.call(format!("#store {place}"), vec![value]);
+                "()".into()
+            }
+            Expr::Struct(s) if s.qself.is_none() && s.rest.is_none() => {
+                let mut name = format!("#record {}", super::path(owner, &s.path));
+                let mut args = Vec::new();
+                for field in &s.fields {
+                    let Member::Named(id) = &field.member else {
+                        return None;
+                    };
+                    name.push(' ');
+                    name.push_str(&id.to_string());
+                    args.push(self.expr(owner, &field.expr)?);
+                }
+                self.call(name, args)
+            }
+            Expr::Repeat(r) => {
+                let Expr::Lit(n) = &*r.len else { return None };
+                let Lit::Int(n) = &n.lit else { return None };
+                let x = self.expr(owner, &r.expr)?;
+                self.call(format!("#repeat {}", n.base10_digits()), vec![x])
+            }
+            Expr::Array(a) => {
+                let args = a
+                    .elems
+                    .iter()
+                    .map(|x| self.expr(owner, x))
+                    .collect::<Option<_>>()?;
+                self.call("#array".into(), args)
+            }
             Expr::Tuple(t) if t.elems.is_empty() => "()".into(),
             Expr::Tuple(t) => {
                 let args = t
@@ -151,8 +184,9 @@ impl Chain {
         self.names.truncate(saved);
         Some(value)
     }
-    fn finish(self, value: String) -> String {
-        format!("{}\t={value}", self.ops.join("\t"))
+    fn finish(mut self, value: String) -> String {
+        self.ops.push(format!("={value}"));
+        self.ops.join("\t")
     }
 }
 

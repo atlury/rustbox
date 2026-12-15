@@ -6,11 +6,40 @@ inductive Ref where
   | reg (n : Nat)
   | field (base : Ref) (name : String)
 
+inductive Shape where
+  | record (name : String) (keys : List String)
+  | array
+  | fill (n : Nat)
+
 inductive Instr where
   | copy (dst : Nat) (x : Ref)
   | call (dst : Nat) (name : String) (args : List Ref)
+  | build (dst : Nat) (shape : Shape) (args : List Ref)
+  | store (key : String) (x : Ref)
 
 variable {V S : Type}
+
+inductive Aggregate (α : Type) where
+  | record (name : String) (fields : List (String × α))
+  | array (xs : List α)
+
+def assemble : Shape → List V → Option (Aggregate V)
+  | .record name keys, xs =>
+    if keys.length == xs.length then some (.record name (keys.zip xs)) else none
+  | .array, xs => some (.array xs)
+  | .fill n, [x] => some (.array (List.replicate n x))
+  | .fill _, _ => none
+
+theorem repeat_values (n : Nat) (x : V) :
+    List.replicate n x = List.ofFn (fun _ : Fin n => x) := by
+  apply List.ext_getElem <;> simp
+
+def storeField (s : String → V) (key : String) (x : V) : String → V :=
+  fun k => if k == key then x else s k
+
+theorem store_spec : @storeField V = fun s key x k => if k = key then x else s k := by
+  funext s key x k
+  simp [storeField]
 
 def load (read : String → V) (get : V → String → V) (regs : Nat → Option V) :
     Ref → Option V
@@ -20,17 +49,28 @@ def load (read : String → V) (get : V → String → V) (regs : Nat → Option
 
 -- A missing register fails the entire observation. A returning operation
 -- can change state, and later arguments may depend on its result.
-def run (read : String → V) (get : V → String → V) (f : S → String → List V → S × V)
+def run (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
+    (put : S → String → V → S)
+    (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
     List Instr → Option (List (String × List V × S × V) × V)
   | [] => (load read get regs ret).map ([], ·)
   | .copy dst x :: rest => do
     let v ← load read get regs x
-    run read get f ret (fun i => if i == dst then some v else regs i) s rest
+    run read get pack put f ret (fun i => if i == dst then some v else regs i) s rest
+  | .build dst shape args :: rest => do
+    let xs ← args.mapM (load read get regs)
+    let a ← assemble shape xs
+    run read get pack put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+  | .store key x :: rest => do
+    let v ← load read get regs x
+    let y := (put s key v, v)
+    let z ← run read get pack put f ret regs y.1 rest
+    return ((key, [v], y) :: z.1, z.2)
   | .call dst name args :: rest => do
     let xs ← args.mapM (load read get regs)
     let y := f s name xs
-    let z ← run read get f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest
+    let z ← run read get pack put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest
     return ((name, xs, y) :: z.1, z.2)
 
 -- BitVec casts and arithmetic on the left, modular Nat on the right.

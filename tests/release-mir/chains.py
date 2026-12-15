@@ -49,6 +49,8 @@ def translate(sig, body, table, tables, widths=None):
     types = dict(re.findall(r"^\s+let (?:mut )?(_\d+): (.*);$", body.partition("    bb0:")[0], re.M))
 
     def atom(x):
+        if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
+            return "$None", "constant"
         if re.fullmatch(r"const '(?:[^']|\\.)'", x):
             return x[6:], "char"
         if re.fullmatch(r"const (?:\w+::)+\w+", x):
@@ -59,7 +61,22 @@ def translate(sig, body, table, tables, widths=None):
         return operand(x)
 
     calls, aliases, targets = [], [], []
+    stores = False
     for stmt in steps:
+        if write := re.fullmatch(r"(\(\(\*(_\d+)\)\.\d+: .+\)) = (.+);", stmt):
+            if not regs[write[2]][1].startswith("&mut "):
+                return
+            key, _ = operand("copy "+write[1])
+            x, _ = atom(write[3])
+            if not re.fullmatch(r"arg\d+\.\w+", key) or stores and x.startswith(("arg", "@")):
+                return
+            stores = True
+            calls.append(("#store "+key, [x]))
+            targets.append(None)
+            continue
+        # The suffix may only store independent values and return unit.
+        if stores and stmt != "_0 = const ();":
+            return
         m = re.fullmatch(r"(_\d+) = (.*);", stmt)
         if not m or m[1] in regs or m[1] == "_1" and start == 2:
             return
@@ -73,6 +90,16 @@ def translate(sig, body, table, tables, widths=None):
             pass
         if rhs.startswith("(") and rhs.endswith(")"):
             name, args = "#tuple", rhs[1:-1]
+        elif record := re.fullmatch(r"([\w:]+?)(?:::<[^>]+>)? \{ (.+) \}", rhs):
+            pairs = [x.partition(": ") for x in record[2].split(", ")]
+            if any(not sep or not k.isidentifier() for k, sep, _ in pairs):
+                return
+            name = "#record "+record[1]+" "+" ".join(k for k, _, _ in pairs)
+            args = ", ".join(v for _, _, v in pairs)
+        elif repeat := re.fullmatch(r"\[(.+); (\d+)\]", rhs):
+            name, args = "#repeat "+repeat[2], repeat[1]
+        elif rhs.startswith("[") and rhs.endswith("]"):
+            name, args = "#array", rhs[1:-1]
         elif cast := re.fullmatch(r"(.+) as ("+bindings.scalar+r"|char) \(IntToInt\)", rhs):
             name, args = "as_"+cast[2], cast[1]
         elif call := re.fullmatch(r"([^()]+)\((.*)\)", rhs):
@@ -86,12 +113,18 @@ def translate(sig, body, table, tables, widths=None):
         regs[reg] = "%"+str(len(calls)), types[reg]
         calls.append((name, xs))
         targets.append(reg)
-    if "_0" not in regs and not sig.endswith(" -> () {"):
+    if (stores or "_0" not in regs) and not sig.endswith(" -> () {"):
         return
     return calls, regs.get("_0", ("()", None))[0], aliases, targets
 
 
 def callee(name, op):
+    if name.startswith("#record ") and op.startswith("#record "):
+        _, want, *keys = name.split()
+        _, got, *fields = op.split()
+        return keys == fields and (want == got or got.endswith("::"+want) or want.endswith("::"+got))
+    if name.startswith("#") or op.startswith("#"):
+        return name == op
     if name == op or bindings.action(name, op):
         return True
     if "::" in name:
@@ -166,7 +199,8 @@ def theorem(spec, code):
     # The LHS runs the emitted register assignments. The RHS is a
     # composition of source calls, with no register identifiers.
     instructions, source, events = [], [], []
-    state = "s"
+    state, rewrites = "s", set()
+    params, put, ty = "(put : S → String → V → S) ", "put", "S"
     for i in range(len(calls)+1):
         for at, reg, src in aliases:
             if at == i:
@@ -175,16 +209,44 @@ def theorem(spec, code):
             break
         op, operands = calls[i]
         actual = ", ".join(value(x, True) for x in operands)
+        src, xs = want[i]
+        values = [value(x, False) for x in xs]
+        args = ", ".join(values)
+        if src.startswith("#store "):
+            key = quote(src.split()[1])
+            params, put, ty = "", "storeField", "(String → V)"
+            instructions.append(f".store {quote(op.split()[1])} {actual}")
+            source.append(f"let v{i} := ((fun k => if k = {key} then {args} else {state} k), {args});")
+            events.append(f"({key}, [{args}], v{i})")
+            state = f"v{i}.1"
+            rewrites.add("store_spec")
+            continue
+        if src.startswith(("#record ", "#repeat ")) or src == "#array":
+            if src.startswith("#record "):
+                _, name, *keys = op.split()
+                shape = f".record {quote(name)} [{', '.join(map(quote, keys))}]"
+                fields = ", ".join(f"({quote(k)}, {x})" for k, x in zip(src.split()[2:], values))
+                aggregate = f".record {quote(name)} [{fields}]"
+            elif src.startswith("#repeat "):
+                shape = ".fill "+op.split()[1]
+                aggregate = f".array (List.ofFn (fun _ : Fin {src.split()[1]} => {args}))"
+                rewrites.add("← repeat_values")
+            else:
+                shape, aggregate = ".array", f".array [{args}]"
+            instructions.append(f".build {targets[i][1:]} ({shape}) [{actual}]")
+            source.append(f"let v{i} := ({state}, pack ({aggregate}));")
+            continue
         instructions.append(f".call {targets[i][1:]} {quote(op)} [{actual}]")
-        args = ", ".join(value(x, False) for x in want[i][1])
         source.append(f"let a{i} := [{args}]; let v{i} := f {state} {quote(op)} a{i};")
         events.append(f"({quote(op)}, a{i}, v{i})")
         state = f"v{i}.1"
     prog = ",\n    ".join(instructions)
     expected = "\n    ".join(source)
-    return (f"(read : String → V) (get : V → String → V) (s : S) (f : S → String → List V → S × V) :\n"
-            f"  run read get f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
-            f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})) := by rfl")
+    tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
+    return (f"(read : String → V) (get : V → String → V) (pack : Aggregate V → V) "
+            f"{params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
+            f"  run read get pack {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
+            f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})) := by {tactic}")
 
 
 def arithmetic(spec, code, widths):
@@ -290,7 +352,7 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    missing = Counter(function=256, closure=357+extra, arithmetic=49+extra) - counts
+    missing = Counter(function=389, closure=374+extra, arithmetic=49+extra) - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
     dest = out/(arch+"-chains.lean")
