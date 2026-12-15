@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,159 | 277,141 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 5,996 | 5,997 |
-| Cyclic without functional checks | 1,824 | 1,823 |
+| Acyclic without functional checks | 5,994 | 5,995 |
+| Cyclic without functional checks | 1,821 | 1,820 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -445,20 +445,60 @@ Intermediate drains have separate checks.
 
 The complete `pick_num_tables` graph supplies the comparisons and return
 values. Lean compares the result to two plus the number of thresholds
-reached. The count includes EOB. The two `partial` sections check 41
-blocks of `optimize_tables` and `encode_block` without counting either body.
+reached. The count includes EOB. The matcher checks every block of the row
+initializer, optimizer, stream header, block encoder and stream footer
+(301 blocks in five bodies). The arithmetic and sequence contracts below
+assume the checked call order, iterator semantics and callee results.
+
+`shortest` proves that a quota consumes the shortest sufficient prefix.
+A zero quota consumes nothing. `remainder` proves that returning the last
+bin restores its mass. `seed` starts the next row at the exclusive end,
+assigning rows in reverse order. Only odd interior splits with at least
+two bins return one bin.
 `row` and `costs` check packing, addition and recovery of four independent
 16-bit costs per word. Fifty symbols at up to 17 bits each cost at most
 850. For costs in this range `firstMin` proves the earliest minimum wins.
 `groupIndex` and `selectedRow` bound the group and flattened row offsets.
-Selectors minimize cost before each rebuild, including the fourth.
+`optimized` relates the fourth set of selectors to the third rebuild.
+`histogram` compares nested counter increments to counting a symbol in
+the concatenation of the groups assigned to a table. Rebuilding assumes
+the length builder returns widths at most 17.
 
-Each Linux guest ran an instrumented copy of the optimizer on 3,330
+`bitmap` checks bit membership for both levels of the alphabet map.
+`selectors` and `lengthRow` recover complete rows and the untouched bit
+suffix. `block` checks selector recovery, group count and lookup of the
+exact row in the flattened array for equal-width tables. The marker proofs
+check the block and end tags with supplied CRC and origin. These checks
+leave CRC generation, transform correctness, the caller's field sequence
+and equivalence of the MIR translation to Rust as separate obligations.
+
+Each Linux guest ran an [instrumented optimizer](selector_cases.py) on 3,330
 symbol blocks with alphabet sizes 3–258. Independent scalar sums and
 histograms agreed across all four passes on 379,528 group decisions,
 including 49,418 ties. Changing `<` to `<=` selected table 1 instead of
-0 on a tie. Lean rejected two table count mutations and the block
-matcher rejected six changes to scoring, grouping and indexing per target.
+0 on a tie. Both targets matched all 1,538,334 initial costs from the
+[Lean replay](selector_cases.lean). Reversing the split parity changed a
+four-symbol row. Each target rejected three MIR mutations through Lean
+and eleven through graph matching.
+
+Generate the replay files on the host. Run `probe` in the target Linux
+guest. The `tie` and `split` controls must fail their respective assertions.
+
+```sh
+out=target/release-proofs
+python3 tests/release-mir/selector_cases.py "$out"
+for arch in aarch64 x86_64; do
+  cat "$out/$arch-bzip-bits.lean" tests/release-mir/selector_cases.lean > "$out/$arch-seeds.lean"
+  lean -c "$out/$arch-seeds.c" "$out/$arch-seeds.lean"
+  leanc -O2 -o "$out/$arch-gen" "$out/$arch-seeds.c"
+  export SEEDS="$PWD/$out/$arch-seeds.bin"
+  "$out/$arch-gen" "$SEEDS"
+  for name in probe tie split; do
+    rustc --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld \
+      -O -Dwarnings -C overflow-checks=yes "$out/$name.rs" -o "$out/$arch-$name"
+  done
+done
+```
 
 Generate [libbz2 fixtures](bzip_stream.py) on the host and copy the
 directory to a writable location in each guest. Use an absolute path to
@@ -548,7 +588,7 @@ satisfies the width and payload premises of the bit writer.
 These results assume the graph translation, Rust slice and iterator
 semantics and successful allocation. The model uses natural numbers.
 Long lookup uses abstract per-width answers. A general proof of the
-MIR translation, initialization and rebuilding of selector tables,
+MIR translation, composition with the input transforms,
 construction of the full field sequence from input bytes and the
 DEFLATE builder remain open.
 

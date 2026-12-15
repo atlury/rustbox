@@ -11,11 +11,16 @@ def validate(arch, files, out):
     for kind, fields in (("Reader", "buf bit_pos"), ("Writer", "out acc nbits last_n")):
         if layouts["bzip2::bits::Bit"+kind] != [["named "+fields]]:
             raise ValueError(kind)
+    encoder = "bzip2::encoder::Encoder"
+    fields = ("config work_factor block nblock block_crc in_ch in_len out out_idx header_written "
+              "combined_crc bw phase sais_ws l_buf mtf_buf sym_buf")
+    if layouts[encoder] != [["named "+fields]] or layouts[encoder+"Config"] != [["named level"]]:
+        raise ValueError(encoder)
     text = path.read_text()
     prefix = r"bzip2::bits::<impl at engines/compcol/src/bzip2/bits\.rs:[\d: ]+>::"
     defs = [(i, s, b) for i, s, b in bodies(text) if re.match("fn "+prefix, s)
-            or s.startswith(("fn pick_num_tables(", "fn optimize_tables("))
-            or "::encode_block(_1: &mut bzip2::encoder::Encoder)" in s]
+            or s.startswith(("fn pick_num_tables(", "fn optimize_tables",
+                             "fn bzip2::encoder::<impl at engines/compcol/src/bzip2/encoder.rs:"))]
     empty, = re.findall("^const "+prefix+r"peek32::promoted\[0\]: &\[u8; 0\] = \{\n(.*?)^}", text, re.M|re.S)
     if instructions(empty) != [["_1 = [];", "_0 = &_1;", "return;"]]:
         raise ValueError("peek32 fallback")
@@ -25,9 +30,20 @@ def validate(arch, files, out):
         shapes = shapes.replace("$"+name, "((*_1)."+field+")")
     shapes = re.sub(r"\bR\b", "bzip2::bits::BitReader::<'_>", shapes)
     shapes = re.sub(r"\bW\b", "bzip2::bits::BitWriter", shapes)
-    hits = contracts(arch, out, path, text, defs, shapes, "bzip_bits", 21,
+    for closure, keys in (("optimize_tables::{closure#0}", ["seed"]),
+                          ("encode_block::{closure#0}", ["code"]),
+                          ("encode_block::{closure#1}", ["parent", "inner"])):
+        sig, = [s for _, s, _ in defs if closure+"(" in s]
+        spans = re.findall(r"encoder\.rs:([0-9: ]+)}", sig)
+        if len(spans) != len(keys):
+            raise ValueError(sig)
+        for key, span in zip(keys, spans):
+            shapes = shapes.replace("rs:$"+key+"}", "rs:"+span+"}")
+    hits = contracts(arch, out, path, text, defs, shapes, "bzip_bits", 26,
                      ["shortRead", "shortPair", "codeSpace", "bound", "committed",
-                      "row", "costs", "firstMin", "groupIndex", "selectedRow", "output"])
+                      "row", "costs", "firstMin", "groupIndex", "selectedRow", "output",
+                      "shortest", "remainder", "histogram", "validSelectors", "blockPrefix",
+                      "bitmap", "lengthRow"])
     if layouts["bzip2::huffman::DecodeTable"] != [["named base limit perm fast"]]:
         raise ValueError("DecodeTable")
     defs = [(i, s, b) for i, s, b in bodies(text)
@@ -64,14 +80,6 @@ def contracts(arch, out, path, text, defs, shapes, family, count, extra):
         proof, signature = header.split(" ", 1)
         (i, s, body), = [row for row in defs if signature_of(row[1]) == signature]
         actual = [" ".join(bb) for bb in instructions(body)]
-        # Pin selected operations in the two outer loops without giving
-        # either caller credit for a complete functional check.
-        if proof == "partial":
-            for line in blocks:
-                j, spec = line.split(" ", 1)
-                if actual[int(j)] != spec:
-                    raise ValueError((signature, j, actual[int(j)], spec))
-            continue
         if len(actual) != len(blocks):
             raise ValueError((signature, len(actual)))
         for j, (spec, block) in enumerate(zip(blocks, actual)):

@@ -447,4 +447,385 @@ theorem output (ops : List Op) :
     finish (ops.foldl run ⟨0,0,0,0⟩) = ((n+7)/8,d*2^((n+7)/8*8-n)) := by
   rw [show (0,0) = bits ⟨0,0,0,0⟩ from rfl, ← (stream ops ⟨0,0,0,0⟩ (by decide)).2]
   exact aligned _
+
+-- Model ge+1 as an exclusive end. In particular ge=-1 is a valid
+-- intermediate value when the first quota is zero.
+def quota : List Nat → Nat → Nat
+  | [], _ => 0
+  | x::xs, goal => if goal = 0 then 0 else 1 + quota xs (goal-x)
+
+theorem shortest (xs : List Nat) (goal : Nat) (ok : goal ≤ xs.sum) :
+    let n := quota xs goal
+    n ≤ xs.length ∧ goal ≤ (xs.take n).sum ∧ ∀ k < n, (xs.take k).sum < goal := by
+  induction xs generalizing goal with
+  | nil => simp at ok; simp [ok,quota]
+  | cons x xs ih =>
+    simp only [quota]
+    split
+    · simp_all
+    · simp only [List.sum_cons] at ok
+      obtain ⟨a,b,c⟩ := ih (goal-x) (by omega)
+      rw [Nat.add_comm 1]
+      simp only [List.length_cons, List.take_succ_cons, List.sum_cons]
+      refine ⟨by omega,by omega,?_⟩
+      intro k hk
+      cases k with
+      | zero => simp; omega
+      | succ k =>
+        have := c k (by omega)
+        simp only [List.take_succ_cons, List.sum_cons]
+        omega
+
+abbrev Lens := Nat → Nat
+
+def seed (t : Nat) : Nat → Nat → List Nat → List Lens
+  | 0, _, _ => []
+  | r+1, start, xs =>
+    let n := quota xs (xs.sum / (r+1))
+    let k := if 1 < n ∧ r+1 ≠ t ∧ r ≠ 0 ∧ (t-(r+1))%2 = 1 then n-1 else n
+    seed t r (start+k) (xs.drop k) ++
+      [fun i => if start ≤ i ∧ i < start+k then 0 else 15]
+
+def Within (ts : List Lens) := ∀ t ∈ ts, ∀ i, t i ≤ 17
+
+theorem initial (a : Nat) :
+    let xs := List.replicate a (@initialCost@ : Nat)
+    xs.length = a ∧ ∀ i < a, xs[i]? = some 15 := by
+  simp [List.getElem?_replicate]
+
+theorem seeded (t r start : Nat) (xs : List Nat) :
+    (seed t r start xs).length = r ∧ Within (seed t r start xs) := by
+  induction r generalizing start xs with
+  | zero => simp [seed,Within]
+  | succ r ih =>
+    simp only [seed]
+    generalize quota xs _ = n
+    generalize (if 1 < n ∧ r+1 ≠ t ∧ r ≠ 0 ∧ (t-(r+1))%2 = 1 then n-1 else n) = k
+    obtain ⟨l,h⟩ := ih (start+k) (xs.drop k)
+    refine ⟨by simp [l],?_⟩
+    intro f hf i
+    simp only [List.mem_append,List.mem_singleton] at hf
+    rcases hf with hf | rfl
+    · exact h f hf i
+    · dsimp; split <;> decide
+
+-- Rem_f is always the mass of the unassigned suffix. Backing off
+-- a bin on alternating passes returns exactly its frequency.
+theorem remainder (xs : List Nat) (r : Nat) :
+    let n := quota xs (xs.sum / (r+1))
+    n ≤ xs.length ∧
+    (∀ k ≤ n, xs.sum - (xs.take k).sum = (xs.drop k).sum) ∧
+    (1 < n → (xs.take n).sum - xs[n-1]?.getD 0 = (xs.take (n-1)).sum) := by
+  have h := (shortest xs _ (Nat.div_le_self xs.sum (r+1))).1
+  refine ⟨h,?_,?_⟩
+  · intro k _
+    have := congrArg List.sum (List.take_append_drop k xs)
+    rw [List.sum_append] at this
+    omega
+  · generalize quota xs _ = n at *
+    intro hn
+    have hk : n-1 < xs.length := by omega
+    rw [List.getElem?_eq_getElem hk]
+    have he : xs.take (n-1+1) = xs.take (n-1) ++ xs[n-1]?.toList := List.take_add_one
+    rw [List.getElem?_eq_getElem hk] at he
+    rw [show n-1+1 = n by omega] at he
+    rw [he,List.sum_append]
+    simp
+
+abbrev Groups := List (List Nat)
+def score (g : List Nat) (t : Lens) := (g.map t).sum
+def winner (ts : List Lens) (g : List Nat) :=
+  ((ts.map (score g)).foldl choose (0,65535,0)).2.2
+
+def Best (ts : List Lens) (g : List Nat) (j : Nat) :=
+  ∃ c, (ts.map (score g))[j]? = some c ∧
+    ∀ i x, (ts.map (score g))[i]? = some x → c ≤ x ∧ (c = x → j ≤ i)
+
+theorem wins (g : List Nat) (ts : List Lens) (nonempty : ts.length > 0)
+    (bounded : Within ts) (small : g.length ≤ 50) : Best ts g (winner ts g) := by
+  have h : ∀ x ∈ ts.map (score g), x ≤ 850 := by
+    intro x hx
+    obtain ⟨t,ht,rfl⟩ := List.mem_map.mp hx
+    have total : (g.map t).sum ≤ 17*g.length := by
+      clear hx small
+      induction g with
+      | nil => simp
+      | cons x g ih =>
+        have := bounded t ht x
+        simp only [List.map_cons,List.sum_cons,List.length_cons]
+        omega
+    unfold score
+    omega
+  obtain ⟨_,he,hm⟩ := firstMin _ h
+  exact ⟨_, he.resolve_left (by intro hh; have := congrArg List.length hh.1; rw [List.length_map,List.length_nil] at this; omega),hm⟩
+
+-- Tally one frequency cell by following the actual nested increments.
+def tally (ps : List (Nat × List Nat)) (j s : Nat) :=
+  ps.foldl (fun n p => if p.1 = j then
+    p.2.foldl (fun a i => if i = s then a+1 else a) n else n) 0
+
+theorem increments (xs : List Nat) (s n : Nat) :
+    xs.foldl (fun a i => if i = s then a+1 else a) n = n + xs.count s := by
+  induction xs generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih, List.count_cons]
+    by_cases h : x = s <;> simp [h] <;> omega
+
+def assigned (ps : List (Nat × List Nat)) (j : Nat) :=
+  (ps.filter (fun p => p.1 == j)).flatMap Prod.snd
+
+theorem histogram (ps : List (Nat × List Nat)) (j s : Nat) :
+    tally ps j s = (assigned ps j).count s := by
+  unfold tally
+  suffices ∀ n, ps.foldl (fun n p => if p.1 = j then
+      p.2.foldl (fun a i => if i = s then a+1 else a) n else n) n =
+      n + (assigned ps j).count s by simpa using this 0
+  induction ps with
+  | nil => simp [assigned]
+  | cons p ps ih =>
+    intro n
+    rw [List.foldl_cons, ih, increments]
+    by_cases h : p.1 = j <;> simp [h,assigned,Nat.add_assoc]
+
+abbrev Builder := Lens → Lens
+def rebuild (b : Builder) (t : Nat) (ps : List (Nat × List Nat)) :=
+  (List.range t).map (fun j => b (tally ps j))
+
+def stepTables (b : Builder) (gs : Groups) (ts : List Lens) :=
+  let js := gs.map (winner ts)
+  (rebuild b ts.length (js.zip gs), js)
+
+def rounds (b : Builder) (gs : Groups) (ts : List Lens) : Nat → List Lens × List Nat
+  | 0 => (ts, [])
+  | n+1 => stepTables b gs (rounds b gs ts n).1
+
+theorem sizes (b : Builder) (ok : ∀ f i, b f i ≤ 17) (gs : Groups)
+    (ts : List Lens) (bounded : Within ts) (n : Nat) :
+    let us := (rounds b gs ts n).1
+    us.length = ts.length ∧ Within us := by
+  induction n with
+  | zero => exact ⟨rfl,bounded⟩
+  | succ n ih =>
+    simp only [rounds,stepTables,rebuild,List.length_map,List.length_range]
+    refine ⟨ih.1,?_⟩
+    intro f hf i
+    obtain ⟨j,_,rfl⟩ := List.mem_map.mp hf
+    exact ok _ _
+
+-- Each pass uses the previous lengths to select groups and the new
+-- histogram to build lengths. The final selectors precede the last rebuild.
+theorem optimized (b : Builder) (ok : ∀ f i, b f i ≤ 17)
+    (xs : List Nat) (t : Nat) (pos : 2 ≤ t) (gs : Groups)
+    (small : ∀ g ∈ gs, g.length ≤ 50) :
+    let ts := seed t t 0 xs
+    let prev := (rounds b gs ts 3).1
+    let (out,js) := rounds b gs ts @passes@
+    out.length = t ∧ Within out ∧ js.length = gs.length ∧
+    (∀ p ∈ js.zip gs, Best prev p.2 p.1) ∧
+    out = (List.range t).map (fun j => b (fun s => (assigned (js.zip gs) j).count s)) := by
+  obtain ⟨l,h⟩ := seeded t t 0 xs
+  obtain ⟨lp,hp⟩ := sizes b ok gs _ h 3
+  obtain ⟨lo,ho⟩ := sizes b ok gs _ h 4
+  refine ⟨lo.trans l,ho,List.length_map _,?_,?_⟩
+  · have z (f : List Nat → Nat) (ys : Groups) :
+        (ys.map f).zip ys = ys.map (fun y => (f y,y)) := by
+      induction ys <;> simp_all only [List.map_cons,List.zip_cons_cons,List.map_nil,List.zip_nil_left]
+    change ∀ p ∈ (gs.map (winner (rounds b gs (seed t t 0 xs) 3).1)).zip gs, _
+    rw [z]
+    intro p hm
+    obtain ⟨g,hg,rfl⟩ := List.mem_map.mp hm
+    exact wins g _ (by have := lp.trans l; omega) hp (small g hg)
+  · change rebuild b _ _ = _
+    unfold rebuild
+    simp only [lp,l,show ∀ ps j, tally ps j = fun s => (assigned ps j).count s
+      from fun ps j => funext (histogram ps j)]
+
+theorem validSelectors (ts : List Lens) (gs : Groups) (js : List Nat)
+    (nj : js.length = gs.length) (best : ∀ p ∈ js.zip gs, Best ts p.2 p.1) :
+    ∀ j ∈ js, j < ts.length := by
+  intro j hj
+  obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp hj
+  have hi' : i < (js.zip gs).length := by simp [nj] at hi ⊢; exact hi
+  obtain ⟨c,hc,_⟩ := best _ (List.getElem_mem hi')
+  have := (List.getElem?_eq_some_iff.mp hc).choose
+  simpa using this
+
+-- Alphabet stripes and the bytes inside each stripe use the same
+-- most-significant-bit-first mask.
+def mask16 (xs : List Nat) (a : Nat) :=
+  xs.foldl (fun m i => m ||| (1 <<< (15-i))) a
+
+theorem bitmap (xs : List Nat) (small : ∀ i ∈ xs, i < 16)
+    (j a : Nat) (hj : j < 16) :
+    (mask16 xs a).testBit (15-j) = true ↔ a.testBit (15-j) = true ∨ j ∈ xs := by
+  induction xs generalizing a with
+  | nil => simp [mask16]
+  | cons x xs ih =>
+    have hx := small x (by simp)
+    change (mask16 xs (a ||| (1 <<< (15-x)))).testBit _ = _ ↔ _
+    rw [ih (fun i hi => small i (by simp [hi]))]
+    simp only [Nat.testBit_or,Nat.shiftLeft_eq,Nat.one_mul,Nat.testBit_two_pow,
+      Bool.or_eq_true,decide_eq_true_eq,List.mem_cons]
+    grind
+
+def unary : List Bool → Nat × List Bool
+  | true::xs => let (n,ys) := unary xs; (n+1,ys)
+  | false::xs => (0,xs)
+  | [] => (0,[])
+
+theorem rankBits (n : Nat) (tail : List Bool) :
+    unary (List.replicate n true ++ false::tail) = (n,tail) := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.replicate_succ,unary,ih]
+
+-- The selected element can always be found. Removing it and inserting
+-- it at the front preserves the set needed by every later selector.
+theorem promote (mtf : List Nat) (j : Nat) (hj : j ∈ mtf) :
+    let p := mtf.idxOf j
+    p < mtf.length ∧ mtf[p]? = some j ∧
+    (∀ x, x ∈ j :: mtf.eraseIdx p ↔ x ∈ mtf) := by
+  have hp := List.idxOf_lt_length_iff.mpr hj
+  refine ⟨hp,by rw [List.getElem?_eq_getElem hp,List.getElem_idxOf],?_⟩
+  intro x
+  rw [List.mem_cons,List.mem_eraseIdx_iff_getElem]
+  constructor
+  · rintro (rfl | ⟨i,hi,_,rfl⟩)
+    · exact hj
+    · exact List.getElem_mem hi
+  · intro hx
+    have h := List.idxOf_lt_length_iff.mpr hx
+    by_cases he : mtf.idxOf x = mtf.idxOf j
+    · left
+      have := List.getElem_idxOf h
+      rw [← this]
+      exact (congrArg (fun i => mtf[i]?) he |> fun eq => by
+        rw [List.getElem?_eq_getElem h,List.getElem?_eq_getElem hp,List.getElem_idxOf hp] at eq
+        exact Option.some.inj eq)
+    · exact Or.inr ⟨_,h,he,List.getElem_idxOf h⟩
+
+def delta (cur target : Nat) : List Bool :=
+  if cur < target then true::false::delta (cur+1) target
+  else if target < cur then true::true::delta (cur-1) target
+  else [false]
+termination_by cur-target + (target-cur)
+decreasing_by all_goals omega
+
+def decodeLen : List Bool → Nat → Option (Nat × List Bool)
+  | false::xs, n => some (n,xs)
+  | true::d::xs, n => decodeLen xs (if d then n-1 else n+1)
+  | _, _ => none
+
+theorem lengths (cur target : Nat) (tail : List Bool) :
+    decodeLen (delta cur target ++ tail) cur = some (target,tail) := by
+  rw [delta]
+  split
+  · exact lengths (cur+1) target tail
+  · split
+    · exact lengths (cur-1) target tail
+    · rw [show cur = target by omega]; rfl
+termination_by cur-target + (target-cur)
+decreasing_by all_goals omega
+
+theorem header (level : Nat) (h : 1 ≤ level ∧ level ≤ 9) :
+    [@upperB@,@upperZ@,@lowerH@,@digit@+level] = [0x42,0x5a,0x68,0x30+level] ∧ 49 ≤ 48+level ∧ 48+level ≤ 57 :=
+  ⟨rfl,by omega,by omega⟩
+
+def fieldPair (n v : Nat) (p : Nat × Nat) := (p.1+n,p.2*2^n+v)
+
+theorem marker (m n d : Nat) :
+    fieldPair 24 (m%2^24) (fieldPair 24 (m/2^24) (n,d)) =
+      (n+48,d*2^48+m) := by
+  dsimp only [fieldPair]
+  rw [Nat.add_mul, Nat.mul_assoc, ← Nat.pow_add, Nat.add_assoc (d*_), Nat.mul_comm (m/2^24), Nat.div_add_mod]
+
+theorem footer (n d crc : Nat) :
+    let p := fieldPair 24 (@endTag@/2^24) (n,d)
+    let p := fieldPair 24 (@endTag@%2^24) p
+    fieldPair 32 crc p = (n+80,(d*2^48+0x177245385090)*2^32+crc) := by
+  dsimp only
+  rw [marker]
+  rfl
+
+theorem blockPrefix (n d crc origin : Nat) :
+    let p := fieldPair 24 (@blockTag@/2^24) (n,d)
+    let p := fieldPair 24 (@blockTag@%2^24) p
+    fieldPair 24 origin (fieldPair 1 0 (fieldPair 32 crc p)) =
+      fieldPair 24 origin (fieldPair 1 0 (fieldPair 32 crc (n+48,d*2^48+0x314159265359))) := by
+  dsimp only
+  rw [marker]
+
+def ranks (mtf : List Nat) : List Nat → List Bool
+  | [] => []
+  | j::js =>
+    let p := mtf.idxOf j
+    List.replicate p true ++ false::ranks (j::mtf.eraseIdx p) js
+
+def readRanks (mtf : List Nat) (bits : List Bool) : Nat → Option (List Nat × List Bool)
+  | 0 => some ([],bits)
+  | n+1 => do
+    let (p,rest) := unary bits
+    let j ← mtf[p]?
+    let (js,tail) ← readRanks (j::mtf.eraseIdx p) rest n
+    return (j::js,tail)
+
+theorem selectors (mtf js : List Nat) (tail : List Bool) (h : ∀ j ∈ js, j ∈ mtf) :
+    readRanks mtf (ranks mtf js ++ tail) js.length = some (js,tail) := by
+  induction js generalizing mtf with
+  | nil => rfl
+  | cons j js ih =>
+    obtain ⟨_,hp,he⟩ := promote mtf j (h j (by simp))
+    specialize ih (j::mtf.eraseIdx (mtf.idxOf j)) (fun x hx => (he x).mpr (h x (by simp [hx])))
+    simp only [ranks,List.append_assoc,List.cons_append,List.length_cons,readRanks,rankBits,hp]
+    simp [ih]
+
+def lensBits (cur : Nat) : List Nat → List Bool
+  | [] => []
+  | x::xs => delta cur x ++ lensBits x xs
+
+def readLens (cur : Nat) (bits : List Bool) : Nat → Option (List Nat × List Bool)
+  | 0 => some ([],bits)
+  | n+1 => do
+    let (x,rest) ← decodeLen bits cur
+    let (xs,tail) ← readLens x rest n
+    return (x::xs,tail)
+
+theorem lengthRow (cur : Nat) (xs : List Nat) (tail : List Bool) :
+    readLens cur (lensBits cur xs ++ tail) xs.length = some (xs,tail) := by
+  induction xs generalizing cur with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [lensBits,List.append_assoc,List.length_cons,readLens,lengths]
+    simp [ih]
+
+-- Model the actual concatenation of table rows and both slice operations.
+theorem lookupRow (rows : List (List Nat)) (a j : Nat)
+    (uniform : ∀ r ∈ rows, r.length = a) (hj : j < rows.length) :
+    (rows.flatten.drop (j*a)).take a = rows[j] := by
+  induction rows generalizing j with
+  | nil => simp at hj
+  | cons r rs ih =>
+    have hr := uniform r (by simp)
+    cases j with
+    | zero =>
+      simp only [Nat.zero_mul,List.drop_zero,List.flatten_cons,List.getElem_cons_zero]
+      rw [← hr,List.take_left]
+    | succ j =>
+      rw [List.flatten_cons,Nat.succ_mul,Nat.add_comm,← List.drop_drop,
+          show (r ++ rs.flatten).drop a = rs.flatten by rw [← hr,List.drop_left]]
+      exact ih j (fun x hx => uniform x (by simp [hx])) (by simpa using hj)
+
+-- Relate the optimizer's selectors to the rows used on the wire.
+theorem block (t a : Nat) (rows : List (List Nat)) (gs : Groups) (js : List Nat)
+    (nr : rows.length = t) (uniform : ∀ r ∈ rows, r.length = a)
+    (nj : js.length = gs.length) (validJ : ∀ j ∈ js, j < t) (tail : List Bool) :
+    readRanks (List.range t) (ranks (List.range t) js ++ tail) gs.length = some (js,tail) ∧
+    (js.zip gs).length = gs.length ∧
+    (∀ p ∈ js.zip gs, (rows.flatten.drop (p.1*a)).take a = rows[p.1]?.getD []) := by
+  refine ⟨by rw [← nj]; exact selectors _ _ _ (by simpa using validJ), by simp [nj],?_⟩
+  intro p hp
+  have hj : p.1 < rows.length := nr ▸ validJ p.1 (List.of_mem_zip hp).1
+  rw [lookupRow _ _ _ uniform hj,List.getElem?_eq_getElem hj]
+  rfl
 end Checked
