@@ -1,0 +1,39 @@
+import Std
+namespace Checked
+
+-- A zero bit uses p. A nonzero bit uses the complementary probability.
+def price (p bit : Nat) := (if bit = 0 then p else 2048 - p) >>> 4
+
+theorem prices (p bit : Nat) (lo : 0 < p) (hi : p < 2048) :
+    price p bit < 128 ∧ price p bit = (if bit = 0 then p else 2048 - p) / 16 ∧
+    price p 0 = p / 16 ∧ price p 1 = (2048 - p) / 16 := by
+  simp only [price, Nat.shiftRight_eq_div_pow]
+  simp <;> split <;> omega
+
+theorem adapt (p : Nat) (lo : 0 < p) (hi : p < 2048) :
+    0 < p + ((2048 - p) >>> 5) ∧ p + ((2048 - p) >>> 5) < 2048 ∧
+    0 < p - (p >>> 5) ∧ p - (p >>> 5) < 2048 := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem endpoints : price 0 1 = 128 ∧ price 2048 0 = 128 := by decide +kernel
+
+theorem hashBound (x prime w n : Nat) (lo : 0 < n) (hi : n ≤ w) :
+    w - n < w ∧ (x * prime % 2^w) >>> (w-n) < 2^n := by
+  refine ⟨by omega, ?_⟩
+  rw [Nat.shiftRight_eq_div_pow, Nat.div_lt_iff_lt_mul (by exact Nat.pow_pos (by decide)),
+      ← Nat.pow_add, Nat.add_sub_of_le hi]
+  exact Nat.mod_lt _ (Nat.pow_pos (by decide))
+
+theorem descriptor (n : Nat) :
+    let k := min (max n 10) 27
+    let b := ((k - 10) % 256) <<< 3
+    b < 256 ∧ b % 8 = 0 ∧ b / 8 + 10 = k := by
+  simp only [Nat.shiftLeft_eq]
+  omega
+
+#print axioms prices
+#print axioms adapt
+#print axioms endpoints
+#print axioms hashBound
+#print axioms descriptor

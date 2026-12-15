@@ -5,6 +5,7 @@ import re
 import subprocess as sp
 
 import bindings
+import folded
 import lzma_states
 import sha2
 import word_reads
@@ -564,13 +565,8 @@ def cleanup(graph, place):
     return count
 
 
-def literal_values(text, table):
-    """Match typed integer literals. The SHA-2 arrays have separate arithmetic checks."""
-    found = {}
-    for name, ty, n in re.findall(r"^const (\w+): ("+bindings.scalar+r") = const (\d+)_\2;$", text, re.M):
-        rows = table.get("$literal"+name, ())
-        if len(rows) == 1 and rows[0][1:] == [ty, n]:
-            found["$"+name] = ("$"+rows[0][0], n)
+def literal_values(text, table, claims):
+    found = folded.local(text, table, claims)
     for name in ("H224", "H256", "H384", "H512"):
         full = "digest::"+name
         if table.get("$literal"+name) == [[full, ""]]:
@@ -756,6 +752,7 @@ def expand(spec, values, body):
 def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None):
     tables = declarations(out/(arch+".types"))
     pending = []
+    claims = set()
     if literals is None:
         literals = {}
     paths = set()
@@ -763,7 +760,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     for f in files:
         text = f.read_text()
         constants = promotions(text)
-        literals[f.name] = literal_values(text, tables[f.stem])
+        literals[f.name] = literal_values(text, tables[f.stem], claims)
         line, last = 1, 0
         for pos, sig, body in bodies(text):
             line += text.count("\n", last, pos)
@@ -782,6 +779,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             if text.endswith("// MIR FOR CTFE\n", 0, pos):
                 body = re.sub(r"^        ConstEvalCounter;\n", "", body, flags=re.M)
             pending.append((key, body, tables[f.stem], constants))
+    folded.imports(files, tables, literals)
+    folded.validate(arch, out, claims)
     spans = sources(reader, paths)
     tables = bindings.crate_layouts(tables)
     for key, body, table, constants in pending:
@@ -1141,6 +1140,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    folded.limits(candidates, hits)
     word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
     sha2.validate(arch, files, out, candidates, hits)
@@ -1154,10 +1154,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1112, closure=857+2*extra, arithmetic=55+extra,
-                       branching=422, paths=1258, callbacks=314+extra, cleanup=22, captures=101,
-                       scalar=156, indices=253, indexed=139)
-    required.update({"#try Option": 45, "#try Result": 70})
+    required = Counter(function=1184, closure=871+2*extra, arithmetic=59+extra,
+                       branching=449, paths=1340, callbacks=316+extra, cleanup=22, captures=101,
+                       scalar=165, indices=305, indexed=152)
+    required.update({"#try Option": 47, "#try Result": 76})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

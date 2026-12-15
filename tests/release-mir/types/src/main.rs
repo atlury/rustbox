@@ -12,6 +12,9 @@ impl Visit<'_> for Shapes {
             match t {
                 UseTree::Path(p) => aliases(&format!("{path}{}::", p.ident), &p.tree),
                 UseTree::Group(g) => g.items.iter().for_each(|child| aliases(path, child)),
+                UseTree::Name(x) if x.ident.to_string().starts_with(char::is_uppercase) => {
+                    println!("$import\t{}\t{path}{}", x.ident, x.ident)
+                }
                 UseTree::Rename(r) => println!("$alias\t{}\t{path}{}", r.rename, r.ident),
                 _ => (),
             }
@@ -50,6 +53,12 @@ impl Visit<'_> for Shapes {
                         (Some(ty), syn::Lit::Int(i)) => format!("{ty}\t{}", i.base10_digits()),
                         _ => String::new(),
                     },
+                    (syn::Type::Path(t), syn::Expr::Binary(_)) => t
+                        .path
+                        .get_ident()
+                        .zip(chain::constant(&c.expr))
+                        .map(|(ty, expr)| format!("{ty}\t{expr}"))
+                        .unwrap_or_default(),
                     _ => String::new(),
                 };
                 println!("$literal\t{}\t{}{}\t{lit}", c.ident, self.0, c.ident);

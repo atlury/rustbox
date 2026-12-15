@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 34,877 | 34,883 |
+| Blocks in bodies with functional checks | 35,070 | 35,076 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,786 | 3,785 |
+| Acyclic without functional checks | 3,748 | 3,747 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -532,8 +532,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 148 bodies the reader checks 289 index operations across all paths.
-These include 42 vector element reads, 117 guarded loads, 28 fixed array
+For 152 bodies the reader checks 305 index operations across all paths.
+These include 42 vector element reads, 133 guarded loads, 28 fixed array
 projections and 102 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -580,11 +580,34 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,152 | 1,152 |
-| Closures | 865 | 867 |
+| Functions | 1,184 | 1,184 |
+| Closures | 871 | 873 |
 | Also checked as decisions | 18 | 18 |
-| With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,913 | 1,916 |
+| With additional arithmetic proof | 59 | 60 |
+| Distinct trace and arithmetic theorems | 1,955 | 1,958 |
+
+[Folded integer arguments](folded.py) use expanded declarations, typed
+MIR literals, explicit import paths and the in-tree libc constant exports.
+The reader checks short names for ambiguity and skips imports from crates
+with multiple artifacts. It relies on compiler name resolution, type
+checking and the 64-bit Linux ABI. For shifts and products Lean checks
+the source arithmetic and bounds before the trace uses the resulting
+integer. The 104 distinct arithmetic checks on ARM64 and 103 on x86_64
+include declarations outside the matched bodies. None earns separate
+body coverage. Flipping one bit in each result failed every proof.
+Duplicating declarations excluded 1,332 local short names on ARM64 and
+1,331 on x86_64. Five widths rejected 25 malformed or overflowing cases.
+
+[Additional bounds](limits.lean.in) apply to the checked LZMA price
+lookups and Zstandard hash and window calculations. Both prices index
+the 128-entry table for probabilities 1 through 2,047. At the endpoints
+one branch would index 128. The ideal adaptation recurrence preserves
+the open interval. Establishing the initial state and every update in
+the encoder remains separate. Hash widths must be positive and at most
+the word width. Window descriptors encode the clamped logarithm in the
+upper five bits. On both targets, Linux guests exercised the original
+functions for all 2,047 interior probabilities, 65,536 hash inputs at
+each width, 258 logarithms and six content sizes per overflow-check mode.
 
 [SHA-2 initialization](sha2.py) follows [FIPS 180-4, sections 4.2 and 5.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 The `ARCH-sha2.tsv` index identifies the eight runtime and four constant
@@ -627,8 +650,8 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 315 ARM64 callers to 394 callback references
-and 316 x86_64 callers to 396 references.
+`ARCH-callbacks.tsv` index links 316 ARM64 callers to 395 callback references
+and 317 x86_64 callers to 397 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -650,8 +673,8 @@ per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-Each architecture covers 1,305 paths through 437 bodies and
-121 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,340 paths through 449 bodies and
+123 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

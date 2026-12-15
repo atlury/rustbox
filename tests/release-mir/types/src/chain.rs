@@ -390,6 +390,12 @@ fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
     Some(out.join("\t|\t"))
 }
 
+pub fn constant(expr: &Expr) -> Option<String> {
+    let mut c = Chain::default();
+    let value = c.expr("", expr)?;
+    Some(c.finish(value))
+}
+
 pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
     paths(|c| {
         for (n, arg) in sig.inputs.iter().enumerate() {
