@@ -78,7 +78,8 @@ for name,check,x,y in zip(['Versions.def','Versions.all','abi-versions.h','Versi
 data=b''.join(f'{i}.{(i*37+5)%23}\n'.encode() for i in range(257))
 with trace_path.open('wb') as trace:
     for opt in ['-s','-u']:
-        args=['-v','s=sort '+opt+' -t. -k2n,2n','{print | s} END{exit close(s)}']
+        args=['-v','s=sort '+opt+' -t. -k2n,2n',
+              'BEGIN{print "rows {"} {print | s} END{if(close(s))exit 1; print "}"}']
         result=invoke(bin/'awk',args,data)
         assert result==invoke(ref,args,data)
         trace.write(result)

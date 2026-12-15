@@ -306,9 +306,9 @@ sh tests/toolchain/reference-profile.sh "$full/usr/bin" "$compact/usr/bin" \
     "$test_bin" "$GAWK54_SRC"
 ```
 
-Both profiles on ARM64 and x86_64 passed the following 560 checks per
-installation in diskless QEMU guests running Linux 6.12.121. All 54
-executable hashes matched the previous bootstrap qualification. The
+Both profiles on ARM64 and x86_64 passed the following 561 checks per
+installation in diskless QEMU guests running Linux 6.12.121. Only the
+four AWK binaries changed from the 54 hashes checked at `618594e8`. The
 reference root used Python 3.11.2, GNU findutils 4.9.0, diffutils 3.8,
 patch 2.7.6, grep 3.8 and GNU Awk 5.4.1.
 
@@ -316,7 +316,7 @@ patch 2.7.6, grep 3.8 and GNU Awk 5.4.1.
 |---|---:|
 | Build tools | 287 |
 | Kbuild diff | 48 |
-| Focused bootstrap | 31 |
+| Focused bootstrap | 32 |
 | AWK differential and upstream fixtures | 35 + 12 |
 | grep differential | 147 |
 
@@ -324,8 +324,7 @@ The initial ARM64 run with GNU Awk 5.2.1 returned `1 2` for
 `rshift(1,64), lshift(1,65)`. GNU Awk 5.4.1 and Rustbox returned `0 0`.
 The runner requires the pinned version to keep this check reproducible.
 
-Both ARM64 and x86_64 Linux QEMU guests passed all 31 focused checks in
-each profile. These include all seven bootstrap expectations, the stricter
+The focused checks include all seven bootstrap expectations, the stricter
 AWK variant, environment array changes, diagnostics at an 8 KiB boundary,
 expression ordering and malformed optimization levels. Both guests also
 resolved a synthetic owner and group and identified the installed `sed`
@@ -333,6 +332,22 @@ and `rustbox-primitives` as static executables. The glibc 2.39
 `sysd-rules.awk` output matched GNU Awk 5.3.0 byte for byte.
 `gen-tunables.awk` matched after comparing unordered rows and checking
 that each output's enum order agreed with its table order.
+
+The glibc signal build exposed a separate AWK ordering error. Closing a
+sort pipe sent records to stdout before a buffered library name in
+`Versions.def`. AWK now flushes earlier writes first. The focused check
+opens the same command twice. [Lean](../../proofs/AwkSort.lean) proves
+order preservation for a model of successful writes and closes and
+checks both headers and trailers around 257 stable rows and 23 unique
+keys. The old x86_64 executable failed this trace check.
+
+Both profiles on both targets passed the generator and publication
+replays against GNU Awk 5.2.1, including 22 generated files and 162
+publication observations. Full x86_64 also passed against 5.3.0. Using
+5.4.1 for these generators instead failed on `gen-tunables.awk`.
+For `BEGIN{printf "[%s][%s]",v[1],v[1]}`, 5.4.1 printed `[][0]` while
+5.3.0 and Rustbox printed `[][]`. Keep the interpreter and generator
+references distinct.
 
 In x86_64 Linux containers both profiles passed 287 build-tool checks
 each, including the new split ELF dynamic table and find cases. The
@@ -349,8 +364,8 @@ The focused EOF text uses the GNU diffutils 3.12 C-locale expectation.
 
 | Linux musl | Full bytes, 309 names | Compact bytes, 308 names |
 |---|---:|---:|
-| ARM64 | 5,529,888 | 5,059,944 |
-| x86_64 | 6,511,576 | 6,014,440 |
+| ARM64 | 5,530,032 | 5,060,088 |
+| x86_64 | 6,511,672 | 6,014,536 |
 
 These tests exercise selected consumers. Complete toolchain rebuilds and
 whole-command proofs remain separate release requirements.

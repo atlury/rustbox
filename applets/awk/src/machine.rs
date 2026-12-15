@@ -1506,6 +1506,7 @@ impl Interp {
                 if self.sort_pipe.as_ref().is_some_and(|(n, _)| n == &path)
                     && let Some((n, pipe)) = self.sort_pipe.take()
                 {
+                    self.flush_stdout()?;
                     self.generated.flush(&n, pipe)?;
                     return Ok(Value::num(0.0));
                 }

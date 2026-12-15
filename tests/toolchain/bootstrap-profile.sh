@@ -61,6 +61,11 @@ check awk-env-map 0 'left=right 1 1 0\nnew 0\n' "$b/awk" 'BEGIN {
 check printenv-value 0 'left=right\n' "$b/printenv" RB_EQ
 check awk-env-empty 0 '0\n' "$b/env" -i "$b/awk" 'BEGIN {print ("RB_NUM" in ENVIRON)}'
 check awk-bad-scalar 2 '' "$b/awk" -v ENVIRON=x 'BEGIN {print 1}'
+# glibc versionlist.awk interleaves direct headers and sorted records.
+check awk-sort-close 0 '1 {\na\nb\n}\n2 {\na\nb\n}\n' "$b/awk" 'BEGIN {
+    cmd="sort -u"
+    for (i=1; i<=2; i++) { print i,"{"; print "b\na\nb" | cmd; close(cmd); print "}" }
+}'
 echo abc >a
 : >c
 eof="'c' which is empty"
