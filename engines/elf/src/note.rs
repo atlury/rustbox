@@ -162,3 +162,36 @@ impl ParseAt for NoteHeader {
         }
     }
 }
+
+#[test]
+fn wide_header() {
+    use crate::endian::AnyEndian::{Big, Little};
+    // Note::parse_at always uses 32-bit fields. Exercise the private wide layout directly.
+    assert_eq!(NoteHeader::size_for(Class::ELF64), 24);
+    let mut data = [0; 32];
+    for endian in [Little, Big] {
+        for start in 0..8 {
+            let words = [0x0102030405060708_u64, u64::MAX, 1 << 63];
+            for (chunk, word) in data[start..].chunks_exact_mut(8).zip(words) {
+                chunk.copy_from_slice(&match endian {
+                    Little => word.to_le_bytes(),
+                    Big => word.to_be_bytes(),
+                });
+            }
+            for n in 0..24 {
+                let mut pos = start;
+                let field = start + n / 8 * 8;
+                let err = NoteHeader::parse_at(endian, Class::ELF64, &mut pos, &data[..start + n]);
+                assert!(
+                    matches!(err, Err(ParseError::SliceReadError(r)) if r == (field, field + 8))
+                );
+                assert_eq!(pos, field);
+            }
+            let mut pos = start;
+            let h =
+                NoteHeader::parse_at(endian, Class::ELF64, &mut pos, &data[..start + 24]).unwrap();
+            assert_eq!([h.n_namesz, h.n_descsz, h.n_type], words);
+            assert_eq!(pos, start + 24);
+        }
+    }
+}
