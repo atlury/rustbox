@@ -23,6 +23,7 @@ inductive Instr (V : Type) where
   | attempt (dst : Nat) (kind : String) (x : Ref)
   | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
   | caseOf (num : V → Nat) (equal : Bool) (tag : Nat) (x : Ref)
+  | between (integer : V → Int) (boolean : Bool → V) (dst : Nat) (closed : Bool) (lo hi : Int) (x : Ref)
   | guard (expected : Bool) (x : Ref)
 
 variable {V S : Type}
@@ -89,6 +90,18 @@ theorem element_spec (xs : List V) (i : Nat) :
 #print axioms slice_spec
 #print axioms element_spec
 
+def member (closed : Bool) (lo hi x : Int) :=
+  decide (lo ≤ x) && (if closed then decide (x ≤ hi) else decide (x < hi))
+
+def intervalSpec (closed : Bool) (lo hi x : Int) :=
+  decide (lo ≤ x ∧ x < hi + (if closed then 1 else 0))
+
+theorem interval (closed : Bool) (lo hi x : Int) :
+    intervalSpec closed lo hi x = member closed lo hi x := by
+  cases closed <;> simp [intervalSpec, member, Int.lt_add_one_iff]
+
+#print axioms interval
+
 def execute (drop : Option V) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
@@ -131,6 +144,10 @@ def execute (drop : Option V) (read : String → V) (get : V → String → V) (
     | some y =>
       prepend ("index", [x,k], s, y) (execute drop read get pack test split put f ret
         (fun i => if i == dst then some y else regs i) s rest)
+  | .between integer boolean dst closed lo hi x :: rest => do
+    let v ← load read get regs x
+    let y := boolean (member closed lo hi (integer v))
+    execute drop read get pack test split put f ret (fun i => if i == dst then some y else regs i) s rest
   | .caseOf num equal tag x :: rest => do
     let v ← load read get regs x
     if (num v == tag) == equal then execute drop read get pack test split put f ret regs s rest else none

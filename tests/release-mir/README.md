@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,705 | 32,711 |
+| Blocks in bodies with functional checks | 32,795 | 32,801 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,014 | 4,013 |
+| Acyclic without functional checks | 3,998 | 3,997 |
 | Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -457,11 +457,23 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,095 | 1,095 |
-| Closures | 824 | 826 |
+| Functions | 1,100 | 1,100 |
+| Closures | 835 | 837 |
 | Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,823 | 1,826 |
+| Distinct trace and arithmetic theorems | 1,838 | 1,841 |
+
+The reader pairs integer range literals with compiler-promoted
+initializers of the same kind and type as the `contains` call. Lean
+checks closed and half-open comparisons against a mathematical
+integer interval. The proof assumes the standard library semantics
+and the integer and Boolean representations supplied to the interpreter.
+The 13 new direct bodies use closed ranges, with three additional
+callers. The reader rejected 66 endpoint and inclusivity mutations
+across 22 path occurrences. Lean rejected 60 mutations after identical
+proofs were shared. Each Linux guest exercised ten watchdog timeout
+settings and all 1,025 numeric stop signal inputs from −512 through 512
+in both debug and release assertion modes.
 
 For named function items the MIR callback must match the function in
 the generic arguments and the source expression. Each target rejected
@@ -480,8 +492,8 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 288 ARM64 callers to 356 callback references
-and 289 x86_64 callers to 358 references.
+`ARCH-callbacks.tsv` index links 292 ARM64 callers to 361 callback references
+and 293 x86_64 callers to 363 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -495,8 +507,8 @@ values, 90 name changes and 12 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,237 paths through 413 bodies and
-112 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,256 paths through 421 bodies and
+114 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

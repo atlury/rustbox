@@ -292,6 +292,26 @@ impl Chain {
                     .collect::<Option<_>>()?;
                 self.call("#tuple".into(), args)
             }
+            Expr::MethodCall(m)
+                if m.method == "contains"
+                    && m.args.len() == 1
+                    && let Expr::Paren(p) = &*m.receiver
+                    && let Expr::Range(r) = &*p.expr
+                    && let (Some(Expr::Lit(lo)), Some(Expr::Lit(hi))) =
+                        (r.start.as_deref(), r.end.as_deref()) =>
+            {
+                let bound = |lit: &Lit| match lit {
+                    Lit::Int(i) => Some(i.base10_digits().to_owned()),
+                    Lit::Byte(b) => Some(b.value().to_string()),
+                    _ => None,
+                };
+                let closed = matches!(r.limits, syn::RangeLimits::Closed(_));
+                let x = self.expr(owner, &m.args[0])?;
+                self.call(
+                    format!("#between {closed} {} {}", bound(&lo.lit)?, bound(&hi.lit)?),
+                    vec![x],
+                )
+            }
             Expr::Call(_) | Expr::MethodCall(_) => {
                 let (name, args, mut xs) = match e {
                     Expr::Call(c) => {

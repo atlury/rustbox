@@ -199,9 +199,18 @@ def promotions(text):
     data = {}
     for m in re.finditer(r"^const ([^\n]+::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.M | re.S):
         graph = instructions(m[2])
-        if len(graph) == 1 and len(graph[0]) == 3 and graph[0][1:] == ["_0 = &_1;", "return;"]:
+        tail = ["_0 = &_1;", "return;"]
+        ty = "("+bindings.scalar+")"
+        if len(graph) == 1 and graph[0][1:] == tail:
             if val := re.fullmatch(r"_1 = (const .+|(?:\w+::)+\w+);", graph[0][0]):
                 data[m[1]] = val[1].removeprefix("const ")
+            elif val := re.fullmatch(r"_1 = core::ops::Range::<"+ty+r"> \{ start: const (\d+)_\1, end: const (\d+)_\1 \};",
+                                     graph[0][0]):
+                data[m[1]] = ("Range", *val.groups())
+        elif len(graph) == 2 and graph[1] == tail and len(graph[0]) == 1:
+            if val := re.fullmatch(r"_1 = core::ops::RangeInclusive::<"+ty+r">::new\(const (\d+)_\1, const (\d+)_\1\)"
+                                   r" -> \[return: bb1, unwind unreachable\];", graph[0][0]):
+                data[m[1]] = ("RangeInclusive", *val.groups())
     return data
 
 
@@ -232,7 +241,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             pattern = r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope)))
             if not re.fullmatch(r"(?:\w+::)*"+pattern, owner):
                 raise KeyError(x)
-            x = "const "+constants[scope+promoted[2]]
+            value = constants[scope+promoted[2]]
+            if isinstance(value, tuple):
+                kind, t, lo, hi = value
+                return f"#between {str(kind == 'RangeInclusive').lower()} {lo} {hi}", f"{kind}::<{t}>::contains::<{t}>"
+            x = "const "+value
         if m := re.fullmatch("const ZeroSized: "+site, x):
             return callback_value(m.groups())
         if m := re.fullmatch(r"(?:copy|move) \(\((_\d+) as Continue\).0: (.+)\)", x):
@@ -367,6 +380,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         elif re.fullmatch(r"<(?:alloc::vec::)?Vec<.+> as (?:core::ops::)?Index<usize>>::index", name):
             name = "#index element"
         operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
+        if operands and operands[0][0].startswith("#between "):
+            if len(operands) != 2 or name != "core::ops::"+operands[0][1]:
+                return
+            name, _ = operands.pop(0)
         if item:
             operands.append((item, "fn"))
         if callback:
@@ -876,6 +893,14 @@ def theorem(spec, code, drop=None):
             source.append(f"if test {args} == {src.split()[1]} then (")
             closing.append(") else none")
             continue
+        if src.startswith("#between "):
+            _, closed, lo, hi = src.split()
+            _, edge, start, stop = op.split()
+            instructions.append(f".between integer boolean {targets[i][1:]} {edge} {start} {stop} {actual}")
+            test = f"intervalSpec {closed} {lo} {hi} (integer {args})"
+            source.append(f"let v{i} := ({state}, boolean ({test}));")
+            rewrites.add("interval")
+            continue
         if src.startswith("#store "):
             key = quote(src.split()[1])
             params, put, ty = "", "storeField", "(String → V)"
@@ -906,6 +931,8 @@ def theorem(spec, code, drop=None):
         state = f"v{i}.1"
     if drop:
         events.append(release(state))
+    if "interval" in rewrites:
+        views += "(integer : V → Int) (boolean : Bool → V) "
     prog = ",\n    ".join(instructions)
     expected = "\n    ".join(source)
     tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
@@ -1073,7 +1100,7 @@ def validate(arch, files, out, checked):
         print((here / "chains.lean.in").read_text(), file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", "dispatch", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "scalarBranch", "dispatch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
