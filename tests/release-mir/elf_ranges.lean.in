@@ -1,0 +1,141 @@
+import Std
+namespace Checked
+
+abbrev Bytes := List UInt8
+abbrev limit := 18446744073709551615
+
+-- Both u64 header fields fit usize on the target pair. The half-open end
+-- itself must fit; this method has no file length to check.
+inductive Failure where
+  | overflow | offset (i : Nat) | missing (i : Nat) | utf8 (cause : Nat)
+
+def fileRange (a n : Nat) : Except Failure (Nat × Nat) :=
+  if a + n ≤ limit then .ok (a, a+n) else .error .overflow
+
+def required (a n : Nat) : Except Failure (Nat × Nat) :=
+  if n ≤ limit - a then .ok (a, a+n) else .error .overflow
+
+theorem range_ok (a n : Nat) (h : a ≤ limit) : fileRange a n = required a n := by
+  unfold fileRange required
+  split <;> split <;> first | rfl | omega
+
+theorem section_range (offset size : Nat) (h : offset ≤ limit) :
+    fileRange @section@ = required offset size := range_ok _ _ h
+theorem segment_range (offset size _memorySize : Nat) (h : offset ≤ limit) :
+    fileRange @segment@ = required offset size := range_ok _ _ h
+
+-- None denotes a division assertion, including for an empty byte slice.
+def count (n width : Nat) := if width = 0 then none else some (n / width)
+theorem table_len (n w : Nat) :
+    (count n w = none ↔ w = 0) ∧
+    ∀ q, count n w = some q ↔ q*w ≤ n ∧ n < (q+1)*w := by
+  cases w with
+  | zero => simp [count]
+  | succ w =>
+    simp [count]
+    intro q
+    rw [Nat.div_eq_iff (Nat.succ_pos _), Nat.add_mul, Nat.one_mul]
+    simp only [Nat.succ_eq_add_one]
+    omega
+
+theorem table_empty (n w : Nat) :
+    (count n w).map (· == 0) = if w = 0 then none else some (decide (n < w)) := by
+  by_cases h : w = 0 <;> simp [count, h]
+  cases h' : n / w == 0 <;> simp [Nat.div_eq_zero_iff, h] at h' ⊢ <;> omega
+
+structure Table (E C : Type) where
+  endian : E
+  cls : C
+  data : Bytes
+
+variable {E C P : Type}
+def table (e : E) (c : C) (bs : Bytes) : Table E C := ⟨e,c,bs⟩
+def cursor (e : E) (c : C) (bs : Bytes) := (table e c bs, @initial@)
+theorem table_new (e : E) (c : C) (bs : Bytes) :
+    let t := table e c bs
+    t.endian = e ∧ t.cls = c ∧ t.data = bs := by simp [table]
+theorem iterator_new (e : E) (c : C) (bs : Bytes) :
+    let s := cursor e c bs
+    s.1.endian = e ∧ s.1.cls = c ∧ s.1.data = bs ∧ s.2 = 0 := by simp [cursor, table]
+
+-- The decision includes the exact ParseAt call. Its return is propagated
+-- even if the index points to a partial entry or exactly one byte past EOF.
+def lookup (strict : Bool) (t : Table E C) (width : C → Nat) (i : Nat) :
+    Except Failure (Table E C × Nat) :=
+  if t.data.isEmpty then .error (.offset i) else
+  let a := i * width t.cls
+  if a ≤ limit then
+    if (if strict then a > t.data.length else a ≥ t.data.length)
+    then .error (.offset i) else .ok (t,a)
+  else .error .overflow
+
+def request (t : Table E C) (width : C → Nat) (i : Nat) : Except Failure (Table E C × Nat) :=
+  let pos := width t.cls * i
+  if t.data.length = 0 then .error (.offset i)
+  else if 0 < width t.cls ∧ limit / width t.cls < i then .error .overflow
+  else if pos ≤ t.data.length then .ok (t,pos) else .error (.offset i)
+
+theorem table_get (t : Table E C) (w : C → Nat) (i : Nat) :
+    lookup @strict@ t w i = request t w i := by
+  have overflow : 0 < w t.cls ∧ limit / w t.cls < i ↔ ¬ i * w t.cls ≤ limit := by
+    by_cases hw : 0 < w t.cls
+    · rw [← Nat.le_div_iff_mul_le hw]
+      simp [hw]
+    · simp [Nat.eq_zero_of_not_pos hw]
+  simp only [request, overflow, lookup, Nat.mul_comm (w t.cls)]
+  simp
+  grind
+
+-- ParseAt can mutate the cursor even on failure. No progress or fusion assumed.
+abbrev Parser (E C P : Type) := E → C → Bytes → Nat → Except Nat P × Nat
+def advance (p : Parser E C P) (t : Table E C) (i : Nat) :=
+  if t.data.isEmpty then (none, i) else
+  let (r,j) := p t.endian t.cls t.data i
+  (r.toOption, j)
+
+theorem iterator_next (p : Parser E C P) (t : Table E C) (i : Nat) :
+    advance p t i = if t.data.length = 0 then (none,i) else
+      match p t.endian t.cls t.data i with
+      | (.ok v,j) => (some v,j)
+      | (.error _,j) => (none,j) := by
+  simp [advance]
+  split
+  · rfl
+  · cases p t.endian t.cls t.data i with
+    | mk r j => cases r <;> rfl
+
+def raw (nul : UInt8) (bs : Bytes) (i : Nat) : Except Failure Bytes :=
+  if bs.isEmpty then .error (.offset i) else
+  if i ≤ bs.length then
+    let s := bs.drop i
+    let n := s.findIdx (· == nul)
+    if n < s.length then .ok (s.take n) else .error (.missing i)
+  else .error (.offset i)
+
+def requiredRaw (bs : Bytes) (i : Nat) : Except Failure Bytes :=
+  if bs.length = 0 ∨ bs.length < i then .error (.offset i)
+  else if 0 ∈ bs.drop i then .ok ((bs.drop i).takeWhile (· != 0))
+  else .error (.missing i)
+
+theorem before_nul (s : Bytes) : s.take (s.findIdx (· == 0)) = s.takeWhile (· != 0) := by
+  induction s with
+  | nil => rfl
+  | cons b bs ih =>
+    by_cases h : b = 0 <;> simp [List.findIdx_cons, h, ih]
+
+theorem string_raw (bs : Bytes) (i : Nat) : raw @nul@ bs i = requiredRaw bs i := by
+  simp only [raw, requiredRaw, List.findIdx_lt_length, before_nul]
+  simp
+  split <;> simp_all <;> grind
+
+theorem string_get (bs : Bytes) (i : Nat) (decode : Bytes → Except Nat String) :
+    (raw @nul@ bs i).bind (fun b => (decode b).mapError Failure.utf8) =
+    match requiredRaw bs i with
+    | .error e => .error e
+    | .ok b => match decode b with
+      | .error cause => .error (.utf8 cause)
+      | .ok s => .ok s := by
+  rw [string_raw]
+  cases requiredRaw bs i with
+  | error => rfl
+  | ok b => simp [Except.bind]; cases decode b <;> rfl

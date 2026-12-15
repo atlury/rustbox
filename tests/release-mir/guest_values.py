@@ -2,6 +2,7 @@
 from itertools import permutations
 from pathlib import Path
 import hashlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,33 @@ def run(root, *args, data=b"", reject=False):
     if reject or p.returncode:
         raise ValueError((args, p.returncode, p.stderr[:120]))
     return p.stdout
+
+
+def elf_records(root, file):
+    # One shared string table, one local null symbol and one absolute symbol.
+    names = b"\0.strtab\0.symtab\0probe\0"
+    for bits, word, eh, sh, sym in [(32, "I", 52, 40, 16), (64, "Q", 64, 64, 24)]:
+        value = 0x87654321 if bits == 32 else 0xfedcba9876543210
+        for order, label in [("<", b"little"), (">", b"big")]:
+            def pack(fmt, *args):
+                return struct.pack(order + fmt, *args)
+            ident = b"\x7fELF" + bytes([bits//32, 1 if order == "<" else 2, 1]) + bytes(9)
+            header = pack("HHI"+word*3+"I6H", 1, 3 if bits == 32 else 183, 1, 0, 0, eh, 0, eh, 0, 0, sh, 3, 1)
+            table = eh + sh*3
+            layout = "II"+word*4+"II"+word*2
+            strings = pack(layout, 1, 3, 0, 0, table, len(names), 0, 0, 1, 0)
+            symbols = pack(layout, 9, 2, 0, 0, table+24, sym*2, 1, 1, bits//8, sym)
+            row = (pack("IIIBBH", 17, value, 37, 0x11, 0, 0xfff1) if bits == 32 else
+                   pack("IBBHQQ", 17, 0x11, 0, 0xfff1, value, 37))
+            data = ident+header+bytes(sh)+strings+symbols+names.ljust(24, b"\0")+bytes(sym)+row
+            file.write_bytes(data)
+            out = run(root, "readelf", "-hs", file)
+            expected = [b"1:", b"%x" % value, b"37", b"OBJECT", b"GLOBAL", b"DEFAULT", b"ABS", b"probe"]
+            if label+b" endian" not in out or b"ELF%d" % bits not in out or expected not in map(bytes.split, out.splitlines()):
+                raise ValueError((bits, order, out[-240:]))
+            file.write_bytes(data[:-1])
+            run(root, "readelf", "-s", file, reject=True)
+    print(root, "8 ELF symbol cases")
 
 
 def boundaries(root, directory):
@@ -84,6 +112,7 @@ def check(root, file, names=help_names):
                 raise ValueError((argv, n))
             count += 1
     if names:
+        elf_records(root, file)
         boundaries(root, file.parent)
         print(root, len(names), "help outputs", digest.hexdigest())
     print(root, count, "cut and tail cases")

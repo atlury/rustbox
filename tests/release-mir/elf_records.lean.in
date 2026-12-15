@@ -1,0 +1,139 @@
+import Std
+namespace Checked
+abbrev Layout := List (String × Int)
+abbrev Fields := List (String × Int)
+abbrev Read := Nat → Int → Except Word.Error Int
+inductive Error where
+  | scalar (code : Word.Error)
+  | version (found : Int)
+abbrev Result := Nat × Except Error Fields
+
+def emit (k : String) (w v : Int) : Fields :=
+  if k = "_" ∨ k = "!" then [] else
+  if k = "r_info" then
+    let bits := if w = 4 then 8 else 32
+    [("r_sym", ↑(v.toNat >>> bits)), ("r_type", ↑(v.toNat &&& (2^bits - 1)))]
+  else [(k, v)]
+
+def describe (k : String) (w v : Int) : Fields :=
+  if k = "_" ∨ k = "!" then [] else
+  if k = "r_info" then
+    let radix := if w = 4 then 256 else 4294967296
+    [("r_sym", ↑(v.toNat / radix)), ("r_type", ↑(v.toNat % radix))]
+  else [(k, v)]
+
+theorem packed (k : String) (w v : Int) : emit k w v = describe k w v := by
+  unfold emit describe
+  split
+  · rfl
+  split
+  · split <;> simp only [Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod] <;> rfl
+  · rfl
+
+def walk (read : Read) : Layout → Nat → Fields → Result
+  | [], off, acc => (off, .ok acc)
+  | (k,w)::xs, off, acc =>
+    match read off w with
+    | .error code => (off, .error (.scalar code))
+    | .ok v =>
+      if k = "!" ∧ v ≠ 1 then (off + w.natAbs, .error (.version v))
+      else walk read xs (off + w.natAbs) (acc ++ emit k w v)
+
+-- ABI offsets count bytes from the start. On failure no record is returned.
+def prepend (xs : Fields) (r : Result) : Result := (r.1, r.2.map (xs ++ ·))
+def contract (read : Read) (base : Nat) : Layout → Nat → Result
+  | [], pos => (base + pos, .ok [])
+  | (k,w)::xs, pos =>
+    match read (base + pos) w with
+    | .error code => (base + pos, .error (.scalar code))
+    | .ok v =>
+      if k ≠ "!" ∨ v = 1 then
+        prepend (describe k w v) (contract read base xs (pos + w.natAbs))
+      else (base + (pos + w.natAbs), .error (.version v))
+
+theorem cursor (read : Read) (base : Nat) (xs : Layout) (pos : Nat) (acc : Fields) :
+    walk read xs (base + pos) acc = prepend acc (contract read base xs pos) := by
+  induction xs generalizing pos acc with
+  | nil => simp [walk, prepend, contract, Except.map]
+  | cons x xs ih =>
+    rcases x with ⟨k,w⟩
+    rw [walk, contract]
+    cases read (base + pos) w with
+    | error => rfl
+    | ok v =>
+      simp only [Nat.add_assoc, packed]
+      by_cases h : k = "!" ∧ v ≠ 1
+      · simp [h.1, h.2, prepend, Except.map]
+      have ok : k ≠ "!" ∨ v = 1 := by grind
+      rw [ite_eq_right h, ite_eq_left ok, ih]
+      unfold prepend
+      cases (contract read base xs (pos + w.natAbs)).2 <;> simp [Except.map]
+
+def span (xs : Layout) := (xs.map (fun f => f.2.natAbs)).sum
+
+theorem end_pos (r : Read) (xs : Layout) (off : Nat) (acc out : Fields)
+    (h : (walk r xs off acc).2 = .ok out) : (walk r xs off acc).1 = off + span xs := by
+  induction xs generalizing off acc with
+  | nil => simp [walk, span]
+  | cons x xs ih =>
+    rcases x with ⟨k,w⟩
+    rw [walk] at h ⊢
+    cases eq : r off w <;> rw [eq] at h
+    · contradiction
+    simp only at h ⊢
+    split at h
+    · contradiction
+    next neg =>
+      rw [ite_eq_right neg, ih _ _ h]
+      simp [span, Nat.add_assoc]
+
+
+-- Specialize the arbitrary reader to the verified AnyEndian byte operations.
+def scalar (o : Word.Order) (d : Word.Bytes) (off : Nat) (w : Int) : Word.Reply Int :=
+  let r := Word.fetch false w.natAbs w.natAbs .little .big o d off
+  if w < 0 then Word.signed (8*w.natAbs) r else Prod.map id (Sum.map id Int.ofNat) r
+
+def required (o : Word.Order) (d : Word.Bytes) (off : Nat) (w : Int) : Word.Reply Int :=
+  Prod.map id (Sum.map id (if w < 0 then Word.twos (8*w.natAbs) else Int.ofNat))
+    (Word.spec w.natAbs o d off)
+
+theorem scalar_ok (o : Word.Order) (d : Word.Bytes) :
+    scalar o d = required o d ∧
+    ∀ off w, (scalar o d off w).1 =
+      match (scalar o d off w).2 with
+      | .inl _ => off
+      | .inr _ => off + w.natAbs := by
+  have h : scalar o d = required o d := by
+    funext off w
+    unfold scalar required
+    split
+    · exact Word.cast_signed _ _ _ _
+    · rw [Word.cursor]
+  refine ⟨h, ?_⟩
+  rw [h]
+  intro off w
+  unfold required Word.spec
+  split <;> split <;> first | rfl | split <;> rfl
+
+def load (read : Nat → Int → Word.Reply Int) : Read := fun p w =>
+  match (read p w).2 with
+  | .inl e => .error e
+  | .inr v => .ok v
+
+def correct (actual expected : Layout) (bytes : Nat) :=
+  (∀ (read : Read) (off : Nat), walk read actual off [] = contract read off expected 0 ∧
+    ∀ fields, (walk read actual off []).2 = .ok fields → (walk read actual off []).1 = off + bytes) ∧
+  ∀ o d off, walk (load (scalar o d)) actual off [] = contract (load (required o d)) off expected 0
+
+theorem record_ok (a b : Layout) (n : Nat) (same : a = b) (width : span b = n) :
+    correct a b n := by
+  subst a n
+  have run (read : Read) (off : Nat) : walk read b off [] = contract read off b 0 := by
+    have h := cursor read off b 0 []
+    rw [Nat.add_zero] at h
+    rw [h]
+    generalize contract read off b 0 = x
+    rcases x with ⟨_, _|_⟩ <;> rfl
+  refine ⟨fun read off => ⟨run read off, fun fields => end_pos read b off [] fields⟩, ?_⟩
+  intro o d off
+  rw [(scalar_ok o d).1, run]

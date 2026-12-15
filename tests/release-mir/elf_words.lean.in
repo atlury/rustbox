@@ -1,0 +1,155 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+abbrev Bytes := List UInt8
+inductive Order where
+  | little | big
+  deriving DecidableEq
+inductive Error where
+  | overflow | slice (lo hi : Nat) | conversion | unsupported (tag : Nat)
+  | badSize (found expected : Nat)
+  deriving DecidableEq
+
+def get (data : Bytes) (lo hi : Nat) : Error ⊕ Bytes :=
+  if lo ≤ hi ∧ hi ≤ data.length then .inr (data.extract lo hi) else .inl (.slice lo hi)
+
+def rangeSpec (data : Bytes) (lo hi : Nat) : Error ⊕ Bytes :=
+  if hi < lo ∨ data.length < hi then .inl (.slice lo hi) else .inr ((data.take hi).drop lo)
+
+theorem range_ok (data : Bytes) (lo hi : Nat) : get data lo hi = rangeSpec data lo hi := by
+  unfold get rangeSpec
+  rw [List.drop_take, List.extract_eq_take_drop]
+  split <;> split <;> first | rfl | omega
+
+-- Library byte conversions are modeled by weighting the least significant
+-- digit first. The independent contract scans from the most significant end.
+def digits : Bytes → Nat
+  | [] => 0
+  | x :: xs => x.toNat + 256 * digits xs
+
+def horner (xs : Bytes) := xs.foldl (fun v x => 256 * v + x.toNat) 0
+
+theorem weight (xs : Bytes) : digits xs = horner xs.reverse := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [digits, ih, horner, Nat.add_comm]
+
+theorem fits (xs : Bytes) : digits xs < 256 ^ xs.length := by
+  induction xs with
+  | nil => decide
+  | cons x xs ih =>
+    rw [digits, List.length_cons, Nat.pow_succ]
+    have hx := x.toNat_lt
+    omega
+
+def decode (order : Order) (xs : Bytes) : Nat :=
+  digits (if order == .little then xs else xs.reverse)
+
+def number (order : Order) (xs : Bytes) :=
+  horner (match order with | .little => xs.reverse | .big => xs)
+
+theorem byte_order (order : Order) (xs : Bytes) :
+    decode order xs = number order xs ∧ number order xs < 2 ^ (8 * xs.length) := by
+  have e : decode order xs = number order xs := by
+    cases order <;> simp [decode, number, weight]
+  refine ⟨e, ?_⟩
+  rw [← e, Nat.pow_mul]
+  unfold decode
+  split
+  · exact fits xs
+  · simpa using fits xs.reverse
+
+abbrev Reply (α : Type) := Nat × (Error ⊕ α)
+
+-- The success store follows both checks. A failed array conversion and a
+-- missing byte have their own branch, proved unreachable for valid widths.
+def fetch (early : Bool) (width step : Nat) (lsb msb order : Order) (data : Bytes) (pos : Nat) : Reply Nat :=
+  let stop := pos + step
+  if stop < 2^64 then
+    match get data pos stop with
+    | .inl e => (if early then stop else pos, .inl e)
+    | .inr xs =>
+      if width = 1 then
+        match xs with
+        | x :: _ => (stop, .inr x.toNat)
+        | [] => (pos, .inl .conversion)
+      else if xs.length = width then
+        (stop, .inr (decode (if order == .little then lsb else msb) xs))
+      else (if early then stop else pos, .inl .conversion)
+  else (pos, .inl .overflow)
+
+def spec (width : Nat) (order : Order) (data : Bytes) (pos : Nat) : Reply Nat :=
+  if 2^64 ≤ pos + width then (pos, .inl .overflow)
+  else if data.length < pos + width then (pos, .inl (.slice pos (pos + width)))
+  else (pos + width, .inr (number order ((data.drop pos).take width)))
+
+theorem cursor (w : Nat) (o : Order) (d : Bytes) (p : Nat) :
+    fetch false w w .little .big o d p = spec w o d p := by
+  unfold spec fetch
+  by_cases no : 2^64 ≤ p + w
+  · simp [no, Nat.not_lt.mpr no]
+  have ok : p + w < 2^64 := by omega
+  by_cases short : d.length < p + w
+  · simp [ok, no, short, get, Nat.not_le.mpr short]
+  have avail : p + w ≤ d.length := by omega
+  have length : ((d.drop p).take w).length = w := by
+    rw [List.length_take, List.length_drop, Nat.min_eq_left (by omega)]
+  simp only [get, ok, no, short, Nat.le_add_right, avail, and_self, ite_true, ite_false,
+    List.extract_eq_take_drop, Nat.add_sub_cancel_left, length]
+  by_cases one : w = 1
+  · rw [one] at length
+    obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp length
+    subst w
+    cases o <;> simp [hx, number, horner]
+  · cases o <;> simp [one, (byte_order _ _).1]
+
+def signed {E : Type} (bits : Nat) (r : Nat × (E ⊕ Nat)) : Nat × (E ⊕ Int) :=
+  (r.1, r.2.map id (fun n => (BitVec.ofNat bits n).toInt))
+
+def twos (bits n : Nat) : Int :=
+  if 2^bits ≤ 2*n then (n : Int) - (↑(2^bits : Nat) : Int) else n
+
+-- Cover trait defaults for any conforming unsigned implementation first,
+-- then specialize to all byte sequences for the bundled AnyEndian.
+def within {E : Type} (bits : Nat) (r : Nat × (E ⊕ Nat)) :=
+  ∀ n, r.2 = .inr n → n < 2^bits
+
+theorem reinterpret {E : Type} (bits : Nat) (r : Nat × (E ⊕ Nat)) (h : within bits r) :
+    signed bits r = Prod.map id (Sum.map id (twos bits)) r := by
+  rcases r with ⟨p, err | n⟩
+  · rfl
+  have bound := h n rfl
+  simp only [signed, Prod.map, Sum.map, Sum.elim, Function.comp_apply, id, BitVec.toInt, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt bound, twos]
+  split <;> split <;> first | rfl | omega
+
+theorem post (w : Nat) (o : Order) (d : Bytes) (p : Nat) :
+    let r := fetch false w w .little .big o d p
+    within (8*w) r ∧ (∀ e, r.2 = .inl e → r.1 = p ∧ e ≠ .conversion) ∧
+    (∀ n, r.2 = .inr n → r.1 = p + w ∧ r.1 ≤ d.length ∧ r.1 < 2^64) := by
+  rw [cursor]
+  unfold spec
+  split
+  · simp [within]
+  split
+  · simp [within]
+  next enough =>
+    have len : ((d.drop p).take w).length = w := by
+      rw [List.length_take, List.length_drop, Nat.min_eq_left (by omega)]
+    have bound := (byte_order o ((d.drop p).take w)).2
+    rw [len] at bound
+    simp [within, bound]
+    omega
+
+theorem cast_signed (w : Nat) (o : Order) (d : Bytes) (p : Nat) :
+    signed (8*w) (fetch false w w .little .big o d p) =
+      Prod.map id (Sum.map id (twos (8*w))) (spec w o d p) := by
+  rw [reinterpret _ _ (post w o d p).1, cursor]
+
+def tag (little big n : Nat) : Error ⊕ Order :=
+  if n == little then .inr .little else if n == big then .inr .big else .inl (.unsupported n)
+
+def sizeCheck (swap : Bool) (n expected : Nat) : Error ⊕ Nat :=
+  if n == expected then .inr n
+  else .inl (if swap then .badSize expected n else .badSize n expected)

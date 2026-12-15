@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,113 | 6,114 |
+| Acyclic without functional checks | 6,058 | 6,059 |
 | Cyclic without functional checks | 1,833 | 1,832 |
 
 The independent compiler run used a fresh target directory per build and
@@ -307,6 +307,47 @@ bound. Other checks include masks, ACL roles and the exponent of the highest
 set bit. They assume standard leading-zero counts, nonzero inputs for
 `high_bit` and `of_code`, offset symbols below 32 and representable bit counts.
 The reader also checks a mutation that narrows the recognized magic range.
+
+## ELF records
+
+The ELF library has 172 of 202 emitted bodies with functional checks on
+each target. Of these, 55 cover the following operations.
+
+* [14 byte operations](elf_words.py) cover byte order, sign conversion,
+  arithmetic overflow, slice bounds, error conversion and entry size.
+  [Lean](elf_words.lean.in) relates byte weights to Horner evaluation.
+* [31 record operations](elf_records.py) cover 13 pairs of parsers and
+  size functions, plus five symbol and header predicates. Field order
+  comes from the [ELF gABI](https://gabi.xinuos.com/elf/) and
+  [glibc ELF declarations](https://github.com/bminor/glibc/blob/master/elf/elf.h).
+  [Lean](elf_records.lean.in) compares sequential reads with offsets from
+  the record base, including packed relocations and version rejection.
+  Failure preserves the offset of the first unread field. An unsupported
+  GNU version consumes its two-byte field. A control swaps the version
+  dependency name and next offset.
+* [10 range and table operations](elf_ranges.py) cover section and segment
+  extents, indexed requests, iterator transitions and string lookup.
+  Generic callbacks may fail or leave the cursor unchanged. The proofs
+  assume valid MIR, 64-bit usize, Rust library semantics and the translation
+  of the recognized graphs. They do not prove arbitrary external readers.
+
+Build [elf.rs](elf.rs) for both targets using the release dependencies.
+
+```sh
+deps=target/release-proofs/build/$arch-unknown-linux-musl/release/deps
+rustc --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld \
+  -C panic=abort -C lto=fat -O -D warnings -L dependency="$deps" \
+  --extern elf="$(echo "$deps"/libelf-*.rlib)" tests/release-mir/elf.rs -o elf-check
+```
+
+Linux guests passed 1,920 decodes of 12 public structures and 8,064
+truncations per target, plus 80 truncations through Note. Its public
+parser uses the 12-byte note header for both classes. The private 24-byte
+path has a model check only. Changing the ELF32 relocation symbol shift
+from eight to seven failed on both guests. Each installed readelf passed
+four synthetic symbol cases and four final-byte truncations in
+[guest_values.py](guest_values.py). The synthetic big-endian ELF32 case
+tests decoding only. File-level parsing and whole-command proofs remain open.
 
 ## CRC and I/O checks
 
