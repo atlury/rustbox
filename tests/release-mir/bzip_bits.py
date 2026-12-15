@@ -13,7 +13,9 @@ def validate(arch, files, out):
             raise ValueError(kind)
     text = path.read_text()
     prefix = r"bzip2::bits::<impl at engines/compcol/src/bzip2/bits\.rs:[\d: ]+>::"
-    defs = [(i, s, b) for i, s, b in bodies(text) if re.match("fn "+prefix, s)]
+    defs = [(i, s, b) for i, s, b in bodies(text) if re.match("fn "+prefix, s)
+            or s.startswith(("fn pick_num_tables(", "fn optimize_tables("))
+            or "::encode_block(_1: &mut bzip2::encoder::Encoder)" in s]
     empty, = re.findall("^const "+prefix+r"peek32::promoted\[0\]: &\[u8; 0\] = \{\n(.*?)^}", text, re.M|re.S)
     if instructions(empty) != [["_1 = [];", "_0 = &_1;", "return;"]]:
         raise ValueError("peek32 fallback")
@@ -23,8 +25,9 @@ def validate(arch, files, out):
         shapes = shapes.replace("$"+name, "((*_1)."+field+")")
     shapes = re.sub(r"\bR\b", "bzip2::bits::BitReader::<'_>", shapes)
     shapes = re.sub(r"\bW\b", "bzip2::bits::BitWriter", shapes)
-    hits = contracts(arch, out, path, text, defs, shapes, "bzip_bits", 20,
-                     ["shortRead", "shortPair", "codeSpace", "bound", "committed"])
+    hits = contracts(arch, out, path, text, defs, shapes, "bzip_bits", 21,
+                     ["shortRead", "shortPair", "codeSpace", "bound", "committed",
+                      "row", "costs", "firstMin", "groupIndex", "selectedRow", "output"])
     if layouts["bzip2::huffman::DecodeTable"] != [["named base limit perm fast"]]:
         raise ValueError("DecodeTable")
     defs = [(i, s, b) for i, s, b in bodies(text)
@@ -61,6 +64,14 @@ def contracts(arch, out, path, text, defs, shapes, family, count, extra):
         proof, signature = header.split(" ", 1)
         (i, s, body), = [row for row in defs if signature_of(row[1]) == signature]
         actual = [" ".join(bb) for bb in instructions(body)]
+        # Pin selected operations in the two outer loops without giving
+        # either caller credit for a complete functional check.
+        if proof == "partial":
+            for line in blocks:
+                j, spec = line.split(" ", 1)
+                if actual[int(j)] != spec:
+                    raise ValueError((signature, j, actual[int(j)], spec))
+            continue
         if len(actual) != len(blocks):
             raise ValueError((signature, len(actual)))
         for j, (spec, block) in enumerate(zip(blocks, actual)):

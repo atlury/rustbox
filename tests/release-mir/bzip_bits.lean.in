@@ -236,4 +236,215 @@ theorem committed (b m : Nat) (h : m < 32) :
       ← Nat.div_div_eq_div_mul, Nat.mul_div_cancel _ (Nat.two_pow_pos _),
       Nat.mul_comm, ← Nat.mod_mod_of_dvd b (Nat.pow_dvd_pow 2 (show m%8 ≤ m from Nat.mod_le _ _)),
       Nat.add_comm, Nat.mod_add_div]
+
+-- The byte count matters even when all emitted bytes are zero.
+structure Queue where
+  bytes : Nat
+  out : Nat
+  acc : Nat
+  r : Nat
+
+def bits (q : Queue) := (8*q.bytes + q.r, q.out * 2^q.r + q.acc % 2^q.r)
+
+def write (q : Queue) (e : Nat) : Queue :=
+  let k := e >>> 24
+  let b := pack q.acc k (e &&& 16777215)
+  let m := q.r+k
+  let top := (b <<< (64-m)) % 2^64
+  ⟨q.bytes+m/8, q.out * 2^(8*(m/8)) + top / 2^(64-8*(m/8)), b, m%8⟩
+
+def appendCode (p : Nat × Nat) (e : Nat) :=
+  (p.1 + e/2^24, p.2 * 2^(e/2^24) + e%2^24)
+
+def valid (e : Nat) := (1 ≤ e/2^24 ∧ e/2^24 ≤ 24) ∧ e%2^24 < 2^(e/2^24)
+
+theorem payload (es : List Nat) (q : Queue) (hr : q.r < 8) (ok : ∀ e ∈ es, valid e) :
+    (es.foldl write q).r < 8 ∧
+    bits (es.foldl write q) = es.foldl appendCode (bits q) := by
+  induction es generalizing q with
+  | nil => exact ⟨hr, rfl⟩
+  | cons e es ih =>
+    obtain ⟨h,hv⟩ := ok e (by simp)
+    have step : bits (write q e) = appendCode (bits q) e := by
+      obtain ⟨hk,_,_,_,_,hb,_,_,ht⟩ := codes e q.acc q.r hr h hv
+      generalize he : e >>> 24 = k at hk hb ht
+      generalize ha : pack q.acc k (e &&& 16777215) = b at hb ht
+      have hc := committed b (q.r+k) (by omega)
+      dsimp only at hc
+      dsimp only [bits, write, appendCode]
+      rw [he, ha, ht, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, hc, hb,
+          ← Nat.pow_add, show 8*((q.r+k)/8)+(q.r+k)%8 = q.r+k by omega,
+          Nat.pow_add, hk, show e &&& 16777215 = e % 2^24 from Nat.and_two_pow_sub_one_eq_mod e 24,
+          Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+      exact Prod.ext (by dsimp; omega) (by dsimp; rw [Nat.add_assoc])
+    simp only [List.foldl_cons, ← step]
+    exact ih _ (by dsimp [write]; omega) (fun x hx => ok x (by simp [hx]))
+
+-- Header and trailer fields can leave up to 31 bits pending. Spill
+-- before starting the next group, and zero-pad only at end of stream.
+def field (q : Queue) (k v : Nat) : Queue :=
+  let b := pack q.acc k v
+  let n := q.r+k
+  if n ≥ 32 then ⟨q.bytes+4, q.out*2^32 + (b >>> (n-32))%2^32, b, n-32⟩
+  else ⟨q.bytes, q.out, b, n⟩
+
+def spillBytes (q : Queue) : Queue :=
+  let (d,r) := flush q.acc q.r q.out
+  ⟨q.bytes + q.r/8, d, q.acc, r⟩
+
+theorem spilled (q : Queue) :
+    (spillBytes q).r < 8 ∧ bits (spillBytes q) = bits q := by
+  obtain ⟨hr,he⟩ := spill q.acc q.r q.out
+  dsimp only [spillBytes, bits]
+  exact ⟨by omega, Prod.ext (by dsimp; omega) he⟩
+
+inductive Op where
+  | put (k v : Nat) (hk : k ≤ 32) (hv : v < 2^k)
+  | group (es : List Nat) (ok : ∀ e ∈ es, valid e)
+
+def run (q : Queue) : Op → Queue
+  | .put k v _ _ => field q k v
+  | .group es _ => es.foldl write (spillBytes q)
+
+def concatBits (p : Nat × Nat) : Op → Nat × Nat
+  | .put k v _ _ => (p.1+k,p.2*2^k+v)
+  | .group es _ => es.foldl appendCode p
+
+theorem stream (ops : List Op) (q : Queue) (hr : q.r < 32) :
+    (ops.foldl run q).r < 32 ∧ bits (ops.foldl run q) = ops.foldl concatBits (bits q) := by
+  induction ops generalizing q with
+  | nil => exact ⟨hr,rfl⟩
+  | cons op ops ih =>
+    have step : (run q op).r < 32 ∧ bits (run q op) = concatBits (bits q) op := by
+      cases op with
+      | group es ok =>
+        obtain ⟨hs,he⟩ := spilled q
+        obtain ⟨h,hb⟩ := payload es _ hs ok
+        rw [he] at hb
+        exact ⟨Nat.lt_trans h (by decide),hb⟩
+      | put k v hk hv =>
+        have t := push q.acc q.r k v hr hk hv
+        dsimp only [run, field, bits, concatBits]
+        split <;> rename_i h
+        · simp [h] at t
+          refine ⟨t.1,Prod.ext (by dsimp; omega) ?_⟩
+          dsimp only
+          rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, t.2, ← Nat.pow_add,
+              show 32+(q.r+k-32) = q.r+k by omega, Nat.pow_add, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+        · refine ⟨by dsimp; omega,Prod.ext (by dsimp; omega) ?_⟩
+          dsimp only
+          rw [live _ _ _ _ (by omega) hv, Nat.pow_add, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+    simp only [List.foldl_cons, ← step.2]
+    exact ih _ step.1
+
+def finish (q : Queue) :=
+  let s := spillBytes q
+  if s.r = 0 then (s.bytes,s.out)
+  else (s.bytes+1,s.out*256+(s.acc <<< (8-s.r))%256)
+
+theorem aligned (q : Queue) :
+    let (n,d) := bits q
+    finish q = ((n+7)/8,d*2^((n+7)/8*8-n)) := by
+  obtain ⟨hr,he⟩ := spilled q
+  rw [← he]
+  unfold finish
+  generalize spillBytes q = s at *
+  dsimp only [bits]
+  split
+  · rename_i h
+    simp [h, Nat.mod_one, show (8*s.bytes+7)/8 = s.bytes by omega, Nat.mul_comm s.bytes 8]
+  · have h := (pad s.acc s.r (by omega)).2
+    rw [h, Nat.add_mul, Nat.mul_assoc, ← Nat.pow_add,
+        show s.r+((8*s.bytes+s.r+7)/8*8-(8*s.bytes+s.r)) = 8 by omega,
+        show (8*s.bytes+s.r+7)/8*8-(8*s.bytes+s.r) = 8-s.r by omega]
+    exact Prod.ext (by dsimp; omega) rfl
+
+theorem tableCount (n : Nat) :
+    let t : Nat := if n < @n2@ then @t2@ else if n < @n3@ then @t3@ else
+                   if n < @n4@ then @t4@ else if n < @n5@ then @t5@ else @t6@
+    2 ≤ t ∧ t ≤ 6 ∧ t = 2 + ([200,600,1200,2400].filter (· ≤ n)).length := by
+  simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq]
+  grind
+
+-- Four 16-bit lanes per word. Apply again with two zero lanes for 5 and 6.
+def lanes (a b c d : Nat) := a + b*65536 + c*4294967296 + d*281474976710656
+
+theorem row (a b c d : Nat) (ha : a ≤ 17) (hb : b ≤ 17) (hc : c ≤ 17) :
+    (((a ||| b <<< 16) ||| c <<< 32) ||| d <<< 48) = lanes a b c d := by
+  rw [Nat.or_comm a, joinLow _ _ _ (by omega), Nat.or_comm _ (c <<< 32), joinLow c _ _ (by omega),
+      Nat.or_comm, joinLow _ _ _ (by omega)]
+  unfold lanes
+  omega
+
+theorem costs (n a b c d : Nat) (hn : n ≤ 50)
+    (ha : a ≤ 17*n) (hb : b ≤ 17*n) (hc : c ≤ 17*n) (hd : d ≤ 17*n) :
+    let w := lanes a b c d
+    w < 2^64 ∧ w%65536 = a ∧ (w >>> 16)%65536 = b ∧
+    (w >>> 32)%65536 = c ∧ (w >>> 48)%65536 = d ∧
+    (∀ i j k l, w + lanes i j k l = lanes (a+i) (b+j) (c+k) (d+l)) := by
+  simp only [lanes, Nat.shiftRight_eq_div_pow, Nat.add_mul]
+  refine ⟨by omega,by omega,by omega,by omega,by omega,?_⟩
+  intros
+  omega
+
+-- Scan left to right, retaining the earliest index on ties.
+def choose (s : Nat × Nat × Nat) (c : Nat) :=
+  if c < s.2.1 then (s.1+1,c,s.1) else (s.1+1,s.2)
+
+theorem firstMin (xs : List Nat) (bound : ∀ x ∈ xs, x ≤ 850) :
+    let (n,c,j) := xs.foldl choose (0,65535,0)
+    n = xs.length ∧ (xs = [] ∧ c = 65535 ∨ xs[j]? = some c) ∧
+      ∀ i x, xs[i]? = some x → c ≤ x ∧ (c = x → j ≤ i) := by
+  rw [← List.reverse_reverse xs] at *
+  generalize xs.reverse = ys at *
+  induction ys with
+  | nil => simp
+  | cons x ys ih =>
+    rw [List.reverse_cons] at *
+    generalize ys.reverse = xs at *
+    have hx := bound x (by simp)
+    specialize ih (fun y hy => bound y (by simp [hy]))
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+    generalize xs.foldl choose (0,65535,0) = s at *
+    obtain ⟨n,c,j⟩ := s
+    obtain ⟨rfln,ho,hm⟩ := ih
+    subst n
+    simp only [choose, List.length_append, List.length_cons, List.length_nil, List.getElem?_append]
+    split <;> rename_i h
+    · refine ⟨rfl,Or.inr (by simp),?_⟩
+      intro i y he
+      split at he
+      · have := hm i y he
+        omega
+      · have := List.mem_of_getElem? he
+        simp at this
+        omega
+    · obtain ⟨h0,h1⟩ | he := ho
+      · omega
+      have hj := List.getElem?_eq_some_iff.mp he
+      obtain ⟨hj,_⟩ := hj
+      refine ⟨rfl,Or.inr (by rw [ite_eq_left hj]; exact he),?_⟩
+      intro i y hi
+      split at hi
+      · exact hm i y hi
+      · have := List.mem_of_getElem? hi
+        simp at this
+        omega
+
+-- A selector for every nonempty chunk, including a short last chunk.
+theorem groupIndex (n i : Nat) (hi : i < n) :
+    let count := (n+49)/50
+    i/50 < count ∧ i = (i/50)*50 + i%50 ∧ i%50 < 50 ∧
+    (count-1)*50 < n ∧ n ≤ count*50 := by dsimp; omega
+
+theorem selectedRow (alpha t j s : Nat) (ht : t ≤ 6) (ha : alpha ≤ 258)
+    (hj : j < t) (hs : s < alpha) :
+    j*alpha+s < (j+1)*alpha ∧ (j+1)*alpha ≤ t*alpha ∧ t*alpha ≤ 1548 := by
+  exact ⟨by rw [Nat.add_mul, Nat.one_mul]; omega, Nat.mul_le_mul_right _ hj, Nat.mul_le_mul ht ha⟩
+
+theorem output (ops : List Op) :
+    let (n,d) := ops.foldl concatBits (0,0)
+    finish (ops.foldl run ⟨0,0,0,0⟩) = ((n+7)/8,d*2^((n+7)/8*8-n)) := by
+  rw [show (0,0) = bits ⟨0,0,0,0⟩ from rfl, ← (stream ops ⟨0,0,0,0⟩ (by decide)).2]
+  exact aligned _
 end Checked

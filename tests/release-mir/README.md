@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,159 | 277,141 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 5,997 | 5,998 |
+| Acyclic without functional checks | 5,996 | 5,997 |
 | Cyclic without functional checks | 1,824 | 1,823 |
 
 The independent compiler run used a fresh target directory per build and
@@ -437,9 +437,45 @@ The [Lean model](bzip_bits.lean.in) uses the following contracts.
 
 The translation trusts the graph reader, Rust library contracts, allocation,
 representable sizes and offsets, and the caller's width and code-table
-invariants. The packed-code proof covers one iteration and its storage
-bound. It assumes valid symbols and codes one to 24 bits wide. It does
-not prove the Huffman table builder or the entire encoder or decoder.
+invariants. The `payload` induction accounts for every committed byte,
+including leading zeroes. For any list of fields up to 32 bits and groups
+of valid codes 1–24 bits wide, `output` proves the byte count and big-endian
+value after zero padding. It models a continuous stream starting empty.
+Intermediate drains have separate checks.
+
+The complete `pick_num_tables` graph supplies the comparisons and return
+values. Lean compares the result to two plus the number of thresholds
+reached. The count includes EOB. The two `partial` sections check 41
+blocks of `optimize_tables` and `encode_block` without counting either body.
+`row` and `costs` check packing, addition and recovery of four independent
+16-bit costs per word. Fifty symbols at up to 17 bits each cost at most
+850. For costs in this range `firstMin` proves the earliest minimum wins.
+`groupIndex` and `selectedRow` bound the group and flattened row offsets.
+Selectors minimize cost before each rebuild, including the fourth.
+
+Each Linux guest ran an instrumented copy of the optimizer on 3,330
+symbol blocks with alphabet sizes 3–258. Independent scalar sums and
+histograms agreed across all four passes on 379,528 group decisions,
+including 49,418 ties. Changing `<` to `<=` selected table 1 instead of
+0 on a tie. Lean rejected two table count mutations and the block
+matcher rejected six changes to scoring, grouping and indexing per target.
+
+Generate [libbz2 fixtures](bzip_stream.py) on the host and copy the
+directory to a writable location in each guest. Use an absolute path to
+the installed applet and an independent `cmp` on PATH.
+
+```sh
+python3 tests/release-mir/bzip_stream.py target/bzip-cases
+# Inside the guest
+sh /cases/check.sh /bzip2
+```
+
+Full and compact on both targets matched all 35 compressed files and
+decoded all 35 references. Cases include all nine levels, a multiblock
+level-1 stream and run lengths around RLE boundaries. Directly sorting
+rotations excludes inputs that would change symbol counts around 50,
+100 and all four table thresholds. The reference headers also confirm
+the expected selector and table counts.
 
 Build the [independent queue test](bzip_bits.rs) for each Linux target.
 Repeat with both flags set to yes. Add `--test` for the five upstream
@@ -512,8 +548,9 @@ satisfies the width and payload premises of the bit writer.
 These results assume the graph translation, Rust slice and iterator
 semantics and successful allocation. The model uses natural numbers.
 Long lookup uses abstract per-width answers. A general proof of the
-MIR translation, table selection across groups, exact output bytes of
-the complete stream and the DEFLATE builder remain open.
+MIR translation, initialization and rebuilding of selector tables,
+construction of the full field sequence from input bytes and the
+DEFLATE builder remain open.
 
 Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
 Both modes on each guest rejected 4,071 oversubscribed tables. The oracle

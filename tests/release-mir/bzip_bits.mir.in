@@ -154,3 +154,63 @@ drain take_all(_1: &mut bzip2::bits::BitWriter, _2: &mut Vec<u8>) -> ()
 _3 = W::spill(copy _1) =>1
 _5 = &mut $out; _4 = Vec::<u8>::append(move _2, move _5) =>2
 return;
+
+partial encode_block(_1: &mut bzip2::encoder::Encoder) -> ()
+28 _58 = copy _30; _57 = move _58 as u16 (IntToInt); _56 = Add(move _57, const 1_u16); _60 = &mut ((*_1).16: alloc::vec::Vec<u16>); _59 = Vec::<u16>::push(move _60, move _56) =>29
+29 _61 = Add(move _30, const 2_usize); _64 = &((*_1).16: alloc::vec::Vec<u16>); _63 = Vec::<u16>::len(move _64) =>30
+30 _62 = pick_num_tables(move _63) =>31
+31 _67 = &((*_1).16: alloc::vec::Vec<u16>); _66 = Vec::<u16>::len(move _67) =>32
+32 _65 = core::num::<impl usize>::div_ceil(move _66, const 50_usize) =>33
+33 _72 = &((*_1).16: alloc::vec::Vec<u16>); _71 = <Vec<u16> as Deref>::deref(move _72) =>34
+34 _70 = optimize_tables(move _71, copy _61, copy _62, copy _65) =>35
+134 _212 = core::slice::<impl [u8]>::iter(move _213) =>135
+135 _217 = &((*_1).16: alloc::vec::Vec<u16>); _216 = <Vec<u16> as Deref>::deref(move _217) =>136
+136 _215 = core::slice::<impl [u16]>::chunks(move _216, const 50_usize) =>137
+137 _211 = <core::slice::Iter<'_, u8> as Iterator>::zip::<Chunks<'_, u16>>(move _212, move _215) =>138
+138 _210 = <Zip<core::slice::Iter<'_, u8>, Chunks<'_, u16>> as IntoIterator>::into_iter(move _211) =>139
+139 _218 = move _210; goto -> bb140;
+140 _220 = &mut _218; _219 = <Zip<core::slice::Iter<'_, u8>, Chunks<'_, u16>> as Iterator>::next(move _220) =>141
+141 _221 = discriminant(_219); switchInt(move _221) -> [0: bb143, 1: bb142, otherwise: bb10];
+142 _239 = no_retag copy (((_219 as Some).0: (&u8, &[u16])).0: &u8); _222 = copy (*_239); _223 = copy (((_219 as Some).0: (&u8, &[u16])).1: &[u16]); _227 = &_203; _230 = copy _222 as usize (IntToInt); _229 = Mul(move _230, copy _61); _228 = core::ops::RangeFrom::<usize> { start: move _229 }; _226 = <Vec<u32> as Index<core::ops::RangeFrom<usize>>>::index(move _227, move _228) =>144
+143 drop(_203) =>147
+144 _231 = RangeTo::<usize> { end: copy _61 }; _225 = <[u32] as Index<RangeTo<usize>>>::index(move _226, move _231) =>145
+145 _224 = W::write_codes(copy _78, move _225, move _223) =>146
+146 goto -> bb140;
+
+tableCount pick_num_tables(_1: usize) -> usize
+_2 = Lt(copy _1, const @n2@_usize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const @t2@_usize; goto -> bb12;
+_3 = Lt(copy _1, const @n3@_usize); switchInt(move _3) -> [0: bb4, otherwise: bb3];
+_0 = const @t3@_usize; goto -> bb11;
+_4 = Lt(copy _1, const @n4@_usize); switchInt(move _4) -> [0: bb6, otherwise: bb5];
+_0 = const @t4@_usize; goto -> bb10;
+_5 = Lt(copy _1, const @n5@_usize); switchInt(move _5) -> [0: bb8, otherwise: bb7];
+_0 = const @t5@_usize; goto -> bb9;
+_0 = const @t6@_usize; goto -> bb9;
+goto -> bb10;
+goto -> bb11;
+goto -> bb12;
+return;
+
+partial optimize_tables(_1: &[u16], _2: usize, _3: usize, _4: usize) -> (Vec<Vec<u8>>, Vec<u8>)
+50 _89 = <core::ops::Range<usize> as IntoIterator>::into_iter(const core::ops::Range::<usize> {{ start: 0_usize, end: 4_usize }}) =>51
+74 _123 = copy (*_124); _122 = <u64 as From<u8>>::from(move _123) =>75
+75 _126 = Rem(copy _119, const 4_usize); _125 = Mul(const 16_usize, move _126); _121 = Shl(move _122, move _125); _127 = Div(copy _119, const 4_usize); _128 = Lt(copy _127, const 2_usize); assert(move _128, "$bounds", const 2_usize, copy _127) -> [success: bb76, unwind unreachable];
+76 _109[_127] = BitOr(copy _109[_127], move _121); goto -> bb70;
+78 _134 = core::slice::<impl [u16]>::chunks(copy _1, const 50_usize) =>79
+79 _130 = <core::slice::IterMut<'_, u8> as Iterator>::zip::<Chunks<'_, u16>>(move _131, move _134) =>80
+84 _139 = copy (((_136 as Some).0: (&mut u8, &[u16])).0: &mut u8); _140 = copy (((_136 as Some).0: (&mut u8, &[u16])).1: &[u16]); _141 = const 0_u64; _142 = const 0_u64; _143 = <&[u16] as IntoIterator>::into_iter(copy _140) =>86
+89 _213 = no_retag copy ((_145 as Some).0: &u16); _148 = copy (*_213); _152 = &_87; _153 = copy _148 as usize (IntToInt); _151 = <Vec<[u64; 2]> as Index<usize>>::index(move _152, move _153) =>91
+90 _155 = copy _141; _157 = copy _141; _156 = Shr(move _157, const 16_i32); _159 = copy _141; _158 = Shr(move _159, const 32_i32); _160 = Shr(move _141, const 48_i32); _161 = copy _142; _162 = Shr(move _142, const 16_i32); _154 = [move _155, move _156, move _158, move _160, move _161, move _162]; _163 = const 0_usize; _164 = const u16::MAX; _169 = &_154; _170 = RangeTo::<usize> { end: copy _3 }; _168 = <[u64; 6] as Index<RangeTo<usize>>>::index(move _169, move _170) =>92
+91 _149 = copy (*_151)[0 of 2]; _150 = copy (*_151)[1 of 2]; _141 = Add(copy _141, copy _149); _142 = Add(copy _142, copy _150); goto -> bb87;
+92 _167 = core::slice::<impl [u64]>::iter(move _168) =>93
+93 _166 = <core::slice::Iter<'_, u64> as Iterator>::enumerate(move _167) =>94
+94 _165 = <Enumerate<core::slice::Iter<'_, u64>> as IntoIterator>::into_iter(move _166) =>95
+95 _171 = move _165; goto -> bb96;
+96 _173 = &mut _171; _172 = <Enumerate<core::slice::Iter<'_, u64>> as Iterator>::next(move _173) =>97
+97 _174 = discriminant(_172); switchInt(move _174) -> [0: bb99, 1: bb98, otherwise: bb5];
+98 _175 = copy (((_172 as Some).0: (usize, &u64)).0: usize); _214 = no_retag copy (((_172 as Some).0: (usize, &u64)).1: &u64); _176 = copy (*_214); _178 = copy _176 as u16 (IntToInt); _179 = copy _164; _177 = Lt(copy _178, move _179); switchInt(move _177) -> [0: bb101, otherwise: bb100];
+99 _180 = copy _163; (*_139) = move _180 as u8 (IntToInt); _183 = &mut _85; _185 = Mul(move _163, copy _2); _184 = core::ops::RangeFrom::<usize> { start: move _185 }; _182 = <Vec<u32> as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _183, move _184) =>103
+100 _164 = copy _178; _163 = copy _175; goto -> bb102;
+101 goto -> bb102;
+102 goto -> bb96;
