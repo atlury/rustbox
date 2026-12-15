@@ -7,7 +7,8 @@ import bindings
 from fragments import errno
 from values import bodies, check_lean, declarations, function_contract, instructions, quote, here
 
-closure = re.compile(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+:\d+: \d+:\d+)\}")
+site = r"\{closure@([^:]+):(\d+:\d+: \d+:\d+)\}"
+closure = re.compile(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?"+site)
 
 
 def sources(reader, paths):
@@ -26,7 +27,7 @@ def contract(sig, table, spans):
         rows = spans.get(m.groups(), [])
         if len(rows) != 1:
             return
-        row = rows[0]
+        row = rows[0][1:]
     elif "closure@" not in sig and (entry := function_contract(sig, table, "$chain")):
         row, _ = entry
     else:
@@ -124,7 +125,18 @@ def branches(graph, limit):
         return paths
 
 
-def translate(sig, body, table, tables, widths=None, path=None):
+def promotions(text):
+    """Accept only a single initializer followed by returning its reference."""
+    data = {}
+    for m in re.finditer(r"^const ([^\n]+::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.M | re.S):
+        graph = instructions(m[2])
+        if len(graph) == 1 and len(graph[0]) == 3 and graph[0][1:] == ["_0 = &_1;", "return;"]:
+            if val := re.fullmatch(r"_1 = (const .+|(?:\w+::)+\w+);", graph[0][0]):
+                data[m[1]] = val[1].removeprefix("const ")
+    return data
+
+
+def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     parsed = bindings.linear(sig, body, path or instructions(body), table, tables, cleanup=False)
     if not parsed:
         return
@@ -134,6 +146,17 @@ def translate(sig, body, table, tables, widths=None, path=None):
     continued = {}
 
     def atom(x):
+        if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\])", x):
+            scope = sig.split("(", 1)[0][3:]
+            if not re.fullmatch(r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope))), promoted[1]):
+                raise KeyError(x)
+            x = "const "+constants[scope+promoted[2]]
+        if m := re.fullmatch("const ZeroSized: "+site, x):
+            rows = spans.get(m.groups(), [])
+            if len(rows) != 1:
+                raise KeyError(x)
+            arity, *expr = rows[0]
+            return "closure"+arity+quote("\t".join(expr)), "callback"
         if m := re.fullmatch(r"(?:copy|move) \(\((_\d+) as Continue\).0: (.+)\)", x):
             return continued[m[1]], m[2]
         if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
@@ -255,38 +278,49 @@ def matches(spec, code):
     return result == resolve(out) and all(args == list(map(resolve, xs)) for (_, args), (_, xs) in zip(want, got))
 
 
-def discover(arch, files, out, checked, reader, typed=False):
+def discover(arch, files, out, checked, reader, typed=False, links=None):
     tables = declarations(out/(arch+".types"))
     pending = []
     paths = set()
+    sites = {}
     for f in files:
         text = f.read_text()
+        constants = promotions(text)
         line, last = 1, 0
         for pos, sig, body in bodies(text):
             line += text.count("\n", last, pos)
             last = pos
             key = f.name, line, sig
-            if key in checked:
-                continue
             if m := closure.search(sig):
                 paths.add(m[1])
-            pending.append((key, body, tables[f.stem]))
+                sites.setdefault((f.name, m.groups()), []).append(key)
+            if key in checked:
+                continue
+            pending.append((key, body, tables[f.stem], constants))
     spans = sources(reader, paths)
-    for key, body, table in pending:
+    tables = bindings.crate_layouts(tables)
+    for key, body, table, constants in pending:
         sig = key[2]
         if spec := contract(sig, table, spans):
             try:
                 widths = []
                 if isinstance(spec, list):
                     paths = branches(instructions(body), len(spec))
-                    code = paths and [translate(sig, body, table, tables, path=p) for p in paths]
+                    code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
                 elif any(op == "#try" for op, _ in spec[0]):
                     paths = branches(instructions(body), 1)
-                    code = paths and translate(sig, body, table, tables, path=paths[0])
+                    code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                 else:
-                    code = translate(sig, body, table, tables, widths)
+                    code = translate(sig, body, table, tables, spans, constants, widths)
             except (IndexError, KeyError):
                 code = None
+            if code and links is not None:
+                refs = re.findall("const ZeroSized: "+site, body)
+                if refs:
+                    targets = [sites.get((key[0], ref), []) for ref in refs]
+                    if any(len(t) != 1 for t in targets):
+                        continue
+                    links[key] = [t[0] for t in targets]
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
@@ -302,7 +336,7 @@ def theorem(spec, code):
     calls, out, aliases, targets = code
 
     def value(x, mir):
-        name, *fields = [x] if x.startswith(('"', "'", 'b"')) else x.split(".")
+        name, *fields = [x] if x.startswith(('"', "'", 'b"', 'closure')) else x.split(".")
         if name.startswith("@_"):
             v = ".reg "+name[2:]
         elif name.startswith("%"):
@@ -475,16 +509,32 @@ def arithmetic(spec, code, widths):
     return f"{params} : {lhs} = {rhs} := by\n  bit_formula"
 
 
+def linked(candidates, links, checked):
+    """Accept a callback only after its own certificate, excluding cycles."""
+    ready = set(checked)
+    while True:
+        new = {k for k in candidates if k not in ready and all(x in ready for x in links.get(k, ()))}
+        if not new:
+            return ready
+        ready.update(new)
+
+
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
-    for key, spec, code, widths in discover(arch, files, out, checked, reader, True):
-        if not code or not matches(spec, code):
+    links = {}
+    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links)
+                  if c and matches(s, c)}
+    ready = linked(candidates, links, checked)
+    for key, (spec, code, widths) in candidates.items():
+        if key not in ready:
             continue
         kind = "closure" if closure.search(key[2]) else "function"
         claim = theorem(spec, code)
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
         counts[kind] += 1
+        if key in links:
+            counts["callbacks"] += 1
         for attempt in {op for ops, *_ in (code if isinstance(spec, list) else [code])
                         for op, _ in ops if op.startswith("#try ")}:
             counts[attempt] += 1
@@ -496,13 +546,19 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    with (out/(arch+"-callbacks.tsv")).open("w") as table:
+        print("mir", "caller", "callee", sep="\t", file=table)
+        for key in hits:
+            for target in links.get(key, ()):
+                print(*key[:2], target[1], sep="\t", file=table)
     with (out/(arch+"-chain-bits.tsv")).open("w") as table:
         print("mir", "line", "trace", "formula", sep="\t", file=table)
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=485, closure=463+extra, arithmetic=49+extra, branching=117, paths=254)
-    required.update({"#try Option": 20, "#try Result": 20})
+    required = Counter(function=543, closure=530+extra, arithmetic=50+extra,
+                       branching=136, paths=306, callbacks=97)
+    required.update({"#try Option": 21, "#try Result": 32})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

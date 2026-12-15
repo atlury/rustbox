@@ -71,6 +71,15 @@ def declared(sig, table):
         return row[0], row[1:]
 
 
+def crate_layouts(tables):
+    # Artifact names have a build hash. MIR field types use the crate name.
+    layouts = {}
+    for artifact, table in tables.items():
+        name = artifact.partition("-")[0]
+        layouts[name] = table if name not in layouts else {}
+    return layouts
+
+
 def linear(sig, body, graph, table, tables, cleanup=True):
     # Register bindings carry both the origin and the projected Rust type.
     closure = "closure@" in sig
@@ -96,7 +105,8 @@ def linear(sig, body, graph, table, tables, cleanup=True):
         label = m[2]
         if not owner.startswith("("):
             crate, sep, short = owner.partition("::")
-            if sep and crate in tables:
+            # A local module can share its name with a binary (e.g. m4).
+            if sep and owner not in table and crate in tables:
                 layout = lookup(tables[crate], short)
             else:
                 layout = lookup(table, owner)
@@ -304,6 +314,7 @@ def theorem(kind, spec, code):
 
 def validate(arch, files, out, checked):
     tables = declarations(out/(arch+".types"))
+    layouts = crate_layouts(tables)
     hits, proofs, counts = {}, {}, Counter()
     for path in files:
         text = path.read_text()
@@ -318,7 +329,7 @@ def validate(arch, files, out, checked):
             if key in checked:
                 continue
             try:
-                code = mir(sig, body, instructions(body), tables[path.stem], tables, "@" in spec[0])
+                code = mir(sig, body, instructions(body), tables[path.stem], layouts, "@" in spec[0])
             except (IndexError, KeyError):
                 continue
             if not code or not (kind := action(spec[0], code[0])):
@@ -328,7 +339,7 @@ def validate(arch, files, out, checked):
             claim = theorem(kind, spec, code)
             hits[key] = "binding_"+kind, proofs.setdefault(claim, f"binding_{len(proofs)}")
             counts[kind] += 1
-    minimum = Counter(invoke=648, test=74, pack=49, record=29, convert=61)
+    minimum = Counter(invoke=657, test=76, pack=54, record=29, convert=62)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

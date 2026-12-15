@@ -59,6 +59,13 @@ impl Chain {
                 let x = self.expr(owner, &u.expr)?;
                 self.call("Not".into(), vec![x])
             }
+            Expr::Closure(c) => {
+                let body = closure_expr(c)?;
+                if !body.is_ascii() {
+                    return None;
+                }
+                format!("closure{}{:?}", c.inputs.len(), body)
+            }
             Expr::Try(t) => {
                 let value = self.expr(owner, &t.expr)?;
                 self.call("#try".into(), vec![value])
@@ -272,6 +279,15 @@ pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<
     })
 }
 
+fn closure_expr(node: &syn::ExprClosure) -> Option<String> {
+    paths(|c| {
+        for (n, p) in node.inputs.iter().enumerate() {
+            c.bind(p, format!("arg{n}"))?;
+        }
+        c.expr("", &node.body)
+    })
+}
+
 #[cfg(feature = "lines")]
 pub struct Closures;
 #[cfg(feature = "lines")]
@@ -283,18 +299,14 @@ impl syn::visit::Visit<'_> for Closures {
             .map_or(node.or1_token.span, |m| m.span)
             .start();
         let end = node.or2_token.span.end();
-        if let Some(row) = paths(|c| {
-            for (n, p) in node.inputs.iter().enumerate() {
-                c.bind(p, format!("arg{n}"))?;
-            }
-            c.expr("", &node.body)
-        }) {
+        if let Some(row) = closure_expr(node) {
             println!(
-                "{}:{}: {}:{}\t{}",
+                "{}:{}: {}:{}\t{}\t{}",
                 start.line,
                 start.column + 1,
                 end.line,
                 end.column + 1,
+                node.inputs.len(),
                 row
             );
         }

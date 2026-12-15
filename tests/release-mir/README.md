@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,009 | 5,009 |
+| Acyclic without functional checks | 4,872 | 4,872 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -317,13 +317,26 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 485 | 485 |
-| Closures | 463 | 464 |
-| Also checked as decisions | 9 | 9 |
-| With additional arithmetic proof | 49 | 50 |
-| Distinct theorems including arithmetic | 895 | 897 |
+| Functions | 543 | 543 |
+| Closures | 530 | 531 |
+| Also checked as decisions | 12 | 12 |
+| With additional arithmetic proof | 50 | 51 |
+| Distinct theorems including arithmetic | 1,021 | 1,023 |
 
-On each target 117 bodies cover 254 Boolean paths. The 80 additions
+The 137 additions since `e46b23c4` on each target include cross-crate
+field reads and callback arguments. The reader matches a zero-sized
+closure by argument count and expression at its original source span.
+It requires a unique emitted body in the same artifact and a separate
+certificate for that body. Cycles cannot justify themselves. The
+`ARCH-callbacks.tsv` index links 97 callers to 103 callback references.
+Removing each dependency in turn excluded its caller. Thirteen more
+callers remain out of the count. The reader rejected 218 changes to
+callback arguments and Lean rejected six altered claims per target.
+These proofs leave the behavior of iterator methods under contract.
+
+Each architecture covers 306 Boolean paths through 136 bodies and
+53 bodies with error propagation. At `e46b23c4` the corresponding
+Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
 300 edits to error paths. Lean rejected seven changes to the input,
@@ -352,22 +365,22 @@ wraparound.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 863 bodies per architecture using
-707 distinct Lean certificates. It reads closure patterns at the source span
+The [operand reader](bindings.py) checks 878 bodies per architecture using
+721 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 650 calls preserve the ordered request and response under a returning
+* 657 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
-* 61 other calls check the conversion of each possible response to a Boolean
+* 62 other calls check the conversion of each possible response to a Boolean
   or optional value. For example, `ok()` must retain every success payload
   and discard an error.
-* 74 integer predicates compare against mathematical relations, including
+* 76 integer predicates compare against mathematical relations, including
   slice and byte vector lengths. Inputs denote represented integer values.
-* 49 projections or tuple constructions preserve the selected values in order.
+* 54 projections or tuple constructions preserve the selected values in order.
 * 29 record constructors check field names and associated values.
 
 The model treats standard vector and string dereferences and array-to-slice
