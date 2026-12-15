@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 import abi
 import arm_fields
 import arm_gp
+import bindings
 import bit_fields
 import budget
 import byte_rules
@@ -23,16 +24,19 @@ import codec_calls
 import enum_eq
 import file_ops
 import flow
+import fs_ops
 import help_text
 import open_options
 import option_values
 import ordering
+import packed
 import primitive_bytes
 import primitive_switch
 import sets
 import slot_reader
 import sys_calls
 import sys_init
+import text_ops
 import values
 import words
 
@@ -507,10 +511,12 @@ def inventory(arch, inputs, files):
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
     for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
-                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, primitive_switch, sys_init, byte_rules):
+                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, primitive_switch, sys_init,
+                   byte_rules, fs_ops, packed, text_ops):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
         checked.update(additions)
+    checked.update(bindings.validate(arch, files, out, checked))
     derived = Counter()
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:

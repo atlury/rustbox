@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 7,118 | 7,119 |
-| Cyclic without functional checks | 1,863 | 1,862 |
+| Acyclic without functional checks | 6,462 | 6,463 |
+| Cyclic without functional checks | 1,859 | 1,858 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -248,6 +248,47 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## Closure operands, filesystem calls, diagnostics and packed words
+
+The [closure reader](bindings.py) checks 570 bodies per target,
+including 569 previously uncovered bodies. It reads the binding pattern and expression at the Rust span,
+then separately traces argument registers, captures, declaration fields,
+reborrows and temporaries through straight-line MIR. Lean checks 458 distinct
+certificates under arbitrary values for the named inputs. The proof compares
+the source operand list with the values obtained by following the MIR bindings.
+
+* 466 calls check the ordered request and response for an arbitrary returning
+  callee. The reader checks the printed target against the Rust spelling and
+  trusts rustc for method resolution, path shortening and type arguments.
+* 66 integer predicates compare against mathematical relations, including
+  slice and byte vector lengths. Input integers denote their represented values.
+* 38 projections and tuple constructions preserve the selected values in order.
+
+These checks trust compiler source spans and debug capture names. They
+observe values through valid Rust references and leave borrow lifetimes,
+pointer identity and the implementation of each callee outside the model.
+In a separate mutation run, Lean accepted the original translations and
+rejected reversed comparator inputs, reversed tuple elements, an altered
+length threshold and a changed file synchronization flag on both targets.
+
+[25 init ABI bodies](fs_ops.py) compose path conversion and result handling
+with callers. They cover the order of rename and symlink operands, rejection
+of embedded NUL before a call, metadata lookup with and without following
+links, changes to descriptor metadata and error classification. They assume
+Rust conversions, returning OS calls and initialized metadata on success.
+
+[29 diagnostic bodies](text_ops.py) check message construction, attempted
+standard error writes and return values. Shared quoting, formatting and error
+helpers are abstract. Allocation is assumed to succeed. A changed exit code
+and a changed newline give disagreements.
+
+[37 packed operations](packed.py) include three constant-evaluation copies.
+Four bit reversal bodies check every output position and the decreasing loop
+bound. Other checks include masks, ACL roles and the exponent of the highest
+set bit. They assume standard leading-zero counts, nonzero inputs for
+`high_bit` and `of_code`, offset symbols below 32 and representable bit counts.
+The reader also checks a mutation that narrows the recognized magic range.
 
 ## Installed builds
 

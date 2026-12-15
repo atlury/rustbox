@@ -1,0 +1,68 @@
+import Std
+namespace Checked
+
+-- A contiguous field validated as a quotient and remainder.
+theorem rangeMask (x lo len : Nat) :
+    x &&& ((2^len - 1) * 2^lo) = 2^lo * (x / 2^lo % 2^len) := by
+  let mask := (2^len - 1) * 2^lo
+  have h := Nat.mod_add_div (x &&& mask) (2^lo)
+  unfold mask at h
+  rw [Nat.and_mod_two_pow, Nat.and_div_two_pow, Nat.mul_mod_left,
+      Nat.mul_div_cancel _ (Nat.pow_pos (by decide)), Nat.and_two_pow_sub_one_eq_mod] at h
+  simpa using h.symm
+
+-- Underflow is excluded in all unsigned leading-zero subtractions below.
+theorem leading {w : Nat} (x : BitVec w) (nz : x ≠ 0) :
+    x.clz.toNat ≤ w-1 ∧ w-1-x.clz.toNat = x.toNat.log2 ∧ x.toNat.log2 < w ∧
+    2^x.toNat.log2 ≤ x.toNat ∧ x.toNat < 2^(x.toNat.log2 + 1) := by
+  have hn : x.toNat ≠ 0 := fun h => nz (BitVec.eq_of_toNat_eq h)
+  have lt := (Nat.log2_lt hn).mpr x.isLt
+  have lo := (Nat.le_log2 hn).mpr (BitVec.two_pow_sub_clz_le_toNat_of_ne_zero (by omega) nz)
+  have hi := (Nat.log2_lt hn).mpr (BitVec.toNat_lt_two_pow_sub_clz (x := x))
+  exact ⟨by omega, by omega, lt, Nat.log2_self_le hn, Nat.lt_log2_self⟩
+
+theorem covers (needed present : BitVec 64) :
+    needed &&& ~~~present = 0 ↔
+    ∀ i : Fin 64, needed[i.val] = true → present[i.val] = true := by
+  constructor
+  · intro h i hn
+    have e := congrArg (fun w : BitVec 64 => w[i.val]) h
+    simpa [hn] using e
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    rw [BitVec.getLsbD_eq_getElem hi, BitVec.getLsbD_eq_getElem hi]
+    have t := h ⟨i, hi⟩
+    cases a : needed[i] <;> simp_all
+
+-- One recursion per back edge, counting down the distance to the loop bound.
+def rev : Nat → BitVec 32 → BitVec 32 → BitVec 32
+  | 0, _, acc => acc
+  | n+1, x, acc => rev n (x >>> 1) ((acc <<< 1) ||| (x &&& 1))
+
+theorem reversal (n : Nat) (x acc : BitVec 32) (i : Nat) (hi : i < 32) :
+    (rev n x acc).getLsbD i =
+      if i < n then x.getLsbD (n-1-i) else acc.getLsbD (i-n) := by
+  induction n generalizing x acc with
+  | zero => simp [rev]
+  | succ n ih =>
+    rw [rev, ih]
+    by_cases h : i < n
+    · rw [ite_eq_left h, ite_eq_left (by omega), BitVec.getLsbD_ushiftRight]
+      congr 1
+      omega
+    rw [ite_eq_right h]
+    by_cases e : i = n
+    · subst i; simp
+    · have lt : i-n < 32 := by omega
+      have ne : i-n ≠ 0 := by omega
+      simp [show ¬ i < n+1 by omega, lt, ne, show ¬ i-n < 1 by omega,
+        show i-n-1 = i-(n+1) by omega]
+      rfl
+
+theorem reversed (x n : BitVec 32) (i : Nat) (hi : i < 32) :
+    (rev n.toNat x 0).getLsbD i = (decide (i < n.toNat) && x.getLsbD (n.toNat-1-i)) ∧
+    ∀ j < n.toNat, j+1 < 2^32 ∧ n.toNat-(j+1) < n.toNat-j := by
+  constructor
+  · simp [reversal _ _ _ _ hi]
+  · have := n.isLt; intros; omega

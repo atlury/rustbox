@@ -1,0 +1,90 @@
+-- Observe the request, including argument order and the result. The abstract
+-- result payload is metadata on a successful stat and Unit on a mutation.
+abbrev Bytes := List UInt8
+inductive Observation (A : Type) where
+  | invalid
+  | bounds
+  | issued (op : String) (paths : List Bytes) (mode : Option Word) (result : Except Word A)
+
+def invokePath {A : Type} (op : String) (ps : List Bytes) (mode : Option Word)
+    (rc err : Word) (value : A) : Observation A :=
+  .issued op ps mode (match cvt @failure@ rc err with
+    | .ok _ => .ok value
+    | .error e => .error e)
+
+def expectedCall {A : Type} (op : String) (ps : List Bytes) (mode : Option Word)
+    (rc err : Word) (value : A) : Observation A :=
+  .issued op ps mode (if rc = -1 then .error err else .ok value)
+
+theorem call_result {A : Type} (op : String) (ps : List Bytes) (mode : Option Word)
+    (rc err : Word) (value : A) :
+    invokePath op ps mode rc err value = expectedCall op ps mode rc err value := by
+  unfold invokePath expectedCall
+  rw [option_cvt]
+  by_cases h : rc = -1
+  · simp only [ite_eq_left h]
+  · simp only [ite_eq_right h]
+
+def pathThen {A : Type} (path : Bytes) (f : Bytes → Observation A) : Observation A :=
+  match convert @limit@ path with
+  | .invalid => .invalid
+  | .bounds => .bounds
+  | .call p => f p
+
+theorem with_path {A : Type} (path : Bytes) (f : Bytes → Observation A) :
+    pathThen path f = if 0 ∈ path then .invalid else f (path ++ [0]) := by
+  unfold pathThen
+  rw [option_with_cpath]
+  by_cases h : 0 ∈ path <;> simp [pathSpec,h]
+
+-- For rename and symlink both paths must be valid before any syscall.
+def double (op : String) (rev : Bool) (a b : Bytes) (rc err : Word) :=
+  pathThen a fun x => pathThen b fun y =>
+    invokePath op (if rev then [y,x] else [x,y]) none rc err ()
+
+def twoSpec (op : String) (a b : Bytes) (rc err : Word) : Observation Unit :=
+  if 0 ∈ a ∨ 0 ∈ b then .invalid
+  else expectedCall op [a ++ [0], b ++ [0]] none rc err ()
+
+theorem double_result (op : String) (a b : Bytes) (rc err : Word) :
+    double op false a b rc err = twoSpec op a b rc err := by
+  by_cases h : 0 ∈ a <;> simp [double, with_path, h, twoSpec, call_result]
+
+-- File operation ? reads a syscall result once and preserves the exact errno.
+def finishOp {A : Type} (rc err : Word) (payload : A) : Except Word A :=
+  match cvt @failure@ rc err with
+  | .error e => .error e
+  | .ok _ => .ok payload
+
+theorem finished {A : Type} (rc err : Word) (payload : A) :
+    finishOp rc err payload = if rc = -1 then .error err else .ok payload := by
+  unfold finishOp
+  rw [option_cvt]
+  by_cases h : rc = -1
+  · simp only [ite_eq_left h]
+  · simp only [ite_eq_right h]
+
+def lookupStat {R : Type} (call : String → Bytes → Nat → R) (follow : Bool) :=
+  call (if follow then "libc::stat" else "lstat")
+
+-- The all-ones owner/group ID leaves that attribute unchanged.
+def requested : Option Word → Word
+  | none => -1
+  | some id => id
+
+inductive Kind where
+  | InvalidData | InvalidInput | Interrupted | NotFound | AlreadyExists | WouldBlock | Other
+  deriving DecidableEq
+
+def classify (n : Nat) : Kind :=
+  if n = 2 then .NotFound else if n = 4 then .Interrupted else
+  if n = 11 then .WouldBlock else if n = 17 then .AlreadyExists else
+  if n = 22 then .InvalidInput else if n = 84 then .InvalidData else .Other
+
+def representative : Kind → Nat
+  | .NotFound => 2 | .Interrupted => 4 | .WouldBlock => 11
+  | .AlreadyExists => 17 | .InvalidInput => 22 | .InvalidData => 84 | .Other => 5
+
+def readKind (n : Nat) : Kind := @classification@
+def toError : Kind → Nat
+@representatives@

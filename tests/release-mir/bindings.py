@@ -1,0 +1,249 @@
+"""Read straight-line closure operands independently from Rust bindings and MIR."""
+import re
+from collections import Counter
+from fragments import byte_literal, literal, literal_text
+from values import bodies, check_lean, declarations, instructions, lookup, quote, source
+
+# Project values, ignoring borrow depth under Rust's reference semantics.
+# Argument roots use their source position. Captures use rustc's debug names.
+atom = rf"(?:{byte_literal}|{literal_text}|[&*]*(?:mut )?[\w.]+)"
+relation = {"==":"Eq", "!=":"Ne", "<":"Lt", ">":"Gt", "<=":"Le", ">=":"Ge"}
+scalar = r"[iu](?:8|16|32|64|128|size)"
+
+
+def rust(sig):
+    span = re.search(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+):(\d+): \2:(\d+)\}", sig)
+    if not span:
+        return
+    path, row, start, end = span.groups()
+    line = source(path)[int(row)-1]
+    pattern = line[int(start)-1:int(end)-1]
+    if not re.fullmatch(r"\|[^|]*\|", pattern):
+        return
+    expr = line[int(end)-1:].strip()
+    params = pattern[1:-1].lstrip("&")
+    if "(" in params[1:] or "@" in params or "mut " in params:
+        return
+    env = {}
+    if params.startswith("(") and params.endswith(")"):
+        for j, name in enumerate(params[1:-1].split(",")):
+            env[name.strip().lstrip("&")] = f"arg0.{j}"
+    elif params:
+        for j, name in enumerate(params.split(",")):
+            env[name.split(":")[0].strip().lstrip("&")] = f"arg{j}"
+
+    def value(raw):
+        name = raw.lstrip("*&").removeprefix("mut ")
+        if re.fullmatch(byte_literal, name):
+            return str(literal(name))
+        if re.fullmatch(r"(?:0[xob][\da-fA-F_]+|[\d_]+)(?:"+scalar+")?", name) and name != "_":
+            return str(int(re.sub(scalar+"$", "", name), 0))
+        if name in ("true", "false") or re.fullmatch(literal_text, name):
+            return name
+        root, dot, fields = name.partition(".")
+        return env.get(root, "$"+root) + dot + fields
+
+    terminal = r"\s*[,);}]"
+    if m := re.match(rf"({atom})(\.len\(\))? (==|!=|>=|<=|>|<) ({atom})" + terminal, expr):
+        return relation[m[3]], [value(m[1]) + ("#len" if m[2] else ""), value(m[4])]
+    args = rf"({atom}(?:, {atom})*)?"
+    if m := re.match(rf"(?:(\w+(?:\.\w+)*)\.)?([\w:]+)\({args}\)" + terminal, expr):
+        items = ([value(m[1])] if m[1] else [])
+        if m[3]:
+            items.extend(value(a) for a in m[3].split(", "))
+        return m[2], items
+    if m := re.match(rf"\(({atom}(?:, {atom})+)\)" + terminal, expr):
+        return "#tuple", [value(a) for a in m[1].split(", ")]
+    if m := re.match(rf"({atom})" + terminal, expr):
+        return "#value", [value(m[1])]
+
+
+def mir(sig, body, graph, table, tables):
+    # Register bindings carry both the origin and the projected Rust type.
+    regs = {i:(f"arg{int(i[1:])-2}", ty) for i,ty in
+            re.findall(r"(_\d+): (.*?)(?=, _\d+: |$)", sig.split("}, ",1)[-1].split(") -> ")[0]) if i != "_1"}
+    for name, place, ty in re.findall(r"^    debug (\w+) => (?:\(\*)?(\((?:\(\*_1\)|_1)\.\d+: (.+?)\))\)?;$",
+                                      body.partition("    bb0:")[0], re.M):
+        regs[place] = "$"+name.replace("__","."), ty
+
+    def place(p):
+        if p in regs:
+            return regs[p]
+        if p.startswith("(*") and p.endswith(")"):
+            return place(p[2:-1])
+        m = re.fullmatch(r"\((.+)\.(\d+): (.+)\)", p)
+        if not m:
+            raise KeyError(p)
+        root, ty = place(m[1])
+        owner = ty.lstrip("&").removeprefix("mut ").split("<")[0]
+        label = m[2]
+        if not owner.startswith("("):
+            crate, sep, short = owner.partition("::")
+            if sep and crate in tables:
+                layout = lookup(tables[crate], short)
+            else:
+                layout = lookup(table, owner)
+            if len(layout) != 1 or len(layout[0]) != 1:
+                raise KeyError(owner)
+            label = layout[0][0].split()[1:][int(label)]
+        return root+"."+label, m[3]
+
+    def operand(s):
+        if m := re.fullmatch(r"const (-?\d+)_("+scalar+r")", s):
+            return m.groups()
+        if re.fullmatch(r"const (?:true|false|"+literal_text+r")", s):
+            return s[6:], "literal"
+        if m := re.fullmatch(r"(?:(?:no_retag )?copy |move |&(?:mut )?)(.+)", s):
+            return place(m[1])
+        raise KeyError(s)
+
+    steps = []
+    for i, block in enumerate(graph):
+        if not block:
+            return
+        if i == len(graph)-1:
+            if block[-1] != "return;":
+                return
+            steps.extend(block[:-1])
+        else:
+            edge = f" -> [return: bb{i+1}, unwind unreachable];"
+            if not block[-1].endswith(edge):
+                return
+            steps.extend(block[:-1]+[block[-1][:-len(edge)]+";"])
+    if not steps:
+        return
+    aliases = []
+    for ins in steps[:-1]:
+        if ins.startswith("// DBG: "):
+            continue
+        m = re.fullmatch(r"(_\d+) = (.+);", ins)
+        if not m or m[1] in regs or m[1] in ("_0","_1"):
+            return
+        if n := re.fullmatch(r"(?:PtrMetadata|(?:alloc::vec::)?Vec::<u8>::len)\((.+)\)", m[2]):
+            val, ty = operand(n[1])
+            if ty.lstrip("&") not in ("[u8]", "str", "Vec<u8>", "alloc::vec::Vec<u8>"):
+                return
+            regs[m[1]] = val+"#len", "usize"
+        else:
+            origin, ty = operand(m[2])
+            aliases.append((m[1], origin))
+            regs[m[1]] = "@"+m[1], ty
+    op = re.fullmatch(r"_0 = (.+);", steps[-1])
+    if not op:
+        return
+    if m := re.fullmatch(r"([^()]+)\((.*)\)", op[1]):
+        action = m[1]
+        if action in relation.values():
+            action = "scalar:" + action
+        xs = m[2].split(", ") if m[2] else []
+    elif op[1].startswith("(") and op[1].endswith(")"):
+        action, xs = "#tuple", op[1][1:-1].split(", ")
+    else:
+        action, xs = "#value", [op[1]]
+    args = [operand(x) for x in xs]
+    if action.startswith("scalar:") and not all(re.fullmatch(scalar, ty.lstrip("&").removeprefix("mut ")) for _,ty in args):
+        return
+    return action, [x for x,_ in args], aliases
+
+
+def action(name, actual):
+    # rustc resolves the receiver, generic arguments and shortened paths.
+    while stripped := re.search(r"::<[^<>]*>", actual):
+        actual = actual[:stripped.start()] + actual[stripped.end():]
+    if name in relation.values():
+        if actual == "scalar:"+name:
+            return "test"
+        if actual.endswith("::"+name.lower()) and " as Partial" in actual:
+            return "invoke"
+        return
+    if actual in ("#value", "#tuple"):
+        return "pack" if actual == name else None
+    if actual == "PtrMetadata" and name == "len":
+        return "invoke"
+    if actual == name or actual.endswith("::"+name) or name.endswith("::"+actual):
+        return "invoke"
+    if "::" in name:
+        owner, method = name.rsplit("::",1)
+        if actual.endswith("::"+method) and (actual.startswith("<"+owner+" as ") or
+                                             actual.endswith(f"<impl {owner}>::{method}")):
+            return "invoke"
+
+
+def theorem(kind, spec, code):
+    name, want = spec
+    op, got, aliases = code
+
+    def address(s):
+        if not s.startswith("@"):
+            return quote(s)
+        reg, dot, suffix = s[1:].partition(".")
+        return f"(r{reg} ++ {quote(dot+suffix)})" if dot else "r"+reg
+
+    lets = "".join(f"let r{reg} := {address(src)}; " for reg,src in aliases)
+    if kind == "test":
+        def val(s):
+            if s.isdecimal():
+                return "("+s+" : Int)"
+            if s.endswith("#len"):
+                return "(Int.ofNat (bytes "+address(s[:-4])+").length)"
+            return "(n "+address(s)+")"
+
+        cmp = {"Eq":"=", "Ne":"≠", "Lt":"<", "Gt":">", "Le":"≤", "Ge":"≥"}
+        x,y = map(val,got)
+        a,b = map(val,want)
+        actual = {"Eq":f"{x} == {y}", "Ne":f"{x} != {y}", "Lt":f"decide ({x} < {y})",
+                  "Gt":f"decide ({y} < {x})", "Le":f"!decide ({y} < {x})",
+                  "Ge":f"!decide ({x} < {y})"}[op.split(":")[1]]
+        return (("(n : String → Int) " if "(n " in (x+y+a+b) else "") +
+                ("(bytes : String → List UInt8) " if "#len" in str(spec) else "") +
+                f": ({lets}{actual}) = true ↔ {a} {cmp[name]} {b} := by simp")
+    operands = "[" + ", ".join("read "+quote(s) for s in want) + "]"
+    loaded = f"({lets}[{', '.join(map(address,got))}] : List String).map read"
+    inputs = "{α : Type} (read : String → α)"
+    if kind == "pack":
+        return f"{inputs} : {loaded} = {operands} := by rfl"
+    return (f"{inputs} {{β : Type}} (call : String → List α → β) :\n"
+            f"  observe call {quote(op)} ({loaded}) = ({quote(op)}, {operands}, call {quote(op)} {operands}) := by rfl")
+
+
+def validate(arch, files, out, checked):
+    tables = declarations(out/(arch+".types"))
+    hits, proofs, counts = {}, {}, Counter()
+    for path in files:
+        text = path.read_text()
+        line, last = 1, 0
+        for pos, sig, body in bodies(text):
+            if "closure@" not in sig or not (spec := rust(sig)):
+                continue
+            line += text.count("\n", last, pos)
+            last = pos
+            key = path.name, line, sig
+            if key in checked:
+                continue
+            try:
+                code = mir(sig, body, instructions(body), tables[path.stem], tables)
+            except (IndexError, KeyError):
+                continue
+            if not code or not (kind := action(spec[0], code[0])):
+                continue
+            if any(x.startswith("$") and x[1:].isupper() for x in spec[1]):
+                continue
+            claim = theorem(kind, spec, code)
+            hits[key] = "binding_"+kind, proofs.setdefault(claim, f"binding_{len(proofs)}")
+            counts[kind] += 1
+    minimum = Counter(invoke=465, test=66, pack=38)
+    if minimum - counts:
+        raise ValueError(("missing closure coverage", minimum - counts))
+    dest = out/(arch+"-bindings.lean")
+    with dest.open("w") as file:
+        file.write("""import Std
+namespace Checked
+def observe {α β : Type} (call : String → List α → β) (name : String) (xs : List α) :=
+  (name, xs, call name xs)
+
+""")
+        for claim, proof in proofs.items():
+            file.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
+    check_lean(dest, proofs.values())
+    print(arch, len(hits), "closure operand checks", counts, len(proofs), "certificates")
+    return hits

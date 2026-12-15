@@ -1,0 +1,32 @@
+import Std
+namespace Checked
+abbrev B := List UInt8
+
+-- Effects visible at the diagnostic boundary. No assumption that writing to
+-- the kernel succeeds. Locale and errno formatting are supplied by the caller.
+structure Helpers where
+  fmt : B → Option Int → B → B
+  shell : B → Nat → B
+  locale : B → Nat → B
+  styleShell : B → Nat → B
+  styleLocale : B → Nat → B
+  hint : B → B
+  strerror : Int → B
+  decimal : Int → B
+  lossy : B → B
+
+inductive Finish where
+  | done
+  | code (n : Int)
+  | rmError
+  | findStatus (n : Int)
+  | data (bytes : B)
+  deriving DecidableEq
+
+def Expected (prior attempts : List B) (finish : Finish) (observed : List B × Finish) : Prop :=
+  observed.1.take prior.length = prior ∧ observed.1.drop prior.length = attempts ∧
+  observed.2 = finish
+
+theorem exact_trace (prior attempts : List B) (finish : Finish) :
+    Expected prior attempts finish (prior ++ attempts, finish) := by
+  simp [Expected]
