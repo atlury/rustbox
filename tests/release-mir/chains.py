@@ -5,6 +5,7 @@ import subprocess as sp
 
 import bindings
 import lzma_states
+import word_reads
 from fragments import errno
 from values import bodies, check_lean, declarations, function_contract, instructions, quote, here, lookup
 
@@ -110,6 +111,9 @@ def branches(graph, limit, start=0, before=None, covered=None):
                     steps.append(f"{t[1]} = #try {t[2]}({t[3]});")
                 else:
                     steps.append(call[1]+";")
+            elif guard := re.fullmatch(r"(assert\(.+\)) -> \[success: bb(\d+), unwind unreachable\];", edge):
+                steps.append(guard[1])
+                n = int(guard[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
             elif test := re.fullmatch(r"switchInt\((.+)\) -> \[(\d+): bb(\d+), otherwise: bb(\d+)\];", edge):
@@ -127,6 +131,46 @@ def branches(graph, limit, start=0, before=None, covered=None):
         covered.update(seen)
     if len(paths) == limit and (covered is not None or len(seen) == len(graph)):
         return paths
+
+
+def checked_reads(steps):
+    """Bind the guard, its diagnostic arguments and the next load on the success edge."""
+    lengths, needed, result = {}, set(), []
+    written = Counter(r.split(" ", 1)[0] for r in steps if r.startswith("_"))
+    if any(n != 1 for n in written.values()):
+        raise KeyError("reused guard registers")
+    rows = iter(steps)
+    for row in rows:
+        if meta := re.fullmatch(r"(_\d+) = PtrMetadata\(copy (_\d+)\);", row):
+            lengths[meta[1]] = meta[2]
+        if not row.startswith("assert("):
+            result.append(row)
+            continue
+        test = re.fullmatch(r'assert\((?:move|copy) (_\d+), "index out of bounds: the length is \{\} '
+                            r'but the index is \{\}", ((?:move|copy) _\d+|const \d+_usize), '
+                            r'(copy _\d+|const \d+_usize)\)', row)
+        load = re.fullmatch(r"(_\d+) = (?:copy |&)(.+)\[(_\d+|\d+ of \d+)\];", next(rows, ""))
+        if not test or not load or not result:
+            raise KeyError(row)
+        cond, bound, index = test.groups()
+        if result.pop() != f"{cond} = Lt({index}, {bound.replace('move ', 'copy ')});":
+            raise KeyError(row)
+        dest, base, offset = load.groups()
+        pos = index.split()[1].removesuffix("_usize")
+        if offset != (pos if pos.startswith("_") else f"{pos} of {int(pos)+1}"):
+            raise KeyError(row)
+        if bound.startswith("const "):
+            size = bound.split()[1].removesuffix("_usize")
+        else:
+            reg = bound.split()[1]
+            if base != f"(*{lengths[reg]})":
+                raise KeyError(row)
+            needed.add(reg)
+            size = "slice"
+        result.append(f"{dest} = #checked {size}({index}, {base});")
+    # Keep metadata when source also uses len().
+    used = set(re.findall(r"_\d+\b", "\n".join(x for x in result if " = PtrMetadata(" not in x)))
+    return [r for r in result if r.split(" ", 1)[0] not in needed-used]
 
 
 def promotions(text):
@@ -190,6 +234,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
     calls, aliases, targets = [], [], []
     stores = False
+    if path and any(r.startswith("assert(") for r in steps):
+        steps = checked_reads(steps)
     for stmt in steps:
         if stmt.startswith("// DBG: "):
             continue
@@ -239,7 +285,18 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         except KeyError:
             pass
         callback = None
-        if capture := re.fullmatch("("+site+r") \{ (.+) \}", rhs):
+        if checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+)\)", rhs):
+            size, index, base = checked.groups()
+            base = "copy "+base
+            _, ty = operand(base)
+            ty = ty.lstrip("&").removeprefix("mut ")
+            if not re.fullmatch(r"\[.+\]", ty) or operand(index)[1] != "usize":
+                return
+            n = re.search(r"; (\d+)\]$", ty)
+            if size != (n[1] if n else "slice") or not n and ";" in ty:
+                return
+            name, args = "#index checked", base+", "+index
+        elif capture := re.fullmatch("("+site+r") \{ (.+) \}", rhs):
             callback = callback_value((capture[2], capture[3]))
             fields = [x.partition(": ") for x in capture[4].split(", ")]
             if not all(sep and key.isidentifier() for key, sep, _ in fields):
@@ -332,7 +389,7 @@ def matches(spec, code):
     # Require a fresh range in both trees. Resolve its fields before packing
     # so a pack/get round trip is not an assumption of the bounds proof.
     for i, (op, args) in enumerate(got):
-        if op == "#index element":
+        if op in ("#index element", "#index checked"):
             if len(args) != 2:
                 return False
         elif op.startswith("#index "):
@@ -573,7 +630,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                         code = [], "$core::fmt::Error", [], []
                     if code:
                         drops[key] = slot[0]
-                elif any(op == "#try" for op, _ in spec[0]):
+                elif any(op == "#try" for op, _ in spec[0]) or "assert(" in body:
                     paths = branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                 else:
@@ -687,9 +744,12 @@ def theorem(spec, code, drop=None):
                     return {k: value(x, mir) for k, x in zip(name.split()[2:], bounds)}
 
                 x, key = values
-                if op == "#index element":
+                if op in ("#index element", "#index checked"):
                     kind = ".element"
                     select = f"(view {x})[num {key}]?"
+                    if op == "#index checked":
+                        select = f"(if h : num {key} < (view {x}).length then some (view {x})[num {key}] else none)"
+                        rewrites.add("← element_spec")
                 else:
                     refs = endpoints(calls, True)
                     bounds = endpoints(want, False)
@@ -894,6 +954,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
     with (out/(arch+"-callbacks.tsv")).open("w") as table:
         print("mir", "caller", "callee", sep="\t", file=table)
@@ -905,10 +966,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=885, closure=796+2*extra, arithmetic=55+extra,
-                       branching=361, paths=1062, callbacks=271+extra, cleanup=22, captures=75,
-                       scalar=119, indices=137, indexed=103)
-    required.update({"#try Option": 42, "#try Result": 59})
+    required = Counter(function=914, closure=803+2*extra, arithmetic=55+extra,
+                       branching=369, paths=1081, callbacks=272+extra, cleanup=22, captures=75,
+                       scalar=123, indices=252, indexed=138)
+    required.update({"#try Option": 42, "#try Result": 64})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
