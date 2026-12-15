@@ -80,6 +80,26 @@ contracts = {
 }
 
 
+# Both case conversions zip an equal-length mutable prefix and input.
+for case in ("lower", "upper"):
+    zip_ty = "Zip<core::slice::IterMut<'_, u8>, core::slice::Iter<'_, u8>>"
+    contracts["rustbox_primitive_core", case+"32(_1: &[u8], _2: &mut [u8; 32]) -> &[u8]"] = "case32", (
+        "_4 = PtrMetadata(copy _1); _3 = Gt(copy _4, const 32_usize); switchInt(move _3) -> [0: bb2, otherwise: bb1];",
+        '_0 = const b"" as &[u8] (PointerCoercion(Unsize, Implicit)); goto -> bb14;',
+        "_9 = RangeTo::<usize> { end: copy _4 }; _8 = <[u8; 32] as IndexMut<RangeTo<usize>>>::index_mut(copy _2, copy _9)" + ret(3),
+        "_7 = core::slice::<impl [u8]>::iter_mut(move _8)" + ret(4),
+        "_6 = <core::slice::IterMut<'_, u8> as Iterator>::zip::<&[u8]>(move _7, move _1)" + ret(5),
+        f"_5 = <{zip_ty} as IntoIterator>::into_iter(move _6)" + ret(6),
+        "_10 = move _5; goto -> bb7;",
+        f"_12 = &mut _10; _11 = <{zip_ty} as Iterator>::next(move _12)" + ret(8),
+        "_13 = discriminant(_11); switchInt(move _13) -> [0: bb11, 1: bb10, otherwise: bb9];", "unreachable;",
+        "_14 = copy (((_11 as Some).0: (&mut u8, &u8)).0: &mut u8); "
+        "_19 = no_retag copy (((_11 as Some).0: (&mut u8, &u8)).1: &u8); _15 = copy (*_19); "
+        f"_17 = &_15; _16 = core::num::<impl u8>::to_ascii_{case}case(move _17)" + ret(12),
+        "_18 = &(*_2); _0 = <[u8; 32] as Index<RangeTo<usize>>>::index(move _18, move _9)" + ret(13),
+        "(*_14) = move _16; goto -> bb7;", "goto -> bb14;", "return;")
+
+
 def validate(arch, files, out):
     seen, claims = set(), {}
     decl = declarations(out / (arch + ".types"))

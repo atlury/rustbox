@@ -1,0 +1,68 @@
+import Std
+namespace Checked
+
+inductive Tree
+  | miss
+  | hit (value : String)
+  | test (tag : Nat) (yes no : Tree)
+
+abbrev Key := List Nat
+abbrev Table := List (Key × String)
+
+def run : Tree → Key → Option String
+  | .miss, _ => none
+  | .hit v, [] => some v
+  | .hit _, _::_ => none
+  | .test _ _ no, [] => run no []
+  | .test n yes no, x::xs => if x == n then run yes xs else run no (x::xs)
+
+def tag (n : Nat) (t : Table) : Table := t.map fun (k,v) => (n::k,v)
+def skip (n : Nat) (t : Table) : Table := t.filter fun (k,_) => k.head? != some n
+
+def entries : Tree → Table
+  | .miss => []
+  | .hit v => [([], v)]
+  | .test n yes no => tag n (entries yes) ++ skip n (entries no)
+
+theorem tagged (n : Nat) (t : Table) (k : Key) :
+    (tag n t).lookup k = match k with
+      | [] => none
+      | x::xs => if x == n then t.lookup xs else none := by
+  induction t with
+  | nil => cases k <;> simp [tag]
+  | cons h t ih =>
+    obtain ⟨a,b⟩ := h
+    simp only [tag, List.map_cons, List.lookup_cons] at ih ⊢
+    cases k with
+    | nil => exact ih
+    | cons x xs =>
+      cases h : x == n <;> simp only [List.cons_beq_cons, h, Bool.false_and, Bool.true_and,
+        Bool.false_eq_true, ↓reduceIte] at ih ⊢ <;> simp only [ih]
+
+theorem skipped (n : Nat) (t : Table) (k : Key) :
+    (skip n t).lookup k = if k.head? == some n then none else t.lookup k := by
+  induction t with
+  | nil => simp [skip]
+  | cons h t ih =>
+    obtain ⟨a,b⟩ := h
+    by_cases hk : k = a
+    · subst a
+      cases h : k.head? == some n <;>
+        simp only [skip, List.filter_cons, bne, h, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+          ↓reduceIte, List.lookup_cons, beq_self_eq_true] at ih ⊢
+      exact ih
+    · have e : (k == a) = false := by simpa using hk
+      cases h : a.head? != some n <;>
+        simp only [skip, List.filter_cons, h, Bool.false_eq_true, ↓reduceIte, List.lookup_cons, e] at ih ⊢ <;>
+        exact ih
+
+theorem agrees (t : Tree) (k : Key) : run t k = (entries t).lookup k := by
+  induction t generalizing k with
+  | miss => simp [run, entries]
+  | hit v => cases k <;> simp [run, entries, List.lookup_cons]
+  | test n yes no hy hn =>
+    cases k with
+    | nil => simp [run, entries, List.lookup_append, tagged, skipped, hn]
+    | cons x xs =>
+      by_cases h : x = n <;> simp [run, entries, List.lookup_append, tagged, skipped, h, hy, hn]
+#print axioms agrees

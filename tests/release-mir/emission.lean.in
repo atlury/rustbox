@@ -177,3 +177,28 @@ theorem distanceSlot (x : Nat) (word : x < 2^32) :
   intro _
   rw [show (2*x.log2+x/2^(x.log2-1)%2)/2 = x.log2 by omega]
   omega
+
+-- Zip the selected prefix with the input. Stop at the shorter iterator.
+def writeCase (f : UInt8 → UInt8) : List UInt8 → List UInt8 → List UInt8
+  | [], buf => buf
+  | _::_, [] => []
+  | x::xs, _::ys => f x :: writeCase f xs ys
+
+theorem prefixCase (f : UInt8 → UInt8) (xs buf : List UInt8) (h : xs.length ≤ buf.length) :
+    writeCase f xs buf = xs.map f ++ buf.drop xs.length := by
+  induction xs generalizing buf with
+  | nil => simp [writeCase]
+  | cons x xs ih =>
+    cases buf with
+    | nil => simp at h
+    | cons y ys => simp [writeCase, ih ys (by simpa using h)]
+
+theorem case32 (f : UInt8 → UInt8) (xs buf : List UInt8) (h : buf.length = 32) :
+    let actual := if xs.length > 32 then ([], buf) else
+      let dst := writeCase f xs (buf.take xs.length) ++ buf.drop xs.length
+      (dst.take xs.length, dst)
+    actual = if xs.length ≤ 32 then (xs.map f, xs.map f ++ buf.drop xs.length) else ([], buf) := by
+  by_cases len : xs.length ≤ 32
+  · have le : xs.length ≤ (buf.take xs.length).length := by simp [h, len]
+    simp [Nat.not_lt_of_le len, len, prefixCase f xs _ le]
+  · simp [len, Nat.lt_of_not_ge len]

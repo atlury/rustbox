@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 33,212 | 33,218 |
+| Blocks in bodies with functional checks | 34,178 | 34,184 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,916 | 3,915 |
-| Cyclic without functional checks | 1,777 | 1,776 |
+| Acyclic without functional checks | 3,903 | 3,902 |
+| Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -263,10 +263,34 @@ direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
 
+## Byte string dictionaries
+
+The [reader](trie.py) follows length and byte switches for 13 functions.
+It requires distinct length cases, consecutive in-bounds byte reads,
+the specified default and complete block coverage. Length cases may
+appear in any order. [Lean](trie.lean.in) proves that walking the tree
+agrees with looking up a key in its table, then checks that table against
+165 spellings for dates, options, filesystem types and command names.
+The key includes the length. All other inputs take the default result.
+The proof trusts the graph reader and the association of result names
+with Rust values. It covers these dictionaries, leaving the policy for
+which spellings a command should support open.
+
+For the two 32-byte case conversion loops, the [prefix proof](emission.lean.in)
+checks that long inputs return an empty slice without writing. Shorter
+inputs, including length 32, map exactly the supplied bytes and preserve
+the remaining buffer. This assumes standard slice, zip and ASCII operations.
+Four date dictionaries use the lowercase result.
+
+Each target rejected 1,717 altered graphs and 165 altered Lean results.
+Linux guest tests of the extracted functions passed 293,872 checks per
+assertion mode, including all byte substitutions and one-byte extensions
+of the recognized words and both conversions for lengths 0 through 34.
+
 ## Encoder output and scanner loops
 
 [The reader](emission.py) matches all blocks, arguments, transitions and
-exits of nine loops and the LZMA distance slot helper. It checks the DEFLATE
+exits of eleven loops and the LZMA distance slot helper. It checks the DEFLATE
 field indices against the expanded declarations. [Lean](emission.lean.in)
 proves canonical base-128 emission, minimal clamped window size, exact
 reconstruction of the accumulator from the emitted bytes and remaining
