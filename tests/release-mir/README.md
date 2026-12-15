@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 273,959 | 273,941 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,865 | 1,864 |
-| Acyclic without functional checks | 7,852 | 7,853 |
+| Acyclic without functional checks | 7,778 | 7,779 |
 | Cyclic without functional checks | 1,860 | 1,859 |
 
 The independent compiler run used a fresh target directory per build and
@@ -58,6 +58,17 @@ python3 tests/release-mir/installed.py "$arch" target/release-proofs target/comp
 ```
 
 The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+
+## Process entry and allocation
+
+The [ABI reader](abi.py) checks 74 bodies per target against [complete graphs](Abi.mir.in) and the binary entry templates. Each line after a signature represents one block. A trailing `=>` means a call with the next block as its only return and unreachable unwind. Captured constants and call names feed [Lean](Abi.lean.in). The check requires the same allocator decisions in both packages. Replay the generated file with `lean target/release-proofs/aarch64-abi.lean` or its x86_64 counterpart.
+
+* **44 binary bodies** cover 14 entry points, 14 panic handlers, ten constant policy closures and six argument adapters. The entry proofs check the requested callback and argument selection. The init and accounts binaries share the same fatal message and request parking for PID 1. Others request exit 101 after writing to descriptor 2. The callbacks, including the sed and ELF routers and init's own startup, require separate proofs.
+* **Five shared entry bodies** cover argument conversion, selection of ordinary startup and the order of policy, setup, dispatch and diagnostics. The policy sees all arguments. Setup omits the command name. A setup error precludes dispatch. An invalid count or null vector gives status 2. A returned error requests a newline-terminated diagnostic and status 1. A returned success gives status 0. Applets may exit directly.
+* **Ten bodies in each allocator** cover the layout shims, allocation, zero filling, release, resizing and the two abort calls. Above alignment 16, a successful resize requests copying exactly the shorter length before release. Invalid layout or allocation failure leaves the old block alone. Ordinary resizing delegates to C realloc.
+* **Five libc bodies** cover the data-free DIR clone, both emissions of the sender PID projection at byte offset 16 and forwarding the two real-time signal bounds.
+
+The model assumes a valid CRT vector of the indicated length when accessed, each string terminated at its first NUL, successful collection, Rust type and name resolution, valid layouts and pointers, and the contracts of callbacks, C allocation and memory operations. It observes requests, independently of successful delivery of a diagnostic. It trusts the reader's translation from fixed graph shapes. Five altered graphs exercise the argument offset, error descriptor, fill byte, copy length and null check before copying and releasing.
 
 ## Init and filesystem checks
 
@@ -148,7 +159,7 @@ For literal matching the reader resolves the promoted value within the same func
 
 For captured comparisons, the reader binds a borrowed scalar by rustc debug name and follows copies and projections through the complete block. The Lean inputs are the selected argument and the captured value. Signed comparisons are restricted to equality and inequality on bit patterns. For file types the reader locates `st_mode` in the target libc declaration. Lean compares the extracted mask with division and remainder on the mode value. Additional witnesses reverse a greater-than comparison and substitute zero for the directory bits.
 
-The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option or word proof. Four byte closures, an errno closure, an index increment, a byte sequence comparison and a prefix removal also have decision proofs. `checked_here` counts the union.
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option, ABI or word proof. Four byte closures, an errno closure, an index increment, a byte sequence comparison and a prefix removal also have decision proofs. `checked_here` counts the union.
 
 These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Integer parsing and Display supply arbitrary results under the called library's contract. Allocation, copying, conversion, argument cleanup and formatting are assumed to succeed and terminate where required. In particular, the parser proof checks the mapping from Result to Option, leaving the integer parser itself outside scope. For signed C characters the reader permits only equality or inequality with zero. Setter proofs quantify over an arbitrary observed field. Whether a caller chose the correct separator for a particular format requires an independent format specification.
 

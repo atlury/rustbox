@@ -12,6 +12,7 @@ import subprocess as sp
 import sys
 
 sys.dont_write_bytecode = True
+import abi
 import file_ops
 import flow
 import open_options
@@ -483,6 +484,9 @@ def inventory(arch, inputs, files):
     options = open_options.validate(arch, inputs[1], out)
     check(checked.keys().isdisjoint(options), "overlapping open option proofs")
     checked.update(options)
+    startup = abi.validate(arch, files, out)
+    check(checked.keys().isdisjoint(startup), "overlapping ABI proofs")
+    checked.update(startup)
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
         print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",

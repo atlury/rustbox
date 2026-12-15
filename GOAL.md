@@ -551,15 +551,16 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
 | [Value operations](proofs/ValueMir.lean) | 4,458 | 4,458 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 68 | 68 |
+| [Startup, allocator and libc](tests/release-mir/README.md#process-entry-and-allocation) | 74 | 74 |
 | Overlap | 8 | 8 |
-| Distinct checked bodies | 4,602 | 4,602 |
-| Without a functional check | 9,712 | 9,712 |
+| Distinct checked bodies | 4,676 | 4,676 |
+| Without a functional check | 9,638 | 9,638 |
 
-Each union includes 592 constant-evaluation copies and 266 compiler-generated Eq markers. Excluding those leaves 3,744 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,846 distinct value certificates and 26 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 593 constant-evaluation copies and 266 compiler-generated Eq markers. Excluding those leaves 3,817 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,846 distinct value certificates and 26 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option, ABI or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 4,297 of 12,931 compact bodies functionally checked. Against the inventory at `efc34c86`, 278 additional value checks cover 276 new bodies per target. Two filesystem closures already had decision proofs. The comparison preserved every existing check and matched every function body hash. All 54 installed executable hashes matched R4.
+The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 4,367 of 12,931 compact bodies functionally checked. Against the inventory at `24acf461`, 74 additional bodies per target have ABI checks. The new checks include 47 Lean theorems with five disagreement witnesses. The comparison preserved every existing check and matched every function body hash. All 54 installed executable hashes matched R4.
 
-The remaining 9,712 per target include 1,860 cyclic bodies on ARM64 and 1,859 on x86_64. The largest outstanding groups on each are rustbox-primitives (2,512), rustbox-sys (851) and fARM64 (790). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
+The remaining 9,638 per target include 1,860 cyclic bodies on ARM64 and 1,859 on x86_64. The largest outstanding groups on each are rustbox-primitives (2,510), rustbox-sys (851) and fARM64 (790). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 

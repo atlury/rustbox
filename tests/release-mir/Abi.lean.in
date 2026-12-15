@@ -1,0 +1,212 @@
+import Std
+
+namespace Checked
+abbrev Bytes := List UInt8
+abbrev Args := List Bytes
+abbrev Result := Except Bytes Unit
+
+-- Each CRT string is represented by its contents before the first NUL.
+def convert (s : Bytes) := (s ++ [0]).takeWhile (· != 0)
+theorem abi_cstr (s : Bytes) (h : 0 ∉ s) : convert s = s := by
+  induction s with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.mem_cons, not_or] at h
+    simp [convert, Ne.symm h.1] at *
+    exact ih h.2
+
+inductive Step where
+  | policy (args : Args)
+  | init (mode : String) (tail : Args)
+  | run (args : Args)
+  | write (fd : Nat) (bytes : Bytes)
+  deriving DecidableEq
+open Step
+
+def invoke (captured : (Args → Result) × Args) := captured.1 captured.2
+theorem abi_invoke (f : Args → Result) (args : Args) :
+    invoke (f, args) = f args := rfl
+
+structure Settings where
+  minimum : Int
+  invalid : Nat
+  skip : Nat
+  errfd : Nat
+  failure : Nat
+  success : Nat
+
+def actual : Settings := ⟨@minimum@, @invalid@, @skip@, @errfd@, @failure@, @success@⟩
+def launch (c : Settings) (argc : Int) (null : Bool) (argv : Args)
+    (mode : Args → String) (setup : String → Args → Result) (command : Args → Result) :
+    List Step × Nat :=
+  if argc < c.minimum ∨ null then ([], c.invalid) else
+  let args := argv.map convert
+  let m := mode args
+  let rest := args.drop c.skip
+  let r := setup m rest
+  let events := [policy args, init m rest] ++ (if r.isOk then [run args] else [])
+  match r.bind (fun _ => invoke (command, args)) with
+  | .error e => (events ++ [write c.errfd (e ++ [10])], c.failure)
+  | .ok _ => (events, c.success)
+
+def contract (argc : Int) (null : Bool) (argv : Args)
+    (mode : Args → String) (setup : String → Args → Result) (command : Args → Result) :
+    List Step × Nat :=
+  if null ∨ argc ≤ 0 then ([], 2) else
+  let m := mode argv
+  let beginTrace := [policy argv, init m argv.tail]
+  match setup m argv.tail with
+  | .error msg => (beginTrace ++ [write 2 (msg ++ [10])], 1)
+  | .ok _ => match command argv with
+    | .ok _ => (beginTrace ++ [run argv], 0)
+    | .error msg => (beginTrace ++ [run argv, write 2 (msg ++ [10])], 1)
+
+theorem abi_enter_with_policy (n : Int) (null : Bool) (args : Args)
+    (valid : ∀ x ∈ args, 0 ∉ x) (mode setup command) :
+    launch actual n null args mode setup command = contract n null args mode setup command := by
+  have m : args.map convert = args := by
+    induction args with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.map_cons, abi_cstr x (valid x (by simp)), ih (fun y hy => valid y (by simp [hy]))]
+  have t : args.drop 1 = args.tail := by cases args <;> rfl
+  have b : (n < 1 ∨ null = true) ↔ (null = true ∨ n ≤ 0) := by
+    rw [or_comm, show n < 1 ↔ n ≤ 0 by omega]
+  simp only [launch, actual, contract, b, m, t, abi_invoke]
+  split
+  · rfl
+  cases setup (mode args) args.tail with
+  | error e => rfl
+  | ok u => cases u; cases command args <;> rfl
+
+def ordinary (_ : Args) := "@defaultMode@"
+theorem abi_enter (n null args setup command) :
+    (∀ x ∈ (args : Args), 0 ∉ x) →
+    launch actual n null args ordinary setup command =
+      contract n null args (fun _ => "Ordinary") setup command :=
+  fun h => abi_enter_with_policy n null args h ordinary setup command
+
+-- Requests to the allocator. Zero denotes null. The C allocator and memory
+-- operations have their usual contracts, including realloc retaining on failure.
+inductive Op where
+  | malloc (n : Nat)
+  | align (a n : Nat)
+  | calloc (count n : Nat)
+  | fill (p value n : Nat)
+  | resize (p n : Nat)
+  | allocate (a n : Nat)
+  | transfer (src dst n : Nat)
+  | free (p : Nat)
+  deriving DecidableEq
+open Op
+abbrev Effects := List Op × Nat
+
+def allocateMir (a n status p : Nat) : Effects :=
+  if a ≤ @maxAlign@ then ([malloc n], p)
+  else ([align (max a 8) n], if status = @aligned@ then p else 0)
+
+theorem abi_alloc (a n status p : Nat) :
+    allocateMir a n status p =
+      if a > 16 then ([align a n], if status ≠ 0 then 0 else p)
+      else ([malloc n], p) := by
+  by_cases h : a ≤ 16
+  · simp [allocateMir, h, Nat.not_lt.mpr h]
+  · have g : a > 16 := by omega
+    simp only [allocateMir, ite_eq_right h, ite_eq_left g, Nat.max_eq_left (show 8 ≤ a by omega)]
+    by_cases h : status = 0 <;> simp [h]
+
+def zeroMir (a n p guard byte : Nat) : Effects :=
+  if a ≤ @maxAlign@ then ([calloc @count@ n], p) else
+  ([allocate a n] ++ if (decide (p = 0)).toNat = guard then [fill p byte n] else [], p)
+
+theorem abi_alloc_zeroed (a n p : Nat) :
+    zeroMir a n p @zeroGuard@ @fill@ =
+      if a > 16 then (if p = 0 then [allocate a n] else [allocate a n, fill p 0 n], p)
+      else ([calloc 1 n], p) := by
+  by_cases h : a ≤ 16
+  · simp [zeroMir, h, Nat.not_lt.mpr h]
+  have g : a > 16 := by omega
+  by_cases z : p = 0 <;> simp [zeroMir, h, g, z]
+
+def release (p : Nat) := [free p]
+theorem abi_dealloc (p : Nat) (live : List Nat) :
+    (release p).foldl (fun xs op => match op with
+      | .free q => xs.erase q
+      | _ => xs) live = live.erase p := rfl
+
+def resizeMir (a p old n : Nat) (valid : Bool) (q guard : Nat) (extent : Nat → Nat → Nat) :
+    Effects :=
+  if a ≤ @maxAlign@ then ([resize p n], q)
+  else if valid then
+    ([allocate a n] ++ if (decide (q = 0)).toNat = guard
+      then transfer p q (extent old n) :: release p else [], q)
+  else ([], 0)
+
+def grow (a p old n : Nat) (valid : Bool) (q : Nat) :=
+  resizeMir a p old n valid q @copyGuard@ @extent@
+
+theorem abi_realloc (a p old n : Nat) (valid : Bool) (q : Nat) :
+    grow a p old n valid q =
+      if a > 16 then
+        if !valid then ([], 0)
+        else if q = 0 then ([allocate a n], 0)
+        else ([allocate a n, transfer p q (if old ≤ n then old else n), free p], q)
+      else ([resize p n], q) := by
+  by_cases h : a ≤ 16
+  · simp [grow, resizeMir, h, Nat.not_lt.mpr h]
+  have g : a > 16 := by omega
+  cases valid <;> by_cases z : q = 0 <;>
+    simp [grow, resizeMir, h, g, z, release, Nat.min_def]
+
+theorem abi_retain (a p old n : Nat) (valid : Bool) (q : Nat) (over : a > 16)
+    (failure : (grow a p old n valid q).2 = 0) :
+    (grow a p old n valid q).1 = [] ∨ (grow a p old n valid q).1 = [allocate a n] := by
+  rw [abi_realloc, ite_eq_left over] at *
+  cases valid <;> by_cases z : q = 0 <;> simp_all
+
+-- The compiler's four layout shims must send the original values, in order.
+abbrev Request := String × List Nat
+def wrappers (p n a m : Nat) : List Request :=
+  [("@allocCall@", [n, a]), ("@alloc_zeroedCall@", [n, a]),
+   ("@deallocCall@", [p, n, a]), ("@reallocCall@", [p, n, a, m])]
+theorem abi_wrappers (p n a m : Nat) (call : Request → Nat) :
+    (wrappers p n a m).map call =
+      [call ("alloc", [n,a]), call ("alloc_zeroed", [n,a]),
+       call ("dealloc", [p,n,a]), call ("realloc", [p,n,a,m])] := rfl
+
+theorem abi_abort (stop : String → Nat) :
+    stop "@personality@" = stop "abort" ∧ stop "@resume@" = stop "abort" := ⟨rfl, rfl⟩
+
+-- The two marker fields of DIR carry no data.
+theorem abi_clone (d : Unit × Unit) : ((), ()) = d := by cases d; rfl
+theorem abi_pid (word : Nat → Int) :
+    @index@ < 28 ∧ @constIndex@ < 28 ∧
+    word (4 * 4 + @index@ * 4) = word 16 ∧ word (4 * 4 + @constIndex@ * 4) = word 16 :=
+  ⟨by decide, by decide, rfl, rfl⟩
+theorem abi_signals (get : String → Int) :
+    get "@SIGRTMIN@" = get "min" ∧ get "@SIGRTMAX@" = get "max" := ⟨rfl, rfl⟩
+
+theorem abi_bad_skip :
+    launch { actual with skip := @bad_skip@ } 1 false [[65]] ordinary
+      (fun _ _ => .ok ()) (fun _ => .ok ()) ≠
+    contract 1 false [[65]] ordinary (fun _ _ => .ok ()) (fun _ => .ok ()) := by decide
+theorem abi_bad_fd :
+    launch { actual with errfd := @bad_errfd@ } 1 false [[65]] ordinary
+      (fun _ _ => .error [70]) (fun _ => .ok ()) ≠
+    contract 1 false [[65]] ordinary (fun _ _ => .error [70]) (fun _ => .ok ()) := by decide
+theorem abi_bad_fill : zeroMir 32 8 1 @zeroGuard@ @bad_fill@ ≠ zeroMir 32 8 1 0 0 := by decide
+theorem abi_bad_copy : resizeMir 32 1 8 4 true 2 0 @bad_extent@ ≠ grow 32 1 8 4 true 2 := by decide
+theorem abi_bad_free : resizeMir 32 1 8 4 true 0 @bad_copyGuard@ min ≠ grow 32 1 8 4 true 0 := by decide
+
+-- Two ABIs. Observe the callback supplied at entry, without assuming that an
+-- applet returns or that a panic diagnostic reaches the terminal.
+abbrev Entry := String × String × String × Nat
+abbrev Panic := Nat × String × Option Nat × Nat
+
+def forward (entry : Entry) (n : Int) (args : Args) :=
+  (entry.1, n, args, entry.2.1, entry.2.2.1, args.drop entry.2.2.2)
+
+def fatal (p : Panic) (pid : Nat) :=
+  (p.1, p.2.1, if p.2.2.1 = some pid then none else some p.2.2.2)
+
+@binaries@
