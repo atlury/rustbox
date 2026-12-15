@@ -1,0 +1,58 @@
+import Std
+namespace Checked
+
+-- The decimal recognizer supplies the mathematical integer, independently of
+-- machine range. Token validity (e.g. leading sign) is specific to the type.
+def run (valid : Bool) (token : Option Int) (lo hi : Int) (keep : Int → Bool)
+    (msg : String) : Except String Int :=
+  let utf := if valid then some () else none
+  let value := utf.bind fun _ => token.filter fun n => decide (lo ≤ n ∧ n ≤ hi)
+  match value.filter keep with
+  | some k => .ok k
+  | none => .error msg
+
+def spec (valid : Bool) (token : Option Int) (first last : Int)
+    (msg : String) : Except String Int :=
+  match token with
+  | some n => if valid ∧ first ≤ n ∧ n ≤ last then .ok n else .error msg
+  | none => .error msg
+
+theorem bounds (valid : Bool) (token : Option Int) (lo hi first : Int)
+    (keep : Int → Bool) (msg : String)
+    (h : ∀ n, lo ≤ n ∧ keep n = true ↔ first ≤ n) :
+    run valid token lo hi keep msg = spec valid token first hi msg := by
+  cases valid <;> cases token <;> simp [run, spec, Option.filter]
+  rename_i n
+  specialize h n
+  split <;> split <;> simp_all <;> grind
+
+-- For polymorphic FromStr, no arithmetic assumptions are made.
+def generic {α : Type} (valid : Bool) (v : Option α) (failure : Option Int × String) :=
+  match (if valid then some () else none).bind (fun _ => v) with
+  | some n => Except.ok n
+  | none => Except.error failure
+
+def joinIndex (digits valid : Bool) (v : Option Int) (step : Int) (bad range : String) :
+    Except String Int :=
+  if digits then
+    let n := if valid then v.filter (fun n => decide (0 ≤ n ∧ n ≤ 18446744073709551615)) else none
+    match n.bind (fun n => if step ≤ n then some (n - step) else none) with
+    | some i => .ok i
+    | none => .error range
+  else .error bad
+
+def field (digits valid : Bool) (v : Option Int) : Except String Int :=
+  if digits then
+    match v with
+    | some n => if valid ∧ 1 ≤ n ∧ n < 18446744073709551616 then .ok (n-1)
+                else .error "join: field numbers start at one"
+    | none => .error "join: field numbers start at one"
+  else .error "join: invalid field number"
+
+def device (valid : Bool) (v : Option Int) (bytes : List UInt8)
+    (display : Int → List UInt8) : Except String Int :=
+  match v with
+  | some n =>
+    if valid ∧ 0 ≤ n ∧ n < 4294967296 ∧ bytes = display n
+    then .ok n else .error "expected a device number"
+  | none => .error "expected a device number"

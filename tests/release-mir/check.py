@@ -20,12 +20,15 @@ import bindings
 import bit_fields
 import budget
 import byte_rules
+import cli_ops
 import codec_calls
 import enum_eq
 import file_ops
+import file_results
 import flow
 import fs_ops
 import help_text
+import numeric
 import open_options
 import option_values
 import ordering
@@ -512,7 +515,7 @@ def inventory(arch, inputs, files):
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
     for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, primitive_switch, sys_init,
-                   byte_rules, fs_ops, packed, text_ops):
+                   byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, numeric):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
         checked.update(additions)

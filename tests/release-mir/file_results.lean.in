@@ -1,0 +1,198 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+abbrev Bytes := List UInt8
+
+-- A trace is a finite prefix of returning writes. Requests include the
+-- complete slice passed for each reply. Exhausting the trace is not success.
+inductive Reply where
+  | count (n : Nat) | error (errno : Int)
+inductive Failure where
+  | os (errno : Int) | other (msg : String)
+  deriving DecidableEq
+inductive Stop where
+  | pending (remaining : Bytes) | done | failed (error : Failure) | outOfRange
+  deriving DecidableEq
+abbrev Report := List Bytes × Stop
+
+def attempt (part : Bytes) (r : Report) : Report := (part :: r.1, r.2)
+
+-- Lowered slice loop. An out-of-contract reply is distinct from any return.
+def writeLoop (retry : Int) (zero : Failure) : List Reply → Bytes → Report
+  | [], b => ([], if b.isEmpty then .done else .pending b)
+  | r :: rs, b =>
+    if b.isEmpty then ([], .done) else attempt b (
+      match r with
+      | .error e => if e == retry then writeLoop retry zero rs b else ([], .failed (.os e))
+      | .count n =>
+        if n == 0 then ([], .failed zero)
+        else if n ≤ b.length then writeLoop retry zero rs (b.drop n) else ([], .outOfRange))
+
+-- Independent contract indexes the original bytes by total accepted count.
+def writeSpec (zero : Failure) (input : Bytes) : List Reply → Nat → Report
+  | [], pos => ([], if pos = input.length then .done else .pending (input.drop pos))
+  | r :: rs, pos =>
+    if pos = input.length then ([], .done) else attempt (input.drop pos) (
+      match r with
+      | .error e => if e = 4 then writeSpec zero input rs pos else ([], .failed (.os e))
+      | .count 0 => ([], .failed zero)
+      | .count (n+1) =>
+        if pos + (n+1) > input.length then ([], .outOfRange)
+        else writeSpec zero input rs (pos + (n+1)))
+
+theorem write_offset (zero : Failure) (input : Bytes) (rs : List Reply)
+    (pos : Nat) (h : pos ≤ input.length) :
+    writeLoop 4 zero rs (input.drop pos) = writeSpec zero input rs pos := by
+  induction rs generalizing pos with
+  | nil =>
+    simp [writeLoop, writeSpec, List.isEmpty_iff, Nat.le_antisymm_iff, h]
+  | cons r rs ih =>
+    have empty : (input.drop pos).isEmpty = true ↔ pos = input.length := by
+      simp [List.isEmpty_iff, Nat.le_antisymm_iff, h]
+    simp only [writeLoop, writeSpec, empty]
+    by_cases last : pos = input.length
+    · simp [last]
+    simp only [ite_eq_right last]
+    cases r with
+    | error e => simp [ih pos h]
+    | count n =>
+      cases n with
+      | zero => simp
+      | succ n =>
+        by_cases room : pos + (n+1) ≤ input.length
+        · have avail : n+1 ≤ input.length - pos := by omega
+          simp [List.drop_drop, avail, ih _ room, Nat.not_lt_of_ge room]
+        · have full : input.length - pos < n+1 := by omega
+          simp [Nat.not_le.mpr full, Nat.lt_of_not_ge room]
+
+-- Bytes in a read event are exactly the prefix filled by Reader::read.
+-- No event is a pending request. An empty chunk is EOF.
+inductive Read where
+  | chunk (bytes : Bytes) | error
+inductive Outcome where
+  | pending (data : Bytes) | complete (data : Bytes) | failed (errno : Int)
+  deriving DecidableEq
+
+def readLoop (over : Nat → Nat → Bool) (io big : Int) (limit : Nat) :
+    List Read → Bytes → Outcome
+  | [], acc => .pending acc
+  | .error :: _, _ => .failed io
+  | .chunk b :: rs, acc =>
+    if b.isEmpty then .complete acc
+    else if over b.length (limit - acc.length) then .failed big
+    else readLoop over io big limit rs (acc ++ b)
+
+-- Check the total before accepting a nonempty chunk. The first excess
+-- or read error terminates the operation without returning partial data.
+def readSpec (limit : Nat) : List Read → Bytes → Outcome
+  | [], acc => .pending acc
+  | .error :: _, _ => .failed 5
+  | .chunk [] :: _, acc => .complete acc
+  | .chunk (x :: xs) :: rs, acc =>
+    let next := acc ++ (x :: xs)
+    if next.length ≤ limit then readSpec limit rs next else .failed 27
+
+theorem bounded_read (limit : Nat) (rs : List Read) (acc : Bytes) (h : acc.length ≤ limit) :
+    readLoop (fun n room => decide (n > room)) 5 27 limit rs acc = readSpec limit rs acc := by
+  induction rs generalizing acc with
+  | nil => rfl
+  | cons r rs ih =>
+    cases r with
+    | error => rfl
+    | chunk b =>
+      cases b with
+      | nil => rfl
+      | cons x xs =>
+        by_cases fits : (acc ++ (x :: xs)).length ≤ limit
+        · have room : ¬ (x :: xs).length > limit - acc.length := by
+            simp only [List.length_append] at fits
+            omega
+          simp only [readLoop, readSpec, List.isEmpty_cons, Bool.false_eq_true,
+            ite_false, decide_eq_true_eq, ite_eq_right room, ite_eq_left fits, ih _ fits]
+        · have over : (x :: xs).length > limit - acc.length := by
+            simp only [List.length_append] at fits
+            omega
+          simp only [readLoop, readSpec, List.isEmpty_cons, Bool.false_eq_true,
+            ite_false, decide_eq_true_eq, ite_eq_left over, ite_eq_right fits]
+
+-- On Linux the nonnegative isize return value fits usize exactly.
+def transfer (failed : Int → Bool) (rc errno : Int) : Int ⊕ Nat :=
+  if failed rc then .inl errno else .inr rc.toNat
+
+def expected (rc errno : Int) : Int ⊕ Nat :=
+  if 0 ≤ rc then .inr rc.toNat else .inl errno
+
+theorem transfer_result (rc errno : Int) :
+    transfer (fun n => decide (n < 0)) rc errno = expected rc errno := by
+  unfold transfer expected
+  simp only [decide_eq_true_eq]
+  split <;> split <;> first | rfl | omega
+
+-- Keep the open failure distinct from the action performed after open.
+-- close returns an arbitrary effect and a result that is discarded.
+def withFile {E A S : Type} (opened : E ⊕ Int) (work : Int → E ⊕ A)
+    (close : Int → S × (E ⊕ Unit)) : Option S × (E ⊕ A) :=
+  match opened with
+  | .inl e => (none, .inl e)
+  | .inr fd =>
+    let r := work fd
+    (some (close fd).1, r)
+
+def fileSpec {E A S : Type} (opened : E ⊕ Int) (work : Int → E ⊕ A)
+    (close : Int → S × (E ⊕ Unit)) : Option S × (E ⊕ A) :=
+  ((opened.getRight?).map (fun fd => (close fd).1), opened.elim Sum.inl work)
+
+theorem with_file {E A S : Type} (opened : E ⊕ Int) (work : Int → E ⊕ A)
+    (close : Int → S × (E ⊕ Unit)) :
+    withFile opened work close = fileSpec opened work close := by
+  cases opened <;> rfl
+
+-- Stop is checked before the syscall, including on every retry. A read
+-- event records the result and errno. None denotes a still-pending read.
+inductive Probe where
+  | stop
+  | read (reply : Reply)
+
+def untilLoop (retry : Int) : List Probe → Option Reply
+  | [] => none
+  | .stop :: _ => some (.count 0)
+  | .read (.count n) :: _ => some (.count n)
+  | .read (.error e) :: tail =>
+    if e == retry then untilLoop retry tail else some (.error e)
+
+def terminal : Probe → Option Reply
+  | .stop => some (.count 0)
+  | .read (.error e) => if e = 4 then none else some (.error e)
+  | .read r => some r
+
+theorem first_terminal (events : List Probe) : untilLoop 4 events = events.findSome? terminal := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih =>
+    cases event with
+    | stop => rfl
+    | read r =>
+      cases r with
+      | count => rfl
+      | error e =>
+        by_cases h : e = 4 <;> simp [untilLoop, terminal, List.findSome?, h, ih]
+
+theorem completed_bound (limit : Nat) (rs : List Read) (acc out : Bytes)
+    (h : acc.length ≤ limit) (done : readSpec limit rs acc = .complete out) :
+    out.length ≤ limit := by
+  induction rs generalizing acc with
+  | nil => contradiction
+  | cons r rs ih =>
+    cases r with
+    | error => contradiction
+    | chunk b =>
+      cases b with
+      | nil =>
+        simp only [readSpec, Outcome.complete.injEq] at done
+        exact done ▸ h
+      | cons x xs =>
+        simp only [readSpec] at done
+        split at done
+        · exact ih _ (by assumption) done
+        · contradiction

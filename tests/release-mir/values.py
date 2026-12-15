@@ -366,8 +366,8 @@ def setter(sig, graph, table):
                 f".store {store[1]} {str(len(graph[0]) == 3).lower()}")
 
 
-def delegation(sig, graph, table):
-    """Check an entire single-call wrapper against its expanded Rust declaration."""
+def function_contract(sig, table, key):
+    """Resolve a unique expanded declaration for the MIR owner, name and arity."""
     head = re.fullmatch(r"fn (?:\w+::)*(<impl at [^>]+>::)?(\w+)\((.*)\) -> (.+) \{", sig)
     if not head:
         return
@@ -381,10 +381,15 @@ def delegation(sig, graph, table):
         if not ty:
             return
         owner = ty[1].split("::")[-1]
-    candidates = table.get(f"$call{owner}/{name}/{arity}", [])
+    candidates = table.get(f"{key}{owner}/{name}/{arity}", [])
     if len(candidates) != 1 or not candidates[0][0]:
         return
-    return relay(candidates[0], graph, arity)
+    return candidates[0], arity
+
+
+def delegation(sig, graph, table):
+    if entry := function_contract(sig, table, "$call"):
+        return relay(entry[0], graph, entry[1])
 
 
 def relay(want, graph, arity):

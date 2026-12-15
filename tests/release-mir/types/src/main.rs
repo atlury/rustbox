@@ -70,12 +70,24 @@ impl Visit<'_> for Shapes {
 fn record(owner: &str, sig: &syn::Signature, body: &syn::Block) {
     let name = &sig.ident;
     let n = sig.inputs.len();
-    let expr = delegation(owner, sig, body).unwrap_or_default();
+    let input = operands(owner, sig, body);
+    let get = |f: fn(&str, &[String], &syn::Expr) -> Option<String>| {
+        input
+            .as_ref()
+            .and_then(|(names, e)| f(owner, names, e))
+            .unwrap_or_default()
+    };
+    let expr = get(delegation);
+    println!("$expr\t{owner}/{name}/{n}\t{}", get(expression));
     println!("$call\t{owner}/{name}/{n}\t{expr}");
 }
 
-fn delegation(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
-    use syn::{Expr, FnArg, Lit, Pat, Stmt};
+fn operands<'a>(
+    owner: &str,
+    sig: &syn::Signature,
+    body: &'a syn::Block,
+) -> Option<(Vec<String>, &'a syn::Expr)> {
+    use syn::{FnArg, Pat, Stmt};
     if !owner.is_empty() && sig.receiver().is_none() && sig.ident != "new" && sig.ident != "default"
     {
         return None;
@@ -97,23 +109,112 @@ fn delegation(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<St
             },
         });
     }
+    Some((names, expr))
+}
+
+fn path(owner: &str, p: &syn::Path) -> String {
+    p.segments
+        .iter()
+        .map(|s| {
+            if s.ident == "Self" {
+                owner.to_owned()
+            } else {
+                s.ident.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+// Restrict expression contracts to operands with an unambiguous source origin.
+fn expression(owner: &str, names: &[String], expr: &syn::Expr) -> Option<String> {
+    use syn::{Expr, Lit, Member, UnOp};
+    fn field(member: &Member) -> String {
+        match member {
+            Member::Named(name) => name.to_string(),
+            Member::Unnamed(n) => n.index.to_string(),
+        }
+    }
+    fn value(e: &Expr, names: &[String]) -> Option<String> {
+        Some(match e {
+            Expr::Path(p) => format!(
+                "arg{}",
+                names
+                    .iter()
+                    .position(|n| !n.is_empty() && p.path.is_ident(n.as_str()))?
+            ),
+            Expr::Reference(r) => value(&r.expr, names)?,
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => value(&u.expr, names)?,
+            Expr::Field(f) => format!("{}.{}", value(&f.base, names)?, field(&f.member)),
+            Expr::Lit(l) => match &l.lit {
+                Lit::Int(i) => i.base10_digits().to_owned(),
+                Lit::Byte(b) => b.value().to_string(),
+                Lit::Bool(b) => b.value.to_string(),
+                Lit::Str(s) if s.value().is_ascii() => format!("{:?}", s.value()),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+    let (mut call, args) = match expr {
+        Expr::Call(c) => {
+            let Expr::Path(f) = &*c.func else { return None };
+            if f.qself.is_some() {
+                return None;
+            }
+            (path(owner, &f.path), &c.args)
+        }
+        Expr::MethodCall(m) => (
+            format!("{}\t{}", m.method, value(&m.receiver, names)?),
+            &m.args,
+        ),
+        Expr::Tuple(t) => ("#tuple".to_owned(), &t.elems),
+        Expr::Struct(s) if s.rest.is_none() && s.qself.is_none() => {
+            let mut record = format!("#{}", path(owner, &s.path));
+            for f in &s.fields {
+                record.push_str(&format!(
+                    "\t{}={}",
+                    field(&f.member),
+                    value(&f.expr, names)?
+                ));
+            }
+            return Some(record);
+        }
+        Expr::Binary(b) => {
+            use syn::BinOp::*;
+            let op = match b.op {
+                Eq(_) => "Eq",
+                Ne(_) => "Ne",
+                Lt(_) => "Lt",
+                Gt(_) => "Gt",
+                Le(_) => "Le",
+                Ge(_) => "Ge",
+                _ => return None,
+            };
+            return Some(format!(
+                "{op}\t{}\t{}",
+                value(&b.left, names)?,
+                value(&b.right, names)?
+            ));
+        }
+        _ => return Some(format!("#value\t{}", value(expr, names)?)),
+    };
+    for a in args {
+        call.push('\t');
+        call.push_str(&value(a, names)?);
+    }
+    Some(call)
+}
+
+fn delegation(owner: &str, names: &[String], expr: &syn::Expr) -> Option<String> {
+    use syn::{Expr, Lit};
     let (mut call, args) = match expr {
         Expr::Call(c) => {
             let Expr::Path(p) = &*c.func else { return None };
             if p.qself.is_some() {
                 return None;
             }
-            let path = p
-                .path
-                .segments
-                .iter()
-                .map(|s| match s.ident.to_string().as_str() {
-                    "Self" => owner.to_owned(),
-                    other => other.to_owned(),
-                })
-                .collect::<Vec<_>>()
-                .join("::");
-            (path, &c.args)
+            (path(owner, &p.path), &c.args)
         }
         Expr::MethodCall(c) if matches!(&*c.receiver, Expr::Path(p) if p.path.is_ident("self")) => {
             (format!("{owner}::{}\t#0", c.method), &c.args)

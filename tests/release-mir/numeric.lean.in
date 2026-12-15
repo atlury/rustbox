@@ -1,0 +1,75 @@
+import Std
+namespace Checked
+
+-- Divide one byte into the register, one polynomial coefficient at a time.
+def divide (forward : Bool) (width poly : Nat) : Nat → Nat → Nat
+  | 0, x => x
+  | n+1, x =>
+    let y := if forward then
+      (x*2 % 2^width) ^^^ (if x ≥ 2^(width-1) then poly else 0)
+    else (x/2) ^^^ (if x%2 = 1 then poly else 0)
+    divide forward width poly n y
+
+abbrev Byte := BitVec 8
+abbrev Step := Nat → Byte → Nat
+def readTable (table : List Nat) (x : Nat) := table[x]?.getD 0
+
+theorem read_correct (f : Nat → Nat) (table : List Nat)
+    (h : table = (List.range 256).map f) (x : Nat) (lt : x < 256) :
+    readTable table x = f x ∧ x < table.length := by
+  subst table
+  simp [readTable, lt]
+
+def loop (step : Step) : Nat → List Byte → Nat
+  | s, [] => s
+  | s, b::bs => loop step (step s b) bs
+
+theorem iterate_correct (impl spec : Step) (h : ∀ s b, impl s b = spec s b)
+    (s : Nat) (bs : List Byte) : loop impl s bs = bs.foldl spec s := by
+  induction bs generalizing s with
+  | nil => rfl
+  | cons b bs ih => simp [loop, ih, h]
+
+def digits (n : Nat) : List Byte :=
+  if n = 0 then [] else BitVec.ofNat 8 n :: digits (n/256)
+termination_by n
+decreasing_by omega
+
+def finish (s : Nat) := (~~~(BitVec.ofNat 32 s)).toNat
+
+def posix (step : Step) (s n : Nat) : Nat :=
+  if n = 0 then finish s else posix step (step s (BitVec.ofNat 8 n)) (n >>> 8)
+termination_by n
+decreasing_by simp [Nat.shiftRight_eq_div_pow]; omega
+
+theorem posix_correct (impl spec : Step) (h : ∀ s b, impl s b = spec s b)
+    (s n : Nat) : posix impl s n = finish ((digits n).foldl spec s) := by
+  induction n using Nat.strongRecOn generalizing s with
+  | ind n ih =>
+    rw [posix, digits]
+    split
+    · rfl
+    · simp only [Nat.shiftRight_eq_div_pow, List.foldl_cons, h]
+      exact ih (n/256) (by omega) _
+
+theorem invert (w : Nat) (x : BitVec w) :
+    (~~~x).toNat + x.toNat = 2^w - 1 := by
+  rw [BitVec.toNat_not]
+  have := x.isLt
+  omega
+
+def lengthValue (bs : List Byte) :=
+  bs.foldr (fun b n => b.toNat + 256*n) (0 : Nat)
+
+theorem digits_value (n : Nat) : lengthValue (digits n) = n := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [digits]
+    split
+    · subst n; rfl
+    · change (BitVec.ofNat 8 n).toNat + 256 * lengthValue (digits (n/256)) = n
+      rw [ih (n/256) (by omega), BitVec.toNat_ofNat]
+      omega
+
+theorem mask_byte (n : Nat) : n &&& 255 = n % 256 := by
+  exact Nat.and_two_pow_sub_one_eq_mod n 8
