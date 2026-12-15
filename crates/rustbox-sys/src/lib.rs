@@ -13,6 +13,8 @@ use alloc::{ffi::CString, format, string::String, vec::Vec};
 use core::mem::MaybeUninit;
 use libc::{c_int, close, fstat, open, read, write};
 
+pub const VERSION: &[u8] = concat!("Rustbox ", env!("CARGO_PKG_VERSION"), "\n").as_bytes();
+
 fn errno() -> c_int {
     unsafe { *libc::__errno_location() }
 }

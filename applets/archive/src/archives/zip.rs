@@ -8,6 +8,10 @@ use rustbox_primitive_core::{
 };
 
 pub(super) fn run<'a>(cmd: &[u8], args: &[&'a [u8]], mut opt: Opt<'a>) -> Result {
+    if matches!(args, [b"--version"]) { return version(cmd); }
+    if matches!(args, [b"--help"]) {
+        return write_fd(1, b"zip [-r0] ARCHIVE FILE...\nunzip [-ltpo] [-d DIR] ARCHIVE [MEMBER...]\nzipinfo -1 ARCHIVE\n");
+    }
     let create_zip = cmd == b"zip";
     opt.op = if create_zip { b'c' } else { b'x' };
     opt.recursive = false;
@@ -31,6 +35,7 @@ pub(super) fn run<'a>(cmd: &[u8], args: &[&'a [u8]], mut opt: Opt<'a>) -> Result
                     (b"zipinfo", b'1') => opt.op = b't',
                     (b"unzip", b'Z') if arg == b"-Z1" => (),
                     (b"unzip", b'1') if arg == b"-Z1" => opt.op = b't',
+                    (b"unzip", b'l') => { opt.op = b't'; opt.verbose = true; }
                     (b"unzip", b't') => opt.op = b'v',
                     (b"unzip", b'p') => opt.stdout = true,
                     (b"unzip", b'o') => opt.keep = false,

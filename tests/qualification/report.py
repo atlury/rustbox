@@ -23,7 +23,7 @@ def results(log, stage):
     for name, status in re.findall(r'^test (\S+) \.\.\. (ok|FAILED)$', body, re.M):
         suite = 'alternate' if name.startswith('alternate_sed::') else 'registered'
         outcome = 'pass' if status == 'ok' else 'fail'
-        if '::getconf::' in name and 'getconf' not in installed:
+        if '::getconf::' in name and ('MISSING getconf' in body or 'getconf' not in installed):
             outcome = 'unavailable'
         rows[suite, name] = outcome
     bad = re.findall(r'^MISMATCH (\d+) ', body, re.M)
@@ -49,7 +49,7 @@ with (index / 'results.csv').open('w', newline='') as f:
     writer = csv.writer(f)
     writer.writerow(['arch', 'profile', 'suite', 'case', 'before', 'after'])
     for arch, old, new in [('aarch64', *logs[:2]), ('x86_64', *logs[2:])]:
-        if new.read_text().count('20 boundary checks passed\n') != 2:
+        if new.read_text().count('38 boundary checks passed\n') != 2:
             raise ValueError('incomplete boundary checks')
         for profile in ('full', 'compact'):
             before, after = results(old, profile), results(new, profile)

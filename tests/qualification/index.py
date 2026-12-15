@@ -22,11 +22,13 @@ uapi = runpy.run_path(str(archive / 'scripts/gen_and_run_uapi_tests.py'))
 html = runpy.run_path(str(archive / 'scripts/run_html_denominator_tests.py'))
 counts = Counter()
 jobs = {}
+direct = {}
+guarded = uapi['GUARDED_APPLETS'] | html['HARD_GUARDED_APPLETS']
 ids = set()
 sources = set()
 with (out / 'rows.csv').open('w', newline='') as f:
     writer = csv.writer(f)
-    writer.writerow(['id', 'command', 'kind', 'source', 'line', 'mode', 'job'])
+    writer.writerow(['id', 'command', 'kind', 'source', 'line', 'mode', 'job', 'direct'])
     for group, folder, build in [
         ('posix-xcu', 'posix-2024/uapi', uapi['build_xcu_items']),
         ('gnu', 'gnu/uapi', uapi['build_gnu_items']),
@@ -58,10 +60,19 @@ with (out / 'rows.csv').open('w', newline='') as f:
                        tuple(probe['args']), probe.get('stdin', default), group == 'posix-xcu',
                        probe.get('compare', 'default'))
                 job = jobs.setdefault(key, len(jobs) + 1)
-            writer.writerow([row['id'], app, row['kind'], source.relative_to(archive), number, mode, job])
+            check = ''
+            if app in names and (mode == 'help_version' and probe['args'] in (['--help'], ['--version'])
+                                 or mode in ('nonzero_diag', 'zero_and_nonempty_out', 'exact_stdout')
+                                 and app not in guarded):
+                normalized = dict(probe)
+                normalized.setdefault('stdin', 'alpha beta 1 2\n' + ('gamma delta 3 4\n' if group == 'html' else ''))
+                key = json.dumps([app, normalized, group == 'posix-xcu'], sort_keys=True)
+                check = direct.setdefault(key, len(direct) + 1)
+            writer.writerow([row['id'], app, row['kind'], source.relative_to(archive), number, mode, job, check])
 if (len(ids), len(jobs)) != (44020, 119):
     raise ValueError('archive population changed')
 (out / 'jobs.json').write_text(json.dumps(list(jobs)))
+(out / 'direct.json').write_text(json.dumps([json.loads(k) for k in direct]))
 with (out / 'commands.csv').open('w', newline='') as f:
     writer = csv.writer(f)
     writer.writerow(['command', 'installed', 'bootstrap', 'xcu', 'posix_rows', 'gnu_rows', 'html_rows'])

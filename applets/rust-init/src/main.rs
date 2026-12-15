@@ -69,6 +69,10 @@ fn run(args: Vec<String>) {
         run_init();
     }
 
+    if args.len() == 2 && args[1] == "--version" {
+        println!("rust-init {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if args.first().is_some_and(|s| s.rsplit('/').next()==Some("crontab")) {
         if let Err(e)=cron::command(&args[1..]) {eprintln!("crontab: {e}");process::exit(1)}
         return;
@@ -87,10 +91,6 @@ fn run(args: Vec<String>) {
     } else {
         if matches!(args[1].as_str(), "--help" | "-h" | "help") && args.len() == 2 {
             usage();
-            return;
-        }
-        if args[1] == "--version" && args.len() == 2 {
-            println!("rust-init {}", env!("CARGO_PKG_VERSION"));
             return;
         }
         if let Err(error) = validate_cli_args(&args[1..]) {

@@ -86,6 +86,7 @@ fn valid(st: &libc::stat, inherited: bool) -> bool {
         libc::S_IFCHR => {
             st.st_rdev == libc::makedev(1, 3)
                 || st.st_rdev == libc::makedev(1, 5)
+                || st.st_rdev == libc::makedev(1, 7)
                 || (inherited && matches!(libc::major(st.st_rdev), 4 | 5 | 136..=143))
         }
         _ => false,
@@ -195,6 +196,10 @@ impl Sys {
     }
     pub fn dd_set_fd_flags(&mut self, fd: i32, bits: u32) -> Result<(), i32> {
         let st = inspect(fd)?;
+        // O_DIRECTORY is an open-time constraint. F_SETFL ignores it.
+        if bits & DD_O_DIRECTORY != 0 && st.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            return Err(libc::ENOTDIR);
+        }
         if !valid(&st, true) {
             return Err(libc::EINVAL);
         }

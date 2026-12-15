@@ -600,9 +600,13 @@ def generate(deps, table, dest):
     results, proofs, ctfe, controls = {}, {}, set(), {}
     # st_mode follows st_nlink on x86_64 and precedes it on ARM64.
     libc, = (decl for name, decl in table.items() if name.startswith("libc-"))
-    stat, = lookup(libc, "stat", deps.parents[1].name.split("-")[0] + "::")
+    stat_name = deps.parents[1].name.split("-")[0] + "::stat"
+    stat, = libc[stat_name]
     index = stat[0].split()[1:].index("st_mode")
     for path in sorted(deps.glob("*.mir")):
+        # Bind only the fully qualified target stat. Never infer layout
+        # from an unqualified name or the host architecture.
+        table[path.stem]["libc::" + stat_name] = [stat]
         table[path.stem]["$mode"] = index
         for line, sig, constant, result in scan(path, table[path.stem], controls):
             key = path.name, line, sig
@@ -851,10 +855,16 @@ def validate(arch, deps, out, types):
     cmp, = [body for _, sig, body in bodies(grep.read_text()) if sig.startswith("fn compare::cmp(")]
     if re.findall(r"= count_byte\(([^,]+),", cmp) != ["const 10_u8"] * 2:
         raise ValueError("expected two cmp newline counts")
+    # cut combines two scalar decoding loops. Guard the remaining length
+    # projection separately from the newly covered libc stat projections.
+    if not any(f == "project" and "applets/primitives/src/cut.rs:" in sig
+               and "_2: (char, usize)) -> usize" in sig
+               for (_, _, sig), (f, _) in results.items()):
+        raise ValueError("missing cut scalar length projection")
     floor = Counter(ctor=1108, clone=390, marker=266,
                     tags=152, record_eq=88, record_debug=201, unit_debug=12,
                     enum_debug=74, byte=369, digit=46, record_clone=75, record_default=85,
-                    record_hash=7, tag_hash=21, message=270, nonempty=65, project=129,
+                    record_hash=7, tag_hash=21, message=270, nonempty=65, project=139,
                     increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,

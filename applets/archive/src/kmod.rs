@@ -634,6 +634,9 @@ fn depmod(args: &[&[u8]]) -> Result {
 }
 
 pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
+    if matches!(args, [b"--help"]) {
+        return write_fd(1, b"kmod COMMAND [ARGS...]\nlsmod\nmodinfo [-F FIELD] MODULE\ndepmod [-b DIR] [RELEASE]\ninsmod FILE [PARAM...]\nrmmod MODULE\nmodprobe [-n] MODULE [PARAM...]\n");
+    }
     if matches!(args, [b"--version" | b"-V"]) {
         return version(cmd);
     }

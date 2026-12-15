@@ -19,6 +19,7 @@ enum ScriptArg<'a> {
 pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut cfg = Config {
         quiet: false,
+        posix_eof: rustbox_sys::primitives::Sys::inherited_env(b"POSIXLY_CORRECT").is_some(),
         separate: false,
         unbuffered: false,
         delim: b'\n',

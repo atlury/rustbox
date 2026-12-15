@@ -672,6 +672,8 @@ extern "C" {
     pub fn symlinkat(target: *const c_char, newdirfd: c_int, linkpath: *const c_char) -> c_int;
     pub fn sync();
     pub fn syscall(num: c_long, ...) -> c_long;
+    pub fn pathconf(path: *const c_char, name: c_int) -> c_long;
+    pub fn confstr(name: c_int, buf: *mut c_char, len: size_t) -> size_t;
     pub fn sysconf(name: c_int) -> c_long;
     pub fn tcgetattr(fd: c_int, termios: *mut termios) -> c_int;
     pub fn tcsetattr(fd: c_int, optional_actions: c_int, termios: *const termios) -> c_int;

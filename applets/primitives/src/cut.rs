@@ -3,40 +3,110 @@ use super::{common::inherited_locale, options, records::Records, stream, write_f
 use alloc::{string::String, vec::Vec};
 use rustbox_core::{locale::LocaleKind, mcel::decode_utf8_char};
 
-#[inline]
-fn utf8_char_slices<'a>(
-    record: &'a [u8],
-    selections: &[Range],
-    sep: &[u8],
-    emit_sep: bool,
-    out_buf: &mut Vec<u8>,
-) {
-    let mut byte_idx = 0usize;
-    let mut char_pos = 1usize;
-    let mut first = true;
-    for r in selections {
-        while byte_idx < record.len() && char_pos < r.lo {
-            let step = decode_utf8_char(&record[byte_idx..]).map_or(1, |(_, n)| n);
-            byte_idx += step;
-            char_pos += 1;
-        }
-        if byte_idx >= record.len() {
-            break;
-        }
-        let start = byte_idx;
-        while byte_idx < record.len() && char_pos <= r.hi {
-            let step = decode_utf8_char(&record[byte_idx..]).map_or(1, |(_, n)| n);
-            byte_idx += step;
-            char_pos += 1;
-        }
-        let slice = &record[start..byte_idx];
-        if !slice.is_empty() {
-            if !first && emit_sep {
-                out_buf.extend_from_slice(sep);
+#[derive(Default)]
+struct Cursor {
+    position: usize,
+    range: usize,
+    emitted: Option<usize>,
+}
+
+impl Cursor {
+    // A no-partial byte range selects a scalar iff it selects its final byte.
+    fn select(
+        &mut self,
+        mut data: &[u8],
+        ranges: &[Range],
+        chars: bool,
+        utf8: bool,
+        sep: &[u8],
+        out: &mut Vec<u8>,
+    ) {
+        let plain = !utf8 || data.is_ascii();
+        while !data.is_empty() {
+            let Some(r) = ranges.get(self.range) else {
+                self.position = 1; // Nonempty input still needs a terminator.
+                return;
+            };
+            if self.position >= r.hi {
+                self.range += 1;
+                continue;
             }
-            out_buf.extend_from_slice(slice);
-            first = false;
+            let n = if plain {
+                let stop = if self.position < r.lo - 1 {
+                    r.lo - 1
+                } else {
+                    r.hi
+                };
+                data.len().min(stop - self.position)
+            } else {
+                decode_utf8_char(data).map_or(1, |(_, n)| n)
+            };
+            self.position = self
+                .position
+                .saturating_add(if chars && !plain { 1 } else { n });
+            while ranges.get(self.range).is_some_and(|r| r.hi < self.position) {
+                self.range += 1;
+            }
+            if ranges
+                .get(self.range)
+                .is_some_and(|r| r.lo <= self.position)
+            {
+                if self.emitted.is_some_and(|i| i != self.range) {
+                    out.extend_from_slice(sep);
+                }
+                self.emitted = Some(self.range);
+                out.extend_from_slice(&data[..n]);
+            }
+            data = &data[n..];
         }
+    }
+}
+
+fn positions(
+    input: stream::Reader,
+    ranges: &[Range],
+    delim: u8,
+    chars: bool,
+    utf8: bool,
+    sep: &[u8],
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    let mut buf = alloc::vec![0; 65536];
+    let mut cursor = Cursor::default();
+    let mut carry = 0;
+    loop {
+        let n = input.read(&mut buf[carry..])?;
+        let len = carry + n;
+        carry = if utf8 && n > 0 {
+            (1..=3.min(len))
+                .find(|&k| rustbox_core::wc_core::incomplete_utf8_tail(&buf[len - k..len]))
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut part = &buf[..len - carry];
+        while let Some(i) = rustbox_sedes::bytes::memchr(delim, part) {
+            cursor.select(&part[..i], ranges, chars, utf8, sep, out);
+            out.push(delim);
+            cursor = Cursor::default();
+            part = &part[i + 1..];
+            if out.len() >= 65536 {
+                write_fd(1, out)?;
+                out.clear();
+            }
+        }
+        cursor.select(part, ranges, chars, utf8, sep, out);
+        if n == 0 && cursor.position != 0 {
+            out.push(delim);
+        }
+        if !out.is_empty() {
+            write_fd(1, out)?;
+            out.clear();
+        }
+        if n == 0 {
+            return Ok(());
+        }
+        buf.copy_within(len - carry..len, 0);
     }
 }
 
@@ -157,25 +227,27 @@ fn same_delimiter(
 }
 pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     const COMPLEMENT: u8 = 128;
-    const OUTPUT: u8 = 129;
+    const OUTPUT: u8 = b'O';
     let mut opt = options(
         args,
         &[
             (b'b', b"bytes"),
             (b'c', b"characters"),
             (b'f', b"fields"),
+            (b'F', b""),
+            (b'w', b"whitespace-delimited"),
             (b'd', b"delimiter"),
-            (b'n', b""),
+            (b'n', b"no-partial"),
             (b's', b"only-delimited"),
             (b'z', b"zero-terminated"),
             (COMPLEMENT, b"complement"),
             (OUTPUT, b"output-delimiter"),
         ],
         false,
-        &[b'b', b'c', b'f', b'd', OUTPUT],
+        &[b'b', b'c', b'f', b'F', b'd', OUTPUT],
     )?;
-    if opt.info(b"cut {-b LIST|-c LIST|-f LIST} [-snz] [-d DELIM] [--complement] [--output-delimiter=STR] [FILE...]\n")? {return Ok(());}
-    let mut modes = opt.values.iter().filter(|(k, _)| b"bcf".contains(k));
+    if opt.info(b"cut {-b LIST|-c LIST|-f LIST|-F LIST} [-snzw] [-d DELIM] [--complement] [--output-delimiter=STR] [FILE...]\n")? {return Ok(());}
+    let mut modes = opt.values.iter().filter(|(k, _)| b"bcfF".contains(k));
     let &(mode, spec) = modes
         .next()
         .ok_or("cut: select bytes, characters or fields")?;
@@ -195,29 +267,36 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         [b] => *b,
         _ => return Err("cut: delimiter must be one byte".into()),
     };
+    let fields = matches!(mode, b'f' | b'F');
+    let blanks = opt.flags.contains(&b'w') || (mode == b'F' && value(b'd').is_none());
+    if blanks && value(b'd').is_some() {
+        return Err("cut: -d and -w are mutually exclusive".into());
+    }
     let explicit = value(OUTPUT);
     let default = [field];
     let sep = match explicit {
         Some([]) => b"\0",
         Some(s) => s,
+        None if mode == b'F' => b" ",
         None => &default,
     };
     let suppress = opt.flags.contains(&b's');
-    if mode != b'f' && (suppress || value(b'd').is_some()) {
+    if !fields && (suppress || blanks || value(b'd').is_some()) {
         return Err("cut: delimiter options require fields".into());
     }
     let delim = if opt.flags.contains(&b'z') { 0 } else { b'\n' };
     if opt.operands.is_empty() {
         opt.operands.push(b"-");
     }
-    let utf8_chars = mode == b'c' && inherited_locale() == LocaleKind::Utf8;
+    let utf8 =
+        (mode == b'c' || opt.flags.contains(&b'n')) && inherited_locale() == LocaleKind::Utf8;
     let files = stream::confine(&opt.operands)?;
     let mut record = Vec::new();
     let mut out_buf = Vec::with_capacity(65536);
     let mut failed = false;
     for (name, file) in opt.operands.iter().zip(files) {
-        let mut input = match super::filter_input(&file) {
-            Ok(r) => Records::new(r),
+        let reader = match super::filter_input(&file) {
+            Ok(r) => r,
             Err(e) => {
                 if !out_buf.is_empty() {
                     write_fd(1, &out_buf)?;
@@ -230,7 +309,20 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
                 continue;
             }
         };
-        if mode == b'f' && field == delim {
+        if !fields {
+            positions(
+                reader,
+                &selections,
+                delim,
+                mode == b'c',
+                utf8,
+                if explicit.is_some() { sep } else { b"" },
+                &mut out_buf,
+            )?;
+            continue;
+        }
+        let mut input = Records::new(reader);
+        if !blanks && field == delim {
             if !out_buf.is_empty() {
                 write_fd(1, &out_buf)?;
                 out_buf.clear();
@@ -239,62 +331,54 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
             continue;
         }
         while input.next(delim, &mut record)? {
-            if mode == b'f' {
-                let Some(first_hit) = rustbox_sedes::bytes::memchr(field, &record) else {
-                    if suppress {
-                        continue;
-                    }
-                    out_buf.extend_from_slice(&record);
-                    out_buf.push(delim);
-                    if out_buf.len() >= 65536 {
-                        write_fd(1, &out_buf)?;
-                        out_buf.clear();
-                    }
+            let find = |s: &[u8]| {
+                if blanks {
+                    s.iter().position(|b| matches!(b, b' ' | b'\t'))
+                } else {
+                    rustbox_sedes::bytes::memchr(field, s)
+                }
+            };
+            let mut hit = find(&record);
+            if hit.is_none() {
+                if suppress {
                     continue;
-                };
+                }
+                out_buf.extend_from_slice(&record);
+            } else {
                 let mut spans = selections.iter().peekable();
                 let mut first = true;
                 let mut pos = 1usize;
-                let mut start = 0usize;
-                let mut next_hit = Some(first_hit);
+                let (mut start, mut previous) = (0, 0);
                 loop {
-                    let end = next_hit.map_or(record.len(), |h| start + h);
+                    let end = hit.map_or(record.len(), |h| start + h);
                     while spans.peek().is_some_and(|s| s.hi < pos) {
                         spans.next();
                     }
-                    let Some(cur_span) = spans.peek() else {
-                        break;
-                    };
-                    if cur_span.lo <= pos {
+                    let Some(span) = spans.peek() else { break };
+                    if span.lo <= pos {
                         if !first {
-                            out_buf.extend_from_slice(sep);
+                            // The archived -F extension preserves internal separators.
+                            out_buf.extend_from_slice(if mode == b'F' && span.lo < pos {
+                                &record[previous..start]
+                            } else {
+                                sep
+                            });
                         }
                         out_buf.extend_from_slice(&record[start..end]);
                         first = false;
                     }
-                    if next_hit.is_none() {
+                    if hit.is_none() {
                         break;
                     }
+                    previous = end;
                     start = end + 1;
+                    if blanks {
+                        while matches!(record.get(start), Some(b' ' | b'\t')) {
+                            start += 1;
+                        }
+                    }
                     pos += 1;
-                    next_hit = rustbox_sedes::bytes::memchr(field, &record[start..]);
-                }
-            } else if utf8_chars && !record.is_ascii() {
-                utf8_char_slices(&record, &selections, sep, explicit.is_some(), &mut out_buf);
-            } else {
-                let mut first = true;
-                for r in &selections {
-                    if r.lo > record.len() {
-                        break;
-                    }
-                    let slice = &record[r.lo - 1..r.hi.min(record.len())];
-                    if !first && !slice.is_empty() && explicit.is_some() {
-                        out_buf.extend_from_slice(sep);
-                    }
-                    if !slice.is_empty() {
-                        out_buf.extend_from_slice(slice);
-                        first = false;
-                    }
+                    hit = find(&record[start..]);
                 }
             }
             out_buf.push(delim);
@@ -315,14 +399,14 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
 
 #[cfg(test)]
 mod r4_tests {
-    use super::{ranges, utf8_char_slices};
+    use super::{Cursor, ranges};
     use alloc::vec::Vec;
 
     #[test]
     fn utf8_char_mode_slices_multibyte_codepoints_and_delimiters() {
         let sel = ranges(b"2-3,5", false).unwrap();
         let mut out = Vec::new();
-        utf8_char_slices("aé世b🚀c".as_bytes(), &sel, b":", true, &mut out);
+        Cursor::default().select("aé世b🚀c".as_bytes(), &sel, true, true, b":", &mut out);
         assert_eq!(out, "é世:🚀".as_bytes());
     }
 }

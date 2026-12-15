@@ -60,4 +60,21 @@ assert run('awk', '''BEGIN {
     if (a[0]==a[1]) exit 4
     print fflush()
 }''') == b'1\n42\n0\n'
+for name in ('PAGE_SIZE', 'PAGESIZE', 'CLK_TCK', 'OPEN_MAX', '_NPROCESSORS_ONLN'):
+    assert int(run('getconf', name)) == os.sysconf('SC_' + name.lstrip('_').replace('PAGE_SIZE', 'PAGESIZE'))
+for name in ('NAME_MAX', 'PATH_MAX', 'PIPE_BUF'):
+    assert int(run('getconf', name, '/')) == os.pathconf('/', 'PC_' + name)
+assert run('getconf', 'LONG_BIT') == b'64\n'
+assert set(run('getconf', 'PATH').strip().split(b':')) == {b'/bin', b'/usr/bin'}
+for args in [('PAGE_SIZE', '/'), ('NAME_MAX',), ('PATH_MAX', '/absent-path')]:
+    run('getconf', *args, status=1)
+assert run('cut', '-w', '-f1,2', data=b'  a  b\n') == b'\ta\n'
+assert run('cut', '-F2,3', '-O:', data=b'a\tb  c') == b'b:c\n'
+assert run('cut', '-b65535-65537,131073-', '-O:', data=b'x'*131072+b'y') == b'xxx:y\n'
+multi = 'é🚀Σz'
+for mode, spec, expected in [('-b', '2,6,8', 'é:🚀:Σ'), ('-c', '1,3-4', 'é:Σz')]:
+    out = subprocess.check_output([stage/'cut', '-n', mode, spec, '-O:'], input=multi.encode(),
+                                  env=dict(LC_ALL='C.UTF-8'), timeout=5)
+    assert out == (expected + '\n').encode()
+    count += 1
 print(count, 'boundary checks passed')

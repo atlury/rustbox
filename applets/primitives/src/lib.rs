@@ -195,7 +195,7 @@ impl Options<'_> {
     fn info(&self, usage: &[u8]) -> Result<bool, String> {
         let bytes: &[u8] = match self.flags.last() {
             Some(b'?') => usage,
-            Some(254) => concat!("Rustbox ", env!("CARGO_PKG_VERSION"), "\n").as_bytes(),
+            Some(254) => rustbox_sys::VERSION,
             _ => return Ok(false),
         };
         stream::confine(&[])?;
@@ -287,6 +287,17 @@ fn run_path_part(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         out.push(end);
     }
     write_fd(1, &out)
+}
+
+fn run_getconf(_: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    let opts = options(args, &[], false, &[])?;
+    if opts.info(b"Usage: getconf VARIABLE [PATH]\n")? {
+        return Ok(());
+    }
+    let value = rustbox_sys::primitives::configuration(&opts.operands)?;
+    stream::confine(&[])?;
+    write_fd(1, value.as_bytes())?;
+    write_fd(1, b"\n")
 }
 
 fn run_hostname(_: &[u8], args: &[&[u8]]) -> Result<(), String> {
@@ -476,6 +487,7 @@ const ENV_TABLE: &[(&[u8], AppletFn)] = &[
     (b"dig", lookup::run),
     (b"fdisk", partitions::run),
     (b"flock", ev_flock),
+    (b"getconf", run_getconf),
     (b"host", lookup::run),
     (b"hostid", ev_hostid),
     (b"hostname", run_hostname),
@@ -669,6 +681,9 @@ pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
         } else {
             primitives(rest)
         };
+    }
+    if matches!(rest, [b"--version"]) && matches!(name, b"findfs" | b"blockdev" | b"pivot_root" | b"switch_root") {
+        return rustbox_sys::write_fd(1, rustbox_sys::VERSION);
     }
     if let Some(res) = dispatch_table(EXTRA_PRIMITIVES_TABLE, name, rest) {
         return res;

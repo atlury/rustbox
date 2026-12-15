@@ -6,57 +6,60 @@ Generated rows can repeat the same invocation thousands of times. A matching
 invocation carries no automatic credit for the associated prose or an entire
 standard.
 
-## Results against 763c8ba7
+## Results against c9df17a4
 
 Both full and compact on ARM64 and x86_64 gave the same results in disposable
-Linux 6.12 QEMU guests with no disk or network. Counts below are per installation.
+Linux 6.12 QEMU guests with no disk or network. Counts are per installation.
 
-| Workload | Before | After | Still open |
-| --- | ---: | ---: | --- |
-| Registered Rust tests | 669/693 | 679/693 | 6 failures and 8 unavailable |
-| Alternate sed suite | 16/41 | 16/41 | 25 failures |
-| Distinct reference comparisons | 106/119 | 115/119 | 4 differences |
-| Standalone scripts | 1/8 | 1/8 | 7 failed scripts |
-| New boundary checks | stopped at first failure | 20/20 | limited fixtures |
-| [Existing reference suite](../toolchain/reference-profile.sh) | earlier run | 561/561 | separate suite |
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Registered Rust tests | 680/693 | 690/693 |
+| Alternate sed suite | 16/41 | 16/41 |
+| Distinct GNU comparisons | 115/119 | 116/119 |
+| Standalone scripts | 1/8 | 3/8 |
+| Boundary checks | 20/20 | 38/38 |
+| [Existing reference suite](../toolchain/reference-profile.sh) | 561/561 | 561/561 |
+| Additional direct checks | unmeasured | 1,586/1,586 |
+| Archived properties, 32 cases each | unmeasured | 18/18 |
 
-The raw Rust result is 696 passes and 38 failures. One negative test accepts
-the failure to launch the missing getconf command. The ledger counts all eight
-getconf tests as unavailable, leaving 695 credited passes. No passing case
-regressed between the two builds. The two sed suites have different expectations
-for unterminated lines and remain separate. No archived test was edited.
+Both builds ran with a real terminal child for ps -a. Eight unavailable
+getconf cases in the old build receive no credit, including a negative test
+that accepts a missing command. No credited pass regressed.
 
-The registered failures involve xargs with an empty replacement string,
-ps -a in a guest without eligible terminal tasks, an AWK getline loop that
-timed out without an approved input file, the expected literal ampersand in
-AWK gsub, cut -F and the final newline in sed hold-space reversal.
-The reference mismatches involve two AWK shell operations outside the allowed
-command set, bc math library arity error status and sed N followed by D in
-POSIX mode. Keep these visible even where the expected behavior is disputed.
+On each architecture [GNU controls](controls.sh) ran 82 of the same Rust
+assertions with GNU sed 4.9 and gawk 5.2.1. They failed the same 25 alternate
+sed tests, the registered hold-space newline test and the AWK replacement
+escape test. Rustbox also timed out on an AWK loop reading a path without
+`--input`. All 28 remain recorded as failures. The other reference mismatches
+cover two unsupported AWK shell operations and bc's nonzero arity error status.
 
-The concurrent mktemp script passed. First failures in the other scripts
-involved the archived compression limit, cut output before EOF, diff directory
-diagnostics, dd writing to /dev/full, findmnt table queries and two lscpu
-alternate-root queries. Later assertions in a stopped script have no credit.
-Across 680 test files, rustc included 66 archived files in the driver and
-eight standalone scripts ran. The other 606 files remain inventory only here.
+The mktemp, cut streaming and dd stream scripts passed. First failures in
+the other five involve the archived compression limit, diff directory
+diagnostics, findmnt queries and two lscpu alternate-root queries. Later
+assertions in stopped scripts receive no credit. Of 680 test files, 66 went
+into the Rust driver, one into the property driver and eight standalone
+scripts ran. The remaining 605 files have inventory records only in this run.
 
-## What changed
+## Changes and size
 
-AWK calls the existing static musl math functions and a caller-owned rand_r
-state through rustbox-sys. It supports zero-argument fflush for stdout and
-reports invalid regular expressions. cmp shares the size parser for byte limits
-and offsets. uniq can publish a named output through the atomic sort writer.
-ps supports terminal selection, compact full and long layouts and three scheduler
-fields. Head, tail and wc have usage headings.
+getconf uses the existing Linux libc for common build variables. The complete
+XCU variable set and `-v` remain open. The new link shares rustbox-primitives.
+cut streams byte and character ranges, uses wc's incomplete UTF-8 check and
+supports blank-separated fields with the archive's `-F` separator convention.
+dd recognizes /dev/full and checks the directory flag on inherited descriptors.
+xargs rejects an empty replacement string with the archive's usage status 2.
+sed respects POSIXLY_CORRECT for N at EOF. unzip -l reuses the existing verbose
+listing format. Command groups share usage and version output.
 
 | Installed executable bytes | Full | Compact | Increase per profile |
 | --- | ---: | ---: | ---: |
-| ARM64 | 5,548,280 | 5,078,336 | 18,248 |
-| x86_64 | 6,534,872 | 6,037,736 | 23,200 |
+| ARM64 | 5,556,952 | 5,087,008 | 8,672 |
+| x86_64 | 6,546,224 | 6,049,088 | 11,352 |
 
-Each executable is counted once. AWK accounts for 14,416 and 18,848 bytes
-of growth respectively. Test dependencies stay in this separate Cargo workspace.
+Each executable is counted once. Test dependencies stay in this separate
+Cargo workspace. [CutPositions.lean](../../proofs/CutPositions.lean) proves
+composition across complete input units and the final-byte selection rule.
+The proof assumes the decoder has already separated incomplete tails.
 
 ## Reproduce
 
@@ -67,11 +70,11 @@ with the x86_64 Linux musl target. Use the matching target linker.
 ```sh
 python3 tests/qualification/index.py "$FULL/usr/bin" "$OUT"
 cargo test --frozen --manifest-path tests/qualification/Cargo.toml \
-  --target aarch64-unknown-linux-musl --test posix --no-run
+  --target aarch64-unknown-linux-musl --release --no-run
 ```
 
 To include module attribution in files.csv, append the two emitted
-`debug/deps/posix-*.d` files to the index command after building both drivers.
+`release/deps/posix-*.d` files to the index command after building both drivers.
 Individual script outcomes are in results.csv.
 
 The index calls the checked-in generator functions without their Docker runners.
@@ -84,14 +87,25 @@ selects XCU and upstream manuals only. XBD, XSH, XRAT and the other API files
 still need their own semantic checks. The 301 GNU extension entries retain
 their package scope.
 Of 44,020 records, 2,569 request a comparison and yield 119 distinct jobs.
-The other 41,451 rows receive no execution credit. XCU name overlap is 92/171
-and GNU bootstrap name overlap is 105/108. Neither establishes compatibility.
+Another 8,486 rows map to 1,586 direct checks using the direct column
+and direct.json. These cover help and version output, diagnostics, nonempty
+output or exact output. A passing help probe establishes only that a command
+responded. The remaining 32,965 rows receive no execution credit.
+XCU name overlap is 93/171 and GNU bootstrap name overlap is 105/108.
+Neither establishes compatibility.
 
-In a disposable Linux guest, copy the emitted test executable as /qa/posix,
-the generated jobs.json, this directory's shell and Python files and the eight
-backup/tests Python scripts listed in run.sh into /qa. Provide both stages,
-procfs, sysfs, devtmpfs, a writable /tmp, /shell/sh linked to Bash, Python,
+In a disposable Linux guest, install the two test executables as /qa/posix
+and /qa/properties. Copy jobs.json, direct.json, this directory’s shell and
+Python files and the eight backup/tests scripts named in run.sh into /qa.
+Provide both stages,
+procfs, sysfs, devtmpfs, devpts, a writable /tmp, /shell/sh linked to Bash, Python 3.11,
 GNU coreutils, gawk, bc, m4, diffutils, grep and sed. Use absolute paths.
+For the cpio fixture, put sample.txt in a temporary directory and run
+`echo sample.txt | cpio -o -H newc > /qa/sample.cpio` there. Run
+`sh /qa/extended.sh /qa /full/usr/bin /compact/usr/bin` separately on the
+candidate. The wrapper records failed subprocesses even when an archived
+property skips a failed encoder. The readelf fixture uses the installed
+rustbox-primitives executable in place of the archived multicall executable.
 Run as root for the directory test that switches to an unprivileged uid.
 Capture the console of each build and architecture, including the two markers
 below. Apply an outer guest deadline. A nonzero suite result means gaps remain.
@@ -100,6 +114,7 @@ below. Apply an outer guest deadline. A nonzero suite result means gaps remain.
 rc=0
 sh /qa/run.sh /qa /full/usr/bin /compact/usr/bin || rc=$?
 echo "SUITE_RC $rc"
+sh /qa/controls.sh /qa || echo "GNU_RC $?"
 echo QA_COMPLETE
 exit "$rc"
 ```
@@ -111,6 +126,7 @@ to fail with stderr. Each reference must be distinct from the candidate.
 The existing reference suite runs separately after SUITE_RC on the candidate.
 
 ```sh
+lean proofs/CutPositions.lean
 lean --run proofs/CompareLimit.lean arm-after.log x86-after.log
 python3 tests/qualification/report.py "$OUT" \
   arm-before.log arm-after.log x86-before.log x86-after.log

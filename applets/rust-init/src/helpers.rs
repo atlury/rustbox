@@ -194,6 +194,9 @@ pub fn run(cmd: &str, args: &[String]) -> Result<()> {
         _ => Startup::Ordinary,
     };
     rustbox_sys::init_for(startup).map_err(Error::other)?;
+    if args == ["--help"] {
+        return write_fd(1, b"agetty [-l LOGIN] [BAUD] TTY\nlogger [-t TAG] [-p PRIORITY] [-u SOCKET] [MESSAGE...]\nsyslogd -n [-O FILE]\nklogd -n\n").map_err(Error::other);
+    }
     match cmd {
         "getty" | "agetty" => getty(args),
         "logger" => logger(args),

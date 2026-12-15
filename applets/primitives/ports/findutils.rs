@@ -3226,7 +3226,7 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if replace_str.as_ref().is_some_and(Vec::is_empty) {
         emit_stderr(sys, b"xargs: empty replacement string\n");
-        return 1;
+        return 2;
     }
     let mut reader = match Input::open(arg_file.as_deref().unwrap_or(b"-")) {
         Ok(r) => r,

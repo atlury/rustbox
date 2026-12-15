@@ -527,3 +527,62 @@ pub fn read_limited(reader: stream::Reader, limit: usize) -> Result<Vec<u8>, i32
         data.extend_from_slice(&buf[..n]);
     }
 }
+
+/// Query Linux libc before sealing the process for output. A negative result
+/// with unchanged errno denotes an indeterminate limit.
+pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
+    use alloc::string::ToString;
+    let (key, path) = match args {
+        [b"PATH"] => {
+            let mut buf = [0u8; 256];
+            // SAFETY: confstr writes at most buf.len() bytes, including NUL.
+            let n = unsafe { libc::confstr(libc::_CS_PATH, buf.as_mut_ptr().cast(), buf.len()) };
+            if n == 0 || n > buf.len() {
+                return Err("getconf: cannot read standard path".into());
+            }
+            return Ok(String::from_utf8_lossy(&buf[..n - 1]).into_owned());
+        }
+        [b"LONG_BIT"] => return Ok(libc::c_long::BITS.to_string()),
+        [name] => (match *name {
+            b"PAGE_SIZE" | b"PAGESIZE" => libc::_SC_PAGESIZE,
+            b"_POSIX_VERSION" => libc::_SC_VERSION,
+            b"ARG_MAX" => libc::_SC_ARG_MAX,
+            b"NGROUPS_MAX" => libc::_SC_NGROUPS_MAX,
+            b"OPEN_MAX" => libc::_SC_OPEN_MAX,
+            b"CHILD_MAX" => libc::_SC_CHILD_MAX,
+            b"STREAM_MAX" => libc::_SC_STREAM_MAX,
+            b"TZNAME_MAX" => libc::_SC_TZNAME_MAX,
+            b"LOGIN_NAME_MAX" => libc::_SC_LOGIN_NAME_MAX,
+            b"CLK_TCK" => libc::_SC_CLK_TCK,
+            b"_NPROCESSORS_ONLN" => libc::_SC_NPROCESSORS_ONLN,
+            b"_NPROCESSORS_CONF" => libc::_SC_NPROCESSORS_CONF,
+            b"_PHYS_PAGES" => libc::_SC_PHYS_PAGES,
+            b"_AVPHYS_PAGES" => libc::_SC_AVPHYS_PAGES,
+            _ => return Err("getconf: expected a system variable".into()),
+        }, None),
+        [name, file] => (match *name {
+            b"NAME_MAX" => libc::_PC_NAME_MAX,
+            b"PATH_MAX" => libc::_PC_PATH_MAX,
+            b"LINK_MAX" => libc::_PC_LINK_MAX,
+            b"PIPE_BUF" => libc::_PC_PIPE_BUF,
+            _ => return Err("getconf: expected a path variable".into()),
+        }, Some(super::path(file)?)),
+        _ => return Err("getconf: expected VARIABLE [PATH]".into()),
+    };
+    // SAFETY: errno is thread-local. The pathname remains NUL terminated
+    // throughout both calls, including when libc uses a constant limit.
+    let n = unsafe {
+        *libc::__errno_location() = 0;
+        if let Some(p) = path {
+            if libc::access(p.as_ptr(), libc::F_OK) != 0 {
+                return Err(super::failure("getconf"));
+            }
+            libc::pathconf(p.as_ptr(), key)
+        } else {
+            libc::sysconf(key)
+        }
+    };
+    if n >= 0 { Ok(n.to_string()) }
+    else if errno() == 0 { Ok("undefined".into()) }
+    else { Err(super::failure("getconf")) }
+}

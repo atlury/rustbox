@@ -42,6 +42,9 @@ fn dispatch(cmd: &str, args: &[&str]) -> Result<(), String> {
     } else {
         Startup::Ownership
     })?;
+    if args == ["--version"] {
+        return rustbox_sys::write_fd(1, rustbox_sys::VERSION);
+    }
     if args == ["--help"] {
         return write_fd(1,b"useradd [-r] [-u UID] [-d HOME] [-s SHELL] NAME\npasswd [-l|-u|-S|-e|--stdin] NAME\nsu [-] [-s SHELL] [-c COMMAND] NAME\nsudo [-n] -u NAME [--] COMMAND [ARG...]\nRequires real root. No setuid or policy escalation.\n");
     }

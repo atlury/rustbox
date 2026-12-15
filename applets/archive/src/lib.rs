@@ -20,6 +20,9 @@ fn command<'a>(argv: &'a [&'a [u8]]) -> Result<(&'a [u8], &'a [&'a [u8]])> {
         cmd,
         b"rustbox-archive" | b"rustbox-compress" | b"rustbox-kmod" | b"kmod"
     ) {
+        if matches!(cmd, b"kmod" | b"rustbox-kmod") && matches!(args, [b"--help" | b"--version" | b"-V"]) {
+            return Ok((b"kmod", args));
+        }
         let (tool, tail) = args.split_first().ok_or("missing applet name")?;
         if matches!(cmd, b"rustbox-kmod" | b"kmod") && !kmod::known(tool) {
             return Err("unknown kmod command".into());
@@ -41,7 +44,7 @@ pub fn startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 pub fn combined(argv: &[&[u8]]) -> Result {
     let (cmd, args) = command(argv)?;
     match cmd {
-        _ if kmod::known(cmd) => kmod::run(cmd, args),
+        _ if cmd == b"kmod" || kmod::known(cmd) => kmod::run(cmd, args),
         b"zip" | b"unzip" | b"zipinfo" | b"tar" | b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => {
             archives::run(cmd, args)
         }

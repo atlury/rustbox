@@ -19,6 +19,7 @@ use rustbox_sys::{
 #[derive(Clone, Copy)]
 pub struct Config {
     pub quiet: bool,
+    pub posix_eof: bool,
     pub separate: bool,
     pub unbuffered: bool,
     pub delim: u8,
@@ -907,7 +908,7 @@ impl<'a> Exec<'a> {
                         if self.input.test_eof(self.cfg.separate) || !self.read_pattern_space(true)
                         {
                             self.line.buf.pop();
-                            if !self.cfg.quiet {
+                            if !self.cfg.quiet && !self.cfg.posix_eof {
                                 self.output_ps(None);
                             }
                             return None;
@@ -1031,6 +1032,7 @@ pub(super) fn replace(rows: &mut [Vec<u8>], command: &[u8]) -> Result<(usize, bo
     let print = core::mem::take(&mut s.print);
     let cfg = Config {
         quiet: true,
+        posix_eof: true,
         separate: false,
         unbuffered: false,
         delim: b'\n',

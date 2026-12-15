@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after the bootstrap fixes | ARM64 | x86_64 |
+| Control flow after archive qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,321 | 14,321 |
-| Blocks | 274,164 | 274,146 |
-| Acyclic bodies | 12,455 | 12,456 |
-| Cyclic bodies | 1,866 | 1,865 |
-| Acyclic without functional checks | 7,747 | 7,748 |
-| Cyclic without functional checks | 1,856 | 1,855 |
+| Function bodies | 14,337 | 14,337 |
+| Blocks | 275,051 | 275,033 |
+| Acyclic bodies | 12,469 | 12,470 |
+| Cyclic bodies | 1,868 | 1,867 |
+| Acyclic without functional checks | 7,743 | 7,744 |
+| Cyclic without functional checks | 1,858 | 1,857 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -209,12 +209,12 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Fieldless enum equality | 152 | 152 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 88 | 88 | Every field is compared once on the all-equal path, with early return on a mismatch |
 | Derived record and enum Clone with fields | 104 | 104 | Active variant and placement of copied and cloned fields |
-| Derived record Default | 85 | 85 | Each field receives its corresponding default result |
+| Derived record Default | 86 | 86 | Each field receives its corresponding default result |
 | Derived Hash | 28 | 28 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
 | Debug calls | 342 | 342 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 270 | 270 | Return the exact source string |
-| Closure field projections | 129 | 129 | Select the declared field or tuple position |
+| Closure field projections | 139 | 139 | Select the declared field or tuple position |
 | Nonempty tests | 65 | 65 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |
@@ -224,10 +224,10 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Setters | 18 | 18 | Change exactly the intended field and return self or unit as declared |
 | Byte sets and ASCII classes | 36 | 36 | Match the intended set for every byte, including negation |
 | Unsigned thresholds | 44 | 44 | Preserve the relation and boundary |
-| Captured integers | 99 | 99 | Compare a scalar or selected field with the captured value in source operand order |
-| Linux file types | 16 | 16 | Compare bits 12 through 15 of the architecture-specific stat mode against the requested type |
-| Owned literal messages | 65 | 65 | Copy the source string |
-| Display and ToString | 141 | 141 | Preserve the argument and both surrounding literals |
+| Captured integers | 103 | 103 | Compare a scalar or selected field with the captured value in source operand order |
+| Linux file types | 17 | 17 | Compare bits 12 through 15 of the architecture-specific stat mode against the requested type |
+| Owned literal messages | 66 | 66 | Copy the source string |
+| Display and ToString | 142 | 142 | Preserve the argument and both surrounding literals |
 | Constant error codes | 46 | 46 | Return the numeric literal or Linux errno |
 | Parse to Option | 47 | 47 | Keep integer successes and discard errors |
 | Checked addition | 12 | 12 | Return the exact sum in range and None on overflow |
@@ -236,12 +236,12 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Literal prefix and suffix | 26 | 26 | Return the exact remainder on a match and None otherwise |
 | Byte literal copies | 11 | 11 | Copy every byte in order |
 | Unsigned casts | 13 | 13 | Retain the low bits at the destination width |
-| Checked integer conversions | 9 | 9 | An unsigned input survives exactly when representable in the target type |
+| Checked integer conversions | 11 | 11 | An unsigned input survives exactly when representable in the target type |
 | Captured vectors and byte slices | 53 | 53 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |
 | Discard | 34 | 34 | Return unit after any required argument cleanup |
 
-The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 26 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+The reader binds eleven libc stat field selections to the target declaration. The two old cut decoding loops now share one scalar length projection, which is required separately. The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 26 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
 
 The direct call reader requires one returning call into `_0` and a second block containing only a return. It uses a single expanded declaration for a given crate, owner, name and arity or an expression at the closure span. Lean checks the translation from zero-based source positions to one-based argument registers, including the extra closure environment slot. The model observes the target, all forwarded values and the response. It trusts Rust name resolution, type inference, shortened paths, passing modes and the behavior of the callee. A changed Boolean selector between chown and chgrp yields a concrete disagreement.
 

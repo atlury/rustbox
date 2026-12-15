@@ -8,8 +8,13 @@ edition = "2021"
 publish = false
 
 [dev-dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"
 
 [[test]]
 name = "posix"
 path = "posix.rs"
+
+[[test]]
+name = "properties"
+path = "../../backup/tests/imported/rbox/tests/property_tests.rs"
