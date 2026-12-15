@@ -1,7 +1,6 @@
--- Public parse_ident indexes without first requiring a full EI_NIDENT.
--- Describe that boundary explicitly. None means a failing split or index,
--- not a returned ParseError. All indices exist for a 16-byte identification.
+-- Only the first nine bytes are accessed. None represents an index failure.
 inductive IdentError where
+  | short
   | magic (found : Word.Bytes) | version (found expected : UInt8)
   | badClass (found : UInt8) | data (e : Word.Error)
   deriving DecidableEq
@@ -9,8 +8,9 @@ inductive IdentError where
 abbrev Status (α : Type) := Option (IdentError ⊕ α)
 abbrev Ident := Word.Order × Bool × UInt8 × UInt8
 
-def verify (magic : Word.Bytes) (version : UInt8) (d : Word.Bytes) : Status Unit :=
-  if d.length < 4 then none
+def verify (magic : Word.Bytes) (version : UInt8) (limit : Nat) (d : Word.Bytes) : Status Unit :=
+  if d.length ≤ limit then some (.inl .short)
+  else if d.length < 4 then none
   else if d.take 4 != magic then some (.inl (.magic (d.take 4)))
   else if 6 < d.length then
     if d[6]! == version then some (.inr ())
@@ -18,20 +18,18 @@ def verify (magic : Word.Bytes) (version : UInt8) (d : Word.Bytes) : Status Unit
   else none
 
 def verifySpec : Word.Bytes → Status Unit
-  | a::b::c::d::xs =>
+  | a::b::c::d::_::_::v::_::_::_ =>
     if [a,b,c,d] = [127,69,76,70] then
-      match xs with
-      | _::_::v::_ => if v = 1 then some (.inr ()) else some (.inl (.version v 1))
-      | _ => none
+      if v = 1 then some (.inr ()) else some (.inl (.version v 1))
     else some (.inl (.magic [a,b,c,d]))
-  | _ => none
+  | _ => some (.inl .short)
 
-theorem verified (d : Word.Bytes) : verify [127,69,76,70] 1 d = verifySpec d := by
-  rcases d with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, xs⟩⟩⟩⟩⟩⟩⟩ <;>
+theorem verified (d : Word.Bytes) : verify [127,69,76,70] 1 8 d = verifySpec d := by
+  rcases d with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, _ | ⟨i, _ | ⟨j, xs⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     simp [verify, verifySpec, bne_iff_ne] <;> grind
 
 def parseIdent (c32 c64 : UInt8) (d : Word.Bytes) : Status Ident :=
-  match verify [127,69,76,70] 1 d with
+  match verify [127,69,76,70] 1 8 d with
   | none => none
   | some (.inl err) => some (.inl err)
   | some (.inr _) =>
@@ -132,12 +130,14 @@ theorem lookup_ok (program : Bool) (first : First) (shoff off count width expect
     cases f : first shoff <;> simp [h, extent_ok, Sum.map, Sum.elim]
 
 
-theorem enough (d : Word.Bytes) (h : 9 ≤ d.length) : parseIdent 1 2 d ≠ none := by
+theorem enough (d : Word.Bytes) : parseIdent 1 2 d ≠ none := by
+  by_cases short : d.length ≤ 8
+  · simp [parseIdent, verify, short]
   have h4 : ¬ d.length < 4 := by omega
   have h6 : 6 < d.length := by omega
   have h7 : 7 < d.length := by omega
   have h8 : 8 < d.length := by omega
-  simp only [parseIdent, verify, h4, h6, h7, h8, ite_false, ite_true, decide_true]
+  simp only [parseIdent, verify, short, h4, h6, h7, h8, ite_false, ite_true, decide_true]
   split <;> grind
 
 theorem window (off count width expected len lo hi : Nat)

@@ -54,10 +54,10 @@ The native install includes getconf, pidof, renice and run-parts in rustbox-prim
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 309 | 13 | 5,139,488 | 6,116,496 |
-| Full | 310 | 14 | 5,609,432 | 6,613,632 |
+| Compact | 309 | 13 | 5,139,680 | 6,116,816 |
+| Full | 310 | 14 | 5,609,688 | 6,614,080 |
 
-The size table reflects the [archived command run](tests/qualification/README.md). Earlier workload results below apply to the revisions tested.
+The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the ELF parser fixes. Earlier workload results below apply to the revisions tested.
 
 The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
 
@@ -600,11 +600,13 @@ The [installation check](tests/release-mir/README.md#installed-builds) matched a
 
 [Guest checks](tests/release-mir/README.md#byte-and-option-checks) on Linux 6.12.121 matched all 2,304 ASCII comparisons per target. The four installations produced identical output across 53 help requests and passed 24 repeated-delimiter and ten tail cases each. GNU coreutils 9.1 passed the same 34 cases per architecture. An initial x86_64 guest panicked during boot before the probe. Three boots of the same image passed on retry. The cause remains unknown. The latest boots also passed 27 decimal and eight merge cases per installation with a writable `/tmp`. Both installation profiles also passed 119 GNU comparisons, 28 independent checks and the 561 reference checks on each target. The [28 raw archive failures](tests/qualification/README.md) remain uncredited.
 
-The [source review](engines/OPTIMIZATION.md#source-evidence) at `b0c81f79` covered 218,000 Rust lines in the four production trees, including their tests and comments. The same trees now contain 219,419 Rust lines. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
+The [source review](engines/OPTIMIZATION.md#source-evidence) at `b0c81f79` covered 218,000 Rust lines in the four production trees, including their tests and comments. The same trees now contain 219,422 Rust lines. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
 
 The [CRC and I/O checks](tests/release-mir/README.md#crc-and-io-checks) cover both slicing-by-eight CRC loops for arbitrary starting states and byte lists. Lean checked 4,608 distinct table entries across four CRC variants. The eight transfer loops cover finite sequences of replies. A separate Linux probe compared four release CRC functions to bitwise references on 65,536 inputs each per architecture.
 
 The ELF library now has functional checks on all 202 emitted bodies per target. The [independent probe](tests/release-mir/elf.rs) passed 1,920 valid fixed-size decodes and 8,144 truncations per architecture. All four installations passed eight additional readelf cases. The private 24-byte note header branch lacks an executable check.
+
+The ELF identifier helper now rejects short inputs before indexing. Segment type errors now identify the segment. Compared with `3b4515d9`, these fixes added 192 bytes on ARM64 and 320 bytes on x86_64 to compact installations, and 256 and 448 bytes respectively to full installations.
 
 The remaining 7,861 per target include 1,833 cyclic bodies on ARM64 and 1,832 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,924), rustbox-sys (705) and fARM64 (668). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 

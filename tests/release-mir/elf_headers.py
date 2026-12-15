@@ -39,21 +39,24 @@ def index(dst, src, i):
 
 
 def verify(g):
-    ver, = match(r"switchInt\(copy _17\) -> \[(\d+): bb11, otherwise: bb10\];", g[9][1])
-    exact(g, [[call("_3 = slice::<impl [u8]>::split_at(copy _1, const 4_usize)", 1)],
-              ["_2 = copy (_3.0: &[u8]);", "_5 = &_2;",
-               call("_4 = <&[u8] as PartialEq<[u8; 4]>>::ne(move _5, const file::verify_ident::promoted[0])", 2)],
-              [branch(4, 8, 3)], ["_9 = PtrMetadata(copy _2);", *bounds(0, 9, 10, 4)],
-              *[[index(dst, 2, i), *bounds(i+1, 9, 12+2*i, 5+i)] for i, dst in enumerate([8, 11, 13])],
-              [index(15, 2, 3), "_7 = [move _8, move _11, move _13, move _15];", "_6 = ParseError::BadMagic(move _7);",
-               "_0 = Result::<(), ParseError>::Err(move _6);", goto(12)],
-              ["_18 = PtrMetadata(copy _1);", *bounds(6, 18, 19, 9, "move")],
-              [index(17, 1, 6), g[9][1]],
-              ["_22 = copy _17 as u64 (IntToInt);", "_21 = (move _22, const 1_u64);", "_20 = ParseError::UnsupportedVersion(move _21);",
-               "_0 = Result::<(), ParseError>::Err(move _20);", goto(12)],
-              ["_0 = Result::<(), ParseError>::Ok(const ());", goto(13)], [goto(13)], ret])
-    return ver
-
+    check(len(g) == 16 and len(g[0]) == 3 and len(g[11]) == 2, "unexpected verify_ident guard or version test")
+    limit, = match(r"_2 = Le\(copy _3, const (\d+)_usize\);", g[0][1])
+    ver, = match(r"switchInt\(copy _20\) -> \[(\d+): bb13, otherwise: bb12\];", g[11][1])
+    exact(g, [["_3 = PtrMetadata(copy _1);", g[0][1], branch(2,2,1)],
+              ["_4 = ParseError::SliceReadError(const (0_usize, 9_usize));",
+               "_0 = Result::<(), ParseError>::Err(move _4);", goto(15)],
+              [call("_6 = slice::<impl [u8]>::split_at(copy _1, const 4_usize)", 3)],
+              ["_5 = copy (_6.0: &[u8]);", "_8 = &_5;",
+               call("_7 = <&[u8] as PartialEq<[u8; 4]>>::ne(move _8, const file::verify_ident::promoted[0])", 4)],
+              [branch(7,10,5)], ["_12 = PtrMetadata(copy _5);", *bounds(0,12,13,6)],
+              *[[index(dst,5,i), *bounds(i+1,12,15+2*i,7+i)] for i,dst in enumerate([11,14,16])],
+              [index(18,5,3), "_10 = [move _11, move _14, move _16, move _18];", "_9 = ParseError::BadMagic(move _10);",
+               "_0 = Result::<(), ParseError>::Err(move _9);", goto(14)],
+              bounds(6,3,21,11), [index(20,1,6),g[11][1]],
+              ["_24 = copy _20 as u64 (IntToInt);", "_23 = (move _24, const 1_u64);", "_22 = ParseError::UnsupportedVersion(move _23);",
+               "_0 = Result::<(), ParseError>::Err(move _22);", goto(14)],
+              ["_0 = Result::<(), ParseError>::Ok(const ());", goto(15)], [goto(15)], ret])
+    return f"{ver} {limit}"
 
 def identification(take, text, proofs):
     promoted(text, "verify_ident::promoted[0]: &[u8; 4]", ["_1 = const abi::ELFMAGIC;", "_0 = &_1;"])
@@ -65,8 +68,8 @@ def identification(take, text, proofs):
     body = take("verify_ident(_1: &[u8]) -> Result<(), ParseError>", "verify_ident")
     version = verify(instructions(body))
     proofs["verify_ident"] = f"(d : Word.Bytes) : verify {magic} {version} d = verifySpec d := verified d"
-    bad = verify(instructions(body.replace("[1: bb11", "[2: bb11")))
-    proofs["bad_version"] = f": verify {magic} {bad} [127,69,76,70,1,2,1] ≠ some (.inr ()) := by decide"
+    bad = verify(instructions(body.replace("[1: bb13", "[2: bb13")))
+    proofs["bad_version"] = f": verify {magic} {bad} [127,69,76,70,1,2,1,0,0] ≠ some (.inr ()) := by decide"
     g = instructions(take(f"parse_ident(_1: &[u8]) -> Result<{ident}, ParseError>", "parse_ident"))
     a,b = match(r"switchInt\(copy _6\) -> \[(\d+): bb10, (\d+): bb9, otherwise: bb8\];", g[7][1])
     exact(g, [[call("_3 = verify_ident(copy _1)", 1)], attempt(3, "()", 2), discr(4, 2, 4, 5, 3), dead,
@@ -80,7 +83,7 @@ def identification(take, text, proofs):
               residual(11, 16, ident, 17), [goto(20)], [index(19, 1, 7), *bounds(8, 7, 22, 19)],
               [index(21, 1, 8), "_18 = (copy _17, move _9, move _19, move _21);",
                f"_0 = Result::<{ident}, ParseError>::Ok(move _18);", goto(21)], [goto(21)], ret])
-    proofs["ident_bounds"] = f"(d : Word.Bytes) (h : 9 ≤ d.length) : parseIdent {a} {b} d ≠ none := enough d h"
+    proofs["ident_bounds"] = f"(d : Word.Bytes) : parseIdent {a} {b} d ≠ none := enough d"
     proofs["parse_ident"] = f"(d : Word.Bytes) : parseIdent {a} {b} d = identSpec d := identified d"
 
 

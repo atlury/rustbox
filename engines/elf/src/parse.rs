@@ -113,7 +113,7 @@ impl core::fmt::Display for ParseError {
             ParseError::UnexpectedSegmentType((found, expected)) => {
                 write!(
                     f,
-                    "Could not interpret section of type {found} as type {expected}"
+                    "Could not interpret segment of type {found} as type {expected}"
                 )
             }
             ParseError::UnexpectedAlignment(align) => {

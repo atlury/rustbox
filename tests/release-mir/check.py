@@ -545,6 +545,8 @@ def inventory(arch, inputs, files):
                     decision = path in inputs and key[2] in used
                     family, proof = checked.pop(key, ("", ""))
                     hit = decision or bool(proof)
+                    if path.name.startswith("elf-"):
+                        check(hit, f"missing ELF contract for {key}")
                     if info := values.derived(key[2]):
                         check(hit, f"unproved generated method {key}")
                         derived[path.stem, info[1].split("::")[-1], info[2]] += 1

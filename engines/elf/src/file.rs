@@ -33,6 +33,9 @@ pub const ELF32_EHDR_TAILSIZE: usize = 36;
 pub const ELF64_EHDR_TAILSIZE: usize = 48;
 
 fn verify_ident(buf: &[u8]) -> Result<(), ParseError> {
+    if buf.len() <= abi::EI_ABIVERSION {
+        return Err(ParseError::SliceReadError((0, abi::EI_ABIVERSION + 1)));
+    }
     let magic = buf.split_at(abi::EI_CLASS).0;
     if magic != abi::ELFMAGIC {
         return Err(ParseError::BadMagic([

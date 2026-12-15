@@ -246,6 +246,10 @@ fn main() {
         assert_eq!((known, other), (Some(label), None));
     }
     assert_eq!(BadOffset(42).to_string(), "Bad offset: 0x2A");
+    assert_eq!(
+        UnexpectedSegmentType((3, 2)).to_string(),
+        "Could not interpret segment of type 3 as type 2"
+    );
     assert!(std::error::Error::source(&IntegerOverflow).is_none());
     println!("ELF_QUERY_PASS headers, sections, segments, notes, labels and errors");
     let mut cuts = 0;

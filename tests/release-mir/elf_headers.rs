@@ -20,6 +20,15 @@ pub(super) fn check() {
             let ident = [127, 69, 76, 70, tag, enc, 1, 3, 17, 0, 0, 0, 0, 0, 0, 0];
             let parsed = parse_ident::<AnyEndian>(&ident).unwrap();
             assert_eq!(parsed, (order, class, 3, 17));
+            for n in 0..9 {
+                assert!(matches!(
+                    parse_ident::<AnyEndian>(&ident[..n]),
+                    Err(SliceReadError((0, 9)))
+                ));
+            }
+            for n in 9..16 {
+                assert_eq!(parse_ident::<AnyEndian>(&ident[..n]).unwrap(), parsed);
+            }
             for i in 0..7 {
                 let mut broken = ident;
                 broken[i] = 255;

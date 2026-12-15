@@ -29,10 +29,10 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after archive qualification | ARM64 | x86_64 |
+| Control flow after ELF qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,438 | 14,438 |
-| Blocks | 277,276 | 277,258 |
+| Blocks | 277,278 | 277,260 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without functional checks | 6,028 | 6,029 |
@@ -312,7 +312,8 @@ The reader also checks a mutation that narrows the recognized magic range.
 
 The ELF library has functional checks for all 202 bodies emitted on each target.
 Of these, 117 share existing checks and 85 have ELF-specific checks.
-The first 55 cover the following operations.
+The release inventory fails if any emitted ELF body lacks a functional check.
+The first 55 ELF-specific checks cover the following operations.
 
 * [14 byte operations](elf_words.py) cover byte order, sign conversion,
   arithmetic overflow, slice bounds, error conversion and entry size.
@@ -336,11 +337,14 @@ The remaining 30 cover the following behavior.
 
 * [Identification and headers](elf_headers.py) checks five bodies, including
   extended counts and the sizes and byte ranges of both header tables.
-  The first section read is a callback. The top-level file parser checks
-  for 16 identification bytes before decoding.
+  The first section read is a callback. The direct `parse_ident` helper
+  returns `SliceReadError((0, 9))` before indexing inputs under nine bytes.
+  The guest probe checks every shorter length and valid prefixes of nine
+  through fifteen bytes. The file parser still requires all 16 bytes.
 * [Metadata](elf_meta.py) checks seven bodies covering file parsing,
   section name and segment lookup, nested error sources and formatting
-  requests. The model assumes returning subparsers and Rust formatting.
+  requests. Section and segment errors require distinct messages. The
+  model assumes returning subparsers and Rust formatting.
 * [Notes and labels](elf_notes.py) checks nine bodies, including GNU note
   selection, padding, cursor effects and 141 known labels plus unknown keys.
 * [Section queries](elf_sections.py) checks nine bodies. A NOBITS section
@@ -348,6 +352,12 @@ The remaining 30 cover the following behavior.
   after the compression header. A present section table suppresses the
   program table fallback for dynamic entries. These proofs assume the
   iterator, field selectors and called readers fulfill their contracts.
+
+On each target the graph checker rejected the old unguarded identifier
+parser. Lean rejected an eight-byte minimum and the old segment diagnostic.
+For 481 changes to section queries per target, the checker rejected the
+changed graph or produced a different contract. A changed contract alone
+does not establish a difference in observable behavior.
 
 Build [elf.rs](elf.rs) for both targets using the release dependencies.
 
