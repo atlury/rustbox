@@ -91,6 +91,8 @@ inductive Spec where
   | assemble (name : String) (fields : List String)
   | tagHash
   | byteSet (positive : Bool) (xs : List Nat)
+  | fileKind (same : Bool) (tag : Nat)
+  | related (r : Relation) (reverse : Bool)
   | threshold (r : Relation) (n : Nat)
   | partialOrder
   | display (before after : String)
@@ -123,6 +125,8 @@ inductive Code where
   | construct (name : String) (slots : List (String × Nat))
   | hashTag
   | switchByte (positive : Bool) (xs : List Nat)
+  | masked (same : Bool) (mask tag : Nat)
+  | compareInt (r : Relation) (reverse : Bool)
   | intTest (r : Relation) (n : Nat)
   | formatArg (before after : String)
   | ok
@@ -166,6 +170,8 @@ def run (x : Input α β) : Code → Output α β
     | some vs => .make n vs
   | .construct name slots => .make name (slots.map fun slot => x.field slot.2)
   | .switchByte positive xs => .test (xs.any (· == x.byte.toNat) == positive)
+  | .masked same mask bits => .test (((x.lhs &&& mask) == bits) == same)
+  | .compareInt r rev => .test (if rev then testNat r x.rhs x.lhs else testNat r x.lhs x.rhs)
   | .intTest r n => .test (testNat r x.lhs n)
   | .formatArg l r => .message ((l ++ x.rendered) ++ r)
   | .ok => .parsed x.parsed.toOption
@@ -202,6 +208,8 @@ def expected (x : Input α β) : Spec → Output α β
   -- result, assuming terminating, pure calls and lawful direct copies.
   | .assemble name fields => .make name ((List.range fields.length).map x.field)
   | .byteSet positive xs => .test (decide (x.byte.toNat ∈ xs ↔ positive = true))
+  | .fileKind same tag => .test (decide (x.lhs / 4096 % 16 = tag ↔ same = true))
+  | .related r rev => .test (decide (accepts r (if rev then x.rhs else x.lhs) (if rev then x.lhs else x.rhs)))
   | .threshold r n => .test (decide (accepts r x.lhs n))
   | .display l r => .message (l ++ (x.rendered ++ r))
   | .parseInt => .parsed (match x.parsed with | .ok a => some a | .error _ => none)
@@ -235,6 +243,8 @@ def required : Spec → Code
   | .ctor name n => .build name (List.range n)
   | .assemble name fields => .construct name fields.zipIdx
   | .byteSet positive xs => .switchByte positive xs
+  | .fileKind same tag => .masked same 61440 (tag * 4096)
+  | .related r rev => .compareInt r rev
   | .threshold r n => .intTest r n
   | .display l r => .formatArg l r
   | .parseInt => .ok
@@ -262,6 +272,17 @@ theorem positions (args : List α) :
   | cons a xs ih =>
     rw [List.length_cons, List.range_succ_eq_map, List.mapM_cons, List.mapM_map]
     simp [Function.comp_def, ih]
+
+theorem modeBits (x : Nat) : x &&& 61440 = x / 4096 % 16 * 4096 := by
+  suffices x &&& 61440 = ((x >>> 12) &&& (2^4 - 1)) <<< 12 by
+    rw [this, Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [show 61440 = (2^4 - 1) <<< 12 by decide, Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftLeft,
+      Nat.testBit_and, Nat.testBit_shiftRight]
+  by_cases h : 12 ≤ i
+  · simp [h, show 12 + (i - 12) = i by omega]
+  · simp [h]
 
 theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
     (arity : wellFormed x s) : run x c = expected x s := by
@@ -292,6 +313,16 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
     apply Bool.eq_iff_iff.mpr
     cases positive <;> simp [List.any_eq_true, List.any_eq_false]
     exact ⟨fun h hx => h _ hx rfl, fun h _ hx e => h (e ▸ hx)⟩
+  | fileKind same tag =>
+    simp only [run, required, expected, modeBits]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    cases same <;> simp <;> omega
+  | related r rev =>
+    simp only [run, required, expected]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    cases rev <;> cases r <;> simp [testNat, accepts]
   | threshold r n =>
     simp only [run, required, expected]
     congr 1

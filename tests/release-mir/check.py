@@ -13,6 +13,7 @@ import sys
 
 sys.dont_write_bytecode = True
 import file_ops
+import flow
 import open_options
 import slot_reader
 import values
@@ -626,6 +627,7 @@ if __name__ == "__main__":
         verify(arch, generate(arch, *texts))
         if args.full:
             inventory(arch, inputs, files)
+            flow.validate(arch, files, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

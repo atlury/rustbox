@@ -534,7 +534,7 @@ def record_debug(sig, name, fields, graph, text):
 
 
 controls_required = {
-    "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
+    "file_kind", "captured", "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
     "variant_default", "byte", "record_debug", "ctor", "tags", "enum_debug", "increment",
     "message", "record_clone", "record_default", "record_hash", "payload_fmt",
 }
@@ -542,7 +542,12 @@ controls_required = {
 
 def generate(deps, table, dest):
     results, proofs, ctfe, controls = {}, {}, set(), {}
+    # st_mode follows st_nlink on x86_64 and precedes it on ARM64.
+    libc, = (decl for name, decl in table.items() if name.startswith("libc-"))
+    stat, = lookup(libc, "stat", deps.parents[1].name.split("-")[0] + "::")
+    index = stat[0].split()[1:].index("st_mode")
     for path in sorted(deps.glob("*.mir")):
+        table[path.stem]["$mode"] = index
         for line, sig, constant, result in scan(path, table[path.stem], controls):
             key = path.name, line, sig
             if constant:
@@ -580,6 +585,101 @@ def generate(deps, table, dest):
     return results, proofs, ctfe
 
 
+def mode_test(arg, expr, ty, graph, table):
+    """Compare the Linux file-type nibble, using the target's stat declaration."""
+    if not re.fullmatch(r"\w+", arg) or not ty or not re.fullmatch(r"&?(?:libc::(?:\w+::)?)?stat", ty):
+        return
+    source = re.match(rf"\(?{re.escape(arg)}\.st_mode & (?:libc::S_IFMT|0o170000)\)? "
+                      r"(==|!=) (libc::S_IF(?:REG|LNK|DIR|IFO)|0o[0-7]{6})\s*[,)]", expr)
+    if not source:
+        return
+    kind = source[2]
+    tag = (int(kind, 8) // 4096 if kind.startswith("0o") else
+           {"REG": 8, "LNK": 10, "DIR": 4, "IFO": 1}[kind[-3:]])
+    if kind.startswith("0o") and int(kind, 8) != tag * 4096:
+        return
+    index = table["$mode"]
+    base = r"\(\*_2\)" if ty.startswith("&") else "_2"
+    ops = re.fullmatch(rf"_4 = copy \({base}\.{index}: u32\); "
+                       r"_3 = BitAnd\(move _4, const (\d+)_u32\); "
+                       r"_0 = (Eq|Ne)\(move _3, const (\d+)_u32\); return;", " ".join(graph[0]))
+    if ops:
+        return ("file_kind", f".fileKind {str(source[1]=='==').lower()} {tag}",
+                f".masked {str(ops[2]=='Eq').lower()} {ops[1]} {ops[3]}")
+
+
+def captured(binding, expr, ty, graph, text, table):
+    """One integer argument (or a field of it) and one borrowed integer capture."""
+    if not ty or len(graph) != 1 or graph[0][-1:] != ["return;"] or len(graph[0]) < 4:
+        return
+    bind = re.fullmatch(r"(&{0,2})(\w+)", binding)
+    spec = re.match(r"([\w.]+|\*+\w+) (==|!=|>=|<=|>|<) ([\w.]+|\*+\w+)\s*[,)]", expr)
+    op = re.fullmatch(r"_0 = (Eq|Ne|Lt|Le|Gt|Ge)\((?:move|copy) (_\d+), (?:move|copy) (_\d+)\);",
+                      graph[0][-2])
+    if not bind or not spec or not op:
+        return
+    captures = re.findall(r"^    debug (\w+) => \(\*(\((?:\(\*_1\)|_1)\.0: &([ui](?:8|16|32|64|128|size))\))\);$",
+                          text.split("    bb0:", 1)[0], re.M)
+    if len(captures) != 1:
+        return
+    name, place, scalar = captures[0]
+    # The debug name of a disjoint field capture uses double underscores.
+    sides = [spec[i].replace(".", "__") == name for i in (1, 3)]
+    depth = ty.count("&", 0, 2)
+    if sides.count(True) != 1 or depth < len(bind[1]) or name == bind[2]:
+        return
+    rev = sides[0]
+    arg = spec[3 if rev else 1]
+    if arg.startswith(bind[2] + "."):
+        owner = ty[depth:].split("<")[0]
+        label = arg.split(".", 1)[1]
+        if ty[depth:].startswith("(") and label.isdecimal():
+            field = int(label)
+        else:
+            decl = lookup(table, owner)
+            if len(decl) != 1 or len(decl[0]) != 1 or label not in (labels := decl[0][0].split()[1:]):
+                return
+            field = labels.index(label)
+    elif ty[depth:] == scalar and arg == "*" * (depth - len(bind[1])) + bind[2]:
+        field = None
+    else:
+        return
+    # Keep register identity through reborrows. Reject extra instructions.
+    regs = {"_2": depth}
+    used_capture = False
+    for ins in graph[0][:-2]:
+        load = re.fullmatch(r"(_\d+) = (?:no_retag )?copy (.+);", ins)
+        if not load or load[1] in regs or int(load[1][1:]) < 3:
+            return
+        dst, src = load.groups()
+        if src == place and not used_capture:
+            regs[dst] = "borrow"
+            used_capture = True
+        elif m := re.fullmatch(r"\(\*(_\d+)\)", src):
+            origin = regs.get(m[1])
+            if origin == "borrow":
+                regs[dst] = "capture"
+            elif isinstance(origin, int) and origin > 0:
+                regs[dst] = origin - 1
+            else:
+                return
+        elif field is not None and (m := re.fullmatch(
+                rf"\((?:\(\*(_\d+)\)|(_\d+))\.{field}: {scalar}\)", src)):
+            if regs.get(m[1] or m[2]) != int(bool(m[1])):
+                return
+            regs[dst] = "field"
+        else:
+            return
+    operands = [regs.get(v) for v in op.groups()[1:]]
+    if "capture" not in operands or ("field" if field is not None else 0) not in operands:
+        return
+    if scalar.startswith("i") and (spec[2] not in ("==", "!=") or op[1] not in ("Eq", "Ne")):
+        return
+    rel = {"==":"eq", "!=":"ne", ">":"gt", "<":"lt", ">=":"ge", "<=":"le"}[spec[2]]
+    return ("captured", f".related .{rel} {str(rev).lower()}",
+            f".compareInt .{op[1].lower()} {str(operands[0] == 'capture').lower()}")
+
+
 def closure(sig, graph, table, text):
     """Bind a whole one-line closure body to its argument at the source span."""
     hit = re.search(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+):(\d+): \2:(\d+)\}"
@@ -595,6 +695,10 @@ def closure(sig, graph, table, text):
     expr = row[int(last)-1:].lstrip()
 
     if result == "bool":
+        if len(graph) == 1 and (kind := mode_test(arg, expr, ty, graph, table)):
+            return kind
+        if comparison := captured(arg, expr, ty, graph, text, table):
+            return comparison
         if predicate := fragments.predicate(arg, expr, ty, graph):
             return predicate
     if part := fragments.read(arg, expr, ty, result, graph, text):
@@ -673,7 +777,7 @@ def validate(arch, deps, out, types):
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
                     parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=13,
-                    membership=19, ascii_set=17, threshold=44)
+                    membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
@@ -685,7 +789,11 @@ def perturb(result, sig, body, table, text, paired):
     """Change MIR, translate it again and require observable disagreement."""
     kind, spec, _ = result
     args = "[]"
-    if kind == "threshold" and spec == ".threshold .gt 0":
+    if kind == "file_kind" and spec == ".fileKind true 4":
+        edited = body.replace("const 16384_u32", "const 0_u32")
+    elif kind == "captured" and spec == ".related .gt true":
+        edited = body.replace("Gt(move _3, copy _2)", "Gt(copy _2, move _3)")
+    elif kind == "threshold" and spec == ".threshold .gt 0":
         edited = body.replace("Gt(", "Ge(")
     elif kind == "membership" and spec == ".byteSet true [0, 10, 13]":
         edited = body.replace("0: bb2,", "1: bb2,")

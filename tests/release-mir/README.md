@@ -9,6 +9,43 @@ python3 tests/release-mir/check.py --full target/release-proofs
 
 The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
 
+## Control flow
+
+The full run joins every emitted `fn` by artifact, line and signature to
+[its graph](flow.py). Each line in `ARCH.graphs` describes one function.
+The corresponding `ARCH-flow.tsv` row includes its MIR SHA-256, block count,
+number of loop headers, entry rank and separate functional flag. The
+reader accepts normal calls, drops, assertions, switches, jumps, returns,
+unreachable blocks and calls without a return edge under the release
+unwind policy. An unrecognized terminator or missing body fails the run.
+
+Depth-first traversal marks the targets of back edges. Each other step
+must strictly decrease the remaining rank. [Lean](Flow.lean) proves that
+a trace from entry stays inside the graph and takes fewer than
+`(header visits + 1) × blocks` local steps. The kernel checks the general
+proof and three examples. The Lean interpreter evaluates the predicate on
+every serialized graph. This trusts the reader, serialization and Lean
+execution. Branches are nondeterministic. Calls can stop or return.
+The bound gives no guarantee that a call returns, a loop eventually exits,
+an assertion succeeds or an output is correct.
+
+| R4 control flow | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Function bodies | 14,314 | 14,314 |
+| Blocks | 273,959 | 273,941 |
+| Acyclic bodies | 12,449 | 12,450 |
+| Cyclic bodies | 1,865 | 1,864 |
+| Acyclic without functional checks | 8,128 | 8,129 |
+| Cyclic without functional checks | 1,860 | 1,859 |
+
+The independent compiler run used a fresh target directory per build and
+the strict wrapper with `RUSTC_BOOTSTRAP=1` and
+`RUSTFLAGS="-C force-unwind-tables=no --emit=mir -Zvalidate-mir=yes"`.
+Rust 1.99.0 validated MIR after transformations. On each target all
+function hashes matched by crate with multiplicity and all 14 executable
+hashes matched the saved R4 installation. The complete MIR files for
+rust-init and rustbox-primitives differed outside the function bodies.
+
 ## Installed builds
 
 After a successful full run, build the compact profile in a fresh directory with the same compiler and wrapper. Set `full_bin` and `small_bin` to the respective staged usr/bin directories for the selected architecture. Repeat on the other target.
@@ -86,6 +123,8 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Setters | 18 | 18 | Change exactly the intended field and return self or unit as declared |
 | Byte sets and ASCII classes | 36 | 36 | Match the intended set for every byte, including negation |
 | Unsigned thresholds | 44 | 44 | Preserve the relation and boundary |
+| Captured integers | 99 | 99 | Compare a scalar or selected field with the captured value in source operand order |
+| Linux file types | 16 | 16 | Compare bits 12 through 15 of the architecture-specific stat mode against the requested type |
 | Owned literal messages | 65 | 65 | Copy the source string |
 | Display and ToString | 141 | 141 | Preserve the argument and both surrounding literals |
 | Constant error codes | 46 | 46 | Return the numeric literal or Linux errno |
@@ -95,7 +134,9 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Length | 4 | 4 | Count all elements |
 | Discard | 34 | 34 | Return unit after any required argument cleanup |
 
-The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 19 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 21 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+
+For captured comparisons, the reader binds a borrowed scalar by rustc debug name and follows copies and projections through the complete block. The Lean inputs are the selected argument and the captured value. Signed comparisons are restricted to equality and inequality on bit patterns. For file types the reader locates `st_mode` in the target libc declaration. Lean compares the extracted mask with division and remainder on the mode value. Additional witnesses reverse a greater-than comparison and substitute zero for the directory bits.
 
 The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option or word proof. Four byte closures, one errno closure and one index increment also have decision proofs. `checked_here` counts the union.
 
