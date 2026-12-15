@@ -80,7 +80,71 @@ fn check(lens: &[u8], exhaustive: bool, tally: &mut [usize; 4]) {
     }
 }
 
+// The optimum weighted path length is the sum of the merge costs. Keep
+// a sorted list of (mass, height) pairs, independent of node IDs and ties.
+fn check_builder(freqs: &[u32]) -> usize {
+    let lengths = build_canonical_lengths(freqs);
+    assert_eq!(lengths.len(), freqs.len());
+    if freqs.len() < 2 {
+        assert!(lengths.iter().all(|&l| l == 1));
+        return 0;
+    }
+    assert!(lengths.iter().all(|&l| (1..=17).contains(&l)));
+    assert_eq!(
+        lengths.iter().map(|&l| 1u32 << (17 - l)).sum::<u32>(),
+        1 << 17
+    );
+    let mut mass: Vec<_> = freqs.iter().map(|&f| u64::from(f.max(1))).collect();
+    for retry in 0..=32 {
+        let mut q: Vec<_> = mass.iter().map(|&m| (m, 0)).collect();
+        q.sort_unstable();
+        let mut cost = 0;
+        while q.len() > 1 {
+            let (a, x) = q.remove(0);
+            let (b, y) = q.remove(0);
+            let pair = (a + b, x.max(y) + 1);
+            q.insert(q.partition_point(|p| *p < pair), pair);
+            cost += a + b;
+        }
+        if q[0].1 <= 17 {
+            assert_eq!(q[0].1, *lengths.iter().max().unwrap());
+            assert_eq!(
+                cost,
+                mass.iter()
+                    .zip(lengths)
+                    .map(|(m, l)| m * u64::from(l))
+                    .sum()
+            );
+            return retry;
+        }
+        for m in &mut mass {
+            *m = *m / 2 + 1;
+        }
+    }
+    panic!("unbounded retry");
+}
+
+fn builders() {
+    let mut seed = 17u32;
+    let mut retries = 0;
+    for n in 0..=258 {
+        let random: Vec<_> = (0..n)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                seed
+            })
+            .collect();
+        let skew: Vec<_> = (0..n).map(|i| 1u32 << (i % 32)).collect();
+        for f in [&vec![0; n], &vec![u32::MAX; n], &random, &skew] {
+            retries += check_builder(f);
+        }
+    }
+    assert!(retries > 0);
+    println!("BUILDER_PASS 1036 distributions, {retries} retries");
+}
+
 fn main() {
+    builders();
     for invalid in [&[][..], &[0], &[1, 21], &[255], &[9; 259]] {
         assert!(matches!(
             DecodeTable::from_lengths(invalid),
@@ -109,7 +173,7 @@ fn main() {
         let f: Vec<_> = (0..n)
             .map(|i| if i % 3 == 0 { 0 } else { 1u32 << (i % 31) })
             .collect();
-        let ls = build_canonical_lengths(&f, 20);
+        let ls = build_canonical_lengths(&f);
         assert!(ls.iter().all(|&l| (1..=17).contains(&l)));
         assert_eq!(ls.iter().map(|&l| 1u32 << (17 - l)).sum::<u32>(), 1 << 17);
         check(&ls, true, &mut tally);

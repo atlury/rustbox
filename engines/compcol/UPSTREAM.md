@@ -11,3 +11,10 @@ standalone lzma2 or std feature. The corresponding inactive branches and
 redundant lint attributes were removed. Gzip and zlib retain their respective
 checksums. The ignored BWT timing test uses the host test harness. Cargo
 rejects unknown configuration names in this crate.
+
+Rustbox shares canonical prefix offsets within each decoder table and
+rejects oversubscribed bzip2 trees before filling the fast lookup table.
+The local bzip2 encoder uses one heap insertion routine, stores node
+indices in 16 bits and reuses parent slots for depths. It keeps the
+17-bit encoder limit, tie order and frequency rescaling. The decoder
+still accepts widths through 20. See the [Huffman checks](../../tests/release-mir/README.md#canonical-huffman-codes).

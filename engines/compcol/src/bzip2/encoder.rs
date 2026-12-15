@@ -8,7 +8,7 @@ use crate::traits::{RawEncoder, RawProgress};
 use super::bits::BitWriter;
 use super::bwt::{DEFAULT_WORK_FACTOR, bwt_forward_into};
 use super::crc::Crc32;
-use super::huffman::{MAX_CODE_LEN, build_canonical_codes, build_canonical_lengths};
+use super::huffman::{build_canonical_codes, build_canonical_lengths};
 use super::mtf::mtf_forward_into;
 use super::rle::rle2_forward_into;
 
@@ -433,7 +433,7 @@ fn optimize_tables(
         }
 
         for (t, f) in freq.chunks_exact(alpha_size).enumerate() {
-            tables[t] = build_canonical_lengths(f, MAX_CODE_LEN);
+            tables[t] = build_canonical_lengths(f);
         }
     }
 

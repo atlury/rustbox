@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after Huffman table qualification | ARM64 | x86_64 |
+| Control flow after Huffman encoder qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,436 | 14,436 |
-| Blocks | 277,182 | 277,164 |
-| Acyclic bodies | 12,563 | 12,564 |
-| Cyclic bodies | 1,873 | 1,872 |
+| Blocks | 277,159 | 277,141 |
+| Acyclic bodies | 12,562 | 12,563 |
+| Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without functional checks | 5,999 | 6,000 |
-| Cyclic without functional checks | 1,826 | 1,825 |
+| Cyclic without functional checks | 1,824 | 1,823 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -460,7 +460,7 @@ truncations and produced four streams that BusyBox decoded byte for byte.
 
 ## Canonical Huffman codes
 
-The [bzip2 graph checker](bzip_bits.py) matches [seven emitted methods](huffman.mir.in).
+The [bzip2 graph checker](bzip_bits.py) matches [nine emitted bodies](huffman.mir.in).
 [Lean](huffman.lean.in) relates each row's capacity to the area consumed
 at the final depth. The Kraft bound allows unused prefixes. It rejects
 tables that require more leaves than exist. Short codes fill disjoint
@@ -468,22 +468,42 @@ ranges of a ten-bit lookup table. The long path checks widths 11 through
 20 in order. An unmatched 20-bit prefix is invalid. The tests call
 the same window decoder as the installed command.
 
-The proofs cover row updates, positions, bounds, prefix packing, lookup
-order, the encoder width cap, zero frequency normalization and packed
-weight addition. They assume the graph translation, Rust slice and iterator
-semantics, memory allocation, valid histogram and rank inputs to the row
-equations, and representable frequencies and depths. Long lookup uses
-abstract per-width answers. The heap builder, vector contents across the
-whole construction and the DEFLATE table builder remain outside these
-proofs.
+Eight bodies count toward the Huffman total. The generic integer cast
+check already counts the ninth, which converts leaf depths to bytes.
+The two packed field projections have separate checks. Lean checks row
+updates, positions, prefix packing, lookup order and packed weight addition.
+For the encoder it checks heap index progress, child selection, node bounds,
+the reverse depth update and the retry calculation.
+
+Each retry at least halves the excess of a leaf frequency over two.
+After 32 retries each leaf weighs at most two. Given two-minimum extraction,
+mass along a leaf-to-root path at least triples every three edges. A path
+of length 18 would then require mass at least 729, exceeding the maximum
+of 516 after rescaling. The same argument bounds the initial depth below
+78 for 258 unsigned 32-bit frequencies.
+
+These results assume the graph translation, Rust slice and iterator
+semantics, successful allocation and valid histogram and rank inputs.
+Long lookup uses abstract per-width answers. The path proof assumes
+monotone masses and the sibling lower bound from greedy extraction.
+Preservation of the heap order and node multiset across all mutations,
+composition of the whole encoder and the DEFLATE builder remain open.
 
 Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
 Both modes on each guest rejected 4,071 oversubscribed tables. The oracle
 sorts symbols by width and assigns consecutive ranges of leaves in a
 depth-20 tree. It checked 1,413 valid tables, 100,352 bzip2 slots and
 15,062 DEFLATE windows, including short reads and cursor preservation.
-All nine module tests passed. Each target rejected 15 constant changes
-in Lean and four graph changes, plus two changed executable variants.
+An independent sorted list of weighted trees checked the final height
+and weighted cost after rescaling for 1,036 distributions, spanning
+every alphabet size from zero to 258. Its 3,838 retries include skewed
+powers of two. The previous encoder at `87e95efe` returned identical
+lengths on all cases. All nine module tests passed. For the builder each
+target rejected ten constant changes in Lean, four graph changes and
+two executable changes that reversed child preference or allowed 18 bits.
+Separate Linux guest probes enumerated heap states with weights one
+through three and up to ten nodes. They checked order and membership
+after 4,824 insertions and 3,088 removals on each architecture.
 The installed gzip and bzip2 profiles also repeated the interoperability
 and truncation checks above.
 

@@ -29,10 +29,16 @@ def validate(arch, files, out):
         raise ValueError("DecodeTable")
     defs = [(i, s, b) for i, s, b in bodies(text)
             if s.startswith(("fn bzip2::huffman::<impl at engines/compcol/src/bzip2/huffman.rs:",
-                             "fn build_canonical_", "fn hb_make_code_lengths::{closure#", "fn add_weights("))]
+                             "fn build_canonical_", "fn insert(", "fn pop(", "fn add_weights("))]
     shapes = (here/"huffman.mir.in").read_text().strip()
-    hits.update(contracts(arch, out, path, text, defs, shapes, "huffman", 7,
-                          ["extent", "position", "widths", "packing", "bucket", "kraft"]))
+    closure, = [s for _, s, _ in defs if s.startswith("fn build_canonical_lengths::{closure#")]
+    span, = re.findall(r"huffman\.rs:([0-9: ]+)}", closure)
+    shapes = shapes.replace("rs:$span}", "rs:"+span+"}")
+    tree = contracts(arch, out, path, text, defs, shapes, "huffman", 9,
+                     ["extent", "position", "widths", "packing", "bucket", "kraft",
+                      "retry", "depthBound", "frequency", "depthStep"])
+    # The generic cast proof already counts the depth conversion.
+    hits.update((k, v) for k, v in tree.items() if k[2] != closure)
     return hits
 
 
@@ -40,7 +46,7 @@ def contracts(arch, out, path, text, defs, shapes, family, count, extra):
     shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
     def signature_of(s):
         s = re.sub(r"^fn bzip2::(?:bits|huffman)::<impl at [^>]+>::", "fn ", s)
-        return re.sub(r"huffman\.rs:[0-9: ]+}", "huffman.rs:$span}", s[3:-2])
+        return s[3:-2]
 
     shapes = re.sub(r" =>(\d+)", r" -> [return: bb\1, unwind unreachable];", shapes)
     shapes = re.sub(r"(success: bb\d+)$", r"\1, unwind unreachable];", shapes, flags=re.M)

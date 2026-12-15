@@ -129,14 +129,118 @@ theorem lookup (row : Nat → Option Answer) :
     | cons l ls ih => cases h : row l <;> simp [run, h, ih]
   exact ⟨first _, fun l h => by have := List.mem_range'.mp h; omega⟩
 
-theorem design (n : Nat) :
-    min n @design@ ≤ n ∧ min n @design@ ≤ 17 ∧
-    ∀ k, k ≤ n → k ≤ 17 → k ≤ min n @design@ := by
-    refine ⟨by omega, by omega, ?_⟩
-    intro k a b; omega
-
-theorem frequency (n : Nat) : (if n = 0 then @minimum@ else n) = max 1 n := by
+-- The heap is one-indexed. Slot zero has weight zero and ends insertion.
+theorem siftUp (i node parent : Nat) (h : 0 < i) (sentinel : i = 1 → parent = 0) :
+    i / @up@ = i / @fromParent@ ∧ i / @advanceUp@ = i / 2 ∧
+    (if node < parent then parent else node) = max parent node ∧
+    (node < parent → 0 < i / @advanceUp@ ∧ i / @advanceUp@ < i) := by
   split <;> omega
+
+-- Taking the left child on ties preserves the bzip2 assignment order.
+theorem siftDown (i size : Nat) (w : Nat → Nat) (h : 0 < i) (has : @guardChild@*i < size) :
+    let l := @left@*i
+    let j := if l+@guardRight@ < size ∧ w (l+@right@) < w l then l+@chooseRight@ else l
+    (@guardChild@ = 2 ∧ @guardRight@ = 1) ∧ i < j ∧ j < size ∧ size-j < size-i ∧
+    w j ≤ w (2*i) ∧ (2*i+1 < size → w j ≤ w (2*i+1)) ∧
+    (j = 2*i ↔ size ≤ 2*i+1 ∨ w (2*i) ≤ w (2*i+1)) := by
+  dsimp
+  split <;> omega
+
+theorem frequency (f : Nat) (hf : f < 2^32) :
+    let packed := max f @minimum@ <<< @shift@
+    packed = (if f = 0 then 1 else f)*256 ∧ 0 < packed ∧ 258*packed < 2^63 := by
+  dsimp
+  rw [Nat.shiftLeft_eq]
+  split <;> omega
+
+theorem builder (n node : Nat) (legal : n ≤ @alphabet@) :
+    (n ≤ 258 ∧ @alphabet@ = 258 ∧ (n < @small@ ↔ n ≤ 1)) ∧
+    (n < @small@ → List.replicate n @single@ = if n = 0 then [] else [1]) ∧
+    (n+1 ≤ node → node ≤ @capacityFactor@*n-@rootOffset@ →
+      let size := @capacityFactor@*n+@sizeOffset@-node
+      2 ≤ size ∧ size ≤ n ∧ node < 2*n ∧ node < 2^16 ∧
+      size-@shrink@ = 2*n-node ∧ size-@shrink@ < size ∧
+      (node = 2*n-1 ↔ size-@shrink@ = 1)) := by
+  refine ⟨by omega, ?_, ?_⟩
+  · intro small
+    have : n = 0 ∨ n = 1 := by omega
+    rcases this with rfl | rfl <;> rfl
+  · intros; dsimp; omega
+
+-- On a retry, the excess over two at least halves. Thus all u32
+-- frequencies reach one or two after at most 32 reductions.
+def reduce (f : Nat) := @roundUp@ + ((f*256) >>> @reduceShift@)
+
+def scale (f : Nat) : Nat → Nat
+  | 0 => f
+  | j+1 => reduce (scale f j)
+
+theorem retry (f k : Nat) :
+    reduce f <<< @repack@ = (1+f/2)*256 ∧
+    (scale f k)-2 ≤ (f-2)/2^k ∧
+    (f < 2^32 → scale f 32 ≤ 2) := by
+  have step (x : Nat) : reduce x = 1+x/2 := by
+    rw [reduce, Nat.shiftRight_eq_div_pow]; omega
+  have bound (j : Nat) : (scale f j)-2 ≤ (f-2)/2^j := by
+    induction j with
+    | zero => simp [scale]
+    | succ j ih =>
+      rw [scale, step, Nat.pow_succ, ← Nat.div_div_eq_div_mul]
+      omega
+  rw [step, Nat.shiftLeft_eq]
+  exact ⟨rfl, bound k, fun _ => by have := bound 32; omega⟩
+
+-- On a path from a leaf, the next sibling weighs at least the previous
+-- path node: it survived the previous two-minimum extraction or was
+-- built later. Consequently path mass at least triples every three edges.
+theorem depthBound (w : Nat → Nat) (d : Nat) (leaf : 0 < w 0)
+    (mono : ∀ i, i < d → w i ≤ w (i+1))
+    (greedy : ∀ i, i+2 ≤ d → w i + w (i+1) ≤ w (i+2)) :
+    (w d ≤ 258 * (2^32-1) → d < 78) ∧ (w d ≤ 258*2 → d ≤ @design@) := by
+  have lower (i : Nat) (h : i ≤ d) : 3^(i/3) ≤ w i := by
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      by_cases s : i < 3
+      · rw [show i/3 = 0 by omega, Nat.pow_zero]
+        have t0 : 0 < d → w 0 ≤ w 1 := mono 0
+        have t1 : 1 < d → w 1 ≤ w 2 := mono 1
+        have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+        rcases this with rfl | rfl | rfl <;> omega
+      · have t := ih (i-3) (by omega) (by omega)
+        have a := mono (i-3) (by omega)
+        have b := greedy (i-3) (by omega)
+        have c := greedy (i-2) (by omega)
+        rw [show i/3 = (i-3)/3+1 by omega, Nat.pow_succ]
+        rw [show i-3+1 = i-2 by omega] at a b
+        rw [show i-3+2 = i-1 by omega] at b
+        rw [show i-2+1 = i-1 by omega, show i-2+2 = i by omega] at c
+        omega
+  have hd := lower d (by omega)
+  constructor
+  · intro h
+    apply Classical.byContradiction
+    intro tooDeep
+    have := Nat.pow_le_pow_right (by decide : 0 < 3) (show 26 ≤ d/3 by omega)
+    omega
+  · intro h
+    apply Classical.byContradiction
+    intro tooDeep
+    have := Nat.pow_le_pow_right (by decide : 0 < 3) (show 6 ≤ d/3 by omega)
+    omega
+
+-- The descending pass replaces links by depths. For every node its
+-- parent's slot already holds the correct depth when the node is visited.
+theorem depthStep (i root : Nat) (parent depth slot : Nat → Nat)
+    (up : i < parent i ∧ parent i ≤ root) (spec : depth i = depth (parent i)+1)
+    (done : ∀ j, i < j → j ≤ root → slot j = depth j) :
+    ∀ j, i ≤ j → j ≤ root →
+      (if j = i then @step@ + slot (parent i) else slot j) = depth j := by
+  intro j a b
+  split
+  · subst j; rw [done _ up.1 up.2, spec, Nat.add_comm]
+  · exact done j (by omega) b
+
+theorem narrow (d : Nat) (h : d ≤ @design@) : d % 2^8 = d ∧ d ≤ 17 := by omega
 
 -- Nonnegative packed weights have an eight-bit depth field. Exclude
 -- signed overflow of the combined frequency and carry out of the depth.

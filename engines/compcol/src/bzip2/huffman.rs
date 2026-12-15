@@ -98,29 +98,20 @@ impl DecodeTable {
     }
 }
 
-pub(crate) fn build_canonical_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
-    let design_max = max_len.min(17);
-    hb_make_code_lengths(freqs, design_max)
-}
-
-fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
-    let alpha_size = freqs.len();
-    if alpha_size == 0 {
-        return Vec::new();
-    }
-    if alpha_size == 1 {
-        return vec![1];
+pub(crate) fn build_canonical_lengths(freqs: &[u32]) -> Vec<u8> {
+    let n = freqs.len();
+    assert!(n <= 258);
+    if n < 2 {
+        return vec![1; n];
     }
 
-    let cap_nodes = alpha_size * 2 + 2;
-    let mut weight = vec![0i64; cap_nodes];
-    let mut parent = vec![0i32; cap_nodes];
-    let mut heap = vec![0i32; alpha_size + 2];
-
-    let mut cur_freq: Vec<i64> = freqs
-        .iter()
-        .map(|&f| if f == 0 { 1i64 } else { f as i64 })
-        .collect();
+    // Nodes 1..=n are leaves. Node zero stops the upward sift.
+    let mut weight = vec![0i64; 2 * n];
+    let mut parent = vec![0u16; 2 * n];
+    let mut heap = vec![0u16; n + 1];
+    for (i, &f) in freqs.iter().enumerate() {
+        weight[i + 1] = i64::from(f.max(1)) << 8;
+    }
 
     const DEPTH_MASK: i64 = 0x0000_00ff;
     fn weight_of(w: i64) -> i64 {
@@ -133,104 +124,61 @@ fn hb_make_code_lengths(freqs: &[u32], max_len: usize) -> Vec<u8> {
         (weight_of(a) + weight_of(b)) | (1 + core::cmp::max(depth_of(a), depth_of(b)))
     }
 
+    let root = 2 * n - 1;
     loop {
-        for i in 0..alpha_size {
-            weight[i + 1] = cur_freq[i] << 8;
+        for i in 1..=n {
+            insert(&mut heap, &weight, i, i);
         }
-
-        let mut n_nodes = alpha_size as i32;
-        let mut n_heap = 0i32;
-
-        heap[0] = 0;
-        weight[0] = 0;
-        parent[0] = -2;
-
-        for i in 1..=alpha_size as i32 {
-            parent[i as usize] = -1;
-            n_heap += 1;
-            heap[n_heap as usize] = i;
-            let mut zz = n_heap;
-            let tmp = heap[zz as usize];
-            while weight[tmp as usize] < weight[heap[(zz >> 1) as usize] as usize] {
-                heap[zz as usize] = heap[(zz >> 1) as usize];
-                zz >>= 1;
-            }
-            heap[zz as usize] = tmp;
+        for node in n + 1..=root {
+            let size = 2 * n + 1 - node;
+            let a = pop(&mut heap, &weight, size);
+            let b = pop(&mut heap, &weight, size - 1);
+            parent[a] = node as u16;
+            parent[b] = node as u16;
+            weight[node] = add_weights(weight[a], weight[b]);
+            insert(&mut heap, &weight, size - 1, node);
         }
-
-        while n_heap > 1 {
-            let n1 = heap[1];
-            heap[1] = heap[n_heap as usize];
-            n_heap -= 1;
-            downheap(&mut heap, &weight, n_heap, 1);
-
-            let n2 = heap[1];
-            heap[1] = heap[n_heap as usize];
-            n_heap -= 1;
-            downheap(&mut heap, &weight, n_heap, 1);
-
-            n_nodes += 1;
-            parent[n1 as usize] = n_nodes;
-            parent[n2 as usize] = n_nodes;
-            weight[n_nodes as usize] = add_weights(weight[n1 as usize], weight[n2 as usize]);
-            parent[n_nodes as usize] = -1;
-            n_heap += 1;
-            heap[n_heap as usize] = n_nodes;
-            let mut zz = n_heap;
-            let tmp = heap[zz as usize];
-            while weight[tmp as usize] < weight[heap[(zz >> 1) as usize] as usize] {
-                heap[zz as usize] = heap[(zz >> 1) as usize];
-                zz >>= 1;
-            }
-            heap[zz as usize] = tmp;
+        if depth_of(weight[root]) <= 17 {
+            break;
         }
-
-        let mut lengths = vec![0u8; alpha_size];
-        let mut too_long = false;
-        for i in 1..=alpha_size {
-            let mut j = 0i32;
-            let mut k = i as i32;
-            while parent[k as usize] >= 0 {
-                k = parent[k as usize];
-                j += 1;
-            }
-            lengths[i - 1] = j as u8;
-            if j as usize > max_len {
-                too_long = true;
-            }
-        }
-
-        if !too_long {
-            return lengths;
-        }
-
-        for f in cur_freq.iter_mut() {
-            let j = *f;
-            *f = 1 + (j / 2);
+        // Only leaf weights survive a retry. Keep the reference rounding.
+        for w in &mut weight[1..=n] {
+            *w = (1 + (*w >> 9)) << 8;
         }
     }
+
+    // Parents have higher indices. Reuse their slots for depths, root first.
+    for i in (1..root).rev() {
+        parent[i] = 1 + parent[parent[i] as usize];
+    }
+    parent[1..=n].iter().map(|&d| d as u8).collect()
 }
 
-fn downheap(heap: &mut [i32], weight: &[i64], n_heap: i32, z: i32) {
-    let mut zz = z;
-    let tmp = heap[zz as usize];
-    loop {
-        let mut yy = zz << 1;
-        if yy > n_heap {
-            break;
-        }
-        if yy < n_heap
-            && weight[heap[(yy + 1) as usize] as usize] < weight[heap[yy as usize] as usize]
-        {
-            yy += 1;
-        }
-        if weight[tmp as usize] < weight[heap[yy as usize] as usize] {
-            break;
-        }
-        heap[zz as usize] = heap[yy as usize];
-        zz = yy;
+fn insert(heap: &mut [u16], weight: &[i64], mut i: usize, node: usize) {
+    while weight[node] < weight[heap[i / 2] as usize] {
+        heap[i] = heap[i / 2];
+        i /= 2;
     }
-    heap[zz as usize] = tmp;
+    heap[i] = node as u16;
+}
+
+fn pop(heap: &mut [u16], weight: &[i64], size: usize) -> usize {
+    let first = heap[1];
+    let last = heap[size];
+    let mut i = 1;
+    while 2 * i < size {
+        let mut child = 2 * i;
+        if child + 1 < size && weight[heap[child + 1] as usize] < weight[heap[child] as usize] {
+            child += 1;
+        }
+        if weight[last as usize] < weight[heap[child] as usize] {
+            break;
+        }
+        heap[i] = heap[child];
+        i = child;
+    }
+    heap[i] = last;
+    first as usize
 }
 
 pub(crate) fn build_canonical_codes(lengths: &[u8]) -> Vec<u32> {
@@ -297,7 +245,7 @@ mod tests {
     #[test]
     fn build_lengths_does_not_explode() {
         let freqs = [50u32, 30, 20, 10, 5, 3, 2, 1];
-        let lens = build_canonical_lengths(&freqs, MAX_CODE_LEN);
+        let lens = build_canonical_lengths(&freqs);
         assert!(lens.iter().all(|&l| (1..=20).contains(&l)));
         assert_eq!(lens.len(), freqs.len());
     }
@@ -316,7 +264,7 @@ mod tests {
             alloc::vec![1u32; 258],
         ];
         for freqs in &cases {
-            let lens = build_canonical_lengths(freqs, MAX_CODE_LEN);
+            let lens = build_canonical_lengths(freqs);
             assert_eq!(lens.len(), freqs.len());
             assert!(
                 lens.iter().all(|&l| (1..=17).contains(&l)),
