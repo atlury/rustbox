@@ -1,5 +1,7 @@
-"""Independent sets for the release's direct multi-way membership tests."""
-import re
+"""Independent sets for the release's switches and ASCII token predicates."""
+import re, string
+
+from fragments import octets, quoted_text
 
 from values import bodies, check_lean, here, instructions
 
@@ -35,6 +37,53 @@ contracts = {
     "rustbox_sedes": {"compat::parse_seq#2": ("u8", space)},
     "rustbox_sys": {"password::finish#0": ("&u8", b"\0\r\n")},
 }
+
+# Extra punctuation beyond ASCII letters and digits. Negative predicates
+# identify bytes needing quotes or bytes outside the accepted alphabet.
+tokens = {
+    "rustbox_awk": {"builtin#0": ("u8", b" \t+,-./:_"), "generated::operation#0": ("u8", b"+-./_")},
+    "rustbox_bison": {"token#0": ("&u8", b"$%-.@_"), "symbol#2": ("&u8", b"-._")},
+    "rustbox_elfedit": {"run#1#2": ("&u8", b"$-._")},
+    "rustbox_fetch": {"is_tchar": ("u8", b"!#$%&'*+-.^_`|~")},
+    "rust_init": {"dhcp::run#1": ("u8", b"-._")},
+    "rustbox_pkgconf": {"valid_name#0": ("u8", b"+-._"), "render_msvc#0": ("u8", b"$()+,-./:=@^_~")},
+    "rustbox_primitives": {
+        "parts#4": ("&u8", b"-_"), "daemon#2": ("u8", b"-._"), "roff::run#0#0": ("&u8", b"+-._"),
+        "domain#0": ("&u8", b"*-._"), "addresses#1": ("&u8", b"-."), "nft#2#0": ("&u8", b"-._"),
+    },
+}
+negative = {"render_msvc#0", "domain#0", "addresses#1"}
+for crate, tests in tokens.items():
+    for name, (ty, extra) in tests.items():
+        allowed = set((string.ascii_letters + string.digits).encode() + extra)
+        if name in negative:
+            allowed = set(range(256)) - allowed
+        contracts.setdefault(crate, {})[name] = ty, allowed
+
+
+def token(body, ty, closure, negate):
+    g = instructions(body)
+    arg = 2 if closure else 1
+    flag = arg + 1
+    tmp = flag + 1 + (ty == "u8")
+    data = tmp + negate
+    first = [f"_{flag+1} = &_{arg};"] if ty == "u8" else []
+    second = [f"_{data+1} = &_{arg};"] if ty == "u8" else []
+    byte = f"move _{flag+1}" if first else f"copy _{arg}"
+    ptr = data+1 if second else arg
+    if len(g) != 6 or not g[3]:
+        raise ValueError("missing ASCII token blocks")
+    literal = re.fullmatch(rf'_(\d+) = const (b{quoted_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\);', g[3][0].replace(r"\'", "'"))
+    if not literal or int(literal[1]) != data or g != [
+        first + [f"_{flag} = core::num::<impl u8>::is_ascii_alphanumeric({byte}) -> [return: bb1, unwind unreachable];"],
+        [f"switchInt(move _{flag}) -> [0: bb3, otherwise: bb2];"],
+        [f"_0 = const {str(not negate).lower()};", "goto -> bb5;"],
+        [g[3][0], *second, f"_{tmp if negate else 0} = core::slice::<impl [u8]>::contains(move _{data}, move _{ptr}) -> [return: bb4, unwind unreachable];"],
+        ([f"_0 = Not(move _{tmp});"] if negate else []) + ["goto -> bb5;"], ["return;"]
+    ]:
+        raise ValueError("unexpected ASCII token predicate")
+    extra = octets(literal[2])
+    return [n for n in range(256) if (48 <= n <= 57 or 65 <= n <= 90 or 97 <= n <= 122 or n in extra) != negate]
 
 
 def arms(body, ty, closure):
@@ -74,21 +123,27 @@ private theorem membership (keys allowed : List Nat) (h : keys = allowed) (n : N
             args = r"_1: (?:&(?:mut )?)?\{closure@[^}]+\}, _2: " if closure else "_1: "
             if not re.search(r"\(" + args + re.escape(ty) + r"\) -> bool \{$", sig):
                 raise ValueError(sig)
-            actual = arms(body, ty, closure)
+            actual = (token(body, ty, closure, name in negative) if name in tokens.get(crate, {})
+                      else arms(body, ty, closure))
             proof = "accept_" + re.sub(r"::|#", "_", name)
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "set", proof
             proofs.append(proof)
             source += (f"theorem {proof} (n : Nat) : ({actual} : List Nat).any (· == n) = true ↔ "
                        f"n ∈ ({sorted(allowed)} : List Nat) := membership _ _ (by decide) n\n")
+            if crate == "rustbox_awk" and name == "builtin#0":
+                bad = token(body.replace(":+,-", ":,-"), ty, closure, False)
+                proofs.append("missing_plus")
+                source += (f"theorem missing_plus : ({bad} : List Nat).any (· == 43) = false ∧ "
+                           f"43 ∈ ({sorted(allowed)} : List Nat) := by decide\n")
             if name == "is_c_space":
                 bad = arms(body.replace("11: bb2, ", ""), ty, closure)
                 proofs.append("missing_vertical_tab")
                 source += (f"theorem missing_vertical_tab : ({bad} : List Nat).any (· == 11) = false ∧ "
                            f"11 ∈ ({sorted(allowed)} : List Nat) := by decide\n")
-    if len(hits) != sum(map(len, contracts.values())) or len(set(proofs)) != len(hits)+1:
+    if len(hits) != sum(map(len, contracts.values())) or len(set(proofs)) != len(hits)+2:
         raise ValueError(("incomplete membership check", proofs))
     dest = out / (arch + "-sets.lean")
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
     check_lean(dest, proofs)
-    print(arch, len(hits), "membership decisions and one disagreement witness")
+    print(arch, len(hits), "membership decisions and two disagreement witnesses")
     return hits

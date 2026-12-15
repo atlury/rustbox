@@ -6,6 +6,25 @@ use alloc::{
 };
 use rustbox_primitive_core::fxhash::{FxMap, FxSet};
 
+// POSIX mode supports literal commands in memory. Never delegate to a shell.
+pub fn builtin(cmd: &str) -> Option<(u8, Vec<u8>)> {
+    if !cmd.bytes().all(|c| c.is_ascii_alphanumeric() || b" \t./_:+,-".contains(&c))
+        || rustbox_sys::primitives::Sys::inherited_env(b"POSIXLY_CORRECT").is_none()
+    {
+        return None;
+    }
+    let mut words = cmd.split_ascii_whitespace();
+    match words.next()? {
+        "true" => Some((0, Vec::new())),
+        "false" => Some((1, Vec::new())),
+        "echo" => {
+            let args = words.map(str::as_bytes).collect::<Vec<_>>();
+            Some((0, rustbox_primitive_core::echo::render_echo(&args, true)))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Generated {
     outputs: Vec<String>,

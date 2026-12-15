@@ -393,6 +393,7 @@ pub struct Interp {
     input: Option<Lines>,
     pub generated: crate::generated::Generated,
     sort_pipe: Option<(String, crate::sort::Pipe)>,
+    input_pipe: Option<(String, Lines)>,
     seed: u32,
     random: u32,
     getline_files: rustbox_primitive_core::fxhash::FxMap<String, Lines>,
@@ -464,6 +465,7 @@ impl Interp {
             input: None,
             generated: Default::default(),
             sort_pipe: None,
+            input_pipe: None,
             seed: 1,
             random: 1,
             getline_files: rustbox_primitive_core::fxhash::FxMap::new(),
@@ -1531,10 +1533,18 @@ impl Interp {
             "system" if args.len() == 1 => {
                 self.flush_stdout()?;
                 let cmd = self.eval(&args[0])?.to_str()?;
+                if let Some((status, data)) = crate::generated::builtin(&cmd) {
+                    rustbox_sys::write_fd(1, &data)?;
+                    return Ok(Value::num(f64::from(status) * 256.0));
+                }
                 Ok(Value::num(if self.generated.operation(&self.files, &cmd)? { 0.0 } else { 1.0 }))
             }
             "close" if args.len() == 1 => {
                 let path = self.eval(&args[0])?.to_str()?;
+                if self.input_pipe.as_ref().is_some_and(|(name, _)| *name == path) {
+                    self.input_pipe = None;
+                    return Ok(Value::num(0.0));
+                }
                 if self.sort_pipe.as_ref().is_some_and(|(n, _)| n == &path)
                     && let Some((n, pipe)) = self.sort_pipe.take()
                 {
@@ -1631,27 +1641,38 @@ impl Interp {
 
     fn builtin_getline(&mut self, args: &[VExpr]) -> Result<Value, String> {
         let target = &args[0];
-        let (kind, src) = match args.get(1) {
-            Some(VExpr::CallBuiltin(op, a)) if op == "<" => ("file", Some(&a[0])),
-            Some(VExpr::CallBuiltin(op, _)) if op == "|" => return Err("shell pipes are unavailable".into()),
-            _ => ("stdin", None),
-        };
-        let line = if kind == "file" {
-            let path = self.eval(src.unwrap())?.to_str()?;
-            if !self.getline_files.contains_key(&path) {
-                let Ok(reader) = self
-                    .generated
-                    .read(&path)
-                    .map_or_else(|| self.files.open(&path), Ok)
-                else {
-                    return Ok(Value::num(-1.0));
+        let line = match args.get(1) {
+            Some(VExpr::CallBuiltin(op, a)) if op == "|" => {
+                let cmd = self.eval(&a[0])?.to_str()?;
+                let input = match &mut self.input_pipe {
+                    Some((name, input)) if *name == cmd => input,
+                    Some(_) => return Err("close the previous input pipe first".into()),
+                    slot @ None => {
+                        let (_, bytes) = crate::generated::builtin(&cmd)
+                            .ok_or("shell pipes are unavailable")?;
+                        &mut slot.insert((cmd, Lines::memory(bytes))).1
+                    }
                 };
-                self.getline_files.insert(path.clone(), reader);
+                input.record(self.rs, &mut self.rt)?
             }
-            self.getline_files.get_mut(&path).unwrap().record(self.rs, &mut self.rt)?
-        } else {
-            self.flush_stdout()?;
-            self.main_record()?
+            Some(VExpr::CallBuiltin(op, a)) if op == "<" => {
+                let path = self.eval(&a[0])?.to_str()?;
+                if !self.getline_files.contains_key(&path) {
+                    let Ok(reader) = self
+                        .generated
+                        .read(&path)
+                        .map_or_else(|| self.files.open(&path), Ok)
+                    else {
+                        return Ok(Value::num(-1.0));
+                    };
+                    self.getline_files.insert(path.clone(), reader);
+                }
+                self.getline_files.get_mut(&path).unwrap().record(self.rs, &mut self.rt)?
+            }
+            _ => {
+                self.flush_stdout()?;
+                self.main_record()?
+            }
         };
         let Some(line) = line else {
             return Ok(Value::num(0.0));

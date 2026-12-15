@@ -6,7 +6,7 @@ Generated rows can repeat the same invocation thousands of times. A matching
 invocation carries no automatic credit for the associated prose or an entire
 standard.
 
-## Results against a96f04b3
+## Results against 94cc1a45
 
 Both full and compact on ARM64 and x86_64 gave the same results in disposable
 Linux 6.12 QEMU guests with no disk or network. Counts are per installation.
@@ -15,33 +15,49 @@ Linux 6.12 QEMU guests with no disk or network. Counts are per installation.
 | --- | ---: | ---: |
 | Registered Rust tests | 690/693 | 690/693 |
 | Alternate sed suite | 16/41 | 16/41 |
-| Distinct GNU comparisons | 116/119 | 116/119 |
-| Standalone scripts | 3/8 | 8/8 |
+| Distinct GNU comparisons | 116/119 | 119/119 |
+| Standalone scripts | 8/8 | 8/8 |
 | Boundary checks | 38/38 | 38/38 |
 | [Existing reference suite](../toolchain/reference-profile.sh) | 561/561 | 561/561 |
 | Additional direct checks | 1,586/1,586 | 1,586/1,586 |
 | Archived properties, 32 cases each | 18/18 | 18/18 |
 
-Across the four installations, all 3,300 previously credited cases in
-results.csv still passed and 20 failures became passes. The direct checks,
+Across the four installations, all 3,320 previously credited cases in
+results.csv still passed and 12 failures became passes. The direct checks,
 boundary checks and properties have separate logs.
 
 On each architecture [GNU controls](controls.sh) ran 82 of the same Rust
 assertions with GNU sed 4.9 and gawk 5.2.1. They failed the same 25 alternate
 sed tests, the registered hold-space newline test and the AWK replacement
 escape test. Rustbox also timed out on an AWK loop reading a path without
-`--input`. All 28 remain recorded as failures. The other reference mismatches
-cover two unsupported AWK shell operations and bc's nonzero arity error status.
+`--input`. All 28 remain recorded as failures.
 
-The five new passes cover compression aliases, directory comparisons,
-mount-table queries, CPU masks and CPU tables. The mktemp, cut and dd
-scripts stayed green. Of 680 test files, 66 went
+[Independent checks](contracts.py) passed for all 28 cases on all four
+installations. They cover 23 sed fixtures with and without final newlines,
+two matching callnum lines, hold-space reversal and Rustbox's own version
+banner. AWK checks distinguish the two levels of ampersand escaping and
+require an explicit file declaration. An undeclared read returns -1, which
+is true in an AWK while condition. The original unguarded loop times out.
+The report requires the independent checks and keeps the raw score separate.
+
+Of 680 test files, 66 went
 into the Rust driver, one into the property driver and eight standalone
 scripts ran. The remaining 605 files have inventory records only in this run.
 
 ## Changes and size
 
-The commands reuse the staged multicall binaries and add no dependencies.
+The installed changes affect only AWK and bc. They add no dependencies.
+
+* Under `POSIXLY_CORRECT`, AWK handles `true`, `false` and literal `echo`
+  in memory for `system()` and one input pipe. The shared echo renderer
+  supplies bytes. Words use ASCII alphanumerics or `+,-./:_` and split on
+  spaces or tabs. No shell runs. The default generator profile retains its
+  previous restrictions.
+* bc diagnoses an argument count mismatch, skips the remaining statements
+  in that input unit and continues at the next one. This matches GNU bc's
+  output and status. The diagnostic text differs.
+
+The previous archive and system changes remain covered.
 
 * findmnt uses the existing mount and fstab parsers with iterative tree
   traversal. Query expressions support equality and inequality.
@@ -71,8 +87,8 @@ worker states in the existing archive models without an invariant failure.
 
 | Installed executable bytes | Full | Compact | Increase per profile |
 | --- | ---: | ---: | ---: |
-| ARM64 | 5,606,216 | 5,136,272 | 49,264 |
-| x86_64 | 6,609,392 | 6,112,256 | 63,168 |
+| ARM64 | 5,609,432 | 5,139,488 | 3,216 |
+| x86_64 | 6,613,632 | 6,116,496 | 4,240 |
 
 Each executable is counted once. Test dependencies stay in this separate
 Cargo workspace. [CutPositions.lean](../../proofs/CutPositions.lean) proves

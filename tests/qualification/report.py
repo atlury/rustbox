@@ -12,7 +12,7 @@ with (index / 'commands.csv').open() as src:
     installed = {r['command'] for r in csv.DictReader(src) if r['installed'] == '1'}
 
 
-def results(log, stage):
+def results(log, stage, candidate=False):
     text = log.read_text()
     part = text.split('SUITE_RC ')[0]
     begin, end = f'BEGIN /{stage}/usr/bin\n', f'END /{stage}/usr/bin\n'
@@ -38,6 +38,13 @@ def results(log, stage):
     counts = Counter(k for k, _ in rows)
     if counts != dict(registered=693, alternate=41, oracle=len(jobs), script=8):
         raise ValueError(counts)
+    if candidate:
+        checks = re.findall(r'^CONTRACT (\w+)$', body, re.M)
+        names = {name.rsplit('::', 1)[-1] for suite, name in rows if suite in ('registered', 'alternate')}
+        if (len(checks) != 28 or len(set(checks) & names) != 28
+                or body.count('CONTRACTS OK\n') != 1):
+            raise ValueError(f'incomplete independent checks in {log} {stage}')
+        print(log.name, stage, len(checks), 'independent checks passed')
     print(log.name, stage, dict(sorted(Counter((k, v) for (k, _), v in rows.items()).items())))
     return rows
 
@@ -52,7 +59,7 @@ with (index / 'results.csv').open('w', newline='') as f:
         if new.read_text().count('38 boundary checks passed\n') != 2:
             raise ValueError('incomplete boundary checks')
         for profile in ('full', 'compact'):
-            before, after = results(old, profile), results(new, profile)
+            before, after = results(old, profile), results(new, profile, candidate=True)
             if before.keys() != after.keys():
                 raise ValueError('changed test population')
             for key, value in after.items():

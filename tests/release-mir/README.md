@@ -31,11 +31,11 @@ an assertion succeeds or an output is correct.
 
 | Control flow after archive qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,435 | 14,435 |
-| Blocks | 277,169 | 277,151 |
-| Acyclic bodies | 12,561 | 12,562 |
+| Function bodies | 14,438 | 14,438 |
+| Blocks | 277,276 | 277,258 |
+| Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 7,812 | 7,813 |
+| Acyclic without functional checks | 7,800 | 7,801 |
 | Cyclic without functional checks | 1,864 | 1,863 |
 
 The independent compiler run used a fresh target directory per build and
@@ -119,7 +119,12 @@ against explicit accepted sets. They cover delimiters and whitespace,
 format flags, errno decisions, partition types, ELF section types and
 base ACL entries. The input is a scalar or the selected record field.
 The three record field positions are checked against their declarations.
-The witness removes vertical tab from C whitespace. These contracts
+Another 15 checks cover ASCII alphanumerics combined with literal byte sets.
+The reader checks both branches and the polarity of the result. It assumes
+the Rust semantics of ASCII classification and byte slice membership.
+Lean checks the resulting sets against independent alphabets. Two witnesses
+remove vertical tab from C whitespace and plus from AWK literal commands.
+These contracts
 specify the local classification policy and leave its use by the caller
 outside the check.
 

@@ -16,6 +16,7 @@ for STAGE in "$2" "$3"; do
     python3 "$1/behavior.py" "$STAGE" || failed=1
     if [ ! -x "$STAGE/getconf" ]; then echo 'MISSING getconf'; fi
     python3 "$1/tty.py" "$1/posix" --test-threads=1 || failed=1
+    python3 "$1/contracts.py" "$STAGE" || failed=1
     python3 "$1/oracles.py" "$STAGE" "$1/jobs.json" || failed=1
     for name in compression_aliases cut_utf8_stream diff_directories linux_dd_streams \
                 linux_findmnt_tree linux_lscpu_masks linux_lscpu_tables linux_mktemp; do

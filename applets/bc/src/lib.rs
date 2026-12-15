@@ -25,6 +25,7 @@ enum Flow {
 
 enum BcStop {
     Halt,
+    Arity,
     Runtime(&'static [u8]),
 }
 
@@ -340,7 +341,7 @@ impl BcVm {
             .and_then(|slot| slot.clone())
             .ok_or(b"Function not defined".as_slice())?;
         if func.params.len() != eval_args.len() {
-            return Err(BcStop::Runtime(b"Parameter number mismatch"));
+            return Err(BcStop::Arity);
         }
 
         self.sync_slots();
@@ -548,6 +549,11 @@ impl BcVm {
                 Ok(Flow::None) => {}
                 Ok(_) => return Err("bc: control statement outside its enclosing context".into()),
                 Err(BcStop::Halt) => return Ok(true),
+                // GNU bc abandons this input unit and resumes at the next one.
+                Err(BcStop::Arity) => {
+                    write_fd(2, b"bc: Runtime error: Parameter number mismatch\n")?;
+                    return Ok(false);
+                }
                 Err(BcStop::Runtime(msg)) => {
                     return Err(format!("bc: {}", String::from_utf8_lossy(msg)));
                 }
