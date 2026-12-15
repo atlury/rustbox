@@ -215,7 +215,7 @@ _9 = depth_of(move _2) =>4
 _7 = core::cmp::max::<i64>(move _8, move _9) =>5
 _6 = Add(const @depth@_i64, move _7); _0 = BitOr(move _3, move _6); return;
 
-canonical build_canonical_codes(_1: &[u8]) -> Vec<u32>
+readyCodes build_canonical_codes(_1: &[u8]) -> Vec<u32>
 _2 = [const 0_u32; 21]; _3 = <&[u8] as IntoIterator>::into_iter(copy _1) =>1
 _4 = move _3; goto -> bb2;
 _6 = &mut _4; _5 = <core::slice::Iter<'_, u8> as Iterator>::next(move _6) =>3
@@ -223,7 +223,7 @@ _7 = discriminant(_5); switchInt(move _7) -> [0: bb6, 1: bb5, otherwise: bb4];
 unreachable;
 _41 = no_retag copy ((_5 as Some).0: &u8); _8 = copy (*_41); _9 = copy _8 as usize (IntToInt); _10 = Lt(copy _9, const 21_usize); assert(move _10, "$bounds", const 21_usize, copy _9) -> [success: bb7
 _11 = const 0_u32; _14 = &mut _2; _13 = <[u32; 21] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _14, const core::ops::RangeFrom::<usize> {{ start: 1_usize }}) =>8
-_2[_9] = Add(copy _2[_9], const 1_u32); goto -> bb2;
+_2[_9] = Add(copy _2[_9], const @incCount@_u32); goto -> bb2;
 _12 = <&mut [u32] as IntoIterator>::into_iter(move _13) =>9
 _15 = move _12; goto -> bb10;
 _17 = &mut _15; _16 = <core::slice::IterMut<'_, u32> as Iterator>::next(move _17) =>11
@@ -241,5 +241,16 @@ _0 = move _24; return;
 _37 = copy _34 as usize (IntToInt); _38 = Lt(copy _37, const 21_usize); assert(copy _38, "$bounds", const 21_usize, copy _37) -> [success: bb23
 _36 = copy _2[_37]; _40 = &mut _24; _39 = <Vec<u32> as IndexMut<usize>>::index_mut(move _40, move _33) =>24
 (*_39) = move _36; assert(copy _38, "$bounds", const 21_usize, copy _37) -> [success: bb25
-_2[_37] = Add(copy _2[_37], const 1_u32); goto -> bb26;
+_2[_37] = Add(copy _2[_37], const @incCode@_u32); goto -> bb26;
 goto -> bb18;
+
+zipCodes encode_block::{closure#1}(_1: &mut {closure@engines/compcol/src/bzip2/encoder.rs:$outer}, _2: (&Vec<u8>, &Vec<u32>)) -> Map<Zip<core::slice::Iter<'_, u8>, core::slice::Iter<'_, u32>>, {closure@engines/compcol/src/bzip2/encoder.rs:$inner}>
+_3 = copy (_2.0: &alloc::vec::Vec<u8>); _4 = copy (_2.1: &alloc::vec::Vec<u32>); _7 = <Vec<u8> as Deref>::deref(move _3) =>1
+_6 = core::slice::<impl [u8]>::iter(move _7) =>2
+_5 = <core::slice::Iter<'_, u8> as Iterator>::zip::<&Vec<u32>>(move _6, move _4) =>3
+_0 = <Zip<core::slice::Iter<'_, u8>, core::slice::Iter<'_, u32>> as Iterator>::map::<u32, {closure@engines/compcol/src/bzip2/encoder.rs:$inner}>(move _5, const ZeroSized: {closure@engines/compcol/src/bzip2/encoder.rs:$inner}) =>4
+return;
+
+fieldSplit encode_block::{closure#1}::{closure#0}(_1: &mut {closure@engines/compcol/src/bzip2/encoder.rs:$inner}, _2: (&u8, &u32)) -> u32
+_7 = no_retag copy (_2.0: &u8); _3 = copy (*_7); _8 = no_retag copy (_2.1: &u32); _4 = copy (*_8); _6 = <u32 as From<u8>>::from(move _3) =>1
+_5 = Shl(move _6, const @tagBits@_i32); _0 = BitOr(move _5, copy _4); return;

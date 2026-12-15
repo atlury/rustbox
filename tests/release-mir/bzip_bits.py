@@ -29,15 +29,19 @@ def validate(arch, files, out):
         raise ValueError("DecodeTable")
     defs = [(i, s, b) for i, s, b in bodies(text)
             if s.startswith(("fn bzip2::huffman::<impl at engines/compcol/src/bzip2/huffman.rs:",
+                             "fn bzip2::encoder::<impl at engines/compcol/src/bzip2/encoder.rs:",
                              "fn build_canonical_", "fn insert(", "fn pop(", "fn add_weights("))]
     shapes = (here/"huffman.mir.in").read_text().strip()
     closure, = [s for _, s, _ in defs if s.startswith("fn build_canonical_lengths::{closure#")]
     span, = re.findall(r"huffman\.rs:([0-9: ]+)}", closure)
     shapes = shapes.replace("rs:$span}", "rs:"+span+"}")
-    tree = contracts(arch, out, path, text, defs, shapes, "huffman", 9,
+    zipped, = [s for _, s, _ in defs if "::encode_block::{closure#1}(" in s]
+    outer, inner = re.findall(r"encoder\.rs:([0-9: ]+)}", zipped)
+    shapes = shapes.replace("$outer", outer).replace("$inner", inner)
+    tree = contracts(arch, out, path, text, defs, shapes, "huffman", 11,
                      ["extent", "position", "widths", "packing", "bucket", "kraft",
                       "retry", "depthBound", "frequency", "depthStep", "passBound", "retryBound",
-                      "leafLengths"])
+                      "leafLengths", "canonical", "interval", "rowBounds", "treeCodes"])
     # The generic cast proof already counts the depth conversion.
     hits.update((k, v) for k, v in tree.items() if k[2] != closure)
     return hits
@@ -46,7 +50,7 @@ def validate(arch, files, out):
 def contracts(arch, out, path, text, defs, shapes, family, count, extra):
     shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
     def signature_of(s):
-        s = re.sub(r"^fn bzip2::(?:bits|huffman)::<impl at [^>]+>::", "fn ", s)
+        s = re.sub(r"^fn bzip2::(?:bits|huffman|encoder)::<impl at [^>]+>::", "fn ", s)
         return s[3:-2]
 
     shapes = re.sub(r" =>(\d+)", r" -> [return: bb\1, unwind unreachable];", shapes)

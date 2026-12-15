@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,159 | 277,141 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 5,999 | 6,000 |
+| Acyclic without functional checks | 5,997 | 5,998 |
 | Cyclic without functional checks | 1,824 | 1,823 |
 
 The independent compiler run used a fresh target directory per build and
@@ -460,7 +460,7 @@ truncations and produced four streams that BusyBox decoded byte for byte.
 
 ## Canonical Huffman codes
 
-The [bzip2 graph checker](bzip_bits.py) matches [nine emitted bodies](huffman.mir.in).
+The [bzip2 graph checker](bzip_bits.py) matches [eleven emitted bodies](huffman.mir.in).
 [Lean](huffman.lean.in) relates each row's capacity to the area consumed
 at the final depth. The Kraft bound allows unused prefixes. It rejects
 tables that require more leaves than exist. Short codes fill disjoint
@@ -468,8 +468,8 @@ ranges of a ten-bit lookup table. The long path checks widths 11 through
 20 in order. An unmatched 20-bit prefix is invalid. The tests call
 the same window decoder as the installed command.
 
-Eight bodies count toward the Huffman total. The generic integer cast
-check already counts the ninth, which converts leaf depths to bytes.
+Ten bodies count toward the Huffman total. The generic integer cast
+check separately counts the conversion of leaf depths to bytes.
 The two packed field projections have separate checks. Lean checks row
 updates, positions, prefix packing, lookup order and packed weight addition.
 The encoder proof treats each heap as a one-based array with a zero
@@ -498,11 +498,22 @@ byte equals its symbol's distance to the root and lies in 1–17. All
 bytes are at most a given bound exactly when the packed height is.
 The empty and single-symbol cases use the separate `builder` check.
 
+`treeCodes` connects accepted passes to the canonical writer. Each merge
+preserves the combined area of the two children at depth 20, so the
+accepted lengths satisfy Kraft equality. The writer counts lengths,
+advances each row's first code and increments it in symbol order.
+`interval` identifies the start of each code's range independently as
+the area of all shorter words plus the area of earlier equal-width words.
+`disjoint` proves that these ranges do not overlap. `rowBounds` covers
+the counters including empty rows. `zipCodes` and `fieldSplit` prove
+that pairing lengths with codes loses no entries and packing them
+satisfies the width and payload premises of the bit writer.
+
 These results assume the graph translation, Rust slice and iterator
-semantics, successful allocation and valid histogram and rank inputs.
-Long lookup uses abstract per-width answers. The heap model uses natural
-numbers. A general proof of the MIR translation, composition with the
-canonical code writer and the DEFLATE builder remain open.
+semantics and successful allocation. The model uses natural numbers.
+Long lookup uses abstract per-width answers. A general proof of the
+MIR translation, table selection across groups, exact output bytes of
+the complete stream and the DEFLATE builder remain open.
 
 Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
 Both modes on each guest rejected 4,071 oversubscribed tables. The oracle
@@ -523,13 +534,17 @@ The [model replay](heap_cases.lean) generates inputs and expected slots
 for every valid assignment of weights one through three to an identity
 heap of up to ten nodes. The [Rust probe](heap_cases.rs) compares all
 slots, including the sentinel and stale tail. Each Linux guest matched
-4,824 insertions, 3,088 removals and all 2,337 returned bytes across 63
-skewed distributions of 2–64 symbols and one 258-symbol zero histogram.
+4,824 insertions, 3,088 removals and 2,337 code and length pairs across
+63 skewed distributions of 2–64 symbols and one 258-symbol zero histogram.
+The bit writer emitted the predicted tables in groups of up to 50 symbols.
+A scalar reader checked the prefix bits, codes and final padding at all
+eight starting offsets. Each target rejected four writer constant changes
+in Lean, five graph changes and separate builds that reversed the code
+vector or omitted the left shift between widths.
 The Lean replay initializes non-root parent slots to 65,535 to expose
 missing writes. The theorem `replay` proves that caching preserves the
-key and all links. Separate Rust builds reversed the output or omitted
-one parent write. Both failed on both guests for weights 1, 2, 4 with
-the correct maximum height of two but incorrect per-symbol lengths.
+key and all links. `replayTable_eq` proves the replay can use list counts
+in place of repeated functional updates when producing expected words.
 
 Build the probe for each target from the full runner's output and run
 the resulting executable in Linux.

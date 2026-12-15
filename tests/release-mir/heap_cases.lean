@@ -37,6 +37,15 @@ theorem replay (w h t : Slots) (p n : Nat) :
   | zero => rfl
   | succ n ih => simp only [tree, finish, cache_eq, ih]
 
+-- Avoid evaluating nested functional table updates during replay.
+def replayTable (xs : List Nat) :=
+  List.zipWith entry xs (emit (firstAt (fun l => xs.count l)) xs)
+
+theorem replayTable_eq (xs : List Nat) : replayTable xs = codeTable xs := by
+  have eq : histogram xs (fun _ => 0) = fun l => xs.count l := by
+    funext l; simp [histCount]
+  rw [codeTable, makeCodes, eq]; rfl
+
 def main (args : List String) : IO Unit := do
   let [dest] := args | throw (IO.userError "expected output path")
   let mut cases := ByteArray.empty
@@ -59,6 +68,7 @@ def main (args : List String) : IO Unit := do
       let w := leaves f k
       let (key, links) := tree w (build w (fun _ => 0) n).2 init (n+1) (n-1)
       if key%256 ≤ 17 then
-        for len in output links (n-1) do cases := cases.push len.toUInt8
+        for word in replayTable (output links (n-1)) do
+          for shift in [24, 16, 8, 0] do cases := cases.push (word >>> shift).toUInt8
         break
   IO.FS.writeBinFile dest cases

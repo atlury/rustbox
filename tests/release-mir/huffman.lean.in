@@ -514,7 +514,8 @@ def Report (w h t : Slots) (n p root : Nat) (out : Nat × Slots) : Prop :=
   let d := unwind out.2 (root-1)
   (∀ x, x < p → total h (mark x) (n+1) = 0 → out.2 x = t x) ∧
   Every h (n+1) (fun x => Path out.2 root x (d x)) ∧
-  ∀ b, Every h (n+1) (fun x => d x + w x % 256 ≤ b) ↔ out.1 % 256 ≤ b
+  (∀ b, Every h (n+1) (fun x => d x + w x % 256 ≤ b) ↔ out.1 % 256 ≤ b) ∧
+  (out.1 % 256 ≤ 20 → total h (fun i => 2^(20-d i)) (n+1) = 2^20)
 
 -- n counts the merges left, p is the next unused node ID.
 def finish (w h t : Slots) (p : Nat) : Nat → Nat × Slots
@@ -547,7 +548,7 @@ theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Ever
     have pos := positive 1 (by decide) (by decide)
     have d : unwind t (root-1) root = 0 := (untouched (by omega)).trans zero
     have bound := depthBound (ok.2 1 (by decide) (by decide))
-    refine ⟨⟨fun _ _ _ => rfl, ?_, ?_⟩, zero, ?_⟩
+    refine ⟨⟨fun _ _ _ => rfl, ?_, ?_, ?_⟩, zero, ?_⟩
     · intro k l u
       have : k = 1 := by omega
       subst k
@@ -565,6 +566,7 @@ theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Ever
         have : k = 1 := by omega
         subst k
         rw [last, d, Nat.zero_add, ← last]; exact e
+    · intro _; simp [total, finish, last, d]
     simp only [total, Nat.zero_add, mass] at cap ⊢
     exact ⟨rfl, bound.1 cap, bound.2⟩
   | succ n ih =>
@@ -679,7 +681,7 @@ theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Ever
     have cost1 := cost _ l1 f1 link1
     have cost2 := cost _ l2 f2 link2
     rw [finish, ← sum]
-    refine ⟨⟨?_, ?_, ?_⟩, recOK.2⟩
+    refine ⟨⟨?_, ?_, ?_, ?_⟩, recOK.2⟩
     · intro x lt absent
       have eq := tally x
       rw [absent, show mark x p = 0 from ite_eq_right (Nat.ne_of_gt lt)] at eq
@@ -696,7 +698,7 @@ theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Ever
         rw [cost2]; apply Path.edge (by omega); rw [link2]; exact above
     · intro limit
       change Every h (n+2) (fun x => d x + w x % 256 ≤ limit) ↔ out.1 % 256 ≤ limit
-      rw [← rep.2.2, everyRise vr, everyPop ok.1, everyPop first.1]
+      rw [← rep.2.2.1, everyRise vr, everyPop ok.1, everyPop first.1]
       have same : Every s n (fun x => d x + v x % 256 ≤ limit) ↔
           Every s n (fun x => d x + w x % 256 ≤ limit) := by
         unfold Every
@@ -706,6 +708,21 @@ theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Ever
         d p + v p%256 ≤ limit ∧ Every s n (fun x => d x + v x % 256 ≤ limit)
       rw [same, pair.2.2, cost1, cost2, ← and_assoc]
       exact and_congr (by omega) Iff.rfl
+    · -- Splitting one interval gives two children of half its area.
+      intro bound
+      let space i := 2^(20-d i)
+      have sumNext : total q space (n+1) = 2^20 := rep.2.2.2 bound
+      have cover : d p + v p%256 ≤ 20 :=
+        ((everyRise vr p _).mp ((rep.2.2.1 20).mpr bound)).1
+      have half : space p = space (h 1) + space (r 1) := by
+        dsimp only [space]
+        rw [cost1, cost2, show 20-d p = (20-(1+d p))+1 by omega, Nat.pow_succ]
+        omega
+      change total h space (n+2) = 2^20
+      rw [last.2 space, half] at sumNext
+      rw [← first.2.2 space, ← second.2.2 space]
+      change total s space n + space (r 1) + space (h 1) = _
+      omega
 
 def seed (w h : Slots) : Nat → Slots
   | 0 => h
@@ -740,6 +757,7 @@ theorem passBound {t : Slots} (zero : t (2*n+1) = 0) (z : h 0 = 0 ∧ w 0 = 0) (
     let d := unwind out.2 (2*n)
     Every id (n+1) (fun i => Path out.2 (2*n+1) i (d i)) ∧
     (∀ b, Every id (n+1) (fun i => d i ≤ b) ↔ root%256 ≤ b) ∧
+    (root%256 ≤ 20 → total id (fun i => 2^(20-d i)) (n+1) = 2^20) ∧
     out.2 (2*n+1) = 0 ∧ root/256 = total id (mass w) (n+1) ∧ root%256 < 60 ∧
       ((∀ i, 0 < i → i ≤ n+1 → mass w i ≤ 2) → root%256 ≤ 17) := by
   obtain ⟨ordered, same, ids⟩ := seedOK (n+1) z
@@ -768,9 +786,10 @@ theorem passBound {t : Slots} (zero : t (2*n+1) = 0) (z : h 0 = 0 ∧ w 0 = 0) (
     (by rw [same]; exact bounds _ (fun i a b => Nat.le_sub_one_of_lt (leaves i a b).2.2))
   obtain ⟨rep, untouchedRoot, massEq, high, low⟩ := result
   rw [same] at massEq
-  refine ⟨(everySeed z _).mp rep.2.1, ?_, untouchedRoot, massEq, high, fun small => low (massEq ▸ bounds 2 small)⟩
+  refine ⟨(everySeed z _).mp rep.2.1, ?_, fun cap => (same _).symm.trans (rep.2.2.2 cap),
+    untouchedRoot, massEq, high, fun small => low (massEq ▸ bounds 2 small)⟩
   intro b
-  rw [← rep.2.2 b, everySeed z]
+  rw [← rep.2.2.1 b, everySeed z]
   unfold Every
   exact forall_congr' fun i => forall_congr' fun l => forall_congr' fun u => by
     dsimp only [id]
@@ -793,8 +812,21 @@ theorem retryBound (f h t : Slots) (top : t (2*n+1) = 0) (size : n+1 ≤ 258) (z
       rw [scale, reduce]; omega
     simp [mass, leaves, Nat.ne_of_gt l, pos, t]
   exact (passBound (n := n) (w := leaves f 32) (h := h) top ⟨zero, rfl⟩ size
-    (fun i l u => by obtain ⟨d, a, b⟩ := valid i l u; exact ⟨d, a, by omega⟩)).2.2.2.2.2
+    (fun i l u => by obtain ⟨d, a, b⟩ := valid i l u; exact ⟨d, a, by omega⟩)).2.2.2.2.2.2
     (fun i l u => (valid i l u).2.2)
+
+def span20 (l : Nat) := 2^(20-l)
+
+theorem sumDepths (d : Slots) (k : Nat) :
+    ((List.ofFn fun i : Fin k => d (i.val+1)).map span20).sum =
+      total id (fun i => span20 (d i)) k := by
+  induction k with
+  | zero => simp [total]
+  | succ k ih =>
+    rw [List.ofFn_succ_last, List.map_append, List.sum_append, total]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact congrArg (· + span20 (d (k+1))) ih
+
 -- Slice the first n+1 leaves and convert their depths to u8. This
 -- contract applies at any accepted attempt, including after rescaling.
 def output (t : Slots) (n : Nat) : List Nat :=
@@ -807,7 +839,7 @@ theorem leafLengths {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi :
     let out := finish w (seed w h (n+1)) t (n+2) n
     let bytes := output out.2 n
     out.1%256 ≤ @design@ →
-      bytes.length = n+1 ∧
+      bytes.length = n+1 ∧ (bytes.map span20).sum = 2^20 ∧
       (∀ i (hi : i < bytes.length), 1 ≤ bytes[i] ∧ bytes[i] ≤ 17 ∧
         Path out.2 (2*n+1) (i+1) bytes[i]) ∧
       (∀ b, (∀ i (hi : i < bytes.length), bytes[i] ≤ b) ↔ out.1%256 ≤ b) := by
@@ -820,7 +852,7 @@ theorem leafLengths {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi :
       | zero => rw [scale]; omega
       | succ j ih => rw [scale, reduce, Nat.shiftRight_eq_div_pow]; omega
     simp [w, mass, leaves, Nat.ne_of_gt l, (pos k).1, (pos k).2]
-  obtain ⟨paths, heights, _⟩ := passBound (w := w) (h := h) top ⟨zero, rfl⟩ size valid
+  obtain ⟨paths, heights, full, _⟩ := passBound (w := w) (h := h) top ⟨zero, rfl⟩ size valid
   have len : bytes.length = n+1 := by simp [bytes, output]
   have read (i) (hi : i < bytes.length) :
       bytes[i] = unwind out.2 (2*n) (i+1) ∧ bytes[i] ≤ 17 := by
@@ -829,7 +861,15 @@ theorem leafLengths {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi :
     simp only [bytes, output, List.getElem_ofFn]
     have e := (narrow _ cap).1
     exact ⟨e, Nat.le_trans (Nat.le_of_eq e) cap⟩
-  refine ⟨len, ?_, fun b => ?_⟩
+  refine ⟨len, ?_, ?_, fun b => ?_⟩
+  · let d := unwind out.2 (2*n)
+    have same : bytes = List.ofFn (fun i : Fin (n+1) => d (i.val+1)) := by
+      apply List.ext_getElem (by simp [len])
+      intro i hi hj
+      rw [List.getElem_ofFn]
+      exact (read i hi).1
+    rw [same, sumDepths]
+    exact full (Nat.le_trans accept (by decide))
   · intro i hi
     obtain ⟨e, bound⟩ := read i hi
     have path : Path out.2 (2*n+1) (i+1) bytes[i] := e.symm ▸ paths (i+1) (by omega) (by omega)
@@ -847,6 +887,229 @@ theorem leafLengths {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi :
     · intro bound i hi
       rw [(read _ hi).1]
       exact bound (i+1) (by omega) (by omega)
+
+-- The writer counts lengths, replaces each count with the first code
+-- for that width, then consumes one code at a time in symbol order.
+def histogram (xs : List Nat) (t : Slots) : Slots :=
+  xs.foldl (fun c l => write c l (c l + @incCount@)) t
+
+def firstAt (c : Slots) : Nat → Nat
+  | 0 => 0
+  | l+1 => (firstAt c l + c l) <<< @advance@
+
+def emit (t : Slots) : List Nat → List Nat
+  | [] => []
+  | l::ls => if l > 0 then t l :: emit (write t l (t l + @incCode@)) ls
+             else 0 :: emit t ls
+
+def makeCodes (xs : List Nat) := emit (firstAt (histogram xs (fun _ => 0))) xs
+
+-- Independent specification in depth-20 slots. All shorter words come
+-- first. Within one width, lower symbol indices precede higher ones.
+def before (xs : List Nat) (l : Nat) :=
+  (xs.map (fun k => if k < l then span20 k else 0)).sum
+
+theorem histCount (xs : List Nat) (t : Slots) (l : Nat) :
+    histogram xs t l = t l + xs.count l := by
+  induction xs generalizing t with
+  | nil => simp [histogram]
+  | cons a xs ih =>
+    rw [histogram, List.foldl_cons, ← histogram, ih, List.count_cons]
+    by_cases e : a = l
+    · subst a; simp [write]; omega
+    · simp [write, e, Ne.symm e]
+
+theorem beforeStep (xs : List Nat) (l : Nat) :
+    before xs (l+1) = before xs l + xs.count l * span20 l := by
+  induction xs with
+  | nil => simp [before]
+  | cons a xs ih =>
+    simp only [before, List.map_cons, List.sum_cons, List.count_cons] at *
+    rw [ih, Nat.add_mul]
+    by_cases e : a = l
+    · subst a; simp; omega
+    · simp only [beq_iff_eq, ite_eq_right e, Nat.zero_mul]
+      split <;> split <;> omega
+
+theorem occupied (xs : List Nat) (l : Nat) (hl : l ≤ 20) :
+    firstAt (histogram xs (fun _ => 0)) l * span20 l = before xs l := by
+  induction l with
+  | zero =>
+    rw [firstAt, Nat.zero_mul]
+    induction xs with
+    | nil => rfl
+    | cons a xs ih => simpa [before] using ih
+  | succ l ih =>
+    have half : span20 l = 2 * span20 (l+1) := by
+      unfold span20
+      rw [show 20-l = 20-(l+1)+1 by omega, Nat.pow_succ, Nat.mul_comm]
+    rw [firstAt, histCount, Nat.zero_add, Nat.shiftLeft_eq, Nat.mul_assoc, ← half,
+        Nat.add_mul, ih (by omega), beforeStep]
+
+theorem beforeMono (xs : List Nat) {a b : Nat} (le : a ≤ b) :
+    before xs a ≤ before xs b := by
+  induction le with
+  | refl => exact Nat.le_refl _
+  | step _ ih => rw [beforeStep]; omega
+
+theorem beforeBound (xs : List Nat) (l : Nat) : before xs l ≤ (xs.map span20).sum := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons a xs ih =>
+    simp only [before, List.map_cons, List.sum_cons] at *
+    exact Nat.add_le_add (by split <;> omega) ih
+
+@[simp] theorem emitLength (xs : List Nat) (t : Slots) : (emit t xs).length = xs.length := by
+  induction xs generalizing t with
+  | nil => rfl
+  | cons a xs ih => rw [emit]; split <;> simp [ih]
+
+theorem emitRank (xs : List Nat) (t : Slots) (i : Nat) (hi : i < xs.length) (nz : 0 < xs[i]) :
+    (emit t xs)[i]'(by simpa using hi) = t xs[i] + (xs.take i).count xs[i] := by
+  induction xs generalizing t i with
+  | nil => simp at hi
+  | cons a xs ih =>
+    cases i with
+    | zero => simp [emit, show 0 < a from nz]
+    | succ i =>
+      have h : i < xs.length := by simpa using hi
+      simp only [List.getElem_cons_succ] at nz
+      by_cases pos : 0 < a
+      · simp only [emit, ite_eq_left pos, List.getElem_cons_succ, ih _ i h nz,
+                   List.take_succ_cons, List.count_cons, beq_iff_eq, write]
+        by_cases e : a = xs[i] <;> simp [e, Ne.symm] <;> omega
+      · have ne : a ≠ xs[i] := by omega
+        simp [emit, pos, ih _ i h nz, ne]
+
+def wordAt (xs : List Nat) (i : Nat) (hi : i < xs.length) :=
+  (makeCodes xs)[i]'(by simpa [makeCodes] using hi)
+
+theorem rankStep {xs : List Nat} {i j : Nat} (hi : i < xs.length) (h : i < j) :
+    (xs.take i).count xs[i] < (xs.take j).count xs[i] := by
+  have e := (List.take_prefix (i+1) (xs.take j)).count_le xs[i]
+  rw [List.take_take, Nat.min_eq_left h, List.take_succ_eq_append_getElem hi, List.count_append] at e
+  simpa [Nat.lt_iff_add_one_le] using e
+
+theorem interval {xs : List Nat} {i : Nat} (hi : i < xs.length) (good : 0 < xs[i] ∧ xs[i] ≤ 20) :
+    let l := xs[i]
+    let c := wordAt xs i hi
+    c * span20 l = before xs l + (xs.take i).count l * span20 l ∧
+    (c+1) * span20 l ≤ before xs (l+1) := by
+  have count := rankStep hi hi
+  rw [List.take_length] at count
+  have eq : wordAt xs i hi = firstAt (histogram xs (fun _ => 0)) xs[i] + (xs.take i).count xs[i] :=
+    emitRank xs _ i hi good.1
+  dsimp only
+  rw [eq, Nat.add_mul, occupied xs _ good.2, Nat.add_mul,
+      Nat.add_mul, occupied xs _ good.2, beforeStep, Nat.one_mul]
+  have := Nat.mul_le_mul_right (span20 xs[i]) count
+  rw [Nat.succ_mul] at this
+  omega
+
+theorem codeFits {xs : List Nat} {i : Nat} (hi : i < xs.length)
+    (good : 0 < xs[i] ∧ xs[i] ≤ 20) (fits : (xs.map span20).sum ≤ 2^20) :
+    wordAt xs i hi < 2^xs[i] := by
+  have b := Nat.le_trans (interval hi good).2 (Nat.le_trans (beforeBound _ _) fits)
+  have eq : 2^20 = 2^xs[i] * span20 xs[i] := by
+    unfold span20; rw [← Nat.pow_add, Nat.add_sub_of_le good.2]
+  rw [eq] at b
+  exact (Nat.mul_le_mul_right_iff (Nat.two_pow_pos _)).mp b
+
+-- Even the last extension of the earlier code ends before the next code.
+theorem disjoint {xs : List Nat} {i j : Nat} (hi : i < xs.length) (hj : j < xs.length)
+    (valid : ∀ k (hk : k < xs.length), 0 < xs[k] ∧ xs[k] ≤ 20)
+    (order : xs[i] < xs[j] ∨ (xs[i] = xs[j] ∧ i < j)) :
+    (wordAt xs i hi + 1) * span20 xs[i] ≤ wordAt xs j hj * span20 xs[j] := by
+  have a := interval hi (valid i hi)
+  have b := interval hj (valid j hj)
+  rw [b.1]
+  rcases order with lt | ⟨same, lt⟩
+  · exact Nat.le_trans a.2 (Nat.le_trans (beforeMono xs lt) (Nat.le_add_right _ _))
+  · have step := Nat.mul_le_mul_right (span20 xs[i]) (rankStep hi lt)
+    rw [Nat.succ_mul] at step
+    rw [← same, Nat.succ_mul, a.1]
+    omega
+
+-- Zero never occurs in an accepted tree. Thus the recurrence starts at
+-- zero in row one, exactly where the Rust range skips the unused row.
+theorem rowBounds (xs : List Nat) (positive : ∀ i (hi : i < xs.length), 0 < xs[i])
+    (fits : (xs.map span20).sum ≤ 2^20) :
+    let c := histogram xs (fun _ => 0)
+    firstAt c 1 = 0 ∧ ∀ l, l ≤ 20 →
+      firstAt c l + c l ≤ 2^l ∧ firstAt c (l+1) ≤ 2^21 := by
+  have absent : 0 ∉ xs := by
+    intro e
+    obtain ⟨i, hi, eq⟩ := List.getElem_of_mem e
+    have := positive i hi; omega
+  intro c
+  have count (l) : c l = xs.count l := by simp [c, histCount]
+  refine ⟨by simp [firstAt, count, List.count_eq_zero_of_not_mem absent], fun l hl => ?_⟩
+  have b := Nat.le_trans (beforeBound xs (l+1)) fits
+  have eq : 2^20 = 2^l * span20 l := by
+    unfold span20; rw [← Nat.pow_add, Nat.add_sub_of_le hl]
+  rw [beforeStep, ← occupied xs l hl, ← count, ← Nat.add_mul, eq] at b
+  have limit : firstAt c l + c l ≤ 2^l := (Nat.mul_le_mul_right_iff (Nat.two_pow_pos _)).mp b
+  have := Nat.pow_le_pow_right (by decide : 0 < 2) hl
+  exact ⟨limit, by rw [firstAt, Nat.shiftLeft_eq]; omega⟩
+
+-- The width and code vectors are zipped by the encoder. The low 24 bits
+-- must contain the entire code and the high byte only the width.
+def entry (l c : Nat) := l <<< @tagBits@ ||| c
+
+theorem fieldSplit {l c : Nat} (width : 1 ≤ l ∧ l ≤ 20) (fits : c < 2^l) :
+    entry l c < 2^32 ∧ entry l c / 2^24 = l ∧ entry l c % 2^24 = c := by
+  have small : c < 2^24 := Nat.lt_of_lt_of_le fits
+    (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega))
+  have e := Nat.mod_add_div (entry l c) (2^24)
+  unfold entry at *
+  rw [Nat.shiftLeft_eq, Nat.or_mod_two_pow, Nat.or_div_two_pow,
+      Nat.mul_mod_left, Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_eq_of_lt small,
+      Nat.div_eq_of_lt small, Nat.zero_or, Nat.or_zero] at e
+  rw [Nat.shiftLeft_eq, ← e]; omega
+
+def codeTable (xs : List Nat) := List.zipWith entry xs (makeCodes xs)
+
+theorem zipCodes (xs : List Nat) :
+    (codeTable xs).length = xs.length ∧
+    ∀ i (hi : i < xs.length),
+      (codeTable xs)[i]'(by simpa [codeTable, makeCodes] using hi) = entry xs[i] (wordAt xs i hi) := by
+  refine ⟨by simp [codeTable, makeCodes], fun i hi => ?_⟩
+  simp only [codeTable, List.getElem_zipWith]; rfl
+
+-- The ordered intervals characterize the canonical assignment. All
+-- emitted entries satisfy the width and value premises of BitWriter.codes.
+def Ready (xs : List Nat) :=
+  (codeTable xs).length = xs.length ∧
+  (∀ i (hi : i < xs.length),
+    let e := entry xs[i] (wordAt xs i hi)
+    e < 2^32 ∧ e/2^24 = xs[i] ∧ e%2^24 = wordAt xs i hi ∧
+    1 ≤ e/2^24 ∧ e/2^24 ≤ 24 ∧ e%2^24 < 2^(e/2^24)) ∧
+  ∀ i j (hi : i < xs.length) (hj : j < xs.length),
+    xs[i] < xs[j] ∨ (xs[i] = xs[j] ∧ i < j) →
+    (wordAt xs i hi + 1) * span20 xs[i] ≤ wordAt xs j hj * span20 xs[j]
+
+theorem readyCodes (xs : List Nat)
+    (valid : ∀ i (hi : i < xs.length), 0 < xs[i] ∧ xs[i] ≤ 20)
+    (fits : (xs.map span20).sum ≤ 2^20) : Ready xs := by
+  refine ⟨(zipCodes xs).1, ?_, fun i j hi hj => disjoint hi hj valid⟩
+  intro i hi
+  have width := valid i hi
+  have cap := codeFits hi width fits
+  obtain ⟨size, l, c⟩ := fieldSplit width cap
+  exact ⟨size, l, c, by rw [l]; omega, by rw [l]; omega, by rw [l, c]; exact cap⟩
+
+theorem treeCodes {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi : n > 0)
+    (zero : h 0 = 0) (top : t (2*n+1) = 0)
+    (freq : ∀ i, 0 < i → i ≤ n+1 → f i < 2^32) :
+    let w := leaves f k
+    let out := finish w (seed w h (n+1)) t (n+2) n
+    out.1%256 ≤ @design@ → Ready (output out.2 n) := by
+  intro w out accept
+  obtain ⟨_, full, widths, _⟩ := leafLengths k size multi zero top freq accept
+  apply readyCodes _ _ (Nat.le_of_eq full)
+  intro i hi
+  obtain ⟨lo, high, _⟩ := widths i hi
+  exact ⟨lo, Nat.le_trans high (by decide)⟩
 
 end Heap
 end Checked
