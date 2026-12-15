@@ -30,6 +30,18 @@ impl Visit<'_> for Shapes {
                 }
                 visit::visit_item(self, item);
             }
+            Item::Const(c) => {
+                // Emit non-literals too, so a repeated name cannot be mistaken for a unique one.
+                let lit = match (&*c.ty, &*c.expr) {
+                    (syn::Type::Path(t), syn::Expr::Lit(v)) => match (t.path.get_ident(), &v.lit) {
+                        (Some(ty), syn::Lit::Int(i)) => format!("{ty}\t{}", i.base10_digits()),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                println!("$literal\t{}\t{}{}\t{lit}", c.ident, self.0, c.ident);
+                visit::visit_item(self, item);
+            }
             Item::Struct(s) => println!("{}\t{}\t{}", self.0, s.ident, fields(&s.fields)),
             Item::Enum(e) => {
                 let mut tag = Some(0u128);

@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,553 | 4,553 |
+| Acyclic without functional checks | 4,483 | 4,482 |
 | Cyclic without functional checks | 1,779 | 1,778 |
 
 The independent compiler run used a fresh target directory per build and
@@ -331,8 +331,23 @@ old value everywhere else. This comparison holds after each write. It
 assumes distinct logical field paths and does not model physical layout.
 The checker skips subsequent calls and reads that may depend on a write.
 
-For 94 bodies the reader checks 125 index operations across all paths.
-These include 38 vector element reads and 87 slice ranges. A range must
+For nested generic calls the reader balances type arguments during
+name matching and retains the resolved MIR name in the trace. For folded
+integer constants it requires a unique declaration and a matching typed
+MIR constant. The reader rejected 1,663 method substitutions on ARM64
+and 1,667 on x86_64.
+
+The [LZMA check](lzma_states.py) interprets the guards and results of
+the four state updates as 64-bit unsigned operations. For each of the
+twelve previous states, Lean requires exactly one matching path, the
+next state from a separate transition table and a result below twelve.
+`ARCH-lzma.tsv` links the four runtime and four constant-evaluation
+bodies to these extra proofs. Changing the first threshold in each
+body failed all eight claims. This check assumes
+a valid starting state and leaves the encoder's symbol choice open.
+
+For 97 bodies the reader checks 129 index operations across all paths.
+These include 38 vector element reads and 91 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -340,7 +355,7 @@ end and dropping the start, provided the endpoints are ordered and in
 bounds. Invalid indices terminate the trace with an explicit abort event.
 This assumes the supplied list and natural number views represent the
 Rust values. It leaves panic diagnostics and caller bounds open.
-Per target the reader rejected 444 changes to operands or range kinds
+Per target the reader rejected 462 changes to operands or range kinds
 and Lean rejected ten incorrect claims.
 
 For integer expressions the reader also emits bit-vector operations
@@ -353,13 +368,13 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 664 | 664 |
-| Closures | 721 | 722 |
-| Also checked as decisions | 13 | 13 |
-| With additional arithmetic proof | 50 | 51 |
-| Distinct theorems including arithmetic | 1,309 | 1,311 |
+| Functions | 711 | 711 |
+| Closures | 745 | 747 |
+| Also checked as decisions | 14 | 14 |
+| With additional arithmetic proof | 55 | 56 |
+| Distinct trace and arithmetic theorems | 1,384 | 1,387 |
 
-For 20 closures the checker requires a single owned value to be dropped
+For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
 return. When returning one of two owned decimals, cleanup must release
 the other element. Lean checks the drop argument, ordering, incoming
@@ -372,14 +387,15 @@ The reader matches a zero-sized
 closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 156 callers to 178 callback references.
+`ARCH-callbacks.tsv` index links 188 ARM64 callers to 218 callback references
+and 189 x86_64 callers to 220 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
 These proofs leave the behavior of iterator methods under contract.
 
-Each architecture covers 428 Boolean paths through 191 bodies and
-80 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 457 Boolean paths through 204 bodies and
+88 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

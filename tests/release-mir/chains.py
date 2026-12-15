@@ -4,6 +4,7 @@ import re
 import subprocess as sp
 
 import bindings
+import lzma_states
 from fragments import errno
 from values import bodies, check_lean, declarations, function_contract, instructions, quote, here
 
@@ -267,11 +268,25 @@ def callee(name, op):
         return keys == fields and (want == got or got.endswith("::"+want) or want.endswith("::"+got))
     if name.startswith("#") or op.startswith("#"):
         return name == op
+    # Drop only balanced turbofish arguments for method resolution. Preserve
+    # the full MIR path (including closure sites) in every generated claim.
+    original = op
+    while "::<" in op:
+        i = op.index("::<")
+        depth = 0
+        for j in range(i+2, len(op)):
+            depth += (op[j] == "<") - (op[j] == ">" and op[j-1] != "-")
+            if not depth:
+                op = op[:i] + op[j+1:]
+                break
+        else:
+            return False
+    op = re.sub(site, "{closure}", op)
     if name == op or bindings.action(name, op):
         return True
     if "::" in name:
         ty, method = name.rsplit("::", 1)
-        if op.endswith(f"::<impl {ty}>::{method}"):
+        if original.endswith(f"::<impl {ty}>::{method}"):
             return True
         match = re.fullmatch(r"<((?:\w+::)*\w+) as [^()]+>::(\w+)", op)
         if match and method == match[2] and match[1].endswith("::"+ty):
@@ -341,14 +356,43 @@ def cleanup(graph, place):
     return count
 
 
-def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None):
+def literal_values(text, table):
+    """Require a unique expanded integer declaration and the same typed MIR literal."""
+    found = {}
+    for name, ty, n in re.findall(r"^const (\w+): ("+bindings.scalar+r") = const (\d+)_\2;$", text, re.M):
+        rows = table.get("$literal"+name, ())
+        if len(rows) == 1 and rows[0][1:] == [ty, n]:
+            found["$"+name] = ("$"+rows[0][0], n)
+    return found
+
+
+def expand(spec, values, body):
+    if not spec:
+        return spec
+    if isinstance(spec, list):
+        return [expand(s, values, body) for s in spec]
+
+    def resolve(x):
+        if x not in values:
+            return x
+        full, n = values[x]
+        return full if re.search(r"\bconst "+re.escape(full[1:])+r"\b", body) else n
+
+    ops, result = spec
+    return [(op, list(map(resolve, xs))) for op, xs in ops], resolve(result)
+
+
+def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None):
     tables = declarations(out/(arch+".types"))
     pending = []
+    if literals is None:
+        literals = {}
     paths = set()
     sites = {}
     for f in files:
         text = f.read_text()
         constants = promotions(text)
+        literals[f.name] = literal_values(text, tables[f.stem])
         line, last = 1, 0
         for pos, sig, body in bodies(text):
             line += text.count("\n", last, pos)
@@ -385,6 +429,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     code = translate(sig, body, table, tables, spans, constants, widths)
             except (IndexError, KeyError):
                 code = None
+            if code and not matches(spec, code):
+                spec = expand(spec, literals[key[0]], body)
             if code and links is not None:
                 refs = re.findall("const ZeroSized: "+site, body)
                 if refs:
@@ -629,8 +675,8 @@ def linked(candidates, links, checked):
 def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
-    links, drops = {}, {}
-    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops)
+    links, drops, literals = {}, {}, {}
+    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals)
                   if c and matches(s, c)}
     ready = linked(candidates, links, checked)
     for key, (spec, code, widths) in candidates.items():
@@ -660,6 +706,7 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    lzma_states.validate(arch, files, out, candidates, hits, literals)
     with (out/(arch+"-callbacks.tsv")).open("w") as table:
         print("mir", "caller", "callee", sep="\t", file=table)
         for key in hits:
@@ -670,9 +717,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=664, closure=721+extra, arithmetic=50+extra,
-                       branching=191, paths=428, callbacks=156, cleanup=20, indices=125, indexed=94)
-    required.update({"#try Option": 32, "#try Result": 48})
+    required = Counter(function=711, closure=745+2*extra, arithmetic=55+extra,
+                       branching=204, paths=457, callbacks=188+extra, cleanup=22, indices=129, indexed=97)
+    required.update({"#try Option": 36, "#try Result": 52})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
