@@ -16,6 +16,7 @@ import abi
 import file_ops
 import flow
 import open_options
+import sets
 import slot_reader
 import values
 import words
@@ -487,6 +488,12 @@ def inventory(arch, inputs, files):
     startup = abi.validate(arch, files, out)
     check(checked.keys().isdisjoint(startup), "overlapping ABI proofs")
     checked.update(startup)
+    fields("engines/elf/src/section.rs", "SectionHeader", {1: "sh_type"})
+    fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
+    fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
+    predicates = sets.validate(arch, files, out)
+    check(checked.keys().isdisjoint(predicates), "overlapping set proofs")
+    checked.update(predicates)
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
         print("mir", "line", "checked_here", "signature", "emission", "decision", "family", "certificate",

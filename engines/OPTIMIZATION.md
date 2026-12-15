@@ -1,5 +1,64 @@
 # Rustbox code and size review
 
+## Source evidence
+
+The review at `b0c81f79` covers all 507 tracked Rust files under applets,
+crates, engines and platform. The [source join](../tests/release-mir/README.md#linking-source-lines)
+combines line roles, diagnostic line tables and the latest per-body checks.
+All 14,312 MIR bodies on each target matched their annotated counterparts.
+
+| Evidence on either Linux target | Rust lines |
+|---|---:|
+| Both a local operation start and a diagnostic location | 64,045 |
+| Local operation start only | 44,039 |
+| Diagnostic location only | 5,960 |
+| Neither | 103,956 |
+| Total | 218,000 |
+
+An operation can span several lines. Many declarations, literal tables and
+macro inputs have no direct location. Of the 103,956 lines with neither
+signal, 58,751 fall within function or method syntax, 11,310 carry test
+roles, 13,116 are blank or comment lines, and 20,779 have other roles.
+These categories cannot establish the necessity of an individual line.
+A total of 1,622 lines have starts from both checked and unchecked bodies.
+
+Of 6,578 function and method ranges, 266 contain only checked return-place
+locations, 5,439 only unchecked locations, and 870 a mixture. These
+counts include nested bodies and exclude trait signatures without bodies.
+Three ranges have no target return-place location. Each has a separate
+build role.
+
+| Range | Reason to retain |
+|---|---|
+| [Generator build script](../crates/rustbox-multicall-abi/build.rs#L1) | Runs on the host. Both Cargo output files contain its final `-lc` link directive. |
+| [ELF source](elf/src/parse.rs#L29) | Implements the standard error chain when the local ELF library is built with its declared std feature. The installed build selects the core implementation. |
+| [ELF conversion](elf/src/parse.rs#L160) | Converts an I/O error into the corresponding parse error for that same optional library configuration. |
+
+### Decisions from the line review
+
+* In [compcol](compcol/UPSTREAM.md) and [zrip-encode](zrip-encode/UPSTREAM.md)
+  the local manifests could never enable several inherited feature branches.
+  Removing these branches, redundant conditional attributes and an unused
+  private option reduced the four trees by 209 Rust lines, from 218,209 to
+  218,000. The private field removal changes derived Debug text for the
+  encoder options. The 54 installed binaries and command mappings stayed
+  identical. The local manifests now reject undeclared feature names.
+  Host runs passed 77 compcol tests, both opt-in probes and 26 encoder tests.
+  Both Linux guests passed gzip, bzip2, xz, LZ4 and Zstandard round trips.
+* In the [byte scanner](sedes/src/bytes.rs), lines 3–16 produce replicated
+  input bytes and one bit per equal byte. Lines 18–43 count the bits or
+  select the first or last lane. Lines 45–144 maintain the traversal index
+  and handle incomplete words without reading outside the slice. The
+  checked arithmetic and scan model cover those decisions. Lines 146–250
+  choose a critical split and skip impossible substring positions. Those
+  two routines still require an independent refinement. Lines 252–298
+  check neighboring bytes, boundaries and periodic patterns.
+* In [ACL handling](primitive-core/src/acl_xattr.rs), lines 14–42 keep the
+  on-disk tag and ID distinct from the low three permission bits.
+  Intersection constrains effective access and union builds the aggregate
+  mask. A packed-word round trip does not establish the validity of the
+  surrounding record stream or the correctness of applying an ACL.
+
 ## Locate after R4
 
 Compared with `5b21e861`. [Locate](../applets/primitives/ports/locate.rs)

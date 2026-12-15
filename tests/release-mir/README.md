@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after the locate change | ARM64 | x86_64 |
+| Control flow after the codec cleanup | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,312 | 14,312 |
-| Blocks | 273,955 | 273,937 |
+| Blocks | 273,954 | 273,936 |
 | Acyclic bodies | 12,447 | 12,448 |
 | Cyclic bodies | 1,865 | 1,864 |
-| Acyclic without functional checks | 7,776 | 7,777 |
-| Cyclic without functional checks | 1,860 | 1,859 |
+| Acyclic without functional checks | 7,739 | 7,740 |
+| Cyclic without functional checks | 1,855 | 1,854 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -44,6 +44,91 @@ the strict wrapper with `RUSTC_BOOTSTRAP=1` and
 Rust 1.99.0 validated MIR after transformations. On each target all
 function hashes matched by crate with multiplicity and all 14 executable
 hashes matched the current full installation.
+
+## Linking source lines
+
+The optional host reader uses syn with span locations and the locked quote
+crate. It adds no target dependencies. Run the [line inventory](../../engines/OPTIMIZATION.md#reproducing-the-inventory)
+on a clean checkout. Use the same revision and toolchain for the full proof
+run and a new build with MIR location comments.
+
+```sh
+for a in aarch64 x86_64
+do
+    RUSTC_BOOTSTRAP=1 RUSTC_WRAPPER="$PWD/tests/archive-codecs/strict.py" \
+    RUSTFLAGS="-C force-unwind-tables=no --emit=mir -Zmir-include-spans=yes" \
+        make release TARGET="$a-unknown-linux-musl" TARGET_DIR="$out/spans" || exit 1
+done
+python3 tests/release-mir/source.py "$out/report" target/release-proofs/build \
+    "$out/spans" target/release-proofs "$out/source"
+```
+
+[The reader](source.py) pairs artifacts by crate and ordered signatures,
+checks every unannotated body digest and consumes the original text of every
+statement before accepting extra comments. A changed instruction, unmatched
+artifact, missing return location, duplicate source row or incomplete
+inventory stops the run. Location comments remain a rustc assumption.
+
+* `rust.tsv.gz` covers every physical line in tracked Rust files under
+  applets, crates, engines and platform. The role and item span come from
+  [syntax](types/src/lines.rs). Nested items take precedence. Roles use one
+  label per line and recognize direct test attributes, simple test gates,
+  conjunctions requiring tests and integration test paths. They do not
+  evaluate arbitrary configuration expressions.
+* The two DWARF columns give executable owners from diagnostic builds.
+  The four checked and open columns list per-target body IDs with a local
+  operation beginning on that line. They exclude declarations, debug and
+  storage markers, block delimiters, unconditional jumps and returns.
+  One source line can have several IDs in both categories.
+* `ARCH-sources.tsv` joins IDs to the ordinary proof inventory by artifact
+  and MIR line. The source position is the return-place location supplied
+  by rustc. `functions.tsv` groups those positions by enclosing function or
+  method range, counting nested items and closures. A range is neither a
+  call graph nor a proof of its callers or callees.
+* `roles.csv` cross-tabulates the independent signals. A missing location
+  does not establish dead code. An emitted instruction does not establish
+  necessity or functional correctness.
+
+## Scan and membership decisions
+
+[The scan reader](scan.py) matches all blocks against [the patterns](Scan.mir.in).
+It expands each checked load and its bounds edge, verifies the order of
+bytes, and binds the shifts, index increments, initial count and last lane
+to the [loop proofs](Scan.lean.in). Lean checks replication of a byte,
+per-lane equality after XOR, and the zero mask. The loop model reads the
+resulting Boolean flags in traversal order. It uses a bit list for each
+mask, derives offsets from the initial zero run, and checks counting
+against list count and searching against the first matching list index.
+The reverse result uses the original length. A load permutation fails in
+the reader. A nine-byte stride and a nonzero initial count each give a
+concrete disagreement in Lean.
+
+The translation trusts valid Rust slices, 64-bit little-endian layout,
+the compiler's field and iterator representations, and the semantics of
+chunking, OR of flag bits, zero counts, population count and slice reads.
+The two-way substring search and its maximal-suffix routine remain open.
+
+[Membership checks](sets.py) compare all keys of 26 complete switches
+against explicit accepted sets. They cover delimiters and whitespace,
+format flags, errno decisions, partition types, ELF section types and
+base ACL entries. The input is a scalar or the selected record field.
+The three record field positions are checked against their declarations.
+The witness removes vertical tab from C whitespace. These contracts
+specify the local classification policy and leave its use by the caller
+outside the check.
+
+The [Linux observation test](scans.rs) uses the release libraries and a
+scalar reference. With `a` set to either target architecture, compile
+on the host and run the resulting executable on that Linux target.
+
+```sh
+deps="target/release-proofs/build/$a-unknown-linux-musl/release/deps"
+rustc --edition 2024 --target "$a-unknown-linux-musl" -C linker=rust-lld \
+  -C panic=abort -C lto=fat -O -L dependency="$deps" \
+  --extern rustbox_sedes=$(echo "$deps"/librustbox_sedes-*.rlib) \
+  --extern rustbox_primitive_core=$(echo "$deps"/librustbox_primitive_core-*.rlib) \
+  tests/release-mir/scans.rs -o "$out/scans-$a"
+```
 
 ## Installed builds
 
@@ -158,7 +243,7 @@ For literal matching the reader resolves the promoted value within the same func
 
 For captured comparisons, the reader binds a borrowed scalar by rustc debug name and follows copies and projections through the complete block. The Lean inputs are the selected argument and the captured value. Signed comparisons are restricted to equality and inequality on bit patterns. For file types the reader locates `st_mode` in the target libc declaration. Lean compares the extracted mask with division and remainder on the mode value. Additional witnesses reverse a greater-than comparison and substitute zero for the directory bits.
 
-The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option, ABI or word proof. Four byte closures, an errno closure, an index increment, a byte sequence comparison and a prefix removal also have decision proofs. `checked_here` counts the union.
+The TSV joins results by artifact, line and signature. `emission` distinguishes ordinary MIR from a second body marked `MIR FOR CTFE`. Ordinary MIR can still be eliminated before linking. `decision` records the original clock, init and filesystem check. `family` and `certificate` identify each value, open option, ABI, scan, set or word proof. Four byte closures, an errno closure, an index increment, a byte sequence comparison and a prefix removal also have decision proofs. `checked_here` counts the union.
 
 These proofs trust Rust typing, the readers, the derive and source spans, valid discriminants, borrow and move semantics, and pure terminating comparisons of individual fields. The Eq marker check proves only the behavior of that generated method. It provides no equivalence-law proof for the underlying type. The Debug checks stop at the request to the formatter. The record construction proofs assume each nested call is pure, terminates and returns its corresponding field result. Hashing models state changes with an arbitrary function of the current state and field or discriminant. Enum payload proofs follow the entire selected arm, checking the downcast, jumps and calls for every declared tag. The closure checks establish source-to-MIR agreement. Integer parsing and Display supply arbitrary results under the called library's contract. Allocation, copying, conversion, argument cleanup and formatting are assumed to succeed and terminate where required. In particular, the parser proof checks the mapping from Result to Option, leaving the integer parser itself outside scope. For signed C characters the reader permits only equality or inequality with zero. Setter proofs quantify over an arbitrary observed field. Whether a caller chose the correct separator for a particular format requires an independent format specification.
 
@@ -166,9 +251,10 @@ These proofs trust Rust typing, the readers, the derive and source spans, valid 
 
 The [word reader](words.py) translates straight-line MIR and a small set of calls into Lean bit vectors. It checks the exact signatures and follows the sequence of basic blocks. It uses the release target's 64-bit usize, distinguishes signed from logical right shift, and rejects unsupported casts and calls. For a function with both emissions in scope, the translated expressions must agree after eliminating identity shifts and copies. There are 38 ordinary bodies and 30 constant-evaluation copies. For DEFLATE kind and the byte mask, only the runtime body has the constant masks folded into the operations the reader supports.
 
-[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 51 theorems per target cover the following obligations.
+[Layout proofs](Words.lean.in) reason about each output bit for arbitrary inputs. Replay them with `lean target/release-proofs/aarch64-words.lean` or the x86_64 equivalent. The 74 word and scan theorems per target cover the following obligations.
 
-* For every 64-bit input, the [byte scan](../../engines/sedes/src/bytes.rs) sets precisely the top bit in each zero byte. A second theorem shows that the previous subtraction formula mislabels a neighboring byte on input 0x0100. The reader covers the mask itself. The scan loops and command outputs have separate execution tests.
+* For every 64-bit input, the [byte scan](../../engines/sedes/src/bytes.rs) sets precisely the top bit in each zero byte. A second theorem shows that the previous subtraction formula mislabels a neighboring byte on input 0x0100. The [scan proofs](#scan-and-membership-decisions) extend coverage through the chunk loops and scalar remainder.
+* An ACL entry stores its tag in bits 0 through 15, permissions in bits 16 through 18, thirteen zero bits and its full ID in the high word. The unpackers recover the tag, masked permissions and ID. Effective rights intersect the low three bits and mask accumulation takes their union.
 * Linux device numbers split into 32-bit major and minor fields. Packing and unpacking are inverse in both directions. All three Rustbox mode helpers agree with the corresponding platform bindings for every input, including the constant-evaluation emissions. Ten wait helpers cover status construction, signals, exit codes, stops, continued processes and the core flag, including the signed byte comparison in WIFSIGNALED.
 * The five ARM64 system register fields partition the 16-bit encoding. Decoding and repacking recover every encoding.
 * DEFLATE table fields and literal and match representations agree with their layouts. For lengths 3 through 258 and distances up to 32,768, unpacking a match recovers the distance and the length biased by three.
