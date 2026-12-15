@@ -1,5 +1,5 @@
 """Match each basic block, including error and bounds edges, before using
-the MSB-first queue model. Only storage lifetime markers are discarded.
+the bzip2 bit queue and canonical Huffman models. Only storage lifetime markers are discarded.
 """
 import re
 from values import bodies, check_lean, declarations, here, instructions
@@ -21,16 +21,34 @@ def validate(arch, files, out):
     for name, field in zip("buf pos out acc bits last".split(),
                            ("0: &[u8]", "1: usize", "0: alloc::vec::Vec<u8>", "1: u64", "2: u32", "3: u32")):
         shapes = shapes.replace("$"+name, "((*_1)."+field+")")
-    shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
     shapes = re.sub(r"\bR\b", "bzip2::bits::BitReader::<'_>", shapes)
     shapes = re.sub(r"\bW\b", "bzip2::bits::BitWriter", shapes)
+    hits = contracts(arch, out, path, text, defs, shapes, "bzip_bits", 20,
+                     ["shortRead", "shortPair", "codeSpace", "bound", "committed"])
+    if layouts["bzip2::huffman::DecodeTable"] != [["named base limit perm fast"]]:
+        raise ValueError("DecodeTable")
+    defs = [(i, s, b) for i, s, b in bodies(text)
+            if s.startswith(("fn bzip2::huffman::<impl at engines/compcol/src/bzip2/huffman.rs:",
+                             "fn build_canonical_", "fn hb_make_code_lengths::{closure#", "fn add_weights("))]
+    shapes = (here/"huffman.mir.in").read_text().strip()
+    hits.update(contracts(arch, out, path, text, defs, shapes, "huffman", 7,
+                          ["extent", "position", "widths", "packing", "bucket", "kraft"]))
+    return hits
+
+
+def contracts(arch, out, path, text, defs, shapes, family, count, extra):
+    shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
+    def signature_of(s):
+        s = re.sub(r"^fn bzip2::(?:bits|huffman)::<impl at [^>]+>::", "fn ", s)
+        return re.sub(r"huffman\.rs:[0-9: ]+}", "huffman.rs:$span}", s[3:-2])
+
     shapes = re.sub(r" =>(\d+)", r" -> [return: bb\1, unwind unreachable];", shapes)
     shapes = re.sub(r"(success: bb\d+)$", r"\1, unwind unreachable];", shapes, flags=re.M)
     hits, params = {}, {}
     for section in shapes.split("\n\n"):
         header, *blocks = section.splitlines()
         proof, signature = header.split(" ", 1)
-        (i, s, body), = [row for row in defs if row[1].endswith("::"+signature+" {")]
+        (i, s, body), = [row for row in defs if signature_of(row[1]) == signature]
         actual = [" ".join(bb) for bb in instructions(body)]
         if len(actual) != len(blocks):
             raise ValueError((signature, len(actual)))
@@ -40,13 +58,13 @@ def validate(arch, files, out):
             if not m or params.keys() & m.groupdict().keys():
                 raise ValueError((signature, j, block, spec))
             params.update(m.groupdict())
-        hits[path.name, text.count("\n", 0, i)+1, s] = "bzip_bits", proof
-    src = (here/"bzip_bits.lean.in").read_text()
-    if len(hits) != 20 or set(re.findall(r"@(\w+)@", src)) != params.keys():
+        hits[path.name, text.count("\n", 0, i)+1, s] = family, proof
+    src = (here/(family+".lean.in")).read_text()
+    if len(hits) != count or set(re.findall(r"@(\w+)@", src)) != params.keys():
         raise ValueError(("bzip2 contracts", len(hits), params))
     src = re.sub(r"@(\w+)@", lambda m: params[m[1]], src)
-    names = [*dict.fromkeys(p for _, p in hits.values()), "shortRead", "shortPair", "codeSpace", "bound", "committed"]
-    dest = out / (arch+"-bzip-bits.lean")
+    names = [*dict.fromkeys(p for _, p in hits.values()), *extra]
+    dest = out / (arch+"-"+family.replace("_", "-")+".lean")
     dest.write_text(src + "".join(f"#print axioms Checked.{n}\n" for n in names))
     check_lean(dest, names)
     return hits

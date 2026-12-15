@@ -66,12 +66,7 @@ impl<const N: usize> CanonicalDecoder<N> {
 
         let mut lut = [0u16; PRIMARY_SIZE];
         if max_length > 0 {
-            let mut next_code = [0u32; 16];
-            let mut acc: u32 = 0;
-            for l in 1..=15usize {
-                acc = (acc + counts[l - 1] as u32) << 1;
-                next_code[l] = acc;
-            }
+            let mut next_code = first_code;
             for (sym, &len) in code_lengths.iter().enumerate() {
                 if len == 0 {
                     continue;

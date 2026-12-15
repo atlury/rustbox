@@ -1,0 +1,159 @@
+import Std
+namespace Checked
+
+-- Each count occupies an entire set of subtrees at the final depth.
+def area : List Nat → Nat
+  | [] => 0
+  | c::cs => c * 2^cs.length + area cs
+
+-- At the beginning of each row, first is the least unassigned code.
+def accept : List Nat → Nat → Nat → Prop
+  | [], _, _ => True
+  | c::cs, first, slots =>
+    first+c ≤ slots ∧ accept cs ((first+c) <<< @next@) (slots*2)
+
+theorem capacity (cs : List Nat) (first slots : Nat) (ok : first ≤ slots) :
+    accept cs first slots ↔ first * 2^cs.length + area cs * 2 ≤ slots * 2^cs.length := by
+  induction cs generalizing first slots with
+  | nil => simpa [accept, area] using ok
+  | cons c cs ih =>
+    rw [accept, List.length_cons, area, Nat.shiftLeft_eq, Nat.pow_succ 2 cs.length]
+    have step : first+c ≤ slots ↔
+        first * 2^cs.length + c * 2^cs.length ≤ slots * 2^cs.length := by
+      rw [← Nat.add_mul, Nat.mul_le_mul_right_iff (Nat.two_pow_pos _)]
+    rw [← Nat.mul_assoc first, ← Nat.mul_assoc slots]
+    by_cases h : first+c ≤ slots
+    · rw [ih _ _ (by omega), Nat.mul_right_comm (first+c), Nat.mul_right_comm slots,
+          Nat.add_mul]
+      omega
+    · omega
+
+theorem widths (n l : Nat) :
+    (0 < n ∧ n ≤ @cap@ ∧ 0 < l ∧ l ≤ @maxWidth@) ↔
+    1 ≤ n ∧ n < 259 ∧ 1 ≤ l ∧ l < 21 := by
+  omega
+
+-- Scaling the occupied area by two moves to the next depth. The encoder
+-- and decoder use the same assignment, ordered by symbol within a row.
+theorem canonical (first count rank : Nat) :
+    ((first+count) <<< @advance@) = 2*(first+count) ∧
+    (rank < count → first ≤ first+rank ∧ first+rank < first+count) := by
+  rw [Nat.shiftLeft_eq]; omega
+
+theorem extent (l first count : Nat) (h : l ≤ @height@)
+    (fits : first+count ≤ @slots@ <<< l) :
+    first+count ≤ 2^20 ∧ (first+count) <<< @next@ ≤ 2^21 := by
+  rw [Nat.shiftLeft_eq, Nat.one_mul] at fits
+  rw [Nat.shiftLeft_eq]
+  have := Nat.pow_le_pow_right (by decide : 0 < 2) h
+  omega
+
+theorem position (first start count rank n : Nat)
+    (r : rank < count) (h : start+count ≤ n) :
+    start+rank < n ∧
+    ((first:Int) - start) + (start+rank) = first + rank ∧
+    ((first:Int) + rank) - (first - (start:Int)) = start + rank := by omega
+
+theorem bucket (l code x : Nat) (h : l ≤ @fast@) (valid : code < 2^l) :
+    let span := 1 <<< (@span@-l)
+    (code+1)*span ≤ 1024 ∧
+      (code*span ≤ x ∧ x < (code+1)*span ↔ x / 2^(10-l) = code) := by
+  dsimp
+  rw [Nat.shiftLeft_eq, Nat.one_mul]
+  have p := Nat.two_pow_pos (10-l)
+  constructor
+  · have t := Nat.mul_le_mul_right (2^(10-l)) valid
+    rw [← Nat.pow_add, Nat.add_sub_of_le h] at t
+    exact t
+  · rw [← Nat.le_div_iff_mul_le p, ← Nat.div_lt_iff_lt_mul p]
+    omega
+
+-- Zero means no short code. Every short entry has nonzero length and
+-- a symbol in the low ten bits.
+theorem packing (l sym : Nat) (hl : 1 ≤ l ∧ l ≤ 10) (hs : sym < 258) :
+    let e := l <<< @pack@ ||| sym
+    0 < e ∧ e < 2^16 ∧ e >>> @unpack@ = l ∧ e &&& @mask@ = sym := by
+  dsimp
+  have small : sym < 2^10 := by omega
+  rw [show ∀ a : Nat, a &&& @mask@ = a%2^10 from fun a => Nat.and_two_pow_sub_one_eq_mod a 10,
+    Nat.shiftRight_eq_div_pow, Nat.or_mod_two_pow, Nat.or_div_two_pow,
+    Nat.shiftLeft_eq]
+  have m := Nat.mod_add_div (l * 2^10 ||| sym) (2^10)
+  simp only [Nat.or_mod_two_pow, Nat.or_div_two_pow, Nat.mul_mod_left, Nat.mul_div_cancel _ (Nat.two_pow_pos _),
+    Nat.mod_eq_of_lt small, Nat.div_eq_of_lt small, Nat.or_zero, Nat.zero_or] at m ⊢
+  simp only [and_true]
+  omega
+
+theorem kraft (cs : List Nat) : accept cs 0 2 ↔ area cs ≤ 2^cs.length := by
+  rw [capacity _ _ _ (by decide), Nat.zero_mul]
+  omega
+
+-- Ready returns symbol and width. Neither error consumes any input.
+inductive Answer where
+  | ready (sym len : Nat)
+  | short
+  | invalid
+  deriving DecidableEq
+
+def fast (e avail : Nat) (fallback : Answer) :=
+  if e = 0 then fallback else
+  if e >>> @unpack@ > avail then .short else Answer.ready (e &&& @mask@) (e >>> @unpack@)
+
+theorem prefixIndex (w avail l sym : Nat) (fallback : Answer)
+    (hw : w < 2^32) (hl : 1 ≤ l ∧ l ≤ 10) (hs : sym < 258) :
+    w >>> @window@ = w / 2^22 ∧ w >>> @window@ < 1024 ∧ fast 0 avail fallback = fallback ∧
+    fast (l <<< @pack@ ||| sym) avail fallback =
+      if l ≤ avail then .ready sym l else .short := by
+  obtain ⟨nz, _, length, id⟩ := packing l sym hl hs
+  rw [Nat.shiftRight_eq_div_pow]
+  refine ⟨rfl, by omega, rfl, ?_⟩
+  simp only [fast, ite_eq_right (Nat.ne_of_gt nz), length, id]
+  split <;> split <;> first | rfl | omega
+
+def run (row : Nat → Option Answer) : List Nat → Answer
+  | [] => .invalid
+  | l::ls => match row l with
+    | some a => a
+    | none => run row ls
+
+-- The first matching canonical interval wins. A missing bit takes
+-- precedence over any decision requiring that bit.
+theorem lookup (row : Nat → Option Answer) :
+    let widths := List.range' @start@ (@stop@+1-@start@)
+    run row widths =
+      ((List.range' 11 10).filterMap row).head?.getD .invalid ∧
+    ∀ l ∈ widths, l < 21 ∧ 0 < @word@ - l ∧ @word@ - l = 32-l := by
+  have first (ls : List Nat) : run row ls = (ls.filterMap row).head?.getD .invalid := by
+    induction ls with
+    | nil => rfl
+    | cons l ls ih => cases h : row l <;> simp [run, h, ih]
+  exact ⟨first _, fun l h => by have := List.mem_range'.mp h; omega⟩
+
+theorem design (n : Nat) :
+    min n @design@ ≤ n ∧ min n @design@ ≤ 17 ∧
+    ∀ k, k ≤ n → k ≤ 17 → k ≤ min n @design@ := by
+    refine ⟨by omega, by omega, ?_⟩
+    intro k a b; omega
+
+theorem frequency (n : Nat) : (if n = 0 then @minimum@ else n) = max 1 n := by
+  split <;> omega
+
+-- Nonnegative packed weights have an eight-bit depth field. Exclude
+-- signed overflow of the combined frequency and carry out of the depth.
+theorem merge (a b x y : Nat) (fit : a+b < 2^55) (hx : x < 255) (hy : y < 255) :
+    let d := @depth@ + max x y
+    let z := (a*256+b*256) ||| d
+    z < 2^63 ∧ z/256 = a+b ∧ z%256 = max x y + 1 := by
+  dsimp
+  rw [← Nat.add_mul]
+  have hd : @depth@ + max x y < 2^8 := by omega
+  have t := Nat.mod_add_div (((a+b)*2^8) ||| (@depth@ + max x y)) (2^8)
+  rw [Nat.or_mod_two_pow, Nat.or_div_two_pow, Nat.mul_mod_left,
+      Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_eq_of_lt hd, Nat.div_eq_of_lt hd,
+      Nat.zero_or, Nat.or_zero] at t
+  change ((a+b)*2^8 ||| (@depth@ + max x y)) < 2^63 ∧
+    ((a+b)*2^8 ||| (@depth@ + max x y))/2^8 = a+b ∧
+    ((a+b)*2^8 ||| (@depth@ + max x y))%2^8 = max x y+1
+  rw [← t]
+  omega
+end Checked

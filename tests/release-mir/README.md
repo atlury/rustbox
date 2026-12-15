@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after bzip2 bit stream qualification | ARM64 | x86_64 |
+| Control flow after Huffman table qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,438 | 14,438 |
-| Blocks | 277,279 | 277,261 |
-| Acyclic bodies | 12,564 | 12,565 |
-| Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,003 | 6,004 |
-| Cyclic without functional checks | 1,830 | 1,829 |
+| Function bodies | 14,436 | 14,436 |
+| Blocks | 277,182 | 277,164 |
+| Acyclic bodies | 12,563 | 12,564 |
+| Cyclic bodies | 1,873 | 1,872 |
+| Acyclic without functional checks | 5,999 | 6,000 |
+| Cyclic without functional checks | 1,826 | 1,825 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -457,6 +457,35 @@ or premature output. On each target, Lean rejected 24 changed constants
 and the graph matcher rejected six changed operations. Each installed
 profile decoded four Python bz2 streams, rejected all four one-byte
 truncations and produced four streams that BusyBox decoded byte for byte.
+
+## Canonical Huffman codes
+
+The [bzip2 graph checker](bzip_bits.py) matches [seven emitted methods](huffman.mir.in).
+[Lean](huffman.lean.in) relates each row's capacity to the area consumed
+at the final depth. The Kraft bound allows unused prefixes. It rejects
+tables that require more leaves than exist. Short codes fill disjoint
+ranges of a ten-bit lookup table. The long path checks widths 11 through
+20 in order. An unmatched 20-bit prefix is invalid. The tests call
+the same window decoder as the installed command.
+
+The proofs cover row updates, positions, bounds, prefix packing, lookup
+order, the encoder width cap, zero frequency normalization and packed
+weight addition. They assume the graph translation, Rust slice and iterator
+semantics, memory allocation, valid histogram and rank inputs to the row
+equations, and representable frequencies and depths. Long lookup uses
+abstract per-width answers. The heap builder, vector contents across the
+whole construction and the DEFLATE table builder remain outside these
+proofs.
+
+Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
+Both modes on each guest rejected 4,071 oversubscribed tables. The oracle
+sorts symbols by width and assigns consecutive ranges of leaves in a
+depth-20 tree. It checked 1,413 valid tables, 100,352 bzip2 slots and
+15,062 DEFLATE windows, including short reads and cursor preservation.
+All nine module tests passed. Each target rejected 15 constant changes
+in Lean and four graph changes, plus two changed executable variants.
+The installed gzip and bzip2 profiles also repeated the interoperability
+and truncation checks above.
 
 ## CRC and I/O checks
 

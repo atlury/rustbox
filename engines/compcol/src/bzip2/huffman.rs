@@ -1,5 +1,3 @@
-#![allow(dead_code)] // max_len() exposed for diagnostics / future use
-
 extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -7,108 +5,65 @@ use alloc::vec::Vec;
 use crate::error::Error;
 
 pub(crate) const MAX_CODE_LEN: usize = 20;
+const FAST_BITS: usize = 10;
 
 pub(crate) struct DecodeTable {
-    n: usize,
-    base: [i32; MAX_CODE_LEN + 2],
-    limit: [i32; MAX_CODE_LEN + 2],
+    base: [i32; MAX_CODE_LEN + 1],
+    limit: [i32; MAX_CODE_LEN + 1],
     perm: Vec<u16>,
-    min_len: u8,
-    max_len: u8,
     fast: [u16; 1 << FAST_BITS],
 }
 
-const FAST_BITS: usize = 10;
-const FAST_INVALID: u16 = 0x3FF;
-
 impl DecodeTable {
     pub(crate) fn from_lengths(lengths: &[u8]) -> Result<Self, Error> {
-        let n = lengths.len();
-        if n == 0 {
+        // The alphabet adds two symbols to the number of distinct input bytes.
+        if lengths.is_empty() || lengths.len() > 258 {
             return Err(Error::InvalidHuffmanTree);
         }
-
-        let mut min_len: u8 = 0xFF;
-        let mut max_len: u8 = 0;
+        let mut cursor = [0usize; MAX_CODE_LEN + 1];
         for &l in lengths {
             if l == 0 || l as usize > MAX_CODE_LEN {
                 return Err(Error::InvalidHuffmanTree);
             }
-            if l < min_len {
-                min_len = l;
-            }
-            if l > max_len {
-                max_len = l;
-            }
-        }
-        if max_len == 0 {
-            return Err(Error::InvalidHuffmanTree);
+            cursor[l as usize] += 1;
         }
 
-        let mut count = [0i32; MAX_CODE_LEN + 2];
-        for &l in lengths {
-            count[l as usize] += 1;
-        }
-
-        let mut base = [0i32; MAX_CODE_LEN + 2];
-        let mut limit = [0i32; MAX_CODE_LEN + 2];
-
-        let mut vec_pos: i32 = 0;
+        // Replace each count with the start of its run in canonical order.
+        let mut base = [0; MAX_CODE_LEN + 1];
+        let mut limit = [-1; MAX_CODE_LEN + 1];
+        let (mut code, mut start) = (0, 0);
         for len in 1..=MAX_CODE_LEN {
-            base[len] = vec_pos;
-            vec_pos += count[len];
-        }
-
-        let mut code: i32 = 0;
-        for len in 1..=MAX_CODE_LEN {
-            let cnt = count[len];
-            if cnt == 0 {
-                limit[len] = -1;
-            } else {
-                limit[len] = code + cnt - 1;
-                base[len] = code - base[len];
+            let count = cursor[len];
+            cursor[len] = start;
+            if count != 0 {
+                base[len] = code as i32 - start as i32;
+                code += count;
+                if code > 1 << len {
+                    return Err(Error::InvalidHuffmanTree);
+                }
+                limit[len] = code as i32 - 1;
+                start += count;
             }
-            code = (code + cnt) << 1;
+            code <<= 1;
         }
-        limit[MAX_CODE_LEN + 1] = -1;
 
-        let mut cursor = [0usize; MAX_CODE_LEN + 2];
-        let mut acc = 0usize;
-        for len in 1..=MAX_CODE_LEN {
-            cursor[len] = acc;
-            acc += count[len] as usize;
-        }
-        let mut perm = vec![0u16; n];
+        let mut perm = vec![0; lengths.len()];
+        let mut fast = [0; 1 << FAST_BITS];
         for (sym, &l) in lengths.iter().enumerate() {
             let len = l as usize;
-            perm[cursor[len]] = sym as u16;
+            let pos = cursor[len];
+            perm[pos] = sym as u16;
             cursor[len] += 1;
-        }
-
-        let mut fast = [0u16; 1 << FAST_BITS];
-        for (x, slot) in fast.iter_mut().enumerate() {
-            for len in (min_len as usize)..=FAST_BITS {
-                let code = (x >> (FAST_BITS - len)) as i32;
-                if code <= limit[len] {
-                    let pos = code - base[len];
-                    let sym = if pos < 0 || pos as usize >= n {
-                        FAST_INVALID
-                    } else {
-                        perm[pos as usize] & 0x3FF
-                    };
-                    *slot = ((len as u16) << 10) | sym;
-                    break;
-                }
+            if len <= FAST_BITS {
+                let code = (base[len] + pos as i32) as usize;
+                let span = 1 << (FAST_BITS - len);
+                fast[code * span..(code + 1) * span].fill((l as u16) << 10 | sym as u16);
             }
         }
-
         Ok(Self {
-            n,
             base,
             limit,
             perm,
-            min_len,
-            max_len,
             fast,
         })
     }
@@ -116,61 +71,30 @@ impl DecodeTable {
     #[inline(always)]
     pub(crate) fn decode_window(&self, w: u32, avail: usize) -> Result<(u16, usize), Error> {
         let e = self.fast[(w >> (32 - FAST_BITS)) as usize];
-        if e != 0 {
-            let len = (e >> 10) as usize;
-            if len > avail {
-                return Err(Error::UnexpectedEnd);
-            }
-            let sym = e & 0x3FF;
-            if sym == FAST_INVALID {
-                return Err(Error::InvalidHuffmanTree);
-            }
-            return Ok((sym, len));
+        if e == 0 {
+            return self.decode_window_long(w, avail);
         }
-        self.decode_window_long(w, avail)
+        let len = (e >> 10) as usize;
+        if len > avail {
+            return Err(Error::UnexpectedEnd);
+        }
+        Ok((e & 0x3FF, len))
     }
 
     #[cold]
     fn decode_window_long(&self, w: u32, avail: usize) -> Result<(u16, usize), Error> {
-        let start = (self.min_len as usize).max(FAST_BITS + 1);
-        for len in start..=MAX_CODE_LEN {
+        for len in FAST_BITS + 1..=MAX_CODE_LEN {
             if len > avail {
                 return Err(Error::UnexpectedEnd);
             }
             let code = (w >> (32 - len)) as i32;
             if code <= self.limit[len] {
-                let pos = code - self.base[len];
-                if pos < 0 || pos as usize >= self.n {
-                    return Err(Error::InvalidHuffmanTree);
-                }
-                return Ok((self.perm[pos as usize], len));
-            }
-        }
-        if MAX_CODE_LEN + 1 > avail {
-            return Err(Error::UnexpectedEnd);
-        }
-        Err(Error::InvalidHuffmanTree)
-    }
-
-    pub(crate) fn decode_symbol(&self, br: &mut super::bits::BitReader<'_>) -> Result<u16, Error> {
-        let mut len = self.min_len as usize;
-        let mut code = br.read_bits(len as u32)? as i32;
-        while len <= MAX_CODE_LEN {
-            if code <= self.limit[len] {
                 let pos = (code - self.base[len]) as usize;
-                if pos >= self.n {
-                    return Err(Error::InvalidHuffmanTree);
-                }
-                return Ok(self.perm[pos]);
+                let sym = self.perm.get(pos).ok_or(Error::InvalidHuffmanTree)?;
+                return Ok((*sym, len));
             }
-            len += 1;
-            code = (code << 1) | (br.read_bit()? as i32);
         }
         Err(Error::InvalidHuffmanTree)
-    }
-
-    pub(crate) fn max_len(&self) -> u8 {
-        self.max_len
     }
 }
 
@@ -310,23 +234,17 @@ fn downheap(heap: &mut [i32], weight: &[i64], n_heap: i32, z: i32) {
 }
 
 pub(crate) fn build_canonical_codes(lengths: &[u8]) -> Vec<u32> {
-    let n = lengths.len();
-    let max_len = lengths.iter().copied().max().unwrap_or(0) as usize;
-
-    let mut bl_count = vec![0u32; max_len + 2];
+    let mut next_code = [0u32; MAX_CODE_LEN + 1];
     for &l in lengths {
-        bl_count[l as usize] += 1;
+        next_code[l as usize] += 1;
     }
-    bl_count[0] = 0;
-
-    let mut next_code = vec![0u32; max_len + 2];
-    let mut code = 0u32;
-    for bits in 1..=max_len {
-        code = (code + bl_count[bits - 1]) << 1;
-        next_code[bits] = code;
+    let mut first = 0;
+    for count in &mut next_code[1..] {
+        let next = (first + *count) << 1;
+        *count = first;
+        first = next;
     }
-
-    let mut codes = vec![0u32; n];
+    let mut codes = vec![0u32; lengths.len()];
     for (sym, &l) in lengths.iter().enumerate() {
         if l > 0 {
             codes[sym] = next_code[l as usize];
@@ -349,15 +267,12 @@ mod tests {
         let codes = build_canonical_codes(&lengths);
         // Symbol 0 → code 00, symbol 1 → 01, symbol 2 → 10, symbol 3 → 11.
         assert_eq!(codes, vec![0b00, 0b01, 0b10, 0b11]);
-        assert_eq!(tbl.max_len(), 2);
+        assert_eq!(tbl.decode_window(u32::MAX, 2), Ok((3, 2)));
     }
 
     #[test]
     fn round_trip_encode_decode() {
         // Encode a symbol stream and round-trip through the bit packer.
-        // Lengths satisfy Kraft: 4 × 1/8 + 4 × 1/4 = 0.5 + 1 oops wrong;
-        // 2 × 1/4 + 6 × 1/8 = 0.5 + 0.75 = 1.25 fails.
-        // Use 2 × 1/4 + 4 × 1/8 = 0.5 + 0.5 = 1: lengths [3,3,3,3,2,2].
         let lengths = [3u8, 3, 3, 3, 2, 2];
         let codes = build_canonical_codes(&lengths);
 
@@ -372,7 +287,9 @@ mod tests {
         let tbl = DecodeTable::from_lengths(&lengths).unwrap();
         let mut br = super::super::bits::BitReader::new(&buf);
         for &expect in &stream {
-            let got = tbl.decode_symbol(&mut br).unwrap();
+            let (w, avail) = br.peek32();
+            let (got, len) = tbl.decode_window(w, avail).unwrap();
+            br.skip(len);
             assert_eq!(got, expect);
         }
     }
