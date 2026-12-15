@@ -29,13 +29,13 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after ELF qualification | ARM64 | x86_64 |
+| Control flow after DEFLATE reader qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,438 | 14,438 |
-| Blocks | 277,278 | 277,260 |
+| Blocks | 277,279 | 277,261 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,028 | 6,029 |
+| Acyclic without functional checks | 6,020 | 6,021 |
 | Cyclic without functional checks | 1,833 | 1,832 |
 
 The independent compiler run used a fresh target directory per build and
@@ -370,12 +370,48 @@ rustc --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld \
 
 Linux guests passed 1,920 decodes of 12 public structures and 8,064
 truncations per target, plus 80 truncations through Note. Its public
-parser uses the 12-byte note header for both classes. The private 24-byte
-path has a model check only. Changing the ELF32 relocation symbol shift
-from eight to seven failed on both guests. Each installed readelf passed
+parser uses the 12-byte note header for both classes. Changing the ELF32
+relocation symbol shift from eight to seven failed on both guests. Each installed readelf passed
 four synthetic symbol cases and four final-byte truncations in
 [guest_values.py](guest_values.py). The synthetic big-endian ELF32 case
 tests decoding only. Whole-command proofs remain open.
+
+A separate test build enables std for the vendored library's test suite.
+All 101 tests passed per guest. The [private note test](../../engines/elf/src/note.rs)
+calls the 24-byte branch directly at eight starting offsets in both byte
+orders, checking 16 complete rows and all 384 truncations. It rejected a
+copy with a 32-bit final field. The public parser never selects this branch.
+
+```sh
+rustc --edition 2021 --target "$arch-unknown-linux-musl" -C linker=rust-lld -O \
+  --test --cfg 'feature="std"' --cfg 'feature="to_str"' engines/elf/src/lib.rs -o elf-unit
+```
+
+## DEFLATE bit reader
+
+The [reader](bit_reader.py) matches eight complete release graphs against
+[Lean contracts](bit_reader.lean.in). The oldest unread bit has weight one.
+A valid accumulator has value below 2^n for n between zero and 64.
+Appending a byte preserves the previous low bits. Reading and consuming k
+bits split the word into the remainder and quotient after division by 2^k. Other checks
+cover initialization, reset, alignment, removal of whole bytes and restoring
+a saved state. The proofs assume a valid initial state, room for each byte,
+requests within the available bits, and the Rust semantics of zero extension
+and unbounded right shift. The decoder's callers remain separate work.
+
+```sh
+rustc --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld -O \
+  tests/release-mir/bit_reader.rs -o bit-reader
+```
+
+The [guest probe](bit_reader.rs) compiles the private reader source and
+compares it with a queue of individual bits. Each target passed 8,580
+splits and 58,368 appends. Both guests rejected the previous reader at
+width 64. Five changes to constants failed Lean checks and the graph
+matcher rejected three other changes per target. Both installed gzip
+profiles on each target decoded zlib streams with stored, fixed and
+dynamic blocks, rejected a missing final byte in each stream and produced
+a gzip file that BusyBox decoded to the original bytes.
 
 ## CRC and I/O checks
 

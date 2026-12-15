@@ -21,8 +21,8 @@ impl BitReader {
 
     pub fn peek(&self, n: u32) -> u64 {
         debug_assert!(n <= self.nbits);
-        if n == 0 {
-            0
+        if n == 64 {
+            self.acc
         } else {
             self.acc & ((1u64 << n) - 1)
         }
@@ -30,7 +30,7 @@ impl BitReader {
 
     pub fn drop_bits(&mut self, n: u32) {
         debug_assert!(n <= self.nbits);
-        self.acc >>= n;
+        self.acc = self.acc.unbounded_shr(n);
         self.nbits -= n;
     }
 

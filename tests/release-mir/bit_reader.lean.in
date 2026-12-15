@@ -1,0 +1,77 @@
+import Std
+namespace Checked
+
+-- The oldest unread bit is the least significant one. A state contains
+-- exactly n bits, with all higher bits cleared, even after dropping 64.
+abbrev valid (a n : Nat) : Prop := n ≤ 64 ∧ a < 2^n
+
+theorem empty : valid 0 0 := by decide
+
+theorem append (a n b : Nat) (h : valid a n) (room : n ≤ 56) (byte : b < 256) :
+    let r := a ||| (b <<< n)
+    r % 2^n = a ∧ r / 2^n = b ∧ valid r (n+8) := by
+  dsimp
+  rw [Nat.or_mod_two_pow, Nat.or_div_two_pow, Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt h.2, Nat.div_eq_of_lt h.2, Nat.mul_mod_left,
+      Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.or_zero, Nat.zero_or]
+  refine ⟨rfl, rfl, by omega, ?_⟩
+  rw [Nat.add_comm n, Nat.pow_add, ← Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),
+      Nat.or_div_two_pow, Nat.div_eq_of_lt h.2,
+      Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.zero_or]
+  exact byte
+
+-- These definitions are instantiated with the constants from the complete
+-- branch graphs. The different branch tests agree within the reader domain.
+def peek (limit a k : Nat) := if k = limit then a else a &&& (2^k - 1)
+def restore (limit a n : Nat) := if n ≥ limit then a else a &&& (2^n - 1)
+
+-- Ordinary shifts must stay below 64 even when a natural-number
+-- calculation with a larger shift would yield the right answer.
+theorem safeShifts (k : Nat) (hk : k ≤ 64) :
+    (k ≠ @peek@ → k < 64) ∧ (k < @set_parts@ → k < 64) ∧ k % @remainder@ < 64 := by
+  omega
+
+theorem readBits (a n k : Nat) (h : valid a n) (hk : k ≤ n) :
+    peek @peek@ a k = a % 2^k := by
+  unfold peek
+  split
+  · have : k = n := by have := h.1; omega
+    rw [this, Nat.mod_eq_of_lt h.2]
+  · exact Nat.and_two_pow_sub_one_eq_mod _ _
+
+theorem restoreBits (a n : Nat) (ha : a < 2^64) (hn : n ≤ 64) :
+    restore @set_parts@ a n = a % 2^n ∧ valid (restore @set_parts@ a n) n := by
+  suffices e : restore @set_parts@ a n = a % 2^n from
+    ⟨e, hn, e.symm ▸ Nat.mod_lt a (Nat.two_pow_pos n)⟩
+  unfold restore
+  split
+  · have : n = 64 := by omega
+    rw [this, Nat.mod_eq_of_lt ha]
+  · exact Nat.and_two_pow_sub_one_eq_mod _ _
+
+theorem consume (a n k : Nat) (h : valid a n) (hk : k ≤ n) :
+    valid (a >>> k) (n-k) ∧ a % 2^k + 2^k * (a >>> k) = a := by
+  rw [Nat.shiftRight_eq_div_pow]
+  refine ⟨⟨Nat.le_trans (Nat.sub_le n k) h.1, ?_⟩, Nat.mod_add_div _ _⟩
+  rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add, Nat.sub_add_cancel hk]
+  exact h.2
+
+theorem align (a n : Nat) (h : valid a n) :
+    let k := n &&& @align_to_byte@
+    k < 8 ∧ n-k = 8*(n/8) ∧ valid (a >>> k) (n-k) := by
+  dsimp
+  rw [show (@align_to_byte@ : Nat) = 2^3-1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  exact ⟨Nat.mod_lt _ (by decide), by omega, (consume a n _ h (Nat.mod_le _ _)).1⟩
+
+theorem unfeed (a n : Nat) (h : valid a n) :
+    let k := n % @remainder@
+    let kept := a &&& (2^k - 1)
+    k < 8 ∧ k + 8*(n/@divisor@) = n ∧ kept = a % 2^k ∧ valid kept k := by
+  dsimp
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  have := h.1
+  exact ⟨by omega, by omega, rfl, by omega, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+
+theorem wrappedPeek : (255 : Nat) &&& (2^(64 % 64) - 1) ≠ 255 % 2^64 := by decide
+theorem wrappedDrop : ¬ valid (255 >>> (64 % 64)) 0 := by decide
+end Checked
