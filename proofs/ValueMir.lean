@@ -48,6 +48,7 @@ inductive Output (α β : Type) where
   | parsed (v : Option α)
   | sum (v : Option Nat)
   | slice (result : Option (List UInt8))
+  | success (count : Option Nat)
   | invalid
   deriving DecidableEq
 
@@ -84,6 +85,7 @@ inductive Spec where
   | field (index : Nat)
   | update (index : Nat) (returnsSelf : Bool)
   | copySlice
+  | succeed (count : Option Nat)
   | discard
   | nonempty
   | next
@@ -130,6 +132,7 @@ inductive Code where
   | add (n : UInt64)
   | asciiLower
   | copySelf
+  | retOk (count : Option Nat)
   | retUnit
   | build (name : String) (positions : List Nat)
   | construct (name : String) (slots : List (String × Nat))
@@ -203,6 +206,7 @@ def run (x : Input α β) : Code → Output α β
   | .add n => .number (x.index + n).toNat
   | .asciiLower => .number (if 65 ≤ x.byte && x.byte ≤ 90 then (x.byte + 32).toNat else x.byte.toNat)
   | .copySelf => .value x.receiver
+  | .retOk n => .success n
   | .retUnit => .unit
   | .build n order =>
     match order.mapM (fun i => x.args[i]?) with
@@ -248,6 +252,7 @@ def expected (x : Input α β) : Spec → Output α β
   | .field i => .value (x.field i)
   | .update i ret => .updated ret (if x.lhs = i then x.receiver else x.field x.lhs)
   | .copySlice => .items x.args
+  | .succeed n => .success n
   | .discard => .unit
   | .nonempty => .test (decide (0 < x.args.length))
   | .next => .number ((x.index.toNat + 1) % 2^64)
@@ -294,6 +299,7 @@ def required : Spec → Code
   | .field i => .project i
   | .update i ret => .store i ret
   | .copySlice => .toVec
+  | .succeed n => .retOk n
   | .discard => .retUnit
   | .nonempty => .notEmpty
   | .next => .add 1

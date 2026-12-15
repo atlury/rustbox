@@ -590,7 +590,7 @@ def record_debug(sig, name, fields, graph, text):
 
 
 controls_required = {
-    "flag", "literal_set",
+    "flag", "literal_set", "variant", "success", "project",
     "cast", "strip", "bytes_equal", "literal_copy", "delegate", "file_kind", "captured", "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
     "variant_default", "byte", "record_debug", "ctor", "tags", "enum_debug", "increment",
     "message", "record_clone", "record_default", "record_hash", "payload_fmt",
@@ -775,6 +775,10 @@ def closure(sig, graph, table, text):
                 if direct := relay(want, graph, 1 + len(bindings)):
                     return direct
 
+    if arg == "_" and len(graph) == 3 and graph[1] == ["drop(_2) -> [return: bb2, unwind unreachable];"]:
+        # The call observes the ambient errno before argument cleanup.
+        if re.match(r"errno\(\)\s*[,)]", expr):
+            return relay(["errno"], [graph[0], graph[2]], 2)
     if result == "bool":
         if len(graph) == 1 and (kind := mode_test(arg, expr, ty, graph, table)):
             return kind
@@ -796,19 +800,26 @@ def closure(sig, graph, table, text):
     if not ty:
         return
     if len(graph) == 1:
-        value = ty.removeprefix("&")
+        value = ty.lstrip("&")
         place = r"\(\*_2\)" if ty.startswith("&") else "_2"
         ops = " ".join(line for line in graph[0] if not line.startswith("// DBG: "))
-        hit = re.fullmatch(r"_0 = (?:no_retag )?copy \(" + place + r"\.(\d+): .+\); return;", ops)
+        if ty.startswith("&&"):
+            if not ops.startswith("_3 = no_retag copy (*_2); "):
+                return
+            place, ops = r"\(\*_3\)", ops.partition("; ")[2]
+        hit = re.fullmatch(r"_0 = ((?:no_retag )?copy |move |&)\(" + place + r"\.(\d+): .+\); return;", ops)
         if hit:
             pos = None
-            if value.startswith("(") and re.fullmatch(r"&?\(\w+(?:, \w+)+\)", arg):
-                for i, name in enumerate(arg.removeprefix("&")[1:-1].split(", ")):
-                    if name != "_" and (whole(name) or (ty.startswith("&") and whole("*" + name))):
+            borrow = hit[1] == "&"
+            if value.startswith("(") and re.fullmatch(r"&?\(\w+(?:, *\w+)+\)", arg):
+                by_ref = ty.startswith("&") and not arg.startswith("&")
+                for i, name in enumerate(re.split(", *", arg.removeprefix("&")[1:-1])):
+                    if name != "_" and ((borrow == by_ref and whole(name)) or
+                                       (by_ref and not borrow and whole("*"+name))):
                         pos = i
             elif re.fullmatch(r"\w+",arg):
-                field = re.match(re.escape(arg) + r"\.(\w+)\s*[,)]", expr)
-                if field and value.startswith("(") and field[1].isdigit():
+                field = re.match(("&" if borrow else "") + arg + r"\.(\w+)\s*[,)]", expr)
+                if field and field[1].isdigit():
                     pos = int(field[1])
                 elif field:
                     decl = lookup(table, value.split("<")[0])
@@ -817,7 +828,7 @@ def closure(sig, graph, table, text):
                         if field[1] in labels:
                             pos = labels.index(field[1])
             if pos is not None:
-                return "project", f".field {pos}", f".project {hit[1]}"
+                return "project", f".field {pos}", f".project {hit[2]}"
     if not re.fullmatch(r"\w+", arg):
         return
     if result == ty == "usize" and whole(arg + " + 1") and len(graph)==1:
@@ -841,7 +852,23 @@ def closure(sig, graph, table, text):
             return "nonempty", ".nonempty", ".notEmpty"
 
 
+def check_classes(out):
+    # Keep the class definitions independent of the Rust byte methods used
+    # in MIR. Emit a replayable probe for each Linux guest as well.
+    src = out / "ascii.rs"
+    code = ["#![forbid(unsafe_code)]", "fn main() {", "    for n in 0..=255u8 {"]
+    for name, chars in fragments.classes.items():
+        keys = sorted(chars.encode("ascii"))
+        code.append(f'        assert_eq!(n.is_ascii_{name}(), {keys}.contains(&n), "{name} at {{n}}");')
+    count = len(fragments.classes) * 256
+    src.write_text("\n".join([*code, "    }", f'    println!("{count} ASCII comparisons passed");', "}", ""]))
+    sp.run(["rustc", "--edition=2024", str(src), "-o", str(out/"ascii")], check=True)
+    sp.run([str(out/"ascii")], check=True)
+
+
 def validate(arch, deps, out, types):
+    if arch == "aarch64":
+        check_classes(out)
     names = out / (arch + ".types")
     with names.open("w") as file:
         sp.run([str(types), *sorted(deps.parent.joinpath("declarations").glob("*.rs"))], stdout=file, check=True)
@@ -864,14 +891,14 @@ def validate(arch, deps, out, types):
         raise ValueError("missing cut scalar length projection")
     floor = Counter(ctor=1108, clone=390, marker=266,
                     tags=152, record_eq=88, record_debug=201, unit_debug=12,
-                    enum_debug=74, byte=369, digit=46, record_clone=75, record_default=85,
-                    record_hash=7, tag_hash=21, message=270, nonempty=65, project=139,
+                    enum_debug=74, byte=375, digit=47, record_clone=75, record_default=85,
+                    record_hash=7, tag_hash=21, message=270, nonempty=65, project=168,
                     increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
                     parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=17,
-                    flag=33, literal_set=19, membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16,
-                    delegate=179, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
+                    flag=33, literal_set=19, membership=19, ascii_set=33, threshold=55, captured=99, file_kind=16,
+                    success=16, variant=18, identity=7, delegate=193, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
@@ -901,6 +928,12 @@ def perturb(result, sig, body, table, text, paired):
         edited = body.replace("Gt(", "Ge(")
     elif kind == "membership" and spec == ".byteSet true [0, 10, 13]":
         edited = body.replace("0: bb2,", "1: bb2,")
+    elif kind == "project" and spec == ".field 1" and "_0 = &((*_2).1:" in body:
+        edited = body.replace("_0 = &((*_2).1:", "_0 = &((*_2).0:")
+    elif kind == "variant" and "BadHuffmanWeights" in spec:
+        edited = body.replace("BadHuffmanWeights", "BadHuffmanStream")
+    elif kind == "success" and spec == ".succeed (some 0)":
+        edited = body.replace("const 0_usize", "const 1_usize")
     elif kind == "flag" and spec == ".hasFlag false":
         edited = body.replace("Not(move _3)", "move _3")
     elif kind == "literal_set" and 'b"nNoO"' in body:

@@ -2,6 +2,7 @@
 import ast
 import json
 import re
+import string
 
 # Linux UAPI values shared by the two release targets.
 errno = dict(EPERM=1, ENOENT=2, EINTR=4, EIO=5, EBADF=9, EAGAIN=11, ENOMEM=12,
@@ -136,9 +137,11 @@ def literals(arg, expr, ty, result, ops, text):
                 f".bytesCmp {str(call[2]=='eq').lower()} {octets(block[0])}")
 
 
+width = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "usize": 64, "u128": 128}
+
+
 def conversion(arg, expr, ty, result, ops):
     """Unsigned sources and Unicode scalar values, with 64-bit usize."""
-    width = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "usize": 64, "u128": 128}
     if not ty or not re.fullmatch(r"&?\w+", arg) or ty.lstrip("&") not in (*width, "char"):
         return
     if result in width and ty.startswith("&") == arg.startswith("&"):
@@ -219,6 +222,16 @@ def read(arg, expr, ty, result, graph, text):
     if arg in ("", "_", "()"):
         if result == "()" and whole("()") and not ops:
             return "discard", ".discard", ".retUnit"
+        variant = re.match(r"(\w+::[A-Z]\w*)\s*[,)]", expr)
+        ctor = re.fullmatch(r"_0 = (\w+::[A-Z]\w*);", ops)
+        if variant and ctor and variant[1].startswith(result+"::"):
+            return "variant", f'.assemble "{variant[1]}" []', f'.construct "{ctor[1]}" []'
+        ok = re.match(r"Ok\((\(\)|\d+)\)\s*[,)]", expr)
+        ret = re.fullmatch(r"_0 = (?:core::result::)?Result::<(\(\)|usize), (?:alloc::string::)?String>::Ok\(const (\(\)|\d+_usize)\);", ops)
+        if ok and ret:
+            def count(s):
+                return "none" if s == "()" else f"(some {int(s.removesuffix('_usize'))})"
+            return "success", ".succeed "+count(ok[1]), ".retOk "+count(ret[2])
         if result == "i32":
             lit = re.match(r"(libc::\w+|[0-9]+)\s*[,)]", expr)
             mir = re.fullmatch(r"_0 = const (\d+)_i32;", ops)
@@ -245,6 +258,9 @@ def read(arg, expr, ty, result, graph, text):
             return "to_string", '.display "" ""', '.formatArg "" ""'
     if not ty or not re.fullmatch(r"\w+", arg):
         return
+    if arg != "_" and ((whole(arg) and result == ty and ops == "_0 = copy _2;") or
+                       (whole("*"+arg) and ty == "&"+result and ops == "_0 = copy (*_2);")):
+        return "identity", ".clone", ".copySelf"
     if ty in ("&[u8]", "&&[u8]") and result in ("Vec<u8>", "alloc::vec::Vec<u8>") and whole(arg + ".to_vec()"):
         prefix, slot = ("", "_2") if ty == "&[u8]" else ("_3 = no_retag copy (*_2); ", "_3")
         if ops == f"{prefix}_0 = alloc::slice::<impl [u8]>::to_vec(move {slot});":
@@ -267,6 +283,12 @@ def read(arg, expr, ty, result, graph, text):
                 bound = 1 << (64 if n == "usize" else int(n[1:]))
                 return "checked_add", f".checkedSum {bound}", f".checkedAdd {bound}"
 
+
+# Byte classes are independent of the guest locale.
+classes = dict(digit=string.digits, hexdigit=string.hexdigits, whitespace=string.whitespace.replace("\v", ""),
+               alphabetic=string.ascii_letters, alphanumeric=string.ascii_letters + string.digits,
+               uppercase=string.ascii_uppercase, lowercase=string.ascii_lowercase,
+               punctuation=string.punctuation, graphic=string.digits + string.ascii_letters + string.punctuation)
 
 byte_literal = r"""(?:b'(?:[^'\\]|\\[nrt0\\'"]|\\x[0-9a-fA-F]{2})'|\d+)"""
 
@@ -312,8 +334,8 @@ def predicate(binding, expr, ty, graph):
     if ty == "&u8" and refs == "&" and len(graph) == 4:
         return membership(name, expr, graph)
     if ty.endswith("u8") and len(graph) == 2:
-        test = re.match(name+r"\.(is_ascii_digit|is_ascii_whitespace)\(\)\s*[,)]", expr.lstrip("!"))
-        if not test or expr.startswith("!!"):
+        test = re.match(name+r"\.is_ascii_(\w+)\(\)\s*[,)]", expr.lstrip("!"))
+        if not test or test[1] not in classes or expr.startswith("!!"):
             return
         prefix, reg = [(["_3 = &_2;"],"_3"), ([], "_2"), (["_3 = no_retag copy (*_2);"],"_3")][depth]
         target = "_0"
@@ -322,22 +344,43 @@ def predicate(binding, expr, ty, graph):
         if neg:
             target = "_3" if depth == 1 else "_4"
             tail.insert(0, f"_0 = Not(move {target});")
-        call = f"{target} = core::num::<impl u8>::{test[1]}(move {reg}) -> [return: bb1, unwind unreachable];"
+        if depth == 1 and refs:
+            target = "_4" if neg else "_0"
+            reg = "_5" if neg else "_4"
+            prefix = ["_3 = copy (*_2);", f"{reg} = &_3;"]
+            if neg:
+                tail[0] = "_0 = Not(move _4);"
+        call = f"{target} = core::num::<impl u8>::is_ascii_{test[1]}(move {reg}) -> [return: bb1, unwind unreachable];"
         if graph != [prefix + [call], tail]:
             return
-        if test[1] == "is_ascii_digit" and not neg:
+        if test[1] == "digit" and not neg:
             return "digit", ".digit", ".asciiDigit"
         # Rust ASCII whitespace deliberately excludes vertical tab.
-        xs = [9, 10, 12, 13, 32] if test[1] == "is_ascii_whitespace" else list(range(48, 58))
+        xs = sorted(classes[test[1]].encode())
         flags = f"{str(not neg).lower()} {xs}"
         return "ascii_set", ".byteSet "+flags, ".switchByte "+flags
     if len(graph) != 1:
         return
-    op = re.match(re.escape("*"*(depth-len(refs))+name) + rf" (==|!=|<=|>=|<|>) ({byte_literal})\s*[,)]",expr)
+    scalar = ty.lstrip("&")
+    bound = rf"{byte_literal}|0x[\da-fA-F]+|0o[0-7]+|\d+{scalar}|\d+ << \d+|\d+(?: \* \d+)+"
+    op = re.match(re.escape("*"*(depth-len(refs))+name) + rf" (==|!=|<=|>=|<|>) ({bound})\s*[,)]",expr)
     if not op:
         return
-    n = literal(op[2])
-    scalar = ty.lstrip("&")
+    bits = 8 if scalar == "i8" else width[scalar]
+    rhs = op[2].removesuffix(scalar)
+    if " << " in rhs:
+        left, shift = map(int, rhs.split(" << "))
+        if shift >= bits:
+            return
+        n = left << shift
+    elif " * " in rhs:
+        n = 1
+        for k in rhs.split(" * "):
+            n *= int(k)
+    else:
+        n = ast.literal_eval(rhs)[0] if rhs.startswith("b") else int(rhs, 10 if rhs.isdecimal() else 0)
+    if n >= 1 << bits:
+        return
     loads = [[], ["_3 = copy (*_2);"], ["_4 = no_retag copy (*_2);", "_3 = copy (*_4);"]][depth]
     if graph[0][:-2] != loads or graph[0][-1:] != ["return;"] or len(graph[0]) != len(loads)+2:
         return

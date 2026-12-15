@@ -1,0 +1,25 @@
+import Std
+namespace Checked
+
+-- R can include returned data, mutations and any observable effects.
+-- Arguments are opaque identities or typed literals.
+abbrev Value := Nat ⊕ String
+
+def invoke {R : Type} (call : String → List Value → R) (target : String)
+    (frame : List Nat) (plan : List Value) : R :=
+  call target (plan.map fun op => op.map (fun i => frame[i]!) id)
+
+-- A system call has returned its signed result and a new opaque state.
+-- Successful handles carry the exact descriptor, including descriptor zero.
+inductive Output where
+  | unit | number (n : Int) | fd (n : Int) | redirect (n : Int)
+  deriving DecidableEq
+
+def report {S : Type} (read : S → Int) (wrap : Int → Output) (failed : Int → Bool)
+    (answer : S × Int) : S × (Int ⊕ Output) :=
+  (answer.1, if failed answer.2 then .inl (read answer.1) else .inr (wrap answer.2))
+
+def contract {S : Type} (read : S → Int) (wrap : Int → Output) (answer : S × Int) :
+    S × (Int ⊕ Output) :=
+  match answer with
+  | (s, result) => if 0 ≤ result then (s, .inr (wrap result)) else (s, .inl (read s))

@@ -14,6 +14,7 @@ import sys
 sys.dont_write_bytecode = True
 import abi
 import arm_fields
+import arm_gp
 import budget
 import codec_calls
 import enum_eq
@@ -21,8 +22,11 @@ import file_ops
 import flow
 import help_text
 import open_options
+import option_values
+import primitive_bytes
 import sets
 import slot_reader
+import sys_calls
 import values
 import words
 
@@ -496,7 +500,8 @@ def inventory(arch, inputs, files):
     fields("engines/elf/src/section.rs", "SectionHeader", {1: "sh_type"})
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
-    for family in (sets, enum_eq, arm_fields, codec_calls, help_text, budget):
+    for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
+                   primitive_bytes, option_values, sys_calls):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
         checked.update(additions)

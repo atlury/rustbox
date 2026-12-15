@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 7,594 | 7,595 |
-| Cyclic without functional checks | 1,864 | 1,863 |
+| Acyclic without functional checks | 7,365 | 7,366 |
+| Cyclic without functional checks | 1,863 | 1,862 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -173,11 +173,57 @@ The proofs treat the codec implementation as an arbitrary callee.
 * [46 fARM64 bodies](arm_fields.py) cover register banks, index masks,
   operand forms and width selection. Lean compares indexing against
   arithmetic remainders. Two bodies are constant-evaluation copies.
-  These checks assume valid scalar inputs and leave instruction dispatch open.
+  [34 more bodies](arm_gp.py) cover register 31 as stack pointer or zero,
+  register width and memory indexing modes, and scalar and vector operand
+  construction. One is a constant-evaluation copy. These checks assume valid
+  scalar inputs and leave instruction dispatch open.
 * [53 help builders](help_text.py) produce the byte expressions in the
   Rust source for arbitrary program names. The check assumes the specified
   append operations, shared helpers and successful allocations. It cannot
   establish the accuracy of the help text.
+
+## Byte and option checks
+
+[16 helper bodies](primitive_bytes.py) cover nine byte views, dispatch,
+line append, program-name substitution, help assembly and three diagnostic
+appenders. The [loop proof](primitive_bytes.lean.in) covers every input
+and bounds the cursor for valid slices. The proof assumes successful
+allocation, valid borrows and the standard byte and vector operations.
+
+[19 lookups](option_values.py) check the iterator and both callbacks against
+the first matching value in capsh and the last matching value in 18 other
+closures. The contract includes absence and repeated keys. The predicate
+and projection callbacks receive no extra credit here. Each caller still
+needs its own argument-parsing and option policy checks.
+
+The full runner emits `ascii.rs` and checks the host Rust implementation
+of nine ASCII classes against explicit byte sets for all 256 inputs.
+Compile the same file for each Linux target and run it alongside the
+[installed command checks](guest_values.py) in the qualification guests.
+
+```sh
+rustc --edition=2024 -Clinker=rust-lld -Copt-level=s -Cstrip=symbols \
+  --target "$arch-unknown-linux-musl" target/release-proofs/ascii.rs -o bytecheck
+# In the corresponding guest with both installations and GNU coreutils
+/bytecheck
+python3 /cases.py --gnu /full/usr/bin /compact/usr/bin
+```
+
+Here `/cases.py` is a copy of `guest_values.py`. The 24 cut cases vary the
+order of two delimiters. The ten tail cases compare regular files with
+stdin at five lengths. On both targets GNU 9.1 and both Rustbox profiles
+passed all 34. All four Rustbox installations produced the same combined
+SHA-256 for 53 help outputs. This checks names, line endings and unresolved
+markers. It does not check the accuracy of every option description.
+
+## System wrappers
+
+[49 system wrappers](sys_calls.py) include 30 direct calls, ten tagged
+requests and nine signed result conversions. The [model](sys_calls.lean.in)
+checks that descriptor zero succeeds, negative results read the post-call
+thread error and successful results retain the declared shape. It trusts
+returning callees and their effects. Three negative controls change the
+zero boundary, swap child and monitor arguments and change the seek origin.
 
 ## Installed builds
 
@@ -255,9 +301,9 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived record Default | 87 | 87 | Each field receives its corresponding default result |
 | Derived Hash | 28 | 28 | Hash the tag for a fieldless enum or pass all fields to the same hasher in order |
 | Debug calls | 342 | 342 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 421 | 421 | Equality, inequality and digit classification agree with the source for every byte |
+| Byte literal and ASCII digit tests | 422 | 422 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 272 | 272 | Return the exact source string |
-| Closure field projections | 139 | 139 | Select the declared field or tuple position |
+| Closure field projections | 168 | 168 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |
@@ -265,10 +311,10 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived PartialOrd | 17 | 17 | Forward both operands in order to Ord and return its result in Some |
 | Field accessors | 59 | 59 | Read the field named by the method or its reviewed mapping |
 | Setters | 18 | 18 | Change exactly the intended field and return self or unit as declared |
-| Byte sets and ASCII classes | 36 | 36 | Match the intended set for every byte, including negation |
+| Byte sets and ASCII classes | 52 | 52 | Match the intended set for every byte, including negation |
 | Captured flags | 33 | 33 | Membership in the captured byte sequence with the requested polarity |
 | Literal byte slices | 19 | 19 | Membership in the source literal including borrowed byte arguments |
-| Unsigned thresholds | 44 | 44 | Preserve the relation and boundary |
+| Unsigned thresholds | 55 | 55 | Preserve the relation and boundary |
 | Captured integers | 104 | 104 | Compare a scalar or selected field with the captured value in source operand order |
 | Linux file types | 17 | 17 | Compare bits 12 through 15 of the architecture-specific stat mode against the requested type |
 | Owned literal messages | 66 | 66 | Copy the source string |
@@ -276,7 +322,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Constant error codes | 48 | 48 | Return the numeric literal or Linux errno |
 | Parse to Option | 49 | 49 | Keep integer successes and discard errors |
 | Checked addition | 12 | 12 | Return the exact sum in range and None on overflow |
-| Direct call forwarding | 179 | 179 | Preserve the destination, argument order, literals and arbitrary response |
+| Direct call forwarding | 193 | 193 | Preserve the destination, argument order, literals and arbitrary response |
 | Byte equality | 31 | 31 | Compare the complete input with the promoted constant, respecting negation |
 | Literal prefix and suffix | 30 | 30 | Return the exact remainder on a match and None otherwise |
 | Byte literal copies | 11 | 11 | Copy every byte in order |
@@ -284,11 +330,14 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Checked integer conversions | 11 | 11 | An unsigned input survives exactly when representable in the target type |
 | Captured vectors and byte slices | 53 | 53 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |
+| Fieldless error variants | 18 | 18 | Return the named variant with no payload |
+| Successful result literals | 16 | 16 | Preserve unit or the exact returned count |
+| Identity closures | 7 | 7 | Copy the selected input value |
 | Discard | 34 | 34 | Return unit after any required argument cleanup |
 
-The reader binds eleven libc stat field selections to the target declaration. The two old cut decoding loops now share one scalar length projection, which is required separately. The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 28 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
+The reader binds eleven libc stat field selections to the target declaration. The two old cut decoding loops now share one scalar length projection, which is required separately. The reader requires complete recognized control flow. Unsupported bodies stay outside its count. Per-family minimum counts detect aggregate losses. The runner changes temporary MIR for 31 cases. Lean proves concrete disagreements covering argument and field order, names, tags, comparisons, hash order, byte tests, messages, increments, clone and default placement. Examples include swapping real and effective user IDs, writing the wrong OpenOptions flag, reversing an ordering, changing a service gate's default and removing a byte from a switch.
 
-The direct call reader requires one returning call into `_0` and a second block containing only a return. It uses a single expanded declaration for a given crate, owner, name and arity or an expression at the closure span. Lean checks the translation from zero-based source positions to one-based argument registers, including the extra closure environment slot. The model observes the target, all forwarded values and the response. It trusts Rust name resolution, type inference, shortened paths, passing modes and the behavior of the callee. A changed Boolean selector between chown and chgrp yields a concrete disagreement.
+The direct call reader requires one returning call into `_0` and a second block containing only a return. Fourteen errno closures allow a drop of the ignored argument between the call and return. The check assumes that cleanup completes. It uses a single expanded declaration for a given crate, owner, name and arity or an expression at the closure span. Lean checks the translation from zero-based source positions to one-based argument registers, including the extra closure environment slot. The model observes the target, all forwarded values and the response. It trusts Rust name resolution, type inference, shortened paths, passing modes and the behavior of the callee. A changed Boolean selector between chown and chgrp yields a concrete disagreement.
 
 For literal matching the reader resolves the promoted value within the same function section. Lean checks the prefix operation against list prefix membership. The `removed` theorem characterizes success by concatenation with the exact remainder. Suffix handling reverses both sequences. Results concern byte contents under the Rust slice and UTF-8 contracts. Integer casts compare fixed-width truncation against modular arithmetic. Checked conversions compare round trips against the mathematical range. Additional witnesses change an equality operator, the hexadecimal prefix, the root path literal and a cast width.
 

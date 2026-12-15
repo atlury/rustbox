@@ -1,0 +1,100 @@
+import Std
+namespace Checked
+abbrev B := List UInt8
+def marker : B := [64, 80, 82, 79, 71, 64] -- @PROG@
+
+-- A template is a sequence of non-overlapping markers and individual bytes.
+def expand (prog : B) : B → B
+  | [] => []
+  | b :: rest =>
+    if (b :: rest).take 6 = marker then prog ++ expand prog (rest.drop 5)
+    else b :: expand prog rest
+termination_by xs => xs.length
+decreasing_by all_goals simp <;> omega
+
+-- remaining models the unconsumed suffix tpl[i..]. None signals exhausted
+-- fuel or an invalid cursor. The proof excludes both at the initial call.
+def scan (tag prog : B) (n : Nat) : Nat → Nat → B → B → Option B
+  | fuel, i, xs, out =>
+    if i < n then
+      match fuel, xs with
+      | fuel + 1, b :: rest =>
+        if i + 6 ≤ n ∧ (b :: rest).take 6 = tag then
+          scan tag prog n fuel (i+6) (rest.drop 5) (out ++ prog)
+        else scan tag prog n fuel (i+1) rest (out ++ [b])
+      | _, _ => none
+    else some out
+
+theorem cursor_safe (i n : Nat) (h : i < n) (bound : n < 2^63) :
+    i + 6 < 2^64 ∧ i + 1 ≤ n ∧ (i + 6 ≤ n → i + 6 - i = 6) := by omega
+
+private theorem invariant (prog : B) (n fuel i : Nat) (xs out : B)
+    (cursor : i + xs.length = n) (budget : xs.length ≤ fuel) :
+    scan marker prog n fuel i xs out = some (out ++ expand prog xs) := by
+  induction fuel generalizing i xs out with
+  | zero =>
+    have : xs = [] := by simpa using budget
+    subst xs
+    simp [scan, expand, ← cursor]
+  | succ f ih =>
+    cases xs with
+    | nil => simp [scan, expand, ← cursor]
+    | cons b rest =>
+      simp only [List.length_cons] at cursor budget
+      rw [scan, ite_eq_left (by omega : i < n), expand]
+      by_cases h : (b :: rest).take 6 = marker
+      · have size := congrArg List.length h
+        simp [marker] at size
+        rw [ite_eq_left h]
+        simp only [h, and_true, ite_eq_left (by omega : i + 6 ≤ n)]
+        rw [ih (i+6) (rest.drop 5) (out ++ prog) (by simp; omega) (by simp; omega), List.append_assoc]
+      · simp only [h, and_false, ite_false]
+        rw [ih (i+1) rest (out ++ [b]) (by omega) (by omega)]
+        simp
+
+def fill (out tpl prog : B) := scan @TAG@ prog tpl.length tpl.length 0 tpl out
+
+theorem subst_prog (out tpl prog : B) : fill out tpl prog = some (out ++ expand prog tpl) :=
+  invariant prog _ _ _ _ out (by simp) (by omega)
+
+theorem bad_marker : scan @BAD@ [120] 6 6 0 marker [] ≠ some (expand [120] marker) := by
+  have h : scan @BAD@ [120] 6 6 0 marker [] ≠ fill [] marker [120] := by decide
+  simpa only [subst_prog, List.nil_append] using h
+
+-- Prefix unchanged, exact suffix, no extra bytes.
+def Appends (before chunk after : B) : Prop :=
+  after.take before.length = before ∧ after.drop before.length = chunk ∧
+  after.length = before.length + chunk.length
+
+private theorem exact_append (dst src : B) : Appends dst src (dst ++ src) := by
+  simp [Appends]
+
+theorem piece_dispatch {α : Type} (push : α → B → B) (view : α → B)
+    (ok : ∀ x dst, Appends dst (view x) (push x dst)) (dst : B) (x : α) :
+    push x dst = dst ++ view x := by
+  obtain ⟨before, after, _⟩ := ok x dst
+  calc
+    _ = (push x dst).take dst.length ++ (push x dst).drop dst.length :=
+      (List.take_append_drop _ _).symm
+    _ = _ := by rw [before, after]
+
+theorem append_line (dst msg : B) :
+    Appends dst (msg ++ [10]) ((dst ++ msg) ++ [@LF@]) := by
+  rw [List.append_assoc]
+  exact exact_append _ _
+
+theorem bad_line : ¬ Appends [] [10] ([] ++ [@CR@]) := by
+  simp [Appends]
+
+@[irreducible] def bytes (s : String) : B := s.toUTF8.data.toList
+
+def assemble (prog body tail p : B) : Option B := do
+  let buf ← fill (@USAGE@ ++ prog) body prog
+  let buf ← fill (buf ++ @HELP@ ++ @VERSION@) tail prog
+  return buf ++ @FOOTER@
+
+theorem gnu_help (prog body tail p : B) :
+    assemble prog body tail p =
+      some ([85,115,97,103,101,58,32] ++ prog ++ expand prog body ++ @HELP_SPEC@ ++
+            @VERSION_SPEC@ ++ expand prog tail ++ @FOOTER_SPEC@) := by
+  simp [assemble, subst_prog, List.append_assoc]

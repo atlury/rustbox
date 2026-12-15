@@ -58,8 +58,9 @@ abbrev Reg := String × Nat
 inductive Output
   | raw (r : Reg)
   | reg (r : Reg) (arr : Option String) (lane : Option Nat) (pred : Option String)
+  | mem (base : Reg) (imm : Int) (mode : String)
   | multi (regs : List (Option Reg)) (count : Nat) (arr : Option String) (lane : Option Nat)
-def readBank (tab : List Nat) (cap mask n : Nat) :=
+def readBank {α : Type} (tab : List α) (cap mask n : Nat) :=
   if n &&& mask < cap then tab[n &&& mask]? else none
 
 theorem valid (tab : List Nat) (cap bits n : Nat) (h : tab = List.range cap)
@@ -70,18 +71,26 @@ theorem valid (tab : List Nat) (cap bits n : Nat) (h : tab = List.range cap)
 """
 
 
-def table(text, bank, cap):
-    (body,) = re.findall(rf"^const BANK_{bank}: \[Register; {cap}\] = \{{\n(.*?)^}}", text, re.M | re.S)
+def entries(text, name, cap):
+    (body,) = re.findall(rf"^const {name}: \[Register; {cap}\] = \{{\n(.*?)^}}", text, re.M | re.S)
     (block,) = instructions(body)
     array = ", ".join(f"move _{i+1}" for i in range(cap))
     if len(block) != cap + 2 or block[-2:] != [f"_0 = [{array}];", "return;"]:
-        raise ValueError(("unexpected register bank", bank))
+        raise ValueError(("unexpected register bank", name))
     ids = []
     for i, line in enumerate(block[:-2]):
-        m = re.fullmatch(rf"_{i+1} = Register::{bank}(0|[1-9]\d*);", line)
+        m = re.fullmatch(rf"_{i+1} = Register::([A-Za-z0-9]+);", line)
         if not m:
             raise ValueError(line)
-        ids.append(int(m[1]))
+        ids.append(m[1])
+    return ids
+
+
+def table(text, bank, cap):
+    ids = entries(text, "BANK_" + bank, cap)
+    if any(not re.fullmatch(bank + r"(0|[1-9]\d*)", r) for r in ids):
+        raise ValueError(ids)
+    ids = [int(r[1:]) for r in ids]
     return f"def tab{bank} : List Nat := {ids}\n"
 
 
@@ -114,7 +123,8 @@ def result(lines, types, reg, tmp, multi):
         head = rf"_0 = Operand::MultiReg \{{ regs: move _{reg-1}, count: const (\d+)_u8, "
         m = re.fullmatch(head + r"arr: ([^,]+), lane: ([^,]+) };", output)
     else:
-        head = rf"_0 = Operand::Reg \{{ reg: move _{reg}, arr: ([^,]+), lane: ([^,]+), "
+        src = "copy _1" if reg is None else f"move _{reg}"
+        head = rf"_0 = Operand::Reg \{{ reg: {src}, arr: ([^,]+), lane: ([^,]+), "
         m = re.fullmatch(head + r"shift: const Option::<\(ShiftType, u8\)>::None, "
                          r"extend: const Option::<ExtendType>::None, pred: ([^,]+) };", output)
     if not m or ret != "return;":
@@ -136,9 +146,15 @@ def decode(name, sig, body, ctfe):
     if sig != f"fn {name}({args}) -> {'Register' if raw else 'Operand'} {{" or ctfe and not raw:
         raise ValueError(sig)
     reg = 0 if raw else len(types) + 1 + (form == "list")
-    tab = 2 if raw else reg + 1
+    bank, cap, mask, tmp = bank_read(sig, start, end, types, reg, ctfe)
+    return bank, cap, mask, result(end[1:], types, reg, tmp, form == "list")
+
+
+def bank_read(sig, start, end, types, reg, ctfe):
+    """Read a complete array selection through the first instruction of the success block."""
+    tab = 2 if reg == 0 else reg + 1
     idx, val, check = tab + 1, tab + 2, tab + 3 + ctfe
-    bank = re.fullmatch(rf"_{tab} = const register::BANK_([VPZ]);", start[0])
+    bank = re.fullmatch(rf"_{tab} = const register::BANK_([VPZQS]);", start[0])
     src = f"move _{val+1}" if ctfe else "copy _1"
     mask = re.fullmatch(rf"_{val} = BitAnd\({src}, const (\d+)_{types[0]}\);", start[1+ctfe])
     cap = re.fullmatch(rf"_{check} = Lt\(copy _{idx}, const (\d+)_usize\);", start[-2])
@@ -149,8 +165,7 @@ def decode(name, sig, body, ctfe):
         f'const {cap[1]}_usize, copy _{idx}) -> [success: bb1, unwind unreachable];'
     ] or end[0] != f"_{reg} = copy _{tab}[_{idx}];":
         raise ValueError((sig, start, end))
-    actual = result(end[1:], types, reg, check+1, form == "list")
-    return bank[1], int(cap[1]), int(mask[1]), actual
+    return bank[1], int(cap[1]), int(mask[1]), check+1
 
 
 def width(sig, name, body, theorem):
