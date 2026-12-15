@@ -36,7 +36,7 @@ def validate(arch, files, out):
     shapes = shapes.replace("rs:$span}", "rs:"+span+"}")
     tree = contracts(arch, out, path, text, defs, shapes, "huffman", 9,
                      ["extent", "position", "widths", "packing", "bucket", "kraft",
-                      "retry", "depthBound", "frequency", "depthStep"])
+                      "retry", "depthBound", "frequency", "depthStep", "passBound", "retryBound"])
     # The generic cast proof already counts the depth conversion.
     hits.update((k, v) for k, v in tree.items() if k[2] != closure)
     return hits

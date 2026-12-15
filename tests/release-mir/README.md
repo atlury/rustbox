@@ -472,22 +472,28 @@ Eight bodies count toward the Huffman total. The generic integer cast
 check already counts the ninth, which converts leaf depths to bytes.
 The two packed field projections have separate checks. Lean checks row
 updates, positions, prefix packing, lookup order and packed weight addition.
-For the encoder it checks heap index progress, child selection, node bounds,
-the reverse depth update and the retry calculation.
+The encoder proof treats each heap as a one-based array with a zero
+sentinel. Insertion and removal restore parent order and preserve the
+sum of any function of the active IDs, adjusted only for the ID added
+or removed. Choosing a single ID's indicator gives its exact multiplicity.
+Removal returns a minimum even with equal keys or a single active node.
 
-Each retry at least halves the excess of a leaf frequency over two.
-After 32 retries each leaf weighs at most two. Given two-minimum extraction,
-mass along a leaf-to-root path at least triples every three edges. A path
-of length 18 would then require mass at least 729, exceeding the maximum
-of 516 after rescaling. The same argument bounds the initial depth below
-78 for 258 unsigned 32-bit frequencies.
+`passBound` composes the initial insertions and every pair of removals,
+packed parent weight update and reinsertion. It proves conservation of
+total frequency and a root height below 60 for up to 258 positive 32-bit
+leaf frequencies. For a node of height d the minimum active mass is at
+least F(d+1) and its own mass at least F(d+2), with F(1) = F(2) = 1.
+A height of 18 therefore requires at least 6,765 units of mass.
+`retryBound` proves that after 32 reductions the root height is at most
+17. At that point each normalized frequency is at most two and total
+mass is at most 516. Stale slots are arbitrary except for the sentinel.
 
 These results assume the graph translation, Rust slice and iterator
 semantics, successful allocation and valid histogram and rank inputs.
-Long lookup uses abstract per-width answers. The path proof assumes
-monotone masses and the sibling lower bound from greedy extraction.
-Preservation of the heap order and node multiset across all mutations,
-composition of the whole encoder and the DEFLATE builder remain open.
+Long lookup uses abstract per-width answers. The heap model uses natural
+numbers. The link from the packed root height to the entire parent array
+and returned length vector, the DEFLATE builder and a general proof of
+the MIR translation remain open.
 
 Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
 Both modes on each guest rejected 4,071 oversubscribed tables. The oracle
@@ -501,11 +507,33 @@ powers of two. The previous encoder at `87e95efe` returned identical
 lengths on all cases. All nine module tests passed. For the builder each
 target rejected ten constant changes in Lean, four graph changes and
 two executable changes that reversed child preference or allowed 18 bits.
-Separate Linux guest probes enumerated heap states with weights one
-through three and up to ten nodes. They checked order and membership
-after 4,824 insertions and 3,088 removals on each architecture.
 The installed gzip and bzip2 profiles also repeated the interoperability
 and truncation checks above.
+
+The [model replay](heap_cases.lean) generates inputs and expected slots
+for every valid assignment of weights one through three to an identity
+heap of up to ten nodes. The [Rust probe](heap_cases.rs) compares all
+slots, including the sentinel and stale tail. Each Linux guest matched
+4,824 insertions, 3,088 removals and the final tree height for 63 skewed
+distributions of two through 64 symbols. The replay caches intermediate
+slots. The theorem `replay` proves that caching preserves the final key.
+Reversing the tie rule in a separate Rust build failed on both guests
+with four equal weights. The root held node 3 where the model required
+node 2. Build the probe for each target from the full runner's output
+and run the resulting executable in Linux.
+
+```sh
+out=target/release-proofs
+for arch in aarch64 x86_64; do
+  cat "$out/$arch-huffman.lean" tests/release-mir/heap_cases.lean > "$out/$arch-cases.lean"
+  export HEAP_CASES="$PWD/$out/$arch.bin"
+  lean -c "$out/$arch-cases.c" "$out/$arch-cases.lean"
+  leanc -O2 -o "$out/$arch-cases" "$out/$arch-cases.c"
+  "$out/$arch-cases" "$HEAP_CASES"
+  rustc --edition 2024 -O -C overflow-checks=yes -C linker=rust-lld \
+    --target "$arch-unknown-linux-musl" tests/release-mir/heap_cases.rs -o "$out/$arch-heap"
+done
+```
 
 ## CRC and I/O checks
 

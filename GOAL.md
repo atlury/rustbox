@@ -617,7 +617,9 @@ The [bzip2 bit stream checks](tests/release-mir/README.md#bzip2-bit-streams) cov
 
 The [Huffman tests](tests/release-mir/huffman.rs) rejected 4,071 oversubscribed tables and checked 1,413 valid tables on both targets. The bzip2 decoder now rejects impossible code counts before populating its lookup table and stops at 20 bits. DEFLATE reuses the existing first-code array.
 
-The encoder produced the same lengths as `87e95efe` for 1,036 frequency distributions on each target. An independent sorted-list reference checked the final height and weighted cost. One shared insertion routine, smaller node indices and a reverse depth pass saved 52 Rust lines and reduced each installation by 880 bytes on ARM64 and 688 on x86_64. The retry bound assumes that each merge extracts the two lightest nodes. The proof of that invariant across every heap mutation remains open.
+The encoder produced the same lengths as `87e95efe` for 1,036 frequency distributions on each target. An independent sorted-list reference checked the final height and weighted cost. One shared insertion routine, smaller node indices and a reverse depth pass saved 52 Rust lines and reduced each installation by 880 bytes on ARM64 and 688 on x86_64.
+
+The [heap proof](tests/release-mir/README.md#canonical-huffman-codes) establishes minimum selection, order, node multiplicity and conservation of total frequency through every modeled merge. It bounds the root height after 32 reductions without assuming greedy selection. Both Linux guests matched the Lean results for 7,912 heap operations and 63 tree heights each. This strengthens existing checks without adding bodies to the count. Linking all returned leaf depths to the constructed tree remains open.
 
 The remaining 7,823 per target include 1,824 cyclic bodies on ARM64 and 1,823 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,924), rustbox-sys (705) and fARM64 (668). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
