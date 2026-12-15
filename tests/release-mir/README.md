@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,346 | 35,352 |
+| Blocks in bodies with functional checks | 35,385 | 35,391 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,729 | 3,728 |
+| Acyclic without functional checks | 3,717 | 3,716 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -532,9 +532,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 153 bodies the reader checks 307 index operations across all paths.
+For 155 bodies the reader checks 309 index operations across all paths.
 These include 42 vector element reads, 135 guarded loads, 28 fixed array
-projections and 102 slice ranges. A range must
+projections and 104 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -570,6 +570,19 @@ Linux guest runs of the extracted helpers checked 655,360 values and
 446 out-of-bounds cases with overflow checks and debug assertions on
 and off on each architecture.
 
+Twelve more bodies use implicit conversion of a mutable array reference
+to a slice of the same element type. The trace checks the buffer identity
+passed to callees. It assumes valid Rust borrows and does not establish
+callee memory effects. For two of the twelve, the word proofs separately
+require a fixed local array, one exact slice copy and byte conversion of
+the same array. Under those standard library contracts the LZMA reader's
+offset modulo 512 always leaves eight bytes in a 520-byte array. The LZ4
+reader requires four available bytes. A wrapped endpoint cannot pass its
+range test. On each target the reader rejected twelve changed element
+types and 22 changed operands. Lean rejected reversed byte order and
+altered bounds for both loads. Linux guests checked 525,568 values and
+4,683 invalid intervals per overflow-check mode.
+
 For integer expressions the reader also emits bit-vector operations
 from MIR and a natural-number formula from source operands. It uses the
 compiler's integer widths on both sides. Signed narrowing concerns the
@@ -580,11 +593,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,199 | 1,199 |
-| Closures | 877 | 879 |
+| Functions | 1,210 | 1,210 |
+| Closures | 878 | 880 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 59 | 60 |
-| Distinct trace and arithmetic theorems | 1,976 | 1,979 |
+| Distinct trace and arithmetic theorems | 1,985 | 1,988 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.
@@ -692,7 +705,7 @@ per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-Each architecture covers 1,411 paths through 469 bodies and
+Each architecture covers 1,414 paths through 470 bodies and
 129 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

@@ -272,6 +272,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         return "closure"+arity+quote("\t".join(expr)), "callback"
 
     def atom(x):
+        if m := re.fullmatch(r"copy (_\d+) as &mut \[(.+)\] \(PointerCoercion\(Unsize, Implicit\)\)", x):
+            ref, elem = m.groups()
+            value, ty = regs[ref]
+            if not re.fullmatch(r"&mut \["+re.escape(elem)+r"; \d+\]", types.get(ref, ty)):
+                raise KeyError(x)
+            return value, "&mut ["+elem+"]"
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\])", x):
             scope = sig.split("(", 1)[0][3:]
             owner = promoted[1]
