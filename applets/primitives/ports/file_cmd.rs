@@ -186,7 +186,27 @@ fn find_gnu_build_id(note_bytes: &[u8], endian: Endian) -> Option<String> {
     None
 }
 
-fn classify_elf(buf: &[u8]) -> Option<Classification> {
+// A static PIE can have PT_DYNAMIC far beyond the prefix used for magic tests.
+// Continue on the same regular file, keeping only the requested table in memory.
+fn dynamic_tail((sys, fd): (&mut Sys, i32), buf: &[u8], off: usize, size: usize) -> Option<Vec<u8>> {
+    let mut skip = off.saturating_sub(buf.len());
+    if skip > 4 * DEFAULT_READ_LIMIT || size > 65536 {
+        return None;
+    }
+    let mut data = buf.get(off..).unwrap_or_default().to_vec();
+    let mut scratch = [0; 16384];
+    while skip != 0 || data.len() < size {
+        let n = (if skip != 0 { skip } else { size - data.len() }).min(scratch.len());
+        match sys.read_fd(fd, &mut scratch[..n]).ok()? {
+            0 => return None,
+            got if skip != 0 => skip -= got,
+            got => data.extend_from_slice(&scratch[..got]),
+        }
+    }
+    Some(data)
+}
+
+fn classify_elf(buf: &[u8], file: Option<(&mut Sys, i32)>) -> Option<Classification> {
     let ident = parse_ident::<AnyEndian>(buf.get(..16)?).ok()?;
     let wide = ident.1 == Class::ELF64;
     let hdr = FileHeader::parse_tail(ident, buf.get(16..if wide { 64 } else { 52 })?).ok()?;
@@ -204,9 +224,18 @@ fn classify_elf(buf: &[u8]) -> Option<Classification> {
     let has_interp = phdrs.iter().any(|p| p.p_type == PT_INTERP);
     let dynamic = phdrs.iter().find(|p| p.p_type == PT_DYNAMIC);
     let (mut pie, mut needed) = (false, false);
-    if let Some(p) = dynamic
-        && let Some(bytes) = buf.get(p.p_offset as usize..p.p_offset.saturating_add(p.p_filesz) as usize)
-    {
+    let mut tail = None;
+    let entries = dynamic.as_ref().and_then(|p| {
+        let off = p.p_offset as usize;
+        let size = p.p_filesz as usize;
+        if let Some(data) = buf.get(off..off.checked_add(size)?) {
+            return Some(data);
+        }
+        if has_interp { return None; }
+        tail = dynamic_tail(file?, buf, off, size);
+        tail.as_deref()
+    });
+    if let Some(bytes) = entries {
         let word = if wide { 8 } else { 4 };
         let read = |entry: &[u8], pos| {
             if word == 8 { get_u64(entry, pos, endian) } else { get_u32(entry, pos, endian).map(u64::from) }
@@ -237,7 +266,7 @@ fn classify_elf(buf: &[u8]) -> Option<Classification> {
     if matches!(hdr.e_type, 2 | 3) {
         if pie && !has_interp && !needed {
             desc.push_str(", static-pie linked");
-        } else if has_interp || dynamic.is_some() {
+        } else if has_interp || entries.is_some() {
             desc.push_str(", dynamically linked");
             if let Some(ip) = phdrs.iter().find(|p| p.p_type == PT_INTERP)
                 && let (Ok(s), Ok(l)) = (usize::try_from(ip.p_offset), usize::try_from(ip.p_filesz))
@@ -249,7 +278,7 @@ fn classify_elf(buf: &[u8]) -> Option<Classification> {
                     desc.push_str(&format!(", interpreter {interp}"));
                 }
             }
-        } else {
+        } else if dynamic.is_none() {
             desc.push_str(", statically linked");
         }
     }
@@ -628,11 +657,11 @@ fn match_magics(buf: &[u8], table: &[MagicRow]) -> Option<Classification> {
     None
 }
 
-fn classify_buffer(buf: &[u8], excl: u32, uncompress: bool, budget: &mut ResourceBudget) -> Classification {
+fn classify_buffer(buf: &[u8], file: Option<(&mut Sys, i32)>, excl: u32, uncompress: bool, budget: &mut ResourceBudget) -> Classification {
     if buf.is_empty() {
         return Classification::binary("empty", "inode/x-empty");
     }
-    if (excl & EXCL_ELF) == 0 && buf.starts_with(b"\x7fELF") && let Some(c) = classify_elf(buf) {
+    if (excl & EXCL_ELF) == 0 && buf.starts_with(b"\x7fELF") && let Some(c) = classify_elf(buf, file) {
         return c;
     }
     if let Some(c) = match_magics(buf, EXEC_MAGICS) {
@@ -663,14 +692,14 @@ fn classify_buffer(buf: &[u8], excl: u32, uncompress: bool, budget: &mut Resourc
     if (excl & EXCL_COMPRESS) == 0 {
         if buf.starts_with(b"\x1f\x8b\x08") {
             if uncompress && let Some(inner) = try_gzip_peek(buf, budget.max_item_bytes.min(65536) as usize, budget) {
-                let sub = classify_buffer(&inner, excl | EXCL_COMPRESS, false, budget);
+                let sub = classify_buffer(&inner, None, excl | EXCL_COMPRESS, false, budget);
                 return Classification::binary(format!("{} (gzip compressed data)", sub.desc), sub.mime_type);
             }
             return Classification::binary("gzip compressed data", "application/gzip");
         }
         if buf.len() >= 4 && &buf[0..3] == b"BZh" && (b'1'..=b'9').contains(&buf[3]) {
             if uncompress && let Some(inner) = try_bzip2_peek(buf, budget) {
-                let sub = classify_buffer(&inner, excl | EXCL_COMPRESS, false, budget);
+                let sub = classify_buffer(&inner, None, excl | EXCL_COMPRESS, false, budget);
                 return Classification::binary(format!("{} (bzip2 compressed data)", sub.desc), sub.mime_type);
             }
             return Classification::binary("bzip2 compressed data", "application/x-bzip2");
@@ -789,13 +818,14 @@ fn classify_target(
     special_files: bool,
     error_exit: bool,
     eff_max: usize,
+    allow_tail: bool,
     excl: u32,
     uncompress: bool,
     budget: &mut ResourceBudget,
 ) -> Result<Classification, i32> {
     if path == b"-" {
         return match read_fd_bounded(sys, 0, eff_max) {
-            Ok(buf) => Ok(classify_buffer(&buf, excl, uncompress, budget)),
+            Ok(buf) => Ok(classify_buffer(&buf, None, excl, uncompress, budget)),
             Err(e) if error_exit => Err(e),
             Err(_) => Ok(Classification::binary("cannot open", "inode/x-empty")),
         };
@@ -822,17 +852,19 @@ fn classify_target(
             return Ok(Classification::binary(String::from_utf8_lossy(&desc).into_owned(), "inode/x-empty"));
         }
     };
-    if let Ok(st) = sys.fstat_fd(fd) && let Some(c) = classify_mode_special(st.st_mode, special_files) {
+    let stat = sys.fstat_fd(fd);
+    if let Ok(st) = &stat && let Some(c) = classify_mode_special(st.st_mode, special_files) {
         let _ = sys.close_fd(fd);
         return Ok(c);
     }
-    let read_res = read_fd_bounded(sys, fd, eff_max);
-    let _ = sys.close_fd(fd);
-    match read_res {
-        Ok(buf) => Ok(classify_buffer(&buf, excl, uncompress, budget)),
+    let regular = allow_tail && stat.is_ok_and(|s| s.st_mode & 0o170000 == 0o100000);
+    let result = match read_fd_bounded(sys, fd, eff_max) {
+        Ok(buf) => Ok(classify_buffer(&buf, regular.then_some((&mut *sys, fd)), excl, uncompress, budget)),
         Err(e) if error_exit => Err(e),
         Err(_) => Ok(Classification::binary("cannot open", "inode/x-empty")),
-    }
+    };
+    let _ = sys.close_fd(fd);
+    result
 }
 
 const MIME_TYPE_VAL: i32 = 256;
@@ -983,7 +1015,7 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             return 1;
         }
         let Ok(cls) = classify_target(
-            sys, input, target, follow_symlinks, special_files, error_exit, eff_max, excl, uncompress, &mut file_budget,
+            sys, input, target, follow_symlinks, special_files, error_exit, eff_max, bytes_max.is_none(), excl, uncompress, &mut file_budget,
         ) else {
             let msg = format!("{}: cannot open '{}'\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(target));
             let _ = sys.write_fd(2, msg.as_bytes());

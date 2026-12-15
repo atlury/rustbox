@@ -8,7 +8,7 @@
 
 ## Evidence and scope
 
-Start with the workloads needed to boot, administer and develop on a compact Linux system. Prioritize rebuilding the kernel, glibc, GCC and binutils under the in-tree init. Keep an alternative Rust libc, user-space driver work and Mesa as separate future experiments. Revisit each when a concrete workload warrants the cost.
+Start with the workloads needed to boot, administer and develop on a compact Linux system. Prioritize rebuilding the kernel, glibc, GCC and binutils under the in-tree init. Focus production work on the existing commands, shared engines and in-tree init. An alternative Rust libc, user-space drivers and Mesa are deferred. Track [bootstrap regressions](tests/toolchain/README.md#production-qualification) alongside the real builds.
 
 1. Derive algorithm invariants, worst-case time and space, and a termination argument from published results. Account for every local variation. See the [Two-Way search case](tests/release-mir/README.md#two-way-search).
 2. Identify observable requirements independently from POSIX.1-2024, the relevant Linux UAPI or protocol RFCs. Test failure outcomes and state preservation as well as success.
@@ -545,11 +545,11 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 73 modules. TLC 2.19 checked 34 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 74 modules. TLC 2.19 checked 34 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds after the codec cleanup each emitted 14,312 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds after the bootstrap fixes each emitted 14,321 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 [Control flow](tests/release-mir/README.md#control-flow) passed for every inventoried function body. Lean checks the bound on local transfers between loop visits. A separate rustc validation build matched every function body and all 28 full-profile executable hashes. The functional counts below exclude control-flow-only results.
 
@@ -564,15 +564,15 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | [Startup, allocator and libc](tests/release-mir/README.md#process-entry-and-allocation) | 74 | 74 |
 | Overlap | 8 | 8 |
 | Distinct checked bodies | 4,718 | 4,718 |
-| Without a functional check | 9,594 | 9,594 |
+| Without a functional check | 9,603 | 9,603 |
 
-Each union includes 595 constant-evaluation copies and 266 compiler-generated Eq markers. Excluding those leaves 3,857 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,846 distinct value certificates and 26 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links each value, open option, ABI, word, scan or set check to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 595 constant-evaluation copies and 266 compiler-generated Eq markers. Excluding those leaves 3,857 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,847 distinct value certificates and 26 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links each value, open option, ABI, word, scan or set check to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 4,409 of 12,929 compact bodies functionally checked. Compared with `3d42bc27`, the new checks cover 42 additional bodies per target. All 54 installed binary hashes and command mappings matched that baseline. Separate Linux QEMU runs compared 391,680 scan results with scalar references and checked all 65,536 pairs of ACL input bytes on each target.
+The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 4,409 of 12,938 compact bodies functionally checked. The bootstrap fixes added 2,568 bytes per ARM64 installation and 3,080 per x86_64 installation compared with `fea86c42`. The earlier Linux QEMU runs compared 391,680 scan results with scalar references and checked all 65,536 pairs of ACL input bytes on each target.
 
-The [source review](engines/OPTIMIZATION.md#source-evidence) covers 218,000 Rust lines in the four production trees, including their tests and comments. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
+The [source review](engines/OPTIMIZATION.md#source-evidence) at `b0c81f79` covered 218,000 Rust lines in the four production trees, including their tests and comments. The same trees now contain 218,108 Rust lines. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
 
-The remaining 9,594 per target include 1,855 cyclic bodies on ARM64 and 1,854 on x86_64. The largest outstanding groups on each are rustbox-primitives (2,492), rustbox-sys (850) and fARM64 (790). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
+The remaining 9,603 per target include 1,856 cyclic bodies on ARM64 and 1,855 on x86_64. The largest outstanding groups on each are rustbox-primitives (2,496), rustbox-sys (854) and fARM64 (790). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 

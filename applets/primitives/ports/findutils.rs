@@ -165,6 +165,40 @@ enum FindExpr {
 }
 
 impl FindExpr {
+    // Only compare neighboring tests within the same Boolean operator.
+    // Actions, traversal controls, comma and compound expressions are barriers.
+    fn rank(&self, level: u16, or: bool) -> Option<u8> {
+        Some(match self {
+            Self::Glob { kind: GlobKind::Name | GlobKind::Path, .. } => 0,
+            Self::Regex(_) => 1,
+            Self::Type { mask, xtype: false } if level >= 3 => {
+                // Regular files are common. Try likely hits first for OR, misses for AND.
+                2 + u8::from((*mask & 1 != 0) != or)
+            }
+            Self::Type { .. } if level >= 2 => 4,
+            Self::Type { .. } | Self::Size { .. } | Self::Perm { .. } | Self::Num { .. }
+            | Self::SameFile { .. } | Self::TimeCmp { .. } | Self::Newer { .. } => 5,
+            Self::Empty | Self::NoUser | Self::NoGroup | Self::Access(_) => 6,
+            _ => return None,
+        })
+    }
+
+    fn join(self, next: Self, or: bool, level: u16) -> Self {
+        let (mut a, mut b) = (Box::new(self), Box::new(next));
+        let prev = match *a {
+            Self::And(_, ref mut last) if !or => last,
+            Self::Or(_, ref mut last) if or => last,
+            _ => &mut a,
+        };
+        if level != 0
+            && let (Some(x), Some(y)) = (prev.rank(level, or), b.rank(level, or))
+            && y < x && (y < 5 || level >= 3)
+        {
+            core::mem::swap(prev, &mut b);
+        }
+        if or { Self::Or(a, b) } else { Self::And(a, b) }
+    }
+
     fn has_side_effect(&self) -> bool {
         match self {
             FindExpr::Delete
@@ -182,6 +216,7 @@ impl FindExpr {
 }
 
 struct FindOpts {
+    optimize: u16,
     mindepth: Option<usize>,
     maxdepth: Option<usize>,
     depth_first: bool,
@@ -266,18 +301,22 @@ impl FindCtx {
         self.tz.get_or_insert_with(|| crate::ports::local_zone(sys))
     }
 
-    fn user_name(&mut self, sys: &Sys, uid: u32) -> Option<&[u8]> {
-        self.uid_map
-            .get_or_insert_with(|| parse_id_table(&sys.env_file(b"/etc/passwd").unwrap_or_default()))
-            .get(&uid)
-            .map(Vec::as_slice)
+    // Resolve only requested account tables while parsing, before start_search.
+    fn names(&mut self, sys: &Sys, user: bool) {
+        let (map, path) = if user {
+            (&mut self.uid_map, b"/etc/passwd".as_slice())
+        } else {
+            (&mut self.gid_map, b"/etc/group".as_slice())
+        };
+        map.get_or_insert_with(|| parse_id_table(&sys.env_file(path).unwrap_or_default()));
     }
 
-    fn group_name(&mut self, sys: &Sys, gid: u32) -> Option<&[u8]> {
-        self.gid_map
-            .get_or_insert_with(|| parse_id_table(&sys.env_file(b"/etc/group").unwrap_or_default()))
-            .get(&gid)
-            .map(Vec::as_slice)
+    fn user_name(&self, uid: u32) -> Option<&[u8]> {
+        self.uid_map.as_ref()?.get(&uid).map(Vec::as_slice)
+    }
+
+    fn group_name(&self, gid: u32) -> Option<&[u8]> {
+        self.gid_map.as_ref()?.get(&gid).map(Vec::as_slice)
     }
     fn open_out_file(&mut self, sys: &mut Sys, path: &[u8]) -> Result<OutTarget, Vec<u8>> {
         if path == b"/dev/stdout" {
@@ -674,7 +713,7 @@ fn parse_frac_ns(frac: &[u8]) -> i64 {
 fn validate_printf_fmt(
     sys: &mut Sys,
     fmt: &[u8],
-    opts: &FindOpts,
+    ctx: &mut FindCtx,
     prog: &[u8],
 ) -> Result<(), Vec<u8>> {
     let mut i = 0usize;
@@ -682,7 +721,7 @@ fn validate_printf_fmt(
     while i < fmt.len() {
         if fmt[i] == b'\\' {
             if i + 1 >= fmt.len() {
-                if opts.warn && !warned_esc {
+                if ctx.opts.warn && !warned_esc {
                     emit_stderr(sys, &find_err(prog, "warning: `\\' at end of format string"));
                 }
                 break;
@@ -698,7 +737,7 @@ fn validate_printf_fmt(
                     i = j;
                 }
                 _ => {
-                    if opts.warn && !warned_esc {
+                    if ctx.opts.warn && !warned_esc {
                         emit_stderr(
                             sys,
                             &find_err(prog, &format!("warning: unrecognized escape `\\{}'", c as char)),
@@ -744,8 +783,9 @@ fn validate_printf_fmt(
             let spec = fmt[i];
             i += 1;
             match spec {
-                b'a' | b'b' | b'c' | b'd' | b'D' | b'f' | b'g' | b'G' | b'h' | b'H' | b'i' | b'k'
-                | b'l' | b'm' | b'M' | b'n' | b'p' | b'P' | b's' | b't' | b'u' | b'U' | b'y'
+                b'u' | b'g' => ctx.names(sys, spec == b'u'),
+                b'a' | b'b' | b'c' | b'd' | b'D' | b'f' | b'G' | b'h' | b'H' | b'i' | b'k'
+                | b'l' | b'm' | b'M' | b'n' | b'p' | b'P' | b's' | b't' | b'U' | b'y'
                 | b'Y' => {}
                 b'A' | b'C' | b'T' | b'B' => {
                     if i >= fmt.len() {
@@ -829,7 +869,7 @@ fn parse_or(
                 &format!("expected an expression after `{}'", String::from_utf8_lossy(op)),
             ));
         }
-        left = FindExpr::Or(Box::new(left), Box::new(parse_and(sys, toks, pos, ctx)?));
+        left = left.join(parse_and(sys, toks, pos, ctx)?, true, ctx.opts.optimize);
     }
     Ok(left)
 }
@@ -855,7 +895,7 @@ fn parse_and(
                 ));
             }
         }
-        left = FindExpr::And(Box::new(left), Box::new(parse_unary(sys, toks, pos, ctx)?));
+        left = left.join(parse_unary(sys, toks, pos, ctx)?, false, ctx.opts.optimize);
     }
     Ok(left)
 }
@@ -1131,8 +1171,11 @@ fn parse_unary(
                 val,
             })
         }
-        b"-nouser" => Ok(FindExpr::NoUser),
-        b"-nogroup" => Ok(FindExpr::NoGroup),
+        b"-nouser" | b"-nogroup" => {
+            let user = t == b"-nouser";
+            ctx.names(sys, user);
+            Ok(if user { FindExpr::NoUser } else { FindExpr::NoGroup })
+        }
         b"-samefile" => {
             let arg = need_arg(toks, pos, t, &prog)?;
             let st = stat_for_pred(sys, arg, ctx.opts.follow_mode).map_err(|_| {
@@ -1276,7 +1319,7 @@ fn parse_unary(
                 .then(|| need_arg(toks, pos, t, &prog))
                 .transpose()?;
             let arg = need_arg(toks, pos, t, &prog)?;
-            validate_printf_fmt(sys, arg, &ctx.opts, &prog)?;
+            validate_printf_fmt(sys, arg, ctx, &prog)?;
             let file = match file_path {
                 Some(f) => ctx.open_out_file(sys, f)?,
                 None => OutTarget::Stdout,
@@ -1293,6 +1336,8 @@ fn parse_unary(
             } else {
                 OutTarget::Stdout
             };
+            ctx.names(sys, true);
+            ctx.names(sys, false);
             Ok(FindExpr::Ls { file })
         }
         b"-exec" | b"-execdir" | b"-ok" | b"-okdir" => {
@@ -1660,7 +1705,7 @@ fn format_printf(
                     format!("{}", st.st_uid).into_bytes()
                 }
                 b'u' => ctx
-                    .user_name(sys, st.st_uid)
+                    .user_name(st.st_uid)
                     .map(|r| r.to_vec())
                     .unwrap_or_else(|| format!("{}", st.st_uid).into_bytes()),
                 b'G' => {
@@ -1668,7 +1713,7 @@ fn format_printf(
                     format!("{}", st.st_gid).into_bytes()
                 }
                 b'g' => ctx
-                    .group_name(sys, st.st_gid)
+                    .group_name(st.st_gid)
                     .map(|r| r.to_vec())
                     .unwrap_or_else(|| format!("{}", st.st_gid).into_bytes()),
                 b'D' => {
@@ -1724,11 +1769,11 @@ fn format_printf(
 fn format_ls_line(sys: &Sys, ctx: &mut FindCtx, path: &[u8], st: &FileStat) -> Vec<u8> {
     let mode_str = format_mode_string(st.st_mode);
     let user = ctx
-        .user_name(sys, st.st_uid)
+        .user_name(st.st_uid)
         .map(|r| String::from_utf8_lossy(r).into_owned())
         .unwrap_or_else(|| format!("{}", st.st_uid));
     let group = ctx
-        .group_name(sys, st.st_gid)
+        .group_name(st.st_gid)
         .map(|r| String::from_utf8_lossy(r).into_owned())
         .unwrap_or_else(|| format!("{}", st.st_gid));
     let local_mtime = st
@@ -2107,11 +2152,11 @@ fn eval_find_expr(
         }
         FindExpr::NoUser => {
             let uid = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache).map(|s| s.st_uid);
-            uid.is_some_and(|u| ctx.user_name(sys, u).is_none())
+            uid.is_some_and(|u| ctx.user_name(u).is_none())
         }
         FindExpr::NoGroup => {
             let gid = ensure_stat(sys, ctx, path, depth, follow_effective, st_cache).map(|s| s.st_gid);
-            gid.is_some_and(|g| ctx.group_name(sys, g).is_none())
+            gid.is_some_and(|g| ctx.group_name(g).is_none())
         }
         FindExpr::SameFile { dev, ino } => {
             ensure_stat(sys, ctx, path, depth, follow_effective, st_cache)
@@ -2392,11 +2437,19 @@ fn walk_find(
 pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut i = 0usize;
     let mut follow_mode = FollowMode::Never;
+    let mut optimize = 0;
     while i < args.len() {
         match args[i] {
             b"-L" => follow_mode = FollowMode::Always,
             b"-P" => follow_mode = FollowMode::Never,
             b"-H" => follow_mode = FollowMode::CommandLine,
+            [b'-', b'O', digits @ ..] => {
+                let Some(level) = parse_u64_digits(digits).and_then(|n| u16::try_from(n).ok()) else {
+                    emit_stderr(sys, b"find: invalid optimization level\n");
+                    return 1;
+                };
+                optimize = level.max(1); // Explicit -O0 is equivalent to -O1.
+            }
             b"-D" => {
                 emit_stderr(sys, b"find: unsupported diagnostic option\n");
                 return 1;
@@ -2409,7 +2462,7 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 return emit_stdout_exit(
                     sys,
                     prog,
-                    b"Usage: find [-HLP] [PATH...] [EXPRESSION]\n",
+                    b"Usage: find [-HLP] [-Olevel] [PATH...] [EXPRESSION]\n",
                     1,
                 );
             }
@@ -2432,6 +2485,7 @@ pub fn run_find_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let (now_sec, now_nsec) = sys.clock_realtime_timespec().unwrap_or_default();
     let mut ctx = FindCtx {
         opts: FindOpts {
+            optimize,
             mindepth: None,
             maxdepth: None,
             depth_first: false,

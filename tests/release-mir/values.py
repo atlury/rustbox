@@ -845,9 +845,15 @@ def validate(arch, deps, out, types):
     check_lean(proof, proofs.values())
     counts = Counter(f for f, _ in results.values())
     # Coverage can grow. A lost family cannot be offset by a gain in another.
+    # cmp replaced two newline predicate closures with the verified sedes scan.
+    # Guard the arguments at both sites without counting cmp as a checked body.
+    grep, = deps.glob("rustbox_grep-*.mir")
+    cmp, = [body for _, sig, body in bodies(grep.read_text()) if sig.startswith("fn compare::cmp(")]
+    if re.findall(r"= count_byte\(([^,]+),", cmp) != ["const 10_u8"] * 2:
+        raise ValueError("expected two cmp newline counts")
     floor = Counter(ctor=1108, clone=390, marker=266,
                     tags=152, record_eq=88, record_debug=201, unit_debug=12,
-                    enum_debug=74, byte=371, digit=46, record_clone=75, record_default=85,
+                    enum_debug=74, byte=369, digit=46, record_clone=75, record_default=85,
                     record_hash=7, tag_hash=21, message=270, nonempty=65, project=129,
                     increment=25, payload_clone=29, payload_fmt=55, partial_order=17,
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,

@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after the codec cleanup | ARM64 | x86_64 |
+| Control flow after the bootstrap fixes | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,312 | 14,312 |
-| Blocks | 273,954 | 273,936 |
-| Acyclic bodies | 12,447 | 12,448 |
-| Cyclic bodies | 1,865 | 1,864 |
-| Acyclic without functional checks | 7,739 | 7,740 |
-| Cyclic without functional checks | 1,855 | 1,854 |
+| Function bodies | 14,321 | 14,321 |
+| Blocks | 274,164 | 274,146 |
+| Acyclic bodies | 12,455 | 12,456 |
+| Cyclic bodies | 1,866 | 1,865 |
+| Acyclic without functional checks | 7,747 | 7,748 |
+| Cyclic without functional checks | 1,856 | 1,855 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -44,6 +44,12 @@ the strict wrapper with `RUSTC_BOOTSTRAP=1` and
 Rust 1.99.0 validated MIR after transformations. On each target all
 function hashes matched by crate with multiplicity and all 14 executable
 hashes matched the current full installation.
+
+Two newline predicates in `cmp` were replaced by calls to the checked
+`count_byte` scanner. The byte-predicate minimum therefore changed from
+371 to 369. The reader additionally requires two calls with byte 10 in
+`cmp`. Checking those arguments does not establish the input ranges,
+the diagnostic formatting or overall correctness of the caller.
 
 ## Linking source lines
 

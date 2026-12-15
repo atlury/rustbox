@@ -1,7 +1,7 @@
 """Run with Python 3 on Linux, passing the staged Rustbox bin directory."""
 from pathlib import Path
 from collections import Counter
-import os, subprocess as sp, sys, tempfile
+import os, struct, subprocess as sp, sys, tempfile
 
 rb = Path(sys.argv[1]).resolve()
 gnu = Path("/usr/bin")
@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory() as tmp:
                  "-type f -printf %P:%s:%m:%n:%u:%g\\n", "-printf %p:%y:%l:%Y\\n",
                  "-depth -print", "-print -quit", "( -name *.c -o -name *.H ) -print"]:
         compare(["find","tree",*opts.split()])
+    for level in range(4):
+        for args in [["-type","f","-o","-type","d"], ["-size","+0c","-name","*.c"],
+                     ["-name","sub","-prune","-o","-printf","%u:%g:%p\\n"],
+                     ["-nouser","-o","-nogroup"]]:
+            compare(["find",f"-O{level}","tree",*args])
     compare(["find","-L","tree","-type","f"])
     compare(["find","missing"])
     compare(["find","-files0-from","-","-print0"],b"tree/a.c\0tree/sub\0")
@@ -127,6 +132,16 @@ with tempfile.TemporaryDirectory() as tmp:
     for path,want in [("tree",b"directory"),("tree/link",b"symbolic link to a.c"),("tree/a.c",b"ASCII text")]:
         check("file",run(rb,["file","-b",path]),(0,want+b"\n",False),path)
     check("file",run(rb,["file","-Lb","dirlink"]),(0,b"directory\n",False),"follow directory symlink")
+    # Put the PIE flag just inside, across and beyond the 128 KiB magic prefix.
+    for offset in (131008, 131064, 131072, 200000):
+        for needed in (False, True):
+            hdr = struct.pack("<16sHHIQQQIHHHHHH", b"\x7fELF\2\1\1", 3, 62, 1, 1, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+            phdr = struct.pack("<IIQQQQQQ", 2, 4, offset, 0, 0, 48, 48, 8)
+            table = struct.pack("<6Q", 0x6ffffffb, 0x08000000, int(needed), 1, 0, 0)
+            Path("pie").write_bytes((hdr+phdr).ljust(offset,b"\0")+table)
+            want = b"dynamically linked" if needed else b"static-pie linked"
+            check("file",want in run(rb,["file","-b","pie"])[1],True,(offset,needed))
+            check("file",b"linked" in run(rb,["file","-b","-P","bytes=4096","pie"])[1],False,"limit")
     arch = {"aarch64":b"ARM aarch64","x86_64":b"x86-64"}[os.uname().machine]
     desc=run(rb,["file","-b",str(rb/"sed")])[1]
     check("file",desc.startswith(b"ELF 64-bit LSB") and arch in desc and (b"static-pie linked" if arch==b"x86-64" else b"statically linked") in desc,True,desc)

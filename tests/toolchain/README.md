@@ -270,7 +270,7 @@ bootstrap names were `lex`, `yacc` and `flex++`. The overlay also mentions
 `getconf` for glibc outside its 108-name list. Verify the actual build
 consumer before adding a provider.
 
-The [Linux probe](bootstrap-profile.sh) uses a reference shell and separate
+The original [Linux probe](bootstrap-profile.sh) used a reference shell and separate
 comparison tools. It exits nonzero on any difference. On ARM64 and x86_64
 QEMU both runs had these results against the archived expectations in
 [section 4 of the runner](../../backup/scripts/run_posix_conformance.py#L306).
@@ -284,6 +284,45 @@ QEMU both runs had these results against the archived expectations in
 | cmp shorter empty file | Correct status 1. Rustbox reported byte zero. A fresh C-locale GNU diffutils 3.12 build quoted the filename and described the file as empty. |
 | Additional [POSIX grep](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html) fixed and empty patterns | Both passed |
 
-Thus five of seven overlay probes passed. The stricter archived script
+At `fea86c42` five of seven overlay probes passed. The stricter archived script
 variant passed four of seven. The tests cover selected observable
 requirements. Existing toolchain build results stand separately.
+
+## Production qualification
+
+Run the archived reference profile above with independent tools on PATH.
+Run `python3 tests/build-tools.py "$stage/usr/bin"` on Linux with GNU
+findutils, diffutils and patch under /usr/bin. Use a new stage for each
+architecture and profile.
+
+Both ARM64 and x86_64 Linux QEMU guests passed all 31 focused checks in
+each profile. These include all seven bootstrap expectations, the stricter
+AWK variant, environment array changes, diagnostics at an 8 KiB boundary,
+expression ordering and malformed optimization levels. Both guests also
+resolved a synthetic owner and group and identified the installed `sed`
+and `rustbox-primitives` as static executables. The glibc 2.39
+`sysd-rules.awk` output matched GNU Awk 5.3.0 byte for byte.
+`gen-tunables.awk` matched after comparing unordered rows and checking
+that each output's enum order agreed with its table order.
+
+In x86_64 Linux containers both profiles passed 287 build-tool checks
+each, including the new split ELF dynamic table and find cases. The
+reference tools were GNU findutils 4.9.0, diffutils 3.10 and patch 2.7.6.
+The focused EOF text uses the GNU diffutils 3.12 C-locale expectation.
+The complete 287-case run remains open on ARM64.
+
+| Change | Scope |
+|---|---|
+| AWK | Programs that reference `ENVIRON` get a writable snapshot of the caller's environment. Use a minimal environment for untrusted scripts. Changes stay inside the interpreter. |
+| find | Explicit `-O0` and `-O1` prioritize names, `-O2` also prioritizes type checks, and higher levels add local cost and type heuristics. Only adjacent tests within the same Boolean operator can swap. The default preserves input order. This covers a subset of GNU's optimizer. |
+| Account names | Read the requested local passwd and group tables before the search starts. Remote identity providers remain outside this profile. |
+| cmp | Shared byte scans track line endings across buffers. Shared quoting renders EOF names in the C locale. |
+| file | For regular files without explicit byte limits, a missing ELF dynamic table can be read from the same descriptor with a skip of up to 4 MiB and a table of up to 64 KiB. If neither the table nor an interpreter is available to establish linkage for a file with PT_DYNAMIC, omit the linkage claim. |
+
+| Linux musl | Full bytes, 309 names | Compact bytes, 308 names |
+|---|---:|---:|
+| ARM64 | 5,529,888 | 5,059,944 |
+| x86_64 | 6,511,576 | 6,014,440 |
+
+These tests exercise selected consumers. Complete toolchain rebuilds and
+whole-command proofs remain separate release requirements.

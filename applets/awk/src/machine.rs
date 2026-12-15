@@ -11,7 +11,7 @@ use core::{cell::OnceCell, cmp::Ordering};
 
 use crate::{
     format::{do_printf, parse_strtonum, sstr, sstr_cow},
-    io::{Files, Lines, encode, encode_cow},
+    io::{Files, Lines, decode, encode, encode_cow},
     matcher::Matcher,
     value::{ArrayRef, Scalar, Value, cmp_scalar, is_numlike, unescape},
 };
@@ -36,7 +36,6 @@ enum Special {
     Ignorecase,
     Argind,
     Argc,
-    Environ,
     Length,
 }
 
@@ -60,7 +59,6 @@ impl Special {
             "IGNORECASE" => Self::Ignorecase,
             "ARGIND" => Self::Argind,
             "ARGC" => Self::Argc,
-            "ENVIRON" => Self::Environ,
             "length" => Self::Length,
             _ => return None,
         })
@@ -488,11 +486,22 @@ impl Interp {
     }
 
     pub fn set_var(&mut self, name: &str, v: Value) -> Result<(), String> {
+        if name == "ENVIRON" {
+            return Err("cannot assign to ENVIRON".into());
+        }
         let vr = self.intern_runtime(name);
         self.assign_var(vr, v)
     }
 
     pub fn set_args(&mut self, argv0: &str, operands: &[String]) -> Result<(), String> {
+        // Snapshot only for programs that reference the array. AWK updates stay local.
+        if let Some(&id) = self.sym_map.get("ENVIRON") {
+            let env = self.ensure_array(id)?;
+            let mut env = env.borrow_mut();
+            rustbox_sys::primitives::Sys::for_each_env(|key, value| {
+                env.insert(decode(key), Value::Scalar(Scalar::from_input(decode(value))));
+            });
+        }
         self.argc = (operands.len() + 1) as f64;
         let base = argv0.rsplit('/').next().unwrap_or(argv0);
         let a = self.ensure_array(self.argv_slot)?;
@@ -1138,7 +1147,6 @@ impl Interp {
                 Special::Ignorecase => Ok(self.ignorecase_val.clone().unwrap_or_else(|| Value::num(0.0))),
                 Special::Argind => Ok(Value::num(self.argind)),
                 Special::Argc => Ok(Value::num(self.argc)),
-                Special::Environ => Err("environment access is unavailable".into()),
             },
             VarRef::Slot(sid) => {
                 if sid == self.argv_slot {
@@ -1269,7 +1277,7 @@ impl Interp {
                 }
                 Special::Argind => self.argind = v.to_num()?,
                 Special::Argc => self.argc = v.to_num()?,
-                Special::Environ | Special::Length => return Err("cannot assign to special".into()),
+                Special::Length => return Err("cannot assign to special".into()),
             },
             VarRef::Slot(sid) => {
                 if self.array(sid).is_some() {

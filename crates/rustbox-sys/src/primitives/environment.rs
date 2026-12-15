@@ -18,15 +18,18 @@ impl Sys {
         }
         None
     }
-    pub fn env_raw_entries(&self) -> Vec<Vec<u8>> {
-        let mut out = Vec::new();
+    fn visit_entries(mut visit: impl FnMut(&[u8])) {
         // musl supplies a null-terminated table of live strings. These processes
         // never mutate environ and construct the child's table separately.
         let mut p = unsafe { environ };
         while !p.is_null() && !unsafe { *p }.is_null() {
-            out.push(unsafe { CStr::from_ptr(*p) }.to_bytes().to_vec());
+            visit(unsafe { CStr::from_ptr(*p) }.to_bytes());
             p = unsafe { p.add(1) };
         }
+    }
+    pub fn env_raw_entries(&self) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        Self::visit_entries(|entry| out.push(entry.to_vec()));
         out
     }
     pub fn execvp(&self, file: &[u8], args: &[&[u8]]) -> i32 {
@@ -46,14 +49,17 @@ impl Sys {
     pub fn set_hostname(&self, name: &[u8]) -> Result<(), i32> {
         if unsafe { libc::sethostname(name.as_ptr().cast(), name.len()) } < 0 { Err(errno()) } else { Ok(()) }
     }
+    pub fn for_each_env(mut visit: impl FnMut(&[u8], &[u8])) {
+        Self::visit_entries(|entry| {
+            if let Some(i) = entry.iter().position(|&b| b == b'=') {
+                visit(&entry[..i], &entry[i + 1..]);
+            }
+        });
+    }
     pub fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        self.env_raw_entries()
-            .into_iter()
-            .filter_map(|entry| {
-                let i = entry.iter().position(|&b| b == b'=')?;
-                Some((entry[..i].to_vec(), entry[i + 1..].to_vec()))
-            })
-            .collect()
+        let mut out = Vec::new();
+        Self::for_each_env(|k, v| out.push((k.to_vec(), v.to_vec())));
+        out
     }
     /// Enumerate a configuration include directory before sealing the inputs.
     pub fn include_files(&self, dir: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {

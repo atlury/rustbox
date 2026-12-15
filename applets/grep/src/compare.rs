@@ -419,6 +419,7 @@ pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
         }
     }
     let (mut pos, mut line, mut result) = (0, 1usize, 0);
+    let mut at_start = true;
     let digits = files
         .iter()
         .filter_map(|f| f.regular_size().ok().flatten())
@@ -443,7 +444,7 @@ pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
                 }
                 let byte = pos + i + 1;
                 if !list {
-                    line += a[..i].iter().filter(|&&c| c == b'\n').count();
+                    line += rustbox_sedes::bytes::count_byte(b'\n', &a[..i]);
                     for part in [
                         names[0],
                         b" ",
@@ -458,24 +459,31 @@ pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
                 result = 1;
             }
         }
+        if !quiet && !list && n > 0 {
+            line += rustbox_sedes::bytes::count_byte(b'\n', &a[..n]);
+            at_start = a[n - 1] == b'\n';
+        }
         pos += n;
         if x != y {
             if !quiet {
-                for part in [
-                    b"cmp: EOF on ".as_slice(),
-                    names[usize::from(x > y)],
-                    format!(" after byte {pos}\n").as_bytes(),
-                ] {
-                    write_fd(2, part)?;
+                use rustbox_primitive_core::{locale::LocaleKind, quote::quote_locale};
+                let name = quote_locale(names[usize::from(x > y)], LocaleKind::Posix);
+                write_fd(2, b"cmp: EOF on ")?;
+                write_fd(2, &name)?;
+                if pos == 0 {
+                    write_fd(2, b" which is empty\n")?;
+                } else if list {
+                    write_fd(2, format!(" after byte {pos}\n").as_bytes())?;
+                } else {
+                    let prefix = if at_start { "" } else { "in " };
+                    line -= usize::from(at_start);
+                    write_fd(2, format!(" after byte {pos}, {prefix}line {line}\n").as_bytes())?;
                 }
             }
             return Ok(1);
         }
         if n < size {
             break;
-        }
-        if !quiet && !list {
-            line += a[..n].iter().filter(|&&c| c == b'\n').count();
         }
     }
     Ok(result)
