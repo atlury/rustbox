@@ -1,0 +1,318 @@
+import Std
+namespace Checked
+abbrev B := BitVec 8
+variable {w : Nat}
+def flag (x lo hi : BitVec w) := (x - lo) &&& (~~~x) &&& hi
+
+-- The subtraction cannot borrow from the rest of the word on a miss.
+theorem noBorrow (x lo : BitVec w) (b : B) (h : b ≠ 0) :
+    (x ++ b) - (lo ++ 1#8) = (x - lo) ++ (b - 1#8) := by
+  have h1 : 1#8 ≤ b := by bv_omega
+  apply BitVec.eq_of_toNat_eq
+  by_cases lt : x < lo
+  · have lt' : x ++ b < lo ++ 1#8 := by
+      rw [BitVec.lt_def, BitVec.toNat_append_eq_mul_add, BitVec.toNat_append_eq_mul_add]
+      bv_omega
+    rw [BitVec.toNat_sub_of_lt lt',BitVec.toNat_append_eq_mul_add,
+        BitVec.toNat_append_eq_mul_add,BitVec.toNat_append_eq_mul_add,
+        BitVec.toNat_sub_of_lt lt, BitVec.toNat_sub_of_le h1, Nat.pow_add]
+    bv_omega
+  · have ge : lo ++ 1#8 ≤ x ++ b := by
+      rw [BitVec.le_def, BitVec.toNat_append_eq_mul_add, BitVec.toNat_append_eq_mul_add]
+      bv_omega
+    rw [BitVec.toNat_sub_of_le ge,BitVec.toNat_append_eq_mul_add,
+        BitVec.toNat_append_eq_mul_add,BitVec.toNat_append_eq_mul_add,
+        BitVec.toNat_sub_of_le (show lo ≤ x by bv_omega), BitVec.toNat_sub_of_le h1]
+    bv_omega
+
+theorem missByte : ∀ b : B, b ≠ 0 → flag b 1#8 128#8 = 0#8 := by decide +kernel
+
+-- A match may cause a borrow. Higher bytes then have no effect on the first set bit.
+theorem low (x lo : BitVec w) :
+    ∃ t : BitVec w, (x ++ 0#8) - (lo ++ 1#8) = t ++ 255#8 := by
+  let z := (x ++ 0#8) - (lo ++ 1#8)
+  refine ⟨z.extractLsb' 8 w, ?_⟩
+  have lower : z.extractLsb' 0 8 = 255#8 := by
+    apply BitVec.eq_of_toNat_eq
+    unfold z
+    change ((x ++ 0#8) - (lo ++ 1#8)).toNat % 256 = 255
+    by_cases lt : x ++ 0#8 < lo ++ 1#8
+    · rw [BitVec.toNat_sub_of_lt lt,BitVec.toNat_append_eq_mul_add,BitVec.toNat_append_eq_mul_add,Nat.pow_add]
+      simp only [BitVec.lt_def,BitVec.toNat_append_eq_mul_add] at lt
+      bv_omega
+    · rw [BitVec.toNat_sub_of_le (by bv_omega),BitVec.toNat_append_eq_mul_add,BitVec.toNat_append_eq_mul_add]
+      simp only [BitVec.lt_def,BitVec.toNat_append_eq_mul_add] at lt
+      bv_omega
+  rw [←lower,BitVec.extractLsb'_append_extractLsb']
+
+-- Count low zero bits, using the full width for zero.
+def least (z : BitVec w) := if z = 0 then w else z.ctz.toNat
+
+theorem below (z : BitVec w) {i : Nat} (h : i < least z) : z.getLsbD i = false := by
+  unfold least at h
+  split at h
+  · simp_all
+  · exact BitVec.getLsbD_false_of_lt_ctz h
+
+theorem bound (z : BitVec w) : least z ≤ w := by
+  unfold least
+  split
+  · exact Nat.le_refl _
+  next h =>
+    have := BitVec.ctz_lt_iff_ne_zero.mpr h
+    rw [BitVec.lt_def] at this
+    exact Nat.le_trans (Nat.le_of_lt this) (by simp)
+
+theorem atLeast (z : BitVec w) (h : least z < w) : z.getLsbD (least z) = true := by
+  unfold least at *
+  split at *
+  · omega
+  next ne => rw [ite_eq_right ne]; exact BitVec.getLsbD_true_ctz_of_ne_zero ne
+
+theorem lowerZero (z : BitVec w) : least (z ++ 0#8) = least z + 8 := by
+  have := bound z
+  by_cases lt : least (z ++ 0#8) < least z + 8
+  · have eq := atLeast (z ++ 0#8) (by omega)
+    rw [BitVec.getLsbD_append] at eq
+    split at eq
+    · simp at eq
+    · rw [below z (by omega)] at eq
+      contradiction
+  by_cases gt : least z + 8 < least (z ++ 0#8)
+  · have eq := below _ gt
+    have := bound (z ++ 0#8)
+    simp [BitVec.getLsbD_append,atLeast z (by omega)] at eq
+    omega
+  omega
+
+theorem lowerSet (z : BitVec w) : least (z ++ 128#8) < 8 := by
+  apply Nat.lt_of_not_ge
+  intro h
+  have eq := below (z ++ 128#8) (i:=7) (by omega)
+  rw [BitVec.getLsbD_append] at eq
+  contradiction
+
+def lane (x lo hi : BitVec w) := least (flag x lo hi) / 8
+
+theorem peel (x lo hi : BitVec w) (b : B) :
+    lane (x ++ b) (lo ++ 1#8) (hi ++ 128#8) =
+      if b = 0#8 then 0 else lane x lo hi + 1 := by
+  unfold lane flag
+  split
+  next eq =>
+    subst b
+    obtain ⟨t,h⟩ := low x lo
+    rw [h,BitVec.not_append,BitVec.and_append,BitVec.and_append]
+    have := lowerSet (t &&& (~~~x) &&& hi)
+    exact Nat.div_eq_of_lt this
+  next ne =>
+    rw [noBorrow x lo b ne,BitVec.not_append,BitVec.and_append,BitVec.and_append]
+    have := missByte b ne
+    unfold flag at this
+    rw [this,lowerZero]
+    omega
+
+theorem one : ∀ b : B, lane b 1#8 128#8 = if b = 0#8 then 0 else 1 := by
+  intro b
+  split
+  next h => subst b; decide +kernel
+  next h => rw [lane,missByte b h]; decide +kernel
+
+theorem splat : ∀ x : B, x.setWidth 64 * @splat@ =
+    x ++ x ++ x ++ x ++ x ++ x ++ x ++ x := by decide +kernel
+
+def mask (w : BitVec 64) (x : B) :=
+  flag (w ^^^ (x.setWidth 64 * @splat@)) @lo@ @hi@
+
+def position (z : BitVec 64) := if z = 0 then 8 else (z.ctz >>> @bits@).toNat
+
+theorem asLane (z : BitVec 64) : position z = least z / 8 := by
+  simp only [position,least,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+  split <;> rfl
+
+theorem sentinel (z : BitVec 64) : position z = 8 ↔ z = 0 := by
+  rw [asLane]
+  by_cases h : z = 0
+  · subst z; decide +kernel
+  have lt := BitVec.ctz_lt_iff_ne_zero.mpr h
+  have : least z < 64 := by
+    rw [least,ite_eq_right h]
+    rw [BitVec.lt_def] at lt
+    exact lt
+  exact iff_of_false (by omega) h
+
+theorem firstLane (x a b c d e f g h : B) :
+    position (mask (h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) x) =
+      (if a = x then 0 else if b = x then 1 else if c = x then 2 else if d = x then 3
+       else if e = x then 4 else if f = x then 5 else if g = x then 6 else if h = x then 7 else 8) := by
+  rw [asLane,mask,splat]
+  let ones := 1#8 ++ 1#8 ++ 1#8 ++ 1#8 ++ 1#8 ++ 1#8 ++ 1#8 ++ 1#8
+  let high := 128#8 ++ 128#8 ++ 128#8 ++ 128#8 ++ 128#8 ++ 128#8 ++ 128#8 ++ 128#8
+  rw [show (72340172838076673 : BitVec 64) = ones by decide +kernel,
+      show (9259542123273814144 : BitVec 64) = high by decide +kernel]
+  change lane ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) ^^^ (x ++ x ++ x ++ x ++ x ++ x ++ x ++ x)) ones high = _
+  simp only [ones,high,BitVec.xor_append,peel,one,BitVec.xor_eq_zero_iff]
+  repeat' first | split | rfl
+  all_goals simp_all
+
+-- Decode each eight-byte little-endian window. The tail uses Iterator::position.
+def scan (x : B) : List B → Option Nat
+  | a::b::c::d::e::f::g::h::rest =>
+    let n := position (mask (h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) x)
+    if n = 8 then (scan x rest).map (· + @stride@) else some n
+  | xs => xs.findIdx? (· == x)
+
+theorem byteSpec (x : B) (xs : List B) : scan x xs = xs.findIdx? (· == x) := by
+  unfold scan
+  split
+  next a b c d e f g h rest =>
+    rw [firstLane, byteSpec x rest]
+    repeat' first | split | rfl
+    all_goals simp_all [Function.comp_def, List.findIdx?_cons]
+  next => rfl
+termination_by xs.length
+
+def earliest (P : Nat → Prop) : Option Nat → Prop
+  | none => ∀ i, ¬ P i
+  | some i => P i ∧ ∀ j, j < i → ¬ P j
+
+def hit (xs ys : List B) (i : Nat) := i + ys.length ≤ xs.length ∧ ys <+: xs.drop i
+
+theorem firstByte (x : B) (xs : List B) :
+    earliest (hit xs [x]) (scan x xs) := by
+  have one (i : Nat) : hit xs [x] i ↔ ∃ h : i < xs.length, xs[i] = x := by
+    unfold hit
+    simp only [List.length_singleton, Nat.add_one_le_iff]
+    constructor
+    · rintro ⟨h, eq⟩
+      exact ⟨h, by simpa using (eq.getElem (i := 0) (by simp)).symm⟩
+    · rintro ⟨h, eq⟩
+      exact ⟨h, by rw [List.drop_eq_getElem_cons h, eq]; simp⟩
+  rw [byteSpec]
+  cases h : xs.findIdx? (· == x) with
+  | none =>
+    intro i hi
+    obtain ⟨bound,rfl⟩ := (one i).mp hi
+    have := List.findIdx?_eq_none_iff.mp h _ (List.getElem_mem bound)
+    simp at this
+  | some i =>
+    obtain ⟨lt, eq, early⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+    refine ⟨(one i).mpr ⟨lt, eq_of_beq eq⟩, ?_⟩
+    intro j hj hjx
+    exact early j hj (beq_iff_eq.mpr ((one j).mp hjx).choose_spec)
+
+-- Positions are relative to the current suffix. Each retry discards p+1 bytes.
+def seek (x : B) (tail xs : List B) : Option Nat :=
+  match scan x xs with
+  | none => none
+  | some p =>
+    let ys := x :: tail
+    if p + ys.length > xs.length then none
+    else if (xs.drop p).take ys.length = ys then some p
+    else (seek x tail (xs.drop (p+@next@))).map (· + (p+@advance@))
+termination_by xs.length
+decreasing_by simp_all [ys]; omega
+
+theorem seekSpec (x : B) (tail xs : List B) :
+    earliest (hit xs (x :: tail)) (seek x tail xs) := by
+  have sub (i) (hi : hit xs (x :: tail) i) : hit xs [x] i :=
+    ⟨by have := hi.1; simp only [List.length_singleton]; simp at this; omega, List.IsPrefix.trans (by simp) hi.2⟩
+  have first := firstByte x xs
+  rw [seek]
+  cases s : scan x xs with
+  | none =>
+    rw [s] at first
+    exact fun i h => first i (sub i h)
+  | some p =>
+    rw [s] at first
+    have no (j) (lt : j < p) (h : hit xs (x :: tail) j) := first.2 j lt (sub j h)
+    dsimp only
+    split
+    next tooShort =>
+      intro j h
+      exact no j (by have := h.1; omega) h
+    next fits =>
+      split
+      next yes =>
+        exact ⟨⟨by omega, List.prefix_iff_eq_take.mpr yes.symm⟩, no⟩
+      next miss =>
+        have lower (j) (h : hit xs (x :: tail) j) : p+1 ≤ j := by
+          have hne : j ≠ p := by
+            rintro rfl
+            exact miss (List.prefix_iff_eq_take.mp h.2).symm
+          have := no j
+          by_cases lt : j < p
+          · exact False.elim (this lt h)
+          omega
+        have bound := first.1.1
+        simp only [List.length_singleton] at bound
+        have slide (i) : hit (xs.drop (p+1)) (x :: tail) i ↔ hit xs (x :: tail) (i+(p+1)) := by
+          simp only [hit,List.drop_drop,List.length_drop,Nat.add_comm (p+1) i]
+          exact and_congr_left fun _ => by omega
+        have reduce (j) (h : hit xs (x :: tail) j) : hit (xs.drop (p+1)) (x :: tail) (j-(p+1)) :=
+          (slide _).mpr (by rwa [Nat.sub_add_cancel (lower j h)])
+        have ih := seekSpec x tail (xs.drop (p+1))
+        cases e : seek x tail (xs.drop (p+1)) with
+        | none =>
+          rw [e] at ih
+          exact fun j h => ih _ (reduce j h)
+        | some i =>
+          rw [e] at ih
+          exact ⟨(slide i).mp ih.1, fun j lt h => ih.2 (j-(p+1)) (by change j < i+(p+1) at lt; have := lower j h; omega) (reduce j h)⟩
+termination_by xs.length
+decreasing_by simp [List.length_drop]; simp at bound; omega
+
+def search (xs : List B) : List B → Option Nat
+  | [] => some 0
+  | [x] => scan x xs
+  | x::y::ys => if (x::y::ys).length > xs.length then none else seek x (y::ys) xs
+
+theorem searchSpec (xs ys : List B) : earliest (hit xs ys) (search xs ys) := by
+  unfold search
+  split
+  · simp [earliest,hit]
+  · apply firstByte
+  · split
+    · intro i h
+      have := h.1
+      omega
+    · apply seekSpec
+
+-- Linux slices contain at most isize::MAX bytes. p + len is formed before get.
+theorem progress (p : Nat) : @stride@ = 8 ∧ p+@next@ = p+1 ∧ p+@advance@ = p+1 := by omega
+
+theorem bounds (size len offset p : Nat) (cap : size < 2^63) (small : len < 2^63)
+    (hitPos : offset+p < size) :
+    size+8 < 2^64 ∧ p+len < 2^64 ∧ offset+p+1 ≤ size ∧
+    (offset+p)+1 = offset+(p+1) ∧ size-(offset+p+1) < size-offset := by omega
+
+def line (xs : List B) : Option (List B) × List B :=
+  if xs.isEmpty then (none, xs) else
+  let k := ((scan @newline@ xs).map (· + @include@)).getD xs.length
+  (some (xs.take k), xs.drop k)
+
+theorem lineSpec (xs : List B) :
+    match line xs with
+    | (none, rest) => xs = [] ∧ rest = []
+    | (some chunk, rest) =>
+      chunk ++ rest = xs ∧ rest.length < xs.length ∧
+      ((10 : B) ∉ chunk ∧ rest = [] ∨ ∃ front, (10 : B) ∉ front ∧ chunk = front ++ [10]) := by
+  unfold line
+  by_cases ne : xs.isEmpty = true
+  · simp_all
+  · rw [ite_eq_right ne]
+    rw [byteSpec]
+    cases s : xs.findIdx? (· == (10:B)) with
+    | none =>
+      have h := List.findIdx?_eq_none_iff.mp s
+      have absent : (10:B) ∉ xs := fun hx => by simpa using h 10 hx
+      simp_all [List.length_pos_iff]
+    | some i =>
+      obtain ⟨lt, eq, early⟩ := List.findIdx?_eq_some_iff_getElem.mp s
+      simp only [Option.map_some, Option.getD_some, List.take_append_drop, List.length_drop]
+      refine ⟨trivial, by omega, Or.inr ⟨xs.take i, ?_, ?_⟩⟩
+      · intro h
+        obtain ⟨j,hj,e⟩ := List.mem_iff_getElem.mp h
+        simp only [List.length_take] at hj
+        exact early j (by omega) (by simpa [List.getElem_take] using e)
+      · rw [List.take_succ_eq_append_getElem lt, eq_of_beq eq]

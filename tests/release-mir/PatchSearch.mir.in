@@ -1,0 +1,65 @@
+fn find_byte(_1: &[u8], _2: u8) -> Option<usize> {
+_4 = copy _2 as u64 (IntToInt); _3 = Mul(move _4, const @splat@_u64); _5 = const 0_usize; goto -> bb1;
+_8 = copy _5; _7 = Add(move _8, const 8_usize); _9 = PtrMetadata(copy _1); _6 = Le(move _7, move _9); switchInt(move _6) -> [0: bb11, otherwise: bb2];
+_16 = copy _5; _18 = copy _5; _17 = Add(move _18, const 8_usize); _15 = core::ops::Range::<usize> { start: move _16, end: move _17 }; _14 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _1, move _15) =>
+_13 = <&[u8] as TryInto<[u8; 8]>>::try_into(move _14) =>
+_12 = Result::<[u8; 8], TryFromSliceError>::unwrap(move _13) =>
+_11 = $u64from_le_bytes(move _12) =>
+_10 = BitXor(move _11, copy _3); _21 = $u64wrapping_sub(copy _10, const @lo@_u64) =>
+_22 = Not(copy _10); _20 = BitAnd(move _21, move _22); _19 = BitAnd(move _20, const @hi@_u64); switchInt(copy _19) -> [0: bb10, otherwise: bb8];
+_24 = copy _5; _27 = $u64trailing_zeros(move _19) =>
+_26 = Shr(move _27, const @bits@_i32); _25 = move _26 as usize (IntToInt); _23 = Add(move _24, move _25); _0 = Option::<usize>::Some(move _23); goto -> bb16;
+_5 = Add(copy _5, const @stride@_usize); goto -> bb1;
+_33 = copy _5; _32 = core::ops::RangeFrom::<usize> { start: move _33 }; _31 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _1, move _32) =>
+_30 = $sliceiter(move _31) =>
+_29 = &mut _30; _35 = &_2; _34 = $cb0 { byte: copy _35 }; _28 = <core::slice::Iter<'_, u8> as Iterator>::position::<$cb0>(move _29, move _34) =>
+_37 = &_5; _36 = $cb1 { i: copy _37 }; _0 = Option::<usize>::map::<usize, $cb1>(move _28, move _36) =>
+goto -> bb16;
+return;
+
+fn find_byte::{closure#0}(_1: &mut $cb0, _2: &u8) -> bool {
+_3 = copy (*_2); _5 = no_retag copy ((*_1).0: &u8); _4 = copy (*_5); _0 = Eq(copy _3, move _4); return;
+
+fn find_byte::{closure#1}(_1: $cb1, _2: usize) -> usize {
+_4 = no_retag copy (_1.0: &usize); _3 = copy (*_4); _0 = Add(move _3, copy _2); return;
+
+fn find_bytes(_1: &[u8], _2: &[u8]) -> Option<usize> {
+_3 = PtrMetadata(copy _2); switchInt(copy _3) -> [0: bb3, 1: bb2, otherwise: bb1];
+// DBG: _6 = &_3; _8 = PtrMetadata(copy _1); _7 = Gt(copy _3, move _8); switchInt(move _7) -> [0: bb7, otherwise: bb6];
+_5 = Lt(const 0_usize, const 1_usize); assert(move _5, $bounds, const 1_usize, const 0_usize) -> [success: bb4, unwind unreachable];
+_0 = const Option::<usize>::Some(0_usize); goto -> bb23;
+_4 = copy (*_2)[0 of 1]; _0 = find_byte(move _1, move _4) =>
+goto -> bb23;
+_0 = const Option::<usize>::None; goto -> bb23;
+_9 = const 0_usize; goto -> bb8;
+_11 = copy _1; _13 = Lt(const 0_usize, copy _3); assert(move _13, $bounds, copy _3, const 0_usize) -> [success: bb9, unwind unreachable];
+_12 = copy (*_2)[0 of 1]; _10 = find_byte(move _11, move _12) =>
+_14 = discriminant(_10); switchInt(move _14) -> [1: bb11, 0: bb22, otherwise: bb14];
+_15 = copy ((_10 as Some).0: usize); _9 = Add(copy _9, copy _15); _21 = copy _1; _23 = Add(copy _15, copy _3); _22 = core::ops::Range::<usize> { start: copy _15, end: move _23 }; _20 = $sliceget::<core::ops::Range<usize>>(move _21, move _22) =>
+_19 = <Option<&[u8]> as Try>::branch(move _20) =>
+_24 = discriminant(_19); switchInt(move _24) -> [0: bb15, 1: bb16, otherwise: bb14];
+unreachable;
+_25 = copy ((_19 as Continue).0: &[u8]); _18 = copy _25; _17 = &_18; _26 = &_2; _16 = <&[u8] as PartialEq>::eq(move _17, move _26) -> [return: bb18, unwind unreachable];
+_0 = <Option<usize> as FromResidual<Option<Infallible>>>::from_residual(const Option::<Infallible>::None) =>
+goto -> bb24;
+switchInt(move _16) -> [0: bb20, otherwise: bb19];
+_0 = Option::<usize>::Some(move _9); goto -> bb24;
+_29 = Add(copy _15, const @next@_usize); _28 = core::ops::RangeFrom::<usize> { start: move _29 }; _27 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _1, move _28) =>
+_1 = copy _27; _9 = Add(copy _9, const @advance@_usize); goto -> bb8;
+_0 = const Option::<usize>::None; goto -> bb23;
+goto -> bb25;
+goto -> bb25;
+return;
+
+fn $next(_1: &mut LineIter<'_>) -> Option<&[u8]> {
+_9 = no_retag copy ((*_1).0: &[u8]); _2 = $sliceis_empty(move _9) =>
+switchInt(move _2) -> [0: bb3, otherwise: bb2];
+_0 = const Option::<&[u8]>::None; goto -> bb7;
+_10 = no_retag copy ((*_1).0: &[u8]); _4 = find_byte(move _10, const @newline@_u8) =>
+_11 = no_retag copy ((*_1).0: &[u8]); _5 = PtrMetadata(copy _11); _3 = Option::<usize>::map_or::<usize, $cb2>(move _4, move _5, const ZeroSized: $cb2) =>
+_12 = no_retag copy ((*_1).0: &[u8]); _8 = $slicesplit_at(move _12, move _3) =>
+_6 = copy (_8.0: &[u8]); _7 = copy (_8.1: &[u8]); ((*_1).0: &[u8]) = copy _7; _0 = Option::<&[u8]>::Some(copy _6); goto -> bb7;
+return;
+
+fn $next::{closure#0}(_1: $cb2, _2: usize) -> usize {
+_0 = Add(copy _2, const @include@_usize); return;

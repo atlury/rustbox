@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,513 | 32,519 |
+| Blocks in bodies with functional checks | 32,564 | 32,570 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,035 | 4,034 |
-| Cyclic without functional checks | 1,779 | 1,778 |
+| Acyclic without functional checks | 4,034 | 4,033 |
+| Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -504,6 +504,30 @@ claims covering the output, input, intermediate result, order, unbound
 register, alias, capture, state and target. Concrete counterexamples
 also distinguished five changes to narrowing, shifts, masks, order and
 wraparound.
+
+## Patch search
+
+[The reader](patch_search.py) checks every [block](PatchSearch.mir.in)
+of the byte and substring searches, line iterator and three callbacks.
+It passes nine constants from the release MIR to [Lean](PatchSearch.lean.in).
+The subtraction mask may flag a later byte after a borrow. The kernel
+checks that the first set lane nevertheless gives the first match.
+The byte loop agrees with linear search. A substring result is the least
+position whose suffix starts with the needle, including the empty needle.
+Failure rules out all such positions. Each mismatch skips the failed
+candidate and preserves possible overlapping matches. A line step preserves
+the input as the returned line followed by the remaining bytes, includes
+the first newline if present and makes progress on nonempty input.
+
+These proofs assume valid slices of at most 2⁶³−1 bytes and standard
+slice, iterator, integer, option and result operations. The reader and
+the translation from advancing offsets to recursive suffixes are trusted.
+The kernel checks bounds and strict decrease. The tests rejected 129
+changed MIR statements and nine altered constants per target.
+Each Linux guest matched scalar references for 139,313 byte searches,
+18,695 line scans and 654,325 substring searches and splits with overflow
+checks and debug assertions enabled, then again with both disabled.
+Only the three outer bodies add coverage.
 
 ## Patch reversal
 
