@@ -1,0 +1,194 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+-- One event per positional call. Width, offset and the start in the
+-- caller's buffer identify the exact subrange transferred by a reply.
+inductive Reply where
+  | count (n : Nat) | err (errno : Int)
+  deriving DecidableEq
+inductive End where
+  | pending | done | io (errno : Int) | zero | overflow | stdin | invalid
+  deriving DecidableEq
+inductive Mode where
+  | disk | reader | writer
+  deriving DecidableEq
+abbrev Trace := List (Int × Nat × Nat) × Nat × End
+
+def request (off : Int) (start width : Nat) (r : Trace) : Trace :=
+  ((off, start, width) :: r.1, r.2)
+
+def high : Int := 9223372036854775807
+def sat (off : Int) := min off 18446744073709551615
+
+-- MIR lowering carries the current request offset and remaining slice.
+-- The count is also the committed increment to the writer's offset cell.
+def loop (k : Mode) (retry : Int) : List Reply → Int → Nat → Nat → Trace
+  | rs, off, pos, room =>
+    if room == 0 || (k == .reader && decide (sat off > high)) then ([], pos, .done)
+    else match rs with
+    | [] => ([], pos, .pending)
+    | r :: tail => request off pos room (
+      match r with
+      | .err e => if e == retry then loop k retry tail off pos room else ([], pos, .io e)
+      | .count n =>
+        if n == 0 then ([], pos, if k == .reader then .done else .zero)
+        else if room < n then ([], pos, .invalid)
+        else if k == .writer && decide (high < off + n) then ([], pos, .overflow)
+        else loop k retry tail (off + n) (pos + n) (room - n))
+
+-- Independent contract uses an absolute cursor against the original end.
+-- EOF is permitted only for the ordinary reader. The disk constructor
+-- guarantees that the reported size fits signed off_t.
+def contract (k : Mode) (base : Int) (limit : Nat) : List Reply → Nat → Trace
+  | rs, pos =>
+    if pos = limit ∨ (k = .reader ∧ high < base + pos) then ([], pos, .done)
+    else match rs with
+    | [] => ([], pos, .pending)
+    | r :: tail => request (base + pos) pos (limit - pos) (
+      match r with
+      | .err e => if e = 4 then contract k base limit tail pos else ([], pos, .io e)
+      | .count 0 => ([], pos, if k = .reader then .done else .zero)
+      | .count (n+1) =>
+        let next := pos + (n+1)
+        if limit < next then ([], pos, .invalid)
+        else if k = .writer ∧ high < base + next then ([], pos, .overflow)
+        else contract k base limit tail next)
+
+theorem cursor (k : Mode) (base : Int) (limit : Nat) (rs : List Reply)
+    (pos : Nat) (h : pos ≤ limit) :
+    loop k 4 rs (base + pos) pos (limit - pos) = contract k base limit rs pos := by
+  induction rs generalizing pos with
+  | nil =>
+    have empty : limit - pos = 0 ↔ pos = limit := by omega
+    have satHigh : sat (base + pos) > high ↔ high < base + pos := by
+      unfold sat high
+      omega
+    rw [loop.eq_def, contract.eq_def]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, satHigh, empty]
+  | cons r rs ih =>
+    have empty : limit - pos = 0 ↔ pos = limit := by omega
+    have satHigh : sat (base + pos) > high ↔ high < base + pos := by
+      unfold sat high
+      omega
+    rw [loop.eq_def, contract.eq_def]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, satHigh, empty]
+    split
+    · rfl
+    cases r with
+    | err => simp [ih _ h]
+    | count n =>
+      cases n with
+      | zero => simp
+      | succ n =>
+        have nxt : base + pos + (↑(n+1 : Nat) : Int) = base + (↑(pos + (n+1) : Nat) : Int) := by omega
+        have over : limit - pos < n + 1 ↔ limit < pos + (n + 1) := by omega
+        simp only [Nat.succ_ne_zero, ite_false, over, nxt, Nat.sub_sub]
+        split
+        · rfl
+        · split
+          · rfl
+          · rw [ih _ (by omega)]
+
+theorem start (k : Mode) (base : Int) (limit : Nat) (rs : List Reply) :
+    loop k 4 rs base 0 limit = contract k base limit rs 0 := by
+  simpa using cursor k base limit rs 0 (Nat.zero_le _)
+
+def once (retry : Int) : List Reply → Option Reply
+  | [] => none
+  | .err e :: tail => if e == retry then once retry tail else some (.err e)
+  | .count n :: _ => some (.count n)
+
+theorem first (rs : List Reply) : once 4 rs = rs.find? (fun r => decide (r ≠ .err 4)) := by
+  induction rs with
+  | nil => rfl
+  | cons r tail ih =>
+    cases r with
+    | err e => by_cases h : e = 4 <;> simp [once, List.find?, h, ih]
+    | count => simp [once, List.find?]
+
+-- The release negation on the signed reinterpretation wraps modulo 2^64.
+def seek (target origin : Int) (fd : Option Int) (n : BitVec 64) :
+    Option (Int × BitVec 64 × Int) :=
+  if fd.isNone then
+    if n == 0 then none else some (target, -n, origin)
+  else none
+
+abbrev Input := String ⊕ Option Int
+
+def openInput (reopen : Int → Input) : Input → Input
+  | .inl err => .inl err
+  | .inr none => .inr none
+  | .inr (some fd) => reopen fd
+
+def inputSpec (reopen : Int → Input) (p : Input) :=
+  p.elim Sum.inl (fun fd => fd.elim (.inr none) reopen)
+
+theorem opened (reopen : Int → Input) (p : Input) :
+    openInput reopen p = inputSpec reopen p := by
+  rcases p with err | (_ | fd) <;> rfl
+
+-- Size lookup returns the optional ioctl request and either the
+-- operation that failed or the measured size and logical sector size.
+abbrev Measurement := Option Int × (String ⊕ (Nat × Int))
+def measure (sector cmd : Int) (block : Bool) (rc code unit : Int) : Measurement :=
+  if rc < 0 then (none, .inl "disk size")
+  else if block then
+    if code < 0 then (some cmd, .inl "BLKSSZGET")
+    else (some cmd, .inr (rc.toNat, unit))
+  else (none, .inr (rc.toNat, sector))
+
+def measurement (block : Bool) (rc code unit : Int) : Measurement :=
+  (if block ∧ 0 ≤ rc then some 0x1268 else none,
+    if ¬ 0 ≤ rc then .inl "disk size"
+    else if block ∧ ¬ 0 ≤ code then .inl "BLKSSZGET"
+    else .inr (rc.toNat, if block then unit else 512))
+
+theorem measured (block : Bool) (rc code unit : Int) (h : rc ≤ high) :
+    measure 512 0x1268 block rc code unit = measurement block rc code unit ∧
+    (∀ n sector, (measure 512 0x1268 block rc code unit).2 = .inr (n, sector) → n ≤ 9223372036854775807) := by
+  unfold high at h
+  have bound : rc.toNat ≤ 9223372036854775807 := by omega
+  cases block <;> by_cases e : rc < 0 <;> by_cases i : code < 0 <;>
+    simp [measure, measurement, e, i, Int.not_le, bound]
+
+-- Independent of syscall progress, the entire request range fits the
+-- original buffer. The caller may therefore bound disk accesses by size.
+def fits (base : Int) (limit : Nat) (r : Trace) : Prop :=
+  ∀ off pos n, (off, pos, n) ∈ r.1 → off = base + pos ∧ n ≠ 0 ∧ pos + n = limit
+
+theorem ranges (k : Mode) (base : Int) (limit : Nat) (rs : List Reply)
+    (pos : Nat) (h : pos ≤ limit) : fits base limit (contract k base limit rs pos) := by
+  induction rs generalizing pos with
+  | nil => rw [contract.eq_def]; dsimp only; split <;> simp [fits]
+  | cons r rs ih =>
+    rw [contract.eq_def]
+    dsimp only
+    split
+    · simp [fits]
+    next stop =>
+      intro off p n member
+      simp only [request, List.mem_cons, Prod.mk.injEq] at member
+      rcases member with ⟨rfl, rfl, rfl⟩ | tail
+      · exact ⟨rfl, by omega, by omega⟩
+      cases r with
+      | err e =>
+        dsimp only at tail
+        split at tail
+        · exact ih _ h _ _ _ tail
+        · contradiction
+      | count c =>
+        cases c with
+        | zero => contradiction
+        | succ m =>
+          simp only at tail
+          split at tail
+          · contradiction
+          · split at tail
+            · contradiction
+            · exact ih (pos + (m+1)) (by omega) _ _ _ tail
+
+theorem bounded (k : Mode) (base : Int) (limit : Nat) (rs : List Reply) :
+    fits base limit (loop k 4 rs base 0 limit) := by
+  rw [start]
+  exact ranges _ _ _ _ _ (Nat.zero_le _)

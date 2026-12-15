@@ -2,9 +2,11 @@
 
 Recognize whole block graphs. Trust Rust's slice iterator/list correspondence,
 integer casts, shifts, and little-endian static layout on these two targets.
-Slice-by-eight callee composition assumes the raw fold law for that callee.
+Both slicing tables are checked in full against the bitwise specification.
 """
 import re
+
+import crc_graph
 
 from values import bodies, check_lean, here, instructions
 
@@ -22,7 +24,7 @@ def table_words(text, name, size, stride):
         data.extend(bytes.fromhex(raw))
     if len(data) != size:
         raise ValueError(name)
-    return alloc, [int.from_bytes(data[i:i+stride], "little") for i in range(0, stride*256, stride)]
+    return alloc, [int.from_bytes(data[i:i+stride], "little") for i in range(0, size, stride)]
 
 
 def crc32_msb_byte(alloc):
@@ -112,7 +114,7 @@ def transition(text, name, g):
     normalize = "rw [Nat.mod_eq_of_lt lt]" if msb else "rw [mask_byte] at h ⊢"
     spec = f"{shift} ^^^ {name}Rem (({idx} ^^^ b.toNat) % 256)"
     return f"""
-def {name}Table : List Nat := {words}
+def {name}Table : List Nat := {words[:256]}
 def {name}Rem (x : Nat) := {div}
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 5000 in
@@ -132,6 +134,34 @@ theorem {name} (s : Nat) (bs : List Byte) :
     loop {name}Impl s bs = bs.foldl {name}Spec s :=
   iterate_correct _ _ (fun s b => ({name}Step s b).1) s bs
 """)
+
+
+WIDE = {"crc32_ieee_raw": ("IEEE_TABLES", "false", "ieeeStep", "crc32IeeeByteStep"),
+        "crc32_msb_raw": ("MSB_TABLES", "true", "posixStep", "crc32PosixByteStep")}
+
+
+def wide(text, name, graph):
+    static, f, link, step = WIDE[name]
+    alloc, data = table_words(text, static, 8192, 4)
+    crc_graph.verify(name, graph, alloc)
+    rows = "".join(f"  | {i} => {data[i*256:(i+1)*256]}\n" for i in range(8))
+    return f"""
+def {name}Rows : Rows
+{rows}  | _ => []
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 5000000 in
+theorem {name}TableOK : valid {f} {name}Rows := by
+  intro i hi
+  have lanes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+  rcases lanes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+theorem {name} (s : W) (xs : List Byte) :
+    grouped {f} {name}Rows xs s = xs.foldl {step} s ∧
+    ∀ i, i < 8 → ∀ b : Byte, b.toNat < ({name}Rows i).length := by
+  refine ⟨?_, fun i hi b => (table_ok {name}TableOK i hi b).2⟩
+  rw [grouped_ok {name}TableOK, {link}]
+"""
 
 
 CALL = " -> [return: bb1, unwind unreachable];"
@@ -188,9 +218,10 @@ def wrapper(sig, g, ctfe):
     loop crc64_xz_rawImpl (xs.foldl crc64_xz_rawSpec s) ys =
       (xs ++ ys).foldl crc64_xz_rawSpec s := by rw [List.foldl_append, crc64_xz_raw]"""
         else:
-            contract = f"""({callee} : Nat → List Byte → Nat) (step : Step)
-    (law : ∀ s bs, {callee} s bs = bs.foldl step s) (s : Nat) (xs ys : List Byte) :
-    {callee} (xs.foldl step s) ys = (xs ++ ys).foldl step s := by rw [List.foldl_append, law]"""
+            _, f, _, step = WIDE[callee]
+            contract = f"""(s : W) (xs ys : List Byte) :
+    grouped {f} {callee}Rows ys (xs.foldl {step} s) =
+      (xs ++ ys).foldl {step} s := by rw [List.foldl_append, ({callee} _ _).1]"""
     else:
         return
     if (params, result, g) != expected:
@@ -205,11 +236,35 @@ def validate(arch, files, out):
             continue
         text = path.read_text()
         for pos, sig, body in bodies(text):
-            if not sig.startswith("fn crc"):
+            if not sig.startswith(("fn crc", "fn build_reflected_u", "fn build_forward_u")):
                 continue
             name = sig[3:].split("(")[0]
             graph = instructions(body)
-            if name in POLYS:
+            if name.startswith("build_"):
+                word = name[-3:]
+                result = "[u64; 256]" if word == "u64" else "[[u32; 256]; SLICES]"
+                if sig != f"fn {name}(_1: {word}) -> {result} {{":
+                    raise ValueError(sig)
+                ctfe = text.endswith("// MIR FOR CTFE\n", 0, pos)
+                crc_graph.verify_builder(name, graph, ctfe)
+                if ctfe:
+                    name += "_ctfe"
+            elif name in WIDE:
+                if sig != f"fn {name}(_1: u32, _2: &[u8]) -> u32 {{":
+                    raise ValueError(sig)
+                defs.append(wide(text, name, graph))
+            elif name == "crc32_ieee":
+                if sig != "fn crc32_ieee(_1: &[u8]) -> u32 {":
+                    raise ValueError(sig)
+                crc_graph.verify(name, graph)
+                proofs.append("""
+theorem crc32_ieee (xs : List Byte) :
+    ~~~(grouped false crc32_ieee_rawRows xs 0xffffffff) =
+      crc32Finalize (xs.foldl crc32IeeeByteStep (crc32Finalize 0)) := by
+  rw [(crc32_ieee_raw _ _).1]
+  rfl
+""")
+            elif name in POLYS:
                 width = POLYS[name][0]
                 args = "u8" if name == "crc32_msb_byte" else "&[u8]"
                 if sig != f"fn {name}(_1: u{width}, _2: {args}) -> u{width} {{":
@@ -226,9 +281,13 @@ def validate(arch, files, out):
             hits[path.name, text.count("\n", 0, pos)+1, sig] = ("numeric", name)
     names = [n for kind, n in hits.values()]
     lean = out / (arch + "-numeric.lean")
-    lean.write_text((here / "numeric.lean.in").read_text() + "".join(defs + proofs)
+    # Use polynomial definitions only. No native solver in this check.
+    core = (here.parents[1] / "proofs/Cksum.lean").read_text().split("theorem crc32Finalize_involutive")[0]
+    core += "end RustboxCore.Cksum\n"
+    lean.write_text(core + (here / "numeric.lean.in").read_text().removeprefix("import Std\n")
+                    + (here / "crc_slice.lean.in").read_text() + "".join(defs + proofs)
                     + "".join(f"#print axioms {name}\n" for name in names) + "end Checked\n")
-    if len(names) != 27 or len(set(names)) != len(names):
+    if len(names) != 36 or len(set(names)) != len(names):
         raise ValueError(names)
     check_lean(lean, names)
     print(arch, len(hits), "CRC bodies with checked table indices")

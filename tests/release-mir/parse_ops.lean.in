@@ -1,0 +1,166 @@
+import Std
+namespace Checked
+abbrev Bytes := List UInt8
+def digit (b : UInt8) : Bool := decide (48 ≤ b.toNat ∧ b.toNat ≤ 57)
+
+-- Independent positional value, not a left fold. All arithmetic here is unbounded.
+def decimal : Bytes → Nat
+  | [] => 0
+  | b :: bs => (b.toNat - 48) * 10 ^ bs.length + decimal bs
+
+def valid (bs : Bytes) : Bool := !bs.isEmpty && bs.all digit
+def expected (limit : Nat) (bs : Bytes) :=
+  if valid bs ∧ decimal bs ≤ limit then some (decimal bs) else none
+
+theorem digit_sub (b : UInt8) (h : 48 ≤ b.toNat) :
+    (b - 48).toNat = b.toNat - 48 := by
+  rw [UInt8.toNat_sub_of_le b 48 (UInt8.le_iff_toNat_le.mpr h)]
+  rfl
+
+-- The two checked operations can fail separately. Digit subtraction is
+-- widened only on paths where the byte has passed the ASCII test.
+def step (cap radix a : Nat) (b : UInt8) :=
+  if a * radix ≤ cap then
+    let n := a * radix + (b - 48).toNat
+    if n ≤ cap then some n else none
+  else none
+
+theorem step_ok (cap a : Nat) (b : UInt8) (h : 48 ≤ b.toNat) :
+    step cap 10 a b = if 10*a + b.toNat - 48 ≤ cap
+        then some (10*a + b.toNat - 48) else none := by
+  unfold step
+  rw [digit_sub b h]
+  split <;> simp <;> (try split) <;> simp_all <;> omega
+
+def walk (pre : Bool) (cap radix : Nat) : Bytes → Nat → Option Nat
+  | [], a => some a
+  | b :: bs, a =>
+    if pre || digit b then (step cap radix a b).bind (walk pre cap radix bs)
+    else none
+
+theorem walk_ok (pre : Bool) (cap : Nat) (bs : Bytes) (a : Nat)
+    (ha : a ≤ cap) (known : pre = true → bs.all digit = true) :
+    walk pre cap 10 bs a =
+      let total := a * 10 ^ bs.length + decimal bs
+      if bs.all digit ∧ total ≤ cap then some total else none := by
+  induction bs generalizing a with
+  | nil => simp [walk, decimal, ha]
+  | cons b bs ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at known
+    have hnext : pre = true → bs.all digit = true := fun hp => (known hp).2
+    let n := a*10 + (b.toNat-48)
+    have expand : a * 10 ^ (b :: bs).length + decimal (b :: bs) =
+        n * 10 ^ bs.length + decimal bs := by
+      simp [n, decimal, Nat.pow_succ', Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+    rw [walk, expand]
+    by_cases hd : digit b = true
+    · have hb : 48 ≤ b.toNat := by simp [digit] at hd; exact hd.1
+      have lower : n ≤ n * 10 ^ bs.length + decimal bs :=
+        Nat.le_trans (Nat.le_mul_of_pos_right _ (by exact Nat.pow_pos (by decide))) (Nat.le_add_right ..)
+      by_cases hn : n ≤ cap
+      · have hs : step cap 10 a b = some n := by
+          unfold step
+          rw [digit_sub b hb]
+          unfold n at *
+          split <;> simp_all <;> omega
+        simp [hd, hs, ih n hn hnext]
+      · have hs : step cap 10 a b = none := by
+          unfold step
+          rw [digit_sub b hb]
+          unfold n at hn
+          split <;> simp_all
+        simp [hs, show ¬ n * 10 ^ bs.length + decimal bs ≤ cap by omega]
+    · have hp : pre = false := by cases pre <;> simp_all
+      simp [hd, hp]
+
+def strict (pre : Bool) (cap radix : Nat) (bs : Bytes) : Option Nat :=
+  if bs.isEmpty || (pre && !(bs.all digit)) then none else walk pre cap radix bs 0
+
+theorem strict_ok (pre : Bool) (cap : Nat) (bs : Bytes) :
+    strict pre cap 10 bs = expected cap bs := by
+  have h := walk_ok pre cap bs 0 (Nat.zero_le _)
+  cases pre <;> cases he : bs.isEmpty <;> cases hd : bs.all digit <;>
+    simp_all [strict, expected, valid] <;> grind
+
+def cut (cap radix : Nat) (bs : Bytes) : Except String Nat :=
+  if valid bs then
+    match walk true cap radix bs 0 with
+    | none => .error "cut: range overflow"
+    | some 0 => .error "cut: positions start at 1"
+    | some n => .ok n
+  else .error "cut: invalid range"
+
+def cutSpec (bs : Bytes) : Except String Nat :=
+  if !valid bs then .error "cut: invalid range"
+  else if decimal bs = 0 then .error "cut: positions start at 1"
+  else if decimal bs ≥ 2^64 then .error "cut: range overflow"
+  else .ok (decimal bs)
+
+theorem cut_ok (bs : Bytes) : cut (2^64-1) 10 bs = cutSpec bs := by
+  unfold cut cutSpec
+  cases hv : valid bs
+  · rfl
+  · have h := walk_ok true (2^64-1) bs 0 (Nat.zero_le _) (fun _ => (Bool.and_eq_true _ _ |>.mp hv).2)
+    simp [valid] at hv
+    simp [h]
+    split <;> (try split) <;> grind
+
+theorem exclude_max (bs : Bytes) :
+    (strict true 4294967295 10 bs).filter (· != 4294967295) = expected 4294967294 bs := by
+  rw [strict_ok]
+  unfold expected
+  split <;> simp [Option.filter] <;> grind
+
+def positive (bs : Bytes) : Option Nat :=
+  if valid bs ∧ decimal bs > 0 ∧ decimal bs < 2^64 then some (decimal bs) else none
+
+theorem positive_ok (bs : Bytes) :
+    (strict true (2^64-1) 10 bs).filter (fun n => decide (n > 0)) = positive bs := by
+  rw [strict_ok]
+  unfold expected positive
+  split <;> simp [Option.filter] <;> grind
+
+-- Rust ASCII whitespace excludes VT.
+def space (b : UInt8) : Bool := [9,10,12,13,32].contains b
+def trim : Bytes → Bytes
+  | [] => []
+  | b :: bs => if space b then trim bs else b :: bs
+
+theorem trim_ok (bs : Bytes) : trim bs = bs.dropWhile space := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih => cases h : space b <;> simp [trim, List.dropWhile, ih, h]
+
+def plus (bs : Bytes) : Bytes :=
+  match bs with
+  | [] => []
+  | b :: rest => if b == 43 then rest else bs
+
+def wrap (radix : Nat) (bs : Bytes) :=
+  if bs.isEmpty || bs.head? == some 45 then none else
+  let ds := plus bs
+  if valid ds then some ((walk true (2^63-1) radix ds 0).getD 0) else none
+
+def wrapSpec (bs : Bytes) :=
+  let ds := plus bs
+  if valid ds then some (if decimal ds < 2^63 then decimal ds else 0) else none
+
+theorem wrap_ok (bs : Bytes) : wrap 10 bs = wrapSpec bs := by
+  unfold wrap wrapSpec
+  by_cases e : bs.isEmpty || bs.head? == some 45
+  · cases bs with
+    | nil => rfl
+    | cons b bs => simp at e; subst b; rfl
+  · simp only [e]
+    by_cases hd : valid (plus bs)
+    · have h := walk_ok true (2^63-1) (plus bs) 0 (Nat.zero_le _) (fun _ => (Bool.and_eq_true _ _ |>.mp hd).2)
+      simp only [hd, h, ite_true, Nat.zero_mul, Nat.zero_add]
+      have digits := (Bool.and_eq_true _ _ |>.mp hd).2
+      rw [digits]
+      split <;> simp <;> grind
+    · simp [hd]
+
+-- The closure captured by parse_wrap_cols only sees validated digits.
+def addDigit (a : Int) (b : UInt8) : Option Int :=
+  let r := a + Int.ofNat (b - 48).toNat
+  if -(2^63) ≤ r ∧ r < 2^63 then some r else none

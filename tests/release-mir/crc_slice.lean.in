@@ -1,0 +1,231 @@
+open RustboxCore.Cksum
+abbrev W := BitVec 32
+
+-- The leading byte and shift direction depend on the polynomial convention.
+def rem8 (f : Bool) := if f then crc32PosixTableEntry else crc32IeeeTableEntry
+def top (f : Bool) (x : W) : Byte := (if f then x >>> 24 else x).setWidth 8
+def slide (f : Bool) (x : W) := if f then x <<< 8 else x >>> 8
+def step8 (f : Bool) (x : W) (b : Byte) := slide f x ^^^ rem8 f (top f x ^^^ b)
+def adv (f : Bool) (x : W) := slide f x ^^^ rem8 f (top f x)
+
+theorem cancel (a b p : W) : a ^^^ b = a ^^^ p ^^^ (b ^^^ p) := by
+  rw [show a ^^^ p ^^^ (b ^^^ p) = a ^^^ b ^^^ (p ^^^ p) by ac_rfl, BitVec.xor_self, BitVec.xor_zero]
+
+theorem oneF (x y : W) :
+    crc32PosixBitStep (x ^^^ y) = crc32PosixBitStep x ^^^ crc32PosixBitStep y := by
+  simp only [crc32PosixBitStep, BitVec.msb_xor, BitVec.shiftLeft_xor_distrib]
+  cases x.msb <;> cases y.msb <;> simp
+  all_goals first | ac_rfl | exact cancel _ _ _
+
+theorem oneR (x y : W) :
+    crc32IeeeBitStep (x ^^^ y) = crc32IeeeBitStep x ^^^ crc32IeeeBitStep y := by
+  simp only [crc32IeeeBitStep, BitVec.getLsbD_xor, BitVec.ushiftRight_xor_distrib]
+  cases x.getLsbD 0 <;> cases y.getLsbD 0 <;> simp
+  all_goals first | ac_rfl | exact cancel _ _ _
+
+theorem rem_xor (f : Bool) (a b : Byte) :
+    rem8 f (a ^^^ b) = rem8 f a ^^^ rem8 f b := by
+  cases f <;> simp only [rem8, crc32PosixTableEntry, crc32IeeeTableEntry,
+    crc32PosixBit8, crc32IeeeBit8, BitVec.zeroExtend, BitVec.setWidth_xor,
+    BitVec.shiftLeft_xor_distrib, oneF, oneR, Bool.false_eq_true, ↓reduceIte]
+
+theorem top_xor (f : Bool) (x y : W) :
+    top f (x ^^^ y) = top f x ^^^ top f y := by
+  cases f <;> simp [top, BitVec.ushiftRight_xor_distrib, BitVec.setWidth_xor]
+
+theorem slide_xor (f : Bool) (x y : W) :
+    slide f (x ^^^ y) = slide f x ^^^ slide f y := by
+  cases f <;> simp [slide, BitVec.ushiftRight_xor_distrib, BitVec.shiftLeft_xor_distrib]
+
+theorem adv_xor (f : Bool) (x y : W) :
+    adv f (x ^^^ y) = adv f x ^^^ adv f y := by
+  simp only [adv, slide_xor, top_xor, rem_xor]
+  ac_rfl
+
+-- Separate the residual seed from contributions already consumed.
+theorem add_byte (f : Bool) (x acc : W) (b : Byte) :
+    step8 f (x ^^^ acc) b =
+    slide f x ^^^ (adv f acc ^^^ rem8 f (top f x ^^^ b)) := by
+  simp only [step8, adv, slide_xor, top_xor, rem_xor]
+  ac_rfl
+
+def row (f : Bool) : Nat → Byte → W
+  | 0, b => rem8 f b
+  | i+1, b => adv f (row f i b)
+
+def pack4 (f : Bool) (a b c d : Byte) : W :=
+  if f then a ++ b ++ c ++ d else d ++ c ++ b ++ a
+
+def lane (f : Bool) (i : Nat) (s : W) : Byte :=
+  (s >>> (if f then 24 - i*8 else i*8)).setWidth 8
+
+theorem lanes (f : Bool) (s : W) (a b c d : Byte) :
+    let x := pack4 f a b c d ^^^ s
+    lane f 0 x = top f s ^^^ a ∧
+    lane f 1 x = top f (slide f s) ^^^ b ∧
+    lane f 2 x = top f (slide f (slide f s)) ^^^ c ∧
+    lane f 3 x = top f (slide f (slide f (slide f s))) ^^^ d := by
+  dsimp only
+  cases f <;> refine ⟨?_, ?_, ?_, ?_⟩
+  all_goals
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    have cases8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    rcases cases8 with h | h | h | h | h | h | h | h <;> subst i <;>
+      simp only [lane, top, pack4, slide, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+        BitVec.getLsbD_xor, BitVec.getLsbD_shiftLeft,
+        Bool.false_eq_true, ↓reduceIte, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub,
+        Nat.reduceLT, decide_true, decide_false, Bool.not_false, Bool.true_and]
+    all_goals
+      repeat rw [BitVec.getLsbD_append]; simp only [Nat.reduceLT, ↓reduceIte, Nat.reduceSub]
+      exact Bool.xor_comm _ _
+
+theorem empty4 (f : Bool) (x : W) :
+    slide f (slide f (slide f (slide f x))) = 0 := by
+  cases f
+  · simp only [slide, Bool.false_eq_true, ↓reduceIte, ← BitVec.shiftRight_add]
+    exact BitVec.ushiftRight_eq_zero (by decide)
+  · simp only [slide, ↓reduceIte, ← BitVec.shiftLeft_add]
+    exact BitVec.shiftLeft_eq_zero (by decide)
+
+abbrev Rows := Nat → List Nat
+def valid (f : Bool) (t : Rows) :=
+  ∀ i, i < 8 → t i = (List.range 256).map fun j => (row f i (BitVec.ofNat 8 j)).toNat
+
+def fetch (t : Rows) (i : Nat) (x : Byte) : W :=
+  BitVec.ofNat 32 ((t i)[x.toNat]?.getD 0)
+
+theorem table_ok {f t} (h : valid f t) (i : Nat) (hi : i < 8) (x : Byte) :
+    fetch t i x = row f i x ∧ x.toNat < (t i).length := by
+  have hx : x.toNat < 256 := x.isLt
+  simp [fetch, h i hi, hx]
+
+-- MIR packs four bytes, mixes the incoming state, then uses rows 7 down to 0.
+def fast8 (f : Bool) (t : Rows) (s : W) (a b c d e u v w : Byte) :=
+  let x := pack4 f a b c d ^^^ s
+  fetch t 7 (lane f 0 x) ^^^ fetch t 6 (lane f 1 x) ^^^
+  fetch t 5 (lane f 2 x) ^^^ fetch t 4 (lane f 3 x) ^^^
+  fetch t 3 e ^^^ fetch t 2 u ^^^ fetch t 1 v ^^^ fetch t 0 w
+
+theorem block_ok {f t} (h : valid f t) (s : W) (a b c d e u v w : Byte) :
+    fast8 f t s a b c d e u v w = [a,b,c,d,e,u,v,w].foldl (step8 f) s := by
+  have read (i) (hi : i < 8) (x) := (table_ok h i hi x).1
+  obtain ⟨l0,l1,l2,l3⟩ := lanes f s a b c d
+  have zx {n} (x : BitVec n) : 0 ^^^ x = x := BitVec.zero_xor
+  have zero : slide f 0 = 0 ∧ top f 0 = 0 := by cases f <;> decide
+  have init : step8 f s a = slide f s ^^^ rem8 f (top f s ^^^ a) := rfl
+  unfold fast8
+  simp only [read 7 (by decide), read 6 (by decide), read 5 (by decide), read 4 (by decide),
+    read 3 (by decide), read 2 (by decide), read 1 (by decide), read 0 (by decide),
+    l0,l1,l2,l3, row, List.foldl_cons, List.foldl_nil, init, add_byte,
+    adv_xor, empty4, zero.1, zero.2]
+  simp only [zx]
+
+def tailByte (f : Bool) (t : Rows) (s : W) (b : Byte) :=
+  slide f s ^^^ fetch t 0 (top f s ^^^ b)
+
+-- One recursion per full chunk. Only the final zero to seven bytes use row 0.
+def grouped (f : Bool) (t : Rows) : List Byte → W → W
+  | a::b::c::d::e::u::v::w::rest, s =>
+    grouped f t rest (fast8 f t s a b c d e u v w)
+  | rest, s => rest.foldl (tailByte f t) s
+
+theorem grouped_ok {f t} (h : valid f t) (xs : List Byte) (s : W) :
+    grouped f t xs s = xs.foldl (step8 f) s := by
+  have tail : tailByte f t = step8 f := by
+    funext x b
+    unfold tailByte step8
+    rw [(table_ok h 0 (by decide) _).1]
+    rfl
+  induction xs, s using grouped.induct f t with
+  | case1 a b c d e u v w rest s ih =>
+    rw [grouped, ih, block_ok h]
+    rfl
+  | case2 rest s hs =>
+    rw [grouped, tail]
+    exact hs
+
+theorem posixStep : step8 true = crc32PosixByteStep := by
+  funext x b
+  unfold step8 crc32PosixByteStep
+  rw [BitVec.xor_comm (top true x)]
+  rfl
+
+theorem ieeeStep : step8 false = crc32IeeeByteStep := by
+  funext x b
+  simp [step8, slide, top, rem8, crc32IeeeByteStep, BitVec.truncate,
+    BitVec.setWidth_xor, BitVec.zeroExtend]
+
+-- After n writes, exactly the indices below n have their final values.
+def fillRow {w : Nat} (v : Byte → BitVec w) : Nat → Byte → BitVec w
+  | 0, _ => 0
+  | i+1, b => if b.toNat = i then v b else fillRow v i b
+
+theorem filled {w : Nat} (v : Byte → BitVec w) : fillRow v 256 = v := by
+  have aux (i : Nat) (b : Byte) (h : b.toNat < i) : fillRow v i b = v b := by
+    induction i with
+    | zero => omega
+    | succ i ih =>
+      rw [fillRow]
+      split
+      · rfl
+      · apply ih; omega
+  funext b
+  exact aux 256 b b.isLt
+
+def bits {w : Nat} (f : Bool) (p : BitVec w) : Nat → BitVec w → BitVec w
+  | 0, x => x
+  | n+1, x => bits f p n (if f then
+      if x.msb then (x <<< 1) ^^^ p else x <<< 1
+    else if x.getLsbD 0 then (x >>> 1) ^^^ p else x >>> 1)
+
+def initial (f : Bool) (p : W) (b : Byte) : W :=
+  bits f p 8 (if f then b.zeroExtend 32 <<< 24 else b.zeroExtend 32)
+
+def construct (f : Bool) (p : W) : Nat → Byte → W
+  | 0 => fillRow (initial f p) 256
+  | n+1 => fillRow (fun b =>
+      let x := construct f p n b
+      slide f x ^^^ fillRow (initial f p) 256 (top f x)) 256
+
+theorem standardRows (f : Bool) (p : W) (h : initial f p = rem8 f)
+    (i : Nat) : construct f p i = row f i := by
+  induction i with
+  | zero => rw [construct, filled, h]; rfl
+  | succ i ih => rw [construct, filled, filled, h, ih]; rfl
+
+theorem msbSeed : initial true 0x04c11db7 = rem8 true := by rfl
+theorem ieeeSeed : initial false 0xedb88320 = rem8 false := by rfl
+
+theorem reflectedBits {w : Nat} (p x : BitVec w) (n : Nat) :
+    (bits false p n x).toNat = divide false w p.toNat n x.toNat := by
+  induction n generalizing x with
+  | zero => rfl
+  | succ n ih =>
+    rw [bits, ih, divide]
+    simp [BitVec.getLsbD, Nat.testBit_zero]
+    split <;> simp [Nat.shiftRight_eq_div_pow]
+
+-- Each 32-bit builder is used only with nonempty tables. The reflected
+-- one-row Castagnoli instance uses the same first loop as IEEE.
+def BuilderForward := ∀ (i : Nat), i < 8 → construct true 0x04c11db7 i = row true i
+def BuilderReflected := (∀ (i : Nat), i < 8 → construct false 0xedb88320 i = row false i) ∧
+    ∀ b, (construct false 0x82f63b78 0 b).toNat = divide false 32 0x82f63b78 8 b.toNat
+def Builder64 := ∀ (p : BitVec 64) (b : Byte),
+    (fillRow (fun i => bits false p 8 (i.zeroExtend 64)) 256 b).toNat =
+      divide false 64 p.toNat 8 b.toNat
+
+theorem build_forward_u32 : BuilderForward := fun i _ => standardRows true _ msbSeed i
+theorem build_reflected_u32 : BuilderReflected := by
+  refine ⟨fun i _ => standardRows false _ ieeeSeed i, fun b => ?_⟩
+  rw [construct, filled, initial, reflectedBits]
+  simp
+  rw [Nat.mod_eq_of_lt (by omega)]
+theorem build_reflected_u64 : Builder64 := by
+  intro p b
+  rw [filled, reflectedBits]
+  simp
+  rw [Nat.mod_eq_of_lt (by omega)]
+theorem build_forward_u32_ctfe : BuilderForward := build_forward_u32
+theorem build_reflected_u32_ctfe : BuilderReflected := build_reflected_u32
+theorem build_reflected_u64_ctfe : Builder64 := build_reflected_u64

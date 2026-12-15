@@ -35,8 +35,8 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,126 | 6,127 |
-| Cyclic without functional checks | 1,852 | 1,851 |
+| Acyclic without functional checks | 6,113 | 6,114 |
+| Cyclic without functional checks | 1,833 | 1,832 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -225,6 +225,13 @@ passed all 34. All four Rustbox installations produced the same combined
 SHA-256 for 53 help outputs. This checks names, line endings and unresolved
 markers. It does not check the accuracy of every option description.
 
+The same four installations passed 27 decimal boundary cases and eight
+presorted merges with 1, 32, 33 and 65 inputs, with and without `-T`.
+Use a writable `/tmp` in the guest. An initial initramfs preserved host
+ownership 502:20 and mode 0755. The 33 and 65 input merges needed scratch
+space and failed with EACCES. Changing ownership alone to root fixed both
+for the root guest. The final runs used root ownership and mode 1777.
+
 ## System wrappers
 
 [49 system wrappers](sys_calls.py) include 30 direct calls, ten tagged
@@ -303,14 +310,20 @@ The reader also checks a mutation that narrows the recognized magic range.
 
 ## CRC and I/O checks
 
-[CRC contracts](numeric.py) cover 27 bodies. Lean checks 768 table entries
-against polynomial recurrences, proves the actual indices are in range and
-checks arbitrary byte lists for CRC-32C and CRC-64/XZ. The POSIX checksum
-proof covers length encoding, its inverse and the final complement. Three
-streaming updates assume the fold law for the underlying IEEE and
-most-significant-bit-first slicing-by-eight functions. Both of those raw
-loops still need proofs. The translation assumes little-endian data, the
-Rust integer operations and slice iteration.
+[CRC contracts](numeric.py) cover 36 bodies. The [graph checker](crc_graph.py)
+matches both slicing loops and the runtime and constant-evaluation table
+builders. The [Lean proof](crc_slice.lean.in) shows that eight lookups
+equal eight sequential byte updates from any state. Induction handles
+every list length and the zero to seven trailing bytes. All three CRC-32
+streaming updates use this result. Lean checks the 4,608 distinct release
+table entries against polynomial recurrences and bounds each index.
+The 32-bit builders cover the actual one-row and eight-row instances.
+The CRC-32C and CRC-64/XZ loops also cover arbitrary lists. POSIX length
+encoding, its inverse and the final complement retain separate proofs.
+
+The MIR translation trusts little-endian layout, Rust integer operations,
+array writes and slice iterators. Lean rejected a swap of two byte lanes
+and a one-bit change to row seven in each slicing table.
 
 Run [crc.rs](crc.rs) with the release libraries using the same rustc command
 as [scans.rs](#scan-and-membership-decisions), changing the source and output
@@ -326,6 +339,20 @@ with work left yields a pending state. These results cover finite traces
 and assume Linux transfer bounds, stable errno, successful allocation and
 standard Rust conversion semantics. They give no eventual progress guarantee
 under repeated interruptions.
+
+[Positional I/O](stream_ops.py) adds 11 bodies, including four loops for
+disk, reader and sort scratch transfers. The proofs compare offsets,
+buffer ranges, retries and error classes on finite traces. They assume
+valid transfer counts and disk sizes. They do not establish payload
+contents or progress under endless interruptions. Six controls change
+the retry errno, seek origin or default sector size.
+
+[Decimal parsing](parse_ops.py) covers nine helpers and three callbacks.
+Lean compares accumulation with positional decimal value, including
+overflow, leading whitespace, zero and reserved ID handling. The models
+assume 64-bit usize, standard iterators, ASCII tests, successful allocation
+and validated digits where required by a callback. Two controls substitute
+base eight for base ten.
 
 [CLI parsing](cli_ops.py) checks 12 functions with their callback bodies,
 including acceptance ranges, canonical device numbers, join field positions
