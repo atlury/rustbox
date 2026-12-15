@@ -1,5 +1,6 @@
 """Check call order and intermediate results against the Rust expression tree."""
 from collections import Counter
+import json
 import re
 import subprocess as sp
 
@@ -75,6 +76,42 @@ def expression(row):
         elif arg:
             ops[-1][1].append(constant(arg))
     return ops, constant(row[-1][1:])
+
+
+def rename(names, x):
+    head, dot, tail = x.partition(".")
+    return names[head]+dot+tail if head.startswith("%") else x
+
+
+def nested(spec, captured):
+    """Bind variables from a parent closure used again in a nested one."""
+    if isinstance(spec, list):
+        return [nested(s, captured) for s in spec]
+    if not spec:
+        return spec
+    ops, result = spec
+    names, out = {}, []
+
+    for i, (op, args) in enumerate(ops):
+        xs = []
+        for arg in args:
+            literal = re.fullmatch(r'closure\d+(".*")', arg)
+            if not literal or op.startswith("#record @closure"):
+                xs.append(rename(names, arg))
+                continue
+            fields = {}
+            for token in json.loads(literal[1]).split("\t"):
+                name = token.removeprefix("=").split(".")[0]
+                if name in captured:
+                    fields[name[1:]] = name
+            if fields:
+                xs.append("%"+str(len(out)))
+                out.append(("#record @closure @body "+" ".join(fields), [arg, *fields.values()]))
+            else:
+                xs.append(arg)
+        names["%"+str(i)] = "%"+str(len(out))
+        out.append((op, xs))
+    return out, rename(names, result)
 
 
 def residual(graph, seen, n, reg, kind):
@@ -607,14 +644,10 @@ def cases(spec, code):
     def path(ops, result):
         names, out = {}, []
 
-        def rename(x):
-            head, dot, tail = x.partition(".")
-            return names[head]+dot+tail if head.startswith("%") else x
-
         i = 0
         while i < len(ops):
             op, args = ops[i]
-            xs = list(map(rename, args))
+            xs = [rename(names, x) for x in args]
             if op in ("Eq", "Ne") and i+1 < len(ops):
                 branch, refs = ops[i+1]
                 literal = xs[1]
@@ -628,7 +661,7 @@ def cases(spec, code):
             names[f"%{i}"] = f"%{len(out)}"
             out.append((op, xs))
             i += 1
-        return out, rename(result)
+        return out, rename(names, result)
 
     lookup = {labels(c[0]): c for c in code}
     norm = [path(*s) for s in spec]
@@ -725,6 +758,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
         sig = key[2]
         if spec := contract(sig, table, spans):
             try:
+                if closure.search(sig) and layouts[key]:
+                    spec = nested(spec, {"$"+name for _,name in layouts[key]})
                 widths = []
                 graph = instructions(body)
                 selection = isinstance(spec, list) and spec[0] and any(

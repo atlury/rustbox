@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,795 | 32,801 |
+| Blocks in bodies with functional checks | 32,898 | 32,904 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,998 | 3,997 |
+| Acyclic without functional checks | 3,976 | 3,975 |
 | Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -458,10 +458,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,100 | 1,100 |
-| Closures | 835 | 837 |
+| Closures | 857 | 859 |
 | Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,838 | 1,841 |
+| Distinct trace and arithmetic theorems | 1,860 | 1,863 |
 
 The reader pairs integer range literals with compiler-promoted
 initializers of the same kind and type as the `contains` call. Lean
@@ -492,12 +492,12 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 292 ARM64 callers to 361 callback references
-and 293 x86_64 callers to 363 references.
+`ARCH-callbacks.tsv` index links 314 ARM64 callers to 392 callback references
+and 315 x86_64 callers to 394 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
-On each target 79 callers construct closures with captured values. The
+At `b2e04a77` each target had 79 callers constructing closures with captured values. The
 source reader lists enclosing bindings in order of first use. The MIR
 reader checks each field name and operand and requires the corresponding
 slot in the callback's debug bindings. Lean checks construction and
@@ -507,8 +507,16 @@ values, 90 name changes and 12 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,256 paths through 421 bodies and
-114 bodies with error propagation. At `e46b23c4` the corresponding
+Another 22 callers per target pass captured values into nested callbacks.
+The checker uses the nested expression to identify enclosing bindings and
+checks the new closure against both layouts. Shifting the debug slots
+excluded all 101 callers on each target. Lean rejected 51 altered claims
+per target, including one that substituted a different operand for the
+child PID in `Supervisor::reap_children`. This checks the PID passed to
+the callback under the same debug mapping and callee assumptions.
+
+Each architecture covers 1,258 paths through 422 bodies and
+115 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
