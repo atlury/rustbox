@@ -1,5 +1,55 @@
 # Rustbox code and size review
 
+## R4 qualification
+
+Compared `62cba4a4` with `d09e878d`. Full retains 309 names with identical
+command-to-executable mappings on both targets. Compact retains 308 names. Each installed
+ELF counts once.
+
+| Linux musl | R3 bytes | R4 bytes | Saved |
+|---|---:|---:|---:|
+| ARM64 full | 5,727,216 | 5,527,464 | 199,752 (3.49%) |
+| x86_64 full | 6,731,448 | 6,508,624 | 222,824 (3.31%) |
+| ARM64 compact | 5,231,072 | 5,057,520 | 173,552 (3.32%) |
+| x86_64 compact | 6,207,008 | 6,011,488 | 195,520 (3.15%) |
+
+The largest savings came from rustbox-primitives and awk. Three binaries
+grew. In ARM64 and x86_64 order, pkgconf added 9,176 and 12,128 bytes, bc
+added 4,912 and 8,200, and rust-init added 2,144 and 1,712. The four Rust
+source trees total 218,207 lines, down 64. These measurements establish
+size changes only. Native throughput and peak memory remain unmeasured.
+
+* Frozen strict builds matched all 54 installed binaries to their proof
+  builds. [Release MIR](../GOAL.md#release-mir-and-proof-coverage) checked
+  4,211 of 14,314 bodies per target. Lean rejected 15 altered decisions
+  on each. The final commit added three bodies outside the checker.
+* Both QEMU guests passed 188 tests each, the PID 1 file options probe,
+  five codec round trips and smoke checks for cp, install, awk, jq and ZIP.
+  Both matched GNU bc 1.07.1 for a 4,097-term sum, precedence, short
+  circuiting and nine Linux 6.12 time constant headers. The x86_64
+  [calculator suite](../tests/bc.rs) also passed 512 arithmetic cases
+  and 200,000 conversions in a C header consumer under UBSan.
+* Host checks passed for ELF (100), compcol (78 including SA-IS) and zrip
+  (108). The decoder comparison matched 2,621,440 x86 and 4,194,304 ARM64
+  observations. Linux x86_64 passed 184 archive checks including 2,343 GMP
+  members, 29 external decodes, ZIP, 108 jq comparisons, 87 repair checks,
+  generator compatibility and runtime, file effects, private partition
+  images, pager sessions and loopback HTTP and HTTPS tests.
+
+### R4 compatibility limits
+
+The x86_64 R3 rebuild matched all 14 archived executable hashes. With R3
+as the reference, R4 matched 35 AWK cases and 270 Coreutils comparisons.
+The terminal run supplied a live pseudoterminal to util-linux script so
+early EOF could not inject an extra Ctrl-D into raw mode.
+
+Two GNU comparisons remain open on both revisions. GNU awk 5.4.0 differed
+on the second substitution with an unmatched optional capture in
+[gensub](../tests/awk.rs). In the Docker pseudoterminal, GNU Coreutils
+9.12 reported `bf` for the control field of `stty -g` and both Rustbox
+revisions reported `f00bf`. Neither GNU suite counts as passing here.
+Full boot, toolchain rebuilds and whole-program refinement remain open.
+
 ## R3 qualification
 
 Compared `073cd054` with the repaired `zero-fat-r3` code at `9d336e06`.
