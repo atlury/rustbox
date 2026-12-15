@@ -16,6 +16,7 @@ inductive Instr where
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
+  | guard (expected : Bool) (x : Ref)
 
 variable {V S : Type}
 
@@ -49,29 +50,37 @@ def load (read : String → V) (get : V → String → V) (regs : Nat → Option
 
 -- A missing register fails the entire observation. A returning operation
 -- can change state, and later arguments may depend on its result.
+abbrev Trace (S V : Type) := List (String × List V × S × V) × V
+
+def prepend (e : String × List V × S × V) (rest : Option (Trace S V)) :
+    Option (Trace S V) := do
+  let z ← rest
+  return (e :: z.1, z.2)
+
 def run (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
-    (put : S → String → V → S)
+    (test : V → Bool) (put : S → String → V → S)
     (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
-    List Instr → Option (List (String × List V × S × V) × V)
+    List Instr → Option (Trace S V)
   | [] => (load read get regs ret).map ([], ·)
   | .copy dst x :: rest => do
     let v ← load read get regs x
-    run read get pack put f ret (fun i => if i == dst then some v else regs i) s rest
+    run read get pack test put f ret (fun i => if i == dst then some v else regs i) s rest
   | .build dst shape args :: rest => do
     let xs ← args.mapM (load read get regs)
     let a ← assemble shape xs
-    run read get pack put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+    run read get pack test put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+  | .guard expected x :: rest => do
+    let v ← load read get regs x
+    if test v == expected then run read get pack test put f ret regs s rest else none
   | .store key x :: rest => do
     let v ← load read get regs x
     let y := (put s key v, v)
-    let z ← run read get pack put f ret regs y.1 rest
-    return ((key, [v], y) :: z.1, z.2)
+    prepend (key, [v], y) (run read get pack test put f ret regs y.1 rest)
   | .call dst name args :: rest => do
     let xs ← args.mapM (load read get regs)
     let y := f s name xs
-    let z ← run read get pack put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest
-    return ((name, xs, y) :: z.1, z.2)
+    prepend (name, xs, y) (run read get pack test put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest)
 
 -- BitVec casts and arithmetic on the left, modular Nat on the right.
 macro "bit_formula" : tactic => `(tactic|
@@ -79,3 +88,15 @@ macro "bit_formula" : tactic => `(tactic|
     BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_or,
     BitVec.toNat_xor, BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
     BitVec.lt_def, BitVec.le_def, ne_eq, ← BitVec.toNat_inj] <;> first | rfl | decide)
+
+-- Given a bound condition, exactly the selected continuation executes.
+theorem branch (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
+    (test : V → Bool) (put : S → String → V → S) (f : S → String → List V → S × V)
+    (ret x : Ref) (regs : Nat → Option V) (s : S) (left right : List Instr) (v : V)
+    (h : load read get regs x = some v) :
+    let step := run read get pack test put f ret regs s
+    (step (.guard false x :: left), step (.guard true x :: right)) =
+      if test v then (none, step right) else (step left, none) := by
+  cases e : test v <;> simp [run, h, e]
+
+#print axioms branch

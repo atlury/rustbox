@@ -5,9 +5,29 @@ use syn::{Expr, Lit, Member, Pat, Stmt, UnOp};
 struct Chain {
     names: Vec<(String, String)>,
     ops: Vec<String>,
+    choices: Vec<bool>,
+    at: usize,
 }
 
 impl Chain {
+    fn choose(&mut self, owner: &str, e: &Expr) -> Option<bool> {
+        match e {
+            Expr::Paren(p) => return self.choose(owner, &p.expr),
+            Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
+                return Some(!self.choose(owner, &u.expr)?);
+            }
+            _ => (),
+        }
+        let arg = self.expr(owner, e)?;
+        if let Ok(fixed) = arg.parse() {
+            return Some(fixed);
+        }
+        self.at += 1;
+        let yes = *self.choices.get(self.at - 1)?;
+        self.call(format!("#when {yes}"), vec![arg]);
+        Some(yes)
+    }
+
     fn bind(&mut self, p: &Pat, value: String) -> Option<()> {
         match p {
             Pat::Type(t) => self.bind(&t.pat, value)?,
@@ -38,6 +58,23 @@ impl Chain {
             Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
                 let x = self.expr(owner, &u.expr)?;
                 self.call("Not".into(), vec![x])
+            }
+            Expr::If(i) => {
+                if self.choose(owner, &i.cond)? {
+                    self.block(owner, &i.then_branch)?
+                } else if let Some((_, other)) = &i.else_branch {
+                    self.expr(owner, other)?
+                } else {
+                    "()".into()
+                }
+            }
+            Expr::Binary(b) if matches!(b.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) => {
+                let x = self.choose(owner, &b.left)?;
+                if x == matches!(b.op, syn::BinOp::And(_)) {
+                    self.expr(owner, &b.right)?
+                } else {
+                    x.to_string()
+                }
             }
             Expr::Binary(b) => {
                 use syn::BinOp::*;
@@ -190,17 +227,42 @@ impl Chain {
     }
 }
 
-pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
-    let mut c = Chain::default();
-    for (n, arg) in sig.inputs.iter().enumerate() {
-        let place = format!("arg{n}");
-        match arg {
-            syn::FnArg::Receiver(_) => c.names.push(("self".into(), place)),
-            syn::FnArg::Typed(t) => c.bind(&t.pat, place)?,
+// Replay the syntax tree on both outcomes whenever a new guard is reached.
+// One unsupported arm invalidates the entire contract.
+fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
+    let mut pending = vec![Vec::new()];
+    let mut out = Vec::new();
+    while let Some(choices) = pending.pop() {
+        let mut c = Chain {
+            choices,
+            ..Chain::default()
+        };
+        if let Some(x) = read(&mut c) {
+            out.push(c.finish(x));
+        } else if c.at > c.choices.len() && c.at <= 5 {
+            for yes in [true, false] {
+                let mut next = c.choices.clone();
+                next.push(yes);
+                pending.push(next);
+            }
+        } else {
+            return None;
         }
     }
-    let value = c.block(owner, body)?;
-    Some(c.finish(value))
+    Some(out.join("\t|\t"))
+}
+
+pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
+    paths(|c| {
+        for (n, arg) in sig.inputs.iter().enumerate() {
+            let place = format!("arg{n}");
+            match arg {
+                syn::FnArg::Receiver(_) => c.names.push(("self".into(), place)),
+                syn::FnArg::Typed(t) => c.bind(&t.pat, place)?,
+            }
+        }
+        c.block(owner, body)
+    })
 }
 
 #[cfg(feature = "lines")]
@@ -214,21 +276,19 @@ impl syn::visit::Visit<'_> for Closures {
             .map_or(node.or1_token.span, |m| m.span)
             .start();
         let end = node.or2_token.span.end();
-        let mut c = Chain::default();
-        if node
-            .inputs
-            .iter()
-            .enumerate()
-            .all(|(n, p)| c.bind(p, format!("arg{n}")).is_some())
-            && let Some(value) = c.expr("", &node.body)
-        {
+        if let Some(row) = paths(|c| {
+            for (n, p) in node.inputs.iter().enumerate() {
+                c.bind(p, format!("arg{n}"))?;
+            }
+            c.expr("", &node.body)
+        }) {
             println!(
                 "{}:{}: {}:{}\t{}",
                 start.line,
                 start.column + 1,
                 end.line,
                 end.column + 1,
-                c.finish(value)
+                row
             );
         }
         syn::visit::visit_expr_closure(self, node);

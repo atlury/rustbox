@@ -30,6 +30,12 @@ def contract(sig, table, spans):
         row, _ = entry
     else:
         return
+    if "|" in row:
+        return [expression(r.split("\t")) for r in "\t".join(row).split("\t|\t")]
+    return expression(row)
+
+
+def expression(row):
     if not row or not row[-1].startswith("="):
         return
     ops = []
@@ -41,8 +47,40 @@ def contract(sig, table, spans):
     return ops, row[-1][1:]
 
 
-def translate(sig, body, table, tables, widths=None):
-    parsed = bindings.linear(sig, body, instructions(body), table, tables, cleanup=False)
+def branches(graph, limit):
+    """Walk both edges in false/true order. Reject partial or cyclic graphs."""
+    pending, paths, seen = [(0, set(), [])], [], set()
+    while pending:
+        n, visited, steps = pending.pop()
+        while n not in visited and n < len(graph) and graph[n]:
+            visited.add(n)
+            *ops, edge = graph[n]
+            steps.extend(ops)
+            if edge == "return;":
+                paths.append([steps+[edge]])
+                seen.update(visited)
+                break
+            if call := re.fullmatch(r"(_\d+ = .+) -> \[return: bb(\d+), unwind unreachable\];", edge):
+                steps.append(call[1]+";")
+                n = int(call[2])
+            elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
+                n = int(jump[1])
+            elif test := re.fullmatch(r"switchInt\((.+)\) -> \[0: bb(\d+), otherwise: bb(\d+)\];", edge):
+                if len(paths)+len(pending)+2 > limit:
+                    return
+                pending.append((int(test[3]), visited.copy(), steps+["true "+test[1]]))
+                steps.append("false "+test[1])
+                n = int(test[2])
+            else:
+                return
+        else:
+            return
+    if len(paths) == limit and len(seen) == len(graph):
+        return paths
+
+
+def translate(sig, body, table, tables, widths=None, path=None):
+    parsed = bindings.linear(sig, body, path or instructions(body), table, tables, cleanup=False)
     if not parsed:
         return
     regs, operand, steps, start = parsed
@@ -77,6 +115,14 @@ def translate(sig, body, table, tables, widths=None):
         # The suffix may only store independent values and return unit.
         if stores and stmt != "_0 = const ();":
             return
+        if path and stmt.startswith(("true ", "false ")):
+            branch, arg = stmt.split(" ", 1)
+            x, ty = operand(arg)
+            if ty != "bool":
+                return
+            calls.append(("#when "+branch, [x]))
+            targets.append(None)
+            continue
         m = re.fullmatch(r"(_\d+) = (.*);", stmt)
         if not m or m[1] in regs or m[1] == "_1" and start == 2:
             return
@@ -136,6 +182,8 @@ def callee(name, op):
 
 
 def matches(spec, code):
+    if isinstance(spec, list):
+        return len(spec) == len(code) and all(s and c and matches(s, c) for s, c in zip(spec, code))
     want, result = spec
     got, out, aliases, _ = code
     if len(got) != len(want) or not all(callee(name, op) for (name, _), (op, _) in zip(want, got)):
@@ -173,13 +221,24 @@ def discover(arch, files, out, checked, reader, typed=False):
         if spec := contract(sig, table, spans):
             try:
                 widths = []
-                code = translate(sig, body, table, tables, widths)
+                if isinstance(spec, list):
+                    paths = branches(instructions(body), len(spec))
+                    code = paths and [translate(sig, body, table, tables, path=p) for p in paths]
+                else:
+                    code = translate(sig, body, table, tables, widths)
             except (IndexError, KeyError):
                 code = None
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
 def theorem(spec, code):
+    if isinstance(spec, list):
+        cases, tactics = [], []
+        for s, c in zip(spec, code):
+            claim, tactic = theorem(s, c).rsplit(" := by ", 1)
+            cases.append("(∀ "+claim.replace(" :\n", ",\n", 1)+")")
+            tactics.append("by intros; "+tactic)
+        return ": " + " ∧\n".join(cases) + " := by exact ⟨"+", ".join(tactics)+"⟩"
     want, result = spec
     calls, out, aliases, targets = code
 
@@ -199,6 +258,7 @@ def theorem(spec, code):
     # The LHS runs the emitted register assignments. The RHS is a
     # composition of source calls, with no register identifiers.
     instructions, source, events = [], [], []
+    closing = []
     state, rewrites = "s", set()
     params, put, ty = "(put : S → String → V → S) ", "put", "S"
     for i in range(len(calls)+1):
@@ -212,6 +272,15 @@ def theorem(spec, code):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
+        if src.startswith("#when "):
+            instructions.append(f".guard {op.split()[1]} {actual}")
+            for e in events:
+                source.append(f"prepend {e} (")
+                closing.append(")")
+            events.clear()
+            source.append(f"if test {args} == {src.split()[1]} then (")
+            closing.append(") else none")
+            continue
         if src.startswith("#store "):
             key = quote(src.split()[1])
             params, put, ty = "", "storeField", "(String → V)"
@@ -244,9 +313,10 @@ def theorem(spec, code):
     expected = "\n    ".join(source)
     tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
     return (f"(read : String → V) (get : V → String → V) (pack : Aggregate V → V) "
-            f"{params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
-            f"  run read get pack {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
-            f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})) := by {tactic}")
+            f"(test : V → Bool) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
+            f"  run read get pack test {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
+            f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})"
+            f"{''.join(reversed(closing))}) := by {tactic}")
 
 
 def arithmetic(spec, code, widths):
@@ -343,6 +413,10 @@ def validate(arch, files, out, checked):
         claim = theorem(spec, code)
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
         counts[kind] += 1
+        if isinstance(spec, list):
+            counts["branching"] += 1
+            counts["paths"] += len(spec)
+            continue
         if formula := arithmetic(spec, code, widths):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
@@ -352,7 +426,7 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    missing = Counter(function=389, closure=374+extra, arithmetic=49+extra) - counts
+    missing = Counter(function=447, closure=421+extra, arithmetic=49+extra, branching=101, paths=222) - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
     dest = out/(arch+"-chains.lean")
@@ -360,6 +434,6 @@ def validate(arch, files, out, checked):
         print((here / "chains.lean.in").read_text(), file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, proofs.values())
+    check_lean(dest, ["branch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     return hits

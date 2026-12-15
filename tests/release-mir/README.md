@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,193 | 5,193 |
+| Acyclic without functional checks | 5,089 | 5,089 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -261,10 +261,20 @@ ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
 The [Rust reader](types/src/chain.rs) uses syn to read call sequences
 from expanded functions and closures at their original source spans.
 It assigns results by evaluation order. The [MIR reader](chains.py)
-instead follows consecutive basic blocks to a normal return. It tracks
+follows basic blocks to a normal return. It tracks
 temporary registers, captures, field projections and implicit unit
-returns. It skips ambiguous declarations, unsupported operands, branches
-and explicit drops.
+returns. It skips ambiguous declarations, unsupported operands and explicit drops.
+
+For `if`, `&&` and `||` the source reader replays the expression on
+both outcomes of each encountered condition, up to five decisions
+per path. The MIR reader separately follows jumps and both edges of
+Boolean switches. It rejects loops, unsupported arms, unvisited blocks
+and path count disagreements. A single conjunction covers all paths of
+a body. A guard fails when the observed Boolean disagrees with the
+chosen edge. Lean proves the two guards select exactly the corresponding
+continuation for a bound operand. The test function on abstract values
+is arbitrary. These comparisons assume stable logical inputs and do
+not prove the meaning of an opaque predicate.
 
 The [Lean interpreter](chains.lean.in) loads those registers and fails
 on an unbound read. Each operation takes the current state and arguments
@@ -297,13 +307,20 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 389 | 389 |
-| Closures | 374 | 375 |
-| Also checked as decisions | 8 | 8 |
+| Functions | 447 | 447 |
+| Closures | 421 | 422 |
+| Also checked as decisions | 9 | 9 |
 | With additional arithmetic proof | 49 | 50 |
-| Distinct theorems including arithmetic | 714 | 716 |
+| Distinct theorems including arithmetic | 815 | 817 |
 
-The 150 additions since `1e4763c4` on each target include 68 record
+On each target Lean checked 222 paths for 101 bodies with switches.
+One already had a decision proof. Four more bodies had constant
+conditions. The 104 additions since `b9145539` exclude the overlap.
+The reader rejected 2,700 mutations per target. Lean rejected eight
+changes to branch direction, condition input, register binding, eager
+or omitted evaluation, state, call target and result.
+
+The 150 additions between `1e4763c4` and `b9145539` on each target include 68 record
 constructions, 18 array repetitions, five array literals and 31 field
 writes. A body may contain multiple operations. The reader rejected
 1,197 mutations per target. Lean rejected fourteen altered claims,
