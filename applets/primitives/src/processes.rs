@@ -15,6 +15,8 @@ struct Task {
     group: u32,
     sid: u32,
     tty: i32,
+    priority: i32,
+    nice: i32,
     state: u8,
     start: u64,
     threads: u32,
@@ -54,7 +56,9 @@ fn stat(pid: u32, row: &[u8]) -> Option<Task> {
     let group = f.next()?.parse().ok()?;
     let sid = f.next()?.parse().ok()?;
     let tty = f.next()?.parse().ok()?;
-    let threads = f.nth(12)?.parse().ok()?;
+    let priority = f.nth(10)?.parse().ok()?;
+    let nice = f.next()?.parse().ok()?;
+    let threads = f.next()?.parse().ok()?;
     let start = f.nth(1)?.parse().ok()?;
     Some(Task {
         pid,
@@ -62,6 +66,8 @@ fn stat(pid: u32, row: &[u8]) -> Option<Task> {
         group,
         sid,
         tty,
+        priority,
+        nice,
         state,
         start,
         threads,
@@ -163,6 +169,9 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             &[
                 (b'e', b"everyone"),
                 (b'A', b""),
+                (b'a', b""),
+                (b'f', b""),
+                (b'l', b""),
                 (b'p', b"pid"),
                 (b'P', b"ppid"),
                 (b'o', b"format"),
@@ -193,7 +202,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         )?
     };
     if p.info(if ps {
-        b"ps [-eA] [-p PIDS] [--ppid PIDS] [-C NAME] [-o COLUMNS] [--no-headers]\n"
+        b"ps [-eAafl] [-p PIDS] [--ppid PIDS] [-C NAME] [-o COLUMNS] [--no-headers]\n"
     } else if kill {
         b"pkill [-SIGNAL|--signal SIGNAL] [-xficno] [-P PIDS] [PATTERN]\n"
     } else {
@@ -250,18 +259,25 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             }
         }
         if columns.is_empty() {
-            columns.extend(["pid", "ppid", "s", "comm"]);
+            if has(b'f') || has(b'l') {
+                columns.push("uid");
+            }
+            columns.extend(["pid", "ppid", "s"]);
+            if has(b'l') {
+                columns.extend(["priority", "nice", "nlwp"]);
+            }
+            columns.push(if has(b'f') { "args" } else { "comm" });
         }
     }
     let mut header = Vec::new();
-    let mut want_args = has(b'f') || has(b'a');
+    let mut want_args = !ps && (has(b'f') || has(b'a'));
     let mut want_uid = false;
     for c in &columns {
         let (key, label) = c.split_once('=').unwrap_or((c, ""));
         match key {
             "args" | "command" => want_args = true,
             "uid" | "euid" => want_uid = true,
-            "pid" | "ppid" | "pgid" | "sid" | "s" | "state" | "nlwp" | "comm" => (),
+            "pid" | "ppid" | "pgid" | "sid" | "s" | "state" | "nlwp" | "comm" | "priority" | "nice" => (),
             _ => return Err("unsupported ps column".into()),
         }
         header.push(if c.contains('=') {
@@ -278,7 +294,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         KernelTree::open(b"/proc")?
     };
     let mine =
-        ps && selected.is_empty() && parents.is_empty() && !has(b'e') && !has(b'A') && !has(b'C');
+        ps && selected.is_empty() && parents.is_empty() && !has(b'e') && !has(b'A') && !has(b'C') && !has(b'a');
     let tty = if mine {
         task(&tree, me, false, false)
             .ok_or("cannot inspect self")?
@@ -317,6 +333,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         };
         if ps {
             if !(all
+                || has(b'a') && t.tty != 0 && t.sid != t.pid
                 || mine && t.uid == Some(uid) && t.tty == tty
                 || selected.contains(&pid)
                 || parents.contains(&t.ppid)
@@ -399,6 +416,11 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                         "pgid" => t.group,
                         "sid" => t.sid,
                         "nlwp" => t.threads,
+                        key @ ("priority" | "nice") => {
+                            let value = if key == "nice" { t.nice } else { t.priority };
+                            row.extend(value.to_string().as_bytes());
+                            continue;
+                        }
                         "uid" | "euid" => t.uid.ok_or("missing uid")?,
                         "s" | "state" => {
                             row.push(t.state);

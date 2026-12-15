@@ -358,6 +358,14 @@ fn fill(reader: &stream::Reader, mut out: &mut [u8]) -> Result<usize, String> {
     Ok(len - out.len())
 }
 pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
+    fn bytes(s: &[u8]) -> Result<usize, String> {
+        rustbox_primitive_core::size::parse_unsigned_with_radix_and_suffix(
+            s, 0, b"kKMGTPEZYRQ", false, true,
+        )
+        .ok()
+        .and_then(|n| n.try_into().ok())
+        .ok_or_else(|| "invalid byte count".into())
+    }
     let (mut quiet, mut list) = (false, false);
     let mut limit = usize::MAX;
     let mut skip = [0; 2];
@@ -377,11 +385,11 @@ pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
                     (&arg[2..], rest)
                 };
                 if arg[1] == b'n' {
-                    limit = number(value)?;
+                    limit = bytes(value)?;
                 } else {
                     let mut parts = value.splitn(2, |&b| b == b':');
-                    skip[0] = number(parts.next().unwrap())?;
-                    skip[1] = parts.next().map(number).transpose()?.unwrap_or(skip[0]);
+                    skip[0] = bytes(parts.next().unwrap())?;
+                    skip[1] = parts.next().map(bytes).transpose()?.unwrap_or(skip[0]);
                 }
                 args = tail;
                 continue;
@@ -395,7 +403,7 @@ pub(super) fn cmp(mut args: &[&[u8]]) -> Result<i32, String> {
         return Err("usage: cmp [-s|-l] [-n N] [-i N[:M]] FILE [FILE [SKIP1 [SKIP2]]]".into());
     }
     for (i, v) in args.iter().skip(2).enumerate() {
-        skip[i] = number(v)?;
+        skip[i] = bytes(v)?;
     }
     let names = [args[0], args.get(1).copied().unwrap_or(b"-")];
     let files = stream::confine(&names)?;

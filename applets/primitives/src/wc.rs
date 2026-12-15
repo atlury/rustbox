@@ -92,7 +92,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         false,
         &[128],
     )?;
-    if opt.info(b"wc [-lwmcL] [--total=auto|always|only|never] [FILE...]\n")? {
+    if opt.info(b"Usage: wc [-lwmcL] [--total=auto|always|only|never] [FILE...]\n")? {
         return Ok(());
     }
     if !opt.flags.iter().any(|k| b"lwmcL".contains(k)) {

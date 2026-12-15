@@ -144,6 +144,17 @@ pub fn sort_inputs(
 }
 
 type SortInputs = (Vec<Operand>, Result<SortScratch, String>);
+/// Use the same atomic publication as sort, without allocating spill files.
+pub fn filter_output(
+    input: &[u8], output: &[u8], run: impl FnOnce(Reader, i32) -> Result<(), String>,
+) -> Result<(), String> {
+    let operand = Operand(pin_input(input));
+    super::rewrite::sorted(output, |dir, fd| {
+        sandbox::for_sort(operand.pin().as_slice(), None, Some(dir), Some(fd))?;
+        run(operand.open()?, fd)
+    })
+}
+
 pub fn sort_output(
     names: &[&[u8]], directory: &[u8], output: Option<&[u8]>,
     run: impl FnOnce(SortInputs, i32) -> Result<(), String>

@@ -827,3 +827,18 @@ pub fn wipe_bytes(bytes: &mut [u8]) {
     }
     core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }
+
+/// Pure numeric functions and caller-owned PRNG state from the Linux musl runtime.
+pub mod math {
+    // SAFETY: the functions accept all binary64 inputs. rand_r only updates
+    // the supplied unsigned int, with no retained pointer or shared state.
+    unsafe extern "C" {
+        pub safe fn atan2(y: f64, x: f64) -> f64;
+        pub safe fn cos(x: f64) -> f64;
+        pub safe fn sin(x: f64) -> f64;
+        pub safe fn exp(x: f64) -> f64;
+        pub safe fn log(x: f64) -> f64;
+        pub safe fn sqrt(x: f64) -> f64;
+        pub safe fn rand_r(state: &mut u32) -> i32;
+    }
+}

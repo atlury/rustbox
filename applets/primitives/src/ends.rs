@@ -266,9 +266,9 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
         b"nc",
     )?;
     if opt.info(if head {
-        b"head [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
+        b"Usage: head [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
     } else {
-        b"tail [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
+        b"Usage: tail [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
     })? {
         return Ok(());
     }

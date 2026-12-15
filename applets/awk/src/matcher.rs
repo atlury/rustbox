@@ -74,7 +74,8 @@ impl Matcher {
                     None => source.push(b'\\'),
                 }
             }
-            let ast = parse::parse_awk(&source, icase)?;
+            let ast = parse::parse_awk(&source, icase)
+                .map_err(|e| format!("invalid regular expression: {e}"))?;
             self.cache.insert(0, (icase, String::from(pattern), Box::new(Regex::new(ast, false, icase))));
             0
         };

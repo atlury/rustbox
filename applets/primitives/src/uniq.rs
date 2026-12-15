@@ -44,13 +44,16 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         &[b'D', GROUP],
         &[],
     )?;
-    if opt.info(b"uniq [-cdiuzD] [-f FIELDS] [-s CHARS] [-w CHARS] [--group[=METHOD]] [INPUT]\n")? {
+    if opt.info(
+        b"uniq [-cdiuzD] [-f FIELDS] [-s CHARS] [-w CHARS] [--group[=METHOD]] [INPUT [OUTPUT]]\n",
+    )? {
         return Ok(());
     }
-    let name = match opt.operands.as_slice() {
-        [] => b"-",
-        [n] => *n,
-        _ => return Err("uniq: only a named input and stdout are supported".into()),
+    let (name, output) = match opt.operands.as_slice() {
+        [] => (b"-".as_slice(), None),
+        [n] => (*n, None),
+        [n, out] => (*n, Some(*out)),
+        _ => return Err("uniq: too many operands".into()),
     };
     let mut key = Key {
         fields: 0,
@@ -91,67 +94,74 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     let delim = if has(b'z') { 0 } else { b'\n' };
-    let pins = stream::confine(&[name])?;
-    let mut input = Records::new(filter_input(&pins[0])?);
-    let mut first = Vec::new();
-    let mut next = Vec::new();
-    let mut exists = input.next(delim, &mut first)?;
-    let mut printed = false;
-    let write_line = |bytes: &[u8]| -> Result<(), String> {
-        write_fd(1, bytes)?;
-        write_fd(1, &[delim])
-    };
-    while exists {
-        let mut count = 1u64;
-        if groups {
-            if matches!(method, b"both" | b"prepend") || printed && method == b"separate" {
-                write_fd(1, &[delim])?;
-            }
-            write_line(&first)?;
-            printed = true;
-        }
-        loop {
-            exists = input.next(delim, &mut next)?;
-            if !exists {
-                break;
-            }
-            let a = key.slice(&first);
-            let b = key.slice(&next);
-            if !(if has(b'i') {
-                a.eq_ignore_ascii_case(b)
-            } else {
-                a == b
-            }) {
-                break;
-            }
-            count += 1;
-            if all && count == 2 {
-                if method == b"prepend" || printed && method == b"separate" {
-                    write_fd(1, &[delim])?;
+    let run = |reader: stream::Reader, fd| {
+        let mut input = Records::new(reader);
+        let mut first = Vec::new();
+        let mut next = Vec::new();
+        let mut exists = input.next(delim, &mut first)?;
+        let mut printed = false;
+        let write_line = |bytes: &[u8]| -> Result<(), String> {
+            write_fd(fd, bytes)?;
+            write_fd(fd, &[delim])
+        };
+        while exists {
+            let mut count = 1u64;
+            if groups {
+                if matches!(method, b"both" | b"prepend") || printed && method == b"separate" {
+                    write_fd(fd, &[delim])?;
                 }
-                if !unique {
-                    write_line(&first)?;
-                }
+                write_line(&first)?;
                 printed = true;
             }
-            if all && unique {
+            loop {
+                exists = input.next(delim, &mut next)?;
+                if !exists {
+                    break;
+                }
+                let a = key.slice(&first);
+                let b = key.slice(&next);
+                if !(if has(b'i') {
+                    a.eq_ignore_ascii_case(b)
+                } else {
+                    a == b
+                }) {
+                    break;
+                }
+                count += 1;
+                if all && count == 2 {
+                    if method == b"prepend" || printed && method == b"separate" {
+                        write_fd(fd, &[delim])?;
+                    }
+                    if !unique {
+                        write_line(&first)?;
+                    }
+                    printed = true;
+                }
+                if all && unique {
+                    write_line(&first)?;
+                    core::mem::swap(&mut first, &mut next);
+                }
+                if groups || all && !unique {
+                    write_line(&next)?;
+                }
+            }
+            if groups && (method == b"append" || !exists && method == b"both") {
+                write_fd(fd, &[delim])?;
+            }
+            if !all && !groups && (!unique || count == 1) && (!repeated || count > 1) {
+                if counts {
+                    write_fd(fd, format!("{count:7} ").as_bytes())?;
+                }
                 write_line(&first)?;
-                core::mem::swap(&mut first, &mut next);
             }
-            if groups || all && !unique {
-                write_line(&next)?;
-            }
+            core::mem::swap(&mut first, &mut next);
         }
-        if groups && (method == b"append" || !exists && method == b"both") {
-            write_fd(1, &[delim])?;
-        }
-        if !all && !groups && (!unique || count == 1) && (!repeated || count > 1) {
-            if counts {
-                write_fd(1, format!("{count:7} ").as_bytes())?;
-            }
-            write_line(&first)?;
-        }
-        core::mem::swap(&mut first, &mut next);
+        Ok(())
+    };
+    if let Some(out) = output {
+        stream::filter_output(name, out, run)
+    } else {
+        let pins = stream::confine(&[name])?;
+        run(filter_input(&pins[0])?, 1)
     }
-    Ok(())
 }

@@ -393,6 +393,8 @@ pub struct Interp {
     input: Option<Lines>,
     pub generated: crate::generated::Generated,
     sort_pipe: Option<(String, crate::sort::Pipe)>,
+    seed: u32,
+    random: u32,
     getline_files: rustbox_primitive_core::fxhash::FxMap<String, Lines>,
     matcher: Matcher,
     depth: u8,
@@ -462,6 +464,8 @@ impl Interp {
             input: None,
             generated: Default::default(),
             sort_pipe: None,
+            seed: 1,
+            random: 1,
             getline_files: rustbox_primitive_core::fxhash::FxMap::new(),
             matcher: Matcher::default(),
             depth: 0,
@@ -1362,7 +1366,31 @@ impl Interp {
     }
 
     fn call_builtin_inner(&mut self, name: &str, args: &[VExpr]) -> Result<Value, String> {
+        use rustbox_sys::math;
         match name {
+            "rand" if args.is_empty() =>
+                Ok(Value::num(f64::from(math::rand_r(&mut self.random)) / 2147483648.0)),
+            "srand" if args.len() <= 1 => {
+                self.random = match args.first() {
+                    Some(x) => self.eval(x)?.to_num()? as i64 as u32,
+                    None => rustbox_sys::unix_time()? as u32,
+                };
+                Ok(Value::num(core::mem::replace(&mut self.seed, self.random) as f64))
+            }
+            "atan2" if args.len() == 2 => {
+                let y = self.eval(&args[0])?.to_num()?;
+                Ok(Value::num(math::atan2(y, self.eval(&args[1])?.to_num()?)))
+            }
+            "cos" | "sin" | "exp" | "log" | "sqrt" if args.len() == 1 => {
+                let x = self.eval(&args[0])?.to_num()?;
+                Ok(Value::num(match name {
+                    "cos" => math::cos(x),
+                    "sin" => math::sin(x),
+                    "exp" => math::exp(x),
+                    "log" => math::log(x),
+                    _ => math::sqrt(x),
+                }))
+            }
             "length" if args.len() <= 1 => {
                 let v = if args.is_empty() { self.get_field(0) } else { self.eval(&args[0])? };
                 if let Value::Array(a) = v {
@@ -1495,6 +1523,10 @@ impl Interp {
                 self.match_start = m.map_or(0, |(lo, _)| lo + 1);
                 self.match_len = m.map_or(-1, |(lo, hi)| (hi - lo) as isize);
                 Ok(Value::num(self.match_start as f64))
+            }
+            "fflush" if args.is_empty() => {
+                self.flush_stdout()?;
+                Ok(Value::num(0.0))
             }
             "system" if args.len() == 1 => {
                 self.flush_stdout()?;
