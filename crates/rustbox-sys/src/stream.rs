@@ -506,25 +506,8 @@ pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, Str
 fn rooted_pin(dir: &Fd, name: &[u8]) -> Result<Option<Fd>, String> {
     // Pin without opening a device or FIFO. Resolve the entire lookup under
     // the selected root even when a directory is concurrently renamed.
-    let mut how: libc::open_how = unsafe { core::mem::zeroed() };
-    how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
-    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS | libc::RESOLVE_NO_XDEV;
-    let raw = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            dir.0,
-            path(name)?.as_ptr(),
-            &how,
-            core::mem::size_of_val(&how),
-        )
-    };
-    if raw < 0 {
-        if errno() == libc::ENOENT {
-            return Ok(None);
-        }
-        return Err(failure("pin build input"));
-    }
-    Ok(Some(Fd(raw as i32)))
+    let scope = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS | libc::RESOLVE_NO_XDEV;
+    optional_open(dir, name, libc::O_PATH, scope, "pin build input")
 }
 
 /// Keep the pinned procfs root across samples. Sleeping is the only extra operation.
@@ -662,25 +645,28 @@ pub(super) fn tree_open(dir: &Fd, rel: &[u8], flags: i32) -> Result<Fd, String> 
 }
 
 pub(super) fn tree_lookup(dir: &Fd, rel: &[u8], flags: i32) -> Result<Option<Fd>, String> {
+    optional_open(dir, rel, flags, TREE_SCOPE, "open search entry")
+}
+
+const TREE_SCOPE: u64 = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+
+fn optional_open(dir: &Fd, name: &[u8], flags: i32, scope: u64, op: &str) -> Result<Option<Fd>, String> {
+    match relative_fd(dir, &path(name)?, flags, scope) {
+        Ok(fd) => Ok(Some(fd)),
+        Err(libc::ENOENT) => Ok(None),
+        Err(e) => Err(alloc::format!("{op}: Linux errno {e}")),
+    }
+}
+
+fn relative_fd(dir: &Fd, name: &core::ffi::CStr, flags: i32, scope: u64) -> Result<Fd, i32> {
     let mut how: libc::open_how = unsafe { core::mem::zeroed() };
     how.flags = (flags | libc::O_CLOEXEC) as u64;
-    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+    how.resolve = scope;
+    // The directory, terminated path and initialized options live through the call.
     let fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            dir.0,
-            path(rel)?.as_ptr(),
-            &how,
-            size_of_val(&how),
-        )
+        libc::syscall(libc::SYS_openat2, dir.0, name.as_ptr(), &how, size_of_val(&how))
     };
-    if fd >= 0 {
-        Ok(Some(Fd(fd as i32)))
-    } else if super::errno() == libc::ENOENT {
-        Ok(None)
-    } else {
-        Err(failure("open search entry"))
-    }
+    if fd < 0 { Err(errno()) } else { Ok(Fd(fd as i32)) }
 }
 
 pub(super) fn reopen(pin: &Fd) -> Result<Reader, String> {
@@ -711,6 +697,8 @@ pub fn edit_script(name: &[u8]) -> Result<Vec<u8>, String> {
 
 pub(super) fn named_reader(name:&[u8])->Result<Reader,String>{Operand(pin_input(name)).open()}
 
+mod diff;
+pub use diff::DiffKind;
 mod storage;
 pub use storage::*;
 

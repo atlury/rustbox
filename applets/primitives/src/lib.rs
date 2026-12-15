@@ -339,7 +339,7 @@ wrap_args!(fs_lsmem, system::lsmem);
 wrap_args!(fs_lscpu, system::lscpu);
 wrap_args!(fs_lsblk, lsblk::run);
 wrap_args!(fs_mountpoint, mounts::point);
-wrap_args!(fs_findmnt, mounts::find);
+wrap_args!(fs_findmnt, mounts::findmnt::find);
 wrap_args!(fs_mount, mounts::mount);
 wrap_args!(fs_umount, mounts::unmount);
 wrap_args!(fs_stat, stat::run);

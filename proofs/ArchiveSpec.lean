@@ -2,6 +2,26 @@ import Std
 
 -- Numeric tags only identify the variants. 15 is an out-of-bounds probe.
 namespace ArchiveSpec
+-- The stream counter is a checked u64 sum. Saturating the budget product
+-- must preserve the unbounded comparison even for the largest legal limit.
+theorem expansion (packed prior chunk item ratio : Nat) (guarded : Bool) :
+    let total := prior + chunk
+    let cap := if guarded = true ∧ total > 1048576 then min ratio 100 else ratio
+    (total ≤ item ∧ total ≤ min (2^64 - 1) (packed * cap)) ↔
+    (total < 2^64 ∧ total ≤ item ∧ total ≤ packed * ratio ∧
+      (guarded = true ∧ total > 1048576 → total ≤ packed * 100)) := by
+  have distribute : packed * min ratio 100 = min (packed * ratio) (packed * 100) := by
+    rcases Nat.le_total ratio 100 with h | h
+    · rw [Nat.min_eq_left h, Nat.min_eq_left (Nat.mul_le_mul_left packed h)]
+    · rw [Nat.min_eq_right h, Nat.min_eq_right (Nat.mul_le_mul_left packed h)]
+  dsimp
+  by_cases h : guarded = true ∧ prior + chunk > 1048576
+  · simp only [h, and_true, ite_true, true_implies]
+    rw [distribute]
+    omega
+  · simp only [h, ite_false, false_implies, and_true]
+    omega
+
 abbrev Byte := BitVec 8
 abbrev Tag := BitVec 4
 

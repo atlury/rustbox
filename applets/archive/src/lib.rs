@@ -43,14 +43,32 @@ pub fn startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 }
 pub fn combined(argv: &[&[u8]]) -> Result {
     let (cmd, args) = command(argv)?;
-    match cmd {
+    let result = match cmd {
         _ if cmd == b"kmod" || kmod::known(cmd) => kmod::run(cmd, args),
         b"zip" | b"unzip" | b"zipinfo" | b"tar" | b"cpio" | b"mkinitramfs" | b"lsinitramfs" | b"unmkinitramfs" => {
             archives::run(cmd, args)
         }
         _ => compress::run(cmd, args),
     }
-    .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(cmd)))
+    .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(cmd)));
+    if let Err(e) = &result
+        && matches!(cmd, b"tar" | b"bzip2" | b"bunzip2" | b"bzcat")
+        && e.ends_with(ITEM_LIMIT)
+    {
+        write_fd(2, format!("{e}\n").as_bytes())?;
+        rustbox_sys::stream::exit(2)
+    }
+    result
+}
+
+const ITEM_LIMIT: &str = "item size limit exceeded";
+
+fn limit(key: &[u8]) -> Result<u64> {
+    match Sys::inherited_env(key) {
+        None => Ok(u64::MAX),
+        Some(v) => core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok())
+            .ok_or_else(|| label(key, "invalid limit")),
+    }
 }
 
 fn err(n: i32) -> String {

@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Control flow after archive qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,337 | 14,337 |
-| Blocks | 275,051 | 275,033 |
-| Acyclic bodies | 12,469 | 12,470 |
-| Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 7,743 | 7,744 |
-| Cyclic without functional checks | 1,858 | 1,857 |
+| Function bodies | 14,435 | 14,435 |
+| Blocks | 277,169 | 277,151 |
+| Acyclic bodies | 12,561 | 12,562 |
+| Cyclic bodies | 1,874 | 1,873 |
+| Acyclic without functional checks | 7,812 | 7,813 |
+| Cyclic without functional checks | 1,864 | 1,863 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and

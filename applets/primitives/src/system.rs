@@ -7,7 +7,6 @@ use alloc::{
     vec::Vec,
 };
 use core::fmt::Write;
-use rustbox_core::fxhash::FxMap;
 use rustbox_sys::primitives::read_limited;
 
 pub(super) fn text(input: stream::Reader) -> Result<String, String> {
@@ -319,126 +318,8 @@ pub fn lsmem(args: &[&[u8]]) -> Result<(), String> {
     write_fd(1, out.as_bytes())
 }
 
-fn cpu_in(id: u32, ranges: &str) -> Result<bool, String> {
-    for range in ranges.split(',') {
-        let (a, b) = range.split_once('-').unwrap_or((range, range));
-        let parse = |s: &str| s.parse::<u32>().map_err(|_| "invalid cpu list");
-        if (parse(a)?..=parse(b)?).contains(&id) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
-    let p = parse_options(
-        args,
-        &[
-            (b'p', b"parse"),
-            (b'e', b"extended"),
-            (b'a', b"all"),
-            (b'b', b"online"),
-            (b'c', b"offline"),
-            (b'r', b"raw"),
-        ],
-        false,
-        &[],
-        b"pe",
-        b"pe",
-    )?;
-    if p.info(b"lscpu [-p[=CPU,CORE,SOCKET,ONLINE]|-e[=COLUMNS]] [-abc]\n")? {
-        return Ok(());
-    }
-    let has = |key| p.flags.contains(&key);
-    if !p.operands.is_empty()
-        || has(b'p') && has(b'e')
-        || p.flags.iter().filter(|k| b"abc".contains(k)).count() > 1
-    {
-        return Err("invalid lscpu arguments".into());
-    }
-    let root = KernelTree::open(b"/sys/devices/system/cpu")?;
-    let online = root.read("online")?;
-    let present = root.read("present")?;
-    let list = has(b'e') || has(b'p');
-    let mut out = String::new();
-    let arg = p.values.last().map_or(b"".as_slice(), |v| v.1);
-    let arg = arg.strip_prefix(b"=").unwrap_or(arg);
-    let cols = if arg.is_empty() {
-        String::from("CPU,CORE,SOCKET,ONLINE")
-    } else {
-        core::str::from_utf8(arg)
-            .map_err(|_| "invalid columns")?
-            .to_ascii_uppercase()
-    };
-    if has(b'p') {
-        let _ = writeln!(out, "# {cols}");
-    }
-    if has(b'e') {
-        let _ = writeln!(out, "{}", cols.replace(',', " "));
-    }
-    let mut sockets = FxMap::new();
-    let mut cores = FxMap::new();
-    let mut total = 0;
-    for id in root.ids("cpu")? {
-        if !cpu_in(id, &present)? {
-            continue;
-        }
-        total += 1;
-        let up = cpu_in(id, &online)?;
-        let field = |key: &str| root.read(&format!("cpu{id}/topology/{key}"));
-        let mut core = String::new();
-        let mut socket = String::new();
-        if up {
-            let pkg = field("physical_package_id")?;
-            let n = sockets.len();
-            socket = sockets.get_or_insert_with(pkg.clone(), || n).to_string();
-            let key = (pkg, field("core_id")?);
-            let n = cores.len();
-            core = cores.get_or_insert_with(key, || n).to_string();
-        }
-        if !list
-            || (has(b'c') && up)
-            || (!up && (has(b'b') || has(b'p') && !has(b'a') && !has(b'c')))
-        {
-            continue;
-        }
-        for (i, col) in cols.split(',').enumerate() {
-            if i != 0 {
-                out.push(if has(b'p') { ',' } else { ' ' });
-            }
-            match col {
-                "CPU" => out.push_str(&id.to_string()),
-                "CORE" => out.push_str(&core),
-                "SOCKET" => out.push_str(&socket),
-                "ONLINE" => out.push_str(match (has(b'p'), up) {
-                    (true, true) => "Y",
-                    (true, false) => "N",
-                    (false, true) => "yes",
-                    (false, false) => "no",
-                }),
-                _ => return Err("unsupported lscpu column".into()),
-            }
-        }
-        out.push('\n');
-    }
-    if !list {
-        if has(b'a') || has(b'b') || has(b'c') {
-            return Err("select a CPU report".into());
-        }
-        let arch = if cfg!(target_arch = "aarch64") {
-            "aarch64"
-        } else {
-            "x86_64"
-        };
-        let _ = writeln!(
-            out,
-            "Architecture: {arch}\nCPU(s): {total}\nOn-line CPU(s) list: {online}\nSocket(s): {}\nOnline core(s): {}",
-            sockets.len(),
-            cores.len()
-        );
-    }
-    write_fd(1, out.as_bytes())
-}
+mod cpu;
+pub use cpu::lscpu;
 
 pub fn sysctl(args: &[&[u8]]) -> Result<(), String> {
     let p = options(

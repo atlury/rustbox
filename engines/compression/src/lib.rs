@@ -228,6 +228,11 @@ fn legacy_decode(read: &mut Source, consume: &mut Consumer) -> Result {
 // Probe only the signature. Preserve the prefix on pipes and drain the codec
 // after the archive end marker so a bad trailer cannot be reported as success.
 pub fn decode(expected: Option<Format>, opts: &Options, read: &mut Source, consume: &mut Consumer) -> Result {
+    decode_with(expected, opts, read, &mut |_, src| consume(src))
+}
+
+pub fn decode_with(expected: Option<Format>, opts: &Options, read: &mut Source,
+                   visitor: &mut dyn FnMut(Format, &mut Source) -> Result) -> Result {
     let mut prefix = [0; 6];
     let mut n = 0;
     while n < prefix.len() {
@@ -253,6 +258,7 @@ pub fn decode(expected: Option<Format>, opts: &Options, read: &mut Source, consu
         (Some(f), _) => f,
         (None, f) => f,
     };
+    let consume: &mut Consumer = &mut |src| visitor(fmt, src);
     if fmt != Plain && n == 0 {
         return Err("empty compressed input".into());
     }

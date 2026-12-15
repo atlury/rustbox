@@ -42,6 +42,7 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
     let flags = args;
     let (mut recursive, mut absent) = (false, false);
     let mut brief = false;
+    let mut identical = false;
     let mut context = None;
     let mut labels = Vec::new();
     while let Some((&arg, rest)) = args.split_first() {
@@ -55,11 +56,12 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
             b"--unified" => context = Some(3),
             _ if arg.starts_with(b"-")
                 && arg.len() > 1
-                && arg[1..].iter().all(|b| b"ruNq".contains(b)) =>
+                && arg[1..].iter().all(|b| b"ruNqs".contains(b)) =>
             {
                 recursive |= arg.contains(&b'r');
                 absent |= arg.contains(&b'N');
                 brief |= arg.contains(&b'q');
+                identical |= arg.contains(&b's');
                 if arg.contains(&b'u') {
                     context = Some(3);
                 }
@@ -76,6 +78,7 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
             }
             _ if arg.starts_with(b"-U") => context = Some(number(&arg[2..])?),
             b"-q" | b"--brief" => brief = true,
+            b"--report-identical-files" => identical = true,
             b"-I" | b"--ignore-matching-lines" => {
                 let (&expr, tail) = rest.split_first().ok_or("missing pattern")?;
                 ignore.push(opts.compile(expr)?);
@@ -94,12 +97,18 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
     if context.is_some_and(|n| n > 1 << 18) || labels.len() > 2 {
         return Err("unsupported context or option combination".into());
     }
-    if recursive && (!labels.is_empty() || !ignore.is_empty()) {
+    let filtered = !labels.is_empty() || !ignore.is_empty();
+    if recursive && filtered {
         return Err("recursive labels and filters unsupported".into());
     }
     let mut compare =
         |a: &[u8], b: &[u8], left: Vec<u8>, right: Vec<u8>, missing: Option<usize>| {
             if left == right {
+                if identical {
+                    for part in [b"Files ".as_slice(), a, b" and ", b, b" are identical\n"] {
+                        write_fd(1, part)?;
+                    }
+                }
                 return Ok(0);
             }
             let binary = left.contains(&0) || right.contains(&0);
@@ -224,35 +233,33 @@ pub(super) fn execute(mut args: &[&[u8]]) -> Result<i32, String> {
             }
             Ok(status)
         };
-    if recursive {
-        use stream::SearchInput::{Directory, File};
-        let (_, inputs, roots) = stream::search_inputs(&[], args, true)?;
-        match inputs.as_slice() {
-            [Directory(_), Directory(_)] => {
-                return tree(
-                    &roots,
-                    [a, b],
-                    absent,
-                    if brief {
-                        None
-                    } else {
-                        Some(&flags[..flags.len() - 2])
-                    },
-                    compare,
-                );
+    use stream::SearchInput::{Directory, File};
+    let (_, inputs, roots) = stream::search_inputs(&[], args, true)?;
+    match inputs.as_slice() {
+        [Directory(_), Directory(_)] => {
+            if filtered {
+                return Err("directory labels and filters unsupported".into());
             }
-            [File(x), File(y)] => return compare(a, b, load(x)?, load(y)?, None),
-            _ => return Err("expected two files or two directories".into()),
+            tree(
+                &roots,
+                [a, b],
+                recursive,
+                absent,
+                (!brief).then_some(&flags[..flags.len() - 2]),
+                compare,
+            )
         }
+        [File(x), File(y)] => {
+            if absent && !recursive {
+                return Err("new-file mode requires recursive comparison".into());
+            }
+            if *a == b"-" && a == b {
+                return Ok(0);
+            }
+            compare(a, b, load(x)?, load(y)?, None)
+        }
+        _ => Err("expected two files or two directories".into()),
     }
-    if absent {
-        return Err("new-file mode requires recursive comparison".into());
-    }
-    let inputs = stream::confine(args)?;
-    if *a == b"-" && a == b {
-        return Ok(0);
-    }
-    compare(a, b, load(&inputs[0])?, load(&inputs[1])?, None)
 }
 
 fn join(dir: &[u8], leaf: &[u8]) -> Vec<u8> {
@@ -267,14 +274,25 @@ fn join(dir: &[u8], leaf: &[u8]) -> Vec<u8> {
 fn tree(
     roots: &stream::SearchRoots,
     names: [&[u8]; 2],
+    recursive: bool,
     absent: bool,
     flags: Option<&[&[u8]]>,
     mut compare: impl FnMut(&[u8], &[u8], Vec<u8>, Vec<u8>, Option<usize>) -> Result<i32, String>,
 ) -> Result<i32, String> {
-    let mut pending = alloc::vec![(Vec::new(), [Some(true); 2])];
+    use stream::DiffKind::{Dir, File, Link};
+    if roots.same_diff_dir(b"", 0)? {
+        return Ok(0);
+    }
+    let mut pending = alloc::vec![(Vec::new(), [Some(Dir); 2])];
     let mut status = 0;
     while let Some((rel, kinds)) = pending.pop() {
         let missing = kinds.iter().position(Option::is_none);
+        if let Some(i) = kinds.iter().position(|k| *k == Some(Link)) {
+            if kinds[1 - i] == Some(Dir) && roots.same_diff_dir(&rel, i)? {
+                continue;
+            }
+            return Err("unsupported tree entry".into());
+        }
         if !absent && let Some(i) = missing {
             let split = rel.iter().rposition(|&b| b == b'/');
             let (parent, leaf) = match split {
@@ -284,28 +302,56 @@ fn tree(
             for part in [b"Only in ".as_slice(), &parent, b": ", leaf, b"\n"] {
                 write_fd(1, part)?;
             }
-            status = 1;
+            status = status.max(1);
             continue;
         }
-        if kinds.contains(&Some(true)) {
-            if kinds.contains(&Some(false)) {
+        if kinds.contains(&Some(Dir)) {
+            if kinds.contains(&Some(File)) {
                 return Err("file and directory types differ".into());
             }
-            let mut entries: Vec<(Vec<u8>, [Option<bool>; 2])> = Vec::new();
+            if !recursive && !rel.is_empty() {
+                let [a, b] = names.map(|n| join(n, &rel));
+                for part in [
+                    b"Common subdirectories: ".as_slice(),
+                    &a,
+                    b" and ",
+                    &b,
+                    b"\n",
+                ] {
+                    write_fd(1, part)?;
+                }
+                continue;
+            }
+            let mut entries = alloc::collections::BTreeMap::new();
+            let mut failed = false;
             for i in 0..2 {
                 if kinds[i].is_none() {
                     continue;
                 }
-                for (name, dir) in roots.children(i, if rel.is_empty() { b"." } else { &rel })? {
-                    match entries.binary_search_by(|(k, _)| k.as_slice().cmp(&name)) {
-                        Ok(pos) => entries[pos].1[i] = Some(dir),
-                        Err(pos) => {
-                            let mut pair = [None; 2];
-                            pair[i] = Some(dir);
-                            entries.insert(pos, (name, pair));
+                match roots.diff_children(i, &rel) {
+                    Ok(children) => {
+                        for (name, kind) in children {
+                            entries.entry(name).or_insert([None; 2])[i] = Some(kind);
                         }
                     }
+                    Err(errno) => {
+                        let mut msg = b"diff: ".to_vec();
+                        if rel.is_empty() {
+                            msg.extend_from_slice(names[i]);
+                        } else {
+                            msg.extend_from_slice(&join(names[i], &rel));
+                        }
+                        msg.extend_from_slice(b": ");
+                        rustbox_primitive_core::diag::append_strerror(&mut msg, errno);
+                        msg.push(b'\n');
+                        write_fd(2, &msg)?;
+                        failed = true;
+                    }
                 }
+            }
+            if failed {
+                status = 2;
+                continue;
             }
             pending.extend(
                 entries
@@ -323,11 +369,10 @@ fn tree(
             }
         };
         let (left, right) = (read(0)?, read(1)?);
-        if left == right {
-            continue;
-        }
         let [a, b] = names.map(|n| join(n, &rel));
-        if let Some(flags) = flags {
+        if left != right
+            && let Some(flags) = flags
+        {
             write_fd(1, b"diff")?;
             for s in flags.iter().copied().chain([a.as_slice(), b.as_slice()]) {
                 write_fd(1, b" ")?;
@@ -335,7 +380,7 @@ fn tree(
             }
             write_fd(1, b"\n")?;
         }
-        status |= compare(&a, &b, left, right, missing)?;
+        status = status.max(compare(&a, &b, left, right, missing)?);
     }
     Ok(status)
 }

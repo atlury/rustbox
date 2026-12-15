@@ -26,13 +26,13 @@ for name in ("rustbox-compress tar cpio gzip gunzip zcat xz unxz xzcat zstd unzs
              "lz4 lz4c unlz4 lz4cat bzip2 bunzip2 bzcat").split():
     assert os.readlink(bin_dir / name) == dispatcher_path.name, name
 
-def run(cmd, *args, data=b"", fail=False, cwd=".", dispatcher=False):
+def run(cmd, *args, data=b"", fail=False, cwd=".", dispatcher=False, **limits):
     global count
     group = "rustbox-archive" if cmd in ("tar", "cpio") else "rustbox-compress"
     assert (bin_dir / cmd).samefile(bin_dir / group)
     argv = [bin_dir / group, cmd] if dispatcher else [bin_dir / cmd]
     p = sp.run([*argv, *args], cwd=cwd, input=data, capture_output=True,
-               timeout=180, env=dict(PATH=str(bin_dir), LC_ALL="C"))
+               timeout=180, env=dict(PATH=str(bin_dir), LC_ALL="C", **limits))
     assert p.returncode == int(fail), (argv, args, p.returncode, p.stderr[:500])
     count += 1
     return p.stdout
@@ -71,6 +71,13 @@ with tempfile.TemporaryDirectory() as work:
         run(fmt,"-k",raw)
         assert raw.read_bytes()==payload and run(cat,packed)==payload
         run(fmt,"-k",raw,fail=True)
+        raw.write_bytes(b"prior")
+        old = packed.read_bytes()
+        run(un, "-f", packed, fail=2 if fmt=="bzip2" else 1,
+            RUSTBOX_MAX_ITEM_BYTES=str(len(payload)-1))
+        assert raw.read_bytes()==b"prior" and packed.read_bytes()==old
+        assert not list(Path(".").glob("named.~*"))
+        assert run(cat, packed, RUSTBOX_MAX_ITEM_BYTES=str(len(payload))) == payload
         run(un,"-f",packed)
         assert raw.read_bytes()==payload
         packed.write_bytes(ref[:-1])
@@ -87,6 +94,12 @@ with tempfile.TemporaryDirectory() as work:
     run("gzip", "-t", data=damaged, fail=True)
     assert run("lz4cat",data=(fixtures/"linked").read_bytes())==payload*6
     assert run("lz4cat",data=(fixtures/"legacy").read_bytes())==legacy
+    run("lz4cat", data=(fixtures/"legacy").read_bytes(), RUSTBOX_MAX_EXPANSION_RATIO="2", fail=True)
+    for size in (1<<20, (1<<20)+1):
+        packed = run("gzip", "-c", data=bytes(size))
+        assert 100*len(packed) < size
+        denied = size > 1<<20
+        assert run("zcat", data=packed, fail=denied) == (b"" if denied else bytes(size))
     packed = run("lz4","-l","-c1","stdin","stdout",data=legacy)
     (out/"legacy").write_bytes(packed)
     assert run("lz4","-dc",data=packed)==legacy

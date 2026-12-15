@@ -32,7 +32,7 @@ pub(super) fn execute(sys: &Sys, cmd: &[&[u8]]) -> Result<(), String> {
     stream::exit(if err == 2 { 127 } else { 126 })
 }
 
-fn mask(words: &mut [u64], list: bool, input: &[u8]) -> Result<(), String> {
+pub(super) fn mask(words: &mut [u64], list: bool, input: &[u8]) -> Result<(), String> {
     let text = core::str::from_utf8(input).map_err(|_| "invalid CPU set")?;
     words.fill(0);
     let max = words.len() * 64;
@@ -68,7 +68,7 @@ fn mask(words: &mut [u64], list: bool, input: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn show(words: &[u64], list: bool) -> String {
+pub(super) fn show(words: &[u64], list: bool) -> String {
     let mut s = String::new();
     if !list {
         for word in words.iter().rev().skip_while(|&&w| w == 0) {

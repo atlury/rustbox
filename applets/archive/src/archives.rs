@@ -948,6 +948,7 @@ fn unpack(opt: &Opt) -> Result {
     };
     let mut current = 0;
     let mut list_out = FdBuf::new(1);
+    let item = limit(b"RUSTBOX_MAX_ITEM_BYTES")?;
     let mut visit = |segment: u64, e: Entry, data: &mut Source| {
         if segment != current {
             finish(&mut groups, &mut hardlinks, &mut symlinks, &mut created)?;
@@ -956,6 +957,9 @@ fn unpack(opt: &Opt) -> Result {
         entries += 1;
         if entries > 1_000_000 {
             return Err("archive entry limit exceeded".into());
+        }
+        if e.size > item {
+            return Err(ITEM_LIMIT.into());
         }
         if opt.op == b't' && opt.verbose {
             verbose_to(&mut list_out, &e)?

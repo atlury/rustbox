@@ -6,25 +6,25 @@ Generated rows can repeat the same invocation thousands of times. A matching
 invocation carries no automatic credit for the associated prose or an entire
 standard.
 
-## Results against c9df17a4
+## Results against a96f04b3
 
 Both full and compact on ARM64 and x86_64 gave the same results in disposable
 Linux 6.12 QEMU guests with no disk or network. Counts are per installation.
 
 | Workload | Before | After |
 | --- | ---: | ---: |
-| Registered Rust tests | 680/693 | 690/693 |
+| Registered Rust tests | 690/693 | 690/693 |
 | Alternate sed suite | 16/41 | 16/41 |
-| Distinct GNU comparisons | 115/119 | 116/119 |
-| Standalone scripts | 1/8 | 3/8 |
-| Boundary checks | 20/20 | 38/38 |
+| Distinct GNU comparisons | 116/119 | 116/119 |
+| Standalone scripts | 3/8 | 8/8 |
+| Boundary checks | 38/38 | 38/38 |
 | [Existing reference suite](../toolchain/reference-profile.sh) | 561/561 | 561/561 |
-| Additional direct checks | unmeasured | 1,586/1,586 |
-| Archived properties, 32 cases each | unmeasured | 18/18 |
+| Additional direct checks | 1,586/1,586 | 1,586/1,586 |
+| Archived properties, 32 cases each | 18/18 | 18/18 |
 
-Both builds ran with a real terminal child for ps -a. Eight unavailable
-getconf cases in the old build receive no credit, including a negative test
-that accepts a missing command. No credited pass regressed.
+Across the four installations, all 3,300 previously credited cases in
+results.csv still passed and 20 failures became passes. The direct checks,
+boundary checks and properties have separate logs.
 
 On each architecture [GNU controls](controls.sh) ran 82 of the same Rust
 assertions with GNU sed 4.9 and gawk 5.2.1. They failed the same 25 alternate
@@ -33,28 +33,46 @@ escape test. Rustbox also timed out on an AWK loop reading a path without
 `--input`. All 28 remain recorded as failures. The other reference mismatches
 cover two unsupported AWK shell operations and bc's nonzero arity error status.
 
-The mktemp, cut streaming and dd stream scripts passed. First failures in
-the other five involve the archived compression limit, diff directory
-diagnostics, findmnt queries and two lscpu alternate-root queries. Later
-assertions in stopped scripts receive no credit. Of 680 test files, 66 went
+The five new passes cover compression aliases, directory comparisons,
+mount-table queries, CPU masks and CPU tables. The mktemp, cut and dd
+scripts stayed green. Of 680 test files, 66 went
 into the Rust driver, one into the property driver and eight standalone
 scripts ran. The remaining 605 files have inventory records only in this run.
 
 ## Changes and size
 
-getconf uses the existing Linux libc for common build variables. The complete
-XCU variable set and `-v` remain open. The new link shares rustbox-primitives.
-cut streams byte and character ranges, uses wc's incomplete UTF-8 check and
-supports blank-separated fields with the archive's `-F` separator convention.
-dd recognizes /dev/full and checks the directory flag on inherited descriptors.
-xargs rejects an empty replacement string with the archive's usage status 2.
-sed respects POSIXLY_CORRECT for N at EOF. unzip -l reuses the existing verbose
-listing format. Command groups share usage and version output.
+The commands reuse the staged multicall binaries and add no dependencies.
+
+* findmnt uses the existing mount and fstab parsers with iterative tree
+  traversal. Query expressions support equality and inequality.
+* lscpu shares taskset masks and reads sparse CPU and cache tables under
+  a selected sysroot. JSON support covers tables.
+* diff preserves filename bytes and reports both unreadable directories.
+  It can identify two names for one directory. Recursive traversal still
+  rejects other symlink entries.
+* Archive readers enforce RUSTBOX_MAX_ITEM_BYTES per member. Standalone
+  decoders apply it across concatenated frames per input. A positive
+  RUSTBOX_MAX_EXPANSION_RATIO limits decoded bytes per input byte read.
+  Display aliases also cap expansion at 100 times the bytes read after
+  1 MiB of output, except for legacy LZ4 kernel blocks. Explicit limits
+  apply to those blocks too. Limited streams buffer up to 2 MiB of stdout
+  before streaming. A late failure can leave earlier stdout visible.
+  gzip -l reports aggregate sizes per input.
+
+Each installation also passed [201 archive checks](../archive-codecs/installed.py),
+including rejected named writes for five formats, the legacy LZ4 fixture,
+the 1 MiB boundary and 2,343 GMP members. The [mount checks](../rootfs/mounts.py)
+passed 31 util-linux comparisons, the live tmpfs list and five fstab cases.
+[ArchiveSpec.lean](../../proofs/ArchiveSpec.lean) proves the saturating
+budget comparison equivalent to a bounded sum and unbounded ratio checks.
+The proof assumes accurate byte counts. The streaming loop still requires
+implementation refinement. TLC explored 226 publication states and 53
+worker states in the existing archive models without an invariant failure.
 
 | Installed executable bytes | Full | Compact | Increase per profile |
 | --- | ---: | ---: | ---: |
-| ARM64 | 5,556,952 | 5,087,008 | 8,672 |
-| x86_64 | 6,546,224 | 6,049,088 | 11,352 |
+| ARM64 | 5,606,216 | 5,136,272 | 49,264 |
+| x86_64 | 6,609,392 | 6,112,256 | 63,168 |
 
 Each executable is counted once. Test dependencies stay in this separate
 Cargo workspace. [CutPositions.lean](../../proofs/CutPositions.lean) proves

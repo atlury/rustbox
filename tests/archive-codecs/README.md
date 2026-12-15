@@ -32,7 +32,7 @@ python3 tests/archive-codecs/refine.py
 (cd proofs && java -cp "$TLA_JAR" tlc2.TLC ArchiveWorkers)
 ```
 
-Both full and compact installations passed 186 command checks each on ARM64 and 184 each on x86_64. ARM64 had GNU cpio for two additional reference reads and independent extraction. Checks cover legacy LZ4 across 8 MiB, concatenation, truncated input, prior-output preservation, directory suffixes, selection, links, non-UTF-8 names and extraction of GMP 6.3.0. The GMP test compares all 2,343 listed names and the contents of `configure`. All four installations produced byte-identical samples and passed 29 independent decodes each. These include two-worker batches for all five standard formats, XZ x86 and ARM64 BCJ, trained and raw Zstandard dictionaries, and enabled and disabled Zstandard checksums at levels 3 and 19.
+Both full and compact installations passed 201 command checks each on ARM64 and x86_64 with GNU cpio available. The [archive qualification](../qualification/README.md) includes named-output preservation at item limits and display ratio boundaries. Checks cover legacy LZ4 across 8 MiB, concatenation, truncated input, prior-output preservation, directory suffixes, selection, links, non-UTF-8 names and extraction of GMP 6.3.0. The GMP test compares all 2,343 listed names and the contents of `configure`. An earlier run across all four installations produced byte-identical samples and passed 29 independent decodes each. These include two-worker batches for all five standard formats, XZ x86 and ARM64 BCJ, trained and raw Zstandard dictionaries, and enabled and disabled Zstandard checksums at levels 3 and 19.
 
 ## Functional regressions
 

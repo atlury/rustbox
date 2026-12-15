@@ -101,6 +101,7 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
     let mut decode =
         matches!(cmd, b"gunzip" | b"unxz" | b"bunzip2" | b"unzstd" | b"unlz4") || cmd.ends_with(b"cat");
     let mut stdout = cmd.ends_with(b"cat");
+    let mut list = false;
     let mut multi = cmd == b"lz4cat";
     let mut keep = matches!(fmt, F::Zstd | F::Lz4);
     let (mut test, mut force, mut level, mut out, mut files) = (false, false, None, None, Vec::new());
@@ -114,12 +115,13 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
                 files.extend(it);
                 break;
             }
-            b"--help" => return write_fd(1, b"Usage: COMMAND [-dctkf] [-LEVEL] [-T N] [-o OUTPUT] [FILE...]\nxz: --x86 | --arm64, --lzma2=dict=SIZE\nzstd: -D DICT, --[no-]check\n"),
+            b"--help" => return write_fd(1, b"Usage: COMMAND [-dctkf] [-LEVEL] [-T N] [-o OUTPUT] [FILE...]\ngzip: -l, --list\nxz: --x86 | --arm64, --lzma2=dict=SIZE\nzstd: -D DICT, --[no-]check\n"),
             b"--version" | b"-V" => return version(cmd),
             b"--stdout" | b"--to-stdout" => stdout = true,
             b"--decompress" | b"--uncompress" => decode = true,
             b"--compress" => decode = false,
             b"--test" => test = true,
+            b"--list" if fmt == F::Gzip => list = true,
             b"--force" => force = true,
             b"--keep" => keep = true,
             b"--rm" => keep = false,
@@ -178,6 +180,7 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
                         b'n' if fmt == F::Gzip => (),
                         b'm' if matches!(fmt, F::Lz4 | F::Legacy) => multi = true,
                         b'l' if fmt == F::Lz4 => fmt = F::Legacy,
+                        b'l' if fmt == F::Gzip => list = true,
                         b'0'..=b'9' => {
                             let n = s.iter().take_while(|b| b.is_ascii_digit()).count();
                             level = Some(
@@ -197,6 +200,7 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
             _ => files.push(a),
         }
     }
+    test |= list;
     if test {
         decode = true;
         stdout = true;
@@ -241,6 +245,11 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
         count = 1
     }
     opts.level = level;
+    let item = limit(b"RUSTBOX_MAX_ITEM_BYTES")?;
+    let ratio = limit(b"RUSTBOX_MAX_EXPANSION_RATIO")?;
+    if ratio == 0 {
+        return Err("invalid expansion ratio".into());
+    }
     let mut sys = Sys::confine(Access::NamedInputs)?;
     let mut fs = Files::new(&mut sys, if count > 1 { Job::Compress } else { Job::Install })?;
     let mut jobs = vec![];
@@ -337,7 +346,20 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
                 |fd, _| {
                     let mut write = |b: &[u8]| if test { Ok(()) } else { write_fd(fd, b) };
                     if decode {
-                        codec::decode(Some(fmt), &opts, read, &mut |src| copy(src, &mut write, None))
+                        let expect = (cmd != b"zstdcat").then_some(fmt);
+                        let display = cmd.ends_with(b"cat");
+                        if !display && !list && ratio == u64::MAX && item == u64::MAX {
+                            return codec::decode(expect, &opts, read, &mut |src| copy(src, &mut write, None));
+                        }
+                        let (packed, total) = decode_limited(expect, &opts, read, &mut write,
+                            (item, ratio), fd == 1 && !test, display)?;
+                        if list {
+                            let name = if path == b"-" { b"stdout" } else { path.strip_suffix(suffix).unwrap_or(path) };
+                            write_fd(1, format!("compressed uncompressed uncompressed_name\n{packed} {total} ").as_bytes())?;
+                            write_fd(1, name)?;
+                            write_fd(1, b"\n")?;
+                        }
+                        Ok(())
                     } else if count > 1 {
                         parallel(fmt, &opts, count, read, &mut write)
                     } else {
@@ -357,4 +379,43 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
     }
     if warning { rustbox_sys::stream::exit(2); }
     Ok(())
+}
+
+fn decode_limited(fmt: Option<F>, opts: &codec::Options, read: &mut Source, write: &mut Sink,
+                  (item, ratio): (u64, u64), hold: bool, display: bool) -> Result<(u64, u64)> {
+    const SLACK: u64 = 1 << 20;
+    let packed = core::cell::Cell::new(0u64);
+    let mut total = 0u64;
+    let mut prefix = Vec::new();
+    let mut counted = |b: &mut [u8]| {
+        let n = read(b)?;
+        packed.set(packed.get().saturating_add(n as u64));
+        Ok(n)
+    };
+    codec::decode_with(fmt, opts, &mut counted, &mut |kind, src| {
+        // Legacy LZ4 kernel blocks can legitimately expand up to 255x.
+        let guarded = display && kind != F::Legacy;
+        copy(src, &mut |b| {
+            total = total.checked_add(b.len() as u64).ok_or(ITEM_LIMIT)?;
+            if total > item {
+                return Err(ITEM_LIMIT.into());
+            }
+            let cap = if guarded && total > SLACK { ratio.min(100) } else { ratio };
+            if total > packed.get().saturating_mul(cap) {
+                return Err("expansion ratio limit exceeded".into());
+            }
+            // Hold a bounded stdout prefix through the first window after slack.
+            if hold && total <= 2 * SLACK {
+                prefix.extend_from_slice(b);
+                return Ok(());
+            }
+            if !prefix.is_empty() {
+                write(&prefix)?;
+                prefix = Vec::new();
+            }
+            write(b)
+        }, None)
+    })?;
+    write(&prefix)?;
+    Ok((packed.get(), total))
 }
