@@ -1,6 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{options, records::Records, stream, write_fd};
+use super::{common::inherited_locale, options, records::Records, stream, write_fd};
 use alloc::{string::String, vec::Vec};
+use rustbox_core::{locale::LocaleKind, mcel::decode_utf8_char};
+
+#[inline]
+fn utf8_char_slices<'a>(
+    record: &'a [u8],
+    selections: &[Range],
+    sep: &[u8],
+    emit_sep: bool,
+    out_buf: &mut Vec<u8>,
+) {
+    let mut byte_idx = 0usize;
+    let mut char_pos = 1usize;
+    let mut first = true;
+    for r in selections {
+        while byte_idx < record.len() && char_pos < r.lo {
+            let step = decode_utf8_char(&record[byte_idx..]).map_or(1, |(_, n)| n);
+            byte_idx += step;
+            char_pos += 1;
+        }
+        if byte_idx >= record.len() {
+            break;
+        }
+        let start = byte_idx;
+        while byte_idx < record.len() && char_pos <= r.hi {
+            let step = decode_utf8_char(&record[byte_idx..]).map_or(1, |(_, n)| n);
+            byte_idx += step;
+            char_pos += 1;
+        }
+        let slice = &record[start..byte_idx];
+        if !slice.is_empty() {
+            if !first && emit_sep {
+                out_buf.extend_from_slice(sep);
+            }
+            out_buf.extend_from_slice(slice);
+            first = false;
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Range {
@@ -172,6 +210,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     if opt.operands.is_empty() {
         opt.operands.push(b"-");
     }
+    let utf8_chars = mode == b'c' && inherited_locale() == LocaleKind::Utf8;
     let files = stream::confine(&opt.operands)?;
     let mut record = Vec::new();
     let mut out_buf = Vec::with_capacity(65536);
@@ -240,6 +279,8 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
                     pos += 1;
                     next_hit = rustbox_sedes::bytes::memchr(field, &record[start..]);
                 }
+            } else if utf8_chars && !record.is_ascii() {
+                utf8_char_slices(&record, &selections, sep, explicit.is_some(), &mut out_buf);
             } else {
                 let mut first = true;
                 for r in &selections {
@@ -270,4 +311,18 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         stream::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod r4_tests {
+    use super::{ranges, utf8_char_slices};
+    use alloc::vec::Vec;
+
+    #[test]
+    fn utf8_char_mode_slices_multibyte_codepoints_and_delimiters() {
+        let sel = ranges(b"2-3,5", false).unwrap();
+        let mut out = Vec::new();
+        utf8_char_slices("aé世b🚀c".as_bytes(), &sel, b":", true, &mut out);
+        assert_eq!(out, "é世:🚀".as_bytes());
+    }
 }

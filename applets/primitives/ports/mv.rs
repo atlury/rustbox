@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_version};
+use rustbox_core::fxhash::{FxMap, FxSet};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape_always;
@@ -124,7 +124,7 @@ fn copy_move_fallback(
     src: &[u8],
     dst: &[u8],
     st: &FileStat,
-    seen_links: &mut BTreeMap<(u64, u64), Vec<u8>>,
+    seen_links: &mut FxMap<(u64, u64), Vec<u8>>,
     verbose: bool,
     bkp_note: Option<&[u8]>,
     umask: u32,
@@ -549,10 +549,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         emit_stderr(sys, e.as_bytes());
         return 1;
     }
-    let mut created_set = BTreeSet::new();
-    let mut seen_src_dirs: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
-    let mut seen_links: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
-    let mut skipped_link_keys: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut created_set = FxSet::new();
+    let mut seen_src_dirs: FxMap<(u64, u64), Vec<u8>> = FxMap::new();
+    let mut seen_links: FxMap<(u64, u64), Vec<u8>> = FxMap::new();
+    let mut skipped_link_keys: FxSet<(u64, u64)> = FxSet::new();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
@@ -819,8 +819,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
             Ok(()) => {
                 if !src_is_dir {
                     seen_links
-                        .entry((src_st.st_dev, src_st.st_ino))
-                        .or_insert_with(|| dst_clean.to_vec());
+                        .get_or_insert_with((src_st.st_dev, src_st.st_ino), || dst_clean.to_vec());
                 }
                 if !last_file {
                     record_just_created(&mut created_set, dst_clean, sys);

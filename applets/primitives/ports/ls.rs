@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
+use rustbox_core::fxhash::FxSet;
 use alloc::format;
 use alloc::vec::Vec;
 use core::ops::{Deref, DerefMut};
@@ -2339,7 +2339,7 @@ fn list_directory(
     exit_status: &mut i32,
     program_name: &[u8],
     is_cli: bool,
-    active_dirs: &mut BTreeSet<(u64, u64)>,
+    active_dirs: &mut FxSet<(u64, u64)>,
     sys: &mut View,
 ) -> Result<(), i32> {
     if active_dirs.len() >= 128 {
@@ -3302,7 +3302,7 @@ pub(crate) fn run_with_personality(
         cfg.group_dirs_first,
         cfg.locale,
     );
-    let mut active_dirs: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut active_dirs: FxSet<(u64, u64)> = FxSet::new();
     for dir in dir_targets {
         if let Err(code) = list_directory(
             &dir.name,

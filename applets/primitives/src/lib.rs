@@ -237,72 +237,26 @@ pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
     }
 }
 
-pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
-    let (name, args) = command(argv, b"rustbox-fs")?;
-    match name {
-        b"dmesg" => return reports::dmesg(args),
-        b"lspci" => return reports::pci(args),
-        b"free" => return system::free(args),
-        b"vmstat" => return system::vmstat(args),
-        b"sysctl" => return system::sysctl(args),
-        b"lsmem" => return system::lsmem(args),
-        b"lscpu" => return system::lscpu(args),
-        b"lsblk" => return lsblk::run(args),
-        b"mountpoint" => return mounts::point(args),
-        b"findmnt" => return mounts::find(args),
-        b"mount" => return mounts::mount(args),
-        b"fsfreeze" | b"fstrim" | b"losetup" => return volume::run(name,args),
-        b"mkswap" | b"swapon" | b"swapoff" => return swap::run(name,args),
-        b"umount" => return mounts::unmount(args),
-        _ => (),
-    }
-    if matches!(
-        name,
-        b"ln"
-            | b"cp"
-            | b"mv"
-            | b"install"
-            | b"df" | b"du" | b"sync"
-            | b"dircolors" | b"mkfifo" | b"mknod" | b"shred"
-            | b"link"
-            | b"unlink"
-            | b"pwd"
-            | b"pathchk"
-            | b"truncate"
-            | b"ls"
-            | b"dir"
-            | b"vdir"
-            | b"rm"
-            | b"touch"
-            | b"chmod"
-            | b"chown"
-            | b"chgrp"
-            | b"getfacl"
-            | b"setfacl"
-            | b"chacl"
-            | b"getfattr"
-            | b"setfattr"
-            | b"attr"
-            | b"mkdir"
-            | b"rmdir"
-            | b"mktemp"
-    ) {
-        return ports::filesystem(name, args);
-    }
-    if name == b"stat" {
-        return stat::run(args);
-    }
-    if matches!(name, b"realpath" | b"readlink") {
-        return resolve::run(name, args);
-    }
+type AppletFn = fn(&[u8], &[&[u8]]) -> Result<(), String>;
+
+#[inline(never)]
+fn dispatch_table(
+    table: &[(&[u8], AppletFn)],
+    name: &[u8],
+    args: &[&[u8]],
+) -> Option<Result<(), String>> {
+    let idx = table.binary_search_by_key(&name, |&(k, _)| k).ok()?;
+    Some((table[idx].1)(name, args))
+}
+
+fn run_path_part(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
     let zero: OptionSpec = (b'z', b"zero");
     let (specs, usage): (&[OptionSpec], &[u8]) = match name {
         b"dirname" => (&[zero], b"dirname [-z] NAME...\n"),
-        b"basename" => (
+        _ => (
             &[(b'a', b"multiple"), (b's', b"suffix"), zero],
             b"basename [-z] NAME [SUFFIX]\nbasename [-az] [-s SUFFIX] NAME...\n",
         ),
-        _ => return Err("rustbox-fs: unknown applet".into()),
     };
     let basename = name == b"basename";
     let mut opt = options(args, specs, basename, b"s")?;
@@ -335,78 +289,301 @@ pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
     write_fd(1, &out)
 }
 
-pub fn text(argv: &[&[u8]]) -> Result<(), String> {
-    match command(argv, b"rustbox-text")? {
-        (
-            name @ (b"tac" | b"nl" | b"numfmt" | b"split" | b"seq" | b"fold" | b"expand"
-            | b"unexpand" | b"echo" | b"yes" | b"printf" | b"tee" | b"dd"),
-            args,
-        ) => ports::run(name, args),
-        (b"csplit", args) => csplit::run(args),
-        (b"pr", args) => pr::run(args),
-        (b"ptx", args) => ptx::run(args),
-        (b"factor", args) => factor::run(args),
-        (b"shuf", args) => shuf::run(args),
-        (b"fmt", args) => fmt::run(args),
-        (name @ (b"less" | b"more"), args) => pager::run(name,args),
-        (b"cat", args) => cat::run(args),
-        (b"uniq", args) => uniq::run(args),
-        (b"comm", args) => comm::run(args),
-        (b"cut", args) => cut::run(args),
-        (b"paste", args) => paste::run(args),
-        (b"tsort", args) => tsort::run(args),
-        (b"wc", args) => wc::run(args),
-        (b"od", args) => od::run(args),
-        (b"join", args) => join::run(args),
-        (b"tr", args) => tr::run(args),
-        (b"sort", args) => sort::run(args),
-        (name @ (b"head" | b"tail"), args) => ends::run(name, args),
-        _ => Err("rustbox-text: unknown applet".into()),
+fn run_hostname(_: &[u8], args: &[&[u8]]) -> Result<(), String> {
+    let parsed = options(args, &[], false, &[])?;
+    if parsed.info(b"hostname [NAME]\nPrint or set the Linux hostname.\n")? {
+        return Ok(());
     }
+    use rustbox_sys::primitives::{Access, Sys};
+    match parsed.operands.as_slice() {
+        [] => {
+            let mut name = Sys::confine(Access::Uname)?
+                .uname()
+                .map_err(|e| alloc::format!("hostname: uname: Linux errno {e}"))?
+                .nodename;
+            name.push(b'\n');
+            write_fd(1, &name)
+        }
+        [name] => Sys::confine(Access::SetHostname)?
+            .set_hostname(name)
+            .map_err(|e| alloc::format!("hostname: sethostname: Linux errno {e}")),
+        _ => Err("hostname: extra operand".into()),
+    }
+}
+
+macro_rules! wrap_args {
+    ($id:ident, $call:path) => {
+        fn $id(_: &[u8], args: &[&[u8]]) -> Result<(), String> {
+            $call(args)
+        }
+    };
+}
+
+wrap_args!(fs_dmesg, reports::dmesg);
+wrap_args!(fs_lspci, reports::pci);
+wrap_args!(fs_free, system::free);
+wrap_args!(fs_vmstat, system::vmstat);
+wrap_args!(fs_sysctl, system::sysctl);
+wrap_args!(fs_lsmem, system::lsmem);
+wrap_args!(fs_lscpu, system::lscpu);
+wrap_args!(fs_lsblk, lsblk::run);
+wrap_args!(fs_mountpoint, mounts::point);
+wrap_args!(fs_findmnt, mounts::find);
+wrap_args!(fs_mount, mounts::mount);
+wrap_args!(fs_umount, mounts::unmount);
+wrap_args!(fs_stat, stat::run);
+
+wrap_args!(tx_cat, cat::run);
+wrap_args!(tx_comm, comm::run);
+wrap_args!(tx_csplit, csplit::run);
+wrap_args!(tx_cut, cut::run);
+wrap_args!(tx_factor, factor::run);
+wrap_args!(tx_fmt, fmt::run);
+wrap_args!(tx_join, join::run);
+wrap_args!(tx_od, od::run);
+wrap_args!(tx_paste, paste::run);
+wrap_args!(tx_pr, pr::run);
+wrap_args!(tx_ptx, ptx::run);
+wrap_args!(tx_shuf, shuf::run);
+wrap_args!(tx_sort, sort::run);
+wrap_args!(tx_tr, tr::run);
+wrap_args!(tx_tsort, tsort::run);
+wrap_args!(tx_uniq, uniq::run);
+wrap_args!(tx_wc, wc::run);
+
+wrap_args!(ev_blkid, blkid::run);
+wrap_args!(ev_flock, helpers::flock);
+wrap_args!(ev_hostid, hostid::run);
+wrap_args!(ev_ip, ip::run);
+wrap_args!(ev_ldconfig, ldconfig::run);
+wrap_args!(ev_ldd, helpers::ldd);
+wrap_args!(ev_logname, login::logname);
+wrap_args!(ev_lsof, processes::descriptors);
+wrap_args!(ev_nft, ip::nft);
+wrap_args!(ev_pinky, sessions::pinky);
+wrap_args!(ev_ss, ip::sockets);
+wrap_args!(ev_ssh, ssh::connect);
+wrap_args!(ev_ssh_keygen, ssh::keygen);
+wrap_args!(ev_uptime, login::uptime);
+wrap_args!(ev_users, login::users);
+wrap_args!(ev_watch, helpers::watch);
+wrap_args!(ev_which, helpers::which);
+wrap_args!(ev_who, sessions::who);
+wrap_args!(ev_wipefs, blkid::wipe);
+wrap_args!(pr_pidof, processes::pidof);
+
+const FS_TABLE: &[(&[u8], AppletFn)] = &[
+    (b"attr", ports::filesystem),
+    (b"basename", run_path_part),
+    (b"chacl", ports::filesystem),
+    (b"chgrp", ports::filesystem),
+    (b"chmod", ports::filesystem),
+    (b"chown", ports::filesystem),
+    (b"cp", ports::filesystem),
+    (b"df", ports::filesystem),
+    (b"dir", ports::filesystem),
+    (b"dircolors", ports::filesystem),
+    (b"dirname", run_path_part),
+    (b"dmesg", fs_dmesg),
+    (b"du", ports::filesystem),
+    (b"findmnt", fs_findmnt),
+    (b"free", fs_free),
+    (b"fsfreeze", volume::run),
+    (b"fstrim", volume::run),
+    (b"getfacl", ports::filesystem),
+    (b"getfattr", ports::filesystem),
+    (b"ginstall", ports::filesystem),
+    (b"install", ports::filesystem),
+    (b"link", ports::filesystem),
+    (b"ln", ports::filesystem),
+    (b"losetup", volume::run),
+    (b"ls", ports::filesystem),
+    (b"lsblk", fs_lsblk),
+    (b"lscpu", fs_lscpu),
+    (b"lsmem", fs_lsmem),
+    (b"lspci", fs_lspci),
+    (b"mkdir", ports::filesystem),
+    (b"mkfifo", ports::filesystem),
+    (b"mknod", ports::filesystem),
+    (b"mkswap", swap::run),
+    (b"mktemp", ports::filesystem),
+    (b"mount", fs_mount),
+    (b"mountpoint", fs_mountpoint),
+    (b"mv", ports::filesystem),
+    (b"pathchk", ports::filesystem),
+    (b"pwd", ports::filesystem),
+    (b"readlink", resolve::run),
+    (b"realpath", resolve::run),
+    (b"rm", ports::filesystem),
+    (b"rmdir", ports::filesystem),
+    (b"setfacl", ports::filesystem),
+    (b"setfattr", ports::filesystem),
+    (b"shred", ports::filesystem),
+    (b"stat", fs_stat),
+    (b"swapoff", swap::run),
+    (b"swapon", swap::run),
+    (b"sync", ports::filesystem),
+    (b"sysctl", fs_sysctl),
+    (b"touch", ports::filesystem),
+    (b"truncate", ports::filesystem),
+    (b"umount", fs_umount),
+    (b"unlink", ports::filesystem),
+    (b"vdir", ports::filesystem),
+    (b"vmstat", fs_vmstat),
+];
+
+const TEXT_TABLE: &[(&[u8], AppletFn)] = &[
+    (b"cat", tx_cat),
+    (b"comm", tx_comm),
+    (b"csplit", tx_csplit),
+    (b"cut", tx_cut),
+    (b"dd", ports::run),
+    (b"echo", ports::run),
+    (b"expand", ports::run),
+    (b"factor", tx_factor),
+    (b"fmt", tx_fmt),
+    (b"fold", ports::run),
+    (b"head", ends::run),
+    (b"join", tx_join),
+    (b"less", pager::run),
+    (b"more", pager::run),
+    (b"nl", ports::run),
+    (b"numfmt", ports::run),
+    (b"od", tx_od),
+    (b"paste", tx_paste),
+    (b"pr", tx_pr),
+    (b"printf", ports::run),
+    (b"ptx", tx_ptx),
+    (b"seq", ports::run),
+    (b"shuf", tx_shuf),
+    (b"sort", tx_sort),
+    (b"split", ports::run),
+    (b"tac", ports::run),
+    (b"tail", ends::run),
+    (b"tee", ports::run),
+    (b"tr", tx_tr),
+    (b"tsort", tx_tsort),
+    (b"unexpand", ports::run),
+    (b"uniq", tx_uniq),
+    (b"wc", tx_wc),
+    (b"yes", ports::run),
+];
+
+const ENV_TABLE: &[(&[u8], AppletFn)] = &[
+    (b"blkid", ev_blkid),
+    (b"chrt", scheduler::run),
+    (b"curl", fetch::run),
+    (b"dig", lookup::run),
+    (b"fdisk", partitions::run),
+    (b"flock", ev_flock),
+    (b"host", lookup::run),
+    (b"hostid", ev_hostid),
+    (b"hostname", run_hostname),
+    (b"ionice", scheduler::run),
+    (b"ip", ev_ip),
+    (b"ldconfig", ev_ldconfig),
+    (b"ldd", ev_ldd),
+    (b"logname", ev_logname),
+    (b"lsof", ev_lsof),
+    (b"nc", peer::run),
+    (b"nft", ev_nft),
+    (b"nsenter", scheduler::run),
+    (b"nslookup", lookup::run),
+    (b"pgrep", processes::run),
+    (b"ping", peer::run),
+    (b"pinky", ev_pinky),
+    (b"pkill", processes::run),
+    (b"prlimit", scheduler::run),
+    (b"ps", processes::run),
+    (b"pstree", processes::run),
+    (b"sfdisk", partitions::run),
+    (b"ss", ev_ss),
+    (b"ssh", ev_ssh),
+    (b"ssh-keygen", ev_ssh_keygen),
+    (b"taskset", scheduler::run),
+    (b"unshare", scheduler::run),
+    (b"uptime", ev_uptime),
+    (b"users", ev_users),
+    (b"watch", ev_watch),
+    (b"wget", fetch::run),
+    (b"which", ev_which),
+    (b"who", ev_who),
+    (b"wipefs", ev_wipefs),
+];
+
+const EXTRA_PRIMITIVES_TABLE: &[(&[u8], AppletFn)] = &[
+    (b"blkdiscard", storage_more::run),
+    (b"blockdev", storage_more::run),
+    (b"bridge", ip::links),
+    (b"cal", console_more::run),
+    (b"capsh", process_more::run),
+    (b"clear", console_more::run),
+    (b"column", console_more::run),
+    (b"dmidecode", process_more::run),
+    (b"dumpe2fs", storage_more::run),
+    (b"e2label", storage_more::run),
+    (b"efibootmgr", process_more::run),
+    (b"efivar", process_more::run),
+    (b"ethtool", ip::links),
+    (b"fallocate", storage_more::run),
+    (b"findfs", storage_more::run),
+    (b"fuser", process_more::run),
+    (b"getcap", process_more::run),
+    (b"gpgv", console_more::run),
+    (b"hexdump", console_more::run),
+    (b"hwclock", clocks::run),
+    (b"iostat", process_more::run),
+    (b"keyctl", process_more::run),
+    (b"lsns", process_more::run),
+    (b"lsusb", storage_more::run),
+    (b"man", console_more::run),
+    (b"mcookie", process_more::run),
+    (b"mdev", storage_more::run),
+    (b"ncal", console_more::run),
+    (b"nroff", console_more::run),
+    (b"ntpdig", clocks::run),
+    (b"partx", storage_more::run),
+    (b"pidof", pr_pidof),
+    (b"pivot_root", mounts::handoff),
+    (b"pmap", process_more::run),
+    (b"renice", process_more::run),
+    (b"reset", console_more::run),
+    (b"rev", console_more::run),
+    (b"rfkill", process_more::run),
+    (b"rsync", process_more::run),
+    (b"run-parts", process_more::run),
+    (b"script", console_more::run),
+    (b"setcap", process_more::run),
+    (b"setpriv", process_more::run),
+    (b"setsid", process_more::run),
+    (b"switch_root", mounts::handoff),
+    (b"tc", ip::links),
+    (b"time", process_more::run),
+    (b"top", process_more::run),
+    (b"utmpdump", console_more::run),
+    (b"uuidgen", console_more::run),
+    (b"uuidparse", console_more::run),
+    (b"vi", console_more::run),
+    (b"wdctl", process_more::run),
+    (b"xxd", console_more::run),
+    (b"zramctl", storage_more::run),
+];
+
+pub fn fs(argv: &[&[u8]]) -> Result<(), String> {
+    let (name, args) = command(argv, b"rustbox-fs")?;
+    dispatch_table(FS_TABLE, name, args).unwrap_or_else(|| Err("rustbox-fs: unknown applet".into()))
+}
+
+pub fn text(argv: &[&[u8]]) -> Result<(), String> {
+    let (name, args) = command(argv, b"rustbox-text")?;
+    dispatch_table(TEXT_TABLE, name, args)
+        .unwrap_or_else(|| Err("rustbox-text: unknown applet".into()))
 }
 
 pub fn env(argv: &[&[u8]]) -> Result<(), String> {
     let (name, args) = command(argv, b"rustbox-env")?;
-    if matches!(name,b"fdisk"|b"sfdisk") { return partitions::run(name,args); }
-    if matches!(name,b"unshare"|b"nsenter"|b"taskset"|b"chrt"|b"ionice"|b"prlimit") { return scheduler::run(name,args); }
-    if matches!(name,b"ps"|b"pgrep"|b"pkill"|b"pstree") { return processes::run(name,args); }
-    if name == b"wipefs" { return blkid::wipe(args); }
-    if name == b"blkid" { return blkid::run(args); }
-    if name == b"ldconfig" { return ldconfig::run(args); }
-    if name == b"ldd" { return helpers::ldd(args); }
-    if name == b"which" { return helpers::which(args); }
-    if name == b"lsof" { return processes::descriptors(args); }
-    if name == b"watch" { return helpers::watch(args); }
-    if name == b"flock" { return helpers::flock(args); }
-    if name == b"who" {return sessions::who(args);}
-    if name == b"pinky" {return sessions::pinky(args);}
-    if name == b"uptime" { return login::uptime(args); }
-    if name==b"ss" {return ip::sockets(args);}
-    if name==b"ssh" {return ssh::connect(args);}
-    if name==b"ssh-keygen" {return ssh::keygen(args);}
-    if name==b"nft" {return ip::nft(args);}
-    if matches!(name,b"nc"|b"ping") {return peer::run(name,args);}
-    if name==b"ip" {return ip::run(args);}
-    if matches!(name,b"curl"|b"wget") { return fetch::run(name,args); }
-    if matches!(name,b"dig"|b"host"|b"nslookup") { return lookup::run(name,args); }
-    if name == b"hostid" { return hostid::run(args); }
-    if name == b"logname" { return login::logname(args); }
-    if name == b"users" { return login::users(args); }
-    if name == b"hostname" {
-        let parsed = options(args, &[], false, &[])?;
-        if parsed.info(b"hostname [NAME]\nPrint or set the Linux hostname.\n")? {
-            return Ok(());
-        }
-        use rustbox_sys::primitives::{Access, Sys};
-        return match parsed.operands.as_slice() {
-            [] => {
-                let mut name = Sys::confine(Access::Uname)?.uname().map_err(|e| alloc::format!("hostname: uname: Linux errno {e}"))?.nodename;
-                name.push(b'\n');
-                write_fd(1, &name)
-            }
-            [name] => Sys::confine(Access::SetHostname)?.set_hostname(name).map_err(|e| alloc::format!("hostname: sethostname: Linux errno {e}")),
-            _ => Err("hostname: extra operand".into()),
-        };
+    if let Some(res) = dispatch_table(ENV_TABLE, name, args) {
+        return res;
     }
     ports::environment(name, args)
 }
@@ -425,106 +602,11 @@ pub fn encode(argv: &[&[u8]]) -> Result<(), String> {
 }
 
 fn is_fs_applet(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"mount"
-            | b"umount"
-            | b"fsfreeze"
-            | b"fstrim"
-            | b"losetup"
-            | b"mkswap"
-            | b"swapon"
-            | b"swapoff"
-            | b"findmnt"
-            | b"mountpoint"
-            | b"lsblk"
-            | b"lspci"
-            | b"dmesg"
-            | b"free"
-            | b"vmstat"
-            | b"sysctl"
-            | b"lsmem"
-            | b"lscpu"
-            | b"ginstall"
-            | b"shred"
-            | b"du"
-            | b"df"
-            | b"dircolors"
-            | b"sync"
-            | b"mknod"
-            | b"mkfifo"
-            | b"link"
-            | b"unlink"
-            | b"pwd"
-            | b"pathchk"
-            | b"truncate"
-            | b"ls"
-            | b"dir"
-            | b"vdir"
-            | b"cp"
-            | b"mv"
-            | b"ln"
-            | b"install"
-            | b"rm"
-            | b"touch"
-            | b"chmod"
-            | b"chown"
-            | b"chgrp"
-            | b"getfacl"
-            | b"setfacl"
-            | b"chacl"
-            | b"getfattr"
-            | b"setfattr"
-            | b"attr"
-            | b"mkdir"
-            | b"rmdir"
-            | b"mktemp"
-            | b"basename"
-            | b"dirname"
-            | b"readlink"
-            | b"realpath"
-            | b"stat"
-    )
+    FS_TABLE.binary_search_by_key(&name, |&(k, _)| k).is_ok()
 }
 
 fn is_text_applet(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"more"
-            | b"less"
-            | b"pr"
-            | b"ptx"
-            | b"csplit"
-            | b"shuf"
-            | b"factor"
-            | b"fmt"
-            | b"tac"
-            | b"nl"
-            | b"numfmt"
-            | b"split"
-            | b"expand"
-            | b"unexpand"
-            | b"fold"
-            | b"seq"
-            | b"tee"
-            | b"dd"
-            | b"echo"
-            | b"printf"
-            | b"yes"
-            | b"cat"
-            | b"head"
-            | b"tail"
-            | b"wc"
-            | b"tsort"
-            | b"paste"
-            | b"cut"
-            | b"comm"
-            | b"uniq"
-            | b"sort"
-            | b"tr"
-            | b"join"
-            | b"od"
-    )
+    TEXT_TABLE.binary_search_by_key(&name, |&(k, _)| k).is_ok()
 }
 
 fn is_hash_applet(name: &[u8]) -> bool {
@@ -581,22 +663,17 @@ pub fn primitives_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
     let (&first, rest) = argv.split_first().ok_or("missing command")?;
     let name = first.rsplit(|&b| b == b'/').next().unwrap_or_default();
+    if name == b"rustbox-primitives" {
+        return if rest.is_empty() {
+            Err("missing applet name".into())
+        } else {
+            primitives(rest)
+        };
+    }
+    if let Some(res) = dispatch_table(EXTRA_PRIMITIVES_TABLE, name, rest) {
+        return res;
+    }
     match name {
-        b"rustbox-primitives" => {
-            if rest.is_empty() {
-                Err("missing applet name".into())
-            } else {
-                primitives(rest)
-            }
-        }
-        b"setsid" | b"setpriv" | b"time" | b"lsns" | b"top" | b"pmap" | b"fuser" | b"iostat" | b"getcap" | b"setcap" | b"efibootmgr" | b"efivar" | b"rsync" | b"dmidecode" | b"rfkill" | b"wdctl" | b"capsh" | b"mcookie" | b"keyctl" => process_more::run(name, rest),
-        b"bridge" | b"tc" | b"ethtool" => ip::links(name, rest),
-        b"findfs" | b"blockdev" | b"fallocate" | b"blkdiscard" | b"zramctl" | b"partx" | b"dumpe2fs" | b"e2label" | b"lsusb" | b"mdev" => storage_more::run(name, rest),
-        b"pidof" => processes::pidof(rest),
-        b"renice" | b"run-parts" => process_more::run(name, rest),
-        b"switch_root" | b"pivot_root" => mounts::handoff(name, rest),
-        b"hexdump" | b"xxd" | b"rev" | b"column" | b"uuidgen" | b"uuidparse" | b"clear" | b"reset" | b"man" | b"nroff" | b"vi" | b"gpgv" | b"cal" | b"ncal" | b"script" | b"utmpdump" => console_more::run(name, rest),
-        b"ntpdig" | b"hwclock" => clocks::run(name, rest),
         b"rustbox-fs" => fs(argv),
         b"rustbox-text" => text(argv),
         b"rustbox-env" => env(argv),
@@ -607,5 +684,25 @@ pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
         _ if is_hash_applet(name) => hash(argv),
         _ if is_encode_applet(name) => encode(argv),
         _ => env(argv),
+    }
+}
+
+#[cfg(test)]
+mod r4_dispatch_tests {
+    use super::{ENV_TABLE, EXTRA_PRIMITIVES_TABLE, FS_TABLE, TEXT_TABLE, ports};
+
+    #[test]
+    fn all_applet_dispatch_tables_are_strictly_sorted() {
+        for tbl in [FS_TABLE, TEXT_TABLE, ENV_TABLE, EXTRA_PRIMITIVES_TABLE] {
+            for w in tbl.windows(2) {
+                assert!(
+                    w[0].0 < w[1].0,
+                    "unsorted dispatch entries: {:?} >= {:?}",
+                    core::str::from_utf8(w[0].0),
+                    core::str::from_utf8(w[1].0)
+                );
+            }
+        }
+        ports::assert_port_tables_sorted();
     }
 }

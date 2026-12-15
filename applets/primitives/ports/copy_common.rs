@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::resolve::{CanMode, canonicalize_path};
-use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::format_error;
+use rustbox_core::fxhash::FxSet;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::quote_shell_escape_always;
@@ -1051,7 +1051,7 @@ pub fn check_not_just_created(
     dst_st: &FileStat,
     dst: &[u8],
     src: &[u8],
-    created: &BTreeSet<(u64, u64, Vec<u8>)>,
+    created: &FxSet<(u64, u64, Vec<u8>)>,
     btype: BackupType,
     program_name: &[u8],
     locale: LocaleKind,
@@ -1080,7 +1080,7 @@ pub fn check_not_just_created(
 pub fn check_not_just_created_symlink(
     dst: &[u8],
     src: &[u8],
-    created: &BTreeSet<(u64, u64, Vec<u8>)>,
+    created: &FxSet<(u64, u64, Vec<u8>)>,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut Files,
@@ -1104,7 +1104,7 @@ pub fn check_not_just_created_symlink(
     true
 }
 
-pub fn record_just_created(created: &mut BTreeSet<(u64, u64, Vec<u8>)>, dst: &[u8], sys: &Files) {
+pub fn record_just_created(created: &mut FxSet<(u64, u64, Vec<u8>)>, dst: &[u8], sys: &Files) {
     if let Ok(st) = sys.stat(dst, false) {
         created.insert(created_key(dst, &st));
     }

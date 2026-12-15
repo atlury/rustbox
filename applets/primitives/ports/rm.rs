@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
+use rustbox_core::fxhash::FxSet;
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_missing_operand, format_version};
@@ -274,7 +274,7 @@ fn remove_recursive(
     display_path: &[u8],
     is_root_arg: bool,
     root_arg_dev: Option<u64>,
-    visited: &mut BTreeSet<(u64, u64)>,
+    visited: &mut FxSet<(u64, u64)>,
     opts: &RmOptions,
     locale: LocaleKind,
     sys: &mut Sys,
@@ -808,7 +808,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         return 1;
     }
     let mut all_ok = true;
-    let mut visited = BTreeSet::new();
+    let mut visited = FxSet::new();
     for &display_op in &paths {
         if remove_recursive(
             program_name,

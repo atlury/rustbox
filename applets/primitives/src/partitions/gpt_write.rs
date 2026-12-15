@@ -102,7 +102,7 @@ pub(super) fn create<'a>(
     sys: &Sys,
 ) -> Result<(), String> {
     let mut entries = alloc::boxed::Box::new([0u8; 16384]);
-    let mut ids = alloc::collections::BTreeSet::new();
+    let mut ids = rustbox_core::fxhash::FxSet::new();
     let mut disk_id = None;
     let mut parts = Vec::new();
     for line in lines {

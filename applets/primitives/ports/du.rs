@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
+use rustbox_core::fxhash::FxSet;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::argmatch;
@@ -361,7 +361,7 @@ fn measure(
     name: &[u8],
     cfg: &DuCfg,
     listing: &Listing,
-    seen: &mut BTreeSet<(u64, u64)>,
+    seen: &mut FxSet<(u64, u64)>,
     output: &mut Vec<u8>,
     program: &[u8],
     sys: &mut Sys,
@@ -369,7 +369,7 @@ fn measure(
     let locale = current_locale(sys);
     let mut work = vec![Visit::Entry(name.to_vec())];
     let mut dirs: Vec<Directory> = Vec::new();
-    let mut active = BTreeSet::new();
+    let mut active = FxSet::new();
     let mut ok = true;
     let mut root = Total::default();
     while let Some(job) = work.pop() {
@@ -794,7 +794,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             return 1;
         }
     };
-    let mut seen = BTreeSet::new();
+    let mut seen = FxSet::new();
     let mut out = Vec::new();
     let mut grand = Total::default();
     for target in targets {

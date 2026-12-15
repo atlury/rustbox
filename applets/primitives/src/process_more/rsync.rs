@@ -288,7 +288,7 @@ struct Sync<'a> {
     suffix: &'a [u8],
     mask: u32,
     checking: bool,
-    links: alloc::collections::BTreeMap<(u64, u64), (Vec<u8>, Option<FileStat>)>,
+    links: rustbox_core::fxhash::FxMap<(u64, u64), (Vec<u8>, Option<FileStat>)>,
 }
 impl Sync<'_> {
     // Group by byte-preserving destination name. The source index breaks

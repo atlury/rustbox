@@ -4,19 +4,9 @@ pub const MONTH_ABBR: [&[u8; 3]; 12] = [
 ];
 
 pub fn unix_to_ymd_hms_utc(unix_secs: i64) -> (i64, u8, u8, u8, u8, u8) {
-    let days = unix_secs.div_euclid(86400);
+    let (year, month, d) = crate::posixtm::civil_from_days(unix_secs.div_euclid(86400));
     let (h, m, s) = hms_utc(unix_secs);
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
-    let year = y + i64::from(month <= 2);
-    (year, month, d, h, m, s)
+    (year, month as u8, d as u8, h, m, s)
 }
 
 pub fn hms_utc(unix_secs: i64) -> (u8, u8, u8) {

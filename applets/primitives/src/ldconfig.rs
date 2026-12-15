@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! glibc new-format cache for native, little-endian ELF64 libraries.
 use super::{options, ports::copy_common::join_path, write_fd};
-use alloc::{
-    collections::{BTreeMap, BTreeSet},
-    format,
-    string::String,
-    vec,
-    vec::Vec,
-};
+use alloc::{format, string::String, vec, vec::Vec};
 use core::cmp::Ordering;
-use elf::{abi::*, endian::EndianParse, file::Class};
-use rustbox_core::{byte_io::read_u32_le as u32le, fnmatch_glob::fnmatch_noflags};
+use elf::abi::*;
+use rustbox_core::{
+    byte_io::{read_u16_le as u16le, read_u32_le as u32le, read_u64_le as u64le},
+    fnmatch_glob::fnmatch_noflags,
+    fxhash::{FxMap, FxSet},
+};
 use rustbox_sys::primitives::{Access, Files, Job, Sys, read_limited};
 
 type Result<T = ()> = core::result::Result<T, String>;
@@ -30,37 +28,82 @@ fn valid(s: &[u8]) -> bool {
         && s.windows(3).any(|s| s == b".so")
         && s.iter().all(|c| c.is_ascii_graphic() && *c != b'/')
 }
-fn soname(data: &[u8]) -> Option<&[u8]> {
-    let file = elf_core::read_elf(data).ok()?;
-    let h = &file.ehdr;
-    if h.class != Class::ELF64
-        || h.e_type != ET_DYN
-        || h.e_machine != ABI.0
-        || !h.endianness.is_little()
+fn soname_pread(pread: &dyn Fn(u64, &mut [u8]) -> core::result::Result<usize, i32>) -> Option<Vec<u8>> {
+    let mut ehdr = [0u8; 64];
+    if pread(0, &mut ehdr).ok()? != 64 {
+        return None;
+    }
+    if &ehdr[..4] != b"\x7fELF"
+        || ehdr[4] != 2
+        || ehdr[5] != 1
+        || u16le(&ehdr, 16) != ET_DYN
+        || u16le(&ehdr, 18) != ABI.0
+        || u16le(&ehdr, 54) != 56
     {
         return None;
     }
-    let (mut base, mut len, mut off) = (None, None, None);
-    for d in file.dynamic().ok()?? {
-        match d.d_tag {
+    let phoff = u64le(&ehdr, 32);
+    let phnum = u16le(&ehdr, 56) as usize;
+    if phnum == 0 || phnum > 1024 {
+        return None;
+    }
+    let ph_bytes = phnum * 56;
+    let mut phdrs = vec![0u8; ph_bytes];
+    if pread(phoff, &mut phdrs).ok()? != ph_bytes {
+        return None;
+    }
+    let mut dyn_range: Option<(u64, usize)> = None;
+    for ph in phdrs.chunks_exact(56) {
+        if u32le(ph, 0) == PT_DYNAMIC {
+            let filesz = usize::try_from(u64le(ph, 32)).ok()?;
+            if filesz > 1 << 20 {
+                return None;
+            }
+            dyn_range = Some((u64le(ph, 8), filesz));
+            break;
+        }
+    }
+    let (dyn_off, dyn_sz) = dyn_range?;
+    let dyn_len = dyn_sz - (dyn_sz % 16);
+    let mut dyn_buf = vec![0u8; dyn_len];
+    if pread(dyn_off, &mut dyn_buf).ok()? != dyn_len {
+        return None;
+    }
+    let (mut base, mut strsz, mut off) = (None, None, None);
+    for ent in dyn_buf.chunks_exact(16) {
+        let tag = u64le(ent, 0) as i64;
+        let val = u64le(ent, 8);
+        match tag {
             DT_NULL => break,
-            DT_STRTAB => base = Some(d.d_val()),
-            DT_STRSZ => len = Some(d.d_val() as usize),
-            DT_SONAME => off = Some(d.d_val() as usize),
+            DT_STRTAB => base = Some(val),
+            DT_STRSZ => strsz = usize::try_from(val).ok(),
+            DT_SONAME => off = usize::try_from(val).ok(),
             _ => (),
         }
     }
-    let addr = base?;
-    for ph in file.segments()? {
-        if ph.p_type == PT_LOAD && ph.p_vaddr <= addr && addr - ph.p_vaddr < ph.p_filesz {
-            let table = file
-                .segment_data(&ph)
-                .ok()?
-                .get((addr - ph.p_vaddr) as usize..)?
-                .get(..len?)?;
-            let tail = table.get(off?..)?;
-            let name = &tail[..tail.iter().position(|c| *c == 0)?];
-            return valid(name).then_some(name);
+    let (addr, strsz, off) = (base?, strsz?, off?);
+    if off >= strsz {
+        return None;
+    }
+    for ph in phdrs.chunks_exact(56) {
+        if u32le(ph, 0) == PT_LOAD {
+            let p_off = u64le(ph, 8);
+            let p_vaddr = u64le(ph, 16);
+            let p_filesz = u64le(ph, 32);
+            if p_vaddr <= addr && addr - p_vaddr < p_filesz {
+                let rel = addr - p_vaddr;
+                let avail = usize::try_from(p_filesz - rel).unwrap_or(usize::MAX).min(strsz);
+                if off >= avail {
+                    return None;
+                }
+                let max_read = (avail - off).min(256);
+                let file_off = p_off.checked_add(rel)?.checked_add(off as u64)?;
+                let mut name_buf = [0u8; 256];
+                let got = pread(file_off, &mut name_buf[..max_read]).ok()?;
+                let nul = name_buf[..got].iter().position(|&c| c == 0)?;
+                let name = &name_buf[..nul];
+                return valid(name).then(|| name.to_vec());
+            }
         }
     }
     None
@@ -250,7 +293,7 @@ pub fn run(args: &[&[u8]]) -> Result {
     sys.random_bytes(&mut random).map_err(err)?;
     let suffix = format!(".ldconfig-{:016x}", u64::from_le_bytes(random));
     let mut fs = Files::new(&mut sys, Job::Extract)?;
-    let mut seen = BTreeSet::new();
+    let mut seen = FxSet::new();
     let mut roots = Vec::new();
     for (i, dir) in dirs.iter().enumerate() {
         let dir = super::ports::copy_common::strip_trailing_slashes_slice(dir);
@@ -297,7 +340,7 @@ pub fn run(args: &[&[u8]]) -> Result {
     let mut updates = Vec::new();
     let mut size = 48;
     for dir in roots {
-        let mut libs = BTreeMap::<Vec<u8>, Vec<u8>>::new();
+        let mut libs = FxMap::<Vec<u8>, Vec<u8>>::new();
         for (name, _) in fs.read_dir(dir).map_err(err)? {
             if !valid(&name) {
                 continue;
@@ -306,15 +349,16 @@ pub fn run(args: &[&[u8]]) -> Result {
             if exists(&fs, &file)? != Some(0o100000) {
                 continue;
             }
-            let data = fs.regular_bytes(&file).map_err(err)?;
-            if let Some(key) = soname(&data) {
-                let target = libs.entry(key.to_vec()).or_default();
-                if name == key || target != key && compare(&name, target).is_gt() {
+            if let Some(key) = fs.regular_pread(&file, soname_pread).map_err(err)? {
+                let target = libs.get_or_insert_with(key.clone(), Vec::new);
+                if name == key || target != &key && compare(&name, target).is_gt() {
                     *target = name
                 }
             }
         }
-        for (key, name) in libs {
+        let mut sorted_libs: Vec<(Vec<u8>, Vec<u8>)> = libs.into_iter().collect();
+        sorted_libs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for (key, name) in sorted_libs {
             let path = join_path(dir, &key);
             let mut actual = path.clone();
             if key != name {

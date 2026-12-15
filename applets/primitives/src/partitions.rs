@@ -259,7 +259,7 @@ fn gpt(d: &Disk) -> Result<Table, String> {
         return Err("invalid GPT entry arrays".into());
     }
     let mut parts = Vec::new();
-    let mut ids = alloc::collections::BTreeSet::new();
+    let mut ids = rustbox_core::fxhash::FxSet::new();
     for (index, e) in entries.chunks_exact(128).enumerate() {
         if e[..16] == [0; 16] {
             continue;

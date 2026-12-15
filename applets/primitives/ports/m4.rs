@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -251,7 +250,7 @@ struct M4State {
     rquote: Vec<u8>,
     bcom: Vec<u8>,
     ecom: Vec<u8>,
-    diversions: BTreeMap<i32, Vec<u8>>,
+    diversions: Vec<(i32, Vec<u8>)>,
     cur_div: i32,
     depth: usize,
     warning_exit: Option<i32>,
@@ -318,7 +317,7 @@ impl M4State {
             rquote: b"'".to_vec(),
             bcom: b"#".to_vec(),
             ecom: b"\n".to_vec(),
-            diversions: BTreeMap::new(),
+            diversions: Vec::new(),
             cur_div: 0,
             depth: 0,
             warning_exit: None,
@@ -516,6 +515,23 @@ impl M4State {
         emit_debug(sys, &self.debug_file, &mut self.debug_buf, &line);
     }
 
+    fn diversion_mut(&mut self, k: i32) -> &mut Vec<u8> {
+        match self.diversions.binary_search_by_key(&k, |(n, _)| *n) {
+            Ok(i) => &mut self.diversions[i].1,
+            Err(i) => {
+                self.diversions.insert(i, (k, Vec::new()));
+                &mut self.diversions[i].1
+            }
+        }
+    }
+
+    fn remove_diversion(&mut self, k: i32) -> Option<Vec<u8>> {
+        self.diversions
+            .binary_search_by_key(&k, |(n, _)| *n)
+            .ok()
+            .map(|i| self.diversions.remove(i).1)
+    }
+
     fn emit_raw_bytes(&mut self, out: &mut Vec<u8>, bytes: &[u8]) {
         if self.cur_div < 0 || bytes.is_empty() {
             return;
@@ -523,10 +539,8 @@ impl M4State {
         if self.cur_div == 0 {
             out.extend_from_slice(bytes);
         } else {
-            self.diversions
-                .entry(self.cur_div)
-                .or_default()
-                .extend_from_slice(bytes);
+            let div = self.cur_div;
+            self.diversion_mut(div).extend_from_slice(bytes);
         }
     }
 
@@ -2639,11 +2653,12 @@ fn eval_builtin(
         Builtin::Undivert => {
             let (cur_f, cur_l) = state.current_file_line();
             let move_div = |st: &mut M4State, out_v: &mut Vec<u8>, k: i32| {
-                if let Some(d) = st.diversions.remove(&k) {
+                if let Some(d) = st.remove_diversion(k) {
                     if !d.is_empty() {
                         st.output_current_line = -1;
                         if st.cur_div > 0 {
-                            let target = st.diversions.entry(st.cur_div).or_default();
+                            let cur = st.cur_div;
+                            let target = st.diversion_mut(cur);
                             if target.is_empty() {
                                 *target = d;
                             } else {
@@ -2658,8 +2673,8 @@ fn eval_builtin(
             if args.is_empty() {
                 let keys: Vec<i32> = state
                     .diversions
-                    .keys()
-                    .copied()
+                    .iter()
+                    .map(|&(k, _)| k)
                     .filter(|&k| k > 0 && k != state.cur_div)
                     .collect();
                 for k in keys {
@@ -3289,7 +3304,7 @@ fn write_frozen_records(state: &M4State, sys: &mut Sys, fd: i32) -> Result<(), i
         }
     }
     let mut last = 0;
-    for (&number, data) in &state.diversions {
+    for &(number, ref data) in &state.diversions {
         if number > 0 && !data.is_empty() {
             record(b'D', number as isize, &[], data)?;
             last = number;
@@ -3455,7 +3470,7 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut Sys, path: &[u8]) -> Resul
             b'D' => {
                 state.cur_div = n0;
                 if n0 >= 0 && !s1.is_empty() {
-                    state.diversions.entry(n0).or_default().extend_from_slice(&s1);
+                    state.diversion_mut(n0).extend_from_slice(&s1);
                 }
             }
             _ => {}

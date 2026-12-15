@@ -61,11 +61,19 @@ pub(crate) fn format_mode_string(mode: u32) -> [u8; 10] {
     };
     s
 }
-fn format_human_time(sec: i64, nsec: i64) -> Vec<u8> {
-    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(sec);
+fn format_human_time(sec: i64, nsec: i64, tz: &rustbox_core::tz_datetime::TzRule) -> Vec<u8> {
+    let (gmtoff, _, _) = tz.resolve_utc(sec);
+    let local_sec = sec.saturating_add(i64::from(gmtoff));
+    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(local_sec);
     let ns = u32::try_from(nsec).unwrap_or(0).min(999_999_999);
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} +0000",)
-        .into_bytes()
+    let sign = if gmtoff < 0 { '-' } else { '+' };
+    let abs_min = gmtoff.unsigned_abs() / 60;
+    let off_h = abs_min / 60;
+    let off_m = abs_min % 60;
+    format!(
+        "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} {sign}{off_h:02}{off_m:02}"
+    )
+    .into_bytes()
 }
 fn fstype_name(f_type: u64) -> &'static [u8] {
     match f_type {
@@ -81,30 +89,9 @@ fn fstype_name(f_type: u64) -> &'static [u8] {
         _ => b"unknown",
     }
 }
-pub fn unix_to_ymd_hms_utc(unix_secs: i64) -> (i64, u8, u8, u8, u8, u8) {
-    let days = unix_secs.div_euclid(86400);
-    let (h, m, s) = hms_utc(unix_secs);
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
-    let year = y + i64::from(month <= 2);
-    (year, month, d, h, m, s)
-}
-pub fn hms_utc(unix_secs: i64) -> (u8, u8, u8) {
-    let day_secs = unix_secs.rem_euclid(86400) as u32;
-    let h = (day_secs / 3600) as u8;
-    let m = ((day_secs % 3600) / 60) as u8;
-    let s = (day_secs % 60) as u8;
-    (h, m, s)
-}
-fn time(t: &Timestamp) -> Vec<u8> {
-    format_human_time(t.tv_sec, i64::from(t.tv_nsec))
+use rustbox_core::utmp::unix_to_ymd_hms_utc;
+fn time(t: &Timestamp, tz: &rustbox_core::tz_datetime::TzRule) -> Vec<u8> {
+    format_human_time(t.tv_sec, i64::from(t.tv_nsec), tz)
 }
 fn file_value(
     code: u8,
@@ -113,6 +100,7 @@ fn file_value(
     s: &Status,
     inode: &Inode,
     name: &[u8],
+    tz: &rustbox_core::tz_datetime::TzRule,
 ) -> Result<Vec<u8>, String> {
     let mode = u32::from(s.stx_mode);
     let dev = paths::device(s.stx_dev_major, s.stx_dev_minor);
@@ -188,7 +176,7 @@ fn file_value(
                 _ => &s.stx_btime,
             };
             return Ok(if code.is_ascii_lowercase() {
-                time(stamp)
+                time(stamp, tz)
             } else {
                 stamp.tv_sec.to_string().into_bytes()
             });
@@ -364,6 +352,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
             }
         }
     }
+    let tz = super::common::inherited_tz();
     let paths = Paths::confine()?;
     let mut failed = false;
     for &name in &opt.operands {
@@ -390,7 +379,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
                     .extended(cache)
                     .map_err(|e| format!("Linux errno {e}"))?;
                 render(fmt, escapes, |c, m, alt| {
-                    file_value(c, m, alt, &st, &pin, name)
+                    file_value(c, m, alt, &st, &pin, name, &tz)
                 })
             }
         })();
@@ -408,4 +397,18 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         stream::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod r4_tests {
+    use super::format_human_time;
+    use rustbox_core::tz_datetime::TzRule;
+
+    #[test]
+    fn format_human_time_applies_local_timezone_offset() {
+        // POSIX TZ `IST-5:30` means UTC+05:30.
+        let tz = TzRule::from_env_or_zoneinfo(b"IST-5:30", None);
+        let rendered = format_human_time(0, 123_456_789, &tz);
+        assert_eq!(rendered, b"1970-01-01 05:30:00.123456789 +0530");
+    }
 }

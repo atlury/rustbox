@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Byte-oriented permuted index. Keep one input buffer per file and sort offsets.
 use super::{options, stream};
-use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
+use rustbox_core::fxhash::FxSet;
 use core::ops::Range;
 use rustbox_sedes::compat::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_sys::primitives::{Access, Resize, Sys};
@@ -450,8 +451,8 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             s.to_vec()
         }
     };
-    let mut only = BTreeSet::new();
-    let mut ignore = BTreeSet::new();
+    let mut only = FxSet::new();
+    let mut ignore = FxSet::new();
     for ((k, _), r) in aux.iter().zip(&inputs) {
         let bytes = read(&r.open()?)?;
         if *k == b'b' {

@@ -426,6 +426,44 @@ impl<'a> Files<'a> {
             bytes.extend_from_slice(&buf[..n]);
         }
     }
+    pub fn regular_pread<T>(
+        &self,
+        path: &[u8],
+        f: impl FnOnce(&dyn Fn(u64, &mut [u8]) -> Result<usize, i32>) -> Option<T>,
+    ) -> Result<Option<T>, i32> {
+        let file = self.data(path, false, true)?;
+        let pread = |mut offset: u64, mut buf: &mut [u8]| -> Result<usize, i32> {
+            let mut total = 0usize;
+            while !buf.is_empty() {
+                let off = i64::try_from(offset).map_err(|_| libc::EINVAL)?;
+                let n = unsafe {
+                    libc::syscall(
+                        libc::SYS_pread64,
+                        file.0,
+                        buf.as_mut_ptr(),
+                        buf.len(),
+                        off,
+                    )
+                };
+                if n < 0 {
+                    let e = super::errno();
+                    if e == libc::EINTR {
+                        continue;
+                    }
+                    return Err(e);
+                }
+                if n == 0 {
+                    break;
+                }
+                let k = n as usize;
+                total += k;
+                offset += k as u64;
+                buf = &mut buf[k..];
+            }
+            Ok(total)
+        };
+        Ok(f(&pread))
+    }
     // Only the normal kernel checks are supported. No force or ignore-version flags.
     pub fn insert_module(&self, path: &[u8], parameters: &[u8], compressed: bool) -> Result<(), i32> {
         if self.job != Job::Insert || !self.sealed { return Err(libc::EPERM); }

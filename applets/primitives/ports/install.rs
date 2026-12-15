@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_version};
+use rustbox_core::fxhash::FxSet;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
@@ -550,7 +550,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         emit_stderr(sys, e.as_bytes());
         return 1;
     }
-    let mut created_set = BTreeSet::new();
+    let mut created_set = FxSet::new();
     for &src in srcs {
         let src_st = match sys.stat(src, true) {
             Ok(st) => st,

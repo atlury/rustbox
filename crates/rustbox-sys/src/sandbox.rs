@@ -831,7 +831,7 @@ fn filter(
                     None
                 }
                 Some(ExtraIo::DiskWrite(fd)) => {
-                    for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync] {
+                    for call in [libc::SYS_pread64, libc::SYS_pwrite64, libc::SYS_fsync, libc::SYS_lseek] {
                         emit_arg_eq(&mut code, call, 16, fd as u32);
                     }
                     None

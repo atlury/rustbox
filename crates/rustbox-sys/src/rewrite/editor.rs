@@ -113,14 +113,16 @@ pub fn generate(
     }
     let mut dirs = Vec::new();
     let mut entries = Vec::new();
-    let mut unique = alloc::collections::BTreeSet::new();
+    let mut unique = Vec::with_capacity(names.len());
     for path in names {
         let (parent, name) = output_name(path)?;
         let dir = pin_directory(parent)?;
         let st = stat(dir.0)?;
-        if !unique.insert((st.st_dev, st.st_ino, name.clone())) {
+        let key = (st.st_dev, st.st_ino, name.clone());
+        if unique.contains(&key) {
             return Err("duplicate generator output".into());
         }
+        unique.push(key);
         let initial = patch::identity(&dir, &name)?.map(stamp);
         dirs.push(dir);
         entries.push((name, initial));

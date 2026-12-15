@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use rustbox_core::diag::{Author, format_error, format_version_authors};
+use rustbox_core::fxhash::{FxMap, FxSet};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape_always;
@@ -550,10 +550,10 @@ fn re_protect_parents(
 
 #[derive(Default)]
 struct CopyState {
-    seen_links: BTreeMap<(u64, u64), Vec<u8>>,
-    copied_dirs: BTreeMap<(u64, u64), Vec<u8>>,
-    seen_cli_files: BTreeMap<(u64, u64), Vec<Vec<u8>>>,
-    created_set: BTreeSet<(u64, u64, Vec<u8>)>,
+    seen_links: FxMap<(u64, u64), Vec<u8>>,
+    copied_dirs: FxMap<(u64, u64), Vec<u8>>,
+    seen_cli_files: FxMap<(u64, u64), Vec<Vec<u8>>>,
+    created_set: FxSet<(u64, u64, Vec<u8>)>,
     ancestors: Vec<(u64, u64)>,
     top_src: Vec<u8>,
     top_dst: Vec<u8>,
@@ -1737,8 +1737,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 if (sst.st_mode & 0o170000) != 0o040000 {
                     let entry = state
                         .seen_cli_files
-                        .entry((sst.st_dev, sst.st_ino))
-                        .or_default();
+                        .get_or_insert_with((sst.st_dev, sst.st_ino), Vec::new);
                     if opts.backup_type == BackupType::None
                         && entry.iter().any(|prev| same_dir_entry(src, prev, sys))
                     {

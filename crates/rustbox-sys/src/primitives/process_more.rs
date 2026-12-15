@@ -120,8 +120,8 @@ pub const TYPES: [&str; 8] = ["mnt", "uts", "ipc", "user", "pid", "net", "cgroup
 pub fn namespaces(
     kind: Option<usize>,
     filter: Option<u32>,
-) -> Result<alloc::collections::BTreeMap<(u64, usize), (u32, u32, bool)>, String> {
-    let mut table = alloc::collections::BTreeMap::new();
+) -> Result<Vec<((u64, usize), (u32, u32, bool))>, String> {
+    let mut table: Vec<((u64, usize), (u32, u32, bool))> = Vec::new();
     let paths = TYPES.map(|kind| format!("ns/{kind}"));
     inspect(|pid, dir| {
         for (i, name) in paths.iter().enumerate() {
@@ -129,9 +129,16 @@ pub fn namespaces(
                 continue;
             }
             if let Some((_, inode)) = metadata(dir, name.as_bytes()) {
-                let row = table.entry((inode, i)).or_insert((0, pid, false));
-                row.0 += 1;
-                row.2 |= filter.is_none_or(|id| id == pid);
+                let key = (inode, i);
+                let idx = match table.binary_search_by_key(&key, |&(k, _)| k) {
+                    Ok(idx) => idx,
+                    Err(idx) => {
+                        table.insert(idx, (key, (0, pid, false)));
+                        idx
+                    }
+                };
+                table[idx].1.0 += 1;
+                table[idx].1.2 |= filter.is_none_or(|id| id == pid);
             }
         }
     })?;

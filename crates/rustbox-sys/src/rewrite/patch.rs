@@ -1,6 +1,29 @@
 //! Unified patches with header-selected names under the working directory.
 use super::*;
-use alloc::collections::{BTreeMap, BTreeSet};
+
+#[inline]
+fn set_insert<T: Ord>(v: &mut Vec<T>, item: T) -> bool {
+    match v.binary_search(&item) {
+        Ok(_) => false,
+        Err(i) => {
+            v.insert(i, item);
+            true
+        }
+    }
+}
+
+#[inline]
+fn map_get<'a, K: Ord, V>(v: &'a [(K, V)], key: &K) -> Option<&'a V> {
+    v.binary_search_by(|(k, _)| k.cmp(key)).ok().map(|i| &v[i].1)
+}
+
+#[inline]
+fn map_insert<K: Ord, V>(v: &mut Vec<(K, V)>, key: K, val: V) {
+    match v.binary_search_by(|(k, _)| k.cmp(&key)) {
+        Ok(i) => v[i].1 = val,
+        Err(i) => v.insert(i, (key, val)),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Change {
@@ -64,63 +87,68 @@ pub fn patch_files(
     apply: impl Fn(usize, &[u8]) -> Result<Vec<u8>, String>,
 ) -> Result<(), String> {
     let root = pin_directory(b".")?;
-    let mut parents = BTreeMap::new();
-    let mut order = BTreeMap::new();
+    let mut parents: Vec<(&[u8], usize)> = Vec::new();
+    let mut order: Vec<((u64, u64), usize)> = Vec::new();
     let mut dirs = Parents::default();
     let mut entries = Vec::new();
-    let mut names = BTreeSet::new();
-    let mut missing = BTreeSet::new();
-    let mut create_under = BTreeSet::new();
+    let mut names: Vec<&[u8]> = Vec::new();
+    let mut missing: Vec<&[u8]> = Vec::new();
+    let mut create_under: Vec<usize> = Vec::new();
     let flags = libc::O_RDONLY | libc::O_DIRECTORY;
     for (name, change, executable) in files {
         if name
             .split(|&b| b == b'/')
             .any(|p| matches!(p, b"" | b"." | b".."))
-            || !names.insert(name.as_slice())
+            || !set_insert(&mut names, name.as_slice())
         {
             return Err("expected distinct relative patch targets".into());
         }
         let (parent, leaf) = split(name)?;
         let mut at = parent;
-        while !parents.contains_key(at) && !missing.contains(at) {
+        while map_get(&parents, &at).is_none() && missing.binary_search(&at).is_err() {
             if let Some(dir) = stream::tree_lookup(&root, at, flags)? {
                 let st = stat(dir.0)?;
                 let id = (st.st_dev, st.st_ino);
-                let index = *order.entry(id).or_insert_with(|| {
-                    dirs.fds.push(dir);
-                    dirs.fds.len() - 1
-                });
-                parents.insert(at, index);
+                let index = match order.binary_search_by_key(&id, |&(k, _)| k) {
+                    Ok(pos) => order[pos].1,
+                    Err(pos) => {
+                        dirs.fds.push(dir);
+                        let idx = dirs.fds.len() - 1;
+                        order.insert(pos, (id, idx));
+                        idx
+                    }
+                };
+                map_insert(&mut parents, at, index);
                 break;
             }
             if at == b"." {
                 return Err("patch root missing".into());
             }
-            missing.insert(at);
+            set_insert(&mut missing, at);
             at = split(at)?.0;
         }
-        if missing.contains(parent) {
+        if missing.binary_search(&parent).is_ok() {
             if *change != Change::Create {
                 return Err("missing patch target".into());
             }
-            if let Some(i) = parents.get(at) {
-                create_under.insert(*i);
+            if let Some(&i) = map_get(&parents, &at) {
+                set_insert(&mut create_under, i);
             }
         }
         entries.push((parent, leaf, *change, *executable));
     }
-    if !missing.is_disjoint(&names) {
+    if missing.iter().any(|m| names.binary_search(m).is_ok()) {
         return Err("file is also a patch directory".into());
     }
-    sandbox::edit_tree(&dirs.fds, |i| !dry && create_under.contains(&i))?;
-    for &i in order.values() {
+    sandbox::edit_tree(&dirs.fds, |i| !dry && create_under.binary_search(&i).is_ok())?;
+    for &(_, i) in &order {
         lock_directory(&dirs.fds[i])?;
     }
     // Lexical order puts each missing parent before its children.
     if !dry {
         for name in missing {
             let (parent, leaf) = split(name)?;
-            let i = *parents.get(parent).ok_or("missing patch ancestor")?;
+            let i = *map_get(&parents, &parent).ok_or("missing patch ancestor")?;
             let dir = &dirs.fds[i];
             if unsafe { libc::mkdirat(dir.0, leaf.as_ptr(), 0o777 as libc::mode_t) } != 0 {
                 return Err(failure("create patch directory"));
@@ -137,13 +165,13 @@ pub fn patch_files(
             if unsafe { libc::flock(child.0, libc::LOCK_EX | libc::LOCK_NB) } != 0 {
                 return Err(failure("lock new patch directory"));
             }
-            parents.insert(name, dirs.fds.len());
+            map_insert(&mut parents, name, dirs.fds.len());
             dirs.fds.push(child);
         }
     }
     let mut pending = Vec::new();
     for (n, (parent, leaf, change, executable)) in entries.iter().enumerate() {
-        let Some(&i) = parents.get(*parent) else {
+        let Some(&i) = map_get(&parents, parent) else {
             if !dry {
                 return Err("missing patch parent".into());
             }

@@ -8,7 +8,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::posixtm::{civil_from_days, days_from_civil};
+use crate::posixtm::{civil_from_days, days_from_civil, days_in_month, is_leap_year};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TzType {
@@ -59,25 +59,6 @@ enum TzKind {
 pub struct TzRule {
     pub raw_spec: Vec<u8>,
     kind: TzKind,
-}
-
-fn is_leap_year(y: i64) -> bool {
-    y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
-}
-
-fn days_in_month(y: i64, m: i64) -> i64 {
-    match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap_year(y) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
 }
 
 fn parse_posix_abbr(s: &[u8]) -> Option<(Vec<u8>, usize)> {

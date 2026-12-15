@@ -5,7 +5,8 @@ use crate::{
     processes::{clean, ids, stat_fields},
     system::{KernelTree, positive},
 };
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
+use rustbox_core::fxhash::FxMap;
 use core::cmp::Reverse;
 use rustbox_sys::primitives::read_limited;
 
@@ -68,7 +69,7 @@ pub(super) fn top(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
     let ticks = linux::ticks()?;
     let page = sys.page_size() as u64 / 1024;
     let tree = KernelTree(stream::sample_proc()?);
-    let mut last = BTreeMap::new();
+    let mut last = FxMap::new();
     let mut previous = 0;
     for frame in 0..count.unwrap_or(u32::MAX) {
         if frame != 0 {
@@ -77,7 +78,7 @@ pub(super) fn top(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
         }
         let now = uptime(&tree.read("uptime")?)?.saturating_mul(ticks) / 100;
         let load = tree.read("loadavg")?;
-        let mut current = BTreeMap::new();
+        let mut current = FxMap::new();
         let mut rows = Vec::new();
         for pid in tree.ids("")? {
             if !select.is_empty() && !select.contains(&pid) {
@@ -223,7 +224,7 @@ pub(super) fn iostat(args: &[&[u8]]) -> Result<(), String> {
     let (unit, divisor) = if has(b'm') { ("MB", 2048) } else { ("kB", 2) };
     let mut previous = 0;
     let mut cpu = [0; 8];
-    let mut disks = BTreeMap::new();
+    let mut disks = FxMap::new();
     let data = [
         b"/proc/stat".as_slice(),
         b"/proc/uptime",
@@ -269,7 +270,7 @@ pub(super) fn iostat(args: &[&[u8]]) -> Result<(), String> {
         if i >= skip {
             write_fd(1,format!("Device             tps    {unit}_read/s    {unit}_wrtn/s      {unit}_read      {unit}_wrtn\n").as_bytes())?
         }
-        let mut current = BTreeMap::new();
+        let mut current = FxMap::new();
         for line in table.lines() {
             let mut fields = line.split_ascii_whitespace();
             let major = number(fields.next().ok_or("missing major")?)?;

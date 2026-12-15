@@ -120,6 +120,12 @@ pub(super) fn blank(disk: &stream::LockedDisk) -> Result<alloc::vec::Vec<u8>, St
     let mut buf = vec![0; 65536];
     let mut at = 0;
     while at < disk.size() {
+        if let Some(next) = disk.next_data(at)
+            && next > at
+        {
+            at = next.min(disk.size());
+            continue;
+        }
         let n = disk.read_at(at, &mut buf)?;
         if n == 0 || buf[..n].iter().any(|&b| b != 0) {
             return Err("expected an all-zero target".into());
