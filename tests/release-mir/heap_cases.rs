@@ -6,10 +6,9 @@ mod error;
 include!("../../engines/compcol/src/bzip2/huffman.rs");
 
 fn main() {
-    let data = include_bytes!(env!("HEAP_CASES"));
-    let (mut cases, heights) = data.split_at(data.len() - 63);
+    let mut cases = include_bytes!(env!("HEAP_CASES")).as_slice();
     let mut count = [0; 2];
-    while !cases.is_empty() {
+    for _ in 0..7912 {
         let n = cases[0] as usize;
         let op = cases[1] as usize;
         let mut w = [0; 11];
@@ -31,13 +30,15 @@ fn main() {
         cases = &cases[2 * n + 3..];
     }
     assert_eq!(count, [4824, 3088]);
-    for (n, height) in (2..=64).zip(heights) {
-        let f: Vec<_> = (0..n).map(|i| 1 << (i % 32)).collect();
-        assert_eq!(
-            build_canonical_lengths(&f).iter().max(),
-            Some(height),
-            "{n}"
-        );
+    let vectors = cases.len();
+    for n in (2..=64).chain([258]) {
+        let f: Vec<_> = (0..n)
+            .map(|i| if n == 258 { 0 } else { 1 << (i % 32) })
+            .collect();
+        let (expected, rest) = cases.split_at(n);
+        assert_eq!(build_canonical_lengths(&f), expected, "{n} symbols");
+        cases = rest;
     }
-    println!("HEAP_PASS {count:?} and 63 heights");
+    assert!(cases.is_empty());
+    println!("HEAP_PASS {count:?} and {vectors} leaf lengths");
 }

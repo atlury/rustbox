@@ -15,16 +15,17 @@ def build (w h : Slots) : Nat → Unit × Slots
   | 0 => ((), h)
   | n+1 => cache (rise w (build w h n).2 (n+1) (n+1)) (n+1)
 
-def tree (w h : Slots) (p : Nat) : Nat → Nat
-  | 0 => w (h 1)
+def tree (w h t : Slots) (p : Nat) : Nat → Nat × Slots
+  | 0 => (w (h 1), t)
   | n+1 =>
     let r := (cache (pop w h (n+1)) (n+2)).2
     let s := (cache (pop w r n) (n+1)).2
     let v := write w p (pack (w (h 1)) (w (r 1)))
-    tree v (cache (rise v s (n+1) p) (n+1)).2 (p+1) n
+    let links := write (write t (h 1) p) (r 1) p
+    tree v (cache (rise v s (n+1) p) (n+1)).2 links (p+1) n
 
-theorem replay (w h : Slots) (p n : Nat) :
-    tree w (build w h (n+1)).2 p n = finish w (seed w h (n+1)) p n := by
+theorem replay (w h t : Slots) (p n : Nat) :
+    tree w (build w h (n+1)).2 t p n = finish w (seed w h (n+1)) t p n := by
   have init (k) : (build w h k).2 = seed w h k := by
     induction k with
     | zero => rfl
@@ -32,7 +33,7 @@ theorem replay (w h : Slots) (p n : Nat) :
   simp only [init]
   clear init
   generalize seed w h (n+1) = slots
-  induction n generalizing w slots p with
+  induction n generalizing w slots t p with
   | zero => rfl
   | succ n ih => simp only [tree, finish, cache_eq, ih]
 
@@ -49,13 +50,15 @@ def main (args : List String) : IO Unit := do
           cases := (cases.push n.toUInt8).push op.toUInt8
           for i in [1:n+1] do cases := cases.push (weight i).toUInt8
           for i in [:n+1] do cases := cases.push (out i).toUInt8
-  -- Exercise entire passes with skewed frequencies, including retries.
-  for n in [2:65] do
-    let f i := 2^((i-1)%32)
+  -- Test the full vector, including retries and the maximum alphabet.
+  -- Poison all non-root links so a missing write cannot read a benign zero.
+  for n in (List.range' 2 63 ++ [258]) do
+    let f i := if n = 258 then 0 else 2^((i-1)%32)
+    let init i := if i = 2*n-1 then 0 else 65535
     for k in [:33] do
       let w := leaves f k
-      let height := tree w (build w (fun _ => 0) n).2 (n+1) (n-1) % 256
-      if height ≤ 17 then
-        cases := cases.push height.toUInt8
+      let (key, links) := tree w (build w (fun _ => 0) n).2 init (n+1) (n-1)
+      if key%256 ≤ 17 then
+        for len in output links (n-1) do cases := cases.push len.toUInt8
         break
   IO.FS.writeBinFile dest cases

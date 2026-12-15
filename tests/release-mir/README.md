@@ -486,14 +486,23 @@ least F(d+1) and its own mass at least F(d+2), with F(1) = F(2) = 1.
 A height of 18 therefore requires at least 6,765 units of mass.
 `retryBound` proves that after 32 reductions the root height is at most
 17. At that point each normalized frequency is at most two and total
-mass is at most 516. Stale slots are arbitrary except for the sentinel.
+mass is at most 516. Heap slots may contain stale IDs except for the
+sentinel. The root parent slot starts at zero and stays zero.
+
+`leafLengths` covers every accepted pass with 2–258 input frequencies.
+Each extracted node occurs once. Its new parent has a higher ID, and
+later merges leave that link untouched. The descending pass replaces
+each link with one plus its parent's depth. Lean checks the returned
+vector against `Path`, which counts edges in the original tree. Each
+byte equals its symbol's distance to the root and lies in 1–17. All
+bytes are at most a given bound exactly when the packed height is.
+The empty and single-symbol cases use the separate `builder` check.
 
 These results assume the graph translation, Rust slice and iterator
 semantics, successful allocation and valid histogram and rank inputs.
 Long lookup uses abstract per-width answers. The heap model uses natural
-numbers. The link from the packed root height to the entire parent array
-and returned length vector, the DEFLATE builder and a general proof of
-the MIR translation remain open.
+numbers. A general proof of the MIR translation, composition with the
+canonical code writer and the DEFLATE builder remain open.
 
 Build [huffman.rs](huffman.rs) with the same flags as the bzip2 bit tests.
 Both modes on each guest rejected 4,071 oversubscribed tables. The oracle
@@ -505,8 +514,8 @@ and weighted cost after rescaling for 1,036 distributions, spanning
 every alphabet size from zero to 258. Its 3,838 retries include skewed
 powers of two. The previous encoder at `87e95efe` returned identical
 lengths on all cases. All nine module tests passed. For the builder each
-target rejected ten constant changes in Lean, four graph changes and
-two executable changes that reversed child preference or allowed 18 bits.
+target rejected ten constant changes in Lean and seven graph changes,
+including substitutions of the parent write and depth read indices.
 The installed gzip and bzip2 profiles also repeated the interoperability
 and truncation checks above.
 
@@ -514,13 +523,16 @@ The [model replay](heap_cases.lean) generates inputs and expected slots
 for every valid assignment of weights one through three to an identity
 heap of up to ten nodes. The [Rust probe](heap_cases.rs) compares all
 slots, including the sentinel and stale tail. Each Linux guest matched
-4,824 insertions, 3,088 removals and the final tree height for 63 skewed
-distributions of two through 64 symbols. The replay caches intermediate
-slots. The theorem `replay` proves that caching preserves the final key.
-Reversing the tie rule in a separate Rust build failed on both guests
-with four equal weights. The root held node 3 where the model required
-node 2. Build the probe for each target from the full runner's output
-and run the resulting executable in Linux.
+4,824 insertions, 3,088 removals and all 2,337 returned bytes across 63
+skewed distributions of 2–64 symbols and one 258-symbol zero histogram.
+The Lean replay initializes non-root parent slots to 65,535 to expose
+missing writes. The theorem `replay` proves that caching preserves the
+key and all links. Separate Rust builds reversed the output or omitted
+one parent write. Both failed on both guests for weights 1, 2, 4 with
+the correct maximum height of two but incorrect per-symbol lengths.
+
+Build the probe for each target from the full runner's output and run
+the resulting executable in Linux.
 
 ```sh
 out=target/release-proofs

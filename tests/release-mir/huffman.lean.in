@@ -173,18 +173,6 @@ theorem retry (f k : Nat) :
   rw [step, Nat.shiftLeft_eq]
   exact ⟨rfl, bound k, fun _ => by have := bound 32; omega⟩
 
--- The descending pass replaces links by depths. For every node its
--- parent's slot already holds the correct depth when the node is visited.
-theorem depthStep (i root : Nat) (parent depth slot : Nat → Nat)
-    (up : i < parent i ∧ parent i ≤ root) (spec : depth i = depth (parent i)+1)
-    (done : ∀ j, i < j → j ≤ root → slot j = depth j) :
-    ∀ j, i ≤ j → j ≤ root →
-      (if j = i then @step@ + slot (parent i) else slot j) = depth j := by
-  intro j a b
-  split
-  · subst j; rw [done _ up.1 up.2, spec, Nat.add_comm]
-  · exact done j (by omega) b
-
 theorem narrow (d : Nat) (h : d ≤ @design@) : d % 2^8 = d ∧ d ≤ 17 := by omega
 
 section Heap
@@ -477,13 +465,65 @@ theorem merge (a b x y : Nat) (fit : a+b < 2^55) (hx : x < 255) (hy : y < 255) :
 def pack (a b : Nat) := (a/256*256 + b/256*256) ||| (@depth@ + max (a%256) (b%256))
 def mass (w : Slots) (x : Nat) := w x / 256
 
+-- The original links are stored in the same array as the depths. At
+-- index k the larger slots have already been converted to distances.
+def unwind (t : Slots) : Nat → Slots
+  | 0 => t
+  | k+1 => unwind (write t (k+1) (@step@ + t (t (k+1)))) k
+
+theorem untouched {t : Slots} (high : n < i) : unwind t n i = t i := by
+  induction n generalizing t with
+  | zero => rfl
+  | succ n ih => rw [unwind, ih (by omega)]; simp [write, Nat.ne_of_gt high]
+
+theorem depthStep {t : Slots} (a : 0 < i) (b : i ≤ n) (up : i < t i) :
+    unwind t n i = 1 + unwind t n (t i) := by
+  induction n generalizing t with
+  | zero => omega
+  | succ n ih =>
+    rw [unwind]
+    by_cases e : i = n+1
+    · subst i
+      rw [untouched (by omega), untouched (i := t (n+1)) (by omega)]
+      simp [write, Nat.ne_of_gt up]
+    · let v := write t (n+1) (@step@ + t (t (n+1)))
+      have same : v i = t i := by simp [v, write, e]
+      have step := ih (t := v) (by omega) (by omega)
+      rw [same] at step
+      exact step
+
+-- A path counts edges in the original tree independently of unwind.
+inductive Path (t : Slots) (root : Nat) : Nat → Nat → Prop
+  | top : Path t root root 0
+  | edge {i d} : i < t i → Path t root (t i) d → Path t root i (1+d)
+
+def mark (x i : Nat) := if i = x then 1 else 0
+
+theorem markId (x n : Nat) : total id (mark x) n = if 0 < x ∧ x ≤ n then 1 else 0 := by
+  induction n with
+  | zero => simp [total]; omega
+  | succ n ih =>
+    rw [total, ih]
+    simp only [mark, id]
+    split <;> split <;> split <;> omega
+
+-- The output consists of the final key and the unconverted links.
+-- An inactive ID below p is never written again. Among the active
+-- subtrees the maximum of (root distance + subtree height) is exact.
+def Report (w h t : Slots) (n p root : Nat) (out : Nat × Slots) : Prop :=
+  let d := unwind out.2 (root-1)
+  (∀ x, x < p → total h (mark x) (n+1) = 0 → out.2 x = t x) ∧
+  Every h (n+1) (fun x => Path out.2 root x (d x)) ∧
+  ∀ b, Every h (n+1) (fun x => d x + w x % 256 ≤ b) ↔ out.1 % 256 ≤ b
+
 -- n counts the merges left, p is the next unused node ID.
-def finish (w h : Slots) (p : Nat) : Nat → Nat
-  | 0 => w (h 1)
+def finish (w h t : Slots) (p : Nat) : Nat → Nat × Slots
+  | 0 => (w (h 1), t)
   | n+1 =>
     let r := pop w h (n+1)
     let w' := write w p (pack (w (h 1)) (w (r 1)))
-    finish w' (rise w' (pop w r n) (n+1) p) (p+1) n
+    let t' := write (write t (h 1) p) (r 1) p
+    finish w' (rise w' (pop w r n) (n+1) p) t' (p+1) n
 
 theorem totalSame {f g : Slots} (same : Every h n (fun x => f x = g x)) :
     total h f n = total h g n := by
@@ -492,16 +532,41 @@ theorem totalSame {f g : Slots} (same : Every h n (fun x => f x = g x)) :
   | succ n ih =>
     rw [total, total, same _ (by omega) (by omega), ih (fun k l u => same k l (by omega))]
 
-theorem finishOK {p : Nat} (ok : Sound w h (n+1)) (fresh : Every h (n+1) (· < p))
+theorem finishOK {t : Slots} {p root : Nat} (ok : Sound w h (n+1)) (fresh : Every h (n+1) (· < p))
+    (positive : Every h (n+1) (0 < ·)) (unique : ∀ x, total h (mark x) (n+1) ≤ 1)
+    (endId : root+1 = p+n) (top : n = 0 → h 1 = root) (zero : t root = 0)
     (cap : total h (mass w) (n+1) ≤ 258*(2^32-1)) :
-    let key := finish w h p n
+    let out := finish w h t p n
+    let key := out.1
+    Report w h t n p root out ∧ out.2 root = 0 ∧
     key/256 = total h (mass w) (n+1) ∧ key%256 < 60 ∧
       (key/256 ≤ 258*2 → key%256 ≤ 17) := by
-  induction n generalizing w h p with
+  induction n generalizing w h p t with
   | zero =>
-    have t := depthBound (ok.2 1 (by decide) (by decide))
+    have last := top rfl
+    have pos := positive 1 (by decide) (by decide)
+    have d : unwind t (root-1) root = 0 := (untouched (by omega)).trans zero
+    have bound := depthBound (ok.2 1 (by decide) (by decide))
+    refine ⟨⟨fun _ _ _ => rfl, ?_, ?_⟩, zero, ?_⟩
+    · intro k l u
+      have : k = 1 := by omega
+      subst k
+      dsimp only [finish]
+      rw [last, d]
+      exact .top
+    · intro b
+      dsimp only [Every, finish]
+      constructor
+      · intro e
+        have q := e 1 (by decide) (by decide)
+        rw [last, d] at q
+        rw [last]; omega
+      · intro e k l u
+        have : k = 1 := by omega
+        subst k
+        rw [last, d, Nat.zero_add, ← last]; exact e
     simp only [total, Nat.zero_add, mass] at cap ⊢
-    exact ⟨rfl, t.1 cap, t.2⟩
+    exact ⟨rfl, bound.1 cap, bound.2⟩
   | succ n ih =>
     let r := pop w h (n+1)
     let s := pop w r n
@@ -551,17 +616,96 @@ theorem finishOK {p : Nat} (ok : Sound w h (n+1)) (fresh : Every h (n+1) (· < p
       intro k l u
       rw [agree _ u]
       exact Nat.div_le_div_right (all k l u)
-    have root := low 1 (by decide) (by omega)
+    have light := low 1 (by decide) (by omega)
     have next : Sound v q (n+1) := by
       refine ⟨last.1, (everyRise vr p _).mpr ⟨?_, ?_⟩⟩
-      · exact safeGrow (joined ab left right pair.2.1 pair.2.2) root
+      · exact safeGrow (joined ab left right pair.2.1 pair.2.2) light
       · intro k l u
         rw [agree _ u]
-        exact safeGrow (rest k l u) (Nat.le_trans (Nat.div_le_div_right ab) root)
+        exact safeGrow (rest k l u) (Nat.le_trans (Nat.div_le_div_right ab) light)
     have ids : Every q (n+1) (· < p+1) :=
       (everyRise vr p _).mpr ⟨by omega, fun k l u => Nat.lt_succ_of_lt (small k l u)⟩
+    -- Each child occurs exactly once and leaves the active heap here.
+    let u := write (write t (h 1) p) (r 1) p
+    let out := finish v q u (p+1) n
+    let d := unwind out.2 (root-1)
+    have fp := ((everyPop ok.1 _).mp fresh)
+    have f1 : h 1 < p := fp.1
+    have f2 : r 1 < p := ((everyPop first.1 _).mp fp.2).1
+    have pr : p ≤ root := by omega
+    have nextZero : u root = 0 := by
+      simp [u, write, show root ≠ h 1 by omega, show root ≠ r 1 by omega, zero]
+    have keep := (everyPop ok.1 _).mp positive
+    have l1 : 0 < h 1 := keep.1
+    have l2 : 0 < r 1 := ((everyPop first.1 _).mp keep.2).1
+    have pos : Every q (n+1) (0 < ·) :=
+      (everyRise vr p _).mpr ⟨by omega, ((everyPop first.1 _).mp keep.2).2⟩
+    have tally (x) : total q (mark x) (n+1) + mark x (h 1) + mark x (r 1) =
+        total h (mark x) (n+2) + mark x p := by
+      rw [last.2, ← first.2.2, ← second.2.2]
+      dsimp only [s, r]; omega
+    have uniq (x) : total q (mark x) (n+1) ≤ 1 := by
+      have tx := tally x
+      by_cases e : p = x
+      · subst x
+        have absent : total h (mark p) (n+2) = 0 :=
+          allSlots.mpr (fun k lo hi => ite_eq_right (Nat.ne_of_lt (fresh k lo hi)))
+        rw [absent, show mark p p = 1 by simp [mark]] at tx; omega
+      · rw [show mark x p = 0 from ite_eq_right e] at tx
+        have ux : total h (mark x) (n+2) ≤ 1 := unique x; omega
+    have top' (done : n = 0) : q 1 = root := by
+      have eq := last.2 (mark p)
+      rw [done, total, total, total] at eq
+      simp [mark] at eq
+      change rise v s 1 p 1 = p at eq
+      change rise v s (n+1) p 1 = root
+      rw [done, eq]; omega
+    have recOK := ih (t := u) next ids pos uniq (by omega) top' nextZero (Nat.le_trans (Nat.le_of_eq sum) cap)
+    have rep : Report v q u n (p+1) root out := recOK.1
+    have frozen x (lt : x < p) (sel : h 1 = x ∨ r 1 = x) : out.2 x = p := by
+      have eq := tally x
+      have ux : total h (mark x) (n+2) ≤ 1 := unique x
+      rw [show mark x p = 0 from ite_eq_right (Nat.ne_of_gt lt)] at eq
+      have gone : total q (mark x) (n+1) = 0 := by
+        rcases sel with e | e <;> rw [e, show mark x x = 1 by simp [mark]] at eq <;> omega
+      rw [rep.1 _ (by omega) gone]
+      rcases sel with e | e <;> simp [u, write, e]
+    -- Neither parent slot can change during any of the remaining merges.
+    have link1 := frozen _ f1 (.inl rfl)
+    have link2 := frozen _ f2 (.inr rfl)
+    have cost i (lo : 0 < i) (hi : i < p) (link : out.2 i = p) : d i = 1 + d p := by
+      have := depthStep (t := out.2) (n := root-1) lo (by omega) (by omega)
+      rw [link] at this; exact this
+    have cost1 := cost _ l1 f1 link1
+    have cost2 := cost _ l2 f2 link2
     rw [finish, ← sum]
-    exact ih next ids (Nat.le_trans (Nat.le_of_eq sum) cap)
+    refine ⟨⟨?_, ?_, ?_⟩, recOK.2⟩
+    · intro x lt absent
+      have eq := tally x
+      rw [absent, show mark x p = 0 from ite_eq_right (Nat.ne_of_gt lt)] at eq
+      have e1 : h 1 ≠ x := by intro e; rw [e] at eq; simp [mark] at eq
+      have e2 : r 1 ≠ x := by intro e; rw [e] at eq; simp [mark] at eq
+      change out.2 x = t x
+      rw [rep.1 _ (by omega) (by omega)]
+      simp [u, write, Ne.symm e1, Ne.symm e2]
+    · obtain ⟨above, tailPath⟩ := (everyRise vr p _).mp rep.2.1
+      refine (everyPop ok.1 _).mpr ⟨?_, (everyPop first.1 _).mpr ⟨?_, tailPath⟩⟩
+      · change Path out.2 root (h 1) (d (h 1))
+        rw [cost1]; apply Path.edge (by omega); rw [link1]; exact above
+      · change Path out.2 root (r 1) (d (r 1))
+        rw [cost2]; apply Path.edge (by omega); rw [link2]; exact above
+    · intro limit
+      change Every h (n+2) (fun x => d x + w x % 256 ≤ limit) ↔ out.1 % 256 ≤ limit
+      rw [← rep.2.2, everyRise vr, everyPop ok.1, everyPop first.1]
+      have same : Every s n (fun x => d x + v x % 256 ≤ limit) ↔
+          Every s n (fun x => d x + w x % 256 ≤ limit) := by
+        unfold Every
+        exact forall_congr' fun k => forall_congr' fun _ => forall_congr' fun hi => by dsimp only; rw [agree _ hi]
+      change (d (h 1) + a%256 ≤ limit ∧ d (r 1) + b%256 ≤ limit ∧
+        Every s n (fun x => d x + w x % 256 ≤ limit)) ↔
+        d p + v p%256 ≤ limit ∧ Every s n (fun x => d x + v x % 256 ≤ limit)
+      rw [same, pair.2.2, cost1, cost2, ← and_assoc]
+      exact and_congr (by omega) Iff.rfl
 
 def seed (w h : Slots) : Nat → Slots
   | 0 => h
@@ -580,10 +724,23 @@ theorem seedOK (n : Nat) (z : h 0 = 0 ∧ w 0 = 0) :
     · intro k l u
       exact ⟨(ih.2.2 k l u).1, Nat.le_succ_of_le (ih.2.2 k l u).2⟩
 
-theorem passBound (z : h 0 = 0 ∧ w 0 = 0) (size : n+1 ≤ 258)
+theorem everySeed (z : h 0 = 0 ∧ w 0 = 0) (P : Nat → Prop) :
+    Every (seed w h n) n P ↔ Every id n P := by
+  classical
+  let f y := if P y then 0 else 1
+  have t : ∀ y, f y = 0 ↔ P y := by intro y; simp [f]
+  have u : ∀ g, total g f n = 0 ↔ Every g n P := by
+    intro g; rw [allSlots]; simp only [Every, t]
+  rw [← u, ← u, (seedOK n z).2.1]
+
+theorem passBound {t : Slots} (zero : t (2*n+1) = 0) (z : h 0 = 0 ∧ w 0 = 0) (size : n+1 ≤ 258)
     (leaves : ∀ i, 0 < i → i ≤ n+1 → w i % 256 = 0 ∧ 0 < mass w i ∧ mass w i < 2^32) :
-    let root := finish w (seed w h (n+1)) (n+2) n
-    root/256 = total id (mass w) (n+1) ∧ root%256 < 60 ∧
+    let out := finish w (seed w h (n+1)) t (n+2) n
+    let root := out.1
+    let d := unwind out.2 (2*n)
+    Every id (n+1) (fun i => Path out.2 (2*n+1) i (d i)) ∧
+    (∀ b, Every id (n+1) (fun i => d i ≤ b) ↔ root%256 ≤ b) ∧
+    out.2 (2*n+1) = 0 ∧ root/256 = total id (mass w) (n+1) ∧ root%256 < 60 ∧
       ((∀ i, 0 < i → i ≤ n+1 → mass w i ≤ 2) → root%256 ≤ 17) := by
   obtain ⟨ordered, same, ids⟩ := seedOK (n+1) z
   have bounds (b : Nat) (all : ∀ i, 0 < i → i ≤ n+1 → mass w i ≤ b) :
@@ -601,21 +758,33 @@ theorem passBound (z : h 0 = 0 ∧ w 0 = 0) (size : n+1 ≤ 258)
     have t := leaf k l u
     dsimp only [safeAt]; rw [t.1, fib]
     exact ⟨(leaf 1 (by decide) (by omega)).2.1, t.2.1⟩
+  have unique x : total (seed w h (n+1)) (mark x) (n+1) ≤ 1 := by
+    rw [same, markId]; split <;> omega
+  have top (e : n = 0) : seed w h (n+1) 1 = 2*n+1 := by
+    have := ids 1 (by decide) (by omega); omega
   have result := finishOK (p := n+2) valid
     (fun k l u => Nat.lt_succ_of_le (ids k l u).2)
+    (fun k l u => (ids k l u).1) unique (by omega) top zero
     (by rw [same]; exact bounds _ (fun i a b => Nat.le_sub_one_of_lt (leaves i a b).2.2))
-  rw [same] at result
-  exact ⟨result.1, result.2.1, fun small => result.2.2 (result.1 ▸ bounds 2 small)⟩
+  obtain ⟨rep, untouchedRoot, massEq, high, low⟩ := result
+  rw [same] at massEq
+  refine ⟨(everySeed z _).mp rep.2.1, ?_, untouchedRoot, massEq, high, fun small => low (massEq ▸ bounds 2 small)⟩
+  intro b
+  rw [← rep.2.2 b, everySeed z]
+  unfold Every
+  exact forall_congr' fun i => forall_congr' fun l => forall_congr' fun u => by
+    dsimp only [id]
+    rw [(leaves i l u).1]; rfl
 
 -- No assumption about stale heap entries after a retry. All active
 -- slots are rebuilt by seed. Slot zero alone must remain untouched.
 def leaves (f : Slots) (k i : Nat) :=
   if i = 0 then 0 else scale (max (f i) 1) k * 256
 
-theorem retryBound (f h : Slots) (size : n+1 ≤ 258) (zero : h 0 = 0)
+theorem retryBound (f h t : Slots) (top : t (2*n+1) = 0) (size : n+1 ≤ 258) (zero : h 0 = 0)
     (freq : ∀ i, 0 < i → i ≤ n+1 → f i < 2^32) :
     let w := leaves f 32
-    (finish w (seed w h (n+1)) (n+2) n) % 256 ≤ 17 := by
+    (finish w (seed w h (n+1)) t (n+2) n).1 % 256 ≤ 17 := by
   have valid i (l : 0 < i) (u : i ≤ n+1) :
       leaves f 32 i % 256 = 0 ∧ 0 < mass (leaves f 32) i ∧ mass (leaves f 32) i ≤ 2 := by
     have := freq i l u
@@ -623,9 +792,61 @@ theorem retryBound (f h : Slots) (size : n+1 ≤ 258) (zero : h 0 = 0)
     have pos : 0 < scale (max (f i) 1) 32 := by
       rw [scale, reduce]; omega
     simp [mass, leaves, Nat.ne_of_gt l, pos, t]
-  exact (passBound (n := n) (w := leaves f 32) (h := h) ⟨zero, rfl⟩ size
-    (fun i l u => by obtain ⟨d, a, b⟩ := valid i l u; exact ⟨d, a, by omega⟩)).2.2
+  exact (passBound (n := n) (w := leaves f 32) (h := h) top ⟨zero, rfl⟩ size
+    (fun i l u => by obtain ⟨d, a, b⟩ := valid i l u; exact ⟨d, a, by omega⟩)).2.2.2.2.2
     (fun i l u => (valid i l u).2.2)
+-- Slice the first n+1 leaves and convert their depths to u8. This
+-- contract applies at any accepted attempt, including after rescaling.
+def output (t : Slots) (n : Nat) : List Nat :=
+  List.ofFn fun i : Fin (n+1) => unwind t (2*n) (i.val+1) % 256
+
+theorem leafLengths {f t : Slots} (k : Nat) (size : n+1 ≤ @alphabet@) (multi : n > 0)
+    (zero : h 0 = 0) (top : t (2*n+1) = 0)
+    (freq : ∀ i, 0 < i → i ≤ n+1 → f i < 2^32) :
+    let w := leaves f k
+    let out := finish w (seed w h (n+1)) t (n+2) n
+    let bytes := output out.2 n
+    out.1%256 ≤ @design@ →
+      bytes.length = n+1 ∧
+      (∀ i (hi : i < bytes.length), 1 ≤ bytes[i] ∧ bytes[i] ≤ 17 ∧
+        Path out.2 (2*n+1) (i+1) bytes[i]) ∧
+      (∀ b, (∀ i (hi : i < bytes.length), bytes[i] ≤ b) ↔ out.1%256 ≤ b) := by
+  intro w out bytes accept
+  have valid i (l : 0 < i) (u : i ≤ n+1) :
+      w i % 256 = 0 ∧ 0 < mass w i ∧ mass w i < 2^32 := by
+    have := freq i l u
+    have pos (j) : 0 < scale (max (f i) 1) j ∧ scale (max (f i) 1) j < 2^32 := by
+      induction j with
+      | zero => rw [scale]; omega
+      | succ j ih => rw [scale, reduce, Nat.shiftRight_eq_div_pow]; omega
+    simp [w, mass, leaves, Nat.ne_of_gt l, (pos k).1, (pos k).2]
+  obtain ⟨paths, heights, _⟩ := passBound (w := w) (h := h) top ⟨zero, rfl⟩ size valid
+  have len : bytes.length = n+1 := by simp [bytes, output]
+  have read (i) (hi : i < bytes.length) :
+      bytes[i] = unwind out.2 (2*n) (i+1) ∧ bytes[i] ≤ 17 := by
+    have cap : unwind out.2 (2*n) (i+1) ≤ 17 :=
+      (heights 17).mpr accept (i+1) (by omega) (by omega)
+    simp only [bytes, output, List.getElem_ofFn]
+    have e := (narrow _ cap).1
+    exact ⟨e, Nat.le_trans (Nat.le_of_eq e) cap⟩
+  refine ⟨len, ?_, fun b => ?_⟩
+  · intro i hi
+    obtain ⟨e, bound⟩ := read i hi
+    have path : Path out.2 (2*n+1) (i+1) bytes[i] := e.symm ▸ paths (i+1) (by omega) (by omega)
+    refine ⟨?_, bound, path⟩
+    have pos {j d} (q : Path out.2 (2*n+1) j d) (ne : j ≠ 2*n+1) : 1 ≤ d := by
+      cases q <;> omega
+    exact pos path (by omega)
+  · rw [← heights b]
+    constructor
+    · intro bound i l u
+      have hi : i-1 < bytes.length := by omega
+      have q := bound (i-1) hi
+      rw [(read _ hi).1, Nat.sub_add_cancel l] at q
+      exact q
+    · intro bound i hi
+      rw [(read _ hi).1]
+      exact bound (i+1) (by omega) (by omega)
 
 end Heap
 end Checked
