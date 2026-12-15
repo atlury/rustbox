@@ -2,6 +2,7 @@
 // ELF*_R_INFO / ELF*_ST_* macros in glibc <elf.h>. Encode known values first,
 // so the oracle never asks the parser for offsets, sizes or byte order.
 #![forbid(unsafe_code)]
+mod elf_headers;
 
 use elf::{
     ParseError::*,
@@ -203,9 +204,50 @@ fn note(e: AnyEndian, c: Class) {
     assert_eq!(n.n_type, 0xa1b2c3d4);
     assert_eq!(n.name_str().unwrap(), "AB");
     assert_eq!(n.desc, b"abcd");
+    assert!(matches!(
+        Note::parse_at(e, c, 0, &mut 0, &data),
+        Err(UnexpectedAlignment(0))
+    ));
+    let mut gnu = Vec::new();
+    for n in [4, 16, 3] {
+        emit(&mut gnu, e, 4, n);
+    }
+    gnu.extend(b"GNU\0");
+    for n in [0, 6, 12, 121] {
+        emit(&mut gnu, e, 4, n);
+    }
+    let Note::GnuBuildId(id) = Note::parse_at(e, c, 4, &mut 0, &gnu).unwrap() else {
+        panic!()
+    };
+    assert_eq!(id.0, &gnu[16..]);
+    gnu[8..12].fill(0);
+    gnu[if e == Little { 8 } else { 11 }] = 1;
+    let Note::GnuAbiTag(tag) = Note::parse_at(e, c, 4, &mut 0, &gnu).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        (tag.os, tag.major, tag.minor, tag.subminor),
+        (0, 6, 12, 121)
+    );
 }
 
 fn main() {
+    elf_headers::check();
+    use elf::to_str::*;
+    for (label, known, other) in [
+        ("ELFOSABI_LINUX", e_osabi_to_str(3), e_osabi_to_str(255)),
+        ("SHT_NOBITS", sh_type_to_str(8), sh_type_to_str(13)),
+        ("PT_TLS", p_type_to_str(7), p_type_to_str(8)),
+        ("STT_FUNC", st_symtype_to_str(2), st_symtype_to_str(15)),
+        ("STB_WEAK", st_bind_to_str(2), st_bind_to_str(3)),
+        ("STV_PROTECTED", st_vis_to_str(3), st_vis_to_str(4)),
+        ("DT_NEEDED", d_tag_to_str(1), d_tag_to_str(-1)),
+    ] {
+        assert_eq!((known, other), (Some(label), None));
+    }
+    assert_eq!(BadOffset(42).to_string(), "Bad offset: 0x2A");
+    assert!(std::error::Error::source(&IntegerOverflow).is_none());
+    println!("ELF_QUERY_PASS headers, sections, segments, notes, labels and errors");
     let mut cuts = 0;
     for e in [Little, Big] {
         for c in [ELF32, ELF64] {

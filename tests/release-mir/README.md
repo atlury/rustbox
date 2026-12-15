@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,276 | 277,258 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,058 | 6,059 |
+| Acyclic without functional checks | 6,028 | 6,029 |
 | Cyclic without functional checks | 1,833 | 1,832 |
 
 The independent compiler run used a fresh target directory per build and
@@ -310,8 +310,9 @@ The reader also checks a mutation that narrows the recognized magic range.
 
 ## ELF records
 
-The ELF library has 172 of 202 emitted bodies with functional checks on
-each target. Of these, 55 cover the following operations.
+The ELF library has functional checks for all 202 bodies emitted on each target.
+Of these, 117 share existing checks and 85 have ELF-specific checks.
+The first 55 cover the following operations.
 
 * [14 byte operations](elf_words.py) cover byte order, sign conversion,
   arithmetic overflow, slice bounds, error conversion and entry size.
@@ -331,6 +332,23 @@ each target. Of these, 55 cover the following operations.
   assume valid MIR, 64-bit usize, Rust library semantics and the translation
   of the recognized graphs. They do not prove arbitrary external readers.
 
+The remaining 30 cover the following behavior.
+
+* [Identification and headers](elf_headers.py) checks five bodies, including
+  extended counts and the sizes and byte ranges of both header tables.
+  The first section read is a callback. The top-level file parser checks
+  for 16 identification bytes before decoding.
+* [Metadata](elf_meta.py) checks seven bodies covering file parsing,
+  section name and segment lookup, nested error sources and formatting
+  requests. The model assumes returning subparsers and Rust formatting.
+* [Notes and labels](elf_notes.py) checks nine bodies, including GNU note
+  selection, padding, cursor effects and 141 known labels plus unknown keys.
+* [Section queries](elf_sections.py) checks nine bodies. A NOBITS section
+  has no file payload. For compressed sections the returned slice starts
+  after the compression header. A present section table suppresses the
+  program table fallback for dynamic entries. These proofs assume the
+  iterator, field selectors and called readers fulfill their contracts.
+
 Build [elf.rs](elf.rs) for both targets using the release dependencies.
 
 ```sh
@@ -347,7 +365,7 @@ path has a model check only. Changing the ELF32 relocation symbol shift
 from eight to seven failed on both guests. Each installed readelf passed
 four synthetic symbol cases and four final-byte truncations in
 [guest_values.py](guest_values.py). The synthetic big-endian ELF32 case
-tests decoding only. File-level parsing and whole-command proofs remain open.
+tests decoding only. Whole-command proofs remain open.
 
 ## CRC and I/O checks
 

@@ -1,0 +1,151 @@
+import Std
+namespace Checked
+
+abbrev Bytes := List UInt8
+inductive Err where
+  | tag (found expected : Nat)
+  | slice (start stop : Nat)
+  | other (code : Nat)
+  deriving DecidableEq
+abbrev R := Except Err
+abbrev Body := Bytes × Option Nat
+abbrev Header := Bytes → R (Nat × Nat)
+
+-- A header result records the parsed header identity and the end cursor.
+def readSection (nobits mask kind flags size : Nat) (raw : R Bytes) (parse : Header) : R Body :=
+  if kind = nobits then .ok ([], none) else
+  match raw with
+  | .error e => .error e
+  | .ok data =>
+    if flags &&& mask = 0 then .ok (data, none) else
+    match parse data with
+    | .error e => .error e
+    | .ok (h,i) => if i ≤ data.length then .ok (data.drop i, some h) else .error (.slice i size)
+
+def expected (kind flags size : Nat) (raw : R Bytes) (parse : Header) : R Body :=
+  if kind = 8 then .ok ([], none) else
+  match raw with
+  | .error e => .error e
+  | .ok xs =>
+    if flags.testBit 11 then
+      match parse xs with
+      | .error e => .error e
+      | .ok (h,i) => if xs.length < i then .error (.slice i size)
+                     else .ok (xs.extract i xs.length, some h)
+    else .ok (xs, none)
+
+theorem section_ok (k f n : Nat) (r : R Bytes) (p : Header) :
+    readSection 8 2048 k f n r p = expected k f n r p := by
+  have bit : (f &&& 2048 = 0) ↔ f.testBit 11 = false := by
+    rw [show 2048 = 2^11 by decide]
+    generalize 11 = j
+    constructor
+    · intro h
+      simpa [Nat.testBit_two_pow] using congrArg (fun x : Nat => x.testBit j) h
+    · intro h
+      apply Nat.eq_of_testBit_eq
+      intro i
+      by_cases e : i = j
+      · subst i; simp [h]
+      · simp [Ne.symm e]
+  by_cases b : k = 8
+  · simp [readSection, expected, b]
+  cases r with
+  | error => simp [readSection, expected, b]
+  | ok xs =>
+    cases h : f.testBit 11
+    · simp [readSection, expected, b, bit, h]
+    cases eq : p xs with
+    | error => simp [readSection, expected, b, bit, h, eq]
+    | ok v =>
+      rcases v with ⟨hdr,i⟩
+      have ex : xs.extract i xs.length = xs.drop i := by
+        rw [List.extract_eq_take_drop, ← List.length_drop, List.take_length]
+      simp [readSection, expected, b, bit, h, eq, ex]
+      split <;> split <;> first | rfl | omega
+
+-- Only the dynamic-table adapter validates entry size before loading bytes.
+def adapt (code report found : Nat) (valid : R Unit) (data : R Body) : R Bytes := do
+  if found ≠ code then throw (.tag found report)
+  let _ ← valid
+  return (← data).1
+
+def accepted (wanted found : Nat) (valid : R Unit) (data : R Body) : R Bytes :=
+  if found = wanted then match valid with
+    | .error e => .error e
+    | .ok _ => data.map Prod.fst
+  else .error (.tag found wanted)
+
+theorem adapter (k n : Nat) (v : R Unit) (d : R Body) :
+    adapt k k n v d = accepted k n v d := by
+  by_cases eq : n = k <;> cases v <;> cases d <;> simp [adapt, accepted, eq] <;> rfl
+
+def tables (v : R Unit) (xs ys : R Bytes) : R (Bytes × Bytes) := do
+  let _ ← v
+  return (← xs, ← ys)
+
+theorem section_data_as_symbol_table (v : R Unit) (xs ys : R Bytes) :
+    tables v xs ys = match v with
+      | .error e => .error e
+      | .ok _ => match xs with
+        | .error e => .error e
+        | .ok a => ys.map (a, ·) := by
+  cases v <;> cases xs <;> cases ys <;> rfl
+
+abbrev Entry := Nat × Nat
+def first (tag : Nat) (xs : List Entry) := xs.find? (fun x => decide (x.1 = tag))
+def wanted (tag : Nat) (xs : List Entry) := (xs.filter (fun x => decide (x.1 = tag))).head?
+
+theorem first_ok (tag : Nat) (xs : List Entry) : first tag xs = wanted tag xs := by
+  simp [first, wanted]
+
+-- Presence of a section table suppresses the program table fallback.
+def dynamicFrom (ss ps : Option (List Entry)) (s p : Entry → R Bytes) : R (Option Bytes) :=
+  let (candidate, read) := match ss with
+    | some xs => (first 6 xs, s)
+    | none => (ps.bind (first 2), p)
+  match candidate with
+  | none => .ok none
+  | some x => (read x).map some
+
+def lookup (tag : Nat) (xs : List Entry) (read : Entry → R Bytes) :=
+  (wanted tag xs).elim (.ok none : R (Option Bytes)) (fun x => (read x).map some)
+
+theorem dynamic (ss ps : Option (List Entry)) (s p : Entry → R Bytes) :
+    dynamicFrom ss ps s p =
+      ss.elim (lookup 2 (ps.getD []) p) (fun xs => lookup 6 xs s) := by
+  cases ss with
+  | some xs => simp [dynamicFrom, lookup, first_ok]; cases wanted 6 xs <;> rfl
+  | none =>
+    cases ps with
+    | none => rfl
+    | some xs => simp [dynamicFrom, lookup, first_ok]; cases wanted 2 xs <;> rfl
+
+def sym (tag : Nat) (ss : Option (List Entry)) (get : Nat → R Entry)
+    (read : Entry → Entry → R (Bytes × Bytes)) : R (Option (Bytes × Bytes)) := do
+  let some xs := ss | return none
+  let some h := first tag xs | return none
+  let strings ← get h.2
+  return some (← read h strings)
+
+def linked (tag : Nat) (ss : Option (List Entry)) (get : Nat → R Entry)
+    (read : Entry → Entry → R (Bytes × Bytes)) : R (Option (Bytes × Bytes)) :=
+  match ss.bind (wanted tag) with
+  | none => .ok none
+  | some h => match get h.2 with
+    | .error e => .error e
+    | .ok strings => (read h strings).map some
+
+theorem symbols (tag : Nat) : sym tag = linked tag := by
+  funext ss get read
+  cases ss with
+  | none => rfl
+  | some xs =>
+    simp [sym, linked, first_ok]
+    cases wanted tag xs with
+    | none => rfl
+    | some h =>
+      simp only [bind, Except.bind]
+      cases get h.2 with
+      | error => rfl
+      | ok x => cases read h x <;> rfl

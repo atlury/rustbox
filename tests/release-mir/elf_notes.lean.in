@@ -1,0 +1,192 @@
+-- Appended to elf_records (which includes the checked byte reader).
+abbrev Labels := List (Int × String)
+
+def dispatch (x : Int) : Labels → Option String
+  | [] => none
+  | (k,v)::rest => if x = k then some v else dispatch x rest
+
+theorem labels_ok (actual expected : Labels) (h : actual = expected) (x : Int) :
+    dispatch x actual = expected.lookup x := by
+  subst actual
+  induction expected with
+  | nil => rfl
+  | cons p ps ih =>
+    obtain ⟨k,v⟩ := p
+    cases h : (x == k) <;> simp [List.lookup, dispatch, ih, h] <;> simp_all
+
+-- All trailing NULs are removed. Leading and embedded NULs remain.
+abbrev Chars := List Char
+def clean (s : Chars) := (s.reverse.dropWhile (· == '\x00')).reverse
+
+theorem trim_ok (s : Chars) :
+    ∃ suffix, s = clean s ++ suffix ∧ (∀ c ∈ suffix, c = '\x00') ∧
+      (clean s).getLast? ≠ some '\x00' := by
+  let pred : Char → Bool := (· == '\x00')
+  refine ⟨(s.reverse.takeWhile pred).reverse, ?_, ?_, ?_⟩
+  · unfold clean
+    simpa only [pred, List.reverse_reverse, List.reverse_append] using congrArg List.reverse
+      (List.takeWhile_append_dropWhile (p := pred) (l := s.reverse)).symm
+  · simp only [List.mem_reverse]
+    generalize s.reverse = r
+    induction r with
+    | nil => simp
+    | cons c cs ih =>
+      by_cases h : c = '\x00' <;> simp [pred, h] at * <;> grind
+  · rw [clean, List.getLast?_reverse]
+    generalize s.reverse = r
+    induction r with
+    | nil => simp
+    | cons c cs ih =>
+      by_cases h : c = '\x00' <;> simp [h, ih]
+
+inductive NameError where
+  | utf8 (cause : Nat)
+
+def name (x : Except Nat Chars) := (x.mapError NameError.utf8).map clean
+
+theorem note_name (decoded : Except Nat Chars) :
+    match decoded with
+    | .error e => name decoded = .error (.utf8 e)
+    | .ok s => ∃ out suffix, name decoded = .ok out ∧ s = out ++ suffix ∧
+        (∀ c ∈ suffix, c = '\x00') ∧ out.getLast? ≠ some '\x00' := by
+  cases decoded with
+  | error => rfl
+  | ok s =>
+    obtain ⟨tail,h⟩ := trim_ok s
+    exact ⟨clean s,tail,rfl,h⟩
+
+abbrev Bytes := Word.Bytes
+abbrev limit := 18446744073709551615
+def roundEnd (a n : Nat) := a * (n / a) + if n % a = 0 then 0 else a
+
+theorem pad_ok (a n : Nat) (h : a > 0) :
+    (if n % a > 0 then n + (a - n % a) else n) = roundEnd a n ∧
+    a ∣ roundEnd a n ∧ n ≤ roundEnd a n ∧ roundEnd a n < n+a := by
+  have eq := Nat.mod_add_div n a
+  have small := Nat.mod_lt n h
+  have divides : a ∣ roundEnd a n := by
+    apply Nat.dvd_add (Nat.dvd_mul_right _ _)
+    split <;> simp
+  refine ⟨?_, divides, ?_⟩ <;> unfold roundEnd <;> split <;> (try split) <;> omega
+
+-- The state on a failed slice is its start. On padding overflow the preceding
+-- slice was already consumed. Padding itself need not be present in the data.
+def readField (a : Nat) (d : Bytes) (p n : Nat) : Word.Reply Bytes :=
+  let stop := p + n
+  if stop ≤ limit then
+    match Word.get d p stop with
+    | .inl e => (p,.inl e)
+    | .inr bytes =>
+      if stop % a > 0 then
+        let next := stop + (a - stop % a)
+        if next ≤ limit then (next,.inr bytes) else (stop,.inl .overflow)
+      else (stop,.inr bytes)
+  else (p,.inl .overflow)
+
+def fieldSpec (a : Nat) (d : Bytes) (p n : Nat) : Word.Reply Bytes :=
+  let stop := p + n
+  let next := roundEnd a stop
+  if stop ≥ 2^64 then (p,.inl .overflow)
+  else if d.length < stop then (p,.inl (.slice p stop))
+  else if next ≥ 2^64 then (stop,.inl .overflow)
+  else (next,.inr ((d.drop p).take n))
+
+theorem field_ok (a : Nat) (d : Bytes) (p n : Nat) (h : a > 0) :
+    readField a d p n = fieldSpec a d p n := by
+  have e := (pad_ok a (p+n) h).1
+  simp only [readField, Word.get, fieldSpec, List.extract_eq_take_drop, Nat.add_sub_cancel_left]
+  split at e <;> grind
+
+inductive Note where
+  | build (id : Bytes)
+  | abi (tag : Fields)
+  | unknown (kind : Nat) (name desc : Bytes)
+
+inductive Fault where
+  | alignment (value : Nat)
+  | record (e : Error)
+abbrev Parsed := Nat × Except Fault Note
+
+def classify (gnu : Bytes) (abi build : Nat) (tag : Bytes → Result)
+    (name desc : Bytes) (kind : Nat) : Except Fault Note :=
+  if name = gnu then
+    if kind = abi then (tag desc).2.mapError Fault.record |>.map Note.abi
+    else if kind = build then .ok (.build desc) else .ok (.unknown kind name desc)
+  else .ok (.unknown kind name desc)
+
+def identify (tag : Bytes → Result) (name desc : Bytes) (kind : Nat) : Except Fault Note :=
+  if kind = 3 ∧ name = [71,78,85,0] then .ok (.build desc)
+  else if kind = 1 ∧ name = [71,78,85,0] then
+    match (tag desc).2 with
+    | .ok fields => .ok (.abi fields)
+    | .error e => .error (.record e)
+  else .ok (.unknown kind name desc)
+
+theorem classify_ok (tag : Bytes → Result) : classify @codes@ tag = identify tag := by
+  funext n d k
+  unfold classify identify
+  cases (tag d).2 <;> simp [Except.map, Except.mapError] <;> grind
+
+-- NoteHeader and NoteGnuAbiTag layouts come from their release ParseAt graphs.
+def header : Layout := @header@
+def tagLayout : Layout := @tag@
+def headerSpec : Layout := [("n_namesz",4),("n_descsz",4),("n_type",4)]
+def tagSpec : Layout := [("os",4),("major",4),("minor",4),("subminor",4)]
+theorem hdr : correct header headerSpec 12 := record_ok _ _ _ (by decide) (by decide)
+theorem abi : correct tagLayout tagSpec 16 := record_ok _ _ _ (by decide) (by decide)
+
+-- A successful header always contains precisely these three fields; no
+-- fallback of member or component below can be selected. It consumes exactly 12 bytes.
+theorem header_shape (read : Read) (off p : Nat) (h : Fields)
+    (hyp : contract read off headerSpec 0 = (p,.ok h)) :
+    ∃ n d k, h = [("n_namesz",n),("n_descsz",d),("n_type",k)] ∧ p = off+12 := by
+  simp [headerSpec, contract, describe, prepend, Except.map] at hyp
+  cases h0 : read off 4 <;> cases h1 : read (off+4) 4 <;> cases h2 : read (off+8) 4 <;>
+    simp [h0, h1, h2] at hyp <;> grind
+
+def member (xs : Fields) (i : Nat) := ((xs[i]?).map Prod.snd |>.getD 0).toNat
+def component (xs : Fields) (k : String) := ((xs.lookup k).getD 0).toNat
+
+def continueWith (out : Word.Reply Bytes) (f : Nat → Bytes → Parsed) : Parsed :=
+  match out with
+  | (p,.inl e) => (p,.error (.record (.scalar e)))
+  | (p,.inr b) => f p b
+
+def runNote (o : Word.Order) (d : Bytes) (a off : Nat) : Parsed :=
+  if a = 0 then (off,.error (.alignment a)) else
+  match walk (load (scalar o d)) header off [] with
+  | (p,.error e) => (p,.error (.record e))
+  | (p,.ok h) =>
+    continueWith (readField a d p (member h @namesz@)) fun q n =>
+    continueWith (readField a d q (member h @descsz@)) fun r b =>
+      (r, classify @codes@ (fun bytes => walk (load (scalar o bytes)) tagLayout 0 [])
+             n b (member h @kind@))
+
+def requiredNote (o : Word.Order) (d : Bytes) (a off : Nat) : Parsed :=
+  if a > 0 then
+    match contract (load (required o d)) off headerSpec 0 with
+    | (p,.error e) => (p,.error (.record e))
+    | (_,.ok h) =>
+      match fieldSpec a d (off + 12) (component h "n_namesz") with
+      | (q,.inl e) => (q,.error (.record (.scalar e)))
+      | (q,.inr n) =>
+        match fieldSpec a d q (component h "n_descsz") with
+        | (r,.inl e) => (r,.error (.record (.scalar e)))
+        | (r,.inr b) => (r, identify (fun bytes => contract (load (required o bytes)) 0 tagSpec 0)
+                             n b (component h "n_type"))
+  else (off,.error (.alignment 0))
+
+theorem note_parse (o : Word.Order) (d : Bytes) (a off : Nat) :
+    runNote o d a off = requiredNote o d a off := by
+  by_cases h : a = 0
+  · subst a; rfl
+  have pos : a > 0 := by omega
+  simp only [runNote, requiredNote, h, pos, ite_false, ite_true, hdr.2, field_ok a d _ _ pos,
+             classify_ok, abi.2]
+  rcases eq : contract (load (required o d)) off headerSpec 0 with ⟨p, e|xs⟩
+  · rfl
+  · obtain ⟨ns, ds, kind, rfl, rfl⟩ := header_shape _ _ _ _ eq
+    simp [member, component, List.lookup]
+    rcases fieldSpec a d (off+12) ns.toNat with ⟨q, e|n⟩
+    · rfl
+    · rcases fieldSpec a d q ds.toNat with ⟨r, e|b⟩ <;> rfl

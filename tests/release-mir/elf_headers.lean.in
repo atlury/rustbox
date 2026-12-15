@@ -1,0 +1,156 @@
+-- Public parse_ident indexes without first requiring a full EI_NIDENT.
+-- Describe that boundary explicitly. None means a failing split or index,
+-- not a returned ParseError. All indices exist for a 16-byte identification.
+inductive IdentError where
+  | magic (found : Word.Bytes) | version (found expected : UInt8)
+  | badClass (found : UInt8) | data (e : Word.Error)
+  deriving DecidableEq
+
+abbrev Status (α : Type) := Option (IdentError ⊕ α)
+abbrev Ident := Word.Order × Bool × UInt8 × UInt8
+
+def verify (magic : Word.Bytes) (version : UInt8) (d : Word.Bytes) : Status Unit :=
+  if d.length < 4 then none
+  else if d.take 4 != magic then some (.inl (.magic (d.take 4)))
+  else if 6 < d.length then
+    if d[6]! == version then some (.inr ())
+    else some (.inl (.version d[6]! 1))
+  else none
+
+def verifySpec : Word.Bytes → Status Unit
+  | a::b::c::d::xs =>
+    if [a,b,c,d] = [127,69,76,70] then
+      match xs with
+      | _::_::v::_ => if v = 1 then some (.inr ()) else some (.inl (.version v 1))
+      | _ => none
+    else some (.inl (.magic [a,b,c,d]))
+  | _ => none
+
+theorem verified (d : Word.Bytes) : verify [127,69,76,70] 1 d = verifySpec d := by
+  rcases d with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, xs⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp [verify, verifySpec, bne_iff_ne] <;> grind
+
+def parseIdent (c32 c64 : UInt8) (d : Word.Bytes) : Status Ident :=
+  match verify [127,69,76,70] 1 d with
+  | none => none
+  | some (.inl err) => some (.inl err)
+  | some (.inr _) =>
+    let c := d[4]!
+    if c != c32 && c != c64 then some (.inl (.badClass c))
+    else match Word.tag 1 2 d[5]!.toNat with
+      | .inl err => some (.inl (.data err))
+      | .inr order =>
+        if 7 < d.length && decide (8 < d.length) then some (.inr (order, c == c32, d[7]!, d[8]!))
+        else none
+
+def identSpec (d : Word.Bytes) : Status Ident :=
+  match verifySpec d with
+  | none => none
+  | some (.inl err) => some (.inl err)
+  | some (.inr _) =>
+    match d.drop 4 with
+    | c::e::_::extra =>
+      if c = 1 ∨ c = 2 then
+        match Word.tag 1 2 e.toNat with
+        | .inl err => some (.inl (.data err))
+        | .inr order =>
+          match extra with
+          | os::abi::_ => some (.inr (order, decide (c = 1), os, abi))
+          | _ => none
+      else some (.inl (.badClass c))
+    | _ => none
+
+theorem identified (d : Word.Bytes) : parseIdent 1 2 d = identSpec d := by
+  unfold parseIdent identSpec
+  rw [verified]
+  cases h : verifySpec d with
+  | none => rfl
+  | some r =>
+    cases r with
+    | inl => rfl
+    | inr =>
+      rcases d with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, _ | ⟨i, _ | ⟨j, xs⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+        simp [verifySpec, bne_iff_ne, ← not_or] at h ⊢
+      have eq : (e == 1) = decide (e = 1) := by by_cases x : e = 1 <;> simp [x]
+      rw [eq]
+
+-- A table preserves its original half-open byte window. The first section
+-- reader returns sh_size, sh_info or the error from parsing at e_shoff.
+abbrev Lookup := Word.Error ⊕ Option (Nat × Nat)
+abbrev First := Nat → Word.Error ⊕ (Nat × Nat)
+
+def checkedRange (off count width expected len : Nat) : Lookup :=
+  if width == expected then
+    if width * count < 2^64 then
+      let stop := off + width * count
+      if stop < 2^64 then
+        if off ≤ stop ∧ stop ≤ len then .inr (some (off,stop))
+        else .inl (.slice off stop)
+      else .inl .overflow
+    else .inl .overflow
+  else .inl (.badSize width expected)
+
+def extent (off count width expected len : Nat) : Lookup :=
+  let endPos := count * expected + off
+  if width ≠ expected then .inl (.badSize width expected)
+  else if 2^64 ≤ endPos then .inl .overflow
+  else if len < endPos then .inl (.slice off endPos)
+  else .inr (some (off,endPos))
+
+theorem extent_ok (off count width expected len : Nat) :
+    checkedRange off count width expected len = extent off count width expected len := by
+  unfold checkedRange extent
+  by_cases eq : width = expected
+  · subst width
+    simp only [beq_self_eq_true, ite_true, ne_eq, not_true_eq_false, ite_false,
+      Nat.mul_comm expected count, Nat.add_comm (count * expected) off]
+    repeat
+      first | rfl | omega | split
+  · simp [eq]
+
+def table (mark : Nat) (program : Bool) (first : First)
+    (shoff off count width expected len : Nat) : Lookup :=
+  if off == 0 then .inr none
+  else if count == mark then
+    match first shoff with
+    | .inl err => .inl err
+    | .inr fields => checkedRange off (if program then fields.2 else fields.1) width expected len
+  else checkedRange off count width expected len
+
+def lookupSpec (program : Bool) (first : First)
+    (shoff off count width expected len : Nat) : Lookup :=
+  if off = 0 then .inr none else
+  let n := if count ≠ (if program then 65535 else 0) then Sum.inr count
+           else (first shoff).map id (fun pair => if program then pair.2 else pair.1)
+  n.elim Sum.inl (fun k => extent off k width expected len)
+
+theorem lookup_ok (program : Bool) (first : First) (shoff off count width expected len : Nat) :
+    table (if program then 65535 else 0) program first shoff off count width expected len =
+    lookupSpec program first shoff off count width expected len := by
+  unfold table lookupSpec
+  by_cases h : count = (if program then 65535 else 0) <;>
+    cases f : first shoff <;> simp [h, extent_ok, Sum.map, Sum.elim]
+
+
+theorem enough (d : Word.Bytes) (h : 9 ≤ d.length) : parseIdent 1 2 d ≠ none := by
+  have h4 : ¬ d.length < 4 := by omega
+  have h6 : 6 < d.length := by omega
+  have h7 : 7 < d.length := by omega
+  have h8 : 8 < d.length := by omega
+  simp only [parseIdent, verify, h4, h6, h7, h8, ite_false, ite_true, decide_true]
+  split <;> grind
+
+theorem window (off count width expected len lo hi : Nat)
+    (found : checkedRange off count width expected len = .inr (some (lo,hi))) :
+    lo = off ∧ width = expected ∧ hi - lo = count * expected ∧ hi ≤ len ∧ hi < 2^64 := by
+  rw [extent_ok] at found
+  unfold extent at found
+  dsimp only at found
+  split at found
+  · contradiction
+  split at found
+  · contradiction
+  split at found
+  · contradiction
+  simp at found
+  omega

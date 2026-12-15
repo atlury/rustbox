@@ -1,0 +1,225 @@
+import Std
+namespace Checked
+abbrev Bytes := List UInt8
+inductive Fault where
+  | range (a b : Nat)
+  | parse (e : Nat)
+abbrev R := Except Fault
+
+def read (d : Bytes) (a b : Nat) : R Bytes :=
+  if a ≤ b ∧ b ≤ d.length then .ok ((d.drop a).take (b-a)) else .error (.range a b)
+
+def segment (d : Bytes) (r : R (Nat × Nat)) : R Bytes := do
+  let (a,b) ← r
+  read d @range@
+
+theorem segment_data (d : Bytes) (r : R (Nat × Nat)) :
+    segment d r = match r with
+      | .error e => .error e
+      | .ok (a,b) => if b < a ∨ d.length < b then .error (.range a b)
+                     else .ok ((d.drop a).take (b-a)) := by
+  cases r with
+  | error => rfl
+  | ok p =>
+    obtain ⟨a,b⟩ := p
+    change read d a b = _
+    simp only [read]
+    split <;> split <;> first | rfl | omega
+
+-- Arbitrary returning parsers. The Bool selects ELF64 and the remaining
+-- identity, table and header values are opaque handles.
+abbrev Ident := Bool × Nat
+abbrev Headers := Option Nat
+abbrev File := Nat × Bytes × Headers × Headers
+structure Decoder where
+  identify : Bytes → R Ident
+  header : Ident → Bytes → R Nat
+  sections : Nat → Bytes → R Headers
+  programs : Nat → Bytes → R Headers
+
+def minimal (m : Decoder) (d : Bytes) (short long : Nat) : R File := do
+  let id ← m.identify (← read d 0 16)
+  let tail ← read d 16 (if id.1 then long else short)
+  let h ← m.header id tail
+  let sh ← m.sections h d
+  let ph ← m.programs h d
+  return (h,d,sh,ph)
+
+def requiredFile (m : Decoder) (d : Bytes) : R File :=
+  if d.length < 16 then .error (.range 0 16) else
+  match m.identify (d.take 16) with
+  | .error e => .error e
+  | .ok id =>
+    let n := if id.1 then 48 else 36
+    if d.length < 16+n then .error (.range 16 (16+n)) else
+    match m.header id ((d.drop 16).take n) with
+    | .error e => .error e
+    | .ok h =>
+      match m.sections h d with
+      | .error e => .error e
+      | .ok sh =>
+        match m.programs h d with
+        | .error e => .error e
+        | .ok ph => .ok (h,d,sh,ph)
+
+theorem minimal_parse (m : Decoder) (d : Bytes) :
+    minimal m d @ends@ = requiredFile m d := by
+  unfold minimal requiredFile
+  by_cases hd : d.length < 16
+  · simp [read, hd, Nat.not_le.mpr hd, bind, Except.bind]
+  simp [hd, read, Nat.le_of_not_lt hd, bind, Except.bind]
+  cases m.identify (d.take 16) with
+  | error => rfl
+  | ok id =>
+    obtain ⟨cls,os⟩ := id
+    cases cls
+    · by_cases h : d.length < 52
+      · simp [h, Nat.not_le.mpr h]
+      · simp [h, Nat.le_of_not_lt h, pure, Except.pure]
+        grind
+    · by_cases h : d.length < 64
+      · simp [h, Nat.not_le.mpr h]
+      · simp [h, Nat.le_of_not_lt h, pure, Except.pure]
+        grind
+
+structure Section where
+  name : Nat
+  link : Nat
+  info : Nat
+  bounds : R (Nat × Nat)
+
+abbrev Table := Nat → R Section
+abbrev Tables := Option Table × Option Bytes
+
+def strings (d : Bytes) (t : Option Table) (idx escape : Nat) (link : Section → Nat) : R Tables := do
+  let some sh := t | return (none,none)
+  if idx = 0 then return (some sh,none)
+  let j ← if idx = escape then do pure (link (← sh 0)) else pure idx
+  let (a,b) ← (← sh j).bounds
+  return (some sh,some (← read d a b))
+
+-- SHN_XINDEX resolves exactly once. An extended index of zero still
+-- designates the zero entry. Only ordinary zero suppresses the table.
+def namesSpec (d : Bytes) (t : Option Table) (idx : Nat) : R Tables :=
+  match t with
+  | none => .ok (none,none)
+  | some sh =>
+    if idx = 0 then .ok (some sh,none) else
+    let selected := if idx = 65535 then (sh 0).bind fun z => sh z.link else sh idx
+    match selected with
+    | .error e => .error e
+    | .ok hdr =>
+      match hdr.bounds with
+      | .error e => .error e
+      | .ok (a,b) =>
+        match read d a b with
+        | .error e => .error e
+        | .ok data => .ok (some sh,some data)
+
+theorem section_headers_with_strtab (d : Bytes) (t : Option Table) (idx : Nat) :
+    strings d t idx @escape@ @link@ = namesSpec d t idx := by
+  cases t with
+  | none => rfl
+  | some sh =>
+    by_cases h : idx = 0
+    · subst idx; rfl
+    by_cases he : idx = 65535
+    · subst idx
+      simp [strings, namesSpec, bind, Except.bind]
+      cases sh 0 <;> simp [pure, Except.pure]
+      grind
+    · simp [strings, namesSpec, h, he, bind, Except.bind, pure, Except.pure]
+      grind
+
+abbrev Lookup := Bytes → Nat → R String
+def accept (lookup : Lookup) (tab : Bytes) (name : String) (s : Section) : Bool :=
+  match lookup tab s.name with
+  | .ok v => name == v
+  | .error _ => @skip@
+
+theorem name_predicate (lookup : Lookup) (tab : Bytes) (name : String) (s : Section) :
+    accept lookup tab name s = true ↔ lookup tab s.name = .ok name := by
+  unfold accept
+  cases lookup tab s.name <;> simp
+  exact eq_comm
+
+def search (get : Lookup) (iter : Table → List Section) (name : String) (t : R Tables) : R (Option Section) :=
+  match t with
+  | .error e => .error e
+  | .ok (some table,some tab) => .ok ((iter table).find? (accept get tab name))
+  | .ok _ => .ok none
+
+def matchesName (g : Lookup) (tab : Bytes) (n : String) (s : Section) : Bool :=
+  match g tab s.name with
+  | .error _ => false
+  | .ok v => v == n
+
+theorem section_header_by_name (g : Lookup) (f : Table → List Section) (n : String) (t : R Tables) :
+    search g f n t = match t with
+      | .error e => .error e
+      | .ok (some table,some tab) => .ok (((f table).filter (matchesName g tab n)).head?)
+      | .ok _ => .ok none := by
+  cases t with
+  | error => rfl
+  | ok pair =>
+    obtain ⟨a,b⟩ := pair
+    cases a <;> cases b <;> try rfl
+    rename_i table tab
+    have h : accept g tab n = matchesName g tab n := by
+      funext s
+      unfold accept matchesName
+      cases g tab s.name <;> try rfl
+      apply Bool.eq_iff_iff.mpr
+      simp
+      exact eq_comm
+    simp [search, h, List.head?_filter]
+
+-- Source exposes the original wrapped error, never a synthetic cause.
+def hasCause (tag : Fin 15) := [@causes@][tag.val]?.getD false
+
+theorem cause {E : Type} (tag : Fin 15) (inner : E) :
+    (if hasCause tag then some inner else none) =
+    (if tag.val ∈ [12, 13, 14] then some inner else none) := by
+  have ok : ∀ t : Fin 15, hasCause t = true ↔ t.val ∈ [12, 13, 14] := by decide
+  simp only [ok]
+
+inductive Mode where
+  | debug | display | upper_hex
+  deriving DecidableEq
+
+-- A template binds the literal preceding each placeholder, its formatting
+-- mode and the payload slot. Nested messages delegate to the wrapped error.
+inductive Message where
+  | text (parts : List (String × Mode × Nat)) (suffix : String)
+  | nested (cause slot : Nat)
+  deriving DecidableEq
+
+def decoded (tag : Nat) : Message :=
+  let x := 0
+  let y := 1
+  match tag with
+@arms@
+  | _ => .text [] ""
+
+-- Exact current diagnostics, including the existing "section" wording
+-- on UnexpectedSegmentType (8). No assumption that the formatter succeeds.
+def requiredMessage (tag : Nat) : Message :=
+  match tag with
+  | 0 => .text [("Invalid Magic Bytes: ", .debug, 0)] ""
+  | 1 => .text [("Unsupported ELF Class: ", .display, 0)] ""
+  | 2 => .text [("Unsupported ELF Endianness: ", .display, 0)] ""
+  | 3 => .text [("Unsupported ELF Version field found: ", .display, 0), (" expected: ", .display, 1)] ""
+  | 4 => .text [("Bad offset: ", .upper_hex, 0)] ""
+  | 5 => .text [("Could not find terminating NUL byte starting at offset: ", .upper_hex, 0)] ""
+  | 6 => .text [("Invalid entsize. Expected: ", .upper_hex, 1), (", Found: ", .upper_hex, 0)] ""
+  | 7 | 8 => .text [("Could not interpret section of type ", .display, 0), (" as type ", .display, 1)] ""
+  | 9 => .text [("Could not interpret section with unexpected alignment of ", .display, 0)] ""
+  | 10 => .text [("Could not read bytes in range [", .upper_hex, 0), (", ", .upper_hex, 1)] ")"
+  | 11 => .text [] "Integer overflow detected"
+  | k => .nested (k-12) 0
+
+theorem diagnostic {Value Error : Type} (tag : Fin 15) (fields : Nat → Value)
+    (emit : Message → (Nat → Value) → Except Error Unit) :
+    emit (decoded tag.val) fields = emit (requiredMessage tag.val) fields := by
+  have ok : ∀ t : Fin 15, decoded t.val = requiredMessage t.val := by decide
+  rw [ok]
