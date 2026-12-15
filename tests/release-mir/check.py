@@ -22,6 +22,7 @@ import bit_reader
 import budget
 import byte_rules
 import bzip_bits
+import chains
 import cli_ops
 import codec_calls
 import elf_headers
@@ -509,7 +510,7 @@ def full_release(arch):
 def inventory(arch, inputs, files):
     types = out / "reader"
     sp.run(["cargo", "build", "--frozen", "--manifest-path", str(values.here / "types/Cargo.toml"),
-            "--target-dir", str(types)], check=True)
+            "--features", "lines", "--bin", "release-types", "--target-dir", str(types)], check=True)
     checked, ctfe, expected = values.validate(arch, files[0].parent, out, types / "debug/release-types")
     layouts = words.validate(arch, files, out, ctfe)
     check(checked.keys().isdisjoint(layouts), "overlapping value and layout proofs")
@@ -532,6 +533,9 @@ def inventory(arch, inputs, files):
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
         checked.update(additions)
     checked.update(bindings.validate(arch, files, out, checked))
+    calls = chains.validate(arch, files, out, checked)
+    check(checked.keys().isdisjoint(calls), "overlapping call traces")
+    checked.update(calls)
     derived = Counter()
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:

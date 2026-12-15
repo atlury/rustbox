@@ -71,7 +71,7 @@ def declared(sig, table):
         return row[0], row[1:]
 
 
-def mir(sig, body, graph, table, tables, convert=False):
+def linear(sig, body, graph, table, tables, cleanup=True):
     # Register bindings carry both the origin and the projected Rust type.
     closure = "closure@" in sig
     args = sig.split("}, ",1)[-1] if closure else sig.split("(",1)[1]
@@ -135,13 +135,20 @@ def mir(sig, body, graph, table, tables, convert=False):
                 return
             last = block[-1][:-len(edge)]
             # Assume ordinary cleanup after producing the result.
-            if re.fullmatch(r"drop\(_\d+\)", last) and any(i.startswith("_0 = ") for i in steps):
+            if cleanup and re.fullmatch(r"drop\(_\d+\)", last) and any(i.startswith("_0 = ") for i in steps):
                 if len(block) != 1:
                     return
                 continue
             steps.extend(block[:-1]+[last+";"])
-    if not steps:
+    if steps:
+        return regs, operand, steps, start
+
+
+def mir(sig, body, graph, table, tables, convert=False):
+    inputs = linear(sig, body, graph, table, tables)
+    if not inputs:
         return
+    regs, operand, steps, start = inputs
     adapter = ""
     if convert and len(steps) > 1 and (end := re.fullmatch(
         r"_0 = (Not|(?:core::result::)?Result::<.+>::(?:is_ok|is_err|ok)|"

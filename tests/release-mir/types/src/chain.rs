@@ -1,0 +1,171 @@
+// Calls are numbered in source evaluation order, independently of MIR temporaries.
+use syn::{Expr, Lit, Member, Pat, Stmt, UnOp};
+
+#[derive(Default)]
+struct Chain {
+    names: Vec<(String, String)>,
+    ops: Vec<String>,
+}
+
+impl Chain {
+    fn bind(&mut self, p: &Pat, value: String) -> Option<()> {
+        match p {
+            Pat::Type(t) => self.bind(&t.pat, value)?,
+            Pat::Reference(r) => self.bind(&r.pat, value)?,
+            Pat::Ident(i) if i.subpat.is_none() => self.names.push((i.ident.to_string(), value)),
+            Pat::Tuple(t) => {
+                for (n, p) in t.elems.iter().enumerate() {
+                    self.bind(p, format!("{value}.{n}"))?;
+                }
+            }
+            Pat::Wild(_) => (),
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn call(&mut self, name: String, args: Vec<String>) -> String {
+        let result = format!("%{}", self.ops.len());
+        self.ops.push(format!("!{name}\t{}", args.join("\t")));
+        result
+    }
+
+    fn expr(&mut self, owner: &str, e: &Expr) -> Option<String> {
+        Some(match e {
+            Expr::Paren(p) => self.expr(owner, &p.expr)?,
+            Expr::Reference(r) => self.expr(owner, &r.expr)?,
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => self.expr(owner, &u.expr)?,
+            Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
+                let x = self.expr(owner, &u.expr)?;
+                self.call("Not".into(), vec![x])
+            }
+            Expr::Path(p) if p.qself.is_none() => {
+                let name = super::path(owner, &p.path);
+                self.names
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == &name)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| format!("${name}"))
+            }
+            Expr::Field(f) => {
+                let x = self.expr(owner, &f.base)?;
+                let label = match &f.member {
+                    Member::Named(n) => n.to_string(),
+                    Member::Unnamed(n) => n.index.to_string(),
+                };
+                format!("{x}.{label}")
+            }
+            Expr::Lit(l) => match &l.lit {
+                Lit::Byte(x) => x.value().to_string(),
+                Lit::Int(x) => x.base10_digits().to_owned(),
+                Lit::Bool(x) => x.value.to_string(),
+                Lit::Char(x) if x.value().is_ascii() => format!("{:?}", x.value()),
+                Lit::Str(x) if x.value().is_ascii() => format!("{:?}", x.value()),
+                _ => return None,
+            },
+            Expr::Block(b) if b.label.is_none() => self.block(owner, &b.block)?,
+            Expr::Tuple(t) if t.elems.is_empty() => "()".into(),
+            Expr::Tuple(t) => {
+                let args = t
+                    .elems
+                    .iter()
+                    .map(|a| self.expr(owner, a))
+                    .collect::<Option<_>>()?;
+                self.call("#tuple".into(), args)
+            }
+            Expr::Call(_) | Expr::MethodCall(_) => {
+                let (name, args, mut xs) = match e {
+                    Expr::Call(c) => {
+                        let Expr::Path(p) = &*c.func else { return None };
+                        if p.qself.is_some()
+                            || self.names.iter().any(|(n, _)| p.path.is_ident(n.as_str()))
+                        {
+                            return None;
+                        }
+                        (super::path(owner, &p.path), &c.args, vec![])
+                    }
+                    Expr::MethodCall(m) => (
+                        m.method.to_string(),
+                        &m.args,
+                        vec![self.expr(owner, &m.receiver)?],
+                    ),
+                    _ => unreachable!(),
+                };
+                for arg in args {
+                    xs.push(self.expr(owner, arg)?);
+                }
+                self.call(name, xs)
+            }
+            _ => return None,
+        })
+    }
+    fn block(&mut self, owner: &str, b: &syn::Block) -> Option<String> {
+        let saved = self.names.len();
+        let mut value = "()".into();
+        for stmt in &b.stmts {
+            value = match stmt {
+                Stmt::Expr(e, term) => {
+                    let x = self.expr(owner, e)?;
+                    if term.is_some() { "()".into() } else { x }
+                }
+                Stmt::Local(l) if l.init.as_ref()?.diverge.is_none() => {
+                    let x = self.expr(owner, &l.init.as_ref()?.expr)?;
+                    self.bind(&l.pat, x)?;
+                    "()".into()
+                }
+                _ => return None,
+            };
+        }
+        self.names.truncate(saved);
+        Some(value)
+    }
+    fn finish(self, value: String) -> String {
+        format!("{}\t={value}", self.ops.join("\t"))
+    }
+}
+
+pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<String> {
+    let mut c = Chain::default();
+    for (n, arg) in sig.inputs.iter().enumerate() {
+        let place = format!("arg{n}");
+        match arg {
+            syn::FnArg::Receiver(_) => c.names.push(("self".into(), place)),
+            syn::FnArg::Typed(t) => c.bind(&t.pat, place)?,
+        }
+    }
+    let value = c.block(owner, body)?;
+    Some(c.finish(value))
+}
+
+#[cfg(feature = "lines")]
+pub struct Closures;
+#[cfg(feature = "lines")]
+impl syn::visit::Visit<'_> for Closures {
+    fn visit_expr_closure(&mut self, node: &syn::ExprClosure) {
+        let start = node
+            .capture
+            .as_ref()
+            .map_or(node.or1_token.span, |m| m.span)
+            .start();
+        let end = node.or2_token.span.end();
+        let mut c = Chain::default();
+        if node
+            .inputs
+            .iter()
+            .enumerate()
+            .all(|(n, p)| c.bind(p, format!("arg{n}")).is_some())
+            && let Some(value) = c.expr("", &node.body)
+        {
+            println!(
+                "{}:{}: {}:{}\t{}",
+                start.line,
+                start.column + 1,
+                end.line,
+                end.column + 1,
+                c.finish(value)
+            );
+        }
+        syn::visit::visit_expr_closure(self, node);
+    }
+}

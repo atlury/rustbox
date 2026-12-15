@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod chain;
 use syn::{
     Fields, Item,
     visit::{self, Visit},
@@ -70,6 +71,10 @@ impl Visit<'_> for Shapes {
 fn record(owner: &str, sig: &syn::Signature, body: &syn::Block) {
     let name = &sig.ident;
     let n = sig.inputs.len();
+    println!(
+        "$chain\t{owner}/{name}/{n}\t{}",
+        chain::function(owner, sig, body).unwrap_or_default()
+    );
     let input = operands(owner, sig, body);
     let get = |f: fn(&str, &[String], &syn::Expr) -> Option<String>| {
         input
@@ -262,7 +267,17 @@ fn fields(fs: &Fields) -> String {
     names.join(" ")
 }
 fn main() {
-    for path in std::env::args().skip(1) {
+    let paths = std::env::args().skip(1);
+    #[cfg(feature = "lines")]
+    if std::env::args().nth(1).as_deref() == Some("--closures") {
+        for path in paths.skip(1) {
+            println!("@{path}");
+            let text = std::fs::read_to_string(&path).unwrap();
+            chain::Closures.visit_file(&syn::parse_file(&text).unwrap());
+        }
+        return;
+    }
+    for path in paths {
         let text = std::fs::read_to_string(&path).unwrap();
         match syn::parse_file(&text) {
             Ok(file) => {

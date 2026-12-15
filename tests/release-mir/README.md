@@ -29,13 +29,13 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after rotation checks | ARM64 | x86_64 |
+| Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,948 | 5,949 |
+| Acyclic without functional checks | 5,607 | 5,608 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -255,6 +255,32 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## Ordered expressions
+
+The [Rust reader](types/src/chain.rs) uses syn to read call sequences
+from expanded functions and closures at their original source spans.
+It assigns results by evaluation order. The [MIR reader](chains.py)
+instead follows consecutive basic blocks to a normal return. It tracks
+temporary registers, captures, field projections and implicit unit
+returns. It skips ambiguous declarations, unsupported operands, branches
+and explicit drops.
+
+The [Lean interpreter](chains.lean.in) loads those registers and fails
+on an unbound read. Each operation takes the current state and arguments
+and returns a new state and value. The theorem compares every operation
+name, argument list, state transition, intermediate result and return
+value with direct composition in source order. The model treats inputs
+as logical operands. Reborrows, slice coercions and standard content
+dereferences preserve their identity. It trusts rustc for name resolution,
+types and borrow validity. It assumes returning operations and leaves
+their implementations, memory effects and termination to separate proofs.
+
+Each target passed 306 distinct certificates for 347 bodies. Six already
+had decision checks. In a separate run restricted to the 341 additions,
+the reader rejected 2,526 mutations per target. Lean rejected nine
+altered claims covering the output, input, intermediate result, order,
+unbound register, alias, capture, state and target.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 

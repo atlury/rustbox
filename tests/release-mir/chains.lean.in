@@ -1,0 +1,34 @@
+import Std
+namespace Checked
+
+inductive Ref where
+  | read (name : String)
+  | reg (n : Nat)
+  | field (base : Ref) (name : String)
+
+inductive Instr where
+  | copy (dst : Nat) (x : Ref)
+  | call (dst : Nat) (name : String) (args : List Ref)
+
+variable {V S : Type}
+
+def load (read : String → V) (get : V → String → V) (regs : Nat → Option V) :
+    Ref → Option V
+  | .read name => some (read name)
+  | .reg n => regs n
+  | .field base name => (load read get regs base).map (get · name)
+
+-- A missing register fails the entire observation. A returning operation
+-- can change state, and later arguments may depend on its result.
+def run (read : String → V) (get : V → String → V) (f : S → String → List V → S × V)
+    (ret : Ref) (regs : Nat → Option V) (s : S) :
+    List Instr → Option (List (String × List V × S × V) × V)
+  | [] => (load read get regs ret).map ([], ·)
+  | .copy dst x :: rest => do
+    let v ← load read get regs x
+    run read get f ret (fun i => if i == dst then some v else regs i) s rest
+  | .call dst name args :: rest => do
+    let xs ← args.mapM (load read get regs)
+    let y := f s name xs
+    let z ← run read get f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest
+    return ((name, xs, y) :: z.1, z.2)
