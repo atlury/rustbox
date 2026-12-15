@@ -657,7 +657,7 @@ The [patch reversal checks](tests/release-mir/README.md#patch-reversal) include 
 
 Sharing month lengths between ZIP, date and the time library removed three unchecked bodies. Compared with `dafe8817`, each installation shrank by 112 bytes on ARM64 and 96 on x86_64.
 
-The remaining 5,386 ARM64 and 5,384 x86_64 bodies include 1,775 cyclic bodies on ARM64 and 1,774 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,360), rustbox-sys (568 and 566) and fARM64 (442). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
+The remaining 5,386 ARM64 and 5,384 x86_64 bodies include 1,775 cyclic bodies on ARM64 and 1,774 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,360), rustbox-sys (567 and 565) and fARM64 (442). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
