@@ -275,10 +275,17 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if stores and stmt != "_0 = const ();":
             return
         if path and stmt.startswith("select "):
-            _, kind, mode, reg, guard = stmt.split(" ", 4)
+            head, delim, test = stmt.partition(" #")
+            if not delim:
+                return
+            _, kind, mode, reg = head.split(" ", 3)
+            guard = "#"+test
             x, ty = operand(mode+" "+reg)
             if kind == "number" and not re.fullmatch(r"u(?:8|16|32|64|128|size)", ty):
                 return
+            # Only the selected variant can expose its tuple payload.
+            if kind not in ("enum", "number"):
+                regs[f"({reg} as {kind})"] = x, "(payload)"
             calls.append((guard, [x]))
             targets.append(None)
             continue
@@ -487,7 +494,7 @@ def literal_values(text, table):
     return found
 
 
-def selections(sig, graph, spec, table):
+def selections(sig, graph, spec, table, tables):
     """Pair simple match arms by their scalar labels, before comparing the returned expressions."""
     if not graph or not graph[0] or not all(spec):
         raise KeyError(sig)
@@ -500,27 +507,36 @@ def selections(sig, graph, spec, table):
     tags = sorted(n for n, _ in arms)
     if len(set(tags)) != len(tags):
         raise KeyError(raw)
-    enum, valid = {}, set()
+    enum, valid, payload = {}, set(), {}
     if prefix and "discriminant(" in prefix[-1]:
-        discr = re.fullmatch(r"(_\d+) = discriminant\((_\d+|\(\*_\d+\))\);", prefix[-1])
+        discr = re.fullmatch(r"(_\d+) = discriminant\((.+)\);", prefix[-1])
         if not discr or subject != "move "+discr[1]:
             raise KeyError(subject)
         prefix.pop()
-        reg = discr[2].removeprefix("(*").removesuffix(")")
+        reg = discr[2]
         subject = "copy "+reg
-        ty = re.search(r"\b"+reg+r": (?:&)?([\w:]+)(?=, _\d+: |\) -> )", sig)
-        if not ty:
-            raise KeyError(sig)
-        layout = lookup(table, ty[1])
+        # Use the same declared owner and slot resolution as the path interpreter.
+        _, operand, _ = bindings.operands(sig, "", table, tables)
+        _, ty = operand(subject)
+        ty = ty.lstrip("&").removeprefix("mut ").split("<")[0]
+        label_prefix = ty.split("::")[-1]+"::"
+        layout = lookup(table, ty)
         for row in layout:
             if len(row) != 3:
-                raise KeyError(ty[1])
+                raise KeyError(ty)
             variant, n, shape = row
-            if not n.isdecimal() or n in valid or shape != "unit":
+            if not n.isdecimal() or n in valid:
                 raise KeyError(variant)
             valid.add(n)
-            enum[ty[1].split("::")[-1]+"::"+variant] = n
-        if not set(tags) <= valid:
+            name = label_prefix+variant
+            if shape.startswith("tuple "):
+                arity = len(shape.split())-1
+                payload[n] = variant
+                name += "/"+str(arity)
+            elif shape != "unit":
+                raise KeyError(shape)
+            enum[name] = n
+        if not enum or not set(tags) <= valid:
             raise KeyError(tags)
 
     def label(xs):
@@ -555,7 +571,8 @@ def selections(sig, graph, spec, table):
         arms.append(("_", default))
     for tag, target in arms:
         guard = label(tags) if tag == "_" else "#case equal "+tag
-        steps = [*prefix, "select "+("enum" if enum else "number")+" "+subject+" "+guard]
+        kind = "enum" if enum else "number"
+        steps = [*prefix, "select "+payload.get(tag, kind)+" "+subject+" "+guard]
         branch = branches(graph, 1, int(target), steps, seen)
         if not branch:
             raise KeyError(target)
@@ -697,7 +714,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     op.startswith("#select ") for op, _ in spec[0][0])
                 if isinstance(spec, list):
                     if selection:
-                        spec, paths = selections(sig, graph, spec, table)
+                        spec, paths = selections(sig, graph, spec, table, tables)
                     else:
                         paths = branches(graph, len(spec))
                     code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
@@ -1059,7 +1076,7 @@ def validate(arch, files, out, checked):
     check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", "dispatch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
-        if key in checked or key in hits:
+        if key in checked:
             raise ValueError(key)
-        hits[key] = "chain_reverse", proof
+        hits.setdefault(key, ("chain_reverse", proof))
     return hits

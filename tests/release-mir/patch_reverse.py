@@ -101,5 +101,5 @@ def validate(arch, out, files, candidates, hits):
             print(*k[:2], hits[k][1] if k in hits else "", proof, sep="\t", file=index)
         for key, proof in additional.items():
             if proof != "lineSpec":
-                print(*key[:2], "", proof, sep="\t", file=index)
+                print(*key[:2], hits[key][1] if key in hits else "", proof, sep="\t", file=index)
     return additional

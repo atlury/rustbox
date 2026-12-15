@@ -85,7 +85,7 @@ def captures(body):
                       body.partition("    bb0:")[0], re.M)
 
 
-def linear(sig, body, graph, table, tables, cleanup=True):
+def operands(sig, body, table, tables):
     # Register bindings carry both the origin and the projected Rust type.
     closure = "closure@" in sig
     args = sig.split("}, ",1)[-1] if closure else sig.split("(",1)[1]
@@ -137,6 +137,11 @@ def linear(sig, body, graph, table, tables, cleanup=True):
             return place(m[1])
         raise KeyError(s)
 
+    return regs, operand, start
+
+
+def linear(sig, body, graph, table, tables, cleanup=True):
+    regs, operand, start = operands(sig, body, table, tables)
     steps = []
     for i, block in enumerate(graph):
         if not block:

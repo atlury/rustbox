@@ -113,9 +113,12 @@ impl Chain {
                                 _ => return None,
                             },
                             Pat::Wild(_) => "_".into(),
+                            Pat::TupleStruct(t) if t.qself.is_none() => {
+                                format!("{}/{}", super::path(owner, &t.path), t.elems.len())
+                            }
                             _ => return None,
                         };
-                        arms.push((tag, &arm.body));
+                        arms.push((tag, p, &arm.body));
                     }
                 }
                 if !(2..=64).contains(&arms.len()) || !self.ops.is_empty() {
@@ -123,9 +126,17 @@ impl Chain {
                 }
                 self.at = 1;
                 self.alternatives = arms.len();
-                let (tag, body) = &arms[*self.choices.first()?];
+                let (tag, pat, body) = &arms[*self.choices.first()?];
+                let saved = self.names.len();
+                if let Pat::TupleStruct(t) = pat {
+                    for (i, p) in t.elems.iter().enumerate() {
+                        self.bind(p, format!("{x}.{i}"))?;
+                    }
+                }
                 self.call(format!("#select {tag}"), vec![x]);
-                self.expr(owner, body)?
+                let result = self.expr(owner, body)?;
+                self.names.truncate(saved);
+                result
             }
             Expr::Return(r) => {
                 let value = match &r.expr {

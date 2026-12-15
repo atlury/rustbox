@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,564 | 32,570 |
+| Blocks in bodies with functional checks | 32,705 | 32,711 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,034 | 4,033 |
+| Acyclic without functional checks | 4,014 | 4,013 |
 | Cyclic without functional checks | 1,777 | 1,776 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -322,7 +322,7 @@ against equality on the numeric view of the operand. Per target the
 reader rejected 404 tag changes, 404 edge inversions and 316 changed
 return values. Lean rejected six altered claims.
 
-The 45 additional `match` bodies use 37 fieldless enum switches and
+The 45 initial `match` bodies use 37 fieldless enum switches and
 eight integer switches. The source reader expands alternatives and
 accepts at most 64 labels, including a final wildcard. It obtains enum
 discriminants from the expanded declarations. Each explicit tag must
@@ -332,6 +332,25 @@ unreachable default requires all valid enum tags to be covered. The
 reader rejected 256 missing and 256 duplicated labels per target, 45
 changes to default reachability and 45 extra blocks. These checks
 assume valid Rust enum values and the corresponding numeric projection.
+
+For tuple variants, the reader checks the declared arity and binds
+payload fields only inside the selected arm. It resolves enum fields
+through the owning record layout. The new traces cover 75 paths in
+23 bodies, including three already checked for patch reversal.
+For the other 20 bodies per target, the reader rejected 62 missing
+tags, 62 duplicates, 62 edges redirected to entry, 20 altered defaults,
+20 extra blocks, 27 wrong variants and 27 wrong payload slots.
+Lean rejected 25 changed numeric field projections on each target.
+
+A separate Lean replay of `RunningService::desired_config` checked
+all five actions and rejected incorrect removal and replacement results.
+Each Linux guest checked object identity for the active and replacement
+configurations and absence on removal with debug assertions and overflow
+checks enabled and again with both disabled. This checks the selection
+given a pending action. Scheduling the action is outside that proof.
+Both guests also checked the AWK expression and assignment-target
+starter predicates for all 63 token variants in both modes. These
+tests supply tokens directly and assume the lexer classified them correctly.
 
 For `?`, the MIR reader checks the discriminant register, both edges,
 the unreachable default, the success projection when used and the
@@ -438,11 +457,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,076 | 1,076 |
-| Closures | 820 | 822 |
+| Functions | 1,095 | 1,095 |
+| Closures | 824 | 826 |
 | Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,800 | 1,803 |
+| Distinct trace and arithmetic theorems | 1,823 | 1,826 |
 
 For named function items the MIR callback must match the function in
 the generic arguments and the source expression. Each target rejected
@@ -476,8 +495,8 @@ values, 90 name changes and 12 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,162 paths through 390 bodies and
-111 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,237 paths through 413 bodies and
+112 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
@@ -541,8 +560,8 @@ and ordered, successful iteration and collection. The reader rejected
 13 changes to the line graph. Lean rejected all six incorrect line
 mappings. The reader also checks both image iterators and their exact
 callbacks. Lean checks which lines each keeps, including the payload.
-`ARCH-reverse.tsv` identifies eight bodies. Three already have ordered
-expression checks.
+`ARCH-reverse.tsv` identifies eight bodies. Six also have ordered
+expression checks, leaving two image iterators counted separately.
 
 [Edit interval checks](diff_spans.py) bind the length and six updates
 to the emitted fields and require both sides of an equal edit to receive
