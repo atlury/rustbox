@@ -791,6 +791,47 @@ of the first final pair failed a tail-rank comparison. This finite replay
 is separate from the general proof. Establishing the local rules for
 every execution of the in-place Rust loops remains open.
 
+### Bucket writes and live replay
+
+The [model](suffix_sort.lean.in) derives bucket boundaries from histogram
+prefix sums and partitions each bucket by suffix type. `liveCursor` counts
+active writes in a prefix of the actual mutable-array model, including
+positions written by previous steps. The same count applies to cached
+and flat cursors. `candidateMarker` and `activation` relate the sign of a
+stored position to the type of its predecessor. Seven seed increments,
+cursor steps and sign thresholds come from release MIR.
+
+`nextStore` assumes a well-formed prefix of distinct, correctly typed
+positions, the source in its bucket, an active entry with the right key
+and an initialized cursor. A source of the same type must have been
+issued earlier in this pass. The theorem gives the next address, bucket
+half, direction, payload and preservation outside the source and target.
+It permits writing a future slot. The end-to-end proof still needs to
+establish the prefix assumptions throughout the two loops, including
+which seeds survive until consumption.
+
+The [guest probe](induction.rs) records each active write as source slot,
+source index, destination slot and encoded value. It independently derives
+the required writes from raw suffix types and occupied ranks. Per target
+and mode it checked 328,736 initial seeds, 945,020 forward writes across
+symbols, 2,513,156 forward writes within one symbol, 1,009,052 reverse
+writes across symbols and 1,177,818 reverse writes within one symbol.
+Each target rejected seven altered constants, six altered MIR operations
+and four guest binaries with altered cursor updates or cache writeback.
+
+Generate the small replay with `python3 tests/release-mir/naming.py --trace`
+and compile the output as for the naming probe. Capture each guest's stdout.
+The 18 observations contain seven distinct raw states because the same
+arrays can occur at different stages. Lean computes both output arrays
+from the symbols and initial cells alone. It matched all seven and rejected
+a flipped bit in an intermediate cell. To check fresh logs, run
+
+```sh
+python3 tests/release-mir/replay_scans.py "$out/aarch64-suffix-sort.lean" \
+  "$arm_log" "$x86_log" > "$out/live.lean"
+lean "$out/live.lean"
+```
+
 ## Canonical Huffman codes
 
 The [bzip2 graph checker](bzip_bits.py) matches [eleven emitted bodies](huffman.mir.in).

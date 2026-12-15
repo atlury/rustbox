@@ -113,7 +113,8 @@ def validate(arch, files, out):
                        ["layout", "top", "allCarries", "step", "block", "lexStep", "cachedStep",
                         "separated", "partitionSpace", "shiftLimit", "suffixTypes", "numbering", "rangeNames",
                         "lengthCode", "nameCode", "compact", "cursor", "shortcut", "lifted", "prefixWitness",
-                        "dispatch", "predecessorStep", "seeded", "completeScan"])
+                        "dispatch", "predecessorStep", "seeded", "completeScan",
+                        "sums", "seedStore", "flatMarker", "activation", "candidateMarker", "disjoint", "nextStore"])
     # The pair-key projection already has a value certificate.
     hits.update((k, v) for k, v in suffix.items() if v[1] != "compareKey")
     return hits

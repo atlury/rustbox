@@ -173,7 +173,7 @@ theorem suffixTypes (s : List Nat) (i : Nat) (hi : i < s.length) :
 
 -- The predicate is a signed comparison on an unsigned slot. Complementing
 -- a valid index makes it inactive, and complementing it again restores it.
-def active (p : UInt32) := decide (0 < p.toInt32.toInt)
+def active (p : UInt32) := decide (@cachedSign@ < p.toInt32.toInt)
 theorem marker (p : UInt32) (hp : p.toNat < 2^31) :
     (active p = true ↔ 0 < p.toNat) ∧ active (~~~p) = false ∧ ~~~(~~~p) = p := by
   have val (v : UInt32) : v.toInt32.toInt =
@@ -204,7 +204,7 @@ def flat (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :=
 def branch (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :=
   let p := a i
   if active p then
-    if back then (put a (b-1) v,b-1) else (put (put a i (~~~p)) b v,b+1)
+    if back then (put a (b-@retreat@) v,b-@retreat@) else (put (put a i (~~~p)) b v,b+@advanceBy@)
   else (put a i (~~~p),b)
 
 theorem flatStep (back : Bool) (a : ArrayFn) (i b : Nat) (v : UInt32) :
@@ -1234,5 +1234,293 @@ theorem predecessorStep (n p : Nat) (live : 0 < p) (bound : p < n) :
     n-@seedCached@+1 = n ∧ n-@seedFlat@+1 = n ∧
     p-@frontCached@+1 = p ∧ p-@rearCached@+1 = p ∧
     p-@frontFlat@+1 = p ∧ p-@rearFlat@+1 = p := by omega
+
+-- Offsets in the prefix sum of the actual histogram. A bucket contains
+-- L positions on the left and S positions on the right, including seeds.
+def lo (s : List Nat) (k : Nat) := s.countP (· < k)
+def sym (s : List Nat) (j : Nat) := s[j]?.getD 0
+def quota (s : List Nat) (back : Bool) (k : Nat) :=
+  (List.range s.length).countP (fun j => sym s j == k && small s j == back)
+
+theorem width (s : List Nat) (k : Nat) : lo s (k+1) = lo s k + s.count k := by
+  unfold lo
+  induction s with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.countP_cons,List.countP_cons,List.count_cons,ih]
+    simp only [decide_eq_true_eq,beq_iff_eq]
+    repeat' first | omega | split
+
+theorem sums (s : List Nat) (k : Nat) :
+    ((List.range k).map s.count).sum = lo s k := by
+  induction k with
+  | zero => simp [lo]
+  | succ k ih => rw [List.range_succ,List.map_append,List.sum_append,ih,width]; simp
+
+theorem splitBucket (s : List Nat) (k : Nat) :
+    lo s (k+1) = lo s k + quota s false k + quota s true k := by
+  have symbols : (List.range s.length).map (sym s) = s := by
+    apply List.ext_getElem (by simp)
+    intro i hi h
+    simp [sym,h]
+  have eq : s.count k = ((List.range s.length).map (sym s)).count k := by rw [symbols]
+  rw [width,eq,List.count_eq_countP,List.countP_map,Nat.add_assoc]
+  unfold quota
+  congr 1
+  generalize List.range s.length = js
+  induction js with
+  | nil => simp
+  | cons j js ih =>
+    rw [List.countP_cons,List.countP_cons,List.countP_cons,ih]
+    cases small s j <;> simp [Function.comp] <;> split <;> omega
+
+theorem boundsLo (s : List Nat) (k : Nat) : lo s k ≤ s.length := by
+  simp only [lo,List.countP_eq_length_filter]
+  exact List.length_filter_le _ _
+
+theorem monoLo (s : List Nat) {j k : Nat} (le : j ≤ k) : lo s j ≤ lo s k := by
+  apply List.countP_mono_left
+  intro x _ h
+  simp at h ⊢
+  omega
+
+-- Every distinct, correctly typed predecessor consumes one available
+-- slot. This argument needs neither sorted input nor a permutation yet.
+theorem capacity (s done : List Nat) (back : Bool) (j : Nat)
+    (once : (j::done).Nodup)
+    (valid : ∀ i ∈ j::done, i < s.length ∧ small s i = back) :
+    (done.map (sym s)).count (sym s j) < quota s back (sym s j) := by
+  let p := fun i => sym s i == sym s j
+  have nd : ((j::done).filter p).Nodup := once.sublist List.filter_sublist
+  have sub : (j::done).filter p ⊆ (List.range s.length).filter
+      (fun i => sym s i == sym s j && small s i == back) := by
+    intro i h
+    obtain ⟨m,eq⟩ := List.mem_filter.mp h
+    exact List.mem_filter.mpr ⟨List.mem_range.mpr (valid i m).1,
+      by simp [show (sym s i == sym s j) = true from eq,(valid i m).2]⟩
+  rw [List.count_eq_countP,List.countP_map,List.countP_eq_length_filter,
+    quota,List.countP_eq_length_filter]
+  have := nd.length_le_of_subset sub
+  rw [List.filter_cons,ite_eq_left (by simp [p]),List.length_cons] at this
+  exact this
+
+-- Record the active keys from the live array, including entries that
+-- earlier iterations wrote. No frozen snapshot of the input is assumed.
+def emitted (back : Bool) (pick : Pick) (st : ArrayFn × Counts) : List Nat → List Nat
+  | [] => []
+  | i::is =>
+    let tail := emitted back pick (fast back pick st i) is
+    if active (st.1 i) then (pick i st.1).1 :: tail else tail
+
+def advance (back : Bool) (b n : Nat) := if back then b-n else b+n
+
+theorem traced (back : Bool) (pick : Pick) (is : List Nat) (a : ArrayFn) (f : Counts) (k : Nat) :
+    (is.foldl (fast back pick) (a,f)).2 k =
+      advance back (f k) ((emitted back pick (a,f) is).count k) := by
+  induction is generalizing a f with
+  | nil => simp [emitted,advance]
+  | cons i is ih =>
+    rw [List.foldl_cons,emitted]
+    generalize eq : fast back pick (a,f) i = st
+    obtain ⟨out,g⟩ := st
+    rw [ih]
+    have update := congrArg (fun st : ArrayFn × Counts => st.2 k) eq
+    simp only [fast,flatStep,write] at update
+    cases back <;> cases h : active (a i) <;> by_cases e : k = (pick i a).1 <;>
+      simp [branch,h,e,Ne.symm,advance] at update ⊢ <;> omega
+
+-- Combine the cache equivalence with the exact cursor after an arbitrary
+-- prefix. The supplied keys count the initial seed before the first scan.
+theorem liveCursor (back : Bool) (pick : Pick) (is : List Nat) (a : ArrayFn) (c : Cache)
+    (k start : Nat) (supplied done : List Nat)
+    (initial : view c k = advance back start (supplied.count k))
+    (events : done = supplied ++ emitted back pick (a,view c) is) :
+    view (is.foldl (slow back pick) (a,c)).2 k = advance back start (done.count k) ∧
+    (is.foldl (fast back pick) (a,view c)).2 k = advance back start (done.count k) := by
+  have h := congrArg (fun st : ArrayFn × Counts => st.2 k) (sweep back pick is a c)
+  simp only at h
+  rw [h,traced,initial,events,List.count_append]
+  cases back <;> simp [advance] <;> omega
+
+def edge (s : List Nat) (back : Bool) (k : Nat) := lo s (if back then k+1 else k)
+def address (back : Bool) (cursor : Nat) := if back then cursor-1 else cursor
+def owns (s : List Nat) (back : Bool) (k i : Nat) :=
+  lo s k ≤ i ∧ i < lo s (k+1) ∧ (lo s k + quota s false k ≤ i ↔ back)
+
+theorem allocated (s done : List Nat) (back : Bool) (j cursor : Nat)
+    (once : (j::done).Nodup)
+    (valid : ∀ i ∈ j::done, i < s.length ∧ small s i = back)
+    (live : cursor = advance back (edge s back (sym s j)) ((done.map (sym s)).count (sym s j))) :
+    owns s back (sym s j) (address back cursor) ∧
+    address back cursor < s.length ∧ advance back cursor 1 ≤ s.length ∧
+    (back → 0 < cursor) := by
+  have cap := capacity s done back j once valid
+  have w := splitBucket s (sym s j)
+  have hi := boundsLo s (sym s j+1)
+  cases back <;> simp [owns,address,advance,edge] at live ⊢ <;> omega
+
+-- A fresh write cannot overlap a previous one. In the same bucket
+-- strictly increasing visit counts preserve encounter order, reversing
+-- the addresses as well as the scan when filling from the right.
+theorem stableStores (s : List Nat) (back : Bool) (k n m : Nat)
+    (more : n < m) (space : m < quota s back k) :
+    let x := address back (advance back (edge s back k) n)
+    let y := address back (advance back (edge s back k) m)
+    if back then y < x else x < y := by
+  have w := splitBucket s k
+  cases back <;> simp [address,advance,edge] <;> omega
+
+theorem disjoint {s : List Nat} {a b : Bool} {k l i : Nat}
+    (x : owns s a k i) (y : owns s b l i) : k = l ∧ a = b := by
+  have eq : k = l := by
+    rcases Nat.lt_trichotomy k l with lt|eq|gt
+    · exact (Nat.not_lt.mpr (Nat.le_trans (monoLo s lt) y.1) x.2.1).elim
+    · exact eq
+    · exact (Nat.not_lt.mpr (Nat.le_trans (monoLo s gt) x.1) y.2.1).elim
+  subst l
+  exact ⟨rfl,Bool.eq_iff_iff.mpr (x.2.2.symm.trans y.2.2)⟩
+
+-- The current suffix starts at j+1. An unequal symbol forces a different
+-- bucket. For an equal symbol the type propagates, hence this source
+-- itself came from an earlier write in this sweep.
+theorem direction (s : List Nat) (back : Bool) (j src dst : Nat)
+    (inText : j+1 < s.length) (typed : small s j = back)
+    (source : lo s (sym s (j+1)) ≤ src ∧ src < lo s (sym s (j+1)+1))
+    (dest : owns s back (sym s j) dst)
+    (previous : small s (j+1) = back → sym s j = sym s (j+1) →
+      ∃ n m, n < m ∧ m < quota s back (sym s j) ∧
+        src = address back (advance back (edge s back (sym s j)) n) ∧
+        dst = address back (advance back (edge s back (sym s j)) m)) :
+    if back then dst < src else src < dst := by
+  have h := lexStep s j
+  simp only [less,equal,flagAt,inText,decide_true,Bool.true_and] at h
+  change small s j = (decide (sym s j < sym s (j+1)) ||
+    (decide (sym s j = sym s (j+1)) && small s (j+1))) at h
+  rcases Nat.lt_trichotomy (sym s j) (sym s (j+1)) with lt|eq|gt
+  · simp [lt,typed] at h
+    rw [ite_eq_left h]
+    exact Nat.lt_of_lt_of_le dest.2.1 (Nat.le_trans (monoLo s lt) source.1)
+  · have same : small s (j+1) = back := by simpa [eq,typed,eq_comm] using h.symm
+    obtain ⟨n,m,more,space,rfl,rfl⟩ := previous same eq
+    exact stableStores s back _ n m more space
+  · simp [Nat.not_lt.mpr (Nat.le_of_lt gt),Ne.symm (Nat.ne_of_lt gt),typed] at h
+    simp [h]
+    exact Nat.lt_of_lt_of_le source.2 (Nat.le_trans (monoLo s gt) dest.1)
+
+-- Actual complement convention. A forward entry is complemented again
+-- at consumption so the next scan sees precisely the other predecessor.
+def encoded (back : Bool) (p : UInt32) (prevS : Bool) :=
+  if (decide (0 < p.toNat) && prevS) != back then ~~~p else p
+
+theorem activation (p : UInt32) (prevS : Bool) (hp : p.toNat < 2^31) :
+    (active (encoded false p prevS) ↔ 0 < p.toNat ∧ ¬ prevS) ∧
+    (active (~~~(encoded false p prevS)) ↔ 0 < p.toNat ∧ prevS) ∧
+    (active (encoded true p prevS) ↔ 0 < p.toNat ∧ prevS) ∧
+    (if active (encoded true p prevS) then encoded true p prevS
+     else ~~~(encoded true p prevS)) = p := by
+  obtain ⟨m,n,d⟩ := marker p hp
+  cases prevS <;> by_cases pos : 0 < p.toNat <;> simp [encoded,pos,d,n,m]
+
+def location (s prior : List Nat) (back : Bool) (j : Nat) :=
+  let k := sym s j
+  address back (advance back (edge s back k) ((prior.map (sym s)).count k))
+
+-- A scan step over a mutable prefix. The previous-write premise only
+-- applies to a source with the same type, so it excludes initial seeds.
+theorem nextStore (s done : List Nat) (back : Bool) (j src : Nat)
+    (once : (j::done).Nodup)
+    (valid : ∀ i ∈ j::done, i < s.length ∧ small s i = back)
+    (inText : j+1 < s.length)
+    (source : lo s (sym s (j+1)) ≤ src ∧ src < lo s (sym s (j+1)+1))
+    (issued : small s (j+1) = back →
+      ∃ l r, done = l ++ (j+1)::r ∧ src = location s l back (j+1))
+    (pick : Pick) (is : List Nat) (a : ArrayFn) (c : Cache) (supplied : List Nat)
+    (initial : view c (sym s j) = advance back (edge s back (sym s j)) (supplied.count (sym s j)))
+    (events : done.map (sym s) = supplied ++ emitted back pick (a,view c) is)
+    (live : active ((is.foldl (fast back pick) (a,view c)).1 src))
+    (key : (pick src (is.foldl (fast back pick) (a,view c)).1).1 = sym s j) :
+    let st := is.foldl (fast back pick) (a,view c)
+    let dst := address back (view (is.foldl (slow back pick) (a,c)).2 (sym s j))
+    dst = location s done back j ∧ owns s back (sym s j) dst ∧ dst < s.length ∧
+    (if back then dst < src else src < dst) ∧
+    (fast back pick st src).1 dst = (pick src st.1).2 ∧
+    ∀ i, i ≠ dst → i ≠ src → (fast back pick st src).1 i = st.1 i := by
+  obtain ⟨cached,plain⟩ := liveCursor back pick is a c (sym s j) _ supplied _ initial events
+  obtain ⟨part,inside,_⟩ := allocated s done back j _ once valid plain
+  rw [cached,← plain]
+  refine ⟨by simp [location,plain],part,inside,?_,?_,?_⟩
+  · apply direction s back j src _ inText (valid j (by simp)).2 source part
+    intro same eq
+    obtain ⟨l,r,h,w⟩ := issued same
+    refine ⟨(l.map (sym s)).count (sym s j),(done.map (sym s)).count (sym s j),
+      ?_,capacity s done back j once valid,?_,by rw [plain]⟩
+    · rw [h,List.map_append,List.count_append,List.map_cons,List.count_cons,eq]
+      simp
+    · simpa [location,eq] using w
+  · simp only [fast,flatStep,branch,live,ite_true,key]
+    cases back <;> simp [address,put]
+  · intro i ne ns
+    simp only [fast,flatStep,branch,live,ite_true,key]
+    cases back <;> simp [address] at ne <;> simp [put,ns,ne]
+
+-- Both forward implementations seed the last suffix at the first
+-- address. The initial increment must fit even in the u32 cursor.
+theorem seedStore (s : List Nat) (j : Nat) (last : j+1 = s.length) (size : s.length < 2^31) :
+    let k := sym s j
+    owns s false k (lo s k) ∧ lo s k < s.length ∧
+    lo s k + @seedInc@ = lo s k + 1 ∧
+    ((lo s k).toUInt32 + @flatSeedInc@).toNat = lo s k + 1 := by
+  have valid : ∀ i ∈ [j], i < s.length ∧ small s i = false := by
+    intro i hi
+    obtain rfl := List.mem_singleton.mp hi
+    exact ⟨by omega,by simp [small,last]⟩
+  have h := allocated s [] false j (lo s (sym s j)) (by simp) valid (by simp [advance,edge])
+  simp only [address,Bool.false_eq_true,ite_false] at h
+  refine ⟨h.1,h.2.1,rfl,?_⟩
+  have bound := h.2.1
+  simp [UInt32.toNat_add,Nat.toUInt32,Nat.mod_eq_of_lt (by omega : lo s (sym s j) < 4294967296)]
+  omega
+
+theorem flatMarker (back : Bool) (p : UInt32) :
+    decide ((if back then @reverseSign@ else @forwardSign@) < p.toInt32.toInt) = active p := by
+  cases back <;> rfl
+-- Re-execute the two passes using the actual initial cells and symbol stream.
+-- No intermediate or final values are used to predict either array.
+def candidate (s : List Nat) (back : Bool) (j : Nat) :=
+  let x := sym s j
+  let y := sym s (j-1)
+  let mark := if back then decide (j = 0 ∨ y > x) else decide (0 < j ∧ y < x)
+  (x, if mark then ~~~j.toUInt32 else j.toUInt32)
+
+def takePrev (s : List Nat) (back : Bool) : Pick := fun i a =>
+  candidate s back (if active (a i) then (a i).toNat - 1 else 0)
+
+def runScan (s : List Nat) (raw : List UInt32) :=
+  let (k,v) := candidate s false (s.length-1)
+  let start := lo s
+  let seed := put (fun i => raw[i]?.getD 0) (start k) v
+  let is := List.range s.length
+  let front := (is.foldl (fast false (takePrev s false)) (seed,inc start k)).1
+  let finish := (is.reverse.foldl (fast true (takePrev s true)) (front,edge s true)).1
+  (is.map front,is.map finish)
+
+theorem candidateMarker (s : List Nat) (back : Bool) (j : Nat)
+    (bound : j < s.length) (short : s.length < 2^31) (ty : small s j = back) :
+    candidate s back j = (sym s j,encoded back j.toUInt32 (small s (j-1))) := by
+  have fits : j.toUInt32.toNat = j := by
+    simp [Nat.toUInt32,Nat.mod_eq_of_lt (by omega : j < 4294967296)]
+  unfold encoded
+  rw [fits]
+  cases j with
+  | zero => cases back <;> simp [candidate]
+  | succ i =>
+    have h := lexStep s i
+    simp only [less,equal,flagAt,bound,decide_true,Bool.true_and,ty] at h
+    change small s i = (decide (sym s i < sym s (i+1)) ||
+      (decide (sym s i = sym s (i+1)) && back)) at h
+    cases back
+    · simp [candidate,h]
+    · simp [candidate,h]
+      split <;> split <;> first | rfl | omega
 
 end Checked

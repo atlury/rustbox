@@ -568,7 +568,7 @@ _25 = copy _8 as u32 (IntToInt); _17 = Not(move _25); goto -> bb13;
 goto -> bb12;
 _17 = copy _8 as u32 (IntToInt); goto -> bb13;
 _26 = copy _12; _27 = PtrMetadata(copy _2); _28 = Lt(copy _26, copy _27); assert(move _28, "$bounds", copy _27, copy _26) -> [success: bb14
-(*_2)[_26] = move _17; _12 = Add(copy _12, const 1_usize); _30 = core::ops::Range::<usize> { start: const 0_usize, end: copy _6 }; _29 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _30) =>15
+(*_2)[_26] = move _17; _12 = Add(copy _12, const @seedInc@_usize); _30 = core::ops::Range::<usize> { start: const 0_usize, end: copy _6 }; _29 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _30) =>15
 _31 = move _29; goto -> bb16;
 _33 = &mut _31; _32 = <core::ops::Range<usize> as Iterator>::next(move _33) =>17
 _34 = discriminant(_32); switchInt(move _34) -> [0: bb20, 1: bb19, otherwise: bb18];
@@ -593,7 +593,7 @@ _58 = copy _39 as u32 (IntToInt); _50 = Not(move _58); goto -> bb38;
 goto -> bb37;
 _50 = copy _39 as u32 (IntToInt); goto -> bb38;
 _59 = copy _12; _60 = Lt(copy _59, copy _27); assert(move _60, "$bounds", copy _27, copy _59) -> [success: bb39
-(*_2)[_59] = move _50; _12 = Add(copy _12, const 1_usize); goto -> bb40;
+(*_2)[_59] = move _50; _12 = Add(copy _12, const @advanceBy@_usize); goto -> bb40;
 goto -> bb16;
 _62 = const 0_usize; _65 = Lt(const 0_usize, copy _15); assert(move _65, "$bounds", copy _15, const 0_usize) -> [success: bb42
 _64 = copy (*_4)[0 of 1]; _63 = move _64 as usize (IntToInt); _67 = <core::ops::Range<usize> as Iterator>::rev(move _30) =>43
@@ -612,7 +612,7 @@ _83 = Lt(copy _62, copy _15); assert(move _83, "$bounds", copy _15, copy _62) ->
 (*_4)[_62] = move _63 as u32 (IntToInt); _62 = copy _78; _85 = copy _62; _86 = Lt(copy _85, copy _15); assert(move _86, "$bounds", copy _15, copy _85) -> [success: bb56
 _84 = copy (*_4)[_85]; _63 = move _84 as usize (IntToInt); goto -> bb58;
 goto -> bb58;
-_63 = Sub(copy _63, const 1_usize); switchInt(copy _76) -> [0: bb63, otherwise: bb59];
+_63 = Sub(copy _63, const @retreat@_usize); switchInt(copy _76) -> [0: bb63, otherwise: bb59];
 _91 = Sub(copy _76, const 1_usize); _92 = Lt(copy _91, copy _6); assert(move _92, "$bounds", copy _6, copy _91) -> [success: bb60
 _90 = copy (*_1)[_91]; _89 = <T as Sym>::ix(move _90) =>61
 _93 = copy _62; _88 = Gt(move _89, move _93); switchInt(move _88) -> [0: bb64, otherwise: bb62];
@@ -627,7 +627,7 @@ goto -> bb45;
 return;
 
 marker pos(_1: u32) -> bool
-_2 = copy _1 as i32 (IntToInt); _0 = Gt(move _2, const 0_i32); return;
+_2 = copy _1 as i32 (IntToInt); _0 = Gt(move _2, const @cachedSign@_i32); return;
 
 flatStep induce_flat(_1: &[T], _2: &mut [u32], _3: &[u32], _4: &mut [u32]) -> ()
 _5 = PtrMetadata(copy _1); _6 = bucket_starts(copy _3, copy _4) =>1
@@ -643,14 +643,14 @@ goto -> bb10;
 _15 = copy _7 as u32 (IntToInt); goto -> bb11;
 _23 = PtrMetadata(copy _2); _24 = Lt(copy _11, copy _23); assert(move _24, "$bounds", copy _23, copy _11) -> [success: bb12
 (*_2)[_11] = move _15; assert(copy _14, "$bounds", copy _13, copy _8) -> [success: bb13
-(*_4)[_8] = Add(copy (*_4)[_8], const 1_u32); _26 = core::ops::Range::<usize> { start: const 0_usize, end: copy _5 }; _25 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _26) =>14
+(*_4)[_8] = Add(copy (*_4)[_8], const @flatSeedInc@_u32); _26 = core::ops::Range::<usize> { start: const 0_usize, end: copy _5 }; _25 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _26) =>14
 _27 = move _25; goto -> bb15;
 _29 = &mut _27; _28 = <core::ops::Range<usize> as Iterator>::next(move _29) =>16
 _30 = discriminant(_28); switchInt(move _30) -> [0: bb19, 1: bb18, otherwise: bb17];
 unreachable;
 _31 = copy ((_28 as Some).0: usize); _33 = Lt(copy _31, copy _23); assert(copy _33, "$bounds", copy _23, copy _31) -> [success: bb20
 _58 = bucket_ends(move _3, copy _4) =>42
-_32 = copy (*_2)[_31]; _35 = copy _32 as i32 (IntToInt); _34 = Gt(move _35, const 0_i32); switchInt(copy _34) -> [0: bb22, otherwise: bb21];
+_32 = copy (*_2)[_31]; _35 = copy _32 as i32 (IntToInt); _34 = Gt(move _35, const @forwardSign@_i32); switchInt(copy _34) -> [0: bb22, otherwise: bb21];
 _37 = copy _32 as usize (IntToInt); _36 = Sub(move _37, const @frontFlat@_usize); goto -> bb23;
 _36 = const 0_usize; goto -> bb23;
 _40 = copy _36; _41 = Lt(copy _40, copy _5); assert(move _41, "$bounds", copy _5, copy _40) -> [success: bb24
@@ -679,7 +679,7 @@ _63 = &mut _61; _62 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _63)
 _64 = discriminant(_62); switchInt(move _64) -> [0: bb48, 1: bb47, otherwise: bb17];
 _65 = copy ((_62 as Some).0: usize); _67 = Lt(copy _65, copy _23); assert(move _67, "$bounds", copy _23, copy _65) -> [success: bb49
 return;
-_66 = copy (*_2)[_65]; _69 = copy _66 as i32 (IntToInt); _68 = Gt(move _69, const 0_i32); switchInt(copy _68) -> [0: bb51, otherwise: bb50];
+_66 = copy (*_2)[_65]; _69 = copy _66 as i32 (IntToInt); _68 = Gt(move _69, const @reverseSign@_i32); switchInt(copy _68) -> [0: bb51, otherwise: bb50];
 _71 = copy _66 as usize (IntToInt); _70 = Sub(move _71, const @rearFlat@_usize); goto -> bb52;
 _70 = const 0_usize; goto -> bb52;
 _74 = copy _70; _75 = Lt(copy _74, copy _5); assert(move _75, "$bounds", copy _5, copy _74) -> [success: bb53

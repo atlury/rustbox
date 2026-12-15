@@ -1,7 +1,14 @@
 // Observe the two scans before naming or final comparison can hide a bad slot.
-static PASSES: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
+static PASSES: [AtomicUsize; 9] = [const { AtomicUsize::new(0) }; 9];
 
-fn scans<T: Sym>(t: &[T], front: &[u32], sa: &[u32], first: bool, flat: bool) {
+fn scans<T: Sym>(
+    t: &[T],
+    front: &[u32],
+    sa: &[u32],
+    first: bool,
+    flat: bool,
+    writes: &[(usize, usize, usize, u32)],
+) {
     let n = t.len();
     assert_eq!((front.len(), sa.len()), (n, n));
     let text: Vec<_> = t.iter().map(|x| x.ix()).collect();
@@ -44,6 +51,43 @@ fn scans<T: Sym>(t: &[T], front: &[u32], sa: &[u32], first: bool, flat: bool) {
     }
     for i in 0..n {
         assert_eq!(f[i] != 0, !small[i] || mark(i), "forward coverage");
+    }
+    // Reconstruct the expected stores from suffix types and occupied ranks.
+    // The last suffix has the empty suffix as its source. Neither the cursor
+    // table nor the sign bits decide which writes the reference expects.
+    let mut stores = writes.iter();
+    let mut totals = [0; 4];
+    let mut expect = |back: bool, p: usize| {
+        if p == 0 || small[p - 1] != back {
+            return;
+        }
+        let rank = if back { &r } else { &f };
+        let q = p - 1;
+        let src = if p == n { n } else { rank[p] - 1 };
+        let dst = rank[q] - 1;
+        let flip = (q > 0 && small[q - 1]) != back;
+        let value = if flip { !(q as u32) } else { q as u32 };
+        assert_eq!(
+            stores.next(),
+            Some(&(src, p, dst, value)),
+            "predecessor store"
+        );
+        if p < n {
+            assert!(if back { dst < src } else { src < dst }, "scan direction");
+            totals[2 * usize::from(back) + usize::from(text[q] == text[p])] += 1;
+        }
+    };
+    expect(false, n);
+    for &p in &live {
+        expect(false, p);
+    }
+    for &p in sa.iter().rev() {
+        expect(true, p as usize);
+    }
+    assert_eq!(writes.len(), n);
+    assert!(stores.next().is_none());
+    for (counter, total) in PASSES[5..].iter().zip(totals) {
+        counter.fetch_add(total, Relaxed);
     }
     // An empty tail ranks first. Otherwise equal-symbol predecessors must
     // retain the order of the slots from which they were induced.
