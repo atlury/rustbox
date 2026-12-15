@@ -41,3 +41,26 @@ impl<'t> FseState<'t> {
         self.state
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bitstream::writer::BitWriter;
+    use crate::fse::table_builder::build_decode_table_from_default;
+    use crate::fse::{LL_DEFAULT_ACCURACY, LL_DEFAULT_DIST};
+
+    #[test]
+    fn init_and_read_symbol() {
+        let table = build_decode_table_from_default(&LL_DEFAULT_DIST, LL_DEFAULT_ACCURACY);
+
+        let mut w = BitWriter::new();
+        w.write_bits(0, LL_DEFAULT_ACCURACY);
+        w.close_reverse_stream();
+        let data = w.into_bytes();
+
+        let mut reader = ReverseBitReader::new(&data).unwrap();
+        let state = FseState::new(&table, LL_DEFAULT_ACCURACY, &mut reader).unwrap();
+        let sym = state.symbol();
+        assert!(sym <= 35);
+    }
+}

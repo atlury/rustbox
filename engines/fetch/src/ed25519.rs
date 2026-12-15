@@ -489,4 +489,3 @@ impl Deref for Signature {
         &self.0
     }
 }
-

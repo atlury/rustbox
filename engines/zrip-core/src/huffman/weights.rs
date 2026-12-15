@@ -561,3 +561,224 @@ fn high_bit(val: u32) -> u32 {
     debug_assert!(val > 0);
     31 - val.leading_zeros()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weight_table_sizes_match_c() {
+        for (log, most) in [(5, 92), (6, 12)] {
+            assert!(c_takes_weight_table(log, most));
+            assert!(!c_takes_weight_table(log, most + 1));
+        }
+        assert!(!c_takes_weight_table(7, 2));
+    }
+
+    #[test]
+    fn parse_direct_2_symbols() {
+        // header = 127 + 2 = 129
+        let data = [129, 0x42];
+        let (weights, consumed) = parse_huffman_weights(&data).unwrap();
+        assert_eq!(weights.len(), 2);
+        assert_eq!(weights[0], 4);
+        assert_eq!(weights[1], 2);
+        assert_eq!(consumed, 2);
+    }
+
+    #[test]
+    fn parse_direct_3_symbols() {
+        // header = 127 + 3 = 130
+        let data = [130, 0x31, 0x20];
+        let (weights, consumed) = parse_huffman_weights(&data).unwrap();
+        assert_eq!(weights.len(), 3);
+        assert_eq!(weights[0], 3);
+        assert_eq!(weights[1], 1);
+        assert_eq!(weights[2], 2);
+        assert_eq!(consumed, 3);
+    }
+
+    #[test]
+    fn build_table_two_symbols() {
+        // Weight 1 takes one slot and the implied symbol the other: two 1-bit
+        // codes, table_log 1.
+        let (table, table_log) = build_huffman_decode_table(&[1]).unwrap();
+        assert_eq!(table_log, 1);
+        assert_eq!(table.len(), crate::huffman::DECODE_TABLE_SIZE);
+        assert_eq!((table[0].symbol, table[0].num_bits), (0, 1));
+        assert_eq!((table[1].symbol, table[1].num_bits), (1, 1));
+        // Weight 2 and an implied 2 fill a table of log 2 with 1-bit codes.
+        // No code is `table_log` bits, which C zstd rejects.
+        assert_eq!(
+            build_huffman_decode_table(&[2]).err(),
+            Some(DecompressError::BadHuffmanWeights)
+        );
+    }
+
+    /// FSE-compressed weight header whose stream decodes to `count` weights.
+    /// With two symbols at 16/32, every state reads one bit: two 5-bit
+    /// initial states, then one bit per weight except the last two.
+    fn fse_weights_header(count: usize) -> Vec<u8> {
+        use crate::bitstream::writer::BitWriter;
+        use crate::fse::table_builder::serialize_fse_table_description;
+
+        let mut compressed = serialize_fse_table_description(&[16, 16], 5);
+        let mut stream = BitWriter::new();
+        for _ in 0..10 + count - 2 {
+            stream.write_bits(0, 1);
+        }
+        stream.close_reverse_stream();
+        compressed.extend_from_slice(&stream.into_bytes());
+        let mut data = vec![compressed.len() as u8];
+        data.extend_from_slice(&compressed);
+        data
+    }
+
+    #[test]
+    fn parse_fse_weights_limit() {
+        let data = fse_weights_header(255);
+        let (weights, _) = parse_huffman_weights(&data).unwrap();
+        assert_eq!(weights.len(), 255);
+        let mut out = Vec::new();
+        parse_huffman_weights_into(&data, &mut out, &mut Vec::new(), &mut Vec::new()).unwrap();
+        assert_eq!(out.len(), 255);
+
+        for count in [256, 257] {
+            let data = fse_weights_header(count);
+            assert!(parse_huffman_weights(&data).is_err(), "{count} weights");
+            let result =
+                parse_huffman_weights_into(&data, &mut out, &mut Vec::new(), &mut Vec::new());
+            assert_eq!(
+                result,
+                Err(DecompressError::BadHuffmanWeights),
+                "{count} weights"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_fse_weights_into_matches_reference() {
+        use crate::fse::table_builder::{normalize_counts, serialize_fse_table_description};
+
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut out, mut table, mut dist) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut ok, mut too_many) = (0, 0);
+        for _ in 0..20_000 {
+            let accuracy_log = 5 + (rand() % 2) as u8;
+            let symbols = 2 + (rand() % 12) as usize;
+            // A dominant symbol gives zero- and one-bit states, so some
+            // streams decode more than 255 weights.
+            let freqs: Vec<u32> = (0..symbols)
+                .map(|_| {
+                    if rand() % 4 == 0 {
+                        1000
+                    } else {
+                        (rand() % 50) as u32 + 1
+                    }
+                })
+                .collect();
+            let mut compressed = serialize_fse_table_description(
+                &normalize_counts(&freqs, accuracy_log),
+                accuracy_log,
+            );
+            let stream_len = 1 + (rand() % 100) as usize;
+            compressed.extend((0..stream_len).map(|_| rand() as u8));
+            *compressed.last_mut().unwrap() |= 1 << (rand() % 8);
+            if compressed.len() > 127 {
+                continue;
+            }
+            let mut data = vec![compressed.len() as u8];
+            data.extend_from_slice(&compressed);
+
+            let reference = parse_huffman_weights(&data);
+            let result = parse_huffman_weights_into(&data, &mut out, &mut table, &mut dist);
+            match (reference, result) {
+                (Ok((weights, consumed)), Ok(result_consumed)) => {
+                    assert_eq!(out, weights);
+                    assert_eq!(result_consumed, consumed);
+                    ok += 1;
+                }
+                (Err(e), Err(result_e)) => {
+                    assert_eq!(result_e, e);
+                    too_many += usize::from(e == DecompressError::BadHuffmanWeights);
+                }
+                (reference, result) => panic!("{reference:?} vs {result:?} for {data:?}"),
+            }
+        }
+        assert!(ok > 1000 && too_many > 100, "ok {ok}, too many {too_many}");
+    }
+
+    #[test]
+    fn build_table_into_matches_reference() {
+        let mut seed = 0x7a3d_5c19_e0b4_8f21u64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut table, mut all) = (Vec::new(), Vec::new());
+        let (mut rows, mut expected_rows) = (Vec::new(), Vec::new());
+        for _ in 0..3000 {
+            // A random complete prefix code with 2 to 256 leaves, at most 11
+            // bits deep, over random symbols. The highest symbol's weight is
+            // implied.
+            let leaves = 2 + (rand() as usize) % 255;
+            let mut depths = vec![1u8, 1];
+            while depths.len() < leaves {
+                let i = (rand() as usize) % depths.len();
+                if depths[i] < 11 {
+                    depths[i] += 1;
+                    depths.push(depths[i]);
+                }
+            }
+            let table_log = *depths.iter().max().unwrap();
+            let last_symbol = leaves - 1 + (rand() as usize) % (256 - leaves + 1);
+            let mut symbols: Vec<usize> = (0..last_symbol).collect();
+            for i in (1..symbols.len()).rev() {
+                symbols.swap(i, (rand() as usize) % (i + 1));
+            }
+            let mut weights = vec![0u8; last_symbol];
+            for (&symbol, &depth) in symbols[..leaves - 1].iter().zip(&depths) {
+                weights[symbol] = table_log + 1 - depth;
+            }
+
+            let (expected, expected_log) = build_huffman_decode_table(&weights).unwrap();
+            let log = build_huffman_decode_table_into(&weights, &mut table, &mut all).unwrap();
+            assert_eq!(log, expected_log);
+            let n = 1 << log;
+            let fields = |t: &[crate::huffman::HuffmanDecodeEntry]| -> Vec<(u8, u8)> {
+                t[..n].iter().map(|e| (e.symbol, e.num_bits)).collect()
+            };
+            assert_eq!(fields(&table), fields(&expected), "{weights:?}");
+
+            // The rows stored with the table are the rows of the table.
+            let log =
+                build_huffman_decode_tables_into(&weights, &mut table, Some(&mut rows), &mut all)
+                    .unwrap();
+            assert_eq!(log, expected_log);
+            assert_eq!(fields(&table), fields(&expected), "{weights:?}");
+            crate::huffman::decode::build_row_table(&expected, log, &mut expected_rows).unwrap();
+            assert_eq!(rows.len(), table.len());
+            assert_eq!(rows[..n], expected_rows[..n], "{weights:?}");
+        }
+    }
+
+    #[test]
+    fn build_table_rejects_more_than_255_weights() {
+        // 256 weight-1 symbols and one weight-8 symbol sum to 384. The
+        // implied last symbol (weight 8) completes a 512-entry table, but
+        // the alphabet would have 258 symbols.
+        let mut weights = vec![1u8; 256];
+        weights.push(8);
+        let mut table = Vec::new();
+        let result = build_huffman_decode_table_into(&weights, &mut table, &mut Vec::new());
+        assert_eq!(result, Err(DecompressError::BadHuffmanWeights));
+    }
+}

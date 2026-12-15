@@ -58,3 +58,53 @@ fn provision(root: &Path) -> io::Result<()> {
         Ok((plan, homes))
     })
 }
+
+#[cfg(test)]
+use crate::syscall;
+
+#[cfg(test)]
+use linux::fs::File;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use linux::fs::symlink;
+
+    #[test]
+    fn precedence_modes_and_unchanged_inodes() {
+        let root = crate::tests::temp_root("accounts");
+        let etc = root.join("etc");
+        let src = etc.join("sysusers.d/worker.conf");
+        fs::create_dir_all(root.join("usr/lib/sysusers.d")).unwrap();
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(root.join("usr/lib/sysusers.d/worker.conf"), "u vendor 333").unwrap();
+        fs::write(&src, "u service 123").unwrap();
+        provision(&root).unwrap();
+        let snapshot = || {
+            ["passwd", "group", "shadow", "gshadow"].map(|n| {
+                let f = etc.join(n);
+                let st = fs::metadata(&f).unwrap();
+                (st.ino(), st.mode() & 0o777, fs::read_to_string(f).unwrap())
+            })
+        };
+        let original = snapshot();
+        assert_eq!(original[0].2, "service:x:123:123::/:/sbin/nologin\n");
+        assert_eq!([original[2].1, original[3].1], [0o600; 2]);
+        provision(&root).unwrap();
+        assert_eq!(snapshot(), original);
+        fs::write(&src, "u another 456\nu collision 123").unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        let lock = File::open(&etc).unwrap();
+        syscall::flock_exclusive_nonblock(lock.as_raw_fd()).unwrap();
+        fs::write(&src, "u another 456").unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        drop(lock);
+        fs::rename(etc.join("group"), etc.join("old")).unwrap();
+        symlink("old", etc.join("group")).unwrap();
+        assert!(provision(&root).is_err());
+        assert_eq!(snapshot(), original);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -176,3 +176,22 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
 
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{check_calendar, parse_duration};
+
+    #[test]
+    fn parse_duration_handles_units() {
+        assert_eq!(parse_duration("5m").map(|d| d.as_secs()), Some(300));
+        assert_eq!(parse_duration("2h").map(|d| d.as_secs()), Some(7200));
+        assert_eq!(parse_duration("0s"), None);
+        assert_eq!(parse_duration("0"), None);
+    }
+
+    #[test]
+    fn calendar_rejects_bad_specs() {
+        assert!(!check_calendar("bad", None));
+        assert!(!check_calendar("local:notatime", None));
+    }
+}

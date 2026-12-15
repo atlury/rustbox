@@ -66,3 +66,32 @@ pub fn detect_locale(
     LocaleKind::Posix
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_detection_matches_test_matrix() {
+        assert_eq!(detect_locale(Some(b"C"), None, None), LocaleKind::Posix);
+        assert_eq!(
+            detect_locale(Some(b"en_US.UTF-8"), None, None),
+            LocaleKind::Utf8
+        );
+        assert_eq!(
+            detect_locale(Some(b"tr_TR.UTF-8"), None, None),
+            LocaleKind::Utf8
+        );
+        assert_eq!(
+            detect_locale(Some(b"fr_FR"), None, None),
+            LocaleKind::Iso88591
+        );
+        assert_eq!(
+            detect_locale(Some(b"ja_JP.EUC-JP"), None, None),
+            LocaleKind::Posix
+        );
+        assert_eq!(
+            detect_locale(Some(b""), Some(b"en_US.utf8"), Some(b"C")),
+            LocaleKind::Utf8
+        );
+    }
+}

@@ -3081,3 +3081,57 @@ impl<'a> Bt<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caps(pat: &str, ere: bool, text: &str) -> Option<Vec<(isize, isize)>> {
+        let p = parse::parse(pat.as_bytes(), ere, false, false).unwrap();
+        let mut r = Regex::new(p, false, false);
+        let mut regs = Regs::new();
+        if r.exec(text.as_bytes(), 0, Mode::Caps, &mut regs, &mut Occ::new()) {
+            Some(regs)
+        } else {
+            None
+        }
+    }
+
+    #[test]
+    fn repeated_group_registers() {
+        assert_eq!(
+            caps("^((a|aa)){1,2}$", true, "aaa").unwrap()[1..3],
+            [(1, 3), (1, 3)]
+        );
+        assert_eq!(
+            caps("^((a|aa)){1,3}$", true, "aaa").unwrap()[1..3],
+            [(2, 3), (2, 3)]
+        );
+        assert_eq!(
+            caps("^((a)?b)*$", true, "abb").unwrap()[1..3],
+            [(2, 3), (-1, -1)]
+        );
+    }
+
+    #[test]
+    fn leftmost_longest() {
+        assert_eq!(caps("x*|y", true, "y").unwrap()[0], (0, 1));
+        assert_eq!(caps("a|ab|abc", true, "zabcd").unwrap()[0], (1, 4));
+        assert_eq!(caps(r"\(a*\)\1", false, "aaaaa").unwrap()[0], (0, 4));
+        assert!(caps("a$", false, "ab").is_none());
+    }
+
+    #[test]
+    fn refusals_and_errors() {
+        let e = |p: &str, ere| {
+            parse::parse(p.as_bytes(), ere, false, false)
+                .err()
+                .unwrap_or_default()
+        };
+        assert!(caps("a$\n", true, "a\n").is_none());
+        assert!(parse::parse(br"^\(a\)*\1", false, false, false).is_ok());
+        assert!(!e("a{2,1}", true).is_empty() && !e("a{2,1}", true).starts_with("refused"));
+        assert!(!e("[:alpha:]", false).is_empty());
+        assert!(e("[[:alpha:]]", false).is_empty());
+    }
+}

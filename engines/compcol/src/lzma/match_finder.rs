@@ -617,3 +617,181 @@ struct Walk {
     root: u32,
     depth: u32,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hash chain stores positions as `u32`; past 4 GiB of input the
+    /// truncated links used to look ~4 GiB away, so every probe broke out
+    /// as "beyond the dictionary" and the encoder stopped finding matches.
+    #[test]
+    fn match_finder_works_past_4gib() {
+        let base = (1u64 << 32) - 100;
+        let mut win = Vec::new();
+        while win.len() < 400 {
+            win.extend_from_slice(b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN");
+        }
+        let mut hc = HashChain::new(1 << 20, 1 << 12);
+        let probe = base + 200; // past the 4 GiB boundary
+        for p in base..probe {
+            hc.insert(&win, base, p);
+        }
+        let (len, dist) = hc
+            .find_longest(&win, base, probe, 1 << 20, 64, 273)
+            .expect("match");
+        assert!(len >= 50, "len {len}");
+        assert_eq!(dist, 49);
+        let mut bt = BinTree::new(1 << 20, 1 << 12, 32, 64);
+        let mut out = Vec::new();
+        bt.skip_to(&win, base, probe);
+        assert!(bt.find(&win, base, probe, &mut out) >= 50);
+        assert_eq!(out.last().map(|m| m.1), Some(49));
+    }
+
+    /// A hash chain sized for a small input finds exactly what the
+    /// full-size one does, before and after it grows (fed far more than it
+    /// was sized for), through a sliding window.
+    #[test]
+    fn sized_hash_chain_matches_full_size() {
+        let mut win = data(300_000);
+        // Some incompressible stretches, for long superset chains.
+        let mut r = 1u32;
+        for b in &mut win[100_000..140_000] {
+            r = r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *b = (r >> 24) as u8;
+        }
+        for (dict, len) in [(1u32 << 16, 1000usize), (1 << 20, 5000), (1 << 22, 70_000)] {
+            let cap_hint = dict as usize + 1_000_000;
+            let mut full = HashChain::new(dict, cap_hint);
+            let mut small = HashChain::new_sized(dict, cap_hint, len);
+            assert!(small.head.len() < full.head.len());
+            // The window keeps the last 2 * dict bytes or so, like the
+            // encoders do.
+            let mut base = 0u64;
+            for pos in 0..win.len() as u64 {
+                if pos - base > 2 * dict as u64 + 1000 {
+                    base = pos - dict as u64 - 500;
+                }
+                let w = &win[base as usize..];
+                for chain in [1usize, 4, 48] {
+                    assert_eq!(
+                        full.find_longest(w, base, pos, dict, chain, 64),
+                        small.find_longest(w, base, pos, dict, chain, 64),
+                        "dict {dict} len {len} pos {pos} chain {chain}"
+                    );
+                }
+                full.insert(w, base, pos);
+                small.insert(w, base, pos);
+            }
+            assert_eq!(small.head.len(), full.head.len());
+        }
+    }
+
+    fn data(n: usize) -> Vec<u8> {
+        let words: [&[u8]; 6] = [b"alpha ", b"beta ", b"gamma ", b"delta\n", b"(", b")"];
+        let mut s = 0x2545_F491u32;
+        let mut d = Vec::new();
+        while d.len() < n {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            if s >> 28 == 0 {
+                d.push((s >> 16) as u8);
+            } else {
+                d.extend_from_slice(words[(s >> 20) as usize % words.len()]);
+            }
+        }
+        d.truncate(n);
+        d
+    }
+
+    /// Every reported match is real, lengths strictly increase, distances
+    /// strictly increase, and the longest one is at least what a full
+    /// brute-force search within the nearest candidates would see for short
+    /// windows.
+    #[test]
+    fn bintree_matches_are_real() {
+        let win = data(1 << 16);
+        for nice in [8u32, 32, 273] {
+            let mut bt = BinTree::new(1 << 12, win.len(), 64, nice);
+            let mut out = Vec::new();
+            for pos in 0..win.len() as u64 {
+                let longest = bt.find(&win, 0, pos, &mut out);
+                let pi = pos as usize;
+                let mut prev = (0u32, 0u32);
+                for (k, &(len, dist)) in out.iter().enumerate() {
+                    let d = dist as usize + 1;
+                    assert!(d <= pi && d <= 1 << 12);
+                    assert!((3..=MAX_MATCH_LEN).contains(&len));
+                    assert!(pi + len as usize <= win.len());
+                    assert_eq!(
+                        win[pi - d..pi - d + len as usize],
+                        win[pi..pi + len as usize]
+                    );
+                    if k > 0 {
+                        assert!(len > prev.0 && dist > prev.1);
+                    }
+                    prev = (len, dist);
+                }
+                assert_eq!(longest, out.last().map_or(0, |m| m.0));
+                // The brute-force longest within the window, capped at `nice`:
+                // the tree must find at least 4-byte matches it reports.
+                if pos % 97 == 0 && pi + 4 <= win.len() {
+                    let max_len = (win.len() - pi).min(MAX_MATCH_LEN as usize);
+                    let mut bf = 0;
+                    for d in 1..=pi.min(1 << 12) {
+                        bf = bf.max(match_len_at(&win, pi - d, pi, max_len));
+                    }
+                    if bf >= 4 {
+                        assert!(
+                            longest >= bf.min(nice).min(8),
+                            "pos {pos}: {longest} < {bf}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// With thinned skips, positions jumped over in long spans are left out
+    /// of the tree; what is found must still be real.
+    #[test]
+    fn bintree_thinned_skips_stay_real() {
+        let win = data(1 << 16);
+        let mut bt = BinTree::new(1 << 14, win.len(), 32, 64).thin_skips(Some(4));
+        let mut out = Vec::new();
+        let mut pos = 0usize;
+        let mut s = 7u32;
+        let mut found = 0;
+        while pos < win.len() {
+            let longest = bt.find(&win, 0, pos as u64, &mut out);
+            for &(len, dist) in &out {
+                let d = dist as usize + 1;
+                assert!(d <= pos);
+                assert_eq!(
+                    win[pos - d..pos - d + len as usize],
+                    win[pos..pos + len as usize]
+                );
+            }
+            found += (longest > 0) as usize;
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            pos += 1 + (s >> 26) as usize;
+        }
+        assert!(found > 100, "found {found}");
+    }
+
+    #[test]
+    fn bintree_runs_and_skips() {
+        let win = vec![0u8; 5000];
+        let mut bt = BinTree::new(1 << 16, win.len(), 32, 273);
+        let mut out = Vec::new();
+        assert_eq!(bt.find(&win, 0, 0, &mut out), 0);
+        assert_eq!(bt.find(&win, 0, 1, &mut out), 273);
+        assert_eq!(out, [(273, 0)]);
+        bt.skip_to(&win, 0, 3000);
+        assert_eq!(bt.find(&win, 0, 3000, &mut out), 273);
+        assert_eq!(out, [(273, 0)]);
+        // Near the end the length is capped by what is left.
+        bt.skip_to(&win, 0, 4990);
+        assert_eq!(bt.find(&win, 0, 4990, &mut out), 10);
+    }
+}

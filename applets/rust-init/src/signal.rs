@@ -591,3 +591,100 @@ pub fn send_control_request_to(path: &str, cmd: &str) -> Result<String, ControlE
         Err(ControlError::Rejected(resp.trim().to_string()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::prelude::*;
+    use super::{
+        ControlError, ControlServer, drain_selfpipe, selfpipe_read_fd, send_control_request_to,
+        setup_signal_handlers,
+    };
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn control_server_request_reply_and_peercred_roundtrip() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir()
+            .join(format!(
+                "rust-init-ctl-{}-{}.sock",
+                std::process::id(),
+                nanos
+            ))
+            .to_string_lossy()
+            .to_string();
+
+        let mut srv = ControlServer::bind_at(&path).unwrap();
+        let client_path = path.clone();
+        let handle = std::thread::spawn(move || send_control_request_to(&client_path, "ps"));
+
+        let mut pfd = [crate::syscall::PollFd {
+            fd: srv.listener_fd(),
+            events: crate::syscall::POLLIN,
+            revents: 0,
+        }];
+        assert!(crate::syscall::poll_fds(&mut pfd, 500).unwrap() > 0);
+        srv.accept_pending();
+
+        // Wait briefly for client bytes to arrive on the accepted non-blocking stream.
+        let mut reqs = Vec::new();
+        for _ in 0..20 {
+            reqs = srv.collect_ready_requests();
+            if !reqs.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(reqs.len(), 1);
+        let req = reqs.pop().unwrap();
+        assert_eq!(req.cmd, "ps");
+        req.reply(true, "demo\trunning\t123\tdefault\t0\n");
+
+        let reply = handle.join().unwrap().unwrap();
+        assert_eq!(reply, "demo\trunning\t123\tdefault\t0\n");
+
+        // Error rejection path
+        let err_path = path.clone();
+        let handle2 = std::thread::spawn(move || send_control_request_to(&err_path, "stop ghost"));
+        assert!(crate::syscall::poll_fds(&mut pfd, 500).unwrap() > 0);
+        srv.accept_pending();
+        let mut reqs2 = Vec::new();
+        for _ in 0..20 {
+            reqs2 = srv.collect_ready_requests();
+            if !reqs2.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        reqs2.pop().unwrap().reply(false, "unknown service 'ghost'");
+        assert_eq!(
+            handle2.join().unwrap(),
+            Err(ControlError::Rejected("unknown service 'ghost'".into()))
+        );
+    }
+
+    #[test]
+    fn selfpipe_wakes_on_repeated_sigchld_and_sighup_preserving_errno() {
+        setup_signal_handlers();
+        let rd = selfpipe_read_fd().expect("self-pipe must be initialized");
+        drain_selfpipe();
+
+        let my_pid = std::process::id() as i32;
+        for _ in 0..2 {
+            crate::syscall::set_errno(42);
+            crate::syscall::kill_process(my_pid, crate::syscall::SIGHUP).unwrap();
+            assert_eq!(crate::syscall::get_errno(), 42);
+            let mut pfd = [crate::syscall::PollFd {
+                fd: rd,
+                events: crate::syscall::POLLIN,
+                revents: 0,
+            }];
+            let ready = crate::syscall::poll_fds(&mut pfd, 500).unwrap();
+            assert!(ready > 0, "self-pipe did not wake on SIGHUP");
+            drain_selfpipe();
+            assert!(super::reload_requested());
+        }
+    }
+}

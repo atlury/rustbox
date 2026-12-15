@@ -923,3 +923,229 @@ pub(crate) fn copy_match(out: &mut Vec<u8>, offset: usize, len: usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip(data: &[u8]) {
+        let mut encoded = Vec::new();
+        encode_block(data, &mut encoded);
+        let mut decoded = Vec::new();
+        decode_block(&encoded, &mut decoded, usize::MAX).expect("decode");
+        assert_eq!(decoded, data);
+    }
+
+    fn round_trip_level(data: &[u8], level: u8) {
+        let mut encoded = Vec::new();
+        encode_block_level(data, &mut encoded, level);
+        let mut decoded = Vec::new();
+        decode_block(&encoded, &mut decoded, usize::MAX).expect("decode");
+        assert_eq!(decoded, data, "round-trip mismatch at level {level}");
+    }
+
+    #[test]
+    fn empty() {
+        round_trip(&[]);
+    }
+
+    #[test]
+    fn short() {
+        round_trip(b"hello");
+    }
+
+    #[test]
+    fn run() {
+        let v = alloc::vec![b'a'; 1024];
+        round_trip(&v);
+    }
+
+    #[test]
+    fn repeated_text() {
+        let mut v = Vec::new();
+        for _ in 0..200 {
+            v.extend_from_slice(b"the quick brown fox jumps over the lazy dog. ");
+        }
+        round_trip(&v);
+    }
+
+    #[test]
+    fn hc_round_trip_all_levels() {
+        let mut text = Vec::new();
+        for _ in 0..200 {
+            text.extend_from_slice(b"the quick brown fox jumps over the lazy dog. ");
+        }
+        // Pseudo-random data exercises the no-match / chain-miss paths.
+        let mut prng = Vec::new();
+        let mut s: u32 = 0x1234_5678;
+        for _ in 0..8192 {
+            s = s.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            prng.push((s >> 16) as u8);
+        }
+        for level in 0..=12u8 {
+            round_trip_level(&text, level);
+            round_trip_level(b"hello", level);
+            round_trip_level(&[], level);
+            round_trip_level(&alloc::vec![b'x'; 5000], level);
+            round_trip_level(&prng, level);
+        }
+    }
+
+    #[test]
+    fn hc_not_worse_than_fast() {
+        let mut v = Vec::new();
+        for i in 0..5000u32 {
+            v.extend_from_slice(&i.to_le_bytes());
+            v.extend_from_slice(b"common suffix string here ");
+        }
+        let mut fast = Vec::new();
+        encode_block(&v, &mut fast);
+        let mut hc = Vec::new();
+        encode_block_level(&v, &mut hc, 9);
+        assert!(
+            hc.len() <= fast.len(),
+            "hc {} should be <= fast {}",
+            hc.len(),
+            fast.len()
+        );
+    }
+
+    /// Walk an encoded block and assert it obeys the strict end-of-block rules
+    /// the reference `lz4` decoder enforces: the last 5 bytes are literals, and
+    /// no match starts within the final `MFLIMIT` (12) bytes of the block.
+    ///
+    /// `raw_len` is the decoded length (so we can compute output positions).
+    fn assert_eob_rules(encoded: &[u8], raw_len: usize) {
+        if encoded.is_empty() {
+            assert_eq!(raw_len, 0);
+            return;
+        }
+        let mut i = 0usize;
+        let mut outpos = 0usize;
+        let n = encoded.len();
+        loop {
+            let token = encoded[i];
+            i += 1;
+            let mut lit = (token >> 4) as usize;
+            if lit == 15 {
+                loop {
+                    let b = encoded[i];
+                    i += 1;
+                    lit += b as usize;
+                    if b != 255 {
+                        break;
+                    }
+                }
+            }
+            i += lit;
+            outpos += lit;
+            if i == n {
+                // Closing literal-only sequence: the spec requires the final
+                // run be at least LAST_LITERALS bytes (unless the whole block
+                // is shorter than that).
+                if raw_len >= LAST_LITERALS {
+                    assert!(
+                        lit >= LAST_LITERALS,
+                        "final literal run {lit} < {LAST_LITERALS}"
+                    );
+                }
+                break;
+            }
+            // A match follows. Its start in the decoded stream is `outpos`.
+            let match_start = outpos;
+            assert!(
+                match_start + MFLIMIT <= raw_len,
+                "match starts at {match_start}, within MFLIMIT of end {raw_len}"
+            );
+            i += 2; // offset
+            let mut ml = (token & 0x0F) as usize;
+            if ml == 15 {
+                loop {
+                    let b = encoded[i];
+                    i += 1;
+                    ml += b as usize;
+                    if b != 255 {
+                        break;
+                    }
+                }
+            }
+            ml += MIN_MATCH;
+            outpos += ml;
+        }
+        assert_eq!(outpos, raw_len, "decoded length mismatch");
+    }
+
+    #[test]
+    fn end_of_block_rules_all_levels() {
+        // Construct an input whose best parse lands a match right up against
+        // the end of the block — exactly the case that previously produced a
+        // block the reference decoder rejected (a match starting inside the
+        // final MFLIMIT bytes).
+        let mut v = Vec::new();
+        for _ in 0..400 {
+            v.extend_from_slice(b"alpha beta gamma delta epsilon ");
+        }
+        // Append a tail that repeats earlier content so a match is tempting at
+        // the very end.
+        v.extend_from_slice(b"alpha beta gamma delta epsilon");
+
+        for level in 0..=12u8 {
+            let mut enc = Vec::new();
+            encode_block_level(&v, &mut enc, level);
+            assert_eob_rules(&enc, v.len());
+            // And it must still round-trip.
+            let mut dec = Vec::new();
+            decode_block(&enc, &mut dec, usize::MAX).expect("decode");
+            assert_eq!(dec, v, "round-trip at level {level}");
+        }
+    }
+
+    /// Every offset 1..=70 with lengths around the chunk sizes, behind
+    /// literal runs of every length 0..=40: the decoder must match a
+    /// byte-at-a-time reference.
+    #[test]
+    fn match_copies_match_bytewise_reference() {
+        let push_len = |blk: &mut Vec<u8>, mut v: usize| {
+            while v >= 255 {
+                blk.push(255);
+                v -= 255;
+            }
+            blk.push(v as u8);
+        };
+        let mut blk = Vec::new();
+        let mut want: Vec<u8> = Vec::new();
+        let mut lit = 0usize;
+        for offset in 1..=70usize {
+            for len in [
+                4usize, 5, 7, 8, 15, 16, 17, 19, 31, 32, 33, 47, 64, 65, 100, 300,
+            ] {
+                let lits: Vec<u8> =
+                    (0..(lit % 41).max(if want.len() < offset { offset } else { 0 }))
+                        .map(|i| (i * 7 + lit) as u8)
+                        .collect();
+                lit += 3;
+                let lt = lits.len().min(15);
+                let mt = (len - MIN_MATCH).min(15);
+                blk.push((lt << 4 | mt) as u8);
+                if lt == 15 {
+                    push_len(&mut blk, lits.len() - 15);
+                }
+                blk.extend_from_slice(&lits);
+                want.extend_from_slice(&lits);
+                blk.extend_from_slice(&(offset as u16).to_le_bytes());
+                if mt == 15 {
+                    push_len(&mut blk, len - MIN_MATCH - 15);
+                }
+                for _ in 0..len {
+                    want.push(want[want.len() - offset]);
+                }
+            }
+        }
+        blk.push(0x50);
+        blk.extend_from_slice(b"tail!");
+        want.extend_from_slice(b"tail!");
+        let mut dec = Vec::new();
+        decode_block(&blk, &mut dec, usize::MAX).expect("decode");
+        assert_eq!(dec, want);
+    }
+}

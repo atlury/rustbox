@@ -262,3 +262,151 @@ fn encode_chunk_body(
     core.rc.flush();
     core.rc.out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text with long-range repeats, broken up by runs of noise.
+    fn mixed_data(n: usize) -> Vec<u8> {
+        let mut s = 0x9E37_79B9u32;
+        let mut d = Vec::with_capacity(n);
+        while d.len() < n {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            if (s >> 28) < 3 {
+                for _ in 0..200 {
+                    s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    d.push((s >> 24) as u8);
+                }
+            } else {
+                let line = alloc::format!("record {:05} value={} ok\n", (s >> 12) % 3000, s >> 27);
+                d.extend_from_slice(line.as_bytes());
+            }
+        }
+        d.truncate(n);
+        d
+    }
+
+    /// Encode `data` with the absolute input counters starting at `start`,
+    /// as if that many bytes had already gone through (the window starts
+    /// empty there, so nothing earlier is referenced), then decode the
+    /// chunks back. `flush_every` forces short chunks.
+    fn round_trip_from(start: u64, level: u8, data: &[u8], flush_every: Option<usize>) {
+        use crate::lzma2_internal::lzma2_decoder::{Lzma2Props, LzmaCore};
+
+        const DICT: u32 = 1 << 16;
+        let mut enc = Lzma2StreamEncoder::new(DICT, EncoderParams::from_level(level));
+        enc.win_base = start;
+        enc.pos = start;
+        enc.appended = start;
+        let mut chunks = Vec::new();
+        for piece in data.chunks(flush_every.unwrap_or(50_000)) {
+            chunks.extend(enc.push(piece));
+            if flush_every.is_some() {
+                chunks.extend(enc.flush());
+            }
+        }
+        chunks.extend(enc.finish());
+        assert_eq!(enc.appended, start + data.len() as u64);
+        assert_eq!(enc.pos, start + data.len() as u64);
+
+        let props = Lzma2Props::parse(LZMA2_PROPS_BYTE).unwrap();
+        let mut core = LzmaCore::new(props, DICT as usize);
+        let mut off = 0usize;
+        let mut compressed_chunks = 0;
+        for c in &chunks {
+            assert!(off + c.uncomp_len <= data.len(), "chunks cover too much");
+            let plain = &data[off..off + c.uncomp_len];
+            if c.reset_dict {
+                core.reset_full(props);
+            }
+            match &c.body {
+                Some(body) => {
+                    if c.reset_state {
+                        core.reset_state();
+                    }
+                    core.init_range(body).unwrap();
+                    core.decode_chunk(body, c.uncomp_len).unwrap();
+                    let mut out = Vec::new();
+                    while core.ahead() > 0 {
+                        let piece = core.peek_ahead(usize::MAX);
+                        out.extend_from_slice(piece);
+                        let n = piece.len();
+                        core.take_ahead(n);
+                    }
+                    assert!(out == plain, "chunk at {off} decodes differently");
+                    compressed_chunks += 1;
+                }
+                None => core.append_literals(plain),
+            }
+            off += c.uncomp_len;
+        }
+        assert_eq!(off, data.len(), "chunks do not cover the input");
+        assert!(compressed_chunks > 0);
+    }
+
+    /// The property byte is the smallest whose dictionary covers the size,
+    /// and decodes (per the decoder's own table) to at least that size.
+    #[test]
+    fn dict_prop_byte_is_smallest_covering_code() {
+        use crate::lzma2_internal::lzma2_decoder::lzma2_dict_size;
+
+        for (size, prop) in [
+            (0, 0),
+            (1, 0),
+            (4096, 0),
+            (4097, 1),
+            (6144, 1),
+            (6145, 2),
+            (1 << 20, 16),
+            ((1 << 20) + 1, 17),
+            (4 << 20, 20),
+            (16 << 20, 24),
+            (64 << 20, 28),
+            (3 << 29, 37),
+            (3 << 30, 39),
+            ((3 << 30) + 1, 40),
+            (u32::MAX, 40),
+        ] {
+            assert_eq!(dict_prop_byte(size), prop, "size {size}");
+        }
+        let mut s = 1u32;
+        while s < u32::MAX / 3 {
+            for size in [s - 1, s, s + 1, s * 3 / 2, s * 3] {
+                let p = dict_prop_byte(size);
+                let declared = lzma2_dict_size(p).unwrap() as u64;
+                assert!(declared >= size as u64, "size {size}");
+                if p > 0 {
+                    let below = lzma2_dict_size(p - 1).unwrap() as u64;
+                    assert!(below < size as u64, "size {size} not smallest");
+                }
+            }
+            s <<= 1;
+        }
+    }
+
+    #[test]
+    fn encoder_dict_size_is_clamped() {
+        assert_eq!(encoder_dict_size(0), 4096);
+        assert_eq!(encoder_dict_size(4095), 4096);
+        assert_eq!(encoder_dict_size(5000), 5000);
+        assert_eq!(encoder_dict_size(u32::MAX), MAX_ENCODER_DICT_SIZE);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(dict_prop_byte(MAX_ENCODER_DICT_SIZE), 37);
+    }
+
+    /// The absolute stream offsets must not wrap at 4 GiB on 32-bit targets:
+    /// they were `usize`, so past 2^32 bytes of input `appended - pos`
+    /// underflowed and the xz / lzma2 encoders buffered without bound.
+    #[test]
+    fn stream_encoder_crosses_4gib() {
+        // Greedy parse, whole 1 MiB chunks straddling the boundary, window
+        // trimmed on both sides of it.
+        let data = mixed_data(2_200_000);
+        round_trip_from((1u64 << 32) - 1_100_000, 0, &data, None);
+        // Optimal parse, short flushed chunks across the boundary.
+        let data = mixed_data(200_000);
+        round_trip_from((1u64 << 32) - 90_000, 6, &data, Some(30_000));
+        round_trip_from(7 << 32, 6, &data, Some(30_000));
+    }
+}

@@ -183,3 +183,37 @@ fn check_default_route() -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn condition_edges_and_static_gates() {
+        let path = std::env::temp_dir().join(format!("gate-{}", std::process::id()));
+        let spec = format!("path/{}", path.display());
+        let missing = "cmdline/__rust_init_absent_cmdline_flag__";
+        let mut live = Conditions::new(&spec);
+        let mut mixed = Conditions::new(&format!("!{missing},{spec}"));
+        let mut blocked = Conditions::new(&format!("{missing},{spec}"));
+        let mut optional = Conditions::new(&format!("!{missing},!{spec}"));
+        assert!(!live.current.can_start());
+        assert!(optional.current.can_start());
+        assert!(!Conditions::new(missing).dynamic());
+        assert!(Conditions::new("").current.all_met());
+        assert_eq!(live.poll(), None);
+        std::fs::File::create_new(&path).unwrap();
+        assert_eq!(live.poll(), Some(true));
+        assert_eq!(mixed.poll(), Some(true));
+        assert_eq!(mixed.current, Gate::OptionalMissing);
+        assert_eq!(live.poll(), None);
+        assert_eq!(blocked.poll(), None);
+        assert!(!blocked.current.can_start());
+        assert_eq!(optional.poll(), None);
+        assert!(!optional.current.all_met());
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(live.poll(), Some(false));
+        assert_eq!(mixed.poll(), Some(false));
+        assert_eq!(live.poll(), None);
+    }
+}

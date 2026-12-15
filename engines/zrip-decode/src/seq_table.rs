@@ -361,3 +361,107 @@ fn ml_extra(symbol: u8) -> (u8, u32) {
 fn of_extra(symbol: u8) -> (u8, u32) {
     (symbol, 1u32 << symbol)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seq_entry(value: u32) -> FseSeqDecodeEntry {
+        FseSeqDecodeEntry {
+            base_line: 0,
+            num_bits: 0,
+            extra_bits: 0,
+            baseline_value: value,
+        }
+    }
+
+    #[test]
+    fn single_table_replaces_entry_zero() {
+        let fse = [FseDecodeEntry {
+            base_line: 0,
+            num_bits: 0,
+            symbol: 0,
+        }];
+        let mut table = SeqTable::empty(0);
+        table.load_ll(&fse);
+        table.set_single(seq_entry(17));
+
+        assert_eq!(table.get(0).baseline_value, 17);
+    }
+
+    #[test]
+    fn promoted_table_returns_initialized_entry() {
+        let fse = [
+            FseDecodeEntry {
+                base_line: 0,
+                num_bits: 0,
+                symbol: 0,
+            },
+            FseDecodeEntry {
+                base_line: 0,
+                num_bits: 0,
+                symbol: 1,
+            },
+            FseDecodeEntry {
+                base_line: 0,
+                num_bits: 0,
+                symbol: 2,
+            },
+            FseDecodeEntry {
+                base_line: 0,
+                num_bits: 0,
+                symbol: 3,
+            },
+        ];
+        let mut table = SeqTable::empty(0);
+        table.load_of(&fse);
+
+        assert_eq!(table.get(0).baseline_value, 1);
+        assert_eq!(table.get(1).baseline_value, 2);
+        assert_eq!(table.get(3).extra_bits.get(), 3);
+    }
+
+    #[test]
+    fn predefined_tables_match_the_runtime_builder() {
+        use zrip_core::fse::table_builder::build_decode_table_from_default;
+        let cases = [
+            (
+                SeqTable::predefined_ll(),
+                &LL_DEFAULT_DIST[..],
+                LL_DEFAULT_ACCURACY,
+                ll_extra as fn(u8) -> (u8, u32),
+            ),
+            (
+                SeqTable::predefined_ml(),
+                &ML_DEFAULT_DIST[..],
+                ML_DEFAULT_ACCURACY,
+                ml_extra,
+            ),
+            (
+                SeqTable::predefined_of(),
+                &OF_DEFAULT_DIST[..],
+                OF_DEFAULT_ACCURACY,
+                of_extra,
+            ),
+        ];
+        for (table, dist, accuracy, extra) in cases {
+            let mut built = SeqTable::empty(0);
+            built.fill(&build_decode_table_from_default(dist, accuracy), extra);
+            assert_eq!(table.initialized, 1 << accuracy);
+            assert_eq!(table.initialized, built.initialized);
+            for (a, b) in table.data.iter().zip(&built.data) {
+                assert_eq!(
+                    (a.base_line, a.num_bits, a.extra_bits, a.baseline_value),
+                    (b.base_line, b.num_bits, b.extra_bits, b.baseline_value)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bit_counts_keep_their_value() {
+        for count in 0..32u8 {
+            assert_eq!(BitCount::new(count).get(), u32::from(count));
+        }
+    }
+}

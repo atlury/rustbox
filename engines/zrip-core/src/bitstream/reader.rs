@@ -111,3 +111,56 @@ impl<'a> BitReader<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_single_bits() {
+        let data = [0b1011_0100_u8];
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.read_bits(1).unwrap(), 0);
+        assert_eq!(r.read_bits(1).unwrap(), 0);
+        assert_eq!(r.read_bits(1).unwrap(), 1);
+        assert_eq!(r.read_bits(1).unwrap(), 0);
+        assert_eq!(r.read_bits(1).unwrap(), 1);
+        assert_eq!(r.read_bits(1).unwrap(), 1);
+        assert_eq!(r.read_bits(1).unwrap(), 0);
+        assert_eq!(r.read_bits(1).unwrap(), 1);
+        assert_eq!(r.bits_remaining(), 0);
+    }
+
+    #[test]
+    fn read_multi_bit() {
+        let data = [0xFF, 0x01];
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.read_bits(8).unwrap(), 0xFF);
+        assert_eq!(r.read_bits(8).unwrap(), 0x01);
+    }
+
+    #[test]
+    fn read_cross_byte() {
+        let data = [0b1101_0110, 0b1011_0001];
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.read_bits(4).unwrap(), 0b0110);
+        assert_eq!(r.read_bits(8).unwrap(), 0b0001_1101);
+        assert_eq!(r.read_bits(4).unwrap(), 0b1011);
+    }
+
+    #[test]
+    fn read_zero_bits() {
+        let data = [0xFF];
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.read_bits(0).unwrap(), 0);
+        assert_eq!(r.bits_consumed(), 0);
+    }
+
+    #[test]
+    fn exhaustion() {
+        let data = [0xFF];
+        let mut r = BitReader::new(&data);
+        assert_eq!(r.read_bits(8).unwrap(), 0xFF);
+        assert!(r.read_bits(1).is_err());
+    }
+}

@@ -812,3 +812,184 @@ where
 
     Ok((head, total_body))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct SliceTransport {
+        rx: Vec<u8>,
+        rx_pos: usize,
+        tx: Vec<u8>,
+        chunk_read_limit: usize,
+    }
+
+    impl HttpTransport for SliceTransport {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, HttpError> {
+            if self.rx_pos >= self.rx.len() {
+                return Ok(0);
+            }
+            let cap = buf.len().min(self.chunk_read_limit.max(1));
+            let n = cap.min(self.rx.len() - self.rx_pos);
+            buf[..n].copy_from_slice(&self.rx[self.rx_pos..self.rx_pos + n]);
+            self.rx_pos += n;
+            Ok(n)
+        }
+
+        fn write_all(&mut self, data: &[u8]) -> Result<(), HttpError> {
+            self.tx.extend_from_slice(data);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn first_blank_line_ends_headers() {
+        for end in [b"\n\r\n".as_slice(), b"\n\n", b"\r\n\r\n", b"\r\n\n"] {
+            let mut wire = b"HTTP/1.1 200 OK\nConnection: close".to_vec();
+            wire.extend_from_slice(end);
+            let cap = wire.len();
+            let body = b"one\n\ntwo\r\n\r\nthree";
+            wire.extend_from_slice(body);
+            for n in 1..=wire.len() {
+                let mut t = SliceTransport { rx: wire.clone(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: n };
+                let mut budget = ResourceBudget::new(1024, 16, 128, 1);
+                let mut got = Vec::new();
+                execute_http11_exchange(&mut t, b"GET / HTTP/1.1\r\n\r\n", false, &mut budget,
+                    |_| Ok(BodyDisposition::Deliver), |data| { got.extend_from_slice(data); Ok(()) }).unwrap();
+                assert_eq!(got, body);
+            }
+            let mut budget = ResourceBudget::new(1024, 16, 128, 1);
+            assert!(parse_response_head(&wire[..cap], &mut budget).is_ok());
+            assert!(parse_response_head(&wire, &mut budget).is_err());
+        }
+    }
+
+    #[test]
+    fn url_parsing_redirects_and_anti_smuggling() {
+        let u = ParsedUrl::parse(b"https://cdn.kernel.org:8443/pub/linux/v6.tar.xz?mirror=1#sig").unwrap();
+        assert_eq!(u.scheme, Scheme::Https);
+        assert_eq!(u.host, b"cdn.kernel.org");
+        assert_eq!(u.port, 8443);
+        assert_eq!(u.path_and_query, b"/pub/linux/v6.tar.xz?mirror=1");
+        assert_eq!(u.host_header_value(), b"cdn.kernel.org:8443");
+
+        let v6 = ParsedUrl::parse(b"http://[::1]:8080/health").unwrap();
+        assert!(v6.is_ipv6_literal);
+        assert_eq!(v6.host, b"::1");
+        assert_eq!(v6.port, 8080);
+        assert_eq!(v6.host_header_value(), b"[::1]:8080");
+
+        // Reject CRLF, space, and non-http schemes
+        assert!(ParsedUrl::parse(b"http://evil.com/\r\nX-Injected: 1").is_err());
+        assert!(ParsedUrl::parse(b"file:///etc/passwd").is_err());
+        assert!(ParsedUrl::parse(b"ftp://ftp.gnu.org/gnu").is_err());
+
+        // Cross-origin & HTTPS->HTTP downgrade detection + userinfo stripping
+        let auth_url = ParsedUrl::parse(b"https://alice:secret@api.example.com/v1/items").unwrap();
+        let (same, rel_same) = resolve_redirect_url(&auth_url, b"/v2/items").unwrap();
+        assert_eq!(rel_same, RedirectRelation::SameOrigin);
+        assert_eq!(same.path_and_query, b"/v2/items");
+
+        let (down, rel_down) = resolve_redirect_url(&auth_url, b"http://api.example.com/v2/items").unwrap();
+        assert_eq!(rel_down, RedirectRelation::SchemeDowngrade);
+        assert!(down.userinfo.is_none());
+
+        let (cross, rel_cross) = resolve_redirect_url(&auth_url, b"https://other.example.com/x").unwrap();
+        assert_eq!(rel_cross, RedirectRelation::CrossOrigin);
+        assert!(cross.userinfo.is_none());
+
+        assert!(validate_method_token(b"GET /evil HTTP/1.1\r\n").is_err());
+    }
+
+    #[test]
+    fn http11_chunked_desync_truncation_and_budget_bounds() {
+        // 1. Valid chunked transfer over 3-byte reads
+        let wire = b"HTTP/1.1 100 Continue\r\n\r\n\
+                     HTTP/1.1 200 OK\r\n\
+                     Transfer-Encoding: chunked\r\n\r\n\
+                     5;ext=1\r\nhello\r\n\
+                     7\r\n, world\r\n\
+                     0\r\n\
+                     X-Checksum: ok\r\n\r\n";
+        let mut t = SliceTransport {
+            rx: wire.to_vec(),
+            rx_pos: 0,
+            tx: Vec::new(),
+            chunk_read_limit: 3,
+        };
+        let mut budget = ResourceBudget::new(1024, 16, 128, 1);
+        let mut body = Vec::new();
+        let (head, n) = execute_http11_exchange(
+            &mut t,
+            b"GET / HTTP/1.1\r\n\r\n",
+            false,
+            &mut budget,
+            |_| Ok(BodyDisposition::Deliver),
+            |c| {
+                body.extend_from_slice(c);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(head.status, 200);
+        assert_eq!(n, 12);
+        assert_eq!(body, b"hello, world");
+
+        // 2. Reject simultaneous Transfer-Encoding + Content-Length (smuggling defense)
+        let smuggle = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+        let mut ts = SliceTransport { rx: smuggle.to_vec(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: 64 };
+        assert!(matches!(
+            execute_http11_exchange(&mut ts, b"GET / HTTP/1.1\r\n\r\n", false, &mut budget, |_| Ok(BodyDisposition::Deliver), |_| Ok(())),
+            Err(HttpError::Protocol(_))
+        ));
+
+        // 3. Reject integer overflow in chunk size (`fffffffffffffffff`) and over-budget Content-Length
+        let overflow_chunk = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff1\r\n";
+        let mut to = SliceTransport { rx: overflow_chunk.to_vec(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: 64 };
+        assert!(matches!(
+            execute_http11_exchange(&mut to, b"GET / HTTP/1.1\r\n\r\n", false, &mut budget, |_| Ok(BodyDisposition::Deliver), |_| Ok(())),
+            Err(HttpError::Protocol(_))
+        ));
+
+        let mut small_budget = ResourceBudget::new(8, 16, 128, 1);
+        let over_len = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n123456789";
+        let mut tb = SliceTransport { rx: over_len.to_vec(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: 64 };
+        assert_eq!(
+            execute_http11_exchange(&mut tb, b"GET / HTTP/1.1\r\n\r\n", false, &mut small_budget, |_| Ok(BodyDisposition::Deliver), |_| Ok(())),
+            Err(HttpError::BudgetExceeded)
+        );
+
+        // 4. Reject truncated Content-Length
+        let trunc = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n1234";
+        let mut tt = SliceTransport { rx: trunc.to_vec(), rx_pos: 0, tx: Vec::new(), chunk_read_limit: 64 };
+        assert_eq!(
+            execute_http11_exchange(&mut tt, b"GET / HTTP/1.1\r\n\r\n", false, &mut budget, |_| Ok(BodyDisposition::Deliver), |_| Ok(())),
+            Err(HttpError::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn chunk_extension_budget() {
+        // Reject 1028x chunk-extension framing amplification
+        let mut amp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        for _ in 0..24 {
+            amp.extend_from_slice(b"1;");
+            amp.extend_from_slice(&[b'a'; 900]);
+            amp.extend_from_slice(b"\r\nX\r\n");
+        }
+        amp.extend_from_slice(b"0\r\n\r\n");
+        let mut ta = SliceTransport { rx: amp, rx_pos: 0, tx: Vec::new(), chunk_read_limit: 4096 };
+        let mut amp_budget = ResourceBudget::new(1024 * 1024, 16, 128, 1);
+        assert!(matches!(
+            execute_http11_exchange(
+                &mut ta,
+                b"GET / HTTP/1.1\r\n\r\n",
+                false,
+                &mut amp_budget,
+                |_| Ok(BodyDisposition::Deliver),
+                |_| Ok(())
+            ),
+            Err(HttpError::Protocol(_))
+        ));
+    }
+}

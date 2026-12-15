@@ -4106,3 +4106,1336 @@ impl<S: TlsIo> Tls13ClientStream<S> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_primitive_core::base_encoding::decode_hex;
+
+    pub fn chacha20_poly1305_seal(
+        key: &[u8; 32],
+        nonce: &[u8; 12],
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> (Vec<u8>, [u8; 16]) {
+        let mut ct = plaintext.to_vec();
+        let tag = chacha20_poly1305_seal_in_place(key, nonce, aad, &mut ct);
+        (ct, tag)
+    }
+
+    pub fn chacha20_poly1305_open(
+        key: &[u8; 32],
+        nonce: &[u8; 12],
+        aad: &[u8],
+        ciphertext: &[u8],
+        tag: &[u8; 16],
+    ) -> Result<Vec<u8>, ()> {
+        let mut pt = ciphertext.to_vec();
+        chacha20_poly1305_open_in_place(key, nonce, aad, &mut pt, tag)?;
+        Ok(pt)
+    }
+
+    impl AesGcmPrecomputed {
+        fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> (Vec<u8>, [u8; 16]) {
+            let mut ct = plaintext.to_vec();
+            let tag = self.seal_in_place(nonce, aad, &mut ct);
+            (ct, tag)
+        }
+
+        fn open(
+            &self,
+            nonce: &[u8; 12],
+            aad: &[u8],
+            ciphertext: &[u8],
+            tag: &[u8; 16],
+        ) -> Result<Vec<u8>, ()> {
+            let mut pt = ciphertext.to_vec();
+            self.open_in_place(nonce, aad, &mut pt, tag)?;
+            Ok(pt)
+        }
+    }
+    impl CipherSuite {
+        fn derive_secret(self, secret: &[u8], label: &[u8], transcript: &[u8]) -> Vec<u8> {
+            let th = self.hash(transcript);
+            self.derive_secret_hash(secret, label, &th)
+        }
+        fn seal(
+            self,
+            keys: &mut TrafficKeys,
+            aad: &[u8],
+            plaintext: &[u8],
+        ) -> Result<Vec<u8>, TlsError> {
+            let mut ct = Vec::with_capacity(plaintext.len() + 16);
+            ct.extend_from_slice(plaintext);
+            let tag = self.seal_in_place(keys, aad, &mut ct)?;
+            ct.extend_from_slice(&tag);
+            Ok(ct)
+        }
+    }
+    fn decrypt_inner_record(
+        suite: CipherSuite,
+        keys: &mut TrafficKeys,
+        hdr: &[u8; 5],
+        payload: &[u8],
+    ) -> Result<(u8, Vec<u8>), TlsError> {
+        let mut inner = payload.to_vec();
+        let content_type = decrypt_inner_record_in_place(suite, keys, hdr, &mut inner)?;
+        Ok((content_type, inner))
+    }
+
+    #[test]
+    fn rfc7748_x25519_vectors() {
+        // RFC 7748 Section 5.2
+        let scalar: [u8; 32] = decode_hex(
+            b"a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let u_coord: [u8; 32] = decode_hex(
+            b"e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let expected: [u8; 32] = decode_hex(
+            b"c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        assert_eq!(x25519(scalar, u_coord), expected);
+
+        // RFC 7748 Section 6.1 Alice & Bob
+        let alice_priv: [u8; 32] = decode_hex(
+            b"77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let alice_pub_expected: [u8; 32] = decode_hex(
+            b"8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let bob_priv: [u8; 32] = decode_hex(
+            b"5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let bob_pub_expected: [u8; 32] = decode_hex(
+            b"de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let shared_expected: [u8; 32] = decode_hex(
+            b"4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+
+        let alice_pub = x25519_base(alice_priv);
+        let bob_pub = x25519_base(bob_priv);
+        assert_eq!(alice_pub, alice_pub_expected);
+        assert_eq!(bob_pub, bob_pub_expected);
+        assert_eq!(x25519(alice_priv, bob_pub), shared_expected);
+        assert_eq!(x25519(bob_priv, alice_pub), shared_expected);
+    }
+
+    #[test]
+    fn rfc5869_hkdf_sha256_vector() {
+        // RFC 5869 Appendix A.1
+        let ikm = decode_hex(b"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b").unwrap();
+        let salt = decode_hex(b"000102030405060708090a0b0c").unwrap();
+        let info = decode_hex(b"f0f1f2f3f4f5f6f7f8f9").unwrap();
+        let prk = CipherSuite::Aes128GcmSha256.hkdf_extract(&salt, &ikm);
+        assert_eq!(
+            prk.as_slice(),
+            decode_hex(b"077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5")
+                .unwrap()
+                .as_slice()
+        );
+        let okm = hkdf_expand(false, &prk, &info, 42);
+        assert_eq!(
+            okm,
+            decode_hex(
+                b"3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn rfc8439_chacha20_poly1305_vector() {
+        // RFC 8439 Section 2.8.2
+        let key: [u8; 32] = decode_hex(
+            b"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let nonce: [u8; 12] = decode_hex(b"070000004041424344454647")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let aad = decode_hex(b"50515253c0c1c2c3c4c5c6c7").unwrap();
+        let pt = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+        let expected_ct = decode_hex(
+            b"d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d6\
+              3dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b36\
+              92ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc\
+              3ff4def08e4b7a9de576d26586cec64b6116",
+        )
+        .unwrap();
+        let expected_tag: [u8; 16] = decode_hex(b"1ae10b594f09e26a7e902ecbd0600691")
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        let (ct, tag) = chacha20_poly1305_seal(&key, &nonce, &aad, pt);
+        assert_eq!(ct, expected_ct);
+        assert_eq!(tag, expected_tag);
+        let opened = chacha20_poly1305_open(&key, &nonce, &aad, &ct, &tag).unwrap();
+        assert_eq!(opened, pt);
+
+        let mut bad_tag = tag;
+        bad_tag[0] ^= 1;
+        assert!(chacha20_poly1305_open(&key, &nonce, &aad, &ct, &bad_tag).is_err());
+    }
+
+    #[test]
+    fn nist_aes128_gcm_vector() {
+        // NIST SP 800-38D / GCM Test Case 4 (AES-128, 96-bit IV, AAD + PT)
+        let key = decode_hex(b"feffe9928665731c6d6a8f9467308308").unwrap();
+        let nonce: [u8; 12] = decode_hex(b"cafebabefacedbaddecaf888")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let aad = decode_hex(b"feedfacedeadbeeffeedfacedeadbeefabaddad2").unwrap();
+        let pt = decode_hex(
+            b"d9313225f88406e5a55909c5aff5269a\
+              86a7a9531534f7da2e4c303d8a318a72\
+              1c3c0c95956809532fcf0e2449a6b525\
+              b16aedf5aa0de657ba637b39",
+        )
+        .unwrap();
+        let expected_ct = decode_hex(
+            b"42831ec2217774244b7221b784d0d49c\
+              e3aa212f2c02a4e035c17e2329aca12e\
+              21d514b25466931c7d8f6a5aac84aa05\
+              1ba30b396a0aac973d58e091",
+        )
+        .unwrap();
+        let expected_tag: [u8; 16] = decode_hex(b"5bc94fbc3221a5db94fae95ae7121a47")
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        let (ct, tag) = AesGcmPrecomputed::new(&key).seal(&nonce, &aad, &pt);
+        assert_eq!(ct, expected_ct);
+        assert_eq!(tag, expected_tag);
+        assert_eq!(AesGcmPrecomputed::new(&key).open(&nonce, &aad, &ct, &tag).unwrap(), pt);
+    }
+
+    #[test]
+    fn x509_der_pem_and_san_wildcard_matching() {
+        // Minimal synthetic X.509 DER certificate with SANs (*.example.com, IP 192.0.2.1) and P-256 key
+        fn der_tlv(tag: u8, val: &[u8]) -> Vec<u8> {
+            let mut out = vec![tag];
+            if val.len() < 128 {
+                out.push(val.len() as u8);
+            } else {
+                let mut tmp = val.len();
+                let mut lb = Vec::new();
+                while tmp > 0 {
+                    lb.push((tmp & 0xff) as u8);
+                    tmp >>= 8;
+                }
+                lb.reverse();
+                out.push(0x80 | (lb.len() as u8));
+                out.extend_from_slice(&lb);
+            }
+            out.extend_from_slice(val);
+            out
+        }
+
+        let alg_ecdsa = der_tlv(0x30, &der_tlv(0x06, OID_ECDSA_SHA256));
+        let cn_attr = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_CN), der_tlv(0x0c, b"fallback.example.com")].concat(),
+        );
+        let name = der_tlv(0x30, &der_tlv(0x31, &cn_attr));
+        let validity = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x17, b"240101000000Z"),
+                der_tlv(0x17, b"300101000000Z"),
+            ]
+            .concat(),
+        );
+        let spki_alg = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_EC_PUBLIC_KEY), der_tlv(0x06, OID_PRIME256V1)].concat(),
+        );
+        let mut pub_bytes = vec![0x00, 0x04];
+        pub_bytes.extend_from_slice(&P256_GX);
+        pub_bytes.extend_from_slice(&P256_GY);
+        let spki = der_tlv(0x30, &[spki_alg, der_tlv(0x03, &pub_bytes)].concat());
+
+        let san_seq = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x82, b"*.example.com"),
+                der_tlv(0x87, &[192, 0, 2, 1]),
+            ]
+            .concat(),
+        );
+        let san_ext = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_EXT_SAN), der_tlv(0x04, &san_seq)].concat(),
+        );
+        let bc_ext = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x06, OID_EXT_BASIC_CONSTRAINTS),
+                der_tlv(0x04, &der_tlv(0x30, &der_tlv(0x01, &[0xff]))),
+            ]
+            .concat(),
+        );
+        let exts = der_tlv(0xa3, &der_tlv(0x30, &[bc_ext, san_ext].concat()));
+
+        let tbs = der_tlv(
+            0x30,
+            &[
+                der_tlv(0xa0, &der_tlv(0x02, &[2])),
+                der_tlv(0x02, &[1]),
+                alg_ecdsa.clone(),
+                name.clone(),
+                validity,
+                name,
+                spki,
+                exts,
+            ]
+            .concat(),
+        );
+        let cert_der = der_tlv(
+            0x30,
+            &[tbs, alg_ecdsa, der_tlv(0x03, &[0x00, 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01])].concat(),
+        );
+
+        let b64 = rustbox_primitive_core::base_encoding::encode_base64_std(&cert_der);
+        let mut pem = Vec::new();
+        pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
+        pem.extend_from_slice(&b64);
+        pem.extend_from_slice(b"\n-----END CERTIFICATE-----\n");
+
+        let parsed = parse_ca_pem(&pem);
+        assert_eq!(parsed.len(), 1);
+        let cert = &parsed[0];
+        assert_eq!(cert.is_ca, Some(true));
+        assert!(cert_matches_server_name(cert, b"api.example.com"));
+        assert!(cert_matches_server_name(cert, b"API.EXAMPLE.COM"));
+        assert!(!cert_matches_server_name(cert, b"a.b.example.com"));
+        assert!(!cert_matches_server_name(cert, b"example.com"));
+        assert!(cert_matches_server_name(cert, b"192.0.2.1"));
+        assert!(!cert_matches_server_name(cert, b"192.0.2.2"));
+    }
+
+    fn p256_sign_d1(alg: HashAlg, msg: &[u8]) -> Vec<u8> {
+        let n = FixedUint::<4>::from_be_bytes(&P256_N).unwrap();
+        let mut r = FixedUint::<4>::from_be_bytes(&P256_GX).unwrap();
+        if r.cmp_active(&n, 4) != Ordering::Less {
+            r.sub_in_place(&n, 4);
+        }
+        let digest = alg.hash(msg);
+        let mut z = FixedUint::<4>::from_be_bytes(&digest[..digest.len().min(32)]).unwrap();
+        if z.cmp_active(&n, 4) != Ordering::Less {
+            z.sub_in_place(&n, 4);
+        }
+        // k = 1, d = 1 => s = (z + r) mod n
+        let s = MontCtx::new(n, 4).add(&z, &r);
+        let mut r_bytes = [0u8; 32];
+        let mut s_bytes = [0u8; 32];
+        assert!(r.to_be_bytes(&mut r_bytes));
+        assert!(s.to_be_bytes(&mut s_bytes));
+        let mut body = Vec::new();
+        let push_int = |out: &mut Vec<u8>, b: &[u8]| {
+            out.push(0x02);
+            if (b[0] & 0x80) != 0 {
+                out.push(33);
+                out.push(0x00);
+            } else {
+                out.push(32);
+            }
+            out.extend_from_slice(b);
+        };
+        push_int(&mut body, &r_bytes);
+        push_int(&mut body, &s_bytes);
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+        der
+    }
+
+    fn der_tlv(tag: u8, val: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        if val.len() < 128 {
+            out.push(val.len() as u8);
+        } else {
+            let mut tmp = val.len();
+            let mut lb = Vec::new();
+            while tmp > 0 {
+                lb.push((tmp & 0xff) as u8);
+                tmp >>= 8;
+            }
+            lb.reverse();
+            out.push(0x80 | (lb.len() as u8));
+            out.extend_from_slice(&lb);
+        }
+        out.extend_from_slice(val);
+        out
+    }
+
+    #[test]
+    fn tls13_handshake_and_record_roundtrip_mock_io() {
+        // Test full TLS 1.3 ClientHandshake + ServerHandshake simulation over an in-memory pipe
+        // using TLS_CHACHA20_POLY1305_SHA256 (0x1303) and P-256 leaf cert / CA!
+
+        let alg_ecdsa = der_tlv(0x30, &der_tlv(0x06, OID_ECDSA_SHA256));
+        let cn_attr = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_CN), der_tlv(0x0c, b"test.local")].concat(),
+        );
+        let name = der_tlv(0x30, &der_tlv(0x31, &cn_attr));
+        let validity = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x17, b"250101000000Z"),
+                der_tlv(0x17, b"280101000000Z"),
+            ]
+            .concat(),
+        );
+        let spki_alg = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_EC_PUBLIC_KEY), der_tlv(0x06, OID_PRIME256V1)].concat(),
+        );
+        let mut pub_bytes = vec![0x00, 0x04];
+        pub_bytes.extend_from_slice(&P256_GX);
+        pub_bytes.extend_from_slice(&P256_GY);
+        let spki = der_tlv(0x30, &[spki_alg, der_tlv(0x03, &pub_bytes)].concat());
+        let san_seq = der_tlv(0x30, &der_tlv(0x82, b"test.local"));
+        let san_ext = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_EXT_SAN), der_tlv(0x04, &san_seq)].concat(),
+        );
+        let bc_ext = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x06, OID_EXT_BASIC_CONSTRAINTS),
+                der_tlv(0x04, &der_tlv(0x30, &der_tlv(0x01, &[0xff]))),
+            ]
+            .concat(),
+        );
+        let exts = der_tlv(0xa3, &der_tlv(0x30, &[bc_ext, san_ext].concat()));
+        let tbs = der_tlv(
+            0x30,
+            &[
+                der_tlv(0xa0, &der_tlv(0x02, &[2])),
+                der_tlv(0x02, &[1]),
+                alg_ecdsa.clone(),
+                name.clone(),
+                validity,
+                name,
+                spki,
+                exts,
+            ]
+            .concat(),
+        );
+        let cert_sig = p256_sign_d1(HashAlg::Sha256, &tbs);
+        let mut cert_sig_bs = vec![0x00];
+        cert_sig_bs.extend_from_slice(&cert_sig);
+        let cert_der = der_tlv(
+            0x30,
+            &[tbs, alg_ecdsa, der_tlv(0x03, &cert_sig_bs)].concat(),
+        );
+
+        let mut ca_pem = Vec::new();
+        ca_pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
+        ca_pem.extend_from_slice(&rustbox_primitive_core::base_encoding::encode_base64_std(&cert_der));
+        ca_pem.extend_from_slice(b"\n-----END CERTIFICATE-----\n");
+
+        // Mock bidirectional TLS transport that drives the server side lazily on first read!
+        struct MockTlsServerIo {
+            cert_der: Vec<u8>,
+            from_client: Vec<u8>,
+            to_client: Vec<u8>,
+            to_client_pos: usize,
+            stage: u8,
+            suite: CipherSuite,
+            c_hs_keys: Option<TrafficKeys>,
+            s_hs_keys: Option<TrafficKeys>,
+            c_app_keys: Option<TrafficKeys>,
+            s_app_keys: Option<TrafficKeys>,
+            c_hs_secret: Vec<u8>,
+            transcript: Vec<u8>,
+        }
+
+        impl TlsIo for MockTlsServerIo {
+            fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
+                self.from_client.extend_from_slice(buf);
+                Ok(())
+            }
+
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                if self.stage == 0 {
+                    // Process ClientHello from self.from_client
+                    assert!(self.from_client.len() > 5);
+                    let ch = self.from_client[5..].to_vec();
+                    self.from_client.clear();
+                    self.transcript.extend_from_slice(&ch);
+
+                    // Parse client x25519 pub (last 32 bytes of ClientHello!)
+                    let mut c_pub = [0u8; 32];
+                    c_pub.copy_from_slice(&ch[ch.len() - 32..]);
+
+                    let s_priv = [0x42u8; 32];
+                    let s_pub = x25519_base(s_priv);
+                    let shared = x25519(s_priv, c_pub);
+
+                    // Build ServerHello (0x1303 ChaCha20-Poly1305)
+                    let mut sh_body = Vec::new();
+                    sh_body.extend_from_slice(&0x0303u16.to_be_bytes());
+                    sh_body.extend_from_slice(&[0x11u8; 32]);
+                    sh_body.push(32);
+                    sh_body.extend_from_slice(&ch[39..71]); // echo session_id
+                    sh_body.extend_from_slice(&0x1303u16.to_be_bytes());
+                    sh_body.push(0); // compression
+                    let mut exts = Vec::new();
+                    // supported_versions
+                    exts.extend_from_slice(&0x002bu16.to_be_bytes());
+                    exts.extend_from_slice(&2u16.to_be_bytes());
+                    exts.extend_from_slice(&0x0304u16.to_be_bytes());
+                    // key_share
+                    exts.extend_from_slice(&0x0033u16.to_be_bytes());
+                    exts.extend_from_slice(&36u16.to_be_bytes());
+                    exts.extend_from_slice(&0x001du16.to_be_bytes());
+                    exts.extend_from_slice(&32u16.to_be_bytes());
+                    exts.extend_from_slice(&s_pub);
+                    push_u16_vec(&mut sh_body, &exts);
+
+                    let mut sh_msg = vec![0x02];
+                    push_u24_len(&mut sh_msg, sh_body.len());
+                    sh_msg.extend_from_slice(&sh_body);
+                    self.transcript.extend_from_slice(&sh_msg);
+
+                    self.to_client.push(0x16);
+                    self.to_client.extend_from_slice(&[0x03, 0x03]);
+                    self.to_client.extend_from_slice(&(sh_msg.len() as u16).to_be_bytes());
+                    self.to_client.extend_from_slice(&sh_msg);
+
+                    let zeros = vec![0u8; 32];
+                    let early = self.suite.hkdf_extract(&zeros, &zeros);
+                    let d1 = self.suite.derive_secret(&early, b"derived", b"");
+                    let hs_sec = self.suite.hkdf_extract(&d1, &shared);
+                    let c_hs = self.suite.derive_secret(&hs_sec, b"c hs traffic", &self.transcript);
+                    let s_hs = self.suite.derive_secret(&hs_sec, b"s hs traffic", &self.transcript);
+                    self.c_hs_secret = c_hs.clone();
+                    let mut c_hs_k = self.suite.derive_traffic_keys(&c_hs);
+                    let mut s_hs_k = self.suite.derive_traffic_keys(&s_hs);
+
+                    // EncryptedExtensions with ALPN "http/1.1"
+                    let mut ee_msg = vec![0x08, 0x00, 0x00, 0x11];
+                    ee_msg.extend_from_slice(&15u16.to_be_bytes());
+                    ee_msg.extend_from_slice(&0x0010u16.to_be_bytes());
+                    ee_msg.extend_from_slice(&11u16.to_be_bytes());
+                    ee_msg.extend_from_slice(&9u16.to_be_bytes());
+                    ee_msg.push(8);
+                    ee_msg.extend_from_slice(b"http/1.1");
+                    self.transcript.extend_from_slice(&ee_msg);
+
+                    // Certificate
+                    let mut cert_list = Vec::new();
+                    push_u24_len(&mut cert_list, self.cert_der.len());
+                    cert_list.extend_from_slice(&self.cert_der);
+                    cert_list.extend_from_slice(&0u16.to_be_bytes());
+                    let mut cert_body = vec![0u8]; // context len 0
+                    push_u24_len(&mut cert_body, cert_list.len());
+                    cert_body.extend_from_slice(&cert_list);
+                    let mut cert_msg = vec![0x0b];
+                    push_u24_len(&mut cert_msg, cert_body.len());
+                    cert_msg.extend_from_slice(&cert_body);
+                    self.transcript.extend_from_slice(&cert_msg);
+
+                    // CertificateVerify
+                    let th = self.suite.hash(&self.transcript);
+                    let mut cv_in = vec![0x20u8; 64];
+                    cv_in.extend_from_slice(b"TLS 1.3, server CertificateVerify\x00");
+                    cv_in.extend_from_slice(&th);
+                    let cv_sig = p256_sign_d1(HashAlg::Sha256, &cv_in);
+                    let mut cv_body = Vec::new();
+                    cv_body.extend_from_slice(&0x0403u16.to_be_bytes());
+                    push_u16_vec(&mut cv_body, &cv_sig);
+                    let mut cv_msg = vec![0x0f];
+                    push_u24_len(&mut cv_msg, cv_body.len());
+                    cv_msg.extend_from_slice(&cv_body);
+                    self.transcript.extend_from_slice(&cv_msg);
+
+                    // Server Finished
+                    let s_fin_k = hkdf_expand_label(false, &s_hs, b"finished", b"", 32);
+                    let s_ver = self.suite.hmac(&s_fin_k, &self.suite.hash(&self.transcript));
+                    let mut sf_msg = vec![0x14];
+                    push_u24_len(&mut sf_msg, 32);
+                    sf_msg.extend_from_slice(&s_ver);
+                    self.transcript.extend_from_slice(&sf_msg);
+
+                    let mut coalesced = Vec::new();
+                    coalesced.extend_from_slice(&ee_msg);
+                    coalesced.extend_from_slice(&cert_msg);
+                    coalesced.extend_from_slice(&cv_msg);
+                    coalesced.extend_from_slice(&sf_msg);
+
+                    let mut inner = coalesced;
+                    inner.push(0x16);
+                    let out_len = inner.len() + 16;
+                    let hdr = [0x17, 0x03, 0x03, (out_len >> 8) as u8, out_len as u8];
+                    let ct = self.suite.seal(&mut s_hs_k, &hdr, &inner).unwrap();
+                    self.to_client.extend_from_slice(&hdr);
+                    self.to_client.extend_from_slice(&ct);
+
+                    let d2 = self.suite.derive_secret(&hs_sec, b"derived", b"");
+                    let master = self.suite.hkdf_extract(&d2, &zeros);
+                    let c_ap = self.suite.derive_secret(&master, b"c ap traffic", &self.transcript);
+                    let s_ap = self.suite.derive_secret(&master, b"s ap traffic", &self.transcript);
+                    self.c_app_keys = Some(self.suite.derive_traffic_keys(&c_ap));
+                    self.s_app_keys = Some(self.suite.derive_traffic_keys(&s_ap));
+                    let _ = &mut c_hs_k;
+                    self.c_hs_keys = Some(c_hs_k);
+                    self.s_hs_keys = Some(s_hs_k);
+                    self.stage = 1;
+                } else if self.to_client_pos >= self.to_client.len() && !self.from_client.is_empty() {
+                    // Stage 1: verify Client Finished, decrypt client app data, echo back + close_notify!
+                    let mut pos = 0usize;
+                    let mut hdr = [0u8; 5];
+                    hdr.copy_from_slice(&self.from_client[pos..pos + 5]);
+                    let rlen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                    let payload = &self.from_client[pos + 5..pos + 5 + rlen];
+                    let (ityp, cf) = decrypt_inner_record(
+                        self.suite,
+                        self.c_hs_keys.as_mut().unwrap(),
+                        &hdr,
+                        payload,
+                    )
+                    .unwrap();
+                    assert_eq!(ityp, 0x16);
+                    let c_fin_k = hkdf_expand_label(false, &self.c_hs_secret, b"finished", b"", 32);
+                    let expected_cf = self.suite.hmac(&c_fin_k, &self.suite.hash(&self.transcript));
+                    assert_eq!(&cf[4..], expected_cf.as_slice());
+                    pos += 5 + rlen;
+
+                    while pos < self.from_client.len() {
+                        hdr.copy_from_slice(&self.from_client[pos..pos + 5]);
+                        let alen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                        let apay = &self.from_client[pos + 5..pos + 5 + alen];
+                        pos += 5 + alen;
+                        let (atyp, adata) = decrypt_inner_record(
+                            self.suite,
+                            self.c_app_keys.as_mut().unwrap(),
+                            &hdr,
+                            apay,
+                        )
+                        .unwrap();
+                        if atyp == 0x17 {
+                            // Echo back uppercase
+                            let mut resp: Vec<u8> = adata.iter().map(|b| b.to_ascii_uppercase()).collect();
+                            resp.push(0x17);
+                            let olen = resp.len() + 16;
+                            let rhdr = [0x17, 0x03, 0x03, (olen >> 8) as u8, olen as u8];
+                            let rct = self
+                                .suite
+                                .seal(self.s_app_keys.as_mut().unwrap(), &rhdr, &resp)
+                                .unwrap();
+                            self.to_client.extend_from_slice(&rhdr);
+                            self.to_client.extend_from_slice(&rct);
+                        } else if atyp == 0x15 {
+                            // close_notify alert
+                            let mut close_inner = vec![1u8, 0, 0x15];
+                            let olen = close_inner.len() + 16;
+                            let rhdr = [0x17, 0x03, 0x03, (olen >> 8) as u8, olen as u8];
+                            let rct = self
+                                .suite
+                                .seal(self.s_app_keys.as_mut().unwrap(), &rhdr, &close_inner)
+                                .unwrap();
+                            self.to_client.extend_from_slice(&rhdr);
+                            self.to_client.extend_from_slice(&rct);
+                            let _ = &mut close_inner;
+                        }
+                    }
+                    self.from_client.clear();
+                }
+
+                let avail = self.to_client.len() - self.to_client_pos;
+                if avail == 0 {
+                    return Ok(0);
+                }
+                let n = avail.min(buf.len());
+                buf[..n].copy_from_slice(&self.to_client[self.to_client_pos..self.to_client_pos + n]);
+                self.to_client_pos += n;
+                Ok(n)
+            }
+        }
+
+        let mock = MockTlsServerIo {
+            cert_der: cert_der.clone(),
+            from_client: Vec::new(),
+            to_client: Vec::new(),
+            to_client_pos: 0,
+            stage: 0,
+            suite: CipherSuite::ChaCha20Poly1305Sha256,
+            c_hs_keys: None,
+            s_hs_keys: None,
+            c_app_keys: None,
+            s_app_keys: None,
+            c_hs_secret: Vec::new(),
+            transcript: Vec::new(),
+        };
+
+        let cfg = TlsConfig {
+            server_name: b"test.local".to_vec(),
+            ca_pem,
+            alpn: vec![b"http/1.1".to_vec()],
+            now_unix_sec: 1_760_000_000, // 2025-10-xx (inside 2025..2028)
+        };
+        let mut rand = [0u8; 64];
+        for (i, slot) in rand.iter_mut().enumerate() {
+            *slot = (i as u8).wrapping_mul(11).wrapping_add(17);
+        }
+        let mut stream = Tls13ClientStream::connect_with_store(mock, &cfg, None, &rand).unwrap();
+        assert!(matches!(stream.suite, CipherSuite::ChaCha20Poly1305Sha256));
+
+        stream.write_all(b"ping tls13").unwrap();
+        write_encrypted_record_into(&mut stream.io, stream.suite, &mut stream.client_app_keys, 0x15, &[1, 0], &mut stream.write_buf).unwrap();
+
+        let mut out = [0u8; 64];
+        let n = stream.read(&mut out).unwrap();
+        assert_eq!(&out[..n], b"PING TLS13");
+        assert_eq!(stream.read(&mut out).unwrap(), 0);
+
+        // End-to-end HTTP/1.1 over TLS 1.3 (verified X.509 SAN + chunked framing + unauthenticated EOF rejection)
+        struct TlsHttpTestAdapter<I: TlsIo>(Tls13ClientStream<I>);
+        impl<I: TlsIo> crate::http_client::HttpTransport for TlsHttpTestAdapter<I> {
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, crate::http_client::HttpError> {
+                self.0.read(buf).map_err(crate::http_client::HttpError::Tls)
+            }
+            fn write_all(&mut self, data: &[u8]) -> Result<(), crate::http_client::HttpError> {
+                self.0.write_all(data).map_err(crate::http_client::HttpError::Tls)
+            }
+        }
+
+        // Reuse MockTlsServerIo with a fixed HTTP response + optional close_notify!
+        struct MockHttpsServerIo {
+            inner: MockTlsServerIo,
+            http_resp: Vec<u8>,
+            send_close_notify: bool,
+        }
+        impl TlsIo for MockHttpsServerIo {
+            fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
+                self.inner.write_all(buf)
+            }
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                if self.inner.stage == 1
+                    && self.inner.to_client_pos >= self.inner.to_client.len()
+                    && !self.inner.from_client.is_empty()
+                {
+                    let mut pos = 0usize;
+                    let mut hdr = [0u8; 5];
+                    hdr.copy_from_slice(&self.inner.from_client[pos..pos + 5]);
+                    let rlen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                    let payload = &self.inner.from_client[pos + 5..pos + 5 + rlen];
+                    let (ityp, _cf) = decrypt_inner_record(
+                        self.inner.suite,
+                        self.inner.c_hs_keys.as_mut().unwrap(),
+                        &hdr,
+                        payload,
+                    )
+                    .unwrap();
+                    assert_eq!(ityp, 0x16);
+                    pos += 5 + rlen;
+                    while pos < self.inner.from_client.len() {
+                        hdr.copy_from_slice(&self.inner.from_client[pos..pos + 5]);
+                        let alen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                        let apay = &self.inner.from_client[pos + 5..pos + 5 + alen];
+                        pos += 5 + alen;
+                        let (atyp, _req) = decrypt_inner_record(
+                            self.inner.suite,
+                            self.inner.c_app_keys.as_mut().unwrap(),
+                            &hdr,
+                            apay,
+                        )
+                        .unwrap();
+                        if atyp == 0x17 {
+                            let mut resp = self.http_resp.clone();
+                            resp.push(0x17);
+                            let olen = resp.len() + 16;
+                            let rhdr = [0x17, 0x03, 0x03, (olen >> 8) as u8, olen as u8];
+                            let rct = self
+                                .inner
+                                .suite
+                                .seal(self.inner.s_app_keys.as_mut().unwrap(), &rhdr, &resp)
+                                .unwrap();
+                            self.inner.to_client.extend_from_slice(&rhdr);
+                            self.inner.to_client.extend_from_slice(&rct);
+                            if self.send_close_notify {
+                                let close_inner = vec![1u8, 0, 0x15];
+                                let clen = close_inner.len() + 16;
+                                let chdr = [0x17, 0x03, 0x03, (clen >> 8) as u8, clen as u8];
+                                let cct = self
+                                    .inner
+                                    .suite
+                                    .seal(self.inner.s_app_keys.as_mut().unwrap(), &chdr, &close_inner)
+                                    .unwrap();
+                                self.inner.to_client.extend_from_slice(&chdr);
+                                self.inner.to_client.extend_from_slice(&cct);
+                            }
+                        }
+                    }
+                    self.inner.from_client.clear();
+                }
+                self.inner.read(buf)
+            }
+        }
+
+        // 1) Verified HTTPS chunked response succeeds
+        let https_ok = MockHttpsServerIo {
+            inner: MockTlsServerIo {
+                cert_der: cert_der.clone(),
+                from_client: Vec::new(),
+                to_client: Vec::new(),
+                to_client_pos: 0,
+                stage: 0,
+                suite: CipherSuite::ChaCha20Poly1305Sha256,
+                c_hs_keys: None,
+                s_hs_keys: None,
+                c_app_keys: None,
+                s_app_keys: None,
+                c_hs_secret: Vec::new(),
+                transcript: Vec::new(),
+            },
+            http_resp: b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nLINUX_\r\n4\r\n6.12\r\n0\r\n\r\n".to_vec(),
+            send_close_notify: true,
+        };
+        let mut h_stream = TlsHttpTestAdapter(Tls13ClientStream::connect_with_store(https_ok, &cfg, None, &rand).unwrap());
+        let mut body = Vec::new();
+        let mut budget = crate::limits::ResourceBudget::archive_default();
+        let (head, _) = crate::http_client::execute_http11_exchange(
+            &mut h_stream,
+            b"GET /linux.tar.xz HTTP/1.1\r\nHost: test.local\r\nConnection: close\r\n\r\n",
+            false,
+            &mut budget,
+            |_| Ok(crate::http_client::BodyDisposition::Deliver),
+            |c| {
+                body.extend_from_slice(c);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(head.status, 200);
+        assert_eq!(body, b"LINUX_6.12");
+
+        // 2) Unframed UntilEof HTTPS response WITHOUT close_notify MUST fail closed against truncation!
+        let https_trunc = MockHttpsServerIo {
+            inner: MockTlsServerIo {
+                cert_der,
+                from_client: Vec::new(),
+                to_client: Vec::new(),
+                to_client_pos: 0,
+                stage: 0,
+                suite: CipherSuite::ChaCha20Poly1305Sha256,
+                c_hs_keys: None,
+                s_hs_keys: None,
+                c_app_keys: None,
+                s_app_keys: None,
+                c_hs_secret: Vec::new(),
+                transcript: Vec::new(),
+            },
+            http_resp: b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nPARTIAL_UNAUTHENTICATED_EOF".to_vec(),
+            send_close_notify: false,
+        };
+        let mut t_stream = TlsHttpTestAdapter(Tls13ClientStream::connect_with_store(https_trunc, &cfg, None, &rand).unwrap());
+        let mut t_body = Vec::new();
+        let res_trunc = crate::http_client::execute_http11_exchange(
+            &mut t_stream,
+            b"GET /eof HTTP/1.1\r\nHost: test.local\r\nConnection: close\r\n\r\n",
+            false,
+            &mut budget,
+            |_| Ok(crate::http_client::BodyDisposition::Deliver),
+            |c| {
+                t_body.extend_from_slice(c);
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            res_trunc,
+            Err(crate::http_client::HttpError::Tls(TlsError::UnexpectedEof))
+        ));
+    }
+
+    fn build_signed_cert(
+        subject_cn: &[u8],
+        issuer_cn: &[u8],
+        san_dns: &[u8],
+        exts_vec: Vec<Vec<u8>>,
+    ) -> Vec<u8> {
+        let alg_ecdsa = der_tlv(0x30, &der_tlv(0x06, OID_ECDSA_SHA256));
+        let make_name = |cn: &[u8]| {
+            let attr = der_tlv(0x30, &[der_tlv(0x06, OID_CN), der_tlv(0x0c, cn)].concat());
+            der_tlv(0x30, &der_tlv(0x31, &attr))
+        };
+        let validity = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x17, b"250101000000Z"),
+                der_tlv(0x17, b"280101000000Z"),
+            ]
+            .concat(),
+        );
+        let spki_alg = der_tlv(
+            0x30,
+            &[der_tlv(0x06, OID_EC_PUBLIC_KEY), der_tlv(0x06, OID_PRIME256V1)].concat(),
+        );
+        let mut pub_bytes = vec![0x00, 0x04];
+        pub_bytes.extend_from_slice(&P256_GX);
+        pub_bytes.extend_from_slice(&P256_GY);
+        let spki = der_tlv(0x30, &[spki_alg, der_tlv(0x03, &pub_bytes)].concat());
+        let mut all_exts = Vec::new();
+        if !san_dns.is_empty() {
+            let san_seq = der_tlv(0x30, &der_tlv(0x82, san_dns));
+            all_exts.push(der_tlv(
+                0x30,
+                &[der_tlv(0x06, OID_EXT_SAN), der_tlv(0x04, &san_seq)].concat(),
+            ));
+        }
+        all_exts.extend(exts_vec);
+        let exts = der_tlv(0xa3, &der_tlv(0x30, &all_exts.concat()));
+        let tbs = der_tlv(
+            0x30,
+            &[
+                der_tlv(0xa0, &der_tlv(0x02, &[2])),
+                der_tlv(0x02, &[1]),
+                alg_ecdsa.clone(),
+                make_name(issuer_cn),
+                validity,
+                make_name(subject_cn),
+                spki,
+                exts,
+            ]
+            .concat(),
+        );
+        let cert_sig = p256_sign_d1(HashAlg::Sha256, &tbs);
+        let mut cert_sig_bs = vec![0x00];
+        cert_sig_bs.extend_from_slice(&cert_sig);
+        der_tlv(0x30, &[tbs, alg_ecdsa, der_tlv(0x03, &cert_sig_bs)].concat())
+    }
+
+    #[test]
+    fn tls13_rejects_short_or_coupled_random_material() {
+        struct DummyIo;
+        impl TlsIo for DummyIo {
+            fn write_all(&mut self, _buf: &[u8]) -> Result<(), i32> {
+                Ok(())
+            }
+            fn read(&mut self, _buf: &mut [u8]) -> Result<usize, i32> {
+                Ok(0)
+            }
+        }
+        let cfg = TlsConfig {
+            server_name: b"test.local".to_vec(),
+            ca_pem: Vec::new(),
+            alpn: Vec::new(),
+            now_unix_sec: 1_760_000_000,
+        };
+        assert!(matches!(
+            Tls13ClientStream::connect_with_store(DummyIo, &cfg, None, &[1u8; 32]),
+            Err(TlsError::InvalidInput)
+        ));
+        let mut coupled = [0x22u8; 64];
+        coupled[..32].copy_from_slice(&[0x55u8; 32]);
+        coupled[32..64].copy_from_slice(&[0x55u8; 32]);
+        assert!(matches!(
+            Tls13ClientStream::connect_with_store(DummyIo, &cfg, None, &coupled),
+            Err(TlsError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn x509_rejects_unknown_critical_and_enforces_ca_constraints() {
+        let now = 1_760_000_000;
+        let mk_ext = |oid: &[u8], critical: bool, val: &[u8]| {
+            let mut body = vec![der_tlv(0x06, oid)];
+            if critical {
+                body.push(der_tlv(0x01, &[0xff]));
+            }
+            body.push(der_tlv(0x04, val));
+            der_tlv(0x30, &body.concat())
+        };
+        let mk_bc = |ca: bool, plen: Option<u8>| {
+            let mut inner = vec![der_tlv(0x01, &[if ca { 0xff } else { 0x00 }])];
+            if let Some(p) = plen {
+                inner.push(der_tlv(0x02, &[p]));
+            }
+            mk_ext(OID_EXT_BASIC_CONSTRAINTS, true, &der_tlv(0x30, &inner.concat()))
+        };
+        let mk_ku = |bits: u8| mk_ext(OID_EXT_KEY_USAGE, true, &der_tlv(0x03, &[0x00, bits]));
+        let mk_eku = |oid: &[u8]| {
+            let seq = der_tlv(0x30, &der_tlv(0x06, oid));
+            mk_ext(OID_EXT_EXT_KEY_USAGE, false, &seq)
+        };
+
+        // 1. Unknown critical extension rejected at parse
+        let unknown_crit = build_signed_cert(
+            b"bad.local",
+            b"bad.local",
+            b"bad.local",
+            vec![mk_ext(&[0x55, 0x1d, 0x3b], true, &[0x05, 0x00])],
+        );
+        assert!(parse_x509_cert(&unknown_crit).is_err());
+
+        // 2. CA lacking keyCertSign bit rejected
+        let root_no_kcs = parse_x509_cert(&build_signed_cert(
+            b"RootCA",
+            b"RootCA",
+            b"",
+            vec![mk_bc(true, None), mk_ku(0x80)], // digitalSignature only, no keyCertSign
+        ))
+        .unwrap();
+        let leaf_ok = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"RootCA",
+            b"srv.local",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        assert!(verify_cert_chain(&[leaf_ok.clone()], &[root_no_kcs], b"srv.local", now).is_err());
+
+        // 3. Leaf with clientAuth-only EKU rejected
+        let root_ok = parse_x509_cert(&build_signed_cert(
+            b"RootCA",
+            b"RootCA",
+            b"",
+            vec![mk_bc(true, None), mk_ku(0x04)],
+        ))
+        .unwrap();
+        let leaf_client_eku = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"RootCA",
+            b"srv.local",
+            vec![
+                mk_bc(false, None),
+                mk_ku(0x80),
+                mk_eku(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02]), // id-kp-clientAuth
+            ],
+        ))
+        .unwrap();
+        assert!(verify_cert_chain(&[leaf_client_eku], &[root_ok.clone()], b"srv.local", now).is_err());
+
+        // 4. pathLenConstraint=0 on intermediate rejects sub-CA below it, allows direct leaf
+        let root_pl0 = parse_x509_cert(&build_signed_cert(
+            b"RootPL0",
+            b"RootPL0",
+            b"",
+            vec![mk_bc(true, Some(0)), mk_ku(0x04)],
+        ))
+        .unwrap();
+        let inter_ca = parse_x509_cert(&build_signed_cert(
+            b"InterCA",
+            b"RootPL0",
+            b"",
+            vec![mk_bc(true, None), mk_ku(0x04)],
+        ))
+        .unwrap();
+        let leaf_under_inter = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"InterCA",
+            b"srv.local",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        assert!(
+            verify_cert_chain(
+                &[leaf_under_inter, inter_ca],
+                &[root_pl0],
+                b"srv.local",
+                now
+            )
+            .is_err()
+        );
+
+        // 5. NameConstraints permittedSubtrees rejects outside domain, accepts inside
+        let nc_val = der_tlv(
+            0x30,
+            &der_tlv(0xa0, &der_tlv(0x30, &der_tlv(0x82, b"allowed.example"))),
+        );
+        let nc_ca = parse_x509_cert(&build_signed_cert(
+            b"NCCa",
+            b"NCCa",
+            b"",
+            vec![mk_bc(true, None), mk_ku(0x04), mk_ext(OID_EXT_NAME_CONSTRAINTS, true, &nc_val)],
+        ))
+        .unwrap();
+        let leaf_bad_nc = parse_x509_cert(&build_signed_cert(
+            b"evil.org",
+            b"NCCa",
+            b"evil.org",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        let leaf_good_nc = parse_x509_cert(&build_signed_cert(
+            b"api.allowed.example",
+            b"NCCa",
+            b"api.allowed.example",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        assert!(verify_cert_chain(&[leaf_bad_nc], &[nc_ca.clone()], b"evil.org", now).is_err());
+        assert!(verify_cert_chain(&[leaf_good_nc], &[nc_ca], b"api.allowed.example", now).is_ok());
+
+        // 6. Intermediate CA with non-serverAuth EKU rejected (F889)
+        let inter_client_eku = parse_x509_cert(&build_signed_cert(
+            b"InterClientOnly",
+            b"RootCA",
+            b"",
+            vec![
+                mk_bc(true, None),
+                mk_ku(0x04),
+                mk_eku(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02]),
+            ],
+        ))
+        .unwrap();
+        let leaf_under_client_inter = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"InterClientOnly",
+            b"srv.local",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        assert!(verify_cert_chain(
+            &[leaf_under_client_inter, inter_client_eku],
+            &[root_ok.clone()],
+            b"srv.local",
+            now
+        )
+        .is_err());
+
+        // 7. Empty dNSName excludedSubtree excludes ALL DNS names (RFC 5280 §4.2.1.10)
+        assert!(dns_name_matches_constraint(b"any.example.com", b""));
+        let roots = core::slice::from_ref(&root_ok);
+        assert!(verify_cert_chain(core::slice::from_ref(&leaf_ok), roots, b"srv.local.", now).is_ok());
+        let mut issuer = root_ok.clone();
+        issuer.has_name_constraints = true;
+        issuer.nc_excluded_dns.push(b"srv.local".to_vec());
+        let mut leaf = leaf_ok.clone();
+        leaf.sans = vec![SanEntry::Dns(b"api.srv.local.".to_vec())];
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"other.local", true).is_err());
+        leaf.sans = vec![SanEntry::Dns(b"other.local".to_vec())];
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"other.local", true).is_ok());
+        assert!(check_ca_constraints(&issuer, 0, &leaf, b"srv.local.", true).is_err());
+        assert!(dns_name_matches_constraint(b"api.SRV.local.", b".srv.local"));
+        assert!(!dns_name_matches_constraint(b"othersrv.local.", b"srv.local"));
+        assert!(dns_pattern_matches(b"srv.local", b"SRV.local."));
+        assert!(dns_pattern_matches(b"*.srv.local", b"api.srv.local."));
+        assert!(!dns_pattern_matches(b"srv.local", b"srv.local.."));
+        let mut cfg = TlsConfig { server_name: b"srv.local.".to_vec(), ..Default::default() };
+        let hello = |cfg: &TlsConfig| build_client_hello(cfg, &[0; 32], &[1; 32], &[2; 32]).unwrap();
+        let absolute = hello(&cfg);
+        cfg.server_name.pop();
+        assert_eq!(absolute, hello(&cfg));
+        // Trailing-dot single-label wildcard rejected
+        assert!(!dns_pattern_matches(b"*.com.", b"foo.com."));
+        // Empty server_name fails closed
+        assert!(!cert_matches_server_name(&leaf_ok, b""));
+
+        // 8. SAN present with non-DNS entry does NOT fall back to CN
+        let non_dns_san = der_tlv(0x30, &der_tlv(0x86, b"https://uri.example"));
+        let leaf_uri_san = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"RootCA",
+            b"",
+            vec![
+                mk_bc(false, None),
+                mk_ku(0x80),
+                mk_ext(OID_EXT_SAN, false, &non_dns_san),
+            ],
+        ))
+        .unwrap();
+        assert!(!cert_matches_server_name(&leaf_uri_san, b"srv.local"));
+    }
+
+    #[test]
+    fn tls13_rejects_plaintext_close_notify_truncation_and_pkcs1_cv() {
+        // RFC 8446 §4.2.3: PKCS#1 v1.5 schemes forbidden in TLS 1.3 CertificateVerify
+        assert!(sig_alg_from_tls13_scheme(0x0401).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0501).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0601).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0403).is_some());
+        assert!(sig_alg_from_tls13_scheme(0x0804).is_some());
+
+        // Unsolicited / mismatched ALPN rejected
+        let ee_alpn = {
+            let mut b = Vec::new();
+            b.extend_from_slice(&15u16.to_be_bytes());
+            b.extend_from_slice(&0x0010u16.to_be_bytes());
+            b.extend_from_slice(&11u16.to_be_bytes());
+            b.extend_from_slice(&9u16.to_be_bytes());
+            b.push(8);
+            b.extend_from_slice(b"http/1.1");
+            b
+        };
+        assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[]).is_err());
+        assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[b"h2".to_vec()]).is_err());
+        parse_encrypted_extensions_alpn(&ee_alpn, &[b"http/1.1".to_vec()]).unwrap();
+
+        // C48: Post-handshake plaintext close_notify (0x15), plaintext CCS (0x14),
+        // and unauthenticated TCP EOF must all return Err (never Ok(0)).
+        struct ReplayIo {
+            data: Vec<u8>,
+            pos: usize,
+        }
+        impl TlsIo for ReplayIo {
+            fn write_all(&mut self, _buf: &[u8]) -> Result<(), i32> {
+                Ok(())
+            }
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                let rem = self.data.len() - self.pos;
+                if rem == 0 {
+                    return Ok(0);
+                }
+                let n = rem.min(buf.len());
+                buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+                self.pos += n;
+                Ok(n)
+            }
+        }
+
+        let make_stream = |wire: Vec<u8>| Tls13ClientStream {
+            io: ReplayIo { data: wire, pos: 0 },
+            suite: CipherSuite::ChaCha20Poly1305Sha256,
+            client_app_secret: vec![0x11; 32],
+            server_app_secret: vec![0x22; 32],
+            client_app_keys: TrafficKeys::new(
+                CipherSuite::ChaCha20Poly1305Sha256,
+                &[0x33; 32],
+                [0x44; 12],
+            ),
+            server_app_keys: TrafficKeys::new(
+                CipherSuite::ChaCha20Poly1305Sha256,
+                &[0x55; 32],
+                [0x66; 12],
+            ),
+            read_buf: Vec::new(),
+            read_pos: 0,
+            record_buf: Vec::new(),
+            write_buf: Vec::new(),
+            post_hs_buf: Vec::new(),
+            key_updates_seen: 0,
+            eof: false,
+        };
+
+        let mut buf = [0u8; 32];
+        // 1. Injected plaintext close_notify record (0x15 0x03 0x03 0x00 0x02 0x01 0x00)
+        let mut s_alert = make_stream(vec![0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x00]);
+        assert!(matches!(s_alert.read(&mut buf), Err(TlsError::Protocol(_))));
+
+        // 2. Post-handshake plaintext CCS (0x14 0x03 0x03 0x00 0x01 0x01)
+        let mut s_ccs = make_stream(vec![0x14, 0x03, 0x03, 0x00, 0x01, 0x01]);
+        assert!(matches!(s_ccs.read(&mut buf), Err(TlsError::Protocol(_))));
+
+        // 3. Raw TCP FIN / EOF without encrypted close_notify
+        let mut s_eof = make_stream(Vec::new());
+        assert!(matches!(s_eof.read(&mut buf), Err(TlsError::UnexpectedEof)));
+
+        // 4. RSA modulus < 2048 bits or > 8192 bits or even/1 exponent rejected (F889/F891)
+        assert!(rsa_verify_pkcs1(&[0xff; 128], &[1, 0, 1], HashAlg::Sha256, b"m", &[0; 128]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 1025], &[1, 0, 1], HashAlg::Sha256, b"m", &[0; 1025]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 256], &[1], HashAlg::Sha256, b"m", &[0; 256]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 256], &[2], HashAlg::Sha256, b"m", &[0; 256]).is_err());
+    }
+
+    #[test]
+    fn wave4_bitsliced_aes256_gcm_p384_der_and_record_bounds() {
+        // 1. FIPS 197 Appendix C.3 AES-256 single-block vector + multi-block AES-256-GCM roundtrip (>64 bytes)
+        let k256 = decode_hex(
+            b"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        )
+        .unwrap();
+        let pt_block: [u8; 16] = decode_hex(b"00112233445566778899aabbccddeeff")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let exp_block: [u8; 16] = decode_hex(b"8ea2b7ca516745bfeafc49904b496089")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let sched = AesGcmPrecomputed::new(&k256);
+        assert_eq!(sched.encrypt_1block(&pt_block), exp_block);
+
+        let nonce = [0x42u8; 12];
+        let aad = b"tls13-header-aad";
+        let big_pt = vec![0xa5u8; 300]; // exercises 4x64-byte bitsliced CTR + 44-byte remainder
+        let (ct, tag) = sched.seal(&nonce, aad, &big_pt);
+        assert_eq!(sched.open(&nonce, aad, &ct, &tag).unwrap(), big_pt);
+
+        // 2. P-384 generator on-curve + ECDSA P-384 sign (d = 1, k = 1) & Shamir verification
+        let n384 = FixedUint::<6>::from_be_bytes(&P384_N).unwrap();
+        let mut r384 = FixedUint::<6>::from_be_bytes(&P384_GX).unwrap();
+        if r384.cmp_active(&n384, 6) != Ordering::Less {
+            r384.sub_in_place(&n384, 6);
+        }
+        let msg = b"TLS 1.3 P-384 CertificateVerify";
+        let digest = HashAlg::Sha384.hash(msg);
+        let mut z384 = FixedUint::<6>::from_be_bytes(&digest).unwrap();
+        if z384.cmp_active(&n384, 6) != Ordering::Less {
+            z384.sub_in_place(&n384, 6);
+        }
+        let s384 = MontCtx::new(n384, 6).add(&z384, &r384);
+        let mut rb = [0u8; 48];
+        let mut sb = [0u8; 48];
+        assert!(r384.to_be_bytes(&mut rb));
+        assert!(s384.to_be_bytes(&mut sb));
+        let encode_der_int = |raw: &[u8]| -> Vec<u8> {
+            let nz = raw.iter().position(|&b| b != 0).unwrap_or(raw.len() - 1);
+            let s = &raw[nz..];
+            let mut v = Vec::new();
+            if (s[0] & 0x80) != 0 {
+                v.push(0x00);
+            }
+            v.extend_from_slice(s);
+            der_tlv(0x02, &v)
+        };
+        let sig384 = der_tlv(0x30, &[encode_der_int(&rb), encode_der_int(&sb)].concat());
+        let mut pub384 = vec![0x04];
+        pub384.extend_from_slice(&P384_GX);
+        pub384.extend_from_slice(&P384_GY);
+        assert!(ecdsa_p384_verify(&pub384, HashAlg::Sha384, msg, &sig384).is_ok());
+
+        // 3. Non-canonical leading-zero DER INTEGER in ECDSA signature MUST be rejected
+        let mut non_canon_r = vec![0x00, 0x00];
+        non_canon_r.extend_from_slice(&rb);
+        let bad_der = der_tlv(0x30, &[der_tlv(0x02, &non_canon_r), encode_der_int(&sb)].concat());
+        assert!(ecdsa_p384_verify(&pub384, HashAlg::Sha384, msg, &bad_der).is_err());
+
+        // 4. RFC 8446 §5.4: inner plaintext > 16384 bytes after content-type unpadding MUST fail closed
+        let suite = CipherSuite::Aes128GcmSha256;
+        let mut w_keys = suite.derive_traffic_keys(&[0x77; 32]);
+        let mut r_keys = w_keys.clone();
+        let mut oversized_inner = vec![b'X'; 16385];
+        oversized_inner.push(0x17);
+        let rec_len = (oversized_inner.len() + 16) as u16;
+        let hdr = [0x17, 0x03, 0x03, (rec_len >> 8) as u8, rec_len as u8];
+        let payload = suite.seal(&mut w_keys, &hdr, &oversized_inner).unwrap();
+        assert!(matches!(
+            decrypt_inner_record(suite, &mut r_keys, &hdr, &payload),
+            Err(TlsError::Protocol(_))
+        ));
+    }
+}

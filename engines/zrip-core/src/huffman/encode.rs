@@ -15,6 +15,15 @@ pub struct HuffmanEncodeTable {
 
 #[cfg(feature = "alloc")]
 impl HuffmanEncodeTable {
+    #[cfg(test)]
+    fn explicit_weights(&self) -> Vec<u8> {
+        let last = self.num_bits.iter().rposition(|&n| n > 0).unwrap_or(0);
+        self.num_bits[..last]
+            .iter()
+            .map(|&n| if n == 0 { 0 } else { self.table_log + 1 - n })
+            .collect()
+    }
+
     pub fn from_data(data: &[u8]) -> Option<Self> {
         if data.is_empty() {
             return None;
@@ -672,4 +681,243 @@ fn code_entries(
         celt[s as usize] = (u64::from(start >> (w - 1)) << (64 - nb)) | u64::from(nb);
     }
     celt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fibonacci counts: the optimal tree for 20 symbols is 19 levels deep.
+    fn fibonacci_symbols() -> Vec<u8> {
+        let mut data = Vec::new();
+        let (mut a, mut b) = (1usize, 1usize);
+        for sym in 0..20u8 {
+            data.extend(core::iter::repeat_n(sym, a));
+            (a, b) = (b, a + b);
+        }
+        data
+    }
+
+    #[test]
+    fn compressed_weights_roundtrip_through_parser() {
+        // 200 symbols with skewed counts force the FSE-compressed header.
+        let mut data = Vec::new();
+        for s in 0..200u32 {
+            data.extend(core::iter::repeat_n(s as u8, 1 + (s * 7 % 23) as usize));
+        }
+        let table = HuffmanEncodeTable::from_data(&data).expect("table");
+        let desc = table.serialize_weights();
+        assert!(desc[0] < 128, "expected compressed header");
+        let (parsed, used) = crate::huffman::weights::parse_huffman_weights(&desc).expect("parse");
+        assert_eq!(used, desc.len());
+        assert_eq!(&parsed[..], &table.explicit_weights()[..]);
+    }
+
+    #[test]
+    fn compressed_weights_with_rare_weight_roundtrip() {
+        // One symbol far rarer than the rest gets a weight value that occurs
+        // once, which normalizes to a "less than one" (-1) FSE probability.
+        let mut data = Vec::new();
+        for s in 0..180u32 {
+            data.extend(core::iter::repeat_n(s as u8, 40 + (s % 3) as usize));
+        }
+        data.extend(core::iter::repeat_n(200u8, 5000));
+        data.push(201);
+        let table = HuffmanEncodeTable::from_data(&data).expect("table");
+        let desc = table.serialize_weights();
+        assert!(desc[0] < 128, "expected compressed header");
+        let (parsed, _) = crate::huffman::weights::parse_huffman_weights(&desc).expect("parse");
+        assert_eq!(&parsed[..], &table.explicit_weights()[..]);
+    }
+
+    #[test]
+    fn uniform_bytes_terminate_without_a_table() {
+        // 256 equally frequent symbols give 256 equal weights. The FSE weight
+        // header cannot code a single value, and flattening cannot change
+        // that. Construction must give up instead of looping.
+        let data: Vec<u8> = (0..8192u32).map(|i| i as u8).collect();
+        assert!(HuffmanEncodeTable::from_data(&data).is_none());
+    }
+
+    #[test]
+    fn from_data_limits_code_length() {
+        let table = HuffmanEncodeTable::from_data(&fibonacci_symbols())
+            .expect("a deep tree must be length-limited, not rejected");
+        let tl = table.table_log;
+        assert!(tl <= MAX_BITS);
+        assert!(table.num_bits.iter().all(|&n| n <= tl));
+        // zstd derives the last weight from the rest, so the code must be
+        // complete: the Kraft sum is exactly 2^table_log.
+        let kraft: u32 = table.num_bits[..20].iter().map(|&n| 1u32 << (tl - n)).sum();
+        assert_eq!(kraft, 1 << tl);
+    }
+
+    #[test]
+    fn from_decode_table_roundtrip() {
+        let data = b"hello world hello world hello world!";
+        let original = HuffmanEncodeTable::from_data(data).unwrap();
+        let weights_raw = original.serialize_weights();
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+
+        let rebuilt = HuffmanEncodeTable::from_decode_table(&decode_table, decode_log).unwrap();
+        assert_eq!(original.table_log, rebuilt.table_log);
+        assert_eq!(original.explicit_weights(), rebuilt.explicit_weights());
+        assert_eq!(original.num_bits, rebuilt.num_bits);
+        assert_eq!(original.celt, rebuilt.celt);
+
+        let encoded = rebuilt.encode_single_stream(data);
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn from_decode_table_skewed() {
+        let mut data = vec![0u8; 900];
+        data.extend(vec![1u8; 80]);
+        data.extend(vec![2u8; 15]);
+        data.extend(vec![3u8; 5]);
+        let original = HuffmanEncodeTable::from_data(&data).unwrap();
+        let weights_raw = original.serialize_weights();
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+
+        let rebuilt = HuffmanEncodeTable::from_decode_table(&decode_table, decode_log).unwrap();
+        assert_eq!(original.celt, rebuilt.celt);
+        assert_eq!(original.num_bits, rebuilt.num_bits);
+
+        let encoded = rebuilt.encode_single_stream(&data);
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn roundtrip_simple() {
+        let data = b"hello world hello world hello world!";
+        let table = HuffmanEncodeTable::from_data(data).unwrap();
+        let weights_raw = table.serialize_weights();
+        let encoded = table.encode_single_stream(data);
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn roundtrip_4_streams() {
+        let data: Vec<u8> = b"ABCDEFGH".iter().cycle().take(1024).copied().collect();
+        let table = HuffmanEncodeTable::from_data(&data).unwrap();
+        let weights_raw = table.serialize_weights();
+        let encoded = table.encode_4_streams(&data);
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+        let decoded = crate::huffman::decode::decode_4_streams(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn roundtrip_all_bytes() {
+        let data: Vec<u8> = (0u8..=127).cycle().take(4096).collect();
+        let table = HuffmanEncodeTable::from_data(&data).unwrap();
+        let weights_raw = table.serialize_weights();
+        let encoded = table.encode_single_stream(&data);
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn skewed_distribution() {
+        let mut data = vec![0u8; 900];
+        data.extend(vec![1u8; 80]);
+        data.extend(vec![2u8; 15]);
+        data.extend(vec![3u8; 5]);
+        let table = HuffmanEncodeTable::from_data(&data).unwrap();
+        assert!(table.num_bits[0] < table.num_bits[3]);
+        let weights_raw = table.serialize_weights();
+        let encoded = table.encode_single_stream(&data);
+
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn two_symbols() {
+        let mut data = vec![0u8; 500];
+        data.extend(vec![1u8; 500]);
+        let table = HuffmanEncodeTable::from_data(&data).unwrap();
+        assert_eq!(table.num_bits[0], 1);
+        assert_eq!(table.num_bits[1], 1);
+        let encoded = table.encode_single_stream(&data);
+
+        let weights_raw = table.serialize_weights();
+        let (parsed_weights, _) =
+            crate::huffman::weights::parse_huffman_weights(&weights_raw).unwrap();
+        let (decode_table, decode_log) =
+            crate::huffman::weights::build_huffman_decode_table(&parsed_weights).unwrap();
+        let decoded = crate::huffman::decode::decode_single_stream(
+            &decode_table,
+            decode_log,
+            &encoded,
+            data.len(),
+        )
+        .unwrap();
+        assert_eq!(decoded, data);
+    }
 }

@@ -499,3 +499,16 @@ fn run_answer_file(path: &str) -> Result<(), String> {
     println!("  Setup complete (unattended).");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::default_init_toml_template;
+
+    #[test]
+    fn default_template_uses_repo_init_toml_and_substitutes_hostname() {
+        let rendered = default_init_toml_template("agentos");
+        assert!(rendered.contains("hostname = \"agentos\""));
+        assert!(rendered.contains("boot_mode = \"auto\""));
+        assert!(rendered.contains("[commit]"));
+    }
+}

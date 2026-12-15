@@ -847,3 +847,20 @@ fn sysctl_files(root: &linux::fs::Path) -> Vec<linux::fs::PathBuf> {
     }
     out
 }
+
+#[cfg(test)]
+mod sysctl_tests {
+    use crate::prelude::*;
+    #[test]
+    fn configuration_precedence_and_order() {
+        let root = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).join(format!("rust-init-sysctl-{}", linux::process::id()));
+        linux::fs::create_dir_all(root.join("usr/lib/sysctl.d")).unwrap();
+        linux::fs::create_dir_all(root.join("etc/sysctl.d")).unwrap();
+        for name in ["usr/lib/sysctl.d/10-first.conf", "usr/lib/sysctl.d/20-overridden.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.d/ignored.txt", "etc/sysctl.conf"] {
+            linux::fs::write(root.join(name), b"# fixture").unwrap();
+        }
+        let paths = super::sysctl_files(&root);
+        assert_eq!(paths, ["usr/lib/sysctl.d/10-first.conf", "etc/sysctl.d/20-overridden.conf", "etc/sysctl.conf"].map(|p| root.join(p)));
+        linux::fs::remove_dir_all(root).unwrap();
+    }
+}

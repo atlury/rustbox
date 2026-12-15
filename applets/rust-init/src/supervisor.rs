@@ -229,6 +229,19 @@ impl Supervisor {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn bind_control_socket_at(&mut self, path: &str) -> Result<(), String> {
+        self.ctl_server = Some(crate::signal::ControlServer::bind_at(path)?);
+        self.ctl_dirty = true;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_config_path(&mut self, path: &str) {
+        self.config_path = path.to_string();
+        self.config_fingerprint = compute_config_fingerprint(path);
+    }
+
     pub fn set_auto_reload(&mut self, enabled: bool) {
         self.auto_reload = enabled;
     }
@@ -2313,13 +2326,19 @@ fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTi
         "/etc/rust-init/enabled",
         crate::config::SV_SERVICE_DIR,
     ];
+    fingerprint_paths(&watched, crate::config::SV_SERVICE_DIR)
+}
+
+fn fingerprint_paths(watched: &[&str], sv_dir: &str) -> Vec<(String, Option<SystemTime>)> {
     let mut out = Vec::with_capacity(16);
     for p in watched {
         let meta = linux::fs::metadata(p).ok();
         let mtime = meta.as_ref().and_then(|m| m.modified().ok());
-        out.push((p.to_string(), mtime));
+        out.push(((*p).to_string(), mtime));
         if meta.is_some_and(|m| m.is_dir()) {
-            let Ok(entries) = linux::fs::read_dir(p) else { continue };
+            let Ok(entries) = linux::fs::read_dir(p) else {
+                continue;
+            };
             let mut children: Vec<linux::fs::PathBuf> =
                 entries.flatten().map(|e| e.path()).collect();
             children.sort();
@@ -2327,7 +2346,7 @@ fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTi
                 let cmeta = linux::fs::symlink_metadata(&child).ok();
                 let cmtime = cmeta.as_ref().and_then(|m| m.modified().ok());
                 out.push((child.to_string_lossy().to_string(), cmtime));
-                if p == crate::config::SV_SERVICE_DIR && child.is_dir() {
+                if *p == sv_dir && child.is_dir() {
                     for leaf in ["run", "finish", "down"] {
                         let lp = child.join(leaf);
                         if let Ok(lm) = linux::fs::symlink_metadata(&lp) {
@@ -2339,4 +2358,673 @@ fn compute_config_fingerprint(config_path: &str) -> Vec<(String, Option<SystemTi
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::prelude::*;
+    use super::Supervisor;
+    use crate::config::ServiceConfig;
+    use crate::notify::NotifyEvent;
+    use crate::service::{RunningService, ServiceState};
+    use rustbox_init_abi::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn service_ids_survive_sorted_inserts_and_pid_reuse() {
+        let mut table = super::NameTable::default();
+        let mut live = super::PidIndex::default();
+        let z = table.intern("z");
+        let a = table.intern("a");
+        assert_eq!(table.intern("z"), z);
+        assert_eq!(table.get(z), "z");
+        assert_eq!(table.get(a), "a");
+        live.insert(9, z);
+        live.insert(3, a);
+        live.insert(9, a);
+        assert_eq!(live.remove(9), Some(a));
+        assert_eq!(live.remove(9), None);
+        assert_eq!(live.remove(3), Some(a));
+    }
+
+    fn svc(name: &str) -> ServiceConfig {
+        ServiceConfig {
+            name: name.into(),
+            runlevel: "boot".into(),
+            ..Default::default()
+        }
+    }
+
+    fn oneshot_true(name: &str) -> ServiceConfig {
+        let mut cfg = svc(name);
+        cfg.oneshot = true;
+        cfg.exec = "/bin/true".into();
+        cfg
+    }
+
+    fn drive_until<F: Fn(&Supervisor) -> bool>(sup: &mut Supervisor, max: Duration, done: F) {
+        let deadline = Instant::now() + max;
+        while Instant::now() < deadline {
+            sup.step_once();
+            if done(sup) {
+                return;
+            }
+            let _ = std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    #[test]
+    fn dag_resolves_reverse_alphabetical_multihop_daemon_chain_in_single_tick() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+
+        let mut app = svc("app");
+        app.runlevel = "default".into();
+        app.exec = "/bin/sleep 10".into();
+        app.depends = vec!["cache".into()];
+
+        let mut cache = svc("cache");
+        cache.runlevel = "default".into();
+        cache.exec = "/bin/sleep 10".into();
+        cache.depends = vec!["z_db".into()];
+
+        let mut z_db = svc("z_db");
+        z_db.runlevel = "default".into();
+        z_db.exec = "/bin/sleep 10".into();
+
+        sup.schedule_boot(&[app, cache, z_db], true);
+        // Fixed-point advance_dag() must start all 3 in ONE tick with zero 30s stall!
+        sup.advance_dag();
+
+        assert_eq!(sup.get_svc("z_db").map(|s| &s.state), Some(&ServiceState::Running));
+        assert_eq!(sup.get_svc("cache").map(|s| &s.state), Some(&ServiceState::Running));
+        assert_eq!(sup.get_svc("app").map(|s| &s.state), Some(&ServiceState::Running));
+        assert!(sup.boot_announced);
+
+        sup.stop_all();
+    }
+
+    #[test]
+    fn manual_stop_survives_condition_recovery() {
+        let mut sup = Supervisor::new();
+        let marker = std::env::temp_dir().join(format!("manual-{}", std::process::id()));
+        let mut cfg = oneshot_true("held");
+        cfg.condition = Some(format!("path/{}", marker.display()));
+        sup.schedule_boot(&[cfg], true);
+        sup.request_stop_service("held").unwrap();
+        std::fs::File::create_new(&marker).unwrap();
+        sup.poll_conditions();
+        std::fs::remove_file(marker).unwrap();
+        assert_eq!(sup.get_svc("held").unwrap().state, ServiceState::Stopped);
+        assert!(sup.get_svc("held").unwrap().manually_stopped);
+    }
+
+    #[test]
+    fn condition_recovers_before_reap() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+        let marker = std::env::temp_dir().join(format!("recover-{}", std::process::id()));
+        let mut cfg = svc("recover");
+        cfg.exec = "/bin/sleep 5".into();
+        cfg.restart = "never".into();
+        cfg.condition = Some(format!("!cmdline/absent_marker,path/{}", marker.display()));
+        std::fs::File::create_new(&marker).unwrap();
+        sup.schedule_boot(&[cfg], true);
+        sup.advance_dag();
+        assert!(sup.get_svc("recover").unwrap().pid.is_some());
+        std::fs::remove_file(&marker).unwrap();
+        sup.poll_conditions();
+        assert_eq!(sup.get_svc("recover").unwrap().state, ServiceState::Stopping);
+        std::fs::File::create_new(&marker).unwrap();
+        sup.poll_conditions();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while sup.get_svc("recover").unwrap().pid.is_some() && Instant::now() < deadline {
+            sup.reap_children();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_file(marker).unwrap();
+        assert!(sup.get_svc("recover").unwrap().pid.is_none());
+        assert_eq!(sup.get_svc("recover").unwrap().state, ServiceState::Pending);
+    }
+
+    #[test]
+    fn unmet_sysinit_condition_does_not_deadlock_default_services() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+
+        let mut gated_sys = oneshot_true("gated_sys");
+        gated_sys.runlevel = "sysinit".into();
+        gated_sys.condition = Some("cmdline/__rust_init_absent_cmdline_flag__".into());
+
+        let mut def = oneshot_true("def");
+        def.runlevel = "default".into();
+
+        sup.schedule_boot(&[gated_sys, def], true);
+        drive_until(&mut sup, Duration::from_secs(3), |s| {
+            s.get_svc("def").is_some_and(|x| x.state == ServiceState::Oneshot)
+        });
+
+        assert_eq!(sup.get_svc("def").map(|s| &s.state), Some(&ServiceState::Oneshot));
+        assert_eq!(sup.get_svc("gated_sys").map(|s| &s.state), Some(&ServiceState::Pending));
+        assert!(sup.boot_announced);
+        // Static cmdline condition must NOT force 1s polling wakeups when idle!
+        assert_eq!(sup.next_poll_timeout_ms(None), -1);
+    }
+
+    #[test]
+    fn dag_respects_before_and_after_ordering() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+        let mut a = oneshot_true("a");
+        a.before = vec!["b".into()];
+        let mut b = oneshot_true("b");
+        b.after = vec!["a".into()];
+
+        sup.schedule_boot(&[b, a], true);
+        sup.advance_dag();
+        assert_eq!(sup.get_svc("a").map(|s| &s.state), Some(&ServiceState::Starting));
+        assert_eq!(sup.get_svc("b").map(|s| &s.state), Some(&ServiceState::Pending));
+
+        drive_until(&mut sup, Duration::from_secs(3), |s| {
+            s.get_svc("b").is_some_and(|x| x.state == ServiceState::Oneshot)
+        });
+        assert_eq!(sup.get_svc("a").map(|s| &s.state), Some(&ServiceState::Oneshot));
+        assert_eq!(sup.get_svc("b").map(|s| &s.state), Some(&ServiceState::Oneshot));
+    }
+
+    #[test]
+    fn requires_and_depends_need_active_service() {
+        let mut sup = Supervisor::new();
+        let mut dep = svc("dep");
+        dep.oneshot = true;
+        let mut running = RunningService::new(&dep);
+        running.state = ServiceState::Oneshot;
+        let id = sup.intern_slot("dep");
+        sup.slots[id.0] = Some(running);
+
+        let mut target = svc("target");
+        target.requires = vec!["dep".into()];
+        target.depends = vec!["dep".into()];
+
+        assert!(target.requires.iter().chain(&target.depends).all(|dep| sup.is_dep_ready(dep)));
+    }
+
+    #[test]
+    fn conflicts_block_active_service() {
+        let mut sup = Supervisor::new();
+        let active_cfg = svc("active");
+        let mut active = RunningService::new(&active_cfg);
+        active.state = ServiceState::Running;
+        let id = sup.intern_slot("active");
+        sup.slots[id.0] = Some(active);
+
+        let mut target = svc("target");
+        target.conflicts = vec!["active".into()];
+
+        assert_eq!(sup.find_active_conflict(&target), Some("active".into()));
+    }
+
+    #[test]
+    fn mainpid_requires_live_child_in_service_session() {
+        let valid = "State:\tS (sleeping)\nTgid:\t57\nPPid:\t1\nUid:\t4 4 4 4\nNSsid:\t53\n";
+        let ok = |s: &str| super::eligible_child(s, 57, 1, 4, 53);
+        assert!(ok(valid));
+        for (old, new) in [("4 4 4 4", "4 0 4 4"), ("4 4 4 4", "4 4 0 4"),
+            ("4 4 4 4", "4 4 4 0"), ("S (sleeping)", "Z (zombie)"), ("53", "51"),
+            ("PPid:\t1", "PPid:\t2"), ("57", "58"), ("4 4 4 4", "4")] {
+            assert!(!ok(&valid.replace(old, new)));
+        }
+    }
+
+    #[test]
+    fn apply_notify_events_adopts_valid_child_mainpid_and_rejects_unsafe_pids() {
+        let mut sup = Supervisor::new();
+        let cfg = svc("notifyd");
+        let running = RunningService::new(&cfg);
+        let id = sup.intern_slot("notifyd");
+        sup.slots[id.0] = Some(running);
+
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let valid_pid = child.id();
+
+        let other_cfg = svc("other");
+        let mut other = RunningService::new(&other_cfg);
+        other.pid = Some(valid_pid);
+        let id = sup.intern_slot("other");
+        sup.slots[id.0] = Some(other);
+
+        for bad_pid in [
+            0,
+            1,
+            2,
+            u32::MAX,
+            (i32::MAX as u32) + 1,
+            std::process::id(),
+            valid_pid,
+        ] {
+            sup.apply_notify_events(vec![NotifyEvent {
+                service_name: "notifyd".into(),
+                ready: false,
+                main_pid: Some(bad_pid),
+            }]);
+            assert_eq!(
+                sup.get_svc("notifyd").and_then(|s| s.pid),
+                None,
+                "unsafe MAINPID={bad_pid} must be rejected"
+            );
+        }
+
+        sup.slots[id.0] = None;
+        // The test launcher and its direct child share a session.
+        sup.svc_mut(sup.name_table.lookup("notifyd").unwrap()).unwrap().pid = Some(std::process::id());
+        sup.apply_notify_events(vec![NotifyEvent {
+            service_name: "notifyd".into(),
+            ready: true,
+            main_pid: Some(valid_pid),
+        }]);
+        assert_eq!(
+            sup.get_svc("notifyd").and_then(|svc| svc.pid),
+            Some(valid_pid)
+        );
+
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn runtime_environment_does_not_change_declarative_config() {
+        let mut cfg = svc("console");
+        cfg.exec = "/sbin/getty tty1".into();
+        cfg.restart = "always".into();
+        cfg.env.push(("TERM".into(), "linux".into()));
+
+        let mut running = RunningService::new(&cfg);
+        running.notify_socket = Some("/run/rust-init/notify/console".into());
+        running.listen_fd = Some(7);
+
+        assert_eq!(running.config, cfg);
+    }
+
+    #[test]
+    fn async_dag_starts_required_chain_in_order_and_fails_missing_dep() {
+        crate::signal::setup_signal_handlers();
+        let mut sup = Supervisor::new();
+        let dep = oneshot_true("dep");
+        let mut target = oneshot_true("target");
+        target.requires = vec!["dep".into()];
+        let mut broken = oneshot_true("broken");
+        broken.requires = vec!["missing".into()];
+
+        sup.schedule_boot(&[target, dep, broken], false);
+        drive_until(&mut sup, Duration::from_secs(3), |s| {
+            s.get_svc("target").is_some_and(|x| x.state == ServiceState::Oneshot)
+                && s.get_svc("broken").is_some_and(|x| x.state == ServiceState::Failed)
+        });
+
+        assert_eq!(sup.get_svc("dep").map(|s| &s.state), Some(&ServiceState::Oneshot));
+        assert_eq!(sup.get_svc("target").map(|s| &s.state), Some(&ServiceState::Oneshot));
+        assert_eq!(sup.get_svc("broken").map(|s| &s.state), Some(&ServiceState::Failed));
+    }
+
+    #[test]
+    fn readiness_gated_dag_waits_for_notification_fd_before_starting_dependent() {
+        crate::signal::setup_signal_handlers();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let marker = std::env::temp_dir().join(format!(
+            "rust-init-ready-gate-{}-{}.txt",
+            std::process::id(),
+            nanos
+        ));
+
+        let mut db = svc("db");
+        db.runlevel = "default".into();
+        db.exec = "/bin/sh -c 'sleep 0.2; echo READY >&4; exec sleep 10'".into();
+        db.notification_fd = Some(4);
+        db.restart = "never".into();
+
+        let mut web = svc("web");
+        web.runlevel = "default".into();
+        web.oneshot = true;
+        web.requires = vec!["db".into()];
+        web.exec = format!("/bin/sh -c 'echo started > {}'", marker.display());
+
+        let mut sup = Supervisor::new();
+        sup.schedule_boot(&[web, db], true);
+        sup.step_once();
+
+        assert_eq!(sup.get_svc("db").map(|s| &s.state), Some(&ServiceState::Starting));
+        assert_eq!(sup.get_svc("web").map(|s| &s.state), Some(&ServiceState::Pending));
+        assert!(!marker.exists());
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline {
+            sup.poll_once();
+            sup.step_once();
+            if sup.get_svc("web").is_some_and(|s| s.state == ServiceState::Oneshot) {
+                break;
+            }
+        }
+
+        assert_eq!(sup.get_svc("db").map(|s| &s.state), Some(&ServiceState::Running));
+        assert_eq!(sup.get_svc("web").map(|s| &s.state), Some(&ServiceState::Oneshot));
+        assert_eq!(std::fs::read_to_string(&marker).unwrap().trim(), "started");
+
+        sup.stop_all();
+        let _ = std::fs::remove_file(&marker);
+    }
+
+    #[test]
+    fn async_reload_handles_sighup_and_rapid_revert_without_launching_stale_v2() {
+        crate::signal::setup_signal_handlers();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "rust-init-async-reload-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("init.toml");
+        let mark_v2 = dir.join("v2.ok");
+        let mark_v1 = dir.join("v1.ok");
+
+        let cfg_v1 = format!(
+            "[system]\nparallel = true\nauto_reload = false\n[[service]]\nname = \"worker\"\nrunlevel = \"default\"\nexec = \"/bin/sh -c 'trap \\\"sleep 0.2; exit 0\\\" TERM; echo v1 >> {}; sleep 30 & wait'\"\nrestart = \"always\"\n",
+            mark_v1.display()
+        );
+        let cfg_v2 = format!(
+            "[system]\nparallel = true\nauto_reload = false\n[[service]]\nname = \"worker\"\nrunlevel = \"default\"\nexec = \"/bin/sh -c 'echo v2 > {}; exec sleep 30'\"\nrestart = \"always\"\n",
+            mark_v2.display()
+        );
+
+        std::fs::write(&cfg_path, &cfg_v1).unwrap();
+        let parsed1 = crate::config::load_config(cfg_path.to_str().unwrap()).unwrap();
+        let mut sup = Supervisor::new();
+        sup.set_config_path(cfg_path.to_str().unwrap());
+        sup.set_auto_reload(false);
+        sup.schedule_boot(&parsed1.services, true);
+        sup.step_once();
+        let pid1 = sup.get_svc("worker").and_then(|s| s.pid).expect("worker started");
+
+        drive_until(&mut sup, Duration::from_secs(2), |_| mark_v1.exists());
+        assert!(mark_v1.exists(), "first worker never installed its TERM handler");
+        // Trigger reload via real SIGHUP (with auto_reload = false!) to V2.
+        std::fs::write(&cfg_path, &cfg_v2).unwrap();
+        crate::syscall::kill_process(std::process::id() as i32, crate::syscall::SIGHUP).unwrap();
+        // HUP can be delivered to another thread after kill returns.
+        drive_until(&mut sup, Duration::from_secs(2), |s| {
+            s.get_svc("worker").is_some_and(|w| w.state == ServiceState::Stopping)
+        });
+        assert_eq!(sup.get_svc("worker").map(|s| &s.state), Some(&ServiceState::Stopping));
+
+        // Immediately revert config back to V1 BEFORE old worker finishes stopping!
+        std::fs::write(&cfg_path, &cfg_v1).unwrap();
+        sup.reload_config().unwrap();
+
+        drive_until(&mut sup, Duration::from_secs(4), |s| {
+            s.get_svc("worker").is_some_and(|w| w.pid.is_some() && w.pid != Some(pid1))
+        });
+
+        assert!(!mark_v2.exists(), "reverted V2 config must NEVER launch!");
+        assert_eq!(
+            sup.get_svc("worker").map(|w| w.config.exec.contains("v1")),
+            Some(true)
+        );
+
+        sup.stop_all();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn idle_supervisor_sleeps_indefinitely_without_polling() {
+        let sup = Supervisor::new();
+        assert_eq!(sup.next_poll_timeout_ms(None), -1);
+    }
+
+    #[test]
+    fn manual_restart_and_condition_loss() {
+        crate::signal::setup_signal_handlers();
+        for socket in [false, true] {
+            let mut sup = Supervisor::new();
+            let dir = std::env::temp_dir().join(format!("restart-{}", std::process::id()));
+            let mut cfg = svc("restart_test");
+            cfg.exec = "/bin/sleep 30".into();
+            cfg.restart = "never".into();
+            cfg.condition = Some(format!("!cmdline/absent_marker,path/{}", dir.display()));
+            if socket { cfg.socket = Some(format!("unix:{}.sock", dir.display())); }
+            sup.register_scheduled_service(&cfg);
+            let name = &cfg.name;
+            assert!(sup.request_start_service(name).is_err());
+            std::fs::File::create_new(&dir).unwrap();
+            sup.poll_conditions();
+            sup.request_start_service(name).unwrap();
+            let pid = sup.get_svc(name).unwrap().pid.unwrap();
+            sup.request_restart_service(name).unwrap();
+            let reap = |s: &mut Supervisor| {
+                for _ in 0..500 {
+                    s.reap_children();
+                    if s.get_svc(name).unwrap().pid.is_none() { return; }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                panic!("did not reap service");
+            };
+            reap(&mut sup);
+            sup.process_pending_restarts();
+            assert_ne!(sup.get_svc(name).unwrap().pid.unwrap(), pid);
+            assert_eq!(sup.get_svc(name).unwrap().listen_fd.is_some(), socket);
+            std::fs::remove_file(&dir).unwrap();
+            sup.poll_conditions();
+            assert_eq!(sup.get_svc(name).unwrap().state, ServiceState::Stopping);
+            reap(&mut sup);
+            assert_eq!(sup.get_svc(name).unwrap().state, ServiceState::Stopped);
+            let mut listeners = 0;
+            sup.sockets.prepare_poll(Instant::now(), |_, _| listeners += 1);
+            assert_eq!(listeners, usize::from(socket));
+        }
+    }
+
+    #[test]
+    fn socket_activated_service_does_not_autostart_without_client() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let sock_path = std::env::temp_dir().join(format!(
+            "rust-init-sockact-{}-{}.sock",
+            std::process::id(),
+            nanos
+        ));
+
+        let mut cfg = svc("on_demand");
+        cfg.exec = "/bin/sleep 10".into();
+        cfg.restart = "always".into();
+        cfg.restart_delay = 0;
+        cfg.socket = Some(format!("unix:{}", sock_path.display()));
+
+        let mut sup = Supervisor::new();
+        sup.register_scheduled_service(&cfg);
+        sup.process_pending_restarts();
+
+        let entry = sup.get_svc("on_demand").unwrap();
+        assert_eq!(entry.pid, None);
+        assert_eq!(entry.state, ServiceState::Stopped);
+        sup.sockets.clear();
+    }
+
+    #[test]
+    fn log_pipe_chain_rejects_cycles_and_streams_across_hops() {
+        crate::signal::setup_signal_handlers();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let out_file = std::env::temp_dir().join(format!(
+            "rust-init-logchain-{}-{}.txt",
+            std::process::id(),
+            nanos
+        ));
+
+        let mut cyc_a = svc("cyc_a");
+        cyc_a.log_service = Some("cyc_b".into());
+        let mut cyc_b = svc("cyc_b");
+        cyc_b.log_service = Some("cyc_a".into());
+        let mut cyc_sup = Supervisor::new();
+        cyc_sup.configure_log_pipes(&[cyc_a, cyc_b]);
+        assert!(cyc_sup.logger_targets.iter().all(Option::is_none));
+        assert!(cyc_sup.log_pipes.iter().all(Option::is_none));
+
+        let mut down_log = svc("down_log");
+        down_log.disabled_by_default = true;
+        let mut tty_log = svc("tty_log");
+        tty_log.tty = Some("tty1".into());
+        let mut p1 = svc("p1");
+        p1.log_service = Some("down_log".into());
+        let mut p2 = svc("p2");
+        p2.log_service = Some("tty_log".into());
+        let mut bad_sup = Supervisor::new();
+        bad_sup.configure_log_pipes(&[down_log, tty_log, p1, p2]);
+        assert!(bad_sup.logger_targets.iter().all(Option::is_none));
+        assert!(bad_sup.log_pipes.iter().all(Option::is_none));
+
+        let mut sink = svc("sink");
+        sink.exec = format!("/bin/sh -c 'cat > {}'", out_file.display());
+        sink.restart = "never".into();
+
+        let mut filter = svc("filter");
+        filter.exec =
+            "/bin/sh -c 'while IFS= read -r line; do echo \"FILTERED:$line\"; done'".into();
+        filter.log_service = Some("sink".into());
+        filter.restart = "never".into();
+
+        let mut producer = svc("producer");
+        producer.oneshot = true;
+        producer.exec = "/bin/sh -c 'echo hello-chain'".into();
+        producer.log_service = Some("filter".into());
+
+        let all = vec![producer, filter, sink];
+        let mut sup = Supervisor::new();
+        sup.schedule_boot(&all, true);
+        assert_eq!(sup.log_pipes.iter().flatten().count(), 2);
+
+        drive_until(&mut sup, Duration::from_secs(4), |s| {
+            s.get_svc("producer").is_some_and(|p| p.state == ServiceState::Oneshot)
+        });
+
+        sup.stop_all();
+
+        let content = std::fs::read_to_string(&out_file).unwrap_or_default();
+        let _ = std::fs::remove_file(&out_file);
+        assert_eq!(content.trim(), "FILTERED:hello-chain");
+    }
+
+    #[test]
+    fn notification_fd_readiness_and_setup_finish_lifecycle() {
+        crate::signal::setup_signal_handlers();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let marker_dir = std::env::temp_dir().join(format!(
+            "rust-init-lifecycle-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::create_dir_all(&marker_dir).unwrap();
+        let setup_mark = marker_dir.join("setup.ok");
+        let finish_mark = marker_dir.join("finish.ok");
+
+        let mut app = svc("app");
+        app.setup_exec = Some(format!("/bin/sh -c 'echo setup > {}'", setup_mark.display()));
+        app.exec = "/bin/sh -c 'echo READY >&4; sleep 0.1; exit 7'".into();
+        app.finish_exec = Some(format!(
+            "/bin/sh -c 'echo $1:$2 > {}' _",
+            finish_mark.display()
+        ));
+        app.notification_fd = Some(4);
+        app.restart = "never".into();
+
+        let mut sup = Supervisor::new();
+        sup.register_scheduled_service(&app);
+        sup.request_start_service("app").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut saw_ready = false;
+        while Instant::now() < deadline {
+            sup.reap_children();
+            sup.poll_notify_pipe(sup.name_table.lookup("app").unwrap());
+            if sup.get_svc("app").is_some_and(|s| s.ready) {
+                saw_ready = true;
+            }
+            if sup.get_svc("app")
+                .is_some_and(|s| s.pid.is_none() && s.state == ServiceState::Failed)
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        assert!(saw_ready, "service never signaled readiness on notification-fd 4");
+        assert_eq!(
+            std::fs::read_to_string(&setup_mark).unwrap().trim(),
+            "setup"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&finish_mark).unwrap().trim(),
+            "7:0"
+        );
+        let _ = std::fs::remove_dir_all(&marker_dir);
+    }
+
+    #[test]
+    fn control_server_live_ps_and_error_replies_via_supervisor() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let sock_path = std::env::temp_dir()
+            .join(format!("rust-init-supctl-{}-{}.sock", std::process::id(), nanos))
+            .to_string_lossy()
+            .to_string();
+
+        let mut sup = Supervisor::new();
+        sup.bind_control_socket_at(&sock_path).unwrap();
+        let mut s1 = svc("alpha");
+        s1.disabled_by_default = true;
+        sup.schedule_boot(&[s1], true);
+
+        let p1 = sock_path.clone();
+        let t1 = std::thread::spawn(move || crate::signal::send_control_request_to(&p1, "ps"));
+        drive_until(&mut sup, Duration::from_secs(2), |_| t1.is_finished());
+        let ps_out = t1.join().unwrap().unwrap();
+        assert!(ps_out.contains("alpha\tstopped*"), "unexpected ps output: {ps_out}");
+
+        let p2 = sock_path.clone();
+        let t2 = std::thread::spawn(move || {
+            crate::signal::send_control_request_to(&p2, "start nonexistent")
+        });
+        drive_until(&mut sup, Duration::from_secs(2), |_| t2.is_finished());
+        let res = t2.join().unwrap();
+        assert!(matches!(res, Err(crate::signal::ControlError::Rejected(_))));
+    }
+
+    #[test]
+    fn config_fingerprint_detects_inplace_member_file_modification() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rust-init-fp-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        let svc_dir = root.join("services");
+        let sv_dir = root.join("sv");
+        std::fs::create_dir_all(&svc_dir).unwrap();
+        std::fs::create_dir_all(sv_dir.join("app")).unwrap();
+        let unit = svc_dir.join("web.toml");
+        let sv_run = sv_dir.join("app/run");
+        std::fs::write(&unit, "exec = \"/bin/true\"\n").unwrap();
+        std::fs::write(&sv_run, "#!/bin/sh\nexec /bin/true\n").unwrap();
+
+        let svc_s = svc_dir.to_string_lossy().to_string();
+        let sv_s = sv_dir.to_string_lossy().to_string();
+        let fp1 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&unit, "exec = \"/bin/false\"\n").unwrap();
+        let fp2 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        assert_ne!(fp1, fp2, "in-place service file edit must change fingerprint");
+
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&sv_run, "#!/bin/sh\nexec /bin/false\n").unwrap();
+        let fp3 = super::fingerprint_paths(&[&svc_s, &sv_s], &sv_s);
+        assert_ne!(fp2, fp3, "in-place /etc/sv/<svc>/run edit must change fingerprint");
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

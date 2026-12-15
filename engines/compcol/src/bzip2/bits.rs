@@ -103,6 +103,12 @@ pub(crate) struct BitWriter {
 }
 
 impl BitWriter {
+    #[cfg(test)]
+    pub(crate) fn into_bytes(mut self) -> Vec<u8> {
+        self.align_to_byte();
+        self.out
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             out: Vec::new(),
@@ -197,4 +203,65 @@ impl BitWriter {
         dst.append(&mut self.out);
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn round_trip_msb_first() {
+        // Write 0xAB byte = 1010 1011 as 8 bits, read back, get 0xAB.
+        let mut w = BitWriter::new();
+        w.write_bits(8, 0xAB);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, vec![0xAB]);
+        let mut r = BitReader::new(&bytes);
+        assert_eq!(r.read_bits(8).unwrap(), 0xAB);
+    }
+
+    #[test]
+    fn nibble_split() {
+        // Top nibble is read first.
+        let mut w = BitWriter::new();
+        w.write_bits(4, 0xA);
+        w.write_bits(4, 0xB);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, vec![0xAB]);
+        let mut r = BitReader::new(&bytes);
+        assert_eq!(r.read_bits(4).unwrap(), 0xA);
+        assert_eq!(r.read_bits(4).unwrap(), 0xB);
+    }
+
+    #[test]
+    fn cross_byte_field() {
+        // A 12-bit field spanning a byte boundary should preserve order.
+        let mut w = BitWriter::new();
+        w.write_bits(12, 0xABC);
+        w.write_bits(4, 0xD);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, vec![0xAB, 0xCD]);
+        let mut r = BitReader::new(&bytes);
+        assert_eq!(r.read_bits(12).unwrap(), 0xABC);
+        assert_eq!(r.read_bits(4).unwrap(), 0xD);
+    }
+
+    #[test]
+    fn magic_48() {
+        // bzip2 block magic = 0x31_4159_2653_59.
+        let mut w = BitWriter::new();
+        w.write_bits_48(0x3141_5926_5359);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, vec![0x31, 0x41, 0x59, 0x26, 0x53, 0x59]);
+        let mut r = BitReader::new(&bytes);
+        assert_eq!(r.read_bits_48().unwrap(), 0x3141_5926_5359);
+    }
+
+    #[test]
+    fn unexpected_end() {
+        let buf = [0u8; 0];
+        let mut r = BitReader::new(&buf);
+        assert!(r.read_bit().is_err());
+    }
 }

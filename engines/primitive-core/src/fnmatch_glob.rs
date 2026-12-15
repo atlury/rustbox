@@ -264,3 +264,23 @@ pub fn fnmatch_grep(pattern: &[u8], text: &[u8]) -> bool {
     fnmatch_noflags(pattern, text)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_dircolors_term_patterns() {
+        assert!(fnmatch_noflags(b"xterm*", b"xterm-256color"));
+        assert!(fnmatch_noflags(b"?*", b"truecolor"));
+        assert!(!fnmatch_noflags(b"?*", b""));
+        assert!(fnmatch_noflags(b"con[0-9]*x[0-9]*", b"con80x25"));
+        assert!(!fnmatch_noflags(b"con[0-9]*x[0-9]*", b"cons25"));
+        assert!(fnmatch_noflags(b"[!a]b", b"xb"));
+        assert!(!fnmatch_noflags(b"[!a]b", b"ab"));
+        assert!(fnmatch_opts(b"testdir*f*1", b"testdir/dir1/file1", true));
+        assert!(!fnmatch_opts(b"testdir*f*1", b"testdir/dir1/file1", false));
+        assert!(!fnmatch_opts(b"a?b", b"a/b", false));
+        assert!(!fnmatch_opts(b"a[!x]b", b"a/b", false));
+        assert!(fnmatch_opts(b"a/*/b", b"a/dir/b", false));
+    }
+}

@@ -317,3 +317,50 @@ fn decode_huffman_streams(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{vec, vec::Vec};
+    use super::*;
+
+    /// A raw literals section of `len` bytes (two-byte header), followed by
+    /// `tail` more block bytes.
+    fn raw_section(len: usize, tail: usize) -> Vec<u8> {
+        let mut data = vec![0b0100 | ((len as u8 & 0x0F) << 4), (len >> 4) as u8];
+        data.extend((0..len).map(|i| i as u8 ^ 0x5A));
+        data.extend(core::iter::repeat_n(0xEE, tail));
+        data
+    }
+
+    #[test]
+    fn raw_literals_stay_in_the_block_when_slack_follows() {
+        let mut ws = BlockDecodeWorkspace::new();
+        let data = raw_section(40, LITERAL_OVERREAD);
+        let (consumed, at) =
+            decode_literals_ws(&data, &mut ws, zrip_core::frame::MAX_BLOCK_SIZE).unwrap();
+        assert_eq!(consumed, 42);
+        assert!(matches!(at, LiteralsAt::Block { start: 2, len: 40 }));
+        let lits = at.resolve(&data, &ws.literal_buf);
+        assert_eq!(lits.as_slice(), &data[2..42]);
+    }
+
+    #[test]
+    fn literals_without_block_slack_are_copied_with_zeroed_slack() {
+        let mut ws = BlockDecodeWorkspace::new();
+        let data = raw_section(40, LITERAL_OVERREAD - 1);
+        let (_, at) = decode_literals_ws(&data, &mut ws, zrip_core::frame::MAX_BLOCK_SIZE).unwrap();
+        assert!(matches!(at, LiteralsAt::Buffer(40)));
+        assert_eq!(ws.literal_buf.len(), 40 + LITERAL_OVERREAD);
+        assert!(ws.literal_buf[40..].iter().all(|&b| b == 0));
+        let lits = at.resolve(&data, &ws.literal_buf);
+        assert_eq!(lits.as_slice(), &data[2..42]);
+
+        // RLE literals get the same slack.
+        let rle = [0b0001 | (5 << 3), b'q'];
+        let (consumed, at) =
+            decode_literals_ws(&rle, &mut ws, zrip_core::frame::MAX_BLOCK_SIZE).unwrap();
+        assert_eq!(consumed, 2);
+        assert_eq!(at.resolve(&rle, &ws.literal_buf).as_slice(), b"qqqqq");
+        assert_eq!(ws.literal_buf.len(), 5 + LITERAL_OVERREAD);
+    }
+}

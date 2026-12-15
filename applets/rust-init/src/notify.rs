@@ -104,3 +104,34 @@ impl NotifyManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readiness_is_local_to_the_polled_registration() {
+        let mut manager = NotifyManager::new();
+        let mut senders = Vec::new();
+        for name in ["a", "b"] {
+            let (rx, tx) = UnixDatagram::pair().unwrap();
+            rx.0.nonblocking().unwrap();
+            manager.sockets.push((name.into(), rx, Default::default()));
+            tx.0.write(b"STATUS=busy\nREADY=1").unwrap();
+            senders.push(tx);
+        }
+        let mut events = Vec::new();
+        manager.drain("a", &mut events);
+        assert_eq!(events.len(), 1);
+        assert!(events[0].ready);
+        assert_eq!(manager.sockets[0].2.status.as_deref(), Some("busy"));
+        assert_eq!(manager.sockets[1].2.status.as_deref(), None);
+        senders[0].0.write(b"READY=1\nSTATUS=idle").unwrap();
+        manager.drain("a", &mut events);
+        assert_eq!(events.len(), 1);
+        assert_eq!(manager.sockets[0].2.status.as_deref(), Some("idle"));
+        manager.drain("b", &mut events);
+        assert_eq!(events[1].service_name, "b");
+        manager.sockets.clear();
+    }
+}

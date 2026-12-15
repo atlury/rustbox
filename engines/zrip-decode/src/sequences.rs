@@ -501,3 +501,42 @@ fn new_table_cache(
         *wanted = true;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_cache_is_allocated_from_the_second_description() {
+        let mut ws = BlockDecodeWorkspace::new();
+        let mut tables = SequenceDecodeTables::new_default();
+        // RLE literal lengths (code 3), predefined offsets and match lengths.
+        let description = [0x40, 3];
+
+        assert_eq!(
+            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
+            Ok(2)
+        );
+        assert!(ws.seq_table_cache.is_none());
+        assert_eq!(tables.ll_accuracy, 0);
+
+        tables = SequenceDecodeTables::new_default();
+        assert_eq!(
+            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
+            Ok(2)
+        );
+        assert!(ws.seq_table_cache.is_some());
+        assert_eq!(ws.seq_table_header, description);
+
+        // A hit restores the cached tables into replaced ones.
+        tables = SequenceDecodeTables::new_default();
+        ws.seq_tables_replaced();
+        assert_eq!(
+            parse_sequence_tables_ws(&description, &mut tables, &mut ws),
+            Ok(2)
+        );
+        assert_eq!(tables.ll_accuracy, 0);
+        assert_eq!(tables.ll_table.get(0).baseline_value, LL_BASELINE_TABLE[3]);
+        assert!(tables.ll_set && tables.of_set && tables.ml_set);
+    }
+}

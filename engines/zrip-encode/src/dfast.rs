@@ -334,3 +334,30 @@ fn short_hash(v: u64, mls: u32, short_log: u32) -> usize {
 fn h8(val: u64, hash_log: u32) -> usize {
     (val.wrapping_mul(PRIME64_1) >> (64 - hash_log)) as usize
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_ahead_rep_at_offset_start_does_not_underflow_back_extension() {
+        let src = b"abababababababab";
+        let params = crate::strategy::level_params_for_size(3, src.len()).unwrap();
+        let mut hash_short = vec![0u32; 1usize << params.chain_log];
+        let mut hash_long = vec![0u32; 1usize << params.hash_log];
+        let mut sequences = Vec::new();
+
+        compress_dfast_block(
+            src,
+            0,
+            src.len(),
+            &params,
+            &[2, 4, 8],
+            &mut hash_short,
+            &mut hash_long,
+            &mut sequences,
+        );
+
+        assert_ne!(sequences.len(), 0);
+    }
+}

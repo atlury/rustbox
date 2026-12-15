@@ -335,3 +335,79 @@ pub(crate) fn build_canonical_codes(lengths: &[u8]) -> Vec<u32> {
     }
     codes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn round_trip_decode_table_simple() {
+        // Trivial uniform code: 4 symbols at length 2 each.
+        let lengths = [2u8, 2, 2, 2];
+        let tbl = DecodeTable::from_lengths(&lengths).unwrap();
+        let codes = build_canonical_codes(&lengths);
+        // Symbol 0 → code 00, symbol 1 → 01, symbol 2 → 10, symbol 3 → 11.
+        assert_eq!(codes, vec![0b00, 0b01, 0b10, 0b11]);
+        assert_eq!(tbl.max_len(), 2);
+    }
+
+    #[test]
+    fn round_trip_encode_decode() {
+        // Encode a symbol stream and round-trip through the bit packer.
+        // Lengths satisfy Kraft: 4 × 1/8 + 4 × 1/4 = 0.5 + 1 oops wrong;
+        // 2 × 1/4 + 6 × 1/8 = 0.5 + 0.75 = 1.25 fails.
+        // Use 2 × 1/4 + 4 × 1/8 = 0.5 + 0.5 = 1: lengths [3,3,3,3,2,2].
+        let lengths = [3u8, 3, 3, 3, 2, 2];
+        let codes = build_canonical_codes(&lengths);
+
+        let mut bw = super::super::bits::BitWriter::new();
+        let stream = [0u16, 5, 3, 1, 4];
+        for &s in &stream {
+            bw.write_bits(lengths[s as usize] as u32, codes[s as usize]);
+        }
+        bw.align_to_byte();
+        let buf = bw.into_bytes();
+
+        let tbl = DecodeTable::from_lengths(&lengths).unwrap();
+        let mut br = super::super::bits::BitReader::new(&buf);
+        for &expect in &stream {
+            let got = tbl.decode_symbol(&mut br).unwrap();
+            assert_eq!(got, expect);
+        }
+    }
+
+    #[test]
+    fn build_lengths_does_not_explode() {
+        let freqs = [50u32, 30, 20, 10, 5, 3, 2, 1];
+        let lens = build_canonical_lengths(&freqs, MAX_CODE_LEN);
+        assert!(lens.iter().all(|&l| (1..=20).contains(&l)));
+        assert_eq!(lens.len(), freqs.len());
+    }
+
+    #[test]
+    fn build_lengths_caps_at_17_and_is_kraft_valid() {
+        // The reference-faithful builder must (a) never emit a code
+        // longer than 17 bits, and (b) always produce a Kraft-valid
+        // canonical prefix code that `DecodeTable::from_lengths`
+        // accepts — even for skewed and degenerate distributions.
+        let cases: alloc::vec::Vec<alloc::vec::Vec<u32>> = alloc::vec![
+            alloc::vec![1, 1],
+            alloc::vec![0, 0, 0, 5],
+            alloc::vec![1000000, 1, 1, 1, 1, 1, 1, 1],
+            (0..50u32).map(|i| 1 << (i % 24)).collect(),
+            alloc::vec![1u32; 258],
+        ];
+        for freqs in &cases {
+            let lens = build_canonical_lengths(freqs, MAX_CODE_LEN);
+            assert_eq!(lens.len(), freqs.len());
+            assert!(
+                lens.iter().all(|&l| (1..=17).contains(&l)),
+                "length out of 1..=17: {lens:?}"
+            );
+            // Must be a complete prefix code (Kraft sum exactly 1).
+            let kraft: u64 = lens.iter().map(|&l| 1u64 << (17 - l)).sum();
+            assert_eq!(kraft, 1 << 17, "not a complete prefix code: {lens:?}");
+        }
+    }
+}

@@ -122,3 +122,61 @@ impl BitWriter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "bit count must be <= 25")]
+    fn write_bits_rejects_large_public_bit_count() {
+        // Regression: `write_bits` is a safe public API, so violating its
+        // maximum bit-count contract must stop before the flush path shifts by
+        // an invalid amount.
+        let mut writer = BitWriter::new();
+        writer.write_bits(0, 255);
+    }
+
+    #[test]
+    fn write_and_read_back() {
+        let mut w = BitWriter::new();
+        w.write_bits(0b101, 3);
+        w.write_bits(0b11, 2);
+        w.write_bits(0b000, 3);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, [0b0001_1101]);
+    }
+
+    #[test]
+    fn write_cross_byte() {
+        let mut w = BitWriter::new();
+        w.write_bits(0xFF, 8);
+        w.write_bits(0x01, 8);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, [0xFF, 0x01]);
+    }
+
+    #[test]
+    fn write_partial() {
+        let mut w = BitWriter::new();
+        w.write_bits(0b1, 1);
+        let bytes = w.into_bytes();
+        assert_eq!(bytes, [0b0000_0001]);
+    }
+
+    #[test]
+    fn reverse_stream_roundtrip() {
+        use crate::bitstream::reader_reverse::ReverseBitReader;
+
+        let mut w = BitWriter::new();
+        w.write_bits(0b1010, 4);
+        w.write_bits(0b0101, 4);
+        w.close_reverse_stream();
+        let bytes = w.into_bytes();
+
+        let mut r = ReverseBitReader::new(&bytes).unwrap();
+        assert_eq!(r.read_bits(4).unwrap(), 0b0101);
+        assert_eq!(r.read_bits(4).unwrap(), 0b1010);
+        assert_eq!(r.bits_remaining(), 0);
+    }
+}

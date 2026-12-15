@@ -142,3 +142,60 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     });
     stream::exit(status)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Run the evaluator in-process so instrumentation can inspect it without
+    // having to emulate Linux's Landlock and seccomp setup.
+    fn eval(program: &str) -> Result<i32, String> {
+        let (functions, Program::Rules(rules)) = parse_full(program)?;
+        Interp::new(
+            functions,
+            rules,
+            Files {
+                named: Default::default(),
+                root: None,
+            },
+        )
+        .run()
+    }
+
+    #[test]
+    fn leftmost_longest_substitution_and_field_rebuild() {
+        assert_eq!(
+            eval(
+                r#"BEGIN { $0="abc xyz"; n=sub(/a|ab/,"<&>"); exit !(n==1 && $1=="<ab>c" && NF==2 && sprintf("%04X",31)=="001F") }"#
+            ),
+            Ok(0)
+        );
+    }
+
+    #[test]
+    fn arrays_function_scope_and_exit_status() {
+        assert_eq!(
+            eval(
+                r#"function f(a){a[1]++; exit a[1]} BEGIN{a[1]=3;b[1]=6;f(b)} END{exit !(a[1]==3 && b[1]==7)}"#
+            ),
+            Ok(0)
+        );
+        assert!(eval("BEGIN{a[0]=1;print a+1}").is_err());
+        assert!(eval("function f(){return f()} BEGIN{f()}").is_err());
+    }
+
+    #[test]
+    fn promoted_array_capture_and_unsigned_address() {
+        let program = r#"
+            function fill(a, b) {
+                a[1] = gensub(/([a-z]+)([0-9]+)/, "\\2:\\1", 1, "v12")
+                b[2] = sprintf("%x", rshift(strtonum("0xffffffff81000000"), 12))
+            }
+            BEGIN {
+                fill(fresh, fresh)
+                exit !(length(fresh) == 2 && fresh[1] == "12:v" && fresh[2] == "ffffffff81000")
+            }
+        "#;
+        assert_eq!(eval(program), Ok(0));
+    }
+}

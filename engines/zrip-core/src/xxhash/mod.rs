@@ -205,3 +205,57 @@ impl Xxh64State {
         h64
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+    use super::*;
+    use alloc::vec::Vec;
+
+    #[test]
+    fn known_vectors() {
+        assert_eq!(xxh64(b"", 0), 0xEF46_DB37_51D8_E999);
+        assert_eq!(xxh64(b"a", 0), 0xD24E_C4F1_A98C_6E5B);
+        assert_eq!(xxh64(b"abc", 0), 0x44BC_2CF5_AD77_0999);
+    }
+
+    #[test]
+    fn large_input() {
+        let data: Vec<u8> = (0u8..=255).cycle().take(1000).collect();
+        let h = xxh64(&data, 0);
+        let mut state = Xxh64State::new(0);
+        state.update(&data);
+        assert_eq!(state.finish(), h);
+    }
+
+    #[test]
+    fn streaming_chunked() {
+        let data: Vec<u8> = (0u8..100).collect();
+        let expected = xxh64(&data, 0);
+
+        let mut state = Xxh64State::new(0);
+        for chunk in data.chunks(7) {
+            state.update(chunk);
+        }
+        assert_eq!(state.finish(), expected);
+    }
+
+    #[test]
+    fn streaming_single_bytes() {
+        let data = b"Hello, World!";
+        let expected = xxh64(data, 0);
+
+        let mut state = Xxh64State::new(0);
+        for &b in data.iter() {
+            state.update(&[b]);
+        }
+        assert_eq!(state.finish(), expected);
+    }
+
+    #[test]
+    fn content_checksum() {
+        let hash = xxh64(b"test data for zstd", 0);
+        let checksum = (hash & 0xFFFF_FFFF) as u32;
+        assert_eq!(checksum, hash as u32);
+    }
+}

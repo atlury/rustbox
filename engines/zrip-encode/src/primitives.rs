@@ -114,3 +114,30 @@ impl<'a> BitstreamScratch<'a> {
         self.buf.truncate(self.base + len);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::count_match;
+
+    fn test_count_match(src: &[u8], p1: usize, p2: usize, limit: usize) -> usize {
+        count_match(src, p1, p2, limit)
+    }
+
+    #[test]
+    fn count_match_handles_short_limits() {
+        let src = b"abcdabcx";
+
+        assert_eq!(test_count_match(src, 4, 0, 4), 0);
+        assert_eq!(test_count_match(src, 4, 0, 5), 1);
+        assert_eq!(test_count_match(src, 4, 0, 7), 3);
+        assert_eq!(test_count_match(src, 4, 0, 8), 3);
+    }
+
+    #[test]
+    fn count_match_handles_exact_eight_byte_match() {
+        let src = b"abcdefghabcdefghq";
+
+        assert_eq!(test_count_match(src, 8, 0, 16), 8);
+        assert_eq!(test_count_match(src, 8, 0, 17), 8);
+    }
+}

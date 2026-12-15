@@ -204,3 +204,54 @@ fn clean_old_files(dir: &str, max_age: linux::time::Duration) {
         }
     }
 }
+
+#[cfg(test)]
+fn process_tmpfile_line(line: &str) -> Result<(), String> {
+    let mut cache = IdDbCache::default();
+    process_tmpfile_line_with_cache(line, &mut cache)
+}
+
+#[cfg(test)]
+#[test]
+fn tmpfiles_ownership_and_contents() {
+    let path = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).join(format!("tmpfiles-{}", linux::process::id()));
+    let root = linux::fs::metadata("/proc/self").unwrap().uid() == 0;
+    let owner = if root { "410 411" } else { "- -" };
+    for (action, data, want) in [("f", "first", "first"), ("f", "second", "first"), ("F", "new", "new")] {
+        process_tmpfile_line(&format!("{action} {} 0640 {owner} - {data}", path.display())).unwrap();
+        let meta = linux::fs::metadata(&path).unwrap();
+        if root { assert_eq!((meta.uid(), meta.gid()), (410, 411)); }
+        assert_eq!(meta.mode() & 0o777, 0o640);
+        assert_eq!(linux::fs::read_to_string(&path).unwrap(), want);
+    }
+    linux::fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn tmpfiles_precedence_masks_duplicate_basenames_and_sorts_globally() {
+    let root = linux::fs::Path::new(std::env::temp_dir().as_os_str().as_encoded_bytes()).join(format!("tmpfiles-prec-{}", linux::process::id()));
+    let etc = root.join("etc");
+    let run = root.join("run");
+    let usr = root.join("usr");
+    for d in [&etc, &run, &usr] {
+        linux::fs::create_dir_all(d).unwrap();
+    }
+    linux::fs::write(usr.join("00-base.conf"), "# usr base\n").unwrap();
+    linux::fs::write(usr.join("10-app.conf"), "# usr app\n").unwrap();
+    linux::fs::write(run.join("10-app.conf"), "# run app\n").unwrap();
+    linux::fs::write(run.join("20-runtime.conf"), "# run runtime\n").unwrap();
+    linux::fs::write(etc.join("10-app.conf"), "# etc app\n").unwrap();
+    linux::fs::write(etc.join("ignore.txt"), "# non-conf\n").unwrap();
+
+    let got = collect_tmpfile_confs(&[etc.as_path(), run.as_path(), usr.as_path()]);
+    assert_eq!(
+        got,
+        vec![
+            usr.join("00-base.conf"),
+            etc.join("10-app.conf"),
+            run.join("20-runtime.conf"),
+        ]
+    );
+    let _ = linux::fs::remove_dir_all(root);
+}

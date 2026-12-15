@@ -58,3 +58,40 @@ pub(crate) fn debug_assert_fits(block_end: usize, window_log: u32) {
         "block end {block_end} past the table span at window_log {window_log}"
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCK: usize = MAX_BLOCK_SIZE;
+
+    #[test]
+    fn advance_keeps_one_window_behind_the_block() {
+        let window = 1usize << 19;
+        let mut positions = PositionBase::new(19);
+        assert_eq!(positions.advance(0, BLOCK), None);
+        assert_eq!(positions.base(), 0);
+
+        let start = MAX_SPAN - BLOCK / 2;
+        let end = start + BLOCK;
+        let shift = positions.advance(start, end).unwrap() as usize;
+        assert_eq!(shift, start - window);
+        assert_eq!(start - positions.base(), window);
+
+        assert_eq!(positions.advance(end, end + BLOCK), None);
+    }
+
+    #[test]
+    fn advance_waits_while_the_window_covers_the_span() {
+        let mut positions = PositionBase::new(27);
+        assert_eq!(positions.advance(MAX_SPAN, MAX_SPAN + BLOCK), None);
+        assert_eq!(positions.base(), 0);
+    }
+
+    #[test]
+    fn reduce_hash_table_moves_entries_and_clears_the_rest() {
+        let mut table = [0, 99, 100, 101, 500];
+        reduce_hash_table(&mut table, 100);
+        assert_eq!(table, [0, 0, 0, 1, 400]);
+    }
+}

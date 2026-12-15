@@ -363,3 +363,68 @@ pub fn truncate_length(base: i64, size: i64, mode: TruncateRelMode) -> Option<i6
     Some(n.max(0))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_alignment_and_overflow() {
+        for base in (0..=255).chain([i64::MAX - 1, i64::MAX]) {
+            for block in 1..=127 {
+                let n = base as u64;
+                let b = block as u64;
+                assert_eq!(
+                    truncate_length(base, block, TruncateRelMode::RoundDown),
+                    Some((n / b * b) as i64)
+                );
+                assert_eq!(
+                    truncate_length(base, block, TruncateRelMode::RoundUp),
+                    i64::try_from(n.div_ceil(b) * b).ok()
+                );
+            }
+        }
+        assert_eq!(truncate_length(i64::MAX, 1, TruncateRelMode::Rel), None);
+        assert_eq!(truncate_length(0, i64::MIN, TruncateRelMode::Rel), Some(0));
+    }
+
+    #[test]
+    fn autoscaling_preserves_unit_boundaries_and_large_counts() {
+        use RoundedUnit::{Keep, Promote};
+        assert_eq!(autoscaled_size(999, true, Keep, b","), b"999");
+        assert_eq!(autoscaled_size(1000, true, Keep, b""), b"1.0k");
+        assert_eq!(autoscaled_size(1023, false, Keep, b","), b"1,023");
+        assert_eq!(autoscaled_size(1024, false, Keep, b""), b"1.0K");
+        assert_eq!(autoscaled_size(9_901, true, Keep, b""), b"10k");
+        assert_eq!(autoscaled_size(999_999, true, Keep, b","), b"1,000k");
+        assert_eq!(autoscaled_size(999_999, true, Promote, b""), b"1.0M");
+        assert_eq!(autoscaled_size(u128::MAX, true, Keep, b""), b"340282367Q");
+    }
+
+    #[test]
+    fn parses_stdbuf_and_truncate_sizes() {
+        assert_eq!(parse_stdbuf_size(b"0"), Ok(0));
+        assert_eq!(parse_stdbuf_size(b"K"), Ok(1024));
+        assert_eq!(parse_stdbuf_size(b"KB"), Ok(1000));
+        assert_eq!(parse_stdbuf_size(b"4K"), Ok(4096));
+        assert_eq!(parse_stdbuf_size(b"4k"), Ok(4096));
+        assert_eq!(parse_stdbuf_size(b"2KB"), Ok(2000));
+        assert_eq!(parse_stdbuf_size(b"2MiB"), Ok(2 * 1024 * 1024));
+        assert_eq!(parse_stdbuf_size(b"BAD"), Err(SizeError::Invalid));
+
+        assert_eq!(parse_truncate_size(b"+5"), Ok((5, TruncateRelMode::Rel)));
+        assert_eq!(parse_truncate_size(b"-10"), Ok((-10, TruncateRelMode::Rel)));
+        assert_eq!(parse_truncate_size(b"4K"), Ok((4096, TruncateRelMode::Abs)));
+        assert_eq!(
+            parse_truncate_size(b"<3m"),
+            Ok((3 * 1024 * 1024, TruncateRelMode::Max))
+        );
+        assert_eq!(
+            parse_truncate_size(b"/0"),
+            Err(TruncateParseError::DivisionByZero)
+        );
+        assert_eq!(
+            parse_truncate_size(b">+5"),
+            Err(TruncateParseError::MultipleRelativeModifiers)
+        );
+    }
+}

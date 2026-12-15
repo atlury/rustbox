@@ -300,3 +300,18 @@ pub fn decode_setfattr_value(raw: &[u8]) -> Result<Vec<u8>, ()> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mode_acl_round_trip() {
+        for mode in 0..=0o7777 {
+            let acl = minimal_acl_from_mode(mode);
+            assert_eq!(
+                decode_posix_acl_xattr(&encode_posix_acl_xattr(&acl)).unwrap(),
+                acl
+            );
+            assert_eq!(mode_with_acl(mode, &acl) & 0o7777, mode);
+        }
+    }
+}

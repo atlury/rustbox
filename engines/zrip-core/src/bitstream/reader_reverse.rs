@@ -161,3 +161,75 @@ impl<'a> ReverseBitReader<'a> {
         self.bits_consumed >= 64 && self.ptr == 0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_input() {
+        assert!(ReverseBitReader::new(&[]).is_err());
+    }
+
+    #[test]
+    fn zero_last_byte() {
+        assert!(ReverseBitReader::new(&[0x00]).is_err());
+    }
+
+    #[test]
+    fn sentinel_only_no_data() {
+        let data = [0b0000_0001];
+        let r = ReverseBitReader::new(&data).unwrap();
+        assert_eq!(r.bits_remaining(), 0);
+    }
+
+    #[test]
+    fn roundtrip_with_forward_writer() {
+        use crate::bitstream::writer::BitWriter;
+
+        let mut w = BitWriter::new();
+        w.write_bits(0b101, 3);
+        w.write_bits(0b1100_1010, 8);
+        w.write_bits(0b1, 1);
+        w.close_reverse_stream();
+        let bytes = w.into_bytes();
+
+        let mut r = ReverseBitReader::new(&bytes).unwrap();
+        assert_eq!(r.read_bits(1).unwrap(), 0b1);
+        assert_eq!(r.read_bits(8).unwrap(), 0b1100_1010);
+        assert_eq!(r.read_bits(3).unwrap(), 0b101);
+        assert_eq!(r.bits_remaining(), 0);
+    }
+
+    #[test]
+    fn single_byte_with_data() {
+        let data = [0b0000_1101];
+        let mut r = ReverseBitReader::new(&data).unwrap();
+        assert_eq!(r.read_bits(3).unwrap(), 0b101);
+        assert_eq!(r.bits_remaining(), 0);
+    }
+
+    #[test]
+    fn refill_fast_or_regular_falls_back_when_overconsumed() {
+        let data = [0b0000_0001];
+        let mut r = ReverseBitReader::new(&data).unwrap();
+        r.refill_fast_or_regular();
+        assert_eq!(r.ptr, 0);
+        assert_eq!(r.bits_remaining(), 0);
+    }
+
+    #[test]
+    fn multi_byte_stream() {
+        use crate::bitstream::writer::BitWriter;
+
+        let mut w = BitWriter::new();
+        w.write_bits(0xFF, 8);
+        w.write_bits(0x3, 2);
+        w.close_reverse_stream();
+        let bytes = w.into_bytes();
+
+        let mut r = ReverseBitReader::new(&bytes).unwrap();
+        assert_eq!(r.read_bits(2).unwrap(), 0x3);
+        assert_eq!(r.read_bits(8).unwrap(), 0xFF);
+    }
+}

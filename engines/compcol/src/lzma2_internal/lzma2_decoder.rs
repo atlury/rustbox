@@ -66,6 +66,8 @@ pub struct LzmaCore {
 
 impl LzmaCore {
     pub fn new(props: Lzma2Props, dict_size: usize) -> Self {
+        #[cfg(test)]
+        test_stats::add_core();
         Self {
             dec: LzmaDec::new(props),
             win: Window::with_lead(dict_size, MAX_CHUNK_UNCOMP),
@@ -226,3 +228,6 @@ pub fn lzma2_dict_size(b: u8) -> Result<u32, Error> {
         Ok(raw as u32)
     }
 }
+
+#[cfg(test)]
+pub(crate) use crate::lzma::kernel::test_stats;

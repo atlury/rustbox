@@ -37,3 +37,21 @@ pub fn build_yes_buffer(operands: &[&[u8]]) -> Vec<u8> {
     buf
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packs_default_y_buffer() {
+        let buf = build_yes_buffer(&[]);
+        assert_eq!(buf.len(), 8192);
+        assert!(buf.starts_with(b"y\ny\ny\n"));
+    }
+
+    #[test]
+    fn packs_multi_operand_line() {
+        let buf = build_yes_buffer(&[b"alpha", b"beta"]);
+        assert!(buf.starts_with(b"alpha beta\nalpha beta\n"));
+        assert_eq!(buf.len() % b"alpha beta\n".len(), 0);
+    }
+}

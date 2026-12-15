@@ -205,3 +205,115 @@ impl Default for Crc32 {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adler32_known_vectors() {
+        // RFC 1950 examples: Adler-32("") = 1, Adler-32("a") = 0x00620062.
+        let mut a = Adler32::new();
+        a.update(b"");
+        assert_eq!(a.finalize(), 1);
+
+        let mut a = Adler32::new();
+        a.update(b"a");
+        assert_eq!(a.finalize(), 0x0062_0062);
+
+        // "Wikipedia" → 0x11E60398 per Wikipedia's article.
+        let mut a = Adler32::new();
+        a.update(b"Wikipedia");
+        assert_eq!(a.finalize(), 0x11E6_0398);
+    }
+
+    #[test]
+    fn crc32_known_vectors() {
+        // CRC-32("") = 0; CRC-32("123456789") = 0xCBF43926 (the classic check
+        // value from the CRC catalogue).
+        let mut c = Crc32::new();
+        c.update(b"");
+        assert_eq!(c.finalize(), 0);
+
+        let mut c = Crc32::new();
+        c.update(b"123456789");
+        assert_eq!(c.finalize(), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn crc32_chunked_matches_oneshot() {
+        let data: alloc::vec::Vec<u8> = (0..1024u32).map(|i| (i % 251) as u8).collect();
+        let mut whole = Crc32::new();
+        whole.update(&data);
+
+        let mut chunked = Crc32::new();
+        for chunk in data.chunks(7) {
+            chunked.update(chunk);
+        }
+        assert_eq!(whole.finalize(), chunked.finalize());
+    }
+    /// Bit-at-a-time CRC-32 and byte-at-a-time Adler-32, straight from the
+    /// RFCs, to check the fast paths against.
+    fn crc32_ref(data: &[u8]) -> u32 {
+        let mut c = 0xFFFF_FFFFu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    (c >> 1) ^ 0xEDB8_8320
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+
+    fn adler32_ref(data: &[u8]) -> u32 {
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in data {
+            a = (a + x as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        b << 16 | a
+    }
+
+    #[test]
+    fn fast_paths_match_reference() {
+        let mut x = 0x1234_5678u32;
+        let data: alloc::vec::Vec<u8> = (0..300_000)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                // A run of 0xFF over a whole block pushes the Adler lane sums
+                // to their maximum.
+                if i < 150_000 { 0xFF } else { x as u8 }
+            })
+            .collect();
+        let lens = [
+            0, 1, 7, 8, 15, 31, 32, 33, 63, 64, 65, 95, 96, 97, 4095, 8191, 8192, 8193, 5552,
+            65536, 131_072, 140_000, 300_000,
+        ];
+        for &n in &lens {
+            let d = &data[..n];
+            let mut c = Crc32::new();
+            c.update(d);
+            assert_eq!(c.finalize(), crc32_ref(d), "crc32 len {n}");
+            let mut a = Adler32::new();
+            a.update(d);
+            assert_eq!(a.finalize(), adler32_ref(d), "adler32 len {n}");
+        }
+        // Uneven splits give the same result as one call.
+        for step in [1usize, 3, 1000, 8191, 70_001] {
+            let mut c = Crc32::new();
+            let mut a = Adler32::new();
+            for piece in data.chunks(step) {
+                c.update(piece);
+                a.update(piece);
+            }
+            assert_eq!(c.finalize(), crc32_ref(&data), "crc32 step {step}");
+            assert_eq!(a.finalize(), adler32_ref(&data), "adler32 step {step}");
+        }
+    }
+}

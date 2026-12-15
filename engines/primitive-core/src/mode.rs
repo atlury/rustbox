@@ -302,3 +302,54 @@ pub const fn linux_minor(dev: u64) -> u32 {
     ((dev & 0x0000_0000_0000_00ff) | ((dev & 0x0000_0fff_fff0_0000) >> 12)) as u32
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiles_and_adjusts_octal_and_symbolic_modes() {
+        let c1 = mode_compile(b"734").unwrap();
+        assert_eq!(mode_adjust(MODE_RW_UGO, false, 0o022, &c1), 0o734);
+
+        let c2 = mode_compile(b"ug+rw,o+r").unwrap();
+        assert_eq!(mode_adjust(MODE_RW_UGO, false, 0o022, &c2), 0o666);
+        assert_eq!(mode_adjust(0, false, 0o022, &c2), 0o664);
+
+        let c3 = mode_compile(b"a=rx,u+w").unwrap();
+        assert_eq!(mode_adjust(0, false, 0o022, &c3), 0o755);
+
+        let c4 = mode_compile(b"u=g+x").unwrap();
+        assert_eq!(mode_adjust(0o040, false, 0o022, &c4), 0o540);
+
+        let c5 = mode_compile(b"+x").unwrap();
+        assert_eq!(mode_adjust(0o644, false, 0o022, &c5), 0o755);
+
+        assert!(mode_compile(b"").is_none());
+        assert!(mode_compile(b"invalid").is_none());
+        assert!(mode_compile(b"888").is_none());
+        assert!(mode_compile(b"77777").is_none());
+        assert!(mode_compile(b"u=755").is_none());
+        assert!(mode_compile(b"u+r,").is_none());
+    }
+
+    #[test]
+    fn parses_device_numbers_and_roundtrips_makedev() {
+        assert_eq!(parse_device_number(b"0"), Some(0));
+        assert_eq!(parse_device_number(b"010"), Some(8));
+        assert_eq!(parse_device_number(b"0x10"), Some(16));
+        assert_eq!(parse_device_number(b" +42"), Some(42));
+        assert_eq!(parse_device_number(b"4294967295"), Some(u32::MAX));
+        assert_eq!(parse_device_number(b"4294967296"), None);
+        assert_eq!(parse_device_number(b"-1"), None);
+        assert_eq!(parse_device_number(b"08"), None);
+        assert_eq!(parse_device_number(b"0x"), None);
+        assert_eq!(parse_device_number(b"1a"), None);
+        assert_eq!(parse_device_number(b""), None);
+
+        for (maj, min) in [(1, 3), (7, 0), (0x1234_5678, 0x9abc_def0), (u32::MAX, u32::MAX)] {
+            let dev = linux_makedev(maj, min);
+            assert_eq!(linux_major(dev), maj);
+            assert_eq!(linux_minor(dev), min);
+        }
+    }
+}

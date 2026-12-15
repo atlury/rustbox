@@ -145,3 +145,30 @@ where
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_lean_randperm_bound_and_rejection() {
+        assert_eq!(randperm_bound(0, 10), 0);
+        assert_eq!(randperm_bound(3, 5), 2);
+        assert_eq!(randperm_bound(7, 21), 6);
+        assert_eq!(randperm_bound(1, 1), 1);
+        assert_eq!(randperm_bound(0, 0), 0);
+
+        let mut seq = 0u8;
+        let mut st = RandintState::default();
+        let perm = randperm_new(&mut st, 4, 4, |buf| {
+            for b in buf {
+                *b = seq;
+                seq = seq.wrapping_add(1);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut sorted = perm.clone();
+        sorted.sort();
+        assert_eq!(sorted, vec![0, 1, 2, 3]);
+    }
+}

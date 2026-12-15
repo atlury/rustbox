@@ -154,3 +154,58 @@ impl DecodeList {
         b
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+    use super::*;
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    #[test]
+    fn matches_naive() {
+        let front: [u8; 5] = [9, 3, 200, 0, 17];
+        let mut enc = Encoder::IDENTITY;
+        let mut scratch = [0u8; 5];
+        let rev: Vec<u8> = front.iter().rev().copied().collect();
+        enc.encode(&rev, &mut scratch);
+        let mut naive = enc.list;
+        assert_eq!(naive[..5], front);
+        let mut dec = DecodeList::new(&naive);
+        let mut s = 7u32;
+        // Stretches of small and of large ranks, so both forms and the
+        // switches between them are exercised.
+        let mut input = Vec::new();
+        let mut want = Vec::new();
+        for i in 0..40000 {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = if (i / 3000) % 2 == 0 {
+                (s >> 24) as u8
+            } else {
+                naive[(s >> 29) as usize]
+            };
+            let r = naive.iter().position(|&x| x == b).unwrap();
+            naive.copy_within(0..r, 1);
+            naive[0] = b;
+            input.push(b);
+            want.push(r as u8);
+        }
+        let mut got = vec![0u8; input.len()];
+        // Uneven pieces, as a streaming caller would pass them.
+        let mut at = 0;
+        for step in [1usize, 700, 5, 3000, 9000].iter().cycle() {
+            let end = (at + step).min(input.len());
+            enc.encode(&input[at..end], &mut got[at..end]);
+            at = end;
+            if at == input.len() {
+                break;
+            }
+        }
+        assert_eq!(got, want);
+        for (&r, &b) in want.iter().zip(&input) {
+            assert_eq!(dec.decode(r), b);
+            assert_eq!(dec.front(), b);
+        }
+        assert_eq!(dec.list, naive);
+    }
+}

@@ -157,3 +157,20 @@ fn resolve_year(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_posix_touch_timestamps() {
+        assert_eq!(
+            parse_posixtime(b"200001020304.05", 2026, false, false, true, true),
+            Some(946_782_245)
+        );
+        assert_eq!(utc_year_from_epoch(946_782_245), 2000);
+        assert_eq!(
+            parse_posixtime(b"9902290000", 2026, false, false, true, true),
+            None
+        );
+    }
+}

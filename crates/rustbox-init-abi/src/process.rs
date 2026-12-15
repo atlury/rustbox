@@ -268,3 +268,41 @@ impl Command {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spawn_reports_exec_failure_and_preserves_parent_environment() {
+        let before = std::env::var_os("RUSTBOX_INIT_CHILD");
+        let result = Command::new("sh")
+            .args(["-c", "printf '%s:%s' \"$RUSTBOX_INIT_CHILD\" \"$PWD\""])
+            .env("PATH", "/bin:/usr/bin")
+            .env("RUSTBOX_INIT_CHILD", "child")
+            .current_dir("/tmp")
+            .capture(false)
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(result.bytes, b"child:/tmp");
+        assert_eq!(std::env::var_os("RUSTBOX_INIT_CHILD"), before);
+        assert!(
+            matches!(Command::new("/no-such-rustbox-command").spawn(),Err(e) if e.kind()==ErrorKind::NotFound)
+        );
+        assert_eq!(Command::new("/bin/sh").args(["-c", "exit 127"]).status().unwrap().code(), Some(127));
+    }
+
+    #[test]
+    fn pipe_closes_and_child_logs_reach_the_requested_stream() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "cat; printf diagnostic >&2"])
+            .stdin(Stdio::Pipe)
+            .stdout(Stdio::Pipe)
+            .stderr(Stdio::Pipe)
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"hello").unwrap();
+        assert_eq!(child.stdout.take().unwrap().read_bytes(32).unwrap(), b"hello");
+        assert_eq!(child.stderr.take().unwrap().read_bytes(32).unwrap(), b"diagnostic");
+        assert!(child.wait().unwrap().success());
+    }
+}

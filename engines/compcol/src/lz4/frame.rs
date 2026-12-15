@@ -1266,3 +1266,79 @@ impl RawDecoder for Decoder {
         self.poisoned = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xxhash32_empty() {
+        // Reference value for xxHash32("", seed=0).
+        assert_eq!(xxhash32(b""), 0x02CC_5D05);
+    }
+
+    #[test]
+    fn decoder_window_trim_is_amortised() {
+        // Linked mode (block_independent = false is the `new()` default).
+        let mut dec = Decoder::new();
+        let mut model: Vec<u8> = Vec::new();
+        let mut trims = 0usize;
+        let mut push = |dec: &mut Decoder, model: &mut Vec<u8>, bytes: &[u8]| {
+            let before = dec.hist.len();
+            dec.start_block();
+            let trimmed = dec.hist.len() < before;
+            if trimmed {
+                trims += 1;
+            }
+            assert!(dec.hist.len() <= WINDOW_HIGH_WATER);
+            // Whatever is kept, its tail is the true last 64 KiB (sampled
+            // for the 1-byte pushes to keep the test quick).
+            if trimmed || bytes.len() > 1 || model.len().is_multiple_of(509) {
+                let want = &model[model.len().saturating_sub(WINDOW_SIZE)..];
+                let have = &dec.hist[dec.hist.len().saturating_sub(WINDOW_SIZE)..];
+                assert_eq!(have, want);
+            }
+            dec.hist.extend_from_slice(bytes);
+            dec.decoded_idx = dec.hist.len();
+            model.extend_from_slice(bytes);
+        };
+
+        let first: Vec<u8> = (0..WINDOW_SIZE as u32).map(|i| (i * 13) as u8).collect();
+        push(&mut dec, &mut model, &first);
+        // 5 windows' worth of 1-byte blocks: the front may only be dropped
+        // once per window, not once per block.
+        for i in 0..5 * WINDOW_SIZE {
+            push(&mut dec, &mut model, &[(i % 253) as u8]);
+        }
+        // Awkward sizes, and a block larger than the window.
+        for len in [1usize, 65535, 2, 65535, 40000, 40000, 40000, 70000, 3] {
+            let block: Vec<u8> = (0..len).map(|i| (i * 31 + len) as u8).collect();
+            push(&mut dec, &mut model, &block);
+        }
+        assert!(trims <= 12, "window was trimmed {trims} times");
+    }
+
+    #[test]
+    fn xxhash32_known_short() {
+        // "abc" → 0x32D153FF (canonical xxHash test vector).
+        assert_eq!(xxhash32(b"abc"), 0x32D1_53FF);
+    }
+
+    #[test]
+    fn xxhash32_incremental_matches_oneshot() {
+        let payload: Vec<u8> = (0..1000u32).map(|i| (i ^ 0x55) as u8).collect();
+        let one = xxhash32(&payload);
+        let mut h = XxHash32::new();
+        // Feed in irregular chunks across the 16-byte stripe boundary.
+        let mut i = 0;
+        let chunks = [1usize, 3, 7, 16, 5, 31, 13, 19];
+        let mut ci = 0;
+        while i < payload.len() {
+            let take = chunks[ci % chunks.len()].min(payload.len() - i);
+            h.update(&payload[i..i + take]);
+            i += take;
+            ci += 1;
+        }
+        assert_eq!(h.finish(), one);
+    }
+}

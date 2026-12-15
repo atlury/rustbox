@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(test, macro_use)]
 extern crate alloc;
 
 macro_rules! simd_body {

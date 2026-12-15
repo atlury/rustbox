@@ -244,6 +244,15 @@ pub(crate) struct BlockEncodeWorkspace {
 }
 
 impl BlockEncodeWorkspace {
+    #[cfg(test)]
+    fn prev_huffman(&self) -> Option<&HuffmanEncodeTable> {
+        match self.huffman_prev {
+            HuffmanPrev::None => None,
+            HuffmanPrev::Dict => self.dict.as_ref().and_then(|d| d.huffman.as_ref()),
+            HuffmanPrev::Slot(i) => self.huffman[i].as_ref(),
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             lit_buf: Vec::new(),
@@ -1882,5 +1891,529 @@ fn ml_split(ml: u32) -> (u8, u32, u32) {
     } else {
         let high_bit = 31 - ml_base.leading_zeros();
         (high_bit as u8 + 36, high_bit, ml_base - (1 << high_bit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KNUTH: u32 = 0x9E37_79B1;
+    const POLICY: BlockPolicy = BlockPolicy {
+        custom_tables: true,
+        max_literal_entropy_fp8: u32::MAX,
+        max_matched_literal_entropy_fp8: u32::MAX,
+    };
+
+    /// Bytes skewed toward low symbols (about 5 bits per byte) with almost no
+    /// repeated strings.
+    fn skewed_literals(len: usize) -> Vec<u8> {
+        (0..len as u32)
+            .map(|i| {
+                let r = i.wrapping_mul(KNUTH).rotate_left(13).wrapping_mul(KNUTH);
+                ((r >> 26) & (r >> 20) & 63) as u8 + b' '
+            })
+            .collect()
+    }
+
+    fn block_header(out: &[u8]) -> (bool, u32, usize) {
+        let h = u32::from(out[0]) | (u32::from(out[1]) << 8) | (u32::from(out[2]) << 16);
+        (h & 1 == 1, (h >> 1) & 3, (h >> 3) as usize)
+    }
+
+    #[test]
+    fn block_without_sequences_is_huffman_coded() {
+        let src = skewed_literals(64 * 1024);
+        let mut out = Vec::new();
+        let mut ws = BlockEncodeWorkspace::new();
+        let mut rep = [1, 4, 8];
+        encode_compressed_block(&src, &[], &mut rep, true, &mut out, &mut ws, POLICY).unwrap();
+
+        let (last, block_type, size) = block_header(&out);
+        assert!(last);
+        assert_eq!(block_type, 2, "compressed block");
+        assert_eq!(size, out.len() - 3);
+        assert!(out.len() * 10 < src.len() * 9, "{} bytes", out.len());
+        assert_eq!(out[3] & 3, 2, "Huffman literals with a tree");
+        assert_eq!(out.last(), Some(&0), "empty sequence section");
+        assert_eq!(rep, [1, 4, 8]);
+        assert!(ws.prev_huffman().is_some());
+    }
+
+    #[test]
+    fn block_without_sequences_falls_back_to_raw_for_dense_bytes() {
+        // Uniform bytes: Huffman cannot beat raw storage.
+        let src: Vec<u8> = (0..4096u32)
+            .map(|i| (i.wrapping_mul(KNUTH) >> 24) as u8)
+            .collect();
+        let mut out = Vec::new();
+        let mut ws = BlockEncodeWorkspace::new();
+        encode_compressed_block(&src, &[], &mut [1, 4, 8], false, &mut out, &mut ws, POLICY)
+            .unwrap();
+        let (last, block_type, size) = block_header(&out);
+        assert!(!last);
+        assert_eq!(block_type, 0, "raw block");
+        assert_eq!(size, src.len());
+        assert!(ws.prev_huffman().is_none());
+    }
+
+    /// Xorshift bytes with every `zero_every`th one zero, so a few percent
+    /// of them are zeros.
+    fn near_random(len: usize, zero_every: usize) -> Vec<u8> {
+        let mut x = 0x2545_F491_4F6C_DD1D_u64;
+        (0..len)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                if i % zero_every == 0 {
+                    0
+                } else {
+                    (x >> 56) as u8
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn literals_that_save_under_min_gain_stay_raw() {
+        // Like a block of random values: Huffman would save a little, less
+        // than `min_gain`, so the block goes out raw and decodes as a copy.
+        let src = near_random(4096, 20);
+        let freqs = byte_histogram(&src);
+        let table = HuffmanEncodeTable::from_histogram(&freqs).unwrap();
+        let huf = table.estimate_bits(&freqs).unwrap().div_ceil(8) as usize
+            + table.weights_description().len();
+        assert!(huf < src.len(), "Huffman saves something: {huf} bytes");
+        assert!(huf + min_gain(src.len()) > src.len(), "{huf} bytes");
+
+        let mut out = Vec::new();
+        let mut ws = BlockEncodeWorkspace::new();
+        encode_compressed_block(&src, &[], &mut [1, 4, 8], true, &mut out, &mut ws, POLICY)
+            .unwrap();
+        assert_eq!(block_header(&out), (true, 0, src.len()), "raw block");
+        assert!(ws.prev_huffman().is_none());
+    }
+
+    #[test]
+    fn block_that_saves_under_min_gain_goes_out_raw() {
+        // Dense literals and one match: a 48-byte match saves less than
+        // `min_gain` (66 bytes of 4 KiB), a 200-byte one more.
+        for (match_length, block_type) in [(48, 0), (200, 2)] {
+            let mut src = near_random(4096, usize::MAX);
+            src.copy_within(1000..1000 + match_length, 3000);
+            let sequences = [Sequence {
+                literal_length: 3000,
+                offset: 2000,
+                match_length: match_length as u32,
+            }];
+            let mut out = Vec::new();
+            let mut ws = BlockEncodeWorkspace::new();
+            let mut rep = [1, 4, 8];
+            encode_compressed_block_raw(&src, &sequences, &mut rep, true, &mut out, &mut ws)
+                .unwrap();
+            assert_eq!(block_header(&out).1, block_type, "match of {match_length}");
+            let coded = block_type == 2;
+            assert_eq!(
+                rep == [1, 4, 8],
+                !coded,
+                "rep offsets advance only when coded"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_block_keeps_the_previous_table() {
+        let mut ws = BlockEncodeWorkspace::new();
+        let first = skewed_literals(16 * 1024);
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &first,
+            &[],
+            &mut [1, 4, 8],
+            false,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        assert!(ws.prev_huffman().is_some());
+
+        // Dense bytes fall back to a raw block, which leaves the decoder's
+        // table alone.
+        let dense: Vec<u8> = (0..4096u32)
+            .map(|i| (i.wrapping_mul(KNUTH) >> 24) as u8)
+            .collect();
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &dense,
+            &[],
+            &mut [1, 4, 8],
+            false,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        assert_eq!(block_header(&out).1, 0, "raw block");
+        assert!(ws.prev_huffman().is_some());
+
+        // Literals like the first block's reuse its table without a tree.
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &first[..1024],
+            &[],
+            &mut [1, 4, 8],
+            true,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        assert_eq!(block_header(&out).1, 2, "compressed block");
+        assert_eq!(out[3] & 3, 3, "treeless literals");
+    }
+
+    #[test]
+    fn fresh_table_replaces_one_that_cannot_code_new_symbols() {
+        let mut ws = BlockEncodeWorkspace::new();
+        let first = skewed_literals(16 * 1024);
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &first,
+            &[],
+            &mut [1, 4, 8],
+            false,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        assert!(ws.prev_huffman().is_some());
+
+        // Same shape, shifted to byte values the first table has no code for.
+        let second: Vec<u8> = first.iter().map(|&b| b + 128).collect();
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &second,
+            &[],
+            &mut [1, 4, 8],
+            true,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        let (_, block_type, _) = block_header(&out);
+        assert_eq!(block_type, 2);
+        assert_eq!(out[3] & 3, 2, "new tree, not treeless reuse");
+    }
+
+    #[test]
+    fn previous_table_is_reused_for_the_same_distribution() {
+        let mut ws = BlockEncodeWorkspace::new();
+        let data = skewed_literals(32 * 1024);
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &data[..16 * 1024],
+            &[],
+            &mut [1, 4, 8],
+            false,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        encode_compressed_block(
+            &data[16 * 1024..],
+            &[],
+            &mut [1, 4, 8],
+            true,
+            &mut out,
+            &mut ws,
+            POLICY,
+        )
+        .unwrap();
+        assert_eq!(out[3] & 3, 3, "treeless literals");
+    }
+
+    #[test]
+    fn dense_literals_stay_raw_under_an_entropy_limit() {
+        // About 7 bits per byte: Huffman saves roughly 12%.
+        let src: Vec<u8> = (0..16_384u32)
+            .map(|i| (i.wrapping_mul(KNUTH) >> 25) as u8)
+            .collect();
+        let limited = BlockPolicy {
+            custom_tables: true,
+            max_literal_entropy_fp8: 6 * 256,
+            max_matched_literal_entropy_fp8: 6 * 256,
+        };
+        let mut out = Vec::new();
+        let mut ws = BlockEncodeWorkspace::new();
+        encode_compressed_block(&src, &[], &mut [1, 4, 8], true, &mut out, &mut ws, limited)
+            .unwrap();
+        assert_eq!(block_header(&out).1, 0, "raw block under the limit");
+
+        let mut out = Vec::new();
+        let mut ws = BlockEncodeWorkspace::new();
+        encode_compressed_block(&src, &[], &mut [1, 4, 8], true, &mut out, &mut ws, POLICY)
+            .unwrap();
+        assert_eq!(block_header(&out).1, 2, "Huffman-coded without a limit");
+    }
+
+    #[test]
+    fn blocks_with_matches_take_their_own_entropy_limit() {
+        // Runs of 1 KiB at 6 bits per byte, each followed by a copy of
+        // itself. Every block is 16 KiB.
+        let run = |seed: u32| -> Vec<u8> {
+            (0..1024u32)
+                .map(|i| ((i + seed).wrapping_mul(KNUTH) >> 26) as u8)
+                .collect()
+        };
+        let literal_type = |runs_with_copy: u32, policy: BlockPolicy| -> u8 {
+            let mut src = Vec::new();
+            let mut sequences = Vec::new();
+            for r in 0..runs_with_copy {
+                let bytes = run(r << 10);
+                src.extend_from_slice(&bytes);
+                src.extend_from_slice(&bytes);
+                sequences.push(Sequence {
+                    literal_length: 1024,
+                    offset: 1024,
+                    match_length: 1024,
+                });
+            }
+            for r in src.len() as u32 / 1024..16 {
+                src.extend_from_slice(&run(0x8000_0000 | r << 10));
+            }
+            let mut out = Vec::new();
+            let mut ws = BlockEncodeWorkspace::new();
+            encode_compressed_block(
+                &src,
+                &sequences,
+                &mut [1, 4, 8],
+                true,
+                &mut out,
+                &mut ws,
+                policy,
+            )
+            .unwrap();
+            assert_eq!(block_header(&out).1, 2, "compressed block");
+            out[3] & 3
+        };
+        let one_limit = BlockPolicy {
+            custom_tables: true,
+            max_literal_entropy_fp8: 6 * 256 + 64,
+            max_matched_literal_entropy_fp8: 6 * 256 + 64,
+        };
+        let lower_with_matches = BlockPolicy {
+            max_matched_literal_entropy_fp8: 5 * 256 + 128,
+            ..one_limit
+        };
+        // Matches cover half the block.
+        assert_eq!(literal_type(8, one_limit), 2, "Huffman literals");
+        assert_eq!(literal_type(8, lower_with_matches), 0, "raw literals");
+        // Matches cover 1/16: the block is almost all literals.
+        assert_eq!(literal_type(1, one_limit), 2);
+        assert_eq!(literal_type(1, lower_with_matches), 2);
+    }
+
+    #[test]
+    fn sequence_codes_follow_the_zstd_tables() {
+        use zrip_core::fse::{LL_BASELINE_TABLE, LL_BITS_TABLE, ML_BASELINE_TABLE, ML_BITS_TABLE};
+        for ll in 0..(1 << 17) {
+            let (code, nb, extra) = ll_split(ll);
+            let c = usize::from(code);
+            assert_eq!(nb, u32::from(LL_BITS_TABLE[c]), "ll {ll}");
+            assert_eq!(extra, ll - LL_BASELINE_TABLE[c], "ll {ll}");
+            assert!(extra < 1 << nb, "ll {ll}");
+        }
+        for ml in 3..(1 << 17) {
+            let (code, nb, extra) = ml_split(ml);
+            let c = usize::from(code);
+            assert_eq!(nb, u32::from(ML_BITS_TABLE[c]), "ml {ml}");
+            assert_eq!(extra, ml - ML_BASELINE_TABLE[c], "ml {ml}");
+            assert!(extra < 1 << nb, "ml {ml}");
+        }
+        assert_eq!(ll_split(63).0, 24);
+        assert_eq!(ll_split(64).0, 25);
+        assert_eq!(ml_split(131).0, 43);
+        assert_eq!(of_code(1), 0);
+        assert_eq!(of_code(4), 2);
+        assert_eq!(of_code(1 << 20), 20);
+    }
+
+    /// A dictionary whose FSE tables favor short literal runs, matches of
+    /// 4 to 18 bytes and offsets of 16 bytes to 8 KiB, as tables trained on
+    /// small records do. Offset codes from 21 on have no state.
+    fn trained_dict() -> Arc<DictEntropy> {
+        use zrip_core::fse::table_builder::serialize_fse_table_description as describe;
+        // `hot` codes share 2^`log` states but one for each other code
+        // under `absent`.
+        let dist = |n: usize, log: u8, hot: core::ops::Range<usize>, absent: usize| {
+            let mut d: Vec<i16> = (0..n).map(|c| i16::from(c < absent)).collect();
+            let rest = (1i16 << log) - d.iter().sum::<i16>();
+            let share = rest / hot.len() as i16;
+            for c in hot.clone() {
+                d[c] += share;
+            }
+            d[hot.start] += rest - share * hot.len() as i16;
+            d
+        };
+        let mut literals = [1u32; 256];
+        literals[usize::from(b'e')] = 40;
+        let huffman = HuffmanEncodeTable::from_histogram(&literals).unwrap();
+        let mut bytes = 0xEC30_A437u32.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&7u32.to_le_bytes());
+        bytes.extend_from_slice(huffman.weights_description());
+        bytes.extend(describe(&dist(29, 8, 4..13, 21), 8));
+        bytes.extend(describe(&dist(53, 9, 1..16, 53), 9));
+        bytes.extend(describe(&dist(36, 9, 0..8, 36), 9));
+        for rep in [1u32, 4, 8] {
+            bytes.extend_from_slice(&rep.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[b'x'; 64]);
+        DictEntropy::new(&Dictionary::from_bytes(&bytes).unwrap())
+    }
+
+    /// A sequence packed as `pack_sequences_and_literals` packs it, with
+    /// offset value `ov`.
+    fn packed_seq(ll: u32, ml: u32, ov: u32) -> PackedSeq {
+        let (ll_c, ll_nb, ll_extra) = ll_split(ll);
+        let (ml_c, ml_nb, ml_extra) = ml_split(ml);
+        let of_c = of_code(ov);
+        PackedSeq {
+            extra_bits: u64::from(ll_extra)
+                | u64::from(ml_extra) << ll_nb
+                | u64::from(ov - (1 << of_c)) << (ll_nb + ml_nb),
+            ll_c,
+            ml_c,
+            of_c,
+            extra_nbits: (ll_nb + ml_nb) as u8 + of_c,
+        }
+    }
+
+    #[test]
+    fn repeat_cost_estimate_picks_the_smaller_section() {
+        let dict = trained_dict();
+        let (ll, of, ml) = dict.seq_tables().unwrap();
+        let mut x = KNUTH;
+        let mut next = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut repeats = 0;
+        let (mut rep, mut pred) = (Vec::new(), Vec::new());
+        for trial in 0..2000 {
+            let n = 1 + next([4, 16, 64, 400][trial % 4]) as usize;
+            // Lengths and offsets the dictionary favors, or spread ones.
+            let spread = trial % 2 == 0;
+            let packed: Vec<PackedSeq> = (0..n)
+                .map(|_| {
+                    if spread {
+                        packed_seq(next(300), 3 + next(200), 4 + next(60_000))
+                    } else {
+                        packed_seq(next(8), 4 + next(15), 19 + next(4000))
+                    }
+                })
+                .collect();
+            let extra_bits = packed.iter().map(|p| u64::from(p.extra_nbits)).sum();
+            let chosen = dict.cheaper_seq_tables(&packed).is_some();
+            encode_seq_repeat(&packed, ll, of, ml, &mut rep, extra_bits);
+            encode_seq_predefined(&packed, &mut pred, extra_bits);
+            let (won, lost) = if chosen {
+                (rep.len(), pred.len())
+            } else {
+                (pred.len(), rep.len())
+            };
+            repeats += usize::from(chosen);
+            // The estimate counts fractional bits; the sections end on a
+            // byte.
+            assert!(
+                won <= lost + 1,
+                "trial {trial}: {n} sequences, repeat {}, predefined {}",
+                rep.len(),
+                pred.len()
+            );
+        }
+        assert!((500..1500).contains(&repeats), "{repeats}");
+    }
+
+    #[test]
+    fn repeat_needs_a_state_for_every_code() {
+        let dict = trained_dict();
+        let mut packed: Vec<PackedSeq> = (0..100)
+            .map(|i| packed_seq(i % 8, 4 + i % 15, 100 + i))
+            .collect();
+        assert!(dict.cheaper_seq_tables(&packed).is_some());
+        // One far offset needs code 21.
+        packed.insert(50, packed_seq(0, 4, 3 << 20));
+        assert!(dict.cheaper_seq_tables(&packed).is_none());
+        // As the last sequence, it picks the initial state.
+        packed.remove(50);
+        packed.push(packed_seq(0, 4, 3 << 20));
+        assert!(dict.cheaper_seq_tables(&packed).is_none());
+    }
+
+    #[test]
+    fn predefined_dictionary_tables_skip_the_estimate() {
+        let tables = predefined_tables();
+        assert!(!RepeatCost::new((&tables.ll, &tables.of, &tables.ml)).can_win());
+        assert!(trained_dict().repeat_cost.is_some());
+    }
+    /// The sequence table modes of the raw-literals block in `out`.
+    fn raw_literals_block_modes(out: &[u8]) -> u8 {
+        assert_eq!(block_header(out).1, 2, "compressed block");
+        let lits = &out[3..];
+        let (header, size) = match (lits[0] >> 2) & 3 {
+            0 | 2 => (1, usize::from(lits[0] >> 3)),
+            1 => (2, usize::from(lits[0] >> 4) | usize::from(lits[1]) << 4),
+            _ => (
+                3,
+                usize::from(lits[0] >> 4) | usize::from(lits[1]) << 4 | usize::from(lits[2]) << 12,
+            ),
+        };
+        let seqs = &lits[header + size..];
+        seqs[match seqs[0] {
+            0..128 => 1,
+            128..255 => 2,
+            255 => 3,
+        }]
+    }
+
+    #[test]
+    fn blocks_repeat_dictionary_tables_until_one_replaces_them() {
+        let mut ws = BlockEncodeWorkspace::new();
+        ws.start_frame(Some(trained_dict()), false);
+        let mut block = |sequences: &[Sequence]| {
+            let len: u32 = sequences
+                .iter()
+                .map(|s| s.literal_length + s.match_length)
+                .sum();
+            let src = skewed_literals(len as usize + 10);
+            let mut out = Vec::new();
+            encode_compressed_block_raw(&src, sequences, &mut [1, 4, 8], false, &mut out, &mut ws)
+                .unwrap();
+            raw_literals_block_modes(&out)
+        };
+        // Sequences the dictionary's tables favor.
+        let near: Vec<Sequence> = (0..100)
+            .map(|i| Sequence {
+                literal_length: i % 8,
+                offset: 100 + i,
+                match_length: 4 + i % 15,
+            })
+            .collect();
+        assert_eq!(block(&near), 0xfc);
+        assert_eq!(block(&near), 0xfc);
+        // A far offset needs a code the dictionary's table lacks, so the
+        // block writes the predefined tables, which the decoder then holds.
+        let mut far = near.clone();
+        far[50].offset = 3 << 20;
+        assert_eq!(block(&far), 0);
+        assert_eq!(block(&near), 0);
     }
 }

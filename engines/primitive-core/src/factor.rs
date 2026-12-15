@@ -1139,3 +1139,61 @@ pub fn factorize(n: &BigUint) -> Vec<BigUint> {
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knuth_div_karatsuba_pow10_and_isqrt_exact() {
+        // Test multi-limb Knuth Algorithm D division (including D3 qhat add-back boundary cases)
+        let a = BigUint::pow10(250).add(&BigUint::from_u128(987_654_321_123_456_789));
+        let b = BigUint::pow10(95).add(&BigUint::from_u128(314_159_265_358_979_323));
+        let (q, r) = a.div_rem(&b);
+        assert!(r.cmp_num(&b) == Ordering::Less);
+        assert_eq!(q.mul(&b).add(&r), a);
+
+        // Karatsuba threshold (>32 u64 limbs = >616 decimal digits)
+        let k1 = BigUint::pow10(800).sub(&BigUint::from_u64(7));
+        let k2 = BigUint::pow10(750).add(&BigUint::from_u64(13));
+        let prod = k1.mul(&k2);
+        let (q_back, r_back) = prod.div_rem(&k2);
+        assert_eq!(q_back, k1);
+        assert!(r_back.is_zero());
+
+        // Large isqrt exact floor verification: s^2 <= n < (s + 1)^2
+        let n_sq = BigUint::pow10(300).add(&BigUint::pow10(150)).add(&BigUint::from_u64(42));
+        let s = n_sq.isqrt();
+        let s_plus_1 = s.add(&BigUint::one());
+        assert!(s.mul(&s).cmp_num(&n_sq) != Ordering::Greater);
+        assert!(s_plus_1.mul(&s_plus_1).cmp_num(&n_sq) == Ordering::Greater);
+    }
+
+    #[test]
+    fn mont64_and_big_factorize() {
+        // Zero and one -> empty factor list
+        assert!(factorize(&BigUint::zero()).is_empty());
+        assert!(factorize(&BigUint::one()).is_empty());
+
+        // Large 64-bit prime near 2^64 - 59 (18446744073709551557)
+        let p64 = BigUint::from_u64(18_446_744_073_709_551_557);
+        assert_eq!(factorize(&p64), vec![p64]);
+
+        // Semiprime 64-bit product of two ~32-bit primes: 4294967291 * 4294967279
+        let semi64 = BigUint::from_u64(4_294_967_291u64 * 4_294_967_279u64);
+        assert_eq!(
+            factorize(&semi64),
+            vec![
+                BigUint::from_u64(4_294_967_279),
+                BigUint::from_u64(4_294_967_291)
+            ]
+        );
+
+        // > 2^64 composite: (2^61 - 1) * 1_000_003
+        let m61 = (1u64 << 61) - 1;
+        let big = BigUint::from_u128(u128::from(m61) * 1_000_003u128);
+        assert_eq!(
+            factorize(&big),
+            vec![BigUint::from_u64(1_000_003), BigUint::from_u64(m61)]
+        );
+    }
+}

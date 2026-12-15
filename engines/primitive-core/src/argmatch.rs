@@ -78,3 +78,27 @@ pub fn format_argmatch_error<T: PartialEq>(
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_exact_and_unambiguous_prefixes() {
+        let items = [
+            (&b"warn"[..], 1),
+            (b"warn-nopipe", 2),
+            (b"exit", 3),
+            (b"exit-nopipe", 4),
+        ];
+        assert_eq!(argmatch(b"warn", &items), Ok(1));
+        assert_eq!(argmatch(b"w", &items), Err(ArgMatchError::Ambiguous));
+        assert_eq!(argmatch(b"bad", &items), Err(ArgMatchError::Invalid));
+    }
+
+    #[test]
+    fn deduplicates_synonymous_candidates() {
+        let items = [(&b"atime"[..], 1), (b"access", 1), (b"mtime", 2)];
+        assert_eq!(argmatch(b"a", &items), Ok(1));
+        assert_eq!(argmatch(b"m", &items), Ok(2));
+    }
+}

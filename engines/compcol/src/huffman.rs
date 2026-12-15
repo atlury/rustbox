@@ -348,3 +348,70 @@ pub fn canonical_codes_from_lengths(lengths: &[u8]) -> Vec<u16> {
     }
     out
 }
+
+#[cfg(all(test, feature = "alloc"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_decoder_rfc1951_example() {
+        // RFC 1951 §3.2.2 example: code lengths [3, 3, 3, 3, 3, 2, 4, 4].
+        // Resulting canonical codes:
+        //   A=010, B=011, C=100, D=101, E=110, F=00, G=1110, H=1111
+        let lens = [3u8, 3, 3, 3, 3, 2, 4, 4];
+        let dec = CanonicalDecoder::<8>::from_lengths(&lens).unwrap();
+
+        // Try decoding "00" → F.
+        let mut r = BitReader::new();
+        // "F" code MSB-first = "00" → in LSB-first stream that's 0b00 (two zero bits).
+        r.feed(0b0000_0000);
+        let sym = dec.decode(&mut r).unwrap().unwrap();
+        assert_eq!(sym, 5); // F = symbol 5
+
+        // Decoding "010" → A. MSB-first "010" → bits in order 0,1,0 → LSB-first acc = 0b010
+        let mut r = BitReader::new();
+        r.feed(0b0000_0010); // bits 0,1,0 followed by zeros
+        let sym = dec.decode(&mut r).unwrap().unwrap();
+        assert_eq!(sym, 0); // A = symbol 0
+    }
+
+    #[test]
+    fn canonical_codes_roundtrip() {
+        let lens = [3u8, 3, 3, 3, 3, 2, 4, 4];
+        let codes = canonical_codes_from_lengths(&lens);
+        // Spec values:
+        assert_eq!(codes[5], 0b00); // F
+        assert_eq!(codes[0], 0b010); // A
+        assert_eq!(codes[1], 0b011); // B
+        assert_eq!(codes[6], 0b1110); // G
+        assert_eq!(codes[7], 0b1111); // H
+    }
+
+    #[test]
+    fn length_limited_basic() {
+        // Frequencies [1, 1, 1, 1]: all equal -> all codes get length 2 with no limit.
+        let lens = length_limited_huffman(&[1, 1, 1, 1], 15);
+        assert_eq!(lens, vec![2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn length_limited_enforces_cap() {
+        // Highly skewed frequencies that would naturally produce a very deep
+        // tree but must be clamped to max_length = 3.
+        // 8 symbols force codes of at least 3 bits with max_length=3.
+        let freqs = [1u32, 1, 1, 1, 1, 1, 1, 100];
+        let lens = length_limited_huffman(&freqs, 3);
+        // Every symbol gets at most 3 bits.
+        assert!(lens.iter().all(|&l| l <= 3));
+        // The most frequent symbol gets the shortest code.
+        let min_len = *lens.iter().filter(|&&l| l > 0).min().unwrap();
+        assert!(lens[7] <= min_len); // 7 (freq 100) is among shortest
+    }
+
+    #[test]
+    fn single_symbol_gets_length_one() {
+        let lens = length_limited_huffman(&[0, 0, 5, 0], 15);
+        assert_eq!(lens[2], 1);
+        assert!(lens.iter().enumerate().all(|(i, &l)| (i == 2) == (l > 0)));
+    }
+}

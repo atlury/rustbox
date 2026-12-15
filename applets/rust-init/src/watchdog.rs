@@ -197,3 +197,69 @@ pub fn init_watchdog_dir() {
     let _ = linux::fs::create_dir_all("/run/watchdog");
     let _ = linux::fs::set_permissions("/run/watchdog", linux::fs::Permissions::from_mode(0o755));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{keepalive_interval, record_and_check_stale};
+    use rustbox_init_abi::time::{Duration, Instant, UNIX_EPOCH};
+
+    #[test]
+    fn keepalive_interval_scales_within_bounds() {
+        assert_eq!(keepalive_interval(60), Duration::from_secs(15));
+        assert_eq!(keepalive_interval(9), Duration::from_secs(3));
+        assert_eq!(keepalive_interval(0), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn service_watchdog_ignores_wall_clock_epoch_jumps() {
+        let mut tracker = alloc::vec::Vec::new();
+        let t0 = Instant::now();
+        let ancient_wall_mtime = Some(UNIX_EPOCH + Duration::from_secs(1));
+
+        assert!(
+            record_and_check_stale(
+                &mut tracker,
+                "svc",
+                ancient_wall_mtime,
+                4,
+                t0,
+                Duration::from_secs(60),
+            )
+            .is_none()
+        );
+        assert!(
+            record_and_check_stale(
+                &mut tracker,
+                "svc",
+                ancient_wall_mtime,
+                4,
+                t0 + Duration::from_secs(30),
+                Duration::from_secs(60),
+            )
+            .is_none()
+        );
+        let jumped_wall_mtime = Some(UNIX_EPOCH + Duration::from_secs(1_900_000_000));
+        assert!(
+            record_and_check_stale(
+                &mut tracker,
+                "svc",
+                jumped_wall_mtime,
+                4,
+                t0 + Duration::from_secs(50),
+                Duration::from_secs(60),
+            )
+            .is_none()
+        );
+        assert!(
+            record_and_check_stale(
+                &mut tracker,
+                "svc",
+                jumped_wall_mtime,
+                4,
+                t0 + Duration::from_secs(111),
+                Duration::from_secs(60),
+            )
+            .is_some()
+        );
+    }
+}

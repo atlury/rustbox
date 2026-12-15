@@ -1976,3 +1976,304 @@ impl ContiguousDecoder for Decoder {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lzma2_internal::lzma2_decoder::test_stats;
+    use crate::traits::Decoder as _;
+    use alloc::vec;
+
+    /// Stream Header (no Check) + a Block Header declaring LZMA2 with the
+    /// given dictionary-size flag, ready for LZMA2 chunks to be appended.
+    fn stream_prefix(dict_flag: u8) -> Vec<u8> {
+        let mut s = vec![0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00, 0x00];
+        let c = crc32(&s[6..8]);
+        s.extend_from_slice(&c.to_le_bytes());
+        let mut bh = vec![0x02, 0x00, 0x21, 0x01, dict_flag, 0, 0, 0];
+        let c = crc32(&bh);
+        bh.extend_from_slice(&c.to_le_bytes());
+        s.extend_from_slice(&bh);
+        s
+    }
+
+    /// Feed all of `s`, returning the number of bytes decoded.
+    fn decode_counting(s: &[u8]) -> usize {
+        let mut dec = Decoder::new();
+        let mut out = vec![0u8; 1 << 12];
+        let (mut pos, mut total) = (0, 0);
+        while pos < s.len() {
+            let (p, _) = dec.decode(&s[pos..], &mut out).unwrap();
+            pos += p.consumed;
+            total += p.written;
+            assert!(p.consumed != 0 || p.written != 0, "no progress");
+        }
+        total
+    }
+
+    /// Every `0x01` chunk used to drop the LZMA core and build a new one,
+    /// allocating and zeroing the Block's whole declared dictionary (24 MiB
+    /// here) for each 4 bytes of input.
+    #[test]
+    fn dict_reset_chunks_do_not_reallocate_the_dictionary() {
+        let mut s = stream_prefix(25);
+        for i in 0..2500u32 {
+            s.extend_from_slice(&[0x01, 0x00, 0x00, i as u8]);
+        }
+        test_stats::reset();
+        assert_eq!(decode_counting(&s), 2500);
+        assert!(
+            test_stats::cores_built() <= 1,
+            "{}",
+            test_stats::cores_built()
+        );
+        // 2500 bytes of output need nowhere near the declared 24 MiB.
+        assert!(
+            test_stats::dict_bytes() <= 1 << 16,
+            "{}",
+            test_stats::dict_bytes()
+        );
+    }
+
+    /// The core (and its dictionary) used to be dropped at the end of every
+    /// Block and rebuilt for the next one.
+    #[test]
+    fn core_is_kept_across_blocks() {
+        let mut s = stream_prefix(25);
+        s.truncate(12);
+        for i in 0..200u32 {
+            // Block Header, one 1-byte chunk, end marker, 3 bytes of Block
+            // Padding (12 + 5 = 17), no Check.
+            s.extend_from_slice(&stream_prefix(25)[12..]);
+            s.extend_from_slice(&[0x01, 0x00, 0x00, i as u8, 0x00, 0, 0, 0]);
+        }
+        test_stats::reset();
+        assert_eq!(decode_counting(&s), 200);
+        assert!(
+            test_stats::cores_built() <= 1,
+            "{}",
+            test_stats::cores_built()
+        );
+        assert!(
+            test_stats::dict_bytes() <= 1 << 16,
+            "{}",
+            test_stats::dict_bytes()
+        );
+    }
+
+    /// `data` as the encoder writes it, with the Block Header changed to
+    /// declare the given LZMA2 dictionary-size flag.
+    fn encode_declaring(data: &[u8], dict_flag: u8) -> Vec<u8> {
+        use crate::traits::Encoder as _;
+        let mut enc = Encoder::new();
+        let mut s = vec![0u8; data.len() + 4096];
+        let (p, _) = enc.encode(data, &mut s).unwrap();
+        let (q, status) = enc.finish(&mut s[p.written..]).unwrap();
+        assert_eq!((p.consumed, status), (data.len(), Status::StreamEnd));
+        s.truncate(p.written + q.written);
+        // Block Header: size, flags, LZMA2 ID, properties size, dict flag.
+        assert_eq!(s[12..17], [0x02, 0x00, 0x21, 0x01, LZMA2_DICT_FLAG]);
+        s[16] = dict_flag;
+        let c = crc32(&s[12..20]);
+        s[20..24].copy_from_slice(&c.to_le_bytes());
+        s
+    }
+
+    /// Compressible data with matches near and far, and a stretch the
+    /// encoder stores uncompressed.
+    fn sample(len: usize) -> Vec<u8> {
+        let mut x = 0x9E37_79B9u32;
+        let mut noise = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    (x >> 24) as u8
+                })
+                .collect()
+        };
+        let mut v = Vec::with_capacity(len);
+        let seed = noise(3000);
+        let mut round = 0;
+        while v.len() < len {
+            v.extend_from_slice(&seed[round * 37 % 700..]);
+            v.extend_from_slice(b"contiguous contiguous contiguous ");
+            if round == 3 {
+                v.extend_from_slice(&noise(70_000));
+            }
+            round += 1;
+        }
+        v.truncate(len);
+        v
+    }
+
+    /// In contiguous mode the caller's buffer is the dictionary of a plain
+    /// LZMA2 Block: none is allocated, however large the one declared and
+    /// however much is decoded.
+    #[test]
+    fn contiguous_mode_allocates_no_dictionary() {
+        let data = sample(300_000);
+        // 30: a 128 MiB dictionary.
+        let s = encode_declaring(&data, 30);
+
+        // The streaming mode keeps a window as large as what it decoded.
+        test_stats::reset();
+        let mut dec = Decoder::new();
+        let mut out = vec![0u8; data.len() + 1];
+        let (p, _) = dec.decode(&s, &mut out).unwrap();
+        assert!(out[..p.written] == data);
+        assert!(test_stats::dict_bytes() >= data.len() as u64);
+
+        test_stats::reset();
+        let mut dec = Decoder::new();
+        let mut out = vec![0u8; data.len()];
+        let (p, status) = dec.decode_contiguous(&s, &mut out, 0).unwrap();
+        assert_eq!((p.consumed, status), (s.len(), Status::InputEmpty));
+        assert!(out[..p.written] == data);
+        let end = dec.finish_contiguous(&mut out, p.written);
+        assert_eq!(end, Ok((Progress::default(), Status::StreamEnd)));
+        assert_eq!(test_stats::dict_bytes(), 0);
+        assert_eq!(test_stats::cores_built(), 1);
+    }
+
+    /// A Block with a filter before LZMA2 is the one case where the
+    /// contiguous mode needs a window — for that Block only: a plain Block
+    /// after it gives the window back and allocates none.
+    #[test]
+    fn contiguous_mode_keeps_a_window_only_for_filtered_blocks() {
+        // `printf 'abcdabcdabcd' | xz --delta=dist=4 --lzma2 --check=crc32`
+        const DELTA4_XZ: [u8; 76] = [
+            0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x01, 0x69, 0x22, 0xde, 0x36, 0x04, 0xc1,
+            0x12, 0x0c, 0x03, 0x01, 0x03, 0x21, 0x01, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x7f, 0x9f, 0x62, 0x18, 0xe0, 0x00, 0x0b, 0x00, 0x0a, 0x5d, 0x00, 0x30, 0x98, 0x88,
+            0x98, 0x39, 0xa0, 0xa0, 0x60, 0x80, 0x00, 0x00, 0x00, 0x00, 0xb7, 0xe5, 0xb9, 0xd5,
+            0x00, 0x01, 0x2a, 0x0c, 0x28, 0x35, 0x5b, 0x46, 0x90, 0x42, 0x99, 0x0d, 0x01, 0x00,
+            0x00, 0x00, 0x00, 0x01, 0x59, 0x5a,
+        ];
+        let data = sample(100_000);
+        // Both Streams declare an 8 MiB dictionary (0x16), so that the
+        // second reuses the first one's core.
+        let plain = encode_declaring(&data, 0x16);
+        let s = [&DELTA4_XZ[..], &plain[..]].concat();
+        let want = [&b"abcdabcdabcd"[..], &data[..]].concat();
+
+        test_stats::reset();
+        let mut dec = Decoder::new();
+        let mut out = vec![0u8; want.len()];
+        let (p, status) = dec.decode_contiguous(&s, &mut out, 0).unwrap();
+        assert_eq!((p.consumed, status), (s.len(), Status::InputEmpty));
+        assert!(out[..p.written] == want);
+        // The filtered Block's 12 bytes took one small step of window; the
+        // 100 kB after it took nothing.
+        assert_eq!(test_stats::cores_built(), 1);
+        assert!(
+            test_stats::dict_bytes() > 0 && test_stats::dict_bytes() <= 4096,
+            "{}",
+            test_stats::dict_bytes()
+        );
+        let core = dec.lzma_core.as_ref().unwrap();
+        assert_eq!(core.window_allocated(), 0);
+    }
+
+    /// A Block declaring a dictionary above 128 MiB used to be decoded with
+    /// a 128 MiB window — and distance bound, so that a valid match
+    /// reaching further back was "corrupt". Now the declared size is the
+    /// bound, and the window is a budget: over `max_dict_size` the Block is
+    /// `Unsupported` as soon as its header is read; with the limit raised
+    /// it decodes (the window growing with the output, not the
+    /// declaration); and the contiguous mode, which has no window, decodes
+    /// it under any limit.
+    #[test]
+    fn dictionary_size_is_a_budget_not_a_distance_clamp() {
+        let data = sample(100_000);
+        // 31: 192 MiB; 36: 1 GiB; 40: 4 GiB − 1.
+        for (flag, size) in [(31u8, 192u64 << 20), (36, 1 << 30), (40, u32::MAX as u64)] {
+            let s = encode_declaring(&data, flag);
+            let mut out = vec![0u8; data.len() + 1];
+
+            // Stream Header + Block Header are enough to refuse it.
+            let mut dec = Decoder::new();
+            assert_eq!(dec.decode(&s[..24], &mut out), Err(Error::Unsupported));
+            let just_under = DecoderConfig::with_max_dict_size(size - 1);
+            let mut dec = Decoder::with_config(just_under);
+            assert_eq!(dec.decode(&s, &mut out), Err(Error::Unsupported));
+
+            if size <= MAX_DICT_SIZE {
+                test_stats::reset();
+                let mut dec = Decoder::with_config(DecoderConfig::with_max_dict_size(size));
+                assert_eq!(dec.max_dict_size(), size);
+                let (p, _) = dec.decode(&s, &mut out).unwrap();
+                assert!(out[..p.written] == data, "flag {flag}");
+                // The window grew with the 100 kB decoded, no further.
+                let grown = test_stats::dict_bytes();
+                assert!(grown >= data.len() as u64 && grown <= 1 << 20, "{grown}");
+                // The distance bound is the declared size.
+                let core = dec.lzma_core.as_ref().unwrap();
+                assert_eq!(core.dict_capacity() as u64, size);
+                // `reset` keeps the limit.
+                dec.reset();
+                assert_eq!(dec.max_dict_size(), size);
+                let (p, _) = dec.decode(&s, &mut out).unwrap();
+                assert!(out[..p.written] == data);
+            }
+
+            // Contiguous: no window, so no limit — and the true bound.
+            test_stats::reset();
+            let mut dec = Decoder::new();
+            let (p, status) = dec.decode_contiguous(&s, &mut out, 0).unwrap();
+            assert_eq!((p.consumed, status), (s.len(), Status::InputEmpty));
+            assert!(out[..p.written] == data, "flag {flag}");
+            assert_eq!(test_stats::dict_bytes(), 0);
+            let core = dec.lzma_core.as_ref().unwrap();
+            assert_eq!(core.dict_capacity() as u64, size);
+        }
+
+        // Exactly the default limit is still accepted.
+        let s = encode_declaring(&data, 30);
+        let mut out = vec![0u8; data.len() + 1];
+        let (p, _) = Decoder::new().decode(&s, &mut out).unwrap();
+        assert!(out[..p.written] == data);
+        assert_eq!(Decoder::new().max_dict_size(), DEFAULT_MAX_DICT_SIZE);
+        // Limits out of range are brought into it.
+        let tiny = Decoder::with_config(DecoderConfig::with_max_dict_size(0));
+        assert_eq!(tiny.max_dict_size(), 4096);
+        let huge = Decoder::with_config(DecoderConfig::with_max_dict_size(u64::MAX));
+        assert_eq!(huge.max_dict_size(), MAX_DICT_SIZE);
+    }
+
+    /// In contiguous mode a Block with a filter before LZMA2 does keep a
+    /// window, so the limit holds for it there too.
+    #[test]
+    fn contiguous_mode_applies_the_limit_to_filtered_blocks() {
+        // `printf 'abcdabcdabcd' | xz --delta=dist=4 --lzma2 --check=crc32`
+        let mut s = [
+            0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x01, 0x69, 0x22, 0xde, 0x36, 0x04, 0xc1,
+            0x12, 0x0c, 0x03, 0x01, 0x03, 0x21, 0x01, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x7f, 0x9f, 0x62, 0x18, 0xe0, 0x00, 0x0b, 0x00, 0x0a, 0x5d, 0x00, 0x30, 0x98, 0x88,
+            0x98, 0x39, 0xa0, 0xa0, 0x60, 0x80, 0x00, 0x00, 0x00, 0x00, 0xb7, 0xe5, 0xb9, 0xd5,
+            0x00, 0x01, 0x2a, 0x0c, 0x28, 0x35, 0x5b, 0x46, 0x90, 0x42, 0x99, 0x0d, 0x01, 0x00,
+            0x00, 0x00, 0x00, 0x01, 0x59, 0x5a,
+        ];
+        // Declare a 1 GiB dictionary (36) instead of 8 MiB (0x16).
+        assert_eq!(s[19..22], [0x21, 0x01, 0x16]);
+        s[21] = 36;
+        let c = crc32(&s[12..28]);
+        s[28..32].copy_from_slice(&c.to_le_bytes());
+
+        let mut out = [0u8; 12];
+        let mut dec = Decoder::new();
+        assert_eq!(
+            dec.decode_contiguous(&s, &mut out, 0),
+            Err(Error::Unsupported)
+        );
+        test_stats::reset();
+        let mut dec = Decoder::with_config(DecoderConfig::with_max_dict_size(1 << 30));
+        let (p, _) = dec.decode_contiguous(&s, &mut out, 0).unwrap();
+        assert_eq!(&out[..p.written], b"abcdabcdabcd");
+        assert!(test_stats::dict_bytes() <= 4096);
+    }
+}
+
+#[cfg(test)]
+const LZMA2_DICT_FLAG: u8 = 0x14;

@@ -263,10 +263,17 @@ pub struct Decoder {
 
     finishing: bool,
     retry_at: usize,
+    #[cfg(test)]
+    copied_in: usize,
 
 }
 
 impl Decoder {
+    #[cfg(test)]
+    fn buffered_out(&self) -> usize {
+        self.out.as_ref().map_or(0, |o| o.data.len())
+    }
+
     pub fn new() -> Self {
         Self::with_config(DecoderConfig::default())
     }
@@ -287,6 +294,8 @@ impl Decoder {
             poisoned: false,
             finishing: false,
             retry_at: 0,
+            #[cfg(test)]
+            copied_in: 0,
         }
     }
 
@@ -669,6 +678,8 @@ impl RawDecoder for Decoder {
             }
             let n = (input.len() - taken).min(INPUT_WINDOW);
             self.in_buf.extend_from_slice(&input[taken..taken + n]);
+            #[cfg(test)]
+            { self.copied_in += n; }
             taken += n;
         };
 
@@ -717,5 +728,220 @@ impl RawDecoder for Decoder {
         self.poisoned = false;
         self.finishing = false;
         self.retry_at = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bzip2::{Encoder, EncoderConfig};
+    use crate::traits::RawEncoder;
+
+    /// Deterministic incompressible bytes.
+    fn noise(n: usize) -> Vec<u8> {
+        let mut x: u32 = 0x9E37_79B9;
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    fn encode(plain: &[u8], level: u8) -> Vec<u8> {
+        let mut enc = Encoder::with_config(EncoderConfig { level });
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; 1 << 16];
+        let mut pos = 0;
+        while pos < plain.len() {
+            let p = enc.raw_encode(&plain[pos..], &mut buf).unwrap();
+            out.extend_from_slice(&buf[..p.written]);
+            pos += p.consumed;
+        }
+        loop {
+            let p = enc.raw_finish(&mut buf).unwrap();
+            out.extend_from_slice(&buf[..p.written]);
+            if p.done {
+                break;
+            }
+        }
+        out
+    }
+
+    /// A caller that passes everything it has left on each call (as
+    /// `vec::decompress_to_vec` does) must not make the decoder copy the
+    /// whole remainder every time: the bytes taken into `in_buf` stay
+    /// proportional to the stream, whatever follows it.
+    #[test]
+    fn whole_remaining_input_per_call_is_not_recopied() {
+        let plain = noise(300_000);
+        let stream = encode(&plain, 1); // several 100 kB blocks
+        let mut input = stream.clone();
+        input.resize(stream.len() + (4 << 20), 0xA5); // trailing junk
+
+        let mut dec = Decoder::new();
+        let mut buf = [0u8; 1024];
+        let mut got = Vec::new();
+        let mut pos = 0;
+        loop {
+            let p = dec.raw_decode(&input[pos..], &mut buf).unwrap();
+            got.extend_from_slice(&buf[..p.written]);
+            pos += p.consumed;
+            assert!(dec.in_buf.len() <= 1 << 20, "in_buf {}", dec.in_buf.len());
+            if p.done {
+                break;
+            }
+            assert!(p.consumed > 0 || p.written > 0, "stalled at {pos}");
+        }
+        assert!(got == plain);
+        assert_eq!(pos, stream.len());
+        assert!(
+            dec.copied_in <= 3 * stream.len(),
+            "copied {} bytes for a {}-byte stream",
+            dec.copied_in,
+            stream.len()
+        );
+    }
+
+    /// `(b"a" * 259 + b"b" * 259) * 88803` through `bzip2 -9`: every
+    /// run is the longest RLE-1 can code (four bytes and a count of
+    /// 255), so 146 bytes decode to 46 MB.
+    const MAX_RUNS_9: [u8; 146] = [
+        0x42, 0x5a, 0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0x05, 0x0a, 0x41, 0xfd, 0x02,
+        0x0f, 0x55, 0x41, 0x00, 0xc0, 0x00, 0x30, 0x00, 0x00, 0x08, 0x20, 0x00, 0x90, 0x19, 0xa6,
+        0x82, 0x6a, 0xa6, 0xd4, 0xe1, 0x50, 0x12, 0xea, 0x15, 0x01, 0x2d, 0x52, 0x80, 0x96, 0x15,
+        0x01, 0x2e, 0xa8, 0x90, 0x55, 0x59, 0x24, 0x82, 0xaa, 0xc2, 0xa0, 0x25, 0x85, 0x40, 0x4b,
+        0x92, 0x48, 0x2a, 0xad, 0x52, 0x80, 0x97, 0x85, 0x40, 0x4b, 0xe6, 0x28, 0x2b, 0x24, 0xca,
+        0x6b, 0x27, 0xcd, 0xb1, 0x69, 0xa0, 0x40, 0x2a, 0x78, 0x20, 0x18, 0x00, 0x06, 0x00, 0x00,
+        0x01, 0x04, 0x00, 0x12, 0x20, 0xa5, 0x00, 0x52, 0xa6, 0xd4, 0xe2, 0xa1, 0x49, 0x38, 0x2a,
+        0x14, 0x93, 0x52, 0x85, 0x24, 0xc5, 0x42, 0x92, 0x74, 0x24, 0x80, 0x31, 0x24, 0x80, 0x31,
+        0x50, 0xa4, 0x98, 0xa8, 0x52, 0x4e, 0x24, 0x90, 0x07, 0x52, 0x85, 0x24, 0xc2, 0xa1, 0x49,
+        0x3c, 0x5d, 0xc9, 0x14, 0xe1, 0x42, 0x40, 0xd1, 0xe4, 0x22, 0xdc,
+    ];
+
+    /// A block of maximal runs expands 51-fold. The decoder must not
+    /// hold the expansion: what it keeps per block is bounded by the
+    /// block size, and the rest goes straight to the caller, whose
+    /// output limit (here 1 KiB a call) is thus honoured.
+    #[test]
+    fn run_expansion_is_not_materialised() {
+        const TOTAL: usize = 518 * 88803;
+        let mut dec = Decoder::new();
+        let mut buf = [0u8; 1024];
+        let mut input = &MAX_RUNS_9[..];
+        let mut total = 0usize;
+        let mut max_held = 0usize;
+        loop {
+            let p = if input.is_empty() {
+                dec.raw_finish(&mut buf).unwrap()
+            } else {
+                dec.raw_decode(input, &mut buf).unwrap()
+            };
+            input = &input[p.consumed..];
+            max_held = max_held.max(dec.buffered_out());
+            // The output is runs of 259: a, b, a, b, ...
+            let mut chunk = &buf[..p.written];
+            while !chunk.is_empty() {
+                let in_run = total % 259;
+                let n = (259 - in_run).min(chunk.len());
+                let want = if (total / 259).is_multiple_of(2) {
+                    b'a'
+                } else {
+                    b'b'
+                };
+                assert!(chunk[..n] == [want; 259][..n], "at {total}");
+                total += n;
+                chunk = &chunk[n..];
+            }
+            if p.done {
+                break;
+            }
+            assert!(
+                p.consumed > 0 || p.written > 0 || input.is_empty(),
+                "stalled at {total}"
+            );
+        }
+        assert_eq!(total, TOTAL);
+        assert!(input.is_empty());
+        // A level-9 block is at most 900 000 bytes before expansion.
+        assert!(max_held <= 900_000, "held {max_held} decoded bytes");
+    }
+
+    fn expand_all(data: &[u8], out_chunk: usize) -> (Vec<u8>, u32) {
+        let mut blk = BlockOut {
+            data: data.to_vec(),
+            pos: 0,
+            last: 0,
+            run: 0,
+            repeat: 0,
+            crc: Crc32::new(),
+            stored_crc: 0,
+        };
+        let mut got = Vec::new();
+        let mut buf = vec![0u8; out_chunk];
+        loop {
+            let mut w = 0;
+            let done = blk.expand(&mut buf, &mut w);
+            got.extend_from_slice(&buf[..w]);
+            if done {
+                break;
+            }
+            assert_eq!(w, out_chunk, "stopped short of a full buffer");
+        }
+        // Done stays done, and writes nothing more.
+        let mut w = 0;
+        assert!(blk.expand(&mut buf, &mut w));
+        assert_eq!(w, 0);
+        (got, blk.crc.value())
+    }
+
+    /// The incremental RLE-1 expansion agrees with the one-shot
+    /// reference for any split of the output.
+    #[test]
+    fn incremental_rle1_matches_one_shot() {
+        use crate::bzip2::rle::rle1_inverse;
+
+        let mut cases: Vec<Vec<u8>> = vec![
+            b"a".to_vec(),
+            b"abc".to_vec(),
+            b"aaab".to_vec(),
+            // Four equal bytes at the very end, with no count.
+            b"aaaa".to_vec(),
+            b"xaaaa".to_vec(),
+            vec![b'a', b'a', b'a', b'a', 0],
+            vec![b'a', b'a', b'a', b'a', 0, b'a'],
+            vec![b'a', b'a', b'a', b'a', 255],
+            // A count equal to the run's byte, then the same byte again:
+            // the run starts afresh after a count.
+            vec![4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 4],
+            vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![b'a', b'a', b'a', b'a', 3, b'a', b'a', b'a', b'a', 251, b'b'],
+            [b'a', b'a', b'a', b'a', 255].repeat(50),
+        ];
+        // Small alphabets make runs, counts and their collisions common.
+        let mut x: u32 = 12345;
+        for len in [1usize, 2, 5, 17, 100, 1000] {
+            for alphabet in [1u32, 2, 3, 6] {
+                let v: Vec<u8> = (0..len)
+                    .map(|_| {
+                        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                        ((x >> 16) % alphabet) as u8
+                    })
+                    .collect();
+                cases.push(v);
+            }
+        }
+        for data in &cases {
+            let want = rle1_inverse(data);
+            let mut crc = Crc32::new();
+            crc.update(&want);
+            for out_chunk in [1usize, 2, 3, 4, 5, 7, 254, 255, 256, 259, 4096] {
+                let (got, got_crc) = expand_all(data, out_chunk);
+                assert!(got == want, "{data:?} by {out_chunk}");
+                assert_eq!(got_crc, crc.value(), "{data:?} by {out_chunk}");
+            }
+        }
     }
 }

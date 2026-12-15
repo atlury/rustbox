@@ -47,3 +47,88 @@ impl ParseAt for Dyn {
         }
     }
 }
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+    use crate::endian::{BigEndian, LittleEndian};
+    use crate::parse::{test_parse_for, test_parse_fuzz_too_short};
+
+    #[test]
+    fn test_d_val_and_d_ptr() {
+        let val = Dyn {
+            d_tag: 0x01,
+            d_un: 0x0102030405060708,
+        };
+        assert_eq!(val.d_ptr(), 0x0102030405060708);
+        assert_eq!(val.d_val(), 0x0102030405060708);
+    }
+
+    #[test]
+    fn parse_dyn32_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF32,
+            Dyn {
+                d_tag: 0x03020100,
+                d_un: 0x07060504,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_dyn32_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF32,
+            Dyn {
+                d_tag: 0x00010203,
+                d_un: 0x04050607,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_dyn64_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF64,
+            Dyn {
+                d_tag: 0x0706050403020100,
+                d_un: 0x0F0E0D0C0B0A0908,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_dyn64_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF64,
+            Dyn {
+                d_tag: 0x0001020304050607,
+                d_un: 0x08090A0B0C0D0E0F,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_dyn32_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Dyn>(LittleEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_dyn32_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Dyn>(BigEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_dyn64_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Dyn>(LittleEndian, Class::ELF64);
+    }
+
+    #[test]
+    fn parse_dyn64_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Dyn>(BigEndian, Class::ELF64);
+    }
+}

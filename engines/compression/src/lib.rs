@@ -423,3 +423,52 @@ impl DeflatePool {
         rustbox_primitive_core::archive::copy(&mut decoded, &mut |_| Ok(()), None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytewise_roundtrip() {
+        let data: Vec<_> = (0..=255).cycle().take(513).collect();
+        for fmt in [Plain, Gzip, Xz, Zstd, Bzip2, Lz4, Legacy] {
+            let mut bytes = Vec::new();
+            encode(
+                fmt,
+                &Options::default(),
+                &mut |b| {
+                    bytes.extend_from_slice(b);
+                    Ok(())
+                },
+                &mut |sink| data.chunks(7).try_for_each(sink),
+            )
+            .unwrap();
+            assert_eq!(detect(&bytes), fmt);
+            let mut it = bytes.into_iter();
+            let mut observed = Vec::new();
+            decode(
+                None,
+                &Options::default(),
+                &mut |b| match it.next() {
+                    None => Ok(0),
+                    Some(v) => {
+                        b[0] = v;
+                        Ok(1)
+                    }
+                },
+                &mut |read| {
+                    let mut buf = [0; 3];
+                    loop {
+                        let n = read(&mut buf)?;
+                        if n == 0 {
+                            break Ok(());
+                        }
+                        observed.extend_from_slice(&buf[..n]);
+                    }
+                },
+            )
+            .unwrap();
+            assert_eq!(observed, data, "{fmt:?}");
+        }
+    }
+}

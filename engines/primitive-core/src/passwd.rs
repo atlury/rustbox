@@ -168,3 +168,17 @@ pub fn user_groups_from_etc_group(
     gids
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_passwd_and_loginuid() {
+        let passwd = b"root:x:0:0:root:/root:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n";
+        assert_eq!(lookup_uid_in_passwd(passwd, 0), Some(&b"root"[..]));
+        assert_eq!(lookup_uid_in_passwd(passwd, 65534), Some(&b"nobody"[..]));
+        assert_eq!(lookup_uid_in_passwd(passwd, 1000), None);
+        assert_eq!(parse_loginuid(b"4294967295\n"), None);
+        assert_eq!(parse_loginuid(b"1000\n"), Some(1000));
+    }
+}

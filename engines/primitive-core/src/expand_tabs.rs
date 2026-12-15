@@ -193,3 +193,30 @@ impl TabStops {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_advances_tab_stops() {
+        let mut ts = TabStops::default();
+        ts.parse_tab_stops(b"2,+4").unwrap();
+        ts.finalize().unwrap();
+        let mut idx = 0;
+        assert_eq!(ts.next_tab_column(0, &mut idx), Some((2, false)));
+        assert_eq!(ts.next_tab_column(2, &mut idx), Some((6, false)));
+        assert_eq!(ts.next_tab_column(7, &mut idx), Some((10, false)));
+
+        let mut ts2 = TabStops::default();
+        ts2.parse_tab_stops(b"2,6").unwrap();
+        ts2.finalize().unwrap();
+        let mut idx2 = 0;
+        assert_eq!(ts2.next_tab_column(7, &mut idx2), Some((8, true)));
+
+        let mut ts3 = TabStops::default();
+        ts3.parse_tab_stops(b"2,/4").unwrap();
+        ts3.finalize().unwrap();
+        let mut idx3 = 0;
+        assert_eq!(ts3.next_tab_column(7, &mut idx3), Some((8, false)));
+    }
+}

@@ -645,3 +645,79 @@ fn lookup_gid(group: &str) -> Option<u32> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_wait_status, parse_exec_argv, resolve_service_credentials};
+
+    #[test]
+    fn retries_wait_from_exit_and_saturate() {
+        use rustbox_init_abi::time::{Duration, Instant};
+        let mut service = super::RunningService::new(&super::ServiceConfig {
+            name: format!("rust-init-retry-{}", std::process::id()),
+            restart: "always".into(), restart_delay: 2, restart_max_delay: u64::MAX,
+            ..Default::default()
+        });
+        for (runtime, seconds) in [(10, 4), (61, 2)] {
+            service.last_start = Instant::now() - Duration::from_secs(runtime);
+            let before = Instant::now();
+            assert!(service.handle_exit(1));
+            assert!(service.last_start >= before);
+            let end = service.last_start + Duration::from_secs(seconds);
+            assert_eq!(service.retry_in_ms(end - Duration::from_nanos(1)), Some(1));
+            assert_eq!(service.retry_in_ms(end), Some(0));
+        }
+        service.current_delay = u64::MAX;
+        service.record_spawn_failure();
+        assert_eq!(service.retry_in_ms(service.last_start), Some(u64::MAX));
+        service.manually_stopped = true;
+        assert_eq!(service.retry_in_ms(service.last_start), None);
+    }
+
+    #[test]
+    fn unknown_service_user_does_not_fall_back_to_root() {
+        assert_eq!(resolve_service_credentials("", "").unwrap(), None);
+        assert!(resolve_service_credentials(
+            &format!("__rust_init_missing_user_{}", std::process::id()),
+            ""
+        )
+        .is_err());
+        assert!(resolve_service_credentials(
+            "",
+            &format!("__rust_init_missing_group_{}", std::process::id())
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn parse_exec_preserves_empty_quoted_arguments() {
+        assert_eq!(
+            parse_exec_argv("/usr/bin/example '' \"\" a\"\"b").unwrap(),
+            vec!["/usr/bin/example", "", "", "ab"]
+        );
+    }
+
+    #[test]
+    fn parse_exec_handles_quotes() {
+        let argv = parse_exec_argv("/bin/sh -c 'echo hello world'").unwrap();
+        assert_eq!(argv, vec!["/bin/sh", "-c", "echo hello world"]);
+    }
+
+    #[test]
+    fn parse_exec_handles_escaped_spaces() {
+        let argv = parse_exec_argv("/usr/bin/printf hello\\ world").unwrap();
+        assert_eq!(argv, vec!["/usr/bin/printf", "hello world"]);
+    }
+
+    #[test]
+    fn parse_exec_rejects_unterminated_quotes() {
+        assert!(parse_exec_argv("echo 'unterminated").is_err());
+    }
+
+    #[test]
+    fn decodes_exit_and_signal_wait_statuses() {
+        assert_eq!(decode_wait_status(0), (0, 0));
+        assert_eq!(decode_wait_status(42 << 8), (42, 0));
+        assert_eq!(decode_wait_status(15), (143, 15));
+    }
+}

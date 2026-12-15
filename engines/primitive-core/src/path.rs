@@ -62,3 +62,33 @@ pub fn dirname_bytes(path: &[u8]) -> &[u8] {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basename_matches_gnu() {
+        assert_eq!(base_name(b""), b"");
+        assert_eq!(base_name(b"/"), b"/");
+        assert_eq!(base_name(b"//"), b"/");
+        assert_eq!(base_name(b"///"), b"/");
+        assert_eq!(base_name(b"/usr/bin/sort"), b"sort");
+        assert_eq!(base_name(b"a/"), b"a");
+        assert_eq!(basename_with_suffix(b"a.c", Some(b".c")), b"a");
+        assert_eq!(basename_with_suffix(b".c", Some(b".c")), b".c");
+        assert_eq!(basename_with_suffix(b"//", Some(b"/")), b"/");
+    }
+
+    #[test]
+    fn dirname_matches_gnu() {
+        assert_eq!(dirname_bytes(b""), b".");
+        assert_eq!(dirname_bytes(b"plain"), b".");
+        assert_eq!(dirname_bytes(b"a/"), b".");
+        assert_eq!(dirname_bytes(b"/"), b"/");
+        assert_eq!(dirname_bytes(b"//"), b"/");
+        assert_eq!(dirname_bytes(b"///"), b"/");
+        assert_eq!(dirname_bytes(b"/a/"), b"/");
+        assert_eq!(dirname_bytes(b"/usr/bin"), b"/usr");
+        assert_eq!(dirname_bytes(b"a/b///"), b"a");
+    }
+}

@@ -191,3 +191,30 @@ pub fn shred_periodic_bytes(pat: u32) -> (u8, u8, u8) {
     )
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arithmetic_and_comparisons() {
+        let a = BigInt::from_expr_bytes(b"7").unwrap();
+        let b = BigInt::from_expr_bytes(b"9").unwrap();
+        let mut s = Vec::new();
+        a.sub(&b).append_decimal(&mut s);
+        assert_eq!(s, b"-2");
+
+        let n7 = BigInt::from_expr_bytes(b"-7").unwrap();
+        let p3 = BigInt::from_expr_bytes(b"3").unwrap();
+        let (q, r) = n7.tdiv_qr(&p3).unwrap();
+        let mut qs = Vec::new();
+        let mut rs = Vec::new();
+        q.append_decimal(&mut qs);
+        r.append_decimal(&mut rs);
+        assert_eq!(qs, b"-2");
+        assert_eq!(rs, b"-1");
+
+        assert_eq!(strintcmp(b"-0", b"0"), Ordering::Equal);
+        assert_eq!(strintcmp(b"-10", b"-2"), Ordering::Less);
+        assert_eq!(strintcmp(b"+007", b"7"), Ordering::Equal);
+    }
+}

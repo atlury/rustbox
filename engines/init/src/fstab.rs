@@ -184,3 +184,31 @@ pub fn entries(data: &[u8]) -> impl Iterator<Item = Result<Entry, &'static str>>
             })
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ordered_options() {
+        let mut o = Options::default();
+        o.extend(b"suid,user,nouser,ro,rw,exec,dev,noauto,auto,size=4M,mode=755");
+        assert_eq!(o.flags, MS_NOSUID);
+        assert!(!o.user && !o.noauto);
+        assert_eq!(o.data, b"size=4M,mode=755");
+        o.extend(b"user,nosuid,suid");
+        assert!(o.user);
+        assert_eq!(o.flags, MS_NODEV | MS_NOEXEC);
+    }
+    #[test]
+    fn parse_table() {
+        let text = b"# storage\ntmpfs /a\\040b tmpfs noauto 0 0\n/dev/x /m ext4 rw 0 2 # ok\n";
+        let mut it = entries(text);
+        let m = it.next().unwrap().unwrap();
+        assert_eq!(m.target, b"/a b");
+        assert!(!m.automatic());
+        assert_eq!(it.next().unwrap().unwrap().pass, 2);
+        assert!(it.next().is_none());
+        assert_eq!(decode(br"\377\134"), &[255, 92]);
+        assert!(entries(b"a b").next().unwrap().is_err());
+    }
+}

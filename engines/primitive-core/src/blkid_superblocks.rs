@@ -1508,3 +1508,61 @@ fn probe_f2fs(read_at: ReadFn<'_>) -> Option<ProbedSuperblock> {
     }
     Some(tb.finish(b"filesystem", b"f2fs", 0x400, b"\x10\x20\xf5\xf2".to_vec(), false))
 }
+
+#[cfg(test)]
+mod fat_tests {
+    use super::*;
+
+    #[test]
+    fn unaligned_heap_label_and_cycle() {
+        let mut disk = vec![0u8; 29 * 512];
+        disk[..11].copy_from_slice(b"\xeb\x76\x90EXFAT   ");
+        disk[510..512].copy_from_slice(&[0x55, 0xaa]);
+        disk[108..111].copy_from_slice(&[9, 1, 1]);
+        for (at, v) in [(80, 24u32), (84, 1), (88, 25), (92, 2), (96, 2),
+                        (24 * 512 + 8, 3), (24 * 512 + 12, 2)] {
+            disk[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let mut sum = 0u32;
+        for (i, &byte) in disk[..11 * 512].iter().enumerate() {
+            if matches!(i, 106 | 107 | 112) { continue; }
+            sum = sum.rotate_right(1).wrapping_add(u32::from(byte));
+        }
+        for bytes in disk[11 * 512..12 * 512].chunks_exact_mut(4) {
+            bytes.copy_from_slice(&sum.to_le_bytes());
+        }
+        disk[25 * 512..].fill(0x85);
+        for at in [None, Some(26 * 512), Some(28 * 512)] {
+            if let Some(i) = at {
+                disk[i..i + 4].copy_from_slice(&[0x83, 1, b'Q', 0]);
+            }
+            let mut reads = 0;
+            let result = probe_exfat(&mut |off, out| {
+                reads += 1;
+                assert!(reads <= 8);
+                out.copy_from_slice(&disk[off as usize..off as usize + out.len()]);
+                out.len()
+            }).unwrap();
+            if let Some(i) = at {
+                assert_eq!(result.label, b"Q");
+                disk[i..i + 4].fill(0x85);
+            } else {
+                assert!(result.label.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn fat32_overhead_must_fit() {
+        let mut boot = [0; 512];
+        boot[11..17].copy_from_slice(&[0, 2, 1, 1, 0, 1]);
+        boot[21] = 0xf8;
+        boot[32..40].fill(0xff);
+        boot[82..90].copy_from_slice(b"FAT32   ");
+        assert!(probe_vfat(512, &mut |offset, out| {
+            assert_eq!(offset, 0);
+            out.copy_from_slice(&boot);
+            out.len()
+        }).is_none());
+    }
+}

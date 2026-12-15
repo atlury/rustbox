@@ -40,3 +40,26 @@ pub fn parse_block_header(data: &[u8]) -> Result<BlockHeader, DecompressError> {
         block_size,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_raw_block() {
+        let data = [0x00, 0x00, 0x01];
+        let hdr = parse_block_header(&data).unwrap();
+        assert!(!hdr.last_block);
+        assert_eq!(hdr.block_type, BlockType::Raw);
+        assert_eq!(hdr.block_size, 0x0001_0000 >> 3);
+    }
+
+    #[test]
+    fn parse_last_compressed() {
+        let data = [0x05, 0x00, 0x00];
+        let hdr = parse_block_header(&data).unwrap();
+        assert!(hdr.last_block);
+        assert_eq!(hdr.block_type, BlockType::Compressed);
+        assert_eq!(hdr.block_size, 0);
+    }
+}

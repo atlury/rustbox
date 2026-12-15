@@ -152,3 +152,16 @@ fn is_mountpoint(path: &str) -> bool {
 fn is_mounted_in(path: &str, mounts: &str) -> bool {
     mounts.lines().any(|line| line.split_whitespace().nth(1).is_some_and(|field| rustbox_init_core::fstab::decode(field.as_bytes()) == path.as_bytes()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_mounted_in;
+
+    #[test]
+    fn detects_virtual_mounts_in_proc_mounts() {
+        let sample = "proc /proc proc rw,nosuid,nodev,noexec 0 0\ndevpts /dev/pts devpts rw,nosuid,noexec 0 0\n";
+        assert!(is_mounted_in("/proc", sample));
+        assert!(is_mounted_in("/dev/pts", sample));
+        assert!(!is_mounted_in("/sys", sample));
+    }
+}

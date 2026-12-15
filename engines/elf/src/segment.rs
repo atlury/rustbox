@@ -73,3 +73,102 @@ impl ProgramHeader {
         Ok((start, end))
     }
 }
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+    use crate::endian::{BigEndian, LittleEndian};
+    use crate::parse::{test_parse_for, test_parse_fuzz_too_short};
+
+    #[test]
+    fn parse_phdr32_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF32,
+            ProgramHeader {
+                p_type: 0x03020100,
+                p_offset: 0x07060504,
+                p_vaddr: 0xB0A0908,
+                p_paddr: 0x0F0E0D0C,
+                p_filesz: 0x13121110,
+                p_memsz: 0x17161514,
+                p_flags: 0x1B1A1918,
+                p_align: 0x1F1E1D1C,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_phdr32_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF32,
+            ProgramHeader {
+                p_type: 0x00010203,
+                p_offset: 0x04050607,
+                p_vaddr: 0x08090A0B,
+                p_paddr: 0x0C0D0E0F,
+                p_filesz: 0x10111213,
+                p_memsz: 0x14151617,
+                p_flags: 0x18191A1B,
+                p_align: 0x1C1D1E1F,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_phdr64_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF64,
+            ProgramHeader {
+                p_type: 0x03020100,
+                p_offset: 0x0F0E0D0C0B0A0908,
+                p_vaddr: 0x1716151413121110,
+                p_paddr: 0x1F1E1D1C1B1A1918,
+                p_filesz: 0x2726252423222120,
+                p_memsz: 0x2F2E2D2C2B2A2928,
+                p_flags: 0x07060504,
+                p_align: 0x3736353433323130,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_phdr64_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF64,
+            ProgramHeader {
+                p_type: 0x00010203,
+                p_offset: 0x08090A0B0C0D0E0F,
+                p_vaddr: 0x1011121314151617,
+                p_paddr: 0x18191A1B1C1D1E1F,
+                p_filesz: 0x2021222324252627,
+                p_memsz: 0x28292A2B2C2D2E2F,
+                p_flags: 0x04050607,
+                p_align: 0x3031323334353637,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_phdr32_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, ProgramHeader>(LittleEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_phdr32_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, ProgramHeader>(BigEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_phdr64_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, ProgramHeader>(LittleEndian, Class::ELF64);
+    }
+
+    #[test]
+    fn parse_phdr64_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, ProgramHeader>(BigEndian, Class::ELF64);
+    }
+}

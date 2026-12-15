@@ -164,3 +164,56 @@ pub fn parse_frame_header_after_magic(
         header_size: offset + magic_size,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_header() {
+        let data = [0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x00];
+        let hdr = parse_frame_header(&data).unwrap();
+        assert!(hdr.single_segment);
+        assert!(!hdr.content_checksum);
+        assert_eq!(hdr.dict_id, None);
+        assert_eq!(hdr.frame_content_size, Some(0));
+    }
+
+    #[test]
+    fn bad_magic() {
+        let data = [0x00, 0x00, 0x00, 0x00, 0x00];
+        assert!(matches!(
+            parse_frame_header(&data),
+            Err(DecompressError::BadMagic)
+        ));
+    }
+
+    #[test]
+    fn max_content_size_is_unknown() {
+        let mut data = vec![0x28, 0xB5, 0x2F, 0xFD, 0xC0, 0x00];
+        data.extend_from_slice(&u64::MAX.to_le_bytes());
+        let hdr = parse_frame_header(&data).unwrap();
+        assert_eq!(hdr.frame_content_size, None);
+        assert_eq!(hdr.window_size, 1024);
+        assert_eq!(hdr.header_size, 14);
+
+        data.remove(5);
+        data[4] = 0xE0;
+        let hdr = parse_frame_header(&data).unwrap();
+        assert_eq!(hdr.frame_content_size, None);
+        assert_eq!(hdr.window_size, u64::MAX);
+
+        data[5] = 0xFE;
+        let hdr = parse_frame_header(&data).unwrap();
+        assert_eq!(hdr.frame_content_size, Some(u64::MAX - 1));
+    }
+
+    #[test]
+    fn parse_header_after_magic() {
+        let data = [0x20, 0x00];
+        let hdr = parse_frame_header_after_magic(&data, 0).unwrap();
+        assert!(hdr.single_segment);
+        assert_eq!(hdr.frame_content_size, Some(0));
+        assert_eq!(hdr.header_size, 2);
+    }
+}

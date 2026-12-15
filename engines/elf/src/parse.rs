@@ -162,6 +162,15 @@ impl From<std::io::Error> for ParseError {
     }
 }
 
+#[cfg(test)]
+impl ParseAt for u32 {
+    fn parse_at<E: EndianParse>(e: E, _: Class, offset: &mut usize, data: &[u8]) -> Result<Self, ParseError> {
+        e.parse_u32_at(offset, data)
+    }
+
+    fn size_for(_: Class) -> usize { 4 }
+}
+
 pub trait ParseAt: Sized {
     fn parse_at<E: EndianParse>(
         endian: E,
@@ -279,5 +288,165 @@ impl<'data> ReadBytesExt<'data> for &'data [u8] {
         let end = range.end;
         self.get(range)
             .ok_or(ParseError::SliceReadError((start, end)))
+    }
+}
+
+#[cfg(test)]
+mod read_bytes_tests {
+    use super::ParseError;
+    use super::ReadBytesExt;
+
+    #[test]
+    fn get_bytes_works() {
+        let data = &[0u8, 1, 2, 3];
+        let subslice = data.get_bytes(1..3).expect("should be within range");
+        assert_eq!(subslice, [1, 2]);
+    }
+
+    #[test]
+    fn get_bytes_out_of_range_errors() {
+        let data = &[0u8, 1, 2, 3];
+        let err = data.get_bytes(3..9).expect_err("should be out of range");
+        assert!(
+            matches!(err, ParseError::SliceReadError((3, 9))),
+            "Unexpected Error type found: {err}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod parsing_table_tests {
+    use crate::endian::{AnyEndian, BigEndian, LittleEndian};
+
+    use super::*;
+
+    type U32Table<'data, E> = ParsingTable<'data, E, u32>;
+
+    #[test]
+    fn test_u32_validate_entsize() {
+        assert!(matches!(u32::validate_entsize(Class::ELF32, 4), Ok(4)));
+        assert!(matches!(
+            u32::validate_entsize(Class::ELF32, 8),
+            Err(ParseError::BadEntsize((8, 4)))
+        ));
+    }
+
+    #[test]
+    fn test_u32_parse_at() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let mut offset = 2;
+        let result = u32::parse_at(LittleEndian, Class::ELF32, &mut offset, data.as_ref())
+            .expect("Expected to parse but:");
+        assert_eq!(result, 0x05040302);
+    }
+
+    #[test]
+    fn test_u32_table_len() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.as_ref());
+        assert_eq!(table.len(), 2);
+    }
+
+    #[test]
+    fn test_u32_table_is_empty() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.as_ref());
+        assert!(!table.is_empty());
+
+        let table = U32Table::new(LittleEndian, Class::ELF32, &[]);
+        assert!(table.is_empty());
+
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.get(0..1).unwrap());
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn test_u32_table_get_parse_failure() {
+        let data = vec![0u8, 1];
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.as_ref());
+        assert!(matches!(
+            table.get(0),
+            Err(ParseError::SliceReadError((0, 4)))
+        ));
+    }
+
+    #[test]
+    fn test_lsb_u32_table_get() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.as_ref());
+        assert!(matches!(table.get(0), Ok(0x03020100)));
+        assert!(matches!(table.get(1), Ok(0x07060504)));
+        assert!(matches!(table.get(7), Err(ParseError::BadOffset(7))));
+    }
+
+    #[test]
+    fn test_any_lsb_u32_table_get() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(AnyEndian::Little, Class::ELF32, data.as_ref());
+        assert!(matches!(table.get(0), Ok(0x03020100)));
+        assert!(matches!(table.get(1), Ok(0x07060504)));
+        assert!(matches!(table.get(7), Err(ParseError::BadOffset(7))));
+    }
+
+    #[test]
+    fn test_msb_u32_table_get() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(BigEndian, Class::ELF32, data.as_ref());
+        assert!(matches!(table.get(0), Ok(0x00010203)));
+        assert!(matches!(table.get(1), Ok(0x04050607)));
+        assert!(matches!(table.get(7), Err(ParseError::BadOffset(7))));
+    }
+
+    #[test]
+    fn test_any_msb_u32_table_get() {
+        let data = vec![0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(AnyEndian::Big, Class::ELF32, data.as_ref());
+        assert!(matches!(table.get(0), Ok(0x00010203)));
+        assert!(matches!(table.get(1), Ok(0x04050607)));
+        assert!(matches!(table.get(7), Err(ParseError::BadOffset(7))));
+    }
+
+    #[test]
+    fn test_u32_table_get_unaligned() {
+        let data = [0u8, 1, 2, 3, 4, 5, 6, 7];
+        let table = U32Table::new(LittleEndian, Class::ELF32, data.get(1..).unwrap());
+        assert!(matches!(table.get(0), Ok(0x04030201)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_parse_for<E: EndianParse, P: ParseAt + core::fmt::Debug + PartialEq>(
+    endian: E,
+    class: Class,
+    expected: P,
+) {
+    let size = P::size_for(class);
+    let mut data = vec![0u8; size];
+    for (n, elem) in data.iter_mut().enumerate().take(size) {
+        *elem = n as u8;
+    }
+
+    let mut offset = 0;
+    let entry = P::parse_at(endian, class, &mut offset, data.as_ref()).expect("Failed to parse");
+
+    assert_eq!(entry, expected);
+    assert_eq!(offset, size);
+}
+
+#[cfg(test)]
+pub(crate) fn test_parse_fuzz_too_short<E: EndianParse, P: ParseAt + core::fmt::Debug>(
+    endian: E,
+    class: Class,
+) {
+    let size = P::size_for(class);
+    let data = vec![0u8; size];
+    for n in 0..size {
+        let buf = data.split_at(n).0;
+        let mut offset: usize = 0;
+        let error = P::parse_at(endian, class, &mut offset, buf).expect_err("Expected an error");
+        assert!(
+            matches!(error, ParseError::SliceReadError(_)),
+            "Unexpected Error type found: {error}"
+        );
     }
 }

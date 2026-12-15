@@ -676,3 +676,168 @@ pub fn build(grammar: &Grammar) -> Tables {
   Builder::new(grammar).build()
 }
 
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Runs the tables over a token sequence; returns the reductions made.
+  fn parse(
+    g: &Grammar,
+    t: &Tables,
+    input: &[&str],
+  ) -> Result<Vec<u32>, String> {
+    let mut tokens: Vec<u16> = input
+      .iter()
+      .map(|name| {
+        g.terminals
+          .iter()
+          .position(|t| t == name)
+          .expect("terminal") as u16
+      })
+      .collect();
+    tokens.push(T_END);
+    let mut stack = vec![0u32];
+    let mut pos = 0;
+    let mut reductions = Vec::new();
+    loop {
+      let state = &t.states[*stack.last().unwrap() as usize];
+      let action = if state.actions.is_empty() {
+        state.default_reduction.map(Action::Reduce)
+      } else {
+        let token = tokens[pos];
+        state
+          .actions
+          .iter()
+          .find(|(t, _)| *t == token)
+          .map(|(_, a)| *a)
+          .or(state.default_reduction.map(Action::Reduce))
+      };
+      match action {
+        Some(Action::Shift(s)) => {
+          stack.push(s);
+          pos += 1;
+        }
+        Some(Action::Reduce(0)) => return Ok(reductions),
+        Some(Action::Reduce(r)) => {
+          let rule = &g.rules[r as usize];
+          stack.truncate(stack.len() - rule.rhs.len());
+          let below = &t.states[*stack.last().unwrap() as usize];
+          let target = below
+            .gotos
+            .iter()
+            .find(|(n, _)| *n == rule.lhs)
+            .expect("goto")
+            .1;
+          stack.push(target);
+          reductions.push(r);
+        }
+        Some(Action::Error) | None => {
+          return Err(format!("syntax error at token {pos}"));
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn start_must_have_a_rule() {
+    assert!(Grammar::from_spec(&[], &[], Some("absent"), &[]).is_err());
+  }
+
+  #[test]
+  fn precedence_and_associativity() {
+    let g = Grammar::from_spec(&["NUM".into()], &[(Assoc::Left, vec!["'+'".into(), "'-'".into()]), (Assoc::Left, vec!["'*'".into(), "'/'".into()]), (Assoc::Right, vec!["'^'".into()]), (Assoc::NonAssoc, vec!["'<'".into()]), (Assoc::Left, vec!["NEG".into()])], Some("expr"), &[
+      ("expr".into(), vec!["NUM".into()], None),
+      ("expr".into(), vec!["expr".into(), "'+'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'-'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'*'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'/'".into(), "expr".into()], None),
+      ("expr".into(), vec!["expr".into(), "'^'".into(), "expr".into()], None),
+      ("expr".into(), vec!["'-'".into(), "expr".into()], Some("NEG".into())),
+      ("expr".into(), vec!["'('".into(), "expr".into(), "')'".into()], None),
+      ("expr".into(), vec!["expr".into(), "'<'".into(), "expr".into()], None),
+    ]).unwrap();
+    let t = build(&g);
+    assert!(t.conflicts.is_empty(), "{:?}", t.conflicts);
+    // 1 + 2 * 3: multiply first.
+    assert_eq!(
+      parse(&g, &t, &["NUM", "'+'", "NUM", "'*'", "NUM"]).unwrap(),
+      vec![1, 1, 1, 4, 2]
+    );
+    // 1 - 2 - 3: left-associative.
+    assert_eq!(
+      parse(&g, &t, &["NUM", "'-'", "NUM", "'-'", "NUM"]).unwrap(),
+      vec![1, 1, 3, 1, 3]
+    );
+    // 1 ^ 2 ^ 3: right-associative.
+    assert_eq!(
+      parse(&g, &t, &["NUM", "'^'", "NUM", "'^'", "NUM"]).unwrap(),
+      vec![1, 1, 1, 6, 6]
+    );
+    // - 1 * 2: unary minus binds tighter.
+    assert_eq!(
+      parse(&g, &t, &["'-'", "NUM", "'*'", "NUM"]).unwrap(),
+      vec![1, 7, 1, 4]
+    );
+    // Non-associative operators cannot be chained.
+    assert!(parse(&g, &t, &["NUM", "'<'", "NUM", "'<'", "NUM"]).is_err());
+    assert!(parse(&g, &t, &["NUM", "'+'"]).is_err());
+    assert_eq!(parse(&g, &t, &["'('", "NUM", "')'"]).unwrap(), vec![1, 8]);
+  }
+
+  #[test]
+  fn unresolved_conflicts_are_reported_and_default_to_shift() {
+    let g = Grammar::from_spec(&["IF".into(), "ELSE".into(), "X".into()], &[], Some("stmt"), &[
+      ("stmt".into(), vec!["IF".into(), "stmt".into()], None),
+      ("stmt".into(), vec!["IF".into(), "stmt".into(), "ELSE".into(), "stmt".into()], None),
+      ("stmt".into(), vec!["X".into()], None),
+    ])
+    .unwrap();
+    let t = build(&g);
+    assert_eq!(t.conflicts.len(), 1);
+    // The else attaches to the nearest if.
+    assert_eq!(
+      parse(&g, &t, &["IF", "IF", "X", "ELSE", "X"]).unwrap(),
+      vec![3, 3, 2, 1]
+    );
+  }
+
+  #[test]
+  fn lalr_lookaheads_with_empty_rules() {
+    // Needs LALR(1) lookahead (not SLR) and nullable nonterminals.
+    let g = Grammar::from_spec(&["A".into(), "B".into(), "C".into(), "D".into()], &[], Some("s"), &[
+      ("s".into(), vec!["opt".into(), "A".into(), "x".into(), "C".into()], None),
+      ("s".into(), vec!["opt".into(), "B".into(), "x".into(), "D".into()], None),
+      ("opt".into(), vec![], None),
+      ("opt".into(), vec!["D".into()], None),
+      ("x".into(), vec!["y".into()], None),
+      ("y".into(), vec![], None),
+      ("y".into(), vec!["A".into()], None),
+    ])
+    .unwrap();
+    let t = build(&g);
+    assert!(t.conflicts.is_empty(), "{:?}", t.conflicts);
+    assert_eq!(parse(&g, &t, &["A", "C"]).unwrap(), vec![3, 6, 5, 1]);
+    assert_eq!(
+      parse(&g, &t, &["D", "B", "A", "D"]).unwrap(),
+      vec![4, 7, 5, 2]
+    );
+    assert!(parse(&g, &t, &["A", "D"]).is_err());
+  }
+
+  #[test]
+  fn consistent_states_need_no_lookahead() {
+    let g = Grammar::from_spec(&["A".into(), "B".into()], &[], Some("s"), &[
+      ("s".into(), vec!["a".into(), "B".into()], None),
+      ("a".into(), vec!["A".into()], None),
+    ])
+    .unwrap();
+    let t = build(&g);
+    // After shifting A the only action is reducing rule 2.
+    let after_a = t
+      .states
+      .iter()
+      .find(|s| s.default_reduction == Some(2))
+      .expect("state");
+    assert!(after_a.actions.is_empty());
+  }
+}

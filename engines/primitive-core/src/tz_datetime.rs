@@ -2095,3 +2095,50 @@ fn apply_rel_unit(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn civil_date_rejects_epochs_outside_linux_tm_year() {
+        for zone in [b"EST5".as_slice(), b"EST5EDT,M3.2.0,M11.1.0"] {
+            let tz = TzRule::from_env_or_zoneinfo(zone, None);
+            for epoch in [b"@-9223372036854775808.0".as_slice(), b"@9223372036854775807"] {
+                assert!(parse_datetime(epoch, 0, 0, &tz, &mut |_| None, false).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn epoch_fraction_rounds_down_at_nanosecond_precision() {
+        assert_eq!(parse_epoch_seconds(b"-1.25"), Some((-2, 750_000_000)));
+        assert_eq!(parse_epoch_seconds(b"-0.0000000001"), Some((-1, 999_999_999)));
+        assert_eq!(parse_epoch_seconds(b"-0.9999999999"), Some((-1, 0)));
+        assert_eq!(parse_epoch_seconds(b"+1.0000000001"), Some((1, 0)));
+        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.0"), Some((i64::MIN, 0)));
+        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.1"), None);
+        assert_eq!(parse_epoch_seconds(b"1.bad"), None);
+    }
+
+    #[test]
+    fn parses_posix_tz_and_gnu_dates() {
+        let mut no_loader = |_: &[u8]| None;
+        let utc = TzRule::utc();
+        let p = parse_datetime(b"2004-01-16 12:00 +0000", 0, 0, &utc, &mut no_loader, false).unwrap();
+        assert_eq!(p.sec, 1_074_254_400);
+
+        let leap = parse_datetime(b"02/29/1996 1 year", 0, 0, &utc, &mut no_loader, false).unwrap();
+        assert_eq!(civil_from_days(leap.sec.div_euclid(86_400)), (1997, 3, 1));
+
+        let pst = load_tz_rule(b"PST8PDT,M4.1.0,M10.5.0", &mut no_loader);
+        let r3 = parse_datetime(b"2006-04-23 21 days ago", 0, 0, &pst, &mut no_loader, false).unwrap();
+        let (off, _, _) = pst.resolve_utc(r3.sec);
+        assert_eq!(
+            civil_from_days((r3.sec + i64::from(off)).div_euclid(86_400)),
+            (2006, 4, 2)
+        );
+
+        let mtz = parse_datetime(b"09:00B", 0, 0, &utc, &mut no_loader, false).unwrap();
+        assert_eq!(mtz.sec.rem_euclid(86_400), 7 * 3600);
+    }
+}

@@ -819,3 +819,117 @@ pub fn decode_escaped_filename(name: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn partition(data: &[u8], stride: usize, pad: Padding) -> Vec<(Vec<u8>, u64, bool)> {
+        let mut input = data;
+        let mut log = Vec::new();
+        let n = blocks(
+            &mut |buf| {
+                let n = stride.min(buf.len()).min(input.len());
+                buf[..n].copy_from_slice(&input[..n]);
+                input = &input[n..];
+                Ok(n)
+            },
+            pad,
+            &mut |block, count, last| log.push((block.to_vec(), count, last)),
+        )
+        .unwrap();
+        assert_eq!(n as usize, data.len());
+        assert_eq!(log.iter().filter(|x| x.2).count(), 1);
+        assert_eq!(log.last().map(|x| (x.1, x.2)), Some((n, true)));
+        assert!(log.iter().flat_map(|x| &x.0).take(data.len()).eq(data));
+        log
+    }
+
+    #[test]
+    fn arbitrary_short_reads_preserve_data_and_padding() {
+        let data: Vec<_> = (0..16529).map(|x| (x * 37) as u8).collect();
+        for width in [64, 72, 104, 128, 136, 144] {
+            let pad = || match width {
+                64 => Padding::Length64Be,
+                128 => Padding::Blake,
+                _ => Padding::Keccak(width),
+            };
+            for n in [
+                0,
+                1,
+                55,
+                56,
+                width - 1,
+                width,
+                width + 1,
+                8191,
+                8192,
+                8193,
+                data.len(),
+            ] {
+                let expected = partition(&data[..n], 8192, pad());
+                for stride in [1, 7, width - 1, width, width + 1, 509] {
+                    assert_eq!(partition(&data[..n], stride, pad()), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn read_failure_never_finalizes() {
+        let mut calls = 0;
+        let result = blocks(
+            &mut |_| {
+                calls += 1;
+                if calls == 1 { Ok(65) } else { Err(5) }
+            },
+            Padding::Length64Be,
+            &mut |_, _, last| assert!(!last),
+        );
+        assert_eq!(result, Err(5));
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn sha2_and_md5_test_vectors() {
+        let mut slice: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+        let (md5_out, len) = md5(&mut |buf| {
+            let n = buf.len().min(slice.len()).min(5);
+            buf[..n].copy_from_slice(&slice[..n]);
+            slice = &slice[n..];
+            Ok(n)
+        })
+        .unwrap();
+        assert_eq!(len, 26);
+        assert_eq!(
+            md5_out,
+            decode_hex(b"c3fcd3d76192e4007dfb496cca67e13b").unwrap()
+        );
+
+        let fox = b"The quick brown fox jumps over the lazy dog";
+        assert_eq!(
+            Sha224::new().update(&fox[..20]).update(&fox[20..]).finalize().as_slice(),
+            decode_hex(b"730e109bd7a8a32b1cb9d9a09aa2325d2430587ddbc0c38bad911525").unwrap()
+        );
+        assert_eq!(
+            Sha256::new().update(b"abc").finalize().as_slice(),
+            decode_hex(b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+                .unwrap()
+        );
+        assert_eq!(
+            Sha384::new().update(b"abc").finalize().as_slice(),
+            decode_hex(
+                b"cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed\
+                  8086072ba1e7cc2358baeca134c825a7"
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            Sha512::new().update(b"abc").finalize().as_slice(),
+            decode_hex(
+                b"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a\
+                  2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+            )
+            .unwrap()
+        );
+    }
+}

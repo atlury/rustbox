@@ -104,3 +104,30 @@ pub fn resolve_service_tty(spec: &str) -> Option<String> {
     }
     Some(format!("/dev/{rel}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_consoles_from, resolve_service_tty, select_interactive_tty};
+
+    #[test]
+    fn parses_last_console_and_maps_tty0_to_tty1() {
+        let cmdline = "quiet console=tty0 console=ttyS0,115200n8 root=/dev/vda";
+        assert_eq!(parse_consoles_from(cmdline), vec!["tty0", "ttyS0"]);
+        let chosen = select_interactive_tty(cmdline, |p| p == "/dev/ttyS0" || p == "/dev/tty1");
+        assert_eq!(chosen, "/dev/ttyS0");
+
+        let vt = select_interactive_tty("console=tty0", |p| p == "/dev/tty1");
+        assert_eq!(vt, "/dev/tty1");
+    }
+
+    #[test]
+    fn resolves_valid_ttys_and_rejects_non_tty_or_traversal_specs() {
+        assert_eq!(resolve_service_tty("tty1").as_deref(), Some("/dev/tty1"));
+        assert_eq!(resolve_service_tty("/dev/ttyS0").as_deref(), Some("/dev/ttyS0"));
+        assert_eq!(resolve_service_tty("/dev/pts/3").as_deref(), Some("/dev/pts/3"));
+        assert_eq!(resolve_service_tty("../etc/passwd"), None);
+        assert_eq!(resolve_service_tty("/dev/sda"), None);
+        assert_eq!(resolve_service_tty("/dev/shm/evil"), None);
+        assert_eq!(resolve_service_tty("/dev/mem"), None);
+    }
+}

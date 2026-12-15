@@ -545,3 +545,83 @@ pub fn exec_login(program:&str, name:&str)->io::Result<()> {
     unsafe{execv(bin.as_ptr(),args.as_ptr());}
     Err(io::Error::last_os_error())
 }
+
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ChildSetup, O_CLOEXEC, O_NOCTTY, O_RDWR, attach_controlling_tty, close_fd, open_raw,
+    };
+    use alloc::vec::Vec;
+    use std::ffi::CString;
+    use std::os::raw::c_int;
+
+    #[test]
+    fn attach_controlling_tty_rejects_non_tty_devices() {
+        let devnull = CString::new("/dev/null").unwrap();
+        let err = attach_controlling_tty(&devnull).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(25 /* ENOTTY */));
+    }
+
+    #[test]
+    fn attach_controlling_tty_acquires_real_pty_session_and_fg_pgrp() {
+        let ptmx = CString::new("/dev/ptmx").unwrap();
+        let Ok(master) = open_raw(&ptmx, O_RDWR | O_NOCTTY | O_CLOEXEC) else {
+            return; // Environment lacks /dev/ptmx
+        };
+        let mut unlock: c_int = 0;
+        let mut pty_num: c_int = -1;
+        if unsafe { libc::ioctl(master, libc::TIOCSPTLCK, &mut unlock as *mut c_int) } < 0
+            || unsafe { libc::ioctl(master, libc::TIOCGPTN, &mut pty_num as *mut c_int) } < 0
+            || pty_num < 0
+        {
+            let _ = close_fd(master);
+            return;
+        }
+        let slave_path = format!("/dev/pts/{pty_num}");
+        if !std::path::Path::new(&slave_path).exists() {
+            let _ = close_fd(master);
+            return;
+        }
+        let slave_cstr = CString::new(slave_path.as_str()).unwrap();
+        let out_file =
+            std::env::temp_dir().join(format!("rust-init-pty-test-{}.txt", std::process::id()));
+
+        use std::os::unix::fs::MetadataExt;
+        let device = std::fs::metadata(&slave_path).unwrap().rdev();
+        let mut cmd = crate::process::Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            r#"test -t 0 && test -t 1 && test -t 2 &&
+            read -r stat < /proc/$$/stat && printf '%s\n' "$stat" > "$1""#,
+            "tty-probe",
+        ])
+        .arg(out_file.as_os_str().as_encoded_bytes());
+        ChildSetup {
+            tty: Some(slave_cstr),
+            ..Default::default()
+        }
+        .apply(&mut cmd);
+        let status = cmd.status().unwrap();
+        let _ = close_fd(master);
+
+        assert!(status.success(), "child failed controlling TTY check");
+        let report = std::fs::read_to_string(&out_file).unwrap_or_default();
+        let _ = std::fs::remove_file(&out_file);
+        // Read the shell's own PID, group, session, tty_nr and foreground group.
+        let pid = report.split_whitespace().next().unwrap();
+        let (_, rest) = report.rsplit_once(") ").unwrap();
+        let cols: Vec<&str> = rest.split_whitespace().collect();
+        assert_eq!(pid, cols[2], "child must be PGID leader");
+        assert_eq!(pid, cols[3], "child must be SID leader");
+        assert_eq!(
+            device,
+            cols[4].parse::<u64>().unwrap(),
+            "wrong controlling PTY"
+        );
+        assert_eq!(pid, cols[5], "child must be the foreground process group");
+    }
+}

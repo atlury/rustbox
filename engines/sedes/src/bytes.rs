@@ -248,3 +248,51 @@ pub fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adjacent_bytes_do_not_share_matches() {
+        for pair in 0..=u16::MAX {
+            let [a, b] = pair.to_le_bytes();
+            for i in 0..7 {
+                let mut block = [2; 8];
+                block[i] = a;
+                block[i + 1] = b;
+                assert_eq!(count_byte(0, &block), usize::from(a == 0) + usize::from(b == 0));
+                assert_eq!(memrchr(0, &block), block.iter().rposition(|&x| x == 0));
+                assert_eq!(memchr(0, &block), block.iter().position(|&x| x == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn swar_memchr_and_twoway() {
+        let mut buf = [b'.'; 137];
+        buf[0] = b'A';
+        buf[7] = b'B';
+        buf[8] = b'C';
+        buf[63] = b'D';
+        buf[64] = b'E';
+        buf[136] = b'Z';
+        assert_eq!(memchr(b'A', &buf), Some(0));
+        assert_eq!(memchr(b'B', &buf), Some(7));
+        assert_eq!(memchr(b'C', &buf), Some(8));
+        assert_eq!(memchr(b'D', &buf), Some(63));
+        assert_eq!(memchr(b'E', &buf), Some(64));
+        assert_eq!(memchr(b'Z', &buf), Some(136));
+        assert_eq!(memrchr(b'E', &buf), Some(64));
+        assert_eq!(memrchr(b'A', &buf), Some(0));
+        assert_eq!(memchr2(b'Z', b'E', &buf), Some(64));
+        assert_eq!(memchr3(b'Z', b'X', b'D', &buf), Some(63));
+
+        // Periodic & aperiodic Two-Way stress
+        let hay = b"ababababababcababababababababc";
+        assert_eq!(find(hay, b"abababc"), Some(6));
+        assert_eq!(find(hay, b"abababababc"), Some(2));
+        assert_eq!(find(b"aaaaaaaaaaaaaaaab", b"aaaaab"), Some(11));
+        assert_eq!(find(b"short", b"longer"), None);
+    }
+}

@@ -894,3 +894,245 @@ fn induce_flat<T: Sym>(t: &[T], sa: &mut [u32], counts: &[u32], bkt: &mut [u32])
         bkt[c0] = b as u32;
     }
 }
+
+#[cfg(test)]
+fn sais<T: Sym>(t: &[T], sa: &mut [u32], k: usize, direct: Option<(&[u8], usize)>) {
+    sais_in(t, sa, k, direct, &mut Scratch::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cyclic_from(b: &[u8], m: usize) -> Vec<u8> {
+        let mut w = Vec::new();
+        super::cyclic_from(b, m, &mut w);
+        w
+    }
+
+    fn naive_rotations(b: &[u8]) -> Vec<u32> {
+        let n = b.len();
+        let mut v: Vec<u32> = (0..n as u32).collect();
+        v.sort_by(|&x, &y| {
+            (0..n)
+                .map(|d| b[(x as usize + d) % n])
+                .cmp((0..n).map(|d| b[(y as usize + d) % n]))
+                .then(x.cmp(&y))
+        });
+        v
+    }
+
+    fn naive_sa(t: &[u8]) -> Vec<u32> {
+        let mut v: Vec<u32> = (0..t.len() as u32).collect();
+        v.sort_by(|&x, &y| t[x as usize..].cmp(&t[y as usize..]));
+        v
+    }
+
+    fn naive_period(b: &[u8]) -> usize {
+        let n = b.len();
+        (1..=n)
+            .find(|&p| n.is_multiple_of(p) && (p..n).all(|i| b[i] == b[i - p]))
+            .unwrap()
+    }
+
+    fn check(b: &[u8]) {
+        let mut sa = vec![0u32; b.len()];
+        sais(b, &mut sa, 256, None);
+        assert_eq!(sa, naive_sa(b), "suffix array of {b:?}");
+        // The direct LMS sort, on a block's least rotation.
+        let m = least_rotation(b).0;
+        let n = b.len();
+        let rot = |r: usize| (0..n).map(move |d| b[(r + d) % n]);
+        assert!((0..n).all(|r| rot(m).le(rot(r))), "least rotation of {b:?}");
+        assert_eq!(smallest_period(b), naive_period(b), "period of {b:?}");
+        let w = cyclic_from(b, m);
+        let mut sa = vec![0u32; n];
+        sais(&w[..n], &mut sa, 256, Some((&w[..], 100)));
+        assert_eq!(sa, naive_sa(&w[..n]), "suffix array of {:?}", &w[..n]);
+        let p = naive_period(b);
+        match sort_rotations(b) {
+            Ok(order) => {
+                assert_eq!(p, b.len(), "{b:?} is periodic");
+                assert_eq!(order, naive_rotations(b), "rotations of {b:?}");
+            }
+            Err(q) => assert_eq!(q, p, "period of {b:?}"),
+        }
+    }
+
+    /// `SAIS_PROBE=file1:file2 cargo test --release probe -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn probe() {
+        extern crate std;
+        use std::println;
+        let files = std::env::var("SAIS_PROBE").unwrap();
+        let bs: usize = std::env::var("SAIS_BS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(900_000);
+        for f in files.split(':') {
+            let data = std::fs::read(f).unwrap();
+            for blk in data.chunks(bs).take(4) {
+                let n = blk.len();
+                let m = least_rotation(blk).0;
+                let w = cyclic_from(blk, m);
+                let mut sa = vec![0u32; n];
+                let share: usize = std::env::var("SAIS_SHARE")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(DEEP_PCT);
+                let t0 = std::time::Instant::now();
+                sais(&w[..n], &mut sa, 256, Some((&w[..], share)));
+                let t1 = t0.elapsed();
+                let t0 = std::time::Instant::now();
+                sais(&w[..n], &mut sa, 256, None);
+                let t2 = t0.elapsed();
+                println!("{f} n={n} direct={t1:?} sais={t2:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn types_match_naive() {
+        let mut s = 0x2545_f491u32;
+        for n in (1..200).chain([255, 256, 257, 1000]) {
+            for alpha in [1u32, 2, 3, 256] {
+                let t: Vec<u8> = (0..n)
+                    .map(|_| {
+                        s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        ((s >> 16) % alpha) as u8
+                    })
+                    .collect();
+                let ty = Types::new(&t, vec![7; 3]);
+                let mut want = vec![false; n];
+                for k in (0..n.saturating_sub(1)).rev() {
+                    want[k] = t[k] < t[k + 1] || (t[k] == t[k + 1] && want[k + 1]);
+                }
+                assert!((0..n).all(|k| ty.s(k) == want[k]), "types of {t:?}");
+                // Nothing past the end.
+                assert_eq!(ty.0.len(), n.div_ceil(64));
+                if n % 64 != 0 {
+                    assert_eq!(ty.0[n / 64] >> (n % 64), 0);
+                }
+                let t32: Vec<u32> = t.iter().map(|&b| u32::from(b) * 1000).collect();
+                assert!(Types::new(&t32, Vec::new()).0 == ty.0);
+            }
+        }
+    }
+
+    #[test]
+    fn matches_naive() {
+        let cases: &[&[u8]] = &[
+            b"a",
+            b"ab",
+            b"ba",
+            b"aa",
+            b"banana",
+            b"mississippi",
+            b"abracadabra",
+            b"aaaaab",
+            b"baaaaa",
+            b"abab",
+            b"abcabcabc",
+            b"abaabaab",
+            b"the quick brown fox jumps over the lazy dog",
+            &[0, 0, 0, 1, 0, 0],
+            &[255, 0, 255, 0, 255],
+        ];
+        for c in cases {
+            check(c);
+        }
+    }
+
+    /// Direct LMS sort (with the doubling step) against plain SA-IS on
+    /// larger, repetitive blocks.
+    #[test]
+    fn direct_matches_sais() {
+        let mut s = 0x9e37_79b9u32;
+        let mut rnd = |m: u32| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (s >> 8) % m
+        };
+        let mut blocks: Vec<Vec<u8>> = Vec::new();
+        // Fibonacci string.
+        let (mut a, mut b) = (b"a".to_vec(), b"ab".to_vec());
+        while b.len() < 30_000 {
+            let c = [b.clone(), a].concat();
+            (a, b) = (b, c);
+        }
+        blocks.push(b.clone());
+        blocks.push(b[..b.len() - 1].to_vec());
+        // Near-periodic: a period with sparse mutations, and runs.
+        for period in [1usize, 2, 3, 7, 64, 100, 1000] {
+            let unit: Vec<u8> = (0..period).map(|_| rnd(4) as u8 + b'a').collect();
+            let mut v: Vec<u8> = unit.iter().cycle().take(40_000).copied().collect();
+            for _ in 0..3 {
+                let at = rnd(40_000) as usize;
+                v[at] = v[at].wrapping_add(1);
+            }
+            blocks.push(v);
+        }
+        // Random text with repeated pieces pasted in.
+        for alpha in [2u32, 4, 26, 256] {
+            let mut v: Vec<u8> = (0..30_000).map(|_| rnd(alpha) as u8).collect();
+            for _ in 0..20 {
+                let len = 1 + rnd(2000) as usize;
+                let from = rnd((v.len() - len) as u32) as usize;
+                let to = rnd((v.len() - len) as u32) as usize;
+                let piece = v[from..from + len].to_vec();
+                v[to..to + len].copy_from_slice(&piece);
+            }
+            blocks.push(v);
+        }
+        // Runs of one byte, with a few others.
+        let mut v = vec![0u8; 50_000];
+        for i in (0..v.len()).step_by(997) {
+            v[i] = 1;
+        }
+        blocks.push(v);
+        for blk in &blocks {
+            let n = blk.len();
+            let w = cyclic_from(blk, least_rotation(blk).0);
+            let mut want = vec![0u32; n];
+            sais(&w[..n], &mut want, 256, None);
+            let mut got = vec![0u32; n];
+            sais(&w[..n], &mut got, 256, Some((&w[..], 100)));
+            assert!(want == got, "direct sort differs, block of {n}");
+        }
+    }
+
+    #[test]
+    fn matches_naive_exhaustive_small() {
+        // Every string over {0, 1, 2} up to length 8.
+        for len in 1..=8u32 {
+            for mut x in 0..3u32.pow(len) {
+                let mut b = Vec::new();
+                for _ in 0..len {
+                    b.push((x % 3) as u8);
+                    x /= 3;
+                }
+                check(&b);
+            }
+        }
+    }
+
+    #[test]
+    fn matches_naive_pseudo_random() {
+        let mut s = 0x1234_5678u32;
+        for round in 0..200 {
+            let len = 1 + (round * 7) % 300;
+            let alpha = [2u32, 3, 4, 256][round % 4];
+            let mut b = Vec::with_capacity(len);
+            for _ in 0..len {
+                s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b.push(((s >> 16) % alpha) as u8);
+            }
+            check(&b);
+            // And a periodic block built from it.
+            let mut rep = b[..len.min(17)].to_vec().repeat(3);
+            check(&rep);
+            rep.push(0);
+            check(&rep);
+        }
+    }
+}

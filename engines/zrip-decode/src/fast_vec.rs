@@ -193,3 +193,71 @@ fn wild_match(out: &mut [u8], at: usize, mut src: usize, offset: usize, len: usi
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use super::*;
+
+    #[test]
+    fn open_block_at_zeroes_only_new_room() {
+        let mut v = vec![7u8; 100];
+        let (base, op, end) = open_block_at(&mut v, 40, 80, 10);
+        assert_eq!((base, op, end), (10, 30, 120 + WILDCOPY_OVERLENGTH));
+        assert_eq!(v.len(), end);
+        assert!(v[..100].iter().all(|&b| b == 7));
+        assert!(v[100..].iter().all(|&b| b == 0));
+
+        // Room that already reaches past the block is kept as it is.
+        v.fill(9);
+        let (base, op, end) = open_block_at(&mut v, 4, 16, 8);
+        assert_eq!((base, op, end), (4, 0, 20 + WILDCOPY_OVERLENGTH));
+        assert_eq!(v.len(), 120 + WILDCOPY_OVERLENGTH);
+        assert!(v.iter().all(|&b| b == 9));
+    }
+
+    fn expected_match(seed: &[u8], offset: usize, len: usize) -> Vec<u8> {
+        let mut expected = seed.to_vec();
+        let start = expected.len() - offset;
+        for i in 0..len {
+            expected.push(expected[start + i % offset]);
+        }
+        expected
+    }
+
+    #[test]
+    fn overlapping_sequences_match_periodic_copy() {
+        let mut data = vec![0u8; 128 + 256 + WILDCOPY_OVERLENGTH];
+        for offset in 1..=128 {
+            let seed: Vec<_> = (0..offset).map(|i| (i * 37) as u8).collect();
+            let expected = expected_match(&seed, offset, 256);
+            for len in 1..=256 {
+                for tail in [0, LITERAL_OVERREAD] {
+                    let mut source = seed.clone();
+                    source.resize(offset + tail, 0);
+                    data.fill(0);
+                    let mut out = SeqOut::new(&mut data, 0);
+                    out.execute(Literals::new(&source, offset), 0, offset, len, offset).unwrap();
+                    assert_eq!(out.op(), offset + len);
+                    assert_eq!(&data[..offset + len], &expected[..offset + len]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sequence_and_literal_limits() {
+        let mut data = [0u8; 8 + WILDCOPY_OVERLENGTH];
+        let mut out = SeqOut::new(&mut data, 0);
+        let src = Literals::new(b"abcdef", 6);
+        assert_eq!(out.extend_literals(src, 3, 4), Err(DecompressError::CorruptLiterals));
+        out.extend_literals(src, 2, 4).unwrap();
+        for offset in [0, 5, 100] {
+            assert_eq!(out.execute(src, 0, 0, 4, offset), Err(DecompressError::InvalidOffset));
+        }
+        assert_eq!(out.execute(src, 0, 1, 4, 2), Err(DecompressError::BlockTooLarge));
+        out.execute(src, 0, 0, 4, 2).unwrap();
+        assert_eq!(out.extend_literals(src, 0, 1), Err(DecompressError::BlockTooLarge));
+        assert_eq!(&data[..8], b"cdefefef");
+    }
+}

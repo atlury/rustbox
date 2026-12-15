@@ -1052,3 +1052,57 @@ impl CompiledRegex {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emacs_braces_are_literal() {
+        let pattern = br"ab\{2\}";
+        let emacs = compile_regex(pattern, RegexSyntax::GnuDefault).unwrap();
+        assert!(!emacs.has_match(b"abb"));
+        assert!(emacs.has_match(b"ab{2}"));
+        assert!(compile_regex(pattern, RegexSyntax::PosixBasic).unwrap().has_match(b"abb"));
+    }
+
+    #[test]
+    fn matches_tac_nl_and_expr_groups() {
+        let re = compile_regex(b"[0-9]+", RegexSyntax::GnuDefault).unwrap();
+        let hay = b"a1b22c333";
+        assert_eq!(re.search_backward(hay, 9), Some((8, 9)));
+        assert_eq!(re.search_backward(hay, 8), Some((7, 8)));
+        assert_eq!(re.search_backward(hay, 7), Some((6, 7)));
+        assert_eq!(re.search_backward(hay, 6), Some((4, 5)));
+
+        let bre = compile_regex(b"^foo\\|bar$", RegexSyntax::PosixBasic).unwrap();
+        assert!(bre.has_match(b"foobar"));
+        assert!(bre.has_match(b"xbar"));
+        assert!(!bre.has_match(b"xbarx"));
+
+        let ere = compile_regex(b"[a-z]*\\([0-9]*\\)", RegexSyntax::PosixBasic).unwrap();
+        assert_eq!(ere.num_groups(), 1);
+        assert_eq!(ere.match_anchored_expr(b"abc123"), Some((6, Some((3, 6)))));
+
+        let backref = compile_regex(b"\\(a*\\)\\1", RegexSyntax::PosixBasic).unwrap();
+        assert_eq!(backref.match_anchored_expr(b"aaaa"), Some((4, Some((0, 2)))));
+
+        let posix_ere = compile_regex(b"^(sub|other)/[a-z]+$", RegexSyntax::PosixExtended).unwrap();
+        assert!(posix_ere.has_match(b"sub/file"));
+        assert!(!posix_ere.has_match(b"sub/123"));
+
+        let nl = compile_regex(b"a.b", RegexSyntax::GnuDefault).unwrap();
+        assert!(nl.has_match(b"axb"));
+        assert!(!nl.has_match(b"a\nb"));
+
+        let ns = compile_regex(
+            br"^\(.\)[ \t]*\(::\)?\([^][:]\|:[^:]\)*",
+            RegexSyntax::GnuDefault,
+        )
+        .unwrap();
+        assert_eq!(
+            ns.find_next_captures(b"yy ", 0, true),
+            Some((0, 3, vec![Some((0, 1)), None, Some((2, 3))]))
+        );
+    }
+}

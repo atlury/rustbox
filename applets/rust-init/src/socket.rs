@@ -131,3 +131,29 @@ impl SocketManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_expiry_arms_listener_without_periodic_wakeups() {
+        let mut sockets = SocketManager::new();
+        sockets.register("unit", "127.0.0.1:0").unwrap();
+        let fd = sockets.get_listener_fd("unit").unwrap();
+        sockets.reset_with_backoff("unit", Duration::MAX);
+        let start = sockets.listeners[sockets.find("unit").unwrap()].1.cooldown.unwrap().0;
+        assert_eq!(sockets.prepare_poll(start, |_, _| panic!()), Some(u64::MAX));
+        sockets.reset_with_backoff("unit", Duration::from_secs(2));
+        let start = sockets.listeners[sockets.find("unit").unwrap()].1.cooldown.unwrap().0;
+        let end = start + Duration::from_secs(2);
+        assert_eq!(sockets.prepare_poll(end - Duration::from_nanos(1), |_, _| panic!()), Some(1));
+        for now in [end, end + Duration::from_secs(1)] {
+            let mut ready = Vec::new();
+            assert_eq!(sockets.prepare_poll(now, |n, f| ready.push((n, f))), None);
+            assert_eq!(ready, [("unit".into(), fd)]);
+        }
+        assert!(sockets.mark_triggered("unit"));
+        assert_eq!(sockets.prepare_poll(end, |_, _| panic!()), None);
+    }
+}

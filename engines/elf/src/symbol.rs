@@ -86,3 +86,122 @@ impl ParseAt for Symbol {
         }
     }
 }
+
+#[cfg(test)]
+mod symbol_tests {
+    use super::*;
+
+    #[test]
+    fn symbol_undefined() {
+        let undef_sym = Symbol {
+            st_name: 0,
+            st_value: 0,
+            st_size: 0,
+            st_shndx: 0,
+            st_info: 0,
+            st_other: 0,
+        };
+        assert!(undef_sym.is_undefined());
+
+        let def_sym = Symbol {
+            st_name: 0,
+            st_value: 0,
+            st_size: 0,
+            st_shndx: 42,
+            st_info: 0,
+            st_other: 0,
+        };
+        assert!(!def_sym.is_undefined());
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+    use crate::endian::{BigEndian, LittleEndian};
+    use crate::parse::{test_parse_for, test_parse_fuzz_too_short};
+
+    #[test]
+    fn parse_sym32_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF32,
+            Symbol {
+                st_name: 0x03020100,
+                st_value: 0x07060504,
+                st_size: 0x0B0A0908,
+                st_shndx: 0x0F0E,
+                st_info: 0x0C,
+                st_other: 0x0D,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_sym32_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF32,
+            Symbol {
+                st_name: 0x00010203,
+                st_value: 0x04050607,
+                st_size: 0x08090A0B,
+                st_shndx: 0x0E0F,
+                st_info: 0x0C,
+                st_other: 0x0D,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_sym64_lsb() {
+        test_parse_for(
+            LittleEndian,
+            Class::ELF64,
+            Symbol {
+                st_name: 0x03020100,
+                st_value: 0x0F0E0D0C0B0A0908,
+                st_size: 0x1716151413121110,
+                st_shndx: 0x0706,
+                st_info: 0x04,
+                st_other: 0x05,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_sym64_msb() {
+        test_parse_for(
+            BigEndian,
+            Class::ELF64,
+            Symbol {
+                st_name: 0x00010203,
+                st_value: 0x08090A0B0C0D0E0F,
+                st_size: 0x1011121314151617,
+                st_shndx: 0x0607,
+                st_info: 0x04,
+                st_other: 0x05,
+            },
+        );
+    }
+
+    #[test]
+    fn parse_sym32_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Symbol>(LittleEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_sym32_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Symbol>(BigEndian, Class::ELF32);
+    }
+
+    #[test]
+    fn parse_sym64_lsb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Symbol>(LittleEndian, Class::ELF64);
+    }
+
+    #[test]
+    fn parse_sym64_msb_fuzz_too_short() {
+        test_parse_fuzz_too_short::<_, Symbol>(BigEndian, Class::ELF64);
+    }
+}
