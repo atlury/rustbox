@@ -583,16 +583,6 @@ impl FseEncodeTable {
     }
 }
 
-#[cfg(feature = "std")]
-static PREDEFINED_TABLES: std::sync::LazyLock<PredefinedEncodeTables> =
-    std::sync::LazyLock::new(PredefinedEncodeTables::build);
-
-#[cfg(feature = "std")]
-fn predefined_tables() -> &'static PredefinedEncodeTables {
-    &PREDEFINED_TABLES
-}
-
-#[cfg(not(feature = "std"))]
 fn predefined_tables() -> PredefinedEncodeTables {
     PredefinedEncodeTables::build()
 }

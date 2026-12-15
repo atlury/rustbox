@@ -273,7 +273,6 @@ mod tests {
         assert_eq!(back, data);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     #[ignore]
     fn timing_bwt_forward() {

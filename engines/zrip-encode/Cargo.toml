@@ -11,7 +11,7 @@ alloc = ["zrip-core/alloc"]
 
 [lints.rust]
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values(any()))'] }
+unexpected_cfgs = "deny"
 
 [dependencies]
 zrip-core = { path = "../zrip-core", default-features = false }

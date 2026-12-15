@@ -5,3 +5,9 @@ The checkout includes the Linux archive codecs, the zlib decoder, licenses and R
 The local LZ4 frame configuration and block parser accept a decode-speed preference. In the optimal parser each match adds one byte to the estimated cost when enabled. Default cost and output framing are unchanged. The heuristic does not guarantee a speedup for any given input.
 
 The zlib feature selects the decoder from upstream `src/zlib/full.rs` for ELF debug sections. Its local header check also rejects CINFO above 7. The Rustbox consumer checks the decoded size and compressed input boundary after the decoder validates the Adler-32 trailer.
+
+The local manifest has no embed, deflate64, rar3, standalone checksum,
+standalone lzma2 or std feature. The corresponding inactive branches and
+redundant lint attributes were removed. Gzip and zlib retain their respective
+checksums. The ignored BWT timing test uses the host test harness. Cargo
+rejects unknown configuration names in this crate.

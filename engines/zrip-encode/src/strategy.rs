@@ -40,21 +40,12 @@ pub struct LevelParams {
     pub target_length: u32,
     pub search_strength: u32,
     pub force_raw_literals: bool,
-    #[cfg(feature = "ldm")]
-    pub ldm_params: Option<LdmParams>,
 }
 
 impl LevelParams {
     #[must_use]
     pub fn with_window_log(mut self, window_log: u32) -> Self {
         self.window_log = window_log;
-        self
-    }
-
-    #[cfg(feature = "ldm")]
-    #[must_use]
-    pub fn with_ldm(mut self, params: LdmParams) -> Self {
-        self.ldm_params = Some(params);
         self
     }
 }
@@ -162,8 +153,6 @@ pub const HASH_LOG_MIN: u32 = 6;
 pub const HASH_LOG_MAX: u32 = 30;
 pub const WINDOW_LOG_MIN: u32 = 10;
 pub const WINDOW_LOG_MAX: u32 = 27;
-#[cfg(feature = "ldm")]
-const LDM_DEFAULT_WINDOW_LOG: u32 = 27;
 
 pub(crate) fn raw_literals_limit(level: i32) -> Option<usize> {
     if !(-6..=-1).contains(&level) {
@@ -247,8 +236,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 2,
             search_strength: 4,
             force_raw_literals: true,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -6 => LevelParams {
             strategy: Strategy::Fast,
@@ -260,8 +247,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 5,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -5 => LevelParams {
             strategy: Strategy::Fast,
@@ -273,8 +258,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 4,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -4 => LevelParams {
             strategy: Strategy::Fast,
@@ -286,8 +269,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 2,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -3 => LevelParams {
             strategy: Strategy::Fast,
@@ -299,8 +280,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 2,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -2 => LevelParams {
             strategy: Strategy::Fast,
@@ -312,8 +291,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 2,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         -1 => LevelParams {
             strategy: Strategy::Fast,
@@ -325,8 +302,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 2,
             search_strength: 5,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         1 => LevelParams {
             strategy: Strategy::Fast,
@@ -338,8 +313,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 1,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         2 => LevelParams {
             strategy: Strategy::Fast,
@@ -351,8 +324,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 1,
             search_strength: 4,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         3 => LevelParams {
             strategy: Strategy::DFast,
@@ -364,8 +335,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 1,
             search_strength: 8,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         4 => LevelParams {
             strategy: Strategy::DFast,
@@ -377,8 +346,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
             target_length: 1,
             search_strength: 8,
             force_raw_literals: false,
-            #[cfg(feature = "ldm")]
-            ldm_params: None,
         },
         l @ 5..=12 => {
             let (window_log, hash_log, search_log, min_match, nice_match) = match l {
@@ -401,8 +368,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
                 target_length: nice_match,
                 search_strength: 8,
                 force_raw_literals: false,
-                #[cfg(feature = "ldm")]
-                ldm_params: None,
             }
         }
         l @ 13..=22 => {
@@ -428,8 +393,6 @@ fn level_params_inner(level: i32) -> Option<LevelParams> {
                 target_length: nice_match,
                 search_strength: reprice,
                 force_raw_literals: false,
-                #[cfg(feature = "ldm")]
-                ldm_params: None,
             }
         }
         _ => return None,
@@ -469,8 +432,6 @@ impl DfastSkip {
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     pub(crate) window_log: Option<u32>,
-    #[cfg_attr(not(feature = "ldm"), allow(dead_code))]
-    pub(crate) ldm: bool,
     pub(crate) no_content_checksum: bool,
 }
 
@@ -478,13 +439,6 @@ impl Options {
     #[must_use]
     pub fn window_log(mut self, log: u32) -> Self {
         self.window_log = (log != 0).then_some(log);
-        self
-    }
-
-    #[cfg(feature = "ldm")]
-    #[must_use]
-    pub fn ldm(mut self, enable: bool) -> Self {
-        self.ldm = enable;
         self
     }
 
@@ -502,12 +456,5 @@ impl Options {
 pub fn apply_options(params: &mut LevelParams, opts: &Options) {
     if let Some(wl) = opts.window_log {
         params.window_log = wl.clamp(WINDOW_LOG_MIN, WINDOW_LOG_MAX);
-    }
-    #[cfg(feature = "ldm")]
-    if opts.ldm {
-        if opts.window_log.is_none() {
-            params.window_log = LDM_DEFAULT_WINDOW_LOG;
-        }
-        params.ldm_params = Some(LdmParams::default_for_window_log(params.window_log));
     }
 }

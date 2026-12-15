@@ -170,7 +170,6 @@ impl LzmaDec {
         }
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn reset_state(&mut self) {
         *self.probs = Probs::INIT;
         self.lit
@@ -705,7 +704,6 @@ impl Window {
         }
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn dict_size(&self) -> usize {
         self.dict_size
     }
@@ -718,7 +716,6 @@ impl Window {
         self.dict_size.saturating_add(self.slack)
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn recent(&self, back: usize, n: usize) -> &[u8] {
         if back <= self.pos {
             let s = self.pos - back;
@@ -729,14 +726,12 @@ impl Window {
         }
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn reset(&mut self) {
         self.pos = 0;
         self.full = false;
         self.pos_off = 0;
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn release(&mut self) {
         self.buf = Vec::new();
         self.reset();
@@ -777,7 +772,6 @@ impl Window {
         }
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn append(&mut self, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             let seg = bytes.len().min(self.ring() - self.pos);
@@ -806,7 +800,6 @@ pub(crate) fn run_window(
     r
 }
 
-#[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
 #[inline]
 pub(crate) fn run_window_ahead(
     dec: &mut LzmaDec,
@@ -906,7 +899,6 @@ pub(crate) mod test_stats {
         static DICT_BYTES: Cell<u64> = const { Cell::new(0) };
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub(crate) fn reset() {
         CORES_BUILT.with(|c| c.set(0));
         DICT_BYTES.with(|c| c.set(0));
@@ -917,7 +909,6 @@ pub(crate) mod test_stats {
         CORES_BUILT.with(|c| c.get())
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub(crate) fn dict_bytes() -> u64 {
         DICT_BYTES.with(|c| c.get())
     }

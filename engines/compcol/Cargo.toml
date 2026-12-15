@@ -33,4 +33,4 @@ bzip2 = ["alloc"]
 
 [lints.rust]
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values(any()))'] }
+unexpected_cfgs = "deny"

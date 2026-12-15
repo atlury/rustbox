@@ -1,19 +1,11 @@
-#[cfg(any(
-    all(feature = "zlib", not(feature = "embed")),
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "zlib", test))]
 #[derive(Debug, Clone, Copy)]
 pub struct Adler32 {
     a: u32,
     b: u32,
 }
 
-#[cfg(any(
-    all(feature = "zlib", not(feature = "embed")),
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "zlib", test))]
 impl Adler32 {
     pub const fn new() -> Self {
         Self { a: 1, b: 0 }
@@ -32,37 +24,24 @@ impl Adler32 {
         (self.b << 16) | self.a
     }
 
-    #[cfg_attr(not(feature = "checksum"), allow(dead_code))]
     pub fn reset(&mut self) {
         *self = Self::new();
     }
 }
 
-#[cfg(any(
-    all(feature = "zlib", not(feature = "embed")),
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "zlib", test))]
 impl Default for Adler32 {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(any(
-    all(feature = "zlib", not(feature = "embed")),
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "zlib", test))]
 const ADLER_MOD: u32 = 65521;
 
 #[cfg(all(
     not(target_arch = "x86_64"),
-    any(
-        all(feature = "zlib", not(feature = "embed")),
-        feature = "checksum",
-        test
-    )
+    any(feature = "zlib", test)
 ))]
 fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     const MOD: u32 = ADLER_MOD;
@@ -103,11 +82,7 @@ fn adler32_lanes(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
 
 #[cfg(all(
     target_arch = "x86_64",
-    any(
-        all(feature = "zlib", not(feature = "embed")),
-        feature = "checksum",
-        test
-    )
+    any(feature = "zlib", test)
 ))]
 fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     const MOD: u64 = ADLER_MOD as u64;
@@ -153,23 +128,13 @@ fn adler32_swar(mut a: u32, mut b: u32, data: &[u8]) -> (u32, u32) {
     (a % ADLER_MOD, b % ADLER_MOD)
 }
 
-#[cfg(any(
-    all(feature = "gzip", not(feature = "embed")),
-    feature = "rar3",
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "gzip", test))]
 #[derive(Debug, Clone, Copy)]
 pub struct Crc32 {
     state: u32,
 }
 
-#[cfg(any(
-    all(feature = "gzip", not(feature = "embed")),
-    feature = "rar3",
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "gzip", test))]
 impl Crc32 {
     pub const fn new() -> Self {
         Self { state: 0xFFFF_FFFF }
@@ -183,23 +148,12 @@ impl Crc32 {
         self.state ^ 0xFFFF_FFFF
     }
 
-    #[cfg(any(
-        all(feature = "gzip", not(feature = "embed")),
-        feature = "checksum",
-        test
-    ))]
-    #[cfg_attr(not(feature = "checksum"), allow(dead_code))]
     pub fn reset(&mut self) {
         *self = Self::new();
     }
 }
 
-#[cfg(any(
-    all(feature = "gzip", not(feature = "embed")),
-    feature = "rar3",
-    feature = "checksum",
-    test
-))]
+#[cfg(any(feature = "gzip", test))]
 impl Default for Crc32 {
     fn default() -> Self {
         Self::new()

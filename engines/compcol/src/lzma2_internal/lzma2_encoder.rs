@@ -37,7 +37,6 @@ pub(crate) const fn dict_prop_byte(dict_size: u32) -> u8 {
     40
 }
 
-#[cfg_attr(not(all(test, feature = "lzma2")), allow(dead_code))]
 pub(crate) fn encode_lzma_chunk(input: &[u8], dict_size: u32, params: EncoderParams) -> Vec<u8> {
     if params.opt_window == 0 {
         return encode_chunk_body(input, dict_size, params, false);
@@ -215,7 +214,6 @@ impl Lzma2StreamEncoder {
     }
 }
 
-#[cfg_attr(not(all(test, feature = "lzma2")), allow(dead_code))]
 fn encode_chunk_body(
     input: &[u8],
     dict_size: u32,

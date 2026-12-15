@@ -41,7 +41,6 @@ impl EncoderParams {
         (self.max_chain <= 256).then_some(32)
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub fn from_level(level: u8) -> Self {
         let level = level.min(9);
         match level {
@@ -402,7 +401,6 @@ impl LzmaEncCore {
         (self.output_pos as u32) & self.pos_mask
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub(crate) fn reset_state_keep_pos(&mut self) {
         self.is_match.fill(PROB_INIT);
         self.is_rep.fill(PROB_INIT);
@@ -424,7 +422,6 @@ impl LzmaEncCore {
         self.rc = RangeEncoder::new();
     }
 
-    #[cfg_attr(not(any(feature = "xz", feature = "lzma2")), allow(dead_code))]
     pub(crate) fn reset_range_coder(&mut self) {
         self.rc = RangeEncoder::new();
     }

@@ -69,51 +69,6 @@ impl BitReader {
     }
 }
 
-#[cfg(feature = "deflate64")]
-#[derive(Debug, Clone, Default)]
-pub struct BitWriter {
-    pub(crate) acc: u64,
-    pub(crate) nbits: u32,
-}
-
-#[cfg(feature = "deflate64")]
-impl BitWriter {
-    pub const fn new() -> Self {
-        Self { acc: 0, nbits: 0 }
-    }
-
-    pub fn write(&mut self, value: u32, n: u32, out: &mut alloc::vec::Vec<u8>) {
-        debug_assert!(n <= 32);
-        let masked = if n == 0 {
-            0
-        } else if n == 64 {
-            value as u64
-        } else {
-            (value as u64) & ((1u64 << n) - 1)
-        };
-        self.acc |= masked << self.nbits;
-        self.nbits += n;
-        while self.nbits >= 8 {
-            out.push(self.acc as u8);
-            self.acc >>= 8;
-            self.nbits -= 8;
-        }
-    }
-
-    pub fn align(&mut self, out: &mut alloc::vec::Vec<u8>) {
-        if self.nbits > 0 {
-            out.push(self.acc as u8);
-            self.acc = 0;
-            self.nbits = 0;
-        }
-    }
-
-    #[allow(dead_code)]
-    pub const fn pending_bits(&self) -> u32 {
-        self.nbits
-    }
-}
-
 pub const fn reverse_bits(mut v: u32, n: u32) -> u32 {
     let mut out = 0u32;
     let mut i = 0;

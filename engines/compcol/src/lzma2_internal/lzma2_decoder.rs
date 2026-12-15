@@ -130,7 +130,6 @@ impl LzmaCore {
         self.since_reset += n as u64;
     }
 
-    #[cfg_attr(not(any(feature = "lzma2", test)), allow(dead_code))]
     pub fn decode_chunk(&mut self, buf: &[u8], len: usize) -> Result<(), Error> {
         let mut produced = 0usize;
         self.decode_ahead(buf, len, 0, len, &mut produced)?;
