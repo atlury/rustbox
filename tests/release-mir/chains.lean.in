@@ -22,6 +22,7 @@ inductive Instr (V : Type) where
   | store (key : String) (x : Ref)
   | attempt (dst : Nat) (kind : String) (x : Ref)
   | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
+  | caseOf (num : V → Nat) (equal : Bool) (tag : Nat) (x : Ref)
   | guard (expected : Bool) (x : Ref)
 
 variable {V S : Type}
@@ -130,6 +131,9 @@ def execute (drop : Option V) (read : String → V) (get : V → String → V) (
     | some y =>
       prepend ("index", [x,k], s, y) (execute drop read get pack test split put f ret
         (fun i => if i == dst then some y else regs i) s rest)
+  | .caseOf num equal tag x :: rest => do
+    let v ← load read get regs x
+    if (num v == tag) == equal then execute drop read get pack test split put f ret regs s rest else none
   | .guard expected x :: rest => do
     let v ← load read get regs x
     if test v == expected then execute drop read get pack test split put f ret regs s rest else none
@@ -162,6 +166,13 @@ theorem branch (read : String → V) (get : V → String → V) (pack : Aggregat
   cases e : test v <;> simp [run, execute, h, e]
 
 #print axioms branch
+
+theorem scalarBranch (x tag : Nat) :
+    ((x == tag) == true) = decide (x = tag) ∧
+    ((x == tag) == false) = decide (x ≠ tag) := by
+  by_cases e : x = tag <;> simp [e]
+
+#print axioms scalarBranch
 
 -- Long paths nest one continuation per intermediate result.
 set_option maxRecDepth 4096

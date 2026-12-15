@@ -91,7 +91,7 @@ def residual(graph, seen, n, reg, kind):
 
 
 def branches(graph, limit):
-    """Walk both edges in false/true order. Reject partial or cyclic graphs."""
+    """Walk explicit and default edges. Reject partial or cyclic graphs."""
     pending, paths, seen = [(0, set(), [])], [], set()
     while pending:
         n, visited, steps = pending.pop()
@@ -112,12 +112,13 @@ def branches(graph, limit):
                     steps.append(call[1]+";")
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
-            elif test := re.fullmatch(r"switchInt\((.+)\) -> \[0: bb(\d+), otherwise: bb(\d+)\];", edge):
+            elif test := re.fullmatch(r"switchInt\((.+)\) -> \[(\d+): bb(\d+), otherwise: bb(\d+)\];", edge):
                 if len(paths)+len(pending)+2 > limit:
                     return
-                pending.append((int(test[3]), visited.copy(), steps+["true "+test[1]]))
-                steps.append("false "+test[1])
-                n = int(test[2])
+                operand = test[2]+" "+test[1]
+                pending.append((int(test[4]), visited.copy(), steps+["other "+operand]))
+                steps.append("equal "+operand)
+                n = int(test[3])
             else:
                 return
         else:
@@ -201,12 +202,16 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         # The suffix may only store independent values and return unit.
         if stores and stmt != "_0 = const ();":
             return
-        if path and stmt.startswith(("true ", "false ")):
-            branch, arg = stmt.split(" ", 1)
+        if path and stmt.startswith(("equal ", "other ")):
+            side, literal, arg = stmt.split(" ", 2)
             x, ty = operand(arg)
-            if ty != "bool":
+            if ty == "bool" and literal == "0":
+                guard = "#when " + ("true" if side == "other" else "false")
+            elif re.fullmatch(r"u(?:8|16|32|64|128|size)|char", ty):
+                guard = f"#case {side} {literal}"
+            else:
                 return
-            calls.append(("#when "+branch, [x]))
+            calls.append((guard, [x]))
             targets.append(None)
             continue
         m = re.fullmatch(r"(_\d+) = (.*);", stmt)
@@ -366,6 +371,45 @@ def literal_values(text, table):
     return found
 
 
+def cases(spec, code):
+    """Normalize Eq/Ne and the immediate guard. Match paths by guard sequence only."""
+    def labels(ops):
+        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ")))
+
+    def path(ops, result):
+        names, out = {}, []
+
+        def rename(x):
+            head, dot, tail = x.partition(".")
+            return names[head]+dot+tail if head.startswith("%") else x
+
+        i = 0
+        while i < len(ops):
+            op, args = ops[i]
+            xs = list(map(rename, args))
+            if op in ("Eq", "Ne") and i+1 < len(ops):
+                branch, refs = ops[i+1]
+                literal = xs[1]
+                if re.fullmatch(r"'[ -~]'", literal):
+                    literal = str(ord(literal[1]))
+                if literal.isdecimal() and branch.startswith("#when ") and refs == [f"%{i}"]:
+                    side = "equal" if (op == "Eq") == (branch == "#when true") else "other"
+                    out.append((f"#case {side} {literal}", xs[:1]))
+                    i += 2
+                    continue
+            names[f"%{i}"] = f"%{len(out)}"
+            out.append((op, xs))
+            i += 1
+        return out, rename(result)
+
+    lookup = {labels(c[0]): c for c in code}
+    norm = [path(*s) for s in spec]
+    order = [labels(s[0]) for s in norm]
+    if len(set(order)) != len(code) or len(lookup) != len(code):
+        raise KeyError("ambiguous branches")
+    return norm, [lookup[k] for k in order]
+
+
 def expand(spec, values, body):
     if not spec:
         return spec
@@ -431,6 +475,12 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 code = None
             if code and not matches(spec, code):
                 spec = expand(spec, literals[key[0]], body)
+            if isinstance(spec, list) and code and all(code) and all(spec) and any(
+                    name.startswith("#case ") for c in code for name, _ in c[0]):
+                try:
+                    spec, code = cases(spec, code)
+                except KeyError:
+                    continue
             if code and links is not None:
                 refs = re.findall("const ZeroSized: "+site, body)
                 if refs:
@@ -491,11 +541,20 @@ def theorem(spec, code, drop=None):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src in ("#try", "#index") or src.startswith("#when "):
+        if src in ("#try", "#index") or src.startswith(("#when ", "#case ")):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
+            if src.startswith("#case "):
+                if not views:
+                    views = "(num : V → Nat) "
+                _, edge, tag = op.split()
+                instructions.append(f".caseOf num {str(edge == 'equal').lower()} {tag} {actual}")
+                _, choice, num = src.split()
+                source.append(f"if (num {args} == {num}) == {str(choice == 'equal').lower()} then (")
+                closing.append(") else none")
+                continue
             if src == "#index":
                 views = "(view : V → List V) (num : V → Nat) "
 
@@ -699,6 +758,8 @@ def validate(arch, files, out, checked):
             counts["indices"] += indexed
             counts["indexed"] += 1
         if isinstance(spec, list):
+            if any(op.startswith("#case ") for path in code for op, _ in path[0]):
+                counts["scalar"] += 1
             counts["branching"] += 1
             counts["paths"] += len(spec)
             continue
@@ -717,9 +778,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=711, closure=745+2*extra, arithmetic=55+extra,
-                       branching=204, paths=457, callbacks=188+extra, cleanup=22, indices=129, indexed=97)
-    required.update({"#try Option": 36, "#try Result": 52})
+    required = Counter(function=798, closure=763+2*extra, arithmetic=55+extra,
+                       branching=308, paths=772, callbacks=196+extra, cleanup=22,
+                       scalar=74, indices=133, indexed=100)
+    required.update({"#try Option": 38, "#try Result": 56})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -728,6 +790,6 @@ def validate(arch, files, out, checked):
         print((here / "chains.lean.in").read_text(), file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "branch", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     return hits

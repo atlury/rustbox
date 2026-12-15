@@ -7,6 +7,7 @@ struct Chain {
     ops: Vec<String>,
     choices: Vec<bool>,
     at: usize,
+    returned: Option<String>,
 }
 
 impl Chain {
@@ -65,6 +66,14 @@ impl Chain {
                     return None;
                 }
                 format!("closure{}{:?}", c.inputs.len(), body)
+            }
+            Expr::Return(r) => {
+                let value = match &r.expr {
+                    Some(x) => self.expr(owner, x)?,
+                    None => "()".into(),
+                };
+                self.returned = Some(value);
+                return None;
             }
             Expr::Try(t) => {
                 let value = self.expr(owner, &t.expr)?;
@@ -271,7 +280,7 @@ fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
             choices,
             ..Chain::default()
         };
-        if let Some(x) = read(&mut c) {
+        if let Some(x) = read(&mut c).or(c.returned.take()) {
             out.push(c.finish(x));
         } else if c.at > c.choices.len() && c.at <= 5 {
             for yes in [true, false] {
