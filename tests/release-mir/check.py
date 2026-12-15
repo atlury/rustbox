@@ -21,6 +21,7 @@ import bit_fields
 import bit_reader
 import budget
 import byte_rules
+import bzip_bits
 import cli_ops
 import codec_calls
 import elf_headers
@@ -524,7 +525,7 @@ def inventory(arch, inputs, files):
     fields("engines/primitive-core/src/acl_xattr.rs", "PosixAclEntry", {0: "tag"})
     fields("applets/primitives/src/partitions.rs", "MbrEntry", {2: "sys"})
     for family in (sets, enum_eq, arm_fields, arm_gp, codec_calls, help_text, budget,
-                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, primitive_switch, sys_init,
+                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, numeric, parse_ops, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):
         additions = family.validate(arch, files, out)
@@ -548,6 +549,8 @@ def inventory(arch, inputs, files):
                     hit = decision or bool(proof)
                     if path.name.startswith("elf-"):
                         check(hit, f"missing ELF contract for {key}")
+                    if path.name.startswith("compcol-") and key[2].startswith(("fn bits::", "fn bzip2::bits::")):
+                        check(hit, f"missing bit stream contract for {key}")
                     if info := values.derived(key[2]):
                         check(hit, f"unproved generated method {key}")
                         derived[path.stem, info[1].split("::")[-1], info[2]] += 1

@@ -29,14 +29,14 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| Control flow after DEFLATE reader qualification | ARM64 | x86_64 |
+| Control flow after bzip2 bit stream qualification | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,438 | 14,438 |
 | Blocks | 277,279 | 277,261 |
 | Acyclic bodies | 12,564 | 12,565 |
 | Cyclic bodies | 1,874 | 1,873 |
-| Acyclic without functional checks | 6,020 | 6,021 |
-| Cyclic without functional checks | 1,833 | 1,832 |
+| Acyclic without functional checks | 6,003 | 6,004 |
+| Cyclic without functional checks | 1,830 | 1,829 |
 
 The independent compiler run used a fresh target directory per build and
 the strict wrapper with `RUSTC_BOOTSTRAP=1` and
@@ -412,6 +412,51 @@ matcher rejected three other changes per target. Both installed gzip
 profiles on each target decoded zlib streams with stored, fixed and
 dynamic blocks, rejected a missing final byte in each stream and produced
 a gzip file that BusyBox decoded to the original bytes.
+
+## bzip2 bit streams
+
+The [checker](bzip_bits.py) matches the [basic blocks](bzip_bits.mir.in)
+of ten reader and ten writer methods, including their branches and call
+arguments. Two other reader methods already have constructor and field
+checks. The full inventory requires a check for every emitted method in
+both the bzip2 and DEFLATE bit modules.
+
+The [Lean model](bzip_bits.lean.in) uses the following contracts.
+
+* Reads start at the most significant bit. The weight of a bit depends
+  on the length of the suffix. Induction relates the left-shifting loop
+  to this sum. Short reads leave the cursor at the first missing bit.
+  The 48-bit operation combines two 24-bit reads. Lookahead selects 32
+  bits from a zero-padded big-endian window without moving the cursor.
+* Only the low pending bits of the writer's accumulator are live. The
+  append and spill proofs conserve the value across full-word and byte
+  output. A packed code commits at most three bytes. Its eight-byte
+  store fits the reserved buffer given the preceding position bound.
+  Settled output ends before the last field. A full drain transfers
+  whole bytes and retains the partial byte until alignment.
+
+The translation trusts the graph reader, Rust library contracts, allocation,
+representable sizes and offsets, and the caller's width and code-table
+invariants. The packed-code proof covers one iteration and its storage
+bound. It assumes valid symbols and codes one to 24 bits wide. It does
+not prove the Huffman table builder or the entire encoder or decoder.
+
+Build the [independent queue test](bzip_bits.rs) for each Linux target.
+Repeat with both flags set to yes. Add `--test` for the five upstream
+unit tests.
+
+```sh
+rustc --edition 2024 --target "$arch-unknown-linux-musl" -C linker=rust-lld -O \
+  -C overflow-checks=no -C debug-assertions=no tests/release-mir/bzip_bits.rs -o bzip-bits
+```
+
+Both modes passed 395,080 reads and 32 mixed write sequences per target.
+Each sequence checks 24 groups of codes, empty groups, repeated drains
+and final padding. Both guests rejected copies with reversed bit order
+or premature output. On each target, Lean rejected 24 changed constants
+and the graph matcher rejected six changed operations. Each installed
+profile decoded four Python bz2 streams, rejected all four one-byte
+truncations and produced four streams that BusyBox decoded byte for byte.
 
 ## CRC and I/O checks
 

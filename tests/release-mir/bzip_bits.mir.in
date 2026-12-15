@@ -1,0 +1,156 @@
+cursor new_at(_1: &[u8], _2: usize) -> bzip2::bits::BitReader<'_>
+_0 = R { buf: copy _1, bit_pos: copy _2 }; return;
+
+cursor total_bits(_1: &bzip2::bits::BitReader<'_>) -> usize
+_3 = no_retag copy $buf; _2 = PtrMetadata(copy _3); _0 = Mul(move _2, const @byte@_usize); return;
+
+cursor remaining(_1: &bzip2::bits::BitReader<'_>) -> usize
+_2 = R::total_bits(copy _1) =>1
+_3 = copy $pos; _0 = core::num::<impl usize>::saturating_sub(move _2, move _3) =>2
+return;
+
+cursor bytes_consumed(_1: &bzip2::bits::BitReader<'_>) -> usize
+_2 = copy $pos; _0 = Div(move _2, const @div@_usize); return;
+
+align align_to_byte(_1: &mut bzip2::bits::BitReader<'_>) -> ()
+_3 = copy $pos; _2 = BitAnd(move _3, const @rem@_usize); switchInt(copy _2) -> [0: bb2, otherwise: bb1];
+_4 = Sub(const 8_usize, copy _2); $pos = Add(copy $pos, move _4); goto -> bb2;
+return;
+
+single read_bit(_1: &mut bzip2::bits::BitReader<'_>) -> Result<u32, error::Error>
+_3 = copy $pos; _5 = &(*_1); _4 = R::total_bits(move _5) =>1
+_2 = Ge(move _3, move _4); switchInt(move _2) -> [0: bb3, otherwise: bb2];
+_0 = Result::<u32, error::Error>::Err(const error::Error::UnexpectedEnd); goto -> bb5;
+_8 = copy $pos; _7 = Shr(move _8, const @index@_i32); _17 = no_retag copy $buf; _9 = PtrMetadata(copy _17); _10 = Lt(copy _7, copy _9); assert(move _10, "$bounds", move _9, copy _7) -> [success: bb4
+_18 = no_retag copy $buf; _6 = copy (*_18)[_7]; _13 = copy $pos; _12 = BitAnd(move _13, const 7_usize); _11 = Sub(const @msb@_usize, move _12); _15 = Shr(copy _6, copy _11); _14 = BitAnd(move _15, const @mask@_u8); $pos = Add(copy $pos, const 1_usize); _16 = copy _14 as u32 (IntToInt); _0 = Result::<u32, error::Error>::Ok(move _16); goto -> bb5;
+return;
+
+loop read_bits(_1: &mut bzip2::bits::BitReader<'_>, _2: u32) -> Result<u32, error::Error>
+_3 = const 0_u32; _5 = core::ops::Range::<u32> { start: const 0_u32, end: copy _2 }; _4 = <core::ops::Range<u32> as IntoIterator>::into_iter(move _5) =>1
+_6 = move _4; goto -> bb2;
+_8 = &mut _6; _7 = <core::ops::Range<u32> as Iterator>::next(move _8) =>3
+_9 = discriminant(_7); switchInt(move _9) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_10 = Shl(move _3, const @step@_i32); _12 = R::read_bit(copy _1) =>7
+_0 = Result::<u32, error::Error>::Ok(move _3); goto -> bb12;
+_11 = <Result<u32, error::Error> as Try>::branch(move _12) =>8
+_13 = discriminant(_11); switchInt(move _13) -> [0: bb9, 1: bb10, otherwise: bb4];
+_15 = copy ((_11 as Continue).0: u32); _3 = BitOr(move _10, copy _15); goto -> bb2;
+_14 = copy ((_11 as Break).0: core::result::Result<core::convert::Infallible, error::Error>); _0 = <Result<u32, error::Error> as FromResidual<Result<Infallible, error::Error>>>::from_residual(move _14) =>11
+goto -> bb12;
+return;
+
+window peek32(_1: &bzip2::bits::BitReader<'_>) -> (u32, usize)
+_3 = copy $pos; _2 = Shr(move _3, const 3_i32); _6 = copy $pos; _5 = BitAnd(move _6, const 7_usize); _4 = move _5 as u32 (IntToInt); _40 = no_retag copy $buf; _9 = Add(copy _2, const 8_usize); _8 = core::ops::Range::<usize> { start: copy _2, end: move _9 }; _7 = core::slice::<impl [u8]>::get::<core::ops::Range<usize>>(move _40, move _8) =>1
+_10 = discriminant(_7); switchInt(move _10) -> [1: bb2, 0: bb5, otherwise: bb14];
+_11 = copy ((_7 as Some).0: &[u8]); _12 = [const 0_u8; 8]; _15 = &mut _12; _14 = copy _15 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _13 = core::slice::<impl [u8]>::copy_from_slice(move _14, move _11) =>3
+_20 = copy _12; _19 = core::num::<impl u64>::from_be_bytes(move _20) =>4
+_18 = Shl(move _19, copy _4); _17 = Shr(move _18, const @high@_i32); _16 = move _17 as u32 (IntToInt); _0 = (move _16, const 32_usize); goto -> bb13;
+_21 = [const 0_u8; 8]; _41 = no_retag copy $buf; _24 = core::ops::RangeFrom::<usize> { start: copy _2 }; _23 = core::slice::<impl [u8]>::get::<core::ops::RangeFrom<usize>>(move _41, move _24) =>6
+_25 = const R::peek32::promoted[0] as &[u8] (PointerCoercion(Unsize, Implicit)); _22 = core::option::Option::<&[u8]>::unwrap_or(move _23, move _25) =>7
+_28 = &mut _21; _30 = PtrMetadata(copy _22); _29 = RangeTo::<usize> { end: copy _30 }; _27 = <[u8; 8] as IndexMut<RangeTo<usize>>>::index_mut(move _28, move _29) =>8
+_26 = core::slice::<impl [u8]>::copy_from_slice(move _27, move _22) =>9
+_33 = Mul(copy _30, const 8_usize); _34 = copy _4 as usize (IntToInt); _32 = core::num::<impl usize>::saturating_sub(move _33, move _34) =>10
+_31 = <usize as Ord>::min(move _32, const 32_usize) =>11
+_39 = copy _21; _38 = core::num::<impl u64>::from_be_bytes(move _39) =>12
+_37 = Shl(move _38, copy _4); _36 = Shr(move _37, const @tail@_i32); _35 = move _36 as u32 (IntToInt); _0 = (move _35, copy _31); goto -> bb13;
+return;
+unreachable;
+
+skip skip(_1: &mut bzip2::bits::BitReader<'_>, _2: usize) -> ()
+$pos = Add(copy $pos, copy _2); return;
+
+pair read_bits_48(_1: &mut bzip2::bits::BitReader<'_>) -> Result<u64, error::Error>
+_4 = R::read_bits(copy _1, const 24_u32) =>1
+_3 = <Result<u32, error::Error> as Try>::branch(move _4) =>2
+_5 = discriminant(_3); switchInt(move _5) -> [0: bb4, 1: bb5, otherwise: bb3];
+unreachable;
+_7 = copy ((_3 as Continue).0: u32); _2 = copy _7 as u64 (IntToInt); _10 = R::read_bits(move _1, const 24_u32) =>7
+_6 = copy ((_3 as Break).0: core::result::Result<core::convert::Infallible, error::Error>); _0 = <Result<u64, error::Error> as FromResidual<Result<Infallible, error::Error>>>::from_residual(move _6) =>6
+goto -> bb12;
+_9 = <Result<u32, error::Error> as Try>::branch(move _10) =>8
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb9, 1: bb10, otherwise: bb3];
+_13 = copy ((_9 as Continue).0: u32); _8 = copy _13 as u64 (IntToInt); _15 = Shl(copy _2, const @join@_i32); _14 = BitOr(move _15, copy _8); _0 = Result::<u64, error::Error>::Ok(move _14); goto -> bb13;
+_12 = copy ((_9 as Break).0: core::result::Result<core::convert::Infallible, error::Error>); _0 = <Result<u64, error::Error> as FromResidual<Result<Infallible, error::Error>>>::from_residual(move _12) =>11
+goto -> bb12;
+goto -> bb13;
+return;
+
+empty new() -> bzip2::bits::BitWriter
+_1 = Vec::<u8>::new() =>1
+_0 = W { out: move _1, acc: const @initial@_u64, nbits: const @used@_u32, last_n: const @last@_u32 }; return;
+
+one write_bit(_1: &mut bzip2::bits::BitWriter, _2: u32) -> ()
+_3 = W::write_bits(move _1, const @single@_u32, move _2) =>1
+return;
+
+masked write_bits(_1: &mut bzip2::bits::BitWriter, _2: u32, _3: u32) -> ()
+_6 = copy _3 as u64 (IntToInt); _8 = Shl(const 1_u64, copy _2); _7 = Sub(move _8, const 1_u64); _5 = BitAnd(move _6, move _7); _4 = W::put(move _1, move _2, move _5) =>1
+return;
+
+push put(_1: &mut bzip2::bits::BitWriter, _2: u32, _3: u64) -> ()
+_5 = copy $acc; _4 = Shl(move _5, copy _2); $acc = BitOr(move _4, copy _3); $bits = Add(copy $bits, copy _2); _7 = copy $bits; _6 = Ge(move _7, const @threshold@_u32); switchInt(move _6) -> [0: bb4, otherwise: bb1];
+$bits = Sub(copy $bits, const @flush@_u32); _10 = copy $acc; _11 = copy $bits; _9 = Shr(move _10, move _11); _8 = move _9 as u32 (IntToInt); _13 = &mut $out; _16 = core::num::<impl u32>::to_be_bytes(move _8) =>2
+_15 = &_16; _14 = copy _15 as &[u8] (PointerCoercion(Unsize, Implicit)); _12 = Vec::<u8>::extend_from_slice(move _13, move _14) =>3
+goto -> bb5;
+goto -> bb5;
+$last = copy _2; return;
+
+codes write_codes(_1: &mut bzip2::bits::BitWriter, _2: &[u32], _3: &[u16]) -> ()
+_5 = core::slice::<impl [u16]>::last(copy _3) =>1
+_6 = discriminant(_5); switchInt(move _6) -> [1: bb2, 0: bb3, otherwise: bb11];
+_59 = no_retag copy ((_5 as Some).0: &u16); _4 = copy (*_59); _7 = W::spill(copy _1) =>4
+goto -> bb21;
+_9 = &$out; _8 = Vec::<u8>::len(move _9) =>5
+_11 = &mut $out; _15 = PtrMetadata(copy _3); _14 = Mul(move _15, const @reserve@_usize); _13 = Add(copy _8, move _14); _12 = Add(move _13, const 8_usize); _10 = Vec::<u8>::resize(move _11, move _12, const 0_u8) =>6
+_17 = &mut $out; _18 = core::ops::RangeFrom::<usize> { start: copy _8 }; _16 = <Vec<u8> as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _17, move _18) =>7
+_20 = copy $acc; _21 = copy $bits; _19 = const 0_usize; _22 = <&[u16] as IntoIterator>::into_iter(move _3) =>8
+_23 = move _22; goto -> bb9;
+_25 = &mut _23; _24 = <core::slice::Iter<'_, u16> as Iterator>::next(move _25) =>10
+_26 = discriminant(_24); switchInt(move _26) -> [0: bb13, 1: bb12, otherwise: bb11];
+unreachable;
+_60 = no_retag copy ((_24 as Some).0: &u16); _27 = copy (*_60); _29 = copy _27 as usize (IntToInt); _30 = PtrMetadata(copy _2); _31 = Lt(copy _29, copy _30); assert(move _31, "$bounds", move _30, copy _29) -> [success: bb14
+_53 = &mut $out; _54 = Add(copy _8, move _19); _52 = Vec::<u8>::truncate(move _53, move _54) =>19
+_28 = copy (*_2)[_29]; _32 = Shr(copy _28, const @width@_i32); _33 = Shl(move _20, copy _32); _35 = BitAnd(copy _28, const @payload@_u32); _34 = <u64 as From<u32>>::from(move _35) =>15
+_20 = BitOr(move _33, move _34); _21 = Add(copy _21, copy _32); _37 = copy _20; _39 = copy _21; _38 = Sub(const 64_u32, move _39); _36 = Shl(move _37, move _38); _43 = copy _19; _45 = copy _19; _44 = Add(move _45, const 8_usize); _42 = core::ops::Range::<usize> { start: move _43, end: move _44 }; _41 = <[u8] as IndexMut<core::ops::Range<usize>>>::index_mut(copy _16, move _42) =>16
+_48 = core::num::<impl u64>::to_be_bytes(move _36) =>17
+_47 = &_48; _46 = copy _47 as &[u8] (PointerCoercion(Unsize, Implicit)); _40 = core::slice::<impl [u8]>::copy_from_slice(move _41, move _46) =>18
+_51 = copy _21; _50 = Shr(move _51, const 3_i32); _49 = move _50 as usize (IntToInt); _19 = Add(copy _19, move _49); _21 = BitAnd(copy _21, const 7_u32); goto -> bb9;
+$acc = copy _20; $bits = copy _21; _56 = copy _4 as usize (IntToInt); _57 = PtrMetadata(copy _2); _58 = Lt(copy _56, copy _57); assert(move _58, "$bounds", move _57, copy _56) -> [success: bb20
+_55 = copy (*_2)[_56]; $last = Shr(move _55, const 24_i32); goto -> bb21;
+return;
+
+spill spill(_1: &mut bzip2::bits::BitWriter) -> ()
+goto -> bb1;
+_3 = copy $bits; _2 = Ge(move _3, const @spill@_u32); switchInt(move _2) -> [0: bb4, otherwise: bb2];
+$bits = Sub(copy $bits, const 8_u32); _5 = &mut $out; _8 = copy $acc; _9 = copy $bits; _7 = Shr(move _8, move _9); _6 = move _7 as u8 (IntToInt); _4 = Vec::<u8>::push(move _5, move _6) =>3
+goto -> bb1;
+return;
+
+halves write_bits_48(_1: &mut bzip2::bits::BitWriter, _2: u64) -> ()
+_5 = Shr(copy _2, const @split@_i32); _4 = BitAnd(move _5, const 16777215_u64); _3 = move _4 as u32 (IntToInt); _7 = BitAnd(copy _2, const 16777215_u64); _6 = move _7 as u32 (IntToInt); _8 = W::write_bits(copy _1, const 24_u32, move _3) =>1
+_9 = W::write_bits(move _1, const 24_u32, move _6) =>2
+return;
+
+pad align_to_byte(_1: &mut bzip2::bits::BitWriter) -> ()
+_2 = W::spill(copy _1) =>1
+_4 = copy $bits; _3 = Gt(move _4, const 0_u32); switchInt(move _3) -> [0: bb4, otherwise: bb2];
+_6 = &mut $out; _9 = copy $acc; _11 = copy $bits; _10 = Sub(const @pad@_u32, move _11); _8 = Shl(move _9, move _10); _7 = move _8 as u8 (IntToInt); _5 = Vec::<u8>::push(move _6, move _7) =>3
+$acc = const 0_u64; $bits = const 0_u32; goto -> bb5;
+goto -> bb5;
+return;
+
+settled take_settled(_1: &mut bzip2::bits::BitWriter, _2: &mut Vec<u8>) -> ()
+_3 = W::spill(copy _1) =>1
+_7 = &$out; _6 = Vec::<u8>::len(move _7) =>2
+_5 = Mul(move _6, const @unit@_usize); _9 = copy $bits; _8 = move _9 as usize (IntToInt); _4 = Add(move _5, move _8); _13 = copy $last; _12 = move _13 as usize (IntToInt); _11 = core::num::<impl usize>::saturating_sub(move _4, move _12) =>3
+_10 = Div(move _11, const @unitDiv@_usize); _16 = &$out; _17 = RangeTo::<usize> { end: copy _10 }; _15 = <Vec<u8> as Index<RangeTo<usize>>>::index(move _16, copy _17) =>4
+_14 = Vec::<u8>::extend_from_slice(move _2, move _15) =>5
+_19 = &mut $out; _18 = Vec::<u8>::drain::<RangeTo<usize>>(move _19, move _17) =>6
+drop(_18) =>7
+return;
+
+drain take_all(_1: &mut bzip2::bits::BitWriter, _2: &mut Vec<u8>) -> ()
+_3 = W::spill(copy _1) =>1
+_5 = &mut $out; _4 = Vec::<u8>::append(move _2, move _5) =>2
+return;

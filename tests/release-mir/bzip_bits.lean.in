@@ -1,0 +1,239 @@
+import Std
+namespace Checked
+
+-- A cursor is measured in bits from the start of the slice. No clamping
+-- occurs on construction or skip. Arithmetic must fit the target usize.
+theorem cursor (len p : Nat) (fit : len*8 < 2^64) :
+    len*@byte@ < 2^64 ∧ len*@byte@ - p = 8*len-p ∧
+    p/@div@ * 8 ≤ p ∧ p < (p/@div@ + 1) * 8 := by omega
+
+theorem skip (len p n : Nat) (h : p+n ≤ len*8) (fit : len*8 < 2^64) :
+    p+n < 2^64 ∧ len*8-(p+n)+n = len*8-p := by omega
+
+theorem align (p : Nat) (fit : p ≤ 2^64-8) :
+    let r := p &&& @rem@
+    let q := if r = 0 then p else p+(8-r)
+    q = (p+7)/8*8 ∧ p ≤ q ∧ q < p+8 ∧ q < 2^64 := by
+  dsimp
+  rw [show (@rem@ : Nat) = 2^3-1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  split <;> omega
+
+-- None is UnexpectedEnd. A failing bit read does not consume a bit.
+theorem single (p len b : Nat) :
+    (p < 8*len → p >>> @index@ < len ∧ p >>> @index@ = p/8) ∧
+    (if p ≥ 8*len then (none, p) else
+      (some ((b >>> (@msb@ - (p &&& 7))) &&& @mask@), p+1)) =
+    (if p < 8*len then (some (b / 2^(7-p%8) % 2), p+1) else (none,p)) := by
+  simp only [Nat.shiftRight_eq_div_pow, show ∀ x : Nat, x &&& 7 = x%8 from fun x => Nat.and_two_pow_sub_one_eq_mod x 3,
+    show ∀ x : Nat, x &&& @mask@ = x%2 from fun x => Nat.and_two_pow_sub_one_eq_mod x 1]
+  constructor
+  · intro h; exact ⟨by omega, trivial⟩
+  · split <;> split <;> first | rfl | omega
+
+-- w is the eight-byte big-endian window, padded on the right with zeros.
+-- Each output bit must be the corresponding bit of the original window.
+theorem window (w : BitVec 64) (s i bytes : Nat) (hs : s < 8) (hi : i < 32) :
+    ((w <<< s) >>> @high@).getLsbD i = w.getLsbD (32+i-s) ∧
+    ((w <<< s) >>> @tail@).getLsbD i = w.getLsbD (32+i-s) ∧
+    (if bytes ≥ 8 then 32 else min (bytes*8-s) 32) = min 32 (8*bytes-s) := by
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft]
+  simp
+  split <;> omega
+
+theorem joinLow (a b n : Nat) (h : b < 2^n) :
+    (a <<< n ||| b) = a * 2^n + b := by
+  have t := Nat.mod_add_div (a <<< n ||| b) (2^n)
+  rw [Nat.or_mod_two_pow, Nat.or_div_two_pow, Nat.shiftLeft_eq, Nat.mul_mod_left,
+      Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_eq_of_lt h, Nat.div_eq_of_lt h,
+      Nat.zero_or, Nat.or_zero] at t
+  rw [Nat.mul_comm (2^n) a] at t
+  rw [Nat.shiftLeft_eq, Nat.add_comm]
+  exact t.symm
+
+-- Reference weights depend on the suffix length. The implementation
+-- accumulates on the left until the requested width or the first error.
+def weight : List Bool → Nat
+  | [] => 0
+  | b::bs => b.toNat * 2^bs.length + weight bs
+
+def scan : Nat → List Bool → Nat → Option Nat × List Bool
+  | 0, xs, a => (some a, xs)
+  | _+1, [], _ => (none, [])
+  | n+1, b::bs, a => scan n bs (a <<< @step@ ||| b.toNat)
+
+theorem loop (xs ys : List Bool) (a : Nat) :
+    scan xs.length (xs++ys) a = (some (a*2^xs.length + weight xs), ys) ∧
+    weight xs < 2^xs.length := by
+  induction xs generalizing a with
+  | nil => simp [scan, weight]
+  | cons b bs ih =>
+    have hb : b.toNat < 2^@step@ := by cases b <;> decide
+    simp only [List.length_cons, List.cons_append, scan, joinLow _ _ _ hb, weight, Nat.pow_succ]
+    constructor
+    · rw [(ih _).1, Nat.add_mul, Nat.mul_assoc, Nat.mul_comm (2^0 * 2), Nat.add_assoc]
+    · have := (ih 0).2
+      cases b <;> simp <;> omega
+
+theorem bound (xs : List Bool) (h : xs.length ≤ 32) : weight xs < 2^32 :=
+  Nat.lt_of_lt_of_le (loop xs [] 0).2 (Nat.pow_le_pow_right (by decide) h)
+
+theorem shortRead (xs : List Bool) (n a : Nat) (h : xs.length < n) :
+    scan n xs a = (none, []) := by
+  induction xs generalizing n a with
+  | nil => cases n <;> first | rfl | simp at h
+  | cons b bs ih => cases n <;> simp_all [scan]
+
+theorem pair (hi lo : List Bool) (l : lo.length = 24) :
+    (weight hi <<< @join@ ||| weight lo) = weight (hi++lo) := by
+  have fit := (loop lo [] 0).2
+  rw [l] at fit
+  rw [joinLow _ _ _ fit]
+  induction hi with
+  | nil => simp [weight]
+  | cons b bs ih =>
+    simp only [List.cons_append, weight, List.length_append, l, Nat.pow_add]
+    rw [Nat.add_mul, Nat.add_assoc, ih, Nat.mul_assoc]
+
+theorem shortPair (xs : List Bool) (h : xs.length < 48) :
+    (match scan 24 xs 0 with
+     | (none, rest) => (none, rest)
+     | (some _, rest) => scan 24 rest 0) = (none, []) := by
+  by_cases t : xs.length < 24
+  · rw [shortRead _ _ _ t]
+  have hlen : (xs.take 24).length = 24 := by simp; omega
+  have ok := (loop (xs.take 24) (xs.drop 24) 0).1
+  rw [hlen, List.take_append_drop] at ok
+  rw [ok]
+  exact shortRead _ _ _ (by simp; omega)
+
+-- Only the low n bits of the writer's register are live. Higher bits may
+-- contain previous output, even immediately after a whole-byte flush.
+theorem empty : ([] : List UInt8).length * 8 + @used@ = 0 ∧
+    (@initial@:Nat) < 2^@used@ ∧ (@last@:Nat) = 0 := by decide
+
+theorem masked (x n : Nat) (h : 1 ≤ n ∧ n ≤ 32) :
+    n < 64 ∧ x &&& (2^n-1) = x % 2^n ∧ x % 2^n < 2^n :=
+  ⟨by omega, Nat.and_two_pow_sub_one_eq_mod x n, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+
+theorem one (v : Nat) : v % 2^@single@ = v%2 := rfl
+
+theorem halves (v : Nat) :
+    ((v >>> @split@) &&& 16777215) * 2^24 + (v &&& 16777215) = v % 2^48 := by
+  simp only [Nat.shiftRight_eq_div_pow,
+    show ∀ x : Nat, x &&& 16777215 = x%2^24 from fun x => Nat.and_two_pow_sub_one_eq_mod x 24]
+  omega
+
+-- A wrapping shift into a 64-bit register may discard stale bits.
+-- For a total width below 64 all live bits are retained.
+def pack (a k v : Nat) := (a <<< k ||| v) % 2^64
+
+theorem cut (a r k : Nat) :
+    (a >>> r) % 2^k * 2^r + a % 2^r = a % 2^(r+k) := by
+  rw [Nat.shiftRight_eq_div_pow, Nat.pow_add, ← Nat.mod_mul_right_div_self,
+      Nat.mul_comm _ (2^r), Nat.add_comm]
+  have t := Nat.mod_add_div (a % (2^r * 2^k)) (2^r)
+  rw [Nat.mod_mul_right_mod] at t
+  exact t
+
+theorem live (a n k v : Nat) (fits : n+k < 64) (hv : v < 2^k) :
+    pack a k v % 2^(n+k) = (a % 2^n)*2^k + v := by
+  unfold pack
+  rw [Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega)), joinLow a v k hv,
+      Nat.add_comm n k, ← cut, Nat.shiftRight_eq_div_pow, Nat.mul_comm a,
+      Nat.mul_add_div (Nat.two_pow_pos _), Nat.div_eq_of_lt hv, Nat.add_zero,
+      Nat.mul_add_mod, Nat.mod_eq_of_lt hv]
+
+theorem push (a n k v : Nat) (hn : n < 32) (hk : k ≤ 32) (hv : v < 2^k) :
+    let b := pack a k v
+    let r := if n+k ≥ @threshold@ then n+k-@flush@ else n+k
+    let word := if n+k ≥ @threshold@ then (b >>> r) % 2^32 else 0
+    r < 32 ∧ word * 2^r + b % 2^r = (a % 2^n)*2^k + v := by
+  dsimp
+  rw [← live a n k v (by omega) hv]
+  split
+  · refine ⟨by omega, ?_⟩
+    have c := cut (pack a k v) (n+k-@flush@) 32
+    rw [show n+k-@flush@+32 = n+k by omega] at c
+    exact c
+  · exact ⟨by omega, by simp⟩
+
+-- Spill emits whole bytes in order. Accumulate their numeric value in d.
+def flush (a : Nat) (n d : Nat) : Nat × Nat :=
+  if h : n ≥ @spill@ then flush a (n-8) (d*256 + (a >>> (n-8)) % 256)
+  else (d,n)
+termination_by n
+decreasing_by omega
+
+theorem spill (a n d : Nat) :
+    let (z,r) := flush a n d
+    r = n%8 ∧ z*2^r + a%2^r = d*2^n + a%2^n := by
+  induction n using Nat.strongRecOn generalizing d with
+  | ind n ih =>
+    simp only
+    rw [flush]
+    split
+    · have t := ih (n-8) (by omega) (d*256+(a >>> (n-8))%256)
+      have eq : n-8+8 = n := by omega
+      have c := cut a (n-8) 8
+      rw [eq] at c
+      have p : 2^n = 256 * 2^(n-8) := by
+        conv => lhs; rw [← eq, Nat.add_comm, Nat.pow_add]
+      simp only at t
+      rw [t.2, Nat.add_mul, Nat.add_assoc, Nat.mul_assoc, ← p]
+      exact ⟨by have := t.1; omega, congrArg (d*2^n + ·) c⟩
+    · exact ⟨by omega, rfl⟩
+
+theorem pad (a r : Nat) (hr : 0 < r ∧ r < 8) :
+    @pad@-r < 8 ∧ (a <<< (@pad@-r)) % 256 = (a % 2^r)*2^(8-r) := by
+  refine ⟨by omega, ?_⟩
+  rw [Nat.shiftLeft_eq, show 256 = 2^r * 2^(8-r) by rw [← Nat.pow_add, Nat.add_sub_of_le (by omega)],
+      Nat.mul_mod_mul_right]
+
+-- A drain releases the largest byte prefix strictly before the last
+-- pending field. Appending and draining preserve the concatenated bytes.
+theorem settled (dst out : List UInt8) (r last : Nat) (hr : r < 8) :
+    let n := (out.length*@unit@ + r - last)/@unitDiv@
+    n ≤ out.length ∧ n*8 ≤ out.length*8+r-last ∧ out.length*8+r-last < (n+1)*8 ∧
+    (dst ++ out.take n) ++ out.drop n = dst ++ out := by
+  dsimp
+  exact ⟨by omega, by omega, by omega, by simp⟩
+
+theorem drain (dst out : List UInt8) :
+    (dst ++ out).drop dst.length = out ∧ (dst ++ out).take dst.length = dst := by simp
+
+-- Each code writes eight bytes, commits only the leading whole bytes,
+-- and retains at most seven live bits for the next iteration.
+theorem codeSpace (pos done count : Nat) (hp : pos ≤ 3*done) (more : done < count) :
+    pos+8 ≤ count*@reserve@+8 := by omega
+
+theorem codes (e a r : Nat) (hr : r < 8)
+    (h : 1 ≤ e/2^24 ∧ e/2^24 ≤ 24) (hv : e%2^24 < 2^(e/2^24)) :
+    let k := e >>> @width@
+    let v := e &&& @payload@
+    let b := pack a k v
+    let m := r+k
+    let bytes := m >>> 3
+    let left := m &&& 7
+    k = e/2^24 ∧ v = e%2^24 ∧ bytes ≤ 3 ∧ left < 8 ∧ m = 8*bytes + left ∧
+    b % 2^m = (a%2^r)*2^k + v ∧ 0 < m ∧ m < 64 ∧
+    (b <<< (64-m)) % 2^64 = (b % 2^m)*2^(64-m) := by
+  dsimp
+  simp only [Nat.shiftRight_eq_div_pow,
+    show ∀ x : Nat, x &&& @payload@ = x%2^24 from fun x => Nat.and_two_pow_sub_one_eq_mod x 24,
+    show ∀ x : Nat, x &&& 7 = x%8 from fun x => Nat.and_two_pow_sub_one_eq_mod x 3]
+  refine ⟨trivial,trivial,by omega,by omega,by omega,live _ _ _ _ (by omega) hv,by omega,by omega,?_⟩
+  rw [Nat.shiftLeft_eq]
+  conv => lhs; rhs; change 2^64; rw [show 64 = (r+e/2^24)+(64-(r+e/2^24)) by omega, Nat.pow_add]
+  exact Nat.mul_mod_mul_right _ _ _
+-- After each overlapping eight-byte store only its first m/8 bytes
+-- survive. Their concatenation with the pending bits recovers the input.
+theorem committed (b m : Nat) (h : m < 32) :
+    let top := (b % 2^m)*2^(64-m)
+    let r := m%8
+    top / 2^(64 - 8*(m/8)) * 2^r + b % 2^r = b % 2^m := by
+  dsimp
+  rw [show 64 - 8*(m/8) = 64-m + m%8 by omega, Nat.pow_add,
+      ← Nat.div_div_eq_div_mul, Nat.mul_div_cancel _ (Nat.two_pow_pos _),
+      Nat.mul_comm, ← Nat.mod_mod_of_dvd b (Nat.pow_dvd_pow 2 (show m%8 ≤ m from Nat.mod_le _ _)),
+      Nat.add_comm, Nat.mod_add_div]
+end Checked
