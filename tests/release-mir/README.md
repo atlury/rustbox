@@ -709,6 +709,50 @@ adding odd buckets, both guests rejected all four changed binaries,
 covering overflow carry, inactive slots, traversal stride and scatter
 direction.
 
+### Recursive suffix naming
+
+The sorter marks each S-type position preceded by an L-type position.
+It assigns equal names to matching substrings that extend through the
+next mark, then sorts suffixes of the names. The overlap matters.
+In `10210212` the substring at offset four, `021`, is a prefix of
+`0210` at offset one. The suffix at offset one sorts first.
+
+In [Lean](suffix_sort.lean.in), `pieceOrder` derives this prefix rule
+from the order of L and S suffixes at the same symbol. A terminal piece
+ends the input and sorts first in a prefix tie. A nonterminal boundary
+sorts last. `numbering` checks the adjacent comparisons including the
+zero length used for the terminal piece. Six constants come from the
+release MIR. The proofs cover inclusive lengths, counter updates, the
+vacant slot, dense ranks and reverse compaction.
+
+* `shortcut` proves that writing each position at its unique rank
+  yields a sorted permutation even with stale workspace contents.
+* `lifted` translates a sorted permutation of reduced suffixes to one
+  of original marked suffixes, including runs of equal names. It
+  assumes the first induction produced ordered groups, the packed
+  entries correspond to consecutive marked slices, and the recursive
+  call meets its contract. Proving these assumptions for the emitted
+  loops and proving the final induction remain open.
+
+[Generate the probe](naming.py) with
+`python3 tests/release-mir/naming.py > "$out/naming.rs"`. Compile the
+result with Rust 2024, optimization and warnings denied. Run once with
+overflow checks and debug assertions enabled and once with both disabled.
+Only the test copy observes the initial order, packed names, class
+count and expanded positions at every recursion level. The [reference
+code](naming.rs) uses raw suffix comparisons for boundaries, a symbol
+larger than any input for nonterminal ends and direct suffix sorting
+for the final comparison.
+
+Each mode on each target checked 10,420 empty reductions, 85,336 with
+unique names and 5,458 with repeated names. Together they covered
+221,551 positions and 1,057 nonterminal prefix ties among adjacent
+distinct keys. Each target rejected six altered MIR constants in Lean
+and six altered operations in graph matching. Both guests detected
+a missing endpoint, incorrectly split classes, an incorrect expansion
+index and a reference comparator using ordinary prefix order.
+The inventory counts each previously covered body once.
+
 ## Canonical Huffman codes
 
 The [bzip2 graph checker](bzip_bits.py) matches [eleven emitted bodies](huffman.mir.in).

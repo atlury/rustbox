@@ -487,4 +487,497 @@ theorem restart (a b : Queues) (n : Nat) (hn : n < 2^31) (sort : Queues → Opti
     0 ≤ budget ∧ budget < 2^63 ∧ sort (reset a budget) = sort (reset b budget) := by
   exact ⟨by omega,by omega,rfl⟩
 
+-- A nonterminal LMS substring ends just after the next marked symbol.
+-- Its last descent y > x is followed by an S-type suffix x::rest.
+-- A terminal substring consumes the remainder and has no next mark.
+inductive Piece where
+  | last (bytes : List Nat)
+  | link (pre : List Nat) (y x : Nat)
+  deriving DecidableEq
+
+def Piece.bytes : Piece → List Nat
+  | .last bs => bs
+  | .link pre y x => pre ++ [y,x]
+
+def Piece.terminal : Piece → Bool
+  | .last _ => true
+  | .link .. => false
+
+def Piece.next (p : Piece) (rest : List Nat) :=
+  match p with
+  | .last _ => []
+  | .link _ _ x => x::rest
+
+def Piece.Valid (p : Piece) (rest : List Nat) :=
+  (match p with
+    | .last _ => rest = []
+    | .link _ y x => x < y ∧ x::rest < rest) ∧
+  ∀ a y x b, p.bytes ++ rest = a ++ y::x::b → a.length+2 < p.bytes.length →
+    x < y → ¬ x::b < b
+
+-- At a common first symbol, an L suffix precedes every S suffix.
+theorem lBeforeS (x : Nat) (v u : List Nat) (l : ¬ x::v < v) (s : x::u < u) : v < u := by
+  induction v generalizing u with
+  | nil =>
+    cases u with
+    | nil => exact (List.not_lt_nil _ s).elim
+    | cons => exact List.nil_lt_cons ..
+  | cons a v ih =>
+    cases u with
+    | nil => exact (List.not_lt_nil _ s).elim
+    | cons b u =>
+      rw [List.cons_lt_cons_iff] at l s ⊢
+      by_cases lt : a < b
+      · exact Or.inl lt
+      have h : a ≤ x := Nat.le_of_not_gt (fun t => l (.inl t))
+      have g : x ≤ b := by rcases s with z|⟨z,_⟩ <;> omega
+      have ax : a = x := by omega
+      have bx : b = x := by omega
+      subst a; subst b
+      exact .inr ⟨rfl,ih u (fun t => l (.inr ⟨rfl,t⟩)) (by simpa using s)⟩
+
+-- Ordinary lexicographic order when bytes differ. If one piece is a
+-- prefix, an exhausted input sorts first and a boundary sorts last.
+def Before (a b : Piece) :=
+  (a.bytes < b.bytes ∧ ¬ a.bytes <+: b.bytes) ∨
+  (a.bytes <+: b.bytes ∧ a.terminal ∧ a ≠ b) ∨
+  (b.bytes <+: a.bytes ∧ ¬ b.terminal ∧ a ≠ b)
+
+theorem sameLink {a b : List Nat} {y x z w : Nat}
+    (eq : a ++ [y,x] = b ++ [z,w]) : Piece.link a y x = Piece.link b z w := by
+  have h := congrArg List.reverse eq
+  simp at h
+  obtain ⟨rfl,rfl,rfl⟩ := h
+  rfl
+
+theorem pieceOrder {a b : Piece} {u v : List Nat} (ha : a.Valid u) (hb : b.Valid v)
+    (lt : Before a b) : a.bytes ++ u < b.bytes ++ v := by
+  rcases lt with ⟨l,h⟩ | ⟨⟨tail,e⟩,fin,ne⟩ | ⟨⟨tail,e⟩,live,ne⟩
+  · exact List.append_lt_append_of_lt_of_not_prefix l h
+  · cases a with
+    | link => contradiction
+    | last bs =>
+      have z : u = [] := ha.1
+      rw [z,← e,List.append_assoc,
+        List.append_left_lt_iff,List.nil_lt_iff]
+      intro eq
+      obtain ⟨rfl,rfl⟩ := List.append_eq_nil_iff.mp eq
+      cases b with
+      | last => exact ne (by simpa [Piece.bytes] using e)
+      | link => exact List.not_lt_nil _ hb.1.2
+  · cases b with
+    | last => contradiction
+    | link pre y x =>
+      obtain ⟨desc,s⟩ := hb.1
+      have h : ¬ x::(tail ++ u) < tail ++ u := by
+        by_cases t : tail = []
+        · subst tail
+          rw [List.append_nil] at e
+          cases a with
+          | last =>
+            have z : u = [] := ha.1
+            simp [z]
+          | link => exact (ne (sameLink e.symm)).elim
+        · apply ha.2 pre y x _ _ _ desc
+          · rw [← e]; simp [Piece.bytes]
+          · have := List.length_pos_iff.mpr t
+            rw [← e]; simp [Piece.bytes]; omega
+      rw [← e,List.append_assoc]
+      simp only [Piece.bytes,List.append_assoc,List.cons_append,List.nil_append,List.append_left_lt_iff,
+        List.cons_lt_cons_self]
+      exact lBeforeS _ _ _ h s
+
+-- An equal head cannot start an LMS boundary because its type
+-- propagates to the preceding position.
+theorem descent (s pre : List Nat) (y x : Nat) (t : List Nat)
+    (cut : s = pre ++ y::x::t) :
+    mark s (pre.length+1) ↔ x < y ∧ x::t < t := by
+  subst s
+  have drop : (pre ++ y::x::t).drop pre.length = y::x::t := by simp
+  have d1 : (pre ++ y::x::t).drop (pre.length+1) = x::t := by
+    rw [← List.drop_drop,drop]; rfl
+  have d2 : (pre ++ y::x::t).drop (pre.length+1+1) = t := by
+    rw [← List.drop_drop,d1]; rfl
+  simp only [mark,small,Nat.add_sub_cancel,d1,d2,drop,decide_eq_true_eq]
+  rw [List.cons_lt_cons_iff (l₁ := x::t) (l₂ := t)]
+  by_cases h : x::t < t
+  · simp [h]; try omega
+  · simp [h]
+
+theorem fromMarks (s : List Nat) (p : Piece) (rest : List Nat)
+    (slice : s = p.bytes ++ rest)
+    (endAt : if p.terminal then rest = [] else mark s (p.bytes.length-1))
+    (gap : ∀ j, 0 < j → j+1 < p.bytes.length → ¬mark s j) : p.Valid rest := by
+  constructor
+  · cases p with
+    | last => exact endAt
+    | link pre y x =>
+      apply (descent s pre y x rest (by simpa [Piece.bytes] using slice)).mp
+      simpa [Piece.bytes,Piece.terminal] using endAt
+  · intro a y x b eq h l sm
+    exact gap (a.length+1) (by omega) (by omega)
+      ((descent s a y x b (slice.trans eq)).mpr ⟨l,sm⟩)
+
+-- Rust stores a zero length for the sole terminal substring. It never
+-- compares that substring equal to an adjacent nonterminal substring.
+def Piece.len (p : Piece) := if p.terminal then 0 else p.bytes.length
+
+def sameName (a b : Piece) :=
+  b.len ≠ 0 ∧ b.len = a.len ∧ (a.bytes.zip b.bytes).all (fun z => z.1 == z.2)
+
+theorem zipped (a b : List Nat) (h : a.length = b.length) :
+    (a.zip b).all (fun z => z.1 == z.2) ↔ a = b := by
+  induction a generalizing b with
+  | nil => cases b <;> simp_all
+  | cons x xs ih =>
+    cases b with
+    | nil => simp at h
+    | cons y ys => simp [ih ys (by simpa using h)]
+
+theorem adjacent (a b : Piece) (unique : a.terminal → ¬ b.terminal) :
+    sameName a b ↔ a = b := by
+  cases a <;> cases b <;> simp [sameName,Piece.len,Piece.bytes,Piece.terminal,-List.all_eq_true] at *
+  constructor
+  · rintro ⟨le,all⟩
+    have full := (zipped _ _ (by simp; omega)).mp all
+    have eq := sameLink full
+    simpa using eq
+  · rintro ⟨rfl,rfl,rfl⟩
+    exact ⟨rfl,(zipped _ _ rfl).mpr rfl⟩
+
+theorem asymmetric {a b : Piece} (h : Before a b) : ¬ Before b a := by
+  intro r
+  have le {x y : List Nat} (p : x <+: y) : ¬ y < x := by
+    obtain ⟨z,rfl⟩ := p
+    simpa using (show ¬ x ++ z < x ++ [] by rw [List.append_left_lt_iff]; simp)
+  have eq (l : a.bytes <+: b.bytes) (g : b.bytes <+: a.bytes)
+      (ha : a.terminal = b.terminal) : a = b := by
+    have e := l.eq_of_length (Nat.le_antisymm l.length_le g.length_le)
+    cases a <;> cases b <;> simp [Piece.terminal,Piece.bytes] at ha e ⊢
+    · exact e
+    · simpa using sameLink e
+  rcases h with ⟨l,x⟩|⟨p,f,ne⟩|⟨p,f,ne⟩ <;>
+    rcases r with ⟨g,y⟩|⟨q,t,d⟩|⟨q,t,d⟩ <;>
+      first | exact List.lt_asymm l g | exact le q l | exact le p g | exact x q |
+              exact y p | contradiction | exact ne (eq p q (by simp [f,t])) |
+              exact ne (eq q p (by simp [f,t]))
+
+def names (n : Nat) : List Piece → List (Piece × Nat)
+  | [] => []
+  | a::as => (a,n) :: names (if as.head? = some a then n else n+1) as
+
+def Ranked (a b : Piece × Nat) := a = b ∨ a.2 < b.2 ∧ Before a.1 b.1
+
+theorem orderedNames (ps : List Piece) (n : Nat)
+    (ord : ps.Pairwise (fun a b => a = b ∨ Before a b)) :
+    (names n ps).Pairwise Ranked := by
+  induction ps generalizing n with
+  | nil => simp [names]
+  | cons a as ih =>
+    obtain ⟨first,later⟩ := List.pairwise_cons.mp ord
+    rw [names,List.pairwise_cons]
+    refine ⟨?_,ih _ later⟩
+    cases as with
+    | nil => simp [names]
+    | cons b bs =>
+      intro y hy
+      have ab := first b (by simp)
+      by_cases e : b = a
+      · subst b
+        simp only [List.head?_cons,ite_true] at hy
+        have h := ih n later
+        rw [names] at h hy
+        rcases List.mem_cons.mp hy with rfl|mem
+        · exact Or.inl rfl
+        · exact (List.pairwise_cons.mp h).1 _ mem
+      · have lt := ab.resolve_left (Ne.symm e)
+        simp only [List.head?_cons,Option.some.injEq,ite_eq_right e] at hy
+        have h := ih (n+1) later
+        rw [names] at h hy
+        rcases List.mem_cons.mp hy with rfl|mem
+        · exact .inr ⟨by simp,lt⟩
+        rcases (List.pairwise_cons.mp h).1 _ mem with rfl|⟨le,g⟩
+        · exact .inr ⟨by simp,lt⟩
+        have proj (xs : List Piece) (k : Nat) : (names k xs).map Prod.fst = xs := by
+          induction xs generalizing k with
+          | nil => rfl
+          | cons _ _ ih' => simp [names,ih']
+        have ym : y.1 ∈ bs := by
+          have z := List.mem_map_of_mem (f := Prod.fst) mem
+          rwa [proj] at z
+        have comp := first y.1 (by simp [ym])
+        exact .inr ⟨Nat.lt_trans (Nat.lt_succ_self _) le,comp.resolve_left
+          (fun eq => asymmetric lt (by rw [eq]; exact g))⟩
+
+theorem comparable {xs : List (Piece × Nat)} (h : xs.Pairwise Ranked)
+    {a b : Piece × Nat} (ha : a ∈ xs) (hb : b ∈ xs) : Ranked a b ∨ Ranked b a := by
+  induction xs with
+  | nil => simp at ha
+  | cons x xs ih =>
+    rw [List.pairwise_cons] at h
+    rcases List.mem_cons.mp ha with rfl|ma <;> rcases List.mem_cons.mp hb with rfl|mb
+    · exact Or.inl (Or.inl rfl)
+    · exact Or.inl (h.1 b mb)
+    · exact Or.inr (h.1 a ma)
+    · exact ih h.2 ma mb
+
+-- A reduced suffix advances to the next mark, which overlaps the last
+-- symbol of the named substring. Only the last piece consumes all input.
+inductive Encoded (dict : List (Piece × Nat)) : List Nat → List Nat → Prop where
+  | stop : Encoded dict [] []
+  | more {a i rest ns} : (a,i) ∈ dict → a.Valid rest → a.bytes ≠ [] →
+      Encoded dict (a.next rest) ns → Encoded dict (a.bytes ++ rest) (i::ns)
+
+theorem sameStep (a : Piece) (u v : List Nat) (hu : a.Valid u) (hv : a.Valid v) :
+    a.bytes ++ u < a.bytes ++ v ↔ a.next u < a.next v := by
+  rw [List.append_left_lt_iff]
+  cases a with
+  | last =>
+    have l : u = [] := hu.1
+    have r : v = [] := hv.1
+    simp [l,r,Piece.next]
+  | link => simp [Piece.next]
+
+-- The recursive sorter may compare reduced suffixes instead of the
+-- original suffixes, including any number of consecutive equal names.
+theorem recursiveOrder {dict : List (Piece × Nat)} (ord : dict.Pairwise Ranked)
+    {s t ns nt : List Nat} (a : Encoded dict s ns) (b : Encoded dict t nt) :
+    ns < nt ↔ s < t := by
+  induction a generalizing t nt with
+  | stop =>
+    cases b with
+    | stop => simp
+    | more _ _ nz _ => simp [List.nil_lt_iff,nz]
+  | @more x i u is hx hu _ _ ih =>
+    cases b with
+    | stop => simp
+    | @more y j v js hy hv _ _ =>
+      rw [List.cons_lt_cons_iff]
+      have eqCase (eq : (x,i) = (y,j)) : i < j ∨ i = j ∧ is < js ↔
+          x.bytes ++ u < y.bytes ++ v := by
+        cases eq
+        rw [sameStep _ _ _ hu hv]
+        simpa using ih (by assumption)
+      rcases comparable ord hx hy with (eq | ⟨lt,p⟩) | (eq | ⟨lt,p⟩)
+      · exact eqCase eq
+      · exact iff_of_true (Or.inl lt) (pieceOrder hu hv p)
+      · exact eqCase eq.symm
+      · have l : j < i := lt
+        exact iff_of_false (by omega) (List.lt_asymm (pieceOrder hv hu p))
+
+theorem reduceOrder (ps : List Piece)
+    (ordered : ps.Pairwise (fun a b => a = b ∨ Before a b))
+    {s t ns nt : List Nat} (a : Encoded (names 0 ps) s ns) (b : Encoded (names 0 ps) t nt) :
+    ns < nt ↔ s < t :=
+  recursiveOrder (orderedNames ps 0 ordered) a b
+
+instance (a b : Piece) : Decidable (sameName a b) := by unfold sameName; infer_instance
+
+-- Bind the encoded lengths and class counter to the constants in MIR.
+-- No live name may collide with the empty workspace sentinel.
+theorem lengthCode (p q n : Nat) (h : p < q) (hq : q < n) (hn : n < 2^31) :
+    let len := q-p+@inclusive@
+    @terminalLength@ = 0 ∧ p+len = q+1 ∧ 1 < len ∧ len < 2^32 := by
+  dsimp; omega
+
+theorem nameCode (prior : Nat) (same : Bool) (bound : prior < 2^31)
+    (seen : same → prior > 0) :
+    let next := if same then prior else prior+@increase@
+    let id := next-@offset@
+    @initCount@ = 0 ∧ @vacant@ = 2^32-1 ∧ next < 2^32 ∧ id < @vacant@ ∧
+    id = (if same then prior-1 else prior) := by
+  cases same <;> simp_all <;> omega
+
+-- Loop state after naming the first piece of the current class.
+-- A zero length is reserved for the terminal piece and occurs at most once.
+def scanNames (prev : Piece) (count : Nat) : List Piece → List (Piece × Nat)
+  | [] => []
+  | a::as =>
+    let next := if sameName prev a then count else count+1
+    (a,next-1)::scanNames a next as
+
+theorem numbering (ps : List Piece) (prev : Piece) (n : Nat)
+    (uniq : (prev::ps).Pairwise (fun a b => a.terminal → ¬ b.terminal)) :
+    (prev,n)::scanNames prev (n+1) ps = names n (prev::ps) := by
+  induction ps generalizing prev n with
+  | nil => rfl
+  | cons a as ih =>
+    rw [List.pairwise_cons] at uniq
+    rw [names,scanNames]
+    simp only [List.head?_cons,Option.some.injEq]
+    have e := adjacent prev a (uniq.1 a (by simp))
+    by_cases eq : a = prev
+    · subst a
+      simp only [ite_true,ite_eq_left (e.mpr rfl),Nat.add_sub_cancel]
+      rw [ih _ _ uniq.2]
+    · simp only [ite_eq_right eq,ite_eq_right (mt e.mp (Ne.symm eq)),Nat.add_sub_cancel]
+      rw [ih _ _ uniq.2]
+
+-- The captured number of classes increments once per new key.
+def classes : List Piece → Nat
+  | [] => 0
+  | a::as => classes as + if as.head? = some a then 0 else 1
+
+theorem rangeNames (ps : List Piece) (n : Nat) :
+    classes ps ≤ ps.length ∧
+    (∀ x, x ∈ (names n ps).map Prod.snd ↔ n ≤ x ∧ x < n+classes ps) ∧
+    (classes ps = ps.length → (names n ps).map Prod.snd = List.range' n ps.length) := by
+  induction ps generalizing n with
+  | nil => simp [classes,names]
+  | cons a as ih =>
+    rw [names,classes,List.map_cons,List.length_cons]
+    by_cases eq : as.head? = some a
+    · have pos : 0 < classes as := by
+        have hx := (ih n).2.1 n
+        cases as with
+        | nil => contradiction
+        | cons b bs =>
+          have := hx.mp (by simp [names])
+          omega
+      obtain ⟨le,m,_⟩ := ih n
+      simp only [ite_eq_left eq,List.mem_cons,m]
+      exact ⟨by omega,fun x => by omega,by omega⟩
+    · obtain ⟨le,m,full⟩ := ih (n+1)
+      simp only [ite_eq_right eq,List.mem_cons,m]
+      exact ⟨by omega,fun x => by omega,fun h => by rw [full (by omega),List.range'_succ]⟩
+
+-- Compact the occupied slots from the right. The write cursor never
+-- crosses an unread slot and the text order survives the reverse scan.
+theorem compact (xs : List Nat) (empty : Nat) :
+    xs.reverse.foldl (fun out x => if x = empty then out else x::out) [] =
+      xs.filter (· != empty) := by
+  rw [List.foldl_reverse]
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.foldr_cons,ih,List.filter_cons]
+    by_cases eq : a = empty <;> simp [eq]
+
+theorem cursor (xs : List Nat) (i empty : Nat) (hi : i < xs.length) :
+    i ≤ xs.length - ((xs.drop (i+1)).filter (· != empty)).length - 1 := by
+  have := List.length_filter_le (fun j => j != empty) (xs.drop (i+1))
+  rw [List.length_drop] at this
+  omega
+
+-- When every name is unique, inversion by name is already a sorted
+-- suffix array. This covers the no-recursion case including zero names.
+theorem inverse (ps : List Piece) (s : List Nat)
+    (perm : s.Perm ((names 0 ps).map Prod.snd)) (noCall : ¬ classes ps < ps.length) :
+    s.Perm (List.range ps.length) ∧
+    ∀ i j, i < j → j < ps.length → s.drop (s.idxOf i) < s.drop (s.idxOf j) := by
+  obtain ⟨le,_,h⟩ := rangeNames ps 0
+  rw [h (by omega),← List.range_eq_range'] at perm
+  have bound (i : Nat) (hi : i < ps.length) : s.idxOf i < s.length :=
+    List.idxOf_lt_length_iff.mpr (perm.mem_iff.mpr (List.mem_range.mpr hi))
+  refine ⟨perm,?_⟩
+  intro i j lt hj
+  have hi := bound i (by omega)
+  have hj' := bound j hj
+  rw [List.drop_eq_getElem_cons hi,List.drop_eq_getElem_cons hj',
+    List.getElem_idxOf hi,List.getElem_idxOf hj']
+  exact List.cons_lt_cons_of_lt lt
+
+-- Enumerate the packed names, writing the text index i at slot s[i].
+-- A complete permutation overwrites even an arbitrary stale workspace.
+def invert (s : List Nat) (buf : Nat → Nat) (i k : Nat) :=
+  if s[i]? = some k then i else buf k
+
+theorem written (s is : List Nat) (buf : Nat → Nat) (j k : Nat) (hj : j ∈ is ∨ buf k = j)
+    (unique : ∀ i ∈ is, s[i]? = s[j]? → i = j) (atJ : s[j]? = some k) :
+    is.foldl (invert s) buf k = j := by
+  induction is generalizing buf with
+  | nil => simpa using hj
+  | cons i is ih =>
+    apply ih _ _ (fun a ha => unique a (by simp [ha]))
+    by_cases hit : s[i]? = some k
+    · exact Or.inr (by simp [invert,atJ,unique i (by simp) (hit.trans atJ.symm)])
+    have ne : j ≠ i := fun h => hit (h ▸ atJ)
+    simpa [invert,hit,ne] using hj
+
+theorem shortcut (ps : List Piece) (s : List Nat) (buf : Nat → Nat)
+    (perm : s.Perm ((names 0 ps).map Prod.snd)) (noCall : ¬ classes ps < ps.length) :
+    let r := List.range s.length
+    let order := r.map (r.foldl (invert s) buf)
+    order.Perm r ∧ order.Pairwise (fun i j => s.drop i < s.drop j) := by
+  obtain ⟨p,sorted⟩ := inverse ps s perm noCall
+  have len : s.length = ps.length := by simpa using p.length_eq
+  rw [← len] at p sorted
+  have nd := p.symm.nodup List.nodup_range
+  have back : s.map ((List.range s.length).foldl (invert s) buf) = List.range s.length := by
+    apply List.ext_getElem (by simp)
+    intro i hi _
+    rw [List.getElem_map,List.getElem_range]
+    apply written s _ buf i _ (.inl (List.mem_range.mpr (by simpa using hi))) _ (List.getElem?_eq_getElem _)
+    intro j hj e
+    have bj := List.mem_range.mp hj
+    have bi : i < s.length := by simpa using hi
+    rw [List.getElem?_eq_getElem bj,List.getElem?_eq_getElem bi,Option.some.injEq] at e
+    exact (nd.idxOf_getElem j bj).symm.trans ((congrArg s.idxOf e).trans (nd.idxOf_getElem i bi))
+  have ans := p.symm.map ((List.range s.length).foldl (invert s) buf)
+  rw [back] at ans
+  refine ⟨ans,List.pairwise_map.mpr ?_⟩
+  refine List.pairwise_lt_range.imp_of_mem ?_
+  intro a b ha hb lt
+  have lookup (i : Nat) (hi : i ∈ List.range s.length) :
+      (List.range s.length).foldl (invert s) buf i = s.idxOf i := by
+    have h := List.idxOf_lt_length_iff.mpr (p.mem_iff.mpr hi)
+    have step := congrArg (fun xs : List Nat => xs[s.idxOf i]?) back
+    simpa [List.getElem?_map,List.getElem?_eq_getElem h,List.getElem_idxOf h,
+      List.getElem?_range,h] using step
+  rw [lookup a ha,lookup b hb]
+  exact sorted a b lt (List.mem_range.mp hb)
+
+-- In 10210212, the two overlapping nonterminal pieces at offsets 4
+-- and 1 compare oppositely as plain lists and as complete suffixes.
+theorem prefixWitness :
+    [0,2,1] < [0,2,1,0] ∧ [0,2,1,0,2,1,2] < [0,2,1,2] := by decide
+
+-- Conditions on one overlapping slice, its slot in the compacted
+-- sequence, and the next position. The sentinel is the input length.
+def Slice (dict : List (Piece × Nat)) (s text : List Nat) (pos : Nat → Nat) (i : Nat) :=
+  ∃ p rest, (p,s[i]?.getD 0) ∈ dict ∧ p.bytes ≠ [] ∧
+    text.drop (pos i) = p.bytes ++ rest ∧
+    (if p.terminal then rest = [] else mark (text.drop (pos i)) (p.bytes.length-1)) ∧
+    (∀ j, 0 < j → j+1 < p.bytes.length → ¬ mark (text.drop (pos i)) j) ∧
+    pos (i+1) = pos i + (if p.terminal then p.bytes.length else p.bytes.length-1)
+
+theorem slices {dict : List (Piece × Nat)} {s text : List Nat} {pos : Nat → Nat}
+    (stop : pos s.length = text.length)
+    (steps : ∀ i < s.length, Slice dict s text pos i)
+    (i : Nat) (hi : i ≤ s.length) : Encoded dict (text.drop (pos i)) (s.drop i) := by
+  by_cases eq : i = s.length
+  · rw [eq,stop,List.drop_length,List.drop_length]
+    exact .stop
+  have lt : i < s.length := by omega
+  obtain ⟨p,rest,mem,nz,part,endAt,gap,step⟩ := steps i lt
+  have next := slices stop steps (i+1) lt
+  rw [step,← List.drop_drop,part] at next
+  rw [List.getElem?_eq_getElem lt] at mem
+  rw [List.drop_eq_getElem_cons lt,part]
+  refine .more mem (fromMarks _ _ _ part endAt gap) nz ?_
+  cases p with
+  | last bs =>
+    have h : rest = [] := endAt
+    simpa [Piece.terminal,h,Piece.next] using next
+  | link pre y x =>
+    simp [Piece.terminal,Piece.bytes] at next
+    exact next
+termination_by s.length-i
+
+-- Lift the recursive answer through the overwriting of s1 by original
+-- LMS positions. Sortedness and permutation are both observable.
+theorem lifted (ps : List Piece) (s text order : List Nat) (pos : Nat → Nat)
+    (ord : ps.Pairwise (fun a b => a = b ∨ Before a b))
+    (stop : pos s.length = text.length)
+    (steps : ∀ i < s.length, Slice (names 0 ps) s text pos i)
+    (perm : order.Perm (List.range s.length))
+    (h : order.Pairwise (fun i j => s.drop i < s.drop j)) :
+    (order.map pos).Perm ((List.range s.length).map pos) ∧
+    (order.map pos).Pairwise (fun p q => text.drop p < text.drop q) := by
+  refine ⟨perm.map pos,?_⟩
+  rw [List.pairwise_map]
+  have fit (i : Nat) (hi : i ∈ order) :=
+    slices stop steps i (Nat.le_of_lt (List.mem_range.mp (perm.mem_iff.mp hi)))
+  exact h.imp_of_mem (fun ha hb lt => (reduceOrder ps ord (fit _ ha) (fit _ hb)).mp lt)
+
 end Checked
