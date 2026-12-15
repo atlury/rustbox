@@ -1,7 +1,7 @@
 //! Bind each requested directory entry to its parent before applying Landlock.
-use super::Sys;
+use super::{ByteMap, Sys};
 use crate::{Fd, errno, sandbox};
-use alloc::{collections::BTreeMap, ffi::CString, string::String, vec::Vec};
+use alloc::{ffi::CString, string::String, vec::Vec};
 
 pub(crate) const DIRECTORY: i32 = libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC;
 pub(crate) const EXCLUSIVE: i32 = libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_CLOEXEC;
@@ -17,7 +17,7 @@ pub enum EntryOp {
     TempName,
 }
 pub(crate) struct Entries {
-    dirs: BTreeMap<Vec<u8>, Fd>,
+    dirs: ByteMap<Fd>,
     known_dirs: Vec<Vec<u8>>,
     names: Vec<Vec<u8>>,
     template: Option<Vec<u8>>,
@@ -79,7 +79,7 @@ impl Sys {
     ) -> Result<(), String> {
         let temp = matches!(op, EntryOp::TempFile | EntryOp::TempDir | EntryOp::TempName);
         let mut entries = Entries {
-            dirs: BTreeMap::new(),
+            dirs: ByteMap::new(),
             known_dirs: Vec::new(),
             names: Vec::new(),
             template: None,
@@ -93,8 +93,10 @@ impl Sys {
                 if !temp && op == EntryOp::MakeDir && parents && pin(name).is_ok() {
                     entries.known_dirs.push(name.to_vec());
                 } else {
-                    if let Ok(fd) = pin(dir) {
-                        entries.dirs.entry(dir.to_vec()).or_insert(fd);
+                    if entries.dirs.get(dir).is_none()
+                        && let Ok(fd) = pin(dir)
+                    {
+                        entries.dirs.insert(dir.to_vec(), fd);
                     }
                     entries.names.push(name.to_vec());
                 }

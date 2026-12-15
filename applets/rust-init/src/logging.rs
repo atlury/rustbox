@@ -168,6 +168,7 @@ pub fn log(msg: &str) {
     }
 }
 
+#[cfg(test)]
 #[test]
 fn kmsg_bursts_fall_back_until_the_next_window() {
     let mut log = KernelLog {

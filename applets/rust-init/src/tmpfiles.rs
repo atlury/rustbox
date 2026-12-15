@@ -138,10 +138,12 @@ fn process_tmpfile_line_with_cache(line: &str, cache: &mut IdDbCache) -> Result<
             }
         }
         "L" | "L+" => {
-            // Create symlink: path → arg
+            // Create symlink pinned to parent dirfd: path → arg (`L+` replaces existing)
             if !arg.is_empty() {
-                let _ = linux::fs::remove_file(path);
-                linux::fs::symlink(arg, path)
+                if let Some(parent) = linux::fs::Path::new(path).parent() {
+                    let _ = linux::fs::create_dir_all(parent);
+                }
+                linux::fs::symlink_pinned(arg, path, action == "L+")
                     .map_err(|e| format!("symlink {path}: {e}"))?;
             }
         }

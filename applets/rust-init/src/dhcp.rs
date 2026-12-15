@@ -2,7 +2,6 @@
 use crate::prelude::*;
 use core::net::Ipv4Addr as Ip;
 use linux::{net::Dhcp, process::Command, time::Instant};
-use rustbox_sys::primitives::{Access, Sys};
 const IP: &str = "/sbin/ip";
 type Result<T> = core::result::Result<T, String>;
 
@@ -80,9 +79,7 @@ fn acquire(interface: &str) -> Result<Reply> {
         return Err("expected Ethernet interface".into());
     }
     let mut xid = [0u8; 4];
-    Sys::confine(Access::Env)?
-        .random_bytes(&mut xid)
-        .map_err(|_| "getrandom failed")?;
+    linux::random_fill(&mut xid).map_err(|_| "getrandom failed")?;
     let socket = Dhcp::bind(interface).map_err(|e| e.to_string())?;
     let mut packet = vec![0; 240];
     packet[..3].copy_from_slice(&[1, 1, 6]);

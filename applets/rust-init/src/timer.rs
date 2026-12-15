@@ -73,7 +73,7 @@ impl TimerManager {
         self.timers.iter().filter_map(|entry| {
             match entry.config.wakeup(uptime, entry.last_run.map(|t| now.duration_since(t))) {
                 Wakeup::InMillis(ms) => Some(ms),
-                Wakeup::Calendar(_) => Some(15_000),
+                Wakeup::Calendar(spec) => calendar_delay_ms(spec, entry.last_run),
                 Wakeup::Dormant => None,
             }
         }).chain(self.cron.delay()).min()
@@ -133,13 +133,7 @@ fn run_timer(config: &TimerConfig) {
     }
 }
 
-/// Check if a calendar spec matches the current time.
-/// Supports:
-///   HH:MM        -> UTC
-///   utc:HH:MM    -> UTC
-///   local:HH:MM  -> local timezone via libc localtime()
-/// Hasn't been run in the last 55 minutes.
-fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
+fn parse_calendar_spec(spec: &str) -> Option<(bool, u64, u64)> {
     let (local_time, clock) = if let Some(clock) = spec.strip_prefix("local:") {
         (true, clock)
     } else if let Some(clock) = spec.strip_prefix("utc:") {
@@ -147,39 +141,70 @@ fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
     } else {
         (false, spec)
     };
+    let (hour_s, min_s) = clock.split_once(':')?;
+    let target_hour = hour_s.parse::<u64>().ok().filter(|&h| h < 24)?;
+    let target_min = min_s.parse::<u64>().ok().filter(|&m| m < 60)?;
+    Some((local_time, target_hour, target_min))
+}
 
-    let Some((hour_s, min_s)) = clock.split_once(':') else { return false };
-    let Ok(target_hour) = hour_s.parse::<u64>() else { return false };
-    let Ok(target_min) = min_s.parse::<u64>() else { return false };
-
-    let (current_hour, current_min) = if local_time {
-        match crate::syscall::local_clock_hm() {
-            Some(hm) => hm,
-            None => return false,
-        }
+fn calendar_now_hms(local_time: bool) -> Option<(u64, u64, u64)> {
+    if local_time {
+        crate::syscall::local_clock_hms()
     } else {
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
         let secs_today = now_secs % 86400;
-        (secs_today / 3600, (secs_today % 3600) / 60)
-    };
+        Some((secs_today / 3600, (secs_today % 3600) / 60, secs_today % 60))
+    }
+}
 
+/// Exact delay in milliseconds until `spec` (`[utc:|local:]HH:MM`) next fires,
+/// eliminating 15-second idle polling while respecting the 55-minute cooldown.
+fn calendar_delay_ms(spec: &str, last_run: Option<Instant>) -> Option<u64> {
+    let (local_time, th, tm) = parse_calendar_spec(spec)?;
+    let (ch, cm, cs) = calendar_now_hms(local_time)?;
+    let recently_ran = last_run.is_some_and(|last| last.elapsed() <= Duration::from_secs(55 * 60));
+    if ch == th && cm == tm && !recently_ran {
+        return Some(0);
+    }
+    let cur_sec = ch * 3600 + cm * 60 + cs;
+    let tgt_sec = th * 3600 + tm * 60;
+    let delta_sec = if tgt_sec > cur_sec {
+        tgt_sec - cur_sec
+    } else {
+        86400 - (cur_sec - tgt_sec)
+    };
+    let ms = delta_sec.saturating_mul(1000);
+    Some(if local_time { ms.min(3_600_000) } else { ms })
+}
+
+/// Check if a calendar spec matches the current time.
+/// Supports:
+///   HH:MM        -> UTC
+///   utc:HH:MM    -> UTC
+///   local:HH:MM  -> local timezone via libc localtime()
+/// Hasn't been run in the last 55 minutes.
+fn check_calendar(spec: &str, last_run: Option<Instant>) -> bool {
+    let Some((local_time, target_hour, target_min)) = parse_calendar_spec(spec) else {
+        return false;
+    };
+    let Some((current_hour, current_min, _)) = calendar_now_hms(local_time) else {
+        return false;
+    };
     if current_hour == target_hour && current_min == target_min {
-        // Don't run if we ran in the last 55 minutes
         if let Some(last) = last_run {
             return last.elapsed() > Duration::from_secs(55 * 60);
         }
         return true;
     }
-
     false
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{check_calendar, parse_duration};
+    use super::{calendar_delay_ms, check_calendar, parse_duration};
 
     #[test]
     fn parse_duration_handles_units() {
@@ -193,5 +218,9 @@ mod tests {
     fn calendar_rejects_bad_specs() {
         assert!(!check_calendar("bad", None));
         assert!(!check_calendar("local:notatime", None));
+        assert_eq!(calendar_delay_ms("bad", None), None);
+        assert_eq!(calendar_delay_ms("25:00", None), None);
+        assert!(calendar_delay_ms("03:00", None).is_some_and(|ms| ms <= 86_400_000));
+        assert!(calendar_delay_ms("local:03:00", None).is_some_and(|ms| ms <= 3_600_000));
     }
 }

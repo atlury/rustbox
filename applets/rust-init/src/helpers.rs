@@ -119,7 +119,8 @@ fn logs(cmd: &str, args: &[String]) -> Result<()> {
             return Err(Error::other("klogd -n"));
         }
         let file = fs::File::open("/dev/kmsg")?;
-        let peer = UnixDatagram::connect("/dev/log")?;
+        let mut peer = Some(UnixDatagram::connect("/dev/log")?);
+        let mut pkt = [0u8; 8224];
         loop {
             let n = match file.read(&mut buf) {
                 Err(e) if e.raw_os_error() == Some(32) => continue, // reader overrun
@@ -133,15 +134,22 @@ fn logs(cmd: &str, args: &[String]) -> Result<()> {
                 continue;
             };
             let pri = row.split(|c| *c == b',').next().unwrap_or(b"6");
-            peer.send(
-                &[
-                    b"<".as_slice(),
-                    pri,
-                    b">kernel: ",
-                    row[i + 1..].trim_ascii_end(),
-                ]
-                .concat(),
-            )?;
+            let msg = row[i + 1..].trim_ascii_end();
+            let pri_len = pri.len().min(8);
+            let hdr_len = 1 + pri_len + 9;
+            let body_len = msg.len().min(pkt.len() - hdr_len);
+            pkt[0] = b'<';
+            pkt[1..1 + pri_len].copy_from_slice(&pri[..pri_len]);
+            pkt[1 + pri_len..hdr_len].copy_from_slice(b">kernel: ");
+            pkt[hdr_len..hdr_len + body_len].copy_from_slice(&msg[..body_len]);
+            let frame = &pkt[..hdr_len + body_len];
+            let sent = peer.as_ref().is_some_and(|s| s.send(frame).is_ok());
+            if !sent {
+                peer = UnixDatagram::connect("/dev/log").ok();
+                if let Some(ref s) = peer {
+                    let _ = s.send(frame);
+                }
+            }
         }
     }
     let output = match args {

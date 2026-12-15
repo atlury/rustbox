@@ -284,17 +284,23 @@ impl Sys {
         unsafe { libc::signal(sig, libc::SIG_IGN) };
     }
     pub fn net_poll_fds(&self, fds: &mut [(i32, i16, i16)], ms: i32) -> Result<usize, i32> {
-        let mut p: Vec<_> = fds
-            .iter()
-            .map(|&(fd, events, _)| libc::pollfd {
-                fd,
-                events,
-                revents: 0,
-            })
-            .collect();
+        let mut stack = [libc::pollfd { fd: -1, events: 0, revents: 0 }; 8];
+        let mut heap;
+        let p: &mut [libc::pollfd] = if fds.len() <= stack.len() {
+            for (dst, &(fd, events, _)) in stack[..fds.len()].iter_mut().zip(fds.iter()) {
+                *dst = libc::pollfd { fd, events, revents: 0 };
+            }
+            &mut stack[..fds.len()]
+        } else {
+            heap = fds
+                .iter()
+                .map(|&(fd, events, _)| libc::pollfd { fd, events, revents: 0 })
+                .collect::<Vec<_>>();
+            &mut heap
+        };
         let n = cv(unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, ms) })?;
-        for (f, p) in fds.iter_mut().zip(p) {
-            f.2 = p.revents
+        for (f, p) in fds.iter_mut().zip(p.iter()) {
+            f.2 = p.revents;
         }
         Ok(n as usize)
     }

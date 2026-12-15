@@ -357,6 +357,7 @@ pub fn copy(src: impl AsRef<[u8]>, dst: impl AsRef<[u8]>) -> Result<()> {
     }
     output.set_permissions(Permissions(mode))
 }
+#[cfg(test)]
 #[test]
 fn copy_checks_open_files_before_truncation() {
     let dir = std::format!("/tmp/init-copy-{}", std::process::id());
@@ -381,6 +382,27 @@ pub fn rename(a: impl AsRef<[u8]>, b: impl AsRef<[u8]>) -> Result<()> {
 pub fn symlink(a: impl AsRef<[u8]>, b: impl AsRef<[u8]>) -> Result<()> {
     with_cpath(a, |ca| {
         with_cpath(b, |cb| cvt(unsafe { c::symlink(ca.as_ptr(), cb.as_ptr()) }).map(|_| ()))
+    })
+}
+pub fn symlink_pinned(target: impl AsRef<[u8]>, linkpath: impl AsRef<[u8]>, replace: bool) -> Result<()> {
+    let p = Path::new(linkpath.as_ref());
+    let parent = p.parent().unwrap_or_else(|| Path::new(b"."));
+    let parent_bytes = if parent.0.is_empty() { &b"."[..] } else { &parent.0 };
+    let name = p.file_name().ok_or_else(|| Error::from_raw_os_error(c::EINVAL))?;
+    let dir = with_cpath(parent_bytes, |cp| {
+        cvt(unsafe { c::open(cp.as_ptr(), c::O_RDONLY | c::O_DIRECTORY | c::O_CLOEXEC) }).map(File)
+    })?;
+    with_cpath(target, |ctarget| {
+        with_cpath(name, |cname| {
+            if replace {
+                let _ = unsafe { c::unlinkat(dir.0, cname.as_ptr(), 0) };
+            }
+            match cvt(unsafe { c::symlinkat(ctarget.as_ptr(), dir.0, cname.as_ptr()) }) {
+                Ok(_) => Ok(()),
+                Err(e) if !replace && e.kind() == ErrorKind::AlreadyExists => Ok(()),
+                Err(e) => Err(e),
+            }
+        })
     })
 }
 pub fn read_link(p: impl AsRef<[u8]>) -> Result<PathBuf> {

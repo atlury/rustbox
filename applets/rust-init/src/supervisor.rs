@@ -95,12 +95,15 @@ pub struct Supervisor {
     trigger_inotify_fd: Option<RawFd>,
     triggers_dirty: bool,
     watchdog_inotify: bool,
+    config_inotify: bool,
     has_watchdogs: bool,
     log_pipes: Vec<Option<(RawFd, RawFd)>>,
     logger_targets: Vec<Option<ServiceId>>,
     logger_active: Vec<bool>,
     poll_fds: Vec<crate::syscall::PollFd>,
     poll_tags: Vec<PollTag>,
+    poll_notifications: Vec<crate::notify::NotifyEvent>,
+    poll_ids: Vec<(u8, ServiceId)>,
     next_order_index: usize,
     parallel: bool,
     boot_announced: bool,
@@ -124,18 +127,26 @@ impl Drop for Supervisor {
     }
 }
 
-fn init_trigger_inotify() -> (Option<RawFd>, bool) {
+fn init_trigger_inotify() -> (Option<RawFd>, bool, bool) {
     let Ok(fd) = crate::syscall::inotify_open_nonblock_cloexec() else {
-        return (None, false);
+        return (None, false, false);
     };
     for dir in ["/run/rust-init", SVC_STOP_DIR, SVC_START_DIR, SVC_RESTART_DIR] {
         if crate::syscall::inotify_watch_dir_triggers(fd, dir).is_err() {
             let _ = crate::syscall::close_fd(fd);
-            return (None, false);
+            return (None, false, false);
         }
     }
     let watching_wd = crate::syscall::inotify_watch_dir_triggers(fd, "/run/watchdog").is_ok();
-    (Some(fd), watching_wd)
+    let mut watching_cfg = crate::syscall::inotify_watch_dir_triggers(fd, "/etc").is_ok();
+    for dir in ["/etc/rust-init/services", "/etc/rust-init/enabled", crate::config::SV_SERVICE_DIR] {
+        if linux::fs::Path::new(dir).exists()
+            && crate::syscall::inotify_watch_dir_triggers(fd, dir).is_err()
+        {
+            watching_cfg = false;
+        }
+    }
+    (Some(fd), watching_wd, watching_cfg)
 }
 
 impl Supervisor {
@@ -144,7 +155,7 @@ impl Supervisor {
             let _ = linux::fs::create_dir_all(dir);
             let _ = linux::fs::set_permissions(dir, linux::fs::Permissions::from_mode(0o700));
         }
-        let (trigger_inotify_fd, watchdog_inotify) = init_trigger_inotify();
+        let (trigger_inotify_fd, watchdog_inotify, config_inotify) = init_trigger_inotify();
         let has_watchdogs = crate::watchdog::has_service_watchdogs();
         let now = Instant::now();
         let config_path = "/etc/init.toml".to_string();
@@ -161,12 +172,15 @@ impl Supervisor {
             trigger_inotify_fd,
             triggers_dirty: true,
             watchdog_inotify,
+            config_inotify,
             has_watchdogs,
             log_pipes: Vec::new(),
             logger_targets: Vec::new(),
             logger_active: Vec::new(),
             poll_fds: Vec::with_capacity(32),
             poll_tags: Vec::with_capacity(32),
+            poll_notifications: Vec::new(),
+            poll_ids: Vec::new(),
             next_order_index: 0,
             parallel: true,
             boot_announced: false,
@@ -240,6 +254,7 @@ impl Supervisor {
     pub(crate) fn set_config_path(&mut self, path: &str) {
         self.config_path = path.to_string();
         self.config_fingerprint = compute_config_fingerprint(path);
+        self.config_inotify = false;
     }
 
     pub fn set_auto_reload(&mut self, enabled: bool) {
@@ -1295,7 +1310,9 @@ impl Supervisor {
         let sighup = crate::signal::reload_requested();
         if sighup
             || (self.auto_reload
-                && now.duration_since(self.last_reload_check) >= Duration::from_secs(2))
+                && (check_fs_triggers
+                    || (!self.config_inotify
+                        && now.duration_since(self.last_reload_check) >= Duration::from_secs(2))))
             || (check_fs_triggers && linux::fs::Path::new(RELOAD_TRIGGER).exists())
         {
             self.last_reload_check = now;
@@ -1454,11 +1471,8 @@ impl Supervisor {
         let mut reset_selfpipe = false;
         let mut rebind_ctl = false;
         let mut accept_ctl = false;
-        let mut notifications = Vec::new();
-        let mut broken_notify: Vec<ServiceId> = Vec::new();
-        let mut ready_sockets: Vec<ServiceId> = Vec::new();
-        let mut broken_sockets: Vec<ServiceId> = Vec::new();
-        let mut ready_notify_pipes: Vec<ServiceId> = Vec::new();
+        self.poll_notifications.clear();
+        self.poll_ids.clear();
 
         for (pfd, &tag) in self.poll_fds.iter().zip(self.poll_tags.iter()) {
             if pfd.revents == 0 {
@@ -1488,21 +1502,21 @@ impl Supervisor {
                 PollTag::ControlClient => self.ctl_dirty = true,
                 PollTag::SocketListener(id) => {
                     if has_in {
-                        ready_sockets.push(id);
+                        self.poll_ids.push((1, id));
                     } else if has_err {
-                        broken_sockets.push(id);
+                        self.poll_ids.push((2, id));
                     }
                 }
                 PollTag::NotifySocket(id) => {
                     if has_in {
-                        self.notify.drain(self.name_table.get(id), &mut notifications);
+                        self.notify.drain(self.name_table.get(id), &mut self.poll_notifications);
                     } else if has_err {
-                        broken_notify.push(id);
+                        self.poll_ids.push((0, id));
                     }
                 }
                 PollTag::NotifyPipe(id) => {
                     if has_in || has_err {
-                        ready_notify_pipes.push(id);
+                        self.poll_ids.push((3, id));
                     }
                 }
             }
@@ -1521,24 +1535,34 @@ impl Supervisor {
                 ctl.accept_pending();
             }
         }
-        for id in broken_notify {
-            let name = self.name_table.get(id);
-            crate::logging::log(&format!("  WARNING: closing broken notify socket for '{name}'"));
-            self.notify.unregister(name);
-        }
-        for id in broken_sockets {
-            let name = self.name_table.get(id);
-            crate::logging::log(&format!("  WARNING: closing broken listener socket for '{name}'"));
-            self.sockets.unregister(name);
+        for i in 0..self.poll_ids.len() {
+            let (kind, id) = self.poll_ids[i];
+            if kind == 0 {
+                let name = self.name_table.get(id);
+                crate::logging::log(&format!("  WARNING: closing broken notify socket for '{name}'"));
+                self.notify.unregister(name);
+            } else if kind == 2 {
+                let name = self.name_table.get(id);
+                crate::logging::log(&format!("  WARNING: closing broken listener socket for '{name}'"));
+                self.sockets.unregister(name);
+            }
         }
 
-        if !notifications.is_empty() {
-            self.apply_notify_events(notifications);
+        if !self.poll_notifications.is_empty() {
+            let mut events = core::mem::take(&mut self.poll_notifications);
+            self.apply_notify_events(events.drain(..).collect());
+            self.poll_notifications = events;
         }
-        for id in ready_notify_pipes {
-            self.poll_notify_pipe(id);
+        for i in 0..self.poll_ids.len() {
+            if self.poll_ids[i].0 == 3 {
+                self.poll_notify_pipe(self.poll_ids[i].1);
+            }
         }
-        for id in ready_sockets {
+        for i in 0..self.poll_ids.len() {
+            if self.poll_ids[i].0 != 1 {
+                continue;
+            }
+            let id = self.poll_ids[i].1;
             let eligible = self.svc(id).is_some_and(|svc| {
                 svc.pid.is_none() && !svc.manually_stopped && svc.conditions.current.can_start()
             });
@@ -1610,7 +1634,7 @@ impl Supervisor {
             clamp(wd_ms);
         }
 
-        if self.auto_reload {
+        if self.auto_reload && !self.config_inotify {
             clamp(2_000);
         }
         if if self.watchdog_inotify {

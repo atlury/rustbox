@@ -1082,29 +1082,64 @@ fn filter(
                     None
                 }
                 Some(ExtraIo::Wipe { files, remove }) => {
-                    let mut one_fd = |nr: libc::c_long, fd: i32| {
-                        emit_on_syscall(
-                            &mut code,
-                            nr,
-                            &[
-                                ins(BPF_LOAD, 0, 0, 16),
-                                ins(BPF_EQUAL, 0, 1, fd as u32),
-                                ALLOW,
-                                ins(BPF_LOAD, 0, 0, 0),
-                            ],
-                        )
+                    let mut check_file_fds = Vec::with_capacity(files.len() + 8);
+                    for chunk in files.chunks(253) {
+                        for (idx, &fd) in chunk.iter().enumerate() {
+                            check_file_fds.push(ins(
+                                BPF_EQUAL,
+                                (chunk.len() - idx) as u8,
+                                0,
+                                fd as u32,
+                            ));
+                        }
+                        check_file_fds.extend([ins(BPF_JA, 0, 0, 1), ALLOW]);
+                    }
+                    check_file_fds.push(DENY);
+
+                    let file_nrs: &[libc::c_long] = if remove {
+                        &[
+                            libc::SYS_lseek,
+                            libc::SYS_write,
+                            libc::SYS_fdatasync,
+                            libc::SYS_ftruncate,
+                        ]
+                    } else {
+                        &[libc::SYS_lseek, libc::SYS_write, libc::SYS_fdatasync]
                     };
-                    for &fd in files {
-                        for nr in [libc::SYS_lseek, libc::SYS_write, libc::SYS_fdatasync, libc::SYS_fsync] {
-                            one_fd(nr, fd)?;
+
+                    let mut fsync_sub = vec![ins(BPF_LOAD, 0, 0, 16)];
+                    for chunk in input_pins.chunks(253) {
+                        for (idx, dir) in chunk.iter().enumerate() {
+                            fsync_sub.push(ins(
+                                BPF_EQUAL,
+                                (chunk.len() - idx) as u8,
+                                0,
+                                dir.0 as u32,
+                            ));
                         }
-                        if remove {
-                            one_fd(libc::SYS_ftruncate, fd)?;
-                        }
+                        fsync_sub.extend([ins(BPF_JA, 0, 0, 1), ALLOW]);
                     }
-                    for dir in input_pins {
-                        one_fd(libc::SYS_fsync, dir.0)?;
+                    fsync_sub.push(ins(BPF_JA, 0, 0, (file_nrs.len() + 2) as u32));
+                    code.extend([
+                        ins(BPF_EQUAL, 1, 0, libc::SYS_fsync as u32),
+                        ins(BPF_JA, 0, 0, fsync_sub.len() as u32),
+                    ]);
+                    code.extend(fsync_sub);
+
+                    for (idx, &nr) in file_nrs.iter().enumerate() {
+                        code.push(ins(
+                            BPF_EQUAL,
+                            (file_nrs.len() - idx) as u8,
+                            0,
+                            nr as u32,
+                        ));
                     }
+                    code.extend([
+                        ins(BPF_JA, 0, 0, (1 + check_file_fds.len()) as u32),
+                        ins(BPF_LOAD, 0, 0, 16),
+                    ]);
+                    code.extend(check_file_fds);
+
                     allow_nrs.push(libc::SYS_getrandom as u32);
                     for dir in input_pins {
                         for (nr, arg, flags) in [

@@ -14,5 +14,4 @@ bench = false
 [dependencies]
 rustbox-init-core = { path = "../../engines/init" }
 rustbox-init-abi = { path = "../../crates/rustbox-init-abi" }
-rustbox-primitive-core = { path = "../../engines/primitive-core" }
 rustbox-sys = { path = "../../crates/rustbox-sys" }

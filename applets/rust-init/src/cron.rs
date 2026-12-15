@@ -67,7 +67,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
     if arg == "--help" {
         return rustbox_sys::write_fd(1, b"crontab -l|-r|FILE|- (root, UTC)\n");
     }
-    if rustbox_sys::primitives::Sys::confine(rustbox_sys::primitives::Access::Env)?.getuid() != 0 {
+    if linux::real_uid() != 0 {
         return Err("requires real root".into());
     }
     if arg == "-l" {
