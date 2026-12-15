@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 34,789 | 34,795 |
+| Blocks in bodies with functional checks | 34,877 | 34,883 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,805 | 3,804 |
+| Acyclic without functional checks | 3,786 | 3,785 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -262,6 +262,30 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## ARM64 instructions and fields
+
+[The reader](arm_operand.py) checks 11 runtime and eight constant-evaluation
+bodies in the full installation on each target. It matches the instruction
+layout, initial value, length, invalidity test, reset and bounded append
+graphs. For an initial count at most five, [Lean](arm_operand.lean.in)
+proves the resulting count and visible operands, preservation of prior
+slots and the no-op at capacity. Reset hides the old operands and leaves
+their backing storage intact. The proof assumes ordinary Rust field and
+array accesses. It does not prove that callers always supply a valid count.
+
+The enum checks relate the emitted masks and switch results to low-bit
+arithmetic for every byte. They include tag round trips and the involution
+of the low condition bit, without making a claim about condition execution.
+The number check uses the 344 register declarations, a separate rule for
+special names and the emitted static array. Lean proves agreement and
+bounds for every valid tag. Constant evaluation assumes adequate fuel.
+
+On each target the reader rejected 88 added jumps. Ten changes to the
+append, reset, mask, flip and number definitions failed their proofs.
+Linux guests checked 344 register numbers, all byte inputs and initial
+counts, and 65,536 eight-step sequences of pushes and resets per mode.
+The guest builds used the engine sources with a test entry point.
 
 ## x86 decoder state
 

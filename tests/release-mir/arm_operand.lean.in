@@ -1,0 +1,118 @@
+import Std
+namespace Checked
+
+-- The array is observed through op_count and op. Hidden slots need not be cleared.
+structure Insn (α : Type) where
+  word : Nat
+  ip : Nat
+  tag : Nat
+  count : Nat
+  slots : Nat → α
+
+variable {α : Type}
+
+def operand (s : Insn α) (i : Nat) : Option α :=
+  if i < s.count then some (s.slots i) else none
+
+def push (s : Insn α) (a : α) : Insn α :=
+  if s.count < 5 then
+    { s with slots := fun i => if i = s.count then a else s.slots i
+             count := (s.count + 1) % 256 }
+  else s
+
+theorem pushOperand (s : Insn α) (a : α) (h : s.count ≤ 5) :
+    (push s a).count = min 5 (s.count + 1) ∧
+    (push s a).count ≤ 5 ∧
+    (push s a).word = s.word ∧ (push s a).ip = s.ip ∧ (push s a).tag = s.tag ∧
+    (∀ i, operand (push s a) i =
+      if i = s.count ∧ i < 5 then some a else operand s i) ∧
+    (∀ i, i ≠ s.count → (push s a).slots i = s.slots i) ∧
+    (5 ≤ s.count → push s a = s) := by
+  unfold push
+  split
+  · rename_i lt
+    have eq := Nat.mod_eq_of_lt (show s.count + 1 < 256 by omega)
+    dsimp only [operand]
+    rw [eq]
+    refine ⟨by omega, by omega, rfl, rfl, rfl, ?_, ?_, by intro h'; omega⟩
+    · intro i
+      rcases Nat.lt_trichotomy i s.count with before | same | after
+      · simp [before, Nat.ne_of_lt before, show i < s.count + 1 by omega]
+      · simp [same, lt]
+      · simp [Nat.ne_of_gt after, show ¬ i < s.count + 1 by omega, Nat.not_lt.mpr (Nat.le_of_lt after)]
+    · intro i ne
+      exact ite_eq_right ne
+  · dsimp only [operand]
+    refine ⟨by omega, h, rfl, rfl, rfl, ?_, by intros; rfl, by intros; rfl⟩
+    intro i
+    rw [ite_eq_right (show ¬(i = s.count ∧ i < 5) by omega)]
+
+def clear (s : Insn α) (word ip : Nat) : Insn α :=
+  { s with word, ip, tag := 0, count := 0 }
+
+theorem reset (s : Insn α) (w pc : Nat) :
+    (clear s w pc).word = w ∧ (clear s w pc).ip = pc ∧
+    (clear s w pc).tag = 0 ∧ (clear s w pc).count = 0 ∧
+    (clear s w pc).slots = s.slots ∧ ∀ i, operand (clear s w pc) i = none := by
+  simp [clear, operand]
+
+theorem initial (empty : α) :
+    ∀ i, operand (Insn.mk 0 0 0 0 (fun _ => empty)) i = none := by simp [operand]
+
+theorem invalid (tag : Nat) : (tag == 0) = true ↔ tag = 0 := by simp
+theorem length : 4 * 8 = 32 := rfl
+
+#print axioms pushOperand
+#print axioms reset
+#print axioms initial
+#print axioms invalid
+#print axioms length
+
+-- switches
+
+theorem readCondition (x : BitVec 8) : Condition x = x % 16 := by
+  unfold Condition
+  revert x
+  decide +kernel
+
+theorem readShiftType (x : BitVec 8) : ShiftType x = x % 4 + 1 := by
+  unfold ShiftType
+  revert x
+  decide +kernel
+
+theorem readExtendType (x : BitVec 8) : ExtendType x = x % 8 := by
+  unfold ExtendType
+  revert x
+  decide +kernel
+
+theorem writeCondition (x : BitVec 8) (h : x < 16) : Condition x = x := by
+  revert x
+  decide +kernel
+
+theorem writeExtendType (x : BitVec 8) (h : x < 8) : ExtendType x = x := by
+  revert x
+  decide +kernel
+
+def flip (x : BitVec 8) := Condition (x ^^^ 1)
+
+theorem invert (x : BitVec 8) (h : x < 16) :
+    flip x = (if x % 2 = 0 then x + 1 else x - 1) ∧ flip x < 16 ∧ flip (flip x) = x := by
+  unfold flip Condition
+  revert x
+  decide +kernel
+
+#print axioms readCondition
+#print axioms readShiftType
+#print axioms readExtendType
+#print axioms writeCondition
+#print axioms writeExtendType
+#print axioms invert
+
+set_option maxRecDepth 4096 in
+theorem number (i : Nat) (h : i < 344) :
+    i < stored.length ∧ stored[i]? = named[i]? ∧ stored[i]?.isSome = true := by
+  have len : stored.length = 344 := by decide +kernel
+  have same : stored = named := by decide +kernel
+  exact ⟨len.symm ▸ h, by rw [same], by simp [len, h]⟩
+
+#print axioms number
