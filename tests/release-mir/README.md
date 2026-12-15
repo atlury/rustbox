@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 34,233 | 34,239 |
+| Blocks in bodies with functional checks | 34,591 | 34,597 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,896 | 3,895 |
+| Acyclic without functional checks | 3,840 | 3,839 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -262,6 +262,27 @@ Huffman components. Calling code must establish these bounds.
 direct classifications and ten predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+## Diagnostic templates
+
+For 56 closures per target, [the reader](display.py) obtains literal bytes
+and argument names from plain Rust `format!` expressions. Separately it
+follows MIR borrows, field projections and Display arguments in order,
+checks the length and slot counts and requires the result to reach the
+return place, including 13 conversions to bytes. It checks the final drop
+of an owned argument in 29 bodies. [Lean](display.lean.in) interprets the
+encoded program through its exact terminator. The 46 distinct proofs hold
+for arbitrary rendered byte lists indexed by argument name. They assume
+correct type and capture metadata, stable formatting per argument,
+successful allocation and returning Display and Drop implementations.
+
+On each target Lean rejected 221 distinct changes to literals, argument
+names, ordering and termination. The reader rejected an extra jump in each
+of 358 blocks and deletion of each required drop. Linux guests ran the
+56 source templates with empty, Unicode, embedded NUL and long string
+values against the MIR bytes in both overflow-check modes. Those 224 cases
+per mode exercise formatting with substitute arguments. They do not run
+the surrounding commands or verify the error types' Display methods.
 
 ## Gregorian month lengths
 

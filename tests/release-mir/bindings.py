@@ -11,7 +11,7 @@ relation = {"==":"Eq", "!=":"Ne", "<":"Lt", ">":"Gt", "<=":"Le", ">=":"Ge"}
 scalar = r"[iu](?:8|16|32|64|128|size)"
 
 
-def rust(sig):
+def expression(sig):
     span = re.search(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?\{closure@([^:]+):(\d+):(\d+): \2:(\d+)\}", sig)
     if not span:
         return
@@ -43,6 +43,13 @@ def rust(sig):
         root, dot, fields = name.partition(".")
         return env.get(root, "$"+root) + dot + fields
 
+    return expr, value
+
+
+def rust(sig):
+    if not (pair := expression(sig)):
+        return
+    expr, value = pair
     terminal = r"\s*[,);}]"
     if m := re.match(rf"({atom})(\.len\(\))? (==|!=|>=|<=|>|<) ({atom})" + terminal, expr):
         return relation[m[3]], [value(m[1]) + ("#len" if m[2] else ""), value(m[4])]

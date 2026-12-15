@@ -52,6 +52,7 @@ import primitive_switch
 import sets
 import trie
 import gregorian
+import display
 import slot_reader
 import stream_ops
 import sys_calls
@@ -541,6 +542,7 @@ def inventory(arch, inputs, files):
     calls = chains.validate(arch, files, out, checked)
     check(checked.keys().isdisjoint(calls), "overlapping call traces")
     checked.update(calls)
+    checked.update(display.validate(arch, files, out, checked))
     derived = Counter()
     decisions = covered = total = duplicates = constants = 0
     with (out / (arch + ".tsv")).open("w") as table:
