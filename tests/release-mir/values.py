@@ -590,6 +590,7 @@ def record_debug(sig, name, fields, graph, text):
 
 
 controls_required = {
+    "flag", "literal_set",
     "cast", "strip", "bytes_equal", "literal_copy", "delegate", "file_kind", "captured", "threshold", "membership", "format", "errno", "accessor", "setter", "partial_order",
     "variant_default", "byte", "record_debug", "ctor", "tags", "enum_debug", "increment",
     "message", "record_clone", "record_default", "record_hash", "payload_fmt",
@@ -869,7 +870,7 @@ def validate(arch, deps, out, types):
                     unit_clone=13, unit_default=13, variant_default=4, accessor=59, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
                     parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=17,
-                    membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16,
+                    flag=33, literal_set=19, membership=19, ascii_set=17, threshold=44, captured=99, file_kind=16,
                     delegate=179, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
@@ -900,6 +901,10 @@ def perturb(result, sig, body, table, text, paired):
         edited = body.replace("Gt(", "Ge(")
     elif kind == "membership" and spec == ".byteSet true [0, 10, 13]":
         edited = body.replace("0: bb2,", "1: bb2,")
+    elif kind == "flag" and spec == ".hasFlag false":
+        edited = body.replace("Not(move _3)", "move _3")
+    elif kind == "literal_set" and 'b"nNoO"' in body:
+        edited = body.replace('b"nNoO"', r'b"\x00NoO"')
     elif kind == "format" and spec == '.display "tar: " ""':
         edited = body.replace("tar: ", "bad: ")
     elif kind == "errno" and spec == ".errno 22":

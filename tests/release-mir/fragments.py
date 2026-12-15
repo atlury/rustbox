@@ -67,6 +67,8 @@ def display(arg, expr, ty, ops, captures):
 # Restrict Rust escapes to the common subset decoded identically by Python.
 quoted_text = r'"(?:[ -!#-\[\]-~]|\\(?:["\\nrt]|x[0-7][\da-fA-F]))*"'
 literal_text = "b?" + quoted_text
+# rustc additionally escapes apostrophes inside byte strings.
+mir_text = quoted_text.replace('["', '["\'')
 
 
 def octets(s):
@@ -79,7 +81,7 @@ def literals(arg, expr, ty, result, ops, text):
     if arg in ("", "_") and result in ("Vec<u8>", "alloc::vec::Vec<u8>"):
         copy = re.match(rf'(b{quoted_text})\.to_vec\(\)\s*[,)]', expr)
         slot = "_3" if ty else "_2"
-        code = re.fullmatch(rf'{slot} = const (b{quoted_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\); '
+        code = re.fullmatch(rf'{slot} = const (b{mir_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\); '
                             rf'_0 = alloc::slice::<impl \[u8\]>::to_vec\(move {slot}\);', ops)
         if copy and code:
             return "literal_copy", f".bytesLiteral {octets(copy[1])}", f".bytesCopy {octets(code[1])}"
@@ -161,11 +163,52 @@ def conversion(arg, expr, ty, result, ops):
         return "checked_cast", f".representable {bits}", f".tryCast {bits}"
 
 
+def contains(arg, expr, ty, ops, text):
+    """Literal byte sets or the precise flags field captured by a closure."""
+    if ty not in ("u8", "&u8", "&&u8") or not re.fullmatch(r"&?\w+", arg):
+        return
+    call = "core::slice::<impl [u8]>::contains"
+    name = arg.lstrip("&")
+    if ty != "u8" and not arg.startswith("&"):
+        src = re.match(rf'(b{quoted_text})\.contains\({name}\)\s*[,)]', expr)
+        if not src:
+            return
+        literal = re.match(rf'_3 = const (b{mir_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\); ',
+                           ops)
+        load, reg = ("", "_2") if ty == "&u8" else ("_4 = no_retag copy (*_2); ", "_4")
+        if literal and literal.string[literal.end():] == f"{load}_0 = {call}(move _3, move {reg});":
+            return "literal_set", f".byteSet true {octets(src[1])}", f".switchByte true {octets(literal[1])}"
+        return
+    src = re.match(rf'(!?)(\w+)\.flags\.contains\(&{name}\)\s*[;,)]', expr)
+    if not src or ty != "u8" or name != arg:
+        return
+    field = re.findall(rf"^    debug {src[2]}__flags => \(\*\(\(\*_1\)\.0: &(alloc::vec::Vec<u8>|\[u8\])\)\);$",
+                       text.split("    bb0:", 1)[0], re.M)
+    if len(field) != 1:
+        return
+    for temp in (False, True):
+        data, key = 3+temp, 4+temp
+        if field[0] == "[u8]":
+            data, key = key, data
+            setup = f"_{data} = no_retag copy ((*_1).0: &[u8]); "
+        else:
+            setup = (f"_{key+1} = no_retag copy ((*_1).0: &{field[0]}); "
+                     f"_{data} = <{field[0]} as Deref>::deref(move _{key+1}); ")
+        result = "_3" if temp else "_0"
+        head = setup + f"_{key} = &_2; {result} = {call}(move _{data}, move _{key});"
+        tails = {" _0 = Not(move _3);": False, " _0 = move _3;": True} if temp else {"": True}
+        if ops.startswith(head) and ops[len(head):] in tails:
+            flag = str(tails[ops[len(head):]]).lower()
+            return "flag", ".hasFlag " + str(not src[1]).lower(), ".containsByte " + flag
+
+
 def read(arg, expr, ty, result, graph, text):
     ops = straight(graph)
     if ops is None:
         return
 
+    if result == "bool" and "::contains(" in ops and (part := contains(arg, expr, ty, ops, text)):
+        return part
     if special := literals(arg, expr, ty, result, ops, text) or conversion(arg, expr, ty, result, ops):
         return special
 

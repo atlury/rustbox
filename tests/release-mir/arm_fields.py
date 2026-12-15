@@ -1,0 +1,214 @@
+"""Prove fARM64 register selection from the banks and user bodies in release MIR.
+
+The spec numbers registers by residue. The reader recognizes complete,
+side-effect-free bodies, including the result constructor and
+every optional field. We trust rustc's valid scalar inputs, lossless u8/u32 to
+usize widening on the two targets, and the usual erasure of storage markers.
+"""
+import re
+from values import bodies, check_lean, instructions
+
+# Architectural register file, encoded field width, operand form, function names.
+# SME governing predicates use only P0..P7 despite the 16-register file.
+groups = [
+    ("Z", 5, "raw", "sve_register"),
+    ("V", 5, "raw", "v_numbered"),
+    ("V", 5, "arr", "crypto::vreg simd_arith::vreg simd_data::vreg"),
+    ("V", 5, "indexed", "crypto::vreg_idx simd_arith::vreg_idx vreg_lane"),
+    ("V", 5, "d1", "v_d1"),
+    ("V", 5, "list", "vlist1"),
+    ("V", 5, "narrow", "vidx"),
+    ("Z", 5, "arr", "sme::zreg sve_fp::zreg sve_int::zreg sve_lut::zreg sve_perm::zreg"),
+    ("Z", 5, "indexed", "sve_fp::zreg_idx sve_int::zreg_idx"),
+    ("Z", 5, "bare", "plain_z zbare"),
+    ("Z", 5, "lane", "plain_z_idx"),
+    ("Z", 5, "narrow", "sve_lut::zidx"),
+    ("Z", 5, "sq", "zreg_q"),
+    ("Z", 5, "list", "sve_int::zlist1 sve_lut::zlist1 sve_perm::zlist1"),
+    ("P", 3, "merge", "preg_m"),
+    ("P", 3, "qual", "sme::preg_q"),
+    ("P", 4, "qual", "sve_fp::preg_q sve_int::preg_q sve_perm::preg_q"),
+    ("P", 4, "bare", "sve_fp::preg sve_int::preg sve_perm::preg pg_plain pbare"),
+    ("P", 4, "arr", "sve_fp::preg_sz sve_int::preg_sz sve_perm::preg_sz"),
+    ("P", 4, "zero", "pg_z"),
+]
+contracts = {name: (bank, bits, form) for bank, bits, form, names in groups for name in names.split()}
+widths = {"dp_imm::width_of", "dp_reg::width_of", "w_of", "scalar_fp::width_of"}
+# A symbolic tag for each result form. Raw is a Register. List is MultiReg
+# with count one, three None sentinels and no lane. All Reg forms have no
+# shift and no extension. Dynamic arrangement/qualifier/lane inputs are
+# transported unchanged except for the explicitly narrowed u32 lane.
+arr, qual = "VectorArrangement", "PredQual"
+params = {"raw": ["u8"], "arr": ["u32", arr], "indexed": ["u32", arr, "u8"],
+          "list": ["u32", arr], "lane": ["u32", "u8"], "qual": ["u32", qual],
+          "narrow": ["u32", "u32"]}
+arg = {arr: ("a", "String"), qual: ("q", "String"), "u8": ("l", "Nat"), "u32": ("l", "Nat")}
+# Independent expected arrangement, lane and predicate after field selection.
+spec = {
+    "raw": "Output.raw $", "list": "Output.multi [some $, none, none, none] 1 (some a) none",
+    "arr": "Output.reg $ (some a) none none", "indexed": "Output.reg $ (some a) (some l) none",
+    "bare": "Output.reg $ none none none", "lane": "Output.reg $ none (some l) none",
+    "narrow": "Output.reg $ none (some (l % 256)) none", "qual": "Output.reg $ none none (some q)",
+    "sq": 'Output.reg $ (some "Sq") none none', "d1": 'Output.reg $ (some "V2D") (some 1) none',
+    "merge": 'Output.reg $ none none (some "Merging")', "zero": 'Output.reg $ none none (some "Zeroing")',
+}
+lean = """import Std
+namespace Checked
+abbrev Reg := String × Nat
+inductive Output
+  | raw (r : Reg)
+  | reg (r : Reg) (arr : Option String) (lane : Option Nat) (pred : Option String)
+  | multi (regs : List (Option Reg)) (count : Nat) (arr : Option String) (lane : Option Nat)
+def readBank (tab : List Nat) (cap mask n : Nat) :=
+  if n &&& mask < cap then tab[n &&& mask]? else none
+
+theorem valid (tab : List Nat) (cap bits n : Nat) (h : tab = List.range cap)
+    (fit : 2^bits ≤ cap) :
+    readBank tab cap (2^bits - 1) n = some (n % 2^bits) := by
+  have lt := Nat.lt_of_lt_of_le (Nat.mod_lt n (Nat.pow_pos (by decide : 0 < 2) (n := bits))) fit
+  simp [readBank, h, lt]
+"""
+
+
+def table(text, bank, cap):
+    (body,) = re.findall(rf"^const BANK_{bank}: \[Register; {cap}\] = \{{\n(.*?)^}}", text, re.M | re.S)
+    (block,) = instructions(body)
+    array = ", ".join(f"move _{i+1}" for i in range(cap))
+    if len(block) != cap + 2 or block[-2:] != [f"_0 = [{array}];", "return;"]:
+        raise ValueError(("unexpected register bank", bank))
+    ids = []
+    for i, line in enumerate(block[:-2]):
+        m = re.fullmatch(rf"_{i+1} = Register::{bank}(0|[1-9]\d*);", line)
+        if not m:
+            raise ValueError(line)
+        ids.append(int(m[1]))
+    return f"def tab{bank} : List Nat := {ids}\n"
+
+
+def result(lines, types, reg, tmp, multi):
+    """Translate the complete constructor, with symbolic metadata arguments."""
+    if reg == 0:
+        if lines != ["return;"]:
+            raise ValueError(lines)
+        return "Output.raw $"
+    if multi:
+        if lines.pop(0) != f"_{reg-1} = [move _{reg}, const Register::None, const Register::None, const Register::None];":
+            raise ValueError("unexpected singleton register list")
+    options = {(ty, f"const Option::<{ty}>::None"): "none" for ty in (arr, "u8", qual)}
+    for i, ty in enumerate(types[1:], 2):
+        value = arg[ty][0]
+        src = f"copy _{i}"
+        if ty == "u32":
+            if lines.pop(0) != f"_{tmp+1} = {src} as u8 (IntToInt);":
+                raise ValueError("missing lane truncation")
+            src, ty, value = f"move _{tmp+1}", "u8", "(BitVec.ofNat 8 l).toNat"
+        if lines.pop(0) != f"_{tmp} = Option::<{ty}>::Some({src});":
+            raise ValueError("unexpected register argument")
+        options[ty, f"move _{tmp}"] = f"(some {value})"
+        tmp += 1
+    for ty, variant in [(arr, "V2D"), (arr, "Sq"), (qual, "Merging"), (qual, "Zeroing")]:
+        options[ty, f"const Option::<{ty}>::Some({ty}::{variant})"] = f'(some "{variant}")'
+    options["u8", "const Option::<u8>::Some(1_u8)"] = "(some 1)"
+    output, ret = lines
+    if multi:
+        head = rf"_0 = Operand::MultiReg \{{ regs: move _{reg-1}, count: const (\d+)_u8, "
+        m = re.fullmatch(head + r"arr: ([^,]+), lane: ([^,]+) };", output)
+    else:
+        head = rf"_0 = Operand::Reg \{{ reg: move _{reg}, arr: ([^,]+), lane: ([^,]+), "
+        m = re.fullmatch(head + r"shift: const Option::<\(ShiftType, u8\)>::None, "
+                         r"extend: const Option::<ExtendType>::None, pred: ([^,]+) };", output)
+    if not m or ret != "return;":
+        raise ValueError(output)
+    if multi:
+        return f"Output.multi [some $, none, none, none] {m[1]} {options[arr, m[2]]} {options['u8', m[3]]}"
+    return f"Output.reg $ {options[arr, m[1]]} {options['u8', m[2]]} {options[qual, m[3]]}"
+
+
+def decode(name, sig, body, ctfe):
+    graph = instructions(body)
+    if len(graph) != 2 or len(graph[0]) != 5+ctfe or not graph[1]:
+        raise ValueError(sig)
+    start, end = graph
+    form = contracts[name][2]
+    types = params.get(form, ["u32"])
+    args = ", ".join(f"_{i}: {ty}" for i, ty in enumerate(types, 1))
+    raw = form == "raw"
+    if sig != f"fn {name}({args}) -> {'Register' if raw else 'Operand'} {{" or ctfe and not raw:
+        raise ValueError(sig)
+    reg = 0 if raw else len(types) + 1 + (form == "list")
+    tab = 2 if raw else reg + 1
+    idx, val, check = tab + 1, tab + 2, tab + 3 + ctfe
+    bank = re.fullmatch(rf"_{tab} = const register::BANK_([VPZ]);", start[0])
+    src = f"move _{val+1}" if ctfe else "copy _1"
+    mask = re.fullmatch(rf"_{val} = BitAnd\({src}, const (\d+)_{types[0]}\);", start[1+ctfe])
+    cap = re.fullmatch(rf"_{check} = Lt\(copy _{idx}, const (\d+)_usize\);", start[-2])
+    if not (bank and mask and cap) or start != [
+        start[0], *([f"_{val+1} = copy _1;"] if ctfe else []), start[1+ctfe],
+        f"_{idx} = move _{val} as usize (IntToInt);", start[-2],
+        f'assert(move _{check}, "index out of bounds: the length is {{}} but the index is {{}}", '
+        f'const {cap[1]}_usize, copy _{idx}) -> [success: bb1, unwind unreachable];'
+    ] or end[0] != f"_{reg} = copy _{tab}[_{idx}];":
+        raise ValueError((sig, start, end))
+    actual = result(end[1:], types, reg, check+1, form == "list")
+    return bank[1], int(cap[1]), int(mask[1]), actual
+
+
+def width(sig, name, body, theorem):
+    graph = instructions(body)
+    if not graph or not graph[0]:
+        raise ValueError(sig)
+    m = re.fullmatch(r"_2 = BitAnd\(copy _1, const (\d+)_u32\);", graph[0][0])
+    if sig != f"fn {name}(_1: u32) -> RegWidth {{" or not m or graph != [
+        [graph[0][0], "switchInt(copy _2) -> [1: bb1, otherwise: bb2];"],
+        ["_0 = const RegWidth::X64;", "goto -> bb3;"],
+        ["_0 = const RegWidth::W32;", "goto -> bb3;"], ["return;"]
+    ]:
+        raise ValueError(sig)
+    return (f"theorem {theorem} (n : Nat) : (if n &&& {m[1]} = 1 then 64 else 32) = "
+            "(if n % 2 = 0 then 32 else 64) := by rw [Nat.and_one_is_mod]; split <;> split <;> omega\n")
+
+
+def validate(arch, files, out):
+    (path,) = [p for p in files if p.name.startswith("fARM64-")]
+    text = path.read_text()
+    source = lean + "".join(table(text, b, n) for b, n in [("V", 32), ("Z", 32), ("P", 16)])
+    hits, proofs = {}, []
+    for pos, sig, body in bodies(text):
+        name = sig[3:].split("(")[0]
+        if name not in contracts and name not in widths:
+            continue
+        ctfe = text.endswith("// MIR FOR CTFE\n", 0, pos)
+        theorem = "arm_" + name.replace("::", "_") + ("_ctfe" if ctfe else "")
+        if name in widths:
+            if ctfe:
+                raise ValueError(sig)
+            source += width(sig, name, body, theorem)
+        else:
+            bank, cap, mask, form = decode(name, sig, body, ctfe)
+            expected, bits, shape = contracts[name]
+            extra = [arg[ty] for ty in params.get(shape, [])[1:]]
+            binders = "".join(f" ({v} : {ty})" for v, ty in extra)
+            actual = form.replace("$", f'("{bank}", i)')
+            goal = spec[shape].replace("$", f'("{expected}", n % {2**bits})')
+            source += f"""theorem {theorem} (n : Nat){binders} :
+    (readBank tab{bank} {cap} {mask} n).map (fun i => {actual}) =
+      some ({goal}) := by
+  have h : readBank tab{bank} {cap} {mask} n = some (n % {2**bits}) :=
+    valid tab{bank} {cap} {bits} n (by decide) (by decide)
+  rw [h]; rfl
+"""
+            if name == "sme::preg_q":
+                bad = body.replace("const 7_u32", "const 15_u32")
+                b, c, m, _ = decode(name, sig, bad, ctfe)
+                source += (f"theorem arm_wrong_predicate : readBank tab{b} {c} {m} 8 ≠ "
+                           "some (8 % 8) := by decide\n")
+                proofs.append("arm_wrong_predicate")
+        hits[path.name, text.count("\n", 0, pos)+1, sig] = "arm_field", theorem
+        proofs.append(theorem)
+    if len(hits) != len(contracts) + len(widths) + 2 or len(set(proofs)) != len(hits) + 1:
+        raise ValueError(("missing fARM64 body", proofs))
+    dest = out / (arch + "-arm-fields.lean")
+    dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
+    check_lean(dest, proofs)
+    print(arch, len(hits), "fARM64 register decisions and incorrect mask witness")
+    return hits

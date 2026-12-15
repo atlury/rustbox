@@ -1,0 +1,88 @@
+namespace Checked
+
+-- A read may change its buffer even on error. Carry its entire effect through.
+def counted {S E : Type} (packed : Nat) (read : S × Except E Nat) :=
+  match read.2 with
+  | .ok n => (min (2^64 - 1) (packed + n), read)
+  | .error _ => (packed, read)
+
+theorem counted_read {S E : Type} (packed : Nat) (read : S × Except E Nat) (h : packed < 2^64) :
+    counted packed read = (min (packed + read.2.toOption.getD 0) (2^64 - 1), read) := by
+  rcases read with ⟨s, e | n⟩
+  · simp [counted, Except.toOption, Nat.min_eq_left (show packed ≤ 2^64 - 1 by omega)]
+  · simp [counted, Except.toOption, Nat.min_comm]
+
+-- A sink reply includes its new state, including effects before an error.
+abbrev Bytes := List UInt8
+inductive Status (E : Type) where
+  | item | ratio | reply (r : Except E Unit)
+
+variable {S E : Type} (write : S → Bytes → S × Except E Unit)
+  (state : S) (buf b : Bytes)
+
+def send :=
+  let invoke := fun s =>
+    let (s', r) := write s b
+    (s', ([] : Bytes), Status.reply r)
+  if buf.isEmpty then invoke state else
+    match write state buf with
+    | (s, .error e) => (s, buf, .reply (.error e))
+    | (s, .ok _) => invoke s
+
+def flush :=
+  let first := if buf = [] then (state, .ok ()) else write state buf
+  match first.2 with
+  | .error e => (first.1, buf, Status.reply (.error e))
+  | .ok _ => ((write first.1 b).1, ([] : Bytes), Status.reply (write first.1 b).2)
+
+theorem ordered_flush : send write state buf b = flush write state buf b := by
+  cases buf with
+  | nil => rfl
+  | cons x xs =>
+    unfold send flush
+    simp only [List.isEmpty_cons, Bool.false_eq_true, List.cons_ne_nil, ite_false]
+    rcases h : write state (x :: xs) with ⟨s, e | u⟩ <;> rfl
+
+variable (packed prior item ratio : Nat) (guarded hold : Bool)
+
+def chunk (slack cap window : Nat) :=
+  let t := prior + b.length
+  if t ≥ 2^64 then (prior, state, buf, Status.item (E := E)) else
+  let k := if guarded = true ∧ t > slack then min ratio cap else ratio
+  (t, if t > item then (state, buf, .item)
+      else if t > min (2^64 - 1) (packed * k) then (state, buf, .ratio)
+      else if hold = true ∧ t ≤ window then (state, buf ++ b, .reply (.ok ()))
+      else send write state buf b)
+
+def required :=
+  let t := prior + b.length
+  let count := if t < 2^64 then t else prior
+  (count, if t < 2^64 ∧ t ≤ item then
+    if t ≤ packed * ratio ∧ (guarded = true ∧ 1048576 < t → t ≤ packed * 100) then
+      if hold = true ∧ t ≤ 2097152 then (state, buf ++ b, Status.reply (.ok ()))
+      else flush write state buf b
+    else (state, buf, .ratio)
+  else (state, buf, .item))
+
+theorem chunk_limit :
+    chunk write state buf b packed prior item ratio guarded hold SLACK CAP WINDOW =
+    required write state buf b packed prior item ratio guarded hold := by
+  have budget := ArchiveSpec.expansion packed prior b.length item ratio guarded
+  unfold chunk required
+  rw [ordered_flush]
+  dsimp only at budget
+  by_cases h : prior + b.length < 2^64
+  · by_cases i : prior + b.length ≤ item
+    · simp only [h, i, true_and, gt_iff_lt, ← Nat.not_le] at budget
+      simp only [h, i, Nat.not_le.mpr h, Nat.not_lt.mpr i, true_and, ite_true, ite_false,
+        gt_iff_lt, ← Nat.not_le, ite_not, budget]
+    · simp [h, i, Nat.not_le.mpr h, Nat.lt_of_not_ge i]
+  · simp [h, Nat.le_of_not_lt h]
+
+theorem cap_witness :
+    chunk (fun (_ : Unit) (_ : Bytes) => ((), Except.ok (ε := Unit) ())) () [] [0]
+      10486 1048600 2000000 200 true true SLACK BAD WINDOW ≠
+    required (fun (_ : Unit) (_ : Bytes) => ((), Except.ok (ε := Unit) ())) () [] [0]
+      10486 1048600 2000000 200 true true := by simp [chunk, required]
+
+end Checked

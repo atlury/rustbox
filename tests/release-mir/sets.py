@@ -1,7 +1,7 @@
 """Independent sets for the release's switches and ASCII token predicates."""
 import re, string
 
-from fragments import octets, quoted_text
+from fragments import mir_text, octets
 
 from values import bodies, check_lean, here, instructions
 
@@ -73,7 +73,7 @@ def token(body, ty, closure, negate):
     ptr = data+1 if second else arg
     if len(g) != 6 or not g[3]:
         raise ValueError("missing ASCII token blocks")
-    literal = re.fullmatch(rf'_(\d+) = const (b{quoted_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\);', g[3][0].replace(r"\'", "'"))
+    literal = re.fullmatch(rf'_(\d+) = const (b{mir_text}) as &\[u8\] \(PointerCoercion\(Unsize, Implicit\)\);', g[3][0])
     if not literal or int(literal[1]) != data or g != [
         first + [f"_{flag} = core::num::<impl u8>::is_ascii_alphanumeric({byte}) -> [return: bb1, unwind unreachable];"],
         [f"switchInt(move _{flag}) -> [0: bb3, otherwise: bb2];"],

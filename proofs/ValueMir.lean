@@ -94,6 +94,7 @@ inductive Spec where
   | assemble (name : String) (fields : List String)
   | tagHash
   | byteSet (positive : Bool) (xs : List Nat)
+  | hasFlag (positive : Bool)
   | lowBits (width : Nat)
   | representable (bits : Nat)
   | trim (suffix : Bool) (pattern : List UInt8)
@@ -134,6 +135,7 @@ inductive Code where
   | construct (name : String) (slots : List (String × Nat))
   | hashTag
   | switchByte (positive : Bool) (xs : List Nat)
+  | containsByte (positive : Bool)
   | truncate (width : Nat)
   | tryCast (bits : Nat)
   | strip (suffix : Bool) (pattern : List UInt8)
@@ -208,6 +210,7 @@ def run (x : Input α β) : Code → Output α β
     | some vs => .make n vs
   | .construct name slots => .make name (slots.map fun slot => x.field slot.2)
   | .switchByte positive xs => .test (xs.any (· == x.byte.toNat) == positive)
+  | .containsByte positive => .test (x.bytes.contains x.byte == positive)
   | .truncate w => .number (BitVec.ofNat w x.lhs).toNat
   | .tryCast w =>
     let n := (BitVec.ofNat w x.lhs).toNat
@@ -256,6 +259,7 @@ def expected (x : Input α β) : Spec → Output α β
   -- result, assuming terminating, pure calls and lawful direct copies.
   | .assemble name fields => .make name ((List.range fields.length).map x.field)
   | .byteSet positive xs => .test (decide (x.byte.toNat ∈ xs ↔ positive = true))
+  | .hasFlag positive => .test (decide (x.byte ∈ x.bytes ↔ positive = true))
   | .lowBits w => .number (x.lhs % 2^w)
   | .representable w => .sum (if x.lhs < 2^w then some x.lhs else none)
   | .trim suffix pat => .slice (if suffix then
@@ -299,6 +303,7 @@ def required : Spec → Code
   | .ctor name n => .build name (List.range n)
   | .assemble name fields => .construct name fields.zipIdx
   | .byteSet positive xs => .switchByte positive xs
+  | .hasFlag positive => .containsByte positive
   | .lowBits w => .truncate w
   | .representable w => .tryCast w
   | .trim suffix pat => .strip suffix pat
@@ -369,6 +374,8 @@ theorem sound (s : Spec) (c : Code) (h : c = required s) (x : Input α β)
       exact ⟨x.byte.toNat - 48, by omega, by omega⟩
     · rintro ⟨i, hi, he⟩
       omega
+  | hasFlag positive =>
+    cases positive <;> simp [required, run, expected]
   | byteSet positive xs =>
     simp only [run, expected, required]
     congr 1

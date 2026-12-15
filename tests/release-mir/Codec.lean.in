@@ -1,0 +1,46 @@
+import Std
+namespace Checked
+
+-- Frame values are opaque identities. The arbitrary callee result includes all
+-- externally visible effects (receiver and buffer mutations, error and reply).
+def invoke {R : Type} (call : String → List Nat → R) (method : String)
+    (frame slots : List Nat) : R := call method (slots.map (fun i => frame[i]!))
+
+inductive Status where
+  | InputEmpty | OutputFull | StreamEnd
+  deriving DecidableEq
+
+structure Raw where
+  consumed : Nat
+  written : Nat
+  done : Bool
+
+abbrev Reply := Nat × Nat × Status
+
+def adapt {S E : Type} (convert : Raw → Reply) (effect : S × (E ⊕ Raw)) : S × (E ⊕ Reply) :=
+  (effect.1, Sum.map id convert effect.2)
+
+-- Public streaming contract. An exhausted input wins unless decoding has
+-- terminated or a nonempty destination is full. Finish consumes no input.
+inductive Step where
+  | encode | decode | finish
+
+def expected (step : Step) (n cap : Nat) (p : Raw) : Reply :=
+  match step with
+  | .encode => (p.consumed, p.written, if p.consumed < n then .OutputFull else .InputEmpty)
+  | .decode => (p.consumed, p.written,
+      if p.done then .StreamEnd
+      else if p.consumed < n ∨ (0 < cap ∧ p.written = cap) then .OutputFull
+      else .InputEmpty)
+  | .finish => (0, p.written, if !p.done then .OutputFull else .StreamEnd)
+
+def contract {S E : Type} (step : Step) (n cap : Nat) : S × (E ⊕ Raw) → S × (E ⊕ Reply)
+  | (s, .inl e) => (s, .inl e)
+  | (s, .inr p) => (s, .inr (expected step n cap p))
+
+theorem preserve {S E : Type} (step : Step) (n cap : Nat) (convert : Raw → Reply)
+    (h : ∀ p, convert p = expected step n cap p) (r : S × (E ⊕ Raw)) :
+    adapt convert r = contract step n cap r := by
+  rcases r with ⟨s, e | p⟩
+  · rfl
+  · simp [adapt, contract, h]
