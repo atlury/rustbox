@@ -237,6 +237,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name, args = call.groups()
         else:
             return
+        if m := re.fullmatch(r"<(\[.+\]|(?:alloc::vec::)?Vec<.+>) as (?:core::ops::)?Index<((?:core::ops::)?Range(?:To|From)?)<usize>>>::index", name):
+            name = "#index " + m[2].split("::")[-1]
+        elif re.fullmatch(r"<(?:alloc::vec::)?Vec<.+> as (?:core::ops::)?Index<usize>>::index", name):
+            name = "#index element"
         operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
         xs = [x for x, _ in operands]
         if widths is not None:
@@ -253,6 +257,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
 
 def callee(name, op):
+    if name == "#index":
+        return op.startswith("#index ")
     if name == "#try":
         return op in ("#try Option", "#try Result")
     if name.startswith("#record ") and op.startswith("#record "):
@@ -280,6 +286,22 @@ def matches(spec, code):
     got, out, aliases, _ = code
     if len(got) != len(want) or not all(callee(name, op) for (name, _), (op, _) in zip(want, got)):
         return False
+    # Require a fresh range in both trees. Resolve its fields before packing
+    # so a pack/get round trip is not an assumption of the bounds proof.
+    for i, (op, args) in enumerate(got):
+        if op == "#index element":
+            if len(args) != 2:
+                return False
+        elif op.startswith("#index "):
+            kind = op.split()[1]
+            if not i or len(args) != 2 or args[1] != f"%{i-1}" or want[i][1][1:] != args[1:]:
+                return False
+            fields = {"Range": ["start", "end"], "RangeFrom": ["start"], "RangeTo": ["end"]}[kind]
+            for ops in [want, got]:
+                name, bounds = ops[i-1]
+                if name not in (f"#record {kind} " + " ".join(fields),
+                                f"#record core::ops::{kind} " + " ".join(fields)) or len(bounds) != len(fields):
+                    return False
     env = {}
 
     def resolve(x):
@@ -409,6 +431,7 @@ def theorem(spec, code, drop=None):
         return f'("drop", [{arg}], f {s} "drop" [{arg}])'
 
     closing = []
+    views = ""
     state, rewrites = "s", set()
     params, put, ty = "(put : S → String → V → S) ", "put", "S"
     for i in range(len(calls)+1):
@@ -422,11 +445,38 @@ def theorem(spec, code, drop=None):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src == "#try" or src.startswith("#when "):
+        if src in ("#try", "#index") or src.startswith("#when "):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
+            if src == "#index":
+                views = "(view : V → List V) (num : V → Nat) "
+
+                def endpoints(ops, mir):
+                    name, bounds = ops[i-1]
+                    return {k: value(x, mir) for k, x in zip(name.split()[2:], bounds)}
+
+                x, key = values
+                if op == "#index element":
+                    kind = ".element"
+                    select = f"(view {x})[num {key}]?"
+                else:
+                    refs = endpoints(calls, True)
+                    bounds = endpoints(want, False)
+                    lo, hi = [f"(some {refs[k]})" if k in refs else "none" for k in ("start", "end")]
+                    kind = f"(.range {lo} {hi})"
+                    start = f"(num {bounds['start']})" if "start" in bounds else "0"
+                    end = f"(num {bounds['end']})" if "end" in bounds else f"(view {x}).length"
+                    select = f"((checkedSlice (view {x}) {start} {end}).map fun ys => pack (.array ys))"
+                base, index = (value(x, True) for x in operands)
+                instructions.append(f".index view num {targets[i][1:]} {base} {index} {kind}")
+                source.append(f"(match {select} with "
+                              f'| none => some ([("index.abort", [{args}], {state}, read "$bounds")], read "$bounds") '
+                              f"| some y => (let v{i} := ({state}, y);")
+                events.append(f'("index", [{args}], v{i})')
+                closing.append("))")
+                continue
             if src == "#try":
                 kind = op.split()[1]
                 instructions.append(f".attempt {targets[i][1:]} {quote(kind)} {actual}")
@@ -476,7 +526,7 @@ def theorem(spec, code, drop=None):
     expected = "\n    ".join(source)
     tactic = f"simp only [{', '.join(sorted(rewrites))}] <;> rfl" if rewrites else "rfl"
     return (f"(read : String → V) (get : V → String → V) (pack : Aggregate V → V) "
-            f"(test : V → Bool) (split : String → V → Except V V) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
+            f"{views}(test : V → Bool) (split : String → V → Except V V) {params}(s : {ty}) (f : {ty} → String → List V → {ty} × V) :\n"
             f"  {runner} read get pack test split {put} f {value(out,True)} (fun _ => none) s [\n    {prog}] =\n"
             f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})"
             f"{''.join(reversed(closing))}) := by {tactic}")
@@ -597,6 +647,11 @@ def validate(arch, files, out, checked):
         for attempt in {op for ops, *_ in (code if isinstance(spec, list) else [code])
                         for op, _ in ops if op.startswith("#try ")}:
             counts[attempt] += 1
+        indexed = sum(op.startswith("#index ") for ops, *_ in (code if isinstance(spec, list) else [code])
+                      for op, _ in ops)
+        if indexed:
+            counts["indices"] += indexed
+            counts["indexed"] += 1
         if isinstance(spec, list):
             counts["branching"] += 1
             counts["paths"] += len(spec)
@@ -615,9 +670,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=617, closure=670+extra, arithmetic=50+extra,
-                       branching=186, paths=416, callbacks=140, cleanup=20)
-    required.update({"#try Option": 29, "#try Result": 46})
+    required = Counter(function=664, closure=721+extra, arithmetic=50+extra,
+                       branching=191, paths=428, callbacks=156, cleanup=20, indices=125, indexed=94)
+    required.update({"#try Option": 32, "#try Result": 48})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -626,6 +681,6 @@ def validate(arch, files, out, checked):
         print((here / "chains.lean.in").read_text(), file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["branch", *proofs.values()])
+    check_lean(dest, ["slice_spec", "element_spec", "branch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     return hits

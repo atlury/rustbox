@@ -166,6 +166,26 @@ impl Chain {
                 }
                 self.call(name, args)
             }
+            Expr::Index(i) => {
+                let base = self.expr(owner, &i.expr)?;
+                let sub = self.expr(owner, &i.index)?;
+                self.call("#index".into(), vec![base, sub])
+            }
+            Expr::Range(r) if matches!(r.limits, syn::RangeLimits::HalfOpen(_)) => {
+                let (kind, fields) = match (&r.start, &r.end) {
+                    (Some(_), Some(_)) => ("Range", "start end"),
+                    (Some(_), None) => ("RangeFrom", "start"),
+                    (None, Some(_)) => ("RangeTo", "end"),
+                    _ => return None,
+                };
+                let args = r
+                    .start
+                    .iter()
+                    .chain(&r.end)
+                    .map(|x| self.expr(owner, x))
+                    .collect::<Option<_>>()?;
+                self.call(format!("#record {kind} {fields}"), args)
+            }
             Expr::Repeat(r) => {
                 let Expr::Lit(n) = &*r.len else { return None };
                 let Lit::Int(n) = &n.lit else { return None };

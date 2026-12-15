@@ -11,12 +11,17 @@ inductive Shape where
   | array
   | fill (n : Nat)
 
-inductive Instr where
+inductive Index where
+  | element
+  | range (start stop : Option Ref)
+
+inductive Instr (V : Type) where
   | copy (dst : Nat) (x : Ref)
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
   | attempt (dst : Nat) (kind : String) (x : Ref)
+  | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
   | guard (expected : Bool) (x : Ref)
 
 variable {V S : Type}
@@ -64,11 +69,30 @@ def finish (drop : Option V) (f : S → String → List V → S × V) (s : S) (v
   | none => ([], v)
   | some x => ([("drop", [x], f s "drop" [x])], v)
 
+-- Rust ranges are half open. Never truncate an invalid end to the slice length.
+def checkedSlice (xs : List V) (lo hi : Nat) : Option (List V) :=
+  if hi < lo ∨ xs.length < hi then none else some (xs.extract lo hi)
+
+theorem slice_spec (xs : List V) (lo hi : Nat) :
+    checkedSlice xs lo hi =
+      if lo ≤ hi ∧ hi ≤ xs.length then some ((xs.take hi).drop lo) else none := by
+  unfold checkedSlice
+  split <;> split <;> first | rfl | omega | rw [List.extract_eq_take_drop, List.drop_take]
+
+theorem element_spec (xs : List V) (i : Nat) :
+    xs[i]? = if h : i < xs.length then some xs[i] else none := by
+  split
+  · exact List.getElem?_eq_getElem ‹_›
+  · exact List.getElem?_eq_none (by omega)
+
+#print axioms slice_spec
+#print axioms element_spec
+
 def execute (drop : Option V) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
-    List Instr → Option (Trace S V)
+    List (Instr V) → Option (Trace S V)
   | [] => (load read get regs ret).map (finish drop f s)
   | .copy dst x :: rest => do
     let v ← load read get regs x
@@ -88,6 +112,24 @@ def execute (drop : Option V) (read : String → V) (get : V → String → V) (
     | .ok value =>
       execute drop read get pack test split put f ret
         (fun i => if i == dst then some value else regs i) s rest
+  | .index view num dst base key kind :: rest => do
+    let x ← load read get regs base
+    let k ← load read get regs key
+    let xs := view x
+    let endpoint (fallback : Nat) : Option Ref → Option Nat
+      | none => some fallback
+      | some r => (load read get regs r).map num
+    let result ← match kind with
+      | .element => some xs[num k]?
+      | .range start stop => do
+        let lo ← endpoint 0 start
+        let hi ← endpoint xs.length stop
+        pure ((checkedSlice xs lo hi).map fun ys => pack (.array ys))
+    match result with
+    | none => some ([("index.abort", [x,k], s, read "$bounds")], read "$bounds")
+    | some y =>
+      prepend ("index", [x,k], s, y) (execute drop read get pack test split put f ret
+        (fun i => if i == dst then some y else regs i) s rest)
   | .guard expected x :: rest => do
     let v ← load read get regs x
     if test v == expected then execute drop read get pack test split put f ret regs s rest else none
@@ -112,7 +154,7 @@ macro "bit_formula" : tactic => `(tactic|
 -- Given a bound condition, exactly the selected continuation executes.
 theorem branch (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S) (f : S → String → List V → S × V)
-    (ret x : Ref) (regs : Nat → Option V) (s : S) (left right : List Instr) (v : V)
+    (ret x : Ref) (regs : Nat → Option V) (s : S) (left right : List (Instr V)) (v : V)
     (h : load read get regs x = some v) :
     let step := run read get pack test split put f ret regs s
     (step (.guard false x :: left), step (.guard true x :: right)) =
@@ -120,3 +162,6 @@ theorem branch (read : String → V) (get : V → String → V) (pack : Aggregat
   cases e : test v <;> simp [run, execute, h, e]
 
 #print axioms branch
+
+-- Long paths nest one continuation per intermediate result.
+set_option maxRecDepth 4096
