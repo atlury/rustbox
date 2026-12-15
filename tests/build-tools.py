@@ -3,6 +3,9 @@ from pathlib import Path
 from collections import Counter
 import os, struct, subprocess as sp, sys, tempfile
 
+if not __debug__:
+    sys.exit("build-tools requires Python assertions enabled")
+
 rb = Path(sys.argv[1]).resolve()
 gnu = Path("/usr/bin")
 env = dict(PATH="/usr/bin:/bin", LC_ALL="C")

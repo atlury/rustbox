@@ -290,10 +290,39 @@ requirements. Existing toolchain build results stand separately.
 
 ## Production qualification
 
-Run the archived reference profile above with independent tools on PATH.
-Run `python3 tests/build-tools.py "$stage/usr/bin"` on Linux with GNU
-findutils, diffutils and patch under /usr/bin. Use a new stage for each
-architecture and profile.
+Use separate full and compact installations on each Linux target. The
+[reference runner](reference-profile.sh) needs independent GNU findutils,
+diffutils and patch in /usr/bin, GNU grep, Python 3, a shell and coreutils.
+Use the GNU Awk 5.4.1 tree described above with its built `gawk` and
+`test/` fixtures. Run from the repository root on Linux or cross-compile
+the two test drivers and copy them and the test scripts into the guest.
+
+```sh
+mkdir -p "$test_bin"
+for tool in awk grep; do
+    rustc --edition 2024 -O "tests/$tool.rs" -o "$test_bin/$tool-test"
+done
+sh tests/toolchain/reference-profile.sh "$full/usr/bin" "$compact/usr/bin" \
+    "$test_bin" "$GAWK54_SRC"
+```
+
+Both profiles on ARM64 and x86_64 passed the following 560 checks per
+installation in diskless QEMU guests running Linux 6.12.121. All 54
+executable hashes matched the previous bootstrap qualification. The
+reference root used Python 3.11.2, GNU findutils 4.9.0, diffutils 3.8,
+patch 2.7.6, grep 3.8 and GNU Awk 5.4.1.
+
+| Suite | Checks per installation |
+|---|---:|
+| Build tools | 287 |
+| Kbuild diff | 48 |
+| Focused bootstrap | 31 |
+| AWK differential and upstream fixtures | 35 + 12 |
+| grep differential | 147 |
+
+The initial ARM64 run with GNU Awk 5.2.1 returned `1 2` for
+`rshift(1,64), lshift(1,65)`. GNU Awk 5.4.1 and Rustbox returned `0 0`.
+The runner requires the pinned version to keep this check reproducible.
 
 Both ARM64 and x86_64 Linux QEMU guests passed all 31 focused checks in
 each profile. These include all seven bootstrap expectations, the stricter
@@ -309,7 +338,6 @@ In x86_64 Linux containers both profiles passed 287 build-tool checks
 each, including the new split ELF dynamic table and find cases. The
 reference tools were GNU findutils 4.9.0, diffutils 3.10 and patch 2.7.6.
 The focused EOF text uses the GNU diffutils 3.12 C-locale expectation.
-The complete 287-case run remains open on ARM64.
 
 | Change | Scope |
 |---|---|
