@@ -1,7 +1,6 @@
 use crate::value::{ObjMap, V, err, parse_single, range_obj};
 use alloc::{
     boxed::Box,
-    collections::BTreeMap,
     rc::Rc,
     string::{String, ToString},
     vec,
@@ -1405,11 +1404,110 @@ struct Closure {
 }
 
 #[derive(Clone, Default)]
+struct BaseEnv {
+    vars: Vec<(String, V)>,
+}
+
+#[derive(Clone)]
+enum Binding {
+    Var(String, V),
+    Fn(String, usize, Closure),
+    Label(String, usize),
+}
+
+#[derive(Clone)]
 struct Env {
-    vars: BTreeMap<String, V>,
-    fns: BTreeMap<(String, usize), Closure>,
-    labels: BTreeMap<String, usize>,
+    base: Rc<BaseEnv>,
+    parent: Option<Rc<Env>>,
+    bind: Option<Binding>,
     next_label: usize,
+}
+
+impl Env {
+    fn root(vars: Vec<(String, V)>) -> Rc<Self> {
+        Rc::new(Self {
+            base: Rc::new(BaseEnv { vars }),
+            parent: None,
+            bind: None,
+            next_label: 0,
+        })
+    }
+
+    fn with_var(parent: &Rc<Self>, name: String, val: V) -> Rc<Self> {
+        Rc::new(Self {
+            base: parent.base.clone(),
+            parent: Some(parent.clone()),
+            bind: Some(Binding::Var(name, val)),
+            next_label: parent.next_label,
+        })
+    }
+
+    fn with_fn(parent: &Rc<Self>, name: String, arity: usize, clos: Closure) -> Rc<Self> {
+        Rc::new(Self {
+            base: parent.base.clone(),
+            parent: Some(parent.clone()),
+            bind: Some(Binding::Fn(name, arity, clos)),
+            next_label: parent.next_label,
+        })
+    }
+
+    fn with_label(parent: &Rc<Self>, name: String) -> (usize, Rc<Self>) {
+        let id = parent.next_label;
+        (
+            id,
+            Rc::new(Self {
+                base: parent.base.clone(),
+                parent: Some(parent.clone()),
+                bind: Some(Binding::Label(name, id)),
+                next_label: id + 1,
+            }),
+        )
+    }
+
+    fn get_var(&self, name: &str) -> Option<&V> {
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            if let Some(Binding::Var(ref k, ref v)) = node.bind
+                && k == name
+            {
+                return Some(v);
+            }
+            cur = node.parent.as_deref();
+        }
+        self.base
+            .vars
+            .iter()
+            .rev()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v)
+    }
+
+    fn get_fn(&self, name: &str, arity: usize) -> Option<&Closure> {
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            if let Some(Binding::Fn(ref k, a, ref c)) = node.bind
+                && a == arity
+                && k == name
+            {
+                return Some(c);
+            }
+            cur = node.parent.as_deref();
+        }
+        None
+    }
+
+    fn get_label(&self, name: &str) -> Option<usize> {
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            if let Some(Binding::Label(ref k, id)) = node.bind
+                && k == name
+            {
+                return Some(id);
+            }
+            cur = node.parent.as_deref();
+        }
+        None
+    }
 }
 
 #[derive(Debug)]
@@ -1476,11 +1574,7 @@ pub fn compile(code: &str, globals: &[(String, V)]) -> Result<Program, String> {
     }
     check_expr(&root, &vars, &fns, &[])?;
 
-    let mut env = Env::default();
-    for (k, v) in globals {
-        env.vars.insert(k.clone(), v.clone());
-    }
-    let base_env = bind_defs(&stdlib, Rc::new(env));
+    let base_env = bind_defs(&stdlib, Env::root(globals.to_vec()));
 
     Ok(Program { base_env, root })
 }
@@ -1502,20 +1596,14 @@ fn bind_defs(defs: &[Def], mut env: Rc<Env>) -> Rc<Env> {
             env: env.clone(),
             self_key: Some(key.clone()),
         };
-        let mut next = (*env).clone();
-        next.fns.insert(key, clos);
-        env = Rc::new(next);
+        env = Env::with_fn(&env, key.0, key.1, clos);
     }
     env
 }
 
 fn bind_pat(pat: &Pat, val: V, env: &Rc<Env>, input: &V, depth: usize) -> Result<Vec<Rc<Env>>, Exn> {
     match pat {
-        Pat::Var(name) => {
-            let mut next = (**env).clone();
-            next.vars.insert(name.clone(), val);
-            Ok(vec![Rc::new(next)])
-        }
+        Pat::Var(name) => Ok(vec![Env::with_var(env, name.clone(), val)]),
         Pat::Arr(pats) => {
             let mut envs = vec![env.clone()];
             for (idx, p) in pats.iter().enumerate() {
@@ -1569,19 +1657,20 @@ fn eval_cmp(a: &V, op: CmpOp, b: &V) -> V {
     })
 }
 
-fn eval_recurse(v: V, limit: Option<usize>, out: &mut Vec<V>) {
-    if limit.is_some_and(|m| out.len() >= m) {
-        return;
+type Sink<'a> = &'a mut dyn FnMut(V) -> Result<bool, Exn>;
+
+fn eval_recurse_sink(v: V, sink: Sink<'_>) -> Result<bool, Exn> {
+    if !sink(v.clone())? {
+        return Ok(false);
     }
-    out.push(v.clone());
     if let Ok(children) = v.values_vec() {
         for c in children {
-            if limit.is_some_and(|m| out.len() >= m) {
-                break;
+            if !eval_recurse_sink(c, sink)? {
+                return Ok(false);
             }
-            eval_recurse(c, limit, out);
         }
     }
+    Ok(true)
 }
 
 fn eval(
@@ -1592,45 +1681,62 @@ fn eval(
     out: &mut Vec<V>,
     depth: usize,
 ) -> Result<(), Exn> {
-    if depth > 256 {
-        return Err(Exn::from(err("evaluation recursion limit exceeded")));
-    }
     if limit.is_some_and(|m| out.len() >= m) {
         return Ok(());
     }
+    eval_sink(expr, env, input, depth, &mut |v| {
+        out.push(v);
+        Ok(limit.is_none_or(|m| out.len() < m))
+    })?;
+    Ok(())
+}
+
+fn eval_sink(
+    expr: &Expr,
+    env: &Rc<Env>,
+    input: V,
+    depth: usize,
+    sink: Sink<'_>,
+) -> Result<bool, Exn> {
+    if depth > 256 {
+        return Err(Exn::from(err("evaluation recursion limit exceeded")));
+    }
     match expr {
-        Expr::Id => out.push(input),
-        Expr::Empty => {}
-        Expr::Recurse => eval_recurse(input, limit, out),
-        Expr::Num(n) => out.push(n.clone()),
+        Expr::Id => sink(input),
+        Expr::Empty => Ok(true),
+        Expr::Recurse => eval_recurse_sink(input, sink),
+        Expr::Num(n) => sink(n.clone()),
         Expr::Var(v) => {
             let val = env
-                .vars
-                .get(v)
+                .get_var(v)
                 .cloned()
                 .ok_or_else(|| Exn::from(err("undefined variable")))?;
-            out.push(val);
+            sink(val)
         }
         Expr::Defs(defs, body) => {
             let next_env = bind_defs(defs, env.clone());
-            eval(body, &next_env, input, limit, out, depth + 1)?;
+            eval_sink(body, &next_env, input, depth + 1, sink)
         }
         Expr::Label(name, body) => {
-            let mut next = (**env).clone();
-            let id = next.next_label;
-            next.next_label += 1;
-            next.labels.insert(name.clone(), id);
-            match eval(body, &Rc::new(next), input, limit, out, depth + 1) {
-                Err(Exn::Break(bid)) if bid == id => {}
-                other => return other,
+            let (id, next_env) = Env::with_label(env, name.clone());
+            let mut stopped = false;
+            match eval_sink(body, &next_env, input, depth + 1, &mut |v| {
+                let cont = sink(v)?;
+                if !cont {
+                    stopped = true;
+                }
+                Ok(cont)
+            }) {
+                Ok(cont) => Ok(cont),
+                Err(Exn::Break(bid)) if bid == id => Ok(!stopped),
+                Err(other) => Err(other),
             }
         }
         Expr::Break(name) => {
-            let id = *env
-                .labels
-                .get(name)
+            let id = env
+                .get_label(name)
                 .ok_or_else(|| Exn::from(err("undefined label")))?;
-            return Err(Exn::Break(id));
+            Err(Exn::Break(id))
         }
         Expr::Str(parts) => {
             let mut acc = vec![String::new()];
@@ -1660,17 +1766,17 @@ fn eval(
                 }
             }
             for s in acc {
-                out.push(V::from(s));
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+                if !sink(V::from(s))? {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
-        Expr::Arr(None) => out.push(V::Array(Default::default())),
+        Expr::Arr(None) => sink(V::Array(Default::default())),
         Expr::Arr(Some(inner)) => {
             let mut elems = Vec::new();
             eval(inner, env, input, None, &mut elems, depth + 1)?;
-            out.push(V::Array(Rc::new(elems)));
+            sink(V::Array(Rc::new(elems)))
         }
         Expr::Obj(entries) => {
             let mut objs = vec![ObjMap::with_capacity(entries.len())];
@@ -1698,90 +1804,76 @@ fn eval(
                 }
             }
             for o in objs {
-                out.push(V::Object(Rc::new(o)));
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+                if !sink(V::Object(Rc::new(o)))? {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
-        Expr::Neg(x) => {
-            let mut xs = Vec::new();
-            eval(x, env, input, None, &mut xs, depth + 1)?;
-            for v in xs {
-                out.push((-v).map_err(Exn::from)?);
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+        Expr::Neg(x) => eval_sink(x, env, input, depth + 1, &mut |v| {
+            sink((-v).map_err(Exn::from)?)
+        }),
+        Expr::Try(body, handler) => match eval_sink(body, env, input, depth + 1, sink) {
+            Ok(cont) => Ok(cont),
+            Err(Exn::Err(err_val)) => {
+                if let Some(h) = handler {
+                    eval_sink(h, env, err_val, depth + 1, sink)
+                } else {
+                    Ok(true)
                 }
             }
-        }
-        Expr::Try(body, handler) => {
-            let start_len = out.len();
-            if let Err(e) = eval(body, env, input, limit, out, depth + 1) {
-                match e {
-                    Exn::Err(err_val) => {
-                        if let Some(h) = handler {
-                            eval(h, env, err_val, limit, out, depth + 1)?;
-                        }
-                    }
-                    brk @ Exn::Break(_) => {
-                        let _ = start_len;
-                        return Err(brk);
-                    }
-                }
-            }
-        }
+            Err(brk @ Exn::Break(_)) => Err(brk),
+        },
         Expr::If(branches, else_b) => {
-            eval_if(branches, else_b.as_deref(), env, input, limit, out, depth + 1)?;
+            eval_if_sink(branches, else_b.as_deref(), env, input, depth + 1, sink)
         }
         Expr::Reduce(xs, pat, init, upd) => {
-            let mut gen_vals = Vec::new();
-            eval(xs, env, input.clone(), None, &mut gen_vals, depth + 1)?;
             let mut accs = Vec::new();
             eval(init, env, input.clone(), None, &mut accs, depth + 1)?;
-            for x in gen_vals {
+            eval_sink(xs, env, input.clone(), depth + 1, &mut |x| {
                 let bound_envs = bind_pat(pat, x, env, &input, depth + 1)?;
                 let mut next_accs = Vec::new();
-                for acc in accs {
+                for acc in &accs {
                     for benv in &bound_envs {
                         eval(upd, benv, acc.clone(), None, &mut next_accs, depth + 1)?;
                     }
                 }
                 accs = next_accs;
-            }
+                Ok(true)
+            })?;
             for a in accs {
-                out.push(a);
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+                if !sink(a)? {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
         Expr::Foreach(xs, pat, init, upd, ext) => {
-            let mut gen_vals = Vec::new();
-            eval(xs, env, input.clone(), None, &mut gen_vals, depth + 1)?;
             let mut accs = Vec::new();
             eval(init, env, input.clone(), None, &mut accs, depth + 1)?;
-            for x in gen_vals {
+            eval_sink(xs, env, input.clone(), depth + 1, &mut |x| {
                 let bound_envs = bind_pat(pat, x, env, &input, depth + 1)?;
                 let mut next_accs = Vec::new();
-                for acc in accs {
+                for acc in &accs {
                     for benv in &bound_envs {
                         let mut updated = Vec::new();
                         eval(upd, benv, acc.clone(), None, &mut updated, depth + 1)?;
                         for u in updated {
-                            if let Some(ex) = ext {
-                                eval(ex, benv, u.clone(), limit, out, depth + 1)?;
+                            let cont = if let Some(ex) = ext {
+                                eval_sink(ex, benv, u.clone(), depth + 1, sink)?
                             } else {
-                                out.push(u.clone());
-                            }
+                                sink(u.clone())?
+                            };
                             next_accs.push(u);
-                            if limit.is_some_and(|m| out.len() >= m) {
-                                return Ok(());
+                            if !cont {
+                                return Ok(false);
                             }
                         }
                     }
                 }
                 accs = next_accs;
-            }
+                Ok(true)
+            })
         }
         Expr::Path(base, steps) => {
             let mut cur = Vec::new();
@@ -1845,77 +1937,59 @@ fn eval(
                 }
             }
             for v in cur {
-                out.push(v);
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+                if !sink(v)? {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
         Expr::Bin(lhs, op, rhs) => match op {
             BinOp::Comma => {
-                eval(lhs, env, input.clone(), limit, out, depth + 1)?;
-                if !limit.is_some_and(|m| out.len() >= m) {
-                    eval(rhs, env, input, limit, out, depth + 1)?;
+                if !eval_sink(lhs, env, input.clone(), depth + 1, sink)? {
+                    return Ok(false);
                 }
+                eval_sink(rhs, env, input, depth + 1, sink)
             }
-            BinOp::Pipe(None) => {
-                let mut mids = Vec::new();
-                eval(lhs, env, input, None, &mut mids, depth + 1)?;
-                for m in mids {
-                    eval(rhs, env, m, limit, out, depth + 1)?;
-                    if limit.is_some_and(|lim| out.len() >= lim) {
-                        break;
+            BinOp::Pipe(None) => eval_sink(lhs, env, input, depth + 1, &mut |m| {
+                eval_sink(rhs, env, m, depth + 1, sink)
+            }),
+            BinOp::Pipe(Some(pat)) => eval_sink(lhs, env, input.clone(), depth + 1, &mut |b| {
+                for benv in bind_pat(pat, b, env, &input, depth + 1)? {
+                    if !eval_sink(rhs, &benv, input.clone(), depth + 1, sink)? {
+                        return Ok(false);
                     }
                 }
-            }
-            BinOp::Pipe(Some(pat)) => {
-                let mut bound = Vec::new();
-                eval(lhs, env, input.clone(), None, &mut bound, depth + 1)?;
-                for b in bound {
-                    for benv in bind_pat(pat, b, env, &input, depth + 1)? {
-                        eval(rhs, &benv, input.clone(), limit, out, depth + 1)?;
-                        if limit.is_some_and(|lim| out.len() >= lim) {
-                            return Ok(());
-                        }
-                    }
-                }
-            }
+                Ok(true)
+            }),
             BinOp::Alt => {
-                let mut lvals = Vec::new();
-                eval(lhs, env, input.clone(), None, &mut lvals, depth + 1)?;
-                let truthy: Vec<V> = lvals.into_iter().filter(V::as_bool).collect();
-                if truthy.is_empty() {
-                    eval(rhs, env, input, limit, out, depth + 1)?;
-                } else {
-                    for v in truthy {
-                        out.push(v);
-                        if limit.is_some_and(|m| out.len() >= m) {
-                            break;
-                        }
+                let mut any_truthy = false;
+                let cont = eval_sink(lhs, env, input.clone(), depth + 1, &mut |v| {
+                    if v.as_bool() {
+                        any_truthy = true;
+                        sink(v)
+                    } else {
+                        Ok(true)
                     }
+                })?;
+                if !cont {
+                    Ok(false)
+                } else if !any_truthy {
+                    eval_sink(rhs, env, input, depth + 1, sink)
+                } else {
+                    Ok(true)
                 }
             }
             BinOp::Or | BinOp::And => {
                 let is_or = matches!(op, BinOp::Or);
-                let mut lvals = Vec::new();
-                eval(lhs, env, input.clone(), None, &mut lvals, depth + 1)?;
-                for lv in lvals {
+                eval_sink(lhs, env, input.clone(), depth + 1, &mut |lv| {
                     if lv.as_bool() == is_or {
-                        out.push(V::Bool(is_or));
+                        sink(V::Bool(is_or))
                     } else {
-                        let mut rvals = Vec::new();
-                        eval(rhs, env, input.clone(), None, &mut rvals, depth + 1)?;
-                        for rv in rvals {
-                            out.push(V::Bool(rv.as_bool()));
-                            if limit.is_some_and(|m| out.len() >= m) {
-                                return Ok(());
-                            }
-                        }
+                        eval_sink(rhs, env, input.clone(), depth + 1, &mut |rv| {
+                            sink(V::Bool(rv.as_bool()))
+                        })
                     }
-                    if limit.is_some_and(|m| out.len() >= m) {
-                        return Ok(());
-                    }
-                }
+                })
             }
             BinOp::Cmp(cop) => {
                 let mut ls = Vec::new();
@@ -1924,12 +1998,12 @@ fn eval(
                 eval(rhs, env, input, None, &mut rs, depth + 1)?;
                 for r in &rs {
                     for l in &ls {
-                        out.push(eval_cmp(l, *cop, r));
-                        if limit.is_some_and(|m| out.len() >= m) {
-                            return Ok(());
+                        if !sink(eval_cmp(l, *cop, r))? {
+                            return Ok(false);
                         }
                     }
                 }
+                Ok(true)
             }
             BinOp::Math(mop) => {
                 let mut ls = Vec::new();
@@ -1938,12 +2012,12 @@ fn eval(
                 eval(rhs, env, input, None, &mut rs, depth + 1)?;
                 for r in &rs {
                     for l in &ls {
-                        out.push(eval_math(l.clone(), *mop, r.clone())?);
-                        if limit.is_some_and(|m| out.len() >= m) {
-                            return Ok(());
+                        if !sink(eval_math(l.clone(), *mop, r.clone())?)? {
+                            return Ok(false);
                         }
                     }
                 }
+                Ok(true)
             }
             BinOp::Update => {
                 let res = update_expr(
@@ -1957,31 +2031,24 @@ fn eval(
                     },
                     depth + 1,
                 )?;
-                out.push(res);
+                sink(res)
             }
-            BinOp::Assign => {
-                let mut rvals = Vec::new();
-                eval(rhs, env, input.clone(), None, &mut rvals, depth + 1)?;
-                for rv in rvals {
-                    let res = update_expr(
-                        lhs,
-                        env,
-                        input.clone(),
-                        &mut |_| Ok(Some(rv.clone())),
-                        depth + 1,
-                    )?;
-                    out.push(res);
-                    if limit.is_some_and(|m| out.len() >= m) {
-                        break;
-                    }
-                }
-            }
+            BinOp::Assign => eval_sink(rhs, env, input.clone(), depth + 1, &mut |rv| {
+                let res = update_expr(
+                    lhs,
+                    env,
+                    input.clone(),
+                    &mut |_| Ok(Some(rv.clone())),
+                    depth + 1,
+                )?;
+                sink(res)
+            }),
             BinOp::UpdateMath(mop) => {
                 let mut rvals = Vec::new();
                 eval(rhs, env, input.clone(), None, &mut rvals, depth + 1)?;
                 if rvals.is_empty() {
                     let res = update_expr(lhs, env, input, &mut |_| Ok(None), depth + 1)?;
-                    out.push(res);
+                    sink(res)
                 } else {
                     for rv in rvals {
                         let res = update_expr(
@@ -1991,11 +2058,11 @@ fn eval(
                             &mut |cur| eval_math(cur, *mop, rv.clone()).map(Some),
                             depth + 1,
                         )?;
-                        out.push(res);
-                        if limit.is_some_and(|m| out.len() >= m) {
-                            break;
+                        if !sink(res)? {
+                            return Ok(false);
                         }
                     }
+                    Ok(true)
                 }
             }
             BinOp::UpdateAlt => {
@@ -2015,63 +2082,53 @@ fn eval(
                     },
                     depth + 1,
                 )?;
-                out.push(res);
+                sink(res)
             }
         },
         Expr::Call(name, args) => {
-            if let Some(clos) = env.fns.get(&(name.clone(), args.len())).cloned() {
-                call_closure(&clos, args, env, input, limit, out, depth + 1)?;
+            if let Some(clos) = env.get_fn(name, args.len()).cloned() {
+                call_closure_sink(&clos, args, env, input, depth + 1, sink)
             } else {
-                eval_builtin(name, args, env, input, limit, out, depth + 1)?;
+                eval_builtin_sink(name, args, env, input, depth + 1, sink)
             }
         }
     }
-    Ok(())
 }
 
-fn eval_if(
+fn eval_if_sink(
     branches: &[(Expr, Expr)],
     else_b: Option<&Expr>,
     env: &Rc<Env>,
     input: V,
-    limit: Option<usize>,
-    out: &mut Vec<V>,
     depth: usize,
-) -> Result<(), Exn> {
+    sink: Sink<'_>,
+) -> Result<bool, Exn> {
     let Some(((cond, then_b), rest)) = branches.split_first() else {
         if let Some(eb) = else_b {
-            return eval(eb, env, input, limit, out, depth);
+            return eval_sink(eb, env, input, depth, sink);
         }
-        out.push(input);
-        return Ok(());
+        return sink(input);
     };
-    let mut cvals = Vec::new();
-    eval(cond, env, input.clone(), None, &mut cvals, depth + 1)?;
-    for cv in cvals {
+    eval_sink(cond, env, input.clone(), depth + 1, &mut |cv| {
         if cv.as_bool() {
-            eval(then_b, env, input.clone(), limit, out, depth + 1)?;
+            eval_sink(then_b, env, input.clone(), depth + 1, sink)
         } else {
-            eval_if(rest, else_b, env, input.clone(), limit, out, depth + 1)?;
+            eval_if_sink(rest, else_b, env, input.clone(), depth + 1, sink)
         }
-        if limit.is_some_and(|m| out.len() >= m) {
-            break;
-        }
-    }
-    Ok(())
+    })
 }
 
-fn call_closure(
+fn bind_call_envs(
     clos: &Closure,
     args: &[Expr],
     caller_env: &Rc<Env>,
-    input: V,
-    limit: Option<usize>,
-    out: &mut Vec<V>,
+    input: &V,
+    var_limit: Option<usize>,
     depth: usize,
-) -> Result<(), Exn> {
-    let mut base = (*clos.env).clone();
-    if let Some(ref sk) = clos.self_key {
-        base.fns.insert(sk.clone(), clos.clone());
+) -> Result<Vec<Rc<Env>>, Exn> {
+    let mut base = clos.env.clone();
+    if let Some((ref k, a)) = clos.self_key {
+        base = Env::with_fn(&base, k.clone(), a, clos.clone());
     }
     let mut envs = vec![base];
     for (param, actual) in clos.args.iter().zip(args.iter()) {
@@ -2084,86 +2141,94 @@ fn call_closure(
                     self_key: None,
                 };
                 for e in &mut envs {
-                    e.fns.insert((fname.clone(), 0), fclos.clone());
+                    *e = Env::with_fn(e, fname.clone(), 0, fclos.clone());
                 }
             }
             DefArg::Var(vname) => {
                 let mut vals = Vec::new();
-                eval(actual, caller_env, input.clone(), None, &mut vals, depth + 1)?;
+                eval(actual, caller_env, input.clone(), var_limit, &mut vals, depth + 1)?;
                 let mut next_envs = Vec::with_capacity(envs.len() * vals.len());
                 for v in vals {
                     for e in &envs {
-                        let mut ne = e.clone();
-                        ne.vars.insert(vname.clone(), v.clone());
-                        next_envs.push(ne);
+                        next_envs.push(Env::with_var(e, vname.clone(), v.clone()));
                     }
                 }
                 envs = next_envs;
             }
         }
     }
-    for e in envs {
-        eval(&clos.body, &Rc::new(e), input.clone(), limit, out, depth + 1)?;
-        if limit.is_some_and(|m| out.len() >= m) {
-            break;
-        }
-    }
-    Ok(())
+    Ok(envs)
 }
 
-fn eval_builtin(
+fn call_closure_sink(
+    clos: &Closure,
+    args: &[Expr],
+    caller_env: &Rc<Env>,
+    input: V,
+    depth: usize,
+    sink: Sink<'_>,
+) -> Result<bool, Exn> {
+    for e in bind_call_envs(clos, args, caller_env, &input, None, depth)? {
+        if !eval_sink(&clos.body, &e, input.clone(), depth + 1, sink)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn eval_builtin_sink(
     name: &str,
     args: &[Expr],
     env: &Rc<Env>,
     input: V,
-    limit: Option<usize>,
-    out: &mut Vec<V>,
     depth: usize,
-) -> Result<(), Exn> {
+    sink: Sink<'_>,
+) -> Result<bool, Exn> {
     match (name, args.len()) {
-        ("empty", 0) => {}
-        ("null", 0) => out.push(V::Null),
-        ("error", 0) => return Err(Exn::Err(input)),
+        ("empty", 0) => Ok(true),
+        ("null", 0) => sink(V::Null),
+        ("error", 0) => Err(Exn::Err(input)),
         ("error", 1) => {
             let mut msgs = Vec::new();
             eval(&args[0], env, input, Some(1), &mut msgs, depth + 1)?;
             if let Some(m) = msgs.into_iter().next() {
                 return Err(Exn::Err(m));
             }
+            Ok(true)
         }
-        ("type", 0) => out.push(input.kind()),
-        ("length", 0) => out.push(input.length().map_err(Exn::from)?),
+        ("type", 0) => sink(input.kind()),
+        ("length", 0) => sink(input.length().map_err(Exn::from)?),
         ("utf8bytelength", 0) => match input {
-            V::Str(s) => out.push(V::Num(s.len() as f64)),
-            _ => return Err(Exn::from(err("expected string"))),
+            V::Str(s) => sink(V::Num(s.len() as f64)),
+            _ => Err(Exn::from(err("expected string"))),
         },
-        ("sort", 0) => out.push(input.sorted(false).map_err(Exn::from)?),
-        ("unique", 0) => out.push(input.sorted(true).map_err(Exn::from)?),
+        ("sort", 0) => sink(input.sorted(false).map_err(Exn::from)?),
+        ("unique", 0) => sink(input.sorted(true).map_err(Exn::from)?),
         ("tonumber", 0) => match input {
-            V::Num(_) | V::Wide(_) => out.push(input),
-            V::Str(s) => out.push(V::from_num(&s).map_err(Exn::from)?),
-            _ => return Err(Exn::from(err("expected number"))),
+            V::Num(_) | V::Wide(_) => sink(input),
+            V::Str(s) => sink(V::from_num(&s).map_err(Exn::from)?),
+            _ => Err(Exn::from(err("expected number"))),
         },
         ("fromjson", 0) => match input {
-            V::Str(s) => out.push(parse_single(s.as_bytes()).map_err(Exn::from)?),
-            _ => return Err(Exn::from(err("expected JSON string"))),
+            V::Str(s) => sink(parse_single(s.as_bytes()).map_err(Exn::from)?),
+            _ => Err(Exn::from(err("expected JSON string"))),
         },
-        ("tojson", 0) => out.push(V::from(input.to_string())),
+        ("tojson", 0) => sink(V::from(input.to_string())),
         ("keys_unsorted", 0) => {
             let kvs = input.key_values().map_err(Exn::from)?;
-            out.push(kvs.into_iter().map(|(k, _)| k).collect());
+            sink(kvs.into_iter().map(|(k, _)| k).collect())
         }
         ("key_values", 0) => {
             let kvs = input.key_values().map_err(Exn::from)?;
-            out.push(
+            sink(
                 kvs.into_iter()
                     .map(|(k, v)| [k, v].into_iter().collect())
                     .collect(),
-            );
+            )
         }
         ("floor", 0) | ("ceil", 0) | ("round", 0) | ("abs", 0) => match input {
-            V::Wide(_) if name != "abs" => out.push(input),
-            V::Wide(n) => out.push(crate::value::integer(
+            V::Wide(_) if name != "abs" => sink(input),
+            V::Wide(n) => sink(crate::value::integer(
                 n.checked_abs()
                     .ok_or_else(|| Exn::from(err("abs overflow")))?,
             )),
@@ -2174,9 +2239,9 @@ fn eval_builtin(
                     "round" => libm_round(n),
                     _ => n.abs(),
                 };
-                out.push(crate::value::number(r).map_err(Exn::from)?);
+                sink(crate::value::number(r).map_err(Exn::from)?)
             }
-            _ => return Err(Exn::from(err("expected number"))),
+            _ => Err(Exn::from(err("expected number"))),
         },
         ("ascii_downcase", 0) | ("ascii_upcase", 0) => match input {
             V::Str(s) => {
@@ -2185,71 +2250,57 @@ fn eval_builtin(
                 } else {
                     s.to_ascii_uppercase()
                 };
-                out.push(V::from(mapped));
+                sink(V::from(mapped))
             }
-            _ => return Err(Exn::from(err("expected string"))),
+            _ => Err(Exn::from(err("expected string"))),
         },
-        ("has", 1) => {
-            let mut ks = Vec::new();
-            eval(&args[0], env, input.clone(), None, &mut ks, depth + 1)?;
-            for k in ks {
-                let b = match (&input, k) {
-                    (V::Object(m), V::Str(s)) => m.has(&s),
-                    (V::Array(_), V::Wide(_)) => false,
-                    (V::Array(a), V::Num(n)) => {
-                        n >= 0. && n < a.len() as f64 && (n as usize as f64) == n
-                    }
-                    (V::Null, _) => false,
-                    _ => return Err(Exn::from(err("invalid key"))),
-                };
-                out.push(V::Bool(b));
-            }
-        }
-        ("in", 1) => {
-            let mut objs = Vec::new();
-            eval(&args[0], env, input.clone(), None, &mut objs, depth + 1)?;
-            for obj in objs {
-                let b = match (&obj, &input) {
-                    (V::Object(m), V::Str(s)) => m.has(s),
-                    (V::Array(_), V::Wide(_)) => false,
-                    (V::Array(a), V::Num(n)) => {
-                        *n >= 0. && *n < a.len() as f64 && (*n as usize as f64) == *n
-                    }
-                    (V::Null, _) => false,
-                    _ => return Err(Exn::from(err("invalid key"))),
-                };
-                out.push(V::Bool(b));
-            }
-        }
-        ("startswith", 1) | ("endswith", 1) | ("ltrimstr", 1) | ("rtrimstr", 1) => {
-            let mut ps = Vec::new();
-            eval(&args[0], env, input.clone(), None, &mut ps, depth + 1)?;
-            for p in ps {
-                match (&input, &p) {
-                    (V::Str(s), V::Str(sub)) => match name {
-                        "startswith" => out.push(V::Bool(s.starts_with(&**sub))),
-                        "endswith" => out.push(V::Bool(s.ends_with(&**sub))),
-                        "ltrimstr" => {
-                            out.push(s.strip_prefix(&**sub).map_or_else(|| input.clone(), V::from))
-                        }
-                        _ => out.push(s.strip_suffix(&**sub).map_or_else(|| input.clone(), V::from)),
-                    },
-                    _ if matches!(name, "ltrimstr" | "rtrimstr") => out.push(input.clone()),
-                    _ => return Err(Exn::from(err("expected string"))),
+        ("has", 1) => eval_sink(&args[0], env, input.clone(), depth + 1, &mut |k| {
+            let b = match (&input, k) {
+                (V::Object(m), V::Str(s)) => m.has(&s),
+                (V::Array(_), V::Wide(_)) => false,
+                (V::Array(a), V::Num(n)) => {
+                    n >= 0. && n < a.len() as f64 && (n as usize as f64) == n
                 }
-            }
+                (V::Null, _) => false,
+                _ => return Err(Exn::from(err("invalid key"))),
+            };
+            sink(V::Bool(b))
+        }),
+        ("in", 1) => eval_sink(&args[0], env, input.clone(), depth + 1, &mut |obj| {
+            let b = match (&obj, &input) {
+                (V::Object(m), V::Str(s)) => m.has(s),
+                (V::Array(_), V::Wide(_)) => false,
+                (V::Array(a), V::Num(n)) => {
+                    *n >= 0. && *n < a.len() as f64 && (*n as usize as f64) == *n
+                }
+                (V::Null, _) => false,
+                _ => return Err(Exn::from(err("invalid key"))),
+            };
+            sink(V::Bool(b))
+        }),
+        ("startswith", 1) | ("endswith", 1) | ("ltrimstr", 1) | ("rtrimstr", 1) => {
+            eval_sink(&args[0], env, input.clone(), depth + 1, &mut |p| match (&input, &p) {
+                (V::Str(s), V::Str(sub)) => match name {
+                    "startswith" => sink(V::Bool(s.starts_with(&**sub))),
+                    "endswith" => sink(V::Bool(s.ends_with(&**sub))),
+                    "ltrimstr" => {
+                        sink(s.strip_prefix(&**sub).map_or_else(|| input.clone(), V::from))
+                    }
+                    _ => sink(s.strip_suffix(&**sub).map_or_else(|| input.clone(), V::from)),
+                },
+                _ if matches!(name, "ltrimstr" | "rtrimstr") => sink(input.clone()),
+                _ => Err(Exn::from(err("expected string"))),
+            })
         }
         ("contains", 1) | ("inside", 1) => {
-            let mut bs = Vec::new();
-            eval(&args[0], env, input.clone(), None, &mut bs, depth + 1)?;
-            for b in bs {
+            eval_sink(&args[0], env, input.clone(), depth + 1, &mut |b| {
                 let ok = if name == "contains" {
                     val_contains(&input, &b)
                 } else {
                     val_contains(&b, &input)
                 };
-                out.push(V::Bool(ok));
-            }
+                sink(V::Bool(ok))
+            })
         }
         ("flatten", 0) | ("flatten", 1) => {
             let V::Array(a) = &input else {
@@ -2260,7 +2311,11 @@ fn eval_builtin(
             } else {
                 let mut ds = Vec::new();
                 eval(&args[0], env, input.clone(), Some(1), &mut ds, depth + 1)?;
-                let d = ds.first().ok_or_else(|| Exn::from(err("empty depth")))?.int().map_err(Exn::from)?;
+                let d = ds
+                    .first()
+                    .ok_or_else(|| Exn::from(err("empty depth")))?
+                    .int()
+                    .map_err(Exn::from)?;
                 if d < 0 {
                     return Err(Exn::from(err("negative flatten depth")));
                 }
@@ -2268,18 +2323,26 @@ fn eval_builtin(
             };
             let mut flat = Vec::new();
             flatten_arr(a, max_d, &mut flat);
-            out.push(V::Array(Rc::new(flat)));
+            sink(V::Array(Rc::new(flat)))
         }
         ("first", 1) => {
-            let mut tmp = Vec::new();
-            eval(&args[0], env, input, Some(1), &mut tmp, depth + 1)?;
-            out.extend(tmp.into_iter().take(1));
+            let mut outer_cont = true;
+            eval_sink(&args[0], env, input, depth + 1, &mut |v| {
+                outer_cont = sink(v)?;
+                Ok(false)
+            })?;
+            Ok(outer_cont)
         }
         ("last", 1) => {
-            let mut tmp = Vec::new();
-            eval(&args[0], env, input, None, &mut tmp, depth + 1)?;
-            if let Some(last) = tmp.pop() {
-                out.push(last);
+            let mut last = None;
+            eval_sink(&args[0], env, input, depth + 1, &mut |v| {
+                last = Some(v);
+                Ok(true)
+            })?;
+            if let Some(v) = last {
+                sink(v)
+            } else {
+                Ok(true)
             }
         }
         ("limit", 2) => {
@@ -2288,32 +2351,40 @@ fn eval_builtin(
             for nv in ns {
                 let n = nv.int().map_err(Exn::from)?;
                 if n > 0 {
-                    let mut tmp = Vec::new();
-                    eval(&args[1], env, input.clone(), Some(n as usize), &mut tmp, depth + 1)?;
-                    for v in tmp.into_iter().take(n as usize) {
-                        out.push(v);
-                        if limit.is_some_and(|m| out.len() >= m) {
-                            return Ok(());
-                        }
+                    let mut rem = n as usize;
+                    let mut outer_cont = true;
+                    eval_sink(&args[1], env, input.clone(), depth + 1, &mut |v| {
+                        outer_cont = sink(v)?;
+                        rem -= 1;
+                        Ok(outer_cont && rem > 0)
+                    })?;
+                    if !outer_cont {
+                        return Ok(false);
                     }
                 }
             }
+            Ok(true)
         }
         ("skip", 2) => {
             let mut ns = Vec::new();
             eval(&args[0], env, input.clone(), None, &mut ns, depth + 1)?;
             for nv in ns {
-                let n = nv.int().map_err(Exn::from)?.max(0) as usize;
-                let mut tmp = Vec::new();
-                let sub_lim = limit.map(|m| m.saturating_sub(out.len()).saturating_add(n));
-                eval(&args[1], env, input.clone(), sub_lim, &mut tmp, depth + 1)?;
-                for v in tmp.into_iter().skip(n) {
-                    out.push(v);
-                    if limit.is_some_and(|m| out.len() >= m) {
-                        return Ok(());
+                let mut skip_rem = nv.int().map_err(Exn::from)?.max(0) as usize;
+                let mut outer_cont = true;
+                eval_sink(&args[1], env, input.clone(), depth + 1, &mut |v| {
+                    if skip_rem > 0 {
+                        skip_rem -= 1;
+                        Ok(true)
+                    } else {
+                        outer_cont = sink(v)?;
+                        Ok(outer_cont)
                     }
+                })?;
+                if !outer_cont {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
         ("range", 3) => {
             let mut fs = Vec::new();
@@ -2338,34 +2409,34 @@ fn eval_builtin(
                                 break;
                             }
                             let next = (cur.clone() + by.clone()).map_err(Exn::from)?;
-                            out.push(cur);
-                            if limit.is_some_and(|m| out.len() >= m) {
-                                return Ok(());
+                            if !sink(cur)? {
+                                return Ok(false);
                             }
                             cur = next;
                         }
                     }
                 }
             }
+            Ok(true)
         }
         ("path", 1) | ("path_value", 1) => {
             let pvs = paths_of(&args[0], env, input, depth + 1)?;
             let with_val = name == "path_value";
             for (p, v) in pvs {
                 let pv: V = p.into_iter().collect();
-                if with_val {
-                    out.push([pv, v].into_iter().collect());
+                let item = if with_val {
+                    [pv, v].into_iter().collect()
                 } else {
-                    out.push(pv);
-                }
-                if limit.is_some_and(|m| out.len() >= m) {
-                    break;
+                    pv
+                };
+                if !sink(item)? {
+                    return Ok(false);
                 }
             }
+            Ok(true)
         }
-        _ => return Err(Exn::from(err("unknown builtin"))),
+        _ => Err(Exn::from(err("unknown builtin"))),
     }
-    Ok(())
 }
 
 // ─── Path Extraction & Lens Update ──────────────────────────────────────────
@@ -2543,43 +2614,10 @@ fn paths_of(expr: &Expr, env: &Rc<Env>, input: V, depth: usize) -> Result<Vec<(V
             paths_of(body, &nenv, input, depth + 1)
         }
         Expr::Call(name, args) => {
-            if let Some(clos) = env.fns.get(&(name.clone(), args.len())).cloned() {
-                let mut base = (*clos.env).clone();
-                if let Some(ref sk) = clos.self_key {
-                    base.fns.insert(sk.clone(), clos.clone());
-                }
-                let mut envs = vec![base];
-                for (param, actual) in clos.args.iter().zip(args.iter()) {
-                    match param {
-                        DefArg::Filter(fname) => {
-                            let fclos = Closure {
-                                args: Vec::new(),
-                                body: actual.clone(),
-                                env: env.clone(),
-                                self_key: None,
-                            };
-                            for e in &mut envs {
-                                e.fns.insert((fname.clone(), 0), fclos.clone());
-                            }
-                        }
-                        DefArg::Var(vname) => {
-                            let mut vals = Vec::new();
-                            eval(actual, env, input.clone(), None, &mut vals, depth + 1)?;
-                            let mut next_envs = Vec::new();
-                            for v in vals {
-                                for e in &envs {
-                                    let mut ne = e.clone();
-                                    ne.vars.insert(vname.clone(), v.clone());
-                                    next_envs.push(ne);
-                                }
-                            }
-                            envs = next_envs;
-                        }
-                    }
-                }
+            if let Some(clos) = env.get_fn(name, args.len()).cloned() {
                 let mut out = Vec::new();
-                for e in envs {
-                    out.extend(paths_of(&clos.body, &Rc::new(e), input.clone(), depth + 1)?);
+                for e in bind_call_envs(&clos, args, env, &input, None, depth)? {
+                    out.extend(paths_of(&clos.body, &e, input.clone(), depth + 1)?);
                 }
                 Ok(out)
             } else if name == "first" && args.len() == 1 {
@@ -2758,34 +2796,12 @@ fn update_opt(
             }
         }
         Expr::Call(name, args) => {
-            if let Some(clos) = env.fns.get(&(name.clone(), args.len())).cloned() {
-                let mut base = (*clos.env).clone();
-                if let Some(ref sk) = clos.self_key {
-                    base.fns.insert(sk.clone(), clos.clone());
-                }
-                for (param, actual) in clos.args.iter().zip(args.iter()) {
-                    match param {
-                        DefArg::Filter(fname) => {
-                            base.fns.insert(
-                                (fname.clone(), 0),
-                                Closure {
-                                    args: Vec::new(),
-                                    body: actual.clone(),
-                                    env: env.clone(),
-                                    self_key: None,
-                                },
-                            );
-                        }
-                        DefArg::Var(vname) => {
-                            let mut vals = Vec::new();
-                            eval(actual, env, cur.clone(), Some(1), &mut vals, depth + 1)?;
-                            if let Some(v) = vals.into_iter().next() {
-                                base.vars.insert(vname.clone(), v);
-                            }
-                        }
-                    }
-                }
-                update_opt(&clos.body, &Rc::new(base), cur, f, depth + 1)
+            if let Some(clos) = env.get_fn(name, args.len()).cloned() {
+                let envs = bind_call_envs(&clos, args, env, &cur, Some(1), depth)?;
+                let Some(e) = envs.into_iter().next() else {
+                    return Ok(Some(cur));
+                };
+                update_opt(&clos.body, &e, cur, f, depth + 1)
             } else {
                 // Fallback via explicit paths_of + setpath/delpath
                 let pvs = paths_of(expr, env, cur.clone(), depth + 1)?;
@@ -2884,5 +2900,22 @@ fn libm_round(x: f64) -> f64 {
         libm_floor(x + 0.5)
     } else {
         libm_ceil(x - 0.5)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lazy_streaming_pipe_short_circuits_huge_and_infinite_generators() {
+        let p1 = compile("first(range(0; 1000000000) | select(. > 10) | . * 2)", &[]).unwrap();
+        assert_eq!(p1.run(V::Null).unwrap(), vec![V::Num(22.0)]);
+
+        let p2 = compile("any(range(0; 1000000000); . == 7)", &[]).unwrap();
+        assert_eq!(p2.run(V::Null).unwrap(), vec![V::Bool(true)]);
+
+        let p3 = compile("first(repeat(9) | . + 1), first(range(0; 1000000000) as $x | select($x == 5) | $x)", &[]).unwrap();
+        assert_eq!(p3.run(V::Null).unwrap(), vec![V::Num(10.0), V::Num(5.0)]);
     }
 }

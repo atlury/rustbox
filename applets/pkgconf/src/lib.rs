@@ -579,8 +579,9 @@ impl Graph<'_> {
             // to ordinary merging after each recursive private list.
             walk.private_flags = true;
             for i in 0..self.entries[id].package.private.len() {
-                let (child, hidden) = self.entries[id].package.private[i].clone();
+                let hidden = self.entries[id].package.private[i].1;
                 if !(walk.skip_internal && hidden) {
+                    let child = self.entries[id].package.private[i].0.clone();
                     self.visit(
                         &child,
                         private,

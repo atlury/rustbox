@@ -30,7 +30,7 @@ impl Matcher {
             .position(|(ic, pat, _)| *ic == icase && pat == pattern);
         let idx = if let Some(pos) = hit {
             if pos > 0 {
-                self.cache.swap(0, pos);
+                self.cache[..=pos].rotate_right(1);
             }
             0
         } else {

@@ -886,34 +886,65 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut Sys) -> Option<Vec<u8>> {
 }
 
 fn try_scan_word_regexp(state: &mut M4State) -> Option<(Vec<u8>, Vec<u8>)> {
+    state.pop_finished();
     let re = state.word_regexp.as_ref()?;
-    // A custom word must match at every prefix, including across expansion
-    // boundaries. Keep the original spelling for undefined captured names.
-    let mut word = Vec::new();
-    let mut capture = None;
-    'scan: for chunk in state.chunks.iter_mut().rev() {
+    // Count non-empty text chunks up to any builtin token boundary.
+    let mut non_empty_chunks = 0usize;
+    let mut total_avail = 0usize;
+    for chunk in state.chunks.iter().rev() {
         if chunk.builtin_token.is_some() {
             break;
         }
-        let mut i = 0;
-        while let Some(byte) = chunk.at(i) {
-            i += 1;
-            word.push(byte);
-            match re.match_anchored_expr(&word) {
-                Some((n, group)) if n == word.len() => capture = group,
-                _ => {
-                    word.pop();
-                    break 'scan;
-                }
-            }
+        let avail = chunk.bytes.len().saturating_sub(chunk.pos);
+        if avail > 0 {
+            non_empty_chunks += 1;
+            total_avail = total_avail.saturating_add(avail);
         }
     }
-    if word.is_empty() {
+    if total_avail == 0 {
         return None;
     }
-    state.consume_n(word.len(), None);
-    let key = capture.map_or(&word[..], |(s, e)| &word[s..e]).to_vec();
-    Some((word, key))
+    if non_empty_chunks == 1 {
+        let top = state
+            .chunks
+            .iter()
+            .rev()
+            .take_while(|c| c.builtin_token.is_none())
+            .find(|c| c.pos < c.bytes.len())?;
+        let rem = &top.bytes[top.pos..];
+        let (n, capture) = re.match_anchored_expr(rem).filter(|&(n, _)| n > 0)?;
+        let word = rem[..n].to_vec();
+        let key = capture.map_or(&rem[..n], |(s, e)| &rem[s..e]).to_vec();
+        state.consume_n(n, None);
+        return Some((word, key));
+    }
+    // Multi-chunk lookahead across macro-expansion boundaries (doubles on full-window match).
+    let mut cap = 4096usize.min(total_avail);
+    let mut lookahead = Vec::with_capacity(cap);
+    loop {
+        lookahead.clear();
+        for chunk in state.chunks.iter().rev() {
+            if chunk.builtin_token.is_some() {
+                break;
+            }
+            let rem = chunk.bytes.get(chunk.pos..).unwrap_or(&[]);
+            let take = rem.len().min(cap - lookahead.len());
+            lookahead.extend_from_slice(&rem[..take]);
+            if lookahead.len() == cap {
+                break;
+            }
+        }
+        let matched = re.match_anchored_expr(&lookahead).filter(|&(n, _)| n > 0);
+        if cap < total_avail && matched.is_none_or(|(n, _)| n == lookahead.len()) {
+            cap = (cap.saturating_mul(2)).min(total_avail);
+            continue;
+        }
+        let (n, capture) = matched?;
+        let key = capture.map_or(&lookahead[..n], |(s, e)| &lookahead[s..e]).to_vec();
+        lookahead.truncate(n);
+        state.consume_n(n, None);
+        return Some((lookahead, key));
+    }
 }
 
 fn scan_ident_into(state: &mut M4State, ident: &mut Vec<u8>) {
@@ -3745,4 +3776,35 @@ fn run_m4(sys: &mut Sys, args: &[&[u8]]) -> i32 {
         return 1;
     }
     state.exit_requested.or(state.warning_exit).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod r4_tests {
+    use super::{M4Options, M4State, try_scan_word_regexp};
+    use alloc::rc::Rc;
+
+    #[test]
+    fn changeword_non_prefix_closed_matches_single_and_split_chunks() {
+        let mut opts = M4Options::default();
+        opts.word_regexp = Some(b"_+\\([a-z]+\\)_".to_vec());
+        let mut state = M4State::new(&opts);
+        let file: Rc<[u8]> = Rc::from(&b"t"[..]);
+
+        // Single-chunk non-prefix-closed word `_+([a-z]+)_`
+        state.push_text_at(b"__foo_!".to_vec(), file.clone(), 1);
+        assert_eq!(
+            try_scan_word_regexp(&mut state),
+            Some((b"__foo_".to_vec(), b"foo".to_vec()))
+        );
+        assert_eq!(state.next_byte(), Some(b'!'));
+
+        // Split across two chunks (as produced by macro expansion stacked onto remaining file input)
+        state.push_text_at(b"foo_?".to_vec(), file.clone(), 1);
+        state.push_text_at(b"__".to_vec(), file, 1);
+        assert_eq!(
+            try_scan_word_regexp(&mut state),
+            Some((b"__foo_".to_vec(), b"foo".to_vec()))
+        );
+        assert_eq!(state.next_byte(), Some(b'?'));
+    }
 }

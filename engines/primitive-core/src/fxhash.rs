@@ -91,6 +91,7 @@ pub fn fx_hash_one<T: Hash + ?Sized>(val: &T) -> u64 {
 pub struct FxMap<K, V> {
     slots: Vec<u32>,
     entries: Vec<(u64, K, V)>,
+    tombstones: usize,
 }
 
 const EMPTY: u32 = u32::MAX;
@@ -107,6 +108,7 @@ impl<K, V> FxMap<K, V> {
         Self {
             slots: Vec::new(),
             entries: Vec::new(),
+            tombstones: 0,
         }
     }
 
@@ -118,6 +120,7 @@ impl<K, V> FxMap<K, V> {
         Self {
             slots: vec![EMPTY; tbl],
             entries: Vec::with_capacity(cap),
+            tombstones: 0,
         }
     }
 
@@ -134,10 +137,15 @@ impl<K, V> FxMap<K, V> {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.slots.fill(EMPTY);
+        self.tombstones = 0;
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
         self.entries.iter().map(|(_, k, v)| (k, v))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&K, &mut V)> {
+        self.entries.iter_mut().map(|(_, k, v)| (&*k, v))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &K> {
@@ -161,6 +169,7 @@ impl<K, V> FxMap<K, V> {
         let mask = tbl - 1;
         self.slots.clear();
         self.slots.resize(tbl, EMPTY);
+        self.tombstones = 0;
         for (idx, &(h, _, _)) in self.entries.iter().enumerate() {
             let mut slot = (h as usize) & mask;
             while self.slots[slot] != EMPTY {
@@ -176,8 +185,13 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
     fn ensure_room(&mut self) {
         if self.slots.is_empty() {
             self.slots.resize(16, EMPTY);
-        } else if (self.entries.len() + 1) * 10 >= self.slots.len() * 7 {
-            self.rehash(self.slots.len() * 2);
+        } else if (self.entries.len() + self.tombstones + 1) * 10 >= self.slots.len() * 7 {
+            let next = if (self.entries.len() + 1) * 2 < self.slots.len() {
+                self.slots.len()
+            } else {
+                self.slots.len() * 2
+            };
+            self.rehash(next);
         }
     }
 
@@ -250,7 +264,13 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
         loop {
             let cur = self.slots[slot];
             if cur == EMPTY {
-                let target = first_tomb.unwrap_or(slot);
+                let target = match first_tomb {
+                    Some(t) => {
+                        self.tombstones -= 1;
+                        t
+                    }
+                    None => slot,
+                };
                 let idx = self.entries.len() as u32;
                 self.entries.push((h, key, val));
                 self.slots[target] = idx;
@@ -279,7 +299,13 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
         loop {
             let cur = self.slots[slot];
             if cur == EMPTY {
-                let target = first_tomb.unwrap_or(slot);
+                let target = match first_tomb {
+                    Some(t) => {
+                        self.tombstones -= 1;
+                        t
+                    }
+                    None => slot,
+                };
                 let idx = self.entries.len();
                 self.entries.push((h, key, f()));
                 self.slots[target] = idx as u32;
@@ -319,6 +345,7 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                 let (eh, ref ek, _) = self.entries[cur as usize];
                 if eh == h && ek.borrow() == key {
                     self.slots[slot] = TOMBSTONE;
+                    self.tombstones += 1;
                     let idx = cur as usize;
                     let last = self.entries.len() - 1;
                     let (_, _, removed) = self.entries.swap_remove(idx);
@@ -423,5 +450,78 @@ impl<K: Hash + Eq> core::iter::FromIterator<K> for FxSet<K> {
             set.insert(k);
         }
         set
+    }
+}
+
+impl<K: Hash + Eq, Q: Hash + Eq + ?Sized, V> core::ops::Index<&Q> for FxMap<K, V>
+where
+    K: core::borrow::Borrow<Q>,
+{
+    type Output = V;
+    #[inline]
+    fn index(&self, key: &Q) -> &V {
+        self.get(key).expect("no entry found for key")
+    }
+}
+
+impl<K, V> IntoIterator for FxMap<K, V> {
+    type Item = (K, V);
+    type IntoIter = core::iter::Map<alloc::vec::IntoIter<(u64, K, V)>, fn((u64, K, V)) -> (K, V)>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.into_iter().map(|(_, k, v)| (k, v))
+    }
+}
+
+impl<'a, K, V> IntoIterator for &'a FxMap<K, V> {
+    type Item = (&'a K, &'a V);
+    type IntoIter =
+        core::iter::Map<core::slice::Iter<'a, (u64, K, V)>, fn(&'a (u64, K, V)) -> (&'a K, &'a V)>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.iter().map(|(_, k, v)| (k, v))
+    }
+}
+
+impl<K> IntoIterator for FxSet<K> {
+    type Item = K;
+    type IntoIter = core::iter::Map<alloc::vec::IntoIter<(u64, K, ())>, fn((u64, K, ())) -> K>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.entries.into_iter().map(|(_, k, _)| k)
+    }
+}
+
+impl<'a, K> IntoIterator for &'a FxSet<K> {
+    type Item = &'a K;
+    type IntoIter = core::iter::Map<core::slice::Iter<'a, (u64, K, ())>, fn(&'a (u64, K, ())) -> &'a K>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.entries.iter().map(|(_, k, _)| k)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FxMap, FxSet};
+
+    #[test]
+    fn fxmap_tombstone_churn_never_fills_without_empty_slot() {
+        let mut m = FxMap::new();
+        for i in 0..1_000u32 {
+            assert_eq!(m.insert(i, i * 3), None);
+            assert_eq!(m.get(&i), Some(&(i * 3)));
+            assert_eq!(m.remove(&i), Some(i * 3));
+            assert_eq!(m.get(&i), None);
+        }
+        assert!(m.is_empty());
+        assert!(m.slots.len() <= 32);
+
+        let mut s: FxSet<u32> = (0..50).collect();
+        assert_eq!(s.len(), 50);
+        for i in 0..25 {
+            assert!(s.remove(&i));
+        }
+        assert_eq!(s.into_iter().count(), 25);
     }
 }

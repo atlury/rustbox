@@ -1,16 +1,16 @@
 //! Virtual files for build generators. Only explicit operands leave the worker.
 use crate::io::{Files, Lines, decode, encode};
 use alloc::{
-    collections::{BTreeMap, BTreeSet},
     string::{String, ToString},
     vec::Vec,
 };
+use rustbox_primitive_core::fxhash::{FxMap, FxSet};
 
 #[derive(Default)]
 pub struct Generated {
     outputs: Vec<String>,
-    data: BTreeMap<String, Vec<u8>>,
-    open: BTreeSet<String>,
+    data: FxMap<String, Vec<u8>>,
+    open: FxSet<String>,
     bytes: usize,
 }
 impl Generated {

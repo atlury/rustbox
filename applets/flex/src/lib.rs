@@ -1,9 +1,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
-use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use alloc::{format, string::String, vec, vec::Vec};
 use core::fmt::Write;
-use rustbox_sedes::scanner::{ScannerRegex, build_minimized_dfa};
+use rustbox_sedes::{
+    FxMap,
+    scanner::{ScannerRegex, build_minimized_dfa},
+};
 mod pattern;
 
 struct Rule<'a> {
@@ -14,7 +17,7 @@ struct Rule<'a> {
     action: &'a str,
 }
 struct Spec<'a> {
-    defs: BTreeMap<String, String>,
+    defs: FxMap<String, String>,
     modes: Vec<(&'a str, bool)>,
     rules: Vec<Rule<'a>>,
     prologue: String,
@@ -129,7 +132,7 @@ fn action_end(s: &str) -> Result<usize, String> {
 impl<'a> Spec<'a> {
     fn parse(mut s: &'a str) -> Result<Self, String> {
         let mut spec = Self {
-            defs: BTreeMap::new(),
+            defs: FxMap::new(),
             modes: vec![("INITIAL", true)],
             rules: Vec::new(),
             prologue: String::new(),
@@ -372,13 +375,13 @@ impl<'a> Spec<'a> {
                 }
             }
         }
-        let mut classes = BTreeMap::new();
+        let mut classes = FxMap::new();
         let mut representatives = Vec::new();
         let mut ec = Vec::new();
         for b in 0..256 {
             let col: Vec<_> = entries.iter().map(|r| r[b]).collect();
             let new = classes.len();
-            let id = *classes.entry(col).or_insert(new);
+            let id = *classes.get_or_insert_with(col, || new);
             if id == new {
                 representatives.push(b)
             }

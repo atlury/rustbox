@@ -110,7 +110,7 @@ pub struct CompiledRegex {
     literal_fast: Option<Vec<u8>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct MatchState {
     pos: usize,
     caps: Vec<Option<(usize, usize)>>,
@@ -696,9 +696,23 @@ pub fn compile_regex_locale(
     })
 }
 
-fn push_unique_state(out: &mut Vec<MatchState>, st: MatchState) {
-    if out.len() < MAX_STATES_PER_STEP && !out.contains(&st) {
-        out.push(st);
+struct StateList {
+    items: Vec<MatchState>,
+    seen: crate::FxSet<MatchState>,
+}
+
+impl StateList {
+    fn new() -> Self {
+        Self {
+            items: Vec::new(),
+            seen: crate::FxSet::new(),
+        }
+    }
+}
+
+fn push_unique_state(out: &mut StateList, st: MatchState) {
+    if out.items.len() < MAX_STATES_PER_STEP && out.seen.insert(st.clone()) {
+        out.items.push(st);
     }
 }
 
@@ -711,14 +725,14 @@ fn match_seq_states(
 ) -> Vec<MatchState> {
     let mut states = vec![init];
     for node in nodes {
-        let mut next = Vec::new();
+        let mut next = StateList::new();
         for st in states {
             match_node_states(node, hay, st, newline_anchor, ignore_case, &mut next);
         }
-        if next.is_empty() {
-            return next;
+        if next.items.is_empty() {
+            return next.items;
         }
-        states = next;
+        states = next.items;
     }
     states
 }
@@ -729,7 +743,7 @@ fn match_node_states(
     st: MatchState,
     newline_anchor: bool,
     ignore_case: bool,
-    out: &mut Vec<MatchState>,
+    out: &mut StateList,
 ) {
     let pos = st.pos;
     match node {
@@ -856,13 +870,13 @@ fn match_node_states(
                     step: usize,
                     newline_anchor: bool,
                     ignore_case: bool,
-                    out: &mut Vec<MatchState>,
+                    out: &mut StateList,
                 ) {
                     if lazy && step >= min {
                         push_unique_state(out, cst.clone());
                     }
                     if max.is_none_or(|mx| step < mx) {
-                        let mut next = Vec::new();
+                        let mut next = StateList::new();
                         match_node_states(
                             atom,
                             hay,
@@ -871,7 +885,7 @@ fn match_node_states(
                             ignore_case,
                             &mut next,
                         );
-                        for ns in next {
+                        for ns in next.items {
                             if ns.pos == cst.pos && step >= min && (ns == cst || (max.is_none() && step > 1)) {
                                 continue;
                             }
@@ -913,7 +927,7 @@ fn match_node_states(
                     layers.push(cur.clone());
                 }
                 while max.is_none_or(|mx| step < mx) {
-                    let mut next = Vec::new();
+                    let mut next = StateList::new();
                     for cst in &cur {
                         match_node_states(
                             atom,
@@ -924,14 +938,14 @@ fn match_node_states(
                             &mut next,
                         );
                     }
-                    if next.is_empty() || next == cur {
+                    if next.items.is_empty() || next.items == cur {
                         break;
                     }
                     step += 1;
                     if step >= *min {
-                        layers.push(next.clone());
+                        layers.push(next.items.clone());
                     }
-                    cur = next;
+                    cur = next.items;
                 }
                 if *lazy {
                     for layer in layers {

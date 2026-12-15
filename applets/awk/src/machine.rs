@@ -1,7 +1,6 @@
 use alloc::{
     borrow::Cow,
     boxed::Box,
-    collections::BTreeMap,
     format,
     rc::Rc,
     string::{String, ToString},
@@ -192,24 +191,24 @@ struct VRule {
 
 #[derive(Clone)]
 struct VFunc {
-    params: Vec<u16>,
-    body: VStmt,
+    params: Rc<[u16]>,
+    body: Rc<VStmt>,
 }
 
 struct Compiler {
-    sym_map: BTreeMap<String, u16>,
+    sym_map: rustbox_primitive_core::fxhash::FxMap<String, u16>,
     sym_names: Vec<String>,
-    fn_map: BTreeMap<String, u16>,
+    fn_map: rustbox_primitive_core::fxhash::FxMap<String, u16>,
 }
 
 impl Compiler {
     fn new(funcs: &[FuncDef]) -> Self {
-        let mut fn_map = BTreeMap::new();
+        let mut fn_map = rustbox_primitive_core::fxhash::FxMap::with_capacity(funcs.len());
         for (idx, f) in funcs.iter().enumerate() {
             fn_map.insert(f.name.clone(), idx as u16);
         }
         let mut c = Self {
-            sym_map: BTreeMap::new(),
+            sym_map: rustbox_primitive_core::fxhash::FxMap::new(),
             sym_names: Vec::new(),
             fn_map,
         };
@@ -363,7 +362,7 @@ enum ResolvedTarget {
 }
 
 pub struct Interp {
-    sym_map: BTreeMap<String, u16>,
+    sym_map: rustbox_primitive_core::fxhash::FxMap<String, u16>,
     sym_names: Vec<String>,
     slots: Vec<Slot>,
     argv_slot: u16,
@@ -396,7 +395,7 @@ pub struct Interp {
     input: Option<Lines>,
     pub generated: crate::generated::Generated,
     sort_pipe: Option<(String, crate::sort::Pipe)>,
-    getline_files: BTreeMap<String, Lines>,
+    getline_files: rustbox_primitive_core::fxhash::FxMap<String, Lines>,
     matcher: Matcher,
     depth: u8,
     nextfile: bool,
@@ -412,7 +411,7 @@ impl Interp {
             .iter()
             .map(|f| VFunc {
                 params: f.params.iter().map(|p| comp.intern(p)).collect(),
-                body: comp.stmt(&f.body),
+                body: Rc::new(comp.stmt(&f.body)),
             })
             .collect();
         let default_act = ast::Stmt::Print(vec![Expr::Field(Box::new(Expr::Num(0.0)))], None);
@@ -465,7 +464,7 @@ impl Interp {
             input: None,
             generated: Default::default(),
             sort_pipe: None,
-            getline_files: BTreeMap::new(),
+            getline_files: rustbox_primitive_core::fxhash::FxMap::new(),
             matcher: Matcher::default(),
             depth: 0,
             nextfile: false,
@@ -982,7 +981,7 @@ impl Interp {
                 let k = self.subscript_key(idx)?;
                 let a = self.ensure_array(sid)?;
                 let mut b = a.borrow_mut();
-                Ok(b.entry(k).or_insert_with(Value::uninit).clone())
+                Ok(b.get_or_insert_with(k, Value::uninit).clone())
             }
             VExpr::Assign(None, t, r) => {
                 let v = self.eval(r)?;
@@ -1172,8 +1171,7 @@ impl Interp {
                 let a = self.ensure_array(*sid)?;
                 let cur = a
                     .borrow_mut()
-                    .entry(k.clone())
-                    .or_insert_with(Value::uninit)
+                    .get_or_insert_with(k.clone(), Value::uninit)
                     .to_num()?;
                 Ok((ResolvedTarget::Index(*sid, k), cur))
             }
@@ -1319,7 +1317,7 @@ impl Interp {
         }
         let mut saved = Vec::with_capacity(fd.params.len());
         let mut bindings = bindings.into_iter();
-        for &pid in &fd.params {
+        for &pid in fd.params.iter() {
             saved.push((pid, core::mem::take(&mut self.slots[pid as usize])));
             if let Some((value, cell)) = bindings.next() {
                 if let Some(cell) = cell {

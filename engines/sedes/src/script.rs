@@ -2,7 +2,7 @@
 //! --posix).  Everything sedes does not do exactly as GNU is refused here.
 
 use crate::regex::{parse, Regex};
-use alloc::collections::BTreeMap;
+use crate::FxMap;
 use alloc::{boxed::Box, format, string::String, string::ToString, vec::Vec};
 
 pub enum ParseError {
@@ -355,7 +355,7 @@ pub struct Parser {
     cmds: Vec<Cmd>,
     sites: Vec<Site>,
     engines: Vec<Regex>,
-    engine_map: BTreeMap<(Vec<u8>, bool, bool), usize>,
+    engine_map: FxMap<(Vec<u8>, bool, bool), usize>,
     /// per engine: has a loop with an empty body
     blocks: Vec<usize>,
     labels: Vec<(Vec<u8>, usize)>,
@@ -370,7 +370,7 @@ impl Parser {
             cmds: Vec::new(),
             sites: Vec::new(),
             engines: Vec::new(),
-            engine_map: BTreeMap::default(),
+            engine_map: FxMap::default(),
             blocks: Vec::new(),
             labels: Vec::new(),
             jumps: Vec::new(),

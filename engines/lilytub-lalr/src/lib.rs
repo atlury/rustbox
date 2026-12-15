@@ -19,7 +19,149 @@
 //! ```
 
 extern crate alloc;
-use alloc::{borrow::ToOwned, collections::BTreeMap, format, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+use core::hash::{Hash, Hasher};
+
+struct FxH(u64);
+impl Hasher for FxH {
+  #[inline]
+  fn finish(&self) -> u64 {
+    self.0
+  }
+  #[inline]
+  fn write(&mut self, mut b: &[u8]) {
+    while b.len() >= 8 {
+      let w = u64::from_le_bytes(b[..8].try_into().unwrap());
+      self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+      b = &b[8..];
+    }
+    for &x in b {
+      self.0 = (self.0.rotate_left(5) ^ u64::from(x)).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+  }
+}
+
+#[inline]
+fn fx_hash<T: Hash + ?Sized>(v: &T) -> u64 {
+  let mut h = FxH(0);
+  v.hash(&mut h);
+  h.0
+}
+
+pub struct FxMap<K, V> {
+  slots: Vec<u32>,
+  entries: Vec<(u64, K, V)>,
+}
+
+impl<K, V> Default for FxMap<K, V> {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl<K, V> FxMap<K, V> {
+  pub const fn new() -> Self {
+    Self {
+      slots: Vec::new(),
+      entries: Vec::new(),
+    }
+  }
+  pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+    self.entries.iter().map(|(_, k, v)| (k, v))
+  }
+  pub fn values(&self) -> impl Iterator<Item = &V> {
+    self.entries.iter().map(|(_, _, v)| v)
+  }
+  fn rehash(&mut self, cap: usize) {
+    let tbl = cap.next_power_of_two().max(16);
+    let mask = tbl - 1;
+    self.slots.clear();
+    self.slots.resize(tbl, u32::MAX);
+    for (idx, &(h, _, _)) in self.entries.iter().enumerate() {
+      let mut s = (h as usize) & mask;
+      while self.slots[s] != u32::MAX {
+        s = (s + 1) & mask;
+      }
+      self.slots[s] = idx as u32;
+    }
+  }
+}
+
+impl<K: Hash + Eq, V> FxMap<K, V> {
+  pub fn get<Q>(&self, key: &Q) -> Option<&V>
+  where
+    K: core::borrow::Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+  {
+    if self.slots.is_empty() {
+      return None;
+    }
+    let h = fx_hash(key);
+    let mask = self.slots.len() - 1;
+    let mut s = (h as usize) & mask;
+    loop {
+      let cur = self.slots[s];
+      if cur == u32::MAX {
+        return None;
+      }
+      let (eh, ref ek, ref ev) = self.entries[cur as usize];
+      if eh == h && ek.borrow() == key {
+        return Some(ev);
+      }
+      s = (s + 1) & mask;
+    }
+  }
+  pub fn contains_key<Q>(&self, key: &Q) -> bool
+  where
+    K: core::borrow::Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+  {
+    self.get(key).is_some()
+  }
+  pub fn insert(&mut self, key: K, val: V) -> Option<V> {
+    if self.slots.is_empty() {
+      self.slots.resize(16, u32::MAX);
+    } else if (self.entries.len() + 1) * 10 >= self.slots.len() * 7 {
+      self.rehash(self.slots.len() * 2);
+    }
+    let h = fx_hash(&key);
+    let mask = self.slots.len() - 1;
+    let mut s = (h as usize) & mask;
+    loop {
+      let cur = self.slots[s];
+      if cur == u32::MAX {
+        self.slots[s] = self.entries.len() as u32;
+        self.entries.push((h, key, val));
+        return None;
+      }
+      let (eh, ref ek, _) = self.entries[cur as usize];
+      if eh == h && *ek == key {
+        return Some(core::mem::replace(&mut self.entries[cur as usize].2, val));
+      }
+      s = (s + 1) & mask;
+    }
+  }
+}
+
+impl<K: Hash + Eq, Q: Hash + Eq + ?Sized, V> core::ops::Index<&Q> for FxMap<K, V>
+where
+  K: core::borrow::Borrow<Q>,
+{
+  type Output = V;
+  #[inline]
+  fn index(&self, key: &Q) -> &V {
+    self.get(key).expect("no entry found for key")
+  }
+}
+
+impl<'a, K, V> IntoIterator for &'a FxMap<K, V> {
+  type Item = (&'a K, &'a V);
+  type IntoIter = core::iter::Map<core::slice::Iter<'a, (u64, K, V)>, fn(&'a (u64, K, V)) -> (&'a K, &'a V)>;
+  #[inline]
+  fn into_iter(self) -> Self::IntoIter {
+    self.entries.iter().map(|(_, k, v)| (k, v))
+  }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum Sym {
@@ -83,7 +225,7 @@ impl Grammar {
       "error".to_owned(),
       "invalid token".to_owned(),
     ];
-    let mut term_index: BTreeMap<String, u16> = BTreeMap::new();
+    let mut term_index: FxMap<String, u16> = FxMap::new();
     term_index.insert("error".to_owned(), T_ERROR);
     for name in tokens {
       let idx = u16::try_from(terminals.len()).map_err(|_| "too many terminals")?;
@@ -93,7 +235,7 @@ impl Grammar {
     }
 
     let mut nonterminals = vec!["$accept".to_owned()];
-    let mut nt_index: BTreeMap<String, u16> = BTreeMap::new();
+    let mut nt_index: FxMap<String, u16> = FxMap::new();
     for (lhs, _, _) in raw_rules {
       if !nt_index.contains_key(lhs) {
         nt_index.insert(
@@ -272,7 +414,18 @@ struct Builder<'g> {
 
 struct Lr0State {
   kernel: Vec<u32>,
-  transitions: BTreeMap<Sym, u32>,
+  transitions: Vec<(Sym, u32)>,
+}
+
+impl Lr0State {
+  #[inline]
+  fn target(&self, sym: Sym) -> u32 {
+    let idx = self
+      .transitions
+      .binary_search_by_key(&sym, |&(k, _)| k)
+      .unwrap();
+    self.transitions[idx].1
+  }
 }
 
 impl<'g> Builder<'g> {
@@ -354,25 +507,31 @@ impl<'g> Builder<'g> {
 
   fn build_lr0(&self) -> Vec<Lr0State> {
     let mut states: Vec<Lr0State> = Vec::new();
-    let mut index: BTreeMap<Vec<u32>, u32> = BTreeMap::new();
+    let mut index: FxMap<Vec<u32>, u32> = FxMap::new();
     let initial = vec![self.item(0, 0)];
     index.insert(initial.clone(), 0);
     states.push(Lr0State {
       kernel: initial,
-      transitions: BTreeMap::new(),
+      transitions: Vec::new(),
     });
     let mut s = 0;
     while s < states.len() {
       let items = self.lr0_closure(&states[s].kernel);
-      let mut by_symbol: BTreeMap<Sym, Vec<u32>> = BTreeMap::new();
-      for &item in &items {
-        if let Some(sym) = self.next_sym(item) {
-          by_symbol.entry(sym).or_default().push(item + 1);
+      let mut pairs: Vec<(Sym, u32)> = items
+        .iter()
+        .filter_map(|&item| self.next_sym(item).map(|sym| (sym, item + 1)))
+        .collect();
+      pairs.sort_unstable();
+      pairs.dedup();
+      let mut trans = Vec::new();
+      let mut i = 0;
+      while i < pairs.len() {
+        let sym = pairs[i].0;
+        let start = i;
+        while i < pairs.len() && pairs[i].0 == sym {
+          i += 1;
         }
-      }
-      for (sym, mut kernel) in by_symbol {
-        kernel.sort_unstable();
-        kernel.dedup();
+        let kernel: Vec<u32> = pairs[start..i].iter().map(|&(_, it)| it).collect();
         let target = match index.get(&kernel) {
           Some(&t) => t,
           None => {
@@ -380,13 +539,14 @@ impl<'g> Builder<'g> {
             index.insert(kernel.clone(), t);
             states.push(Lr0State {
               kernel,
-              transitions: BTreeMap::new(),
+              transitions: Vec::new(),
             });
             t
           }
         };
-        states[s].transitions.insert(sym, target);
+        trans.push((sym, target));
       }
+      states[s].transitions = trans;
       s += 1;
     }
     states
@@ -450,7 +610,7 @@ impl<'g> Builder<'g> {
     // is naturally sorted by `(p, a)` so `binary_search_by_key` needs zero extra map allocations.
     let mut nt_trans: Vec<(u32, u16, u32)> = Vec::new();
     for (p, st) in lr0.iter().enumerate() {
-      for (&sym, &q) in &st.transitions {
+      for &(sym, q) in &st.transitions {
         if let Sym::N(a) = sym {
           nt_trans.push((p as u32, a, q));
         }
@@ -461,7 +621,7 @@ impl<'g> Builder<'g> {
     let mut dr = FlatBitMatrix::new(m, self.words);
     let mut reads = vec![Vec::new(); m];
     for (id, &(_p, _a, q)) in nt_trans.iter().enumerate() {
-      for (&sym, &_r) in &lr0[q as usize].transitions {
+      for &(sym, _r) in &lr0[q as usize].transitions {
         match sym {
           Sym::T(t) => {
             dr.set_bit(id, t as usize);
@@ -479,7 +639,7 @@ impl<'g> Builder<'g> {
 
     // 2. INCLUDES & LOOKBACK: trace every production A -> beta from p where (p, A) is an NT transition.
     let mut includes = vec![Vec::new(); m];
-    let mut state_red_map: Vec<BTreeMap<u32, Vec<u32>>> = vec![BTreeMap::new(); lr0.len()];
+    let mut state_red_map: Vec<Vec<(u32, Vec<u32>)>> = vec![Vec::new(); lr0.len()];
     let mut path = Vec::new();
 
     for (id, &(p, a, _q)) in nt_trans.iter().enumerate() {
@@ -489,13 +649,14 @@ impl<'g> Builder<'g> {
         let mut cur = p;
         path.push(cur);
         for &sym in rhs {
-          cur = lr0[cur as usize].transitions[&sym];
+          cur = lr0[cur as usize].target(sym);
           path.push(cur);
         }
-        state_red_map[cur as usize]
-          .entry(rule_id)
-          .or_default()
-          .push(id as u32);
+        let reds = &mut state_red_map[cur as usize];
+        match reds.binary_search_by_key(&rule_id, |&(r, _)| r) {
+          Ok(pos) => reds[pos].1.push(id as u32),
+          Err(pos) => reds.insert(pos, (rule_id, vec![id as u32])),
+        }
 
         for j in (0..rhs.len()).rev() {
           match rhs[j] {
@@ -519,7 +680,7 @@ impl<'g> Builder<'g> {
     // Also trace rule 0 ($accept -> start $end) from state 0 to mark its reduction on T_END.
     let mut r0_state = 0u32;
     for &sym in &g.rules[0].rhs {
-      r0_state = lr0[r0_state as usize].transitions[&sym];
+      r0_state = lr0[r0_state as usize].target(sym);
     }
 
     // Actions.
@@ -532,7 +693,7 @@ impl<'g> Builder<'g> {
         set_bit(&mut la, T_END as usize);
         reductions.push((0, la));
       }
-      for (&rule_id, lb_list) in &state_red_map[s] {
+      for &(rule_id, ref lb_list) in &state_red_map[s] {
         let mut la = vec![0u64; self.words];
         for &nt_id in lb_list {
           union_slice(&mut la, follow_sets.row(nt_id as usize));
@@ -540,9 +701,10 @@ impl<'g> Builder<'g> {
         reductions.push((rule_id, la));
       }
 
-      let mut row: Vec<Option<Action>> = vec![None; g.terminals.len()];
+      let n_terms = g.terminals.len();
+      let mut row: Vec<Option<Action>> = vec![None; n_terms];
       let mut gotos = Vec::new();
-      for (&sym, &target) in &state.transitions {
+      for &(sym, target) in &state.transitions {
         match sym {
           Sym::T(t) => row[t as usize] = Some(Action::Shift(target)),
           Sym::N(n) => gotos.push((n, target)),
@@ -550,13 +712,17 @@ impl<'g> Builder<'g> {
       }
       // The accepting state reduces rule 0 unconditionally.
       let has_shift = row.iter().any(Option::is_some);
-      // Resolve shift/reduce conflicts by precedence.
+      // Resolve shift/reduce conflicts against the original shift set before clearing
+      // defeated shifts so lower-precedence reductions sharing `t` are still suppressed
+      // by `Shift(t)` instead of becoming false reduce/reduce conflicts.
+      let mut drop_shift = vec![false; n_terms];
+      let mut error_cell = vec![false; n_terms];
       for (rule, la) in reductions.iter_mut() {
         let rule_prec = g.rules[*rule as usize]
           .prec
           .map(|t| g.prec[t as usize])
           .filter(|(level, _)| *level > 0);
-        for t in 0..g.terminals.len() {
+        for t in 0..n_terms {
           if !has_bit(la, t) || !matches!(row[t], Some(Action::Shift(_))) {
             continue;
           }
@@ -572,7 +738,7 @@ impl<'g> Builder<'g> {
                   Assoc::Left => Some(true),
                   Assoc::Right => Some(false),
                   Assoc::NonAssoc => {
-                    row[t] = Some(Action::Error);
+                    error_cell[t] = true;
                     la[t / 64] &= !(1u64 << (t % 64));
                     continue;
                   }
@@ -583,9 +749,9 @@ impl<'g> Builder<'g> {
             _ => None,
           };
           match resolution {
-            // Reduce: drop the shift.
-            Some(true) => row[t] = None,
-            // Shift: drop the token from the lookahead set.
+            // Reduce beats shift: mark shift for removal after testing all reductions.
+            Some(true) => drop_shift[t] = true,
+            // Shift beats reduce: drop the token from this rule's lookahead set.
             Some(false) => la[t / 64] &= !(1u64 << (t % 64)),
             None => {
               conflicts.push(format!(
@@ -596,6 +762,13 @@ impl<'g> Builder<'g> {
               la[t / 64] &= !(1u64 << (t % 64));
             }
           }
+        }
+      }
+      for t in 0..n_terms {
+        if error_cell[t] {
+          row[t] = Some(Action::Error);
+        } else if drop_shift[t] {
+          row[t] = None;
         }
       }
       // Reduce/reduce: the lowest-numbered rule wins.
@@ -839,5 +1012,35 @@ mod tests {
       .find(|s| s.default_reduction == Some(2))
       .expect("state");
     assert!(after_a.actions.is_empty());
+  }
+
+  #[test]
+  fn multi_reduction_shift_precedence_does_not_false_rr_conflict() {
+    // State after `A` can:
+    //  - shift `MID` (prec 2) via `e -> A MID A`
+    //  - reduce R1 `hi -> A` (%prec HI, prec 3 > MID) on lookahead `MID`
+    //  - reduce R2 `lo -> A` (%prec LO, prec 1 < MID) on lookahead `MID`
+    // `Shift(MID)` suppresses R2 while R1 suppresses `Shift(MID)`, leaving Reduce(R1) with 0 conflicts.
+    let g = Grammar::from_spec(
+      &["A".into(), "LO".into(), "MID".into(), "HI".into()],
+      &[
+        (Assoc::Left, vec!["LO".into()]),
+        (Assoc::Left, vec!["MID".into()]),
+        (Assoc::Left, vec!["HI".into()]),
+      ],
+      Some("s"),
+      &[
+        ("s".into(), vec!["e".into()], None),
+        ("s".into(), vec!["hi".into(), "MID".into()], None),
+        ("s".into(), vec!["lo".into(), "MID".into(), "HI".into()], None),
+        ("e".into(), vec!["A".into(), "MID".into(), "A".into()], None),
+        ("hi".into(), vec!["A".into()], Some("HI".into())),
+        ("lo".into(), vec!["A".into()], Some("LO".into())),
+      ],
+    )
+    .unwrap();
+    let t = build(&g);
+    assert!(t.conflicts.is_empty(), "unexpected conflicts: {:?}", t.conflicts);
+    assert_eq!(parse(&g, &t, &["A", "MID"]).unwrap(), vec![5, 2]);
   }
 }

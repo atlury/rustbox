@@ -1,10 +1,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
-use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use alloc::{format, string::String, vec, vec::Vec};
 use core::fmt::Write;
 use generator_source::{block, quoted, trim};
-use lilytub_lalr::{Action, Assoc, Grammar};
+use lilytub_lalr::{Action, Assoc, FxMap, Grammar};
 
 #[derive(Default)]
 struct Spec {
@@ -16,11 +16,11 @@ struct Spec {
     expect: Option<usize>,
     union: Option<String>,
     locations: bool,
-    types: BTreeMap<String, String>,
+    types: FxMap<String, String>,
     names: Vec<(String, Option<i32>)>,
     precedence: Vec<(Assoc, Vec<String>)>,
     start: Option<String>,
-    destruct: BTreeMap<String, String>,
+    destruct: FxMap<String, String>,
     rules: Vec<Rule>,
 }
 struct Rule {
@@ -437,7 +437,7 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
     hdr.push_str(
         "#ifndef RUSTBOX_YYTOKENTYPE\n#define RUSTBOX_YYTOKENTYPE\nenum yytokentype { YYEMPTY=-2, YYEOF=0, YYerror=256, YYUNDEF=257",
     );
-    let mut codes = BTreeMap::new();
+    let mut codes = FxMap::new();
     let mut external = 258;
     for (name, explicit) in &spec.names {
         if let Some(n) = explicit {
@@ -458,11 +458,13 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
             codes.insert(name.clone(), external);
             external += 1
         }
-        write!(hdr, ", {name}={}", codes[name]).unwrap()
+        write!(hdr, ", {name}={}", codes.get(name).copied().unwrap_or(0)).unwrap()
     }
     hdr += " };\n";
     if yacc {
-        for (name, value) in &codes {
+        let mut pairs: Vec<_> = codes.iter().collect();
+        pairs.sort_unstable_by_key(|&(k, _)| k);
+        for (name, value) in pairs {
             writeln!(hdr, "#define {name} {value}").unwrap();
         }
     }
@@ -554,7 +556,7 @@ fn emit(src: &str, debug: bool, yacc: bool, prefix: Option<&str>) -> Result<(Str
     let ninf_sentinel = i64::MIN;
     let mut pact = vec![ninf_sentinel; nstates];
     let mut pgoto = vec![ninf_sentinel; nstates];
-    let mut row_cache: BTreeMap<(bool, Vec<(i64, i64)>), i64> = BTreeMap::new();
+    let mut row_cache: FxMap<(bool, Vec<(i64, i64)>), i64> = FxMap::new();
     let base_bias = ntokens + (grammar.nonterminals.len() as i64) + 16;
     let mut used_bits: Vec<u64> = Vec::new();
     let mut first_free: usize = 0;

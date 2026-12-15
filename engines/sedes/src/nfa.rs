@@ -25,8 +25,6 @@ pub struct Nfa {
     pub only_at_zero: bool,
     pub has_assert: bool,
     pub has_word: bool,
-    /// some group is marked as gnulib's optional subexpression
-    pub has_opt: bool,
     pub multiline: bool,
     pub icase: bool,
     pub cls: [u8; 256],
@@ -345,7 +343,6 @@ impl Nfa {
             loop_groups[node as usize] = groups;
         }
         Nfa {
-            has_opt: b.st.iter().any(|s| matches!(s, St::Close(_, true, _))),
             st: b.st,
             sets: b.sets,
             start,

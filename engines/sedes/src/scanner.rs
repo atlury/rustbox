@@ -4,14 +4,17 @@
 
 use alloc::{
     boxed::Box,
-    collections::{BTreeMap, VecDeque},
+    collections::VecDeque,
     vec,
     vec::Vec,
 };
 
-use crate::parse::{Set, set_add, set_has};
+use crate::{
+    FxMap,
+    parse::{Set, set_add, set_has},
+};
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScannerRegex {
     Null,
     Empty,
@@ -208,7 +211,7 @@ pub fn build_minimized_dfa(
     leaf_sets.dedup();
 
     let words = leaf_sets.len().div_ceil(64);
-    let mut sig_map: BTreeMap<Vec<u64>, u8> = BTreeMap::new();
+    let mut sig_map: FxMap<Vec<u64>, u8> = FxMap::new();
     let mut byte_cls = [0u8; 256];
     let mut cls_rep: Vec<u8> = Vec::new();
     for b in 0..=255u8 {
@@ -232,7 +235,7 @@ pub fn build_minimized_dfa(
 
     // 2. Construct raw DFA over the C equivalence class representatives.
     let init: Vec<ScannerRegex> = rules.iter().map(|(_, r)| r.clone()).collect();
-    let mut raw_index: BTreeMap<Vec<ScannerRegex>, u32> = BTreeMap::new();
+    let mut raw_index: FxMap<Vec<ScannerRegex>, u32> = FxMap::new();
     let mut queue: VecDeque<Vec<ScannerRegex>> = VecDeque::new();
     raw_index.insert(init.clone(), 0);
     queue.push_back(init);
@@ -277,12 +280,12 @@ pub fn build_minimized_dfa(
 
     // 3. Hopcroft partition refinement over `0..n_raw` and `0..num_cls`.
     // Initial blocks: partition states by `accept` value so distinct rule accepts never merge.
-    let mut acc_to_block: BTreeMap<usize, u32> = BTreeMap::new();
+    let mut acc_to_block: FxMap<usize, u32> = FxMap::new();
     let mut block_of = vec![0u32; n_raw];
     let mut blocks: Vec<Vec<u32>> = Vec::new();
     for s in 0..n_raw {
         let acc = raw_accept[s];
-        let bid = *acc_to_block.entry(acc).or_insert_with(|| {
+        let bid = *acc_to_block.get_or_insert_with(acc, || {
             let id = blocks.len() as u32;
             blocks.push(Vec::new());
             id
