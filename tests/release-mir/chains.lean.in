@@ -260,3 +260,13 @@ theorem blockRead (n : Nat) (bytes : List UInt8) (h : bytes.length ≤ n) :
     · simp [he]
     · rw [ite_eq_right (by omega), ite_eq_right he]
 #print axioms blockRead
+
+theorem decoderFields (x : Nat) :
+    x &&& 2047 = x % 2048 ∧
+    (x >>> 11) &&& 4095 = x / 2048 % 4096 ∧
+    (x >>> 23) &&& 63 = x / 8388608 % 64 ∧
+    x &&& 8191 = x % 8192 ∧ x >>> 13 = x / 8192 := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  exact ⟨Nat.and_two_pow_sub_one_eq_mod x 11, Nat.and_two_pow_sub_one_eq_mod _ 12,
+    Nat.and_two_pow_sub_one_eq_mod _ 6, Nat.and_two_pow_sub_one_eq_mod x 13, trivial⟩
+#print axioms decoderFields

@@ -11,11 +11,13 @@ import crc_graph
 from values import bodies, check_lean, here, instructions
 
 
-def table_words(text, name, size, stride):
+def table_words(text, name, size, stride, allocation=None):
+    header = re.escape(allocation)+r" \(" if allocation else rf"alloc\d+ \(static: {name}, "
     records = set(re.findall(
-        rf"^(alloc\d+) \(static: {name}, size: {size}, align: {stride}\) \{{\n(.*?)^}}",
+        rf"^({header})size: {size}, align: {stride}\) \{{\n(.*?)^}}",
         text, re.M | re.S))
-    (alloc, rows), = records
+    (label, rows), = records
+    alloc = label.split()[0]
     data = bytearray()
     for row in rows.splitlines():
         offset, raw, _ = row.split("│", 2)

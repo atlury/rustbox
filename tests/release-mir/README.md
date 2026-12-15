@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,432 | 14,432 |
 | Blocks | 277,110 | 277,092 |
-| Blocks in bodies with functional checks | 35,802 | 35,808 |
+| Blocks in bodies with functional checks | 35,835 | 35,841 |
 | Acyclic bodies | 12,559 | 12,560 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 3,632 | 3,631 |
+| Acyclic without functional checks | 3,623 | 3,622 |
 | Cyclic without functional checks | 1,775 | 1,774 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -532,8 +532,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 185 bodies the reader checks 353 index operations across all paths.
-These include 48 vector element selections, 145 guarded loads, 28 fixed array
+For 192 bodies the reader checks 361 index operations across all paths.
+These include 48 vector element selections, 153 guarded loads, 28 fixed array
 projections and 132 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -544,6 +544,18 @@ This assumes the supplied list and natural number views represent the
 Rust values. It leaves panic diagnostics and caller bounds open.
 Per target the reader rejected 726 changes to operands or range kinds
 and Lean rejected eleven incorrect claims.
+
+Static table references require a unique source declaration and matching
+allocation bytes, length and alignment. The reader follows the relocation
+and checks the length of an ASCII string before using its value.
+Lean proves the equivalence of shifts and masks to division and remainder
+for five x86 fields. The reader checks the mnemonic, flag and operand
+ranges for all 9,611 emitted records. This covers the internal consistency
+of the generated tables. Instruction semantics and arbitrary raw index
+values remain outside the claim. Per target, changing one byte in each
+of seven tables prevented the match and Lean rejected five field edits.
+Linux guests exercised the lookup methods on all records and checked
+530 ARM mask cases per mode, varying the bits outside each mask.
 
 Fixed projections require a declared array, an in-bounds constant
 index, the corresponding minimum length and a matching element type.
@@ -625,11 +637,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,249 | 1,249 |
-| Closures | 924 | 926 |
+| Functions | 1,256 | 1,256 |
+| Closures | 926 | 928 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 63 | 64 |
-| Distinct trace and arithmetic theorems | 2,069 | 2,072 |
+| Distinct trace and arithmetic theorems | 2,078 | 2,081 |
 
 A Boolean negation immediately consumed by a branch may reverse the
 selected edge. Lean proves the guard identity for both truth values.

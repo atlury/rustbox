@@ -247,6 +247,57 @@ def checked_reads(steps):
     return [r for r in result if r.split(" ", 1)[0] not in needed-used]
 
 
+def static_arrays(f, text):
+    from numeric import table_words
+    emitted = set(re.findall(r"^alloc\d+ \(static: (\w+), size:", text, re.M))
+    if not emitted:
+        return {}
+    source = (f.parent.parent/"declarations"/(f.stem+".rs")).read_text()
+    names = Counter(re.findall(r"\bstatic (?:mut )?(\w+):", source))
+    verified, arrays = {}, {}
+    for name, bits, count, seq in re.findall(
+            r"\bstatic (\w+): \[u(8|16|32|64); (\d+)\] =\s*\[([\da-fA-Fx_,\s]+)\];", source):
+        if name not in emitted or names[name] != 1:
+            continue
+        width = int(bits)//8
+        try:
+            values = [int(n, 0) for n in seq.strip().removesuffix(",").split(",")]
+            slot, actual = table_words(text, name, width*int(count), width)
+        except ValueError:
+            continue
+        if values != actual or slot in verified:
+            raise ValueError((name, slot))
+        verified[slot] = (name, "u"+bits, count)
+        arrays[name] = actual
+    for name, literal in re.findall(r'\bstatic (\w+): &str =\s*"([ -!#-\[\]-~]+)";', source):
+        if name not in emitted or names[name] != 1:
+            continue
+        ref = set(re.findall(rf"^(alloc\d+) \(static: {name}, size: 16, align: 8\) \{{\n"
+                             r" +╾─+(alloc\d+)<imm>─+╼ ([0-9a-f ]+)│ [^\n]*\n\}", text, re.M))
+        if len(ref) != 1:
+            continue
+        slot, data, raw = ref.pop()
+        if bytes.fromhex(raw) != len(literal).to_bytes(8, "little"):
+            raise ValueError(name)
+        _, actual = table_words(text, name, len(literal), 1, allocation=data)
+        if bytes(actual) != literal.encode() or slot in verified:
+            raise ValueError((name, slot))
+        verified[slot] = (name, "str", None)
+        arrays[name] = actual
+    if f.name.startswith("binbun_x86-"):
+        offsets = arrays["MNEM_OFFS"]
+        if not (offsets[0] == 0 and offsets[-1] == len(arrays["INTEL_TEXT"])
+                and all(i <= j for i, j in zip(offsets, offsets[1:]))):
+            raise ValueError("mnemonic offsets")
+        for x in arrays["INSTRUCTIONS"]:
+            if x % 2048 + 1 >= len(offsets) or x // 8388608 % 64 >= len(arrays["FLAGS"]):
+                raise ValueError(("instruction index", x))
+            slot = arrays["OPSEQS"][x // 2048 % 4096]
+            if slot % 8192 + slot // 8192 > len(arrays["SEQUENCES"]):
+                raise ValueError(("operand range", x, slot))
+    return verified
+
+
 def promotions(text):
     """Accept only a single initializer followed by returning its reference."""
     data = {}
@@ -286,6 +337,17 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         return "closure"+arity+quote("\t".join(expr)), "callback"
 
     def atom(x):
+        if string := re.fullmatch(r"const \{(alloc\d+): &&str\}", x):
+            name, ty, n = constants[string[1]]
+            if ty != "str":
+                raise KeyError(x)
+            return "$"+name, "&&str"
+        if m := re.fullmatch(r"const \{(alloc\d+): &\[(u\d+); (\d+)\]\}"
+                             r"( as &\[\2\] \(PointerCoercion\(Unsize, Implicit\)\))?", x):
+            name, ty, n = constants[m[1]]
+            if (ty, n) != (m[2], m[3]):
+                raise KeyError(x)
+            return "$"+name, f"&[{ty}]" if m[4] else f"&[{ty}; {n}]"
         if m := re.fullmatch(r"copy (_\d+) as &mut \[(.+)\] \(PointerCoercion\(Unsize, Implicit\)\)", x):
             ref, elem = m.groups()
             value, ty = regs[ref]
@@ -830,6 +892,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     for f in files:
         text = f.read_text()
         constants = promotions(text)
+        constants.update(static_arrays(f, text))
         literals[f.name] = literal_values(text, tables[f.stem], claims)
         line, last = 1, 0
         for pos, sig, body in bodies(text):
@@ -1289,6 +1352,19 @@ def validate(arch, files, out, checked):
             proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
             formulas.append((*key[:2], hits[key][1], proof))
             counts["arithmetic"] += 1
+    # Couple decoderFields to the bit operations in the checked bodies.
+    for fn, count, fields in (("intel", 1, [("BitAnd", ["arg0.0", "2047"])]),
+                             ("has", 2, [("Shr", ["arg0.0", "23"]), ("BitAnd", ["%0", "63"]),
+                                         ("BitAnd", ["%3", "arg1"])]),
+                             ("operand_range", 1, [("Shr", ["arg0.0", "11"]), ("BitAnd", ["%0", "4095"]),
+                                                   ("BitAnd", ["%3", "8191"]), ("Shr", ["%3", "13"])])):
+        keys = [k for k in hits if k[0].startswith("binbun_x86-") and
+                "::"+fn+"(_1: InstructionInfo" in k[2]]
+        if len(keys) != count:
+            raise ValueError((fn, keys))
+        for k in keys:
+            if [x for x in candidates[k][0][0] if x[0] in ("BitAnd", "Shr")] != fields:
+                raise ValueError(k)
     block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
     retry = spawn_failure(candidates, hits)
@@ -1306,9 +1382,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1249, closure=924+2*extra, arithmetic=63+extra,
+    required = Counter(function=1256, closure=926+2*extra, arithmetic=63+extra,
                        branching=489, paths=1463, callbacks=333+extra, cleanup=22, captures=105,
-                       scalar=171, indices=353, indexed=185)
+                       scalar=171, indices=361, indexed=192)
     required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts
     if missing:
@@ -1320,7 +1396,7 @@ def validate(arch, files, out, checked):
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "blockCeiling",
-                      "dayParts", "tabs", "sizeEstimate", "blockRead", "spawnFailure", *proofs.values()])
+                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
