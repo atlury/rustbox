@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::error::Error;
 use crate::traits::{
-    Algorithm, ContiguousDecoder, Flush, Progress, RawDecoder, RawEncoder, RawProgress, Status,
+    ContiguousDecoder, Progress, RawDecoder, RawEncoder, RawProgress, Status,
 };
 
 pub use crate::lzma2_internal::lzma2_decoder::{DEFAULT_MAX_DICT_SIZE, MAX_DICT_SIZE};
@@ -160,23 +160,6 @@ impl DecoderConfig {
 impl Default for DecoderConfig {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Xz;
-
-impl Algorithm for Xz {
-    const NAME: &'static str = "xz";
-    type Encoder = Encoder;
-    type Decoder = Decoder;
-    type EncoderConfig = EncoderConfig;
-    type DecoderConfig = DecoderConfig;
-    fn encoder_with(c: Self::EncoderConfig) -> Encoder {
-        Encoder::with_config(c)
-    }
-    fn decoder_with(c: Self::DecoderConfig) -> Decoder {
-        Decoder::with_config(c)
     }
 }
 
@@ -375,29 +358,32 @@ impl Encoder {
         for chunk in chunks {
             let n = chunk.uncomp_len;
             debug_assert!(self.staged_input.len() >= n);
-            let data: Vec<u8> = self.staged_input.drain(..n).collect();
-
             self.uncompressed_total += n as u64;
             match chunk.body {
                 Some(ref body) => {
-                    self.stage_compressed_chunk(&data, body, chunk.reset_dict, chunk.reset_state)
+                    self.stage_compressed_chunk(n, body, chunk.reset_dict, chunk.reset_state);
+                    self.staged_input.drain(..n);
                 }
-                None => self.stage_uncompressed_chunk(&data, chunk.reset_dict),
+                None => {
+                    let raw = self.staged_input[..n].to_vec();
+                    self.staged_input.drain(..n);
+                    self.stage_uncompressed_chunk(&raw, chunk.reset_dict);
+                }
             }
         }
     }
 
     fn stage_compressed_chunk(
         &mut self,
-        data: &[u8],
+        uncomp_len: usize,
         compressed: &[u8],
         reset_dict: bool,
         reset_state: bool,
     ) {
-        debug_assert!(!data.is_empty() && data.len() <= 1 << 21);
+        debug_assert!(uncomp_len > 0 && uncomp_len <= 1 << 21);
         debug_assert!(!compressed.is_empty() && compressed.len() <= 65_536);
 
-        let uncomp_size_minus_1 = (data.len() - 1) as u32; // 0..=2^21-1
+        let uncomp_size_minus_1 = (uncomp_len - 1) as u32; // 0..=2^21-1
         let uncomp_top = ((uncomp_size_minus_1 >> 16) & 0x1F) as u8;
         let base: u8 = if reset_dict {
             0xE0
@@ -430,17 +416,20 @@ impl Encoder {
         self.compressed_payload_bytes += (header_len + compressed.len()) as u64;
     }
 
-    fn stage_uncompressed_chunk(&mut self, data: &[u8], reset_dict: bool) {
-        debug_assert!(!data.is_empty() && data.len() <= LZMA2_CHUNK_MAX);
-        let control: u8 = if reset_dict { 0x01 } else { 0x02 };
-        let size_minus_1 = (data.len() - 1) as u16;
-        self.pending.reserve(3 + data.len());
-        self.pending.push(control);
-        self.pending.push((size_minus_1 >> 8) as u8);
-        self.pending.push((size_minus_1 & 0xFF) as u8);
-        self.pending.extend_from_slice(data);
+    fn stage_uncompressed_chunk(&mut self, data: &[u8], mut reset_dict: bool) {
+        debug_assert!(!data.is_empty());
+        for part in data.chunks(LZMA2_CHUNK_MAX) {
+            let control: u8 = if reset_dict { 0x01 } else { 0x02 };
+            reset_dict = false;
+            let size_minus_1 = (part.len() - 1) as u16;
+            self.pending.reserve(3 + part.len());
+            self.pending.push(control);
+            self.pending.push((size_minus_1 >> 8) as u8);
+            self.pending.push((size_minus_1 & 0xFF) as u8);
+            self.pending.extend_from_slice(part);
+            self.compressed_payload_bytes += 3 + part.len() as u64;
+        }
         self.pending_idx = 0;
-        self.compressed_payload_bytes += 3 + data.len() as u64;
     }
 
     fn stage_block_trailer(&mut self) {
@@ -685,77 +674,6 @@ impl RawEncoder for Encoder {
                     written,
                     done: false,
                 });
-            }
-        }
-    }
-
-    fn raw_flush(&mut self, output: &mut [u8], mode: Flush) -> Result<RawProgress, Error> {
-        let mut written = 0usize;
-        loop {
-            match self.phase {
-                EncPhase::StreamHeader | EncPhase::BlockHeader => {
-                    if self.stream.is_none() {
-                        return Ok(RawProgress {
-                            consumed: 0,
-                            written,
-                            done: true,
-                        });
-                    }
-                    if !self.drain_pending(output, &mut written) {
-                        return Ok(RawProgress {
-                            consumed: 0,
-                            written,
-                            done: false,
-                        });
-                    }
-                    if self.phase == EncPhase::StreamHeader {
-                        let bh = self.block_header();
-                        self.pending.extend_from_slice(&bh);
-                        self.pending_idx = 0;
-                        self.phase = EncPhase::BlockHeader;
-                    } else {
-                        self.phase = EncPhase::Body;
-                    }
-                }
-                EncPhase::Body => {
-                    if self.pending_idx < self.pending.len() {
-                        self.phase = EncPhase::DrainPending;
-                        continue;
-                    }
-                    if let Some(stream) = self.stream.as_mut() {
-                        let chunks = stream.flush();
-                        if mode == Flush::Full {
-                            stream.reset_dict();
-                        }
-                        self.stage_chunks(chunks);
-                    }
-                    if self.pending_idx < self.pending.len() {
-                        self.phase = EncPhase::DrainPending;
-                    } else {
-                        return Ok(RawProgress {
-                            consumed: 0,
-                            written,
-                            done: true,
-                        });
-                    }
-                }
-                EncPhase::DrainPending => {
-                    if !self.drain_pending(output, &mut written) {
-                        return Ok(RawProgress {
-                            consumed: 0,
-                            written,
-                            done: false,
-                        });
-                    }
-                    self.phase = EncPhase::Body;
-                }
-                EncPhase::BlockTrailer | EncPhase::Tail | EncPhase::Done => {
-                    return Ok(RawProgress {
-                        consumed: 0,
-                        written,
-                        done: true,
-                    });
-                }
             }
         }
     }
@@ -2272,6 +2190,36 @@ mod tests {
         let (p, _) = dec.decode_contiguous(&s, &mut out, 0).unwrap();
         assert_eq!(&out[..p.written], b"abcdabcdabcd");
         assert!(test_stats::dict_bytes() <= 4096);
+    }
+
+    #[test]
+    fn level9_large_incompressible_chunk_splits_cleanly() {
+        use crate::traits::Encoder as _;
+        let mut x = 0xDEAD_BEEFu32;
+        let plain: Vec<u8> = (0..140_000)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (x >> 16) as u8
+            })
+            .collect();
+        let mut enc = Encoder::with_config(EncoderConfig { level: 9 });
+        let mut comp = vec![0u8; plain.len() + 4096];
+        let (p1, _) = enc.encode(&plain, &mut comp).unwrap();
+        let (p2, st) = enc.finish(&mut comp[p1.written..]).unwrap();
+        assert_eq!(st, Status::StreamEnd);
+        comp.truncate(p1.written + p2.written);
+
+        let mut dec = Decoder::new();
+        let mut got = vec![0u8; plain.len() + 64];
+        let (d1, dst) = dec.decode(&comp, &mut got).unwrap();
+        assert_eq!((d1.consumed, dst), (comp.len(), Status::InputEmpty));
+        assert_eq!(&got[..d1.written], &plain[..]);
+        assert_eq!(
+            dec.finish(&mut got[d1.written..]),
+            Ok((Progress::default(), Status::StreamEnd))
+        );
     }
 }
 

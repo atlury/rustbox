@@ -28,7 +28,7 @@ use alloc::vec::Vec;
 
 use crate::exec::{SequenceOutputScope, decode_execute_sequences_room};
 use crate::fast_vec::Literals;
-use crate::sequences::SequenceDecodeTables;
+use crate::sequences::{ActiveSeqTables, SequenceDecodeTables};
 use zrip_core::error::DecompressError;
 use zrip_core::huffman::HuffmanDecodeEntry;
 
@@ -172,7 +172,7 @@ pub(crate) const ROOM_PER_SEQUENCE_BYTE: usize = 64;
 pub(crate) fn decode_sequences_dispatch_room(
     seq_data: &[u8],
     num_sequences: u32,
-    seq_tables: &SequenceDecodeTables,
+    seq_tables: ActiveSeqTables<'_>,
     rep_offsets: &mut [u32; 3],
     literals: Literals<'_>,
     output: &mut Vec<u8>,

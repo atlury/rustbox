@@ -352,8 +352,7 @@ impl FdBuf {
 
 impl core::fmt::Write for FdBuf {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.buf.extend_from_slice(s.as_bytes());
-        Ok(())
+        self.write(s.as_bytes()).map_err(|_| core::fmt::Error)
     }
 }
 

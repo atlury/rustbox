@@ -230,10 +230,13 @@ fn nb_attempts_for_level(level: u8) -> u32 {
     }
 }
 
+const HC_CHAIN_SIZE: usize = 1 << 17;
+const HC_CHAIN_MASK: usize = HC_CHAIN_SIZE - 1;
+
 #[inline]
 fn hc_insert(input: &[u8], p: usize, head: &mut [u32], chain: &mut [u32]) {
     let h = hc_hash4([input[p], input[p + 1], input[p + 2], input[p + 3]]);
-    chain[p] = head[h];
+    chain[p & HC_CHAIN_MASK] = head[h];
     head[h] = p as u32;
 }
 
@@ -256,7 +259,7 @@ fn hc_longest_match(
     while cand != HASH_EMPTY && attempts > 0 {
         let c = cand as usize;
         if c >= pos {
-            cand = chain[c];
+            cand = chain[c & HC_CHAIN_MASK];
             attempts -= 1;
             continue;
         }
@@ -276,7 +279,7 @@ fn hc_longest_match(
                 }
             }
         }
-        cand = chain[c];
+        cand = chain[c & HC_CHAIN_MASK];
         attempts -= 1;
     }
 
@@ -330,7 +333,7 @@ fn encode_block_hc_dict(dict: &[u8], input: &[u8], out: &mut Vec<u8>, level: u8)
     let nb_attempts = nb_attempts_for_level(level);
 
     let mut head = alloc::vec![HASH_EMPTY; HC_HASH_TABLE_SIZE];
-    let mut chain = alloc::vec![HASH_EMPTY; n];
+    let mut chain = alloc::vec![HASH_EMPTY; n.min(HC_CHAIN_SIZE)];
 
     let match_limit = n - MFLIMIT; // last position a match may start at
     let hash_limit = n - MIN_MATCH - LAST_LITERALS; // last hashable position
@@ -431,12 +434,13 @@ fn sequence_overhead(mlen: usize) -> usize {
 const ML_MASK_PLUS_MIN: usize = 15 + MIN_MATCH;
 
 const OPT_SUFFICIENT_LEN: usize = 64;
+const OPT_WINDOW: usize = 16_384;
 
 #[derive(Clone, Copy)]
 struct OptStep {
-    litlen: usize,
-    match_pos: usize,
-    match_len: usize,
+    litlen: u32,
+    match_pos: u32,
+    match_len: u32,
 }
 
 fn encode_block_optimal_dict(dict: &[u8], input: &[u8], out: &mut Vec<u8>, level: u8, favor_decode: bool) {
@@ -465,23 +469,22 @@ fn encode_block_optimal_dict(dict: &[u8], input: &[u8], out: &mut Vec<u8>, level
     let nb_attempts = nb_attempts_for_level(level);
 
     let mut head = alloc::vec![HASH_EMPTY; HC_HASH_TABLE_SIZE];
-    let mut chain = alloc::vec![HASH_EMPTY; n];
+    let mut chain = alloc::vec![HASH_EMPTY; n.min(HC_CHAIN_SIZE)];
 
     let match_limit = n - MFLIMIT; // last position a match may start at
     let hash_limit = n - MIN_MATCH - LAST_LITERALS; // last hashable position
     let forward_limit = n - LAST_LITERALS; // last 5 bytes stay literal
 
-    let mut price = alloc::vec![usize::MAX; n + 1];
-    let mut run = alloc::vec![0usize; n + 1];
-    let mut step = alloc::vec![
-        OptStep {
-            litlen: 0,
-            match_pos: usize::MAX,
-            match_len: 0,
-        };
-        n + 1
-    ];
-    price[dict_len] = 0;
+    let win_cap = (forward_limit - dict_len).min(OPT_WINDOW);
+    let mut price = alloc::vec![u32::MAX; win_cap + 1];
+    let mut run = alloc::vec![0u32; win_cap + 1];
+    let empty_step = OptStep {
+        litlen: 0,
+        match_pos: u32::MAX,
+        match_len: 0,
+    };
+    let mut step = alloc::vec![empty_step; win_cap + 1];
+    let mut path: Vec<OptStep> = Vec::new();
 
     let mut inserted_through = 0usize;
     macro_rules! insert_up_to {
@@ -496,106 +499,118 @@ fn encode_block_optimal_dict(dict: &[u8], input: &[u8], out: &mut Vec<u8>, level
 
     insert_up_to!(dict_len);
 
-    let mut i = dict_len;
-    while i < n {
-        if price[i] == usize::MAX {
-            i += 1;
-            continue; // unreachable position
-        }
-        let cur_price = price[i];
-        let cur_run = run[i];
+    let mut anchor = dict_len;
+    let mut w_start = dict_len;
+    while w_start < forward_limit {
+        let w_end = (w_start + OPT_WINDOW).min(forward_limit);
+        let w_len = w_end - w_start;
+        price[..=w_len].fill(u32::MAX);
+        run[..=w_len].fill(0);
+        step[..=w_len].fill(empty_step);
+        price[0] = 0;
+        run[0] = (w_start - anchor) as u32;
 
-        {
-            let lit_cost = cur_price + marginal_literal_price(cur_run);
-            if lit_cost < price[i + 1] {
-                price[i + 1] = lit_cost;
-                run[i + 1] = cur_run + 1;
-                step[i + 1] = OptStep {
-                    litlen: cur_run + 1,
-                    match_pos: usize::MAX,
+        let mut off = 0usize;
+        while off < w_len {
+            let cur_price = price[off];
+            if cur_price == u32::MAX {
+                off += 1;
+                continue;
+            }
+            let cur_run = run[off] as usize;
+            let i = w_start + off;
+
+            let lit_cost = cur_price.saturating_add(marginal_literal_price(cur_run) as u32);
+            if lit_cost < price[off + 1] {
+                price[off + 1] = lit_cost;
+                run[off + 1] = (cur_run + 1) as u32;
+                step[off + 1] = OptStep {
+                    litlen: (cur_run + 1) as u32,
+                    match_pos: u32::MAX,
                     match_len: 0,
                 };
             }
-        }
 
-        if i > match_limit || i > hash_limit {
-            i += 1;
-            continue;
-        }
-        insert_up_to!(i + 1);
-        let found = hc_longest_match(input, i, &head, &chain, nb_attempts, forward_limit);
-        let (best_pos, best_len) = match found {
-            Some(f) => f,
-            None => {
-                i += 1;
+            if i > match_limit || i > hash_limit || i + MIN_MATCH > w_end {
+                off += 1;
                 continue;
             }
-        };
+            insert_up_to!(i + 1);
+            let Some((best_pos, best_len)) =
+                hc_longest_match(input, i, &head, &chain, nb_attempts, w_end)
+            else {
+                off += 1;
+                continue;
+            };
 
-        if best_len >= OPT_SUFFICIENT_LEN {
-            let end = i + best_len;
-            let cost = cur_price + usize::from(favor_decode) + sequence_overhead(best_len);
-            if cost < price[end] {
-                price[end] = cost;
-                run[end] = 0;
-                step[end] = OptStep {
-                    litlen: cur_run,
-                    match_pos: best_pos,
-                    match_len: best_len,
-                };
+            if best_len >= OPT_SUFFICIENT_LEN {
+                let end_off = off + best_len;
+                let cost = cur_price
+                    .saturating_add(u32::from(favor_decode))
+                    .saturating_add(sequence_overhead(best_len) as u32);
+                if cost < price[end_off] {
+                    price[end_off] = cost;
+                    run[end_off] = 0;
+                    step[end_off] = OptStep {
+                        litlen: cur_run as u32,
+                        match_pos: best_pos as u32,
+                        match_len: best_len as u32,
+                    };
+                }
+                insert_up_to!(w_start + end_off);
+                off = end_off;
+                continue;
             }
-            insert_up_to!(end);
-            i = end;
-            continue;
+
+            for mlen in MIN_MATCH..=best_len {
+                let end_off = off + mlen;
+                if end_off > w_len {
+                    break;
+                }
+                let cost = cur_price
+                    .saturating_add(u32::from(favor_decode))
+                    .saturating_add(sequence_overhead(mlen) as u32);
+                if cost < price[end_off] {
+                    price[end_off] = cost;
+                    run[end_off] = 0;
+                    step[end_off] = OptStep {
+                        litlen: cur_run as u32,
+                        match_pos: best_pos as u32,
+                        match_len: mlen as u32,
+                    };
+                }
+            }
+            off += 1;
         }
 
-        for mlen in MIN_MATCH..=best_len {
-            let end = i + mlen;
-            if end > n {
-                break;
-            }
-            let cost = cur_price + usize::from(favor_decode) + sequence_overhead(mlen);
-            if cost < price[end] {
-                price[end] = cost;
-                run[end] = 0;
-                step[end] = OptStep {
-                    litlen: cur_run,
-                    match_pos: best_pos,
-                    match_len: mlen,
-                };
+        path.clear();
+        let mut pos = w_len;
+        while pos > 0 {
+            let s = step[pos];
+            if s.match_pos == u32::MAX {
+                pos -= 1;
+            } else {
+                path.push(s);
+                pos -= s.match_len as usize;
             }
         }
-        i += 1;
-    }
+        path.reverse();
 
-    let mut path: Vec<OptStep> = Vec::new();
-    let mut pos = n;
-    while pos > dict_len {
-        let s = step[pos];
-        if s.match_pos == usize::MAX {
-            pos -= 1;
-        } else {
-            path.push(s);
-            pos -= s.match_len;
+        for s in &path {
+            let litlen = s.litlen as usize;
+            let mlen = s.match_len as usize;
+            let match_start = anchor + litlen;
+            let offset = (match_start - s.match_pos as usize) as u16;
+            emit_sequence(
+                &input[anchor..match_start],
+                litlen,
+                offset,
+                mlen - MIN_MATCH,
+                out,
+            );
+            anchor = match_start + mlen;
         }
-    }
-    path.reverse();
-
-    let mut anchor = dict_len;
-    for s in &path {
-        let match_start = {
-            anchor + s.litlen
-        };
-        let offset = (match_start - s.match_pos) as u16;
-        let match_excess = s.match_len - MIN_MATCH;
-        emit_sequence(
-            &input[anchor..match_start],
-            s.litlen,
-            offset,
-            match_excess,
-            out,
-        );
-        anchor = match_start + s.match_len;
+        w_start = w_end;
     }
     emit_last_literals(&input[anchor..], out);
 }
@@ -1147,5 +1162,25 @@ mod tests {
         let mut dec = Vec::new();
         decode_block(&blk, &mut dec, usize::MAX).expect("decode");
         assert_eq!(dec, want);
+    }
+
+    #[test]
+    fn large_block_optimal_window_round_trips() {
+        let mut src = Vec::with_capacity(300_000);
+        let mut x = 0x1234_5678u32;
+        while src.len() < 300_000 {
+            if (src.len() / 4096) % 3 == 0 {
+                src.extend_from_slice(b"rustbox-lz4-optimal-window-pattern-");
+            } else {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                src.push((x >> 20) as u8);
+            }
+        }
+        let mut enc = Vec::new();
+        encode_block_level(&src, &mut enc, 12);
+        assert_eob_rules(&enc, src.len());
+        let mut dec = Vec::new();
+        decode_block(&enc, &mut dec, usize::MAX).expect("decode");
+        assert_eq!(dec, src);
     }
 }

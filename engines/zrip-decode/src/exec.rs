@@ -2,9 +2,9 @@
 use alloc::vec::Vec;
 
 use crate::fast_vec::{Literals, SeqOut, open_block_at};
-use crate::sequences::SequenceDecodeTables;
+use crate::seq_table::SeqEntry;
+use crate::sequences::ActiveSeqTables;
 use zrip_core::error::DecompressError;
-use zrip_core::fse::FSE_SEQ_TABLE_MASK;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SequenceOutputScope {
@@ -82,7 +82,7 @@ impl Word {
 pub(crate) fn decode_execute_sequences_room(
     data: &[u8],
     num_sequences: u32,
-    tables: &SequenceDecodeTables,
+    tables: ActiveSeqTables<'_>,
     offsets: &mut [u32; 3],
     literals: Literals<'_>,
     output: &mut Vec<u8>,
@@ -125,16 +125,23 @@ struct SeqDecoder {
 
 impl SeqDecoder {
     #[inline(always)]
-    fn decode<const UPDATE: bool>(
+    #[allow(clippy::too_many_arguments)]
+    fn decode(
         &mut self,
         b: &mut SeqBits,
         data: &[u8],
-        tables: &SequenceDecodeTables,
+        ll_tab: &[SeqEntry],
+        ll_mask: usize,
+        of_tab: &[SeqEntry],
+        of_mask: usize,
+        ml_tab: &[SeqEntry],
+        ml_mask: usize,
+        update: bool,
     ) -> (usize, usize, usize) {
         let mut w = b.word(data);
-        let of_e = *tables.of_table.get((self.of_state & FSE_SEQ_TABLE_MASK) as usize);
-        let ml_e = *tables.ml_table.get((self.ml_state & FSE_SEQ_TABLE_MASK) as usize);
-        let ll_e = *tables.ll_table.get((self.ll_state & FSE_SEQ_TABLE_MASK) as usize);
+        let of_e = of_tab[(self.of_state as usize) & of_mask];
+        let ml_e = ml_tab[(self.ml_state as usize) & ml_mask];
+        let ll_e = ll_tab[(self.ll_state as usize) & ll_mask];
         let of_bits = of_e.extra_bits.get();
         let offset_value = of_e.baseline_value + w.read(of_bits);
         let ml_bits = ml_e.extra_bits.get();
@@ -166,7 +173,7 @@ impl SeqDecoder {
             offset
         };
 
-        if UPDATE {
+        if update {
             self.ll_state = u32::from(ll_e.base_line) + w.read(ll_e.num_bits.get());
             self.ml_state = u32::from(ml_e.base_line) + w.read(ml_e.num_bits.get());
             self.of_state = u32::from(of_e.base_line) + w.read(of_e.num_bits.get());
@@ -182,7 +189,7 @@ fn run_sequences(
     bits: SeqBits,
     data: &[u8],
     num_sequences: u32,
-    tables: &SequenceDecodeTables,
+    tables: ActiveSeqTables<'_>,
     offsets: &mut [u32; 3],
     literals: Literals<'_>,
     out: &mut SeqOut<'_>,
@@ -190,6 +197,17 @@ fn run_sequences(
     if data.len() < 8 {
         return Err(DecompressError::CorruptSequences);
     }
+    let (Some(ll_mask), Some(of_mask), Some(ml_mask)) = (
+        tables.ll.len().checked_sub(1),
+        tables.of.len().checked_sub(1),
+        tables.ml.len().checked_sub(1),
+    ) else {
+        return Err(DecompressError::BadFseTable);
+    };
+    let ll_tab = &tables.ll[..=ll_mask];
+    let of_tab = &tables.of[..=of_mask];
+    let ml_tab = &tables.ml[..=ml_mask];
+
     let mut w = bits.word(data);
     let mut dec = SeqDecoder {
         ll_state: w.read(u32::from(tables.ll_accuracy)),
@@ -199,16 +217,21 @@ fn run_sequences(
     };
     let mut b = w.bits();
     let mut lp = 0usize;
-    let mut left = num_sequences - 1;
-    while left != 0 {
-        let (ll, ml, offset) = dec.decode::<true>(&mut b, data, tables);
+    for left in (0..num_sequences).rev() {
+        let (ll, ml, offset) = dec.decode(
+            &mut b,
+            data,
+            ll_tab,
+            ll_mask,
+            of_tab,
+            of_mask,
+            ml_tab,
+            ml_mask,
+            left != 0,
+        );
         out.execute(literals, lp, ll, ml, offset)?;
         lp += ll;
-        left -= 1;
     }
-    let (ll, ml, offset) = dec.decode::<false>(&mut b, data, tables);
-    out.execute(literals, lp, ll, ml, offset)?;
-    lp += ll;
 
     if !b.is_exhausted() {
         return Err(DecompressError::CorruptSequences);

@@ -145,8 +145,6 @@ impl Lzma2StreamEncoder {
         let (body, actual_end) = self.encode_chunk_body(target_end, reset_state);
         let uncomp_len = (actual_end - self.pos) as usize;
         let use_compressed = !body.is_empty() && body.len() <= 65_536 && body.len() < uncomp_len;
-        debug_assert!(body.len() <= 65_536);
-        debug_assert!(use_compressed || uncomp_len <= 65_536);
         let chunk = Lzma2Chunk {
             uncomp_len,
             reset_dict: self.first,

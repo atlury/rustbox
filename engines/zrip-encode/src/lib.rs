@@ -16,8 +16,6 @@ macro_rules! simd_body {
 pub(crate) mod block_encoder;
 #[cfg(feature = "alloc")]
 pub(crate) mod chain;
-#[cfg(feature = "alloc")]
-pub(crate) mod context;
 pub(crate) mod dfast;
 pub(crate) mod fast;
 #[cfg(feature = "alloc")]

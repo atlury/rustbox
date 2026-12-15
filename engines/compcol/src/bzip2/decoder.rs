@@ -263,6 +263,8 @@ pub struct Decoder {
 
     finishing: bool,
     retry_at: usize,
+    output_limit: Option<u64>,
+    output_produced: u64,
     #[cfg(test)]
     copied_in: usize,
 
@@ -294,6 +296,8 @@ impl Decoder {
             poisoned: false,
             finishing: false,
             retry_at: 0,
+            output_limit: None,
+            output_produced: 0,
             #[cfg(test)]
             copied_in: 0,
         }
@@ -618,7 +622,16 @@ impl Decoder {
         let Some(out) = self.out.as_mut() else {
             return Ok(());
         };
-        if !out.expand(output, written) {
+        let before = *written;
+        let done_blk = out.expand(output, written);
+        let delta = (*written - before) as u64;
+        self.output_produced = self.output_produced.saturating_add(delta);
+        if let Some(lim) = self.output_limit
+            && self.output_produced > lim
+        {
+            return Err(self.poison(Error::OutputLimitExceeded));
+        }
+        if !done_blk {
             return Ok(());
         }
         let (computed, stored) = (out.crc.value(), out.stored_crc);
@@ -728,6 +741,11 @@ impl RawDecoder for Decoder {
         self.poisoned = false;
         self.finishing = false;
         self.retry_at = 0;
+        self.output_produced = 0;
+    }
+
+    fn raw_set_output_limit(&mut self, max_output_bytes: u64) {
+        self.output_limit = Some(max_output_bytes);
     }
 }
 
@@ -867,6 +885,32 @@ mod tests {
         assert!(input.is_empty());
         // A level-9 block is at most 900 000 bytes before expansion.
         assert!(max_held <= 900_000, "held {max_held} decoded bytes");
+    }
+
+    #[test]
+    fn output_limit_stops_run_bomb_early() {
+        use crate::traits::Decoder as _;
+        let mut dec = Decoder::new();
+        dec.set_output_limit(65_536);
+        let mut buf = [0u8; 4096];
+        let mut input = &MAX_RUNS_9[..];
+        let mut total = 0usize;
+        let err = loop {
+            let res = if input.is_empty() {
+                dec.finish(&mut buf)
+            } else {
+                dec.decode(input, &mut buf)
+            };
+            match res {
+                Ok((p, _)) => {
+                    input = &input[p.consumed..];
+                    total += p.written;
+                    assert!(total <= 70_000);
+                }
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(err, Error::OutputLimitExceeded);
     }
 
     fn expand_all(data: &[u8], out_chunk: usize) -> (Vec<u8>, u32) {

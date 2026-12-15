@@ -1,9 +1,8 @@
 use crate::checksum::Crc32;
 use crate::deflate;
 use crate::deflate::Strategy;
-use crate::deflate::encoder::{FlushKind, flush_result};
 use crate::error::Error;
-use crate::traits::{Flush, Progress, RawDecoder, RawEncoder, RawProgress, Status};
+use crate::traits::{Progress, RawDecoder, RawEncoder, RawProgress, Status};
 
 const MAGIC_ID1: u8 = 0x1F;
 const MAGIC_ID2: u8 = 0x8B;
@@ -548,15 +547,6 @@ impl Encoder {
         }
     }
 
-    pub fn flush_partial(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
-        self.flush_kind(output, FlushKind::Partial)
-            .map(flush_result)
-    }
-
-    pub fn flush_block(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
-        self.flush_kind(output, FlushKind::Block).map(flush_result)
-    }
-
     fn drain_header(&mut self, output: &mut [u8], written: &mut usize) -> bool {
         while (self.header_idx as usize) < self.header.len() && *written < output.len() {
             output[*written] = self.header[self.header_idx as usize];
@@ -694,42 +684,5 @@ impl RawEncoder for Encoder {
         self.trailer = [0u8; 8];
         self.trailer_idx = 0;
         self.phase = EncPhase::Header;
-    }
-
-    fn raw_flush(&mut self, output: &mut [u8], mode: Flush) -> Result<RawProgress, Error> {
-        let kind = match mode {
-            Flush::Sync => FlushKind::Sync,
-            Flush::Full => FlushKind::Full,
-        };
-        self.flush_kind(output, kind)
-    }
-}
-
-impl Encoder {
-    fn flush_kind(&mut self, output: &mut [u8], kind: FlushKind) -> Result<RawProgress, Error> {
-        let mut written = 0usize;
-
-        if matches!(self.phase, EncPhase::Header) {
-            if !self.drain_header(output, &mut written) {
-                return Ok(RawProgress {
-                    consumed: 0,
-                    written,
-                    done: false,
-                });
-            }
-            self.phase = EncPhase::Deflate;
-        }
-
-        if !matches!(self.phase, EncPhase::Deflate) {
-            return Err(Error::Corrupt);
-        }
-
-        let p = self.inner.raw_flush_kind(&mut output[written..], kind)?;
-        written += p.written;
-        Ok(RawProgress {
-            consumed: 0,
-            written,
-            done: p.done,
-        })
     }
 }

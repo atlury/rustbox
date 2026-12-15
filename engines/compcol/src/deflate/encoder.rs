@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 
 use crate::bits::reverse_bits;
 use crate::error::Error;
-use crate::huffman::{canonical_codes_from_lengths, length_limited_huffman};
-use crate::traits::{Flush, Progress, RawEncoder, RawProgress, Status};
+use crate::huffman::canonical_codes_from_lengths;
+use crate::traits::{RawEncoder, RawProgress};
 
 use super::lz77::{MatchFinder, NIL};
 use super::tables::{
@@ -300,29 +300,6 @@ impl BitWriter {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FlushKind {
-    Sync,
-    Full,
-    Partial,
-    Block,
-}
-
-pub(crate) fn flush_result(p: RawProgress) -> (Progress, Status) {
-    let status = if p.done {
-        Status::InputEmpty
-    } else {
-        Status::OutputFull
-    };
-    (
-        Progress {
-            consumed: 0,
-            written: p.written,
-        },
-        status,
-    )
-}
-
 #[derive(Clone, Copy)]
 struct ClSymbol {
     sym: u8,          // 0..=18
@@ -514,9 +491,11 @@ fn emit_symbols(
     bw.nbits = nbits;
 }
 
-fn huffman_lengths(freqs: &[u32], max_len: u8, out: &mut [u8]) {
+pub(crate) fn huffman_lengths(freqs: &[u32], max_len: u8, out: &mut [u8]) {
     debug_assert_eq!(freqs.len(), out.len());
     debug_assert!(freqs.len() <= 512);
+    let max_l = max_len as usize;
+    assert!(max_l > 0 && max_l <= 15);
     out.fill(0);
     let mut keys = [0u64; 512];
     let mut n = 0usize;
@@ -532,7 +511,7 @@ fn huffman_lengths(freqs: &[u32], max_len: u8, out: &mut [u8]) {
             out[(keys[0] & 511) as usize] = 1;
             return;
         }
-        _ => {}
+        _ => assert!(n <= 1usize << max_l),
     }
     let keys = &mut keys[..n];
     keys.sort_unstable();
@@ -584,8 +563,28 @@ fn huffman_lengths(freqs: &[u32], max_len: u8, out: &mut [u8]) {
         used = 0;
     }
 
-    if a[0] > u64::from(max_len) {
-        out.copy_from_slice(&length_limited_huffman(freqs, max_len));
+    if a[0] > max_l as u64 {
+        let mut counts = [0u32; 16];
+        for &len in a.iter() {
+            counts[(len as usize).min(max_l)] += 1;
+        }
+        let mut kraft = 0u32;
+        for (bits, &c) in counts[1..=max_l].iter().enumerate() {
+            kraft += c << (max_l - 1 - bits);
+        }
+        for _ in 0..(kraft - (1u32 << max_l)) {
+            let bits = (1..max_l).rfind(|&b| counts[b] > 0).unwrap();
+            counts[bits] -= 1;
+            counts[bits + 1] += 2;
+            counts[max_l] -= 1;
+        }
+        let mut idx = 0usize;
+        for bits in (1..=max_l).rev() {
+            for _ in 0..counts[bits] {
+                out[(keys[idx] & 511) as usize] = bits as u8;
+                idx += 1;
+            }
+        }
         return;
     }
     for (&k, &len) in keys.iter().zip(a.iter()) {
@@ -611,12 +610,10 @@ pub struct Encoder {
     out_pos: usize,
     state: EncState,
     final_emitted: bool,
-    mid_flush: bool,
     params: LevelParams,
     level: u8,
     strategy: Strategy,
     block_size: usize,
-    history_floor: u64,
     dictionary: Vec<u8>,
 
     lit_freq: [u32; 286],
@@ -655,12 +652,10 @@ impl Encoder {
             out_pos: 0,
             state: EncState::Accepting,
             final_emitted: false,
-            mid_flush: false,
             params: LevelParams::from_level(level),
             level,
             strategy: config.strategy,
             block_size: 1 << (mem_level as usize + 6),
-            history_floor: 0,
             dictionary: Vec::new(),
             lit_freq: [0u32; 286],
             dist_freq: [0u32; 30],
@@ -690,16 +685,6 @@ impl Encoder {
         self.level = level.min(9);
         self.params = LevelParams::from_level(self.level);
         self.strategy = strategy;
-    }
-
-    pub fn flush_partial(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
-        self.raw_flush_kind(output, FlushKind::Partial)
-            .map(flush_result)
-    }
-
-    pub fn flush_block(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error> {
-        self.raw_flush_kind(output, FlushKind::Block)
-            .map(flush_result)
     }
 
     #[cfg_attr(not(any(feature = "zlib", feature = "gzip")), allow(dead_code))]
@@ -832,7 +817,6 @@ impl Encoder {
     }
 
     fn rle_pass(&mut self, end: usize) {
-        let floor_rel = self.history_floor.saturating_sub(self.window_start_abs) as usize;
         let window = &self.window[..];
         let mut sink = SymSink {
             syms: &mut self.block_symbols,
@@ -841,7 +825,7 @@ impl Encoder {
         };
         let mut pos = self.cursor;
         while pos < end {
-            if pos > floor_rel {
+            if pos > 0 {
                 let prev = window[pos - 1];
                 let max = MAX_MATCH.min(window.len() - pos);
                 let len = window[pos..pos + max]
@@ -984,15 +968,6 @@ impl Encoder {
         if bfinal {
             bw.align(out);
         }
-    }
-
-    fn emit_sync_marker(&mut self) {
-        let bw = &mut self.bit_writer;
-        let out = &mut self.out_buffer;
-        bw.write(0, 1, out);
-        bw.write(0, 2, out);
-        bw.align(out);
-        out.extend_from_slice(&[0x00, 0x00, 0xFF, 0xFF]);
     }
 
     fn emit_stored_block(&mut self, bfinal: bool) {
@@ -1168,9 +1143,6 @@ impl RawEncoder for Encoder {
                 self.window
                     .extend_from_slice(&input[consumed..consumed + to_copy]);
                 consumed += to_copy;
-                if to_copy > 0 {
-                    self.mid_flush = false;
-                }
 
                 let lookahead = self.window.len() - self.cursor;
                 if lookahead >= self.block_size {
@@ -1253,84 +1225,6 @@ impl RawEncoder for Encoder {
         self.out_pos = 0;
         self.state = EncState::Accepting;
         self.final_emitted = false;
-        self.mid_flush = false;
-        self.history_floor = 0;
         self.prime_dictionary();
-    }
-
-    fn raw_flush(&mut self, output: &mut [u8], mode: Flush) -> Result<RawProgress, Error> {
-        let kind = match mode {
-            Flush::Sync => FlushKind::Sync,
-            Flush::Full => FlushKind::Full,
-        };
-        self.raw_flush_kind(output, kind)
-    }
-}
-
-impl Encoder {
-    pub(crate) fn raw_flush_kind(
-        &mut self,
-        output: &mut [u8],
-        kind: FlushKind,
-    ) -> Result<RawProgress, Error> {
-        if matches!(self.state, EncState::Done) || self.final_emitted {
-            return Err(Error::Corrupt);
-        }
-
-        let mut written = 0usize;
-
-        loop {
-            if matches!(self.state, EncState::Emitting) {
-                if self.drain(output, &mut written) {
-                    self.out_buffer.clear();
-                    self.out_pos = 0;
-                    self.state = EncState::Accepting;
-                    if self.mid_flush {
-                        self.mid_flush = false;
-                        return Ok(RawProgress {
-                            consumed: 0,
-                            written,
-                            done: true,
-                        });
-                    }
-                } else {
-                    return Ok(RawProgress {
-                        consumed: 0,
-                        written,
-                        done: false,
-                    });
-                }
-            }
-
-            if self.mid_flush {
-                self.mid_flush = false;
-                return Ok(RawProgress {
-                    consumed: 0,
-                    written,
-                    done: true,
-                });
-            }
-            let remaining = self.window.len() - self.cursor;
-            if remaining > 0 {
-                let end_rel = self.window.len();
-                self.compress_and_emit_block(end_rel, false);
-            }
-            match kind {
-                FlushKind::Sync => self.emit_sync_marker(),
-                FlushKind::Full => {
-                    self.emit_sync_marker();
-                    self.match_finder.reset();
-                    self.history_floor = self.window_start_abs + self.cursor as u64;
-                }
-                FlushKind::Partial => {
-                    let out = &mut self.out_buffer;
-                    self.bit_writer.write(0b010, 3, out);
-                    self.bit_writer.write(0, 7, out);
-                }
-                FlushKind::Block => {}
-            }
-            self.mid_flush = true;
-            self.state = EncState::Emitting;
-        }
     }
 }

@@ -8,12 +8,14 @@ const MAX_SPAN: usize = if cfg!(test) {
     u32::MAX as usize
 };
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PositionBase {
     base: usize,
     window: usize,
 }
 
+#[cfg(test)]
 impl PositionBase {
     pub(crate) fn new(window_log: u32) -> Self {
         Self {
