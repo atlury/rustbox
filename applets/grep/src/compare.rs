@@ -838,9 +838,6 @@ fn patch_tree(
     Ok(0)
 }
 
-fn offset(r: HunkRange) -> usize {
-    r.start() - usize::from(!r.is_empty())
-}
 fn lines(data: &[u8]) -> Vec<&[u8]> {
     data.split_inclusive(|&c| c == b'\n').collect()
 }
@@ -968,7 +965,7 @@ pub(super) fn sdiff(mut args: &[&[u8]]) -> Result<i32, String> {
     let mut pos = 0;
     for h in patch.hunks() {
         let (a, b) = (h.old_range(), h.new_range());
-        let start = offset(a);
+        let start = a.offset();
         if !suppress {
             for l in &left[pos..start] {
                 print(l, l, false)?;
@@ -977,7 +974,7 @@ pub(super) fn sdiff(mut args: &[&[u8]]) -> Result<i32, String> {
         for i in 0..a.len().max(b.len()) {
             print(
                 if i < a.len() { left[start + i] } else { b"" },
-                if i < b.len() { right[offset(b) + i] } else { b"" },
+                if i < b.len() { right[b.offset() + i] } else { b"" },
                 true,
             )?;
         }
@@ -1032,7 +1029,7 @@ pub(super) fn diff3(mut args: &[&[u8]]) -> Result<i32, String> {
             .create_patch_bytes(&d[1], &d[side]);
         for h in patch.hunks() {
             let r = h.old_range();
-            edits.push((offset(r), offset(r) + r.len(), side, h.new_range().len()));
+            edits.push((r.offset(), r.offset() + r.len(), side, h.new_range().len()));
         }
     }
     edits.sort_unstable();

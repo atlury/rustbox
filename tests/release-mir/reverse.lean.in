@@ -1,0 +1,56 @@
+import Std
+namespace Checked
+
+inductive Tag where | Context | Delete | Insert deriving DecidableEq
+abbrev Edit := Tag × List UInt8
+abbrev Change := (Nat × Nat) × (Nat × Nat) × Option (List UInt8) × List Edit
+abbrev FileChange := Option (List UInt8) × Option (List UInt8) × List Change
+
+def flip : Edit → Edit
+  | (.Context, b) => (.@C@, b)
+  | (.Delete, b) => (.@D@, b)
+  | (.Insert, b) => (.@I@, b)
+
+def keep (skipTag : Tag) (line : Edit) :=
+  if line.1 = skipTag then none else some line.2
+
+theorem lineSpec (x : Edit) :
+    keep .Delete (flip x) = keep .Insert x ∧
+    keep .Insert (flip x) = keep .Delete x ∧ flip (flip x) = x := by
+  rcases x with ⟨t,b⟩
+  cases t <;> exact ⟨rfl, rfl, rfl⟩
+
+def revHunk : Change → Change
+  | (a,b,c,xs) => (b,a,c,xs.map flip)
+
+def revPatch : FileChange → FileChange
+  | (a,b,xs) => (b,a,xs.map revHunk)
+
+theorem swapLines (xs : List Edit) :
+    (xs.map flip).filterMap (keep .Delete) = xs.filterMap (keep .Insert) ∧
+    (xs.map flip).filterMap (keep .Insert) = xs.filterMap (keep .Delete) := by
+  induction xs with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons x xs ih =>
+    simp only [List.map_cons, List.filterMap_cons, (lineSpec x).1, (lineSpec x).2.1,
+      ih.1, ih.2, and_self]
+
+theorem reverseHunk (x : Change) : revHunk (revHunk x) = x := by
+  rcases x with ⟨a,b,c,xs⟩
+  simp [revHunk, List.map_map, Function.comp_def, (lineSpec _).2.2]
+
+theorem reversePatch (x : FileChange) : revPatch (revPatch x) = x := by
+  rcases x with ⟨a,b,xs⟩
+  simp [revPatch, List.map_map, Function.comp_def, reverseHunk]
+
+-- The hunk header stores the preceding line for an empty range.
+def offset (start len : Nat) : Nat := start - (! (len == 0)).toNat
+
+theorem offsetSpec (start len : Nat) :
+    offset start len = if len = 0 then start else start - 1 := by
+  cases len <;> simp [offset, Bool.toNat]
+
+theorem positionRoundTrip (pos len : Nat) :
+    offset (if 0 < len then pos + 1 else pos) len = pos := by
+  rw [offsetSpec]
+  split <;> split <;> omega

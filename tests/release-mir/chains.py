@@ -6,6 +6,7 @@ import subprocess as sp
 import bindings
 import lzma_states
 import word_reads
+import patch_reverse
 from fragments import errno
 from values import bodies, check_lean, declarations, function_contract, instructions, quote, here, lookup
 
@@ -304,7 +305,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             continue
         except KeyError:
             pass
-        callback = None
+        callback = item = None
         if checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+)\)", rhs):
             size, index, base = checked.groups()
             base = "copy "+base
@@ -337,6 +338,19 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name, args = "#array", rhs[1:-1]
         elif cast := re.fullmatch(r"(.+) as ("+bindings.scalar+r"|char) \(IntToInt\)", rhs):
             name, args = "as_"+cast[2], cast[1]
+        elif passed := re.fullmatch(r"(.+\bfn\([^{}]+ \{([^{}]+)\}>)\((.+), \2\)", rhs):
+            name, target, args = passed.groups()
+            # The generic argument and the supplied function item must agree.
+            # Keep the resolved target inside the callee's full name in the trace.
+            while generic := re.search(r"::<[^<>]*>", target):
+                target = target[:generic.start()] + target[generic.end():]
+            if conv := re.fullmatch(r"<(\w+) as From<\w+>>::from", target):
+                target = conv[1]+"::from"
+            elif method := re.fullmatch(r"core::(?:num|str)::<impl (\w+)>::(\w+)", passed[2]):
+                target = method[1]+"::"+method[2]
+            if not re.fullmatch(r"(?:\w+::)*\w+", target):
+                return
+            item = "$"+target
         elif call := re.fullmatch(r"((?:[^()]|\([^()]*\))+)\((.*)\)", rhs):
             name, args = call.groups()
         else:
@@ -346,6 +360,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         elif re.fullmatch(r"<(?:alloc::vec::)?Vec<.+> as (?:core::ops::)?Index<usize>>::index", name):
             name = "#index element"
         operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
+        if item:
+            operands.append((item, "fn"))
         if callback:
             operands.insert(0, callback)
         xs = [x for x, _ in operands]
@@ -1028,10 +1044,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1054, closure=808+2*extra, arithmetic=55+extra,
-                       branching=382, paths=1142, callbacks=274+extra, cleanup=22, captures=76,
-                       scalar=130, indices=253, indexed=139)
-    required.update({"#try Option": 43, "#try Result": 66})
+    required = Counter(function=1076, closure=820+2*extra, arithmetic=55+extra,
+                       branching=390, paths=1162, callbacks=288+extra, cleanup=22, captures=79,
+                       scalar=132, indices=253, indexed=139)
+    required.update({"#try Option": 43, "#try Result": 68})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1042,4 +1058,8 @@ def validate(arch, files, out, checked):
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", "dispatch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
+    line = patch_reverse.validate(arch, out, files, candidates, hits)
+    if line in checked or line in hits:
+        raise ValueError(line)
+    hits[line] = "chain_reverse", "lineSpec"
     return hits

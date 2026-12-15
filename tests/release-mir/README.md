@@ -32,11 +32,11 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
-| Blocks | 277,131 | 277,113 |
-| Blocks in bodies with functional checks | 32,254 | 32,260 |
+| Blocks | 277,139 | 277,121 |
+| Blocks in bodies with functional checks | 32,445 | 32,451 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,080 | 4,079 |
+| Acyclic without functional checks | 4,046 | 4,045 |
 | Cyclic without functional checks | 1,779 | 1,778 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -367,8 +367,8 @@ The checker skips subsequent calls and reads that may depend on a write.
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
 integer constants it requires a unique declaration and a matching typed
-MIR constant. The reader rejected 2,264 method substitutions on ARM64
-and 2,268 on x86_64.
+MIR constant. The reader rejected 2,383 method substitutions on ARM64
+and 2,387 on x86_64.
 
 For 109 additional methods the reader uses the file and span of the
 `impl` header, method name and arity to recover the owner and expression.
@@ -438,11 +438,16 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,054 | 1,054 |
-| Closures | 808 | 810 |
-| Also checked as decisions | 17 | 17 |
+| Functions | 1,076 | 1,076 |
+| Closures | 820 | 822 |
+| Also checked as decisions | 18 | 18 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,766 | 1,769 |
+| Distinct trace and arithmetic theorems | 1,800 | 1,803 |
+
+For named function items the MIR callback must match the function in
+the generic arguments and the source expression. Each target rejected
+62 changes to the resolved and passed targets across 31 calls in 27
+bodies. The general trace still assumes the contracts of these methods.
 
 For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
@@ -456,23 +461,23 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 274 ARM64 callers to 338 callback references
-and 275 x86_64 callers to 340 references.
+`ARCH-callbacks.tsv` index links 288 ARM64 callers to 356 callback references
+and 289 x86_64 callers to 358 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
-On each target 76 callers construct closures with captured values. The
+On each target 79 callers construct closures with captured values. The
 source reader lists enclosing bindings in order of first use. The MIR
 reader checks each field name and operand and requires the corresponding
 slot in the callback's debug bindings. Lean checks construction and
-forwarding of these values. Changing the slot mapping excluded all 76
-callers. The reader also rejected 185 substitutions of callbacks or
-values, 87 name changes and 11 swaps. Lean rejected six altered capture
+forwarding of these values. Changing the slot mapping excluded all 79
+callers. The reader also rejected 192 substitutions of callbacks or
+values, 90 name changes and 12 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,142 paths through 382 bodies and
-109 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,162 paths through 390 bodies and
+111 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
@@ -499,6 +504,34 @@ claims covering the output, input, intermediate result, order, unbound
 register, alias, capture, state and target. Concrete counterexamples
 also distinguished five changes to narrowing, shifts, masks, order and
 wraparound.
+
+## Patch reversal
+
+[The reader](patch_reverse.py) binds the three emitted line variants to
+their switch arms, payloads and output constructors. It requires checked
+hunk and patch traces with the corresponding reversal callbacks.
+[Lean](reverse.lean.in) proves that reversal swaps the two visible line
+sequences and applying reversal twice restores the original line, hunk
+or patch. The proof assumes valid Rust values, value-preserving clones
+and ordered, successful iteration and collection. The reader rejected
+13 changes to the line graph. Lean rejected all six incorrect line
+mappings. `ARCH-reverse.tsv` identifies the four participating bodies.
+Only the line switch adds a body outside the ordered expression count.
+
+For an empty unified range the start counts preceding lines. The offset
+proof recovers the original position for both empty and nonempty ranges.
+It assumes the standard integer and emptiness operations. Testing found
+that subtracting one unconditionally inserted data one line early.
+The corrected [engine](../../engines/diffy/src/lib.rs) also accepts the
+Apple diff spelling of an empty first range at line one.
+
+Each Linux guest checked 57,122 generated patch cases with overflow
+checks and debug assertions enabled and again with both disabled.
+The checks compared forward and reverse application with the input
+bytes and verified double reversal. In both full and compact installs,
+eight file pairs per target passed forward and reverse application
+using Rustbox, GNU diffutils 3.8 and Apple diff output. These checks
+leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 

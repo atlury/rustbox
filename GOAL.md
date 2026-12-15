@@ -54,10 +54,10 @@ The native install includes getconf, pidof, renice and run-parts in rustbox-prim
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 309 | 13 | 5,137,056 | 6,114,016 |
-| Full | 310 | 14 | 5,607,064 | 6,611,280 |
+| Compact | 309 | 13 | 5,137,216 | 6,114,208 |
+| Full | 310 | 14 | 5,607,224 | 6,611,472 |
 
-The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the bzip2 encoder changes. Earlier workload results below apply to the revisions tested.
+The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the patch offset correction. Earlier workload results below apply to the revisions tested.
 
 The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
 
@@ -558,7 +558,8 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
 | [Encoder output and scanner loops](tests/release-mir/README.md#encoder-output-and-scanner-loops) | 10 | 10 |
-| [Ordered expressions](tests/release-mir/README.md#ordered-expressions) | 1,862 | 1,864 |
+| [Ordered expressions](tests/release-mir/README.md#ordered-expressions) | 1,896 | 1,898 |
+| [Patch line reversal](tests/release-mir/README.md#patch-reversal) | 1 | 1 |
 | [Function and closure operands](tests/release-mir/bindings.py) | 881 | 881 |
 | [Read and write loops and callers](tests/release-mir/file_results.py) | 13 | 13 |
 | [CLI numeric parsers](tests/release-mir/cli_ops.py) | 12 | 12 |
@@ -594,17 +595,17 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | [Byte scans](tests/release-mir/Scan.lean.in) | 7 | 7 |
 | [Membership decisions](tests/release-mir/sets.py) | 45 | 45 |
 | [Startup, allocator and libc](tests/release-mir/README.md#process-entry-and-allocation) | 74 | 74 |
-| Overlap | 28 | 28 |
-| Distinct checked bodies | 8,576 | 8,578 |
-| Without a functional check | 5,859 | 5,857 |
+| Overlap | 29 | 29 |
+| Distinct checked bodies | 8,610 | 8,612 |
+| Without a functional check | 5,825 | 5,823 |
 
 The [declaration reader](tests/release-mir/types/src/main.rs) identified 1,598 automatically derived methods on named types per target. All matched checked bodies by crate, short type name and method, including multiplicity. These are already counted above. The [byte predicate proofs](tests/release-mir/README.md#scan-and-membership-decisions) cover all 256 byte inputs under the stated callee contracts.
 
 The [operand checks](tests/release-mir/README.md#closure-operands-filesystem-calls-diagnostics-and-packed-words) cover 657 calls under callee contracts, 62 response conversions, 79 comparisons, 54 projections or tuples and 29 record constructions. Three of the calls already have filesystem decision checks. The packed operations include four loop bodies with a bit-by-bit reversal proof and a decreasing bound.
 
-Each union includes 687 constant-evaluation copies and 267 compiler-generated Eq markers. Excluding those leaves 7,622 ordinary bodies on ARM64 and 7,624 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,927 distinct value certificates and 32 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links the additional functional checks to their certificates. The [streaming proofs](tests/release-mir/README.md#streaming-callbacks-and-adapters) cover individual callback effects under supplied inputs. The outer decoder loop remains open. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 687 constant-evaluation copies and 267 compiler-generated Eq markers. Excluding those leaves 7,656 ordinary bodies on ARM64 and 7,658 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 1,927 distinct value certificates and 32 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links the additional functional checks to their certificates. The [streaming proofs](tests/release-mir/README.md#streaming-callbacks-and-adapters) cover individual callback effects under supplied inputs. The outer decoder loop remains open. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 7,868 of 13,052 compact bodies functionally checked on ARM64 and 7,870 on x86_64. The [AWK and bc changes](tests/qualification/README.md) added 3,216 bytes per ARM64 installation and 4,240 per x86_64 installation compared with `94cc1a45`. The earlier Linux QEMU runs compared 391,680 scan results with scalar references and checked all 65,536 pairs of ACL input bytes on each target.
+The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 7,902 of 13,052 compact bodies functionally checked on ARM64 and 7,904 on x86_64. The [AWK and bc changes](tests/qualification/README.md) added 3,216 bytes per ARM64 installation and 4,240 per x86_64 installation compared with `94cc1a45`. The earlier Linux QEMU runs compared 391,680 scan results with scalar references and checked all 65,536 pairs of ACL input bytes on each target.
 
 [Guest checks](tests/release-mir/README.md#byte-and-option-checks) on Linux 6.12.121 matched all 2,304 ASCII comparisons per target. The four installations produced identical output across 53 help requests and passed 24 repeated-delimiter and ten tail cases each. GNU coreutils 9.1 passed the same 34 cases per architecture. An initial x86_64 guest panicked during boot before the probe. Three boots of the same image passed on retry. The cause remains unknown. The latest boots also passed 27 decimal and eight merge cases per installation with a writable `/tmp`. Both installation profiles also passed 119 GNU comparisons, 28 independent checks and the 561 reference checks on each target. The [28 raw archive failures](tests/qualification/README.md) remain uncredited.
 
@@ -643,9 +644,11 @@ The [scan proof](tests/release-mir/README.md#induced-suffix-order) derives the i
 
 The [bucket proofs](tests/release-mir/README.md#bucket-writes-and-live-replay) establish the next write and cursor from a valid scan prefix. Both architectures checked 5,973,782 stores per mode. Lean independently computed the intermediate and final arrays in seven distinct guest states. Full refinement still needs the loop invariants establishing valid prefixes and the slot rules, the packed slice correspondence, direct sorting, the connection from optimized comparisons to search traces, move-to-front batches across mode changes, the combined CRC and final emitted fields.
 
-The [ordered expression checks](tests/release-mir/README.md#ordered-expressions) cover 1,054 functions per target and 808 ARM64 or 810 x86_64 closures. Seventeen overlap decision checks. The 274 ARM64 and 275 x86_64 callers have 338 and 340 links to checked callback bodies. On each target 76 callers also check captured values against callback field slots. Lean checks 1,142 paths through 382 bodies, error propagation through `?` in 109, indexing in 139 and cleanup in 22. These proofs establish call order and data flow under returning callee contracts. Separate bit-vector proofs check the arithmetic of 55 ARM64 and 56 x86_64 bodies against natural-number formulas. Eight LZMA bodies per architecture also match an independent transition table for all twelve states. Ten binary word readers also have independent byte-order and bounds proofs. Both full and compact installations matched the previous release byte for byte.
+The [ordered expression checks](tests/release-mir/README.md#ordered-expressions) cover 1,076 functions per target and 820 ARM64 or 822 x86_64 closures. Eighteen overlap decision checks. The 288 ARM64 and 289 x86_64 callers have 356 and 358 links to checked callback bodies. On each target 79 callers also check captured values against callback field slots. Lean checks 1,162 paths through 390 bodies, error propagation through `?` in 111, indexing in 139 and cleanup in 22. These proofs establish call order and data flow under returning callee contracts. Separate bit-vector proofs check the arithmetic of 55 ARM64 and 56 x86_64 bodies against natural-number formulas. Eight LZMA bodies per architecture also match an independent transition table for all twelve states. Ten binary word readers also have independent byte-order and bounds proofs.
 
-The remaining 5,859 ARM64 and 5,857 x86_64 bodies include 1,779 cyclic bodies on ARM64 and 1,778 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,452), rustbox-sys (590 and 588) and fARM64 (474). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
+The [patch reversal checks](tests/release-mir/README.md#patch-reversal) include all three reversal methods and the shared hunk offset. The zero-context insertion fix changed only the sed multicall executable compared with `2aeca530`. Each installation grew by 160 bytes on ARM64 and 192 on x86_64.
+
+The remaining 5,825 ARM64 and 5,823 x86_64 bodies include 1,779 cyclic bodies on ARM64 and 1,778 on x86_64. The largest outstanding groups on each are rustbox-primitives (1,448), rustbox-sys (587 and 585) and fARM64 (474). A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 

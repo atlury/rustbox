@@ -128,6 +128,10 @@ impl HunkRange {
     pub fn start(&self) -> usize {
         self.start
     }
+    /// An empty range names the line before the insertion point.
+    pub fn offset(&self) -> usize {
+        self.start.saturating_sub(usize::from(!self.is_empty()))
+    }
     pub fn end(&self) -> usize {
         self.start + self.len
     }
@@ -413,7 +417,12 @@ fn parse_one<'a>(input: &'a [u8], reject_orphans: bool) -> (Result<Patch<'a>, Pa
             Ok(v) => v,
             Err(e) => return (Err(e), offset),
         };
-        let (r1, r2, fn_ctx) = hdr;
+        let (mut r1, mut r2, fn_ctx) = hdr;
+        // Apple diff can number the empty side of the first change 1 instead of 0.
+        if hunks.is_empty() && r1.start == 1 && r2.start == 1 {
+            r1.start = usize::from(!r1.is_empty());
+            r2.start = usize::from(!r2.is_empty());
+        }
         let mut hlines: Vec<Line<'_>> = Vec::new();
         let (mut nn_ctx, mut nn_del, mut nn_ins) = (false, false, false);
         let (mut old_c, mut new_c) = (0usize, 0usize);
@@ -503,8 +512,8 @@ fn parse_one<'a>(input: &'a [u8], reject_orphans: bool) -> (Result<Patch<'a>, Pa
     }
 
     for pair in hunks.windows(2) {
-        if pair[0].old_range.end() > pair[1].old_range.start()
-            || pair[0].new_range.end() > pair[1].new_range.start()
+        if pair[0].old_range.offset() + pair[0].old_range.len() > pair[1].old_range.offset()
+            || pair[0].new_range.offset() + pair[0].new_range.len() > pair[1].new_range.offset()
         {
             return (Err(ParsePatchError("hunks out of order")), offset);
         }
@@ -1220,12 +1229,7 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
     let mut positions = Vec::with_capacity(patch.hunks.len());
     for hunk in &patch.hunks {
         let pre_len = pre_image(&hunk.lines).count();
-        let expected = hunk.old_range.start().saturating_sub(1);
-        let pos = if pre_len == 0 && hunk.old_range.start() == 0 {
-            0
-        } else {
-            expected
-        };
+        let pos = hunk.old_range.offset();
         if pos >= cursor
             && pos + pre_len <= base_lines.len()
             && pre_image(&hunk.lines).eq(base_lines[pos..pos + pre_len].iter().copied())
@@ -1259,7 +1263,7 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
     let mut offset: isize = 0;
     for (i, hunk) in patch.hunks.iter().enumerate() {
         let pre_len = pre_image(&hunk.lines).count();
-        let raw_start = hunk.new_range.start().saturating_sub(1) as isize;
+        let raw_start = hunk.new_range.offset() as isize;
         let start = raw_start
             .saturating_add(offset)
             .clamp(0, image.len() as isize) as usize;
@@ -1302,6 +1306,33 @@ pub fn apply_bytes(base_image: &[u8], patch: &Patch<'_>) -> Result<Vec<u8>, Appl
 #[cfg(test)]
 mod tests {
     use super::{apply_bytes, create_patch_bytes};
+
+    #[test]
+    fn zero_context_insertions_keep_the_preceding_line() {
+        for (a, b) in [
+            (&b"a\n"[..], &b"x\na\n"[..]),
+            (b"a\nb\n", b"a\nx\nb\n"),
+            (b"a\n", b"a\na"),
+            (b"a\nb\nc\n", b"x\na\nb\ny\nc\nz"),
+        ] {
+            let patch = super::DiffOptions::new().set_context_len(0).create_patch_bytes(a, b);
+            assert_eq!(apply_bytes(a, &patch).unwrap(), b);
+            assert_eq!(apply_bytes(b, &patch.reverse()).unwrap(), a);
+        }
+    }
+
+    #[test]
+    fn first_line_uses_the_nonempty_side_as_anchor() {
+        for data in [
+            &b"@@ -0,0 +1 @@\n+x\n"[..],
+            b"@@ -1,0 +1 @@\n+x\n",
+        ] {
+            let p = super::Patch::single_bytes(data).unwrap();
+            assert_eq!(apply_bytes(b"a\n", &p).unwrap(), b"x\na\n");
+        }
+        let p = super::Patch::single_bytes(b"@@ -1 +1,0 @@\n-x\n").unwrap();
+        assert_eq!(apply_bytes(b"a\n", &p.reverse()).unwrap(), b"x\na\n");
+    }
 
     #[test]
     fn fuzzy_multi_hunk_apply_tracks_cumulative_offset_across_duplicate_contexts() {
