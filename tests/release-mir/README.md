@@ -280,3 +280,63 @@ The filesystem model fixes responses for one operation. It assumes successful al
 For a stable regular destination, Linux must reject lookup, exclusive creation and rename with a trailing slash. Requests using the bare name remain unconstrained. Under these premises `regularDestinationRefused` proves both an error return and failure of every attempted mutation for create and rename. `noSlotNoMutation` proves both traces empty on a selection failure. `regularOutputSafe` handles either selection result for non-Move jobs when every matching output has the regular-destination property. Inferring unchanged contents requires that failed requests preserve state. Concurrent directory changes and complete cp, mv and install control flow remain outside this proof.
 
 The generated proofs cover selected decision logic up to MIR. Proof of the reader, unsafe memory operations, syscall implementations, compiler lowering, complete application control flow and the resulting machine code remain open. The two inventory files measure the scope of this check only. They cannot establish a percentage of system behavior proved.
+
+## Two-Way search
+
+[The release implementation](../../engines/sedes/src/bytes.rs#L146) searches byte slices.
+Use [POSIX.1-2024 memmem](https://pubs.opengroup.org/onlinepubs/9799919799/functions/memmem.html)
+as a behavior reference, translating a pointer to an offset and a null result to
+`None`. Every byte participates, including NUL. Return the least matching offset,
+zero for an empty needle, and no offset if the needle is longer or absent. The
+archived `memmem#1` clause alone omits the return rules.
+
+[Crochemore and Perrin, JACM 1991](https://igm.univ-mlv.fr/~mac/Articles-PDF/CP-1991-jacm.pdf)
+supply the critical factorization and shift arguments. Compare the
+[glibc implementation](https://codebrowser.dev/glibc/glibc/string/str-two-way.h.html)
+for the period test. [TwoWay.lean](../../proofs/TwoWay.lean) uses zero-based
+indices. Let m be needle length, n text length, c the split and p the global
+period.
+
+| Rust decisions | Independent obligation and result |
+|---|---|
+| 146–177 | Represent the wrapping sentinel by zero and all other left indices by their successor. The four transitions preserve array bounds. The sum of the translated left index, right index and comparison offset strictly increases up to 2m. Each pass terminates in fewer than 2m iterations. |
+| 179–206 | Directly specify empty and too-long cases. One byte delegates to the scanner. Lengths two to four advance past a rejected first byte and compare at most four bytes per candidate. This short branch has executable tests only. |
+| 208–214 | Assuming a critical split and the right factor's least period, prefix agreement gives the true period. On disagreement the larger side length plus one is a safe lower bound on p. |
+| 221–229 | A skipped occurrence would require its last byte inside a region known to lack that byte. The anchor scan advances monotonically. |
+| 230–238 | For a mismatch at i the next possible start advances by at least i − c + 1. The proof reduces a repetition crossing the cut by p, following Lemma 2.1. A temporary Rust mutation adding one more to the shift missed offset 1 for `aaaaa` in `baaaaa`. |
+| 239–249 | A complete right match excludes shorter shifts after a left mismatch. The periodic branch carries m − p matching bytes. The first-match and exhaustion lemmas require exclusion of all earlier starts. |
+
+For the two inner scans the budget at a start is twice that start plus the
+remembered prefix length beyond c, floored at zero for the latter term.
+The Lean lemmas preserve this budget on each failed attempt and bound the
+final attempt by 2n cumulative comparisons. That count excludes preprocessing,
+the anchor and the short branch. The anchor visits disjoint skipped ranges
+and at most one successful anchor per attempt. Together these arguments
+support linear work and constant auxiliary space. The lemmas cover
+mathematical transitions. A general proof of the maximal suffix result,
+the connection to both MIR bodies, machine arithmetic and the complete
+loop composition remain open. No new MIR bodies receive credit.
+
+Run the independent suffix and search checks from the repository root with
+a temporary output directory. For the last command use the target and release
+dependency directory from the scanner test above.
+
+```sh
+lean proofs/TwoWay.lean
+cat engines/sedes/src/bytes.rs tests/release-mir/suffix.rs > "$out/suffix.rs"
+rustc --edition 2021 --test -O "$out/suffix.rs" -o "$out/suffix"
+"$out/suffix"
+rustc --edition 2024 --target "$a-unknown-linux-musl" -C linker=rust-lld \
+  -C panic=abort -C lto=fat -O -L dependency="$deps" \
+  --extern rustbox_sedes=$(echo "$deps"/librustbox_sedes-*.rlib) \
+  tests/release-mir/search.rs -o "$out/search-$a"
+```
+
+The host checked both alphabet orders, least suffix periods and the
+critical split on all 219,642 nonempty binary words through length 16
+and ternary words through length 10. The temporary concatenation gives
+test code access to the private function. Each Linux QEMU guest ran
+the linked search executable and printed `SEARCH_PASS`. The window
+oracle checked 4,095 binary texts against 511 binary patterns including
+empty strings, plus 384 longer cases across 32 periods. Total per target
+was 2,092,929.

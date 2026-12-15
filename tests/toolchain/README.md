@@ -243,3 +243,47 @@ python3 tests/toolchain/gmp-results.py gmp-6.3.0.tar.xz arm.log x86.log
 The [checker](gmp-results.py) verifies the source archive hash and derives the C test names from seven upstream Makefile.am files. Each result includes its directory because different suites reuse test names. This regression expects the observed ARM64 skip only for tests/mpn/t-addaddmul, and expects all x86_64 tests to pass. A duplicate, a changed name and a changed skip all failed the comparison in separate ARM64 trace replays.
 
 An earlier configure completed with an Awk diagnostic. Another run built the library but failed to report the suite without the test log inputs. A later memory-constrained attempt lost cc1 after 125 reported results. These runs are excluded. An isolated ARM64 guest with 8 GiB RAM and the in-tree PID 1 passed 177 tests with the upstream t-addaddmul skip, unmounted and powered off. The x86_64 build in an offline Linux container under Rosetta passed all 178 tests. The ARM64 run emitted each test name during the build. On x86_64 the same Rustbox Awk command collected the names from the completed build directory afterwards. All 178 saved x86_64 .trs files matched that trace. Both sets of names and results matched the pinned upstream source and expected outcomes.
+
+## Archived reference profile
+
+[Sortix os-test's include suite](https://www.sortix.org/os-test/include/)
+generates checks from parsed POSIX declarations. For Rustbox use the
+archived [POSIX utility list](../../backup/specs/posix-2024/xcu.json)
+and [GNU bootstrap overlay](../../backup/specs/overlays/gnu-bootstrap.json)
+to retain missing names even when there is no installed implementation.
+The [inventory](spec-inventory.py) also counts matching rows from the
+archived POSIX, upstream HTML and GNU option extractions. Their UAPI files
+are repository-specific records, separate from the Linux kernel UAPI.
+These include examples, duplicate references and incomplete clauses.
+Zero rows can mean an alias, a different spelling or missing documentation.
+
+```sh
+python3 tests/toolchain/spec-inventory.py "$stage/usr/bin" > "$arch.csv"
+sh tests/toolchain/bootstrap-profile.sh "$stage/usr/bin"
+```
+
+Both fresh full builds at `bf3f0eb7` matched the earlier executable hashes.
+The inventories agreed on all 309 installed names, 105 of 108 bootstrap
+names and 92 of 171 XCU names by literal spelling. Shell builtins and
+external tools are outside the installed directory. The three absent
+bootstrap names were `lex`, `yacc` and `flex++`. The overlay also mentions
+`getconf` for glibc outside its 108-name list. Verify the actual build
+consumer before adding a provider.
+
+The [Linux probe](bootstrap-profile.sh) uses a reference shell and separate
+comparison tools. It exits nonzero on any difference. On ARM64 and x86_64
+QEMU both runs had these results against the archived expectations in
+[section 4 of the runner](../../backup/scripts/run_posix_conformance.py#L306).
+
+| Cases | Outcome on both targets |
+|---|---|
+| M4 debug and prefixed builtins, sed ERE, grep continuing after an input error | All four passed |
+| AWK multiline printf in the JSON overlay | Passed |
+| AWK multiline printf with ENVIRON in the archived Python runner | Failed on environment array access |
+| find optimization level and comma | Rejected `-O2` before testing the expression |
+| cmp shorter empty file | Correct status 1. Rustbox reported byte zero. A fresh C-locale GNU diffutils 3.12 build quoted the filename and described the file as empty. |
+| Additional [POSIX grep](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html) fixed and empty patterns | Both passed |
+
+Thus five of seven overlay probes passed. The stricter archived script
+variant passed four of seven. The tests cover selected observable
+requirements. Existing toolchain build results stand separately.

@@ -6,6 +6,14 @@
 2. Stabilize interfaces, remove duplication and optimize the installed size and performance of the completed groups.
 3. Resume comprehensive Rust-to-Lean refinement, model checking, differential fuzzing, instrumentation and final end-to-end qualification on the stabilized code. Preserve existing checks and evidence throughout.
 
+## Evidence and scope
+
+Start with the workloads needed to boot, administer and develop on a compact Linux system. Prioritize rebuilding the kernel, glibc, GCC and binutils under the in-tree init. Keep an alternative Rust libc, user-space driver work and Mesa as separate future experiments. Revisit each when a concrete workload warrants the cost.
+
+1. Derive algorithm invariants, worst-case time and space, and a termination argument from published results. Account for every local variation. See the [Two-Way search case](tests/release-mir/README.md#two-way-search).
+2. Identify observable requirements independently from POSIX.1-2024, the relevant Linux UAPI or protocol RFCs. Test failure outcomes and state preservation as well as success.
+3. Compare GNU, util-linux and other named, versioned implementations for the behaviors that matter to consumers. Record intentional omissions and external providers. Use [the reference inventory](tests/toolchain/README.md#archived-reference-profile) to expose missing names and cases. Do not infer conformance from a command name, a passing build or the number of extracted rows.
+
 ## Part 1 — Architecture and delivery
 
 1. Build modern, lightweight Linux tools from first principles. Use an event-driven architecture to deliver BeOS-inspired responsiveness, reliable multitasking, and a clean interface.
