@@ -78,6 +78,12 @@ elif [[ -n ${5:-} && ${5##*/} == Python-3.14.7.tgz ]]; then
     cp "$dir/python-build.sh" "$5" "$root/work/"
 elif [[ -n ${5:-} && ${5##*/} == glibc-2.39.tar.xz ]]; then
     product=glibc
+    if [[ $# == 8 && $8 == --signal ]]; then
+        product=signal
+        cp "$dir/glibc-signal.c" "$root/work/"
+    else
+        [[ $# == 7 ]] || exit 2
+    fi
     size=64
     ram=8192
     timeout=600m
@@ -91,7 +97,7 @@ elif [[ -n ${5:-} ]]; then
     cp "$5"/{mpfr-4.1.0.tar.bz2,mpc-1.2.1.tar.gz,gmp-6.3.0.tar.xz} "$root/work/"
 fi
 sed "s/20m/$timeout/" "$dir/../guest/init.toml" >"$root/etc/init.toml"
-if [[ -n $product ]]; then
+if [[ -n $product && $product != signal ]]; then
     serial=RB$(printf %s "$product" | tr a-z A-Z)
     dd if=/dev/zero of="$out/$product.raw" bs=1048576 count="$size" 2>/dev/null
     disk=(-drive "if=none,id=result,format=raw,file=$out/$product.raw" -device "$device,drive=result,serial=$serial")
@@ -117,6 +123,10 @@ if [[ $cpu == host ]];then accel=hvf;fi
         grep -F 'OBJTOOL_LIBELF_PASS' "$log"
         grep -F 'KERNEL_SOURCES_PASS ' "$log"
     fi
-    if [[ -n $product ]]; then grep -F "${serial#RB}_PASS " "$log"; fi
+    if [[ $product == signal ]]; then
+        grep -F "SIGNAL_PASS $arch" "$log"
+    elif [[ -n $product ]]; then
+        grep -F "${serial#RB}_PASS " "$log"
+    fi
     exit 0
 }

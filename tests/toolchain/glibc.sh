@@ -72,6 +72,19 @@ if [[ $mode == --rustbox ]]; then
     grep -Fx "AWK = $AWK" config.make
     grep -Fx "BISON = $BISON" config.make
 fi
+if [[ ${5:-} == --signal ]]; then
+    obj=$PWD/signal/libc_sigaction.os
+    # csu generates ucontext_i.h for the x86_64 signal trampoline.
+    make -s -j4 BISON=bison csu/subdir_lib
+    make -s -j4 BISON=bison signal/subdir_lib
+    "$GNU_BINUTILS/readelf" -SW "$obj" | grep -E '\.eh_frame +PROGBITS .* A +0 +0 +8$'
+    "$GNU_BINUTILS/nm" "$obj" | grep -E ' T __libc_sigaction$'
+    gcc -O2 -static ../../glibc-signal.c "$obj" -o signal-test
+    ./signal-test
+    sha256sum "$obj"
+    echo "SIGNAL_PASS $(uname -m)"
+    exit 0
+fi
 make -s -j"${JOBS:-4}" BISON=bison >../build.log 2>&1 || {
     tail -25 ../build.log >&2
     exit 1

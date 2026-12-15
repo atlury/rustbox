@@ -595,9 +595,11 @@ The [build contracts](proofs/BuildContracts.lean) matched 185 executable observa
 4. Use `rust-init` for PID 1 and service supervision and `zpk-rs` as the sole package manager. Route service and package operations through their existing interfaces. Exclude systemd, SELinux, and other package managers from the rootfs and the implementation roadmap.
 5. Track support by verified workload. Record the owning engine or external provider, command aliases, tested behavior, and remaining gaps. A catalog entry is a discovery target. Count it as supported only when its actual consumer passes on both architectures.
 
+The [focused glibc 2.39 signal build](tests/toolchain/developer/README.md#focused-glibc-signal-build) passed on ARM64 and x86_64 under rust-init with the collected C/C++ compiler and rebuilt binutils. The real `libc_sigaction.os` assembled with read-only unwind data and handled SIGUSR1 in a static test on each target. This closes the earlier x86_64 assembler failure for that compiler. The rest of the test executable used the staged libc.
+
 ### Remaining milestones
 
-1. Resolve the x86_64 glibc 2.39 assembler failure in libc_sigaction.os (changed .eh_frame section attributes), close the remaining glibc bootstrap dependencies and run upstream tests. Rebuild x86_64 GCC without the temporary C++ seed, compare bootstrap stages and repeat the extended kernel build under the in-tree PID 1. Full GCC installation and upstream tests remain open on both targets.
+1. Complete the x86_64 glibc 2.39 rebuild under rust-init, verify the installed sysroot and run upstream tests. Rebuild x86_64 GCC without the temporary C++ seed, compare bootstrap stages and repeat the extended kernel build under the in-tree PID 1. Full GCC installation and upstream tests remain open on both targets.
 2. Extend the four-boot ext4 fixture into a configured rootfs. Complete storage, procfs and sysfs tools and verify service recovery. Extend the signed loopback repository test to HTTPS and interrupted writes in disposable guests.
 3. Complete the outstanding storage and process workloads, including further partition editing and namespace launch modes. Keep read-only table checks separate from write and recovery tests. Resolve the remaining launch, descriptor and reporting limitations above.
 4. Extend the guest interface and routing checks to packet delivery and signed repositories. Record external dependencies and keep optional providers out of core footprint totals.

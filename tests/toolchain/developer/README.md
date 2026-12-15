@@ -101,6 +101,28 @@ The [next boot](glibc-build.sh) supplies only the collected interpreter and the 
 
 For x86_64, use the stage with the collected C/C++ installation, eight rebuilt binutils programs and libelf. The initial C-only compiler emitted a writable .eh_frame in the same translation unit as the read-only signal trampoline. This caused GAS to stop in libc_sigaction.os. The [build driver](../glibc.sh) now checks the combination in a small PIC object with asynchronous unwind tables enabled. The collector requires X86_UNWIND_PASS in addition to the eight upstream test reports. A g++ driver in the guest must belong to the replayed installation.
 
+### Focused glibc signal build
+
+To check the actual object before starting a complete rebuild, boot with
+the same source archives, interpreter and developer stage. Preserve the
+toolchain hard links if copying a stage. GCC must select the checked
+assembler and linker.
+
+```sh
+bash "$t/developer/boot.sh" "$arch" "$fixture/kernel" "$work/rebuilt-tools" \
+    "$work/signal" "$sources/glibc-2.39.tar.xz" "$py" "$work/interpreter" --signal
+```
+
+This diskless boot runs the normal compiler and configure checks, then
+builds `csu/subdir_lib` before `signal/subdir_lib` to generate the x86_64
+`ucontext_i.h` dependency. GNU readelf checks that the new
+`signal/libc_sigaction.os` has read-only unwind data. GNU nm checks that
+the object defines `__libc_sigaction`. The [test](glibc-signal.c) links
+this object with the staged static libc and checks installing, querying,
+receiving and restoring a SIGUSR1 handler. Require `SIGNAL_PASS` with
+the target architecture and a clean shutdown. This mode produces no
+sysroot and cannot satisfy the full build collector.
+
 ## Separate x86_64 build in an isolated Linux environment
 
 This path measures the staged tools in a Linux container. Track it separately from a guest build. Use a fresh workspace, read-only /usr containing only the staged compiler, libraries and applets, no network and an empty writable /opt. For a merged /usr tree, stage the contents of lib64 in usr/lib64, sbin in usr/sbin and use the relative libgcc_s.so.1 target ../local/lib64/libgcc_s.so.1 there. The builder uses the container's /etc and kernel. The guest checks above run with their own PID 1.
