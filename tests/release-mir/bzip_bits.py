@@ -44,6 +44,17 @@ def validate(arch, files, out):
                       "row", "costs", "firstMin", "groupIndex", "selectedRow", "output",
                       "shortest", "remainder", "histogram", "validSelectors", "blockPrefix",
                       "bitmap", "lengthRow"])
+    if (layouts["bzip2::encoder::Phase"] != [["Accepting", "0", "unit"], ["Flushed", "1", "unit"],
+                                             ["Done", "2", "unit"]]
+            or layouts["traits::RawProgress"] != [["named consumed written done"]]
+            or layouts["bzip2::crc::Crc32"] != [["tuple 0"]]):
+        raise ValueError("bzip2 input layout")
+    defs = [(i, s, b) for i, s, b in bodies(text)
+            if s.startswith(("fn bzip2::encoder::<impl at engines/compcol/src/bzip2/encoder.rs:",
+                             "fn bzip2::crc::<impl at engines/compcol/src/bzip2/crc.rs:",
+                             "fn emit_run(", "fn rle2_forward_into(", "fn bwt_forward_into(", "fn mtf_forward_into("))]
+    hits.update(contracts(arch, out, path, text, defs, (here/"bzip_input.mir.in").read_text().strip(),
+                          "bzip_input", 21, ["progress", "predecessor", "reducedRank"]))
     if layouts["bzip2::huffman::DecodeTable"] != [["named base limit perm fast"]]:
         raise ValueError("DecodeTable")
     defs = [(i, s, b) for i, s, b in bodies(text)
@@ -68,9 +79,10 @@ def validate(arch, files, out):
 
 def contracts(arch, out, path, text, defs, shapes, family, count, extra):
     shapes = shapes.replace("$bounds", "index out of bounds: the length is {} but the index is {}")
-    def signature_of(s):
-        s = re.sub(r"^fn bzip2::(?:bits|huffman|encoder)::<impl at [^>]+>::", "fn ", s)
-        return s[3:-2]
+    def signature_of(i, s):
+        prefix = "ctfe " if text.endswith("// MIR FOR CTFE\n", 0, i) else ""
+        s = re.sub(r"^fn bzip2::(?:bits|huffman|encoder|crc)::<impl at [^>]+>::", "fn ", s)
+        return prefix+s[3:-2]
 
     shapes = re.sub(r" =>(\d+)", r" -> [return: bb\1, unwind unreachable];", shapes)
     shapes = re.sub(r"(success: bb\d+)$", r"\1, unwind unreachable];", shapes, flags=re.M)
@@ -78,7 +90,7 @@ def contracts(arch, out, path, text, defs, shapes, family, count, extra):
     for section in shapes.split("\n\n"):
         header, *blocks = section.splitlines()
         proof, signature = header.split(" ", 1)
-        (i, s, body), = [row for row in defs if signature_of(row[1]) == signature]
+        (i, s, body), = [row for row in defs if signature_of(row[0], row[1]) == signature]
         actual = [" ".join(bb) for bb in instructions(body)]
         if len(actual) != len(blocks):
             raise ValueError((signature, len(actual)))

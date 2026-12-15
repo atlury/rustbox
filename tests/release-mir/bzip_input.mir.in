@@ -1,0 +1,286 @@
+defaults default() -> bzip2::encoder::EncoderConfig
+_0 = const bzip2::encoder::EncoderConfig {{ level: @default@_u8 }}; return;
+
+defaults new() -> bzip2::encoder::Encoder
+_1 = <bzip2::encoder::EncoderConfig as Default>::default() =>1
+_0 = bzip2::encoder::Encoder::with_config(move _1) =>2
+return;
+
+defaults default() -> bzip2::encoder::Encoder
+_0 = bzip2::encoder::Encoder::new() =>1
+return;
+
+configure with_config(_1: bzip2::encoder::EncoderConfig) -> bzip2::encoder::Encoder
+_3 = copy (_1.0: u8); _2 = <u8 as Ord>::clamp(move _3, const @lo@_u8, const @hi@_u8) =>1
+(_1.0: u8) = move _2; _4 = Vec::<u8>::new() =>2
+_5 = bzip2::crc::Crc32::new() =>3
+_6 = Vec::<u8>::new() =>4
+_7 = core::option::Option::<bzip2::bits::BitWriter>::None; _8 = <Workspace as Default>::default() =>5
+_9 = Vec::<u8>::new() =>6
+_10 = Vec::<u8>::new() =>7
+_11 = Vec::<u16>::new() =>8
+_0 = bzip2::encoder::Encoder { config: move _1, work_factor: const 30_u8, block: move _4, nblock: const 0_usize, block_crc: move _5, in_ch: const 0_u8, in_len: const 0_u32, out: move _6, out_idx: const 0_usize, header_written: const false, combined_crc: const 0_u32, bw: move _7, phase: const bzip2::encoder::Phase::Accepting, sais_ws: move _8, l_buf: move _9, mtf_buf: move _10, sym_buf: move _11 }; return;
+
+work with_work_factor(_1: bzip2::encoder::Encoder, _2: u8) -> bzip2::encoder::Encoder
+switchInt(copy _2) -> [0: bb1, otherwise: bb2];
+_3 = const @factor@_u8; goto -> bb3;
+_3 = <u8 as Ord>::min(move _2, const @limit@_u8) =>3
+(_1.1: u8) = move _3; _0 = move _1; return;
+
+capacity block_input_cap(_1: &bzip2::encoder::Encoder) -> usize
+_4 = copy (((*_1).0: bzip2::encoder::EncoderConfig).0: u8); _3 = move _4 as usize (IntToInt); _2 = Mul(move _3, const @unit@_usize); _0 = Sub(move _2, const @margin@_usize); return;
+
+absorption absorb(_1: &mut bzip2::encoder::Encoder, _2: &[u8]) -> (usize, bool)
+_4 = &(*_1); _3 = bzip2::encoder::Encoder::block_input_cap(move _4) =>1
+_7 = &((*_1).2: alloc::vec::Vec<u8>); _6 = Vec::<u8>::len(move _7) =>2
+_8 = Add(copy _3, const 5_usize); _5 = Lt(move _6, copy _8); switchInt(move _5) -> [0: bb5, otherwise: bb3];
+_10 = &mut ((*_1).2: alloc::vec::Vec<u8>); _9 = Vec::<u8>::resize(move _10, copy _8, const 0_u8) =>4
+goto -> bb6;
+goto -> bb6;
+_12 = &mut ((*_1).2: alloc::vec::Vec<u8>); _13 = RangeTo::<usize> { end: copy _8 }; _11 = <Vec<u8> as IndexMut<RangeTo<usize>>>::index_mut(move _12, move _13) =>7
+_14 = copy ((*_1).5: u8); _15 = copy ((*_1).6: u32); _16 = copy ((*_1).3: usize); _17 = const false; _18 = const 0_usize; goto -> bb8;
+_20 = copy _18; _21 = PtrMetadata(copy _2); _19 = Lt(move _20, copy _21); switchInt(move _19) -> [0: bb29, otherwise: bb9];
+_23 = copy _18; _24 = Lt(copy _23, copy _21); assert(move _24, "$bounds", copy _21, copy _23) -> [success: bb10
+_22 = copy (*_2)[_23]; _26 = copy _14; _25 = Eq(copy _22, move _26); switchInt(move _25) -> [0: bb19, otherwise: bb11];
+_29 = copy _15; _28 = core::num::<impl u32>::wrapping_sub(move _29, const 1_u32) =>12
+_27 = Lt(move _28, const @maxRun@_u32); switchInt(move _27) -> [0: bb18, otherwise: bb13];
+_31 = copy _15; _30 = Lt(move _31, const @copies@_u32); switchInt(move _30) -> [0: bb16, otherwise: bb14];
+_32 = copy _16; _33 = PtrMetadata(copy _11); _34 = Lt(copy _32, copy _33); assert(move _34, "$bounds", move _33, copy _32) -> [success: bb15
+(*_11)[_32] = copy _22; _16 = Add(copy _16, const 1_usize); goto -> bb17;
+goto -> bb17;
+_15 = Add(copy _15, const 1_u32); goto -> bb28;
+goto -> bb20;
+goto -> bb20;
+_36 = copy _15; _35 = Ge(move _36, const 4_u32); switchInt(move _35) -> [0: bb23, otherwise: bb21];
+_37 = Sub(move _15, const 4_u32); _38 = copy _16; _39 = PtrMetadata(copy _11); _40 = Lt(copy _38, copy _39); assert(move _40, "$bounds", move _39, copy _38) -> [success: bb22
+(*_11)[_38] = move _37 as u8 (IntToInt); _16 = Add(copy _16, const 1_usize); goto -> bb24;
+goto -> bb24;
+_42 = copy _16; _41 = Ge(move _42, copy _3); switchInt(move _41) -> [0: bb26, otherwise: bb25];
+_15 = const 0_u32; _17 = const true; goto -> bb30;
+_43 = copy _16; _44 = PtrMetadata(copy _11); _45 = Lt(copy _43, copy _44); assert(move _45, "$bounds", move _44, copy _43) -> [success: bb27
+(*_11)[_43] = copy _22; _16 = Add(copy _16, const 1_usize); _14 = copy _22; _15 = const 1_u32; goto -> bb28;
+_18 = Add(copy _18, const 1_usize); goto -> bb8;
+goto -> bb30;
+((*_1).5: u8) = copy _14; ((*_1).6: u32) = copy _15; ((*_1).3: usize) = copy _16; _0 = (move _18, move _17); return;
+
+flushRun flush_run(_1: &mut bzip2::encoder::Encoder) -> ()
+_3 = copy ((*_1).6: u32); _2 = Ge(move _3, const 4_u32); switchInt(move _2) -> [0: bb3, otherwise: bb1];
+_5 = copy ((*_1).6: u32); _4 = Sub(move _5, const 4_u32); _7 = &mut ((*_1).2: alloc::vec::Vec<u8>); _8 = copy ((*_1).3: usize); _6 = <Vec<u8> as IndexMut<usize>>::index_mut(move _7, move _8) =>2
+(*_6) = move _4 as u8 (IntToInt); ((*_1).3: usize) = Add(copy ((*_1).3: usize), const 1_usize); goto -> bb4;
+goto -> bb4;
+((*_1).6: u32) = const 0_u32; return;
+
+drainOut drain_out(_1: &mut bzip2::encoder::Encoder, _2: &mut [u8], _3: &mut usize) -> ()
+_6 = &((*_1).7: alloc::vec::Vec<u8>); _5 = Vec::<u8>::len(move _6) =>1
+_7 = copy ((*_1).8: usize); _4 = Sub(move _5, move _7); _9 = PtrMetadata(copy _2); _10 = copy (*_3); _8 = Sub(move _9, move _10); _11 = <usize as Ord>::min(move _4, move _8) =>2
+_12 = Gt(copy _11, const 0_usize); switchInt(move _12) -> [0: bb7, otherwise: bb3];
+_16 = copy (*_3); _18 = copy (*_3); _17 = Add(move _18, copy _11); _15 = core::ops::Range::<usize> { start: move _16, end: move _17 }; _14 = <[u8] as IndexMut<core::ops::Range<usize>>>::index_mut(move _2, move _15) =>4
+_20 = &((*_1).7: alloc::vec::Vec<u8>); _22 = copy ((*_1).8: usize); _24 = copy ((*_1).8: usize); _23 = Add(move _24, copy _11); _21 = core::ops::Range::<usize> { start: move _22, end: move _23 }; _19 = <Vec<u8> as Index<core::ops::Range<usize>>>::index(move _20, move _21) =>5
+_13 = core::slice::<impl [u8]>::copy_from_slice(move _14, move _19) =>6
+((*_1).8: usize) = Add(copy ((*_1).8: usize), copy _11); (*_3) = Add(copy (*_3), copy _11); goto -> bb7;
+_26 = copy ((*_1).8: usize); _28 = &((*_1).7: alloc::vec::Vec<u8>); _27 = Vec::<u8>::len(move _28) =>8
+_25 = Eq(move _26, move _27); switchInt(move _25) -> [0: bb11, otherwise: bb9];
+_30 = &mut ((*_1).7: alloc::vec::Vec<u8>); _29 = Vec::<u8>::clear(move _30) =>10
+((*_1).8: usize) = const 0_usize; goto -> bb12;
+goto -> bb12;
+return;
+
+settledBytes flush_full_bytes(_1: &mut bzip2::encoder::Encoder) -> ()
+_2 = discriminant(((*_1).11: core::option::Option<bzip2::bits::BitWriter>)); switchInt(move _2) -> [1: bb1, 0: bb3, otherwise: bb4];
+_3 = &mut ((((*_1).11: core::option::Option<bzip2::bits::BitWriter>) as Some).0: bzip2::bits::BitWriter); _5 = &mut ((*_1).7: alloc::vec::Vec<u8>); _4 = bzip2::bits::BitWriter::take_settled(move _3, move _5) =>2
+goto -> bb3;
+return;
+unreachable;
+
+consumed raw_encode(_1: &mut bzip2::encoder::Encoder, _2: &[u8], _3: &mut [u8]) -> Result<RawProgress, error::Error>
+_4 = discriminant(((*_1).12: bzip2::encoder::Phase)); switchInt(move _4) -> [1: bb2, 2: bb2, 0: bb1, otherwise: bb31];
+_6 = bzip2::encoder::Encoder::ensure_header(copy _1) =>3
+_5 = RawProgress { consumed: const 0_usize, written: const 0_usize, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _5); goto -> bb30;
+_7 = const 0_usize; _8 = const 0_usize; _10 = &mut _8; _9 = bzip2::encoder::Encoder::drain_out(copy _1, copy _3, move _10) =>4
+_12 = copy _8; _13 = PtrMetadata(copy _3); _11 = Eq(move _12, copy _13); switchInt(move _11) -> [0: bb9, otherwise: bb5];
+_15 = &((*_1).7: alloc::vec::Vec<u8>); _14 = Vec::<u8>::is_empty(move _15) =>6
+switchInt(move _14) -> [0: bb8, otherwise: bb7];
+goto -> bb10;
+_17 = copy _8; _16 = RawProgress { consumed: move _7, written: move _17, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _16); goto -> bb29;
+goto -> bb10;
+goto -> bb11;
+_19 = copy _7; _20 = PtrMetadata(copy _2); _18 = Lt(move _19, move _20); switchInt(move _18) -> [0: bb28, otherwise: bb12];
+_26 = copy _7; _25 = core::ops::RangeFrom::<usize> { start: move _26 }; _24 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(copy _2, move _25) =>13
+_23 = bzip2::encoder::Encoder::absorb(copy _1, move _24) =>14
+_21 = copy (_23.0: usize); _22 = copy (_23.1: bool); _28 = &mut ((*_1).4: bzip2::crc::Crc32); _31 = copy _7; _33 = copy _7; _32 = Add(move _33, copy _21); _30 = core::ops::Range::<usize> { start: move _31, end: move _32 }; _29 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _2, move _30) =>15
+_27 = bzip2::crc::Crc32::update(move _28, move _29) =>16
+_7 = Add(copy _7, copy _21); switchInt(copy _22) -> [0: bb27, otherwise: bb17];
+_34 = bzip2::encoder::Encoder::encode_block(copy _1) =>18
+_35 = bzip2::encoder::Encoder::flush_full_bytes(copy _1) =>19
+_37 = &mut _8; _36 = bzip2::encoder::Encoder::drain_out(copy _1, copy _3, move _37) =>20
+_39 = copy _8; _38 = Eq(move _39, copy _13); switchInt(move _38) -> [0: bb25, otherwise: bb21];
+_41 = &((*_1).7: alloc::vec::Vec<u8>); _40 = Vec::<u8>::is_empty(move _41) =>22
+switchInt(move _40) -> [0: bb24, otherwise: bb23];
+goto -> bb26;
+_43 = copy _8; _42 = RawProgress { consumed: move _7, written: move _43, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _42); goto -> bb29;
+goto -> bb26;
+goto -> bb27;
+goto -> bb11;
+_45 = copy _8; _44 = RawProgress { consumed: move _7, written: move _45, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _44); goto -> bb30;
+goto -> bb30;
+return;
+unreachable;
+
+finishOnce raw_finish(_1: &mut bzip2::encoder::Encoder, _2: &mut [u8]) -> Result<RawProgress, error::Error>
+_3 = const 0_usize; _4 = bzip2::encoder::Encoder::ensure_header(copy _1) =>1
+_6 = &mut _3; _5 = bzip2::encoder::Encoder::drain_out(copy _1, copy _2, move _6) =>2
+_8 = &((*_1).7: alloc::vec::Vec<u8>); _7 = Vec::<u8>::is_empty(move _8) =>3
+switchInt(move _7) -> [0: bb5, otherwise: bb4];
+_12 = discriminant(((*_1).12: bzip2::encoder::Phase)); _11 = Eq(copy _12, const 0_isize); switchInt(move _11) -> [0: bb17, otherwise: bb6];
+_10 = copy _3; _9 = RawProgress { consumed: const 0_usize, written: move _10, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _9); goto -> bb25;
+_13 = bzip2::encoder::Encoder::flush_run(copy _1) =>7
+_14 = copy ((*_1).3: usize); switchInt(copy _14) -> [0: bb10, otherwise: bb8];
+_15 = bzip2::encoder::Encoder::encode_block(copy _1) =>9
+_16 = bzip2::encoder::Encoder::flush_full_bytes(copy _1) =>11
+goto -> bb11;
+_17 = bzip2::encoder::Encoder::write_footer(copy _1) =>12
+((*_1).12: bzip2::encoder::Phase) = const bzip2::encoder::Phase::Flushed; _19 = &mut _3; _18 = bzip2::encoder::Encoder::drain_out(copy _1, copy _2, move _19) =>13
+_21 = &((*_1).7: alloc::vec::Vec<u8>); _20 = Vec::<u8>::is_empty(move _21) =>14
+switchInt(move _20) -> [0: bb16, otherwise: bb15];
+goto -> bb17;
+_23 = copy _3; _22 = RawProgress { consumed: const 0_usize, written: move _23, done: const false }; _0 = Result::<RawProgress, error::Error>::Ok(move _22); goto -> bb25;
+_25 = discriminant(((*_1).12: bzip2::encoder::Phase)); _24 = Eq(copy _25, const 1_isize); switchInt(move _24) -> [0: bb24, otherwise: bb18];
+_27 = &mut _3; _26 = bzip2::encoder::Encoder::drain_out(copy _1, move _2, move _27) =>19
+_29 = &((*_1).7: alloc::vec::Vec<u8>); _28 = Vec::<u8>::is_empty(move _29) =>20
+switchInt(move _28) -> [0: bb22, otherwise: bb21];
+((*_1).12: bzip2::encoder::Phase) = const bzip2::encoder::Phase::Done; goto -> bb23;
+goto -> bb23;
+goto -> bb24;
+_31 = copy _3; _33 = discriminant(((*_1).12: bzip2::encoder::Phase)); _32 = Eq(copy _33, const 2_isize); _30 = RawProgress { consumed: const 0_usize, written: move _31, done: move _32 }; _0 = Result::<RawProgress, error::Error>::Ok(move _30); goto -> bb26;
+goto -> bb26;
+return;
+
+reset raw_reset(_1: &mut bzip2::encoder::Encoder) -> ()
+((*_1).3: usize) = const 0_usize; _2 = bzip2::crc::Crc32::new() =>1
+((*_1).4: bzip2::crc::Crc32) = move _2; ((*_1).6: u32) = const 0_u32; _4 = &mut ((*_1).7: alloc::vec::Vec<u8>); _3 = Vec::<u8>::clear(move _4) =>2
+((*_1).8: usize) = const 0_usize; ((*_1).9: bool) = const false; ((*_1).10: u32) = const 0_u32; _5 = core::option::Option::<bzip2::bits::BitWriter>::None; drop(((*_1).11: core::option::Option<bzip2::bits::BitWriter>)) =>3
+((*_1).11: core::option::Option<bzip2::bits::BitWriter>) = move _5; ((*_1).12: bzip2::encoder::Phase) = const bzip2::encoder::Phase::Accepting; return;
+
+crcEmpty new() -> bzip2::crc::Crc32
+_1 = Crc32Bzip2::new() =>1
+_0 = bzip2::crc::Crc32(move _1); return;
+
+crcEmpty ctfe new() -> bzip2::crc::Crc32
+ConstEvalCounter; _1 = Crc32Bzip2::new() =>1
+_0 = bzip2::crc::Crc32(move _1); return;
+
+crcSlice update(_1: &mut bzip2::crc::Crc32, _2: &[u8]) -> ()
+_4 = &mut ((*_1).0: rustbox_primitive_core::crc::Crc32Bzip2); _3 = Crc32Bzip2::update(move _4, move _2) =>1
+return;
+
+crcEmpty reset(_1: &mut bzip2::crc::Crc32) -> ()
+_3 = &mut ((*_1).0: rustbox_primitive_core::crc::Crc32Bzip2); _2 = Crc32Bzip2::reset(move _3) =>1
+return;
+
+runDigits emit_run(_1: &mut Vec<u16>, _2: u32) -> ()
+_3 = copy _2; switchInt(copy _3) -> [0: bb1, otherwise: bb2];
+goto -> bb11;
+goto -> bb3;
+_5 = copy _2; _4 = Rem(move _5, const 2_u32); switchInt(copy _4) -> [1: bb4, otherwise: bb6];
+_6 = Vec::<u16>::push(copy _1, const @runa@_u16) =>5
+_7 = Sub(move _2, const @subA@_u32); _2 = Div(move _7, const 2_u32); goto -> bb8;
+_8 = Vec::<u16>::push(copy _1, const @runb@_u16) =>7
+_9 = Sub(move _2, const @subB@_u32); _2 = Div(move _9, const 2_u32); goto -> bb8;
+_10 = copy _2; switchInt(copy _10) -> [0: bb9, otherwise: bb10];
+goto -> bb11;
+goto -> bb3;
+return;
+
+ranks rle2_forward_into(_1: &[u8], _2: &mut Vec<u16>) -> ()
+_3 = Vec::<u16>::clear(copy _2) =>1
+_5 = PtrMetadata(copy _1); _4 = Vec::<u16>::reserve(copy _2, move _5) =>2
+_6 = const 0_u32; _7 = <&[u8] as IntoIterator>::into_iter(move _1) =>3
+_8 = move _7; goto -> bb4;
+_10 = &mut _8; _9 = <core::slice::Iter<'_, u8> as Iterator>::next(move _10) =>5
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb8, 1: bb7, otherwise: bb6];
+unreachable;
+_18 = no_retag copy ((_9 as Some).0: &u8); _12 = copy (*_18); switchInt(copy _12) -> [0: bb9, otherwise: bb10];
+_17 = emit_run(move _2, move _6) =>14
+_6 = Add(copy _6, const 1_u32); goto -> bb13;
+_13 = emit_run(copy _2, move _6) =>11
+_6 = const 0_u32; _16 = copy _12 as u16 (IntToInt); _15 = Add(move _16, const @bias@_u16); _14 = Vec::<u16>::push(copy _2, move _15) =>12
+goto -> bb13;
+goto -> bb4;
+return;
+
+prime mtf_forward_into(_1: &[u8], _2: &[u8], _3: &mut Vec<u8>) -> ()
+_4 = const bzip2::mtf_ops::Encoder::IDENTITY; _5 = [const 0_u8; 256]; _6 = [const 0_u8; 256]; _7 = PtrMetadata(copy _2); _11 = core::slice::<impl [u8]>::iter(move _2) =>1
+_10 = <core::slice::Iter<'_, u8> as Iterator>::rev(move _11) =>2
+_9 = <Rev<core::slice::Iter<'_, u8>> as Iterator>::enumerate(move _10) =>3
+_8 = <Enumerate<Rev<core::slice::Iter<'_, u8>>> as IntoIterator>::into_iter(move _9) =>4
+_12 = move _8; goto -> bb5;
+_14 = &mut _12; _13 = <Enumerate<Rev<core::slice::Iter<'_, u8>>> as Iterator>::next(move _14) =>6
+_15 = discriminant(_13); switchInt(move _15) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_16 = copy (((_13 as Some).0: (usize, &u8)).0: usize); _31 = no_retag copy (((_13 as Some).0: (usize, &u8)).1: &u8); _17 = copy (*_31); _18 = Lt(copy _16, const 256_usize); assert(move _18, "$bounds", const 256_usize, copy _16) -> [success: bb10
+_20 = &mut _4; _22 = &_6; _23 = RangeTo::<usize> { end: copy _7 }; _21 = <[u8; 256] as Index<RangeTo<usize>>>::index(move _22, copy _23) =>11
+_6[_16] = copy _17; goto -> bb5;
+_25 = &mut _5; _24 = <[u8; 256] as IndexMut<RangeTo<usize>>>::index_mut(move _25, move _23) =>12
+_19 = mtf_ops::Encoder::encode(move _20, move _21, move _24) =>13
+_27 = PtrMetadata(copy _1); _26 = Vec::<u8>::resize(copy _3, move _27, const 0_u8) =>14
+_29 = &mut _4; _30 = <Vec<u8> as DerefMut>::deref_mut(move _3) =>15
+_28 = mtf_ops::Encoder::encode(move _29, move _1, move _30) =>16
+return;
+
+rotation bwt_forward_into(_1: &[u8], _2: u8, _3: &mut Workspace, _4: &mut Vec<u8>) -> u32
+_5 = PtrMetadata(copy _1); _6 = Vec::<u8>::clear(copy _4) =>1
+switchInt(copy _5) -> [0: bb2, otherwise: bb3];
+_0 = const 0_u32; goto -> bb54;
+_7 = Vec::<u8>::reserve(copy _4, copy _5) =>4
+_8 = sort_rotations_in(copy _1, copy _3) =>5
+_9 = discriminant(_8); switchInt(move _9) -> [0: bb6, 1: bb26, otherwise: bb13];
+_10 = copy ((_8 as Ok).0: usize); _13 = &(*_3); _12 = Workspace::rotated(move _13, copy _5) =>7
+_11 = copy (_12.1: &[u32]); _14 = copy _10 as u32 (IntToInt); _15 = copy _5 as u32 (IntToInt); _0 = const 0_u32; _18 = core::slice::<impl [u32]>::iter(move _11) =>8
+_17 = <core::slice::Iter<'_, u32> as Iterator>::enumerate(move _18) =>9
+_16 = <Enumerate<core::slice::Iter<'_, u32>> as IntoIterator>::into_iter(move _17) =>10
+_19 = move _16; goto -> bb11;
+_21 = &mut _19; _20 = <Enumerate<core::slice::Iter<'_, u32>> as Iterator>::next(move _21) =>12
+_22 = discriminant(_20); switchInt(move _22) -> [0: bb15, 1: bb14, otherwise: bb13];
+unreachable;
+_23 = copy (((_20 as Some).0: (usize, &u32)).0: usize); _76 = no_retag copy (((_20 as Some).0: (usize, &u32)).1: &u32); _24 = copy (*_76); _25 = Add(copy _24, copy _14); _28 = Ge(copy _25, copy _15); switchInt(move _28) -> [0: bb17, otherwise: bb16];
+goto -> bb54;
+_27 = Sub(copy _25, copy _15); goto -> bb18;
+_27 = copy _25; goto -> bb18;
+_26 = move _27 as usize (IntToInt); switchInt(copy _26) -> [0: bb19, otherwise: bb22];
+_0 = copy _23 as u32 (IntToInt); _31 = Sub(copy _5, const 1_usize); _32 = Lt(copy _31, copy _5); assert(move _32, "$bounds", copy _5, copy _31) -> [success: bb20
+_30 = copy (*_1)[_31]; _29 = Vec::<u8>::push(copy _4, move _30) =>21
+goto -> bb25;
+_35 = Sub(copy _26, const 1_usize); _36 = Lt(copy _35, copy _5); assert(move _36, "$bounds", copy _5, copy _35) -> [success: bb23
+_34 = copy (*_1)[_35]; _33 = Vec::<u8>::push(copy _4, move _34) =>24
+goto -> bb25;
+goto -> bb11;
+_37 = primitive_period(copy _1) =>27
+_38 = Le(copy _37, const 1_usize); switchInt(move _38) -> [0: bb31, otherwise: bb28];
+_41 = Lt(const 0_usize, copy _5); assert(move _41, "$bounds", copy _5, const 0_usize) -> [success: bb29
+_40 = copy (*_1)[0 of 1]; _39 = Vec::<u8>::resize(move _4, move _5, move _40) =>30
+_0 = const 0_u32; goto -> bb54;
+_43 = RangeTo::<usize> { end: copy _37 }; _42 = <[u8] as Index<RangeTo<usize>>>::index(move _1, move _43) =>32
+_45 = Eq(copy _37, const 0_usize); assert(!move _45, "attempt to divide `{}` by zero", copy _5) -> [success: bb33
+_44 = Div(copy _5, copy _37); _47 = sort_rotations_in(copy _42, copy _3) =>34
+_46 = Result::<usize, usize>::expect(move _47, const "primitive period is aperiodic") =>35
+_50 = &(*_3); _49 = Workspace::rotated(move _50, copy _37) =>36
+_48 = copy (_49.1: &[u32]); _51 = copy _46 as u32 (IntToInt); _52 = copy _37 as u32 (IntToInt); _0 = const 0_u32; _55 = core::slice::<impl [u32]>::iter(move _48) =>37
+_54 = <core::slice::Iter<'_, u32> as Iterator>::enumerate(move _55) =>38
+_53 = <Enumerate<core::slice::Iter<'_, u32>> as IntoIterator>::into_iter(move _54) =>39
+_56 = move _53; goto -> bb40;
+_58 = &mut _56; _57 = <Enumerate<core::slice::Iter<'_, u32>> as Iterator>::next(move _58) =>41
+_59 = discriminant(_57); switchInt(move _59) -> [0: bb43, 1: bb42, otherwise: bb13];
+_60 = copy (((_57 as Some).0: (usize, &u32)).0: usize); _77 = no_retag copy (((_57 as Some).0: (usize, &u32)).1: &u32); _61 = copy (*_77); _62 = Add(copy _61, copy _51); _65 = Ge(copy _62, copy _52); switchInt(move _65) -> [0: bb45, otherwise: bb44];
+goto -> bb55;
+_64 = Sub(copy _62, copy _52); goto -> bb46;
+_64 = copy _62; goto -> bb46;
+_63 = move _64 as usize (IntToInt); switchInt(copy _63) -> [0: bb47, otherwise: bb49];
+_67 = Mul(copy _60, copy _44); _0 = move _67 as u32 (IntToInt); _68 = Sub(copy _37, const 1_usize); _69 = PtrMetadata(copy _42); _70 = Lt(copy _68, copy _69); assert(move _70, "$bounds", move _69, copy _68) -> [success: bb48
+_66 = copy (*_42)[_68]; goto -> bb51;
+_71 = Sub(copy _63, const 1_usize); _72 = PtrMetadata(copy _42); _73 = Lt(copy _71, copy _72); assert(move _73, "$bounds", move _72, copy _71) -> [success: bb50
+_66 = copy (*_42)[_71]; goto -> bb51;
+_75 = repeat_n::<u8>(move _66, copy _44) =>52
+_74 = <Vec<u8> as Extend<u8>>::extend::<RepeatN<u8>>(copy _4, move _75) =>53
+goto -> bb40;
+goto -> bb55;
+return;

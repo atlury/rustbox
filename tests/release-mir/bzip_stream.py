@@ -27,6 +27,11 @@ def cases():
         for n in range(pivot-1, pivot+2):
             yield f'sym{n}', 1+n%9, boundary(n)
     data = random.Random(17).randbytes(103421)
+    # A pending RLE1 packet can straddle the level-1 block limit.
+    for gap in (0, 1, 4, 5):
+        prefix = data[:99981-gap]
+        assert not re.search(rb'(.)\1{3}', prefix, re.S)
+        yield f'cap{gap}', 1, prefix + bytes([prefix[-1] ^ 255])*256 + b'end'
     for level in range(1, 10):
         yield f'level{level}', level, data
 

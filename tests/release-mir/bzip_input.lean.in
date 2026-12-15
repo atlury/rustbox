@@ -1,0 +1,341 @@
+import Std
+namespace Checked
+
+def level (l : Nat) := min (max l @lo@) @hi@
+def cap (l : Nat) := level l * @unit@ - @margin@
+
+theorem configure (n : Nat) :
+    1 ≤ level n ∧ level n ≤ 9 ∧ (1 ≤ n ∧ n ≤ 9 → level n = n) := by
+  unfold level; omega
+
+theorem defaults : level @default@ = 6 ∧ cap 6 = 599981 := by decide
+
+theorem work (w : Nat) :
+    let x := if w = 0 then @factor@ else min w @limit@
+    1 ≤ x ∧ x ≤ 250 ∧ (w = 0 → x = 30) ∧ (1 ≤ w ∧ w ≤ 250 → x = w) := by
+  split <;> omega
+
+theorem capacity (l : Nat) :
+    99981 ≤ cap l ∧ cap l + 5 ≤ 900000 ∧ cap l + 19 = level l * 100000 := by
+  have := configure l
+  unfold cap
+  omega
+
+-- The byte count in memory includes up to four eager copies of the
+-- pending character. A longer run needs one extra byte on closure.
+def eager (c : UInt8) (n : Nat) := List.replicate (min n 4) c
+def closeRun (n : Nat) := if n ≥ 4 then [(n-4).toUInt8] else []
+
+theorem extendRun (c : UInt8) (n : Nat) (h : n ≤ 255) :
+    ((n+2^32-1)%2^32 < @maxRun@ ↔ 1 ≤ n ∧ n < 255) ∧
+    eager c n ++ (if n < @copies@ then [c] else []) = eager c (n+1) := by
+  refine ⟨by omega,?_⟩
+  unfold eager
+  split
+  · rw [Nat.min_eq_left (by omega),Nat.min_eq_left (by omega),List.replicate_succ']
+  · rw [Nat.min_eq_right (by omega),Nat.min_eq_right (by omega),List.append_nil]
+
+theorem flushRun (c : UInt8) (n w lim : Nat) (h : n ≤ 255) (start : w < lim) :
+    let packet := eager c n ++ closeRun n
+    w + packet.length < lim + 5 ∧
+    (if n < 4 then packet.length else 4 + (packet[4]?.getD 0).toNat) = n := by
+  by_cases hn : n < 4
+  · simp [eager,closeRun,hn,show ¬ n ≥ 4 by omega]; omega
+  · have he : (n-4).toUInt8.toNat = n-4 := by
+      change (n-4)%256 = n-4; omega
+    simp [eager,closeRun,hn,Nat.min_eq_right (show 4 ≤ n by omega),Nat.le_of_not_lt hn,
+          List.replicate_succ,he]
+    omega
+
+-- Compare against a run-oriented specification. A block ends before
+-- consuming the next byte when the previous packet reached the limit.
+def packRuns (lim w : Nat) (c : UInt8) (n : Nat) : List UInt8 → List UInt8 × List UInt8
+  | [] => (eager c n ++ closeRun n, [])
+  | b::bs =>
+    if b = c ∧ 1 ≤ n ∧ n < 255 then packRuns lim w c (n+1) bs
+    else
+      let pkt := eager c n ++ closeRun n
+      if w + pkt.length ≥ lim then (pkt,b::bs)
+      else
+        let (out,tail) := packRuns lim (w+pkt.length) b 1 bs
+        (pkt++out,tail)
+
+def absorb (lim w : Nat) (c : UInt8) (n : Nat) : List UInt8 → List UInt8 × List UInt8
+  | [] => (closeRun n,[])
+  | b::bs =>
+    if b = c ∧ (n+2^32-1)%2^32 < @maxRun@ then
+      let add := if n < @copies@ then [b] else []
+      let (out,tail) := absorb lim (w+add.length) c (n+1) bs
+      (add++out,tail)
+    else
+      let last := closeRun n
+      if w+last.length ≥ lim then (last,b::bs)
+      else
+        let (out,tail) := absorb lim (w+last.length+1) b 1 bs
+        (last++b::out,tail)
+
+theorem absorption (xs : List UInt8) (lim w : Nat) (c : UInt8) (n : Nat)
+    (h : n ≤ 255) (start : w < lim) :
+    let (out,tail) := absorb lim (w+(eager c n).length) c n xs
+    (eager c n ++ out,tail) = packRuns lim w c n xs ∧
+    w + (eager c n).length + out.length < lim+5 ∧
+    tail.IsSuffix xs ∧ (tail ≠ [] → lim ≤ w + (eager c n).length + out.length) := by
+  induction xs generalizing w c n with
+  | nil =>
+    have f := (flushRun c n w lim h start).1
+    simp only [List.length_append] at f
+    simp [absorb,packRuns,Nat.add_assoc,f]
+  | cons b bs ih =>
+    have ⟨he,hadd⟩ := extendRun c n h
+    simp only [absorb,packRuns,he]
+    split
+    · rename_i hy
+      obtain ⟨rfl,_,_⟩ := hy
+      specialize ih w b (n+1) (by omega) start
+      rw [← hadd,List.length_append,← Nat.add_assoc] at ih
+      simp only [List.append_assoc,List.length_append,← Nat.add_assoc] at *
+      exact ⟨ih.1,ih.2.1,ih.2.2.1.trans (List.suffix_cons _ _),ih.2.2.2⟩
+    · simp only [List.length_append, ← Nat.add_assoc]
+      split
+      · have f := (flushRun c n w lim h start).1
+        simp only [List.length_append,← Nat.add_assoc] at f
+        exact ⟨rfl,f,List.suffix_rfl,fun _ => by assumption⟩
+      · rename_i hw
+        specialize ih (w+(eager c n).length+(closeRun n).length) b 1 (by decide) (by omega)
+        have suf := ih.2.2.1.trans (List.suffix_cons b bs)
+        simp only [show eager b 1 = [b] from rfl,List.length_cons,List.length_nil,Nat.zero_add,
+          List.append_assoc,List.cons_append,List.nil_append] at ih ⊢
+        refine ⟨by rw [← ih.1],?_,suf,?_⟩ <;> simp only [List.length_append,List.length_cons]
+        · omega
+        · intro hn; have := ih.2.2.2 hn; omega
+
+-- RUNA and RUNB are little-endian digits of weights one and two.
+def digits (n : Nat) : List Nat :=
+  if n = 0 then [] else
+  if n%2 = 1 then @runa@ :: digits ((n-@subA@)/2) else @runb@ :: digits ((n-@subB@)/2)
+termination_by n
+decreasing_by all_goals omega
+
+-- Stop before the first literal. The remaining input belongs to the caller.
+def number : List Nat → Nat × List Nat
+  | [] => (0,[])
+  | d::ds => if d ≤ 1 then
+      let (v,rest) := number ds
+      (1+d+2*v,rest)
+    else (0,d::ds)
+
+theorem runDigits (n : Nat) (tail : List Nat) (stop : number tail = (0,tail)) :
+    number (digits n ++ tail) = (n,tail) ∧ (digits n).length ≤ n ∧
+    ∀ d ∈ digits n, d ≤ 1 := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [digits]
+    split
+    · subst n; simp [stop]
+    · split
+      · obtain ⟨h,l,b⟩ := ih ((n-1)/2) (by omega)
+        simp [number,h]
+        grind
+      · obtain ⟨h,l,b⟩ := ih ((n-2)/2) (by omega)
+        simp [number,h]
+        grind
+
+def rle (n : Nat) : List Nat → List Nat
+  | [] => digits n
+  | i::xs => if i = 0 then rle (n+1) xs else digits n ++ (i+@bias@)::rle 0 xs
+
+-- One decoding step consumes a run and optionally a nonzero rank.
+inductive Expands : List Nat → List Nat → Prop
+  | last (ds : List Nat) (n : Nat) (h : number ds = (n,[])) :
+    Expands ds (List.replicate n 0)
+  | more (ds : List Nat) (n i : Nat) (tail xs : List Nat)
+      (h : number ds = (n,i::tail)) (lit : 2 ≤ i) (rest : Expands tail xs) :
+    Expands ds (List.replicate n 0 ++ (i-1)::xs)
+
+theorem ranks (xs : List Nat) (n a : Nat) (ha : 1 ≤ a) (hi : ∀ i ∈ xs, i < a) :
+    Expands (rle n xs) (List.replicate n 0 ++ xs) ∧ (rle n xs).length ≤ n + xs.length ∧
+    ∀ s ∈ rle n xs, s ≤ a := by
+  induction xs generalizing n with
+  | nil =>
+    obtain ⟨h,l,b⟩ := runDigits n [] rfl
+    simp only [List.append_nil] at *
+    exact ⟨.last _ _ h,l,fun i hi => Nat.le_trans (b i hi) ha⟩
+  | cons i xs ih =>
+    have hx := hi i (by simp)
+    have tail := fun j (hj : j ∈ xs) => hi j (by simp [hj])
+    rw [rle]
+    split
+    · subst i
+      have hh : List.replicate n 0 ++ 0::xs = List.replicate (n+1) 0 ++ xs := by
+        rw [List.replicate_succ',List.append_assoc]; rfl
+      rw [hh]
+      simpa [Nat.add_assoc,Nat.add_comm,Nat.add_left_comm] using ih (n+1) tail
+    · obtain ⟨h,l,b⟩ := runDigits n ((i+1)::rle 0 xs) (by simp [number]; omega)
+      obtain ⟨e,le,bound⟩ := ih 0 tail
+      refine ⟨.more _ _ (i+1) _ _ h (by omega) (by simpa using e),?_,?_⟩
+      · simp only [List.length_append,List.length_cons]; omega
+      · intro s hs
+        simp only [List.mem_append,List.mem_cons] at hs
+        rcases hs with hs | rfl | hs
+        · exact Nat.le_trans (b s hs) ha
+        · omega
+        · exact bound s hs
+
+-- A drain is lossless even with a zero-sized destination or an existing
+-- output prefix. The source cursor resets only after the last byte.
+theorem drainOut (src : List UInt8) (idx used room : Nat)
+    (hi : idx ≤ src.length) (hu : used ≤ room) :
+    let n := min (src.length-idx) (room-used)
+    let rest := if idx+n = src.length then [] else src.drop (idx+n)
+    idx+n ≤ src.length ∧ used+n ≤ room ∧ (rest = [] ∨ used+n = room) ∧
+    (src.drop idx).take n ++ rest = src.drop idx := by
+  dsimp
+  refine ⟨by omega, by omega, ?_, ?_⟩
+  · split
+    · exact Or.inl rfl
+    · exact Or.inr (by omega)
+  · have h := List.take_append_drop (min (src.length-idx) (room-used)) (src.drop idx)
+    rw [List.drop_drop] at h
+    split
+    · rename_i he
+      rw [he,List.drop_length] at h
+      exact h
+    · exact h
+
+theorem settledBytes (old src : List UInt8) (r width : Nat) :
+    let n := (8*src.length+r-width)/8
+    (old ++ src.take n) ++ src.drop n = old ++ src := by simp
+
+-- On a full block it is possible to consume zero bytes if a packet
+-- started in an earlier call. Resetting that block strictly decreases
+-- the lexicographic rank even on this path.
+theorem progress (left n filled cap : Nat) (ok : n ≤ left) (pos : cap > 0)
+    (full : n = 0 → filled ≥ cap) :
+    2*(left-n) < 2*left + (if filled = 0 then 0 else 1) := by split <;> grind
+
+theorem consumed (xs : List UInt8) (pos n : Nat) (ok : pos+n ≤ xs.length) :
+    let chunk := (xs.drop pos).take n
+    chunk.length = n ∧ xs.take pos ++ chunk = xs.take (pos+n) ∧
+    xs.take (pos+n) ++ xs.drop (pos+n) = xs := by
+  simp only [List.length_take,List.length_drop,List.take_append_drop]
+  refine ⟨by omega,?_,?_⟩
+  · have h := List.take_append_drop pos (xs.take (pos+n))
+    rw [List.take_take,Nat.min_eq_left (by omega),List.drop_take] at h
+    simpa using h
+  · trivial
+
+-- One phase transition per finish call, possibly draining both existing
+-- data and a newly appended trailer. A retry never duplicates the trailer.
+inductive Phase where | accepting | flushed | done
+  deriving DecidableEq
+
+def finishStep (p : Phase) (src trailer : List UInt8) (room : Nat) :=
+  let first := src.take room
+  if src.length > room then (p,first,src.drop room)
+  else if p = .accepting then
+    let r := room-src.length
+    (if trailer.length > r then Phase.flushed else .done,first ++ trailer.take r,trailer.drop r)
+  else (Phase.done,first,[])
+
+theorem finishOnce (p : Phase) (src trailer : List UInt8) (room : Nat)
+    (hd : p = .done → src = []) :
+    let (next,written,rest) := finishStep p src trailer room
+    let pending (phase : Phase) (data : List UInt8) :=
+      data ++ if phase = .accepting then trailer else []
+    written ++ pending next rest = pending p src ∧ written.length ≤ room ∧
+    (next = .done ↔ rest = []) ∧ (rest ≠ [] → written.length = room) := by
+  dsimp only [finishStep]
+  split
+  · rename_i h
+    have hn : src.drop room ≠ [] := by simp; omega
+    have hp : p ≠ .done := by intro he; specialize hd he; simp [hd] at h
+    simp [← List.append_assoc,hn,hp,Nat.min_eq_left (Nat.le_of_lt h)]
+  · rename_i h
+    have he : src.take room = src := List.take_of_length_le (by omega)
+    rw [he]
+    split
+    · split <;> simp [List.append_assoc] <;> omega
+    · simp; omega
+
+theorem reset (last : UInt8) (xs : List UInt8) (lim : Nat) :
+    absorb lim 0 last 0 xs = absorb lim 0 0 0 xs := by
+  cases xs <;>
+    simp [absorb,closeRun]
+
+-- SA-IS supplies the sorted rotation offsets relative to m. The final
+-- column contains the predecessor of each absolute start position.
+def absolute (p r m : Nat) := if r+m ≥ p then r+m-p else r+m
+def prev (p i : Nat) := if i = 0 then p-1 else i-1
+
+theorem predecessor (p r m : Nat) (hr : r < p) (hm : m < p) (hp : p ≤ 900000) :
+    let i := absolute p r m
+    r+m < 2^32 ∧ i = (r+m)%p ∧ i < p ∧ prev p i < p ∧
+    (prev p i + 1)%p = i := by
+  have eq : absolute p r m = (r+m)%p := by
+    unfold absolute
+    split
+    · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+    · exact (Nat.mod_eq_of_lt (by omega)).symm
+  have hi := Nat.mod_lt (r+m) (show 0 < p by omega)
+  refine ⟨by omega,eq,by omega,?_,?_⟩
+  · unfold prev; split <;> omega
+  · unfold prev; split
+    · rename_i h; rw [h,show p-1+1 = p by omega,Nat.mod_self]
+    · rw [Nat.sub_add_cancel (by omega),Nat.mod_eq_of_lt (by omega)]
+
+-- A periodic input is sorted once per distinct rotation. Each resulting
+-- byte occurs k consecutive times, and the origin is the first tied row.
+theorem copies (xs : List UInt8) (k : Nat) :
+    (xs.flatMap (List.replicate k)).length = xs.length*k := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih => simp [ih,Nat.succ_mul,Nat.add_comm]
+
+theorem rotation (left right : List UInt8) (c : UInt8) (k : Nat) (hk : 0 < k)
+    (fit : (left.length+1+right.length)*k ≤ 900000) :
+    let ys := (left ++ c::right).flatMap (List.replicate k)
+    let origin := left.length*k
+    origin < ys.length ∧ ys.length ≤ 900000 ∧ ys[origin]? = some c := by
+  have hl := Nat.mul_lt_mul_of_pos_right
+    (show left.length < left.length+1+right.length by omega) hk
+  simp only [copies,List.length_append,List.length_cons]
+  rw [show left.length+(right.length+1) = left.length+1+right.length by omega]
+  refine ⟨hl,fit,?_⟩
+  rw [List.flatMap_append,List.getElem?_append_right (by rw [copies]; exact Nat.le_refl _),copies,Nat.sub_self]
+  cases k with
+  | zero => omega
+  | succ k => simp [List.replicate_succ]
+
+-- Feeding the distinct alphabet backwards puts exactly that alphabet
+-- at the front, independent of the unused tail of the 256-byte list.
+def promote (xs : List UInt8) (x : UInt8) := x :: xs.erase x
+
+theorem prime (alphabet initial : List UInt8) (h : alphabet.Nodup) :
+    ∃ tail, alphabet.reverse.foldl promote initial = alphabet ++ tail := by
+  induction alphabet with
+  | nil => exact ⟨initial,rfl⟩
+  | cons x xs ih =>
+    obtain ⟨hx,hn⟩ := List.nodup_cons.mp h
+    obtain ⟨tail,he⟩ := ih hn
+    refine ⟨tail.erase x,?_⟩
+    rw [List.reverse_cons,List.foldl_append,he]
+    simp [promote,List.erase_append_right _ hx]
+
+theorem reducedRank (x : UInt8) (alphabet tail : List UInt8) (hx : x ∈ alphabet)
+    (size : alphabet.length ≤ 256) :
+    (alphabet ++ tail).idxOf x = alphabet.idxOf x ∧ alphabet.idxOf x < 256 ∧
+    promote (alphabet ++ tail) x = promote alphabet x ++ tail := by
+  have := List.idxOf_lt_length_iff.mpr hx
+  simp [List.idxOf_append,hx,promote,List.erase_append_left _ hx]
+  omega
+-- Delegate polynomial arithmetic to the shared Crc32Bzip2 proof.
+-- The wrapper preserves the seed and feeds exactly the consumed bytes.
+theorem crcEmpty : (~~~(0xffffffff : UInt32)) = 0 := by decide
+
+theorem crcSlice (step : UInt32 → UInt8 → UInt32) (s : UInt32)
+    (xs : List UInt8) (pos n : Nat) (ok : pos+n ≤ xs.length) :
+    ((xs.drop pos).take n).foldl step ((xs.take pos).foldl step s) =
+      (xs.take (pos+n)).foldl step s := by
+  rw [← List.foldl_append,(consumed xs pos n ok).2.1]
+
+end Checked

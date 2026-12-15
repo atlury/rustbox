@@ -549,7 +549,8 @@ def inventory(arch, inputs, files):
                     hit = decision or bool(proof)
                     if path.name.startswith("elf-"):
                         check(hit, f"missing ELF contract for {key}")
-                    if path.name.startswith("compcol-") and key[2].startswith(("fn bits::", "fn bzip2::bits::")):
+                    if path.name.startswith("compcol-") and key[2].startswith((
+                            "fn bits::", "fn bzip2::bits::", "fn bzip2::encoder::", "fn bzip2::crc::")):
                         check(hit, f"missing bit stream contract for {key}")
                     if info := values.derived(key[2]):
                         check(hit, f"unproved generated method {key}")

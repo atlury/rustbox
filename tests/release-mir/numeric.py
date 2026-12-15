@@ -279,7 +279,18 @@ theorem crc32_ieee (xs : List Byte) :
                 name, lemma = match
                 proofs.append(lemma)
             hits[path.name, text.count("\n", 0, pos)+1, sig] = ("numeric", name)
-    names = [n for kind, n in hits.values()]
+    # Compose the actual slicing-by-eight kernel with the exact range
+    # passed to the bzip2 wrapper by raw_encode.
+    proofs.append("""
+theorem bzipConsumed (xs : List Byte) (i n : Nat) :
+    ~~~(grouped true crc32_msb_rawRows ((xs.drop i).take n)
+        ((xs.take i).foldl crc32PosixByteStep 0xffffffff)) =
+      ~~~((xs.take (i+n)).foldl crc32PosixByteStep 0xffffffff) := by
+  have h := List.take_append_drop i (xs.take (i+n))
+  rw [List.take_take, Nat.min_eq_left (by omega),List.drop_take] at h
+  rw [Crc32Bzip2_update, show xs.take i ++ (xs.drop i).take n = xs.take (i+n) by simpa using h]
+""")
+    names = [n for kind, n in hits.values()] + ["bzipConsumed"]
     lean = out / (arch + "-numeric.lean")
     # Use polynomial definitions only. No native solver in this check.
     core = (here.parents[1] / "proofs/Cksum.lean").read_text().split("theorem crc32Finalize_involutive")[0]
@@ -287,7 +298,7 @@ theorem crc32_ieee (xs : List Byte) :
     lean.write_text(core + (here / "numeric.lean.in").read_text().removeprefix("import Std\n")
                     + (here / "crc_slice.lean.in").read_text() + "".join(defs + proofs)
                     + "".join(f"#print axioms {name}\n" for name in names) + "end Checked\n")
-    if len(names) != 36 or len(set(names)) != len(names):
+    if len(names) != 37 or len(set(names)) != len(names):
         raise ValueError(names)
     check_lean(lean, names)
     print(arch, len(hits), "CRC bodies with checked table indices")
