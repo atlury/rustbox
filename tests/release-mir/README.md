@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,131 | 277,113 |
-| Blocks in bodies with functional checks | 31,732 | 31,738 |
+| Blocks in bodies with functional checks | 32,037 | 32,043 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,222 | 4,221 |
+| Acyclic without functional checks | 4,116 | 4,115 |
 | Cyclic without functional checks | 1,779 | 1,778 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -367,8 +367,17 @@ The checker skips subsequent calls and reads that may depend on a write.
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
 integer constants it requires a unique declaration and a matching typed
-MIR constant. The reader rejected 2,174 method substitutions on ARM64
-and 2,178 on x86_64.
+MIR constant. The reader rejected 2,254 method substitutions on ARM64
+and 2,258 on x86_64.
+
+For 109 additional methods the reader uses the file and span of the
+`impl` header, method name and arity to recover the owner and expression.
+It requires the same expression in the expanded declaration table.
+This disambiguates 46 cases with multiple declarations. The other 63
+include associated functions without a receiver. The reader rejected
+545 changed source records and all 109 removals of matching declarations
+per target. Three methods already had decision proofs. Of the remaining
+106 bodies, 102 are runtime bodies and four are constant-evaluation copies.
 
 The [LZMA check](lzma_states.py) interprets the guards and results of
 the four state updates as 64-bit unsigned operations. For each of the
@@ -379,8 +388,8 @@ bodies to these extra proofs. Changing the first threshold in each
 body failed all eight claims. This check assumes
 a valid starting state and leaves the encoder's symbol choice open.
 
-For 138 bodies the reader checks 252 index operations across all paths.
-These include 42 vector element reads, 112 guarded loads and 98 slice ranges. A range must
+For 139 bodies the reader checks 253 index operations across all paths.
+These include 42 vector element reads, 112 guarded loads and 99 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -388,7 +397,7 @@ end and dropping the start, provided the endpoints are ordered and in
 bounds. Invalid indices terminate the trace with an explicit abort event.
 This assumes the supplied list and natural number views represent the
 Rust values. It leaves panic diagnostics and caller bounds open.
-Per target the reader rejected 722 changes to operands or range kinds
+Per target the reader rejected 726 changes to operands or range kinds
 and Lean rejected eleven incorrect claims.
 
 For the 112 guarded loads, the comparison, assertion arguments, index and
@@ -416,11 +425,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 914 | 914 |
+| Functions | 1,023 | 1,023 |
 | Closures | 803 | 805 |
-| Also checked as decisions | 14 | 14 |
+| Also checked as decisions | 17 | 17 |
 | With additional arithmetic proof | 55 | 56 |
-| Distinct trace and arithmetic theorems | 1,629 | 1,632 |
+| Distinct trace and arithmetic theorems | 1,736 | 1,739 |
 
 For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
@@ -434,23 +443,23 @@ an explicit empty unit callback, counted as a unit return.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 272 ARM64 callers to 336 callback references
-and 273 x86_64 callers to 338 references.
+`ARCH-callbacks.tsv` index links 274 ARM64 callers to 338 callback references
+and 275 x86_64 callers to 340 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
-On each target 75 callers construct closures with captured values. The
+On each target 76 callers construct closures with captured values. The
 source reader lists enclosing bindings in order of first use. The MIR
 reader checks each field name and operand and requires the corresponding
 slot in the callback's debug bindings. Lean checks construction and
-forwarding of these values. Changing the slot mapping excluded all 75
-callers. The reader also rejected 183 substitutions of callbacks or
-values, 86 name changes and 11 swaps. Lean rejected six altered capture
+forwarding of these values. Changing the slot mapping excluded all 76
+callers. The reader also rejected 185 substitutions of callbacks or
+values, 87 name changes and 11 swaps. Lean rejected six altered capture
 claims. These proofs assume valid references and compiler debug mappings.
 The behavior of iterator methods remains under contract.
 
-Each architecture covers 1,081 paths through 369 bodies and
-106 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,123 paths through 376 bodies and
+109 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

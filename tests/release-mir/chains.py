@@ -13,6 +13,9 @@ site = r"\{closure@([^:]+):(\d+:\d+: \d+:\d+)\}"
 closure = re.compile(r"::\{closure#\d+\}\(_1: (?:&(?:mut )?)?"+site)
 
 
+method = re.compile(r"^fn (?:\w+::)*<impl at ([^:]+):(\d+:\d+: \d+:\d+)>::(\w+)\((.*)\) -> ")
+
+
 def sources(reader, paths):
     data = {}
     for line in sp.check_output([reader, "--closures", *sorted(paths)], text = True).splitlines():
@@ -30,7 +33,24 @@ def contract(sig, table, spans):
         if len(rows) != 1:
             return
         row = rows[0][1:]
-    elif "closure@" not in sig and (entry := function_contract(sig, table, "$chain")):
+    elif "closure@" in sig:
+        return
+    elif (m := method.match(sig)) and (rows := spans.get((m[1], m[2]+"/"+m[3]))):
+        if len(rows) != 1:
+            return
+        owner, *row = rows[0]
+        owner, n = owner.split("/")
+        if int(n) != len(re.findall(r"(?:^|, )_\d+: ", m[4])):
+            return
+        expanded = table.get(f"$chain{owner}/{m[3]}/{n}", [])
+        if not row or not row[0]:
+            direct = function_contract(sig, table, "$chain")
+            if not direct or expanded != [direct[0]]:
+                return
+            row = direct[0]
+        elif row not in expanded:
+            return
+    elif entry := function_contract(sig, table, "$chain"):
         row, _ = entry
     else:
         return
@@ -606,6 +626,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 layouts[key] = [(int(i), name) for name, _, i, _ in bindings.captures(body)]
             if key in checked:
                 continue
+            if m := method.match(sig):
+                paths.add(m[1])
             pending.append((key, body, tables[f.stem], constants))
     spans = sources(reader, paths)
     tables = bindings.crate_layouts(tables)
@@ -966,10 +988,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=914, closure=803+2*extra, arithmetic=55+extra,
-                       branching=369, paths=1081, callbacks=272+extra, cleanup=22, captures=75,
-                       scalar=123, indices=252, indexed=138)
-    required.update({"#try Option": 42, "#try Result": 64})
+    required = Counter(function=1023, closure=803+2*extra, arithmetic=55+extra,
+                       branching=376, paths=1123, callbacks=274+extra, cleanup=22, captures=76,
+                       scalar=127, indices=253, indexed=139)
+    required.update({"#try Option": 43, "#try Result": 66})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

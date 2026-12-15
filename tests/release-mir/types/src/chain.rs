@@ -1,6 +1,12 @@
 // Calls are numbered in source evaluation order, independently of MIR temporaries.
 use syn::{Expr, Lit, Member, Pat, Stmt, UnOp};
 
+fn test_only(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| {
+        a.path().is_ident("cfg") && a.parse_args::<syn::Ident>().is_ok_and(|id| id == "test")
+    })
+}
+
 #[derive(Default)]
 struct Chain {
     names: Vec<(String, String)>,
@@ -220,6 +226,9 @@ impl Chain {
                 let mut name = format!("#record {}", super::path(owner, &s.path));
                 let mut args = Vec::new();
                 for field in &s.fields {
+                    if test_only(&field.attrs) {
+                        continue;
+                    }
                     let Member::Named(id) = &field.member else {
                         return None;
                     };
@@ -303,6 +312,7 @@ impl Chain {
         let mut value = "()".into();
         for stmt in &b.stmts {
             value = match stmt {
+                Stmt::Expr(Expr::Call(c), _) if test_only(&c.attrs) => continue,
                 Stmt::Expr(e, term) => {
                     let x = self.expr(owner, e)?;
                     if term.is_some() { "()".into() } else { x }
@@ -375,6 +385,30 @@ fn closure_expr(node: &syn::ExprClosure) -> Option<String> {
 pub struct Closures;
 #[cfg(feature = "lines")]
 impl syn::visit::Visit<'_> for Closures {
+    fn visit_item_impl(&mut self, node: &syn::ItemImpl) {
+        use syn::spanned::Spanned;
+        let start = node.impl_token.span.start();
+        let end = node.self_ty.span().end();
+        if let syn::Type::Path(t) = &*node.self_ty {
+            let owner = t.path.segments.last().unwrap().ident.to_string();
+            for item in &node.items {
+                if let syn::ImplItem::Fn(m) = item {
+                    println!(
+                        "{}:{}: {}:{}/{}\t{owner}/{}\t{}",
+                        start.line,
+                        start.column + 1,
+                        end.line,
+                        end.column + 1,
+                        m.sig.ident,
+                        m.sig.inputs.len(),
+                        function(&owner, &m.sig, &m.block).unwrap_or_default()
+                    );
+                }
+            }
+        }
+        syn::visit::visit_item_impl(self, node);
+    }
+
     fn visit_expr_closure(&mut self, node: &syn::ExprClosure) {
         let start = node
             .capture
