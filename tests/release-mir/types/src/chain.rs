@@ -67,7 +67,25 @@ impl Chain {
                 if !body.is_ascii() {
                     return None;
                 }
-                format!("closure{}{:?}", c.inputs.len(), body)
+                let mut args = vec![format!("closure{}{:?}", c.inputs.len(), body)];
+                let mut fields = Vec::new();
+                for token in body.split('\t') {
+                    let Some(place) = token.trim_start_matches('=').strip_prefix('$') else {
+                        continue;
+                    };
+                    let name = place.split('.').next()?;
+                    if let Some((_, v)) = self.names.iter().rev().find(|(n, _)| n == name)
+                        && !fields.contains(&name)
+                    {
+                        fields.push(name);
+                        args.push(v.clone());
+                    }
+                }
+                if fields.is_empty() {
+                    args.pop()?
+                } else {
+                    self.call(format!("#record @closure @body {}", fields.join(" ")), args)
+                }
             }
             Expr::Match(m) if self.at == 0 && self.ops.is_empty() => {
                 let x = self.expr(owner, &m.expr)?;

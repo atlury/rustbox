@@ -151,6 +151,13 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
     continued = {}
 
+    def callback_value(ref):
+        rows = spans.get(ref, [])
+        if len(rows) != 1:
+            raise KeyError(ref)
+        arity, *expr = rows[0]
+        return "closure"+arity+quote("\t".join(expr)), "callback"
+
     def atom(x):
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\])", x):
             scope = sig.split("(", 1)[0][3:]
@@ -162,11 +169,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 raise KeyError(x)
             x = "const "+constants[scope+promoted[2]]
         if m := re.fullmatch("const ZeroSized: "+site, x):
-            rows = spans.get(m.groups(), [])
-            if len(rows) != 1:
-                raise KeyError(x)
-            arity, *expr = rows[0]
-            return "closure"+arity+quote("\t".join(expr)), "callback"
+            return callback_value(m.groups())
         if m := re.fullmatch(r"(?:copy|move) \(\((_\d+) as Continue\).0: (.+)\)", x):
             return continued[m[1]], m[2]
         if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
@@ -235,7 +238,15 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             continue
         except KeyError:
             pass
-        if rhs.startswith("(") and rhs.endswith(")"):
+        callback = None
+        if capture := re.fullmatch("("+site+r") \{ (.+) \}", rhs):
+            callback = callback_value((capture[2], capture[3]))
+            fields = [x.partition(": ") for x in capture[4].split(", ")]
+            if not all(sep and key.isidentifier() for key, sep, _ in fields):
+                return
+            name = "#record @closure @body "+" ".join(key for key, _, _ in fields)
+            args = ", ".join(v for _, _, v in fields)
+        elif rhs.startswith("(") and rhs.endswith(")"):
             name, args = "#tuple", rhs[1:-1]
         elif record := re.fullmatch(r"([\w:]+?)(?:::<[^>]+>)? \{ (.+) \}", rhs):
             pairs = [x.partition(": ") for x in record[2].split(", ")]
@@ -258,6 +269,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         elif re.fullmatch(r"<(?:alloc::vec::)?Vec<.+> as (?:core::ops::)?Index<usize>>::index", name):
             name = "#index element"
         operands = [atom(x) for x in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args)] if args else []
+        if callback:
+            operands.insert(0, callback)
         xs = [x for x, _ in operands]
         if widths is not None:
             widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
@@ -520,7 +533,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     if literals is None:
         literals = {}
     paths = set()
-    sites = {}
+    sites, layouts = {}, {}
     for f in files:
         text = f.read_text()
         constants = promotions(text)
@@ -533,6 +546,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             if m := closure.search(sig):
                 paths.add(m[1])
                 sites.setdefault((f.name, m.groups()), []).append(key)
+                layouts[key] = [(int(i), name) for name, _, i, _ in bindings.captures(body)]
             if key in checked:
                 continue
             pending.append((key, body, tables[f.stem], constants))
@@ -575,12 +589,21 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 except KeyError:
                     continue
             if code and links is not None:
-                refs = re.findall("const ZeroSized: "+site, body)
+                refs = re.findall("(?:const ZeroSized: | = )"+site, body)
                 if refs:
                     targets = [sites.get((key[0], ref), []) for ref in refs]
                     if any(len(t) != 1 for t in targets):
                         continue
-                    links[key] = [t[0] for t in targets]
+                    # Check the caller's field order against the callee's projections.
+                    for file, loc, fields in re.findall(" = "+site+r" \{ ([^\n]+) \};", body):
+                        target, = sites[key[0], (file, loc)]
+                        names = [x.partition(": ")[0] for x in fields.split(", ")]
+                        if sorted(layouts[target]) != list(enumerate(names)):
+                            break
+                    else:
+                        links[key] = [t[0] for t in targets]
+                    if key not in links:
+                        continue
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
@@ -850,6 +873,9 @@ def validate(arch, files, out, checked):
         counts[kind] += 1
         if key in links:
             counts["callbacks"] += 1
+            if any(name.startswith("#record @closure ") for ops, *_ in
+                   (code if isinstance(spec, list) else [code]) for name, _ in ops):
+                counts["captures"] += 1
         for attempt in {op for ops, *_ in (code if isinstance(spec, list) else [code])
                         for op, _ in ops if op.startswith("#try ")}:
             counts[attempt] += 1
@@ -879,10 +905,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=842, closure=764+2*extra, arithmetic=55+extra,
-                       branching=353, paths=1046, callbacks=196+extra, cleanup=22,
-                       scalar=119, indices=133, indexed=100)
-    required.update({"#try Option": 38, "#try Result": 56})
+    required = Counter(function=885, closure=796+2*extra, arithmetic=55+extra,
+                       branching=361, paths=1062, callbacks=271+extra, cleanup=22, captures=75,
+                       scalar=119, indices=137, indexed=103)
+    required.update({"#try Option": 42, "#try Result": 59})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

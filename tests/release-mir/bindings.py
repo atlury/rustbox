@@ -80,6 +80,11 @@ def crate_layouts(tables):
     return layouts
 
 
+def captures(body):
+    return re.findall(r"^    debug (\w+) => (?:\(\*)?(\((?:\(\*_1\)|_1)\.(\d+): (.+?)\))\)?;$",
+                      body.partition("    bb0:")[0], re.M)
+
+
 def linear(sig, body, graph, table, tables, cleanup=True):
     # Register bindings carry both the origin and the projected Rust type.
     closure = "closure@" in sig
@@ -87,8 +92,7 @@ def linear(sig, body, graph, table, tables, cleanup=True):
     start = 2 if closure else 1
     regs = {i:(f"arg{int(i[1:])-start}", ty) for i,ty in
             re.findall(r"(_\d+): (.*?)(?=, _\d+: |$)", args.split(") -> ")[0]) if int(i[1:]) >= start}
-    for name, place, ty in re.findall(r"^    debug (\w+) => (?:\(\*)?(\((?:\(\*_1\)|_1)\.\d+: (.+?)\))\)?;$",
-                                      body.partition("    bb0:")[0], re.M):
+    for name, place, _, ty in captures(body):
         if closure:
             regs[place] = "$"+name.replace("__","."), ty
 
