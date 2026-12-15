@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,435 | 14,435 |
 | Blocks | 277,139 | 277,121 |
-| Blocks in bodies with functional checks | 32,445 | 32,451 |
+| Blocks in bodies with functional checks | 32,513 | 32,519 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 4,046 | 4,045 |
+| Acyclic without functional checks | 4,035 | 4,034 |
 | Cyclic without functional checks | 1,779 | 1,778 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -515,8 +515,21 @@ sequences and applying reversal twice restores the original line, hunk
 or patch. The proof assumes valid Rust values, value-preserving clones
 and ordered, successful iteration and collection. The reader rejected
 13 changes to the line graph. Lean rejected all six incorrect line
-mappings. `ARCH-reverse.tsv` identifies the four participating bodies.
-Only the line switch adds a body outside the ordered expression count.
+mappings. The reader also checks both image iterators and their exact
+callbacks. Lean checks which lines each keeps, including the payload.
+`ARCH-reverse.tsv` identifies eight bodies. Three already have ordered
+expression checks.
+
+[Edit interval checks](diff_spans.py) bind the length and six updates
+to the emitted fields and require both sides of an equal edit to receive
+the same operations. Lean checks the resulting half-open intervals and
+64-bit arithmetic given valid starting bounds and enough lines or space
+for each update. Verifying these conditions at all call sites remains open.
+On each target the checks rejected 134 changed MIR instructions or
+callback identities, seven changed interval endpoints and two swapped
+image filters. Each guest passed 87,210 updates on slices of length
+up to 16 with overflow checks enabled and again with checks disabled.
+Paired edits used a second slice three elements longer.
 
 For an empty unified range the start counts preceding lines. The offset
 proof recovers the original position for both empty and nonempty ranges.

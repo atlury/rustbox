@@ -14,6 +14,12 @@ def flip : Edit → Edit
 def keep (skipTag : Tag) (line : Edit) :=
   if line.1 = skipTag then none else some line.2
 
+def pre := keep .@pre@
+def post := keep .@post@
+
+theorem preLine (x : Edit) : pre x = keep .Insert x := by rfl
+theorem postLine (x : Edit) : post x = keep .Delete x := by rfl
+
 theorem lineSpec (x : Edit) :
     keep .Delete (flip x) = keep .Insert x ∧
     keep .Insert (flip x) = keep .Delete x ∧ flip (flip x) = x := by
@@ -27,8 +33,9 @@ def revPatch : FileChange → FileChange
   | (a,b,xs) => (b,a,xs.map revHunk)
 
 theorem swapLines (xs : List Edit) :
-    (xs.map flip).filterMap (keep .Delete) = xs.filterMap (keep .Insert) ∧
-    (xs.map flip).filterMap (keep .Insert) = xs.filterMap (keep .Delete) := by
+    (xs.map flip).filterMap post = xs.filterMap pre ∧
+    (xs.map flip).filterMap pre = xs.filterMap post := by
+  unfold pre post
   induction xs with
   | nil => exact ⟨rfl, rfl⟩
   | cons x xs ih =>

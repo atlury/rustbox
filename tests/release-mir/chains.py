@@ -1058,8 +1058,8 @@ def validate(arch, files, out, checked):
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "branch", "scalarBranch", "dispatch", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
-    line = patch_reverse.validate(arch, out, files, candidates, hits)
-    if line in checked or line in hits:
-        raise ValueError(line)
-    hits[line] = "chain_reverse", "lineSpec"
+    for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
+        if key in checked or key in hits:
+            raise ValueError(key)
+        hits[key] = "chain_reverse", proof
     return hits

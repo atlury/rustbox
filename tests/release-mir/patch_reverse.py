@@ -19,12 +19,40 @@ def switch(graph):
         yield tag, arm[1]
 
 
+def image(name, items):
+    # Require the same closure site on the iterator, generic argument,
+    # actual argument and callback signature.
+    parent, call = items[name]
+    child, body = items[name+"::{closure#0}"]
+    element = "core::slice::Iter<'_, Line<'_>>"
+    span, = re.findall(r"\{closure@[^}]+\}", parent[2])
+    if (parent[2] != f"fn {name}(_1: &[Line<'_>]) -> FilterMap<{element}, {span}> {{"
+            or child[2] != f"fn {name}::{{closure#0}}(_1: &mut {span}, _2: &Line<'_>) -> Option<&[u8]> {{"
+            or call != [["_2 = core::slice::<impl [Line<'_>]>::iter(move _1) -> [return: bb1, unwind unreachable];"],
+                        [f"_0 = <{element} as Iterator>::filter_map::<&[u8], {span}>"
+                         f"(move _2, const ZeroSized: {span}) -> [return: bb2, unwind unreachable];"], ["return;"]]):
+        raise ValueError(name)
+    for skip, tag in enumerate(("Delete", "Insert"), 1):
+        arms = "1: bb2, 2: bb3" if skip == 1 else "1: bb3, 2: bb2"
+        if body == [["_3 = discriminant((*_2));", f"switchInt(move _3) -> [0: bb4, {arms}, otherwise: bb1];"],
+                    ["unreachable;"], ["_0 = const Option::<&[u8]>::None;", "goto -> bb6;"],
+                    [f"_4 = copy (((*_2) as {('Insert' if skip == 1 else 'Delete')}).0: &[u8]);", "goto -> bb5;"],
+                    ["_4 = copy (((*_2) as Context).0: &[u8]);", "goto -> bb5;"],
+                    ["_0 = Option::<&[u8]>::Some(copy _4);", "goto -> bb6;"], ["return;"]]:
+            return tag
+    raise ValueError(body)
+
+
 def validate(arch, out, files, candidates, hits):
     mir, = [f for f in files if f.name.startswith("diffy-")]
     text = mir.read_text()
     table = declarations(out/(arch+".types"))[mir.stem]
-    keys = {}
+    keys, images = {}, {}
     for pos, sig, body in bodies(text):
+        if m := re.match(r"fn ((?:pre|post)_image(?:::\{closure#0\})?)\(", sig):
+            if m[1] in images:
+                raise ValueError(sig)
+            images[m[1]] = (mir.name, text.count("\n", 0, pos)+1, sig), instructions(body)
         if m := re.search(r"::reverse\(_1: &(Line|Hunk|Patch)<'_>\) -> \1<'_> \{", sig):
             if m[1] in keys:
                 raise ValueError(sig)
@@ -56,7 +84,12 @@ def validate(arch, out, files, candidates, hits):
     source = Path(__file__).with_name("reverse.lean.in").read_text()
     for before, after in switch(graph):
         source = source.replace("@"+before[0]+"@", after)
-    proofs = ["lineSpec", "swapLines", "reverseHunk", "reversePatch", "offsetSpec", "positionRoundTrip"]
+    additional = {keys["Line"]: "lineSpec"}
+    for part in ("pre", "post"):
+        source = source.replace("@"+part+"@", image(part+"_image", images))
+        additional[images[part+"_image"][0]] = "swapLines"
+        additional[images[part+"_image::{closure#0}"][0]] = part+"Line"
+    proofs = ["preLine", "postLine", "lineSpec", "swapLines", "reverseHunk", "reversePatch", "offsetSpec", "positionRoundTrip"]
     dest = out/(arch+"-reverse.lean")
     dest.write_text(source+"".join(f"\n#print axioms {p}" for p in proofs)+"\n")
     check_lean(dest, proofs)
@@ -66,4 +99,7 @@ def validate(arch, out, files, candidates, hits):
         for ty, proof in zip(["Line","Hunk","Patch"], ["lineSpec","reverseHunk","reversePatch"]):
             k = keys[ty]
             print(*k[:2], hits[k][1] if k in hits else "", proof, sep="\t", file=index)
-    return keys["Line"]
+        for key, proof in additional.items():
+            if proof != "lineSpec":
+                print(*key[:2], "", proof, sep="\t", file=index)
+    return additional
