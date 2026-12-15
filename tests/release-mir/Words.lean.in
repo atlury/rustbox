@@ -248,3 +248,75 @@ theorem word_sysv_fold (s : B 32) :
   simp only [sysv_fold, (halves _).1, (halves _).2]
   rw [BitVec.setWidth_add _ _ (by decide)]
   congr 1 <;> layout 16
+
+theorem word_acl_pack_entry (tag perm : B 16) (uid : B 32) :
+    acl_pack_entry tag perm uid = uid ++ 0#13 ++ perm.extractLsb' 0 3 ++ tag := by
+  unfold acl_pack_entry
+  layout 64
+
+theorem word_acl_unpack_tag (x : B 64) :
+    acl_unpack_tag x = x.extractLsb' 0 16 := by unfold acl_unpack_tag; layout 16
+
+theorem word_acl_unpack_perm (x : B 64) :
+    acl_unpack_perm x = 0#13 ++ x.extractLsb' 16 3 := by unfold acl_unpack_perm; layout 16
+
+theorem word_acl_unpack_id (x : B 64) :
+    acl_unpack_id x = x.extractLsb' 32 32 := rfl
+
+theorem word_acl_roundtrip (t p : B 16) (u : B 32) :
+    let x := acl_pack_entry t p u
+    acl_unpack_tag x = t ∧ acl_unpack_perm x = (p &&& 7) ∧ acl_unpack_id x = u := by
+  simp only [word_acl_pack_entry, word_acl_unpack_tag, word_acl_unpack_perm, word_acl_unpack_id]
+  exact ⟨by layout 16, by layout 16, by layout 32⟩
+
+theorem word_acl_effective_perm (a b : B 8) :
+    acl_effective_perm a b = 0#5 ++ (a.extractLsb' 0 3 &&& b.extractLsb' 0 3) := by
+  unfold acl_effective_perm
+  layout 8
+
+theorem word_acl_merge_mask (a b : B 8) :
+    acl_merge_mask a b = 0#5 ++ (a.extractLsb' 0 3 ||| b.extractLsb' 0 3) := by
+  unfold acl_merge_mask
+  layout 8
+
+theorem word_splat : ∀ a : B 8, splat a = a ++ a ++ a ++ a ++ a ++ a ++ a ++ a := by
+  decide +kernel
+
+private theorem byte0 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 0 8 = a := by
+  layout 8
+private theorem byte1 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 8 8 = b := by
+  layout 8
+private theorem byte2 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 16 8 = c := by
+  layout 8
+private theorem byte3 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 24 8 = d := by
+  layout 8
+private theorem byte4 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 32 8 = e := by
+  layout 8
+private theorem byte5 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 40 8 = f := by
+  layout 8
+private theorem byte6 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 48 8 = g := by
+  layout 8
+private theorem byte7 (a b c d e f g h : B 8) :
+    ((h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) : B 64).extractLsb' 56 8 = h := by
+  layout 8
+
+theorem word_lane (x : B 64) (a : B 8) (i : Nat) (hi : i < 8) :
+    (zero_mask (x ^^^ splat a)).extractLsb' (i*8) 8 =
+    if x.extractLsb' (i*8) 8 = a then 128 else 0 := by
+  rw [word_zero_mask, word_splat]
+  revert i
+  iterate 8
+    intro i hi
+    cases i
+    · simp [BitVec.extractLsb'_xor, flag, BitVec.xor_eq_zero_iff, byte0, byte1, byte2, byte3, byte4, byte5, byte6, byte7]
+    rename_i i
+    revert i
+  intros
+  omega

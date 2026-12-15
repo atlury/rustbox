@@ -1,0 +1,158 @@
+-- Masks in scan order. A matching lane sets just its most significant bit.
+private def lane (back b : Bool) :=
+  if back then [b,false,false,false,false,false,false,false]
+  else [false,false,false,false,false,false,false,b]
+
+private def bits (back : Bool) (xs : List Bool) := xs.flatMap (lane back)
+
+private theorem count_bits (xs : List Bool) :
+    (bits false xs).count true = xs.count true := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change ((lane false x) ++ bits false xs).count true = _
+    rw [List.count_append, ih, List.count_cons]
+    cases x <;> simp [lane, Nat.add_comm]
+
+private theorem zeros (back : Bool) (xs : List Bool) (h : true ∈ xs) :
+    (bits back xs).idxOf true = xs.idxOf true * 8 + if back then 0 else 7 := by
+  induction xs with
+  | nil => simp at h
+  | cons x xs ih =>
+    change (lane back x ++ bits back xs).idxOf true = _
+    rw [List.idxOf_append, List.idxOf_cons]
+    cases x with
+    | true => cases back <;> simp [lane, List.idxOf_cons]
+    | false =>
+      simp at h
+      rw [ih h]
+      cases back <;> simp [lane] <;> omega
+
+private def offset (back : Bool) (xs : List Bool) : Nat :=
+  let z := (bits back xs).idxOf true
+  if back then @last@ - z / (2^@left@) else z / (2^@right@)
+
+theorem word_first_match_offset (xs : List Bool) (h : true ∈ xs) :
+    offset false xs = xs.idxOf true := by
+  simp only [offset, zeros false xs h]
+  simp
+  omega
+
+theorem word_last_match_offset (xs : List Bool) (h : true ∈ xs) (len : xs.length = 8) :
+    offset true xs + xs.idxOf true = 7 := by
+  have := List.idxOf_lt_length_iff.mpr h
+  simp only [offset, zeros true xs h]
+  simp
+  omega
+
+-- An index in the reverse traversal is converted to an index relative
+-- to the beginning of the loaded block, then back to a distance.
+private def distance (back : Bool) (xs : List Bool) :=
+  if back then 7 - offset true xs else offset false xs
+
+private def tailScan : List Bool → Option Nat
+  | [] => none
+  | b :: xs => if b then some 0 else (tailScan xs).map (· + 1)
+
+private theorem tail_spec (xs : List Bool) : tailScan xs = xs.findIdx? id := by
+  induction xs <;> simp_all [tailScan, List.findIdx?_cons]
+
+private def scan (back : Bool) (step : Nat) (xs : List Bool) : Option Nat :=
+  if 0 < step ∧ 8 ≤ xs.length then
+    let part := xs.take 8
+    if true ∈ part then some (distance back part)
+    else (scan back step (xs.drop step)).map (· + step)
+  else tailScan xs
+termination_by xs.length
+decreasing_by simp; omega
+
+private theorem scan_spec (back : Bool) (xs : List Bool) :
+    scan back 8 xs = xs.findIdx? id := by
+  rw [scan]
+  split
+  next h =>
+    have len : (xs.take 8).length = 8 := by simp [Nat.min_eq_left h.2]
+    have splitAt := List.findIdx?_append (xs := xs.take 8) (ys := xs.drop 8) (p := id)
+    rw [List.take_append_drop, len] at splitAt
+    rw [splitAt]
+    dsimp only
+    split
+    next hit =>
+      have dist : distance back (xs.take 8) = (xs.take 8).idxOf true := by
+        cases back
+        · exact word_first_match_offset _ hit
+        · have := word_last_match_offset _ hit len
+          simp only [distance, ite_true]
+          omega
+      have found := List.findIdx?_eq_some_of_exists (p := id) (xs := xs.take 8) ⟨true,hit,rfl⟩
+      have same : (fun x : Bool => x == true) = id := by funext x; cases x <;> rfl
+      rw [dist, found, List.idxOf, same]
+      rfl
+    next miss =>
+      have no : (xs.take 8).findIdx? id = none := by
+        apply List.findIdx?_eq_none_iff.mpr
+        intro b hb
+        cases b
+        · rfl
+        · contradiction
+      rw [no, scan_spec back (xs.drop 8)]
+      rfl
+  next => exact tail_spec xs
+termination_by xs.length
+decreasing_by simp; omega
+
+private def total (acc : Nat) (xs : List Bool) : Nat :=
+  if 8 ≤ xs.length then
+    total (acc + (bits false (xs.take 8)).count true) (xs.drop 8)
+  else acc + (xs.filter id).length
+termination_by xs.length
+decreasing_by simp; omega
+
+private theorem total_spec (acc : Nat) (xs : List Bool) :
+    total acc xs = acc + xs.count true := by
+  rw [total]
+  split
+  · rw [total_spec, count_bits, Nat.add_assoc, ← List.count_append, List.take_append_drop]
+  · simp [List.count_eq_countP, List.countP_eq_length_filter]; rfl
+termination_by xs.length
+decreasing_by simp; omega
+
+theorem word_count_byte (xs : List Bool) :
+    total @seed@ xs = xs.count true ∧ total @seed@ xs ≤ xs.length := by
+  rw [total_spec, Nat.zero_add]
+  exact ⟨rfl, List.count_le_length⟩
+
+theorem word_memchr (s : List (B 8)) (a : B 8) :
+    scan false @memchrStep@ (s.map (· == a)) = s.findIdx? (· == a) := by
+  rw [scan_spec, List.findIdx?_map]; rfl
+
+theorem word_reverse_position (n j : Nat) (full : 8 ≤ n) (hit : j < 8) :
+    n - 8 + (7 - j) = n - 1 - j := by omega
+
+theorem word_memrchr (s : List (B 8)) (a : B 8) :
+    (scan true 8 (s.reverse.map (· == a))).map (fun j => s.length - 1 - j) =
+    (s.reverse.findIdx? (· == a)).map (fun j => s.length - 1 - j) := by
+  rw [scan_spec, List.findIdx?_map]; rfl
+
+private theorem eq_decide (a b : B 8) : (a == b) = decide (a = b) := by
+  apply Bool.eq_iff_iff.mpr; simp
+
+theorem word_memchr2 (s : List (B 8)) (a b : B 8) :
+    (if a = b then scan false @memchrStep@ (s.map (· == a))
+     else scan false @memchr2Step@ (s.map (fun x => x == a || x == b))) =
+    s.findIdx? (fun x => decide (x ∈ [a,b])) := by
+  split
+  · subst b; simp [scan_spec, eq_decide, List.findIdx?_map, Function.comp_def]
+  · simp [scan_spec, eq_decide, List.findIdx?_map, Function.comp_def]
+
+theorem word_memchr3 (s : List (B 8)) (a b c : B 8) :
+    scan false @memchr3Step@ (s.map (fun x => x == a || x == b || x == c)) =
+    s.findIdx? (fun x => decide (x ∈ [a,b,c])) := by
+  simp [scan_spec, eq_decide, List.findIdx?_map, Function.comp_def, Bool.or_assoc]
+
+theorem word_scan_bound (i n k : Nat) (valid : n < 2^63) (pos : i ≤ n) (laneIndex : k < 8) :
+    i+8 < 2^64 ∧ (i+8 ≤ n → i+k < n) ∧ (8 ≤ i → i-8+k < n ∧ i-8 < i) := by omega
+
+theorem word_bad_stride :
+    scan false @bad_step@ [false,false,false,false,false,false,false,false,true] ≠ some 8 := by decide +kernel
+theorem word_bad_seed : total @bad_seed@ [] ≠ 0 := by decide +kernel

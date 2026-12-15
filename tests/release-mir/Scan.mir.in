@@ -1,0 +1,124 @@
+fn count_byte(_1: u8, _2: &[u8]) -> usize {
+_5 = core::slice::<impl [u8]>::as_chunks::<8>(move _2) =>
+_3 = copy (_5.0: &[[u8; 8]]); _4 = copy (_5.1: &[u8]); _6 = const @seed@_usize; _7 = <&[[u8; 8]] as IntoIterator>::into_iter(move _3) =>
+_8 = move _7; goto -> bb3;
+_10 = &mut _8; _9 = <core::slice::Iter<'_, [u8; 8]> as Iterator>::next(move _10) =>
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb7, 1: bb6, otherwise: bb5];
+unreachable;
+_24 = no_retag copy ((_9 as Some).0: &[u8; 8]); _12 = copy (*_24); _17 = $u64from_ne_bytes(move _12) -> [return: bb8, unwind unreachable];
+_21 = core::slice::<impl [u8]>::iter(move _4) -> [return: bb12, unwind unreachable];
+_18 = splat(copy _1) =>
+_16 = BitXor(move _17, move _18); _15 = zero_mask(move _16) =>
+_14 = $u64count_ones(move _15) =>
+_13 = move _14 as usize (IntToInt); _6 = Add(copy _6, move _13); goto -> bb3;
+_23 = &_1; _22 = $filter { a: copy _23 }; _20 = <core::slice::Iter<'_, u8> as Iterator>::filter::<$filter>(move _21, move _22) =>
+_19 = <Filter<core::slice::Iter<'_, u8>, $filter> as Iterator>::count(move _20) =>
+_0 = Add(move _6, move _19); return;
+
+fn first_match_offset(_1: u64) -> usize {
+_3 = $u64trailing_zeros(move _1) =>
+_2 = Shr(move _3, const @right@_i32); _0 = move _2 as usize (IntToInt); return;
+
+fn last_match_offset(_1: u64) -> usize {
+_4 = $u64leading_zeros(move _1) =>
+_3 = Shr(move _4, const @left@_i32); _2 = move _3 as usize (IntToInt); _0 = Sub(const @last@_usize, move _2); return;
+
+fn memchr(_1: u8, _2: &[u8]) -> core::option::Option<usize> {
+_3 = splat(copy _1) =>
+_4 = const 0_usize; _5 = PtrMetadata(copy _2); goto -> bb2;
+_8 = copy _4; _7 = Add(move _8, const 8_usize); _6 = Le(move _7, copy _5); switchInt(move _6) -> [0: bb17, otherwise: bb3];
+_12 = copy _4; _13 = Lt(copy _12, copy _5); assert(move _13, $bounds, copy _5, copy _12) -> [success: bb4, unwind unreachable];
+$loads
+_38 = copy (*_2)[_39]; _10 = [move _11, move _14, move _18, move _22, move _26, move _30, move _34, move _38]; _9 = $u64from_ne_bytes(move _10) =>
+_43 = BitXor(copy _9, copy _3); _42 = zero_mask(move _43) =>
+switchInt(copy _42) -> [0: bb16, otherwise: bb14];
+_45 = first_match_offset(move _42) =>
+_44 = Add(move _4, move _45); _0 = $optSome(move _44); goto -> bb24;
+_4 = Add(copy _4, const @memchrStep@_usize); goto -> bb2;
+goto -> bb18;
+_47 = copy _4; _46 = Lt(move _47, copy _5); switchInt(move _46) -> [0: bb23, otherwise: bb19];
+_50 = copy _4; _51 = Lt(copy _50, copy _5); assert(move _51, $bounds, copy _5, copy _50) -> [success: bb20, unwind unreachable];
+_49 = copy (*_2)[_50]; _48 = Eq(move _49, copy _1); switchInt(move _48) -> [0: bb22, otherwise: bb21];
+_0 = $optSome(move _4); goto -> bb24;
+_4 = Add(copy _4, const 1_usize); goto -> bb18;
+_0 = const $optNone; goto -> bb25;
+goto -> bb25;
+return;
+
+fn memrchr(_1: u8, _2: &[u8]) -> core::option::Option<usize> {
+_3 = splat(copy _1) =>
+_4 = PtrMetadata(copy _2); goto -> bb2;
+_6 = copy _4; _5 = Ge(move _6, const 8_usize); switchInt(move _5) -> [0: bb17, otherwise: bb3];
+_7 = Sub(move _4, const 8_usize); _11 = PtrMetadata(copy _2); _12 = Lt(copy _7, copy _11); assert(move _12, $bounds, copy _11, copy _7) -> [success: bb4, unwind unreachable];
+$loads
+_31 = copy (*_2)[_32]; _9 = [move _10, move _13, move _16, move _19, move _22, move _25, move _28, move _31]; _8 = $u64from_ne_bytes(move _9) =>
+_35 = BitXor(copy _8, copy _3); _34 = zero_mask(move _35) =>
+switchInt(copy _34) -> [0: bb16, otherwise: bb14];
+_37 = last_match_offset(move _34) =>
+_36 = Add(copy _7, move _37); _0 = $optSome(move _36); goto -> bb24;
+_4 = copy _7; goto -> bb2;
+goto -> bb18;
+_39 = copy _4; _38 = Gt(move _39, const 0_usize); switchInt(move _38) -> [0: bb23, otherwise: bb19];
+_4 = Sub(copy _4, const 1_usize); _42 = copy _4; _43 = PtrMetadata(copy _2); _44 = Lt(copy _42, copy _43); assert(move _44, $bounds, move _43, copy _42) -> [success: bb20, unwind unreachable];
+_41 = copy (*_2)[_42]; _40 = Eq(move _41, copy _1); switchInt(move _40) -> [0: bb22, otherwise: bb21];
+_0 = $optSome(move _4); goto -> bb24;
+goto -> bb18;
+_0 = const $optNone; goto -> bb25;
+goto -> bb25;
+return;
+
+fn memchr2(_1: u8, _2: u8, _3: &[u8]) -> core::option::Option<usize> {
+_4 = Eq(copy _1, copy _2); switchInt(move _4) -> [0: bb3, otherwise: bb1];
+_0 = memchr(move _1, move _3) =>
+goto -> bb31;
+_5 = splat(copy _1) =>
+_6 = splat(copy _2) =>
+_7 = const 0_usize; _8 = PtrMetadata(copy _3); goto -> bb6;
+_11 = copy _7; _10 = Add(move _11, const 8_usize); _9 = Le(move _10, copy _8); switchInt(move _9) -> [0: bb22, otherwise: bb7];
+_15 = copy _7; _16 = Lt(copy _15, copy _8); assert(move _16, $bounds, copy _8, copy _15) -> [success: bb8, unwind unreachable];
+$loads
+_41 = copy (*_3)[_42]; _13 = [move _14, move _17, move _21, move _25, move _29, move _33, move _37, move _41]; _12 = $u64from_ne_bytes(move _13) =>
+_47 = BitXor(copy _12, copy _5); _46 = zero_mask(move _47) =>
+_49 = BitXor(copy _12, copy _6); _48 = zero_mask(move _49) =>
+_45 = BitOr(move _46, move _48); switchInt(copy _45) -> [0: bb21, otherwise: bb19];
+_51 = first_match_offset(move _45) =>
+_50 = Add(move _7, move _51); _0 = $optSome(move _50); goto -> bb30;
+_7 = Add(copy _7, const @memchr2Step@_usize); goto -> bb6;
+goto -> bb23;
+_53 = copy _7; _52 = Lt(move _53, copy _8); switchInt(move _52) -> [0: bb29, otherwise: bb24];
+_55 = copy _7; _56 = Lt(copy _55, copy _8); assert(move _56, $bounds, copy _8, copy _55) -> [success: bb25, unwind unreachable];
+_54 = copy (*_3)[_55]; _57 = Eq(copy _54, copy _1); switchInt(move _57) -> [0: bb26, otherwise: bb27];
+_58 = Eq(copy _54, copy _2); switchInt(move _58) -> [0: bb28, otherwise: bb27];
+_0 = $optSome(move _7); goto -> bb30;
+_7 = Add(copy _7, const 1_usize); goto -> bb23;
+_0 = const $optNone; goto -> bb31;
+goto -> bb31;
+return;
+
+fn memchr3(_1: u8, _2: u8, _3: u8, _4: &[u8]) -> core::option::Option<usize> {
+_5 = splat(copy _1) =>
+_6 = splat(copy _2) =>
+_7 = splat(copy _3) =>
+_8 = const 0_usize; _9 = PtrMetadata(copy _4); goto -> bb4;
+_12 = copy _8; _11 = Add(move _12, const 8_usize); _10 = Le(move _11, copy _9); switchInt(move _10) -> [0: bb21, otherwise: bb5];
+_16 = copy _8; _17 = Lt(copy _16, copy _9); assert(move _17, $bounds, copy _9, copy _16) -> [success: bb6, unwind unreachable];
+$loads
+_42 = copy (*_4)[_43]; _14 = [move _15, move _18, move _22, move _26, move _30, move _34, move _38, move _42]; _13 = $u64from_ne_bytes(move _14) =>
+_49 = BitXor(copy _13, copy _5); _48 = zero_mask(move _49) =>
+_51 = BitXor(copy _13, copy _6); _50 = zero_mask(move _51) =>
+_47 = BitOr(move _48, move _50); _53 = BitXor(copy _13, copy _7); _52 = zero_mask(move _53) =>
+_46 = BitOr(move _47, move _52); switchInt(copy _46) -> [0: bb20, otherwise: bb18];
+_55 = first_match_offset(move _46) =>
+_54 = Add(move _8, move _55); _0 = $optSome(move _54); goto -> bb30;
+_8 = Add(copy _8, const @memchr3Step@_usize); goto -> bb4;
+goto -> bb22;
+_57 = copy _8; _56 = Lt(move _57, copy _9); switchInt(move _56) -> [0: bb29, otherwise: bb23];
+_59 = copy _8; _60 = Lt(copy _59, copy _9); assert(move _60, $bounds, copy _9, copy _59) -> [success: bb24, unwind unreachable];
+_58 = copy (*_4)[_59]; _61 = Eq(copy _58, copy _1); switchInt(move _61) -> [0: bb25, otherwise: bb27];
+_62 = Eq(copy _58, copy _2); switchInt(move _62) -> [0: bb26, otherwise: bb27];
+_63 = Eq(copy _58, copy _3); switchInt(move _63) -> [0: bb28, otherwise: bb27];
+_0 = $optSome(move _8); goto -> bb30;
+_8 = Add(copy _8, const 1_usize); goto -> bb22;
+_0 = const $optNone; goto -> bb31;
+goto -> bb31;
+return;

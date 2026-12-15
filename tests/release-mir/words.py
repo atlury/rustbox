@@ -2,6 +2,7 @@
 import re
 from collections import Counter
 
+import scan
 from values import bodies, instructions, here, check_lean
 
 # Exact crate, input types and result. Both supported targets have 64-bit usize.
@@ -14,9 +15,11 @@ profiles = {
         "WIFEXITED WIFSTOPPED WIFCONTINUED WIFSIGNALED WCOREDUMP": ("i32", "bool"),
         "WSTOPSIG WEXITSTATUS WTERMSIG W_STOPCODE": ("i32", "i32"), "W_EXITCODE": ("i32 i32", "i32")},
     "rustbox_primitives": {"cache_position": ("u32", "usize")},
-    "rustbox_sedes": {"zero_mask": ("u64", "u64")},
+    "rustbox_sedes": {"zero_mask": ("u64", "u64"), "splat": ("u8", "u64")},
     "rustbox_primitive_core": {
         "linux_major linux_minor": ("u64", "u32"), "linux_makedev": ("u32 u32", "u64"),
+        "acl_pack_entry": ("u16 u16 u32", "u64"), "acl_unpack_tag acl_unpack_perm": ("u64", "u16"),
+        "acl_unpack_id": ("u64", "u32"), "acl_effective_perm acl_merge_mask": ("u8 u8", "u8"),
         "bsd_step": ("u16 u8", "u16"), "sysv_fold": ("u32", "u16"),
         "stat_perm_bits mkdir_default_mode": ("u32", "u32"), "bf16_to_f32_bits": ("u16", "u32")},
     "compcol": {
@@ -110,6 +113,9 @@ def translate(body, args, result, constant):
 def generate(files, dest, ctfe):
     definitions, controls, hits = {}, {}, {}
     mutations = {
+        "splat": ("72340172838076673_u64", "72340172838076672_u64", "1"),
+        "acl_pack_entry": ("16_i32", "17_i32", "0 1 0"),
+        "acl_effective_perm": ("_0 = BitAnd", "_0 = BitOr", "0 1"),
         "linux_major": ("1048320_u64", "1048064_u64", "256"),
         "bsd_step": ("15_i32", "14_i32", "1 0"),
         "sysv_fold": ("_2 = Add(", "_2 = Sub(", "65536"),
@@ -138,7 +144,15 @@ def generate(files, dest, ctfe):
             prefix = r"sysreg::<impl at engines/farm64/src/sysreg\.rs:[\d: ]+>::" if crate=="fARM64" else ""
             if not re.fullmatch("fn " + prefix + re.escape(f"{name}({params}) -> {result} {{"), sig):
                 continue
-            if key in ctfe and name in ("kind", "zero_mask"):  # only the folded runtime body
+            if key in ctfe and name == "splat":
+                lo, = re.findall(r"^const LO: u64 = const (\d+_u64);$", text, re.M)
+                body = body.replace("const bytes::LO", "const " + lo)
+            if key in ctfe and name == "zero_mask":
+                hi, = re.findall(r"^const HI: u64 = const (\d+)_u64;$", text, re.M)
+                low = (1 << 64) - 1 - int(hi)
+                body = body.replace("Not(const bytes::HI)", f"const {low}_u64").replace(
+                    "const bytes::HI", f"const {hi}_u64")
+            if key in ctfe and name == "kind":
                 continue
             binders = " ".join(f"(x{i} : {ty(t)})" for i,t in enumerate(args,1))
             header = f"{binders} : {ty(result)} :=\n  "
@@ -157,14 +171,17 @@ def generate(files, dest, ctfe):
     counts = Counter((proof[5:], key in ctfe) for key, (_, proof) in hits.items())
     if set(controls) != mutations.keys() or counts != Counter({
             (n, const): 1 for n in expected for const in (False, True)
-            if not const or (not n.startswith("sym_") and n not in ("kind", "zero_mask", "cache_position", "bsd_step", "sysv_fold"))}):
+            if not const or (not n.startswith(("sym_", "acl_")) and n not in ("kind", "cache_position", "bsd_step", "sysv_fold"))}):
         raise ValueError(counts)
     source = "import Std\nnamespace Checked\nset_option autoImplicit false\n"
     for name in expected:
         source += f"def {name} {definitions[name]}\n"
-    source += (here / "Words.lean.in").read_text() + "".join(controls.values())
+    sedes, = [p for p in files if p.name.startswith("rustbox_sedes-")]
+    extra, proof = scan.generate(sedes)
+    hits.update(extra)
+    source += (here / "Words.lean.in").read_text() + proof + "".join(controls.values())
     proofs = re.findall(r"^theorem (word_\w+) ", source, re.M)
-    if not all("word_"+name in proofs for name in expected):
+    if {cert for _, cert in hits.values()} - set(proofs) or len(extra) != 7:
         raise ValueError(proofs)
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
     return hits, proofs
@@ -174,5 +191,5 @@ def validate(arch, files, out, ctfe):
     dest = out / (arch + "-words.lean")
     hits, proofs = generate(files, dest, ctfe)
     check_lean(dest, proofs)
-    print(arch, len(proofs), "word theorems including eight witnesses for", len(hits), "MIR bodies")
+    print(arch, len(proofs), "word and scan theorems including thirteen witnesses for", len(hits), "MIR bodies")
     return hits
