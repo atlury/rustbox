@@ -980,4 +980,259 @@ theorem lifted (ps : List Piece) (s text order : List Nat) (pos : Nat → Nat)
     slices stop steps i (Nat.le_of_lt (List.mem_range.mp (perm.mem_iff.mp hi)))
   exact h.imp_of_mem (fun ha hb lt => (reduceOrder ps ord (fit _ ha) (fit _ hb)).mp lt)
 
+-- A forward slot precedes another if its bucket comes first, or the
+-- same-bucket predecessors were encountered in this order. Backward
+-- insertion from the right reverses both the scan and the write order.
+-- False denotes the forward array, true denotes the completed array.
+abbrev Earlier := Bool → List Nat → List Nat → Prop
+
+def Slot (r : Earlier) (final back : Bool) (a b : List Nat) :=
+    (a = [] ∧ b ≠ []) ∨
+    ∃ x u y v, a = x::u ∧ b = y::v ∧
+      (x < y ∨ x = y ∧
+        ((¬ small a 0) ∧ small b 0 ∨
+         small a 0 = small b 0 ∧
+           (if !back && small a 0 then final → a < b
+            else r (small a 0) u v)))
+
+def Stable (r : Earlier) (final : Bool) :=
+  ∀ back a b, r back a b → Slot r final back a b
+
+def precedes (edge : Earlier) : Earlier := fun back => Relation.TransGen (edge back)
+
+theorem successive {edge : Earlier} {final back : Bool} {a b c : List Nat}
+    (p : Slot (precedes edge) final back a b) (q : Slot (precedes edge) final back b c) :
+    Slot (precedes edge) final back a c := by
+  rcases p with ⟨rfl,ne⟩ | ⟨x,u,y,v,rfl,rfl,h⟩
+  · rcases q with ⟨eq,_⟩ | ⟨_,_,_,_,_,rfl,_⟩
+    · contradiction
+    · exact .inl ⟨rfl,by simp⟩
+  rcases q with ⟨eq,_⟩ | ⟨w,t,z,s,e,rfl,g⟩
+  · contradiction
+  cases e
+  refine .inr ⟨x,u,z,s,rfl,rfl,?_⟩
+  rcases h with lt|⟨rfl,h⟩
+  · rcases g with h|⟨h,_⟩ <;> exact .inl (by omega)
+  rcases g with lt|⟨rfl,g⟩
+  · exact .inl lt
+  refine .inr ⟨rfl,?_⟩
+  rcases h with ⟨l,m⟩|⟨e,h⟩ <;> rcases g with ⟨n,k⟩|⟨d,g⟩
+  · contradiction
+  · exact .inl ⟨l,d ▸ m⟩
+  · exact .inl ⟨by rwa [e],k⟩
+  refine .inr ⟨e.trans d,?_⟩
+  rw [e] at h ⊢
+  by_cases seed : (!back && small (x::v) 0) = true
+  · rw [ite_eq_left seed] at h g ⊢
+    exact fun f => List.lt_trans (h f) (g f)
+  · rw [ite_eq_right seed] at h g ⊢
+    exact Relation.TransGen.trans h g
+
+theorem scanRules {edge : Earlier} {final : Bool}
+    (adj : ∀ back a b, edge back a b → Slot (precedes edge) final back a b) :
+    Stable (precedes edge) final := by
+  intro back a b lt
+  induction lt with
+  | single h => exact adj _ _ _ h
+  | tail _ h ih => exact successive ih (adj _ _ _ h)
+
+-- Any inversion must reach a seed pair. The symbols and types match up
+-- through those seeds. A fully ordered seed array precludes this case.
+theorem traceSeed {r : Earlier} {final : Bool} (stable : Stable r final)
+    (a b : List Nat) (back : Bool) (ord : r back a b) (bad : ¬ a < b) :
+    final = false ∧ ∃ k, a.take (k+1) = b.take (k+1) ∧
+      (∀ i ≤ k, small a i = small b i) ∧
+      ((k = 0 ∧ back = false ∧ small a 0) ∨ mark a k) := by
+  induction a generalizing b back with
+  | nil =>
+    rcases stable _ _ _ ord with ⟨_,ne⟩|⟨_,_,_,_,e,_⟩
+    · exact (bad (List.nil_lt_iff.mpr ne)).elim
+    · contradiction
+  | cons x u ih =>
+    rcases stable _ _ _ ord with ⟨e,_⟩|⟨z,w,y,v,e,rfl,h⟩
+    · contradiction
+    cases e
+    rcases h with lt | ⟨rfl,h⟩
+    · exact (bad (List.cons_lt_cons_of_lt lt)).elim
+    have inv : ¬ u < v := fun lt => bad (List.cons_lt_cons_self.mpr lt)
+    rcases h with ⟨l,s⟩|⟨eq,step⟩
+    · exact (inv (lBeforeS x u v (by simpa [small] using l) (by simpa [small] using s))).elim
+    split at step
+    · rename_i seed
+      simp at seed
+      exact ⟨Bool.eq_false_iff.mpr (fun f => bad (step f)),0,by simp,
+        fun i hi => by simpa [Nat.eq_zero_of_le_zero hi] using eq,.inl ⟨rfl,seed⟩⟩
+    obtain ⟨fin,k,take,flags,stop⟩ := ih _ _ step inv
+    refine ⟨fin,k+1,by simp [take],?_,.inr ?_⟩
+    · intro i hi
+      cases i with
+      | zero => exact eq
+      | succ i => simpa [small] using flags i (by omega)
+    · rcases stop with ⟨rfl,l,s⟩|⟨hk,s,l⟩
+      · exact ⟨by decide,by simpa [small] using s,by simp [l]⟩
+      · obtain ⟨k,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : k ≠ 0)
+        exact ⟨by omega,by simpa [small] using s,by simpa [small] using l⟩
+
+theorem finalScan {r : Earlier} (stable : Stable r true) {a b : List Nat} (ord : r true a b) :
+    a < b := by
+  apply Classical.byContradiction
+  intro bad
+  exact Bool.noConfusion (traceSeed stable a b true ord bad).1
+
+-- Exactly the endpoint and no-intervening-mark requirements in Slice.
+def Boundary (a : Piece) (u : List Nat) :=
+  (if a.terminal then u = [] else mark (a.bytes ++ u) (a.bytes.length-1)) ∧
+  ∀ j, 0 < j → j+1 < a.bytes.length → ¬ mark (a.bytes ++ u) j
+
+theorem endpoint {a : Piece} {u : List Nat} (cut : Boundary a u)
+    (k : Nat) (stop : mark (a.bytes ++ u) k) :
+    ¬a.terminal ∧ a.bytes.length ≤ k+1 ∧ mark (a.bytes ++ u) (a.bytes.length-1) := by
+  have size : a.bytes.length ≤ k+1 := by
+    exact Nat.le_of_not_gt (fun h => cut.2 _ stop.1 h stop)
+  have live : ¬ a.terminal := by
+    intro h
+    have z := cut.1
+    rw [ite_eq_left h] at z
+    subst u
+    have s := stop.2.1
+    simp [small,List.drop_eq_nil_of_le size] at s
+  exact ⟨live,size,by simpa [live] using cut.1⟩
+
+theorem seedTie {a b : Piece} {u v : List Nat} (ca : Boundary a u) (cb : Boundary b v)
+    (k : Nat) (eq : (a.bytes ++ u).take (k+1) = (b.bytes ++ v).take (k+1))
+    (bits : ∀ i ≤ k, small (a.bytes ++ u) i = small (b.bytes ++ v) i)
+    (stop : mark (a.bytes ++ u) k) : a = b := by
+  have same (i : Nat) (h : i ≤ k) : mark (a.bytes ++ u) i ↔ mark (b.bytes ++ v) i := by
+    unfold mark
+    rw [bits i h,bits (i-1) (by omega)]
+  obtain ⟨la,ba,ma⟩ := endpoint ca k stop
+  obtain ⟨lb,bb,mb⟩ := endpoint cb k ((same k (by omega)).mp stop)
+  have l := (endpoint ca _ ((same _ (by omega)).mpr mb)).2.1
+  have r := (endpoint cb _ ((same _ (by omega)).mp ma)).2.1
+  have len : a.bytes.length = b.bytes.length := by have := ma.1; have := mb.1; omega
+  have h := congrArg (List.take a.bytes.length) eq
+  rw [List.take_take,List.take_take,Nat.min_eq_left ba,List.take_left,len,List.take_left] at h
+  cases a <;> cases b <;> first | contradiction | exact sameLink h
+
+theorem comparablePieces {a b : Piece} (ne : a ≠ b) : Before a b ∨ Before b a := by
+  by_cases p : a.bytes <+: b.bytes
+  · by_cases t : a.terminal
+    · exact .inl (.inr (.inl ⟨p,t,ne⟩))
+    · exact .inr (.inr (.inr ⟨p,t,Ne.symm ne⟩))
+  by_cases q : b.bytes <+: a.bytes
+  · by_cases t : b.terminal
+    · exact .inr (.inr (.inl ⟨q,t,Ne.symm ne⟩))
+    · exact .inl (.inr (.inr ⟨q,t,ne⟩))
+  by_cases lt : a.bytes < b.bytes
+  · exact .inl (.inl ⟨lt,p⟩)
+  rcases List.le_iff_lt_or_eq.mp (List.not_lt.mp lt) with gt | e
+  · exact .inr (.inl ⟨gt,q⟩)
+  · exact (p (by rw [e]; exact List.prefix_refl _)).elim
+
+theorem initialScan {r : Earlier} (stable : Stable r false)
+    {a b : Piece} {u v : List Nat} (ca : Boundary a u) (cb : Boundary b v)
+    (ord : r true (a.bytes ++ u) (b.bytes ++ v)) : a = b ∨ Before a b := by
+  by_cases ne : a = b
+  · exact .inl ne
+  rcases comparablePieces ne with h|h
+  · exact .inr h
+  have bad := List.lt_asymm (pieceOrder (fromMarks _ _ _ rfl cb.1 cb.2)
+    (fromMarks _ _ _ rfl ca.1 ca.2) h)
+  obtain ⟨_,k,eq,bits,stop⟩ := traceSeed stable _ _ _ ord bad
+  rcases stop with ⟨_,h,_⟩|m
+  · contradiction
+  · exact .inl (seedTie ca cb k eq bits m)
+
+-- List the live slots in array order, with the empty suffix at rank zero.
+abbrev Rows := Bool → List (List Nat)
+def adjacentSlots (rows : Rows) : Earlier := fun back a b =>
+  ∃ i, (rows back)[i]? = some a ∧ (rows back)[i+1]? = some b
+
+def Scanned (rows : Rows) (final : Bool) :=
+  ∀ back a b, adjacentSlots rows back a b →
+    Slot (precedes (adjacentSlots rows)) final back a b
+
+theorem slotPairs (rows : Rows) (back : Bool) :
+    (rows back).Pairwise (precedes (adjacentSlots rows) back) := by
+  rw [List.pairwise_iff_getElem]
+  intro i j hi hj lt
+  induction j with
+  | zero => omega
+  | succ j ih =>
+    have h : j < (rows back).length := by omega
+    have e : adjacentSlots rows back (rows back)[j] (rows back)[j+1] :=
+      ⟨j,List.getElem?_eq_getElem h,List.getElem?_eq_getElem hj⟩
+    by_cases same : i = j
+    · subst j; exact Relation.TransGen.single e
+    · exact Relation.TransGen.tail (ih h (by omega)) e
+
+theorem completeOrder {rows : Rows} (rules : Scanned rows true)
+    (text order : List Nat) (array : rows true = [] :: order.map text.drop) :
+    order.Pairwise (fun i j => text.drop i < text.drop j) := by
+  have pairs := slotPairs rows true
+  rw [array,List.pairwise_cons] at pairs
+  exact List.pairwise_map.mp (pairs.2.imp (fun h => finalScan (scanRules rules) h))
+
+theorem groupOrder {rows : Rows} (rules : Scanned rows false)
+    (ps : List (Piece × List Nat)) (cuts : ∀ p ∈ ps, Boundary p.1 p.2)
+    (filtered : (ps.map (fun p => p.1.bytes ++ p.2)).Sublist (rows true)) :
+    (ps.map Prod.fst).Pairwise (fun a b => a = b ∨ Before a b) := by
+  have pairs := List.pairwise_map.mp ((slotPairs rows true).sublist filtered)
+  exact List.pairwise_map.mpr (pairs.imp_of_mem (fun ha hb lt =>
+    initialScan (scanRules rules) (cuts _ ha) (cuts _ hb) lt))
+
+-- Only array length and in-range entries are needed for coverage.
+-- Strict order excludes duplicates, hence there is no room for a gap.
+theorem completeScan {rows : Rows} (rules : Scanned rows true)
+    (text order : List Nat) (array : rows true = [] :: order.map text.drop)
+    (size : order.length = text.length) (bounds : ∀ i ∈ order, i < text.length) :
+    order.Perm (List.range text.length) ∧
+    order.Pairwise (fun i j => text.drop i < text.drop j) := by
+  have sorted := completeOrder rules text order array
+  have unique : order.Nodup := sorted.imp (fun h eq => by subst_vars; exact List.lt_irrefl _ h)
+  have sub : order ⊆ List.range text.length := fun _ h => List.mem_range.mpr (bounds _ h)
+  refine ⟨(List.perm_ext_iff_of_nodup unique List.nodup_range).mpr ?_,sorted⟩
+  intro i
+  refine ⟨fun h => sub h,fun h => ?_⟩
+  apply Classical.byContradiction
+  intro absent
+  have larger := List.nodup_cons.mpr ⟨absent,unique⟩
+  have ext : i::order ⊆ List.range text.length := by
+    intro j hj
+    rcases List.mem_cons.mp hj with rfl|m
+    · exact h
+    · exact sub m
+  have := larger.length_le_of_subset ext
+  simp [size] at this; omega
+
+-- Discharge the ordered-group premise of lifted with the two scans.
+theorem seeded {rows : Rows} (rules : Scanned rows false)
+    (ps : List (Piece × List Nat)) (cuts : ∀ p ∈ ps, Boundary p.1 p.2)
+    (filtered : (ps.map (fun p => p.1.bytes ++ p.2)).Sublist (rows true))
+    (s text order : List Nat) (pos : Nat → Nat)
+    (stop : pos s.length = text.length)
+    (steps : ∀ i < s.length, Slice (names 0 (ps.map Prod.fst)) s text pos i)
+    (perm : order.Perm (List.range s.length))
+    (h : order.Pairwise (fun i j => s.drop i < s.drop j)) :
+    (order.map pos).Perm ((List.range s.length).map pos) ∧
+    (order.map pos).Pairwise (fun p q => text.drop p < text.drop q) :=
+  lifted _ _ _ _ _ (groupOrder rules ps cuts filtered) stop steps perm h
+
+-- An equal preceding symbol inherits the suffix type. This is why the
+-- two scans use strict, opposite comparisons when complementing indices.
+theorem dispatch (x y : Nat) (u : List Nat) :
+    (¬ y::u < u → (x::y::u < y::u ↔ x < y)) ∧
+    (y::u < u → (¬ x::y::u < y::u ↔ x > y)) := by
+  rw [List.cons_lt_cons_iff]
+  constructor
+  · intro h; simp [h]
+  · intro h; simp [h]; omega
+
+-- The seed is the final nonempty suffix. Each active transition moves
+-- to its immediate predecessor. Bind all six distances to emitted MIR.
+theorem predecessorStep (n p : Nat) (live : 0 < p) (bound : p < n) :
+    n-@seedCached@+1 = n ∧ n-@seedFlat@+1 = n ∧
+    p-@frontCached@+1 = p ∧ p-@rearCached@+1 = p ∧
+    p-@frontFlat@+1 = p ∧ p-@rearFlat@+1 = p := by omega
+
 end Checked

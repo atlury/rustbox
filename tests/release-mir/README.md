@@ -731,8 +731,8 @@ vacant slot, dense ranks and reverse compaction.
   of original marked suffixes, including runs of equal names. It
   assumes the first induction produced ordered groups, the packed
   entries correspond to consecutive marked slices, and the recursive
-  call meets its contract. Proving these assumptions for the emitted
-  loops and proving the final induction remain open.
+  call meets its contract. The [scan proof](#induced-suffix-order)
+  derives the group order from local conditions on the two arrays.
 
 [Generate the probe](naming.py) with
 `python3 tests/release-mir/naming.py > "$out/naming.rs"`. Compile the
@@ -752,6 +752,44 @@ and six altered operations in graph matching. Both guests detected
 a missing endpoint, incorrectly split classes, an incorrect expansion
 index and a reference comparator using ordinary prefix order.
 The inventory counts each previously covered body once.
+
+### Induced suffix order
+
+[Lean](suffix_sort.lean.in) models the occupied forward slots and the
+completed array, each with an empty suffix at rank zero. `Scanned` tests
+neighbors. Symbols increase across buckets. Within a bucket the L suffixes
+precede the S suffixes. Two L suffixes keep the forward order of their
+tails. Two S suffixes in the completed array keep the reverse pass's
+resulting order of their tails. Equal-symbol S seeds in the forward array
+require full suffix order only in the final induction.
+
+`scanRules` extends these local rules to every ordered pair. `traceSeed`
+shows that any inversion must reach a pair of seeds after matching
+symbols and types. The first pass can therefore disagree with full suffix
+order only within a group of equal marked substrings. `seeded` uses this
+fact in the recursive naming proof. For the final pass, `completeScan`
+derives both strict order and a permutation from the local rules, length
+and index bounds. Strict order rules out duplicates, so no index can be
+missing. Six distances in the cached and flat release MIR determine the
+last suffix and the predecessor steps.
+
+The [instrumented test](induction.rs) runs with the naming probe above.
+It derives types from suffix comparisons and checks live entries, holes,
+marker signs, bucket membership and relative ranks before subsequent
+passes can overwrite the evidence. Each target in each mode covered
+101,214 initial scans, 164,364 cached final scans and 63,158 flat final
+scans. These covered 4,511,622 occupied forward slots and 5,973,782
+completed slots. Each target rejected six changed distances in Lean,
+six changed operations in graph matching and four changed guest binaries
+covering both marker comparisons, seed order and reverse scan direction.
+
+A separate replay used `10210212`, `21121122`, `20202020` and `22222222`.
+Both guests emitted the same 18 observations including recursive calls.
+Lean checked the local rules for all ten distinct array pairs and applied
+`completeScan` to the five final pairs. Swapping the first two positions
+of the first final pair failed a tail-rank comparison. This finite replay
+is separate from the general proof. Establishing the local rules for
+every execution of the in-place Rust loops remains open.
 
 ## Canonical Huffman codes
 

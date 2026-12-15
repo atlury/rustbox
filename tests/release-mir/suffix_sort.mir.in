@@ -557,7 +557,7 @@ sweep induce(_1: &[T], _2: &mut [u32], _3: &[u32], _4: &mut [u32], _5: bool) -> 
 switchInt(copy _5) -> [0: bb2, otherwise: bb1];
 _0 = induce_flat::<T>(move _1, move _2, move _3, move _4) =>70
 _6 = PtrMetadata(copy _1); _7 = bucket_starts(copy _3, copy _4) =>3
-_8 = Sub(copy _6, const 1_usize); _11 = Lt(copy _8, copy _6); assert(move _11, "$bounds", copy _6, copy _8) -> [success: bb4
+_8 = Sub(copy _6, const @seedCached@_usize); _11 = Lt(copy _8, copy _6); assert(move _11, "$bounds", copy _6, copy _8) -> [success: bb4
 _10 = copy (*_1)[_8]; _9 = <T as Sym>::ix(move _10) =>5
 _14 = copy _9; _15 = PtrMetadata(copy _4); _16 = Lt(copy _14, copy _15); assert(move _16, "$bounds", copy _15, copy _14) -> [success: bb6
 _13 = copy (*_4)[_14]; _12 = move _13 as usize (IntToInt); _18 = Gt(copy _8, const 0_usize); switchInt(move _18) -> [0: bb12, otherwise: bb7];
@@ -578,7 +578,7 @@ _61 = bucket_ends(move _3, copy _4) =>41
 _36 = copy (*_2)[_35]; assert(copy _37, "$bounds", copy _27, copy _35) -> [success: bb22
 (*_2)[_35] = Not(copy _36); _38 = pos(copy _36) =>23
 switchInt(move _38) -> [0: bb40, otherwise: bb24];
-_40 = copy _36 as usize (IntToInt); _39 = Sub(move _40, const 1_usize); _43 = Lt(copy _39, copy _6); assert(move _43, "$bounds", copy _6, copy _39) -> [success: bb25
+_40 = copy _36 as usize (IntToInt); _39 = Sub(move _40, const @frontCached@_usize); _43 = Lt(copy _39, copy _6); assert(move _43, "$bounds", copy _6, copy _39) -> [success: bb25
 _42 = copy (*_1)[_39]; _41 = <T as Sym>::ix(move _42) =>26
 _45 = copy _9; _44 = Ne(copy _41, move _45); switchInt(move _44) -> [0: bb30, otherwise: bb27];
 _46 = Lt(copy _9, copy _15); assert(move _46, "$bounds", copy _15, copy _9) -> [success: bb28
@@ -605,7 +605,7 @@ _72 = copy ((_69 as Some).0: usize); _74 = Lt(copy _72, copy _27); assert(copy _
 goto -> bb70;
 _73 = copy (*_2)[_72]; _75 = pos(copy _73) =>50
 switchInt(move _75) -> [0: bb67, otherwise: bb51];
-_77 = copy _73 as usize (IntToInt); _76 = Sub(move _77, const 1_usize); _80 = Lt(copy _76, copy _6); assert(move _80, "$bounds", copy _6, copy _76) -> [success: bb52
+_77 = copy _73 as usize (IntToInt); _76 = Sub(move _77, const @rearCached@_usize); _80 = Lt(copy _76, copy _6); assert(move _80, "$bounds", copy _6, copy _76) -> [success: bb52
 _79 = copy (*_1)[_76]; _78 = <T as Sym>::ix(move _79) =>53
 _82 = copy _62; _81 = Ne(copy _78, move _82); switchInt(move _81) -> [0: bb57, otherwise: bb54];
 _83 = Lt(copy _62, copy _15); assert(move _83, "$bounds", copy _15, copy _62) -> [success: bb55
@@ -631,7 +631,7 @@ _2 = copy _1 as i32 (IntToInt); _0 = Gt(move _2, const 0_i32); return;
 
 flatStep induce_flat(_1: &[T], _2: &mut [u32], _3: &[u32], _4: &mut [u32]) -> ()
 _5 = PtrMetadata(copy _1); _6 = bucket_starts(copy _3, copy _4) =>1
-_7 = Sub(copy _5, const 1_usize); _10 = Lt(copy _7, copy _5); assert(move _10, "$bounds", copy _5, copy _7) -> [success: bb2
+_7 = Sub(copy _5, const @seedFlat@_usize); _10 = Lt(copy _7, copy _5); assert(move _10, "$bounds", copy _5, copy _7) -> [success: bb2
 _9 = copy (*_1)[_7]; _8 = <T as Sym>::ix(move _9) =>3
 _13 = PtrMetadata(copy _4); _14 = Lt(copy _8, copy _13); assert(copy _14, "$bounds", copy _13, copy _8) -> [success: bb4
 _12 = copy (*_4)[_8]; _11 = move _12 as usize (IntToInt); _16 = Gt(copy _7, const 0_usize); switchInt(move _16) -> [0: bb10, otherwise: bb5];
@@ -651,7 +651,7 @@ unreachable;
 _31 = copy ((_28 as Some).0: usize); _33 = Lt(copy _31, copy _23); assert(copy _33, "$bounds", copy _23, copy _31) -> [success: bb20
 _58 = bucket_ends(move _3, copy _4) =>42
 _32 = copy (*_2)[_31]; _35 = copy _32 as i32 (IntToInt); _34 = Gt(move _35, const 0_i32); switchInt(copy _34) -> [0: bb22, otherwise: bb21];
-_37 = copy _32 as usize (IntToInt); _36 = Sub(move _37, const 1_usize); goto -> bb23;
+_37 = copy _32 as usize (IntToInt); _36 = Sub(move _37, const @frontFlat@_usize); goto -> bb23;
 _36 = const 0_usize; goto -> bb23;
 _40 = copy _36; _41 = Lt(copy _40, copy _5); assert(move _41, "$bounds", copy _5, copy _40) -> [success: bb24
 _39 = copy (*_1)[_40]; _38 = <T as Sym>::ix(move _39) =>25
@@ -680,7 +680,7 @@ _64 = discriminant(_62); switchInt(move _64) -> [0: bb48, 1: bb47, otherwise: bb
 _65 = copy ((_62 as Some).0: usize); _67 = Lt(copy _65, copy _23); assert(move _67, "$bounds", copy _23, copy _65) -> [success: bb49
 return;
 _66 = copy (*_2)[_65]; _69 = copy _66 as i32 (IntToInt); _68 = Gt(move _69, const 0_i32); switchInt(copy _68) -> [0: bb51, otherwise: bb50];
-_71 = copy _66 as usize (IntToInt); _70 = Sub(move _71, const 1_usize); goto -> bb52;
+_71 = copy _66 as usize (IntToInt); _70 = Sub(move _71, const @rearFlat@_usize); goto -> bb52;
 _70 = const 0_usize; goto -> bb52;
 _74 = copy _70; _75 = Lt(copy _74, copy _5); assert(move _75, "$bounds", copy _5, copy _74) -> [success: bb53
 _73 = copy (*_1)[_74]; _72 = <T as Sym>::ix(move _73) =>54

@@ -112,7 +112,8 @@ def validate(arch, files, out):
     suffix = contracts(arch, out, path, text, defs, shapes, "suffix_sort", 24,
                        ["layout", "top", "allCarries", "step", "block", "lexStep", "cachedStep",
                         "separated", "partitionSpace", "shiftLimit", "suffixTypes", "numbering", "rangeNames",
-                        "lengthCode", "nameCode", "compact", "cursor", "shortcut", "lifted", "prefixWitness"])
+                        "lengthCode", "nameCode", "compact", "cursor", "shortcut", "lifted", "prefixWitness",
+                        "dispatch", "predecessorStep", "seeded", "completeScan"])
     # The pair-key projection already has a value certificate.
     hits.update((k, v) for k, v in suffix.items() if v[1] != "compareKey")
     return hits
