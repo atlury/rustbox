@@ -39,6 +39,37 @@ impl Chain {
                 let x = self.expr(owner, &u.expr)?;
                 self.call("Not".into(), vec![x])
             }
+            Expr::Binary(b) => {
+                use syn::BinOp::*;
+                let op = match b.op {
+                    Add(_) => "Add",
+                    Sub(_) => "Sub",
+                    Mul(_) => "Mul",
+                    BitXor(_) => "BitXor",
+                    BitAnd(_) => "BitAnd",
+                    BitOr(_) => "BitOr",
+                    Eq(_) => "Eq",
+                    Ne(_) => "Ne",
+                    Lt(_) => "Lt",
+                    Le(_) => "Le",
+                    Gt(_) => "Gt",
+                    Ge(_) => "Ge",
+                    Shl(_) => "Shl",
+                    Shr(_) => "Shr",
+                    _ => return None,
+                };
+                let lhs = self.expr(owner, &b.left)?;
+                let rhs = self.expr(owner, &b.right)?;
+                self.call(op.into(), vec![lhs, rhs])
+            }
+            Expr::Cast(c) => {
+                let syn::Type::Path(t) = &*c.ty else {
+                    return None;
+                };
+                let ty = t.path.get_ident()?;
+                let x = self.expr(owner, &c.expr)?;
+                self.call(format!("as_{ty}"), vec![x])
+            }
             Expr::Path(p) if p.qself.is_none() => {
                 let name = super::path(owner, &p.path);
                 self.names

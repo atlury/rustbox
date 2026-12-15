@@ -38,11 +38,10 @@ def contract(sig, table, spans):
             ops.append((arg[1:], []))
         elif arg:
             ops[-1][1].append(arg)
-    if ops:
-        return ops, row[-1][1:]
+    return ops, row[-1][1:]
 
 
-def translate(sig, body, table, tables):
+def translate(sig, body, table, tables, widths=None):
     parsed = bindings.linear(sig, body, instructions(body), table, tables, cleanup=False)
     if not parsed:
         return
@@ -74,11 +73,16 @@ def translate(sig, body, table, tables):
             pass
         if rhs.startswith("(") and rhs.endswith(")"):
             name, args = "#tuple", rhs[1:-1]
+        elif cast := re.fullmatch(r"(.+) as ("+bindings.scalar+r"|char) \(IntToInt\)", rhs):
+            name, args = "as_"+cast[2], cast[1]
         elif call := re.fullmatch(r"([^()]+)\((.*)\)", rhs):
             name, args = call.groups()
         else:
             return
-        xs = [atom(x)[0] for x in args.split(", ")] if args else []
+        operands = [atom(x) for x in args.split(", ")] if args else []
+        xs = [x for x, _ in operands]
+        if widths is not None:
+            widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
         regs[reg] = "%"+str(len(calls)), types[reg]
         calls.append((name, xs))
         targets.append(reg)
@@ -88,7 +92,7 @@ def translate(sig, body, table, tables):
 
 
 def callee(name, op):
-    if bindings.action(name, op):
+    if name == op or bindings.action(name, op):
         return True
     if "::" in name:
         ty, method = name.rsplit("::", 1)
@@ -114,7 +118,7 @@ def matches(spec, code):
     return result == resolve(out) and all(args == list(map(resolve, xs)) for (_, args), (_, xs) in zip(want, got))
 
 
-def discover(arch, files, out, checked, reader):
+def discover(arch, files, out, checked, reader, typed=False):
     tables = declarations(out/(arch+".types"))
     pending = []
     paths = set()
@@ -135,10 +139,11 @@ def discover(arch, files, out, checked, reader):
         sig = key[2]
         if spec := contract(sig, table, spans):
             try:
-                code = translate(sig, body, table, tables)
+                widths = []
+                code = translate(sig, body, table, tables, widths)
             except (IndexError, KeyError):
                 code = None
-            yield key, spec, code
+            yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
 def theorem(spec, code):
@@ -182,17 +187,110 @@ def theorem(spec, code):
             f"  ({expected}\n    some ([{', '.join(events)}], {value(result,False)})) := by rfl")
 
 
+def arithmetic(spec, code, widths):
+    """Compare the raw result bits with the source formula in natural numbers."""
+    ops = {"Add": "+", "Sub": "-", "Mul": "*", "BitAnd": "&&&", "BitOr": "|||",
+           "BitXor": "^^^", "Shl": "<<<", "Shr": ">>>",
+           "Eq": "=", "Ne": "≠", "Ge": "≥", "Gt": ">", "Le": "≤", "Lt": "<"}
+    if not widths or not all(name in ops or name.startswith("as_") for name, _ in code[0]):
+        return
+    inputs = {}
+
+    def bits(t):
+        if t in ("usize", "isize"):
+            return 64
+        if t == "char":
+            return 32
+        if re.fullmatch(bindings.scalar, t):
+            return int(t[1:])
+        raise KeyError(t)
+
+    def side(calls, out, aliases, mir):
+        env = {}
+        for _, reg, origin in aliases:
+            head, dot, tail = origin.partition(".")
+            env["@"+reg] = env.get(head, head)+dot+tail
+
+        def value(x, ty):
+            head, dot, tail = x.partition(".")
+            x = env.get(head, head)+dot+tail if head.startswith("@") else x
+            if x.startswith("%"):
+                return env[x]
+            if x in ("true", "false"):
+                return x
+            if ty == "bool":
+                return inputs.setdefault((x, "Bool"), "v"+str(len(inputs)))
+            if ty == "constant" and x.startswith("$u") and x.endswith("::MAX"):
+                ty = x[1:].split("::")[0]
+                x = str(2**bits(ty)-1)
+            w = bits(ty)
+            if len(x) == 3 and x[0] == x[-1] == "'":
+                x = str(ord(x[1]))
+            if x.isdecimal():
+                if int(x) >= 2**w:
+                    raise KeyError(x)
+                return f"(BitVec.ofNat {w} {x})" if mir else x
+            name = inputs.setdefault((x, "BitVec "+str(w)), "v"+str(len(inputs)))
+            return name if mir else name+".toNat"
+
+        for i, ((op, args), (tys, result)) in enumerate(zip(calls, widths)):
+            xs = [value(x, t) for x, t in zip(args, tys)]
+            x = xs[0]
+            if op.startswith("as_"):
+                w = bits(result)
+                if tys[0].startswith("i") and w > bits(tys[0]):
+                    raise KeyError(op)
+                e = f"(BitVec.setWidth {w} {x})" if mir else f"({x} % 2^{w})"
+            else:
+                y = xs[1]
+                if op in ("Lt", "Gt", "Le", "Ge", "Shr") and tys[0].startswith("i"):
+                    raise KeyError(op)
+                if op in ("Shl", "Shr"):
+                    y = f"({y}{'.toNat' if mir else ''} % {bits(result)})"
+                symbol = ops[op]
+                if tys[0] == "bool":
+                    symbol = {"BitOr": "||", "BitAnd": "&&"}.get(op, symbol)
+                e = f"({x} {symbol} {y})"
+                if op in bindings.relation.values():
+                    e = f"(decide {e})"
+                elif not mir and op in ("Add", "Sub", "Mul", "Shl"):
+                    w = bits(result)
+                    if op == "Sub":
+                        e = f"(2^{w} - {y} + {x})"
+                    e = f"({e} % 2^{w})"
+            env["%"+str(i)] = e
+        result = env[env[out] if out.startswith("@") else out]
+        return result+".toNat" if mir and widths[-1][1] != "bool" else result
+
+    try:
+        lhs = side(*code[:3], True)
+        rhs = side(*spec, [], False)
+    except KeyError:
+        return
+    params = " ".join(f"({v} : {ty})" for (_, ty), v in inputs.items())
+    return f"{params} : {lhs} = {rhs} := by\n  bit_formula"
+
+
 def validate(arch, files, out, checked):
-    hits, proofs, counts = {}, {}, Counter()
+    hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
-    for key, spec, code in discover(arch, files, out, checked, reader):
+    for key, spec, code, widths in discover(arch, files, out, checked, reader, True):
         if not code or not matches(spec, code):
             continue
         kind = "closure" if closure.search(key[2]) else "function"
         claim = theorem(spec, code)
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
         counts[kind] += 1
-    missing = Counter(function = 157, closure = 184) - counts
+        if formula := arithmetic(spec, code, widths):
+            proof = proofs.setdefault(formula, f"bits_{len(proofs)}")
+            formulas.append((*key[:2], hits[key][1], proof))
+            counts["arithmetic"] += 1
+    with (out/(arch+"-chain-bits.tsv")).open("w") as table:
+        print("mir", "line", "trace", "formula", sep="\t", file=table)
+        for row in formulas:
+            print(*row, sep="\t", file=table)
+    extra = int(arch == "x86_64")
+    missing = Counter(function=256, closure=357+extra, arithmetic=49+extra) - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
     dest = out/(arch+"-chains.lean")

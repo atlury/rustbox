@@ -32,3 +32,10 @@ def run (read : String → V) (get : V → String → V) (f : S → String → L
     let y := f s name xs
     let z ← run read get f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest
     return ((name, xs, y) :: z.1, z.2)
+
+-- BitVec casts and arithmetic on the left, modular Nat on the right.
+macro "bit_formula" : tactic => `(tactic|
+  simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul,
+    BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_or,
+    BitVec.toNat_xor, BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+    BitVec.lt_def, BitVec.le_def, ne_eq, ← BitVec.toNat_inj] <;> first | rfl | decide)

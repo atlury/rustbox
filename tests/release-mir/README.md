@@ -35,7 +35,7 @@ an assertion succeeds or an output is correct.
 | Blocks | 277,131 | 277,113 |
 | Acyclic bodies | 12,562 | 12,563 |
 | Cyclic bodies | 1,873 | 1,872 |
-| Acyclic without functional checks | 5,607 | 5,608 |
+| Acyclic without functional checks | 5,343 | 5,343 |
 | Cyclic without functional checks | 1,788 | 1,787 |
 
 The independent compiler run used a fresh target directory per build and
@@ -276,11 +276,28 @@ dereferences preserve their identity. It trusts rustc for name resolution,
 types and borrow validity. It assumes returning operations and leaves
 their implementations, memory effects and termination to separate proofs.
 
-Each target passed 306 distinct certificates for 347 bodies. Six already
-had decision checks. In a separate run restricted to the 341 additions,
-the reader rejected 2,526 mutations per target. Lean rejected nine
-altered claims covering the output, input, intermediate result, order,
-unbound register, alias, capture, state and target.
+For integer expressions the reader also emits bit-vector operations
+from MIR and a natural-number formula from source operands. It uses the
+compiler's integer widths on both sides. Signed narrowing concerns the
+result bits. It skips signed widening, signed order and signed right shifts.
+The formulas use modular release arithmetic and masked shift counts.
+`ARCH-chain-bits.tsv` links each formula and trace to its body. Two
+bodies with the same register operations can require different widths.
+
+| Ordered expressions | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Functions | 256 | 256 |
+| Closures | 357 | 358 |
+| Also checked as decisions | 8 | 8 |
+| With additional arithmetic proof | 49 | 50 |
+| Distinct theorems including arithmetic | 577 | 579 |
+
+For the additions since `5db7546b`, the reader rejected 3,116 ARM64
+and 3,119 x86_64 mutations. On each target Lean rejected nine altered
+claims covering the output, input, intermediate result, order, unbound
+register, alias, capture, state and target. Concrete counterexamples
+also distinguished five changes to narrowing, shifts, masks, order and
+wraparound.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
