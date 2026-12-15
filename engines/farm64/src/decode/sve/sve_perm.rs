@@ -4,12 +4,12 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::{Operand, PredQual};
 use crate::register::{gp_register, RegWidth, Register};
-const Z: [Register; 32] = crate::register::BANK_Z;
-const P: [Register; 16] = crate::register::BANK_P;
-const BR: [Register; 32] = crate::register::BANK_B;
-const HR: [Register; 32] = crate::register::BANK_H;
-const SR: [Register; 32] = crate::register::BANK_S;
-const DR: [Register; 32] = crate::register::BANK_D;
+use crate::register::BANK_Z as Z;
+use crate::register::BANK_P as P;
+use crate::register::BANK_B as BR;
+use crate::register::BANK_H as HR;
+use crate::register::BANK_S as SR;
+use crate::register::BANK_D as DR;
 #[inline] fn arr(size: u32) -> VA {
     match size & 3 {
         0 => VA::Sb,

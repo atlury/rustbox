@@ -5,10 +5,11 @@ use super::{
     dwarf_line::{DwarfSections, walk_units},
     err, format, write_fd,
 };
-use alloc::{borrow::Cow, collections::BTreeMap};
+use alloc::borrow::Cow;
 use compcol::{Decoder, Status, zlib};
 use elf::abi::{
-    ELFCOMPRESS_ZLIB, ET_DYN, ET_EXEC, SHF_EXECINSTR, STB_GLOBAL, STT_FUNC, STT_NOTYPE,
+    ELFCOMPRESS_ZLIB, ET_DYN, ET_EXEC, SHF_EXECINSTR, SHN_LORESERVE, STB_GLOBAL, STT_FUNC,
+    STT_NOTYPE,
 };
 
 #[derive(Default)]
@@ -19,7 +20,18 @@ struct Location<'a> {
     start: u64,
     end: u64,
 }
-type Queries<'a> = BTreeMap<u64, Location<'a>>;
+type Queries<'a> = Vec<(u64, Location<'a>)>;
+
+#[inline]
+fn query_range<'a, 'b>(
+    queries: &'b mut Queries<'a>,
+    lo: u64,
+    hi: u64,
+) -> &'b mut [(u64, Location<'a>)] {
+    let s = queries.partition_point(|&(pc, _)| pc < lo);
+    let e = queries[s..].partition_point(|&(pc, _)| pc < hi);
+    &mut queries[s..s + e]
+}
 
 // Only decompressed buffers count against this shared budget.
 // Uncompressed sections still borrow the original ELF image.
@@ -126,7 +138,7 @@ fn lines<'a>(
             && let Some((last_addr, last_file, last_line)) = prev
             && last_addr < row.address
         {
-            for (_, out) in queries.range_mut(last_addr..row.address) {
+            for (_, out) in query_range(queries, last_addr, row.address) {
                 if !out.path[2].is_empty() {
                     continue;
                 }
@@ -167,6 +179,7 @@ fn functions<'a>(elf: &ElfBytes<'a, AnyEndian>, queries: &mut Queries<'a>) -> Re
     };
     for sym in table.0 {
         if sym.st_shndx == 0
+            || sym.st_shndx >= SHN_LORESERVE
             || !(sym.st_symtype() == STT_FUNC
                 || sym.st_symtype() == STT_NOTYPE && sym.st_bind() == STB_GLOBAL)
         {
@@ -180,7 +193,7 @@ fn functions<'a>(elf: &ElfBytes<'a, AnyEndian>, queries: &mut Queries<'a>) -> Re
         if sh.sh_flags & u64::from(SHF_EXECINSTR) == 0 || !(sh.sh_addr..limit).contains(&start) {
             continue;
         }
-        if let Some((_, loc)) = queries.range_mut(start..limit).next()
+        if let Some((_, loc)) = query_range(queries, start, limit).first_mut()
             && (loc.symbol.is_empty() || start > loc.start)
         {
             loc.start = start;
@@ -193,11 +206,11 @@ fn functions<'a>(elf: &ElfBytes<'a, AnyEndian>, queries: &mut Queries<'a>) -> Re
         }
     }
     let mut current = (&[][..], 0);
-    for (&pc, loc) in queries {
+    for (pc, loc) in queries {
         if !loc.symbol.is_empty() {
             current = (loc.symbol, loc.end);
         }
-        loc.symbol = if pc < current.1 { current.0 } else { &[] };
+        loc.symbol = if *pc < current.1 { current.0 } else { &[] };
     }
     Ok(())
 }
@@ -308,21 +321,24 @@ pub fn addr2line(args: &[&[u8]]) -> Result<()> {
             None => Some(a),
         };
         let data = sections(&elf)?;
-        let mut queries: Queries = addresses
-            .iter()
-            .copied()
-            .filter_map(address)
-            .map(|a| (a, Location::default()))
-            .collect();
+        let mut keys: Vec<u64> = addresses.iter().copied().filter_map(address).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut queries: Queries = keys.into_iter().map(|a| (a, Location::default())).collect();
         lines(&elf, &data, &mut queries)?;
-        if functions_flag || queries.values().any(|l| l.path[2].is_empty()) {
+        if functions_flag || queries.iter().any(|(_, l)| l.path[2].is_empty()) {
             functions(&elf, &mut queries)?
         }
         let mut out = Vec::new();
         let unknown = Location::default();
         for a in &addresses {
             let loc = address(*a)
-                .and_then(|pc| queries.get(&pc))
+                .and_then(|pc| {
+                    queries
+                        .binary_search_by_key(&pc, |&(k, _)| k)
+                        .ok()
+                        .map(|i| &queries[i].1)
+                })
                 .unwrap_or(&unknown);
             out.clear();
             if show_address {

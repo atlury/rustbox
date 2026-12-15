@@ -169,8 +169,7 @@ impl<W: Out> Printer<'_, '_, W> {
         self.instruction.info().has(flag)
     }
     fn templates(&self) -> &'static [u16] {
-        let info = self.instruction.info();
-        let (first, count) = (usize::from(info.operands), usize::from(info.operand_count()));
+        let (first, count) = self.instruction.info().operand_range();
         SEQUENCES.get(first..first + count).unwrap_or_default()
     }
     fn instruction(&mut self) -> fmt::Result {

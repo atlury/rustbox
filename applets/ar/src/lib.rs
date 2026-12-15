@@ -4,10 +4,28 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 use rustbox_core::{
-    archive::{self, Archive, IndexName, Member, MAX_BYTES as LIMIT},
-    symbols::archive_index_names,
+    archive::{self, Archive, Member, SymbolIndex, MAX_BYTES as LIMIT},
+    symbols::archive_index_symbols,
 };
 use rustbox_sys::{ArchiveSession, archive_session, write_fd};
+
+#[inline]
+fn hash_name(bytes: &[u8]) -> usize {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in bytes {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    (h ^ (h >> 32)) as usize
+}
+
+fn sorted_set<'a>(items: &[&'a [u8]]) -> Option<Vec<&'a [u8]>> {
+    (items.len() > 8).then(|| {
+        let mut set = items.to_vec();
+        set.sort_unstable();
+        set.dedup();
+        set
+    })
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Operation {
@@ -151,9 +169,8 @@ fn incoming(session: &ArchiveSession, path: &[u8], thin: bool) -> Result<Vec<Mem
     }])
 }
 
-fn build_index(session: &ArchiveSession, members: &[Member]) -> Result<Vec<IndexName>, String> {
-    let mut result = Vec::new();
-    let mut bytes = 0usize;
+fn build_index(session: &ArchiveSession, members: &[Member]) -> Result<SymbolIndex, String> {
+    let mut result = SymbolIndex::default();
     for (member, item) in members.iter().enumerate() {
         let file;
         let contents = match &item.contents {
@@ -163,20 +180,11 @@ fn build_index(session: &ArchiveSession, members: &[Member]) -> Result<Vec<Index
                 &file.bytes
             }
         };
-        if let Some(names) = archive_index_names(contents)? {
-            for name in names {
-                bytes = bytes
-                    .checked_add(name.len() + 1)
-                    .filter(|&size| size <= 128 * 1024 * 1024)
-                    .ok_or("ar: symbol names exceed 128 MiB")?;
-                result
-                    .try_reserve(1)
-                    .map_err(|_| "ar: symbol index exceeds memory budget")?;
-                result.push(IndexName {
-                    member,
-                    name: name.to_vec(),
-                });
-            }
+        let ordinal = u32::try_from(member).map_err(|_| "ar: symbol index exceeds memory budget")?;
+        if archive_index_symbols(contents, ordinal, &mut result)?
+            && result.names.len() > 128 * 1024 * 1024
+        {
+            return Err("ar: symbol names exceed 128 MiB".into());
         }
     }
     Ok(result)
@@ -190,7 +198,7 @@ fn write_archive(
     let symbols = if indexed {
         build_index(&session, &members)?
     } else {
-        Vec::new()
+        SymbolIndex::default()
     };
     session.write(archive::write(members, &symbols, indexed)?)
 }
@@ -220,13 +228,33 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
     // Quick append never replaces an existing member. Limit the search to
     // original members even for r, keeping new archives linear in input size.
     let original = if options.operation == Operation::Append { 0 } else { archive.members.len() };
-    let mut index_by_name: alloc::collections::BTreeMap<Vec<u8>, alloc::collections::VecDeque<usize>> =
-        alloc::collections::BTreeMap::new();
-    for (idx, current) in archive.members[..original].iter().enumerate() {
-        index_by_name
-            .entry(current.name.clone())
-            .or_default()
-            .push_back(idx);
+    let cap = if original == 0 {
+        0
+    } else {
+        (original.saturating_mul(2)).next_power_of_two().max(16)
+    };
+    let mask = cap.wrapping_sub(1);
+    let mut buckets = alloc::vec![(u32::MAX, u32::MAX); cap];
+    let mut tails = alloc::vec![u32::MAX; cap];
+    let mut next_same = alloc::vec![u32::MAX; original];
+    for idx in 0..original {
+        let idx32 = u32::try_from(idx).map_err(|_| "ar: archive member table exceeds memory budget")?;
+        let name = archive.members[idx].name.as_slice();
+        let mut slot = hash_name(name) & mask;
+        loop {
+            let (rep, _) = buckets[slot];
+            if rep == u32::MAX {
+                buckets[slot] = (idx32, idx32);
+                tails[slot] = idx32;
+                break;
+            }
+            if archive.members[rep as usize].name == name {
+                next_same[tails[slot] as usize] = idx32;
+                tails[slot] = idx32;
+                break;
+            }
+            slot = (slot + 1) & mask;
+        }
     }
     let mut remaining = LIMIT;
     for &operand in operands {
@@ -234,10 +262,26 @@ fn replace(args: &[&[u8]], options: &Options, root: Option<&[u8]>) -> Result<(),
             if let Some(bytes) = &member.contents {
                 remaining = remaining.checked_sub(bytes.len()).ok_or("ar: members exceed 1 GiB")?;
             }
-            if let Some(position) = index_by_name
-                .get_mut(member.name.as_slice())
-                .and_then(alloc::collections::VecDeque::pop_front)
-            {
+            let mut found = None;
+            if cap != 0 {
+                let name = member.name.as_slice();
+                let mut slot = hash_name(name) & mask;
+                loop {
+                    let (rep, head) = buckets[slot];
+                    if rep == u32::MAX {
+                        break;
+                    }
+                    if archive.members[rep as usize].name == name {
+                        if head != u32::MAX {
+                            buckets[slot].1 = next_same[head as usize];
+                            found = Some(head as usize);
+                        }
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+            }
+            if let Some(position) = found {
                 archive.members[position] = member;
             } else {
                 archive.members.push(member);
@@ -318,20 +362,22 @@ fn extract(args: &[&[u8]]) -> Result<(), String> {
     if !bytes.starts_with(b"!<arch>\n") {
         return Err("ar: extraction requires a regular GNU archive".into());
     }
-    let sel_set: Option<alloc::collections::BTreeSet<&[u8]>> =
-        (selected.len() > 8).then(|| selected.iter().copied().collect());
-    let mut names = alloc::collections::BTreeSet::new();
+    let sel_set = sorted_set(selected);
+    let mut names = Vec::new();
     let mut files = Vec::new();
     archive::walk(&bytes, &mut |_, name, _, contents| {
-        if matches!(name, b"" | b"." | b"..") || name.len() > 255
-            || name.contains(&0) || name.contains(&b'/') || !names.insert(name)
+        if matches!(name, b"" | b"." | b"..")
+            || name.len() > 255
+            || name.contains(&0)
+            || name.contains(&b'/')
         {
             return Err("ar: extraction requires distinct leaf names".into());
         }
+        names.push(name);
         let hit = if selected.is_empty() {
             true
         } else if let Some(ref set) = sel_set {
-            set.contains(name)
+            set.binary_search(&name).is_ok()
         } else {
             selected.contains(&name)
         };
@@ -340,7 +386,11 @@ fn extract(args: &[&[u8]]) -> Result<(), String> {
         }
         Ok(())
     })?;
-    if selected.iter().any(|name| !names.contains(name)) {
+    names.sort_unstable();
+    if names.windows(2).any(|w| w[0] == w[1]) {
+        return Err("ar: extraction requires distinct leaf names".into());
+    }
+    if selected.iter().any(|name| names.binary_search(name).is_err()) {
         return Err("ar: member not found".into());
     }
     for (name, data) in files {
@@ -361,8 +411,7 @@ fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
     } else {
         rustbox_sys::elf_input(input)?
     };
-    let sel_set: Option<alloc::collections::BTreeSet<&[u8]>> =
-        (selected.len() > 8).then(|| selected.iter().copied().collect());
+    let sel_set = sorted_set(selected);
     let mut output = Vec::new();
     archive::walk(&data, &mut |_, name, _, contents| {
         let display;
@@ -378,7 +427,7 @@ fn list(args: &[&[u8]], root: Option<&[u8]>) -> Result<(), String> {
         let hit = if selected.is_empty() {
             true
         } else if let Some(ref set) = sel_set {
-            set.contains(name)
+            set.binary_search(&name).is_ok()
         } else {
             selected.contains(&name)
         };

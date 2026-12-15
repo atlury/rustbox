@@ -17,9 +17,21 @@ pub struct Archive {
     pub members: Vec<Member>,
 }
 
-pub struct IndexName {
-    pub member: usize,
-    pub name: Vec<u8>,
+#[derive(Default)]
+pub struct SymbolIndex {
+    pub names: Vec<u8>,
+    pub members: Vec<u32>,
+}
+
+impl SymbolIndex {
+    #[inline]
+    pub fn payload_len(&self) -> Option<usize> {
+        self.members
+            .len()
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(4))
+            .and_then(|n| n.checked_add(self.names.len()))
+    }
 }
 
 fn number(field: &[u8]) -> Result<usize, String> {
@@ -175,7 +187,11 @@ fn header(out: &mut Vec<u8>, name: &[u8], size: u64, special: bool) -> Result<()
 
 /// Validate and encode every header before modifying the output.
 /// Keep each regular member in its original allocation.
-pub fn write(members: Vec<Member>, symbols: &[IndexName], indexed: bool) -> Result<Vec<Vec<u8>>, String> {
+pub fn write(
+    members: Vec<Member>,
+    symbols: &SymbolIndex,
+    indexed: bool,
+) -> Result<Vec<Vec<u8>>, String> {
     if members.is_empty() {
         return Ok(alloc::vec![EMPTY.to_vec()]);
     }
@@ -198,14 +214,14 @@ pub fn write(members: Vec<Member>, symbols: &[IndexName], indexed: bool) -> Resu
         table.extend_from_slice(b"/\n");
         references.push(Some(offset));
     }
-    let symbol_bytes = symbols.iter().try_fold(4usize, |size, symbol| {
-        if symbol.member >= members.len() || symbol.name.contains(&0) {
-            return Err("invalid archive index symbol".into());
-        }
-        size.checked_add(4 + symbol.name.len() + 1)
-            .ok_or_else(|| String::from("archive index overflow"))
-    })?;
-    if symbols.len() > u32::MAX as usize || symbol_bytes > 128 * 1024 * 1024 {
+    if symbols.members.iter().any(|&m| (m as usize) >= members.len())
+        || (!symbols.members.is_empty() && !symbols.names.ends_with(&[0]))
+        || symbols.names.iter().filter(|&&b| b == 0).count() != symbols.members.len()
+    {
+        return Err("invalid archive index symbol".into());
+    }
+    let symbol_bytes = symbols.payload_len().ok_or("archive index overflow")?;
+    if symbols.members.len() > u32::MAX as usize || symbol_bytes > 128 * 1024 * 1024 {
         return Err("archive index exceeds 128 MiB".into());
     }
     let stored_symbol_bytes = symbol_bytes + (symbol_bytes & 1);
@@ -302,25 +318,22 @@ pub fn write(members: Vec<Member>, symbols: &[IndexName], indexed: bool) -> Resu
 fn emit_index(
     out: &mut Vec<u8>,
     size: usize,
-    symbols: &[IndexName],
+    symbols: &SymbolIndex,
     offsets: &[usize],
 ) -> Result<(), String> {
     header(out, b"/", size as u64, true)?;
     let start = out.len();
     out.extend_from_slice(
-        &u32::try_from(symbols.len())
+        &u32::try_from(symbols.members.len())
             .map_err(|_| "archive index overflow")?
             .to_be_bytes(),
     );
-    for symbol in symbols {
-        let offset =
-            u32::try_from(offsets[symbol.member]).map_err(|_| "archive requires a 64-bit index")?;
+    for &member in &symbols.members {
+        let offset = u32::try_from(offsets[member as usize])
+            .map_err(|_| "archive requires a 64-bit index")?;
         out.extend_from_slice(&offset.to_be_bytes());
     }
-    for symbol in symbols {
-        out.extend_from_slice(&symbol.name);
-        out.push(0);
-    }
+    out.extend_from_slice(&symbols.names);
     out.resize(start + size, 0);
     Ok(())
 }
@@ -329,9 +342,8 @@ pub fn reindex(
     data: &[u8],
     mut load: impl FnMut(&[u8]) -> Result<Vec<u8>, String>,
 ) -> Result<Vec<u8>, String> {
-    let mut symbols = Vec::new();
+    let mut symbols = SymbolIndex::default();
     let mut offsets = Vec::new();
-    let mut size = 4usize;
     let mut has_object = false;
     let body = walk(data, &mut |offset, name, _, contents| {
         let external;
@@ -341,17 +353,11 @@ pub fn reindex(
             external = load(name)?;
             &external
         };
-        if let Some(names) = crate::symbols::archive_index_names(bytes)? {
+        let member = u32::try_from(offsets.len()).map_err(|_| "archive index too large")?;
+        if crate::symbols::archive_index_symbols(bytes, member, &mut symbols)? {
             has_object = true;
-            for name in names {
-                size = size
-                    .checked_add(5 + name.len())
-                    .filter(|&n| n <= 128 << 20)
-                    .ok_or("archive index too large")?;
-                symbols.push(IndexName {
-                    member: offsets.len(),
-                    name: name.to_vec(),
-                });
+            if symbols.payload_len().is_none_or(|n| n > 128 << 20) {
+                return Err("archive index too large".into());
             }
         }
         offsets.push(offset);
@@ -359,6 +365,7 @@ pub fn reindex(
     })?;
     let mut out = data[..MAGIC.len()].to_vec();
     if has_object {
+        let mut size = symbols.payload_len().ok_or("archive index too large")?;
         size += size & 1;
         for offset in &mut offsets {
             *offset = *offset - body + MAGIC.len() + 60 + size;
@@ -381,9 +388,8 @@ pub fn edit_members(
     let mut first_offset: Option<usize> = None;
     let mut cursor = 0usize;
     let mut members_buf = Vec::new();
-    let mut symbols = Vec::new();
+    let mut symbols = SymbolIndex::default();
     let mut rel_offsets = Vec::new();
-    let mut index_size = 4usize;
     let mut has_object = false;
     let map_end = walk(data, &mut |offset, _, size, contents| {
         let input = contents.ok_or("missing regular member payload")?;
@@ -407,18 +413,12 @@ pub fn edit_members(
         }
         let member_rel = members_buf.len();
         if !strip_all {
-            if let Some(names) = crate::symbols::archive_index_names(&bytes)? {
+            let member_idx =
+                u32::try_from(rel_offsets.len()).map_err(|_| "archive index too large")?;
+            if crate::symbols::archive_index_symbols(&bytes, member_idx, &mut symbols)? {
                 has_object = true;
-                let member_idx = rel_offsets.len();
-                for name in names {
-                    index_size = index_size
-                        .checked_add(5 + name.len())
-                        .filter(|&n| n <= 128 << 20)
-                        .ok_or("archive index too large")?;
-                    symbols.push(IndexName {
-                        member: member_idx,
-                        name: name.to_vec(),
-                    });
+                if symbols.payload_len().is_none_or(|n| n > 128 << 20) {
+                    return Err("archive index too large".into());
                 }
             }
             rel_offsets.push(member_rel);
@@ -443,6 +443,7 @@ pub fn edit_members(
     };
     let rebuild_index = !strip_all && map_end != EMPTY.len() && has_object;
     let stored_index = if rebuild_index {
+        let index_size = symbols.payload_len().ok_or("archive index too large")?;
         index_size + (index_size & 1)
     } else {
         0

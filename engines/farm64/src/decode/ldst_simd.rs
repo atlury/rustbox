@@ -4,8 +4,7 @@ use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::{MemIndexMode, Operand};
 use crate::register::{gp_register, RegWidth, Register};
-#[rustfmt::skip]
-const V: [Register; 32] = crate::register::BANK_V;
+use crate::register::BANK_V as V;
 #[inline] fn vlist(first: u32, count: u8, arr: VectorArrangement, lane: Option<u8>) -> Operand {
     let count = count.clamp(1, 4);
     let mut regs = [Register::None; 4];

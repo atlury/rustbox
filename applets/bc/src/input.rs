@@ -63,6 +63,7 @@ impl Lines {
                     Err("bc: incomplete program at end of input".into())
                 };
             }
+            let mut line_hash = false;
             while i < dest.len() {
                 let b = dest[i];
                 let next = dest.get(i + 1);
@@ -81,7 +82,10 @@ impl Lines {
                             comment = true;
                             i += 1;
                         }
-                        b'#' => break,
+                        b'#' => {
+                            line_hash = true;
+                            break;
+                        }
                         b'"' => string = true,
                         b'{' => braces += 1,
                         b'}' => braces = braces.saturating_sub(1),
@@ -90,7 +94,8 @@ impl Lines {
                 }
                 i += 1;
             }
-            if !comment && !string && braces == 0 && !dest.ends_with(b"\\\n") {
+            let continued = !line_hash && dest.ends_with(b"\\\n");
+            if !comment && !string && braces == 0 && !continued {
                 match parse(dest, interner) {
                     Ok(stmts) => return Ok(Some(stmts)),
                     Err((_, true)) => continue,

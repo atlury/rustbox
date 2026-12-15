@@ -87,6 +87,7 @@ pub fn fx_hash_one<T: Hash + ?Sized>(val: &T) -> u64 {
 
 /// Compact open-addressed power-of-two map backed by contiguous `(u64, K, V)` arena.
 /// Supports `O(1)` lookup/insert/get_mut and deterministic insertion-order iteration!
+#[derive(Clone, Debug)]
 pub struct FxMap<K, V> {
     slots: Vec<u32>,
     entries: Vec<(u64, K, V)>,
@@ -141,6 +142,18 @@ impl<K, V> FxMap<K, V> {
 
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.entries.iter().map(|(_, k, _)| k)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &V> {
+        self.entries.iter().map(|(_, _, v)| v)
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.iter_mut().map(|(_, _, v)| v)
+    }
+
+    pub fn into_entries(self) -> impl Iterator<Item = (K, V)> {
+        self.entries.into_iter().map(|(_, k, v)| (k, v))
     }
 
     fn rehash(&mut self, new_cap: usize) {
@@ -325,5 +338,90 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
             }
             slot = (slot + 1) & mask;
         }
+    }
+}
+
+impl<K: Hash + Eq, V> core::iter::FromIterator<(K, V)> for FxMap<K, V> {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
+        let it = iter.into_iter();
+        let mut map = Self::with_capacity(it.size_hint().0);
+        for (k, v) in it {
+            map.insert(k, v);
+        }
+        map
+    }
+}
+
+/// Compact open-addressed power-of-two set backed by `FxMap<K, ()>`.
+#[derive(Clone, Debug)]
+pub struct FxSet<K>(FxMap<K, ()>);
+
+impl<K> Default for FxSet<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K> FxSet<K> {
+    pub const fn new() -> Self {
+        Self(FxMap::new())
+    }
+
+    pub fn with_capacity(cap: usize) -> Self {
+        Self(FxMap::with_capacity(cap))
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &K> {
+        self.0.keys()
+    }
+}
+
+impl<K: Hash + Eq> FxSet<K> {
+    #[inline]
+    pub fn contains<Q>(&self, key: &Q) -> bool
+    where
+        K: core::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.0.contains_key(key)
+    }
+
+    #[inline]
+    pub fn insert(&mut self, key: K) -> bool {
+        self.0.insert(key, ()).is_none()
+    }
+
+    #[inline]
+    pub fn remove<Q>(&mut self, key: &Q) -> bool
+    where
+        K: core::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.0.remove(key).is_some()
+    }
+}
+
+impl<K: Hash + Eq> core::iter::FromIterator<K> for FxSet<K> {
+    fn from_iter<I: IntoIterator<Item = K>>(iter: I) -> Self {
+        let it = iter.into_iter();
+        let mut set = Self::with_capacity(it.size_hint().0);
+        for k in it {
+            set.insert(k);
+        }
+        set
     }
 }

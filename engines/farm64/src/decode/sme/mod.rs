@@ -8,8 +8,8 @@ pub(crate) mod sme2;
 pub(crate) mod sme_lut;
 pub(crate) mod sme_za_move;
 pub(crate) mod sme_zero_movt;
-const Z: [Register; 32] = crate::register::BANK_Z;
-const P: [Register; 16] = crate::register::BANK_P;
+use crate::register::BANK_Z as Z;
+use crate::register::BANK_P as P;
 #[inline] pub fn decode(word: u32, ip: u64, out: &mut Instruction) {
     let _ = ip;
         let sme2 = true;

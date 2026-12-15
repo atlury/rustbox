@@ -96,62 +96,43 @@ pub enum Conversion {
     Dfvstr,
     Multireg(u8),
 }
+static CONV_TEXT: &str = "{rne-sae}{rd-sae}{ru-sae}{rz-sae}{1to16}{4to16}{1to8}{4to8}{1to8}{4to8}{2to16}{2to8}{8to16}{1to4}{1to2}{2to4}{1to4}{1to8}{1to16}{1to32}{1to16}{1to32}{1to64}{2to4}{2to8}{1to2}{1to2}{1to4}{1to8}{1to2}{1to4}{dfv=}{dfv=cf}{dfv=zf}{dfv=zf,cf}{dfv=sf}{dfv=sf,cf}{dfv=sf,zf}{dfv=sf,zf,cf}{dfv=of}{dfv=of,cf}{dfv=of,zf}{dfv=of,zf,cf}{dfv=of,sf}{dfv=of,sf,cf}{dfv=of,sf,zf}{dfv=of,sf,zf,cf}";
+#[rustfmt::skip]
+static CONV_OFFS: [u16; 50] = [
+    0,0,9,17,25,33,33,40,47,53,59,65,71,78,84,91,97,103,109,115,121,128,135,142,149,
+    156,162,168,174,180,186,192,198,204,210,218,226,237,245,256,267,281,289,300,311,
+    325,336,350,364,381,
+];
 impl Conversion {
     pub fn text(self, s: &Fields) -> &'static str {
-        match self {
+        let (base, len, idx) = match self {
             Self::Zerostr => {
-                const TEXTS: &[&str] = &["", "{z}"];
-                TEXTS
-                    .get(usize::from(s.zeroing))
-                    .copied()
-                    .unwrap_or("BADCVT")
+                return match s.zeroing {
+                    0 => "",
+                    1 => "{z}",
+                    _ => "BADCVT",
+                };
             }
             Self::Saestr => {
-                const TEXTS: &[&str] = &["", "{sae}"];
-                TEXTS.get(usize::from(s.sae)).copied().unwrap_or("BADCVT")
+                return match s.sae {
+                    0 => "",
+                    1 => "{sae}",
+                    _ => "BADCVT",
+                };
             }
-            Self::Roundc => {
-                const TEXTS: &[&str] = &["", "{rne-sae}", "{rd-sae}", "{ru-sae}", "{rz-sae}"];
-                TEXTS
-                    .get(usize::from(s.roundc))
-                    .copied()
-                    .unwrap_or("BADCVT")
-            }
-            Self::Bcaststr => {
-                const TEXTS: &[&str] = &[
-                    "", "{1to16}", "{4to16}", "{1to8}", "{4to8}", "{1to8}", "{4to8}", "{2to16}",
-                    "{2to8}", "{8to16}", "{1to4}", "{1to2}", "{2to4}", "{1to4}", "{1to8}",
-                    "{1to16}", "{1to32}", "{1to16}", "{1to32}", "{1to64}", "{2to4}", "{2to8}",
-                    "{1to2}", "{1to2}", "{1to4}", "{1to8}", "{1to2}", "{1to4}",
-                ];
-                TEXTS.get(usize::from(s.bcast)).copied().unwrap_or("BADCVT")
-            }
-            Self::Dfvstr => {
-                const TEXTS: &[&str] = &[
-                    "{dfv=}",
-                    "{dfv=cf}",
-                    "{dfv=zf}",
-                    "{dfv=zf,cf}",
-                    "{dfv=sf}",
-                    "{dfv=sf,cf}",
-                    "{dfv=sf,zf}",
-                    "{dfv=sf,zf,cf}",
-                    "{dfv=of}",
-                    "{dfv=of,cf}",
-                    "{dfv=of,zf}",
-                    "{dfv=of,zf,cf}",
-                    "{dfv=of,sf}",
-                    "{dfv=of,sf,cf}",
-                    "{dfv=of,sf,zf}",
-                    "{dfv=of,sf,zf,cf}",
-                ];
-                TEXTS.get(usize::from(s.dfv)).copied().unwrap_or("BADCVT")
-            }
-            Self::Multireg(_) => "",
+            Self::Roundc => (0usize, 5usize, usize::from(s.roundc)),
+            Self::Bcaststr => (5, 28, usize::from(s.bcast)),
+            Self::Dfvstr => (33, 16, usize::from(s.dfv)),
+            Self::Multireg(_) => return "",
+        };
+        if idx >= len {
+            return "BADCVT";
         }
+        let a = usize::from(CONV_OFFS[base + idx]);
+        let b = usize::from(CONV_OFFS[base + idx + 1]);
+        CONV_TEXT.get(a..b).unwrap_or("BADCVT")
     }
 }
-
 pub static CONVERSIONS: [Conversion; 6] = [
     Conversion::Zerostr,
     Conversion::Roundc,

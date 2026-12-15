@@ -331,18 +331,18 @@ pub struct EditTargets {
 
 impl EditTargets {
     pub fn pin(names: &[&[u8]]) -> Result<Self, String> {
-        let mut indices = alloc::collections::BTreeMap::new();
+        let mut indices: Vec<(&[u8], usize)> = Vec::new();
         let mut dirs = Vec::new();
         let entries = names
             .iter()
             .map(|name| {
                 let (parent, leaf) = output_name(name)?;
-                let i = match indices.entry(parent) {
-                    alloc::collections::btree_map::Entry::Occupied(e) => *e.get(),
-                    alloc::collections::btree_map::Entry::Vacant(e) => {
+                let i = match indices.binary_search_by_key(&parent, |&(p, _)| p) {
+                    Ok(pos) => indices[pos].1,
+                    Err(pos) => {
                         let i = dirs.len();
                         dirs.push(super::pin_directory(parent)?);
-                        e.insert(i);
+                        indices.insert(pos, (parent, i));
                         i
                     }
                 };

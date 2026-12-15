@@ -639,20 +639,6 @@ impl<'a> BcParser<'a> {
     }
 
     fn parse_expr_inner(&mut self) -> Result<BcExpr, usize> {
-        if self.toks[self.pos..]
-            .iter()
-            .take_while(|(t, _)| {
-                !matches!(
-                    t,
-                    BcTok::Newline | BcTok::Semi | BcTok::LBrace | BcTok::RBrace
-                )
-            })
-            .take(257)
-            .count()
-            > 256
-        {
-            return Err(self.cur_line());
-        }
         let mut l = self.parse_and()?;
         while self.peek() == Some(&BcTok::OrOr) {
             self.pos += 1;

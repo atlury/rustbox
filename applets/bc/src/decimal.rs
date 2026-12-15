@@ -179,34 +179,16 @@ pub(super) fn dec_mul(a: &BigDec, b: &BigDec, rscale: usize) -> BigDec {
     }
 }
 
-pub(super) fn dec_div(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
-    if b.is_zero() {
-        return None;
-    }
-    if a.is_zero() {
-        return Some(BigDec::zero_with_scale(cur_scale));
-    }
-    let num_pow = cur_scale + b.scale;
-    let (num, den) = if num_pow >= a.scale {
-        (a.mag.mul(&BigUint::pow10(num_pow - a.scale)), b.mag.clone())
-    } else {
-        (a.mag.clone(), b.mag.mul(&BigUint::pow10(a.scale - num_pow)))
-    };
-    let (q_mag, _) = num.div_rem(&den);
-    Some(BigDec {
-        neg: !q_mag.is_zero() && (a.neg ^ b.neg),
-        mag: q_mag,
-        scale: cur_scale,
-    })
-}
-
-pub(super) fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
+pub(super) fn dec_div_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<(BigDec, BigDec)> {
     if b.is_zero() {
         return None;
     }
     let rem_scale = a.scale.max(cur_scale + b.scale);
     if a.is_zero() {
-        return Some(BigDec::zero_with_scale(rem_scale));
+        return Some((
+            BigDec::zero_with_scale(cur_scale),
+            BigDec::zero_with_scale(rem_scale),
+        ));
     }
     let num_pow = cur_scale + b.scale;
     let (num, den) = if num_pow >= a.scale {
@@ -214,12 +196,26 @@ pub(super) fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec
     } else {
         (a.mag.clone(), b.mag.mul(&BigUint::pow10(a.scale - num_pow)))
     };
-    let (_, r_mag) = num.div_rem(&den);
-    Some(BigDec {
+    let (q_mag, r_mag) = num.div_rem(&den);
+    let q = BigDec {
+        neg: !q_mag.is_zero() && (a.neg ^ b.neg),
+        mag: q_mag,
+        scale: cur_scale,
+    };
+    let r = BigDec {
         neg: !r_mag.is_zero() && a.neg,
         mag: r_mag,
         scale: rem_scale,
-    })
+    };
+    Some((q, r))
+}
+
+pub(super) fn dec_div(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
+    dec_div_rem(a, b, cur_scale).map(|(q, _)| q)
+}
+
+pub(super) fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
+    dec_div_rem(a, b, cur_scale).map(|(_, r)| r)
 }
 
 pub(super) fn dec_pow(
@@ -464,9 +460,34 @@ pub(super) fn format_bc_num(val: &BigDec, obase: u32) -> Vec<u8> {
     if val.scale > 0 {
         raw.push(b'.');
         let mut t_num = BigUint::one();
+        let b64 = u64::from(obase);
+        if obase <= 16 {
+            const K: usize = 15; // 16^15 = 2^60 < 2^64
+            let b_km1 = b64.pow((K - 1) as u32);
+            let b_k = b_km1 * b64;
+            let mut digits_buf = [0u8; K];
+            loop {
+                let mut probe = t_num.clone();
+                probe.mul_add_u64(b_km1, 0);
+                if probe.cmp_num(&pow_s) != Ordering::Less {
+                    break;
+                }
+                frac_part.mul_add_u64(b_k, 0);
+                let (chunk_big, rem) = frac_part.div_rem(&pow_s);
+                frac_part = rem;
+                let mut chunk = chunk_big.to_u64().unwrap_or(0);
+                for idx in (0..K).rev() {
+                    let d = (chunk % b64) as u8;
+                    chunk /= b64;
+                    digits_buf[idx] = if d < 10 { b'0' + d } else { b'A' + (d - 10) };
+                }
+                raw.extend_from_slice(&digits_buf);
+                t_num.mul_add_u64(b_k, 0);
+            }
+        }
         let mut pre_space = false;
         while t_num.cmp_num(&pow_s) == Ordering::Less {
-            frac_part.mul_add_u64(u64::from(obase), 0);
+            frac_part.mul_add_u64(b64, 0);
             let (fd_big, rem) = frac_part.div_rem(&pow_s);
             let fd = fd_big.to_u128().unwrap_or(0) as u32;
             frac_part = rem;
@@ -483,7 +504,7 @@ pub(super) fn format_bc_num(val: &BigDec, obase: u32) -> Vec<u8> {
                 raw.extend_from_slice(format!("{fd:0width$}").as_bytes());
                 pre_space = true;
             }
-            t_num.mul_add_u64(u64::from(obase), 0);
+            t_num.mul_add_u64(b64, 0);
         }
     }
     raw
@@ -512,6 +533,49 @@ mod tests {
             let n = parse_radix_literal(literal, 10);
             assert_eq!(dec_sqrt(&n, 8).unwrap().scale, 8);
         }
+    }
+
+    #[test]
+    fn chunked_non_decimal_fraction_and_be_bytes() {
+        for obase in [2u32, 8, 16] {
+            for scale in [1usize, 14, 15, 16, 45] {
+                let mut v = parse_radix_literal(b"0.1234567890123456789", 10);
+                v = v.rescale(scale);
+                let out = format_bc_num(&v, obase);
+                assert!(out.starts_with(b"."));
+                // Expected digit count m: smallest m >= 1 with obase^m >= 10^scale
+                let pow_s = BigUint::pow10(scale);
+                let mut t = BigUint::one();
+                let mut m = 0usize;
+                while t.cmp_num(&pow_s) == Ordering::Less {
+                    t.mul_add_u64(u64::from(obase), 0);
+                    m += 1;
+                }
+                assert_eq!(out.len() - 1, m);
+            }
+        }
+        assert_eq!(BigUint::zero().to_be_bytes_trimmed(), alloc::vec![0]);
+        let multi = BigUint::from_u128(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10);
+        assert_eq!(
+            multi.to_be_bytes_trimmed(),
+            alloc::vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        );
+    }
+
+    #[test]
+    fn flat_long_sum_and_hash_comment_backslash() {
+        use crate::parser::{BcInterner, parse};
+        let mut src = alloc::vec::Vec::from(b"# trailing backslash in comment\\\n".as_slice());
+        for i in 0..300 {
+            if i > 0 {
+                src.extend_from_slice(b" + ");
+            }
+            src.push(b'1');
+        }
+        src.push(b'\n');
+        let mut interner = BcInterner::new();
+        let stmts = parse(&src, &mut interner).expect("flat >256-token expression must parse");
+        assert_eq!(stmts.len(), 1);
     }
 
     #[test]

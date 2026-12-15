@@ -21,14 +21,25 @@ impl Item {
     }
 }
 
-#[derive(Default)]
 struct Machine {
     data: Vec<Item>,
-    regs: BTreeMap<u8, Vec<Item>>,
+    regs: alloc::boxed::Box<[Vec<Item>; 256]>,
     ibase: u32,
     obase: u32,
     scale: usize,
     steps: u64,
+}
+impl Default for Machine {
+    fn default() -> Self {
+        Self {
+            data: Vec::new(),
+            regs: alloc::boxed::Box::new(core::array::from_fn(|_| Vec::new())),
+            ibase: 0,
+            obase: 0,
+            scale: 0,
+            steps: 0,
+        }
+    }
 }
 impl Machine {
     fn pop(&mut self) -> Result<Item, String> {
@@ -108,12 +119,18 @@ impl Machine {
                     let b = self.number()?;
                     let a = self.number()?;
                     if op == b'~' {
-                        self.data
-                            .push(N(dec_div(&a, &b, self.scale).ok_or("dc: division by zero")?))
+                        let (q, r) =
+                            dec_div_rem(&a, &b, self.scale).ok_or("dc: division by zero")?;
+                        if q.mag.byte_len() > MAX_NUMBER || r.mag.byte_len() > MAX_NUMBER {
+                            return Err("Number too large".into());
+                        }
+                        self.data.push(N(q));
+                        self.data.push(N(r));
+                    } else {
+                        let n = BcVm::eval_bin(self.scale, op, a, b)
+                            .map_err(|e| String::from_utf8_lossy(e).into_owned())?;
+                        self.data.push(N(n));
                     }
-                    let n = BcVm::eval_bin(self.scale, if op == b'~' { b'%' } else { op }, a, b)
-                        .map_err(|e| String::from_utf8_lossy(e).into_owned())?;
-                    self.data.push(N(n));
                 }
                 b'v' => {
                     let n = self.number()?;
@@ -131,20 +148,7 @@ impl Machine {
                 b'n' => self.pop()?.print(self.obase, false)?,
                 b'P' => match self.pop()? {
                     S(s) => write_fd(1, &s)?,
-                    N(n) => {
-                        let mut mag = n.rescale(0).mag;
-                        let mut bytes = Vec::new();
-                        loop {
-                            let (q, r) = mag.div_rem_u64(256);
-                            bytes.push(r as u8);
-                            if q.is_zero() {
-                                break;
-                            }
-                            mag = q;
-                        }
-                        bytes.reverse();
-                        write_fd(1, &bytes)?
-                    }
+                    N(n) => write_fd(1, &n.rescale(0).mag.to_be_bytes_trimmed())?,
                 },
                 b'f' => {
                     for x in self.data.iter().rev() {
@@ -191,10 +195,10 @@ impl Machine {
                     _ => return Err("dc: invalid radix or scale".into()),
                 },
                 b's' | b'S' | b'l' | b'L' => {
-                    let key = reg(&mut input)?;
+                    let key = reg(&mut input)? as usize;
                     if matches!(op, b's' | b'S') {
                         let x = self.pop()?;
-                        let r = self.regs.entry(key).or_default();
+                        let r = &mut self.regs[key];
                         if op == b's' {
                             r.pop();
                         }
@@ -203,7 +207,7 @@ impl Machine {
                         }
                         r.push(x);
                     } else {
-                        let r = self.regs.entry(key).or_default();
+                        let r = &mut self.regs[key];
                         self.data.push(if op == b'l' {
                             r.last().cloned().unwrap_or_else(|| N(BigDec::zero()))
                         } else {
@@ -213,7 +217,7 @@ impl Machine {
                 }
                 b'<' | b'>' | b'=' | b'!' => {
                     let cmp = if op == b'!' { reg(&mut input)? } else { op };
-                    let key = reg(&mut input)?;
+                    let key = reg(&mut input)? as usize;
                     let order = match cmp {
                         b'<' => Ordering::Less,
                         b'>' => Ordering::Greater,
@@ -222,7 +226,7 @@ impl Machine {
                     };
                     let top = self.number()?;
                     if (dec_cmp(&top, &self.number()?) == order) != (op == b'!') {
-                        run = self.regs.get(&key).and_then(|r| r.last()).cloned();
+                        run = self.regs[key].last().cloned();
                         if run.is_none() {
                             return Err("dc: empty macro register".into());
                         }
