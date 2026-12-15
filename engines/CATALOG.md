@@ -6,30 +6,27 @@ The catalog records engine selections and open alternatives. The command invento
 
 ## Locally maintained sources
 
-The active workspace resolves every release dependency by local path. Rustbox maintains the ELF reader in `engines/elf` (0.8.0), the four disassembly crates in `engines/binbun-*` (0.1.0), and the Linux ABI bindings in `platform/libc` (0.2.191). Flex, Bison, sed and AWK already have local engine sources. Edit these directories directly. Each import retains its upstream notices, and the previous registry lockfile at commit `35259705` records the six original archive checksums. The full release build for AArch64 and x86_64 passed with an initially empty Cargo cache and `--frozen`.
+The active workspace resolves every release dependency by local path. Rustbox maintains the ELF reader in `engines/elf` (0.8.0), the [x86](binbun-x86/) and [AArch64](farm64/) decoders, and the two-target [Linux ABI subset](../platform/libc/) derived from libc 0.2.191. Flex, Bison, sed and AWK already have local engine sources. Edit these directories directly. Each import retains its upstream notices, and the previous registry lockfile at commit `35259705` records the six original archive checksums. The full release build for AArch64 and x86_64 passed with an initially empty Cargo cache and `--frozen`.
 
 ### Boot and administration expansion
 
-The table identifies the source releases. The [gimli import notes](gimli/README.md) detail the retained reader modules and exclusions. Manifests select the local no_std dependency graph. Upstream licenses are included.
-
-| Engine | Release | Archive SHA-256 | Use |
-| --- | --- | --- | --- |
-| [gimli](gimli/) | 0.34.0 | `1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10` | Safe read-only subset for DWARF line programs, no dependencies |
-| [croner](croner/) | 5.0.1 | `ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515` | Numeric cron parsing and matching. PID 1 supplies UTC and reaps children. |
-| [sntpc](sntpc/) | 0.11.0 | `294278b134cd7d06d7f22eca970aebe38707864c080f66547f9ad26327534af3` | One connected UDP peer with Linux time samples |
-| [cfg-if](cfg-if/) | 1.0.5 | `4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600` | Sntpc conditional compilation |
+R3 uses the local [DWARF line reader](../applets/readelf/src/dwarf_line.rs),
+[five-field UTC schedules](init/src/cron.rs) and [SNTP client](../applets/primitives/src/clocks.rs).
+The source hashes for the earlier gimli, croner, sntpc and cfg-if imports remain
+in this file at `073cd054`. The survey tables below retain upstream candidates.
+See [R3 qualification](OPTIMIZATION.md#r3-qualification) for the measured release.
 
 The [workload matrix](../GOAL.md#boot-and-administration-expansion) uses four existing executables. Dc shares the decimal calculator. Terminal tools share the pager, byte readers and Linux terminal bindings. Detached signatures reuse the fetch RSA routine, local Ed25519 and existing hashes. The network reports share route netlink and sysfs. PCI and USB names come from local ids files, so numeric-only images pay no embedded table cost.
 
 The ext header reports use the existing superblock probe. Full ext4 directory traversal from ext4-view is unnecessary for these queries. GPT creation shares the partition reader, CRC implementation and byte conversions. The unmodified gpt_disk_io dependency chain required bytemuck. The scoped writer avoids that dependency. [Independent geometry and checksum checks](../tests/rootfs/wave-gpt.py) use Python and util-linux.
 
-The ELF dispatcher pairs the local ELF reader with gimli and reuses the [compcol](compcol/UPSTREAM.md) DEFLATE engine for both GNU and ELF zlib sections. The primitives dispatcher reuses the same ELF reader for SONAMEs. Its cache builder follows the glibc [record layout](https://codebrowser.dev/glibc/glibc/sysdeps/generic/dl-cache.h.html) and [numeric name comparison](https://codebrowser.dev/glibc/glibc/elf/dl-cache.c.html). Offline ext image updates reuse CRC32C and the atomic file writer. Local synchronization stays in Rust. Explicit daemon transfers need a separately staged upstream rsync. Hybrid images with BusyBox can select separate arping and traceroute links. See the [guest checks and limits](../tests/rootfs/README.md#boot-and-administration-expansion).
+The ELF dispatcher pairs the local ELF reader with the DWARF line reader and reuses the [compcol](compcol/UPSTREAM.md) DEFLATE engine for both GNU and ELF zlib sections. The primitives dispatcher reuses the same ELF reader for SONAMEs. Its cache builder follows the glibc [record layout](https://codebrowser.dev/glibc/glibc/sysdeps/generic/dl-cache.h.html) and [numeric name comparison](https://codebrowser.dev/glibc/glibc/elf/dl-cache.c.html). Offline ext image updates reuse CRC32C and the atomic file writer. Local synchronization stays in Rust. Explicit daemon transfers need a separately staged upstream rsync. Hybrid images with BusyBox can select separate arping and traceroute links. See the [guest checks and limits](../tests/rootfs/README.md#boot-and-administration-expansion).
 
 ### Account and network commands
 
 The account applets share [the service identity planner](init/src/accounts.rs), the PID 1 database writer and existing local group lookups. Password hashing uses musl through rustbox-sys. The ping and TCP clients share connected sockets with the resolver. The nftables commands reuse route netlink framing and acknowledgements.
 
-[ed25519-compact 2.6.1](ed25519-compact/) comes from the [MIT upstream release](https://crates.io/crates/ed25519-compact/2.6.1), archive SHA-256 `9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80`. The local signature profile uses opt_size, excludes the large base table, adapts wiping to the platform helper and shares SHA-512 with the digest commands. The default graphs surveyed for sunset and ssh-key included dependencies outside the strict build profile.
+The [local Ed25519 implementation](fetch/src/ed25519.rs) shares field arithmetic with X25519 and SHA-512 with primitive-core. The earlier ed25519-compact import details are recorded at `073cd054`.
 
 [SSH packet handling](../applets/primitives/src/ssh/client.rs) is new Rustbox code. It reuses the fetch engine's X25519 and AES-GCM and the existing Base64 and SHA-256 engines. The limited protocol follows [SSH transport](https://www.rfc-editor.org/rfc/rfc4253), [Curve25519](https://www.rfc-editor.org/rfc/rfc8731), [GCM](https://www.rfc-editor.org/rfc/rfc5647), [authentication](https://www.rfc-editor.org/rfc/rfc4252), [channels](https://www.rfc-editor.org/rfc/rfc4254) and the [OpenSSH key format](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.key). See the [tested scope and limitations](../tests/rootfs/README.md#accounts-loopback-networking-and-ssh).
 
@@ -87,7 +84,7 @@ Production candidates must meet the project's `no_std`, allocation and unsafe-co
 | 4. binutils | Exercise release builds first. Where regeneration is required, use the POSIX utilities project and `m4-rs` as references on actual Autoconf input. The tested `m4-rs` and `m4-rs-core` graphs both failed the lint. Compare object readers for inspection. The tested `ar 0.9.0` pulls in `std`, leaving the Rustbox archive/index writer open. | Produce archives including long member names, thin members and the symbol index consumed by the real linker. Qualify assembler and linker behavior independently. [GNU ar](https://sourceware.org/binutils/docs/binutils/ar.html) · [POSIX utilities](https://github.com/rustcoreutils/posixutils-rs) · [m4-rs 0.1.5](https://docs.rs/crate/m4-rs/0.1.5) |
 | Then daily Linux use | Rank by observed command invocations on representative server, desktop and workstation workloads. Reuse a common operation only where its observable behavior agrees. | Track workload success and the fraction of invocations covered. The upstream command list supplies names, aliases, builtins and provider interfaces. It provides no frequency distribution from which to infer 99% coverage. |
 
-**Archive workload.** The installed engines use [KarpelesLab/compcol 0.8.3](https://github.com/KarpelesLab/compcol) for the five compressed formats, the alloc-only zrip components for Zstandard dictionary and checksum support, [ferrotape 0.1.1](https://docs.rs/ferrotape/0.1.1/ferrotape/) for tar records and a [raw-byte newc engine](cpio/src/lib.rs). The [command layer](../applets/archive/src) owns filesystem operations. The [two-target trial](../tests/archive-codecs/README.md) compares the shared implementation with a separate Zstandard engine.
+**Archive workload.** The installed engines use [KarpelesLab/compcol 0.8.3](https://github.com/KarpelesLab/compcol) for the five compressed formats, the alloc-only zrip components for Zstandard dictionary and checksum support, the [tar reader](tar/src/lib.rs) for tar records and a [raw-byte newc engine](cpio/src/lib.rs). The [command layer](../applets/archive/src) owns filesystem operations. The [two-target trial](../tests/archive-codecs/README.md) compares the shared implementation with a separate Zstandard engine.
 
 ## Workload evidence
 
@@ -180,7 +177,7 @@ Packaging names in the tables are design proposals. Comparison cases below each 
 | **Disassembly** (`objdump`) | Standalone `objdump` | **`yaxpeax-x86 2.2.1`** + **`yaxpeax-arm 0.5.0`** *(B/C)* | **B/C** | Both compile `no_std`, but failed A1 (`yaxpeax-x86`: `su=98` + `num_traits`; `yaxpeax-arm`: `su=9` + `num_traits`, `wyz`). Defer to Wave 2/3 or trim. |
 | **Disassembly** (`objdump -d`) | Standalone in the full install, separately selectable by packagers | `binbun-disasm 0.1.0`, defaults off, `x86,aarch64` | Implemented for executable ELF sections | The four-crate decoder graph compiled for both musl targets without unsafe-code lint diagnostics. The stripped Rustbox objdump is 2,984,936 bytes on AArch64 and 4,654,528 bytes on x86_64. The Rust differential checks fixture instruction addresses and mnemonics against GNU, checks A64 inline data, and runs on a real kernel object on each target. x86 uses Intel syntax. Full GNU command and output compatibility remain open. |
 | **Runtime library resolution** (`ldd`, `ldconfig`) | rustbox-primitives | ELF program headers and glibc native 1.1 cache | Native subset | The ELF reader supplies direct `DT_NEEDED` names. The loader resolves the transitive dependency tree. [Linux ldd manual](https://man7.org/linux/man-pages/man1/ldd.1.html) |
-| **Debug information** (`addr2line`, `dwp`) | rustbox-elf | Shared ELF input and gimli 0.34.0 | Native addr2line subset, dwp pending | Address-to-source and debug packaging require DWARF semantics. [GNU addr2line](https://sourceware.org/binutils/docs/binutils/addr2line.html) |
+| **Debug information** (`addr2line`, `dwp`) | rustbox-elf | Shared ELF input and local DWARF line reader | Native addr2line subset, dwp pending | Address-to-source and debug packaging require DWARF semantics. [GNU addr2line](https://sourceware.org/binutils/docs/binutils/addr2line.html) |
 | **Macro processor** (`m4`) | Standalone `m4` | Native `no_std` safe GNU `m4` engine | **C** | Installed with the shared `regex_bre` engine. |
 | **External toolchain** (`git`, `perl`, `python3`, `make`, `gcc`, `g++`, `ld`, `ld.so`, `autoconf`, `automake`, `cmake`, `nasm`, `checkbashisms`, `fakeroot`) | External providers | — | **EXT** | Build-host possibilities. Only Bash and Make are designated external build tools in [GOAL.md Part 3.1](../GOAL.md#part-3--command-families-and-engine-selection). |
 
@@ -468,13 +465,15 @@ The ELF parser already linked for file identifies native dependencies. The insta
 
 ### Installed ZIP reader
 
-The archive binary uses [rawzip 0.5.3](rawzip/) from the cached crates.io archive (SHA-256 `ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313`, MIT). Its Rust source is unchanged. The local manifest disables default features, omits example and test targets and forbids unsafe code. The upstream writer requires std. Rustbox shares compcol's existing DEFLATE implementation, rawzip's CRC and time types, and the archive walker with a [ZIP32 writer](../applets/archive/src/archives/zip.rs).
+The [ZIP reader and writer](../applets/archive/src/archives/zip.rs) use shared
+DEFLATE and checksum code. [Interop tests](../tests/rootfs/zip.py) check Info-ZIP
+and Python archives.
 
 ### Installed JSON query engine
 
-* [jaq-core 3.1.2](jaq-core/) (MIT, crate SHA-256 `723ad9253808e95daa2d10ad5b258ac4e65c07003e223e08d1d8734c2942d606`) retains the parser, compiler, core definitions and interpreter. The local manifest removes external dependencies. A typed clone method on the update trait, core LazyCell and OnceCell-backed module storage replace dyn-clone, once_cell and typed-arena. The applet supplies no module reader. The crate archive declares MIT without a standalone license file. The bundled MIT permission text is from hifijson by the same author, Michael Färber.
-* [hifijson 0.5.1](hifijson/) (MIT, crate SHA-256 `5a9dfcf92104a9752d8dbac1879032a51873d7cebcf7e4cb2bdd0513e069440f`) uses alloc only. The local display fix escapes the full C0 range, handles backspace and form feed with the short JSON escapes and emits DEL as a Unicode escape. The upstream threshold used 20 in decimal.
-* Both manifests omit test and unrelated optional dependencies. The [value and command layers](../applets/jq/src/) implement the tested JSON subset. The jaq-json and jaq-std dependency graphs are excluded from this build.
+The [standalone jq applet](../applets/jq/src/) parses filters and JSON locally.
+The [reference suite](../tests/rootfs/json_query.py) checks the supported subset.
+For rawzip, jaq-core and hifijson import records see this file at `073cd054`.
 
 ### util-linux coverage by shared engine
 

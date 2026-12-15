@@ -46,8 +46,10 @@ The current native install adds pidof, renice and run-parts in rustbox-primitive
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 308 | 13 | 6,004,336 | 7,179,696 |
-| Full | 309 | 14 | 6,570,088 | 7,777,400 |
+| Compact | 308 | 13 | 5,231,072 | 6,207,008 |
+| Full | 309 | 14 | 5,727,216 | 6,731,448 |
+
+The size table reflects the [R3 review](engines/OPTIMIZATION.md#r3-qualification). Earlier workload results below apply to the revisions tested.
 
 The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
 
@@ -137,7 +139,7 @@ An earlier ARM64 guest completed four cold boots with zero ext4 timestamps. Offl
 
 ### Archives and compression
 
-The three engines share byte-oriented streaming I/O. [Compression](engines/compression/src/lib.rs) uses compcol 0.8.3, the alloc-only zrip codecs, and Linux legacy LZ4 framing. [Tar](engines/tar/src/lib.rs) uses ferrotape 0.1.1 for decoding and ustar/PAX headers with a GNU writer for long names and links. [CPIO](engines/cpio/src/lib.rs) reads newc and crc, writes newc and preserves Unix filename bytes. The [command layer](applets/archive/src) reuses the Linux Files interface, including pinned extraction directories, deferred symlinks and same-directory publication for regular files.
+The three engines share byte-oriented streaming I/O. [Compression](engines/compression/src/lib.rs) uses compcol 0.8.3, the alloc-only zrip codecs, and Linux legacy LZ4 framing. [Tar](engines/tar/src/lib.rs) decodes records locally and writes ustar/PAX headers with a GNU extension for long names and links. [CPIO](engines/cpio/src/lib.rs) reads newc and crc, writes newc and preserves Unix filename bytes. The [command layer](applets/archive/src) reuses the Linux Files interface, including pinned extraction directories, deferred symlinks and same-directory publication for regular files.
 
 Both profiles install one executable, `rustbox-archive`. All 30 commands below and three dispatch links resolve directly to it. The `rustbox-compress` dispatcher accepts every command below. The `rustbox-kmod` and `kmod` links select module commands only.
 
@@ -213,11 +215,11 @@ Both profiles passed the [read-only virtio disk check](tests/rootfs/README.md) o
 
 Each target and profile matched [23 GNU ed sessions](tests/rootfs/editor.py) for status, stdout and saved bytes, and passed separate mode, unterminated-line, invalid edit, link refusal and concurrent change checks. [Lean](proofs/Editor.lean) proves preservation of both sides of an addressed splice and compared 60 complete on-disk results per install. These checks leave the Rust parser and filesystem refinement open.
 
-`zip`, `unzip` and `zipinfo -1` share the archive executable. ZIP32 creation streams stored or DEFLATE payloads, writes a new file or stdout, and accepts `-r`, `-q` and `-0`. Existing archives are refused. Extraction, `-p`, `-t`, `-Z1`, member patterns and `-d` use the rawzip slice reader and the same file publication path as tar. Supply an existing destination directory. Existing files require explicit `-o`. Limits are 128 MiB of archive bytes in memory, 65,534 entries and 4 GiB of selected expanded data. Only regular files and directories are supported. DOS times use UTC and two-second precision. Listing only inspects metadata. Verification of length and CRC precedes each extracted file's publication. A later error can leave earlier files installed.
+`zip`, `unzip` and `zipinfo -1` share the archive executable. ZIP32 creation streams stored or DEFLATE payloads, writes a new file or stdout, and accepts `-r`, `-q` and `-0`. Existing archives are refused. Extraction, `-p`, `-t`, `-Z1`, member patterns and `-d` use the local ZIP reader and the same file publication path as tar. Supply an existing destination directory. Existing files require explicit `-o`. Limits are 128 MiB of archive bytes in memory, 65,534 entries and 4 GiB of selected expanded data. Only regular files and directories are supported. DOS times use UTC and two-second precision. Listing only inspects metadata. Verification of length and CRC precedes each extracted file's publication. A later error can leave earlier files installed.
 
 [Cross-reading](tests/rootfs/zip.py) passed on both architectures and profiles with Info-ZIP and Python, including 12 additional DEFLATE boundary lengths in each direction. Three damaged inputs failed without changing the previous target. [Lean](proofs/ZipLayout.lean) proved payload containment given an end bound, checked the complete layout of two six-entry Rustbox archives per install, and rejected modified directory offsets. ZIP added 38,736 bytes on AArch64 and 42,176 on x86_64.
 
-Standalone `jq` uses jaq-core 3.1.2 with a Rustbox value layer, hifijson 0.5.1 and confined input files. The revised release binaries (472,304 bytes on AArch64, 549,280 on x86_64) each matched [108 jq 1.7.1 reference sessions](tests/rootfs/json_query.py) on stdout and exit status. They cover selection, updates, objects, arrays, sorting, reduction, program arguments, escaping, missing values and errors. Separate checks covered named files mixed with stdin, all 32 unescaped control characters and 24 exact arithmetic observations. [Lean](proofs/JsonInteger.lean) checked those observations and proved the intermediate bounds for integer operands smaller in magnitude than 2⁵³.
+Standalone `jq` uses the local [filter](applets/jq/src/filter.rs) and [JSON reader](applets/jq/src/value.rs) with confined input files. The earlier jaq-core and hifijson release binaries (472,304 bytes on AArch64, 549,280 on x86_64) each matched [108 jq 1.7.1 reference sessions](tests/rootfs/json_query.py) on stdout and exit status. They cover selection, updates, objects, arrays, sorting, reduction, program arguments, escaping, missing values and errors. Separate checks covered named files mixed with stdin, all 32 unescaped control characters and 24 exact arithmetic observations. [Lean](proofs/JsonInteger.lean) checked those observations and proved the intermediate bounds for integer operands smaller in magnitude than 2⁵³.
 
 `-R` and `--raw-input` pass LF-delimited strings to the same evaluator. A line may span reads and input files. Both targets passed a live pipe test before EOF and three file boundary checks. [Lean](proofs/JsonLines.lean) proved chunk independence and reconstruction for a character model and matched 1,025 observed line lengths per target. It rejected a changed length. UTF-8 conversion and syscall behavior remain outside the model. Both binaries grew by 1,984 bytes. The earlier boot images use the prior jq build.
 
@@ -539,21 +541,21 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 ### Release MIR and proof coverage
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The boot and administration release builds each emitted 19,049 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The R3 release builds at `9d336e06` each emitted 14,115 MIR bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 | Release MIR coverage | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Init and filesystem decisions | 71 | 71 |
 | [Init file opening and path conversion](tests/release-mir/Options.lean.in) | 13 | 13 |
-| [Value operations](proofs/ValueMir.lean) | 6,444 | 6,445 |
+| [Value operations](proofs/ValueMir.lean) | 4,029 | 4,029 |
 | [Fixed-width operations](tests/release-mir/Words.lean.in) | 68 | 68 |
 | Overlap | 6 | 6 |
-| Distinct checked bodies | 6,590 | 6,591 |
-| Outside this checker | 12,459 | 12,458 |
+| Distinct checked bodies | 4,175 | 4,175 |
+| Outside this checker | 9,940 | 9,940 |
 
-Each union includes 874 constant-evaluation copies and 460 compiler-generated Eq markers. Excluding those leaves 5,256 ordinary bodies on ARM64 and 5,257 on x86_64. Reachability and whole-command behavior require separate checks. The full run verified 2,580 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes 583 constant-evaluation copies and 268 compiler-generated Eq markers. Excluding those leaves 3,324 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,591 distinct value certificates and 19 disagreement witnesses per target. The word checks cover 38 routines, cache record separation, three round trips, eight altered implementations and a counterexample to the old byte mask. The inventory maps each checked value, open option or word operation to its certificate. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
-Compared with `a015d734`, the full build emits 51 additional bodies per target. The checker covers 21 more, including 16 ordinary bodies. The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables against their respective full and compact builds. The two profiles link rustbox-elf differently. All 59 compact MIR and declaration pairs on each target matched full proof inputs exactly. Of 17,523 compact bodies, 6,216 on ARM64 and 6,217 on x86_64 have checks.
+The [installation check](tests/release-mir/README.md#installed-builds) matched all 54 executables to their full or compact builds. Each target had 50 compact MIR and declaration pairs matching full proof inputs, with 3,877 of 12,736 compact bodies checked. The replacement engines changed the population of emitted functions. The revised per-family floors record this smaller set. A lower unchecked count alone does not establish additional proof coverage.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
