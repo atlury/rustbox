@@ -2,7 +2,7 @@
 //! GNU LOCATE02 only. Each record stores the change in shared prefix length
 //! relative to the preceding record, then a NUL-terminated byte suffix.
 use super::findutils::Input;
-use alloc::{format, string::String, vec::Vec};
+use alloc::{borrow::Cow, format, string::String, vec::Vec};
 use rustbox_core::{fnmatch_glob::fnmatch_noflags, fxhash::FxSet};
 use rustbox_sedes::compat::{RegexSyntax, compile_regex_icase};
 use rustbox_sys::{
@@ -84,13 +84,13 @@ pub(super) fn locate(args: &[&[u8]]) -> Result<(), String> {
         }
     }
     let flag = |c| opts.flags.contains(&c);
-    let fold = |s: &[u8]| {
-        if flag(b'i') {
-            s.to_ascii_lowercase()
-        } else {
-            s.to_vec()
-        }
-    };
+    let all = flag(b'A');
+    let basename = flag(b'b');
+    let existing = flag(b'e');
+    let count_only = flag(b'c');
+    let null = flag(b'0');
+    let fold = flag(b'i') && !flag(b'r');
+    let mut folded = Vec::new();
     let mut patterns = Vec::new();
     for p in opts.operands {
         let regex = if flag(b'r') {
@@ -101,13 +101,15 @@ pub(super) fn locate(args: &[&[u8]]) -> Result<(), String> {
         } else {
             None
         };
-        patterns.push((fold(p), p.iter().any(|b| b"*?[".contains(b)), regex));
+        let glob = p.iter().any(|b| b"*?[".contains(b));
+        let key = if fold { Cow::Owned(p.to_ascii_lowercase()) } else { Cow::Borrowed(p) };
+        patterns.push((key, glob, regex));
     }
     // Open only the named databases before parsing. -e also needs metadata.
     let databases = db.split(|&b| b == b':').map(|name| {
         stream::Operand::explicit(if name.is_empty() { DEFAULT } else { name }).open()
     }).collect::<Vec<_>>();
-    let sys = Sys::confine(if flag(b'e') { Access::Metadata } else { Access::Output })?;
+    let sys = Sys::confine(if existing { Access::Metadata } else { Access::Output })?;
     let mut count = 0;
     for reader in databases {
         if count == limit {
@@ -121,19 +123,19 @@ pub(super) fn locate(args: &[&[u8]]) -> Result<(), String> {
         }
         let (mut path, mut prefix) = (Vec::new(), 0);
         while count < limit && record(&mut input, &mut path, &mut prefix)? {
-            let subject = if flag(b'b') {
+            let subject = if basename {
                 path.rsplit(|&c| c == b'/').next().unwrap_or_default()
             } else {
                 &path
             };
-            let folded;
-            let text = if flag(b'i') {
-                folded = fold(subject);
+            let text = if fold {
+                folded.clear();
+                folded.extend_from_slice(subject);
+                folded.make_ascii_lowercase();
                 &folded[..]
             } else {
                 subject
             };
-            let all = flag(b'A');
             let mut matched = all;
             for (p, glob, regex) in &patterns {
                 matched = if let Some(re) = regex {
@@ -141,24 +143,24 @@ pub(super) fn locate(args: &[&[u8]]) -> Result<(), String> {
                 } else if *glob {
                     fnmatch_noflags(p, text)
                 } else {
-                    p.is_empty() || text.windows(p.len()).any(|w| w == p)
+                    text.starts_with(p) || rustbox_sedes::bytes::find(text, p).is_some()
                 };
                 if matched != all {
                     break;
                 }
             }
-            if !matched || flag(b'e') && sys.stat(&path, true).is_err() {
+            if !matched || existing && sys.stat(&path, true).is_err() {
                 continue;
             }
             count += 1;
-            if !flag(b'c') {
-                path.push(if flag(b'0') { 0 } else { b'\n' });
+            if !count_only {
+                path.push(if null { 0 } else { b'\n' });
                 write_fd(1, &path)?;
                 path.pop();
             }
         }
     }
-    if flag(b'c') {
+    if count_only {
         write_fd(1, format!("{count}\n").as_bytes())?;
     }
     if count == 0 {

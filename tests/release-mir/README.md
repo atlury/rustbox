@@ -29,13 +29,13 @@ execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
 an assertion succeeds or an output is correct.
 
-| R4 control flow | ARM64 | x86_64 |
+| Control flow after the locate change | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,314 | 14,314 |
-| Blocks | 273,959 | 273,941 |
-| Acyclic bodies | 12,449 | 12,450 |
+| Function bodies | 14,312 | 14,312 |
+| Blocks | 273,955 | 273,937 |
+| Acyclic bodies | 12,447 | 12,448 |
 | Cyclic bodies | 1,865 | 1,864 |
-| Acyclic without functional checks | 7,778 | 7,779 |
+| Acyclic without functional checks | 7,776 | 7,777 |
 | Cyclic without functional checks | 1,860 | 1,859 |
 
 The independent compiler run used a fresh target directory per build and
@@ -43,8 +43,7 @@ the strict wrapper with `RUSTC_BOOTSTRAP=1` and
 `RUSTFLAGS="-C force-unwind-tables=no --emit=mir -Zvalidate-mir=yes"`.
 Rust 1.99.0 validated MIR after transformations. On each target all
 function hashes matched by crate with multiplicity and all 14 executable
-hashes matched the saved R4 installation. The complete MIR files for
-rust-init and rustbox-primitives differed outside the function bodies.
+hashes matched the current full installation.
 
 ## Installed builds
 
