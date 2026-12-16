@@ -1366,8 +1366,8 @@ fn sort_entries(
             SortKind::Extension => {
                 fn ext_of(n: &[u8]) -> &[u8] {
                     match n.iter().rposition(|&c| c == b'.') {
-                        Some(pos) if pos > 0 => &n[pos + 1..],
-                        _ => b"",
+                        Some(pos) => &n[pos..],
+                        None => b"",
                     }
                 }
                 locale_name_cmp(ext_of(&a.name), ext_of(&b.name), locale)

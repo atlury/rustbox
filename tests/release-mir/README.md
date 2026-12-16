@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
-| Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 208,789 | 208,767 |
+| Blocks | 275,603 | 275,585 |
+| Blocks in bodies with functional checks | 214,686 | 214,664 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 654 | 654 |
-| Cyclic without functional checks | 450 | 450 |
+| Acyclic without functional checks | 606 | 606 |
+| Cyclic without functional checks | 415 | 415 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Listings and filesystem usage
+
+The [reader](listings.py) matches 83 graphs, 5,897 blocks and 136
+promoted constants, with three x86_64 variants. It checks that ext_of
+uses the last match directly as the start of the suffix and that df
+branches on zero total before rounding usage upward. The [Lean
+claims](Listings.lean.in) cover local properties including dot retention,
+column padding, traversal bounds and percentage rounding over natural
+numbers. They do not establish full comparator correctness or exclude
+machine overflow for every possible filesystem. The reader distinguished
+33,708 graph edits on ARM64 and 33,688 on x86_64. Lean rejected 83 altered
+claims.
+
+Run `python3 tests/release-mir/listing_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both profiles on both architectures passed 36 GNU C-locale listing
+comparisons, including newline names, hidden files and trailing dots.
+Two more comparisons cover all 361 names of length one through five over
+`.az` except dot and dot-dot. The independent final-dot key and GNU ls
+agreed on forward and reverse order. Guest checks also covered links,
+FIFO mode, du hard-link accounting, dircolors and df at zero and 13%
+usage. Only ext_of changed in the release MIR, from ten blocks to eight.
+Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
 
 ## File operations and attributes
 

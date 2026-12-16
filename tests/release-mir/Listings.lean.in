@@ -1,0 +1,260 @@
+import Std
+namespace Checked
+
+theorem quoted (raw out : List Nat) :
+    (out ++ raw).drop out.length = raw := by simp
+
+theorem trim (first last n : Nat) (h : first ≤ last ∧ last < n) :
+    0 < last+1-first ∧ first+(last+1-first) ≤ n := by omega
+
+theorem line (matched hit : Bool) :
+    (if matched then true else hit) = (matched || hit) := by cases matched <;> rfl
+
+theorem dircolors (n : Nat) (db : Bool) :
+    n ≤ (if db then 0 else 1) ↔ n = 0 ∨ (¬db ∧ n = 1) := by
+  cases db <;> simp <;> omega
+
+theorem parseLine (shell db preview : Bool) :
+    ((shell && (db || preview)) || (db && preview)) = true ↔
+    shell.toNat + db.toNat + preview.toNat ≥ 2 := by
+  cases shell <;> cases db <;> cases preview <;> decide
+
+theorem header (power : Nat) (h : 1 ≤ power ∧ power ≤ 6) :
+    1024^power < (2:Nat)^64 := by
+  exact Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) h.2) (by decide)
+
+theorem sanitize (byte : Nat) :
+    (if byte ≤ 31 ∨ byte ≥ 127 then 63 else byte) ≤ 126 := by
+  split <;> omega
+
+theorem mounts (lines : List Nat) (parse : Nat → Option Nat) :
+    (lines.filterMap parse).length ≤ lines.length := by
+  exact List.length_filterMap_le _ _
+
+theorem mountRow (fields optional : Nat) (h : fields ≥ 6+optional+1+3) :
+    6+optional+3 < fields := by omega
+
+theorem scaled (x u : Nat) (h : u > 0) :
+    (x+u-1)/u = 0 ↔ x = 0 := by rw [Nat.div_eq_zero_iff_lt h]; omega
+
+theorem percent (used avail : Nat) (h : 0 < used + avail) :
+    (used*100 + (used+avail) - 1) / (used+avail) ≤ 100 := by
+  rw [Nat.le_iff_lt_add_one, Nat.div_lt_iff_lt_mul h]; omega
+
+theorem df (total free unit : Nat) (h : free ≤ total) :
+    (total-free)*unit + free*unit = total*unit := by
+  rw [← Nat.add_mul, Nat.sub_add_cancel h]
+
+theorem dfArg (empty included excluded : Bool) :
+    ((empty || included) && !excluded) = true ↔
+      (empty ∨ included) ∧ ¬excluded := by simp
+
+theorem dfField (frag block : Nat) :
+    (if frag > 0 then frag else max block 1) ≥ 1 := by split <;> omega
+
+theorem dfFilter (root exact starts slash : Bool) (h : ¬root ∧ ¬exact) :
+    (root || exact || (starts && slash)) = true ↔ starts ∧ slash := by simp [h.1,h.2]
+
+theorem dfPrint (n : Nat) :
+    ((List.range n).drop 1).length = n-1 := by simp
+
+theorem threshold (v : Nat) (h : v ≤ 2^63) :
+    v > (2^63-1 : Nat) ↔ v = 2^63 := by omega
+
+theorem sepBytes : (" ".toUTF8.data.toList) = [226,128,175] := by decide
+
+theorem blockSpec (s : List Nat) :
+    s.length < (39 :: s).length := by simp
+
+theorem size (x : Nat) : (x+1023)/1024 = x/1024 + (if x%1024 = 0 then 0 else 1) := by
+  split <;> omega
+
+theorem entry (n : Nat) :
+    (if n ≥ 4096 then 0 else n) < 4096 := by split <;> omega
+
+theorem add (a b c : Int) :
+    max (max a b) c = max a (max b c) := by omega
+
+theorem measure (seen countLinks : Bool) :
+    ¬ ((!countLinks && seen) = true) ↔ countLinks ∨ ¬seen := by
+  cases seen <;> cases countLinks <;> decide
+
+theorem du (depth : Nat) : depth ≤ 0 ↔ depth = 0 := by omega
+
+theorem link (argc : Nat) :
+    ¬(argc < 2 ∨ argc > 2) ↔ argc = 2 := by omega
+
+theorem relative (fromPath : List Nat) (rel : Option (List Nat)) (h : rel = none) :
+    rel.getD fromPath = fromPath := by simp [h]
+
+theorem linkOne (dev ino dev' ino' : Nat) :
+    (dev,ino) = (dev',ino') ↔ dev = dev' ∧ ino = ino' := by simp
+
+theorem ln (symbolic relativeFlag : Bool) (h : relativeFlag) :
+    (!relativeFlag || symbolic) = symbolic := by simp [h]
+
+theorem linkArg (operand : List Nat) :
+    (([116,97,114,103,101,116,32] ++ operand) ++ [32,105,115]).drop 7 =
+      operand ++ [32,105,115] := by simp
+
+theorem human (n : Nat) (h : 0 < n) : n-1 < n := by omega
+
+theorem humanSize (bytes : Nat) :
+    (bytes ≥ 1000 ∧ ¬bytes ≥ 1024) ↔ 1000 ≤ bytes ∧ bytes ≤ 1023 := by omega
+
+theorem posixTime (all time lang : Option Nat) (v : Nat) (h : all = some v) :
+    (all <|> time <|> lang) = some v := by simp [h]
+
+theorem thousands (groups : Nat) (h : groups > 0) :
+    groups * 3 + (groups-1)*3 = 6*groups-3 := by omega
+
+theorem month (m : Nat) (h : 1 ≤ m ∧ m ≤ 12) :
+    min (m-1) 11 + 1 = m := by omega
+
+theorem time (sec now : Int) :
+    (sec ≤ now ∧ now-sec ≤ 15778476) ↔ now-15778476 ≤ sec ∧ sec ≤ now := by omega
+
+theorem width (i n consumed : Nat) (h : 1 ≤ consumed ∧ i+consumed ≤ n) :
+    n-(i+consumed) < n-i := by omega
+
+theorem question (nl : Bool) :
+    (if nl then 63 else 10 : Nat) = 10 ↔ ¬nl := by cases nl <;> decide
+
+theorem quoteName (quoted : List Nat) (outer sanitize : Bool) (f : List Nat → List Nat) :
+    (if sanitize then f quoted else quoted,outer).2 = outer := by rfl
+
+theorem defaults (idx : Nat) (h : idx ≤ 23) : idx < 24 := by omega
+
+theorem colored (test : List Nat → Bool) :
+    ((none : Option (List Nat)).any test) = false := by rfl
+
+theorem nonempty (n : Nat) (h : n > 0) :
+    n-1 < n ∧ (n ≤ 2 → n-1 ≤ 1) := by omega
+
+theorem known (patterns : List Nat) (matchesTerm : Nat → Bool) :
+    patterns.any matchesTerm = true ↔ ∃ p ∈ patterns, matchesTerm p = true := by simp
+
+theorem escapes (a b : Nat) (h : a < 16 ∧ b < 16) :
+    (a*16+b) < 256 ∧ (a*16+b)%16 = b := by omega
+
+theorem colors (seq : Option (List Nat)) :
+    seq = some [116,97,114,103,101,116] ↔ seq = some ("target".toUTF8.data.toList.map UInt8.toNat) := by rfl
+
+theorem indicator (stat classify exec : Bool) :
+    (stat && classify && exec) = true ↔ stat ∧ classify ∧ exec := by simp [and_assoc]
+
+theorem cmp (a b : Nat) :
+    compare a b = .eq ↔ a = b := by simp
+
+theorem key (raw : List Nat) (accept : Nat → Bool) (foldCase : Nat → Nat) :
+    ((raw.filter accept).map foldCase).length ≤ raw.length := by
+  rw [List.length_map]
+  exact List.length_filter_le _ _
+
+theorem color (mode target : Nat) (link valid asTarget : Bool) (h : link ∧ valid ∧ asTarget) :
+    (if link && valid && asTarget then target else mode) = target := by simp [h.1,h.2.1,h.2.2]
+
+theorem push (out initial code : List Nat) :
+    (out ++ initial ++ code).drop out.length = initial ++ code := by simp
+
+theorem prepare (closing left reset right : List Nat) :
+    (some closing).getD (left ++ reset ++ right) = closing := by rfl
+
+theorem emit (left code right : List Nat) :
+    ((left ++ code ++ right).drop left.length).take code.length = code := by simp
+
+theorem normal (enabled colored : Bool) (h : ¬enabled) :
+    (enabled && colored) = false := by simp [h]
+
+theorem printColor (code : Option (List Nat)) :
+    code.isSome = false ↔ code = none := by simp
+
+theorem uri (b : Nat) (h : b < 256) :
+    b/16 < 16 ∧ b%16 < 16 ∧ b/16*16 + b%16 = b := by omega
+
+theorem hyperlink (path : List Nat) :
+    (47 :: path).head? = some 47 := by rfl
+
+theorem normalize (stack : List Nat) (dir : Nat) :
+    (stack ++ [dir]).dropLast = stack := by simp
+
+theorem canonical (i : Nat) (h : i < 40) : 40-(i+1) < 40-i := by omega
+
+theorem indent (col tab : Nat) (h : tab > 0) :
+    col < col+(tab-col%tab) ∧ col+(tab-col%tab) ≤ col+tab := by
+  have := Nat.mod_lt col h
+  omega
+
+theorem sort (ord : Ordering) : ord.swap.swap = ord := by cases ord <;> rfl
+
+theorem order (a b : Nat) (h : a > b) :
+    compare b a = .lt := by change compareOfLessAndEq b a = _; simp [compareOfLessAndEq, h]
+
+-- For any decomposition at the final dot the returned slice retains it,
+-- even if the stem or the suffix is empty.
+theorem ext (stem suffix : List Nat) :
+    (stem ++ 46 :: suffix).drop stem.length = 46 :: suffix := by simp
+
+theorem rendered (n : Nat) (h : n ≥ 2) : (n-1)-1 + 2 = n := by omega
+
+theorem longSize (size : Int) (h : size ≤ 0) : max size 0 = 0 := by omega
+
+theorem extra (comma escape : Bool) :
+    (if escape then [32] else ([] : List Nat)) ++ (if comma then [44] else []) = [] ↔
+    ¬comma ∧ ¬escape := by cases comma <;> cases escape <;> decide
+
+theorem padded (width target : Nat) : width + (target-width) = max target width := by omega
+
+theorem render (entries rows cols : Nat) (h : entries ≤ rows*cols) (idx : Nat) (hi : idx < entries) :
+    idx < rows*cols := by omega
+
+theorem rowFirst (lookup : Option (List Nat)) (uid : List Nat) (h : lookup = none) :
+    lookup.getD uid = uid := by simp [h]
+
+theorem rowSecond (lookup : Option (List Nat)) (name gid : List Nat) (h : lookup = some name) :
+    lookup.getD gid = name := by simp [h]
+
+theorem rowThird (inode : List Nat) (ok : Bool) (h : ¬ok) :
+    (if ok then inode else [63]) = [63] := by simp [h]
+
+theorem rowFourth (start ino blocks : Nat) :
+    start + (ino+1) + (blocks+1) = start + ino + blocks + 2 := by omega
+
+theorem target (parent name : List Nat) :
+    (parent ++ 47 :: name).take parent.length = parent := by simp
+
+theorem acl (sym access defaultAcl : Bool) (h : sym) :
+    (!sym && (access || defaultAcl)) = false := by simp [h]
+
+theorem stat (err : Nat) (convert : Nat → Nat) :
+    ((Except.error err : Except Nat Nat).map convert) = .error err := by rfl
+
+theorem statEntry (cli other : Bool) (h : cli) :
+    (cli || other) = true := by simp [h]
+
+theorem directory (status : Nat) (h : status ≤ 2) :
+    max status 2 = 2 := by omega
+
+theorem unsigned (acc d : Nat) (h : d < 16) :
+    acc*16+d < 2^64 ↔ acc < 2^60 := by omega
+
+theorem invalid (ambiguous : Bool) :
+    (if ambiguous then "ambiguous" else "invalid") = "invalid" ↔ ¬ambiguous := by
+  cases ambiguous <;> decide
+
+theorem timeStyle (breaks : Nat) :
+    ¬(breaks > 1) ↔ breaks = 0 ∨ breaks = 1 := by omega
+
+theorem list (cli env : Option Nat) (bs : Nat) (h : cli = some bs) :
+    (cli <|> env) = some bs := by simp [h]
+
+theorem listArg (posix : Bool) : (if posix then 512 else 1024 : Nat) = 512 ↔ posix := by
+  cases posix <;> decide
+
+theorem mkdir (parents present dir : Bool) (h : parents ∧ present) :
+    (parents && present && dir) = dir := by simp [h.1,h.2]
+
+theorem mkdirArg (out msg : List Nat) (verbose : Bool) (h : ¬verbose) :
+    (if verbose then out ++ msg else out) = out := by simp [h]
+
+theorem mkfifo (mode : Option Nat) : mode.isSome = true ↔ mode ≠ none := by cases mode <;> simp

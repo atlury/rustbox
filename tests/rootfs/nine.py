@@ -68,9 +68,9 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_
                 raise SystemExit(f"invalid staged command {name}")
         shutil.copy(Path(__file__).with_name("nine.sh"), root / "init")
     (root / "init").chmod(0o755)
-    names = "".join(f"{f.relative_to(root)}\n" for f in sorted(root.rglob("*")))
+    names = "".join(f"{f.relative_to(root)}\0" for f in sorted(root.rglob("*")))
     with (work / "image").open("wb") as image:
-        sp.run(["cpio", "-o", "-H", "newc", "-R", "0:0"], cwd=root, input=names.encode(),
+        sp.run(["cpio", "-0", "-o", "-H", "newc", "-R", "0:0"], cwd=root, input=os.fsencode(names),
                stdout=image, check=True)
     machine, cpu, console = (("virt", "cortex-a72", "ttyAMA0") if arch == "aarch64"
                              else ("q35", "max", "ttyS0"))
