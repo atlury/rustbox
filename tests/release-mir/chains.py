@@ -884,21 +884,33 @@ def owned(sig, body, result, table, tables):
         return "arg0", "_2"
 
 
-def cleanup(graph, place):
-    """Factor one owned argument drop out of every incoming return edge."""
+def cleanup(graph, count):
+    """Peel a common chain of drops backwards from the only return."""
     if not graph or graph[-1] != ["return;"]:
         return
-    dest = f"bb{len(graph)-1}"
-    count = 0
-    for block in graph[:-1]:
-        if not block or block[-1] == "return;":
+    places = []
+    for i in range(count):
+        dest = f"bb{len(graph)-1}"
+        edges = []
+        for block in graph[:-1]:
+            if not block or block[-1] == "return;":
+                return
+            if dest in block[-1]:
+                m = re.fullmatch(r"drop\((.+)\) -> \[return: "+dest+r", unwind unreachable\];", block[-1])
+                if not m:
+                    return
+                edges.append(m[1])
+                block[-1] = f"goto -> {dest};"
+        if len(set(edges)) != 1 or edges[0] in places:
             return
-        if block[-1] == f"drop({place}) -> [return: {dest}, unwind unreachable];":
-            count += 1
-            block[-1] = f"goto -> {dest};"
-        elif dest in block[-1] or block[-1].startswith("drop("):
-            return
-    return count
+        places.append(edges[0])
+        if i+1 < count:
+            if graph[-2] != [f"goto -> {dest};"]:
+                return
+            graph.pop()
+            graph[-1] = ["return;"]
+    if not any(block[-1].startswith("drop(") for block in graph):
+        return places[::-1]
 
 
 def literal_values(text, table, claims):
@@ -1178,12 +1190,14 @@ def expand(spec, values, body):
 
 
 def cleanup_rules():
-    # The third column names a source argument, unique source call or
-    # record construction. A numeric suffix projects a tuple field.
+    # Each remaining column names an argument, source call or
+    # record in release order. [n] selects call n, .n projects a field.
     rows = (here/"cleanup.tsv").read_text().splitlines()
     rules = {}
     for row in rows:
-        crate, name, owner = row.split("\t")
+        crate, name, *owner = row.split("\t")
+        if not owner or len(set(owner)) != len(owner):
+            raise ValueError(row)
         rules[crate, "fn "+name] = owner
     if len(rules) != len(rows):
         raise ValueError("duplicate cleanup rule")
@@ -1194,7 +1208,12 @@ def release_value(owner, ops):
     if re.fullmatch(r"arg\d+(?:\.\d+)?", owner):
         return owner
     call, dot, field = owner.partition(".")
-    i, = [i for i, (name, _) in enumerate(ops) if name == call]
+    name, index = re.fullmatch(r"([^\[\]]+)(?:\[(\d+)\])?", call).groups()
+    found = [i for i, (op, _) in enumerate(ops) if op == name]
+    if index is None:
+        i, = found
+    else:
+        i = found[int(index)]
     if any(name == "#try" for name, _ in ops[:i+1]):
         raise ValueError("possible exit before construction")
     return "%"+str(i)+dot+field
@@ -1255,13 +1274,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 graph = instructions(body)
                 owner = rules.get((key[0].rsplit("-", 1)[0], sig.split("(", 1)[0]))
                 if owner:
-                    # Independently extract the dropped place. If it is
-                    # not an input, Lean must load the live register.
-                    (slot,) = set(re.findall(r"drop\((_\d+)\) ->", body))
-                    if not cleanup(graph, slot):
+                    slots = cleanup(graph, len(owner))
+                    if not slots:
                         raise ValueError(("incomplete cleanup", sig))
-                    regs, _, _ = bindings.operands(sig, body, table, tables)
-                    drops[key] = (owner, regs[slot][0] if slot in regs else "@"+slot)
+                    regs, resolve, _ = bindings.operands(sig, body, table, tables)
+                    places = ["@"+x if x.startswith("_") and x not in regs else resolve("move "+x)[0]
+                              for x in slots]
+                    drops[key] = owner, places
                 selection = isinstance(spec, list) and spec[0] and any(
                     op.startswith("#select ") for op, _ in spec[0][0])
                 if isinstance(spec, list):
@@ -1274,7 +1293,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     paths = branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                 elif slot := owned(sig, body, spec[1], table, tables):
-                    paths = cleanup(graph, slot[1]) and branches(graph, 1)
+                    paths = cleanup(graph, 1) == [slot[1]] and branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                     if paths == [[["return;"]]] and sig.endswith(" -> core::fmt::Error {"):
                         code = [], "$core::fmt::Error", [], []
@@ -1391,16 +1410,23 @@ def theorem(spec, code, drop=None, errors=None):
     # The LHS runs the emitted register assignments. The RHS is a
     # composition of source calls, with no register identifiers.
     instructions, source, events = [], [], []
-    if isinstance(drop, tuple):
-        owner, place = drop
-        drop = release_value(owner, want)
-    else:
-        place = drop
-    runner = "run" if not drop else f"execute (some {value(place,True)})"
+    runner = "run"
+    if drop:
+        if isinstance(drop, tuple):
+            owners, places = drop
+            drop_refs = [release_value(x, want) for x in owners]
+        else:
+            drop_refs = places = [drop]
+        runner = "execute ["+", ".join(value(x, True) for x in places)+"]"
 
-    def release(s):
-        arg = value(drop, False)
-        return f'("drop", [{arg}], f {s} "drop" [{arg}])'
+    def release(state):
+        events = []
+        for ref in drop_refs:
+            arg = value(ref, False)
+            call = f'f {state} "drop" [{arg}]'
+            events.append(f'("drop", [{arg}], {call})')
+            state = f"({call}).1"
+        return ", ".join(events)
 
     closing = []
     views = ""
@@ -1986,8 +2012,8 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1399, closure=1072+2*extra, arithmetic=88+extra,
-                       branching=624, paths=1891, callbacks=368+extra, cleanup=84, captures=119,
+    required = Counter(function=1405, closure=1081+2*extra, arithmetic=88+extra,
+                       branching=626, paths=1895, callbacks=369+extra, cleanup=99, captures=119,
                        scalar=215, indices=413, indexed=225)
     required.update({"#try Option": 60, "#try Result": 121})
     missing = required - counts
@@ -1999,7 +2025,7 @@ def validate(arch, files, out, checked):
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
-              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "spawnFailure"]
+              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

@@ -7,6 +7,14 @@ python3 tests/release-mir/check.py target/decision-proofs
 python3 tests/release-mir/check.py --full target/release-proofs
 ```
 
+In a full run, `--jobs 5` allows five independent proof families to
+run concurrently. The default is one. The checker merges results in
+the same order, rejects overlap and waits for all results before
+linking call traces. Each worker may start a separate Lean process.
+The serial and five-worker runs agreed on 223 artifacts per target,
+including all MIR, declarations, proof inputs, inventories and release
+binaries. Only the build directory prefix in the type index was normalized.
+
 The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
 
 ## Control flow
@@ -33,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 42,513 | 42,519 |
+| Blocks in bodies with functional checks | 42,621 | 42,627 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,879 | 2,880 |
+| Acyclic without functional checks | 2,864 | 2,865 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1355,11 +1363,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,399 | 1,399 |
-| Closures | 1,072 | 1,074 |
+| Functions | 1,405 | 1,405 |
+| Closures | 1,081 | 1,083 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,358 | 2,361 |
+| Distinct trace and arithmetic theorems | 2,371 | 2,374 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1523,6 +1531,24 @@ its bytes when dropped. With debug and overflow checks enabled and
 disabled each target matched Unix path joining on 121,836 byte-string
 pairs and preserved 781 command arguments through child execution.
 
+Fifteen more bodies have 25 release sites. Eight release multiple
+values. Each column after the function name lists one source owner
+in release order. Brackets select a zero-based occurrence of a repeated
+call. For example, `current_locale` reads `LC_ALL`, `LC_CTYPE` and
+`LANG` and releases the three results in reverse order. The reader
+works backwards from the sole return, requiring every incoming edge
+to release the same place at that step. Lean threads the state from
+each destructor into the next, checks the source sequence against the
+live registers and proves successful cleanup preserves the return
+value with one event per owner.
+
+On each target the reader rejected 75 altered edges and eight shortened
+plans. Lean rejected all 58 claims with missing, unresolved or reversed
+operands. In both overflow modes Linux guests used observable destructor
+substitutes with the extracted Rust expressions for 343 locale triples,
+five hook paths and 65,792 parser token cases. Both installations also
+ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
+
 For 14 bodies the owners to release depend on which `?` fails.
 The [source rules](chains.py) identify arguments or earlier expression
 results at that point. Lean loads the corresponding live MIR registers
@@ -1542,8 +1568,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 368 ARM64 callers to 474 callback references
-and 369 x86_64 callers to 476 references.
+`ARCH-callbacks.tsv` index links 369 ARM64 callers to 476 callback references
+and 370 x86_64 callers to 478 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1582,7 +1608,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,891 paths through 624 bodies and
+Each architecture covers 1,895 paths through 626 bodies and
 181 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

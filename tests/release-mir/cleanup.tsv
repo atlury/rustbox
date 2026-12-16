@@ -49,3 +49,18 @@ rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:
 rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::dos_id	arg0
 rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::primary_type	arg0
 rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::nested_name	Vec::new
+rust_init	service::<impl at applets/rust-init/src/service.rs:77:1: 77:20>::start_run::{closure#6}	to_string	arg0
+rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::apply_notify_events::{closure#1}	to_string	arg0
+rust_init	run_hooks::{closure#1}	to_string_lossy	path	arg0
+rust_init	cgroup_v2_available	join
+rustbox_awk	execute::{closure#0}	machine::operand_assign	decode
+rustbox_bc	parser::<impl at applets/bc/src/parser.rs:334:1: 334:22>::expect	arg1
+rustbox_bison	<impl at applets/bison/src/lib.rs:65:1: 65:10>::build_grammar	collect[1]	collect[0]
+rustbox_fetch	tls13::<impl at engines/fetch/src/tls13.rs:3135:1: 3135:17>::derive_traffic_keys	hkdf_expand_label[1]	hkdf_expand_label[0]
+rustbox_grep	compare::patch::{closure#1}	arg0
+rustbox_primitives	current_locale	env_var[2]	env_var[1]	env_var[0]
+rustbox_primitives	eval_builtin::{closure#6}	arg0.0
+rustbox_primitives	reload_frozen_state::{closure#0}	arg0.0
+rustbox_primitives	parse_unary::{closure#3}	String::from_utf8_lossy
+rustbox_primitives	local_clock	resolve_utc	local_zone
+rustbox_sys	holders::{closure#3}	arg0.0

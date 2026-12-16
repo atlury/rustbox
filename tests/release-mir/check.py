@@ -6,6 +6,8 @@ side effects, incomplete matches, new operations and unvisited blocks.
 """
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import re
@@ -537,7 +539,7 @@ def full_release(arch):
     return inputs, sorted(deps.glob("*.mir"))
 
 
-def inventory(arch, inputs, files):
+def inventory(arch, inputs, files, jobs=1):
     types = out / "reader"
     sp.run(["cargo", "build", "--frozen", "--manifest-path", str(values.here / "types/Cargo.toml"),
             "--features", "lines", "--bin", "release-types", "--target-dir", str(types)], check=True)
@@ -562,15 +564,20 @@ def inventory(arch, inputs, files):
     fields("applets/rust-init/src/notify.rs", "NotifyManager", {0: "sockets"})
     fields("applets/primitives/src/partitions.rs", "MbrHeader", {1: "entries"})
     fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
-    for family in (patch_search, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
+    families = (patch_search, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
-                   elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):
-        additions = family.validate(arch, files, out)
-        check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
-        checked.update(additions)
+                   elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections)
+    # Independent proof families write separate artifacts. Preserve the
+    # serial merge order and require every result before linking callbacks.
+    with ProcessPoolExecutor(jobs) if jobs > 1 else nullcontext() as pool:
+        pending = [pool.submit(f.validate, arch, files, out) for f in families] if pool else []
+        for i, family in enumerate(families):
+            additions = pending[i].result() if pool else family.validate(arch, files, out)
+            check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
+            checked.update(additions)
     checked.update(bindings.validate(arch, files, out, checked))
     calls = chains.validate(arch, files, out, checked)
     check(checked.keys().isdisjoint(calls), "overlapping call traces")
@@ -713,7 +720,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--full", action="store_true", help="build all release binaries and check value operations across all MIR files")
+    parser.add_argument("-j", "--jobs", type=int, default=1, help="parallel proof families in a full run")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     out = args.output.resolve()
     out.mkdir(parents=True)
     os.chdir(root)
@@ -731,7 +741,7 @@ if __name__ == "__main__":
             texts = list(compile_mir(arch))
         verify(arch, generate(arch, *texts))
         if args.full:
-            inventory(arch, inputs, files)
+            inventory(arch, inputs, files, args.jobs)
             flow.validate(arch, files, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")

@@ -66,15 +66,6 @@ def prepend (e : String × List V × S × V) (rest : Option (Trace S V)) :
   let z ← rest
   return (e :: z.1, z.2)
 
-def finish (drop : Option Ref) (read : String → V) (get : V → String → V)
-    (regs : Nat → Option V) (f : S → String → List V → S × V) (s : S) (v : V) :
-    Option (Trace S V) :=
-  match drop with
-  | none => some ([], v)
-  | some ref => do
-    let x ← load read get regs ref
-    return ([("drop", [x], f s "drop" [x])], v)
-
 -- Rust ranges are half open. Never truncate an invalid end to the slice length.
 def checkedSlice (xs : List V) (lo hi : Nat) : Option (List V) :=
   if hi < lo ∨ xs.length < hi then none else some (xs.extract lo hi)
@@ -106,20 +97,20 @@ theorem interval (closed : Bool) (lo hi x : Int) :
 
 #print axioms interval
 
-def releaseOnError (read : String → V) (get : V → String → V) (regs : Nat → Option V)
+def release (read : String → V) (get : V → String → V) (regs : Nat → Option V)
     (f : S → String → List V → S × V) (v : V) : List Ref → S → Option (Trace S V)
   | [], _ => some ([], v)
   | x :: rest, s => do
     let y ← load read get regs x
     let z := f s "drop" [y]
-    prepend ("drop", [y], z) (releaseOnError read get regs f v rest z.1)
+    prepend ("drop", [y], z) (release read get regs f v rest z.1)
 
-def execute (drop : Option Ref) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
+def execute (drop : List Ref) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
     List (Instr V S) → Option (Trace S V)
-  | [] => (load read get regs ret).bind (finish drop read get regs f s)
+  | [] => (load read get regs ret).bind (fun v => release read get regs f v drop s)
   | .reload dst project :: rest =>
     execute drop read get pack test split put f ret (fun i => if i == dst then some (project s) else regs i) s rest
   | .copy dst x :: rest => do
@@ -136,9 +127,7 @@ def execute (drop : Option Ref) (read : String → V) (get : V → String → V)
       let args := [if kind == "Option" then read "$None" else e]
       let op := kind ++ "::from_residual"
       let z := f s op args
-      let tail := match onError with
-        | [] => finish drop read get regs f z.1 z.2
-        | xs => releaseOnError read get regs f z.2 xs z.1
+      let tail := release read get regs f z.2 (if onError.isEmpty then drop else onError) z.1
       prepend (op, args, z) tail
     | .ok value =>
       execute drop read get pack test split put f ret
@@ -180,7 +169,7 @@ def execute (drop : Option Ref) (read : String → V) (get : V → String → V)
     let y := f s name xs
     prepend (name, xs, y) (execute drop read get pack test split put f ret (fun i => if i == dst then some y.2 else regs i) y.1 rest)
 
-abbrev run := @execute V S none
+abbrev run := @execute V S []
 
 -- BitVec casts and arithmetic on the left, modular Nat on the right.
 macro "bit_formula" : tactic => `(tactic|
@@ -405,3 +394,21 @@ theorem tagResult (tag selected : Nat) (equal : Bool) :
     (if tag = selected then equal else !equal) := by
   by_cases h : tag = selected <;> cases equal <;> simp [h]
 #print axioms tagResult
+
+theorem releaseResult (read : String → V) (get : V → String → V) (regs : Nat → Option V)
+    (f : S → String → List V → S × V) (v : V) (refs : List Ref) (s : S) (out : Trace S V)
+    (h : release read get regs f v refs s = some out) :
+    out.2 = v ∧ out.1.length = refs.length := by
+  induction refs generalizing s out with
+  | nil => simp [release] at h; subst out; simp
+  | cons r refs ih =>
+    cases hx : load read get regs r with
+    | none => simp [release, hx] at h
+    | some x =>
+      cases hy : release read get regs f v refs (f s "drop" [x]).1 with
+      | none => simp [release, hx, hy, prepend] at h
+      | some y =>
+        simp [release, hx, hy, prepend] at h
+        subst out
+        simpa using ih _ _ hy
+#print axioms releaseResult
