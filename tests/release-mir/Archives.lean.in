@@ -1,0 +1,192 @@
+import Std
+namespace Checked
+
+private def pad (size alignment : Nat) := (alignment-size%alignment)%alignment
+
+-- Every trailer starts a new inode namespace.
+private def consume (id : Nat) : List Bool → Nat
+  | [] => id
+  | t::ts => consume (if t then id+1 else id) ts
+
+theorem segments (xs : List Bool) (id : Nat) :
+    consume id xs = id + xs.count true := by
+  induction xs generalizing id with
+  | nil => simp [consume]
+  | cons t ts ih => cases t <;> simp [consume,ih] <;> omega
+
+private def addBytes (sum : Nat) (xs : List Nat) :=
+  xs.foldl (fun v x => (v+x)%2^32) sum
+
+theorem payload (sum : Nat) (xs : List Nat) (ok : sum < 2^32)
+    (left cap : Nat) (got : 0 < xs.length ∧ xs.length ≤ min left cap) :
+    left-xs.length < left ∧ addBytes sum xs = (sum + xs.sum)%2^32 := by
+  have eq (s : Nat) (small : s < 2^32) (bs : List Nat) : addBytes s bs = (s+bs.sum)%2^32 := by
+    induction bs generalizing s with
+    | nil => simpa [addBytes] using (Nat.mod_eq_of_lt small).symm
+    | cons x bs ih =>
+      change addBytes ((s+x)%2^32) bs = _
+      rw [ih _ (Nat.mod_lt _ (by decide)), Nat.mod_add_mod, List.sum_cons,Nat.add_assoc]
+  exact ⟨by omega,eq sum ok xs⟩
+
+theorem newc (path size : Nat) (valid : 0 < path ∧ path < 65536) :
+    let data := 110 + path + 1 + pad (111+path) 4
+    2 ≤ path+1 ∧ path+1 ≤ 65536 ∧ data%4 = 0 ∧
+    (data+size+pad size 4)%4 = 0 := by
+  unfold pad; dsimp; omega
+
+theorem trailer : 110 + "TRAILER!!!".length + 1 + pad 121 4 = 124 ∧
+    6+4*8+7 = 45 ∧ 6+11*8+7 = 101 := by decide
+
+-- Interpret checked Horner accumulation against a positional expansion.
+private def decode (base : Nat) (ds : List Nat) (acc : Nat) :=
+  ds.foldl (fun v d => base*v+d) acc
+
+private def expansion (base : Nat) : List Nat → Nat
+  | [] => 0
+  | d::ds => d * base^ds.length + expansion base ds
+
+private theorem positional (b : Nat) (ds : List Nat) (a : Nat) :
+    decode b ds a = a*b^ds.length + expansion b ds := by
+  induction ds generalizing a with
+  | nil => simp [decode,expansion]
+  | cons d ds ih =>
+    change decode b ds (b*a+d) = _
+    rw [ih,expansion,List.length_cons,Nat.pow_succ,Nat.add_mul,Nat.mul_comm b a]
+    simp [Nat.mul_assoc,Nat.mul_comm,Nat.mul_left_comm,Nat.add_assoc]
+
+theorem octal (ds : List Nat) : decode 8 ds 0 = expansion 8 ds := by simp [positional]
+
+theorem unsigned (head : Nat) (bytes : List Nat) (h : head < 64) :
+    decode 256 bytes head = expansion 256 (head::bytes) ∧ head+128 < 192 := by
+  simp [positional,expansion]; omega
+
+theorem signed (head : Int) (neg : head < 0) (tail : Int) (valid : 0 ≤ tail ∧ tail < 256) :
+    let n := head*256 + tail
+    n < 0 ∧ n / 256 = head ∧ n % 256 = tail := by dsimp; omega
+
+theorem decimal (ds : List Nat) : decode 10 ds 0 = expansion 10 ds := by simp [positional]
+
+-- A negative nonintegral time rounds toward negative infinity.
+theorem seconds (sec part scale : Int) (valid : 0 ≤ part ∧ part < scale) :
+    let lower := if part = 0 then -sec else -sec-1
+    let numerator := -(sec*scale+part)
+    lower*scale ≤ numerator ∧ numerator < (lower+1)*scale := by
+  dsimp
+  split <;> simp [Int.add_mul,Int.sub_mul,Int.neg_mul] <;> omega
+
+-- A signed legacy checksum subtracts 256 for every high byte.
+private def checkSum (u high want : Nat) :=
+  want == u || (decide (256*high ≤ u) && want == u - 256*high)
+
+theorem checksum (u high want : Nat) :
+    checkSum u high want = true ↔ want = u ∨ want + 256*high = u := by
+  simp [checkSum]; omega
+
+theorem stamp (before after : List Nat) :
+    (before ++ List.replicate 8 32 ++ after).sum = 8*32 + before.sum + after.sum := by
+  simp only [List.sum_append]; rw [show (List.replicate 8 (32:Nat)).sum = 256 by decide]; omega
+
+theorem metadata (size rem : Nat) (cap : size ≤ 2^20) (live : 0 < rem ∧ rem ≤ size) :
+    let k := min rem 4096
+    rem-k < rem ∧ size-rem+k ≤ 2^20 ∧ pad size 512 < 4096 := by
+  unfold pad; dsimp; omega
+
+theorem pax (sp len total eq : Nat) (framing : 0 < sp ∧ sp+2 < len ∧ len ≤ total)
+    (key : 0 < eq ∧ eq < len-1-(sp+1)) :
+    sp+1+eq+1 ≤ len-1 ∧ total-len < total ∧ len-1 < total := by omega
+
+-- The sum of stored extents fits, and equals logical size minus the holes.
+private def layout : List (Nat × Nat) → Nat → Nat → Prop
+  | [],prev,limit => prev ≤ limit
+  | (off,len)::xs,prev,limit => prev ≤ off ∧ off+len ≤ limit ∧ layout xs (off+len) limit
+
+private def gaps : List (Nat × Nat) → Nat → Nat → Nat
+  | [],prev,limit => limit-prev
+  | (off,len)::xs,prev,limit => off-prev + gaps xs (off+len) limit
+
+theorem sparse (xs : List (Nat × Nat)) (prev limit : Nat) (ok : layout xs prev limit) :
+    prev + (xs.map Prod.snd).sum + gaps xs prev limit = limit := by
+  induction xs generalizing prev with
+  | nil => simp [layout] at ok; simp [gaps]; omega
+  | cons v xs ih =>
+    rcases v with ⟨off,len⟩
+    obtain ⟨lo,_,next⟩ := ok
+    have := ih (off+len) next
+    simp [gaps]; omega
+
+theorem mapLine (used stored : Nat) (a : used < stored) (b : used < 2^20) :
+    used+1 ≤ min stored (2^20) ∧ stored-(used+1) < stored-used := by omega
+
+theorem mapData (used size : Nat) (room : used+pad used 512 ≤ size) :
+    let start := used+pad used 512
+    start%512 = 0 ∧ start+(size-start) = size ∧ start-used < 512 := by
+  unfold pad at *; dsimp; omega
+
+theorem holes (pos next cap : Nat) (lt : pos < next) (room : 0 < cap) :
+    let k := min (next-pos) cap
+    pos < pos+k ∧ pos+k ≤ next ∧ (List.replicate k (0:Nat)).length ≤ cap := by
+  simp; omega
+
+theorem regular (left cap got : Nat) (ok : 0 < got ∧ got ≤ min left cap) :
+    left-got < left ∧ got+(left-got) = left ∧ got ≤ cap := by omega
+
+theorem readTar (stored left : Nat) (h : left ≤ stored) :
+    let skipped := left + pad stored 512
+    (stored-left+skipped)%512 = 0 ∧ stored-left+skipped = stored+pad stored 512 := by
+  unfold pad; dsimp; omega
+
+theorem value (localVal globalVal : Option Nat) (v : Nat) :
+    localVal.orElse (fun _ => globalVal) = some v ↔
+    localVal = some v ∨ localVal = none ∧ globalVal = some v := by
+  cases localVal <;> simp
+
+theorem splitPath (path : List Nat) (i : Nat) (slash : path[i]? = some 47)
+    (size : 1 ≤ i ∧ i ≤ 155 ∧ 1 ≤ path.length-i-1 ∧ path.length-i-1 ≤ 100) :
+    path.take i ++ [47] ++ path.drop (i+1) = path ∧
+    (path.take i).length ≤ 155 ∧ (path.drop (i+1)).length ≤ 100 := by
+  have e := List.drop_eq_getElem_cons (l := path) (i := i) (by omega)
+  rw [List.getElem?_eq_getElem (by omega)] at slash
+  rw [List.append_assoc,List.singleton_append,← Option.some.inj slash,← e,List.take_append_drop]
+  simp; omega
+
+-- After increasing the digit count, the old upper threshold is a
+-- lower bound. Exiting below the new one gives the claimed width.
+theorem record (keyLen valLen d cap : Nat) (k : 0 < keyLen) (digits : 0 < d)
+    (low : d = 1 ∨ cap ≤ d-1+(keyLen+valLen+3)) (first : d = 1 → cap = 1)
+    (stop : d+(keyLen+valLen+3) < 10*cap) :
+    let total := d+1+keyLen+1+valLen+1
+    total = d+(keyLen+valLen+3) ∧ cap ≤ total ∧ total < 10*cap ∧ total > d+2 := by dsimp; omega
+
+private def encode : Nat → Nat → List Nat
+  | 0,_ => []
+  | k+1,n => encode k (n/8) ++ [n%8]
+
+theorem putOctal (width n : Nat) (fits : n < 8^width) :
+    (encode width n).length = width ∧ decode 8 (encode width n) 0 = n := by
+  induction width generalizing n with
+  | zero => simp at fits; simp [encode,decode,fits]
+  | succ k ih =>
+    rw [Nat.pow_succ] at fits
+    obtain ⟨len,eq⟩ := ih (n/8) (by omega)
+    unfold decode at *
+    simp [encode,len,eq]; omega
+
+theorem ustar (missing : Nat) (mode : Bool) :
+    (if 0 < missing then !mode else true) = true ↔ missing = 0 ∨ mode = false := by
+  cases mode <;> split <;> simp <;> omega
+
+theorem writeTar (file : Bool) (size : Nat) :
+    let n := if file then size else 0
+    (512+n+pad n 512)%512 = 0 ∧ (file = false → n+pad n 512 = 0) := by
+  unfold pad; cases file <;> simp <;> omega
+
+theorem number (v : Int) (bytes : Nat) :
+    (v < 0 ∨ v ≥ 2^(3*(bytes-1))) ↔ ¬(0 ≤ v ∧ v < 2^(3*(bytes-1))) := by omega
+
+theorem gnu (n : Nat) (ext : 100 < n) :
+    let written := 1+pad (n+1) 512
+    written ≤ 512 ∧ (n+written)%512 = 0 ∧ n+written ≥ 512 := by
+  unfold pad; dsimp; omega
+
+theorem longName (path link : List Nat) :
+    (path.take 100).length ≤ 100 ∧ 157+(link.take 100).length ≤ 257 := by simp; omega

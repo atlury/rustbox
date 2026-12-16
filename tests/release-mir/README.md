@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 63,680 | 63,686 |
+| Blocks in bodies with functional checks | 65,575 | 65,581 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,965 | 1,966 |
-| Cyclic without functional checks | 1,534 | 1,533 |
+| Acyclic without functional checks | 1,958 | 1,959 |
+| Cyclic without functional checks | 1,513 | 1,512 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,27 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Archive records
+
+The [reader](archives.py) checks [28 release graphs](Archives.mir.in),
+1,895 blocks and [42 promoted constants](ArchiveConstants.in) for newc,
+USTAR, GNU and PAX. The [proofs](Archives.lean.in) cover segment counting,
+checksum arithmetic, alignment, field bounds, negative timestamp rounding,
+PAX byte counts and stream progress. For ordered sparse extents within
+the logical file, stored bytes and gaps account for its whole length.
+These claims assume valid field and layout premises. Linking the models
+to the graphs is manual. Complete parsing, callback effects and the bytes
+delivered by all possible read sequences remain open.
+
+On each target the release libraries passed probes with overflow checks
+both on and off in the probe. Each run checked 2,340 headers, 1,170
+payloads, two bad checksums, 20 sparse reads and overlap rejection.
+Fixtures included concatenated newc and CRC segments, byte names,
+fractional PAX times, and GNU sparse 0.1 and 1.0 files cross-checked with
+Python tarfile. The graph tests rejected 1,895 block deletions and 8,936
+other changes per target. Lean rejected 28 altered models, including a
+missing byte in the PAX length that the digit bounds alone had missed.
 
 ## Regex dialects
 
