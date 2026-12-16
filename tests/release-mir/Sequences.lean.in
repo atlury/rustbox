@@ -85,3 +85,57 @@ theorem update {α : Type} (data : List α) (i j : Nat) (v : α)
     (data.set i v)[j]? = if j = i then some v else data[j]? := by
   simp [List.getElem?_set, len, ok, eq_comm]
 #print axioms update
+
+-- Upper midpoint search. The sentinel at hi+1 is only a proof bound.
+def locate (base : Nat → Nat) (v lo hi : Nat) : Nat :=
+  if lo < hi then
+    let mid := (lo + hi + 1) / 2
+    if base mid ≤ v then locate base v mid hi else locate base v lo (mid - 1)
+  else lo
+termination_by hi - lo
+decreasing_by all_goals omega
+
+theorem interval (base : Nat → Nat) (v lo hi : Nat) (ordered : lo ≤ hi)
+    (bounded : hi ≤ 52) (left : base lo ≤ v) (right : v < base (hi + 1)) :
+    let i := locate base v lo hi
+    lo ≤ i ∧ i ≤ hi ∧ base i ≤ v ∧ v < base (i+1) := by
+  rw [locate]
+  split
+  · let m := (lo + hi + 1) / 2
+    have safe : lo < m ∧ m ≤ hi ∧ lo + hi + 1 ≤ 105 := by unfold m; omega
+    dsimp only
+    split
+    · have ih := interval base v m hi safe.2.1 bounded (by assumption) right
+      change lo ≤ locate base v m hi ∧ _
+      exact ⟨Nat.le_trans (Nat.le_of_lt safe.1) ih.1, ih.2⟩
+    · have ih := interval base v lo (m-1) (by omega) (by omega) left (by
+        rw [show m-1+1=m by omega]; exact Nat.lt_of_not_ge (by assumption))
+      exact ⟨ih.1, Nat.le_trans ih.2.1 (by omega), ih.2.2⟩
+  · simp_all [show lo = hi by omega]
+termination_by hi - lo
+decreasing_by all_goals omega
+#print axioms interval
+
+def encode (base : Nat → Nat) (offset direct last v : Nat) :=
+  if v - offset < direct then v - offset else locate base v direct last
+
+def layout (base bits : Nat → Nat) (offset direct last stop : Nat) : Prop :=
+  direct ≤ last ∧ last ≤ 52 ∧ base direct = offset + direct ∧ base (last+1) = stop ∧
+  (∀ i : Fin direct, base i = offset + i.val ∧ bits i = 0) ∧
+  (∀ i : Fin (last+1), base (i.val+1) = base i + 2 ^ bits i ∧ bits i ≤ 16)
+
+theorem lengthCode (base bits : Nat → Nat) (offset direct last stop v : Nat)
+    (tables : layout base bits offset direct last stop) (valid : offset ≤ v ∧ v < stop) :
+    let i := encode base offset direct last v
+    i ≤ last ∧ base i + (v - base i) = v ∧ v - base i < 2 ^ bits i := by
+  obtain ⟨size, bound, first, finish, short, next⟩ := tables
+  unfold encode
+  split
+  · rename_i h
+    obtain ⟨start, width⟩ := short ⟨v-offset,h⟩
+    dsimp only at start width ⊢
+    rw [start, width]; omega
+  · obtain ⟨_, top, left, right⟩ := interval base v direct last size bound (by omega) (by omega)
+    rw [(next ⟨_,Nat.lt_succ_of_le top⟩).1] at right
+    exact ⟨top, Nat.add_sub_of_le left, by dsimp only at right ⊢; omega⟩
+#print axioms lengthCode

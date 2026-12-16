@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import abi
+from numeric import table_words
 from values import bodies, declarations, check_lean
 from sys_calls import check
 
@@ -103,10 +104,40 @@ def adler(arch, path, out):
     return {(path.name, source.count("\n", 0, pos)+1, sig): ("adler", name)}
 
 
+def length_tables(text, consumers):
+    # RFC 8878, tables 16 and 17. Integrate widths to obtain consecutive bases.
+    proofs, slots = [], {}
+    for kind, start, direct, tail in (("LL", 0, 16, [4, *range(6, 17)]),
+                                       ("ML", 3, 32, [4, 4, 5, *range(7, 17)])):
+        bits = [0]*direct + [1]*4 + [2, 2, 3, 3] + tail
+        n = len(bits)
+        base = [start]
+        for b in bits:
+            base.append(base[-1] + (1 << b))
+        for key, width, values in (("BITS", 8, bits), ("BASELINE", 32, base[:-1])):
+            header = f"static {kind}_{key}_TABLE: [u{width}; {n}] = {{\n"
+            seq = ", ".join(f"const {x}_u{width}" for x in values)
+            check(text.count(header) == 1 and abi.graph(text.split(header)[1].partition("\n}")[0]+"\n") ==
+                  f"_0 = [{seq}]; return;", header)
+        for path, data in consumers:
+            slot, actual = table_words(data, kind+"_BASELINE_TABLE", 4*n, 4)
+            check(actual == base[:-1] and (path, slot) not in slots, kind)
+            slots[path, slot] = kind
+        proofs.append(f"theorem {kind}Lengths : layout (fun i => ({base} : List Nat)[i]?.getD 0) "
+                      f"(fun i => ({bits} : List Nat)[i]?.getD 0) {start} {direct} {n-1} {start+131072} := "
+                      f"by unfold layout; decide +kernel\n#print axioms {kind}Lengths\n")
+    return slots, "".join(proofs)
+
+
+def length_graph(body, slots):
+    value = re.sub(r"\{(alloc\d+): &\[u32;", lambda m: "{"+slots[m[1]]+": &[u32;", abi.graph(body))
+    return re.sub(r"DefId\(\d+:\d+ ~ zrip_core\[[a-f0-9]+\]::fse::([LM]L_BITS_TABLE)\)", r"zrip_core::fse::\1", value)
+
+
 def sequences(arch, files, out):
     decls = declarations(out/(arch+".types"))
-    core, decoder = (next(p for p in files if p.name.startswith(name+"-"))
-                     for name in ("zrip_core", "zrip_decode"))
+    (core,), (decoder,), (encoder,) = ([p for p in files if p.name.startswith("zrip_"+name+"-")]
+                                      for name in ("core", "decode", "encode"))
     text, code = core.read_text(), decoder.read_text()
     for k, n in (("LL", 9), ("ML", 9), ("OF", 8)):
         check(text.count(f"const {k}_MAX_ACCURACY_LOG: u8 = const {n}_u8;") == 1, k)
@@ -120,26 +151,33 @@ def sequences(arch, files, out):
     values = ", ".join(f"move _{i+1}" for i in range(32))
     check(abi.graph(init) == f"{entries} _0 = [{values}]; return;", "bit count order")
 
+    consumers = [(decoder, code), (encoder, encoder.read_text())]
+    slots, proofs = length_tables(text, consumers)
     pending, hits = {}, {}
     for item in (here/"Sequences.mir.in").read_text().strip().split("\n\n"):
         name, mode, sig = item.split("\n", 1)[0].split(" ", 2)
-        key = decoder if sig.startswith("fn seq_table::") else core, sig, mode == "ctfe"
+        path = decoder if sig.startswith("fn seq_table::") or name.endswith("Lengths") else core
+        if name == "lengthCode":
+            path = encoder
+        key = path, sig, mode == "ctfe"
         check(key not in pending and mode in ("ctfe", "runtime"), sig)
         pending[key] = name, item.split("\n", 1)[1]
-    for path, data in ((core, text), (decoder, code)):
+    for path, data in [(core, text), *consumers]:
+        offsets = {k: v for (p, k), v in slots.items() if p == path}
         for pos, sig, body in bodies(data):
             key = path, sig, data.endswith("// MIR FOR CTFE\n", 0, pos)
             if key in pending:
                 claim, expected = pending[key]
-                check(abi.graph(body) == expected, key)
+                actual = length_graph(body, offsets) if claim == "lengthCode" or claim.endswith("Lengths") else abi.graph(body)
+                check(actual == expected, key)
                 pending[key] = None, None
                 if claim != "constructor":  # Already counted in ordered calls.
                     hits[path.name, data.count("\n", 0, pos)+1, sig] = "sequences", claim
-    check(len(hits) == 16 and len(pending) == 18 and not any(x[0] for x in pending.values()), "sequence coverage")
+    check(len(hits) == 20 and len(pending) == 22 and not any(x[0] for x in pending.values()), "sequence coverage")
     dest = out/(arch+"-sequences.lean")
-    dest.write_text((here/"Sequences.lean.in").read_text())
+    dest.write_text((here/"Sequences.lean.in").read_text()+proofs)
     check_lean(dest, ["accuracy", "workspace", "fits", "bitCount", "widen", "convert", "emptyTable",
-                      "clonePrefix", "update"])
+                      "clonePrefix", "update", "interval", "lengthCode", "LLLengths", "MLLengths"])
     print(arch, len(hits), "weight and sequence table contracts")
     return hits
 

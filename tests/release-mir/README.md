@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,073 | 54,079 |
+| Blocks in bodies with functional checks | 54,104 | 54,110 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,106 | 2,107 |
-| Cyclic without functional checks | 1,644 | 1,643 |
+| Acyclic without functional checks | 2,104 | 2,105 |
+| Cyclic without functional checks | 1,642 | 1,641 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -552,6 +552,25 @@ a wider product for the reference and also checks 512 odd inputs at
 compile time.
 
 ## Zstandard weights and sequences
+
+Four additional graphs cover the two length searches and the two
+decoder lookups. The reader builds consecutive ranges from
+[RFC 8878, Tables 16 and 17](https://www.rfc-editor.org/rfc/rfc8878.html#section-3.1.1.3.2.1.1),
+checks all 178 base and width constants and verifies the base arrays
+in both consumers. For valid lengths, Lean proves termination,
+midpoint bounds, interval containment and exact reconstruction with
+an offset that fits the stated width. The final right endpoint is a
+proof bound. Decoder lookups assume codes below 36 and 53 respectively.
+
+Each target rejected changes to all 178 constants, 162 register
+references, 35 operations, 33 edges, 29 literals and eight array
+references, plus deletion of each of 31 blocks. Five changes to the
+shared Lean model failed verification. Each guest in each overflow
+mode tested all 131,072 literal lengths and 131,072 match lengths
+against independently enumerated ranges, both encoding paths and
+all 89 decoder slots. The driver extracted the private Rust functions
+and linked the release tables. The fast split functions are covered
+by the execution comparison and their earlier call-order checks.
 
 The [codec reader](codec_state.py) checks the [emitted operations](Sequences.mir.in),
 field positions, three accuracy limits and the 32 bit-count variants in

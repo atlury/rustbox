@@ -94,3 +94,42 @@ _3 = [move _4; 512]; _0 = SeqTable { initialized: move _2, data: move _3 }; retu
 update runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:217:1: 217:14>::set(_1: &mut SeqTable, _2: usize, _3: SeqEntry) -> () {
 _4 = Lt(copy _2, const 512_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 512_usize, copy _2) -> [success: bb1, unwind unreachable];
 ((*_1).1: [seq_table::SeqEntry; 512])[_2] = copy _3; return;
+
+lengthCode runtime fn ll_code(_1: u32) -> (u8, u32) {
+_2 = Lt(copy _1, const 16_u32); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_3 = copy _1 as u8 (IntToInt); _0 = (move _3, const 0_u32); goto -> bb11;
+_4 = const 35_usize; _5 = const 16_usize; goto -> bb3;
+_7 = copy _5; _8 = copy _4; _6 = Lt(move _7, move _8); switchInt(move _6) -> [0: bb9, otherwise: bb4];
+_12 = copy _5; _13 = copy _4; _11 = Add(move _12, move _13); _10 = Add(move _11, const 1_usize); _9 = Shr(move _10, const 1_i32); _16 = const {LL: &[u32; 36]}; _17 = Lt(copy _9, const 36_usize); assert(move _17, "index out of bounds: the length is {} but the index is {}", const 36_usize, copy _9) -> [success: bb5, unwind unreachable];
+_15 = copy (*_16)[_9]; _14 = Le(move _15, copy _1); switchInt(move _14) -> [0: bb7, otherwise: bb6];
+_5 = copy _9; goto -> bb8;
+_4 = Sub(copy _9, const 1_usize); goto -> bb8;
+goto -> bb3;
+_19 = copy _5; _18 = move _19 as u8 (IntToInt); _22 = const <static(zrip_core::fse::LL_BITS_TABLE)>; _23 = Lt(copy _5, const 36_usize); assert(move _23, "index out of bounds: the length is {} but the index is {}", const 36_usize, copy _5) -> [success: bb10, unwind unreachable];
+_21 = copy (*_22)[_5]; _20 = move _21 as u32 (IntToInt); _0 = (move _18, move _20); goto -> bb11;
+return;
+
+lengthCode runtime fn ml_code(_1: u32) -> (u8, u32) {
+_2 = core::num::<impl u32>::saturating_sub(copy _1, const 3_u32) -> [return: bb1, unwind unreachable];
+_3 = Lt(copy _2, const 32_u32); switchInt(move _3) -> [0: bb3, otherwise: bb2];
+_4 = copy _2 as u8 (IntToInt); _0 = (move _4, const 0_u32); goto -> bb12;
+_5 = const 52_usize; _6 = const 32_usize; goto -> bb4;
+_8 = copy _6; _9 = copy _5; _7 = Lt(move _8, move _9); switchInt(move _7) -> [0: bb10, otherwise: bb5];
+_13 = copy _6; _14 = copy _5; _12 = Add(move _13, move _14); _11 = Add(move _12, const 1_usize); _10 = Shr(move _11, const 1_i32); _17 = const {ML: &[u32; 53]}; _18 = Lt(copy _10, const 53_usize); assert(move _18, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _10) -> [success: bb6, unwind unreachable];
+_16 = copy (*_17)[_10]; _15 = Le(move _16, copy _1); switchInt(move _15) -> [0: bb8, otherwise: bb7];
+_6 = copy _10; goto -> bb9;
+_5 = Sub(copy _10, const 1_usize); goto -> bb9;
+goto -> bb4;
+_20 = copy _6; _19 = move _20 as u8 (IntToInt); _23 = const <static(zrip_core::fse::ML_BITS_TABLE)>; _24 = Lt(copy _6, const 53_usize); assert(move _24, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _6) -> [success: bb11, unwind unreachable];
+_22 = copy (*_23)[_6]; _21 = move _22 as u32 (IntToInt); _0 = (move _19, move _21); goto -> bb12;
+return;
+
+LLLengths runtime fn ll_extra(_1: u8) -> (u8, u32) {
+_3 = const <static(zrip_core::fse::LL_BITS_TABLE)>; _4 = copy _1 as usize (IntToInt); _5 = Lt(copy _4, const 36_usize); assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 36_usize, copy _4) -> [success: bb1, unwind unreachable];
+_2 = copy (*_3)[_4]; _7 = const {LL: &[u32; 36]}; assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 36_usize, copy _4) -> [success: bb2, unwind unreachable];
+_6 = copy (*_7)[_4]; _0 = (move _2, move _6); return;
+
+MLLengths runtime fn ml_extra(_1: u8) -> (u8, u32) {
+_3 = const <static(zrip_core::fse::ML_BITS_TABLE)>; _4 = copy _1 as usize (IntToInt); _5 = Lt(copy _4, const 53_usize); assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _4) -> [success: bb1, unwind unreachable];
+_2 = copy (*_3)[_4]; _7 = const {ML: &[u32; 53]}; assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _4) -> [success: bb2, unwind unreachable];
+_6 = copy (*_7)[_4]; _0 = (move _2, move _6); return;
