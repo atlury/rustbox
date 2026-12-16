@@ -103,6 +103,47 @@ def adler(arch, path, out):
     return {(path.name, source.count("\n", 0, pos)+1, sig): ("adler", name)}
 
 
+def sequences(arch, files, out):
+    decls = declarations(out/(arch+".types"))
+    core, decoder = (next(p for p in files if p.name.startswith(name+"-"))
+                     for name in ("zrip_core", "zrip_decode"))
+    text, code = core.read_text(), decoder.read_text()
+    for k, n in (("LL", 9), ("ML", 9), ("OF", 8)):
+        check(text.count(f"const {k}_MAX_ACCURACY_LOG: u8 = const {n}_u8;") == 1, k)
+    fields = [["named base_line num_bits extra_bits baseline_value"]]
+    table = decls[decoder.stem]
+    check(decls[core.stem]["fse::FseSeqDecodeEntry"] == table["seq_table::SeqEntry"] == fields, "entry")
+    check(table["seq_table::SeqTable"] == [["named initialized data"]], "sequence layout")
+    check(table["seq_table::BitCount"] == [[f"B{i}", str(i), "unit"] for i in range(32)], "bit counts")
+    init, = re.findall(r"^const seq_table::<impl at [^>]+>::ALL: \[BitCount; 32\] = \{\n(.*?)^}", code, re.M | re.S)
+    entries = " ".join(f"_{i+1} = BitCount::B{i};" for i in range(32))
+    values = ", ".join(f"move _{i+1}" for i in range(32))
+    check(abi.graph(init) == f"{entries} _0 = [{values}]; return;", "bit count order")
+
+    pending, hits = {}, {}
+    for item in (here/"Sequences.mir.in").read_text().strip().split("\n\n"):
+        name, mode, sig = item.split("\n", 1)[0].split(" ", 2)
+        key = decoder if sig.startswith("fn seq_table::") else core, sig, mode == "ctfe"
+        check(key not in pending and mode in ("ctfe", "runtime"), sig)
+        pending[key] = name, item.split("\n", 1)[1]
+    for path, data in ((core, text), (decoder, code)):
+        for pos, sig, body in bodies(data):
+            key = path, sig, data.endswith("// MIR FOR CTFE\n", 0, pos)
+            if key in pending:
+                claim, expected = pending[key]
+                check(abi.graph(body) == expected, key)
+                pending[key] = None, None
+                if claim != "constructor":  # Already counted in ordered calls.
+                    hits[path.name, data.count("\n", 0, pos)+1, sig] = "sequences", claim
+    check(len(hits) == 16 and len(pending) == 18 and not any(x[0] for x in pending.values()), "sequence coverage")
+    dest = out/(arch+"-sequences.lean")
+    dest.write_text((here/"Sequences.lean.in").read_text())
+    check_lean(dest, ["accuracy", "workspace", "fits", "bitCount", "widen", "convert", "emptyTable",
+                      "clonePrefix", "update"])
+    print(arch, len(hits), "weight and sequence table contracts")
+    return hits
+
+
 def validate(arch, files, out):
     path, = [p for p in files if p.name.startswith("compcol-")]
     params, hits = extract(path, out, arch)
@@ -116,4 +157,5 @@ def validate(arch, files, out):
     check_lean(dest, proofs)
     print(arch, len(hits), "codec state and cost contracts, Adler and dictionary loops")
     hits.update(adler(arch, path, out))
+    hits.update(sequences(arch, files, out))
     return hits

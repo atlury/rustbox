@@ -1,0 +1,87 @@
+import Std
+namespace Checked
+
+theorem accuracy (ll ml off : Nat) :
+    let m := if ml > ll then ml else ll
+    (if off > m then off else m) = max ll (max ml off) ∧
+    2 ^ max 9 (max 9 8) = (512 : Nat) := by
+  dsimp only
+  constructor
+  · split <;> split <;> omega
+  · decide
+#print axioms accuracy
+
+-- Count full 32-bit words plus one word for any remaining bytes.
+def words (cells symbols : Nat) :=
+  let bytes := 2*symbols + cells + 8
+  1 + cells + 1 + (bytes/4 + if bytes%4 = 0 then 0 else 1) + 128 + 1
+
+theorem workspace (log symbols : Nat) (small : log ≤ 6) (bounded : symbols ≤ 256) :
+    let cells := 2^log
+    2*symbols+cells+8 ≤ 584 ∧ words cells symbols ≤ 341 ∧
+    (words cells symbols ≤ words (2^6) 12 ↔ 5*cells + 2*symbols ≤ 344) := by
+  have bound : 2^log ≤ 64 := Nat.pow_le_pow_right (by decide) small
+  have h : words (2^6) 12 = 219 := by decide
+  rw [h]
+  simp only [words]
+  split <;> omega
+#print axioms workspace
+
+theorem fits (log : BitVec 8) (symbols : Nat) (bounded : symbols ≤ 256) :
+    (if log.toNat ≤ 6 then decide (words (2^log.toNat) symbols ≤ words (2^6) 12) else false) =
+    decide (log.toNat ≤ 6 ∧ 5 * 2^log.toNat + 2*symbols ≤ 344) := by
+  split
+  · rename_i h
+    simp [h, (workspace _ _ h bounded).2.2]
+  · rename_i h
+    simp [h]
+#print axioms fits
+
+theorem bitCount (b : BitVec 8) :
+    (b &&& 31).toNat < 32 ∧ (b &&& 31).toNat = b.toNat % 32 := by
+  revert b
+  decide +kernel
+#print axioms bitCount
+
+theorem widen (b : BitVec 8) (bound : b.toNat < 32) :
+    ((b &&& 31).zeroExtend 32).toNat = b.toNat := by
+  revert b
+  decide +kernel
+#print axioms widen
+
+def entry (base : BitVec 16) (n extra : BitVec 8) (value : BitVec 32) :=
+  (base, (n &&& 31).toNat, (extra &&& 31).toNat, value)
+
+theorem convert (base : BitVec 16) (n extra : BitVec 8) (value : BitVec 32)
+    (hn : n.toNat < 32) (he : extra.toNat < 32) :
+    entry base n extra value = (base, n.toNat, extra.toNat, value) := by
+  simp only [entry, (bitCount n).2, (bitCount extra).2, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt he]
+#print axioms convert
+
+theorem emptyTable (n : Nat) (valid : n ≤ 512) :
+    let data := List.replicate 512 (entry 0 0 0 0)
+    data.length = 512 ∧ data.take n = List.replicate n (0,0,0,0) := by
+  have zero : entry 0 0 0 0 = (0, 0, 0, 0) := rfl
+  simp only [zero, List.length_replicate, List.take_replicate, Nat.min_eq_left valid, and_self]
+#print axioms emptyTable
+
+-- Slice copying replaces the initialized prefix only. Whole-array clone copies all entries.
+theorem clonePrefix {α : Type} (src dst : List α) (n : Nat)
+    (hs : src.length = 512) (hd : dst.length = 512) (valid : n ≤ 512) :
+    let data := src.take n ++ dst.drop n
+    data.length = 512 ∧ data.take n = src.take n ∧ data.drop n = dst.drop n ∧
+    (src.take 512 ++ dst.drop 512) = src := by
+  have len : (src.take n).length = n := by simp [hs, Nat.min_eq_left valid]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp [len, hd]; omega
+  · exact List.take_left' len
+  · exact List.drop_left' len
+  · simp [List.take_of_length_le (show src.length ≤ 512 by omega), List.drop_eq_nil_of_le (show dst.length ≤ 512 by omega)]
+#print axioms clonePrefix
+
+theorem update {α : Type} (data : List α) (i j : Nat) (v : α)
+    (len : data.length = 512) (ok : i < 512) :
+    (data.set i v).length = 512 ∧
+    (data.set i v)[j]? = if j = i then some v else data[j]? := by
+  simp [List.getElem?_set, len, ok, eq_comm]
+#print axioms update

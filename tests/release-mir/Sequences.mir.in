@@ -1,0 +1,96 @@
+accuracy runtime fn max_seq_accuracy() -> u8 {
+_0 = const 9_u8; _2 = copy _0; _1 = Gt(const 9_u8, move _2); switchInt(move _1) -> [0: bb2, otherwise: bb1];
+_0 = const 9_u8; goto -> bb3;
+goto -> bb3;
+_4 = copy _0; _3 = Gt(const 8_u8, move _4); switchInt(move _3) -> [0: bb5, otherwise: bb4];
+_0 = const 8_u8; goto -> bb6;
+goto -> bb6;
+return;
+
+accuracy ctfe fn max_seq_accuracy() -> u8 {
+_1 = const fse::LL_MAX_ACCURACY_LOG; _4 = copy _1; _3 = Gt(const fse::ML_MAX_ACCURACY_LOG, move _4); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_1 = const fse::ML_MAX_ACCURACY_LOG; _2 = const (); goto -> bb3;
+_2 = const (); goto -> bb3;
+_7 = copy _1; _6 = Gt(const fse::OF_MAX_ACCURACY_LOG, move _7); switchInt(move _6) -> [0: bb5, otherwise: bb4];
+_1 = const fse::OF_MAX_ACCURACY_LOG; _5 = const (); goto -> bb6;
+_5 = const (); goto -> bb6;
+_0 = copy _1; return;
+
+fits runtime fn c_takes_weight_table(_1: u8, _2: usize) -> bool {
+_3 = Le(copy _1, const 6_u8); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_4 = words(move _1, move _2) -> [return: bb3, unwind unreachable];
+_0 = const false; goto -> bb5;
+_5 = words(const 6_u8, const 12_usize) -> [return: bb4, unwind unreachable];
+_0 = Le(move _4, move _5); goto -> bb5;
+return;
+
+fits ctfe fn c_takes_weight_table(_1: u8, _2: usize) -> bool {
+_4 = copy _1; _3 = Le(move _4, const 6_u8); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_6 = copy _1; _7 = copy _2; ConstEvalCounter; _5 = words(move _6, move _7) -> [return: bb3, unwind unreachable];
+_0 = const false; goto -> bb5;
+ConstEvalCounter; _8 = words(const 6_u8, const 12_usize) -> [return: bb4, unwind unreachable];
+_0 = Le(move _5, move _8); goto -> bb5;
+return;
+
+workspace runtime fn words(_1: u8, _2: usize) -> usize {
+_3 = Shl(const 1_usize, copy _1); _7 = Add(const 1_usize, copy _3); _6 = Add(move _7, const 1_usize); _11 = Mul(const 2_usize, copy _2); _10 = Add(move _11, copy _3); _9 = Add(move _10, const 8_usize); _8 = core::num::<impl usize>::div_ceil(move _9, const 4_usize) -> [return: bb1, unwind unreachable];
+_5 = Add(move _6, move _8); _4 = Add(move _5, const 128_usize); _0 = Add(move _4, const 1_usize); return;
+
+workspace ctfe fn words(_1: u8, _2: usize) -> usize {
+_4 = copy _1; _3 = Shl(const 1_usize, move _4); _9 = copy _3; _8 = Add(const 1_usize, move _9); _7 = Add(move _8, const 1_usize); _14 = copy _2; _13 = Mul(const 2_usize, move _14); _15 = copy _3; _12 = Add(move _13, move _15); _11 = Add(move _12, const 8_usize); ConstEvalCounter; _10 = core::num::<impl usize>::div_ceil(move _11, const 4_usize) -> [return: bb1, unwind unreachable];
+_6 = Add(move _7, move _10); _17 = Eq(const 2_usize, const 0_usize); assert(!move _17, "attempt to divide `{}` by zero", const 256_usize) -> [success: bb2, unwind unreachable];
+_16 = Div(const 256_usize, const 2_usize); _5 = Add(move _6, move _16); _0 = Add(move _5, const 1_usize); return;
+
+bitCount runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:47:1: 47:14>::new(_1: u8) -> BitCount {
+_2 = const seq_table::BitCount::ALL; _4 = BitAnd(copy _1, const 31_u8); _3 = move _4 as usize (IntToInt); _5 = Lt(copy _3, const 32_usize); assert(move _5, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb1, unwind unreachable];
+_0 = copy _2[_3]; return;
+
+bitCount ctfe fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:47:1: 47:14>::new(_1: u8) -> BitCount {
+_3 = const false; switchInt(move _3) -> [0: bb4, otherwise: bb1];
+_6 = copy _1; _5 = Lt(move _6, const 32_u8); switchInt(move _5) -> [0: bb3, otherwise: bb2];
+_4 = const (); _2 = const (); goto -> bb5;
+ConstEvalCounter; _7 = panic(const "assertion failed: count < 32") -> unwind unreachable;
+_2 = const (); goto -> bb5;
+_8 = const seq_table::BitCount::ALL; _11 = copy _1; _10 = BitAnd(move _11, const 31_u8); _9 = move _10 as usize (IntToInt); _12 = Lt(copy _9, const 32_usize); assert(move _12, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _9) -> [success: bb6, unwind unreachable];
+_0 = copy _8[_9]; return;
+
+widen runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:47:1: 47:14>::get(_1: BitCount) -> u32 {
+_2 = discriminant(_1); _0 = move _2 as u32 (IntToInt); return;
+
+widen ctfe fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:47:1: 47:14>::get(_1: BitCount) -> u32 {
+_2 = copy _1; _3 = discriminant(_2); _0 = move _3 as u32 (IntToInt); return;
+
+constructor runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:102:1: 102:14>::new(_1: u16, _2: u8, _3: u8, _4: u32) -> SeqEntry {
+_5 = BitCount::new(move _2) -> [return: bb1, unwind unreachable];
+_6 = BitCount::new(move _3) -> [return: bb2, unwind unreachable];
+_0 = SeqEntry { base_line: copy _1, num_bits: move _5, extra_bits: move _6, baseline_value: copy _4 }; return;
+
+constructor ctfe fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:102:1: 102:14>::new(_1: u16, _2: u8, _3: u8, _4: u32) -> SeqEntry {
+_5 = copy _1; _7 = copy _2; ConstEvalCounter; _6 = BitCount::new(move _7) -> [return: bb1, unwind unreachable];
+_9 = copy _3; ConstEvalCounter; _8 = BitCount::new(move _9) -> [return: bb2, unwind unreachable];
+_10 = copy _4; _0 = SeqEntry { base_line: move _5, num_bits: move _6, extra_bits: move _8, baseline_value: move _10 }; return;
+
+convert runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:113:1: 113:42>::from(_1: FseSeqDecodeEntry) -> SeqEntry {
+_2 = copy (_1.0: u16); _3 = copy (_1.1: u8); _4 = copy (_1.2: u8); _5 = copy (_1.3: u32); _0 = SeqEntry::new(move _2, move _3, move _4, move _5) -> [return: bb1, unwind unreachable];
+return;
+
+clonePrefix runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:124:1: 124:24>::clone(_1: &SeqTable) -> SeqTable {
+_0 = copy (*_1); return;
+
+clonePrefix runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:124:1: 124:24>::clone_from(_1: &mut SeqTable, _2: &SeqTable) -> () {
+_3 = copy ((*_2).0: usize); _6 = &mut ((*_1).1: [seq_table::SeqEntry; 512]); _7 = RangeTo::<usize> { end: copy _3 }; _5 = <[SeqEntry; 512] as IndexMut<RangeTo<usize>>>::index_mut(move _6, copy _7) -> [return: bb1, unwind unreachable];
+_9 = &((*_2).1: [seq_table::SeqEntry; 512]); _8 = <[SeqEntry; 512] as Index<RangeTo<usize>>>::index(move _9, move _7) -> [return: bb2, unwind unreachable];
+_4 = core::slice::<impl [SeqEntry]>::copy_from_slice(move _5, move _8) -> [return: bb3, unwind unreachable];
+((*_1).0: usize) = copy _3; return;
+
+emptyTable runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:217:1: 217:14>::empty(_1: usize) -> SeqTable {
+_3 = SeqEntry::new(const 0_u16, const 0_u8, const 0_u8, const 0_u32) -> [return: bb1, unwind unreachable];
+_2 = [move _3; 512]; _0 = SeqTable { initialized: copy _1, data: move _2 }; return;
+
+emptyTable ctfe fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:217:1: 217:14>::empty(_1: usize) -> SeqTable {
+_2 = copy _1; ConstEvalCounter; _4 = SeqEntry::new(const 0_u16, const 0_u8, const 0_u8, const 0_u32) -> [return: bb1, unwind unreachable];
+_3 = [move _4; 512]; _0 = SeqTable { initialized: move _2, data: move _3 }; return;
+
+update runtime fn seq_table::<impl at engines/zrip-decode/src/seq_table.rs:217:1: 217:14>::set(_1: &mut SeqTable, _2: usize, _3: SeqEntry) -> () {
+_4 = Lt(copy _2, const 512_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 512_usize, copy _2) -> [success: bb1, unwind unreachable];
+((*_1).1: [seq_table::SeqEntry; 512])[_2] = copy _3; return;

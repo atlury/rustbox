@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,347 | 14,347 |
 | Blocks | 276,436 | 276,418 |
-| Blocks in bodies with functional checks | 39,873 | 39,885 |
+| Blocks in bodies with functional checks | 39,928 | 39,940 |
 | Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,123 | 3,122 |
+| Acyclic without functional checks | 3,107 | 3,106 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -245,6 +245,26 @@ entry and inverse sign. Each Linux guest checked all table entries
 and 262,144 inverse products in each overflow mode. The guest uses
 a wider product for the reference and also checks 512 odd inputs at
 compile time.
+
+## Zstandard weights and sequences
+
+The [codec reader](codec_state.py) checks the [emitted operations](Sequences.mir.in),
+field positions, three accuracy limits and the 32 bit-count variants in
+initialization order. [Lean](Sequences.lean.in) reduces the weight workspace
+decision for at most 256 symbols to log ≤ 6 and 5 × 2^log + 2 × symbols ≤ 344.
+It checks the capacity, the release mask for every byte, widening valid
+counts, entry conversion, zero initialization and single-slot updates.
+A prefix copy preserves the destination tail. Whole-table clone copies it.
+These claims assume valid lengths up to 512, bit counts below 32 for
+lossless conversion and Rust indexing and copying contracts. The two
+entry constructors already have call-order checks.
+
+On each target the reader rejected a change to each of 61 function blocks
+and the constant initializer. Lean rejected five changed formulas.
+Each Linux run tested 65,792 workspace decisions, 512 writes and all 513
+prefix lengths. Release tests exercised every byte as a bit count.
+Assertion-enabled tests used valid counts. Caller bounds and the full
+decoder remain separate obligations.
 
 ## Codec state and costs
 
