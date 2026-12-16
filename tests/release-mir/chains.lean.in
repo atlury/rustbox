@@ -996,3 +996,14 @@ theorem regexSuffix (xs : List UInt8) (start : Nat) (accept : List UInt8 → Boo
   · simp [h, slice_spec]
   · simp [h]
 #print axioms regexSuffix
+
+theorem firstArm {α : Type} (rows : List α) (guards : List (α → Bool)) :
+    (guards.foldl (fun rs g => rs.filter g) rows).head? =
+      rows.find? (fun r => guards.all (fun g => g r)) := by
+  induction guards generalizing rows with
+  | nil =>
+    cases rows <;> simp
+  | cons p ps ih =>
+    rw [List.foldl_cons, ih, List.find?_filter]
+    congr 1
+#print axioms firstArm

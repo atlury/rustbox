@@ -2125,16 +2125,17 @@ def theorem(spec, code, drop=None, errors=None):
             elif src.startswith("#repeat "):
                 shape = ".fill "+op.split()[1]
                 aggregate = f".array (List.ofFn (fun _ : Fin {src.split()[1]} => {args}))"
-                used = [result, *(x for _, operands in want[i+1:] for x in operands)]
-                if not any(x.split(".", 1)[0] == f"%{i}" for x in used) and not drop:
-                    # On an early return the scratch array may be dead. Still execute
-                    # its MIR build and compare the initializer in matches().
-                    instructions.append(f".build {targets[i][1:]} ({shape}) [{actual}]")
-                    continue
-                rewrites.add("← repeat_values")
             else:
                 shape, aggregate = ".array", f".array [{args}]"
             instructions.append(f".build {targets[i][1:]} ({shape}) [{actual}]")
+            # Even an unused scratch array or callback must match the MIR build.
+            # Only give it a source binding on paths which read it.
+            if src.startswith(("#repeat ", "#record @closure ")) and not drop and not errors:
+                used = [result, *(x for _, operands in want[i+1:] for x in operands)]
+                if not any(x.split(".", 1)[0] == f"%{i}" for x in used):
+                    continue
+            if src.startswith("#repeat "):
+                rewrites.add("← repeat_values")
             source.append(f"let v{i} := ({state}, pack ({aggregate}));")
             continue
         if src == "#drop":
@@ -2671,6 +2672,24 @@ def store_rules(candidates, hits):
                     f"%{offset+5}" if ok else "false"]:
                 raise ValueError("regex suffix")
 
+    # Derive the lane name from the vector width, element width and instruction class.
+    for name in ("arr_mult", "three_same_arr", "shift_arr", "vec_arr"):
+        raw = name == "arr_mult"
+        tags = {str(i if name in ("arr_mult", "three_same_arr") else 8 << i): i for i in range(4)}
+        layouts = []
+        for tag in sorted(tags):
+            i = tags[tag]
+            for edge, bits in (("equal", 64), ("other", 128)):
+                ops = [("#case equal "+tag, ["arg0"]), ("#case "+edge+" 0", ["arg1"])]
+                lane = f"$VectorArrangement::V{bits // (8 << i)}{'BHSD'[i]}"
+                if raw or bits == 8 << i:
+                    layouts.append((ops, lane if raw else "$None"))
+                else:
+                    layouts.append((ops+[("Some", [lane])], "%2"))
+        layouts.append(([("#default "+" ".join(sorted(tags)), ["arg0"])],
+                        "$VectorArrangement::V2D" if raw else "$None"))
+        require("fARM64", "fn "+name+"(", layouts)
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2902,9 +2921,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1728, closure=1169+2*extra, arithmetic=91+extra,
-                       branching=896, paths=3539, callbacks=442+extra, cleanup=99, captures=147,
-                       scalar=319, indices=602, indexed=289)
+    required = Counter(function=1765, closure=1169+2*extra, arithmetic=91+extra,
+                       branching=933, paths=4271, callbacks=443+extra, cleanup=99, captures=148,
+                       scalar=356, indices=602, indexed=289)
     required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
@@ -2916,7 +2935,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "spawnFailure"]
     items = list(proofs.items())
     start = 0
     while start < len(items):

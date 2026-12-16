@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 49,006 | 49,012 |
+| Blocks in bodies with functional checks | 50,294 | 50,300 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,432 | 2,433 |
+| Acyclic without functional checks | 2,395 | 2,396 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,728 | 1,728 |
+| Functions | 1,765 | 1,765 |
 | Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,781 | 2,784 |
+| Distinct trace and arithmetic theorems | 2,817 | 2,820 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1923,6 +1923,25 @@ repeat calls. It compared presence and the requested whole-match span.
 The directory oracle compared sorted name lists for
 dotfiles, backups, hide and ignore patterns.
 
+Tuple matches use two to four components and at most 128 arms.
+The reader evaluates each input once, keeps matching literal and
+wildcard rows in source order and selects the first survivor.
+It rejects guards, bindings and unsupported patterns. `firstArm`
+proves that successive filtering selects the first row satisfying all
+component predicates. The row translation is trusted. The checker
+also derives four A64 arrangement tables from vector width, element
+width and whether a single 64-bit lane is permitted. Every path
+checks construction of a callback even when the path never invokes it.
+
+This covers 33 A64 and four x86 decoder bodies. Two layout selectors
+share a certificate. Per target the checker rejected a missing callback
+link and Lean rejected 111 changed operands, 86 changed numeric tags,
+14 Boolean reversals and 11 changed default sets. Guest probes of
+extracted selectors exercised 264,196 A64 layouts and 5,242,880 x86
+tuples per target and overflow mode. The latter include every 16-bit
+element size, five length selectors and four broadcast selectors.
+Checks included preservation of untouched count and broadcast fields.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1945,8 +1964,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 442 ARM64 callers to 579 callback references
-and 443 x86_64 callers to 581 references.
+`ARCH-callbacks.tsv` index links 443 ARM64 callers to 580 callback references
+and 444 x86_64 callers to 582 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2022,7 +2041,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 3,539 paths through 896 bodies and
+Each architecture covers 4,271 paths through 933 bodies and
 275 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

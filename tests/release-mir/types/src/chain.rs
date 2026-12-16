@@ -120,6 +120,62 @@ impl Chain {
         }
     }
 
+    fn tuple_match(&mut self, owner: &str, m: &syn::ExprMatch, t: &syn::ExprTuple) -> Option<String> {
+        if !(2..=4).contains(&t.elems.len()) || m.arms.len() > 128 {
+            return None;
+        }
+        let values = t.elems.iter().map(|x| self.expr(owner, x)).collect::<Option<Vec<_>>>()?;
+        let mut rows = Vec::new();
+        for a in &m.arms {
+            if a.guard.is_some() || !a.attrs.is_empty() { return None; }
+            let pats = match &a.pat {
+                Pat::Tuple(p) if p.elems.len() == values.len() => p.elems.iter().collect(),
+                Pat::Wild(_) => vec![&a.pat; values.len()],
+                _ => return None,
+            };
+            let mut row = Vec::new();
+            for p in pats {
+                row.push(match p {
+                    Pat::Wild(_) => "_".to_owned(),
+                    Pat::Lit(l) => match &l.lit {
+                        Lit::Int(n) => n.base10_digits().to_owned(),
+                        Lit::Byte(n) => n.value().to_string(),
+                        Lit::Bool(b) => b.value.to_string(),
+                        _ => return None,
+                    },
+                    _ => return None,
+                });
+            }
+            rows.push((row, &a.body));
+        }
+        for (i, x) in values.into_iter().enumerate() {
+            let mut tags = rows.iter().map(|(r, _)| r[i].as_str())
+                .filter(|s| *s != "_").collect::<Vec<_>>();
+            tags.sort_unstable();
+            tags.dedup();
+            if tags.is_empty() { continue; }
+            let boolean = matches!(tags[0], "false" | "true");
+            self.at += 1;
+            self.alternatives = if boolean { 2 } else { tags.len() + 1 };
+            let n = *self.choices.get(self.at - 1)?;
+            let (tag, op) = if boolean {
+                let tag = if n == 0 { "false" } else { "true" };
+                (tag, format!("#when {tag}"))
+            } else if n < tags.len() {
+                (tags[n], format!("#case equal {}", tags[n]))
+            } else if tags.len() == 1 {
+                ("_", format!("#case other {}", tags[0]))
+            } else {
+                ("_", format!("#default {}", tags.join(" ")))
+            };
+            self.call(op, vec![x]);
+            // Preserve the original arm order, including earlier wildcards.
+            let selected = tag.to_owned();
+            rows.retain(|(r, _)| r[i] == "_" || r[i] == selected);
+        }
+        self.expr(owner, rows.first()?.1)
+    }
+
     fn expr(&mut self, owner: &str, e: &Expr) -> Option<String> {
         Some(match e {
             Expr::Paren(p) => self.expr(owner, &p.expr)?,
@@ -167,6 +223,9 @@ impl Chain {
                 result
             }
             Expr::Match(m) => {
+                if let Expr::Tuple(t) = &*m.expr {
+                    return self.tuple_match(owner, m, t);
+                }
                 let x = self.expr(owner, &m.expr)?;
                 let mut arms = Vec::new();
                 for arm in &m.arms {
