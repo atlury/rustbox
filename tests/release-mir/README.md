@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,347 | 14,347 |
 | Blocks | 276,436 | 276,418 |
-| Blocks in bodies with functional checks | 39,928 | 39,940 |
+| Blocks in bodies with functional checks | 40,170 | 40,182 |
 | Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,107 | 3,106 |
+| Acyclic without functional checks | 3,089 | 3,088 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,24 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## A64 result selectors
+
+The [reader](selectors_arm.py) follows each switch destination and
+checks its assignment, optional tuple construction and return edge.
+It rejects duplicate keys and verifies the enum discriminants.
+[Lean](ArmSelect.lean.in) relates the resulting choices to independent
+lookup tables for every key, including defaults. Masked inputs use
+residues. Transfer forms are derived from lane and memory widths.
+The other rules cover register banks, element sizes, mnemonic changes
+and the operand kind associated with each variant. This assumes valid
+enum tags and treats a fallback copy as preserving the input.
+
+Each target detected substitutions across all 242 blocks and Lean
+rejected one altered result per body. Linux probes exercised 65,537
+numeric inputs, 1,705 mnemonic variants and all 32 operand kinds
+in both overflow modes. The probes check mnemonic transformations
+when the value changes. The table proofs also cover identity cases.
 
 ## Disassembler names
 

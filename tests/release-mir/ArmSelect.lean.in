@@ -1,0 +1,24 @@
+import Std
+namespace Checked
+
+abbrev Cases := List (Nat × String)
+def run (key : Nat) (fallback : String) : Cases → String
+  | [] => fallback
+  | (i, value) :: rest => if key = i then value else run key fallback rest
+
+theorem selectCase (key : Nat) (fallback : String) (entries : Cases) :
+    run key fallback entries = (entries.lookup key).getD fallback := by
+  induction entries with
+  | nil => rfl
+  | cons row rest ih =>
+    obtain ⟨i,v⟩ := row
+    by_cases h : key = i
+    · simp [run, List.lookup, h]
+    · simp [run, List.lookup, h, ih, beq_eq_false_iff_ne.mpr h]
+#print axioms selectCase
+
+theorem selectMask (key n : Nat) (fallback : String) (entries : Cases) :
+    run (key &&& (2^n - 1)) fallback entries =
+    (entries.lookup (key % 2^n)).getD fallback := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, selectCase]
+#print axioms selectMask
