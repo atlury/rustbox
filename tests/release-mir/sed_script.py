@@ -23,21 +23,43 @@ def validate(arch, files, out):
         _, block = text.split(key+" = {")
         code = block.split("bb0: {", 1)[1].split("\n}", 1)[0]
         check(" ".join(code.split()) == "_1 = "+value+"; _0 = &_1; return; }", key)
+    for ty, fields in (
+        ("Parser", "opts cmds sites engines engine_map blocks labels jumps reads"),
+        ("Script", "reads cmds sites engines quiet"), ("Site", "engine no_sub"),
+        ("Cmd", "a1 a2 bang kind"), ("Jump", "cmd name"), ("Opts", "ere null_data"),
+    ):
+        check(table["script::"+ty] == [["named "+fields]], ty)
+    check(table["regex::Regex"][0][0].split()[15] == "nsub", "capture count")
+    check(table["script::Addr"] == [
+        ["Null","0","unit"], ["Num","1","tuple 0"], ["NumMod","2","tuple 0 1"],
+        ["Step","3","tuple 0"], ["StepMod","4","tuple 0"], ["Last","5","unit"],
+        ["Regex","6","tuple 0"]], "address tags")
+    check(table["script::Kind"][3:6] ==
+          [[k,str(i),"tuple 0"] for i,k in enumerate(("B","T","TT"),3)], "branch tags")
+    check(table["script::Rep"] == [["Lit","0","tuple 0"],["Group","1","tuple 0"]], "replacement")
     pending, hits = {}, {}
-    for item in (here/"SedScript.mir.in").read_text().strip().split("\n\n"):
-        name, rest = item.split(" ", 1)
-        sig, expected = rest.split("\n", 1)
-        pending[sig] = name, expected
+    for stem, suffix, labels, extra in (
+        ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
+        ("SedAction", "sed-action", "engine address textLine replacement finish", ["escapedToken","interval"]),
+    ):
+        names = labels.split()
+        for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
+            name, rest = item.split(" ", 1)
+            sig, expected = rest.split("\n", 1)
+            check(name in names and sig not in pending, sig)
+            names.remove(name)
+            pending[sig] = name, expected
+        check(not names, "missing "+stem)
+        proofs = labels.split()+extra
+        dest = out/(arch+"-"+suffix+".lean")
+        dest.write_text((here/(stem+".lean.in")).read_text() +
+                        "".join("#print axioms "+n+"\n" for n in proofs)+"end Checked\n")
+        check_lean(dest,proofs)
     for pos, sig, body in bodies(text):
         if sig in pending:
             name, expected = pending.pop(sig)
             check(graph(body) == expected, sig)
             hits[path.name, text.count("\n",0,pos)+1, sig] = "sed_script", name
-    names = "number terminator label bracket slash unescape script".split()
-    check(not pending and sorted(n for _,n in hits.values()) == sorted(names), "script reader coverage")
-    dest = out/(arch+"-sed-script.lean")
-    dest.write_text((here/"SedScript.lean.in").read_text() +
-                    "".join("#print axioms "+n+"\n" for n in names+["escapes"])+"end Checked\n")
-    check_lean(dest,names+["escapes"])
-    print(arch,len(hits),"script reader contracts")
+    check(not pending, "script coverage")
+    print(arch,len(hits),"script contracts")
     return hits

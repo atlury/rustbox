@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 56,409 | 56,415 |
+| Blocks in bodies with functional checks | 56,677 | 56,683 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,011 | 2,012 |
-| Cyclic without functional checks | 1,611 | 1,610 |
+| Acyclic without functional checks | 2,010 | 2,011 |
+| Cyclic without functional checks | 1,607 | 1,606 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed script actions
+
+[Five graphs](SedAction.mir.in) cover another 268 blocks in the
+[script compiler](../../engines/sedes/src/script.rs). The [reader](sed_script.py)
+also checks the command, site, jump, address and replacement layouts.
+[Lean](SedAction.lean.in) checks reuse and insertion of engine keys,
+capture bounds, address flags and positive steps, text line termination
+before normalization, escape classification, replacement packing and the
+maximum referenced group. A branch with no name targets the script end.
+Reverse lookup returns the last matching label or reports absence.
+
+The models assume a consistent key index including both flags, correct
+byte and regex primitives, valid command positions and representable
+sizes. Token packing starts after lexing. Full command composition and
+error propagation through the interpreter remain open.
+
+Both targets in each overflow mode passed 68,096 replacement inputs
+(including every two-byte string), 272,384 text reads, 3,072 numeric
+addresses, 64 regex sites, 11 reference checks and 12 branch cases.
+Each reader rejected 268 block deletions and 1,252 other edits.
+Lean rejected nine model changes.
 
 ## Sed script reader
 
