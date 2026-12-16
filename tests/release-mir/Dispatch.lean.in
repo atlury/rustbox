@@ -1,0 +1,82 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+abbrev Routes := List (String × Nat)
+
+-- Block numbers refer to the handler call or to its argv slicing block.
+-- The first text table gates the shared help path. The ELF tables select
+-- per-command help and the implementation independently.
+theorem text :
+    (@0@ : Routes) = [("cmp",32),("diff",32),("diff3",32),("ed",32),("patch",32),("sdiff",32)] ∧
+    (@1@ : Routes) = [("cmp",100),("diff",99),("diff3",103),("ed",105),("egrep",98),
+                      ("fgrep",97),("grep",96),("patch",101),("sdiff",102),("sed",104)] ∧
+    (@2@ : Routes) = [("--help",51),("--version",52)] := by decide +kernel
+#print axioms text
+
+theorem elf :
+    (@3@ : Routes) = [("addr2line",77),("ar",78),("nm",76),("objcopy",70),("ranlib",72),
+                      ("readelf",73),("size",74),("strings",75),("strip",71)] ∧
+    (@4@ : Routes) = [("addr2line",185),("ar",190),("nm",184),("objcopy",186),("ranlib",189),
+                      ("readelf",188),("size",182),("strings",183),("strip",187)] ∧
+    (@5@ : Routes) = [("--help",89)] ∧ (@6@ : Routes) = [("--version",116)] ∧
+    (@7@ : Routes) = [("-v",116)] ∧ (@8@ : Routes) = [("-V",116)] := by decide +kernel
+#print axioms elf
+
+inductive Action where
+  | help | version | run
+  deriving DecidableEq
+
+def lowered (name : String) (args : List String) : Action :=
+  if args.length = 1 then
+    let a := args.headD ""
+    if a = "--help" then .help
+    else if a = "--version" then .version
+    else if name = "readelf" ∧ a = "-v" then .version
+    else if name ≠ "readelf" ∧ a = "-V" then .version
+    else .run
+  else .run
+
+theorem singleton (name : String) (args : List String) :
+    lowered name args =
+      if args = ["--help"] then .help
+      else if args = ["--version"] ∨ args = [if name = "readelf" then "-v" else "-V"]
+           then .version else .run := by
+  cases args with
+  | nil => rfl
+  | cons x rest =>
+    cases rest with
+    | cons => simp [lowered]
+    | nil =>
+      by_cases r : name = "readelf" <;> simp [lowered,r] <;> grind
+#print axioms singleton
+
+def selectTool (name : String) (args : List String) : Option (String × List String) :=
+  if name = "rustbox-elf" then args.head?.map (·,args.drop 1) else some (name,args)
+
+theorem selectArgs (name : String) (args : List String) :
+    selectTool name args =
+    if name ≠ "rustbox-elf" then some (name,args) else
+    match args with | [] => none | c::rest => some (c,rest) := by
+  cases args <;> by_cases h : name = "rustbox-elf" <;> simp [selectTool,h]
+#print axioms selectArgs
+
+-- Stop on the first failed write and retain its exact error.
+def output {E : Type} (write : Nat → String → Except E Unit) :
+    List String → List String × Except E Unit
+  | [] => ([],.ok ())
+  | x::xs =>
+    match write 1 x with
+    | .error e => ([x],.error e)
+    | .ok () => let r := output write xs; (x::r.1,r.2)
+
+theorem writes {E : Type} (write : Nat → String → Except E Unit) (name : String) :
+    output write ["Rustbox ",name," 0.1.0\n"] =
+      match write 1 "Rustbox " with
+      | .error e => (["Rustbox "],.error e)
+      | .ok () =>
+        match write 1 name with
+        | .error e => (["Rustbox ",name],.error e)
+        | .ok () => (["Rustbox ",name," 0.1.0\n"],write 1 " 0.1.0\n") := by
+  cases h : write 1 "Rustbox " <;> cases k : write 1 name <;>
+    cases j : write 1 " 0.1.0\n" <;> simp [output,h,k,j]
+#print axioms writes

@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 40,799 | 40,811 |
+| Blocks in bodies with functional checks | 41,134 | 41,146 |
 | Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,062 | 3,061 |
+| Acyclic without functional checks | 3,060 | 3,059 |
 | Cyclic without functional checks | 1,737 | 1,736 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,25 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Text and ELF dispatch
+
+[The reader](dispatch.py) reconstructs nine byte comparison trees from
+the two multicall entry points. It checks the exact length guard, byte
+index, alternatives and fallback at each node. The [remaining blocks](Dispatch.mir.in)
+fix the calls, arguments, errors and output bytes. Three promoted
+constants select explicit ELF dispatch and the readelf exceptions.
+
+[Lean](Dispatch.lean.in) checks the resulting maps against the 19 command
+names and expected branch destinations, the one-argument flag rule,
+the explicit command split, and first-error behavior for ELF version
+output. Assumptions include a nonempty argv, basename splitting, the
+tree reader and translation of the matched blocks. The called commands
+and the contents of formatted help text have separate specifications.
+
+Both Linux guests passed 85 checks, including aliases, explicit commands,
+near misses, extra operands and failed writes. Each target rejected 335
+individual block changes, three constant changes and nine altered claims.
 
 ## Flex and Bison scanner
 
