@@ -109,6 +109,8 @@ impl Chain {
     fn load(&mut self, place: String) -> String {
         if self.ops.iter().any(|op| {
             (place == "arg0.hist_end" && op.starts_with("!slide\targ0\t"))
+                || (op == "!build\targ0"
+                    && matches!(place.as_str(), "arg0.eng" | "arg0.glushkov" | "arg0.pre_len"))
                 || op.split_once('\t')
                     .is_some_and(|(key, _)| key.strip_prefix("!#store ") == Some(&place))
         }) {
@@ -516,7 +518,7 @@ fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
         };
         if let Some(x) = read(&mut c).or(c.returned.take()) {
             out.push(c.finish(x));
-        } else if c.at > c.choices.len() && c.at <= 5 {
+        } else if c.at > c.choices.len() && c.at <= 8 {
             for yes in (0..c.alternatives).rev() {
                 let mut next = c.choices.clone();
                 next.push(yes);

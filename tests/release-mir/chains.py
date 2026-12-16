@@ -534,6 +534,9 @@ def callback_fields(sig, body):
     return fields
 
 
+regex_fields = {"arg0.eng", "arg0.glushkov", "arg0.pre_len"}
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -761,6 +764,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 kind, variant, payload = "result", ("Ok", "Err")[int(tag)], m[int(tag)+1]
             else:
                 return
+            if x == "arg0.glushkov" and x in written:
+                targets.append(fresh())
+                calls.append(("#load "+x, []))
+                x = "%"+str(len(calls)-1)
             # The tag is dead on both edges. Expose only the selected payload.
             if variant != "None":
                 regs[f"(({reg} as {variant}).0: {payload})"] = "%"+str(len(calls)), payload
@@ -826,8 +833,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                         bindings.scalar+"|bool|char", ty[1:]):
                     ty = ty[1:]
             if value in written:
-                if not (rhs.startswith("copy ") and re.fullmatch(bindings.scalar+"|bool|char", ty)
-                        and types[reg] == ty):
+                if value == "arg0.eng" and rhs.startswith("&mut "):
+                    if types[reg] != "&mut core::option::Option<alloc::boxed::Box<regex::Engine>>":
+                        return
+                elif not (rhs.startswith("copy ") and re.fullmatch(bindings.scalar+"|bool|char", ty)
+                          and types[reg] == ty):
                     return
                 regs[reg] = "%"+str(len(calls)), ty
                 calls.append(("#load "+value, []))
@@ -989,6 +999,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name = "#transfer "+name
         if name == "deflate::decoder::Decoder::slide" and xs[:1] == ["arg0"]:
             written.add("arg0.hist_end")
+        if name == "Regex::build" and xs == ["arg0"] and tables.get("rustbox_sedes") is table:
+            written.update(regex_fields)
         if name in ("Div", "Rem"):
             if len(xs) != 2 or not re.fullmatch(bindings.scalar, types[reg]):
                 return
@@ -1130,6 +1142,8 @@ def matches(spec, code):
             written.add(op[7:])
         if op == "slide" and args[:1] == ["arg0"]:
             written.add("arg0.hist_end")
+        if op == "build" and args == ["arg0"] and any(step[0] == "Regex::build" for step in got):
+            written.update(regex_fields)
     env = {}
 
     def resolve(x):
@@ -2082,6 +2096,7 @@ def theorem(spec, code, drop=None, errors=None):
             rewrites.add("interval")
             continue
         if src.startswith("#load "):
+            params, put, ty = "", "storeField", "(String → V)"
             key = quote(src.split()[1])
             instructions.append(f".reload {targets[i][1:]} (fun st => st {quote(op.split()[1])})")
             source.append(f"let v{i} := ({state}, {state} {key});")
@@ -2634,6 +2649,28 @@ def store_rules(candidates, hits):
           ("#record LevelParams max_chain nice_match good_match use_lazy max_lazy", list(row))], "%2")
         for i, row in enumerate(rows, 1)])
 
+    # Both dispatches must check the offset before slicing for Glushkov.
+    dispatch, = [candidates[k][0] for k in hits if k[0].startswith("rustbox_sedes-")
+                 and ">::exec(_1: &mut Regex," in k[2]]
+    for cold in (False, True):
+        prefix = [("is_none", ["arg0.eng"]), ("#when "+str(cold).lower(), ["%0"])]
+        branches = [ops for ops, _ in dispatch if ops[:2] == prefix]
+        if len(branches) != 6 or any((("build", ["arg0"]) in ops) != cold for ops in branches):
+            raise ValueError("regex initialization")
+        for name, n in zip(("pre_len", "glushkov", "eng"), (5, 3, 2)):
+            if sum(ops.count(("#load arg0."+name, [])) for ops in branches) != cold*n:
+                raise ValueError("regex reload")
+        offset = 10 if cold else 7
+        before = [("len", ["arg1"]), ("Le", ["arg2", f"%{offset}"])]
+        for ok in (True, False):
+            suffix = before+[("#when "+str(ok).lower(), [f"%{offset+1}"])]
+            if ok:
+                suffix += [("#record RangeFrom start", ["arg2"]), ("#index", ["arg1", f"%{offset+3}"]),
+                           ("matches", [f"%{offset-1}", f"%{offset+4}"])]
+            if [r for ops, r in dispatch if ops in branches and ops[-len(suffix):] == suffix] != [
+                    f"%{offset+5}" if ok else "false"]:
+                raise ValueError("regex suffix")
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2865,9 +2902,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1715, closure=1169+2*extra, arithmetic=91+extra,
-                       branching=883, paths=3095, callbacks=441+extra, cleanup=99, captures=146,
-                       scalar=307, indices=600, indexed=288)
+    required = Counter(function=1728, closure=1169+2*extra, arithmetic=91+extra,
+                       branching=896, paths=3539, callbacks=442+extra, cleanup=99, captures=147,
+                       scalar=319, indices=602, indexed=289)
     required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
@@ -2879,16 +2916,26 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "spawnFailure"]
     items = list(proofs.items())
-    for start in range(0, len(items), 800):
-        batch = items[start:start+800]
+    start = 0
+    while start < len(items):
+        stop, lines = start, 0
+        while stop < len(items):
+            lines += items[stop][0].count("\n") + 2
+            if stop > start and lines > 24000:
+                break
+            stop += 1
+        batch = items[start:stop]
         dest = out/f"{arch}-chains-{start}.lean"
         with dest.open("w") as f:
             f.write(header)
             for claim, proof in batch:
+                if claim.count("\n") > 4000:
+                    f.write("set_option maxHeartbeats 500000 in\n")
                 f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
         check_lean(dest, shared+[proof for _, proof in batch])
+        start = stop
     print(arch, len(hits)-2, "ordered expressions and two test cursor contracts", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:

@@ -988,3 +988,11 @@ theorem deflateLevel (level : Nat) :
     have h3 : k-1 = 6 ↔ level = 7 := by unfold k; omega
     simpa only [h1,h2,h3] using allLevels
 #print axioms deflateLevel
+
+theorem regexSuffix (xs : List UInt8) (start : Nat) (accept : List UInt8 → Bool) :
+    (if start ≤ xs.length then (checkedSlice xs start xs.length).map accept else some false) =
+      some (decide (start ≤ xs.length) && accept (xs.drop start)) := by
+  by_cases h : start ≤ xs.length
+  · simp [h, slice_spec]
+  · simp [h]
+#print axioms regexSuffix
