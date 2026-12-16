@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,021 | 55,027 |
+| Blocks in bodies with functional checks | 55,179 | 55,185 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,026 | 2,027 |
-| Cyclic without functional checks | 1,635 | 1,634 |
+| Acyclic without functional checks | 2,022 | 2,023 |
+| Cyclic without functional checks | 1,631 | 1,630 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,33 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Regex byte parsing
+
+The [reader](regex_bytes.py) checks eight [release graphs](RegexBytes.mir.in),
+parser fields, token tags and three promoted delimiter constants.
+[Lean](RegexBytes.lean.in) proves that the four-word set returns byte n
+exactly when its only bit is n. The proof uses the highest set bit to
+rule out any second bit and the trailing zero count to recover n.
+It also checks ASCII case folding, complement with newline exclusion,
+bracket lookahead and basic versus extended branch endings.
+
+The collation scan stops at the first closing pair. A missing pair and
+a payload of length other than one produce distinct errors. Decimal
+scanning saturates at 2⁶⁴−1 and consumes the entire digit prefix.
+Repetition fields distinguish omitted, invalid and capped counts.
+These are manual models of the graphs. They assume valid slices, set
+membership and insertion, iteration and a token source that supplies
+digits, malformed tokens and the first delimiter or end. Translation
+from raw bytes to that token stream and the full grammar remain open.
+
+Per architecture and overflow mode, Linux guest tests of the parser
+source checked 393,216 bracket lookups, 393,216 branch boundaries,
+43,690 collation cases, 196,610 unsigned scans and 262,150 repetition
+fields. The set oracle checked 4,096 masks across all bytes and every
+ordered byte pair for singletons, also calling the release library for
+those pairs. Each reader rejected 158 block deletions plus 835 changes
+to operands, operations and edges. Nine altered models failed in Lean.
 
 ## Regex selection and byte cache
 
