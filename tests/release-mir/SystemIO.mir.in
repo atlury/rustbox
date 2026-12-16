@@ -1,0 +1,113 @@
+emptyPath fn paths::check_access(_1: &Inode, _2: i32) -> Result<(), i32> {
+_3 = CStr::as_ptr(const Slice { alloc_id: EMPTY, meta: 1 }: &CStr) =>
+_0 = Inode::check_access_at(move _1, move _2, move _3) =>
+return;
+
+emptyPath fn paths::extended(_1: &Inode, _2: Cache) -> Result<statx, i32> {
+_3 = CStr::as_ptr(const Slice { alloc_id: EMPTY, meta: 1 }: &CStr) =>
+_0 = Inode::extended_at(move _1, move _2, move _3) =>
+return;
+
+emptyPath fn paths::target(_1: &Inode) -> Result<alloc::vec::Vec<u8>, i32> {
+_2 = CStr::as_ptr(const Slice { alloc_id: EMPTY, meta: 1 }: &CStr) =>
+_0 = Inode::target_at(move _1, move _2) =>
+return;
+
+fsid fn filesystem_id(_1: &statfs) -> u64 {
+_3 = copy ((*_1).7: libc::fsid_t); _2 = move _3 as [u32; 2] (Transmute); _6 = copy _2[0 of 1]; _5 = <u64 as From<u32>>::from(move _6) =>
+_4 = Shl(move _5, const @shift@_i32); _8 = copy _2[1 of 2]; _7 = <u64 as From<u32>>::from(move _8) =>
+_0 = BitOr(move _4, move _7); return;
+
+micros fn usage::{closure#0}(_1: &C, _2: timeval) -> u64 {
+_5 = copy (_2.0: i64); _4 = move _5 as u64 (IntToInt); _3 = Mul(move _4, const @scale@_u64); _7 = copy (_2.1: i64); _6 = move _7 as u64 (IntToInt); _0 = Add(move _3, move _6); return;
+
+limit fn storage_more::allocate::{closure#0}(_1: C, _2: u64) -> bool {
+_0 = Gt(copy _2, const @offsetMax@_u64); return;
+
+priority fn ioprio(_1: i32) -> Result<usize, alloc::string::String> {
+_2 = syscall(const @ioGet@_i64, const 1_i32, move _1) =>
+_0 = checked(move _2) =>
+return;
+
+setting fn set_ioprio(_1: u32) -> Result<(), alloc::string::String> {
+_3 = syscall(const @ioSet@_i64, const 1_i32, const 0_i32, move _1) =>
+_2 = checked(move _3) =>
+_0 = Result::<usize, alloc::string::String>::map::<(), fn(usize) {core::mem::drop::<usize>}>(move _2, core::mem::drop::<usize>) =>
+return;
+
+setting fn set_policy(_1: i32, _2: i32) -> Result<(), alloc::string::String> {
+_5 = &raw const _2; _4 = syscall(const @policy@_i64, const 0_i32, move _1, move _5) =>
+_3 = checked(move _4) =>
+_0 = Result::<usize, alloc::string::String>::map::<(), fn(usize) {core::mem::drop::<usize>}>(move _3, core::mem::drop::<usize>) =>
+return;
+
+duplicate fn environment::save_stderr() -> Result<Redirect, i32> {
+_1 = fcntl(const 2_i32, const @dupRequest@_i32, const 3_i32) =>
+_0 = Redirect::owned(move _1) =>
+return;
+
+clone fn files::ficlone_fd(_1: &Files<'_>, _2: i32, _3: i32) -> Result<(), i32> {
+_5 = ioctl(move _2, const @cloneRequest@_i32, move _3) =>
+_4 = raw(move _5) =>
+_0 = Result::<i32, i32>::map::<(), fn(i32) {core::mem::drop::<i32>}>(move _4, core::mem::drop::<i32>) =>
+return;
+
+getAttribute fn OWNER::xattr_get::{closure#0}(_1: &C, _2: *mut c_void, _3: usize) -> isize {
+_7 = no_retag copy ((*_1).0: &i32); _4 = copy (*_7); _8 = no_retag copy ((*_1).1: &alloc::ffi::CString); _6 = <alloc::ffi::CString as Deref>::deref(move _8) =>
+_5 = CStr::as_ptr(move _6) =>
+_0 = fgetxattr(move _@fgetxattr0@, move _@fgetxattr1@, move _@fgetxattr2@, move _@fgetxattr3@) =>
+return;
+
+listAttributes fn OWNER::xattr_list::{closure#0}(_1: &C, _2: *mut c_void, _3: usize) -> isize {
+_6 = no_retag copy ((*_1).0: &i32); _4 = copy (*_6); _5 = core::ptr::mut_ptr::<impl *mut c_void>::cast::<CHAR>(move _2) =>
+_0 = flistxattr(move _@flistxattr0@, move _@flistxattr1@, move _@flistxattr2@) =>
+return;
+
+code fn entries::cv(_1: i32) -> Result<(), i32> {
+switchInt(copy _1) -> [0: bb1, otherwise: bb2];
+_0 = const Result::<(), i32>::Ok(()); goto -> bb4;
+_2 = errno() =>
+_0 = Result::<(), i32>::Err(move _2); goto -> bb4;
+return;
+
+restore fn entries::get_umask(_1: &Sys) -> u32 {
+_0 = umask(const 0_u32) =>
+_2 = umask(copy _0) =>
+return;
+
+clear fn entries::make_node::{closure#1}(_1: C) -> u32 {
+_0 = umask(const 0_u32) =>
+return;
+
+listAttributes fn listing::xattr_names::{closure#0}(_1: &C, _2: *mut c_void, _3: usize) -> isize {
+_4 = attr_path() =>
+_5 = core::ptr::mut_ptr::<impl *mut c_void>::cast::<CHAR>(move _2) =>
+_0 = listxattr(move _@listxattr0@, move _@listxattr1@, move _@listxattr2@) =>
+return;
+
+pages fn transfer::page_size(_1: &Sys) -> usize {
+_2 = getauxval(const @pageKey@_u64) =>
+_0 = move _2 as usize (IntToInt); return;
+
+discard fn transfer::close_fd(_1: &Sys, _2: i32) -> Result<(), i32> {
+_4 = libc::close(move _2) =>
+_3 = transfer::cv(move _4) =>
+_0 = Result::<i32, i32>::map::<(), CALLBACK>(move _3, const ZeroSized: CALLBACK) =>
+return;
+
+discard fn transfer::ftruncate_fd(_1: &Sys, _2: i32, _3: i64) -> Result<(), i32> {
+_5 = ftruncate(move _2, move _3) =>
+_4 = transfer::cv(move _5) =>
+_0 = Result::<i32, i32>::map::<(), CALLBACK>(move _4, const ZeroSized: CALLBACK) =>
+return;
+
+advice fn transfer::fadvise_fd(_1: &Sys, _2: i32, _3: i64, _4: i64, _5: i32) -> Result<(), i32> {
+_6 = posix_fadvise(move _2, move _3, move _4, move _5) =>
+switchInt(copy _6) -> [0: bb2, otherwise: bb3];
+_0 = const Result::<(), i32>::Ok(()); goto -> bb4;
+_0 = Result::<(), i32>::Err(copy _6); goto -> bb4;
+return;
+
+releaseFd fn drop(_1: &mut Fd) -> () {
+_3 = copy ((*_1).0: i32); _2 = libc::close(move _3) =>
+return;

@@ -1,0 +1,103 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+variable {S E : Type}
+
+theorem emptyPath : ([0] : List UInt8).takeWhile (· != 0) = [] ∧
+    ([0] : List UInt8).getLast? = some 0 := by decide +kernel
+#print axioms emptyPath
+
+theorem fsid (hi lo : BitVec 32) :
+    ((hi.zeroExtend 64 <<< (@shift@ : Nat)) ||| lo.zeroExtend 64) = hi ++ lo := by
+  rw [BitVec.append_def,BitVec.shiftLeftZeroExtend_eq]
+  rfl
+#print axioms fsid
+
+theorem micros (s us : Nat) (h : us < 1000000) (ok : s * 1000000 + us < 2^64) :
+    let n := (s * @scale@ + us) % 2^64
+    n / 1000000 = s ∧ n % 1000000 = us := by
+  simp only [Nat.mod_eq_of_lt ok]
+  omega
+#print axioms micros
+
+theorem limit (n : Nat) : @offsetMax@ < n ↔ 2^63 ≤ n := by omega
+#print axioms limit
+
+def checked (rc : Int) (err : E) : Except E Nat :=
+  if rc < 0 then .error err else .ok rc.toNat
+
+theorem priority (rc : Int) (err : E) :
+    ((@ioGet@,@ioSet@,@policy@) : Nat × Nat × Nat) = (@numbers@) ∧
+    checked rc err = if 0 ≤ rc then .ok rc.toNat else .error err := by
+  constructor
+  · rfl
+  · unfold checked; split <;> split <;> first | rfl | omega
+#print axioms priority
+
+theorem setting (rc : Int) (err : E) :
+    (checked rc err).map (fun _ => ()) = if 0 ≤ rc then .ok () else .error err := by
+  unfold checked; split <;> split <;> first | rfl | omega
+#print axioms setting
+
+theorem duplicate (rc : Int) (h : rc < 0 ∨ 3 ≤ rc) :
+    @dupRequest@ = 1024+6 ∧ (¬ rc < 0 → rc ≠ 0 ∧ rc ≠ 1 ∧ rc ≠ 2) := by omega
+#print axioms duplicate
+
+theorem clone (rc : Int) (err : E) :
+    @cloneRequest@ = 2^30 + 4*2^16 + 0x94*256 + 9 ∧
+    (checked rc err).map (fun _ => ()) = if 0 ≤ rc then .ok () else .error err :=
+  ⟨by decide +kernel,setting rc err⟩
+#print axioms clone
+
+-- The result type includes the post-call buffer and the signed return code.
+-- Slots 2 and 3 are the incoming buffer and size. The get path also
+-- resolves the name. Listing converts the buffer to the C character type.
+def args (regs order : List Nat) := order.map fun i => regs[i]!
+
+theorem getAttribute {R : Type} (call : List Nat → R) (fd name buf size : Nat) :
+    call (args [0,0,buf,size,fd,name]
+      [@fgetxattr0@,@fgetxattr1@,@fgetxattr2@,@fgetxattr3@]) =
+    call [fd,name,buf,size] := by rfl
+#print axioms getAttribute
+
+theorem listAttributes {R : Type} (call : List Nat → R) (fd path buf size : Nat) :
+    call (args [0,0,buf,size,fd,buf] [@flistxattr0@,@flistxattr1@,@flistxattr2@]) =
+      call [fd,buf,size] ∧
+    call (args [0,0,buf,size,path,buf] [@listxattr0@,@listxattr1@,@listxattr2@]) =
+      call [path,buf,size] := by constructor <;> rfl
+#print axioms listAttributes
+
+theorem code (rc : Int) (err : E) (h : rc ≤ 0) :
+    (if rc = 0 then .ok () else .error err : Except E Unit) =
+      (checked rc err).map (fun _ => ()) := by
+  unfold checked; split <;> split <;> first | rfl | omega
+#print axioms code
+
+def exchange (mask new : Nat) := (mask,new%512)
+theorem restore (mask : Nat) (h : mask < 512) :
+    let (old,tmp) := exchange mask 0
+    (old,(exchange tmp old).2) = (mask,mask) := by simp [exchange,Nat.mod_eq_of_lt h]
+#print axioms restore
+
+theorem clear (mask : Nat) : exchange mask 0 = (mask,0) := by rfl
+#print axioms clear
+
+theorem pages (v : Nat) (h : v < 2^64) : @pageKey@ = 6 ∧ v % 2^64 = v :=
+  ⟨rfl,Nat.mod_eq_of_lt h⟩
+#print axioms pages
+
+theorem discard (rc : Int) (err : E) (h : rc = -1 ∨ rc = 0) :
+    (checked rc err).map (fun _ => ()) = if rc = -1 then .error err else .ok () := by
+  rcases h with h|h <;> subst rc <;> rfl
+#print axioms discard
+
+theorem advice (rc : Int) (h : rc ≥ 0) :
+    (if rc = 0 then .ok () else .error rc : Except Int Unit) =
+    if 0 < rc then .error rc else .ok () := by
+  split <;> split <;> first | rfl | omega
+#print axioms advice
+
+def release (close : S → Int → S × Int) (s : S) (fd : Int) := ((close s fd).1,())
+theorem releaseFd (close : S → Int → S × Int) (s post : S) (fd rc : Int)
+    (h : close s fd = (post,rc)) : release close s fd = (post,()) := by simp [release,h]
+#print axioms releaseFd

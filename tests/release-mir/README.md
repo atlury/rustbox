@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 275,912 | 275,894 |
-| Blocks in bodies with functional checks | 41,758 | 41,770 |
+| Blocks in bodies with functional checks | 41,835 | 41,847 |
 | Acyclic bodies | 12,474 | 12,475 |
 | Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 3,003 | 3,002 |
+| Acyclic without functional checks | 2,979 | 2,978 |
 | Cyclic without functional checks | 1,735 | 1,734 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,30 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## File operations and scheduler calls
+
+[The reader](system_io.py) links 24 [MIR graphs](SystemIO.mir.in)
+to [Lean contracts](SystemIO.lean.in) for descriptor operations, extended
+attributes, inode paths, filesystem IDs, offsets, elapsed time, masks,
+page size and scheduler requests. It checks the typed call order, the NUL
+allocation, the discard callbacks and the expanded libc field indices.
+Numeric constants and attribute argument slots come from the emitted MIR.
+
+The POSIX.1-2024 XSH snapshot supplies interface shapes. On Linux,
+[close](https://man7.org/linux/man-pages/man2/close.2.html) and
+[ftruncate](https://man7.org/linux/man-pages/man2/truncate.2.html) use errno
+on failure. [posix_fadvise](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html)
+returns the error number directly. The mask restoration proof assumes no
+interleaving mask changes. Time conversion requires nonnegative normalized
+values and a representable result. The reader, Rust conversions, platform
+layouts and callee contracts remain trusted.
+
+On both targets Linux guests checked descriptor failures, advice, resizing,
+mask restoration, page size against the auxiliary vector, priority settings,
+attributes, copying and directory permissions. Each target rejected 77
+block changes and 17 altered claims. A wrong shift was rejected with a
+concrete high-word witness after a symbolic negative test timed out.
 
 ## Platform request records
 
