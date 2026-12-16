@@ -1435,7 +1435,10 @@ def scoped(spec, trigger, owner):
     if isinstance(spec, list):
         return [scoped(s, trigger, owner) for s in spec]
     ops, result = spec
-    positions = [i for i, (name, _) in enumerate(ops) if name == trigger]
+    name, nth = re.fullmatch(r"([^\[\]]+)(?:\[(\d+)\])?", trigger).groups()
+    positions = [i for i, (op, _) in enumerate(ops) if op == name]
+    if nth:
+        positions = positions[int(nth):int(nth)+1]
     if not positions:
         return spec
     at = len(ops)
@@ -1671,6 +1674,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
 # owners to release. Integers are zero-based source expression results.
 def error_owners(hits):
     rules = {
+        ("rustbox_sys", ">::thin_input"): {
+            5: [3], (8, "member_name"): [5, 3], (8, "fd_path"): [6], 11: [8, 6]},
+        ("rustbox_ar", "write_archive"): {2: ["arg1", "arg0"], 3: ["arg0", 1], 4: ["arg0", 2]},
+        ("rustbox_awk", "407:1: 407:12>::run"): {2: [0], 7: ["%5.0"]},
+        ("rustbox_fetch", "ed25519.rs:300:1: 300:15>::verify"): {i: ["arg1"] for i in (12, 15, 29)},
+        ("rustbox_primitives", "run_getconf"): {5: [3], 8: [3], 11: [8, 3], 15: [8, 3]},
+        ("rustbox_sys", ">::new_password::{closure#0}"): {5: [3]},
         ("rustbox_compression", ">::set_dictionary"): {7: ["arg1"]},
         ("rustbox_sys", "listing.rs:226:1: 226:9>::start_search"): {6: [2]},
         ("rustbox_bc", ">::read_stdin_expr"): {5: [0], 9: [0]},
@@ -1857,12 +1867,13 @@ def theorem(spec, code, drop=None, errors=None):
                 _, kind, *released = op.split()
                 extra = ""
                 cleanup_events = ""
-                if released or errors and i in errors:
-                    if drop or not errors or len(released) != len(errors.get(i, ())):
+                plan = errors and errors.get(i, errors.get((i, want[i-1][0])))
+                if released or plan:
+                    if drop or not plan or len(released) != len(plan):
                         raise ValueError(("error cleanup", op, i))
                     extra = " ["+", ".join(value(x, True) for x in released)+"]"
                     prior = "z.1"
-                    for owner in errors[i]:
+                    for owner in plan:
                         arg = value("%"+str(owner) if isinstance(owner, int) else owner, False)
                         done = f'f {prior} "drop" [{arg}]'
                         cleanup_events += f', ("drop", [{arg}], {done})'
@@ -2346,6 +2357,15 @@ def store_rules(candidates, hits):
         (bare+[("#when true", ["arg0.posixly_correct"]), ("to_vec", ['b"+"']),
                ("extend_from_slice", ["%3", "arg1"])]+replace_opt(3), "()"),
         (prefix+[("#when true", ["%0"]), ("to_vec", ["arg1"])]+replace_opt(2), "()")])
+    greedy = ("encode_chunk_body", ["arg0", "arg1", "arg2", "false"])
+    compare = [("#case other 0", ["arg2.opt_window"]),
+               ("encode_chunk_body", ["arg0", "arg1", "arg2", "true"]), greedy,
+               ("len", ["%2"]), ("len", ["%1"]), ("Lt", ["%3", "%4"])]
+    require("compcol", "fn encode_lzma_chunk(", [
+        (compare+[("#when false", ["%5"]), ("#drop", ["%2"])], "%1"),
+        (compare+[("#when true", ["%5"]), ("#drop", ["%1"])], "%2"),
+        ([("#case equal 0", ["arg2.opt_window"]), greedy], "%1")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2474,8 +2494,9 @@ def validate(arch, files, out, checked):
         kind = "closure" if closure.search(key[2]) else "function"
         errors = on_error.get(key)
         if errors:
-            indices = {i for ops, _ in (spec if isinstance(spec, list) else [spec])
-                       for i, (op, _) in enumerate(ops) if op == "#try"}
+            indices = {site for ops, _ in (spec if isinstance(spec, list) else [spec])
+                       for i, (op, _) in enumerate(ops) if op == "#try"
+                       for site in (i, (i, ops[i-1][0]))}
             if errors.keys() - indices:
                 raise ValueError(("missing error exits", key))
         claim = theorem(spec, code, drops.get(key), errors)
@@ -2573,10 +2594,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1610, closure=1155+2*extra, arithmetic=90+extra,
-                       branching=784, paths=2349, callbacks=426+extra, cleanup=99, captures=144,
-                       scalar=237, indices=554, indexed=279)
-    required.update({"#try Option": 70, "#try Result": 189})
+    required = Counter(function=1624, closure=1157+2*extra, arithmetic=90+extra,
+                       branching=799, paths=2405, callbacks=428+extra, cleanup=99, captures=144,
+                       scalar=238, indices=566, indexed=281)
+    required.update({"#try Option": 70, "#try Result": 196})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2587,7 +2608,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

@@ -80,3 +80,19 @@ rustbox_primitives	set_optstr	#store arg0.optstr	old
 rustbox_sedes	dfa::<impl at engines/sedes/src/dfa.rs:151:1: 151:9>::set_literal	#store arg0.lit	old	#when false	arg1
 rustbox_sys	listing::<impl at crates/rustbox-sys/src/primitives/listing.rs:226:1: 226:9>::start_search	#store arg0.search	old	collect	-1
 rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::pin_inputs	#store arg0.files	old	#store arg0.zones	old
+compcol	encode_lzma_chunk	#when false	%2	#when true	%1
+rust_init	ensure_index	is_dir	%1	linux::process::Command::new	5	join[2]	2	join[1]	2
+rust_init	socket::<impl at applets/rust-init/src/socket.rs:37:1: 37:19>::unregister	linux::fs::remove_file	0	remove	%2.0@0
+rustbox_ar	write_archive	SymbolIndex::default	-1	build_index	%2
+rustbox_awk	machine::<impl at applets/awk/src/machine.rs:407:1: 407:12>::run	#option 1	%5.0@2
+rustbox_bc	decimal::<impl at applets/bc/src/decimal.rs:13:1: 13:12>::rescale	BigUint::pow10	1	div_rem	%6.1@0
+rustbox_bc	decimal::dec_mul	BigUint::pow10	%4	BigUint::pow10	1	div_rem	%10.1@0
+rustbox_bc	decimal::dec_sqrt	rescale	-1	BigUint::pow10	2
+rustbox_fetch	ed25519::<impl at engines/fetch/src/ed25519.rs:300:1: 300:15>::verify	sc_is_canonical	arg1
+rustbox_primitive_core	factor::<impl at engines/primitive-core/src/factor.rs:889:1: 889:21>::to_mont	div_rem	%7	clone	%5	div_rem	%5.1	clone	-1	#record BigUint limbs	1	div_rem	%5.0@0
+rustbox_primitive_core	blkid_superblocks::<impl at engines/primitive-core/src/blkid_superblocks.rs:226:1: 226:16>::set_utf8_id_label	#when true	%1	ul_encode_to_utf8	1
+rustbox_primitives	copy_one::{closure#2}	remove[1]	0	remove[0]	0
+rustbox_primitives	run_getconf	as_bytes	%8	info	%3	stream::confine	%11@1
+rustbox_sys	password::<impl at crates/rustbox-sys/src/primitives/password.rs:70:1: 70:9>::new_password::{closure#0}	Secret	-1
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::thin_input	#try[1]	-1
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::read_member	read_open	%1.0	#try	%1.1@0

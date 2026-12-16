@@ -874,3 +874,18 @@ theorem getoptPrefix (posix : Bool) (raw : List UInt8) :
     out.drop (out.length - raw.length) = raw := by
   cases posix <;> by_cases h : raw.head? = some 43 <;> simp [optstr, h]
 #print axioms getoptPrefix
+
+-- With a search window we compare two complete encodings. A tie keeps
+-- the first and releases the second, even if the byte strings differ.
+theorem chunkChoice (opt greedy : List UInt8) :
+    let p := if greedy.length < opt.length then (greedy, opt) else (opt, greedy)
+    p.1.length = min opt.length greedy.length ∧
+    (p = (opt, greedy) ∨ p = (greedy, opt)) ∧
+    (opt.length = greedy.length → p = (opt, greedy)) := by
+  dsimp only
+  split
+  · rename_i h
+    exact ⟨(Nat.min_eq_right (Nat.le_of_lt h)).symm, Or.inr rfl, fun eq => by omega⟩
+  · rename_i h
+    exact ⟨(Nat.min_eq_left (Nat.le_of_not_gt h)).symm, Or.inl rfl, fun _ => rfl⟩
+#print axioms chunkChoice
