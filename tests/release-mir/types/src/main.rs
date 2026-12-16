@@ -25,6 +25,7 @@ impl Visit<'_> for Shapes {
     fn visit_item(&mut self, item: &Item) {
         match item {
             Item::Fn(f) => {
+                println!("$scope\t{}\t{}", f.sig.ident, self.0);
                 record("", &f.sig, &f.block);
                 visit::visit_item(self, item);
             }
@@ -40,6 +41,7 @@ impl Visit<'_> for Shapes {
                             if auto {
                                 println!("$auto\t{owner}\t{}", f.sig.ident);
                             }
+                            println!("$scope\t{}\t{}", f.sig.ident, self.0);
                             record(&owner, &f.sig, &f.block);
                         }
                     }

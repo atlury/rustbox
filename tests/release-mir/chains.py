@@ -1002,6 +1002,39 @@ def declaration_names(spec, table):
     return ops, variant(result, table)
 
 
+def local_values(sig, table, values, spec, code):
+    """Resolve module-relative constants before matching emitted paths."""
+    head = sig[3:].split("(", 1)[0].split("::{closure#")[0]
+    prefix, _, name = head.rpartition("::")
+    prefix = prefix.partition("<impl at ")[0].rstrip(":")
+    scopes = {mod for mod, in table.get("$scope"+name, [])
+              if not prefix or ("::"+mod).endswith("::"+prefix+"::")}
+    if len(scopes) != 1:
+        return values
+    scope, = scopes
+    paths = code if isinstance(spec, list) else [code]
+    emitted = {v for path in paths if path for _, _, v in path[2]}
+    emitted.update(v for path in paths if path for _, xs in path[0] for v in xs)
+    result = {}
+    for x in emitted:
+        if not x.startswith("$"):
+            continue
+        if x.startswith("$"+scope):
+            short = x[len(scope)+1:]
+            if sum(r[0] == x[1:] for r in table.get("$literal"+short, [])) == 1:
+                result["$"+short] = x, x
+        if m := re.fullmatch(r"\$((?:\w+::)+)(\w+)::(\w+)", x):
+            mod, ty, label = m.groups()
+            if (("::"+scope).endswith("::"+mod) and lookup(table, mod+ty) is table.get(scope+ty) and
+                    any(r[0] == label and r[-1] == "unit" for r in table.get(scope+ty, []))):
+                result["$"+ty+"::"+label] = x, x
+    for ops, ret in spec if isinstance(spec, list) else [spec]:
+        for x in [ret, *(v for _, xs in ops for v in xs)]:
+            if re.fullmatch(r"\$[A-Z_][A-Z_0-9]*", x) and (pair := values.get("$"+scope+x[1:])):
+                result.setdefault(x, pair)
+    return values | result if result else values
+
+
 def expand(spec, values, body):
     if not spec:
         return spec
@@ -1136,6 +1169,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 values = literals[key[0]]
                 if (m := closure.search(sig)) and m[1] in users:
                     values = abi | values
+                values = local_values(sig, table, values, spec, code)
                 spec = declaration_names(expand(spec, values, body), table)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
@@ -1729,10 +1763,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1308, closure=1043+2*extra, arithmetic=91+extra,
-                       branching=563, paths=1742, callbacks=361+extra, cleanup=84, captures=117,
-                       scalar=205, indices=387, indexed=211)
-    required.update({"#try Option": 55, "#try Result": 106})
+    required = Counter(function=1329, closure=1047+2*extra, arithmetic=91+extra,
+                       branching=576, paths=1780, callbacks=363+extra, cleanup=84, captures=118,
+                       scalar=205, indices=393, indexed=214)
+    required.update({"#try Option": 55, "#try Result": 110})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
