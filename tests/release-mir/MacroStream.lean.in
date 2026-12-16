@@ -1,0 +1,238 @@
+import Std
+namespace Checked
+
+-- A setup failure propagates before the evaluator is called.
+theorem entry (code : Nat) (e : String) :
+    (Except.error e : Except String Unit).map (fun _ => code) = .error e := by rfl
+
+theorem emptyText (args : List (List Nat)) :
+    (([] : List Nat) :: args).length = args.length + 1 := rfl
+
+theorem debugMask : (1 ||| 2 ||| 4 : Nat) = 7 ∧
+    (7 ||| 8 ||| 16 ||| 32 ||| 64 ||| 128 ||| 256 ||| 512 : Nat) = 1023 := by decide
+
+-- One bit of the mask, independent of the other selected flags.
+theorem debugChange (old enable disable : Bool) :
+    ((old || enable) && !disable) = true ↔ (old ∨ enable) ∧ ¬disable := by simp
+
+theorem chunkAt (buf : List Nat) (pos : Nat) (more : List Nat) (h : pos ≤ buf.length) :
+    ((buf.drop pos) ++ more).length = buf.length + more.length - pos := by simp; omega
+
+theorem cursor (n : Nat) (fail : Bool) (h : fail) :
+    (n + if fail then 0 else 8192) = n := by simp [h]
+
+-- A final newline is pending until the next byte. Counting it now or
+-- deferring it yields the same next token location.
+theorem advance (line n : Nat) (p ends : Bool) (h : ends → n > 0) :
+    line + p.toNat + (if ends then n-1 else n) + ends.toNat =
+      line + p.toNat + n := by cases ends <;> simp_all <;> omega
+
+theorem initial (openQuote closeQuote : Nat) (h : openQuote = 96) (k : closeQuote = 39) :
+    openQuote ≠ closeQuote := by omega
+
+theorem currentFile (call : Nat) (chunks : List Nat) (fallback : Nat) :
+    (some call).getD (chunks.reverse.head?.getD fallback) = call := by rfl
+
+theorem currentLine (ls : List Nat) (top fallback : Nat) :
+    (ls ++ [top]).reverse.head?.getD fallback = top := by simp
+
+-- Replacing a definition leaves every shadowed definition intact.
+theorem define (stack : List Nat) (old new : Nat) :
+    (stack ++ [old]).dropLast ++ [new] = stack ++ [new] := by simp
+
+theorem warnAt (prev : Option Nat) :
+    (prev.or (some 1)).getD 0 = prev.getD 1 := by cases prev <;> rfl
+
+theorem pattern (compile : List Nat → Nat) (key req : List Nat) (cached : Nat)
+    (h : compile key = cached) : (if key = req then cached else compile req) =
+    compile req := by split <;> simp_all
+
+theorem sequence (off s e size : Nat) (h : off ≤ s) (k : s ≤ e) (l : e ≤ size) :
+    off < (if s = e then off+1 else e) ∧ (if s = e then off+1 else e) ≤ size+1 := by
+  split <;> omega
+
+theorem flushDebug (buf tx : List Nat) :
+    (tx ++ buf).drop tx.length = buf := by simp
+
+theorem setDebug (old : Option (Option Nat)) (fd : Nat) (failed : Bool) (h : failed) :
+    (if failed then old else some (some fd)) = old := by simp [h]
+
+theorem pending (q : List (List Nat)) (out : List Nat) :
+    q.foldl (· ++ ·) out = out ++ q.flatten := by
+  induction q generalizing out <;> simp_all
+
+theorem debugMsg (header msg : List Nat) :
+    (header ++ msg ++ [10]).getLast? = some 10 := by simp
+
+theorem removeDiversion (a b : List Nat) (k : Nat) :
+    (a ++ k :: b).eraseIdx a.length = a ++ b := by
+  induction a <;> simp_all
+
+theorem drain (q r : List (List Nat)) :
+    (q ++ r).flatten = q.flatten ++ r.flatten := by simp
+
+theorem emit (k : Int) :
+    ¬ (k < 0 ∨ k > 0) ↔ k = 0 := by omega
+
+theorem pushText (used size : Nat) (file token : Bool) :
+    ¬(¬file ∧ ¬token ∧ used ≥ size) ↔ file ∨ token ∨ used < size := by grind
+
+theorem pushFile (data : List Nat) (interactive : Bool) :
+    (if interactive then [] else data) ++ (if interactive then data else []) =
+    data := by cases interactive <;> simp
+
+theorem popFinished (stack : List Nat) (last : Nat) :
+    (stack ++ [last]).dropLast.length < (stack ++ [last]).length := by simp
+
+theorem nextByte (line : Nat) (pending : Bool) (b : Nat) :
+    line + pending.toNat + (decide (b = 10)).toNat =
+    line + pending.toNat + if b = 10 then 1 else 0 := by split <;> simp_all
+
+theorem startsAt (a b tail : List Nat) :
+    ((a ++ b) ++ tail).take (a.length + b.length) = a ++ b := by
+  rw [← List.length_append, List.take_left]
+
+theorem consume (xs : List Nat) (n : Nat) :
+    xs.take n ++ xs.drop n = xs := by simp
+
+theorem quoted (depth : Nat) (h : 0 < depth) :
+    depth - 1 = 0 ↔ depth = 1 := by omega
+
+theorem comment (head payload terminator : List Nat) :
+    (head ++ payload ++ terminator).drop head.length = payload ++ terminator := by
+  simp [List.append_assoc]
+
+theorem word (cap total : Nat) (h : 0 < cap) (k : cap < total) :
+    cap < min (cap*2) total ∧ min (cap*2) total ≤ total := by omega
+
+theorem ident (used rest : Nat) (h : 0 < used) :
+    used + rest - used < used + rest := by omega
+
+theorem collect (depth : Nat) :
+    ¬ depth = 0 ↔ depth > 0 := by omega
+
+theorem subst (i n : Nat) (h : 1 ≤ i) : i-1 < n ↔ i ≤ n := by omega
+
+theorem intArg (v : Int) :
+    (-v) % 4294967296 = (- (v % 4294967296)) % 4294967296 := by omega
+
+theorem lex (d b : Nat) (h : d < b) (k : b ≤ 36) : d < 36 := by omega
+
+theorem primary (depth : Nat) (h : depth < 1024) :
+    depth+1 ≤ 1024 ∧ (depth+1)-1 = depth := by omega
+
+-- Equal precedence recurses on the right only for successive powers.
+theorem expression (p q : Nat) (pow nextPow : Bool)
+    (h : pow → nextPow → p = q) :
+    (q > p ∨ nextPow ∧ pow) ↔ q > p ∨ (q = p ∧ nextPow ∧ pow) := by grind
+
+theorem parse (err trail : Nat) :
+    (if err = 0 then (if trail = 0 then 0 else 7) else err) = 0 ↔
+    err = 0 ∧ trail = 0 := by grind
+
+theorem radix (n r : Nat) (h : n > 0) (k : r ≥ 2) :
+    n / r < n ∧ n % r + r * (n/r) = n :=
+  ⟨Nat.div_lt_self h k, Nat.mod_add_div n r⟩
+
+theorem translit (a b : Nat) (ha : a < 256) (hb : b < 256) :
+    max a b - min a b + 1 ≤ 256 := by omega
+
+theorem replace (s e size : Nat) (h : s ≤ e) (k : e ≤ size) :
+    s + (e-s) + (size-e) = size := by omega
+
+theorem search (absolute traditional empty : Bool) :
+    ¬(absolute ∨ traditional ∨ empty) ↔ ¬absolute ∧ ¬traditional ∧ ¬empty := by grind
+
+theorem hexFloat (idx : Nat) (h : idx < 13) :
+    48-idx*4 + 4*(idx+1) = 52 := by omega
+
+theorem format (i j len : Nat) (h : i ≤ j) (k : j < len) :
+    len - (j+1) < len-i := by omega
+
+theorem warnSpec (fmt lead : List Nat) :
+    ((lead ++ fmt) ++ [39]).drop lead.length = fmt ++ [39] := by simp [List.append_assoc]
+
+-- The leading f64 component survives the projection unchanged.
+theorem precision (hi lo : Nat) : (hi, lo).1 = hi := rfl
+
+theorem arity (n minimum : Nat) :
+    (minimum > 0 ∧ n < minimum) ↔ n < minimum := by omega
+
+theorem numeric (n d : Nat) (h : d < 10) :
+    10*n+d > 9223372036854775807 ↔
+      n > 922337203685477580 ∨ n = 922337203685477580 ∧ d > 7 := by omega
+
+theorem decimal (v d : Nat) (h : d < 10) :
+    (10*v+d)/10 = v ∧ (10*v+d)%10 = d := by omega
+
+theorem tempFile (size start : Nat) (h : start ≤ size) :
+    max size (start+6) - start = max (size-start) 6 := by omega
+
+theorem debug (fd : Option (Option Nat)) (buf msg : List Nat) (h : fd = some none) :
+    (match fd with | some (some _) => buf ++ msg | _ => buf) = buf := by subst fd; rfl
+
+theorem dump (names sorted : List Nat) (h : names.Perm sorted) :
+    sorted.length = names.length + 0 := h.length_eq.symm
+
+theorem dumpEntry (stack : List Nat) (top : Nat) :
+    (stack ++ [top]).getLast? = some top := by simp
+
+-- Transliteration uses 256 as a deletion marker, distinct from all bytes.
+theorem builtin (v : Nat) (h : v ≤ 256) : ¬ v < 256 ↔ v = 256 := by omega
+
+theorem moveDiv (out src : List Nat) :
+    (if out.isEmpty then src else out ++ src) = out ++ src := by cases out <;> simp
+
+theorem eat (text tail : List Nat) :
+    (text ++ 10 :: tail).drop (text.length + 1) = tail := by
+  induction text <;> simp_all
+
+theorem traceSlice (n size : Nat) (h : 0 < n ∧ n < size) :
+    min n size + 3 ≤ size + 2 := by omega
+
+theorem location (file line : List Nat) :
+    (file ++ [58] ++ line ++ [58]).length = file.length + line.length + 2 := by simp; omega
+
+theorem traceHeader (buf name : List Nat) :
+    (buf ++ name).drop buf.length = name := by simp
+
+theorem traceText (l r data : List Nat) :
+    ((l ++ data ++ r).drop l.length).take data.length = data := by
+  rw [List.append_assoc, List.drop_left, List.take_left]
+
+theorem invoke (bound depth : Nat) :
+    depth+1 ≤ (if bound = 0 then 4096 else min bound 4096) ↔
+      depth < 4096 ∧ (bound = 0 ∨ depth < bound) := by split <;> omega
+
+theorem stream (n : Nat) : ¬ n ≥ 65536 ↔ n ≤ 65535 := by omega
+
+theorem wraps (wave : List Nat) (a b : Nat) :
+    (wave ++ [a,b]).reverse = b :: a :: wave.reverse := by simp
+
+theorem freeze (current last : Int) :
+    (if current ≠ last then current else last) = current := by split <;> omega
+
+theorem appendPart (used part : Nat) (h : used ≤ 8192) :
+    part > 8192 - used ↔ used + part > 8192 := by omega
+
+theorem record (a b : List Nat) :
+    (a ++ b).take a.length = a ∧ (a ++ b).drop a.length = b := by simp
+
+theorem reload (p a b size : Nat) (h : p ≤ size) (k : a ≤ size-p) :
+    b ≤ size-p-a ↔ p+a+b ≤ size := by omega
+
+theorem skipDirectives (p len : Nat) (h : p < len) :
+    len-(p+1) < len-p := by omega
+
+theorem unsigned (v d : Nat) (h : d < 10) :
+    10*v+d < 2^64 ↔ v < 1844674407370955161 ∨ v = 1844674407370955161 ∧ d ≤ 5 := by omega
+
+theorem signed (v : Int) (h : 0 ≤ v) :
+    (-2147483648 ≤ -v ∧ -v ≤ 2147483647) ↔ v ≤ 2147483648 := by omega
+
+theorem regexSyntax : ([69,82,69].map (·+32), [66,82,69].map (·+32)) = ([101,114,101], [98,114,101]) := by decide
+
+theorem run (code warning : Nat) :
+    ((some code).or (some warning)).getD 0 = code := by rfl
+
+theorem invalidFlag (mask : Nat) : mask &&& 0 = 0 := by simp

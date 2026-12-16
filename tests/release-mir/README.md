@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 177,491 | 177,469 |
+| Blocks in bodies with functional checks | 182,262 | 182,240 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 845 | 845 |
-| Cyclic without functional checks | 689 | 689 |
+| Acyclic without functional checks | 813 | 813 |
+| Cyclic without functional checks | 648 | 648 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## M4 streams
+
+The [reader](macros.py) binds 73 functions to 4,771 blocks and 83 promoted
+constants. It follows the byte switch for all eleven debug flags and checks
+selected refill, recursion, output and error constants. The [local lemmas](MacroStream.lean.in)
+cover properties including deferred newline accounting, definition shadowing,
+precedence, division progress and record sizes. Lean rejected one altered
+claim per lemma, and the reader distinguished 27,107 graph edits per target.
+Graph equality preserves the reviewed operations. It does not derive the
+lemmas from Rust or prove termination for arbitrary macro expansion.
+
+Run `python3 tests/release-mir/m4_stream.py STAGE PACKAGES LOGS GNU_M4`
+with the same staging and Alpine directories as the boot tests and an absolute
+GNU executable path. Each guest matched GNU M4 1.4.21 stdout on 51 inputs
+in both normal and interactive mode. These include the 1,296 operator
+combinations from [the C comparison](../m4-eval.sh), 180 radix cases,
+ordered diversions, quoting and file boundaries. Both the GNU and Rustbox
+frozen files restored a 16,385-byte definition, the shadowed definition and
+a diversion. This comparison checks successful exits and bytes on stdout.
+It leaves error diagnostics and the reverse direction of frozen file
+interchange to [the Linux suite](../m4.py).
 
 ## PID 1 service administration
 
