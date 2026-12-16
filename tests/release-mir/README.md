@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,179 | 55,185 |
+| Blocks in bodies with functional checks | 55,251 | 55,257 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,022 | 2,023 |
-| Cyclic without functional checks | 1,631 | 1,630 |
+| Acyclic without functional checks | 2,020 | 2,021 |
+| Cyclic without functional checks | 1,630 | 1,629 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1435,6 +1435,25 @@ accepted examples including 35,828 exact literals, and 261,121 prefix
 pairs. Each reader rejected 182 block deletions and changes to 680
 registers, 236 edges, 131 fields, 46 operations and eight constants.
 Lean rejected ten altered claims.
+
+The [path proofs](RegexPaths.lean.in) cover three more
+[graphs](RegexPaths.mir.in). In the same acceptance model, coalescing
+a final literal or singleton with the next byte preserves acceptance
+in both directions. Flattening preserves every accepted string in an
+ordered sequence of bytes, set repetitions and unconstrained gaps.
+The ending mask is exact for the abstract paths through the tree.
+A reference may be empty or consume bytes, and an assertion may always
+succeed. Each set or literal counts as a byte-consuming node. The
+four-bit mask for a star reaches a fixed point after at most one
+update. These results assume the singleton and concatenation helpers,
+valid tree storage and sufficient stack. They do not determine the
+winning capture or validate every use of the resulting filters.
+
+Per guest and overflow mode the tree tests checked 49,152 joins by
+expanding literals, 65,536 masks by propagating reachable states, and
+16,384 flattened trees by a stack walk. Each reader rejected all 72
+block deletions and 415 changes to operands, operations and edges.
+Eight altered models failed in Lean.
 
 ## fmt path selection
 

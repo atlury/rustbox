@@ -1,0 +1,276 @@
+
+namespace Paths
+open Tree.T
+private def extend (e : T) (b : UInt8) : T :=
+  match e with
+  | lit xs => lit (xs ++ [b])
+  | byte (some a) => lit [a,b]
+  | _ => cat e (byte (some b))
+
+private def add (t : T) (b : UInt8) : T :=
+  match t with
+  | cat a e =>
+    match e with
+    | lit _ | byte (some _) => cat a (extend e b)
+    | _ => cat t (byte (some b))
+  | _ => extend t b
+
+private def combine (a : T) : T → T
+  | byte (some b) => add a b
+  | e => cat a e
+
+variable {m : Bool} {p : Nat} {xs : Bytes}
+private theorem pair (a d : T) :
+    Accept m (cat a d) p xs ↔ ∃ l r, xs = l++r ∧ Accept m a p l ∧ Accept m d (p+l.length) r := by
+  constructor
+  · intro h; cases h; exact ⟨_,_,rfl,by assumption,by assumption⟩
+  · rintro ⟨l,r,rfl,x,y⟩; exact .join x y
+
+private theorem last (a : T) (b : UInt8) :
+    Accept m (cat a (byte (some b))) p xs ↔ ∃ l, xs = l++[b] ∧ Accept m a p l := by
+  rw [pair]
+  constructor
+  · rintro ⟨l,r,e,x,y⟩; cases y; exact ⟨l,e,x⟩
+  · rintro ⟨l,h,x⟩; exact ⟨l,_,h,x,.one⟩
+
+private theorem extra (a : T) (b : UInt8) :
+    Accept m (extend a b) p xs ↔ Accept m (cat a (byte (some b))) p xs := by
+  cases a with
+  | byte t =>
+    cases t with
+    | none => rfl
+    | some c =>
+      rw [last]
+      constructor
+      · intro h; cases h; exact ⟨_,rfl,.one⟩
+      · rintro ⟨l,rfl,h⟩; cases h; exact .text
+  | lit l =>
+    rw [last]
+    constructor
+    · intro h; cases h; exact ⟨_,rfl,.text⟩
+    · rintro ⟨l,rfl,h⟩; cases h; exact .text
+  | _ => rfl
+
+private theorem assoc (a d : T) (b : UInt8) :
+    Accept m (cat a (extend d b)) p xs ↔ Accept m (cat (cat a d) (byte (some b))) p xs := by
+  simp only [pair (m:=m) (p:=p) (xs:=xs) a,extra,last]
+  constructor
+  · rintro ⟨l,_,e,h,r,rfl,k⟩
+    exact ⟨l++r,by simp [e],.join h k⟩
+  · rintro ⟨_,rfl,h⟩
+    cases h with
+    | join x y => exact ⟨_,_,List.append_assoc ..,x,_,rfl,y⟩
+
+theorem preserves (a d : T) :
+    Accept m (combine a d) p xs ↔ Accept m (cat a d) p xs := by
+  cases d with
+  | byte t =>
+    cases t with
+    | none => rfl
+    | some b =>
+      change Accept m (add a b) p xs ↔ _
+      cases a with
+      | cat a e =>
+        cases e with
+        | lit l => exact assoc a (lit l) b
+        | byte t => cases t; rfl; exact assoc _ (byte (some _)) _
+        | _ => rfl
+      | _ => simp only [add]; exact extra _ b
+  | _ => rfl
+
+end Paths
+open Paths
+
+theorem joined (a d : T) (m : Bool) (p : Nat) (xs : Bytes) :
+    Accept m (combine a d) p xs ↔ Accept m (T.cat a d) p xs := preserves a d
+
+namespace Paths
+open Tree.T
+inductive Item where
+  | char (b : UInt8)
+  | loop (single : Option UInt8)
+  | gap
+
+def tokens : T → List Item
+  | empty => []
+  | lit xs => xs.map Item.char
+  | byte (some b) => [.char b]
+  | cat a b => tokens a ++ tokens b
+  | group _ a _ => tokens a
+  | star (byte s) => [.loop s]
+  | _ => [.gap]
+
+inductive Reads : List Item → Bytes → Prop
+  | nil : Reads [] []
+  | one : Reads ts xs → Reads (.char b::ts) (b::xs)
+  | gap : Reads ts xs → Reads (.gap::ts) (ys++xs)
+  | loop : (∀ b ∈ ys, s = none ∨ s = some b) → Reads ts xs → Reads (.loop s::ts) (ys++xs)
+
+private theorem concat {ts us : List Item} {xs ys : Bytes} (a : Reads ts xs) (b : Reads us ys) :
+    Reads (ts++us) (xs++ys) := by
+  induction a with
+  | nil => exact b
+  | one _ ih => exact .one ih
+  | gap _ ih => rw [List.append_assoc]; exact .gap ih
+  | loop h _ ih => rw [List.append_assoc]; exact .loop h ih
+
+private theorem skip (xs : Bytes) : Reads [.gap] xs := by
+  simpa using Reads.gap (ys:=xs) .nil
+
+private theorem loopSet {s : Option UInt8} {xs : Bytes} (h : Reads [.loop s] xs) :
+    ∀ b ∈ xs, s = none ∨ s = some b := by
+  cases h with
+  | loop a rest => cases rest; simpa using a
+
+theorem covered {t : T} {m : Bool} {p : Nat} {xs : Bytes} (h : Accept m t p xs) :
+    Reads (tokens t) xs := by
+  induction h with
+  | nil | check => first | exact .nil | exact skip _
+  | one => exact .one .nil
+  | text =>
+    simp only [tokens]
+    rename_i l _
+    induction l with
+    | nil => exact .nil
+    | cons _ _ ih => exact .one ih
+  | join _ _ a b => exact concat a b
+  | capture _ h => exact h
+  | @stop t =>
+    cases t with
+    | byte s => exact .loop (ys:=[]) (by simp) .nil
+    | _ => exact skip _
+  | @step t p l r left _ _ tail =>
+    cases t with
+    | byte s =>
+      have rest := loopSet (s:=s) tail
+      rw [← List.append_nil (l++r)]
+      apply Reads.loop _ .nil
+      cases left <;> simp_all <;> exact rest
+    | _ => exact skip _
+  | _ => exact skip _
+end Paths
+
+theorem flatten (a : T) (m : Bool) (p : Nat) (xs : Bytes) (h : Accept m a p xs) :
+    Reads (tokens a) xs := covered h
+
+namespace Paths
+open Tree.T
+-- Empty, assertion only, ends with a byte, byte then assertions.
+abbrev Kind := Fin 4
+private def thenKind (i j : Kind) : Kind :=
+  if j = 0 then i else if j = 1 then (if i < 2 then 1 else 3) else j
+
+inductive EndPath : T → Kind → Prop
+  | nil : EndPath empty 0
+  | word : EndPath (lit xs) 2
+  | set : EndPath (byte s) 2
+  | check : EndPath (test t) 1
+  | absent : EndPath (ref i) 0
+  | present : EndPath (ref i) 2
+  | group : EndPath a k → EndPath (group i a opt) k
+  | left : EndPath a k → EndPath (alt a b) k
+  | right : EndPath b k → EndPath (alt a b) k
+  | pair : EndPath a i → EndPath b j → EndPath (cat a b) (thenKind i j)
+  | stop : EndPath (star a) 0
+  | more : EndPath (star a) i → EndPath a j → EndPath (star a) (thenKind i j)
+
+abbrev Mask := BitVec 4
+private def hasBit (x : Mask) (i : Kind) := x.getLsbD i.val
+private def product (x y : Mask) :=
+  let r := y &&& 12
+  let r := if y &&& 1 ≠ 0 then r ||| x else r
+  if y &&& 2 = 0 then r else
+    let r := if x &&& 3 ≠ 0 then r ||| 2 else r
+    if x &&& 12 ≠ 0 then r ||| 8 else r
+
+private def repeatStep (x r : Mask) := r ||| product r x
+private def close (x : Mask) := repeatStep x (1 ||| x)
+
+private theorem fixed : ∀ x : Mask, repeatStep x (close x) = close x := by decide +kernel
+
+set_option maxHeartbeats 4000000 in
+private theorem joins : ∀ x y : Mask, ∀ i j : Kind,
+    hasBit x i → hasBit y j → hasBit (product x y) (thenKind i j) := by decide +kernel
+
+private def ends : T → Mask
+  | empty => 1
+  | byte _ | lit _ => 4
+  | test _ => 2
+  | ref _ => 5
+  | group _ a _ => ends a
+  | cat a b => product (ends a) (ends b)
+  | alt a b => ends a ||| ends b
+  | star a => close (ends a)
+
+private theorem coveredEnd {t : T} {i : Kind} (h : EndPath t i) : hasBit (ends t) i := by
+  induction h with
+  | pair _ _ ih jh => exact joins _ _ _ _ ih jh
+  | more _ _ ih jh =>
+    simp only [ends] at ih ⊢
+    rw [← fixed]
+    have v := joins _ _ _ _ ih jh
+    simp only [repeatStep,hasBit,BitVec.getLsbD_or,Bool.or_eq_true]
+    exact Or.inr v
+  | stop => simp [hasBit,ends,close,repeatStep]
+  | left _ ih | right _ ih => simp_all [hasBit,ends]
+  | group _ ih => exact ih
+  | _ => simp only [ends]; decide
+
+private theorem existsPath (t : T) : ∃ i, EndPath t i := by
+  induction t with
+  | cat _ _ ih jh =>
+    obtain ⟨_,u⟩ := ih
+    obtain ⟨_,v⟩ := jh
+    exact ⟨_,.pair u v⟩
+  | alt _ _ ih _ => obtain ⟨_,u⟩ := ih; exact ⟨_,.left u⟩
+  | group _ _ _ ih => obtain ⟨_,u⟩ := ih; exact ⟨_,.group u⟩
+  | empty => exact ⟨_,.nil⟩
+  | byte _ => exact ⟨_,.set⟩
+  | lit _ => exact ⟨_,.word⟩
+  | test _ => exact ⟨_,.check⟩
+  | ref _ => exact ⟨_,.absent⟩
+  | star _ => exact ⟨_,.stop⟩
+
+set_option maxHeartbeats 5000000 in
+private theorem separate : ∀ x y : Mask, x ≠ 0 → ∀ k : Kind,
+    hasBit (product x y) k → ∃ i j : Kind, hasBit x i ∧ hasBit y j ∧ k = thenKind i j :=
+  by decide +kernel
+
+private theorem witness (t : T) (k : Kind) (h : hasBit (ends t) k) : EndPath t k := by
+  induction t generalizing k with
+  | cat a b ih jh =>
+    obtain ⟨n,e⟩ := existsPath a
+    have nz : ends a ≠ 0 := by
+      intro z; have := coveredEnd e; simp [hasBit,z] at this
+    obtain ⟨i,j,u,v,rfl⟩ := separate _ _ nz _ h
+    exact .pair (ih i u) (jh j v)
+  | star a ih =>
+    have start (i : Kind) (hi : hasBit (1 ||| ends a) i) : EndPath (star a) i := by
+      simp [hasBit] at hi
+      rcases hi with eq | u
+      · have : i = 0 := by omega
+        subst i; exact .stop
+      · have act := EndPath.more .stop (ih i u)
+        have e : ∀ j : Kind, thenKind 0 j = j := by decide
+        rwa [e] at act
+    simp only [ends,close,repeatStep,hasBit,BitVec.getLsbD_or,Bool.or_eq_true] at h
+    rcases h with (e | u) | y
+    · exact start k (by simp only [hasBit,BitVec.getLsbD_or,e,Bool.true_or])
+    · exact start k (by simp only [hasBit,BitVec.getLsbD_or,u,Bool.or_true])
+    · have nz : (1 ||| ends a) ≠ 0 := by
+        intro h; have := congrArg (fun x : Mask => x.getLsbD 0) h; simp at this
+      obtain ⟨i,j,u,v,rfl⟩ := separate _ _ nz _ y
+      exact .more (start i u) (ih j v)
+  | alt _ _ ih jh =>
+    simp only [ends,hasBit,BitVec.getLsbD_or,Bool.or_eq_true] at h
+    exact h.elim (fun v => .left (ih _ v)) (fun v => .right (jh _ v))
+  | group _ _ _ ih => exact .group (ih k h)
+  | _ =>
+    have casesK : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := (by decide : ∀ i : Kind, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) k
+    rcases casesK with rfl|rfl|rfl|rfl <;> simp only [ends] at h <;>
+      first | constructor | simp [hasBit, show (3 : Kind).val = 3 by rfl] at h
+end Paths
+
+theorem endings (a : T) (i : Kind) :
+    (EndPath a i ↔ hasBit (ends a) i) ∧ repeatStep (ends a) (close (ends a)) = close (ends a) :=
+  ⟨⟨coveredEnd,witness a i⟩,fixed _⟩

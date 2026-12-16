@@ -32,10 +32,11 @@ def validate(arch, files, out):
                     for i, (tag,n) in enumerate(zip(tags,counts))]
         check(table["parse::"+ty] == expected, ty)
     pending, hits = {}, {}
-    for item in ((here/"Regex.mir.in").read_text()+"\n"+(here/"RegexTree.mir.in").read_text()).strip().split("\n\n"):
-        name, rest = item.split(" ", 1)
-        sig, expected = rest.split("\n", 1)
-        pending[sig] = name, expected
+    for part in ("Regex","RegexTree","RegexPaths"):
+        for item in (here/(part+".mir.in")).read_text().strip().split("\n\n"):
+            name, rest = item.split(" ", 1)
+            sig, expected = rest.split("\n", 1)
+            pending[sig] = name, expected
     for crate, path in paths.items():
         text = path.read_text()
         if crate == "rustbox_sedes":
@@ -48,10 +49,12 @@ def validate(arch, files, out):
                 hits[path.name, text.count("\n",0,pos)+1, sig] = "sedes", name
     names = ["regexInit", "preSearch", "weight", "literalRun", "asByte", "occInit", "wrapEpoch", "occNext", "mergeable"]
     names += ["startZero", "shapeMask", "nullableLoop", "atEnd", "literal", "hasAssert", "ungroup", "lookup", "strip"]
+    names += ["joined","endings","flatten"]
     check(not pending and sorted(n for _, n in hits.values()) == sorted(names), "regex coverage")
     dest = out/(arch+"-sedes.lean")
     dest.write_text((here/"Regex.lean.in").read_text() +
                     (here/"RegexTree.lean.in").read_text().split("namespace Checked\n",1)[1] +
+                    (here/"RegexPaths.lean.in").read_text() +
                     "".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(dest,names)
     print(arch,len(hits),"regex selection and occurrence contracts")
