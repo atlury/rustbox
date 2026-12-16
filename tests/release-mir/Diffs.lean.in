@@ -1,0 +1,293 @@
+import Std
+namespace Checked
+
+private def short : Nat → Nat
+  | 7 => 97 | 8 => 98 | 9 => 116 | 10 => 110 | 11 => 118 | 12 => 102 | 13 => 114
+  | c => c
+
+private def unquote : Nat → Nat
+  | 97 => 7 | 98 => 8 | 116 => 9 | 110 => 10 | 118 => 11 | 102 => 12 | 114 => 13
+  | c => c
+
+theorem escape (c : Nat) (code : 7 ≤ c ∧ c ≤ 13 ∨ c = 34 ∨ c = 92) :
+    unquote (short c) = c := by
+  have : c = 7 ∨ c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨
+      c = 34 ∨ c = 92 := by omega
+  rcases this with h|h|h|h|h|h|h|h|h <;> subst c <;> decide
+
+theorem quotePath (bytes : List Nat) :
+    (bytes.any (fun b => b < 33 || b > 126 || b == 34 || b == 92)) = false ↔
+      ∀ b ∈ bytes, 33 ≤ b ∧ b ≤ 126 ∧ b ≠ 34 ∧ b ≠ 92 := by
+  simp; grind
+
+theorem decode (n : Nat) (byte : n < 256) :
+    let a := n/64
+    let b := (n/8)%8
+    let c := n%8
+    a ≤ 3 ∧ b ≤ 7 ∧ c ≤ 7 ∧ a*64+b*8+c = n := by dsimp; omega
+
+theorem rangeText (len : Nat) :
+    let printed := if len ≠ 1 then some len else none
+    printed.getD 1 = len ∧ (printed = none ↔ len = 1) := by dsimp; split <;> simp_all
+
+theorem parseRange (start len : Nat) (word : start < 2^64) :
+    start+len < 2^64 ↔ len ≤ 2^64-1-start := by omega
+
+theorem hunkHeader (a b : List Nat) :
+    let text := [64,64,32,45] ++ a ++ [32,43] ++ b ++ [32,64,64]
+    (text.drop 4).take a.length = a ∧
+    (text.drop (6+a.length)).take b.length = b := by
+  have len : ([64,64,32,45] ++ a ++ [32,43]).length = 6+a.length := by simp; omega
+  dsimp only
+  constructor
+  · simp [List.append_assoc]
+  · rw [List.append_assoc,← len,List.drop_left]; simp
+
+theorem parseOne (context removed added : Nat) :
+    let old := context+removed
+    let new := context+added
+    old+added = new+removed ∧ context ≤ min old new := by dsimp; omega
+
+theorem hunkLine (pos n len : Nat) (next : 0 < n ∧ n ≤ len-pos) :
+    pos+n ≤ len ∧ len-(pos+n) < len-pos := by omega
+
+-- At the edit-distance cutoff a degenerate split uses the midpoint.
+theorem snake (n m x y : Nat) (bound : x ≤ n ∧ y ≤ m) (large : 2 ≤ n ∨ 2 ≤ m) :
+    let cut := if (x = 0 ∧ y = 0) ∨ (x = n ∧ y = m) then (n/2,m/2) else (x,y)
+    cut.1 ≤ n ∧ cut.2 ≤ m ∧ 0 < cut.1+cut.2 ∧ cut.1+cut.2 < n+m := by
+  dsimp; split <;> dsimp <;> omega
+
+theorem conquer (n m x y : Nat) (within : x ≤ n ∧ y ≤ m)
+    (splitOk : 0 < x+y ∧ x+y < n+m) :
+    let right := (n-x)+(m-y)
+    x+y < n+m ∧ right < n+m ∧ x+y+right = n+m := by dsimp; omega
+
+-- Across a common suffix or prefix, both images stay unchanged.
+theorem shiftUp (prev same edit : List Nat) :
+    (prev ++ same) ++ edit ++ same = prev ++ (same ++ edit) ++ same ∧
+    prev ++ same = prev ++ [] ++ same := by simp [List.append_assoc]
+
+theorem shiftDown (same edit rest : List Nat) :
+    (same ++ edit) ++ (same ++ rest) = same ++ (edit ++ same) ++ rest ∧
+    same ++ rest = same ++ [] ++ rest := by simp [List.append_assoc]
+
+-- Swapping adjacent insertion/deletion tags preserves both projections.
+private def project (old : Bool) (ops : List (Bool × Nat)) :=
+  ops.filterMap (fun x => if x.1 = old then some x.2 else none)
+
+theorem compact (a b : Nat) (xs : List (Bool × Nat)) (old : Bool) :
+    project old ((true,a)::(false,b)::xs) = project old ((false,b)::(true,a)::xs) := by
+  cases old <;> simp [project]
+
+theorem capacity (n rounded : Nat) (upper : 2*n ≤ rounded) :
+    let slots := max rounded 16
+    n < slots ∧ 2*n ≤ slots := by dsimp; omega
+
+theorem hashWords (n : Nat) :
+    let chunks := n/8
+    let tail := n%8
+    8*chunks+tail = n ∧ tail < 8 ∧ chunks+tail ≤ n := by dsimp; omega
+
+theorem grow (used slots : Nat) (inv : used < slots) :
+    let next := max (slots*2) 16
+    used+1 < next ∧ (used+1)*10 < next*7 := by dsimp; omega
+
+-- If an empty cell exists, cyclic linear probing reaches it within one pass.
+theorem classify (start free cap : Nat) (s : start < cap) (f : free < cap) :
+    ∃ steps < cap, (start+steps)%cap = free := by
+  by_cases le : start ≤ free
+  · exact ⟨free-start,by omega,by rw [Nat.add_sub_of_le le, Nat.mod_eq_of_lt f]⟩
+  refine ⟨cap-start+free,by omega,?_⟩
+  rw [show start+(cap-start+free) = free+cap by omega,Nat.add_mod_right,Nat.mod_eq_of_lt f]
+
+private structure Options where
+  context : Nat
+  old : Option (List Nat)
+  new : Option (List Nat)
+
+theorem original (o : Options) (name : List Nat) :
+    let updated := { o with old := some name }
+    updated.old = some name ∧ updated.context = o.context ∧ updated.new = o.new := by simp
+
+theorem modified (o : Options) (name : List Nat) :
+    let updated := { o with new := some name }
+    updated.new = some name ∧ updated.context = o.context ∧ updated.old = o.old := by simp
+
+theorem filename (owned : Bool) (name : List Nat) :
+    (if owned then name.toArray.toList else name) = name := by simp
+
+theorem patch (old new pre suf : Nat) (bounds : pre+suf ≤ min old new) :
+    let a := old-suf-pre
+    let b := new-suf-pre
+    pre+a+suf = old ∧ pre+b+suf = new ∧ (a = 0 ∧ b = 0 ↔ old = pre+suf ∧ new = pre+suf) := by
+  dsimp; omega
+
+theorem hunks (old new i j ctx : Nat) (valid : i ≤ old ∧ j ≤ new) :
+    let post := min ctx (min (old-i) (new-j))
+    i+post ≤ old ∧ j+post ≤ new ∧ post ≤ ctx ∧
+    (post < ctx → i+post = old ∨ j+post = new) := by dsimp; omega
+
+theorem failure (i n : Nat) (valid : i < n) :
+    1 ≤ i+1 ∧ i+1 ≤ n ∧ i+1-1 = i := by omega
+
+theorem applyBytes (start pos len : Nat) (s : start ≤ len) (p : pos ≤ len) :
+    pos = start ∨ ∃ d, 1 ≤ d ∧ d ≤ max start (len-start) ∧
+      ((d ≤ start ∧ start-d = pos) ∨ start+d = pos) := by
+  by_cases eq : pos = start
+  · exact Or.inl eq
+  right
+  by_cases h : pos < start
+  · exact ⟨start-pos,by omega⟩
+  exact ⟨pos-start,by omega⟩
+
+theorem candidate (win : List (Bool × Nat)) :
+    (win.any Prod.fst = false) ↔ ∀ p ∈ win, p.1 = false := by simp
+
+theorem load (len got : Nat) (old : len ≤ 2^24) (chunk : 0 < got ∧ got ≤ 16384) :
+    len+got < 2^64 ∧ (len+got ≤ 16*2^20 ↔ got ≤ 2^24-len) := by omega
+
+theorem spanText (start len : Nat) (many : 2 ≤ len) :
+    let last := start+len-1
+    start < last ∧ last-start+1 = len := by dsimp; omega
+
+theorem diff (operands : List Nat) (ok : operands.length = 2) :
+    ∃ left right, operands = [left,right] := by
+  cases operands with
+  | nil => simp at ok
+  | cons l t =>
+    cases t with
+    | nil => simp at ok
+    | cons r tail => simp at ok; simp [ok]
+
+theorem compare (binary brief ignore : Bool) :
+    (binary || (brief && !ignore)) = false ↔ ¬binary ∧ (¬brief ∨ ignore) := by
+  cases binary <;> cases brief <;> cases ignore <;> decide
+
+theorem difference (a b : List Nat) (brief : Bool) :
+    let label := if brief then [70,105,108,101,115,32] else [66,105,110,97,114,121,32,102,105,108,101,115,32]
+    let line := label ++ a ++ [32,97,110,100,32] ++ b ++ [32,100,105,102,102,101,114,10]
+    line.length = (if brief then 19 else 26)+a.length+b.length := by
+  cases brief <;> simp <;> omega
+
+theorem ignored (patterns : Nat) (hits : List Bool) :
+    (patterns ≠ 0 ∧ hits.all id) ↔ patterns > 0 ∧ false ∉ hits := by
+  simp; grind
+
+theorem filtered (line : List Nat) :
+    ((line ++ [10]).dropLast = line) ∧ (line ++ [10]).length = line.length+1 := by simp
+
+theorem tree (i : Nat) (valid : i < 2) :
+    1-i < 2 ∧ 1-i ≠ i ∧ 1-(1-i) = i := by omega
+
+theorem isLink (k : Option Nat) (linkTag : Nat) :
+    (k == some linkTag) = true ↔ ∃ tag, k = some tag ∧ tag = linkTag := by simp
+
+theorem fill (size left n : Nat) (inv : left ≤ size) (more : 0 < n ∧ n ≤ left) :
+    left-n < left ∧ size-(left-n) = size-left+n := by omega
+
+theorem cmp (pos limit size i : Nat) (valid : i < min (limit-pos) size) :
+    let byte := pos+i+1
+    pos < byte ∧ byte ≤ limit ∧ byte-1-pos = i := by dsimp; omega
+
+theorem patchArgs (dry : Bool) (out : Nat) :
+    (if dry then none else some out) = some out ↔ dry = false := by cases dry <;> simp
+
+theorem patchName (parts : List Nat) (stripCount : Nat) (enough : stripCount < parts.length) :
+    parts.drop stripCount ≠ [] ∧ (parts.drop stripCount).length + stripCount = parts.length := by
+  have h := List.length_drop (i := stripCount) (l := parts)
+  constructor
+  · intro empty; rw [empty] at h; simp at h; omega
+  omega
+
+theorem patchTree (data rest : List Nat) (consumed : data ≠ []) :
+    rest.length < (data ++ rest).length := by
+  have := List.length_pos_iff.mpr consumed
+  simp; omega
+
+theorem paths (before after : List Nat) (reverse : Bool) :
+    let images := if reverse then (after,before) else (before,after)
+    (if reverse then images.swap else images) = (before,after) := by cases reverse <;> rfl
+
+theorem texts (names : List Nat) :
+    ¬(names.count 45 > 1) ↔ names.count 45 = 0 ∨ names.count 45 = 1 := by omega
+
+theorem readOne (xs : List Nat) :
+    (xs[2^18]? = none) ↔ xs.length ≤ 2^18 := by simp
+
+theorem sdiff (width col : Nat) (valid : col ≤ width) :
+    let half := min (col-3) (width-col)
+    col+half ≤ width ∧ (0 < half → half+3 ≤ col) := by dsimp; omega
+
+theorem column (x goal : Nat) (more : x/8 < goal/8) :
+    let tab := x/8*8+8
+    tab ≤ goal ∧ goal-tab < goal-x := by dsimp; omega
+
+theorem pad (x half : Nat) (tab : Bool) (valid : x ≤ half) :
+    let next := if tab then x/8*8+8 else x+1
+    next > x ∧ (next ≤ half → half-next < half-x) := by dsimp; split <;> omega
+
+theorem formatRow (l r : Bool) :
+    let marker := if l = r then 124 else if l then 47 else 92
+    (marker = 124 ↔ l = r) ∧ (marker = 47 ↔ l ∧ ¬r) ∧ (marker = 92 ↔ ¬l ∧ r) := by
+  cases l <;> cases r <;> decide
+
+theorem diff3 (start stop removed added first : Nat) (valid : start ≤ stop ∧ removed ≤ stop-start) :
+    let cursor := first+(stop-start-removed)+added
+    first ≤ cursor ∧ cursor+removed+start = first+stop+added := by dsimp; omega
+
+theorem changes (lines : List (List Nat)) :
+    lines.foldl (· ++ ·) [] = lines.flatten := by
+  suffices ∀ acc : List Nat, lines.foldl (· ++ ·) acc = acc ++ lines.flatten by simpa using this []
+  induction lines with
+  | nil => simp
+  | cons l ls ih => intro acc; simp [ih]
+
+theorem mapping (marker name : List Nat) :
+    ((marker ++ name) ++ [10]).drop marker.length = name ++ [10] := by simp [List.append_assoc]
+
+theorem compile (fixed hasMeta : Bool) :
+    (fixed || !hasMeta) = false ↔ ¬fixed ∧ hasMeta := by cases fixed <;> cases hasMeta <;> decide
+
+theorem find (cur len rel size : Nat) (fits : cur+rel+len ≤ size) (nonempty : 0 < len) :
+    let pos := cur+rel
+    pos+len ≤ size ∧ size-(pos+1) < size-cur := by dsimp; omega
+
+theorem boundary (word left right : Bool) :
+    (!word || (!left && !right)) = true ↔ (word → ¬left ∧ ¬right) := by
+  cases word <;> cases left <;> cases right <;> decide
+
+theorem records (start rel n : Nat) (found : rel < n-start) :
+    let i := start+rel
+    i < n ∧ i+1 ≤ n ∧ n-(i+1) < n-start := by dsimp; omega
+
+theorem put (buf len : Nat) :
+    let keep := if buf+len > 65536 then 0 else buf
+    let left := if len ≥ 65536 then keep else keep+len
+    left ≤ 65536 ∧ (len ≥ 65536 → left = 0) := by dsimp; grind
+
+theorem printLine (n off : Option Nat) :
+    (n.toList ++ off.toList).length = (if n.isSome then 1 else 0) + (if off.isSome then 1 else 0) := by
+  cases n <;> cases off <;> rfl
+
+theorem search (limit : Option Nat) :
+    (limit ≠ some 0) ↔ limit = none ∨ ∃ k, limit = some (k+1) := by
+  cases limit with
+  | none => simp
+  | some n => cases n <;> simp
+
+theorem matchLine (start lo hi n : Nat) (bounds : start ≤ lo ∧ lo ≤ hi ∧ hi ≤ n) :
+    let next := if hi > lo then hi else lo+1
+    next ≤ n+1 ∧ n+1-next < n+1-start := by dsimp; split <;> omega
+
+theorem execute (only whole : Bool) :
+    (!only && !whole) = true ↔ ¬(only ∨ whole) := by cases only <;> cases whole <;> decide
+
+theorem message (file err : List Nat) :
+    (file ++ [58,32] ++ err).drop (file.length+2) = err := by
+  have len : (file ++ [58,32]).length = file.length+2 := by simp
+  rw [← len,List.drop_left]
+
+theorem oneFile (status : Nat) (found : Bool) :
+    let next := if found && status != 2 then 0 else status
+    (next = 2 ↔ status = 2) ∧ (next = 0 ↔ status = 0 ∨ (found ∧ status ≠ 2)) := by
+  cases found <;> simp <;> split <;> omega

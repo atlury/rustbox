@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 74,716 | 74,722 |
+| Blocks in bodies with functional checks | 79,322 | 79,328 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,914 | 1,915 |
-| Cyclic without functional checks | 1,460 | 1,459 |
+| Acyclic without functional checks | 1,888 | 1,889 |
+| Cyclic without functional checks | 1,426 | 1,425 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,32 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Diff and grep
+
+The [reader](diffs.py) checks [60 graphs](Diffs.mir.in), 4,606 blocks
+and [41 promoted constants](DiffConstants.in) for diffy and rustbox_grep.
+The [proofs](Diffs.lean.in) cover escape decoding, hunk arithmetic,
+progress for nondegenerate splits, preservation of the two edit
+projections under adjacent swaps, linear probe coverage, search
+positions, tab stops, match progress and error status. The graph
+correspondence remains manual. Full parser, matcher and edit-script
+correctness remain open.
+
+[Myers, Algorithmica 1986](https://gi.cebitec.uni-bielefeld.de/_media/teaching/2013summer/818myers-1986-difference-algorithm.pdf)
+gives the shortest edit script objective. A separate dynamic program
+counted the minimum insertions and deletions for every pair of 125
+inputs at three context widths. Each guest, in each probe overflow
+mode, matched all 46,875 distances and applied each patch forward and
+backward. Filename quoting round-tripped all 256 byte values.
+Two larger fixtures with zero or one shared line each required
+8,400 edits and round-tripped. These cases exercise the depth cutoff
+at 4,096 without establishing general optimality of the fallback.
+
+Both profiles passed 64 command tests per guest. The tests cover grep
+offsets and counts, cmp status, ignored hunks, patch reversal, a merge
+and suppressed common lines. Each target rejected 4,606 block deletions
+and 22,262 other graph changes. Lean rejected 60 altered models.
 
 ## DWARF and ELF reports
 
