@@ -1,0 +1,245 @@
+import Std
+namespace Checked
+
+theorem mounted (attr : Nat) : attr/8192%2 ≠ 0 ↔ attr%16384 ≥ 8192 := by omega
+
+theorem relocate (rc : Int) : ¬(rc ≠ 0) ↔ rc = 0 := by omega
+
+theorem enter (pid : Nat) (h : pid > 1) : pid ≠ 1 := by omega
+
+theorem setup (dev ino dev' ino' : Nat) :
+    (dev,ino) ≠ (dev',ino') ↔ dev ≠ dev' ∨ ino ≠ ino' := by simp; grind
+
+theorem initPath (tail : List Nat) (h : tail ≠ []) :
+    (47::tail).length ≥ 2 := by cases tail <;> simp_all
+
+theorem component (part : List Nat) (h : part.length > 2) :
+    part ∉ [[],[46],[46,46]] := by simp; grind
+
+theorem setting (rest : List Nat) :
+    ("PKG_CONFIG_".toList.map Char.toNat ++ rest).drop 11 = rest := by rfl
+
+theorem personality (prior n : Nat) (h : prior ≤ 2^20) :
+    prior+n ≤ 2^20 ↔ n ≤ 1048576-prior := by omega
+
+theorem openMeta (n : Nat) (h : n < 2^24) : n < 16777216 := by omega
+
+theorem dirent (size left : Nat) (h : 19 < size ∧ size ≤ left) :
+    18 < size ∧ left-size ≤ left-20 := by omega
+
+theorem pinMeta (n : Nat) (h : n ≤ 64) (i : Nat) (hi : i < n) : i < 64 := by omega
+
+theorem entries (n : Nat) : n < 1024 ↔ n+1 ≤ 1024 := by omega
+
+theorem readMeta (a b : List Nat) (h : a.length + b.length ≤ 1024*1024) :
+    (a++b).length ≤ 2^20 := by simp; omega
+
+theorem snapshot (pin : Option Nat) (stat : Nat → Option Nat) (h : pin = none) :
+    pin.bind stat = none := by simp [h]
+
+theorem predicate (err : Nat) (f : Unit → Nat) :
+    (Except.error err : Except Nat Unit).map f = .error err := by rfl
+
+theorem confine (f : Unit → Nat) :
+    (Except.ok () : Except Nat Unit).map f = .ok (f ()) := by rfl
+
+theorem cwd (n : Nat) (h : 0 < n) : n - 1 + 1 = n := by omega
+
+theorem pin (follow : Bool) : (if follow then 0 else 131072) = 0 ↔ follow := by cases follow <;> decide
+
+theorem access : (0x1000 ||| 0x200 : Nat) = 4608 := by decide
+
+theorem metadata (rc : Int) (h : rc < 0) : rc ≠ 0 := by omega
+
+theorem extended : [0x1000, 0x1000 ||| 0x4000, 0x1000 ||| 0x2000] = [4096,20480,12288] := by decide
+
+theorem filesystem (rc : Int) (h : rc = 0 ∨ rc = -1) : rc ≠ 0 ↔ rc < 0 := by omega
+
+theorem target (n : Nat) (h : 0 < n ∧ n*2 < 2^64) : n < 2^63 ∧ n < 2*n := by omega
+
+theorem session (signal : Nat) (h : 0 < signal ∧ signal ≤ 127) :
+    128+signal > 128 ∧ 128+signal ≤ 255 := by omega
+
+theorem usage (sec us : Nat) (h : us < 1000000) :
+    (sec*1000000+us)/1000000 = sec := by omega
+
+theorem ticks (n : Int) (h : n > 0) : n.toNat ≥ 1 := by omega
+
+theorem directory (fd : Int) : ¬fd < 0 ↔ fd ≥ 0 := by omega
+
+theorem numbered (id : Nat) : id < 2^32 ↔ id ≤ 4294967295 := by omega
+
+theorem inspect (ids : List Nat) (openable : Nat → Bool) :
+    (ids.filter openable).length ≤ ids.length := List.length_filter_le _ _
+
+theorem procMeta (dev ino other : Nat) (h : dev ≠ other) :
+    (dev,ino) ≠ (other,ino) := by simp [h]
+
+theorem namespaces (i : Nat) (h : i < 8) : i ≤ 7 := by omega
+
+theorem namespaceArg (seen matched : Bool) (h : seen) :
+    (seen || matched) = true := by simp [h]
+
+theorem holders (targets : List Nat) :
+    (targets.map (fun _ => ([] : List Nat))).length = targets.length := by simp
+
+theorem holder (self pid : Nat) (h : pid = self) : (pid != self) = false := by simp [h]
+
+theorem holderArg (earlier : List Nat) (pid : Nat) :
+    (earlier ++ [pid]).getLast? = some pid := by simp
+
+theorem openProc (names : List (Nat × Nat)) :
+    (names.map Prod.fst).length = names.length := by simp
+
+theorem features (n : Nat) : (0 < n ∧ n ≤ 32) ↔ (n ≠ 0 ∧ n < 33) := by omega
+
+theorem dropAll (bit : Nat) (h : bit ≤ 64) : bit < 65 := by omega
+
+theorem daemon (group other : Bool) :
+    (group || other) = false ↔ ¬group ∧ ¬other := by cases group <;> cases other <;> decide
+
+theorem get (raw : Int) (h : 1 ≤ raw ∧ raw ≤ 40) :
+    -20 ≤ 20-raw ∧ 20-raw ≤ 19 := by omega
+
+theorem set (nice : Int) (h : -20 ≤ nice ∧ nice ≤ 19) : 1 ≤ 20-nice ∧ 20-nice ≤ 40 := by omega
+
+theorem program (regular list executable : Bool) (h : ¬list) :
+    (regular && (list || executable)) = (regular && executable) := by simp [h]
+
+theorem exec (argv : List Nat) : (argv ++ [0]).getLast? = some 0 := by simp
+
+theorem pinBlock (follow : Bool) :
+    (if follow then 0 else 1) = 1 ↔ ¬follow := by cases follow <;> decide
+
+theorem blockName (mode : Nat) :
+    mode/4096 = 6 ↔ 24576 ≤ mode ∧ mode < 28672 := by omega
+
+theorem block (write : Bool) (h : write) : (!write) = false := by simp [h]
+
+theorem getBlock (v : Nat) (h : v < 2^32) : v%2^64 = v := by omega
+
+theorem blockValue (bytes : Nat) : bytes/512*512 ≤ bytes ∧ bytes - bytes/512*512 < 512 := by omega
+
+theorem discard (size off n : Nat) (h : n > 0) : n ≤ size-off ↔ off+n ≤ size := by omega
+
+theorem allocate (off n : Nat) (h : off+n ≤ 2^63-1 ∧ n > 0) : off < 2^63-1 := by omega
+
+theorem zram (size : Option Nat) (h : size = none) : size.getD 1 = 1 := by simp [h]
+
+theorem fsInfo : (0x62656572 : Nat) ≠ 0x01021994 := by decide
+
+theorem openBlock (fs : Nat) (h : fs = 0x01021994 ∨ fs = 0x858458f6) :
+    fs ≠ 0x62656572 := by omega
+
+theorem ids (block : Bool) : (if block then "dev/block" else "dev/char") = "dev/block" ↔
+    block := by cases block <;> decide
+
+theorem event (data : List Nat) (h : data.length ≤ 65536) : data.length ≤ 2^16 := by omega
+
+theorem apply (len : Nat) : len < 4096 ↔ len+1 ≤ 4096 := by omega
+
+theorem applyArg (x : List Nat) (h : x = [46,46]) : x ∈ [[],[46],[46,46]] := by simp [h]
+
+theorem clock (sec ns : Nat) (h : ns < 10^9) :
+    (sec*10^9+ns)%10^9 = ns := by omega
+
+theorem wait (pid : Int) (h : pid ≥ 0) : pid ≠ 0 ↔ pid > 0 := by omega
+
+theorem timeout (code : Nat) (h : code < 256) : (code*256)/256%256 = code := by omega
+
+theorem monitor (grace : Option Nat) (delay : Nat) (h : grace = some delay) :
+    grace.isSome = true := by simp [h]
+
+theorem timespec (secs : Nat) : min secs (2^63-1) < 2^63 := by omega
+
+theorem deadlinePtr (addr : Nat) (h : addr > 0) : (some addr).getD 0 ≠ 0 := by simp; omega
+
+theorem capture (merged : Bool) (h : merged) :
+    (if merged then 2^20 else 128*2^20 : Nat) = 1048576 := by simp [h]
+
+theorem spawn (pid : Int) (h : 0 ≤ pid) : pid = 0 ∨ pid > 0 := by omega
+
+theorem spawnArg (merge : Bool) :
+    2 ∈ (if merge then [1,2] else [1] : List Nat) ↔ merge := by cases merge <;> decide
+
+theorem waitAny (s : Nat) : s/256%256 < 256 := by omega
+
+theorem affinity (n : Nat) (h : n < 131072) : 2*n < 2^18 := by omega
+
+theorem setAffinity (words i : Nat) (h : i < words*64) : i/8 < words*8 := by omega
+
+theorem policy (base : Nat) (h : base < 2^32) : base%2^32 = base := by omega
+
+theorem limit (soft hard : Nat) : [soft,hard].head? = some soft := by rfl
+
+theorem setLimit (soft hard : Nat) : [soft,hard].getLast? = some hard := by rfl
+
+theorem lockOpen (fd : Int) (h : fd = 0) : ¬fd < 0 := by omega
+
+theorem attempt (block : Bool) :
+    (if block then 0 else 4) = 4 ↔ ¬block := by cases block <;> decide
+
+theorem acquire (delay : Nat) (h : 1 ≤ delay ∧ delay ≤ 10) :
+    delay ≤ min (delay*2) 10 ∧ min (delay*2) 10 ≤ 10 := by omega
+
+theorem realtime (sec ns : Nat) : (sec,ns).1 = sec := by rfl
+
+theorem utc (y : Int) (m : Nat) (h : m < 12) :
+    y+1900-1900 = y ∧ 1 ≤ m+1 ∧ m+1 ≤ 12 := by omega
+
+theorem setTime (s n : Nat) (h : n < 10^9) : (s*10^9+n)/10^9 = s := by omega
+
+theorem rtc (saved now : List Nat) (h : saved = now) :
+    saved.take 6 = now.take 6 := by simp [h]
+
+theorem socket (port : Nat) (h : port < 65536) :
+    port/256 < 256 ∧ port/256*256+port%256 = port := by omega
+
+theorem prepare (i : Nat) (h : i < 3) : 2*i < 2*i+1 ∧ 2*i+1 < 6 := by omega
+
+theorem query (n : Nat) (h : 12 ≤ n ∧ n < 4096) : n-12 ≤ 4083 := by omega
+
+theorem queryTcp (data : List Nat) (h : data.length < 2^16) (hi lo : Nat) :
+    (hi::lo::data).length ≤ 65537 := by simp; omega
+
+theorem readTcp (left n : Nat) (h : n > 0 ∧ n ≤ left) :
+    left-n < left ∧ left-n+n = left := by omega
+
+theorem send (n : Int) (h : n ≥ 0) : (n.toNat : Int) = n := by omega
+
+theorem monotonic (rc : Int) (t : Nat) (h : rc ≠ 0) :
+    (if rc = 0 then some t else none) = none := by simp [h]
+
+theorem duration (sec ns : Nat) (h : ns < 10^9) : (sec*10^9+ns)/10^9 = sec := by omega
+
+theorem ntp (ms : Nat) (h : ms = 4*1000) : ms/1000 = 4 := by omega
+
+theorem tcp (s : Nat) (h : s < 2^16) : s ≤ 65535 := by omega
+
+theorem echo (v4 : Bool) : (if v4 then 1 else 58) = 1 ↔ v4 := by cases v4 <;> decide
+
+theorem endInput (rc : Int) (h : rc ≠ 0) : (rc == 0) = false := by simp [h]
+
+theorem ready (fd : Int) (h : fd ≥ 0) (enabled : Bool) :
+    (if enabled then fd else -1) ≥ 0 ↔ enabled := by cases enabled <;> simp_all
+
+theorem publish (out : Option Nat) (h : out = none) : out.getD 1 = 1 := by simp [h]
+
+theorem download (addresses : List Nat) :
+    (addresses.take 8).length ≤ 8 := by rw [List.length_take]; omega
+
+theorem downloadArg (loc : List Nat) (h : 0 < loc.length ∧ loc.length ≤ 4000) (z : 0 ∉ loc) :
+    loc.length < 4096 ∧ loc ≠ [0] := by constructor <;> grind
+
+theorem read (n size : Nat) (h : n ≤ size) : n + (size-n) = size := by omega
+
+theorem write (data : List Nat) (n : Nat) (h : 0 < n ∧ n ≤ data.length) :
+    (data.drop n).length < data.length := by rw [List.length_drop]; omega
+
+theorem connectNet (fd : Int) (h : 0 ≤ fd) :
+    [fd,-1,-1,-1,-1,-1].filter (· ≥ 0) = [fd] := by simp [h]
+
+theorem sendNet (n len : Nat) (h : n < len) : (n == len) = false := by simp; omega
+
+theorem readNet (n size : Nat) (h : n ≤ size) :
+    (n ≠ 0 ∧ n ≠ size) ↔ 0 < n ∧ n < size := by omega

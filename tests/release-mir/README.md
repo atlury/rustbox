@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 255,017 | 254,998 |
+| Blocks in bodies with functional checks | 258,082 | 258,063 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 389 | 389 |
-| Cyclic without functional checks | 180 | 180 |
+| Acyclic without functional checks | 319 | 319 |
+| Cyclic without functional checks | 150 | 150 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,25 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Linux platform calls
+
+The [reader](systemcalls.py) checks 100 graphs, 3,065 blocks and 21 promoted
+constants, including 33 x86_64 graph variants and three pointer signature
+changes. The [claims](SystemCalls.lean.in) concern local record sizes,
+time conversions, descriptor results, stream progress and bounds. Lean
+rejected 100 altered claims. The reader distinguished 17,144 graph edits
+on ARM64 and 17,092 on x86_64.
+
+Run `python3 tests/release-mir/system_cases_abi.py BUILD ARM_HEADER X86_HEADER`
+with the release build directory and each architecture's exported Linux
+`asm/unistd_64.h`. The [separate check](system_cases_abi.py) covers the whole
+rustbox-sys artifact. It matched 78 literal syscall numbers by caller and
+all four flush mode constants against the headers distributed with Zig.
+Changing any one of these 82 numbers failed on each target. The other
+two calls use variables. Their operands and the flush mode table are
+checked separately. This does not prove argument validity, runtime
+selection or kernel behavior.
 
 ## Interfaces and paths
 
