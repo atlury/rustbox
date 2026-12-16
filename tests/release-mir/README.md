@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,348 | 14,348 |
 | Blocks | 276,538 | 276,520 |
-| Blocks in bodies with functional checks | 36,620 | 36,626 |
+| Blocks in bodies with functional checks | 37,017 | 37,023 |
 | Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,542 | 3,541 |
+| Acyclic without functional checks | 3,524 | 3,523 |
 | Cyclic without functional checks | 1,770 | 1,769 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -303,6 +303,31 @@ append, reset, mask, flip and number definitions failed their proofs.
 Linux guests checked 344 register numbers, all byte inputs and initial
 counts, and 65,536 eight-step sequences of pushes and resets per mode.
 The guest builds used the engine sources with a test entry point.
+
+## A64 dispatch and operands
+
+The [reader](routes.py) follows all 397 blocks of 17 dispatchers and the
+MOP4 predicate. It records the selected handler and the ordered sources
+of its operands, including word slices, flags, address and output. At the
+entry point it requires the initial reset even for unallocated words.
+Independent priority tables give the expected decision for each mask.
+The bit extraction helpers have separate checks.
+
+[Lean](Routes.lean.in) proves that choosing a row requires every specified
+bit to match. Restricting every occurrence of a bit to its input value
+preserves evaluation, even when two fields overlap. The kernel checks
+agreement for all inputs, including both possible results of the MOP4
+predicate, whose value is checked separately. The proof assumes the MIR
+reader, Rust types and returning callees. It establishes local routing.
+It does not certify the instruction set or the handlers themselves.
+
+For each target the reader rejected a malformed block at each of 397
+positions. Lean rejected 109 changes to callees, register order, scalar
+flags or predicate results. A separate Linux guest harness called the
+Rust dispatchers and the handlers selected by the tables on the same
+inputs. It compared the result and full instruction for 2,434,400 cases
+per architecture in each of two modes with overflow checks and debug
+assertions enabled or disabled. Both paths used the same handler code.
 
 ## Scalar FP decoder
 

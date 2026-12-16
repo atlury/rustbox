@@ -1,0 +1,81 @@
+import Std
+namespace Checked
+
+-- Leaves name the selected call with its operand slots, or no call.
+inductive Route where
+  | done (call : String)
+  | bit (atBit : Nat) (zero one : Route)
+open Route
+
+def run (w : Nat → Bool) : Route → String
+  | done s => s
+  | bit i x y => if w i then run w y else run w x
+
+def fixBit (k : Nat) (b : Bool) : Route → Route
+  | done s => done s
+  | bit i x y =>
+    if i = k then if b then fixBit k b y else fixBit k b x
+    else bit i (fixBit k b x) (fixBit k b y)
+
+theorem fixed (w : Nat → Bool) (k : Nat) (d : Route) :
+    run w (fixBit k (w k) d) = run w d := by
+  induction d with
+  | done => rfl
+  | bit i x y ih jh =>
+    by_cases h : i = k
+    · subst i; simp [fixBit, run, apply_ite (run w), ih, jh]
+    · simp [fixBit, run, h, ih, jh]
+
+theorem givenBit (w : Nat → Bool) (i : Nat) {b : Bool} (e : w i = b) (x : Route) :
+    run w (fixBit i b x) = run w x := e ▸ fixed w i x
+
+-- Restrict both trees at every occurrence of a tested bit.
+def agree : Nat → Route → Route → Bool
+  | 0, _, _ => false
+  | n+1, bit i x y, t =>
+    agree n (fixBit i false x) (fixBit i false t) &&
+    agree n (fixBit i true y) (fixBit i true t)
+  | n+1, done s, bit i x y =>
+    agree n (done s) (fixBit i false x) && agree n (done s) (fixBit i true y)
+  | _+1, done s, done t => s == t
+
+theorem route_sound (w : Nat → Bool) (a b : Route) (n : Nat)
+    (h : agree n a b = true) : run w a = run w b := by
+  induction n generalizing a b with
+  | zero => simp [agree] at h
+  | succ n ih =>
+    cases a with
+    | bit i x y =>
+      simp only [agree, Bool.and_eq_true] at h
+      cases e : w i
+      · simpa [run, e, givenBit w i e] using ih _ _ h.1
+      · simpa [run, e, givenBit w i e] using ih _ _ h.2
+    | done s =>
+      cases b with
+      | done t => simpa [agree, run] using h
+      | bit i x y =>
+        simp only [agree, Bool.and_eq_true] at h
+        cases e : w i
+        · simpa [run, e, givenBit w i e] using ih _ _ h.1
+        · simpa [run, e, givenBit w i e] using ih _ _ h.2
+
+-- First matching mask wins. Missing rows leave the output alone.
+def choose : List (Nat × Bool) → Route → Route → Route
+  | [], yes, _ => yes
+  | (i, v)::xs, yes, no =>
+    let next := choose xs yes no
+    if v then bit i no next else bit i next no
+
+theorem choose_spec (w : Nat → Bool) (xs : List (Nat × Bool)) (yes no : Route) :
+    run w (choose xs yes no) =
+    bif xs.all (fun p => w p.1 == p.2) then run w yes else run w no := by
+  induction xs with
+  | nil => simp [choose]
+  | cons p xs ih =>
+    rcases p with ⟨i, b⟩
+    simp only [List.all_cons]
+    cases b <;> cases h : w i <;> simp [choose, run, h, ih]
+
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 8192
+#print axioms choose_spec
