@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,362 | 14,362 |
-| Blocks | 276,744 | 276,726 |
-| Blocks in bodies with functional checks | 36,435 | 36,441 |
-| Acyclic bodies | 12,492 | 12,493 |
+| Function bodies | 14,356 | 14,356 |
+| Blocks | 276,689 | 276,671 |
+| Blocks in bodies with functional checks | 36,505 | 36,511 |
+| Acyclic bodies | 12,486 | 12,487 |
 | Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,553 | 3,552 |
+| Acyclic without functional checks | 3,548 | 3,547 |
 | Cyclic without functional checks | 1,770 | 1,769 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -347,6 +347,26 @@ and checked both helpers with and without high bits set. The installed
 output comparison also included 32,768 SIMD words, for 101,888 words
 per target. Full installations saved a further 1,072 bytes on ARM64
 and 1,472 bytes on x86_64. Compact installations stayed identical.
+
+### Load/store classification
+
+The same reader follows all 73 blocks of `classify_reg` and checks the
+addressing-mode discriminants. The kernel checks an independent table
+for every combination of the two-bit size, one-bit vector flag, two-bit
+operation and five addressing modes. It checks all six return fields
+or a reserved encoding. The caller must supply fields of these widths.
+
+The reader rejected unsupported instructions at all 118 positions.
+Both targets generated identical negative claims. Lean disproved all
+28 changes to field values, decisions and instruction names.
+
+Linux guests matched the former classifier for all 118 accepted and 42
+reserved combinations per overflow mode on each target. For one word
+per combination the installed decoder matched LLVM after normalizing
+spacing, reserved words and numeric shift notation (24 decimal versus
+hexadecimal shifts). Installed output also matched `ac437b70` byte for
+byte on 67,744 words per target. This covers the classifier. Address
+calculation and final operand formatting still need separate proofs.
 
 ## x86 decoder state
 
@@ -699,10 +719,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,214 | 1,214 |
-| Closures | 961 | 963 |
+| Closures | 960 | 962 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 81 | 82 |
-| Distinct trace and arithmetic theorems | 2,065 | 2,068 |
+| Distinct trace and arithmetic theorems | 2,064 | 2,067 |
 
 For 18 of 25 ELF and ACL closures the checker also fixes the expected
 field, comparison and tag number independently of the imported constant.
@@ -1769,7 +1789,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Constant error codes | 48 | 48 | Return the numeric literal or Linux errno |
 | Parse to Option | 49 | 49 | Keep integer successes and discard errors |
 | Checked addition | 12 | 12 | Return the exact sum in range and None on overflow |
-| Direct call forwarding | 193 | 193 | Preserve the destination, argument order, literals and arbitrary response |
+| Direct call forwarding | 192 | 192 | Preserve the destination, argument order, literals and arbitrary response |
 | Byte equality | 31 | 31 | Compare the complete input with the promoted constant, respecting negation |
 | Literal prefix and suffix | 30 | 30 | Return the exact remainder on a match and None otherwise |
 | Byte literal copies | 11 | 11 | Copy every byte in order |

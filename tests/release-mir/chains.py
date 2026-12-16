@@ -1442,7 +1442,7 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1214, closure=961+2*extra, arithmetic=81+extra,
+    required = Counter(function=1214, closure=960+2*extra, arithmetic=81+extra,
                        branching=490, paths=1464, callbacks=334+extra, cleanup=33, captures=105,
                        scalar=172, indices=361, indexed=192)
     required.update({"#try Option": 52, "#try Result": 83})

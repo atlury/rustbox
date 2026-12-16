@@ -1,4 +1,4 @@
-"""Trace A64 scalar and vector immediate decoders over finite selector domains."""
+"""Trace A64 scalar, vector immediate and load/store decisions over finite selector domains."""
 from pathlib import Path
 import re
 import arm_fields
@@ -12,13 +12,14 @@ fields = {(31, 1): "sf", (29, 1): "s", (22, 2): "t", (19, 2): "r", (16, 3): "op"
           (21, 1): "hi", (15, 1): "lo", (4, 1): "e", (0, 4): "nzcv"}
 controls = {"dp1": "op64", "dp2": "op16", "dp3": "hi2 lo2", "sel": "", "ccmp": "e2",
             "cmp": "op4 alt32", "imm": "reserved32", "2int": "r4 op8", "2fix": "r4 op8 top2"}
-helpers = {"from_ftype": ["t"], "fp_reg": ["p", "index"],
+helpers = {"classify_reg": ["size", "v", "op", "mode"],
+           "from_ftype": ["t"], "fp_reg": ["p", "index"],
            "fprcvt": ["r", "op", "sf", "p", "n", "d", "out"],
            "general": ["p", "sf", "sf", "op", "n", "d", "out"]}
 names = {"decode_float"+n: n for n in controls}
 names.update({"decode_fprcvt": "fprcvt", "fmov_general": "general", "scalar_fp::fp_reg": "fp_reg"})
 vector = {"modified": "q2 op2 mode16 ext2", "predicated": "size4 fixed4 mid8", "duplicate": "size4 fixed64 mid8"}
-names.update({"decode_modified_immediate": "modified", "decode_fcpy_05": "predicated",
+names.update({"classify_reg": "classify_reg", "decode_modified_immediate": "modified", "decode_fcpy_05": "predicated",
               "decode_fdup_25": "duplicate", "scalar_reg": "scalar_reg",
               "byte_mask": "byte_mask", "fp_immediate": "fp_immediate"})
 prefix = "scalar_fp::<impl at engines/farm64/src/decode/simd_fp/scalar_fp.rs:"
@@ -34,11 +35,24 @@ def trace(name, graph, promoted):
              "Prec::S": "0", "Prec::D": "1", "Prec::H": "2", "0f32": "zero"}
     const["PredQual::Merging"] = "merge"
     const.update(promoted)
+    if name == "classify_reg":
+        const["Option::<LdStForm>::None"] = "none"
     seen = set()
     opcodes = {"2int": (16, 3), "2fix": (16, 3), "dp1": (15, 6), "dp2": (12, 4), "cmp": (14, 2)}
 
     def operation(fn, a):
         x = a[0]
+        if name == "classify_reg":
+            if fn == "Option::<LdStForm>::Some":
+                return "some "+x
+            if fn == "Shr" and a == ["op", "1"]:
+                return "(op >>> 1)"
+            if fn == "Shl" and a == ["(op >>> 1)", "2"]:
+                return "((op >>> 1) <<< 2)"
+            if fn == "BitOr" and a == ["((op >>> 1) <<< 2)", "size"]:
+                return "(((op >>> 1) <<< 2) ||| size)"
+            if fn == "Gt":
+                return f"(if {x} > {a[1]} then 1 else 0)"
         if fn in ("bit", "bits"):
             if x == "word":
                 at = int(a[1]), 1 if fn == "bit" else int(a[2])
@@ -141,7 +155,7 @@ def trace(name, graph, promoted):
         for j, step in enumerate(graph[i]):
             last = j == len(graph[i])-1
             if last and step == "return;":
-                if name in ("from_ftype", "fp_reg"):
+                if name in ("from_ftype", "fp_reg", "classify_reg"):
                     need(not events, name)
                     return env["_0"]
                 if name == "fprcvt":
@@ -176,6 +190,9 @@ def trace(name, graph, promoted):
                 need(x in {"8": ("cond", "(((mode >>> 1) &&& 3) * 8)"), "16": ("imm8",),
                            "64": ("64-scale", "nzcv", "imm8")}[match[2]], step)
                 env[dst] = x
+            elif name == "classify_reg" and (match := re.fullmatch(
+                    r"LdStForm \{ code: (.+), is_fp: (.+), fp_code: (.+), gp_x: (.+), scale: (.+), is_prfm: (.+) \}", rhs)):
+                env[dst] = "("+", ".join(map(val, match.groups()))+")"
             elif match := re.fullmatch(r"Operand::ImmShiftedMsl \{ imm: (.*), msl: (.*) \}", rhs):
                 need(val(match[1]) == "imm8", step)
                 env[dst] = f'("msl", {val(match[2])}, "imm8")'
@@ -220,7 +237,11 @@ def theorem(name, expr):
     proof = "scalar_"+name
     if name == "from_ftype":
         return f"theorem {proof} (t : Nat) : {expr} = prec t := by unfold prec; repeat' first | omega | split"
-    if name in vector:
+    result = "Trace"
+    if name == "classify_reg":
+        result = "Option Form"
+        args, want = "size4 v2 op4 mode5", "loadStore size v op mode"
+    elif name in vector:
         args = vector[name]
         want = name+" "+" ".join(re.findall("[a-z]+", args))
     elif name == "fprcvt":
@@ -240,8 +261,8 @@ def theorem(name, expr):
     bind = " ".join(f"({x} : Fin {n})" for x, n in params)
     ns = " ".join(x for x, _ in params)
     vs = " ".join(x+".val" for x, _ in params)
-    return (f"def mir_{name} ({ns} : Nat) : Trace := {expr}\n"
-            f"def spec_{name} ({ns} : Nat) : Trace := {want}\n"
+    return (f"def mir_{name} ({ns} : Nat) : {result} := {expr}\n"
+            f"def spec_{name} ({ns} : Nat) : {result} := {want}\n"
             f"theorem {proof} : ∀ {bind}, mir_{name} {vs} = spec_{name} {vs} := by decide +kernel")
 
 
@@ -277,6 +298,9 @@ def validate(arch, files, out):
     types = (out/(arch+".types")).read_text()
     need(re.findall(r"^decode::simd_fp::scalar_fp::\tPrec\t(.+)$", types, re.M) ==
          [f"{v}\t{i}\tunit" for i, v in enumerate("SDH")], "Prec")
+    variants = "Unsigned Unscaled ImmPost ImmPre RegOff".split()
+    need(re.findall(r"^decode::ldst::\tRegVariant\t(.+)$", types, re.M) ==
+         [f"{v}\t{i}\tunit" for i, v in enumerate(variants)], "RegVariant")
     promoted = {}
     for index, block in re.findall(r"^const decode_floatdp1::promoted\[(\d+)\]: &Prec = \{\n(.*?)^}", text, re.M | re.S):
         body, = instructions(block)
@@ -298,11 +322,13 @@ def validate(arch, files, out):
                 continue
             types = {"p": "Prec", "out": "&mut Instruction"}
             args = [types.get(v, "u32") for v in helpers.get(name, ["word", "out"])]
+            if name == "classify_reg":
+                args[3] = "RegVariant"
             if name == "general":
                 args[2] = "RegWidth"
             if name in ("byte_mask", "fp_immediate", "scalar_reg"):
                 args = ["u32", "u32"] if name == "scalar_reg" else ["u32"]
-            ret = {"byte_mask": "u64", "fp_immediate": "f32", "scalar_reg": "Operand",
+            ret = {"classify_reg": "Option<LdStForm>", "byte_mask": "u64", "fp_immediate": "f32", "scalar_reg": "Operand",
                    "fprcvt": "bool", "fp_reg": "Operand", "from_ftype": "Option<Prec>"}.get(name, "()")
             expected = ", ".join(f"_{i}: {ty}" for i, ty in enumerate(args, 1))
             need(sig == f"fn {fn}({expected}) -> {ret} {{", sig)
@@ -320,7 +346,7 @@ def validate(arch, files, out):
     proofs = [n for _, n in hits.values()]
     need(len(set(proofs)) == len(hits) == len(names)+1, proofs)
     check_lean(dest, ["scalar_mask_bounds", *proofs])
-    print(arch, len(hits), "A64 immediate and scalar FP decisions and operand traces")
+    print(arch, len(hits), "A64 immediate, load/store and scalar FP decisions and operand traces")
     return hits
 
 

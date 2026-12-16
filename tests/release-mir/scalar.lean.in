@@ -131,3 +131,24 @@ def encoding (n : Nat) : Nat :=
 
 theorem scalar_fp_immediate : ∀ n : Fin 256, immediate n.val = encoding n.val ∧ immediate n.val < 2^32 := by
   decide +kernel
+
+-- Indexed by transfer size and operation. Pre/post indexing has no prefetch.
+set_option synthInstance.maxSize 512
+abbrev Form := Entry × Nat × Nat × Nat × Nat × Nat
+def loadStore (size v op mode : Nat) : Option Form :=
+  if v = 1 then
+    if op ≥ 2 ∧ size ≠ 0 then none else
+    let bank := if op ≥ 2 then 4 else size
+    some (tag (if op = 1 ∨ op = 3 then "Ldr" else "Str"), 1, bank, 0, bank, 0)
+  else
+    let codes := if mode = 1 then
+      ["Sturb","Ldurb","Ldursb","Ldursb","Sturh","Ldurh","Ldursh","Ldursh",
+       "Stur","Ldur","Ldursw","","Stur","Ldur","Prfum",""]
+    else
+      ["Strb","Ldrb","Ldrsb","Ldrsb","Strh","Ldrh","Ldrsh","Ldrsh",
+       "Str","Ldr","Ldrsw","","Str","Ldr","Prfm",""]
+    let code := codes[size * 4 + op]?.getD ""
+    let hint := code = "Prfm" ∨ code = "Prfum"
+    if code = "" ∨ (hint ∧ (mode = 2 ∨ mode = 3)) then none else
+    some (tag code, 0, 0, if size * 4 + op ∈ [2,6,10,12,13,14] then 1 else 0,
+          if mode = 0 ∨ mode = 4 then size else 0, if hint then 1 else 0)

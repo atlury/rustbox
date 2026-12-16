@@ -219,73 +219,6 @@ struct LdStForm {
     scale: u32,
     is_prfm: bool,
 }
-fn classify_reg(size: u32, v: u32, opc: u32, variant: RegVariant) -> Option<LdStForm> {
-    let fpf = |code: Mnemonic, fp_code: u32, scale: u32| LdStForm {
-        code,
-        is_fp: true,
-        fp_code,
-        gp_x: false,
-        scale,
-        is_prfm: false,
-    };
-    if v == 1 {
-        let acc = ((opc >> 1) << 2) | size;
-        if acc > 4 { return None; }
-        let load = (opc & 1) == 1;
-        let code = match variant {
-            RegVariant::Unsigned => {
-                if load {
-                    [
-                        Mnemonic::Ldr,
-                        Mnemonic::Ldr,
-                        Mnemonic::Ldr,
-                        Mnemonic::Ldr,
-                        Mnemonic::Ldr,
-                    ][acc as usize]
-                } else {
-                    [
-                        Mnemonic::Str,
-                        Mnemonic::Str,
-                        Mnemonic::Str,
-                        Mnemonic::Str,
-                        Mnemonic::Str,
-                    ][acc as usize]
-                }
-            }
-            RegVariant::Unscaled => {
-                if load {
-                    fp_unscaled_code(acc, true)
-                } else {
-                    fp_unscaled_code(acc, false)
-                }
-            }
-            RegVariant::ImmPost | RegVariant::ImmPre => {
-                if load {
-                    fp_immidx_code(acc, true, variant)
-                } else {
-                    fp_immidx_code(acc, false, variant)
-                }
-            }
-            RegVariant::RegOff => {
-                match (acc, load) {
-                    (0, true) | (1, true) | (2, true) => Mnemonic::Ldr,
-                    (3, true) => Mnemonic::Ldr,
-                    (4, true) => Mnemonic::Ldr,
-                    (0, false) | (1, false) | (2, false) => Mnemonic::Str,
-                    (3, false) => Mnemonic::Str,
-                    (4, false) => Mnemonic::Str,
-                    _ => return None,
-                }
-            }
-        };
-        return Some(fpf(code, acc, acc));
-    }
-    match variant {
-        RegVariant::Unsigned | RegVariant::RegOff => classify_gp(size, opc, variant),
-        RegVariant::Unscaled => classify_gp_unscaled(size, opc),
-        RegVariant::ImmPost | RegVariant::ImmPre => classify_gp_immidx(size, opc, variant),
-    }
-}
 #[derive(Clone, Copy, PartialEq)]
 enum RegVariant {
     Unsigned,
@@ -294,227 +227,36 @@ enum RegVariant {
     ImmPre,
     RegOff,
 }
-fn classify_gp(size: u32, opc: u32, variant: RegVariant) -> Option<LdStForm> {
-    let reg = variant == RegVariant::RegOff;
-    macro_rules! f {
-        ($code:expr, $x:expr) => {
-            Some(LdStForm {
-                code: $code,
-                is_fp: false,
-                fp_code: 0,
-                gp_x: $x,
-                scale: size,
-                is_prfm: false,
-            })
-        };
+fn classify_reg(size: u32, v: u32, opc: u32, variant: RegVariant) -> Option<LdStForm> {
+    if v == 1 {
+        let acc = ((opc >> 1) << 2) | size;
+        if acc > 4 { return None; }
+        let code = if opc & 1 == 1 { Mnemonic::Ldr } else { Mnemonic::Str };
+        return Some(LdStForm {
+            code, is_fp: true, fp_code: acc, gp_x: false, scale: acc, is_prfm: false,
+        });
     }
-    match (size, opc) {
-        (0, 0b00) => f!(
-            if reg {
-                Mnemonic::Strb
-            } else {
-                Mnemonic::Strb
-            },
-            false
-        ),
-        (0, 0b01) => f!(
-            if reg {
-                Mnemonic::Ldrb
-            } else {
-                Mnemonic::Ldrb
-            },
-            false
-        ),
-        (0, 0b10) => f!(
-            if reg {
-                Mnemonic::Ldrsb
-            } else {
-                Mnemonic::Ldrsb
-            },
-            true
-        ),
-        (0, 0b11) => f!(
-            if reg {
-                Mnemonic::Ldrsb
-            } else {
-                Mnemonic::Ldrsb
-            },
-            false
-        ),
-        (1, 0b00) => f!(
-            if reg {
-                Mnemonic::Strh
-            } else {
-                Mnemonic::Strh
-            },
-            false
-        ),
-        (1, 0b01) => f!(
-            if reg {
-                Mnemonic::Ldrh
-            } else {
-                Mnemonic::Ldrh
-            },
-            false
-        ),
-        (1, 0b10) => f!(
-            if reg {
-                Mnemonic::Ldrsh
-            } else {
-                Mnemonic::Ldrsh
-            },
-            true
-        ),
-        (1, 0b11) => f!(
-            if reg {
-                Mnemonic::Ldrsh
-            } else {
-                Mnemonic::Ldrsh
-            },
-            false
-        ),
-        (2, 0b00) => f!(
-            if reg {
-                Mnemonic::Str
-            } else {
-                Mnemonic::Str
-            },
-            false
-        ),
-        (2, 0b01) => f!(
-            if reg {
-                Mnemonic::Ldr
-            } else {
-                Mnemonic::Ldr
-            },
-            false
-        ),
-        (2, 0b10) => f!(
-            if reg {
-                Mnemonic::Ldrsw
-            } else {
-                Mnemonic::Ldrsw
-            },
-            true
-        ),
-        (3, 0b00) => f!(
-            if reg {
-                Mnemonic::Str
-            } else {
-                Mnemonic::Str
-            },
-            true
-        ),
-        (3, 0b01) => f!(
-            if reg {
-                Mnemonic::Ldr
-            } else {
-                Mnemonic::Ldr
-            },
-            true
-        ),
-        (3, 0b10) => {
-            Some(LdStForm {
-                code: if reg {
-                    Mnemonic::Prfm
-                } else {
-                    Mnemonic::Prfm
-                },
-                is_fp: false,
-                fp_code: 0,
-                gp_x: true,
-                scale: 3,
-                is_prfm: true,
-            })
-        }
-        _ => None,
-    }
-}
-fn classify_gp_unscaled(size: u32, opc: u32) -> Option<LdStForm> {
-    macro_rules! f {
-        ($code:expr, $x:expr) => {
-            Some(LdStForm {
-                code: $code,
-                is_fp: false,
-                fp_code: 0,
-                gp_x: $x,
-                scale: 0,
-                is_prfm: false,
-            })
-        };
-    }
-    match (size, opc) {
-        (0, 0b00) => f!(Mnemonic::Sturb, false),
-        (0, 0b01) => f!(Mnemonic::Ldurb, false),
-        (0, 0b10) => f!(Mnemonic::Ldursb, true),
-        (0, 0b11) => f!(Mnemonic::Ldursb, false),
-        (1, 0b00) => f!(Mnemonic::Sturh, false),
-        (1, 0b01) => f!(Mnemonic::Ldurh, false),
-        (1, 0b10) => f!(Mnemonic::Ldursh, true),
-        (1, 0b11) => f!(Mnemonic::Ldursh, false),
-        (2, 0b00) => f!(Mnemonic::Stur, false),
-        (2, 0b01) => f!(Mnemonic::Ldur, false),
-        (2, 0b10) => f!(Mnemonic::Ldursw, true),
-        (3, 0b00) => f!(Mnemonic::Stur, true),
-        (3, 0b01) => f!(Mnemonic::Ldur, true),
-        (3, 0b10) => Some(LdStForm {
-            code: Mnemonic::Prfum,
-            is_fp: false,
-            fp_code: 0,
-            gp_x: true,
-            scale: 0,
-            is_prfm: true,
-        }),
-        _ => None,
-    }
-}
-fn classify_gp_immidx(size: u32, opc: u32, variant: RegVariant) -> Option<LdStForm> {
-    let pre = variant == RegVariant::ImmPre;
-    macro_rules! f {
-        ($post:expr, $prec:expr, $x:expr) => {
-            Some(LdStForm {
-                code: if pre { $prec } else { $post },
-                is_fp: false,
-                fp_code: 0,
-                gp_x: $x,
-                scale: 0,
-                is_prfm: false,
-            })
-        };
-    }
-    match (size, opc) {
-        (0, 0b00) => f!(Mnemonic::Strb, Mnemonic::Strb, false),
-        (0, 0b01) => f!(Mnemonic::Ldrb, Mnemonic::Ldrb, false),
-        (0, 0b10) => f!(Mnemonic::Ldrsb, Mnemonic::Ldrsb, true),
-        (0, 0b11) => f!(Mnemonic::Ldrsb, Mnemonic::Ldrsb, false),
-        (1, 0b00) => f!(Mnemonic::Strh, Mnemonic::Strh, false),
-        (1, 0b01) => f!(Mnemonic::Ldrh, Mnemonic::Ldrh, false),
-        (1, 0b10) => f!(Mnemonic::Ldrsh, Mnemonic::Ldrsh, true),
-        (1, 0b11) => f!(Mnemonic::Ldrsh, Mnemonic::Ldrsh, false),
-        (2, 0b00) => f!(Mnemonic::Str, Mnemonic::Str, false),
-        (2, 0b01) => f!(Mnemonic::Ldr, Mnemonic::Ldr, false),
-        (2, 0b10) => f!(Mnemonic::Ldrsw, Mnemonic::Ldrsw, true),
-        (3, 0b00) => f!(Mnemonic::Str, Mnemonic::Str, true),
-        (3, 0b01) => f!(Mnemonic::Ldr, Mnemonic::Ldr, true),
-        _ => None,
-    }
-}
-fn fp_unscaled_code(acc: u32, load: bool) -> Mnemonic {
-    match (acc, load) {
-        (0, true) => Mnemonic::Ldr,
-        (1, true) => Mnemonic::Ldr,
-        (2, true) => Mnemonic::Ldr,
-        (3, true) => Mnemonic::Ldr,
-        (4, true) => Mnemonic::Ldr,
-        (0, false) => Mnemonic::Str,
-        (1, false) => Mnemonic::Str,
-        (2, false) => Mnemonic::Str,
-        (3, false) => Mnemonic::Str,
-        _ => Mnemonic::Str,
-    }
-}
-fn fp_immidx_code(acc: u32, load: bool, _variant: RegVariant) -> Mnemonic {
-    fp_unscaled_code(acc, load)
+    use Mnemonic as M;
+    let scaled = matches!(variant, RegVariant::Unsigned | RegVariant::RegOff);
+    let unscaled = matches!(variant, RegVariant::Unscaled);
+    let code = match (size, opc) {
+        (0, 0) => if unscaled { M::Sturb } else { M::Strb },
+        (0, 1) => if unscaled { M::Ldurb } else { M::Ldrb },
+        (0, 2 | 3) => if unscaled { M::Ldursb } else { M::Ldrsb },
+        (1, 0) => if unscaled { M::Sturh } else { M::Strh },
+        (1, 1) => if unscaled { M::Ldurh } else { M::Ldrh },
+        (1, 2 | 3) => if unscaled { M::Ldursh } else { M::Ldrsh },
+        (2 | 3, 0) => if unscaled { M::Stur } else { M::Str },
+        (2 | 3, 1) => if unscaled { M::Ldur } else { M::Ldr },
+        (2, 2) => if unscaled { M::Ldursw } else { M::Ldrsw },
+        (3, 2) if scaled => M::Prfm,
+        (3, 2) if unscaled => M::Prfum,
+        _ => return None,
+    };
+    Some(LdStForm {
+        code, is_fp: false, fp_code: 0, gp_x: size == 3 || opc == 2,
+        scale: if scaled { size } else { 0 }, is_prfm: size == 3 && opc == 2,
+    })
 }
 #[inline] fn decode_literal(word: u32, ip: u64, out: &mut Instruction) {
     let opc = bits(word, 30, 2);
@@ -696,7 +438,9 @@ fn fp_immidx_code(acc: u32, load: bool, _variant: RegVariant) -> Mnemonic {
         let load = (opc & 1) == 1;
         out.set_alias(if load { Mnemonic::Ldr } else { Mnemonic::Str });
         out.push_operand(simd_op(fp_reg(form.fp_code, rt)));
-    } else if form.is_prfm { out.push_operand(prefetch_op(rt)); } else { out.push_operand(gp(false, w_of(form.gp_x as u32), rt)); }
+    } else {
+        push_data_reg(out, &form, rt);
+    }
     out.push_operand(mem_ext(rn, rm, option, s, form.scale));
 }
 #[inline] fn mem_ext(rn: u32, rm: u32, option: u32, s: u32, scale: u32) -> Operand {

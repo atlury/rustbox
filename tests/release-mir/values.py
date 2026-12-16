@@ -936,6 +936,7 @@ def validate(arch, deps, out, types):
     # DecodeTable no longer stores max_len or emits its test-only accessor.
     # bzip_bits.validate checks the replacement table layout and both lookups.
     # The private BitMasks pair and its SVE projection are gone.
+    # classify_reg also subsumes the fp_immidx_code delegate.
     floor = Counter(ctor=1108, clone=392, marker=266, payload_hash=3,
                     tags=154, record_eq=87, record_debug=200, unit_debug=12,
                     enum_debug=74, byte=375, digit=47, record_clone=77, record_default=88,
@@ -945,7 +946,7 @@ def validate(arch, deps, out, types):
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
                     parse_ok=47, length=4, checked_add=12, clone_capture=36, slice_copy=17,
                     flag=33, literal_set=19, membership=19, ascii_set=33, threshold=55, captured=99, file_kind=16,
-                    success=16, variant=18, identity=7, delegate=193, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
+                    success=16, variant=18, identity=7, delegate=192, literal_copy=11, bytes_equal=30, strip=26, cast=13, checked_cast=9)
     if floor - counts:
         raise ValueError(("value proof coverage decreased", floor - counts))
     print(arch, len(proofs) - len(controls_required), "value certificates and", len(controls_required),
