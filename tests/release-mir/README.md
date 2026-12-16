@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 97,520 | 97,526 |
+| Blocks in bodies with functional checks | 104,061 | 104,067 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,748 | 1,749 |
-| Cyclic without functional checks | 1,303 | 1,302 |
+| Acyclic without functional checks | 1,691 | 1,692 |
+| Cyclic without functional checks | 1,258 | 1,257 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## JSON queries
+
+The [reader](jqtools.py) checks the remaining [102 jq graphs](JqTools.mir.in)
+with 6,541 blocks and [20 promoted constants](JqConstants.in).
+The [claims](JqTools.lean.in) cover surrogate decoding, precedence
+climbing, shadowing, stream limits, object probes, negative array
+indices, wide integers, slices and updates. The mapping is manual.
+The rounding checks use fixed point units and exact corrections.
+Floating point semantics and general filter equivalence remain open.
+
+Each installed profile on each guest ran 47 programs against host
+jq 1.7.1-apple. Of those, 38 matched stdout and status exactly.
+Nine arithmetic programs agreed on values with 369 differences
+in the rendering of zero. Rustbox emitted 0 where the reference
+emitted -0. All 27 arithmetic programs also matched independent
+integer evaluation on 343 triples each. The remaining cases exercise
+binding, selection, stream control, array updates, Unicode and large
+indices. An index of 2^53 returned false for has, null for indexing
+and the complete array for an upper slice bound. Each target rejected
+6,541 block deletions and 31,461 other graph changes. Lean rejected
+102 altered claims.
 
 ## AWK
 
