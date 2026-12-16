@@ -263,14 +263,16 @@ def checked_reads(steps):
     return [r for r in result if r.split(" ", 1)[0] not in needed-used]
 
 
-def static_arrays(f, text):
+def static_arrays(f, text, arrays=None):
     from numeric import table_words
     emitted = set(re.findall(r"^alloc\d+ \(static: (\w+), size:", text, re.M))
     if not emitted:
         return {}
     source = (f.parent.parent/"declarations"/(f.stem+".rs")).read_text()
     names = Counter(re.findall(r"\bstatic (?:mut )?(\w+):", source))
-    verified, arrays = {}, {}
+    verified = {}
+    if arrays is None:
+        arrays = {}
     for name, bits, count, seq in re.findall(
             r"\bstatic (\w+): \[u(8|16|32|64); (\d+)\] =\s*\[([\da-fA-Fx_,\s]+)\];", source):
         if name not in emitted or names[name] != 1:

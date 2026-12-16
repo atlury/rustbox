@@ -1,0 +1,35 @@
+_6 = copy _3 as usize (IntToInt); _5 = str::<impl str>::split_at(move _1, move _6) -> [return: bb1, unwind unreachable];
+_8 = no_retag copy (_5.0: &str); _7 = copy _2 as usize (IntToInt); _4 = str::<impl str>::split_at(move _8, move _7) -> [return: bb2, unwind unreachable];
+_0 = no_retag copy (_4.1: &str); return;
+
+_7 = &(*_1); _9 = copy _3; _8 = move _9 as usize (IntToInt); ConstEvalCounter; _6 = str::<impl str>::split_at(move _7, move _8) -> [return: bb1, unwind unreachable];
+_12 = no_retag copy (_6.0: &str); _5 = &(*_12); _11 = copy _2; _10 = move _11 as usize (IntToInt); ConstEvalCounter; _4 = str::<impl str>::split_at(move _5, move _10) -> [return: bb2, unwind unreachable];
+_13 = no_retag copy (_4.1: &str); _0 = &(*_13); return;
+
+_3 = discriminant(_1); _2 = move _3 as usize (IntToInt); _5 = const {@TEXT@: &&str}; _4 = copy (*_5); _7 = const {@OFFS@: &[u16; @N@]}; _8 = Lt(copy _2, const @N@_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const @N@_usize, copy _2) -> [success: bb1, unwind unreachable];
+_6 = copy (*_7)[_2]; _10 = Add(copy _2, const 1_usize); _11 = Lt(copy _10, const @N@_usize); assert(move _11, "index out of bounds: the length is {} but the index is {}", const @N@_usize, copy _10) -> [success: bb2, unwind unreachable];
+_9 = copy (*_7)[_10]; _0 = slice_pool(move _4, move _6, move _9) -> [return: bb3, unwind unreachable];
+return;
+
+_3 = copy _1; _4 = discriminant(_3); _2 = move _4 as usize (IntToInt); _6 = const {@TEXT@: &&str}; _5 = copy (*_6); _8 = const {@OFFS@: &[u16; @N@]}; _9 = copy _2; _10 = Lt(copy _9, const @N@_usize); assert(move _10, "index out of bounds: the length is {} but the index is {}", const @N@_usize, copy _9) -> [success: bb1, unwind unreachable];
+_7 = copy (*_8)[_9]; _12 = const {@OFFS@: &[u16; @N@]}; _14 = copy _2; _13 = Add(move _14, const 1_usize); _15 = Lt(copy _13, const @N@_usize); assert(move _15, "index out of bounds: the length is {} but the index is {}", const @N@_usize, copy _13) -> [success: bb2, unwind unreachable];
+_11 = copy (*_12)[_13]; ConstEvalCounter; _0 = slice_pool(move _5, move _7, move _11) -> [return: bb3, unwind unreachable];
+return;
+
+_4 = discriminant(_1); _3 = move _4 as usize (IntToInt); _2 = Mul(move _3, const 2_usize); _7 = const {@TEXT@: &&str}; _9 = no_retag copy (*_7); _8 = Add(copy _2, const 2_usize); _6 = str::<impl str>::split_at(move _9, move _8) -> [return: bb1, unwind unreachable];
+_10 = no_retag copy (_6.0: &str); _5 = str::<impl str>::split_at(move _10, move _2) -> [return: bb2, unwind unreachable];
+_0 = no_retag copy (_5.1: &str); return;
+
+_4 = copy _1; _5 = discriminant(_4); _3 = move _5 as usize (IntToInt); _2 = Mul(move _3, const 2_usize); _10 = const {@TEXT@: &&str}; _14 = no_retag copy (*_10); _9 = &(*_14); _12 = copy _2; _11 = Add(move _12, const 2_usize); ConstEvalCounter; _8 = str::<impl str>::split_at(move _9, move _11) -> [return: bb1, unwind unreachable];
+_15 = no_retag copy (_8.0: &str); _7 = &(*_15); _13 = copy _2; ConstEvalCounter; _6 = str::<impl str>::split_at(move _7, move _13) -> [return: bb2, unwind unreachable];
+_16 = no_retag copy (_6.1: &str); _0 = &(*_16); return;
+
+_3 = copy ((*_1).1: usize); _8 = &mut ((*_1).0: [u8; 128]); _7 = copy _8 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _10 = Add(copy _3, copy _2); _9 = core::ops::Range::<usize> { start: copy _3, end: copy _10 }; _6 = slice::<impl [u8]>::get_mut::<core::ops::Range<usize>>(move _7, move _9) -> [return: bb1, unwind unreachable];
+_5 = Option::<&mut [u8]>::ok_or::<core::fmt::Error>(move _6, const core::fmt::Error) -> [return: bb2, unwind unreachable];
+_4 = <Result<&mut [u8], core::fmt::Error> as Try>::branch(move _5) -> [return: bb3, unwind unreachable];
+_11 = discriminant(_4); switchInt(move _11) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_12 = copy ((_4 as Continue).0: &mut [u8]); ((*_1).1: usize) = copy _10; _0 = Result::<&mut [u8], core::fmt::Error>::Ok(copy _12); goto -> bb8;
+_0 = <Result<&mut [u8], core::fmt::Error> as FromResidual<Result<Infallible, core::fmt::Error>>>::from_residual(const Result::<Infallible, core::fmt::Error>::Err(core::fmt::Error)) -> [return: bb7, unwind unreachable];
+goto -> bb8;
+return;

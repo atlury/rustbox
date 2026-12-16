@@ -1,0 +1,52 @@
+import Std
+namespace Checked
+set_option maxRecDepth 8192
+set_option maxHeartbeats 3000000
+
+-- The reader verifies ASCII bytes, dense discriminants and cumulative offsets.
+theorem slice (pool : List UInt8) (lo hi : Nat) (ordered : lo ≤ hi)
+    (fits : hi ≤ pool.length) :
+    let s := (pool.take hi).drop lo
+    lo ≤ (pool.take hi).length ∧ s = (pool.drop lo).take (hi-lo) ∧ s.length = hi-lo := by
+  refine ⟨?_, List.drop_take, ?_⟩
+  · simp [ordered, Nat.min_eq_left fits]
+  simp only [List.length_drop, List.length_take]
+  omega
+#print axioms slice
+
+theorem pair (tag count : Nat) (valid : tag < count) (size : count < 65536) :
+    let i := tag % 2^64
+    i = tag ∧ i < count+1 ∧ (i+1)%2^64 = tag+1 ∧ tag+1 < count+1 := by
+  dsimp only
+  omega
+#print axioms pair
+
+theorem condition (tag : Fin 16) :
+    let i := (tag.val*2)%2^64
+    i = tag.val*2 ∧ (i+2)%2^64 = (tag.val+1)*2 ∧ i+2 ≤ 32 := by
+  dsimp only
+  omega
+#print axioms condition
+
+-- Runtime elides the unit struct assignment which CTFE performs.
+theorem formatter (result : Unit) : result = () := by cases result; rfl
+#print axioms formatter
+
+theorem emptyLine :
+    let bytes := List.replicate 128 (0 : UInt8)
+    bytes.length = 128 ∧ bytes.take 0 = [] ∧ ∀ b ∈ bytes, b = 0 := by
+  simp
+#print axioms emptyLine
+
+-- Model a mutable slice by its half-open byte range in the same line.
+theorem reserve (used n : BitVec 64) :
+    let a := used.toNat
+    let b := (used+n).toNat
+    let endPos := a + n.toNat
+    (if a ≤ b ∧ b ≤ 128 then (b, some (a,b)) else (a, none)) =
+    (if endPos ≤ 128 then (endPos, some (a,endPos)) else (a, none)) := by
+  simp only [BitVec.toNat_add]
+  have := used.isLt
+  have := n.isLt
+  split <;> split <;> first | rfl | (exfalso; omega) | (congr 1 <;> simp <;> omega)
+#print axioms reserve

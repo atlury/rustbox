@@ -1,0 +1,78 @@
+"""Relate disassembler string pools to variant names and formatter buffer bounds."""
+from itertools import accumulate
+import json
+import re
+from abi import graph
+from chains import static_arrays
+from values import bodies, check_lean, declarations, here, lookup
+
+
+def validate(arch, files, out):
+    patterns = (here/"Pools.mir.in").read_text().strip().split("\n\n")
+    lean = (here/"Pools.lean.in").read_text()
+    proofs = ["slice", "pair", "condition", "formatter", "emptyLine", "reserve"]
+    arm, = (f for f in files if f.name.startswith("fARM64-"))
+    x86, = (f for f in files if f.name.startswith("binbun_x86-"))
+    types = declarations(out/(arch+".types"))[arm.stem]
+    text = arm.read_text()
+    data = {}
+    slots = {v[0]: k for k, v in static_arrays(arm, text, data).items()}
+    targets = {}
+    for owner, prefix, n in (("Register", "REG", 344), ("Mnemonic", "MNEM", 1705), ("Condition", "COND", 16)):
+        tags = lookup(types, owner)
+        if len(tags) != n or any(row[1:] != [str(i), "unit"] for i, row in enumerate(tags)):
+            raise ValueError(owner)
+        aliases = {"None": "", "Invalid": "", "Cs": "hs", "Cc": "lo"}
+        names = [aliases.get(v, v.removeprefix("Amx").lower()) for v, _, _ in tags]
+        bounds = list(accumulate(map(len, names), initial=0))
+        pool = prefix+"_TEXT"
+        actual = bytes(data[pool]).decode("ascii")
+        if not re.fullmatch("[a-z0-9]+", actual) or bounds[-1] >= 65536:
+            raise ValueError(pool)
+        fixed = owner == "Condition"
+        off = prefix+"_OFFS"
+        offsets = list(range(0, 33, 2)) if fixed else data[off]
+        lean += (f'\ntheorem {pool} : "{actual}" = {json.dumps("".join(names))} ∧ '
+                 f'({offsets} : List Nat) = {bounds} := by exact ⟨rfl, rfl⟩\n#print axioms {pool}\n')
+        proofs.append(pool)
+        for ctfe in (False, True):
+            body = patterns[(4 if fixed else 2)+ctfe].replace("@TEXT@", slots[pool])
+            if not fixed:
+                body = body.replace("@N@", str(n+1)).replace("@OFFS@", slots[off])
+            targets[arm, f"fn {owner.lower()}_name(_1: {owner}) -> &str {{", ctfe] = pool, body
+
+    line = "fn format::<impl at engines/binbun-x86/src/decode/format.rs:86:1: 86:10>::"
+    fmt = "fn format::<impl at engines/farm64/src/format.rs:19:1: 19:18>::"
+    for ctfe in (False, True):
+        targets[arm, "fn slice_pool(_1: &str, _2: u16, _3: u16) -> &str {", ctfe] = None, patterns[ctfe]
+        targets[arm, fmt+"new() -> GnuFormatter {", ctfe] = "formatter", (
+            "_0 = GnuFormatter; return;" if ctfe else "return;")
+        targets[x86, line+"new() -> Line {", ctfe] = "emptyLine", (
+            "_1 = [const 0_u8; 128]; _0 = Line { bytes: move _1, len: const 0_usize }; return;")
+    reserve = line+"reserve(_1: &mut Line, _2: usize) -> Result<&mut [u8], core::fmt::Error> {"
+    targets[x86, reserve, False] = "reserve", patterns[6]
+    hits = {}
+    for path, source, layout in (
+        (arm, text, r"pub struct GnuFormatter;"),
+        (x86, x86.read_text(), r"struct Line \{\s*bytes: \[u8; LINE\],\s*len: usize,\s*\}\s*const LINE: usize = 128;"),
+    ):
+        expanded = (path.parent.parent/"declarations"/(path.stem+".rs")).read_text()
+        if len(re.findall(layout, expanded)) != 1:
+            raise ValueError(path)
+        for pos, sig, body in bodies(source):
+            key = path, sig, source.endswith("// MIR FOR CTFE\n", 0, pos)
+            if key not in targets:
+                continue
+            claim, expected = targets[key]
+            if graph(body) != expected:
+                raise ValueError(key)
+            if claim:  # slice_pool already has two call-order certificates.
+                hits[path.name, source.count("\n", 0, pos)+1, sig] = "pools", claim
+            targets[key] = None, None
+    if any(body for _, body in targets.values()):
+        raise ValueError("missing pool or formatter graph")
+    dest = out/(arch+"-pools.lean")
+    dest.write_text(lean)
+    check_lean(dest, proofs)
+    print(arch, len(hits), "formatter bodies and 2065 names")
+    return hits

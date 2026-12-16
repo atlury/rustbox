@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,347 | 14,347 |
 | Blocks | 276,436 | 276,418 |
-| Blocks in bodies with functional checks | 39,838 | 39,850 |
+| Blocks in bodies with functional checks | 39,873 | 39,885 |
 | Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,134 | 3,133 |
+| Acyclic without functional checks | 3,123 | 3,122 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,29 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Disassembler names
+
+The [reader](pools.py) checks both [release graphs](Pools.mir.in)
+for each name lookup, the shared slice helper and both constructors.
+It reads emitted ASCII pools and offsets using the existing static
+array reader. [Lean](Pools.lean.in) checks split order, index bounds
+and equality to lowercase enum spellings with empty sentinels, AMX
+prefix removal and the hs and lo aliases. This proves agreement with
+the naming convention for 344 registers, 1,705 mnemonics and 16
+conditions. It does not establish instruction decoding.
+
+The formatter checks cover the ARM unit value, the empty x86 line
+and the exact reservation range. A failed reservation preserves length
+even if the 64-bit end wraps. This assumes Rust slice contracts and
+release arithmetic. The two slice helper bodies retain their existing
+call-order checks and are counted once.
+
+Per target the reader rejected changes to 41 blocks and Lean rejected
+six altered names and offsets. Linux guests checked every name at compile
+time and runtime. The x86 line tests checked bounds, length and bytes
+inside and outside 17,157 requests in release mode. The overflow-checked
+run used the 16,902 requests whose end fits in usize.
 
 ## Enum table indexing
 
