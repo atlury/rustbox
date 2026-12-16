@@ -37,6 +37,13 @@ def prepare(root, arch, stage, packages):
     setup = units / "sv/setup-only/setup"
     setup.write_text("#!/bin/sh\n: >/run/setup-done\n")
     setup.chmod(0o755)
+    for base, user in (("usr/lib", "vendor"), ("etc", "local")):
+        for name in ("sysusers", "tmpfiles"):
+            (root / base / (name + ".d")).mkdir(parents=True)
+        (root / base / "sysusers.d/demo.conf").write_text(f"u {user} 234\n")
+        (root / base / "tmpfiles.d/demo.conf").write_text(
+            f"f /run/demo 0640 {user} {user} - {user}\n")
+    (root / "crontab").symlink_to("init")
     (root / "etc/init.toml").write_text("""[system]
 boot_mode = "sys"
 [[service]]
@@ -46,6 +53,8 @@ runlevel = "boot"
 oneshot = true
 [[service]]
 name = "worker"
+cpu_limit = "37.5%"
+memory_limit = "32M"
 exec = "/bin/sh /probe worker"
 runlevel = "default"
 depends = ["prereq"]
@@ -83,6 +92,13 @@ launched() {
     [ "$pid" != "$1" ] && [ -d "/proc/$pid" ]
 }
 [ -f /run/first ]
+/bin/busybox grep '^local:x:234:234:' /etc/passwd
+[ "$(/bin/busybox stat -c '%u:%g:%a' /run/demo)" = 234:234:640 ]
+[ "$(/bin/busybox cat /run/demo)" = local ]
+[ "$(/bin/busybox stat -c '%a' /etc/shadow)" = 600 ]
+/init services | /bin/busybox grep '^order .*override .*yes'
+/init services | /bin/busybox grep '^setup-only .*sv .*yes'
+if /init start worker extra; then exit 1; fi
 [ "$(/bin/busybox cat /run/order)" = ok ]
 until_true test -f /run/setup-done
 /bin/busybox grep '^tmpfs /testfs tmpfs ' /proc/mounts
@@ -93,6 +109,10 @@ until_true test -f /run/setup-done
 [ ! -e /run/live ]
 /init cond set allow
 until_true launched 0
+cg=/sys/fs/cgroup/rust-init/worker
+until_true /bin/busybox grep -qx "$pid" "$cg/cgroup.procs"
+/bin/busybox grep -qx '37500 100000' "$cg/cpu.max"
+/bin/busybox grep -qx '33554432' "$cg/memory.max"
 old=$pid
 /init restart worker
 until_true launched "$old"
@@ -112,6 +132,15 @@ until_true test ! -d "/proc/$pid"
 until_true launched "$pid"
 [ "$(/bin/busybox wc -l </run/live)" -eq 4 ]
 [ -f /run/timer ]
+/init ps | /bin/busybox grep '^worker'
+/init top | /bin/busybox grep worker
+/init status
+schedule="0 0 1 1 * /bin/busybox true"
+echo "$schedule" | /crontab -
+if echo "0 25 * * * invalid" | /crontab -; then exit 1; fi
+[ "$(/crontab -l)" = "$schedule" ]
+/crontab -r
+[ ! -e /etc/rustbox.crontab ]
 trap - EXIT
 echo WAVE_PASS
 """)

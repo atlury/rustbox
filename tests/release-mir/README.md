@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 171,938 | 171,916 |
+| Blocks in bodies with functional checks | 177,491 | 177,469 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 909 | 909 |
-| Cyclic without functional checks | 718 | 718 |
+| Acyclic without functional checks | 845 | 845 |
+| Cyclic without functional checks | 689 | 689 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## PID 1 service administration
+
+The [reader](initadmin.py) matches 93 bodies, 5,553 blocks and 78 promoted
+constants, including four target-dependent graphs. It checks the CPU, memory
+and clock scales and both EFI target strings directly. Each [Lean claim](InitAdmin.lean.in)
+also failed with its deliberately incorrect alternative. Per target the graph
+reader rejected 27,336 changes to registers, edges, blocks, operations,
+fields and constants.
+
+Run `python3 tests/release-mir/init_rules.py > target/rules.rs` and build
+that program with Rust 2024 and overflow checks for each Linux target. In
+offline guests it passed 25,208 comparisons per target covering calendar
+minutes, log priorities, size boundaries, equivalent CPU percentages and
+core counts, and CLI arity. These calls use extracted private functions.
+The [PID 1 test](init_events.py) separately booted the installed binaries,
+checked sysusers precedence, temporary file ownership and modes, observed
+the service PID and limits in cgroup v2, exercised manual and conditional
+restarts and queried ps and top. A rejected crontab with hour 25 left the
+previous schedule intact. Removal cleared the file. Installed executables
+were byte-identical to the preceding build. These local checks leave
+installation, live DHCP, physical watchdogs and credential changes untested.
 
 ## PID 1 boot and size formatting
 

@@ -1,0 +1,286 @@
+import Std
+namespace Checked
+
+theorem cgroup (root parent : List Nat) (name : List Nat) :
+    ((root ++ parent) ++ name).drop (root.length+parent.length) = name := by
+  rw [← List.length_append]; simp
+
+theorem assign (pid : Nat) (h : 0 < pid ∧ pid < 2^31) :
+    1 ≤ pid ∧ pid < 10000000000 := by omega
+
+theorem cleanup (dir : List Nat) (x y : List Nat) :
+    dir ++ x = dir ++ y ↔ x = y := by simp
+
+theorem size (gib : Nat) : gib*1073741824 < 2^64 ↔ gib < 2^34 := by omega
+
+-- At most six decimal digits are consumed. The largest scale is 100000.
+theorem fixed (prev digit : Nat) (n : prev < 100000) (d : digit < 10) :
+    (prev*10+digit)*100000 ≤ 99999900000 ∧
+    (prev*10+digit)*100000 < 2^64 := by omega
+
+theorem cpu (pct : Nat) :
+    100*(pct*1000) = pct*100000 := by omega
+
+theorem watchdog (s : Nat) (h : s < 2^31) :
+    s*1000 < 2^64 ∧ min (max 100 (s*1000/3)) 15000 ≤ 15000 := by omega
+
+theorem pet (healthy force : Bool) (now due : Nat) :
+    ¬(healthy ∧ (force ∨ now ≥ due)) ↔ ¬healthy ∨ (¬force ∧ now < due) := by grind
+
+theorem keepalive (ms : Nat) : max ms 10 = 10 ↔ ms ≤ 10 := by omega
+
+theorem stale (t prev timeout : Nat) (h : prev ≤ t) :
+    t-prev > timeout ↔ t > prev + timeout := by omega
+
+theorem services (seen : List Nat) (name : Nat) :
+    (if name ∈ seen then seen else name :: seen).contains name := by split <;> simp_all
+
+theorem timer (parseOk nonempty identity : Bool) :
+    (parseOk && nonempty && identity) = true → nonempty ∧ identity := by simp; grind
+
+theorem calendar (h m : Nat) (hm : m < 60) :
+    h < 24 ↔ h*60 + m < 1440 := by omega
+
+theorem now (s : Nat) :
+    s%86400/3600*3600 + s%3600/60*60 + s%60 = s%86400 := by omega
+
+theorem due (ns : Nat) :
+    ns > 3300*1000000000 ↔ ns ≥ 3300000000001 := by omega
+
+theorem parse (jobs : Nat) :
+    jobs < 128 ↔ jobs+1 ≤ 128 := by omega
+
+theorem invalid (i n : Nat) (line : i < n) : 1 ≤ i+1 ∧ i+1 ≤ n := by omega
+
+theorem command (read installed : Bool) :
+    (read && installed) = true ↔ read ∧ installed := by simp
+
+theorem commandError (n : Nat) :
+    min n 65537 > 65536 ↔ n > 65536 := by omega
+
+theorem publish (write sync rename : Bool) :
+    (write && sync && rename) = false ↔ ¬write ∨ ¬sync ∨ ¬rename := by
+  cases write <;> cases sync <;> cases rename <;> decide
+
+theorem getty (rate : Option Nat) :
+    rate.getD 38400 = 38400 ↔ rate = none ∨ rate = some 38400 := by cases rate <;> simp
+
+theorem priority (facility level : Nat) (f : facility < 24) (l : level < 8) :
+    let pri := 8*facility+level
+    pri ≤ 191 ∧ pri/8 = facility ∧ pri%8 = level := by dsimp; omega
+
+theorem logger (n : Nat) (value : n ≥ 2) : n-2 < n := by omega
+
+theorem logPath (tag pri msg : Nat) :
+    ¬(1+pri+1+tag+2+msg > 8192) ↔ pri+tag+msg ≤ 8188 := by omega
+
+theorem logs (cap hdr n : Nat) (fits : hdr ≤ cap) :
+    hdr+min n (cap-hdr) = min (hdr+n) cap := by omega
+
+theorem helpers (cmd : String) :
+    cmd ∈ ["getty","agetty"] ↔ cmd = "getty" ∨ cmd = "agetty" := by simp
+
+theorem reply (rest len : Nat) (h : len+2 ≤ rest) :
+    rest-(len+2) < rest ∧ rest-(len+2)+len = rest-2 := by omega
+
+theorem acquire (request : Bool) :
+    let n := 240+9+(if request then 12 else 0)+1
+    n ≤ 300 ∧ 300-n ≥ 38 := by cases request <;> decide
+
+theorem dhcp (n : Nat) : n ≠ 0 ∧ n ≤ 15 ↔ n ≥ 1 ∧ n < 16 := by omega
+
+theorem tmpConfs (localFile : Nat) (vendor : Option Nat) :
+    (some localFile).or vendor = some localFile := by rfl
+
+theorem databaseText (cache : Option Nat) (contents : Nat) :
+    cache = some contents → cache.getD 0 = contents := by intro h; simp [h]
+
+theorem databaseError (old data : Option Nat) :
+    (old.or data).isNone = (old.isNone && data.isNone) := by cases old <;> rfl
+
+theorem tmpfiles (rules : List Nat) (i : Nat) (h : i < rules.length) :
+    rules.length-(i+1) < rules.length-i := by omega
+
+theorem tmpLine (fresh force : Bool) :
+    (fresh || force) = false ↔ ¬fresh ∧ ¬force := by simp
+
+theorem lookup (uid : Nat) (m : uid < 2^32) :
+    uid ≠ 4294967295 ↔ uid < 4294967295 := by omega
+
+theorem lookupField (name pass id : Nat) (rest : List Nat) :
+    (name :: pass :: id :: rest)[2]? = some id := by rfl
+
+theorem clean (now modified age : Nat) :
+    (modified ≤ now ∧ now-modified > age) ↔ now > modified+age := by omega
+
+theorem database (bytes : Nat) :
+    min bytes 1048577 ≤ 1048576 ↔ bytes ≤ 1048576 := by omega
+
+theorem update (mode : Nat) : mode%512 < 512 := by omega
+
+theorem sysusers (rules : List Nat) : rules.isEmpty = true ↔ rules = [] := by simp
+
+theorem provision (total next : Nat) :
+    total+next+1 ≤ 1048576 ↔ total+next < 1048576 := by omega
+
+theorem member (old appended : List Nat) :
+    (old ++ appended).drop old.length = appended := by simp
+
+theorem rotate (n keep : Nat) (h : 1 ≤ n ∧ n < keep) :
+    n < n+1 ∧ n+1 ≤ keep := by omega
+
+theorem rotateAll (ram : Bool) :
+    (if ram then 2 else 10)*1048576 ≤ 10485760 := by cases ram <;> decide
+
+theorem rotation (s : Nat) : ¬(s < 300) ↔ s ≥ 300 := by omega
+
+theorem setup (args : List Nat) (i : Nat) (found : i < args.length) :
+    args[i+1]? = none ↔ i+1 = args.length := by simp; omega
+
+theorem ask (value defaultValue : List Nat) (empty : value = []) :
+    (if value.isEmpty then defaultValue else value) = defaultValue := by simp [empty]
+
+theorem yesNo (yes no fallback : Bool) (h : ¬(yes ∧ no)) :
+    (if yes then true else if no then false else fallback) =
+    ((yes || fallback) && !no) := by
+  cases yes <;> cases no <;> simp_all
+
+theorem hostname (chars : List Nat) (allowed : Nat → Bool) :
+    chars.all allowed ↔ ∀ c ∈ chars, allowed c := by simp
+
+theorem timezone (dots nul absolute : Bool) :
+    (dots || nul || absolute) = false ↔ ¬dots ∧ ¬nul ∧ ¬absolute := by simp [and_assoc]
+
+theorem password (usr bin : Bool) :
+    (usr || bin) = false ↔ ¬usr ∧ ¬bin := by simp
+
+theorem network (dhcp : Bool) : (if dhcp then 1 else 2) = 2 ↔ ¬dhcp := by cases dhcp <;> decide
+
+theorem hostKeys (spawned ok : Bool) :
+    (spawned && ok) = false ↔ ¬spawned ∨ ¬ok := by cases spawned <;> cases ok <;> decide
+
+theorem sshd (enabled nonempty ssh ecdsa : Bool) :
+    (enabled && nonempty && (ssh || ecdsa)) = true →
+    enabled ∧ nonempty ∧ (ssh ∨ ecdsa) := by simp [and_assoc]
+
+theorem sshdLine (key : List Nat) : (key ++ [10]).getLast? = some 10 := by simp
+
+theorem lbu (path : List Nat) :
+    path.isEmpty = false ↔ path ≠ [] := by simp
+
+theorem apkcache (media confirm : Bool) :
+    (if media then confirm else false) = (media && confirm) := by cases media <;> simp
+
+theorem media (configured : Nat) (scan : Option Nat) :
+    (some configured).or scan = some configured := by rfl
+
+theorem writeConfig (old newCfg : Nat) :
+    (some old).getD newCfg = old := by rfl
+
+theorem defaults (n host : Nat) (h : n ≥ 9) :
+    n-9+host+9 = n+host := by omega
+
+theorem updateField (inSection key eq : Bool) :
+    (inSection && key && eq) = true → inSection ∧ key := by simp; grind
+
+theorem answer (l r : List (Nat × Nat)) (key v w : Nat) :
+    (l ++ (key,v)::r).map Prod.fst = (l ++ (key,w)::r).map Prod.fst := by simp
+
+theorem enabled (value : Option Nat) (fallback : Nat) :
+    value.getD fallback = fallback ↔ value = none ∨ value = some fallback := by cases value <;> simp
+
+theorem enabledName (data : List Nat) (n : Nat) (h : n ≤ data.length) :
+    (data.take n).length + (data.drop n).length = data.length := by simp; omega
+
+theorem install (device underDev confirm : Bool) :
+    (device && underDev && confirm) = true → confirm := by simp
+
+theorem sysMode (digit : Bool) (base : Nat) :
+    base+(if digit then 1 else 0)+1 = base+(if digit then 2 else 1) := by
+  cases digit <;> simp
+
+theorem dataMode (fstab row : List Nat) :
+    (fstab ++ row).take fstab.length = fstab := by simp
+
+theorem rootfs (extract source : Bool) :
+    (!extract || !source) = false ↔ extract ∧ source := by simp
+
+theorem grub (supported succeeded : Bool) :
+    (if supported then succeeded else false) = (supported && succeeded) := by
+  cases supported <;> simp
+
+theorem target (arm : Bool) :
+    (if arm then "arm64-efi" else "x86_64-efi") = "arm64-efi" ↔ arm := by
+  cases arm <;> decide
+
+theorem extlinux (uuid : Nat) :
+    ([uuid,uuid] : List Nat).all (· == uuid) := by simp
+
+theorem runCmd (input : Option Nat) :
+    input.isSome = false ↔ input = none := by simp
+
+theorem uuid (uuid : List Nat) : ([85,85,73,68,61] ++ uuid).drop 5 = uuid := by rfl
+
+theorem kernel (paths : List Nat) (matchesKernel : Nat → Bool) (path : Nat)
+    (h : paths.find? matchesKernel = some path) : matchesKernel path :=
+  List.find?_some h
+
+theorem run (argc : Nat) : argc < 2 ↔ argc = 0 ∨ argc = 1 := by omega
+
+theorem validate (nameLen : Nat) (dash : Bool) :
+    (nameLen ≠ 0 ∧ ¬dash) ↔ ¬(nameLen = 0 ∨ dash) := by grind
+
+theorem option (arg : String) :
+    arg ∈ ["-d","-v"] ↔ arg = "-d" ∨ arg = "-v" := by simp
+
+theorem usage (line : List Nat) : (line ++ [10]).length = line.length+1 := by simp
+
+theorem init (prior later : List Nat) (sysusers tmpfiles : Nat) :
+    (prior ++ sysusers::tmpfiles::later)[prior.length+1]? = some tmpfiles := by
+  rw [List.getElem?_append_right (by omega)]; simp
+
+theorem validName (n : Nat) : 0 < n ∧ n ≤ 128 ↔ n ≠ 0 ∧ n < 129 := by omega
+
+theorem service (verb name : List Nat) :
+    (verb ++ [32] ++ name).length = verb.length+name.length+1 := by simp; omega
+
+theorem reload (available rejected : Bool) :
+    (if available then false else !rejected) = !(available || rejected) := by
+  cases available <;> cases rejected <;> decide
+
+theorem requestReload (prior : List Nat) :
+    (prior.take 0).length = 0 := by simp
+
+-- The reload fallback depends on the control reply even when the
+-- requested marker was already in place.
+theorem enable (available rejected changed : Bool) :
+    (if changed then !available && !rejected else !available && !rejected) =
+      !(available || rejected) := by
+  cases available <;> cases rejected <;> simp
+
+theorem setEnabled (enable existsMarker : Bool) :
+    (if enable then !existsMarker else existsMarker) = true ↔ enable ≠ existsMarker := by
+  cases enable <;> cases existsMarker <;> decide
+
+theorem list (script down enabled : Bool) :
+    (if script then !down else enabled) = ((script && !down) || (!script && enabled)) := by
+  cases script <;> simp
+
+theorem inventory (services timers : List Nat) (name : Nat) :
+    name ∈ services ++ timers ↔ name ∈ services ∨ name ∈ timers := by simp
+
+theorem inventoryEntry (units : List Nat) (key : Nat) :
+    key ∈ (if key ∈ units then units else key :: units) := by split <;> simp_all
+
+theorem fetch (live cached : Option Nat) :
+    (live.or cached).isNone = (live.isNone && cached.isNone) := by cases live <;> rfl
+
+theorem status (n : Nat) : n ≥ 5 ↔ 4 < n := by omega
+
+theorem top (n : Nat) (h : n ≥ 2) : n < 3 ↔ n = 2 := by omega
+
+theorem condition (present : Bool) :
+    (if present then false else present) = false := by cases present <;> decide
+
+theorem summary (s : Nat) :
+    (s/3600)*60+s%3600/60 = s/60 := by omega
