@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,322 | 14,322 |
-| Blocks | 275,855 | 275,837 |
-| Blocks in bodies with functional checks | 41,845 | 41,857 |
-| Acyclic bodies | 12,454 | 12,455 |
-| Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 2,967 | 2,966 |
-| Cyclic without functional checks | 1,732 | 1,731 |
+| Function bodies | 14,319 | 14,319 |
+| Blocks | 275,746 | 275,728 |
+| Blocks in bodies with functional checks | 41,958 | 41,970 |
+| Acyclic bodies | 12,455 | 12,456 |
+| Cyclic bodies | 1,864 | 1,863 |
+| Acyclic without functional checks | 2,957 | 2,956 |
+| Cyclic without functional checks | 1,725 | 1,724 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1277,10 +1277,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,341 | 1,341 |
-| Closures | 1,071 | 1,073 |
+| Closures | 1,067 | 1,069 |
 | Also checked as decisions | 21 | 21 |
-| With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,299 | 2,302 |
+| With additional arithmetic proof | 88 | 89 |
+| Distinct trace and arithmetic theorems | 2,297 | 2,300 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1463,8 +1463,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 365 ARM64 callers to 467 callback references
-and 366 x86_64 callers to 469 references.
+`ARCH-callbacks.tsv` index links 363 ARM64 callers to 465 callback references
+and 364 x86_64 callers to 467 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1599,14 +1599,14 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 881 bodies per architecture using
-724 distinct Lean certificates. It reads closure patterns at the source span
+The [operand reader](bindings.py) checks 882 bodies per architecture using
+725 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 657 calls preserve the ordered request and response under a returning
+* 658 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
 * 62 other calls check the conversion of each possible response to a Boolean
@@ -2317,12 +2317,37 @@ valid transfer counts and disk sizes. They do not establish payload
 contents or progress under endless interruptions. Six controls change
 the retry errno, seek origin or default sector size.
 
-[Decimal parsing](parse_ops.py) covers nine helpers and three callbacks.
+[Decimal parsing](parse_ops.py) covers eight helpers and two callbacks.
 Lean compares accumulation with positional decimal value, including
 overflow, leading whitespace, zero and reserved ID handling. The models
 assume 64-bit usize, standard iterators, ASCII tests, successful allocation
 and validated digits where required by a callback. Two controls substitute
 base eight for base ten.
+
+### Account lookup and group membership
+
+[The reader](accounts.py) checks 157 [blocks](Accounts.mir.in) across
+18 bodies, including the delimiter callbacks and declaration layouts
+they use. [Lean](Accounts.lean.in) proves first-match lookup on LF-split
+records, skipping empty lines, comments and rejected rows. It also checks
+group field selection, trailing login UID whitespace, numeric fallback,
+the leading plus convention, and name versus ID projections. The primary
+group comes first. Supplementary IDs are unique and require an exact
+comma-delimited member match. The claims assume the iterator, record
+parser, display and allocation contracts. They do not cover NSS or the
+entire argument parser.
+
+The shared decimal reader accepts the full u32 range. Numeric account
+operands and login UIDs exclude the all-ones value. Sharing it with find,
+chown and chroot, combining name and ID scans, and using splitn for group
+records removed 38 production lines and saved 480 ARM64 and 512 x86_64
+bytes per installation. Each Linux guest checked 131,072 lookup and
+membership results against the preceding implementation and 357 numeric
+cases against an independent parser. Both profiles passed 13 command
+checks per target, including the name `123` versus the number `+123`.
+Each target rejected 157 block mutations and 15 altered Lean claims.
+
+### CLI parsing
 
 [CLI parsing](cli_ops.py) checks 12 functions with their callback bodies,
 including acceptance ranges, canonical device numbers, join field positions
@@ -2475,7 +2500,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,108 | 1,108 | The declared name and every argument in order, including constant-evaluation copies |
+| Tuple and variant constructors | 1,112 | 1,112 | The declared name and every argument in order, including constant-evaluation copies |
 | Direct copies in derived Clone | 391 | 391 | The returned value is the receiver |
 | Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
@@ -2484,9 +2509,9 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived record Default | 88 | 88 | Each field receives its corresponding default result |
 | Derived Hash | 32 | 32 | Hash the enum tag where required, then the active fields in order with the same hasher |
 | Debug calls | 343 | 343 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
-| Byte literal and ASCII digit tests | 422 | 422 | Equality, inequality and digit classification agree with the source for every byte |
+| Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 272 | 272 | Return the exact source string |
-| Closure field projections | 168 | 168 | Select the declared field or tuple position |
+| Closure field projections | 170 | 170 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |

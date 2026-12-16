@@ -8,7 +8,7 @@ use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::fxhash::FxMap;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
-use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name};
+use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name, parse_u32_ascii};
 use rustbox_core::posixtm::days_from_civil;
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
 use rustbox_core::tz_datetime::TzRule;
@@ -264,20 +264,6 @@ struct FindCtx {
     prog: Vec<u8>,
 }
 
-fn parse_col_u32(s: &[u8]) -> Option<u32> {
-    if s.is_empty() {
-        return None;
-    }
-    let mut v = 0u32;
-    for &b in s {
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        v = v.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
-    }
-    Some(v)
-}
-
 fn parse_id_table(raw: &[u8]) -> FxMap<u32, Vec<u8>> {
     let mut map = FxMap::new();
     for line in raw.split(|&b| b == b'\n') {
@@ -289,7 +275,7 @@ fn parse_id_table(raw: &[u8]) -> FxMap<u32, Vec<u8>> {
         else {
             continue;
         };
-        if let Some(id) = parse_col_u32(id_bytes) {
+        if let Some(id) = parse_u32_ascii(id_bytes) {
             map.get_or_insert_with(id, || name.to_vec());
         }
     }

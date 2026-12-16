@@ -67,6 +67,7 @@ import option_values
 import ordering
 import packed
 import parse_ops
+import accounts
 import primitive_bytes
 import primitive_switch
 import sets
@@ -564,7 +565,7 @@ def inventory(arch, inputs, files):
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
-                   iteration, records, system_io, vectors, numeric, parse_ops, stream_ops,
+                   iteration, records, system_io, vectors, numeric, parse_ops, accounts, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")

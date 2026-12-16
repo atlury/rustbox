@@ -1838,8 +1838,13 @@ def validate(arch, files, out, checked):
               if path.startswith("fARM64-") and sig.startswith("fn sysreg::<impl at ")}
     if not {"name", "text", "render", "render_to"} <= sysreg:
         raise ValueError("missing system register checks")
-    required = Counter(function=1341, closure=1071+2*extra, arithmetic=91+extra,
-                       branching=586, paths=1803, callbacks=365+extra, cleanup=84, captures=119,
+    # The shared parse_id replaces three filter closures. Their two callers
+    # now delegate directly. The remaining fallback uses the binding proof.
+    if not any(sig.startswith("fn resolve_gid::{closure#0}(") and kind == "binding_invoke"
+               for (_, _, sig), (kind, _) in checked.items()):
+        raise ValueError("missing parse_id fallback")
+    required = Counter(function=1341, closure=1067+2*extra, arithmetic=88+extra,
+                       branching=586, paths=1803, callbacks=363+extra, cleanup=84, captures=119,
                        scalar=206, indices=395, indexed=215)
     required.update({"#try Option": 55, "#try Result": 115})
     missing = required - counts

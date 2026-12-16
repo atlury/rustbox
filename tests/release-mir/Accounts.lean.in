@@ -1,0 +1,183 @@
+
+-- Input rows come from byte splitting on LF. Parsers may reject a row.
+structure User where
+  name : Bytes
+  uid : UInt32
+  gid : UInt32
+  rest : Bytes × Bytes × Bytes
+
+abbrev Group := Bytes × UInt32 × Bytes
+abbrev DB := List Bytes
+def pick (u : User) (i : Nat) := [none,some u.uid,some u.gid][i]?.join
+inductive Key where
+  | name (v : Bytes)
+  | id (v : UInt32)
+
+def search {α : Type} (comment : UInt8) (parse : Bytes → Option α)
+    (accept : α → Bool) : DB → Option α
+  | [] => none
+  | [] :: xs => search comment parse accept xs
+  | (b::bs) :: xs =>
+    if b == comment then search comment parse accept xs
+    else match parse (b::bs) with
+      | some v => if accept v then some v else search comment parse accept xs
+      | none => search comment parse accept xs
+
+def record {α : Type} (p : Bytes → Option α) (x : Bytes) :=
+  if x.isEmpty || x.head? == some 35 then none else p x
+
+theorem firstHit {α : Type} (p : Bytes → Option α) (ok : α → Bool) (xs : DB) :
+    search 35 p ok xs = (xs.filterMap (record p)).find? ok := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | nil => simpa [search, record] using ih
+    | cons b bs =>
+      by_cases hb : b = 35
+      · simp [search, hb, record, ih]
+      · cases h : p (b::bs) <;> simp [search, record, hb, h, ih, List.find?_cons] <;> split <;> simp_all
+
+def users (p : Bytes → Option User) (xs : DB) (k : Key) :=
+  search @passwd_entryComment@ p (fun u => match k with
+    | .name n => u.name == n | .id i => pick u @idField@ == some i) xs
+
+theorem firstUser (p : Bytes → Option User) (xs : DB) (k : Key) :
+    users p xs k = (xs.filterMap (record p)).find? (fun u =>
+      match k with | .name n => u.name == n | .id i => u.uid == i) := by
+  cases k <;> simp [users, firstHit, pick]
+
+theorem byId (p : Bytes → Option User) (xs : DB) (i : UInt32) :
+    users p xs (.id i) = (xs.filterMap (record p)).find? (·.uid == i) := firstUser p xs (.id i)
+
+theorem byName (p : Bytes → Option User) (xs : DB) (n : Bytes) :
+    users p xs (.name n) = (xs.filterMap (record p)).find? (·.name == n) := firstUser p xs (.name n)
+
+def groups (p : Bytes → Option Group) (xs : DB) (k : Key) :=
+  (search @groupComment@ p (fun r => match k with
+    | .name n => r.1 == n | .id i => r.2.1 == i) xs).map fun r => (r.1,r.2.1)
+
+theorem firstGroup (p : Bytes → Option Group) (xs : DB) (k : Key) :
+    groups p xs k = ((xs.filterMap (record p)).find? (fun r =>
+      match k with | .name n => r.1 == n | .id i => r.2.1 == i)).map
+      (fun r => (r.1,r.2.1)) := by rw [groups, firstHit]
+
+theorem groupName (p : Bytes → Option Group) (xs : DB) (i : UInt32) :
+    (groups p xs (.id i)).map Prod.fst =
+    ((xs.filterMap (record p)).find? (·.2.1 == i)).map Prod.fst := by
+  rw [firstGroup, Option.map_map]; rfl
+
+theorem groupId (p : Bytes → Option Group) (xs : DB) (n : Bytes) :
+    (groups p xs (.name n)).map Prod.snd =
+    ((xs.filterMap (record p)).find? (·.1 == n)).map (·.2.1) := by
+  rw [firstGroup, Option.map_map]; rfl
+
+-- The fourth splitn field contains the entire suffix, including any more colons.
+def readGroup (fs : List Bytes) := do
+  let name ← fs[0]?
+  let _ ← fs[1]?
+  let raw ← fs[2]?
+  let gid ← strict false 4294967295 10 raw
+  some (name,gid,fs[3]?.getD [])
+
+theorem fields (fs : List Bytes) :
+    @fieldCount@ = 4 ∧ readGroup fs = (match fs with
+      | n::_::g::rest => (expected 4294967295 g).map fun i => (n,i,rest.head?.getD [])
+      | _ => none) := by
+  refine ⟨rfl, ?_⟩
+  match fs with
+  | [] | [_] | [_,_] => rfl
+  | _::_::g::rest =>
+    simp [readGroup, strict_ok]
+    cases rest <;> cases expected 4294967295 g <;> rfl
+
+def stripEnd : Bytes → Bytes
+  | [] => []
+  | b::rest => if [@trim0@,@trim1@,@trim2@,@trim3@].contains b then stripEnd rest else b::rest
+
+theorem login (rev : Bytes) :
+    (strict false 4294967295 10 (stripEnd rev).reverse).filter (· != 4294967295) =
+    expected 4294967294 (rev.dropWhile fun b => [10,13,32,9].contains b).reverse := by
+  rw [exclude_max]
+  have h : stripEnd rev = rev.dropWhile fun b => [10,13,32,9].contains b := by
+    induction rev with
+    | nil => rfl
+    | cons b bs ih => cases h : [10,13,32,9].contains b <;> simp only [stripEnd, h, ih, List.dropWhile] <;> rfl
+  rw [h]
+
+def extend (seen : List UInt32) (x : UInt32) :=
+  if seen.contains x then seen else seen ++ [x]
+
+-- The filtered ids are from valid, non-primary rows with nonempty member
+-- fields containing the exact username as a comma-delimited element.
+theorem collected (ids seen : List UInt32) (h : seen.Nodup) :
+    (ids.foldl extend seen).Nodup ∧
+    seen <+: ids.foldl extend seen ∧ ∀ x, x ∈ ids.foldl extend seen ↔ x ∈ seen ∨ x ∈ ids := by
+  induction ids generalizing seen with
+  | nil => simp [h]
+  | cons i ids ih =>
+    have hd : (extend seen i).Nodup := by
+      by_cases hi : i ∈ seen <;> simp [extend, hi, List.nodup_append, h] <;> grind
+    have hp : seen <+: extend seen i := by unfold extend; split <;> simp
+    obtain ⟨a,b,c⟩ := ih _ hd
+    refine ⟨a,hp.trans b,fun x => ?_⟩
+    rw [List.foldl_cons, c]
+    by_cases hi : i ∈ seen <;> simp [extend,hi] <;> grind
+
+theorem resolve (spec : Bytes) (lookup : Bytes → Option Nat) :
+    (if spec.head? == some 43 then (strict false 4294967295 10 (spec.drop 1)).filter (· != 4294967295)
+     else lookup spec <|> (strict false 4294967295 10 spec).filter (· != 4294967295)) =
+    (match spec with
+     | 43::ds => expected 4294967294 ds
+     | _ => lookup spec <|> expected 4294967294 spec) := by
+  rw [exclude_max, exclude_max]
+  cases spec with
+  | nil => rfl
+  | cons b bs => by_cases hb : b = 43 <;> simp [hb] <;> split <;> simp_all
+
+theorem printUser (r : Option User) (digits : Bytes) :
+    (match r with | none => digits | some u => u.name) =
+    (r.map User.name).getD digits := by cases r <;> rfl
+
+theorem printGroup (r : Option Bytes) (digits : Bytes) :
+    (match r with | none => digits | some n => n) = r.getD digits := by cases r <;> rfl
+
+theorem userName (u : User) : u.name.toArray.toList = u.name := by simp
+theorem userId (u : User) : pick u @install_run_c0@ = some u.uid ∧
+    pick u @try_parse_user_group_with_sep_c1@ = some u.uid := ⟨rfl,rfl⟩
+theorem wideUser (u : User) : (pick u @parse_unary_c4@).map (fun i => i.toUInt64.toNat) =
+    some u.uid.toNat := by simp [pick]
+theorem printPrimary (u : User) (f : UInt32 → Bytes) :
+    (pick u @format_spec_names_c2@).map f = some (f u.gid) := rfl
+
+def candidate (p : Bytes → Option Group) (split : Bytes → List Bytes)
+    (user : Bytes) (primary : UInt32) (line : Bytes) : Option UInt32 := do
+  if line.isEmpty || line.head? == some @user_groups_from_etc_groupComment@ then none else
+    let (_,id,members) ← p line
+    if id != primary && !members.isEmpty && (split members).any (· == user)
+    then some id else none
+
+theorem membership (p : Bytes → Option Group) (split : Bytes → List Bytes)
+    (user : Bytes) (primary : UInt32) (xs : DB) :
+    let ids := xs.filterMap (candidate p split user primary)
+    let result := ids.foldl extend [primary]
+    result.Nodup ∧ [primary] <+: result ∧ ∀ x, x ∈ result ↔ x = primary ∨
+      ∃ line ∈ xs, ∃ name members, record p line = some (name,x,members) ∧
+        x ≠ primary ∧ members ≠ [] ∧ user ∈ split members := by
+  intro ids result
+  obtain ⟨a,b,c⟩ := collected ids [primary] (by simp)
+  refine ⟨a,b,fun x => ?_⟩
+  rw [c, List.mem_singleton, List.mem_filterMap]
+  apply or_congr_right
+  apply exists_congr
+  intro line
+  apply and_congr_right
+  unfold candidate record
+  split
+  · simp
+  · cases h : p line with
+    | none => simp
+    | some r =>
+      rcases r with ⟨name,id,members⟩
+      simp [Option.bind]
+      grind

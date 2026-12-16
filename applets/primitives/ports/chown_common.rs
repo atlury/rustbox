@@ -8,7 +8,7 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::passwd::{
-    lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid,
+    lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid, parse_id,
 };
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::primitives::{AttrOp, Sys};
@@ -87,20 +87,12 @@ pub fn emit_preserve_root_fail(
     false
 }
 
-pub fn parse_u32_strict(raw: &[u8]) -> Option<u32> {
-    if raw.is_empty() || !raw.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    raw.iter()
-        .try_fold(0u32, |val, &b| val.checked_mul(10)?.checked_add(u32::from(b - b'0')))
-}
-
 pub fn resolve_gid(spec: &[u8], group_db: &[u8]) -> Option<u32> {
     if let Some(num) = spec.strip_prefix(b"+") {
-        return parse_u32_strict(num).filter(|&v| v != u32::MAX);
+        return parse_id(num);
     }
     lookup_group_by_name(group_db, spec)
-        .or_else(|| parse_u32_strict(spec).filter(|&v| v != u32::MAX))
+        .or_else(|| parse_id(spec))
 }
 
 fn format_uid_display(uid: u32, passwd_db: &[u8]) -> Vec<u8> {
@@ -114,7 +106,7 @@ fn format_gid_display(gid: u32, group_db: &[u8]) -> Vec<u8> {
 }
 
 fn resolve_u32_id_part(part: &[u8]) -> Option<u32> {
-    parse_u32_strict(part.strip_prefix(b"+").unwrap_or(part)).filter(|&v| v != u32::MAX)
+    parse_id(part.strip_prefix(b"+").unwrap_or(part))
 }
 
 fn try_parse_user_group_with_sep(

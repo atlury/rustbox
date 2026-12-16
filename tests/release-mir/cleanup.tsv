@@ -36,7 +36,7 @@ rustbox_primitives	produce_frozen_state::{closure#0}	operand_error
 rustbox_primitives	ptx::run::{closure#7}	unescape
 rustbox_primitives	detect_date_locale_cal	unwrap_or_default
 rustbox_primitives	format_date_with_tz_rule	resolve_utc.2
-rustbox_primitives	findutils::<impl at applets/primitives/src/../ports/findutils.rs:299:1: 299:13>::names::{closure#0}	unwrap_or_default
+rustbox_primitives	findutils::<impl at applets/primitives/src/../ports/findutils.rs:285:1: 285:13>::names::{closure#0}	unwrap_or_default
 rustbox_primitives	eval_find_expr::{closure#7}	arg0
 rustbox_primitives	is_posix_time_locale::{closure#0}	arg0
 rustbox_primitives	stat_entry_with_type::{closure#3}::{closure#0}	link_target_full_path

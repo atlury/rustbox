@@ -15,9 +15,9 @@ D = N + " u8>::is_ascii_digit"
 R, S = "core::result::Result", "alloc::string::String"
 ret = ["return;"]
 types = {"trim_lead_ws": None, "parse_wrap_cols": "usize",
-         "parse_dec_usize": "usize", "parse_col_u32": "u32", "split::parse_u64_strict": "u64",
-         "chroot::parse_u32_strict": "u32", "parse_header_u64": "u64",
-         "chown_common::parse_u32_strict": "u32", "cut::number": "usize"}
+         "parse_dec_usize": "usize", "parse_u32_ascii": "u32", "split::parse_u64_strict": "u64",
+         "parse_id": "u32", "parse_header_u64": "u64",
+         "cut::number": "usize"}
 
 
 def check(g, expected):
@@ -117,12 +117,11 @@ def strip_plus(arg, dst, bb):
 
 
 def filtered(t, radix, cb):
-    # numfmt trims and strips one '+'. chroot reserves UINT32_MAX.
-    header = t == "u64"
-    a, bb, i = (3, 3, 9) if header else (1, 0, 6)
+    # numfmt trims and strips one '+'.
+    a, bb, i = 3, 3, 9
     acc = i+15
-    pred = "Gt(move _26, const 0_u64)" if header else "Ne(move _23, const u32::MAX)"
-    start = [[call("_2 = trim_lead_ws(move _1)", 1)], *strip_plus(2, 3, 1)] if header else []
+    pred = "Gt(move _26, const 0_u64)"
+    start = [[call("_2 = trim_lead_ws(move _1)", 1)], *strip_plus(2, 3, 1)]
     end = bb+26
     return [*start, *guard(a, bb, cb),
             [f"_{acc} = const 0_{t};", call(f"_{i} = <&[u8] as IntoIterator>::into_iter(move _{a})", bb+8)],
@@ -131,29 +130,23 @@ def filtered(t, radix, cb):
             [f"_{acc+2} = copy _{acc};", f"_{acc+1} = {pred};",
              call(f"_0 = core::bool::<impl bool>::then_some::<{t}>(move _{acc+1}, move _{acc})", bb+24)],
             *accumulate(t, bb+14, i+9, acc, i+5, bb+9, bb+11, bb+25),
-            [goto(end+int(header))], [goto(end)], *([[goto(end+1)]] if header else []), ret]
+            [goto(end+1)], [goto(end)], [goto(end+1)], ret]
 
 
 def fold_step(t, radix):
-    cut = t == "usize"
-    i = 5 if cut else 6
-    begin = [] if cut else ["_4 = copy (*_3);"]
+    i = 5
     lower = [f"_{i+2} = copy ((_{i-1} as Continue).0: {t});"]
-    lower += ([call("_9 = <&u8 as Sub<u8>>::sub(move _3, const 48_u8)", 7)] if cut else subtract(t, 9, 4, 7))
-    widen = ["_8 = move _9 as usize (IntToInt);"] if cut else []
-    return [begin+[mul(t, radix, i, 2, 1)], attempt(t, i, 2), discr(i+1, i-1, 4, 5, 3), ["unreachable;"],
+    lower.append(call("_9 = <&u8 as Sub<u8>>::sub(move _3, const 48_u8)", 7))
+    widen = ["_8 = move _9 as usize (IntToInt);"]
+    return [[mul(t, radix, i, 2, 1)], attempt(t, i, 2), discr(i+1, i-1, 4, 5, 3), ["unreachable;"],
             lower, fail(t, 6), [goto(9)], widen+[add(t, 0, i+2, 8)], [goto(9)], ret]
 
 
 def fold(t, cb):
-    cut = t == "usize"
-    i = 11 if cut else 7
-    out = 9 if cut else 0
-    it = [call(f"_{i} = {B}::iter(move _1)", 9 if cut else 8)]
+    i, out = 11, 9
+    it = [call(f"_{i} = {B}::iter(move _1)", 9)]
     step = [f"_{i-1} = &mut _{i};", call(f"_{out} = {I}::try_fold::<{t}, {cb}, {O}<{t}>>("
-            f"move _{i-1}, const 0_{t}, const ZeroSized: {cb})", 10 if cut else 9)]
-    if not cut:
-        return [*guard(1, 0), it, [goto(7)], [f"_0 = const {O}::<u32>::None;", goto(10)], step, [goto(10)], ret]
+            f"move _{i-1}, const 0_{t}, const ZeroSized: {cb})", 10)]
     return [*guard(1, 0), it, [goto(7)],
             [call(f'_6 = <&str as Into<{S}>>::into(const "cut: invalid range")', 8)],
             [f"_0 = {R}::<usize, {S}>::Err(move _6);", goto(21)], step,
@@ -215,12 +208,22 @@ def translate(name, group):
     sig, g, _ = group[name]
     t = types[name]
     out = {"cut::number": f"{R}<usize, {S}>", "trim_lead_ws": "&[u8]"}.get(name, f"{O}<{t}>")
+    if name in ("parse_id", "parse_u32_ascii"):
+        out = "Option<u32>"
+        g = [[row.replace("Option", O) for row in block] for block in g]
     check([sig], [f"fn {name}(_1: &[u8]) -> {out} {{"])
     if name == "trim_lead_ws":
         check(g, trimming())
         return "trim bs = bs.dropWhile space := trim_ok bs", None
     cap = "(2^32-1)" if t == "u32" else "(2^64-1)"
-    if name in ("cut::number", "chown_common::parse_u32_strict"):
+    if name == "parse_id":
+        check(g, [[call("_3 = parse_u32_ascii(move _1)", 1)], attempt(t, 3, 2), discr(4, 2, 4, 5, 3),
+                  ["unreachable;"], ["_5 = copy ((_2 as Continue).0: u32);", "_6 = Ne(copy _5, const u32::MAX);",
+                  call("_0 = core::bool::<impl bool>::then_some::<u32>(move _6, move _5)", 7)],
+                  fail(t, 6), [goto(8)], [goto(8)], ret])
+        return ("(strict false 4294967295 10 bs).filter (· != 4294967295) = expected 4294967294 bs "
+                ":= exclude_max bs", None)
+    if name == "cut::number":
         cb, inner, key = callback(group, name, f"&mut @, _2: {t}, _3: &u8) -> {O}<{t}>")
         radix = radix_of(inner)
         check(inner, fold_step(t, radix))
@@ -228,9 +231,7 @@ def translate(name, group):
         lemma = (f"(a : Nat) (b : UInt8) (h : 48 ≤ b.toNat) : step {cap} {radix} a b = "
                  f"if 10*a + b.toNat - 48 ≤ {cap} then some (10*a + b.toNat - 48) else none "
                  f":= step_ok {cap} a b h")
-        if name == "cut::number":
-            return f"cut {cap} {radix} bs = cutSpec bs := cut_ok bs", (key, lemma)
-        return f"strict true {cap} {radix} bs = expected (2^32-1) bs := strict_ok true _ bs", (key, lemma)
+        return f"cut {cap} {radix} bs = cutSpec bs := cut_ok bs", (key, lemma)
     radix = radix_of(g)
     if name == "parse_wrap_cols":
         cb, inner, key = callback(group, name, f"@, _2: i64) -> {O}<i64>")
@@ -241,63 +242,60 @@ def translate(name, group):
                  "if a + b.toNat - 48 ≤ 9223372036854775807 then some (a + b.toNat - 48) else none := by\n"
                  "  dsimp [addDigit]; rw [digit_sub b hd]; split <;> split <;> simp_all <;> omega")
         return (f"wrap {radix} (bs.dropWhile space) = wrapSpec (bs.dropWhile space) := wrap_ok _", (key, lemma))
-    if name in ("chroot::parse_u32_strict", "parse_header_u64"):
+    if name == "parse_header_u64":
         cb, inner, _ = callback(group, name, "&mut @, _2: &u8) -> bool")
         check(inner, [[call(f"_0 = {D}(move _2)", 1)], ret])
         check(g, filtered(t, radix, cb))
-        if name == "parse_header_u64":
-            return (f"(strict true {cap} {radix} (plus (trim bs))).filter (fun n => decide (n > 0)) = "
-                    "positive (plus (bs.dropWhile space)) := by rw [trim_ok]; exact positive_ok _", None)
-        return (f"(strict true {cap} {radix} bs).filter (· != 4294967295) = expected 4294967294 bs "
-                ":= exclude_max bs", None)
+        return (f"(strict true {cap} {radix} (plus (trim bs))).filter (fun n => decide (n > 0)) = "
+                "positive (plus (bs.dropWhile space)) := by rw [trim_ok]; exact positive_ok _", None)
     check(g, inline(t, radix))
-    limit = 4294967295 if name == "parse_col_u32" else 18446744073709551615
+    limit = 4294967295 if name == "parse_u32_ascii" else 18446744073709551615
     return f"strict false {cap} {radix} bs = expected {limit} bs := strict_ok false _ bs", None
 
 
 def validate(arch, files, out):
     source = (here / "parse_ops.lean.in").read_text()
     hits, proofs = {}, []
+    group = {}
     for path in files:
-        if path.name.split("-")[0] != "rustbox_primitives":
+        crate = path.name.split("-")[0]
+        if crate not in ("rustbox_primitives", "rustbox_primitive_core"):
             continue
         text = path.read_text()
-        group = {}
         for pos, sig, body in bodies(text):
             name = sig[3:].split("(")[0]
             if name.split("::{closure")[0] not in types:
                 continue
+            if (crate == "rustbox_primitive_core") != (name in ("parse_id", "parse_u32_ascii")):
+                raise ValueError(("wrong parser crate", name))
             if name in group:
                 raise ValueError(("duplicate decimal parser", name))
             group[name] = sig, instructions(body), (path.name, text.count("\n", 0, pos)+1, sig)
-        if not group:
-            continue
-        for name in types:
-            proof = "decimal_" + name.replace("::", "_")
-            try:
-                term, extra = translate(name, group)
-            except (ValueError, KeyError, IndexError) as exc:
-                raise ValueError(("decimal parser mismatch", name)) from exc
-            hits[group[name][2]] = "parse_ops", proof
-            source += f"theorem {proof} (bs : Bytes) : {term}\n"
-            proofs.append(proof)
-            if extra:
-                key, lemma = extra
-                hits[key] = "parse_ops", proof + "_step"
-                source += f"theorem {proof}_step {lemma}\n"
-                proofs.append(proof + "_step")
-            if name in ("parse_col_u32", "chown_common::parse_u32_strict"):
-                # Wrong radix changes the value of "10". Re-run graph recognition,
-                # including the try_fold closure when present, on each mutant.
-                key = name + ("::{closure#0}" if extra else "")
-                sig, graph, loc = group[key]
-                wrong = [[s.replace("10_u32", "8_u32") for s in bb] for bb in graph]
-                changed, _ = translate(name, {**group, key: (sig, wrong, loc)})
-                lhs = changed.split(" bs = ")[0]
-                source += (f"theorem {proof}_changed : {lhs} [49,48] ≠ expected 4294967295 [49,48] "
-                           ":= by decide\n")
-                proofs.append(proof + "_changed")
-    if len(hits) != len(types)+3 or len(set(proofs)) != len(hits)+2:
+    for name in types:
+        proof = "decimal_" + name.replace("::", "_")
+        try:
+            term, extra = translate(name, group)
+        except (ValueError, KeyError, IndexError) as exc:
+            raise ValueError(("decimal parser mismatch", name)) from exc
+        hits[group[name][2]] = "parse_ops", proof
+        source += f"theorem {proof} (bs : Bytes) : {term}\n"
+        proofs.append(proof)
+        if extra:
+            key, lemma = extra
+            hits[key] = "parse_ops", proof + "_step"
+            source += f"theorem {proof}_step {lemma}\n"
+            proofs.append(proof + "_step")
+        if name in ("parse_u32_ascii", "split::parse_u64_strict"):
+            # Wrong radix changes the value of "10" in both widths.
+            limit = 4294967295 if name == "parse_u32_ascii" else 18446744073709551615
+            sig, graph, loc = group[name]
+            wrong = [[s.replace("10_u", "8_u") for s in bb] for bb in graph]
+            changed, _ = translate(name, {**group, name: (sig, wrong, loc)})
+            lhs = changed.split(" bs = ")[0]
+            source += (f"theorem {proof}_changed : {lhs} [49,48] ≠ expected {limit} [49,48] "
+                       ":= by decide\n")
+            proofs.append(proof + "_changed")
+    if len(hits) != len(types)+2 or len(set(proofs)) != len(hits)+2:
         raise ValueError(("incomplete decimal proofs", proofs))
     dest = out / (arch + "-parse-ops.lean")
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")

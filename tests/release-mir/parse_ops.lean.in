@@ -106,7 +106,7 @@ theorem cut_ok (bs : Bytes) : cut (2^64-1) 10 bs = cutSpec bs := by
     split <;> (try split) <;> grind
 
 theorem exclude_max (bs : Bytes) :
-    (strict true 4294967295 10 bs).filter (· != 4294967295) = expected 4294967294 bs := by
+    (strict false 4294967295 10 bs).filter (· != 4294967295) = expected 4294967294 bs := by
   rw [strict_ok]
   unfold expected
   split <;> simp [Option.filter] <;> grind

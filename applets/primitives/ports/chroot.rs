@@ -9,7 +9,7 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::passwd::{
-    lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid, user_groups_from_etc_group,
+    lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid, parse_id, user_groups_from_etc_group,
 };
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::primitives::{NewRoot, Sys};
@@ -55,17 +55,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_u32_strict(s: &[u8]) -> Option<u32> {
-    if s.is_empty() || !s.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let mut val = 0u32;
-    for &b in s {
-        val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
-    }
-    (val != u32::MAX).then_some(val)
-}
-
 fn resolve_userspec(
     spec: &[u8],
     passwd_bytes: &[u8],
@@ -83,13 +72,13 @@ fn resolve_userspec(
     let (uid, pw_gid, pw_name) = if user_part.is_empty() {
         (None, None, None)
     } else if let Some(num_part) = user_part.strip_prefix(b"+") {
-        let Some(u) = parse_u32_strict(num_part) else {
+        let Some(u) = parse_id(num_part) else {
             return Err(b"invalid user");
         };
         (Some(u), None, None)
     } else if let Some(rec) = lookup_passwd_by_name(passwd_bytes, user_part) {
         (Some(rec.uid), Some(rec.gid), Some(rec.name.to_vec()))
-    } else if let Some(u) = parse_u32_strict(user_part) {
+    } else if let Some(u) = parse_id(user_part) {
         if let Some(rec) = lookup_passwd_by_uid(passwd_bytes, u) {
             (Some(u), Some(rec.gid), Some(rec.name.to_vec()))
         } else {
@@ -103,13 +92,13 @@ fn resolve_userspec(
         None | Some(b"") => pw_gid,
         Some(gp) => {
             if let Some(num_part) = gp.strip_prefix(b"+") {
-                let Some(g) = parse_u32_strict(num_part) else {
+                let Some(g) = parse_id(num_part) else {
                     return Err(b"invalid group");
                 };
                 Some(g)
             } else if let Some(g) = lookup_group_by_name(group_bytes, gp) {
                 Some(g)
-            } else if let Some(g) = parse_u32_strict(gp) {
+            } else if let Some(g) = parse_id(gp) {
                 Some(g)
             } else {
                 return Err(b"invalid group");
@@ -142,8 +131,8 @@ fn parse_additional_groups(
             }
         }
         let found = if let Some(num_part) = trimmed.strip_prefix(b"+") {
-            parse_u32_strict(num_part)
-        } else if let Some(g) = parse_u32_strict(trimmed) {
+            parse_id(num_part)
+        } else if let Some(g) = parse_id(trimmed) {
             lookup_group_by_name(group_bytes, trimmed).or(Some(g))
         } else {
             lookup_group_by_name(group_bytes, raw)
