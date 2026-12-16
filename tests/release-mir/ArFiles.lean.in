@@ -1,0 +1,255 @@
+import Std
+namespace Checked
+
+private def padded (n : Nat) := n+n%2
+
+theorem payload (pos n limit : Nat) (aligned : pos%2 = 0) (room : pos+padded n ≤ limit) :
+    let stop := pos+n+n%2
+    stop%2 = 0 ∧ pos+n ≤ stop ∧ stop ≤ limit ∧ stop-(pos+n) ≤ 1 := by
+  unfold padded at room; dsimp; omega
+
+theorem parse (hasMap : Bool) (n : Nat) :
+    (if hasMap then 8+60+padded n else 8) ≠ 8 ↔ hasMap := by
+  cases hasMap <;> simp <;> omega
+
+theorem member (seen : List Nat) (entry : Nat) :
+    let next := seen ++ [entry]
+    next.take seen.length = seen ∧
+    next[seen.length]? = some entry := by dsimp; simp
+
+theorem walk (pos size limit : Nat) (regular : Bool) (even : pos%2 = 0)
+    (room : pos+60+(if regular then padded size else 0) ≤ limit) :
+    let next := pos+60+(if regular then padded size else 0)
+    next%2 = 0 ∧ limit-next < limit-pos ∧ next ≤ limit := by
+  cases regular <;> simp [padded] at * <;> omega
+
+private def layout (pos : Nat) (sizes : List Nat) :=
+  sizes.foldl (fun off n => off+60+n%2+n) pos
+
+theorem write (sizes : List Nat) (pos : Nat) :
+    layout pos sizes = pos + 60*sizes.length + (sizes.map padded).sum := by
+  induction sizes generalizing pos with
+  | nil => simp [layout]
+  | cons n ns ih =>
+    change layout (pos+60+n%2+n) ns = _
+    rw [ih]; simp [padded]; omega
+
+theorem emit (count names : Nat) (small : 4+4*count+names ≤ 2^27) :
+    let used := 4+count*4+names
+    used ≤ padded used ∧ padded used ≤ 2^27 ∧ padded used%2 = 0 ∧ count < 2^32 := by
+  unfold padded; dsimp; omega
+
+theorem reindex (body off limit size : Nat) (old : body ≤ off ∧ off < limit) :
+    let fresh := off-body+8+60+size
+    fresh-(8+60+size) = off-body ∧ fresh < 68+size+(limit-body) ∧ 68+size ≤ fresh := by
+  dsimp; omega
+
+theorem gather (offsets : List Nat) (off : Nat) (fits : offsets.length < 2^32) :
+    let idx := offsets.length%2^32
+    (offsets ++ [off])[idx]? = some off := by simp [Nat.mod_eq_of_lt fits]
+
+theorem edit (size pre members suffix rel : Nat) (inBody : rel < members)
+    (fits : 8+(60+size)+pre+members+suffix ≤ 2^30) :
+    let base := 8+60+size+pre
+    rel+base < 2^30 ∧ rel+base < 2^32 ∧ rel+base < base+members ∧ rel+base-base = rel := by dsimp; omega
+
+theorem rewrite (pos len old next : Nat) (ordered : pos+60+padded old ≤ next) :
+    let cursor := pos+60+old+old%2
+    cursor+(next-cursor) = next ∧ 48+10+2+len+len%2 = 60+padded len := by
+  unfold padded at *; dsimp; omega
+
+theorem stamp (bs date : List Nat) (hdr : 68 ≤ bs.length) (width : date.length = 12) :
+    let out := bs.take (8+16) ++ date ++ bs.drop (8+28)
+    out.length = bs.length ∧ out.take 24 = bs.take 24 ∧ out.drop 36 = bs.drop 36 := by
+  have h : (bs.take 24).length = 24 := by simp; omega
+  dsimp
+  simp [List.drop_append,h,width]; omega
+
+-- Operation tokens after discarding modifiers. Repeated identical flags are legal.
+private def accept (op : Nat) : List Nat → Bool
+  | [] => true
+  | h::t => if op == h then accept h t else false
+
+theorem options (op : Nat) (rest : List Nat) :
+    accept op rest = true ↔ ∀ x ∈ rest, x = op := by
+  induction rest with
+  | nil => simp [accept]
+  | cons x xs ih =>
+    by_cases h : op = x
+    · subst x; simp [accept,ih]
+    simp [accept,h,Ne.symm h]
+
+theorem existing (old : Option (List Nat)) :
+    (old.getD []).length = (old.map List.length).getD 0 := by cases old <;> rfl
+
+theorem incoming (xs : List Nat) (rename : Nat → Nat) (i : Nat) :
+    (xs.map rename).length = xs.length ∧
+      (xs.map rename)[i]? = xs[i]?.map rename := by simp
+
+theorem indexSizes (members i names : Nat) (cap : 60*members ≤ 2^30) (inRange : i < members)
+    (limit : names ≤ 128*1024*1024) :
+    i < 2^32 ∧ 4+4*members+names < 2^32 := by omega
+
+-- Per name, replace original occurrences in order, then append any excess.
+private def consume : List Nat → List Nat → List Nat
+  | old,[] => old
+  | [],items => items
+  | _::xs,y::ys => y::consume xs ys
+
+theorem replace (old items : List Nat) :
+    consume old items = items ++ old.drop items.length := by
+  induction items generalizing old with
+  | nil => cases old <;> simp [consume]
+  | cons y ys ih => cases old <;> simp [consume,ih]
+
+theorem moveBefore (rest moved : List Nat) (anchor : Nat) (valid : anchor ≤ rest.length) :
+    let result := rest.take anchor ++ moved ++ rest.drop anchor
+    result.length = rest.length + moved.length ∧
+    result.drop (anchor+moved.length) = rest.drop anchor := by
+  have len : (rest.take anchor).length = anchor := by simp [valid]
+  dsimp; simp [List.drop_append,len]; omega
+
+private def choose (abs pre localName : Option Nat) :=
+  abs.orElse (fun _ => pre.orElse (fun _ => localName))
+
+theorem lookup (a b c : Option Nat) (x : Nat) :
+    choose a b c = some x ↔
+    a = some x ∨ a = none ∧ (b = some x ∨ b = none ∧ c = some x) := by
+  cases a <;> cases b <;> simp [choose]
+
+theorem extract (files : List Nat) (sorted : files.Pairwise (· ≤ ·)) :
+    (files.Pairwise (· < ·)) ↔ files.Nodup := by
+  induction files with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.pairwise_cons] at sorted
+    rw [List.pairwise_cons,List.nodup_cons,ih sorted.2]
+    constructor
+    · exact fun h => ⟨fun m => Nat.lt_irrefl x (h.1 x m),h.2⟩
+    rintro ⟨absent,nd⟩
+    refine ⟨?_,nd⟩
+    intro y mem
+    have ne : x ≠ y := fun eq => absent (eq.symm ▸ mem)
+    have := sorted.1 y mem
+    omega
+
+theorem selectMember (name : List Nat) (good : name.length ≤ 255 ∧ name ≠ [] ∧ 47 ∉ name) :
+    0 < name.length ∧ name.length < 256 ∧ ∀ l r, name ≠ l ++ [47] ++ r := by
+  refine ⟨List.length_pos_iff.mpr good.2.1,by omega,?_⟩
+  intro l r eq
+  exact good.2.2 (by rw [eq]; simp)
+
+private def output (names : List (List Nat)) :=
+  names.foldl (fun acc n => acc ++ n ++ [10]) []
+
+theorem listArchive (names : List (List Nat)) :
+    (output names).length = (names.map List.length).sum + names.length := by
+  suffices ∀ acc : List Nat, (names.foldl (fun a n => a ++ n ++ [10]) acc).length =
+      acc.length + (names.map List.length).sum + names.length by simpa [output] using this []
+  induction names with
+  | nil => simp
+  | cons x xs ih => intro acc; rw [List.foldl_cons,ih]; simp; omega
+
+theorem listMember (name : List Nat) (prior : List Nat) :
+    (prior ++ name ++ [10]).drop prior.length = name ++ [10] := by simp [List.append_assoc]
+
+theorem dispatch (root : Bool) (flags : List Nat) :
+    ¬(root ∨ flags ≠ [120]) ↔ root = false ∧ flags = [120] := by simp
+
+theorem ranlib (now : Nat) (d : Bool) :
+    (if d then 0 else now) = 0 ↔ d ∨ now = 0 := by cases d <;> simp
+
+theorem eachArchive (files : List Nat) (rewriteOne : Nat → Nat) (i : Nat) (valid : i < files.length) :
+    (files.map rewriteOne)[i]? = some (rewriteOne files[i]) := by simp [valid]
+
+theorem updateIndex (touch det indexed : Bool) :
+    (touch || (!det && indexed)) = false ↔ ¬touch ∧ (det ∨ ¬indexed) := by
+  cases touch <;> cases det <;> cases indexed <;> decide
+
+-- Removing duplicates from sorted exact names does not alter membership.
+theorem filterNames (xs : List Nat) (n : Nat) (sorted : List Nat)
+    (perm : sorted.Perm xs) :
+    n ∈ sorted.eraseDups ↔ n ∈ xs := by
+  rw [List.mem_eraseDups,perm.mem_iff]
+
+theorem binary (first last addr size : Nat) (lo : first ≤ addr) (hi : addr+size ≤ last) :
+    let start := addr-first
+    first+start = addr ∧ start+size ≤ last-first := by dsimp; omega
+
+theorem symbols (wide : Bool) (i count : Nat) (valid : i < count) :
+    let stride := if wide then 24 else 16
+    let off := if wide then 6 else 14
+    i*stride+off+2 ≤ (i+1)*stride ∧ (i+1)*stride ≤ count*stride := by
+  cases wide <;> simp <;> omega
+
+theorem header (wide : Bool) (i : Nat) (index : i < 4) :
+    let w := if wide then 8 else 4
+    8+i*w+w ≤ 8+4*w ∧ 16+5*w+w = (if wide then 64 else 40) := by
+  cases wide <;> simp <;> omega
+
+theorem convert (count idx : Nat) (nonzero : 0 < count) :
+    let num := if count ≥ 65280 then 0 else count%65536
+    let stored := if idx ≥ 65280 then 65535 else idx%65536
+    let size := if num = 0 then count else 0
+    let link := if stored = 65535 then idx else 0
+    (if num = 0 then size else num) = count ∧ (if stored = 65535 then link else stored) = idx ∧
+    (num = 0 ↔ count ≥ 65280) ∧ (stored = 65535 ↔ idx ≥ 65280) := by
+  dsimp; grind
+
+-- Linux GNU convention for the AArch64 DTPMOD and DTPREL pairs.
+private def tls (k : Nat) :=
+  match k with
+  | 184 | 1028 => some true
+  | 185 | 1029 => some false
+  | _ => none
+
+theorem relocation (k : Nat) :
+    (tls k = some true ↔ k = 184 ∨ k = 1028) ∧
+    (tls k = some false ↔ k = 185 ∨ k = 1029) := by
+  unfold tls; split <;> simp_all <;> omega
+
+theorem sectionIndex (i n : Nat) :
+    4*i+4 ≤ n ↔ i < n/4 := by omega
+
+theorem archiveSymbols (defined named special : Bool) (bind : Nat) :
+    ¬(!named || !defined || special || !(bind == 1 || bind == 2 || bind == 10)) ↔
+      named ∧ defined ∧ ¬special ∧ (bind = 1 ∨ bind = 2 ∨ bind = 10) := by
+  cases defined <;> cases named <;> cases special <;> simp <;> omega
+
+theorem insert (id len : Nat) :
+    let idx := id%32768
+    let n := if len ≤ idx then idx+1 else len
+    idx < n ∧ n-len ≤ 32768 ∧ len+(idx+1-len) = n := by dsimp; split <;> omega
+
+theorem versions (start pos step : Nat) (progress : start < pos) (next : pos-start ≤ step) :
+    start < start+step ∧ pos ≤ start+step := by omega
+
+theorem symbolPrefix (narrow : Bool) :
+    let start := if narrow then 8 else 0
+    19-start = (if narrow then 11 else 19) ∧ 17-start+2 = 19-start := by
+  cases narrow <;> decide
+
+theorem kind (exec alloc nobits writable debug : Bool) :
+    let code := if exec then 84 else if alloc then
+      (if nobits then 66 else if writable then 68 else 82) else if writable && !debug then 63 else 78
+    (code = 84 ↔ exec) ∧ (code = 66 ↔ ¬exec ∧ alloc ∧ nobits) ∧
+    (code = 68 ↔ ¬exec ∧ alloc ∧ ¬nobits ∧ writable) := by
+  cases exec <;> cases alloc <;> cases nobits <;> cases writable <;> cases debug <;> decide
+
+theorem readSymbols (defined d u g isLocal : Bool) :
+    (d && !defined || u && defined || g && isLocal) = false ↔
+      (d → defined) ∧ (u → ¬defined) ∧ (g → ¬isLocal) := by
+  cases defined <;> cases d <;> cases u <;> cases g <;> cases isLocal <;> decide
+
+theorem charge (used budget len : Nat) (inv : used+budget = 2^28) (room : len+1 ≤ budget) :
+    let rest := budget-(len+1)
+    rest < budget ∧ used+len+1+rest = 2^28 := by dsimp; omega
+
+theorem table (n : Nat) (wide : Bool) :
+    let w := if wide then 24 else 16
+    n%w = 0 ↔ (n/w)*w = n := by cases wide <;> dsimp <;> omega
+
+theorem machine (wide : Bool) (m : Nat) :
+    (if wide then m = 62 ∨ m = 183 else m = 3 ∨ m = 62) ↔
+      m = 62 ∨ (wide ∧ m = 183) ∨ (¬wide ∧ m = 3) := by
+  cases wide <;> simp <;> omega

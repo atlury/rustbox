@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 67,720 | 67,726 |
+| Blocks in bodies with functional checks | 71,276 | 71,282 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,951 | 1,952 |
-| Cyclic without functional checks | 1,497 | 1,496 |
+| Acyclic without functional checks | 1,930 | 1,931 |
+| Cyclic without functional checks | 1,476 | 1,475 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,34 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Static libraries
+
+The [reader](libraries.py) checks [42 graphs](ArFiles.mir.in), 3,556
+blocks and [27 promoted constants](LibraryConstants.in) for ar, ranlib
+and rustbox_core. The [Lean models](ArFiles.lean.in) cover
+occurrence order for a single name, insertion length and suffix,
+member alignment and progress, symbol map rebasing, timestamp field
+preservation, extraction predicates, ELF class choices, section
+numbering, symbol filters and address ranges. These models assume successful
+calls, the specified ordering and valid sizes. The correspondence to
+graphs is manual. Hash table behavior, complete encoding, publication
+and callback effects remain open.
+
+Each profile on each guest passed 48 checks. They include byte comparisons
+for regular and thin archives, duplicate replacement, a move before an
+anchor, selective extraction and deterministic indexing of two synthetic
+ELF members with different machines, nm filters
+and eight ELF class and machine combinations. Lean rejected 42 model changes.
+Each target rejected 3,556 block deletions and 16,569 other graph changes.
+
+For the 216 explicit relocation choices extracted from MIR, local LLVM
+23 tables agreed on 208 spellings. Two values lacked entries, four names
+differed and two AArch64 P32 TLS entries reversed DTPMOD and DTPREL.
+Rustbox follows [GNU binutils](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/master/include/elf/aarch64.h#L205-L210)
+for 184 and 185. [Arm's ABI](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)
+documents the platform choice. Lean covers these two pairs including
+1028 and 1029, leaving the rest of the mapping outside that proof.
 
 ## Object tools
 
