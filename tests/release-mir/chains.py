@@ -2051,6 +2051,7 @@ def error_owners(hits):
         ("rustbox_ar", "write_archive"): {2: ["arg1", "arg0"], 3: ["arg0", 1], 4: ["arg0", 2]},
         ("rustbox_awk", "407:1: 407:12>::run"): {2: [0], 7: ["%5.0"]},
         ("rustbox_fetch", "ed25519.rs:300:1: 300:15>::verify"): {i: ["arg1"] for i in (12, 15, 29)},
+        ("rustbox_primitives", "fn interfaces"): {4: [0]},
         ("rustbox_primitives", "run_getconf"): {5: [3], 8: [3], 11: [8, 3], 15: [8, 3]},
         ("rustbox_sys", ">::new_password::{closure#0}"): {5: [3]},
         ("rustbox_compression", ">::set_dictionary"): {7: ["arg1"]},
@@ -3260,10 +3261,10 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1845, closure=1192+2*extra, arithmetic=94+extra,
-                       branching=972, paths=4463, callbacks=464+extra, cleanup=99, captures=162,
+    required = Counter(function=1849, closure=1195+2*extra, arithmetic=94+extra,
+                       branching=974, paths=4467, callbacks=471+extra, cleanup=99, captures=166,
                        scalar=369, indices=681, indexed=302)
-    required.update({"#try Option": 72, "#try Result": 214})
+    required.update({"#try Option": 72, "#try Result": 217})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

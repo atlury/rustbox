@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,640 | 51,646 |
+| Blocks in bodies with functional checks | 51,752 | 51,758 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,249 | 2,250 |
+| Acyclic without functional checks | 2,235 | 2,236 |
 | Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1178,6 +1178,32 @@ run included 8,193 cursor positions, 1,000,001 line numbers checked
 against decimal formatting, 16 synthetic device and inode pairs and
 boundary cases for reductions, offsets, budgets and codec state.
 
+## Slice and counter callbacks
+
+The [callback checker](callbacks.py) follows the three promoted singleton
+arrays used to strip a trailing NUL from interface, queue and table names.
+A successful result is exactly the prefix before one final NUL. It may
+still contain earlier NULs. For a valid join field range, the slice proof
+checks contents and length. For system counters the difference saturates
+at zero and fits in 128 bits. The Huffman index proof covers every byte
+and width. The ELF predicate requires the flags tag and bit 27 of the
+value returned by the separately checked `Dyn::d_val`.
+
+Seven more caller traces link to ten callbacks. The callers include
+the interface list builder, which releases its vector when the request
+fails. These traces establish evaluation order under callee contracts.
+They do not prove iterator implementations, device responses or the
+absence of overflow when summing arbitrarily many code lengths.
+
+On each architecture, removing any one of the ten links excluded the
+corresponding caller. The reader rejected 80 operand and six suffix
+mutations. Lean proved six changed statements false. In each overflow
+mode the Linux guests ran 33,153 field ranges, 1,539 suffix inputs, 26
+counter updates, 768 dynamic tables and 65,536 byte and width pairs.
+The installed join, ip and zstd passed command checks. Both readelf
+builds distinguished a static executable, a static PIE and the same
+PIE with the dynamic PIE flag cleared.
+
 ## Ordered expressions
 
 The [Rust reader](types/src/chain.rs) uses syn to read call sequences
@@ -1589,11 +1615,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,845 | 1,845 |
-| Closures | 1,192 | 1,194 |
+| Functions | 1,849 | 1,849 |
+| Closures | 1,195 | 1,197 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,921 | 2,924 |
+| Distinct trace and arithmetic theorems | 2,928 | 2,931 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2134,10 +2160,10 @@ Checks included preservation of untouched count and broadcast fields.
 
 When the compiler folds nonnegative integer operations within an
 expression, the reader checks the resulting literals and registers.
-`ARCH-inline.lean` validates 42 distinct natural number equations and
+`ARCH-inline.lean` validates 43 distinct natural number equations and
 bounds, including representable casts. This assumes the source constants
 and intermediate operations fit their original Rust types. A modified
-result failed in all 42 cases per target. Lean also rejected changes
+result failed in all 43 cases per target. Lean also rejected changes
 to 58 operands and four register copies. Six callback dependencies
 were checked by removing the corresponding targets. The 26 expression
 checks add 25 bodies because `poll_millis` already had a decision proof.
@@ -2289,7 +2315,7 @@ for `who /absent`. The successful record test checked both the user
 and the count. These observations do not prove the caller's full
 input handling or all behavior of the invoked callbacks.
 
-For 51 bodies the owners to release depend on which `?` fails.
+For 52 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
 operation to distinguish their cleanup sequences.
@@ -2311,8 +2337,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 464 ARM64 callers to 607 callback references
-and 465 x86_64 callers to 609 references.
+`ARCH-callbacks.tsv` index links 471 ARM64 callers to 617 callback references
+and 472 x86_64 callers to 619 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2388,8 +2414,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,463 paths through 972 bodies and
-286 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,467 paths through 974 bodies and
+289 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
