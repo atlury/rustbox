@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,388 | 52,394 |
+| Blocks in bodies with functional checks | 52,465 | 52,471 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,206 | 2,207 |
-| Cyclic without functional checks | 1,676 | 1,675 |
+| Cyclic without functional checks | 1,671 | 1,670 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1380,6 +1380,35 @@ The matcher rejected 367 register, 118 edge, 93 operation, 23 capture
 and one increment change plus 128 single-block deletions. Both full
 and compact Linux installations returned the expected statuses and
 diagnostics in eleven failure cases and one successful argument fetch.
+
+## Integer roots and decimal output
+
+The [reader](roots.py) checks [five loops](Root.mir.in), including
+the promoted comparison with Less. The [root proofs](Root.lean.in)
+use the floor square root from Lean's standard library. Averaging
+the estimate and the integer quotient preserves the lower bound
+given by that root. Continuing strictly decreases the estimate.
+At the first nondecrease the estimate equals the floor root.
+
+For a 128-bit input the initial estimate is at most 2^64. The proof
+bounds the addition on each step. For larger inputs clearing the
+low bit of the shift leaves an even shift and at most 128 high bits.
+Rounding their square root up before scaling gives a sufficient
+starting estimate. This assumes accurate bit lengths fitting usize,
+normalized inputs, correct conversions, successful allocation and
+correct multiword comparisons, shifts, addition and division.
+
+The decimal proofs cover digit values, readback, no leading zeros,
+and reverse write positions in 20, 24 and 40 byte arrays. Archive
+fields pad on the right and reject a short field without modifying
+the prefix. The final output length must fit usize.
+
+Per target the reader rejected 270 register, 82 edge, 59 operation and
+45 constant changes and 77 block deletions. Lean rejected nine wrong
+results. In each overflow mode each Linux guest compared the factor
+engine with Python integer square roots for 3,842 inputs. Extracted
+writers matched Rust formatting on 8,192 decimal writes and 90,112
+archive fields including error status and prefix preservation.
 
 ## Ordered expressions
 

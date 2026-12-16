@@ -62,6 +62,7 @@ import bit_tree
 import reservoir
 import limbs
 import find_args
+import roots
 import tokens
 import file_results
 import reports
@@ -581,7 +582,7 @@ def inventory(arch, inputs, files, jobs=1):
     fields("applets/primitives/src/partitions.rs", "MbrHeader", {1: "entries"})
     fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
     families = (patch_search, prefix, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
-                   signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, arm_switch, variants, local_state, callbacks, transfer, cursors, range_coder, bit_tree, reservoir, limbs, find_args, tokens, help_text, budget,
+                   signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, arm_switch, variants, local_state, callbacks, transfer, cursors, range_coder, bit_tree, reservoir, limbs, find_args, roots, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, digits, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, trim, byte_iter, radix, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
