@@ -1161,19 +1161,22 @@ def codec_paths(spec, sig, table):
     return [(resolve(name), list(map(value, args))) for name, args in ops], value(ret)
 
 
-def declaration_names(spec, table):
+def declaration_names(spec, table, captures=None):
     """Place already evaluated operands into declaration order, without changing evaluation."""
     if not spec:
         return spec
     if isinstance(spec, list):
-        return [declaration_names(s, table) for s in spec]
+        return [declaration_names(s, table, captures) for s in spec]
     calls, result = spec
 
     ops = []
     for op, args in calls:
-        if op.startswith("#record ") and not op.startswith("#record @closure "):
+        if op.startswith("#record "):
             _, ty, *names = op.split()
-            rows = lookup(table, ty)
+            if ty == "@closure":
+                rows = captures.get(frozenset(names), []) if captures else []
+            else:
+                rows = lookup(table, ty)
             if len(rows) == 1 and len(rows[0]) == 1:
                 order = rows[0][0].split()
                 if (order[:1] == ["named"] and len(names) == len(args) == len(set(names))
@@ -1471,16 +1474,22 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     targets = [sites.get((key[0], ref), []) for ref in refs]
                     if any(len(t) != 1 for t in targets):
                         continue
+                    captures = {}
                     # Check the caller's field order against the callee's projections.
                     for file, loc, fields in re.findall(" = "+site+r" \{ ([^\n]+) \};", body):
                         target, = sites[key[0], (file, loc)]
                         names = [x.partition(": ")[0] for x in fields.split(", ")]
-                        if sorted(layouts[target]) != list(enumerate(names)):
+                        ordered = sorted(layouts[target])
+                        if ordered != list(enumerate(names)):
                             break
+                        fields = ["@body", *(name for _, name in ordered)]
+                        captures.setdefault(frozenset(fields), []).append(["named "+" ".join(fields)])
                     else:
                         links[key] = [t[0] for t in targets]
                     if key not in links:
                         continue
+                    if captures and not matches(spec, code):
+                        spec = declaration_names(spec, table, captures)
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
@@ -2130,6 +2139,18 @@ def validate(arch, files, out, checked):
         if candidates[key][0] != ([("#index", ["arg0", "0"]), ("#index", ["arg0", "1"]),
                                    (op, ["%0."+field, "%1.0"])], "%2"):
             raise ValueError(("window comparison", key))
+    # Bind extensionSpec to both early exits, the dot test, and the lazy suffix.
+    parent, = [k for k in hits if k[0].startswith("rustbox_init_abi-") and ">::extension(" in k[2]]
+    child, = [k for k in links[parent] if "::extension::{closure#1}" in k[2]]
+    ops, ret = candidates[parent][0]
+    if (ret != "%7" or len(ops) != 8 or ops[:6] != [
+            ("file_name", ["arg0"]), ("#try", ["%0"]), ("iter", ["%1.0"]),
+            ("rposition", ["%2", r'closure1"!Eq\targ0\t46\t=%0"']), ("#try", ["%3"]), ("Gt", ["%4", "0"])]
+            or ops[6][0] != "#record @closure @body name i" or ops[6][1][1:] != ["%1.0", "%4"]
+            or ops[7] != ("then", ["%5", "%6"]) or candidates[child][0] != ([
+                ("Add", ["$i", "1"]), ("#record RangeFrom start", ["%0"]),
+                ("#index", ["$name", "%1"]), ("Path::new", ["%2"])], "%3")):
+        raise ValueError(("path extension", parent))
     word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
     sha2.validate(arch, files, out, candidates, hits)
@@ -2155,10 +2176,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1445, closure=1114+2*extra, arithmetic=90+extra,
-                       branching=642, paths=1950, callbacks=376+extra, cleanup=99, captures=121,
-                       scalar=220, indices=495, indexed=256)
-    required.update({"#try Option": 62, "#try Result": 126})
+    required = Counter(function=1449, closure=1121+2*extra, arithmetic=90+extra,
+                       branching=643, paths=1956, callbacks=381+extra, cleanup=99, captures=126,
+                       scalar=220, indices=508, indexed=258)
+    required.update({"#try Option": 63, "#try Result": 127})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2169,7 +2190,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

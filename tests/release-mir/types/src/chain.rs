@@ -90,7 +90,7 @@ impl Chain {
                 self.call("Not".into(), vec![x])
             }
             Expr::Closure(c) => {
-                let body = closure_expr(c)?;
+                let body = closure_expr(owner, c)?;
                 if !body.is_ascii() {
                     return None;
                 }
@@ -453,23 +453,24 @@ pub fn function(owner: &str, sig: &syn::Signature, body: &syn::Block) -> Option<
     })
 }
 
-fn closure_expr(node: &syn::ExprClosure) -> Option<String> {
+fn closure_expr(owner: &str, node: &syn::ExprClosure) -> Option<String> {
     paths(|c| {
         for (n, p) in node.inputs.iter().enumerate() {
             c.bind(p, format!("arg{n}"))?;
         }
-        c.expr("", &node.body)
+        c.expr(owner, &node.body)
     })
 }
 
 #[cfg(feature = "lines")]
-pub struct Closures;
+pub struct Closures(pub String);
 #[cfg(feature = "lines")]
 impl syn::visit::Visit<'_> for Closures {
     fn visit_item_impl(&mut self, node: &syn::ItemImpl) {
         use syn::spanned::Spanned;
         let start = node.impl_token.span.start();
         let end = node.self_ty.span().end();
+        let outer = core::mem::take(&mut self.0);
         if let syn::Type::Path(t) = &*node.self_ty {
             let owner = t.path.segments.last().unwrap().ident.to_string();
             for item in &node.items {
@@ -486,8 +487,10 @@ impl syn::visit::Visit<'_> for Closures {
                     );
                 }
             }
+            self.0 = owner;
         }
         syn::visit::visit_item_impl(self, node);
+        self.0 = outer;
     }
 
     fn visit_expr_closure(&mut self, node: &syn::ExprClosure) {
@@ -497,7 +500,7 @@ impl syn::visit::Visit<'_> for Closures {
             .map_or(node.or1_token.span, |m| m.span)
             .start();
         let end = node.or2_token.span.end();
-        if let Some(row) = closure_expr(node) {
+        if let Some(row) = closure_expr(&self.0, node) {
             println!(
                 "{}:{}: {}:{}\t{}\t{}",
                 start.line,

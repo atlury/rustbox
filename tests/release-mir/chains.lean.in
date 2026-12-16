@@ -465,3 +465,31 @@ theorem distinctWindows (n : Nat) (key : Nat → Nat × Nat)
     exact all i (i+1) (by omega) hi
 #print axioms disjointWindows
 #print axioms distinctWindows
+
+-- The ABI scans the final nonempty component from the right. A dot in
+-- position zero alone does not delimit an extension. A final dot does.
+private def dotIndex : List UInt8 → Option Nat
+  | [] => none
+  | x :: xs => if x = 46 then some xs.length else dotIndex xs
+
+private def suffixOf (name : List UInt8) : Option (List UInt8) := do
+  let i ← dotIndex name.reverse
+  if i > 0 then some (name.drop (i+1)) else none
+
+theorem extensionSpec (stem tail : List UInt8) (h : 46 ∉ tail) :
+    suffixOf tail = none ∧
+    suffixOf (stem ++ 46 :: tail) = (if stem = [] then none else some tail) ∧
+    (stem ++ 46 :: tail).length = stem.length + 1 + tail.length := by
+  have skip (xs ys : List UInt8) (hx : 46 ∉ xs) : dotIndex (xs ++ ys) = dotIndex ys := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.mem_cons, not_or] at hx
+      simp [dotIndex, Ne.symm hx.1, ih hx.2]
+  have empty := skip tail.reverse [] (by simpa)
+  simp only [List.append_nil, dotIndex] at empty
+  have idx : dotIndex (stem ++ 46 :: tail).reverse = some stem.length := by
+    rw [List.reverse_append, List.reverse_cons, List.append_assoc, skip _ _ (by simpa)]
+    simp [dotIndex]
+  cases stem <;> simp_all [suffixOf, Nat.add_comm, Nat.add_left_comm]
+#print axioms extensionSpec

@@ -323,7 +323,7 @@ fn main() {
         for path in paths.skip(1) {
             println!("@{path}");
             let text = std::fs::read_to_string(&path).unwrap();
-            chain::Closures.visit_file(&syn::parse_file(&text).unwrap());
+            chain::Closures(String::new()).visit_file(&syn::parse_file(&text).unwrap());
         }
         return;
     }
