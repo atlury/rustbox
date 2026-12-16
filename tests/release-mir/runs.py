@@ -1,4 +1,4 @@
-"""Release contracts for sed run costs and wakeups."""
+"""Release contracts for sed chains, costs, skips and wakeups."""
 from pathlib import Path
 from abi import graph
 from values import bodies, check_lean, declarations
@@ -30,7 +30,8 @@ def validate(arch, files, out):
     for i,tag in ((0,"Block"), (1,"EndBlock"), (2,"Label"), (4,"T"), (25,"S")):
         check(table["script::Kind"][i] == [tag,str(i),"unit" if i in (1,2) else "tuple 0"], tag)
     pending, hits = {}, {}
-    for item in (here/"Runs.mir.in").read_text().strip().split("\n\n"):
+    graphs = "\n\n".join((here/(key+".mir.in")).read_text().strip() for key in ("Runs","RunChains"))
+    for item in graphs.split("\n\n"):
         name, rest = item.split(" ", 1)
         sig, expected = rest.split("\n", 1)
         pending[sig] = name, expected
@@ -40,10 +41,13 @@ def validate(arch, files, out):
             check(graph(body) == expected, sig)
             hits[path.name, text.count("\n",0,pos)+1, sig] = "runs", name
     names = ["cost","note","weigh","classify","argClass","kind","wake","hit"]
-    check(not pending and sorted(n for _,n in hits.values()) == sorted(names), "sed run coverage")
-    dest = out/(arch+"-runs.lean")
-    dest.write_text((here/"Runs.lean.in").read_text() +
-                    "".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
-    check_lean(dest,names)
+    groups = [("Runs","runs",names), ("RunChains","run-chains",["create","enter"])]
+    expected = [n for _,_,group in groups for n in group]
+    check(not pending and sorted(n for _,n in hits.values()) == sorted(expected), "sed run coverage")
+    for source, suffix, group in groups:
+        dest = out/(arch+"-"+suffix+".lean")
+        dest.write_text((here/(source+".lean.in")).read_text() +
+                        "".join("#print axioms "+n+"\n" for n in group)+"end Checked\n")
+        check_lean(dest,group)
     print(arch,len(hits),"sed run contracts")
     return hits

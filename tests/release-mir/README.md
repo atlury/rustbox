@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 59,013 | 59,019 |
+| Blocks in bodies with functional checks | 59,250 | 59,256 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 1,992 | 1,993 |
-| Cyclic without functional checks | 1,588 | 1,587 |
+| Cyclic without functional checks | 1,586 | 1,585 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,24 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed chain skips
+
+The [run reader](runs.py) checks [237 blocks](RunChains.mir.in) for
+construction and entry in [runs.rs](../../engines/sedes/src/runs.rs).
+[Lean](RunChains.lean.in) proves which aligned blocks have a right half,
+including a short tail. For any list of eligible trials, a skip preserves
+the last regex of a sequential scan and selects the next member or chain
+exit. This assumes the miss path, valid block ends, representable arithmetic
+and a union that covers every actual match. False positives are allowed.
+The MIR mapping is manual. Construction of the miss path, relaxation of
+backreferences, scheduling and heap behavior remain separate obligations.
+
+For chains of one to 35 members, the linked engine and a source copy
+agreed on 120,136 entries per target and overflow mode. A separate
+literal and anchor matcher checked 51,772 skips spanning 865,971 members
+including labels, branches and blocks. Each reader rejected 237 block
+deletions and 1,626 other changes. Lean rejected eight model changes.
 
 ## Sed command line
 

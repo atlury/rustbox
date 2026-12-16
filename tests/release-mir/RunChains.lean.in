@@ -1,0 +1,69 @@
+import Std
+namespace Checked
+
+-- A level contains exactly the aligned blocks with a nonempty right half.
+private def rows (n h : Nat) := (n-h+2*h-1)/(2*h)
+private def finish (n h i : Nat) := min n ((i+1)*(2*h))
+
+theorem create (n h i : Nat) (pos : 0 < h) (level : h < n) :
+    (i < rows n h ↔ i*(2*h)+h < n) ∧
+    (i < rows n h → i*(2*h)+h < finish n h i ∧ finish n h i ≤ n ∧
+      finish n h i - i*(2*h) ≤ 2*h) := by
+  have eq : i < rows n h ↔ i*(2*h)+h < n := by
+    unfold rows
+    rw [Nat.lt_div_iff_mul_lt (by omega)]
+    omega
+  refine ⟨eq, fun ok => ?_⟩
+  have := eq.mp ok
+  unfold finish
+  rw [Nat.succ_mul i (2*h)]
+  omega
+
+-- A candidate is the exclusive end of a tried block. Watched blocks
+-- and levels suppressed by hints have no vote. A relaxed union may
+-- match more than its members, including for a repeated capture.
+private def pass (union : Nat → Bool) (pc site : Nat → Nat) (n stop : Nat) :
+    List Nat → Option (Nat × Nat)
+  | [] => none
+  | e::es => if union e then pass union pc site n stop es
+             else some (if e < n then pc e else stop, site (e-1))
+
+-- One command at a time on the miss path, retaining the last regex.
+private def scan (hit : Nat → Bool) (site : Nat → Nat) (k prior : Nat) :
+    Nat → Option Nat
+  | 0 => some prior
+  | d+1 => (scan hit site k prior d).bind fun _ =>
+    if hit (k+d) then none else some (site (k+d))
+
+theorem enter (union hit : Nat → Bool) (pc site : Nat → Nat)
+    (k prior n stop : Nat) (ends : List Nat)
+    (bounds : ∀ e ∈ ends, k < e ∧ e ≤ n)
+    (sound : ∀ e ∈ ends, ∀ j, k ≤ j → j < e → hit j = true → union e = true) :
+    match pass union pc site n stop ends with
+    | none => ∀ e ∈ ends, union e = true
+    | some (next,last) => ∃ e ∈ ends, k < e ∧ e ≤ n ∧ union e = false ∧
+        scan hit site k prior (e-k) = some last ∧ last = site (e-1) ∧
+        next = (if e = n then stop else pc e) := by
+  induction ends with
+  | nil => simp [pass]
+  | cons e es ih =>
+    obtain ⟨gt,le⟩ := bounds e (by simp)
+    cases m : union e with
+    | true =>
+      simp only [pass,m,ite_true]
+      specialize ih (fun i h => bounds i (by simp [h])) (fun i h => sound i (by simp [h]))
+      split at ih <;> simp_all only [List.mem_cons] <;> grind
+    | false =>
+      have clear (d : Nat) (h : k+d ≤ e) :
+          scan hit site k prior d = some (if d = 0 then prior else site (k+d-1)) := by
+        induction d with
+        | zero => rfl
+        | succ d step =>
+          have miss : hit (k+d) ≠ true := fun yes => by
+            have := sound e (by simp) (k+d) (by omega) (by omega) yes
+            simp [m] at this
+          simp [scan,miss,step (by omega)]
+      simp only [pass,m,Bool.false_eq_true,ite_false]
+      refine ⟨e,by simp,gt,le,m,?_,rfl,?_⟩
+      · rw [clear _ (by omega), ite_eq_right (by omega), Nat.add_sub_of_le (by omega)]
+      split <;> split <;> first | rfl | omega
