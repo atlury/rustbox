@@ -1,0 +1,261 @@
+import Std
+namespace Checked
+
+-- Control bytes rendered after the optional meta prefix are printable.
+theorem showByte (lo : Nat) (h : lo < 32) :
+    64 ≤ lo+64 ∧ lo+64 < 96 := by omega
+
+theorem nextPush (d : Nat) (h : 48 ≤ d ∧ d ≤ 57) :
+    (if d = 57 then 48 else d+1) - 48 = (d-48+1)%10 := by split <;> omega
+
+theorem catChunk (run : Nat) :
+    min (run+1) 2 - min run 2 = 1 ↔ run < 2 := by omega
+
+theorem cat (a b c : List Nat) :
+    a ++ b ++ c = a ++ (b ++ c) := by simp
+
+theorem fill (col : Nat) :
+    col + (8 - col%8) = (col/8 + 1)*8 := by omega
+
+theorem search (start n : Nat) (h : start < n) : n-(start+1) < n-start := by omega
+
+theorem pattern (n : Nat) : n < 256 ↔ n+1 ≤ 256 := by omega
+
+theorem pager (tty oneScreen : Bool) :
+    ¬(tty ∧ ¬oneScreen) ↔ ¬tty ∨ oneScreen := by grind
+
+theorem showPage (pos rows last : Nat) (h : pos ≤ last) :
+    min (pos+rows) last - pos = min rows (last - pos) := by omega
+
+theorem extend (used len : Nat) (h : used ≤ 8192) :
+    used + min len (8192-used) ≤ 8192 := by omega
+
+theorem repeated (n : Nat) (h : n > 0) :
+    n - min n 4096 < n ∧ n - min n 4096 + min n 4096 = n := by omega
+
+theorem decimalPoint (fr tr sv : Bool) :
+    (if fr || tr || sv then 44 else 46) = 46 ↔ ¬fr ∧ ¬tr ∧ ¬sv := by
+  cases fr <;> cases tr <;> cases sv <;> decide
+
+theorem quoteStyle (nul force tty : Bool) :
+    ¬(nul ∨ ¬force ∧ ¬tty) ↔ ¬nul ∧ (force ∨ tty) := by grind
+
+theorem partialChar (held need : Nat) (h : held < need ∧ need ≤ 4) : held ≤ 3 := by omega
+
+theorem stream (carry hold pos : Nat) (h : hold ≤ carry) (k : pos ≤ carry-hold) :
+    hold ≤ carry-pos ∧ pos+(carry-pos) = carry := by omega
+
+theorem readError (ok : Bool) (h : ¬ok) :
+    (if ok then 0 else 1) = 1 := by simp [h]
+
+theorem yesNo (c : Nat) :
+    (c = 121 ∨ c = 89) ↔ (c = 89 ∨ c-32 = 89) := by omega
+
+theorem locale (all lang : Option Nat) (v : Nat) (h : all = some v) :
+    all.or lang = some v := by rw [h]; rfl
+
+theorem tz (tz : Option Nat) (defaultZone : Nat) :
+    (tz.or (some defaultZone)).getD 0 = tz.getD defaultZone := by cases tz <;> rfl
+
+theorem walk (path name : List Nat) :
+    (path ++ 47 :: name).length = path.length + name.length + 1 := by simp; omega
+
+theorem sig (name msg : List Nat) :
+    (name ++ msg).drop name.length = msg := by simp
+
+theorem mode : (6*64+6*8+6 : Nat) = 438 := by decide
+
+theorem select (pos lo hi n : Nat) (h : pos < hi ∧ lo ≤ hi ∧ n > 0) :
+    0 < min n ((if pos < lo-1 then lo-1 else hi) - pos) := by split <;> omega
+
+theorem positions (n pos len : Nat) (h : pos ≤ len) :
+    pos + min n (len-pos) = min (pos+n) len := by omega
+
+theorem ranges (lo hi x : Nat) : ¬(lo ≤ x ∧ x ≤ hi) ↔ x < lo ∨ hi < x := by omega
+
+theorem delimiter (l r : List Nat) (d : Nat) :
+    (l ++ d :: r).drop (l.length+1) = r := by induction l <;> simp_all
+
+theorem cut (first sep chunk : List Nat) :
+    (first ++ sep ++ chunk).drop first.length = sep ++ chunk := by simp [List.append_assoc]
+
+theorem matchDelim (i size : Nat) (h : i < size) : i+1 ≤ size := by omega
+
+theorem suffixParse (left right conversion : List Nat) :
+    (left ++ conversion ++ right).take left.length = left := by simp [List.append_assoc]
+
+theorem digits (v d : Nat) (h : d < 10) : (10*v+d)%10 = d := by omega
+
+theorem filename (base x y : List Nat) :
+    base ++ x = base ++ y ↔ x = y := by simp
+
+theorem patterns (repeats : Nat) : 1 + repeats > repeats := by omega
+
+theorem atIndex (first n len : Nat) (h : first ≤ n) :
+    n-first < len ↔ n < first+len := by omega
+
+theorem create (n : Nat) : n < n+1 := by omega
+
+theorem write (used n : Nat) (h : used ≤ 8192) :
+    n > 8192-used ↔ used+n > 8192 := by omega
+
+theorem finish (n : Nat) (suppress : Bool) :
+    ¬(suppress ∧ n = 0) ↔ ¬suppress ∨ n > 0 := by grind
+
+theorem rest (xs : List Nat) (i : Nat) :
+    (xs.take i) ++ (xs.drop i) = xs := by simp
+
+theorem untilLine (first endLine : Nat) (h : first < endLine) :
+    endLine-(first+1) < endLine-first := by omega
+
+theorem splitFile (start stop count : Nat) (h : start ≤ stop ∧ stop ≤ count) :
+    (stop-start)+(count-stop) = count - start := by omega
+
+theorem splitRun (chunks : List (List Nat)) (tail : List Nat) :
+    (chunks ++ [tail]).flatten = chunks.flatten ++ tail := by simp
+
+theorem count (n : Nat) :
+    n*512 < 2^64 ↔ n < 2^55 := by omega
+
+theorem limit (upper : Bool) (unit : Nat) :
+    ¬(upper ∨ unit = 107 ∨ unit = 109) ↔ ¬upper ∧ unit ≠ 107 ∧ unit ≠ 109 := by grind
+
+theorem front (xs : List Nat) (n : Nat) :
+    (xs.take n).length = min n xs.length := by simp
+
+theorem previous (off pos idx : Nat) (h : idx < pos) :
+    off < off+idx+1 ∧ off+idx+1 ≤ off+pos := by omega
+
+theorem copyRange (off stop cap : Nat) (h : off < stop ∧ 0 < cap) :
+    off < off+min (stop-off) cap ∧ off+min (stop-off) cap ≤ stop := by omega
+
+theorem reverseLines (start blockEnd stop : Nat) (h : start ≤ blockEnd ∧ start ≤ stop) :
+    min stop blockEnd - start + (stop-blockEnd) = stop - start := by omega
+
+theorem back (xs : List Nat) (n : Nat) :
+    (xs.drop (xs.length-n)).length = min n xs.length := by simp; omega
+
+theorem ends (start : Nat) (h : 0 < start) :
+    start - 1 + 1 = start := by omega
+
+theorem linebreak (choices : List Nat) : choices.reverse.reverse = choices := by simp
+
+theorem spacing (fresh : Bool) (space : Nat) :
+    (if fresh then 0 else space) ≤ space ∧ (fresh → (if fresh then 0 else space) = 0) := by
+  cases fresh <;> simp
+
+-- Local cost comparison in the active set. Equal cost keeps the existing path.
+theorem breaks (old path extra : Nat) :
+    (if path+extra < old then path+extra else old) = min old (path+extra) := by split <;> omega
+
+theorem penalties (stretch word : Nat) :
+    max stretch 1 > 0 ∧ (¬(word ≥ stretch ∨ stretch ≤ 1) →
+      0 < stretch - 1 ∧ 0 < stretch-word) := by omega
+
+theorem matchPrefix (p rest : List Nat) :
+    (p ++ rest).take p.length = p := by simp
+
+theorem indent (leading pre rest : List Nat) :
+    (leading ++ pre ++ rest).drop (leading.length + pre.length) = rest := by
+  rw [← List.length_append, List.drop_left]
+
+theorem nextLine (l : List Nat) : (l ++ [10]).dropLast = l := by simp
+
+theorem paragraph (lines : List Nat) (first : Nat) :
+    (first :: lines).length > lines.length := by simp
+
+theorem tabs (col w : Nat) (h : w > 0) :
+    0 < w - col%w ∧ w - col%w ≤ w := by
+  have := Nat.mod_lt col h
+  omega
+
+theorem nextWord (pos size next : Nat) (h : pos < next ∧ next ≤ size) :
+    size-next < size-pos := by omega
+
+theorem writeAll (previous part : List Nat) :
+    (previous ++ part).drop previous.length = part := by simp
+
+theorem fmt (width : Nat) (h : width > 0) : width*187/200 < width := by omega
+
+theorem emit (s buf : List Nat) :
+    (buf ++ s).length = buf.length + s.length := by simp
+
+theorem formats (w : Nat) (h : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) :
+    8 % w = 0 := by rcases h with rfl | rfl | rfl | rfl <;> decide
+
+theorem odSize (n : Nat) : n * 1073741824 < 2^64 ↔ n < 2^34 := by omega
+
+theorem unsigned (x : Nat) (h : x < 2^64) :
+    x < 8^22 ∧ x < 10^20 ∧ x < 16^16 := by omega
+
+theorem render (hi lo : Nat) (h : lo < 256) :
+    (hi*256+lo)/256 = hi ∧ (hi*256+lo)%256 = lo := by omega
+
+theorem block (size width : Nat) (h : size ≤ width) :
+    size + (width-size) = width := by omega
+
+theorem od (skip n bytes : Nat) (h : skip ≤ bytes) :
+    min n (bytes-skip) + skip = min (n+skip) bytes := by omega
+
+theorem rows (n width : Nat) (h : width > 0) :
+    n % width < width ∧ n%width + width*(n/width) = n :=
+  ⟨Nat.mod_lt n h, Nat.mod_add_div n width⟩
+
+theorem delimiters (n i : Nat) (h : 0 < n) :
+    (i+n)%n = i%n ∧ i%n < n := by simp [Nat.mod_lt i h]
+
+theorem paste (left right : List Nat) (d : Nat) :
+    (left ++ d :: right).length = left.length+right.length+1 := by simp; omega
+
+theorem nextPage (endLine next : Nat) (h : endLine ≤ next) :
+    endLine + (next-endLine) = next := by omega
+
+theorem width (v : Option Nat) : v.getD 9 = 9 ∨ v ≠ none := by cases v <;> simp
+
+theorem cell (width n : Nat) : min width n + (width-n) = width := by omega
+
+theorem row (n : Nat) (double : Bool) :
+    n*(1+double.toNat) = (if double then 2*n else n) := by cases double <;> simp <;> omega
+
+theorem header (size w : Nat) : (w-size)/2 + (w-size - (w-size)/2) = w - size := by omega
+
+theorem pages (n cols : Nat) (h : cols > 0) :
+    n%cols < cols ∧ n%cols + cols*(n/cols) = n :=
+  ⟨Nat.mod_lt n h, Nat.mod_add_div n cols⟩
+
+theorem pr (length : Nat) (h : 12 ≤ length) :
+    2*((length-10)/2)+10 ≤ length ∧ length - (2*((length-10)/2)+10) ≤ 1 := by omega
+
+theorem read (a b : List Nat) : (a ++ b).take a.length = a := by simp
+
+theorem unescape (i len : Nat) (h : i+1 < len) :
+    i+2 ≤ len ∧ len-(i+2) < len-i := by omega
+
+theorem next (start stop n : Nat) (h : start < stop ∧ stop ≤ n) :
+    1 ≤ stop-start ∧ start+(stop-start) ≤ n := by omega
+
+theorem step (pos size len : Nat) (h : pos < size ∧ len ≤ size-pos) :
+    pos < pos+max 1 len ∧ pos+max 1 len ≤ size := by omega
+
+theorem field (openTag body closeTag : List Nat) :
+    ((openTag ++ body ++ closeTag).drop openTag.length).take body.length = body := by
+  rw [List.append_assoc, List.drop_left, List.take_left]
+
+theorem output (n w : Nat) : n + (w-n) = max w n := by omega
+
+theorem ptx (maxWidth name line : Nat) :
+    max maxWidth (name+1+line) ≥ name+line+1 := by omega
+
+theorem positive (v : Nat) : (1 ≤ v ∧ v ≤ 1048576) ↔ v ≠ 0 ∧ v ≤ 2^20 := by omega
+
+theorem order (fold : Nat → Nat) (x y : List Nat) :
+    x.map fold = y.map fold → y.map fold = x.map fold := by grind
+
+theorem backward (endPos n : Nat) (h : 0 < n ∧ n ≤ endPos) : endPos-n < endPos := by omega
+
+theorem reverseRecords (a b : List (List Nat)) :
+    (a ++ b).reverse.flatten = b.reverse.flatten ++ a.reverse.flatten := by simp
+
+theorem tac (records : List (List Nat)) :
+    records.reverse.flatten.length = records.flatten.length := by
+  induction records <;> simp_all <;> omega

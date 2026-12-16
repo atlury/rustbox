@@ -1,10 +1,6 @@
 """Check installed predicates and search tools in disposable Linux guests."""
-from pathlib import Path
-import shlex, shutil, subprocess, sys, tempfile
-sys.path.insert(0, "tests/rootfs")
-from nine import boot, fixture
-
-stage, packages, logs, gnu = map(Path, sys.argv[1:])
+import shlex, subprocess
+from offline_guest import run
 
 
 def cases():
@@ -28,19 +24,8 @@ def cases():
         yield ["expr", "abc", ":", pattern]
 
 
-def prepare(root, arch, binaries, pkgs):
-    fixture(pkgs, root, arch)
-    shutil.copy(binaries / "rustbox-primitives", root / "rb")
-    for name in "test [ expr find locate updatedb xargs".split():
-        (root / "rb" / name).symlink_to("rustbox-primitives")
-    script = """#!/bin/sh
-set -eu
-export LC_ALL=C PATH=/rb:/bin
-i=0
-trap 'echo BAD-$i; echo WAVE_FAIL; exec /bin/busybox sleep 200' EXIT
-/bin/busybox mount -t proc proc /proc
-/bin/busybox mount -t devtmpfs devtmpfs /dev
-"""
+def prepare(root, gnu):
+    script = ""
     for i, argv in enumerate(cases(), 1):
         p = subprocess.run([gnu / argv[0], *argv[1:]], env={"LC_ALL":"C"},
                            capture_output=True, timeout=5)
@@ -56,7 +41,7 @@ trap 'echo BAD-$i; echo WAVE_FAIL; exec /bin/busybox sleep 200' EXIT
     for name, size in [("a b", 0), ("a.c", 1), (long+"/a.c", 512), (long+"/b", 513), ("z", 1024)]:
         (d / name).write_bytes(b"x"*size)
         (d / name).chmod(0o640)
-    (root / "init").write_text(script + r'''
+    return script + r'''
 i=find
 /rb/[ -f /data/z ]
 /rb/test /data/z -ef /data/./z
@@ -96,18 +81,7 @@ find /data -print0 >want
 /bin/busybox cp index saved
 if updatedb -U /absent -o /index; then exit 1; fi
 /bin/busybox cmp saved index
-trap - EXIT
-echo WAVE_PASS
-exec /bin/busybox sleep 200
-''')
+'''
 
 
-for arch in ("aarch64", "x86_64"):
-    log = logs / (arch+"-predicates.log")
-    with tempfile.TemporaryDirectory(dir=logs) as tmp:
-        boot(Path(tmp), arch, stage / arch / "full/usr/bin", packages / ("virt-"+arch),
-             log, prepare, lan=False)
-    result = log.read_text()
-    if "WAVE_PASS" not in result or "BAD" in result or "Kernel panic" in result:
-        raise SystemExit(result[-1200:])
-    print(arch, len(list(cases())), "comparisons and search checks passed")
+run("predicates", "test [ expr find locate updatedb xargs", prepare)

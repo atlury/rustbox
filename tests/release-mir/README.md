@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 188,452 | 188,430 |
+| Blocks in bodies with functional checks | 194,606 | 194,584 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 771 | 771 |
-| Cyclic without functional checks | 604 | 604 |
+| Acyclic without functional checks | 746 | 746 |
+| Cyclic without functional checks | 540 | 540 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Text streams and pagination
+
+The [reader](textstreams.py) checks 89 graphs, 6,154 blocks and 68
+promoted constants, with a target-specific traversal graph. It interprets
+the 28 blocks of cat_show_byte for both tab settings and every byte. The
+independent rule removes the high bit, prints a meta prefix when needed
+and uses XOR 64 for controls. Each target passed all 512 cases. This
+assumes successful vector appends. The caller handles newlines separately.
+The [local proofs](TextStreams.lean.in) also cover record partitioning,
+backward scan progress, range selection, tab stops, pagination and
+line-break cost comparisons. Each altered claim failed, and the reader
+distinguished 35,578 graph edits on each architecture. The claims leave
+global layout optimality and general I/O error handling open.
+
+Run `python3 tests/release-mir/text_cases.py STAGE PACKAGES LOGS GNU_BIN`
+with the boot fixtures and GNU coreutils. Each guest matched coreutils
+9.12 on stdout for 105 inputs covering cat, cut, head, tail, tac, od,
+paste, pr, fmt and ptx, including 8 KiB and 64 KiB record boundaries.
+The guests separately reassembled csplit output and compared redirected
+less and more output to all 256 input bytes. This exercises redirected
+output only. [The shared harness](offline_guest.py) also reran the M4
+and predicate fixtures on both targets.
 
 ## Search and expression predicates
 
