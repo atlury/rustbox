@@ -1,0 +1,156 @@
+import Std
+namespace Checked
+
+-- After parsing, an explicit output or objcopy needs exactly one source.
+theorem edit (strip out : Bool) (n : Nat) :
+    ¬(n = 0 ∨ (strip = false ∨ out = true) ∧ n ≠ 1) ↔
+      n = 1 ∨ (strip = true ∧ out = false ∧ n > 1) := by
+  cases strip <;> cases out <;> simp <;> omega
+
+theorem pathFlag (xs : List Nat) :
+    (xs.head? = some 45 ∨ xs.head? = some 64) ↔
+      ∃ tail, xs = 45 :: tail ∨ xs = 64 :: tail := by
+  cases xs <;> simp [exists_or]
+
+private def entries : List Nat → Option (List Nat)
+  | [] => some []
+  | 1::name::rest => (entries rest).map (name :: ·)
+  | _ => none
+
+-- Tag 1 represents -R. Names have passed the byte alphabet test.
+theorem pairs (names : List Nat) :
+    entries (names.flatMap fun n => [1,n]) = some names := by
+  induction names with
+  | nil => rfl
+  | cons n ns ih => simp [entries,ih]
+
+theorem transform (archive binary : Bool) (kind : Nat) :
+    let result := if archive then (if binary then none else some false)
+                  else some (!binary && (kind == 2 || kind == 3))
+    (result = none ↔ archive ∧ binary) ∧
+    (result = some true ↔ archive = false ∧ binary = false ∧ (kind = 2 ∨ kind = 3)) := by
+  cases archive <;> cases binary <;> simp
+
+private def bucket (exec write nobits : Bool) : Nat :=
+  if exec || !write then 0 else if nobits then 2 else 1
+
+theorem counts (x w n : Bool) :
+    let b := bucket x w n
+    b < 3 ∧ (b = 0 ↔ x ∨ w = false) ∧
+    (b = 1 ↔ x = false ∧ w ∧ n = false) ∧ (b = 2 ↔ x = false ∧ w ∧ n) := by
+  cases x <;> cases w <;> cases n <;> decide
+
+-- A successful write preserves byte order, including exact-capacity writes.
+theorem buffer (buf input : List Nat) :
+    let before := if buf.length+input.length > 16384 then (buf,[]) else ([],buf)
+    let after := if input.length ≥ 16384 then (before.1 ++ input,before.2)
+                 else (before.1,before.2 ++ input)
+    after.1 ++ after.2 = buf ++ input ∧ after.2.length ≤ 16384 := by
+  dsimp; split <;> split <;> simp_all <;> try omega
+  have h : buf = [] := List.length_eq_zero_iff.mp (by omega)
+  simp [h]
+
+theorem row (t d b : Nat) :
+    (t+d < 2^64 ∧ t+d+b < 2^64) ↔ t+d+b < 2^64 := by omega
+
+theorem reportSize (files : List Nat) :
+    let inputs := if files.isEmpty then [0] else files
+    inputs ≠ [] ∧ (files ≠ [] → inputs = files) := by cases files <;> simp
+
+private def checkedSum (a b : Nat) := if a+b < 2^64 then some (a+b) else none
+theorem memberSize (xs : List Nat) (acc : Nat) (ok : acc+xs.sum < 2^64) :
+    xs.foldlM checkedSum acc = some (acc+xs.sum) := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.sum_cons] at ok
+    have h : acc+x < 2^64 := by omega
+    simp [checkedSum,h,ih (acc+x) (by omega),Nat.add_assoc]
+
+theorem routeSize (archive : Bool) (members : List Nat) (file : Nat) :
+    (if archive then members else [file]).sum =
+      (if archive then members.sum else file) := by cases archive <;> simp
+
+theorem options (flag n : Nat) (atFlag : flag < n) :
+    (if flag+1 < n then n-(flag+1) else 0) = 0 ↔ flag = n-1 := by split <;> omega
+
+-- Pending bytes precede this chunk and have yet to reach the threshold.
+theorem feed (off pending run threshold : Nat) (invariant : pending ≤ off ∧ pending < threshold) :
+    (run ≥ threshold-pending ↔ threshold ≤ pending+run) ∧
+    (off-pending)+(pending+run) = off+run ∧
+    (run < threshold-pending → pending+run ≤ off+run ∧ pending+run < threshold) := by omega
+
+private def digits : Nat → Nat → Nat → Nat
+  | 0,_,_ => 0
+  | k+1,n,b => if n = 0 then 0 else 1+digits k (n/b) b
+
+private theorem fits (n b k : Nat) (base : 2 ≤ b) (bound : n < b^k) :
+    digits k n b ≤ k ∧ n / b^(digits k n b) = 0 := by
+  induction k generalizing n with
+  | zero => simp at bound; simp [digits,bound]
+  | succ k ih =>
+    rw [Nat.pow_succ] at bound
+    obtain ⟨len,stop⟩ := ih (n/b) ((Nat.div_lt_iff_lt_mul (by omega)).mpr bound)
+    by_cases z : n = 0
+    · simp [digits,z]
+    simp only [digits,ite_eq_right z]
+    rw [Nat.pow_add,Nat.pow_one,← Nat.div_div_eq_div_mul]
+    omega
+
+theorem offset (n b : Nat) (small : n < 2^64) (base : b = 8 ∨ b = 10 ∨ b = 16) :
+    let d := max 1 (digits 22 n b)
+    let p := 23-d
+    let start := if d < 7 then p-(7-d) else p
+    n/b^(digits 22 n b) = 0 ∧ d ≤ 22 ∧ 24-start = max d 7 + 1 := by
+  have bound : n < b^22 := by rcases base with rfl|rfl|rfl <;> omega
+  have := fits n b 22 (by omega) bound
+  dsimp; split <;> omega
+
+theorem sections (used cap len : Nat) (inv : used ≤ cap) :
+    (len ≤ cap-used ↔ used+len ≤ cap) ∧ cap-used-len = cap-(used+len) := by omega
+
+theorem printStrings (used got : Nat) (prev : used ≤ 2^32) (chunk : 0 < got ∧ got ≤ 16384) :
+    got+used < 2^64 ∧ (got+used ≤ 2^32 → 2^32-(used+got) < 2^32-used) := by omega
+
+theorem address (n : Nat) (small : n < 2^64) :
+    let d := max 1 (digits 16 n 16)
+    let start := min (18-d) 10
+    n/16^(digits 16 n 16) = 0 ∧ d ≤ 16 ∧ 20-start = max 8 d + 2 := by
+  have := fits n 16 16 (by decide) small
+  dsimp; omega
+
+theorem raw (byte : Nat) (valid : byte < 256) :
+    byte / 16 < 16 ∧ byte % 16 < 16 ∧ (byte / 16)*16 + byte % 16 = byte := by omega
+
+theorem render (off len : Nat) (more : off < len) :
+    let stop := min (off+4) len
+    len-stop < len-off ∧ stop-off ≤ 4 ∧ (stop-off = 4 ↔ 4 ≤ len-off) := by dsimp; omega
+
+theorem disassemble (addr size off : Nat) (fitsAddr : addr+size < 2^64) (inside : off < size) :
+    let current := addr+off
+    current < 2^64 ∧ addr+size-current = size-off := by dsimp; omega
+
+private theorem scanBudget (used budget len : Nat) (inv : used+budget = 256*1024*1024)
+    (room : len+1 ≤ budget) :
+    let rest := budget-(len+1)
+    rest < budget ∧ used+len+1+rest = 2^28 := by dsimp; omega
+
+theorem report (addr virt phys mem size : Nat) (lo : virt ≤ addr)
+    (inside : addr-virt < mem) (fitsMem : size ≤ mem-(addr-virt))
+    (noWrap : phys+(addr-virt) < 2^64) :
+    let load := phys+(addr-virt)
+    load < 2^64 ∧ virt+(load-phys) = addr ∧ load+size ≤ phys+mem ∧ load < phys+mem := by
+  dsimp; omega
+
+theorem sectionFlag (name : Option (List Nat)) (wanted : List Nat) :
+    name.any (· == wanted) = true ↔ name = some wanted := by cases name <;> simp
+
+theorem relocation (rel : Bool) (addr off : Nat) (valid : rel = false → addr ≤ off) :
+    let displayed := if rel then off else off-addr
+    displayed + (if rel then 0 else addr) = off := by cases rel <;> simp_all <;> omega
+
+theorem dump (d r h f sel : Bool) :
+    (d.toNat + r.toNat + h.toNat + f.toNat = 1 ∧ ¬(f ∧ sel)) ↔
+    (d ∧ ¬r ∧ ¬h ∧ ¬f) ∨ (r ∧ ¬d ∧ ¬h ∧ ¬f) ∨ (h ∧ ¬d ∧ ¬r ∧ ¬f) ∨
+      (f ∧ ¬d ∧ ¬r ∧ ¬h ∧ ¬sel) := by
+  cases d <;> cases r <;> cases h <;> cases f <;> cases sel <;> decide

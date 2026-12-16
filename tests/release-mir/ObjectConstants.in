@@ -1,0 +1,13 @@
+rustbox_elfedit run::promoted[0] _1 = const b"binary"; _0 = &_1; return;
+rustbox_elfedit run::promoted[1] _1 = const b"-s"; _0 = &_1; return;
+rustbox_elfedit run::promoted[2] _1 = const b"-s"; _0 = &_1; return;
+rustbox_elfedit run::promoted[3] _1 = const b"-s"; _0 = &_1; return;
+rustbox_elfedit run::promoted[4] _1 = const b"-S"; _0 = &_1; return;
+rustbox_elfedit run::promoted[5] _1 = const b"-S"; _0 = &_1; return;
+rustbox_elfedit run::promoted[6] _1 = const b"-S"; _0 = &_1; return;
+rustbox_elfedit run::promoted[7] _1 = const b"--"; _0 = &_1; return;
+rustbox_elfedit run::{closure#1}::promoted[0] _1 = const b"-R"; _0 = &_1; return;
+rustbox_objdump disassemble::promoted[0] _1 = const false; _0 = &_1; return;
+rustbox_objdump report::promoted[0] _1 = ELF64; _0 = &_1; return;
+rustbox_objdump run::promoted[0] _4 = const b"intel"; _3 = &(*_4); _2 = move _3 as &[u8] (PointerCoercion(Unsize, Implicit)); _1 = Option::<&[u8]>::Some(move _2); _0 = &_1; return;
+rustbox_strings printable::promoted[0] _1 = core::ops::RangeInclusive::<u8>::new(const 32_u8, const 126_u8) -> [return: bb1, unwind unreachable]; _0 = &_1; return;

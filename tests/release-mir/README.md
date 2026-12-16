@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 65,575 | 65,581 |
+| Blocks in bodies with functional checks | 67,720 | 67,726 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,958 | 1,959 |
-| Cyclic without functional checks | 1,513 | 1,512 |
+| Acyclic without functional checks | 1,951 | 1,952 |
+| Cyclic without functional checks | 1,497 | 1,496 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Object tools
+
+The [object reader](objects.py) uses the same [graph check](graph_group.py)
+as archives. It checks [23 graphs](ObjectTools.mir.in), 2,145 blocks and
+[13 promoted constants](ObjectConstants.in). The [Lean claims](ObjectTools.lean.in)
+cover strip and objcopy operand counts, removal pairs over validated names,
+section buckets, checked totals, buffer order, cross-chunk string prefixes,
+digit bounds, reporting modes and relative and physical addresses.
+All emitted bodies in rustbox_elfedit, rustbox_objdump, rustbox_size and
+rustbox_strings now have a functional check. The models are matched to
+graphs manually. File transformations, decoder semantics, complete scan
+output and I/O effects remain outside these claims.
+
+Both guests passed 50 checks per profile including offset and minimum
+length choices at 16 KiB boundaries, two ELF machines and totals for a
+350-member archive. Full installations passed 11 more objdump checks,
+including segment fit at and one byte below the boundary, and a short
+AArch64 instruction tail. Each target rejected 2,145 block deletions
+and 9,800 other graph changes. Lean rejected 24 altered models.
 
 ## Archive records
 
