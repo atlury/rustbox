@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,781 | 53,787 |
+| Blocks in bodies with functional checks | 53,855 | 53,861 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,152 | 2,153 |
+| Acyclic without functional checks | 2,140 | 2,141 |
 | Cyclic without functional checks | 1,646 | 1,645 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1562,6 +1562,23 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+The reader combines enclosing captures and local parameters for
+nested closures, respecting shadowing. Seven callers in ar, ZIP,
+flex, ldconfig, ln and readelf link to eight checked callbacks.
+Three AWK callbacks resolve the imported boxed statement type before
+borrowing the pointee. For the two empty fixed-pattern grep paths,
+the compiler can reuse a copied pair of the same by-value index.
+The captures occupy argument one in MIR, so explicit closure arguments
+start at two. Lean rejected 17 changed results per target.
+
+Both full and compact Linux installations checked thin archive moves,
+multiple readelf members, library link and cache publication, logical
+and physical links, and an AWK loop with both branches. BusyBox extracted
+both stored and compressed ZIP data byte for byte. Both grep modes
+matched an independent word-boundary test over 1,555 lines. The flex
+test checked the mode definition and action in generated C, without
+compiling the scanner.
+
 The reader tracks borrowed values through implicit conversions to
 formatting traits and a time-zone loader. The associated traces cover
 jq display, pending output and error reporting in both Zstandard
@@ -2079,10 +2096,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,888 | 1,888 |
-| Closures | 1,213 | 1,215 |
+| Closures | 1,225 | 1,227 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,985 | 2,988 |
+| Distinct trace and arithmetic theorems | 2,993 | 2,996 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2800,8 +2817,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 478 ARM64 callers to 628 callback references
-and 479 x86_64 callers to 630 references.
+`ARCH-callbacks.tsv` index links 485 ARM64 callers to 636 callback references
+and 486 x86_64 callers to 638 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2877,8 +2894,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,573 paths through 1,007 bodies and
-305 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,581 paths through 1,010 bodies and
+306 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

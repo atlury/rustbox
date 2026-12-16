@@ -107,7 +107,7 @@ def nested(spec, captured):
         xs = []
         for arg in args:
             literal = re.fullmatch(r'closure\d+(".*")', arg)
-            if not literal or op.startswith("#record @closure"):
+            if not literal or (op.startswith("#record @closure") and not op.startswith("#record @closure @body ")):
                 xs.append(rename(names, arg))
                 continue
             fields = {}
@@ -115,7 +115,14 @@ def nested(spec, captured):
                 name = token.removeprefix("=").split(".")[0]
                 if name in captured:
                     fields[name[1:]] = name
-            if fields:
+            if op.startswith("#record @closure @body "):
+                # An explicit parameter shadows an outer binding of the same name.
+                local = op.split()[3:]
+                for name in local:
+                    fields.pop(name, None)
+                op = "#record @closure @body "+" ".join([*fields, *local])
+                xs.extend([arg, *fields.values()])
+            elif fields:
                 xs.append("%"+str(len(out)))
                 out.append(("#record @closure @body "+" ".join(fields), [arg, *fields.values()]))
             else:
@@ -800,6 +807,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     or types[ptr[1]] != "*const "+item):
                 return
             key, ty = operand("copy "+place)
+            if (ty == "&Box<Stmt>" and item == "rustbox_awk_syntax::ast::Stmt" and
+                    sig.startswith("fn machine::") and table.get("$usemachine::/Stmt") == [[item]] and
+                    table.get("$usemachine::/Box") == [["alloc::boxed::Box"]]):
+                ty = "&Box<"+item+">"
             if ty.lstrip("&").removeprefix("mut ") not in ("alloc::boxed::Box<"+item+">", "Box<"+item+">"):
                 return
             # A raw pointer may only feed an immediate borrow or copy of its pointee.
@@ -1534,8 +1545,10 @@ def inline_constants(spec, claims, sig):
     if any(op == "copy_from_slice" for op, _ in ops):
         return spec  # Mutable scratch buffers need an explicit reload.
     # Only by-value unsigned arguments can share a cast or a literal mask.
-    inputs = {f"arg{int(k)-1}" for k in re.findall(
+    first = 2 if closure.search(sig) else 1
+    inputs = {f"arg{int(k)-first}" for k in re.findall(
         r"(?:^|, )_([1-9]\d*): u(?:8|32)(?=[,)])", sig.split("(", 1)[1])}
+    pair = first == 2 and re.search(r"}, _2: usize\) -> ", sig)
     names, out, known = {}, [], {}
     for i, (op, args) in enumerate(ops):
         xs = [rename(names, x) for x in args]
@@ -1566,6 +1579,8 @@ def inline_constants(spec, claims, sig):
         names[ref] = f"%{len(out)}"
         if xs and xs[0] in inputs and ((op == "as_u32" and len(xs) == 1) or
                                         (op == "BitAnd" and len(xs) == 2 and xs[1].isdecimal())):
+            known[key] = names[ref]
+        if pair and op == "#tuple" and xs == ["arg0", "arg0"]:
             known[key] = names[ref]
         out.append((op, xs))
     return out, rename(names, result)
