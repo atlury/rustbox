@@ -562,7 +562,7 @@ def versions(steps, regs, types, number):
         return steps, number
     for x in changed:
         ty = types.get(x) or regs[x][1]
-        if x == "_0" or not re.fullmatch(bindings.scalar+"|bool", ty):
+        if not re.fullmatch(bindings.scalar+"|bool", ty):
             raise KeyError(x)
         # Never rename a quoted token, a projected place, an address or a borrow.
         for r in steps:
@@ -576,7 +576,11 @@ def versions(steps, regs, types, number):
             dest, rhs = "", r
         rhs = re.sub(r"\b_\d+\b", lambda m: names.get(m[0], m[0]), rhs)
         if dest in changed:
-            if dest in written:
+            # Only the last write must reach the MIR return place.
+            writes[dest] -= 1
+            if dest == "_0" and not writes[dest]:
+                names.pop(dest)
+            elif dest == "_0" or dest in written:
                 number += 1
                 target = f"_{number}"
                 types[target] = types.get(dest) or regs[dest][1]
@@ -2155,11 +2159,20 @@ def error_owners(hits):
     return owners
 
 
-def theorem(spec, code, drop=None, errors=None):
+def live_fields(key):
+    # The decoder can set the error byte in either tail or part1.
+    if key[0].startswith("binbun_x86-") and key[2].startswith("fn generic("):
+        if key[2] != "fn generic(_1: &mut State) -> u16 {":
+            raise ValueError(key)
+        return {"arg0.error"}
+    return ()
+
+
+def theorem(spec, code, drop=None, errors=None, live=()):
     if isinstance(spec, list):
         cases, tactics = [], []
         for s, c in zip(spec, code):
-            claim, tactic = theorem(s, c, drop, errors).rsplit(" := by ", 1)
+            claim, tactic = theorem(s, c, drop, errors, live).rsplit(" := by ", 1)
             cases.append("(∀ "+claim.replace(" :\n", ",\n", 1)+")")
             tactics.append("by intros; "+tactic)
         return ": " + " ∧\n".join(cases) + " := by exact ⟨"+", ".join(tactics)+"⟩"
@@ -2209,14 +2222,18 @@ def theorem(spec, code, drop=None, errors=None):
     for i in range(len(calls)+1):
         for at, reg, src in aliases:
             if at == i:
-                instructions.append(f".copy {reg[1:]} {value(src,True)}")
+                if src in live:
+                    params, put, ty = "", "storeField", "(String → V)"
+                    instructions.append(f".reload {reg[1:]} (fun st => st {quote(src)})")
+                else:
+                    instructions.append(f".copy {reg[1:]} {value(src,True)}")
         if i == len(calls):
             break
         op, operands = calls[i]
         op = op.removeprefix("#transfer ")
         actual = ", ".join(value(x, True) for x in operands)
         src, xs = want[i]
-        values = [value(x, False) for x in xs]
+        values = [f"({state} {quote(x)})" if x in live else value(x, False) for x in xs]
         args = ", ".join(values)
         if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#option ", "#result ", "#default ")):
             for e in events:
@@ -3212,7 +3229,7 @@ def validate(arch, files, out, checked, pool=None):
                        for site in (i, (i, ops[i-1][0]))}
             if errors.keys() - indices:
                 raise ValueError(("missing error exits", key))
-        claim = theorem(spec, code, drops.get(key), errors)
+        claim = theorem(spec, code, drops.get(key), errors, live_fields(key))
         if key in drops:
             counts["cleanup"] += 1
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
@@ -3307,9 +3324,9 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1870, closure=1210+2*extra, arithmetic=94+extra,
-                       branching=991, paths=4518, callbacks=478+extra, cleanup=99, captures=172,
-                       scalar=376, indices=682, indexed=303)
+    required = Counter(function=1878, closure=1213+2*extra, arithmetic=94+extra,
+                       branching=1001, paths=4556, callbacks=478+extra, cleanup=99, captures=172,
+                       scalar=383, indices=682, indexed=303)
     required.update({"#try Option": 73, "#try Result": 232})
     missing = required - counts
     if missing:

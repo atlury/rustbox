@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,591 | 53,597 |
+| Blocks in bodies with functional checks | 53,671 | 53,677 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,174 | 2,175 |
+| Acyclic without functional checks | 2,165 | 2,166 |
 | Cyclic without functional checks | 1,647 | 1,646 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1528,6 +1528,22 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+The reader separates earlier writes to the scalar return place
+from the final value along each path. It excludes borrowed and
+projected writes. The x86 generic decoder reloads its error field
+from the state after tail and again after part1. Lean rejected 36
+changed returns and seven stale reads on each target. These nine
+bodies include six functions and three byte-mapping closures.
+
+The Linux probes checked all 256 byte values in each map, 225
+nonempty regex end-mask combinations, 3,472 cron day selections,
+119,988 month starts against Julian and Gregorian day numbers and
+810 block limits. They used extracted functions and a frame with
+the three fields read. The linked x86 decoder rendered all 256
+sign-extended immediate additions exactly and rejected all 1,024
+truncated inputs in each run. Both guests ran with probe overflow
+checks enabled and disabled, using release settings in dependencies.
+
 The constant reader checks the expanded libc mode_t alias and
 matches the numeric constants against MIR. Eight traces were added.
 Two already had decision checks for null_device and mkfifo, giving
@@ -2007,11 +2023,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,872 | 1,872 |
-| Closures | 1,210 | 1,212 |
+| Functions | 1,878 | 1,878 |
+| Closures | 1,213 | 1,215 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,966 | 2,969 |
+| Distinct trace and arithmetic theorems | 2,975 | 2,978 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2806,7 +2822,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,520 paths through 992 bodies and
+Each architecture covers 4,556 paths through 1,001 bodies and
 305 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
