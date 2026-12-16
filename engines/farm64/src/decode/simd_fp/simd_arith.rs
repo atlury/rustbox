@@ -550,45 +550,22 @@ use crate::register::BANK_Q as QR;
     let rn = bits(word, 5, 5);
     let rd = bits(word, 0, 5);
     let hi = bits(word, 13, 3); // word<15:13>
-    if hi == 0b110 {
-        let rot = bits(word, 11, 2);
-        let deg = (rot * 90) as u64;
-        let (arr, fp16) = match size {
-            0b01 => (arr_fp16(q), true),
-            0b10 => (if q == 1 { VA::V4S } else { VA::V2S }, false),
-            0b11 => {
-                if q == 0 { return; }
-                (VA::V2D, false)
-            }
-            _ => return,
-        };
-        if fp16 && false { return; }
-        out.set(Mnemonic::Fcmla);
-        out.push_operand(vreg(rd, arr));
-        out.push_operand(vreg(rn, arr));
-        out.push_operand(vreg(rm, arr));
-        out.push_operand(Operand::ImmUnsigned(deg));
-        return;
-    }
-    if hi == 0b111 {
-        let rot1 = bit(word, 12);
-        let deg = if rot1 == 0 { 90u64 } else { 270u64 };
-        let (arr, fp16) = match size {
-            0b01 => (arr_fp16(q), true),
-            0b10 => (if q == 1 { VA::V4S } else { VA::V2S }, false),
-            0b11 => {
-                if q == 0 { return; }
-                (VA::V2D, false)
-            }
-            _ => return,
-        };
-        if fp16 && false { return; }
-        out.set(Mnemonic::Fcadd);
-        out.push_operand(vreg(rd, arr));
-        out.push_operand(vreg(rn, arr));
-        out.push_operand(vreg(rm, arr));
-        out.push_operand(Operand::ImmUnsigned(deg));
-    }
+    let (code, deg) = match hi {
+        0b110 => (Mnemonic::Fcmla, bits(word, 11, 2) * 90),
+        0b111 => (Mnemonic::Fcadd, if bit(word, 12) == 0 { 90 } else { 270 }),
+        _ => return,
+    };
+    let arr = match size {
+        0b01 => arr_fp16(q),
+        0b10 => if q == 1 { VA::V4S } else { VA::V2S },
+        0b11 if q == 1 => VA::V2D,
+        _ => return,
+    };
+    out.set(code);
+    out.push_operand(vreg(rd, arr));
+    out.push_operand(vreg(rn, arr));
+    out.push_operand(vreg(rm, arr));
+    out.push_operand(Operand::ImmUnsigned(deg as u64));
 }
 #[inline] #[allow(clippy::too_many_arguments)]
 fn emit3(out: &mut Instruction, code: Mnemonic, rd: u32, ta: VA, rn: u32, tb: VA, rm: u32, tc: VA) {

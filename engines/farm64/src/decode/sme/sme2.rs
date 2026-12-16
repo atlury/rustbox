@@ -161,28 +161,21 @@ pub fn decode_tmopa(word: u32, out: &mut Instruction) {
     }
 }
 pub fn decode_mul(word: u32, out: &mut Instruction) {
-    if decode_luti6(word, out) {
-    } else if decode_narrow_shift(word, out) {
-    } else if decode_narrow_shift2(word, out) {
-    } else if decode_mvm_alu(word, out) {
-    } else if decode_mvs_alu(word, out) {
-    } else if decode_unpk(word, out) {
-    } else if decode_fp_cvt(word, out) {
-    } else if decode_fp_cvt2(word, out) {
-    } else if decode_cvt_narrow(word, out) {
-    } else if let Some(f) = lookup(word) {
-        if matches!(
-            f.code,
-            Mnemonic::Bfadd | Mnemonic::Bfsub
-        ) && false
-        { return; }
+    if decode_luti6(word, out)
+        || decode_narrow_shift(word, out)
+        || decode_narrow_shift2(word, out)
+        || decode_mvm_alu(word, out)
+        || decode_mvs_alu(word, out)
+        || decode_unpk(word, out)
+        || decode_fp_cvt(word, out)
+        || decode_fp_cvt2(word, out)
+        || decode_cvt_narrow(word, out)
+    {
+        return;
+    }
+    if let Some(f) = lookup(word) {
         build(f, word, out);
     } else if let Some(f) = alu_lookup(word) {
-        if matches!(
-            f.code,
-            Mnemonic::Bfmul
-        ) && false
-        { return; }
         build_alu(f, word, out);
     }
 }

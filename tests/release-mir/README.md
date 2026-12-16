@@ -44,8 +44,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
-| Blocks | 275,640 | 275,622 |
-| Blocks in bodies with functional checks | 149,991 | 149,969 |
+| Blocks | 275,607 | 275,589 |
+| Blocks in bodies with functional checks | 149,958 | 149,936 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 1,181 | 1,181 |
@@ -1398,6 +1398,13 @@ Each Linux full install passed all 33,187 [LLVM round trips](arm_roundtrip.py),
 including every ZA mask. Lean rejected 25 changed operand counts and
 21 changed claims. Each target rejected 805 block deletions and 3,993
 other edits to the 21 graphs.
+
+Sharing complex arithmetic operand construction and deleting five
+unreachable guards removed 31 Rust lines and 33 MIR blocks. The full
+installations then shrank by 224 bytes on ARM64 and 32 on x86_64.
+On the ARM64 host, 4,194,304 generated words agreed with the previous
+decoder on rendered text, operand count and invalid status. The two
+Linux builds repeated all 33,187 LLVM round trips.
 
 ## AArch64 decoder fields
 

@@ -1100,7 +1100,6 @@ use crate::register::BANK_D as DR;
         return;
     }
     let bf16 = bit(word, 22) == 1;
-    if bf16 && false { return; }
     let op = bit(word, 13);
     let t = bit(word, 10);
     if indexed {
