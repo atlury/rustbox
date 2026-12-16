@@ -19,6 +19,10 @@ def validate(arch, files, out):
                          "asserts eng glushkov inner nsub ast multiline icase has_backref capture_bt made"),
         ("regex::Engine", "has_backref capture_bt nsub fwd nfa back relaxed bt posbuf first leave minlen wstack wtrail wait backoff sv keep"),
         ("dfa::Fwd", "trans w cap idle edge waiting init_cache skip wshift lit lit_state unanchored tailnode states map tables stamp tstamp gen stack"),
+        ("dfa::Back", "w trans cid states map closures init_cache cmap stamp gen stack"),
+        ("nfa::B", "st sets has_assert has_word loop_groups"),
+        ("nfa::Nfa", "ncls start only_at_zero has_assert has_word multiline icase cls ctx_of_cls st sets nsub "
+                     "preds_eps preds_byte rep loop_groups group_descendants"),
         ("regex::Occ", "ver hi grown e"),
         ("regex::OccE", "stamp upto n pos"),
     ):
@@ -27,12 +31,14 @@ def validate(arch, files, out):
     check(tables[paths["rustbox_grep"].stem]["Pattern"] == [["Fixed","0","tuple 0"], ["Re","1","tuple 0"]], "grep tags")
     variants = ("Empty Set Lit Cat Alt Star Group Assert Backref".split(),
                 "Bol Eol BufFirst BufLast NoWordBefore NoWordAfter WordFirst WordLast InsideWord InsideNotWord".split())
-    for ty, tags, counts in zip(("Ast", "Assert"), variants, ("011221311", "0000000000")):
+    variants += ("Unknown No One Two Three Table".split(), "Byte Split Eps Assert Open Close Backref Match".split())
+    types = ("parse::Ast", "parse::Assert", "dfa::Skip", "nfa::St")
+    for ty, tags, counts in zip(types, variants, ("011221311", "0000000000", "001231", "22122320")):
         expected = [[tag, str(i), ("unit", "tuple 0", "tuple 0 1", "tuple 0 1 2")[int(n)]]
                     for i, (tag,n) in enumerate(zip(tags,counts))]
-        check(table["parse::"+ty] == expected, ty)
+        check(table[ty] == expected, ty)
     pending, hits = {}, {}
-    for part in ("Regex","RegexTree","RegexPaths"):
+    for part in ("Regex","RegexTree","RegexPaths","LazyDfa","Thompson"):
         for item in (here/(part+".mir.in")).read_text().strip().split("\n\n"):
             name, rest = item.split(" ", 1)
             sig, expected = rest.split("\n", 1)
@@ -42,6 +48,16 @@ def validate(arch, files, out):
         if crate == "rustbox_sedes":
             for k, bit in (("ANCHOR",1), ("WORD",2)):
                 check(text.count(f"const SH_{k}: u8 = const {bit}_u8;") == 1, k)
+            for key, val in (
+                ("const SEP: u32 =", "_0 = const core::num::<impl u32>::MAX;"),
+                ("::new::{closure#0}::promoted[0]: &[u64; 4] =",
+                 "_1 = [const core::num::<impl u64>::MAX; 4]; _0 = &_1;"),
+                ("::compute::promoted[0]: &core::option::Option<&u32> =",
+                 "_4 = const dfa::SEP; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u32>::Some(move _2); _0 = &_1;"),
+            ):
+                _, value = text.split(key+" {")
+                code = value.split("bb0: {",1)[1].split("\n}",1)[0]
+                check(" ".join(code.split()) == val+" return; }", key)
         for pos, sig, body in bodies(text):
             if sig in pending:
                 name, expected = pending.pop(sig)
@@ -50,7 +66,15 @@ def validate(arch, files, out):
     names = ["regexInit", "preSearch", "weight", "literalRun", "asByte", "occInit", "wrapEpoch", "occNext", "mergeable"]
     names += ["startZero", "shapeMask", "nullableLoop", "atEnd", "literal", "hasAssert", "ungroup", "lookup", "strip"]
     names += ["joined","endings","flatten"]
-    check(not pending and sorted(n for _, n in hits.values()) == sorted(names), "regex coverage")
+    dfa = ["skipSet","forward","tailPath","tailBit","restart","intern","initial","litState","stay","leave",
+           "idle","waiting","advance","resetBack","memoBack","initBack","retreat"]
+    nfa = ["descendants","visit","build","partition","refineClass","context","predecessors"]
+    check(not pending and sorted(n for _, n in hits.values()) == sorted(names+dfa+nfa), "regex coverage")
+    for part, suffix, group in (("LazyDfa","lazy-dfa",dfa), ("Thompson","thompson",nfa)):
+        dest = out/(arch+"-"+suffix+".lean")
+        dest.write_text((here/(part+".lean.in")).read_text() +
+                        "".join("#print axioms "+n+"\n" for n in group)+"end Checked\n")
+        check_lean(dest,group)
     dest = out/(arch+"-sedes.lean")
     dest.write_text((here/"Regex.lean.in").read_text() +
                     (here/"RegexTree.lean.in").read_text().split("namespace Checked\n",1)[1] +

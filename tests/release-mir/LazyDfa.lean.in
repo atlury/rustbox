@@ -1,0 +1,194 @@
+import Std
+namespace Checked
+
+-- Dense, small and table representations agree on the byte set.
+private def includesB (bs : List Nat) (b : Nat) : Bool :=
+  match bs with
+  | [x] => b == x
+  | [x,y] => b == x || b == y
+  | [x,y,z] => b == x || b == y || b == z
+  | _ => if bs.length = 256 then true else bs.contains b
+
+theorem skipSet (t : Nat → Bool) (b : Nat) (bound : b < 256) :
+    includesB ((List.range 256).filter t) b = t b := by
+  have mem : b ∈ (List.range 256).filter t ↔ t b = true := by simp [bound]
+  have full (h : ((List.range 256).filter t).length = 256) : t b = true := by
+    apply mem.mp
+    have eq := List.filter_sublist (p := t) (l := List.range 256)
+    rw [eq.eq_of_length (by simpa using h)]
+    exact List.mem_range.mpr bound
+  generalize (List.range 256).filter t = l at *
+  apply Bool.eq_iff_iff.mpr
+  unfold includesB
+  split <;> simp_all <;> grind
+
+-- The end column and the departure descriptor cannot alias a byte column.
+theorem forward (classes row c : Nat) (h : c < classes) :
+    let w := classes+2
+    row*w+c < row*w+classes ∧ row*w+classes < row*w+w-1 ∧
+    row*w+w-1 < (row+1)*w := by
+  dsimp
+  rw [Nat.succ_mul row]
+  omega
+
+-- A split with a universal byte loop and a capture-only path to Match.
+private inductive Accept (step : Nat → Nat → Nat → Prop) (done : Nat → Prop) :
+    Nat → List Nat → Prop where
+  | endHere {q} : done q → Accept step done q []
+  | more {q r b bs} : step q b r → Accept step done r bs → Accept step done q (b::bs)
+
+theorem tailPath (step : Nat → Nat → Nat → Prop) (done : Nat → Prop)
+    (q : Nat) (all : ∀ b, step q b q) (final : done q) (bs : List Nat) :
+    Accept step done q bs := by
+  induction bs with
+  | nil => exact .endHere final
+  | cons b _ ih => exact .more (all b) ih
+
+private def tail (d : Nat) := d != 2^32-1 && d/32%2 != 0
+
+theorem tailBit (d : Nat) (clear : d/32%2 = 0) (kind : d/4%8 ≤ 4) :
+    tail (2^32-1) = false ∧ tail (2^32-2) = true ∧
+    tail d = false ∧ tail (d + 32) = true := by
+  simp [tail,clear]
+  omega
+
+-- State lists model the intern table with a consistent reverse index.
+private def put (rows : List α) (key : α) (found : Option Nat) :=
+  match found with
+  | some i => (rows,i)
+  | none => (rows ++ [key],rows.length)
+
+private theorem putOK (rows : List α) (key : α) (found : Option Nat)
+    (good : ∀ i, found = some i → rows[i]? = some key) :
+    let p := put rows key found
+    p.1[p.2]? = some key ∧ ∀ j < rows.length, p.1[j]? = rows[j]? := by
+  cases found with
+  | some i => exact ⟨good i rfl,fun _ _ => rfl⟩
+  | none =>
+    simp only [put]
+    exact ⟨by simp,fun j lt => List.getElem?_append_left lt⟩
+
+private def fkey (ks : List Nat) (ctx : Nat) (locked : Bool) :=
+  (ks,if ks.isEmpty && locked then 0 else ctx,locked)
+
+theorem restart (c : Nat) :
+    put [] (fkey [] 0 true) none = ([fkey [] c true],0) ∧
+    fkey [] 0 true ≠ fkey [] c false := by simp [put,fkey]
+
+theorem intern (rows : List (List Nat × Nat × Bool)) (ks : List Nat)
+    (c : Nat) (flag : Bool) (idx : Option Nat)
+    (ok : ∀ i, idx = some i → rows[i]? = some (fkey ks c flag)) :
+    let p := put rows (fkey ks c flag) idx
+    p.1[p.2]? = some (fkey ks c flag) ∧ ∀ j < rows.length, p.1[j]? = rows[j]? :=
+  putOK _ _ _ ok
+
+private def addr (free : Bool) (start c : Nat) :=
+  if free then fkey [] c false else fkey [start] c true
+
+theorem initial (free : Bool) (start c : Nat) :
+    (addr free start c).2.1 = c ∧ (addr free start c).1.isEmpty = free ∧
+      addr free start c ≠ fkey [] 0 true := by cases free <;> simp [addr,fkey]
+
+private def walk (edge : Nat → Nat → Nat) (s : Nat) (bs : List Nat) :=
+  bs.foldl (fun q b => edge q b % 2^26) s
+
+theorem litState (edge : Nat → Nat → Nat) (s : Nat) (a b : List Nat) :
+    walk edge s (a++b) = walk edge (walk edge s a) b ∧
+    ((∀ q c, 0 < edge q c % 2^26) → 0 < s → 0 < walk edge s (a++b)) := by
+  refine ⟨by simp [walk], ?_⟩
+  intro h pos
+  have go (xs : List Nat) (r : Nat) (hr : 0 < r) : 0 < walk edge r xs := by
+    induction xs generalizing r with
+    | nil => exact hr
+    | cons c _ ih => exact ih _ (h r c)
+  exact go _ s pos
+
+-- A selected self-loop can be repeated exactly up to the first departure.
+private def run (ok : Nat → Bool) : List Nat → Nat
+  | [] => 0
+  | b::bs => if ok b then run ok bs + 1 else 0
+
+theorem stay (ok : Nat → Bool) (xs : List Nat) :
+    run ok xs = (xs.takeWhile ok).length ∧
+    run ok xs = xs.findIdx (fun b => !(ok b)) := by
+  induction xs with
+  | nil => simp [run]
+  | cons b bs ih => cases h : ok b <;> simp [run,List.takeWhile,List.findIdx_cons,h,ih.1]
+                    <;> omega
+
+-- Decoding one, two or three exits, independently of the oldest-tail bit.
+theorem leave (a b c k d : Nat) (ha : a < 256) (hb : b < 256) (hc : c < 256)
+    (kind : k = 1 ∨ k = 3) (count : d ≤ 3) (flag : Bool) :
+    let w := k + d*4 + (if flag then 32 else 0) + a*256 + b*65536 + c*16777216
+    w < 2^32 ∧ w%4 = k ∧ w/4%8 = d ∧
+      w/256%256 = a ∧ w/65536%256 = b ∧ w/16777216 = c := by
+  dsimp
+  split <;> omega
+
+-- Only an idle transition carrying SPECIAL alone can be skipped.
+theorem idle (edge : Nat → Nat → Nat) (i : Nat) (bs : List Nat)
+    (small : i < 2^26)
+    (skip : ∀ b ∈ bs, (edge i b != i + 2^27) = false) :
+    walk edge i bs = i := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    have eq := skip b (by simp)
+    simp at eq
+    have m : edge i b % 2^26 = i := by rw [eq]; omega
+    unfold walk
+    rw [List.foldl_cons,m]
+    exact ih (fun c h => skip c (by simp [h]))
+
+theorem waiting (edge : Nat → Nat → Nat) (toCtx : Nat → Nat)
+    (b l : Nat) (ctx : l < 4)
+    (skip : ((List.range 4).any fun x => edge x b != toCtx b) = false) :
+    edge l b = toCtx b := by
+  have := List.any_eq_false.mp skip l (List.mem_range.mpr ctx)
+  simpa using this
+
+-- Only groups through the first accepting group contribute successors.
+-- Preserving the older groups permits an earlier match to finish later.
+private def collect (step : Nat → List Nat) (hit : Nat → Bool) :
+    List Nat → List Nat × Option Nat
+  | [] => ([],none)
+  | g::gs => if hit g then (step g,some g) else
+      let t := collect step hit gs
+      (step g ++ t.1,t.2)
+
+theorem advance (step : Nat → List Nat) (hit : Nat → Bool) (gs : List Nat) :
+    let p := collect step hit gs
+    p.2 = gs.find? hit ∧ p.1 = (gs.takeWhile (fun g => !hit g)).flatMap step ++
+        ((gs.find? hit).map step).getD [] := by
+  induction gs with
+  | nil => simp [collect]
+  | cons g gs ih =>
+    cases h : hit g <;> simp [collect,h,List.find?,List.takeWhile,ih.1,ih.2]
+
+private def key (ks : List Nat) (ctx : Nat) := (ks, if ks.isEmpty then 0 else ctx)
+
+theorem resetBack (c : Nat) : put [] (key [] 0) none = ([key [] c],0) := by rfl
+
+theorem memoBack (rows : List (List Nat × Nat)) (ks : List Nat) (c : Nat)
+    (idx : Option Nat) (ok : ∀ i, idx = some i → rows[i]? = some (key ks c)) :
+    let p := put rows (key ks c) idx
+    p.1[p.2]? = some (key ks c) ∧ ∀ j < rows.length, p.1[j]? = rows[j]? :=
+  putOK _ _ _ ok
+
+theorem initBack (c d : Nat) :
+    key [0] c ≠ key [] d ∧ (key [0] c = key [0] d ↔ c = d) := by simp [key]
+
+-- Reverse closure. A byte predecessor can reach the old suffix iff
+-- one of its byte successors reaches a suffix state via zero-width edges.
+private def pre (eps byte : Nat → Nat → Prop) (ends : Nat → Prop) (p : Nat) :=
+  ∃ q, ends q ∧ ∃ m, eps m q ∧ byte p m
+
+theorem retreat (eps byte : Nat → Nat → Prop) (ends : Nat → Prop)
+    (p : Nat) (next : Nat) (bound : next < 2^31) (matched : Nat)
+    (one : matched ≤ 1) :
+    (pre eps byte ends p ↔ ∃ m, byte p m ∧ ∃ q, eps m q ∧ ends q) ∧
+    let e := next*2 + matched
+    e < 2^32 ∧ e/2 = next ∧ e%2 = matched := by
+  constructor
+  · unfold pre; grind
+  · dsimp; omega

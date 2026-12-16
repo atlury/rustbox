@@ -1,0 +1,96 @@
+import Std
+namespace Checked
+
+-- The walk emits each capture for the ancestors active on its path.
+private inductive Tree where
+  | leaf
+  | both (l r : Tree)
+  | group (g : Nat) (body : Tree)
+  | star (body : Tree)
+
+private def events (g : Nat) (active : Bool) : Tree → List Nat
+  | .leaf => []
+  | .both l r => events g active l ++ events g active r
+  | .star x => events g active x
+  | .group k x => (if active then [k] else []) ++ events g (active || g == k) x
+
+private def occurs (i : Nat) : Tree → Prop
+  | .leaf => False
+  | .both l r => occurs i l ∨ occurs i r
+  | .star x => occurs i x
+  | .group k x => i = k ∨ occurs i x
+
+private theorem active (g i : Nat) (t : Tree) : i ∈ events g true t ↔ occurs i t := by
+  induction t <;> simp_all [events,occurs]
+
+private def inside (g i : Nat) : Tree → Prop
+  | .leaf => False
+  | .both l r => inside g i l ∨ inside g i r
+  | .star x => inside g i x
+  | .group k x => (k = g ∧ occurs i x) ∨ inside g i x
+
+theorem visit (g i : Nat) (x : Tree) : i ∈ events g false x ↔ inside g i x := by
+  induction x with
+  | leaf => simp [events,inside]
+  | both _ _ hl hr => simp [events,inside,hl,hr]
+  | star _ ih => simp [events,inside,ih]
+  | group k x ih =>
+    by_cases same : g = k
+    · have sub (t : Tree) : i ∈ events g false t → i ∈ events g true t := by
+        induction t with
+        | leaf => simp [events]
+        | both _ _ a b => simp [events]; grind
+        | star _ a => simpa [events]
+        | group j _ a => by_cases eq : g = j <;> simp [events,eq] <;> grind
+      simp [events,inside,same,active] at *
+      exact fun h => sub x (ih.mpr h)
+    · simp [events,inside,show (g == k) = false by simpa,Ne.symm same,ih]
+
+theorem descendants (g i : Nat) (x : Tree) :
+    i ∈ ((events g false x).mergeSort).eraseDups ↔ inside g i x := by
+  simp [visit]
+
+-- Building a literal backwards with the continuation as its first node.
+private def pushBytes (bytes : List Nat) (next : List Nat → Prop) :=
+  bytes.reverse.foldl (fun cont b input => ∃ rest, input = b::rest ∧ cont rest) next
+
+theorem build (bytes input : List Nat) (next : List Nat → Prop) :
+    pushBytes bytes next input ↔ ∃ rest, input = bytes++rest ∧ next rest := by
+  induction bytes generalizing input with
+  | nil => simp [pushBytes]
+  | cons b xs ih =>
+    simp only [pushBytes,List.reverse_cons,List.foldl_append,List.foldl_cons]
+    change (∃ rest, input = b::rest ∧ pushBytes xs next rest) ↔ _
+    simp only [ih,List.cons_append]
+    grind
+
+-- Each splitter can visit the smaller side, even when complemented.
+private def signatureOf (ts : List (Nat → Bool)) (x : Nat) :=
+  ts.map (fun f => f x)
+
+theorem partition (ts : List (Nat → Bool)) (x y : Nat) :
+    signatureOf ts x = signatureOf ts y ↔ ∀ f ∈ ts, f x = f y := by
+  induction ts with
+  | nil => simp [signatureOf]
+  | cons f fs ih => simp [signatureOf] at *
+
+theorem refineClass (old : Nat → Nat) (t : Nat → Bool) (x y size : Nat) :
+    let side := fun b => xor (t b) (decide (size > 128))
+    ((old x, side x) = (old y, side y) ↔ old x = old y ∧ t x = t y) := by
+  dsimp
+  cases t x <;> cases t y <;> cases decide (size > 128) <;> simp
+
+private def ctx (a ml word : Bool) (v : Nat) :=
+  if !a then 3 else if v = 1 ∧ !ml then 3 else if v = 2 ∧ !word then 3 else v
+
+theorem context (a ml word : Bool) (v : Nat) (valid : 1 ≤ v ∧ v ≤ 3) :
+    (ctx a ml word v = 1 ↔ a ∧ ml ∧ v = 1) ∧
+    (ctx a ml word v = 2 ↔ a ∧ word ∧ v = 2) ∧ 1 ≤ ctx a ml word v ∧ ctx a ml word v ≤ 3 := by
+  unfold ctx
+  grind
+
+-- The transposed pair of a split emits the origin at most once per target.
+theorem predecessors (a b x : Nat) :
+    let targets := if a = b then [a] else [a,b]
+    (x ∈ targets ↔ a = x ∨ b = x) ∧ targets.Nodup := by
+  by_cases h : a = b <;> simp [h,eq_comm]

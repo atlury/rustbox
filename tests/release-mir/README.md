@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 59,250 | 59,256 |
+| Blocks in bodies with functional checks | 60,063 | 60,069 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,992 | 1,993 |
-| Cyclic without functional checks | 1,586 | 1,585 |
+| Acyclic without functional checks | 1,981 | 1,982 |
+| Cyclic without functional checks | 1,573 | 1,572 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Regex automata
+
+[Twenty-four bodies](sedes.py) cover 813 blocks across the
+[Thompson compiler](Thompson.mir.in) and [lazy DFA](LazyDfa.mir.in).
+The [compiler proofs](Thompson.lean.in) relate ancestor tracking to a
+separate tree predicate, literal construction to prefix concatenation,
+and byte equivalence to all splitter decisions. They include context
+classification and inversion of split edges. The [DFA proofs](LazyDfa.lean.in)
+check state keys, table insertion, stride, skip and repeat searches,
+tail loops, first accepting group priority and reverse reachability.
+They assume valid closures, consistent caches, disjoint flag fields and
+representable offsets. The mapping is manual. Full compilation, closure
+traversal, capture behavior and the complete match algorithm remain open.
+
+On each target with overflow checks both on and off, the release library
+matched a direct span oracle on 13 patterns over all strings of length
+zero through five over four bytes, twice across a cache reset in a separate
+source build of the DFA. Each run checked 35,490 spans, 201,162 reverse
+positions, 314,104 stay queries and 4,608 byte classifications. Each
+reader rejected 813 block deletions and 4,948 other changes. Lean
+rejected 31 altered models.
 
 ## Sed chain skips
 
