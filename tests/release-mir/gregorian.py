@@ -26,6 +26,18 @@ core = "rustbox_primitive_core"
 cron = "rustbox_init_core"
 first, *rest = checked(4, 3, 5, "Eq", 12, 7)
 graphs = {
+    ("rustbox_primitives", "fn day_of_year(_1: i64, _2: u8, _3: u8) -> u16 {", False): ("ordinal", (
+        "_0 = <u16 as From<u8>>::from(move _3) -> [return: bb1, unwind unreachable];",
+        "_5 = core::ops::Range::<u8> { start: const 1_u8, end: copy _2 }; _4 = <core::ops::Range<u8> as IntoIterator>::into_iter(move _5) -> [return: bb2, unwind unreachable];",
+        "_6 = move _4; goto -> bb3;",
+        "_8 = &mut _6; _7 = <core::ops::Range<u8> as Iterator>::next(move _8) -> [return: bb4, unwind unreachable];",
+        "_9 = discriminant(_7); switchInt(move _9) -> [0: bb7, 1: bb6, otherwise: bb5];",
+        "unreachable;",
+        "_10 = copy ((_7 as Some).0: u8); _13 = <i64 as From<u8>>::from(move _10) -> [return: bb8, unwind unreachable];",
+        "return;",
+        "_12 = days_in_month(copy _1, move _13) -> [return: bb9, unwind unreachable];",
+        "_11 = move _12 as u16 (IntToInt); _0 = Add(copy _0, move _11); goto -> bb3;",
+    )),
     (core, "fn is_leap_year(_1: i64) -> bool {", False): ("leap", (
         "_2 = Rem(copy _1, const 4_i64); switchInt(copy _2) -> [0: bb1, otherwise: bb2];",
         "_3 = Rem(copy _1, const 100_i64); switchInt(copy _3) -> [0: bb4, otherwise: bb3];",
@@ -60,7 +72,7 @@ def validate(arch, files, out):
     seen, claims = set(), {}
     for path in files:
         crate = path.name.split("-")[0]
-        if crate not in (core, cron):
+        if crate not in (core, cron, "rustbox_primitives"):
             continue
         text = path.read_text()
         for pos, sig, body in bodies(text):
@@ -75,7 +87,7 @@ def validate(arch, files, out):
         raise ValueError(graphs.keys()-seen)
     dest = out / (arch+"-calendar.lean")
     dest.write_text((here/"calendar.lean.in").read_text())
-    check_lean(dest, ["leap", "month"])
+    check_lean(dest, ["leap", "month", "ordinal", "elapsedBound"])
     dest = out / (arch+"-civil.lean")
     dest.write_text((here/"Civil.lean.in").read_text())
     check_lean(dest, ["yearMono", "edge", "yearBounds", "monthBounds", "era", "yearLength",

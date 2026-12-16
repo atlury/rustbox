@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,919 | 53,925 |
+| Blocks in bodies with functional checks | 53,938 | 53,944 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,126 | 2,127 |
-| Cyclic without functional checks | 1,646 | 1,645 |
+| Acyclic without functional checks | 2,125 | 2,126 |
+| Cyclic without functional checks | 1,644 | 1,643 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -954,6 +954,15 @@ against expected prefixes and distinct Display and Debug substitutions.
 
 ## Gregorian month lengths
 
+For date's day-of-year loop the reader checks the ten-block graph,
+including range construction, termination on None, widening and the
+sum. Assuming ordinary u8 range iteration and the checked month
+lengths, Lean bounds every partial sum by 31 times the iteration
+count. For valid dates it proves agreement with a closed ordinal
+formula and the range 1 through 366. Each guest compared the extracted
+function with Python calendar month starts on 292,194 dates from
+1600 through 2399 per overflow mode.
+
 The [four month-length graphs](gregorian.py) include cron's constant-evaluation
 copy. [Lean](calendar.lean.in) checks signed remainder tests against
 divisibility, the century exception and the alternating month lengths
@@ -1544,7 +1553,22 @@ diagnostics in eleven failure cases and one successful argument fetch.
 
 ## Integer roots and decimal output
 
-The [reader](roots.py) checks [six bodies](Root.mir.in), including
+For a positive alignment, Lean proves that archive padding is smaller
+than the alignment and is the least amount that reaches a multiple.
+For a positive group and a divisor above one, repeated exact division
+terminates at one precisely for powers of that divisor. The ext
+backup selector applies this loop to groups above one and divisors
+3, 5 and 7. The proof covers the predicate under these preconditions.
+It leaves the parent disk operation open.
+
+Together with the ordinal loop, these checks rejected 65 register
+changes, 18 changed edges, 17 operations, four constants and deletion
+of any one of 19 blocks per target. The guests compared 266,772
+padding cases with widened ceiling division and 196,884 group tests
+with power tables per overflow mode. The padding function came from
+the release library. The driver extracted the predicate from source.
+
+The [reader](roots.py) checks [eight bodies](Root.mir.in), including
 the promoted comparison with Less. The [root proofs](Root.lean.in)
 use the floor square root from Lean's standard library. Averaging
 the estimate and the integer quotient preserves the lower bound

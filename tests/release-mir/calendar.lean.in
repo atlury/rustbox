@@ -38,3 +38,36 @@ theorem month (y m : Int) (f : Int → Bool) (h : f = sharedLeap ∨ f = cronLea
   unfold days
   split <;> simp_all <;> split <;> omega
 #print axioms month
+
+-- One iteration per month before m. Use an independent ordinal formula.
+def elapsed (y : Int) : Nat → Int
+  | 0 => 0
+  | n+1 => elapsed y n + days y (n+1 : Nat)
+
+theorem ordinal (y : Int) (m : Nat) (d : Int) (lo : 1 ≤ m) (hi : m ≤ 12)
+    (valid : 1 ≤ d ∧ d ≤ days y m) :
+    let r := elapsed y (m-1) + d
+    r = (367*m - 362 : Int)/12 + d -
+        (if m ≤ 2 then 0 else if sharedLeap y then 1 else 2) ∧ 1 ≤ r ∧ r ≤ 366 := by
+  dsimp only
+  rw [(leap y).1]
+  by_cases h : 400 ∣ y ∨ (4 ∣ y ∧ ¬100 ∣ y) <;>
+    match m with
+    | 0 | _+13 => omega
+    | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 =>
+      simp [elapsed, days, h] at valid ⊢ <;> omega
+#print axioms ordinal
+
+theorem elapsedBound (y : Int) (n : Nat) :
+    0 ≤ elapsed y n ∧ elapsed y n ≤ 31 * (n : Int) := by
+  induction n with
+  | zero => simp [elapsed]
+  | succ n ih =>
+    have len : 0 ≤ days y (n+1 : Nat) ∧ days y (n+1 : Nat) ≤ 31 := by
+      unfold days
+      split
+      · omega
+      · split <;> split <;> omega
+    rw [elapsed]
+    omega
+#print axioms elapsedBound

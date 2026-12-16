@@ -258,4 +258,50 @@ theorem appendDecimal (out : List Nat) (n : Nat) :
 #print axioms regroup
 #print axioms chunks
 #print axioms appendDecimal
+
+def stripFactor (n p : Nat) : Nat :=
+  if 0 < n ∧ 1 < p ∧ n % p = 0 then stripFactor (n/p) p else n
+termination_by n
+decreasing_by exact Nat.div_lt_self (by omega) (by omega)
+
+theorem purePower (n p : Nat) (pos : 0 < n) (base : 1 < p) :
+    stripFactor n p = 1 ↔ ∃ k : Nat, n = p^k := by
+  rw [stripFactor]
+  by_cases e : n % p = 0
+  · have m := Nat.div_add_mod n p
+    rw [e, Nat.add_zero] at m
+    have nz : 0 < n/p := Nat.pos_of_ne_zero (by intro z; rw [z, Nat.mul_zero] at m; omega)
+    rw [ite_eq_left ⟨pos, base, e⟩, purePower (n/p) p nz base]
+    constructor
+    · rintro ⟨k, h⟩
+      exact ⟨k+1, by rw [Nat.pow_succ, ← h, Nat.mul_comm, m]⟩
+    · rintro ⟨_|k, h⟩
+      · simp [h, Nat.mod_eq_of_lt base] at e
+      · exact ⟨k, by rw [h, Nat.pow_succ, Nat.mul_div_cancel _ (by omega)]⟩
+  · rw [ite_eq_right (fun h => e h.2.2)]
+    constructor
+    · intro h; exact ⟨0, h⟩
+    · rintro ⟨_|k, h⟩
+      · exact h
+      · rw [h,Nat.pow_succ,Nat.mul_mod_left] at e
+        contradiction
+termination_by n
+decreasing_by exact Nat.div_lt_self pos base
+#print axioms purePower
+
+theorem padding (n a : Nat) (h : 0 < a) :
+    let pad := (a - n%a) % a
+    pad < a ∧ (n + pad)%a = 0 ∧ ∀ k < pad, (n+k)%a ≠ 0 := by
+  dsimp only
+  refine ⟨Nat.mod_lt _ h, ?_⟩
+  have lt := Nat.mod_lt n h
+  by_cases e : n%a = 0
+  · simp [e]
+  · rw [Nat.mod_eq_of_lt (show a - n%a < a by omega)]
+    constructor
+    · rw [Nat.add_mod, Nat.mod_eq_of_lt (show a - n%a < a by omega),Nat.add_sub_of_le (by omega),Nat.mod_self]
+    · intro k hk
+      rw [Nat.add_mod, Nat.mod_eq_of_lt (show k < a by omega),Nat.mod_eq_of_lt (show n%a+k < a by omega)]
+      omega
+#print axioms padding
 end Checked
