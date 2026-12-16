@@ -1007,3 +1007,24 @@ theorem firstArm {α : Type} (rows : List α) (guards : List (α → Bool)) :
     rw [List.foldl_cons, ih, List.find?_filter]
     congr 1
 #print axioms firstArm
+
+theorem ntpParts (sec frac : Nat) (hs : sec < 2^32) (hf : frac < 2^32) :
+    let full := if sec ≥ 2147483648 then sec else sec + 4294967296
+    let us := (frac * 1000000) >>> 32
+    2^31 ≤ full ∧ full < 3 * 2^31 ∧ full % 2^32 = sec ∧
+    frac * 1000000 < 2^64 ∧ us < 1000000 ∧
+    us * 2^32 ≤ frac * 1000000 ∧ frac * 1000000 < (us+1) * 2^32 := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  split <;> omega
+#print axioms ntpParts
+
+theorem hcIndex (word : UInt32) :
+    ((word * 2654435761) >>> 17).toNat = (word.toNat * 2654435761 % 2^32) / 131072 ∧
+    ((word * 2654435761) >>> 17).toNat < 32768 := by
+  simp only [UInt32.toNat_shiftRight, UInt32.toNat_mul, Nat.shiftRight_eq_div_pow]
+  change _ / 131072 = _ ∧ _ / 131072 < 32768
+  constructor
+  · rfl
+  · change (word.toNat * 2654435761 % 4294967296) / 131072 < 32768
+    omega
+#print axioms hcIndex

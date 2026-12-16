@@ -1338,6 +1338,41 @@ def selections(sig, graph, spec, table, tables):
     return expected, [next(paths[label]) for label in labels]
 
 
+def inline_constants(spec, claims):
+    """Evaluate only nonnegative literal operations, retaining their arithmetic obligations."""
+    if isinstance(spec, list):
+        return [inline_constants(s, claims) for s in spec]
+    ops, result = spec
+    if any(op == "copy_from_slice" for op, _ in ops):
+        return spec  # Mutable scratch buffers need an explicit reload.
+    names, out = {}, []
+    for i, (op, args) in enumerate(ops):
+        xs = [rename(names, x) for x in args]
+        ref = f"%{i}"
+        if m := re.fullmatch(r"as_([iu])(8|16|32|64|128|size)", op):
+            width = 64 if m[2] == "size" else int(m[2])
+            x, = xs
+            if top := re.fullmatch(r"\$u(8|16|32|64|128)::MAX", x):
+                x = str((1 << int(top[1])) - 1)
+                claims.add(f"2^{top[1]} - 1 = {x}")
+            if x.isdecimal() and int(x) < 1 << (width - (m[1] == "i")):
+                claims.add(f"{x} < 2^{width - (m[1] == 'i')} ∧ {x} % 2^{width} = {x}")
+                names[ref] = x
+                continue
+        if len(xs) == 2 and all(x.isdecimal() for x in xs):
+            a, b = map(int, xs)
+            if op in ("Add", "Mul", "BitOr") or (op == "Sub" and a >= b) or (op == "Shl" and b < 64):
+                sym, n = {"Add": ("+", a+b), "Mul": ("*", a*b), "BitOr": ("|||", a|b),
+                          "Sub": ("-", a-b), "Shl": ("<<<", a << b if b < 64 else None)}[op]
+                if max(a, b, n) < 1 << 64:
+                    claims.add(f"{a} {sym} {b} = {n} ∧ {n} < 2^64")
+                    names[ref] = str(n)
+                    continue
+        names[ref] = f"%{len(out)}"
+        out.append((op, xs))
+    return out, rename(names, result)
+
+
 def unpack_tuple(spec):
     """Resolve immediate projections of local tuples made of constants or temporaries."""
     ops, result = spec
@@ -1688,7 +1723,7 @@ def test_cursor(sig, graph, layout):
     raise ValueError(sig)
 
 
-def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None, cursors=None):
+def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None, cursors=None, reductions=None):
     tables = declarations(out/(arch+".types"))
     if drops is None:
         drops = {}
@@ -1863,6 +1898,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     spec = [unpack_tuple(s) for s in spec]
                 except KeyError:
                     continue  # Whole tuple, nested field or invalid index.
+            if code and key not in drops and not matches(spec, code) and (not isinstance(spec, list) or all(spec)):
+                claims = set()
+                reduced = inline_constants(spec, claims)
+                if claims and matches(reduced, code):
+                    spec = reduced
+                    if reductions is not None:
+                        reductions[key] = claims
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
@@ -2690,6 +2732,29 @@ def store_rules(candidates, hits):
                         "$VectorArrangement::V2D" if raw else "$None"))
         require("fARM64", "fn "+name+"(", layouts)
 
+    require("compcol", "fn hc_hash4(", ([
+        ("u32::from_le_bytes", ["arg0"]), ("wrapping_mul", ["%0", "2654435761"]),
+        ("Shr", ["%1", "17"]), ("as_usize", ["%2"])], "%3"))
+    parts = []
+    for start in (0, 4):
+        i = len(parts)
+        parts.extend(("#index", ["arg0", str(j)]) for j in range(start, start+4))
+        parts.extend([("#array", [f"%{j}" for j in range(i, i+4)]), ("u32::from_be_bytes", [f"%{i+4}"])])
+    timestamps = []
+    for early in (True, False):
+        ops = parts+[("Ge", ["%5", "2147483648"]), ("#when "+str(not early).lower(), ["%12"]),
+                     ("u64::from", ["%5"])]
+        if early:
+            ops.append(("Add", ["%14", "4294967296"]))
+        i = len(ops)
+        ops.extend([("i128::from", [f"%{i-1}"]), ("i128::from", ["2208988800"]),
+                    ("Sub", [f"%{i}", f"%{i+1}"]), ("u64::from", ["%11"]),
+                    ("Mul", [f"%{i+3}", "1000000"]), ("Shr", [f"%{i+4}", "32"]),
+                    ("i128::from", [f"%{i+5}"]), ("Mul", [f"%{i+2}", "1000000"]),
+                    ("Add", [f"%{i+7}", f"%{i+6}"])])
+        timestamps.append((ops, f"%{i+8}"))
+    require("rustbox_primitives", "fn ntp_wire_us(", timestamps)
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2788,7 +2853,8 @@ def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
     links, drops, literals = {}, {}, {}
-    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals, hits)
+    reductions = {}
+    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals, hits, reductions)
                   if c and matches(s, c)}
     if sorted(p for _, p in hits.values()) != ["stepSpec", "unarySpec"]:
         raise ValueError(("test cursor coverage", hits))
@@ -2921,10 +2987,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1765, closure=1169+2*extra, arithmetic=91+extra,
-                       branching=933, paths=4271, callbacks=443+extra, cleanup=99, captures=148,
-                       scalar=356, indices=602, indexed=289)
-    required.update({"#try Option": 70, "#try Result": 205})
+    required = Counter(function=1786, closure=1174+2*extra, arithmetic=93+extra,
+                       branching=946, paths=4314, callbacks=448+extra, cleanup=99, captures=149,
+                       scalar=357, indices=626, indexed=294)
+    required.update({"#try Option": 71, "#try Result": 207})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2935,7 +3001,15 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "spawnFailure"]
+    equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
+    if len(equations) < 39:
+        raise ValueError("missing inline arithmetic")
+    with (out/(arch+"-inline.lean")).open("w") as f:
+        print("import Std\nnamespace Checked", file=f)
+        for i, term in enumerate(equations):
+            print(f"theorem fold{i} : {term} := by decide +kernel\n#print axioms fold{i}", file=f)
+    check_lean(out/(arch+"-inline.lean"), [f"fold{i}" for i in range(len(equations))])
     items = list(proofs.items())
     start = 0
     while start < len(items):
