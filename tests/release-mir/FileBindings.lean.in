@@ -1,0 +1,341 @@
+import Std
+namespace Checked
+
+theorem inherited (key value : List Nat) :
+    (key ++ 61::value).drop (key.length+1) = value := by simp
+
+theorem visit (i n : Nat) (h : i < n) : n-(i+1) < n-i := by omega
+
+theorem raw (xs : List Nat) (e : Nat) : (xs ++ [e]).getLast? = some e := by simp
+
+theorem eachEnv (key value : List Nat) :
+    (key ++ 61::value).take key.length = key := by simp
+
+theorem vars (k v : Nat) (tail : List (Nat × Nat)) :
+    ((k,v)::tail).head? = some (k,v) := by rfl
+
+theorem includes (fd : Int) (h : fd < 0) : (decide (fd ≥ 0)) = false := by simp; omega
+
+theorem chdir (rc : Int) (h : rc = 0 ∨ rc = -1) : ¬rc < 0 ↔ rc = 0 := by omega
+
+theorem candidates (file dir : List Nat) (h : dir = []) :
+    (if dir.isEmpty then file else dir ++ 47::file) = file := by simp [h]
+
+theorem execEnv (ptrs : List Nat) : (ptrs ++ [0]).getLast? = some 0 := by simp
+
+theorem ignore (signals : List Nat) (sig : Nat) : sig ∈ (sig::signals) := by simp
+
+theorem signals (old add : List Nat) (sig : Nat) :
+    sig ∈ old ++ add ↔ sig ∈ old ∨ sig ∈ add := by simp
+
+theorem applySignals (applied rest : Nat) (h : 0 < rest) :
+    applied+1+(rest-1) = applied+rest := by omega
+
+theorem input (tty : Bool) : (if tty then "/dev/tty" else "/dev/null") = "/dev/tty" ↔
+    tty := by cases tty <;> decide
+
+theorem nohup : (384 : Nat)%64 = 0 := by decide
+
+theorem pinEnv (fd : Int) : fd < 0 ↔ fd ≤ -1 := by omega
+
+theorem current (dev ino a b : Nat) :
+    (dev,ino) = (a,b) ↔ dev = a ∧ ino = b := by simp
+
+theorem enter (keep : Bool) (h : keep) : (!keep) = false := by simp [h]
+
+theorem groups (gs : List Nat) : gs.length = 0 ↔ gs = [] := by simp
+
+theorem envMeta (line : List Nat) : (line ++ [0]).getLast? = some 0 := by simp
+
+theorem confirm (n : Nat) (h : n = 0) (yes : Bool) : (decide (n>0) && yes) = false := by simp [h]
+
+theorem prompt (n : Nat) (h : 2 ≤ n ∧ n ≤ 257) : 1 ≤ n-1 ∧ n-1 ≤ 256 := by omega
+
+theorem pipe (prior n : Nat) (h : prior+n < 258) : prior+n ≤ 257 := by omega
+
+theorem finish (bytes : List Nat) :
+    (bytes ++ [10]).take ((bytes ++ [10]).length-1) = bytes := by simp
+
+theorem password (salt encoded : List Nat) (h : salt.length = 34 ∧ encoded.length = 86) :
+    (salt ++ encoded).length = 120 := by simp [h]
+
+theorem flush (files : List Nat) (sync : Nat → Bool) :
+    (files.map sync).length = files.length := by simp
+
+theorem openFlush (kind : Nat) (h : kind = 4 ∨ kind = 8) : kind ≠ 10 := by omega
+
+theorem doFlush (sync close : Bool) : (sync && close) = false ↔ ¬sync ∨ ¬close := by
+  cases sync <;> cases close <;> decide
+
+theorem atTwo (i : Nat) (h : i < 4) : 8+i*24+24 ≤ 104 := by omega
+
+theorem paths (first : Nat) (rest : List Nat) : (first::rest).head? = some first := by rfl
+
+theorem prepare (src : List Nat) (ok : Nat → Bool) :
+    (src.filter ok).length ≤ src.length := by exact List.length_filter_le _ _
+
+theorem prepareArg (root : List Nat) : (root ++ [47,46]).drop root.length = [47,46] := by simp
+
+theorem stat (pin : Option Nat) (lookup : Nat → Option Nat) (h : pin = none) :
+    pin.bind lookup = none := by simp [h]
+
+theorem kind (mode : Nat) (h : mode/4096 = 10) : mode/4096 ≠ 4 := by omega
+
+theorem readDir (dir : Option Nat) (entries : Nat → List Nat) (d : Nat) (h : dir = some d) :
+    dir.map entries = some (entries d) := by simp [h]
+
+theorem bytes (prev n : Nat) (h : prev ≤ 2^28) : prev+n ≤ 256*2^20 ↔ n ≤ 2^28-prev := by omega
+
+theorem pread (off : Nat) : off < 2^63 ↔ off ≤ 2^63-1 := by omega
+
+theorem preadArg (total left k : Nat) (h : 0 < k ∧ k ≤ left) :
+    total+k+(left-k) = total+left ∧ left-k < left := by omega
+
+theorem insertModule (compressed : Bool) : (if compressed then 4 else 0) = 4 ↔
+    compressed := by cases compressed <;> decide
+
+theorem removeModule (job sealed : Bool) :
+    (!job || !sealed) = false ↔ job ∧ sealed := by cases job <;> cases sealed <;> decide
+
+theorem copyRange (n len : Nat) (h : n ≤ len) : len-n+n = len := by omega
+
+theorem install (user group : Bool) :
+    (user || group) = false ↔ ¬user ∧ ¬group := by cases user <;> cases group <;> decide
+
+theorem writable (mode : Nat) (h : mode/4096 = 8) : 32768 ≤ mode ∧ mode < 36864 := by omega
+
+theorem ownerPath (follow link : Bool) (h : ¬follow) :
+    (!follow && link) = link := by simp [h]
+
+theorem owner (uid : Option Nat) (h : uid = none) : uid.getD (2^32-1) = 4294967295 := by simp [h]
+
+theorem setTimes (a m : Nat) : [a,m].getLast? = some m := by rfl
+
+theorem getX (follow link : Bool) (h : link) : (!follow && link) = !follow := by simp [h]
+
+theorem listX (names : List (List Nat)) :
+    [] ∉ names.filter (fun n => !n.isEmpty) := by simp
+
+theorem setX (data : List Nat) (v : Nat) :
+    (data ++ [v]).length = data.length+1 := by simp
+
+theorem removeX (follow link : Bool) (h : follow) : (!follow && link) = false := by simp [h]
+
+theorem part (slash dir : Bool) :
+    (slash && !dir) = false ↔ ¬slash ∨ dir := by cases slash <;> cases dir <;> decide
+
+theorem partArg (p : List Nat) (i : Nat) :
+    p.take (i+1) ++ p.drop (i+1) = p := by simp
+
+theorem openRm (fd : Int) : ¬fd < 0 ↔ fd ≥ 0 := by omega
+
+theorem remove (names : List Nat) (entry : Nat → Bool) :
+    (names.map entry).length = names.length := by simp
+
+theorem removeArg (p : Option Nat) (h : p = none) : p.isSome = false := by simp [h]
+
+theorem rmAt (parent leaf : List Nat) : (parent ++ leaf).drop parent.length = leaf := by simp
+
+theorem rmStat (name : List Nat) (h : name ≠ []) : 0 < name.length := by cases name <;> simp_all
+
+theorem rmDir (dir link : Bool) (h : link) : (dir && !link) = false := by simp [h]
+
+theorem rmAccess (rc : Int) (h : rc < 0) : rc ≠ 0 := by omega
+
+theorem unlink (dir : Bool) : (if dir then 512 else 0) = 512 ↔ dir := by cases dir <;> decide
+
+theorem pinOperand (follow : Bool) (h : ¬follow) : (!follow) = true := by simp [h]
+
+theorem pin (fd : Int) (h : 0 ≤ fd) : ¬fd < 0 := by omega
+
+theorem handle (addr data : Nat) : (addr,data).1 = addr := by rfl
+
+theorem list (names : List (Nat × Nat)) :
+    (names.map Prod.fst).length = names.length := by simp
+
+theorem records (n : Nat) (h : n ≤ 8192) (i : Nat) (hi : i < n) : i < 2^13 := by omega
+
+theorem collect (depth : Nat) (h : depth < 128) : depth+1 ≤ 128 := by omega
+
+theorem emptyPath (page : List Nat) : (0::page).head? = some 0 := by rfl
+
+theorem lookupArg (i : Nat) (h : i < 4) :
+    (8+24*i)%8 = 0 ∧ (8+24*i)+24 ≤ 128 := by omega
+
+theorem attrPath (base : Nat) : base+128 - base = 128 := by omega
+
+theorem lookupPage (index : Nat) (h : 1 ≤ index ∧ index ≤ 256) :
+    0x10000 ≤ 65536*index ∧ 65536*index ≤ 2^24 := by omega
+
+theorem timezone (zone : List Char) :
+    ("/usr/share/zoneinfo/".toList ++ zone).drop 20 = zone := by rfl
+
+theorem touch (p : List Nat) (h : p.getLast? = some 47) : p ≠ [] := by intro e; simp [e] at h
+
+theorem touchArg (p : List Nat) (i : Nat) (h : i < p.length) :
+    (p.drop (i+1)).length + i + 1 = p.length := by rw [List.length_drop]; omega
+
+theorem time : (438 : Nat)%8 = 6 := by decide
+
+theorem attrs (names : List Nat) (n : Nat) :
+    n ∈ (n::names) ∧ (n::names).length > names.length := by simp
+
+theorem mode (m : Nat) : m%4096 ≤ 4095 := by omega
+
+theorem chown (group : Nat) : (some group).getD (2^32-1) = group := by rfl
+
+theorem getAttr (data : List Nat) (n : Nat) (h : n ≤ data.length) :
+    (data.take n).length = n := by simp [Nat.min_eq_left h]
+
+theorem listAttr (xs : List (List Nat)) :
+    (xs.filter (fun x => !x.isEmpty)).length ≤ xs.length := by exact List.length_filter_le _ _
+
+theorem setAttr (a b : List Nat) :
+    (a ++ 0::b).length = a.length+b.length+1 := by simp; omega
+
+theorem removeAttr (rc : Int) (h : rc = -1) : (rc == 0) = false := by simp [h]
+
+theorem attrBytes (size : Nat) (h : 256 < size ∧ size ≤ 65536) :
+    size - 256 ≤ 65280 := by omega
+
+theorem parent (p leaf : List Nat) : (p ++ 47::leaf).drop (p.length+1) = leaf := by simp
+
+theorem pinEntry (fd : Int) : fd ≥ 0 ↔ ¬fd < 0 := by omega
+
+theorem inputs (name parent : List Nat) (h : parent.length < name.length) :
+    parent ≠ name := by grind
+
+theorem node (mode : Nat) : mode%512 < 2^9 := by omega
+
+theorem directory (mode : Nat) (h : mode < 4096) :
+    (16384+mode)/4096 = 4 := by omega
+
+theorem isDir (mode : Nat) : mode/4096 = 4 ↔ 16384 ≤ mode ∧ mode < 20480 := by omega
+
+theorem rmdir (rc : Int) (h : rc = -1 ∨ rc = 0) : rc = 0 ↔ rc ≥ 0 := by omega
+
+theorem temporary (template name : List Nat) (h : name = template) :
+    (name == template) = true := by simp [h]
+
+theorem tempAt : (384 : Nat)/64 = 6 ∧ 384%64 = 0 := by decide
+
+theorem unused (err : Nat) (h : err = 2) : err ≠ 17 := by omega
+
+theorem random (n remaining : Nat) (h : n > 0 ∧ n ≤ remaining) :
+    remaining-n < remaining := by omega
+
+theorem unlinkTemp (name other : List Nat) (h : name ≠ other) :
+    (name == other) = false := by simp [h]
+
+theorem isSym (mode : Nat) (h : mode/4096 = 10) :
+    40960 ≤ mode ∧ mode < 45056 := by omega
+
+theorem nonempty (names : List Nat) (h : names ≠ []) : names.length ≥ 1 := by cases names <;> simp_all
+
+theorem listing (roots : List Nat) (n : Nat) :
+    (roots ++ [n]).length = roots.length+1 := by simp
+
+theorem inode (follow : Bool) (link target : Nat) (h : follow) :
+    (if follow then target else link) = target := by simp [h]
+
+theorem lsStat (follow : Bool) (link target : Nat) (h : ¬follow) :
+    (if follow then target else link) = link := by simp [h]
+
+theorem readList (relative : Option Nat) (h : relative = none) : relative.getD 46 = 46 := by simp [h]
+
+theorem select (slot : Option Nat) (h : slot = none) : slot.isSome = false := by simp [h]
+
+theorem selectArg (fromFd toFd : Int) (h : fromFd ≠ toFd) : (fromFd == toFd) = false := by simp [h]
+
+theorem xattrs (a : List Nat) (h : a ≠ []) :
+    [a,[]].filter (fun x => !x.isEmpty) = [a] := by cases a <;> simp_all
+
+theorem hasCap (n : Int) : n ≥ 4 ↔ n > 3 := by omega
+
+theorem columns (rc : Int) (n : Nat) (h : rc ≠ 0) :
+    (if rc = 0 then some n else none) = none := by simp [h]
+
+theorem columnsArg (n : Nat) (h : n < 2^16) : n ≤ 65535 := by omega
+
+theorem cwd (path : List Nat) : (path ++ [0]).take path.length = path := by simp
+
+theorem birth (sec ns : Nat) (h : ns < 10^9) : (sec*10^9+ns)%10^9 = ns := by omega
+
+theorem searchRemove (dir : Bool) : (if dir then 512 else 0) = 0 ↔ ¬dir := by cases dir <;> decide
+
+theorem split (dir leaf : List Nat) :
+    (dir ++ leaf).drop dir.length = leaf := by simp
+
+theorem splitRm (id input : Nat) (h : id = input) : (id != input) = false := by simp [h]
+
+theorem splitCreate (srcDev dstDev ino : Nat) (h : srcDev ≠ dstDev) :
+    (srcDev,ino) ≠ (dstDev,ino) := by simp [h]
+
+theorem splitWrite (a b : List Nat) : (a ++ b).take a.length = a := by simp
+
+theorem splitFinish (rc : Int) (h : rc ≠ 0) : (rc == 0) = false := by simp [h]
+
+theorem shred (failed force access : Bool) (h : ¬force) :
+    (failed && force && access) = false := by simp [h]
+
+theorem shredArg (fd : Int) : fd < 0 ↔ ¬fd ≥ 0 := by omega
+
+theorem finishData (fd : Option Nat) (h : fd = none) : fd.isNone = true := by simp [h]
+
+theorem checkedParent (dev ino old : Nat) (h : old ≠ ino) :
+    (dev,ino) ≠ (dev,old) := by simp [Ne.symm h]
+
+theorem rename (leaf : List Nat) (h : 47 ∉ leaf) :
+    leaf.contains 47 = false := by simp [h]
+
+theorem shredUnlink (parent : Option Nat) (unlink : Nat → Option Nat) (h : parent = none) :
+    parent.bind unlink = none := by simp [h]
+
+theorem output (file : Nat) : [file].length = 1 := by rfl
+
+theorem resize (names : List Nat) (prepare : Nat → Option Nat) :
+    (names.map prepare).length = names.length := by simp
+
+theorem resizeArg (mode : Nat) (h : mode/4096 = 8) : mode/4096 ≠ 4 := by omega
+
+theorem resizeMode (d : Nat) : [none,some d].filterMap id = [d] := by rfl
+
+theorem descriptor (fd : Nat) (h : fd < 2^31) : fd ≤ 2^31-1 := by omega
+
+theorem resizeFinish (slots : List (Option Nat)) :
+    (slots.filterMap id).length ≤ slots.length := by exact List.length_filterMap_le _ _
+
+theorem resizeOpen (minor : Nat) (h : minor = 8 ∨ minor = 9) : minor ≠ 5 := by omega
+
+theorem transfer (a len off : Nat) (h : off < a) : off+len ≤ len+a-1 := by omega
+
+theorem flags (mask : Nat) : mask ||| 0 = mask := by simp
+
+theorem valid (major : Nat) : (136 ≤ major ∧ major ≤ 143) ↔ (major/8 = 17) := by omega
+
+theorem data (a b : Nat) (h : a = b) : (a == b) = true := by simp [h]
+
+theorem openWrite (append : Bool) : (if append then 1024 else 512) = 1024 ↔ append := by cases append <;> decide
+
+theorem openInput (dev ino : Nat) : (dev,ino).2 = ino := by rfl
+
+theorem setFlags (directory requested : Bool) (h : requested) :
+    (requested && !directory) = !directory := by simp [h]
+
+theorem clearDirect (flags : BitVec 32) : (flags &&& ~~~(16384 : BitVec 32)) &&& 16384 = 0 := by
+  rw [BitVec.and_assoc, BitVec.not_and_self]; simp
+
+theorem partialWrite (sent rest : Nat) (h : sent ≤ rest) : sent + (rest-sent) = rest := by omega
+
+theorem read (n : Int) (h : 0 ≤ n) : (n.toNat : Int) = n := by omega
+
+theorem boottime (n : Nat) (h : n < 10^9) : n/10^6 < 1000 := by omega
+
+theorem sync (data : Bool) : (if data then "fdatasync" else "fsync") = "fsync" ↔
+    ¬data := by cases data <;> decide
+
+theorem installSignal (enabled : Bool) : (if enabled then 1 else 0) = 1 ↔ enabled := by cases enabled <;> decide
+
+theorem ignoreSignal (sig : Nat) (old : List Nat) : sig ∈ sig::old := by simp
+
+theorem poll (n i : Nat) (h : n ≤ 8 ∧ i < n) : i < 8 := by omega

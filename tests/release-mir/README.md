@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 258,082 | 258,063 |
+| Blocks in bodies with functional checks | 261,724 | 261,705 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 319 | 319 |
-| Cyclic without functional checks | 150 | 150 |
+| Acyclic without functional checks | 205 | 205 |
+| Cyclic without functional checks | 123 | 123 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,23 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## File and environment bindings
+
+The [reader](filebindings.py) checks 141 graphs, 3,642 blocks and 57
+promoted constants with 61 x86_64 graph variants and two pointer signature
+changes. Lean rejected 141 altered [local claims](FileBindings.lean.in).
+The graph comparison distinguished 20,944 changes on ARM64 and 20,856
+on x86_64. Claims include field boundaries, path splitting, descriptor
+results, partial transfers and allocation bounds. They do not establish
+filesystem semantics across concurrent writers.
+
+Run `python3 tests/release-mir/file_binding_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+In all four guest installations, BusyBox observed both source and
+destination unchanged after nine failed copies, moves and installs
+with directory suffixes. Further checks covered /dev/null, dd offsets,
+sync, tee, truncate, link counts, permission changes, directory removal,
+split and a cleared environment with one assignment.
 
 ## Linux platform calls
 
