@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 275,912 | 275,894 |
-| Blocks in bodies with functional checks | 41,701 | 41,713 |
+| Blocks in bodies with functional checks | 41,758 | 41,770 |
 | Acyclic bodies | 12,474 | 12,475 |
 | Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 3,025 | 3,024 |
+| Acyclic without functional checks | 3,003 | 3,002 |
 | Cyclic without functional checks | 1,735 | 1,734 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,23 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Platform request records
+
+[The reader](records.py) tracks typed arguments, defaults, singletons,
+optional values and operation tags through 21 Linux request constructors.
+It checks the field order, [default initializer](Empty.mir.in), eight
+empty array promotions, metadata collection and release, and the callback
+that orders the two sort descriptors. [Lean](Records.lean.in) checks the
+actual record passed to an arbitrary continuation against each independent
+interface rule, including every omitted field. Missing and explicitly empty
+input lists remain distinct throughout. The continuation can include
+effects and failures. Its implementation remains outside these claims.
+
+The model assumes valid MIR, successful allocation, Rust slice and Option
+semantics and the translation of the matched blocks. Each target rejected
+183 instruction changes and 22 incorrect claims including swapped arguments,
+omitted directories and changed defaults.
 
 ## Collection and service iterators
 

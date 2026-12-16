@@ -55,6 +55,7 @@ import dispatch
 import classes
 import name_selectors
 import iteration
+import records
 import flow
 import fs_ops
 import help_text
@@ -556,11 +557,12 @@ def inventory(arch, inputs, files):
     fields("applets/rust-init/src/signal.rs", "ControlClient", {0: "stream"})
     fields("applets/rust-init/src/notify.rs", "NotifyManager", {0: "sockets"})
     fields("applets/primitives/src/partitions.rs", "MbrHeader", {1: "entries"})
+    fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
     for family in (patch_search, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
-                   iteration, numeric, parse_ops, stream_ops,
+                   iteration, records, numeric, parse_ops, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections):
         additions = family.validate(arch, files, out)
         check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")

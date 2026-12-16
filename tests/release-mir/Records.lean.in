@@ -1,0 +1,36 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+-- File and operation identities are opaque. Descriptor numbers retain their signs.
+inductive Extra where
+  | remove | sessions | sample
+  | listing (slot : Option Int) (search : Bool)
+  | wipe (files : List Int) (remove : Bool)
+  | terminal (fd : Int) (change : Bool)
+  | resize (write entropy : Bool) (reads : List Nat)
+  | attrs (op : Nat) | entries (op : Nat)
+  | pieces (fd : Int) (cleanup : Bool)
+  | audit (fd : Int)
+  | peer (fds : List Int) (connected : Bool)
+  | relabel (src : Int)
+  | sort (fds : List Int)
+  | signal (number : Int)
+
+structure Spec where
+  dirs : List Nat := []
+  proc_fds : Option Nat := none
+  build_root : Option Nat := none
+  temp : Option Int := none
+  inputs : Option (List Nat) := none
+  lookup_dirs : List Nat := []
+  enumerate : Bool := false
+  extra_io : Option Extra := none
+  trees : Bool := false
+
+def simple (x : Extra) : Spec := {inputs := some [], extra_io := some x}
+
+def scratch (pair : Int × Int) := Extra.sort [pair.1,pair.2]
+
+theorem ordered (a b : Int) : scratch (a,b) = .sort [a,b] := by rfl
+#print axioms ordered
