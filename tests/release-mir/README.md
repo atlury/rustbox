@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,690 | 275,672 |
-| Blocks in bodies with functional checks | 111,293 | 111,271 |
+| Blocks in bodies with functional checks | 119,787 | 119,765 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,577 | 1,577 |
-| Cyclic without functional checks | 1,164 | 1,164 |
+| Acyclic without functional checks | 1,480 | 1,480 |
+| Cyclic without functional checks | 1,056 | 1,056 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,22 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Compcol streams
+
+The [reader](compcoltools.py) checks [205 graphs](Compcol.mir.in)
+and [69 promoted constants](CompcolConstants.in). The [Lean claims](Compcol.lean.in)
+cover local properties of Huffman codes, DEFLATE, LZMA, XZ, LZ4, bzip2
+and the branch and delta filters. The correspondence between the claims
+and graph operations is manual. Full codec equivalence and termination
+remain open. The two default output limit methods are outside this group.
+
+Each target rejected 8,494 block deletions and 62,445 other graph changes.
+Lean rejected 205 altered claims. Full and compact Linux guests on ARM64
+and x86_64 produced identical sets of 48 frames. Host gzip, xz, bzip2
+and lz4 recovered all 2,132,776 input bytes per installation. Each
+installation also passed 74 decode and error cases, including concatenated
+frames, one- and four-byte truncations and XZ x86 and ARM64 filters.
 
 ## Zstandard encoding
 

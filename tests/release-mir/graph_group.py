@@ -54,7 +54,9 @@ def check_layouts(arch, out, crates, expected):
         table, = [v for k,v in declarations(out/(arch+".types")).items() if k.startswith(crate+"-")]
         layouts.update({k:v for k,v in table.items() if not k.startswith("$")})
     for name, shape in expected.items():
-        if shape.startswith(("named ", "tuple ")):
+        if isinstance(shape, list):
+            tags = shape
+        elif shape == "unit" or shape.startswith(("named ", "tuple ")):
             tags = [[shape]]
         else:
             tags = []
