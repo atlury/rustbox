@@ -1,0 +1,86 @@
+skip_seps
+goto -> bb1;
+_3 = &(*_1); _2 = BcParser::<'_>::peek(move _3) =>
+_5 = discriminant(_2); switchInt(move _5) -> [1: bb4, 0: bb3, otherwise: bb6];
+return;
+_6 = no_retag copy ((_2 as Some).0: &parser::BcTok); _4 = discriminant((*_6)); switchInt(move _4) -> [@a@: bb5, @b@: bb5, otherwise: bb3];
+((*_1).2: usize) = Add(copy ((*_1).2: usize), const 1_usize); goto -> bb1;
+unreachable;
+
+skip_nls
+goto -> bb1;
+_4 = &(*_1); _3 = BcParser::<'_>::peek(move _4) =>
+_6 = discriminant(_3); switchInt(move _6) -> [1: bb4, 0: bb3, otherwise: bb7];
+goto -> bb6;
+_7 = no_retag copy ((_3 as Some).0: &parser::BcTok); _5 = discriminant((*_7)); _2 = Eq(copy _5, const @a@_isize); switchInt(move _2) -> [0: bb6, otherwise: bb5];
+((*_1).2: usize) = Add(copy ((*_1).2: usize), const 1_usize); goto -> bb1;
+return;
+unreachable;
+
+jsonSpace
+goto -> bb1;
+_4 = copy _2; _9 = no_retag copy ((*_1).0: &[u8]); _5 = PtrMetadata(copy _9); _3 = Lt(move _4, move _5); switchInt(move _3) -> [0: bb6, otherwise: bb2];
+_6 = copy _2; _10 = no_retag copy ((*_1).0: &[u8]); _7 = PtrMetadata(copy _10); _8 = Lt(copy _6, copy _7); assert(move _8, "index out of bounds: the length is {} but the index is {}", move _7, copy _6) -> [success: bb3, unwind unreachable];
+_11 = no_retag copy ((*_1).0: &[u8]); switchInt(copy (*_11)[_6]) -> [@a@: bb5, @b@: bb5, @c@: bb5, @d@: bb5, otherwise: bb4];
+goto -> bb7;
+_2 = Add(copy _2, const 1_usize); goto -> bb1;
+goto -> bb7;
+_0 = copy _2; return;
+
+scan_word_end
+_3 = copy _2; goto -> bb1;
+_5 = copy _3; _6 = copy ((*_1).2: usize); _4 = Lt(move _5, move _6); switchInt(move _4) -> [0: bb7, otherwise: bb2];
+_9 = copy _3; _21 = no_retag copy ((*_1).1: &[u8]); _10 = PtrMetadata(copy _21); _11 = Lt(copy _9, copy _10); assert(move _11, "index out of bounds: the length is {} but the index is {}", move _10, copy _9) -> [success: bb3, unwind unreachable];
+_22 = no_retag copy ((*_1).1: &[u8]); _8 = copy (*_22)[_9]; _7 = is_fmt_whitespace_byte(move _8) =>
+switchInt(move _7) -> [0: bb6, otherwise: bb5];
+goto -> bb8;
+_3 = Add(copy _3, const 1_usize); goto -> bb1;
+goto -> bb8;
+_14 = copy _3; _13 = Gt(move _14, copy _2); switchInt(move _13) -> [0: bb10, otherwise: bb9];
+_16 = copy _3; _15 = Sub(move _16, const 1_usize); _23 = no_retag copy ((*_1).1: &[u8]); _17 = PtrMetadata(copy _23); _18 = Lt(copy _15, copy _17); assert(move _18, "index out of bounds: the length is {} but the index is {}", move _17, copy _15) -> [success: bb11, unwind unreachable];
+_12 = const false; goto -> bb15;
+_24 = no_retag copy ((*_1).1: &[u8]); switchInt(copy (*_24)[_15]) -> [@a@: bb13, @b@: bb13, @c@: bb13, otherwise: bb12];
+_12 = const false; goto -> bb14;
+_12 = const true; goto -> bb14;
+goto -> bb15;
+_19 = copy _3; _20 = Sub(move _3, copy _2); _0 = (move _19, move _20, move _12); return;
+
+active_limbs
+_0 = const 6_usize; goto -> bb1;
+_3 = copy _0; _2 = Gt(move _3, const 0_usize); switchInt(move _2) -> [0: bb6, otherwise: bb2];
+_6 = copy _0; _5 = Sub(move _6, const 1_usize); _7 = Lt(copy _5, const 6_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _5) -> [success: bb3, unwind unreachable];
+_4 = copy ((*_1).0: [u64; 6])[_5]; switchInt(copy _4) -> [0: bb4, otherwise: bb5];
+_0 = Sub(copy _0, const 1_usize); goto -> bb1;
+goto -> bb7;
+goto -> bb7;
+return;
+
+trim_vec
+goto -> bb1;
+_5 = &(*_1); _4 = <Vec<u64> as Deref>::deref(move _5) =>
+_3 = core::slice::<impl [u64]>::last(move _4) =>
+_6 = discriminant(_3); switchInt(move _6) -> [1: bb5, 0: bb4, otherwise: bb9];
+goto -> bb8;
+_8 = no_retag copy ((_3 as Some).0: &u64); _9 = no_retag copy (*_8); _2 = Eq(copy _9, const 0_u64); switchInt(move _2) -> [0: bb8, otherwise: bb6];
+_7 = Vec::<u64>::pop(copy _1) =>
+goto -> bb1;
+return;
+unreachable;
+
+width
+_0 = const 0_usize; goto -> bb1;
+_4 = copy _1; _3 = core::slice::<impl [u8]>::is_empty(move _4) =>
+switchInt(move _3) -> [0: bb4, otherwise: bb3];
+return;
+_6 = copy _1; _5 = rustbox_primitive_core::mcel::scan_mcel(move _6, copy _2) =>
+_7 = copy (_5.2: usize); _0 = Add(copy _0, move _7); _10 = copy (_5.1: usize); _9 = core::ops::RangeFrom::<usize> { start: move _10 }; _8 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _1, move _9) =>
+_1 = copy _8; goto -> bb1;
+
+display_width
+_3 = const 0_usize; _4 = const 0_usize; goto -> bb1;
+_6 = copy _3; _7 = PtrMetadata(copy _1); _5 = Lt(move _6, move _7); switchInt(move _5) -> [0: bb6, otherwise: bb2];
+_11 = copy _3; _10 = core::ops::RangeFrom::<usize> { start: move _11 }; _9 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(copy _1, move _10) =>
+_8 = scan_mcel(move _9, copy _2) =>
+_12 = copy (_8.2: usize); _4 = Add(copy _4, move _12); _14 = copy (_8.1: usize); _13 = <usize as Ord>::max(move _14, const 1_usize) =>
+_3 = Add(copy _3, move _13); goto -> bb1;
+_0 = Option::<usize>::Some(move _4); return;

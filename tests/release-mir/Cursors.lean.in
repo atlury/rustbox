@@ -1,0 +1,100 @@
+import Std
+namespace Checked
+
+-- At the end of the slice or token stream no element is read.
+def skip (accept : Nat → Bool) (pos stop : Nat) : Nat :=
+  if h : pos < stop then
+    if accept pos then skip accept (pos+1) stop else pos
+  else pos
+termination_by stop - pos
+decreasing_by omega
+
+def boundary (accept : Nat → Bool) (pos stop k : Nat) : Prop :=
+  pos ≤ k ∧ k ≤ stop ∧ (∀ j, pos ≤ j → j < k → accept j = true) ∧
+    (k < stop → accept k = false)
+
+theorem firstStop (f : Nat → Bool) (pos stop : Nat) (h : pos ≤ stop) :
+    boundary f pos stop (skip f pos stop) := by
+  fun_induction skip f pos stop
+  · rename_i i hi ok ih
+    obtain ⟨a,b,c,d⟩ := ih (by omega)
+    refine ⟨by omega,b,?_,d⟩
+    intro j lo up
+    by_cases e : j = i
+    · exact e.symm ▸ ok
+    · exact c j (by omega) up
+  · refine ⟨Nat.le_refl _, h, ?_, ?_⟩
+    · intros; omega
+    · simp_all
+  · refine ⟨Nat.le_refl _, h, ?_, ?_⟩ <;> intros <;> omega
+
+-- Reverse the direction, visiting the most significant limb first.
+def used (w : Nat → UInt64) (n : Nat) :=
+  n - skip (fun i => w (n-1-i) == 0) 0 n
+
+theorem significant (w : Nat → UInt64) (n : Nat) :
+    let k := used w n
+    k ≤ n ∧ (∀ i, k ≤ i → i < n → w i = 0) ∧ (0 < k → w (k-1) ≠ 0) := by
+  have h := firstStop (fun i => w (n-1-i) == 0) 0 n (by omega)
+  unfold used
+  let z := skip (fun i => w (n-1-i) == 0) 0 n
+  change boundary _ 0 n z at h
+  obtain ⟨_,hz,consumed,final⟩ := h
+  change n-z ≤ n ∧ (∀ i, n-z ≤ i → i < n → w i = 0) ∧ (0 < n-z → w (n-z-1) ≠ 0)
+  refine ⟨by omega, ?_, ?_⟩
+  · intro i lo hi
+    have t := consumed (n-1-i) (by omega) (by omega)
+    dsimp only at t; rw [show n-1-(n-1-i) = i by omega] at t
+    exact eq_of_beq t
+  · intro pos
+    have t := final (by omega)
+    dsimp only at t; rw [show n-1-z = n-z-1 by omega] at t
+    simpa using t
+
+-- Cells are successive scanner results on non-empty suffixes.
+abbrev Cell := Nat × Nat
+def advance (clamp : Bool) (n : Nat) := if clamp then max n 1 else n
+def measure (clamp : Bool) (offset total : Nat) : List Cell → Nat × Nat
+  | [] => (offset, total)
+  | (len,width)::xs => measure clamp (offset + advance clamp len) (total + width) xs
+
+theorem cells (xs : List Cell) (ok : ∀ x ∈ xs, 0 < x.1 ∧ x.2 ≤ x.1)
+    (clamp : Bool) (offset total : Nat) (prior : total ≤ offset)
+    (cap : offset + (xs.map Prod.fst).sum < 2^64) :
+    measure clamp offset total xs =
+      (offset + (xs.map Prod.fst).sum, total + (xs.map Prod.snd).sum) ∧
+    total + (xs.map Prod.snd).sum ≤ offset + (xs.map Prod.fst).sum := by
+  induction xs generalizing offset total with
+  | nil => simpa [measure] using prior
+  | cons x xs ih =>
+    obtain ⟨len,width⟩ := x
+    simp only [List.forall_mem_cons] at ok
+    obtain ⟨⟨pos,bound⟩,tail⟩ := ok
+    have step : advance clamp len = len := by unfold advance; split <;> omega
+    simp only [List.map_cons,List.sum_cons] at cap ⊢
+    rw [measure, step, ← Nat.add_assoc, ← Nat.add_assoc total]
+    exact ih tail _ _ (by omega) (by omega)
+
+#print axioms firstStop
+#print axioms significant
+#print axioms cells
+
+theorem wordEnd (word punct : Nat → Bool) (pos stop len : Nat)
+    (h : pos ≤ stop) (b : stop ≤ len) :
+    let k := skip word pos stop
+    let hit := if k > pos then punct (k-1) else false
+    boundary word pos stop k ∧ pos + (k-pos) = k ∧
+      (k > pos → k-1 < len) ∧ (hit = true ↔ ∃ i, pos ≤ i ∧ i+1 = k ∧ punct i = true) := by
+  have e := firstStop word pos stop h
+  have lo := e.1
+  have hi := e.2.1
+  refine ⟨e, by omega, by omega, ?_⟩
+  split
+  · constructor
+    · exact fun h => ⟨_, by omega, by omega, h⟩
+    · rintro ⟨i, _, r, hp⟩
+      rw [← r]; exact hp
+  · constructor
+    · simp
+    · rintro ⟨i, _, _, _⟩; omega
+#print axioms wordEnd

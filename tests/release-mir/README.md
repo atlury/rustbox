@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,797 | 51,803 |
+| Blocks in bodies with functional checks | 51,868 | 51,874 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,235 | 2,236 |
-| Cyclic without functional checks | 1,696 | 1,695 |
+| Cyclic without functional checks | 1,688 | 1,687 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1228,6 +1228,36 @@ On each target the reader rejected 194 register, 48 edge, 28 operation,
 Lean disproved six altered examples. Each Linux guest ran the extracted
 loops with overflow checks on and off. Each mode covered 6,500 gzip
 drains, 29,575 LZ4 fills, 4,225 unions and 65 short copies.
+
+## Cursor loops
+
+The [cursor reader](cursors.py) checks [eight complete loops](Cursors.mir.in).
+The [Lean proofs](Cursors.lean.in) use the number of remaining elements
+as a decreasing measure. They characterize the maximal skipped prefix
+by the elements consumed and the first rejected element, if any. The
+bc separator tests use expanded token names and assume the checked
+`peek` contract. JSON whitespace includes exactly space, tab, carriage
+return and line feed. The fmt result also gives the word length and
+tests its last byte for punctuation only when the word is nonempty.
+
+For the two reverse limb scans the result is bounded by the original
+length. All removed limbs are zero and a remaining top limb is nonzero.
+The reader checks the six-limb bound or the vector last and pop operations.
+The vector result assumes the standard prefix preservation of pop.
+
+Both width loops sum the widths of the same sequence of scanner results.
+The proof assumes valid starting positions, representable lengths and a
+scanner that consumes a positive byte count within the suffix and reports
+a width no greater than that count. The scanner itself remains outside
+this proof. The tests check progress and width bounds for every Unicode
+scalar under UTF-8 and all two-byte inputs under the three locales.
+
+Per target the reader rejected 225 register, 85 edge, 30 operation, 20
+field and 16 constant changes plus all 71 single-block deletions.
+Lean disproved ten changed predicates. Both Linux guests additionally
+exercised 2,048 byte offsets, 5,103 parser starts and all 64 patterns of
+zero and nonzero limbs in six slots. The extracted helpers ran with
+overflow checks on and off against the installed build's core library.
 
 ## Ordered expressions
 
