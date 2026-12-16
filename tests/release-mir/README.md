@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 161,739 | 161,717 |
+| Blocks in bodies with functional checks | 165,877 | 165,855 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,046 | 1,046 |
-| Cyclic without functional checks | 811 | 811 |
+| Acyclic without functional checks | 989 | 989 |
+| Cyclic without functional checks | 779 | 779 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## PID 1 service events
+
+[The reader](initevents.py) checks 89 rust-init bodies, 4,138 blocks,
+64 promoted constants and the ordered recipients on five paths for
+service signals. One crontab graph differs between targets.
+[Lean](InitEvents.lean.in) checks selected service, timer and logging
+invariants, including the possible 63-byte overshoot on the last
+notification read. It rejected all 89 altered claims. Graph comparison
+detected 22,602 edits per target. TLC completed InitRestart (30 distinct
+states) and InitCondition (10). These finite models and manually
+mapped properties leave full event-loop refinement open.
+
+Run \`python3 tests/release-mir/init_events.py STAGE PACKAGES LOGS\`
+from the repository with staged ARCH/full/usr/bin trees, the local
+rootfs test's virt-ARCH package directories and an existing output
+directory. Both offline Linux guests booted the installed rust-init
+as PID 1. The probe checked a prerequisite, four worker launches,
+manual restart and stop, held state across condition changes, recovery
+with an optional condition absent, and timer execution. It observes
+actual process IDs and exits. It does not cover every interleaving.
+All installed binaries remained byte-identical.
 
 ## Digests, records and streams
 

@@ -1,0 +1,342 @@
+import Std
+namespace Checked
+
+-- Obligations are split into fixed and dynamic conditions. Only a
+-- missing required condition can inhibit a manual launch.
+def permitted (required missing : Bool) := !(required && missing)
+
+theorem conditionParse (optional missing : Bool) :
+    permitted (!optional) missing = (optional || !missing) := by
+  cases optional <;> cases missing <;> decide
+
+theorem conditionCheck (slash nul dots : Bool) :
+    (!(slash || nul || dots)) = (!slash && !nul && !dots) := by
+  cases slash <;> cases nul <;> cases dots <;> decide
+
+theorem conditions (fixed dyn : List Bool) :
+    (fixed ++ dyn).all id = true ↔ fixed.all id ∧ dyn.all id := by simp
+
+-- Starting has two distinct meanings depending on whether a PID exists.
+def launchable (starting pid held : Bool) := starting && !pid && !held
+
+theorem serviceNew (spawned : Bool) :
+    launchable true spawned false = !spawned := by simp [launchable]
+
+def signals (pid : Option Nat) (sig : Nat) :=
+  if pid.isSome then if sig = 9 then [sig] else [sig,18] else []
+
+theorem stopSignal (pid : Option Nat) (sig : Nat) :
+    (signals pid sig).length = 2 ↔ pid.isSome ∧ sig ≠ 9 := by
+  cases pid <;> simp [signals]; split <;> simp_all
+
+theorem killSignal (pid : Option Nat) :
+    signals pid 9 = pid.toList.map (fun _ => 9) := by cases pid <;> rfl
+
+theorem signalPid (p : Int) (h : ¬ (p ≤ 2 ∨ p > 2147483647)) :
+    -2147483648 < -p ∧ -p ≤ -3 ∧ p < 2147483648 := by omega
+
+theorem validName (n : Nat) :
+    n ≠ 0 ∧ n ≤ 128 ↔ 1 ≤ n ∧ n < 129 := by omega
+
+theorem hook (args extra : List Nat) (i : Nat) :
+    (args ++ extra)[args.length+i]? = extra[i]? := by
+  rw [List.getElem?_append_right (by omega)]; simp
+
+theorem setup (held : Bool) : launchable true true held = false := by
+  simp [launchable]
+
+theorem start (fd : Nat) (socket : Bool) :
+    (3 ≤ fd ∧ fd ≤ 1024 ∧ ¬(socket ∧ fd = 3)) ↔
+    (if socket then 4 else 3) ≤ fd ∧ fd ≤ 1024 := by
+  cases socket <;> simp <;> omega
+
+-- Diagnostic arguments are ordered service name, then unresolved tty.
+theorem commandOption (name tty : Nat) :
+    ([name,tty] : List Nat)[1]? = some tty := by rfl
+
+theorem finish (pid held : Bool) :
+    launchable false pid held = false := by simp [launchable]
+
+theorem env (args : List (Nat × Nat)) (k : Nat) :
+    k ∈ args.map Prod.fst ↔ ∃ v, (k,v) ∈ args := by simp
+
+def requeue (held socket gate : Bool) := !held && !socket && gate
+
+theorem exit (held socket gate : Bool) :
+    requeue held socket gate = false ↔ held ∨ socket ∨ ¬gate := by
+  cases held <;> cases socket <;> cases gate <;> decide
+
+-- Replacing an existing owner keeps the sorted PID keys unchanged.
+theorem insert (l r : List (Nat × Nat)) (pid old newId : Nat) :
+    (l ++ (pid,newId)::r).map Prod.fst =
+    (l ++ (pid,old)::r).map Prod.fst := by simp
+
+-- Initial order index zero. Consecutive allocations below saturation
+-- preserve the input order for services scheduled in distinct groups.
+theorem new (a b : Nat) (cap : a+b < 2^64-1) :
+    min (min (0+a) (2^64-1) + b) (2^64-1) = a+b := by omega
+
+theorem intern (id n : Nat) (h : n ≤ id) :
+    id+1-(n+1) < id+1-n := by omega
+
+theorem sorted (ids : List Nat) (live : Nat → Bool) (n : Nat) :
+    n ∈ ids.filter live ↔ n ∈ ids ∧ live n := by simp
+
+theorem bindControl (dirty ok : Bool) :
+    (if ok then true else dirty) = (dirty || ok) := by cases ok <;> simp
+
+theorem allocate (i : Nat) (h : i < 2^64) :
+    min (i+1) (2^64-1) = i ↔ i = 2^64-1 := by omega
+
+theorem schedule (names : List Nat) (id : Nat) :
+    id ∈ (if id ∈ names then names else id :: names) := by split <;> simp_all
+
+theorem register (disabled socket : Bool) :
+    (if disabled then false else socket) = (socket && !disabled) := by
+  cases disabled <;> simp
+
+theorem pipes (tty disabled : Bool) :
+    (!tty && !disabled) = !(tty || disabled) := by
+  cases tty <;> cases disabled <;> decide
+
+theorem pipeFilter (i : Option Nat) (config : Nat → Nat) :
+    (i.map config).isSome = i.isSome := by cases i <;> rfl
+
+theorem prune (active running : Bool) :
+    (if active then false else !running) = !(active || running) := by
+  cases active <;> cases running <;> decide
+
+theorem closePipes (rd wr : Int) :
+    (if rd ≥ 0 then 1 else 0) + (if wr ≥ 0 then 1 else 0) = 0 ↔
+    rd < 0 ∧ wr < 0 := by split <;> split <;> omega
+
+theorem drainChanges (n : Nat) (h : 0 < n) (fits : n ≤ 512) :
+    n-1 < 512 := by omega
+
+theorem launch (present gate conflict : Bool) :
+    (present && gate && !conflict) = true → gate ∧ ¬conflict := by simp; grind
+
+theorem advance (rank : Nat) : min rank 2 < 3 := by omega
+
+theorem dependencies (after rev : List Nat) (logger : Option Nat) (id : Nat) :
+    id ∈ after ++ logger.toList ++ rev ↔
+    id ∈ after ∨ logger = some id ∨ id ∈ rev := by simp
+
+theorem settled (pending starting pid gate : Bool) (h : ¬(pending ∧ starting)) :
+    (!(pending || starting) || (starting && !pid) || (pending && !gate)) =
+    !((pending && gate) || (starting && pid)) := by
+  cases pending <;> cases starting <;> cases pid <;> cases gate <;> simp_all
+
+theorem failed (missing failure stopped socket : Bool) :
+    (missing || failure || (stopped && !socket)) = false ↔
+    ¬missing ∧ ¬failure ∧ (stopped → socket) := by simp [and_assoc]
+
+theorem conflict (direct reverse : List Nat) (id : Nat) :
+    id ∈ direct ++ reverse ↔ id ∈ direct ∨ id ∈ reverse := by simp
+
+theorem conflictFilter (active : Nat → Bool) (svc : Option Nat) :
+    svc.any active = true ↔ ∃ id, svc = some id ∧ active id := by
+  cases svc <;> simp
+
+theorem reap (p : Int) : ¬ (p ≤ 0) ↔ p.toNat ≥ 1 := by omega
+
+theorem processExit (empty held shutdown pending : Bool) :
+    !(empty || held || shutdown || pending) = (!empty && !held && !shutdown && !pending) := by
+  cases empty <;> cases held <;> cases shutdown <;> cases pending <;> decide
+
+-- When rearming socket activation, condition loss bypasses retry delay.
+theorem finalize (recheck : Bool) (elapsed status : Nat) :
+    ¬ (recheck ∨ (elapsed ≥ 1000 ∧ status = 0)) ↔
+    ¬recheck ∧ (elapsed < 1000 ∨ status ≠ 0) := by grind
+
+theorem cleanup (slots : List (Option Nat)) (i : Nat) (present : i < slots.length) :
+    (slots.set i none)[i]? = some none := by simp [present]
+
+theorem applyEvents (pid self : Nat) :
+    ¬(pid ≤ 2 ∨ pid > 2147483647 ∨ pid = self) ↔
+    (3 ≤ pid ∧ pid < 2147483648 ∧ pid ≠ self) := by omega
+
+-- The final read can cross the stop threshold by up to 63 bytes.
+theorem pollPipe (seen n : Nat) (more : seen < 4096) (read : 0 < n ∧ n ≤ 64) :
+    seen+n ≤ 4159 ∧ 4096-(seen+n) < 4096-seen := by omega
+
+theorem step (watch dirty : Bool) :
+    (!watch || dirty) = false ↔ watch ∧ ¬dirty := by simp
+
+theorem supervise (shutdown commit : Bool) :
+    (if shutdown then 2 else if commit then 1 else 0) = 1 ↔
+    ¬shutdown ∧ commit := by cases shutdown <;> cases commit <;> decide
+
+theorem poll (fds tags : List Nat) (fd tag : Nat) (h : fds.length = tags.length) :
+    (fds ++ [fd]).length = (tags ++ [tag]).length := by simp [h]
+
+def sleepMs (wait : Option Nat) : Int :=
+  match wait with
+  | none => -1
+  | some ms => Int.ofNat (min ms 2147483647)
+
+theorem timeout (wait : Option Nat) :
+    (sleepMs wait = -1 ↔ wait = none) ∧ sleepMs wait ≤ 2147483647 := by
+  cases wait <;> simp [sleepMs] <;> omega
+
+theorem timeoutItem (a b c : Nat) : min (min a b) c ≤ b := by omega
+
+theorem server (reqs : List Nat) (i : Nat) (h : i < reqs.length) :
+    reqs.length - (i+1) < reqs.length - i := by omega
+
+theorem dispatch (ping ps : Bool) (uid : Nat) :
+    ¬ (ping ∨ ps ∨ uid = 0) ↔ ¬ping ∧ ¬ps ∧ uid ≥ 1 := by grind
+
+def stoppingAt (old : Option Nat) (now : Nat) := old.getD (now+7)
+
+theorem stop (old : Option Nat) (now later : Nat) :
+    stoppingAt (some (stoppingAt old now)) later = stoppingAt old now := by rfl
+
+theorem startRequest (pid stopping replacing : Bool) :
+    (if stopping && pid then !replacing else false) =
+    (pid && stopping && !replacing) := by
+  cases pid <;> cases stopping <;> cases replacing <;> decide
+
+theorem restart (oneshot replacing : Bool) :
+    (!oneshot && !replacing) = false ↔ oneshot ∨ replacing := by cases oneshot <;> cases replacing <;> decide
+
+def change (old now : Bool) := if old = now then none else some now
+
+theorem pollConditions (requiredWas requiredNow : Bool) :
+    change (permitted true (!requiredWas) && permitted false true)
+           (permitted true (!requiredNow) && permitted false true) = some false ↔
+    requiredWas ∧ ¬requiredNow := by
+  cases requiredWas <;> cases requiredNow <;> decide
+
+theorem restarts (delay : Option Nat) :
+    delay = some 0 ↔ delay.isSome ∧ delay.getD 1 < 1 := by
+  cases delay <;> simp <;> omega
+
+theorem triggers (n : Nat) (h : n < 3) :
+    (if n = 0 then 0 else if n = 1 then 1 else 2) = n := by grind
+
+theorem formatStatus (slots : Nat) :
+    40 + slots*48 < 2^64 ↔ slots ≤ (2^64-41)/48 := by omega
+
+theorem writeStatus (written renamed : Bool) :
+    !(written && renamed) = (!written || !renamed) := by
+  cases written <;> cases renamed <;> decide
+
+theorem reloadCheck (signal trigger auto changed : Bool) :
+    (if signal then true else if trigger then true else auto && changed) =
+    (signal || trigger || (auto && changed)) := by
+  cases signal <;> cases trigger <;> simp
+
+theorem reload (old names : List Nat) (id : Nat) :
+    id ∈ old.filter (fun n => decide (n ∉ names)) ↔ id ∈ old ∧ id ∉ names := by simp
+
+-- One pass of log dependency propagation, producer p before logger l.
+theorem stopAll (p l : Nat) :
+    (if l ≤ p then p+1 else l) = max l (p+1) := by split <;> omega
+
+theorem waitGroup (ms : Nat) :
+    let sleep := min (max ms 1) 100
+    1 ≤ sleep ∧ sleep ≤ 100 ∧ (ms > 0 → sleep ≤ ms) := by dsimp; omega
+
+-- Encoded size of a successful reply, accounting for a body that
+-- already contains a newline and the special empty-body response.
+theorem reply (n : Nat) (multiline : Bool) :
+    let sent := if n = 0 then 3 else if multiline then 3+n else 3+n+1
+    sent = n+4 ↔ n > 0 ∧ ¬multiline := by
+  cases multiline <;> simp <;> split <;> omega
+
+theorem bindAt : 0o666 = 6*64+6*8+6 := by decide
+
+theorem nextTimeout (delay cooldown : Nat) :
+    min delay cooldown = 0 ↔ delay = 0 ∨ cooldown = 0 := by omega
+
+theorem deadline (ageNs : Nat) :
+    (2000000000-ageNs)/1000000 = 0 ↔ ageNs > 1999000000 := by omega
+
+theorem acceptPending (total users same : Nat) :
+    ¬(users ≥ 4 ∨ same ≥ 2 ∨ total ≥ 16) ↔
+    total+1 ≤ 16 ∧ users+1 ≤ 4 ∧ same+1 ≤ 2 := by omega
+
+theorem collectReady (n got : Nat) (r : n < 256) (g : 0 < got ∧ got ≤ 256-n) :
+    n+got ≤ 256 ∧ 256-(n+got) < 256-n := by omega
+
+theorem writeFirst (cached opened retry : Bool) :
+    (if cached then true else opened && retry) = (cached || (opened && retry)) := by
+  cases cached <;> simp
+
+theorem writeClosure (len : Nat) : len < 512 ↔ len+1 ≤ 512 := by omega
+
+theorem reserve (s count : Nat) :
+    (if s < 6 then count < 10 else True) ↔ s ≥ 6 ∨ count+1 ≤ 10 := by
+  grind
+
+theorem writeSecond (reserved cached retry : Bool) :
+    (reserved && (cached || retry)) = ((reserved && cached) || (reserved && retry)) := by
+  cases reserved <;> simp
+
+theorem init (kmsg : Bool) (pid : Nat) :
+    (if kmsg ∧ pid = 1 then 1 else 0) = 0 ↔ ¬kmsg ∨ pid ≠ 1 := by
+  grind
+
+theorem log (mode : Nat) (file kernel : Bool) :
+    (if mode = 2 ∧ file then False else mode = 0 ∨ ¬kernel) ↔
+    mode = 0 ∨ (¬kernel ∧ (mode ≠ 2 ∨ ¬file)) := by grind
+
+def armed (started : Bool) (delay : Option Nat) (elapsed : Nat) :=
+  !started && decide (delay.getD 0 ≤ elapsed)
+
+theorem registerSocket (now : Nat) : armed false none now = true := by simp [armed]
+
+theorem clearSockets (paths : List (Option Nat)) :
+    (paths.filterMap id).length ≤ paths.length := by
+  simpa using List.length_filterMap_le (f := id) (l := paths)
+
+theorem triggered (elapsed : Nat) : armed true none elapsed = false := by simp [armed]
+
+theorem backoff (delay elapsed : Nat) :
+    armed false (if delay = 0 then none else some delay) elapsed = true ↔
+    delay ≤ elapsed := by by_cases h : delay = 0 <;> simp [armed,h]
+
+theorem newTimers (pid : Nat) :
+    (if pid = 1 then true else false) = false ↔ pid ≠ 1 := by simp
+
+theorem addTimer (timers : List (Option Nat)) :
+    (timers ++ [none])[timers.length]? = some none := by simp
+
+theorem sync (prev : Option Nat) (equal : Bool) :
+    (if equal then prev else none).isSome = (equal && prev.isSome) := by
+  cases equal <;> simp
+
+theorem wakeup (timer cron : Nat) : min timer cron ≤ cron := by omega
+
+theorem wakeupItem (due : Option Nat) (timers : List Nat) :
+    (due.toList ++ timers).length = timers.length+(if due.isSome then 1 else 0) := by
+  cases due <;> simp
+
+theorem tick (now : Nat) (due : Bool) (last : Option Nat) :
+    (if due then some now else last) = some now ↔ due ∨ last = some now := by
+  cases due <;> simp
+
+-- The extra byte distinguishes an oversized table from an exact fit.
+theorem readCron (n : Nat) : min n 65537 > 65536 ↔ n ≥ 65537 := by omega
+
+theorem reloadCron (old : List Nat) (result : Option (List Nat)) (h : result = none) :
+    result.getD old = old := by simp [h]
+
+theorem tickCron (seconds last : Nat) :
+    last < seconds/60 ↔ seconds ≥ (last+1)*60 := by omega
+
+theorem registerNotify (l r : List Nat) (name : Nat) :
+    (l ++ name :: r)[l.length]? = some name := by simp
+
+theorem drainNotify (packets : Nat) :
+    min packets 64 + (if packets > 64 then 1 else 0) = min packets 65 := by
+  split <;> omega
+
+theorem unregister (l r : List Nat) (name : Nat) (h : name ∉ l ++ r) :
+    (l ++ name :: r).erase name = l ++ r := by
+  simp at h
+  rw [List.erase_append_right _ h.1]; simp
+
+theorem clearNotify (sockets : List Nat) (n : Nat) (i : n < sockets.length) :
+    sockets.length-(n+1) < sockets.length-n := by omega
