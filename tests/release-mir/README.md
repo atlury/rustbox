@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,162 | 53,168 |
+| Blocks in bodies with functional checks | 53,305 | 53,311 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,200 | 2,201 |
-| Cyclic without functional checks | 1,648 | 1,647 |
+| Cyclic without functional checks | 1,647 | 1,646 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1340,7 +1340,7 @@ Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Multiword integers
 
-The [reader](limbs.py) checks the limb layout and the [twenty-eight release
+The [reader](limbs.py) checks the limb layout and the [twenty-nine release
 graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
 as a little-endian base 2^64 integer. It checks the one-word and
 two-word constructors and shows that trimming drops only high zeros,
@@ -1450,6 +1450,23 @@ The matcher rejected 906 register, 196 edge, 198 operation and
 out ten wrong outcomes. Each Linux guest compared all six routines
 against Python integers for 2,800 cases per overflow mode with widths
 from one through 32 words, checking the untouched scratch suffix.
+
+For `BigUint::div_rem`, the Algorithm D model proves that the trial
+digit decreases to a value at most one too high. The subtract loop
+bounds the borrow by the trial digit. A negative result requires one
+add-back. Induction over the high-to-low windows gives the division
+identity and a remainder strictly below the divisor after rescaling.
+The proof assumes a positive divisor, correct normalization and window
+layout, sufficient quotient digits and representable array indices.
+It models the value of each window. Equivalence of the in-place vector
+updates to those windows remains open.
+
+Each guest checked 4,096 quotient and remainder pairs against Python
+integers per overflow mode. The input generator classified 134 digit
+steps requiring add-back and 1,607 requiring two trial corrections.
+Lean ruled out eleven wrong outcomes. Per target the matcher rejected
+614 register, 169 edge, 82 operation and 32 constant changes and
+all 143 single-block deletions.
 
 ## Find arguments
 

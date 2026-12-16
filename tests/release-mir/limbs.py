@@ -13,7 +13,8 @@ proofs = {"one": "one", "from_u64": "fromWord", "from_u128": "fromWide",
           "sub_in_place": "diffSpec", "add_at_offset": "offsetSpec", "cmp_slices": "cmpSpec",
           "mul_slices": "karatsuba", "shl_bits": "shiftL", "shr_bits": "shiftR",
           "mont_sub_cond": "reduction", "mont_add": "modularAdd", "limbs_abs_diff": "absolute",
-          "mont_r_and_r2": "radices", "mont_mul": "montProduct", "mont_from": "convert"}
+          "mont_r_and_r2": "radices", "mont_mul": "montProduct", "mont_from": "convert",
+          "div_rem": "division"}
 
 
 def validate(arch, files, out):
@@ -61,6 +62,9 @@ def validate(arch, files, out):
                       "radixSplit", "shuttle", "lspec", "rspec", "splitPower", "shiftL", "dropWords", "shiftR",
                       "pairSpec", "walkSpec", "mask", "reduction", "modularAdd", "complement", "absolute", "doubleWord",
                       "doubleSpec", "radices", "invert", "cancelSpec", "stepBound", "ciosSpec", "montProduct",
-                      "convert", "extendedRow", "highWords"])
+                      "convert", "extendedRow", "highWords",
+                      "smallerTop", "correction", "estimate", "repaired", "windowSpec", "appendDigit",
+                      "fitWindow", "recurrence", "normalizedDiv", "borrowDigit", "subtractSpec", "lastBorrow",
+                      "addBack", "unscale", "shortDivision", "division"])
     print(arch, len(hits), "multiword integer operations")
     return hits

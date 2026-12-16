@@ -1274,6 +1274,293 @@ theorem highWords (hi c d : Nat) (h : hi ≤ 1) (hc : c < B) (hd : d < B) :
   unfold B at *
   omega
 
+-- Trial quotient from two high words. Each failed test lowers the digit.
+def correct (h v t q r : Nat) : Nat :=
+  if r < B ∧ q*v > r*B+t then correct h v t (q-1) (r+h) else q
+termination_by q
+decreasing_by
+  have nz : q ≠ 0 := by intro e; subst q; simp_all
+  omega
+
+def trial (u h v t : Nat) :=
+  if u/B ≥ h then correct h v t (B-1) (u%B+h)
+  else correct h v t (u/h) (u%h)
+
+theorem smallerTop (x y p a k q : Nat) (hx : x < (p+1)*k) (hy : a*k ≤ y)
+    (lt : p < q*a) : x < q*y := by
+  apply Nat.lt_of_lt_of_le hx
+  exact Nat.le_trans (Nat.mul_le_mul_right k lt) (by rw [Nat.mul_assoc]; exact Nat.mul_le_mul_left q hy)
+
+theorem correction (x y k u h v t q r : Nat) (hs : 0 < k) (hh : 0 < h)
+    (hv : v < B) (ht : t < B)
+    (lhs : (u*B+t)*k ≤ x) (rhs : x < (u*B+t+1)*k)
+    (low : (h*B+v)*k ≤ y) (high : y < (h*B+v+1)*k)
+    (e : u = q*h+r) (bound : q < B) (cap : x < (q+1)*y) :
+    let d := correct h v t q r
+    d < B ∧ x < (d+1)*y ∧ d*y ≤ x+y := by
+  rw [correct]
+  split
+  next cond =>
+    have lt : u*B+t < q*(h*B+v) := by
+      rw [e,Nat.add_mul,Nat.mul_add,← Nat.mul_assoc]; omega
+    have pos : q ≠ 0 := by intro z; rw [z,Nat.zero_mul] at lt; omega
+    have eq : u = (q-1)*h+(r+h) := by
+      have := Nat.sub_add_cancel (show 1 ≤ q by omega)
+      have t := congrArg (· * h) this
+      rw [Nat.succ_mul] at t
+      omega
+    exact correction x y k u h v t (q-1) (r+h) hs hh hv ht lhs rhs low high eq (by omega)
+      (by rw [Nat.sub_add_cancel (by omega)]; exact smallerTop _ _ _ _ _ _ rhs low lt)
+  next stop =>
+    have pass : q*v ≤ r*B+t := by
+      by_cases a : r < B
+      · omega
+      have m := Nat.mul_le_mul (show q ≤ r by omega) (show v ≤ B by omega)
+      exact Nat.le_trans m (Nat.le_add_right _ _)
+    have le : q*(h*B+v) ≤ u*B+t := by
+      rw [e,Nat.add_mul,Nat.mul_add,← Nat.mul_assoc]; omega
+    have step := Nat.mul_le_mul_right k le
+    rw [Nat.mul_assoc q] at step
+    have yk : B*k ≤ y := by
+      have v1 := Nat.mul_le_mul_right B hh
+      rw [Nat.one_mul] at v1
+      exact Nat.le_trans (Nat.mul_le_mul_right k (Nat.le_trans v1 (Nat.le_add_right _ _))) low
+    have top := Nat.mul_le_mul_left q (Nat.le_of_lt high)
+    rw [Nat.add_mul _ 1,Nat.one_mul,Nat.mul_add] at top
+    have := Nat.mul_le_mul_right k bound
+    rw [Nat.succ_mul] at this
+    exact ⟨bound,cap,by omega⟩
+termination_by q
+decreasing_by omega
+
+theorem estimate (x y k u h v t : Nat) (hs : 0 < k) (hh : 0 < h)
+    (hv : v < B) (ht : t < B) (cap : x < B*y)
+    (lhs : (u*B+t)*k ≤ x) (rhs : x < (u*B+t+1)*k)
+    (low : (h*B+v)*k ≤ y) (high : y < (h*B+v+1)*k) :
+    let d := trial u h v t
+    d < B ∧ x < (d+1)*y ∧ d*y ≤ x+y := by
+  rw [trial]
+  split
+  next ge =>
+    have uh : u < h*B+B := by
+      apply Nat.lt_of_not_ge
+      intro bad
+      have le : h*B+v+1 ≤ u := by
+        rw [Nat.add_assoc]
+        exact Nat.le_trans (Nat.add_le_add_left hv _) bad
+      have pp : B*(h*B+v+1) ≤ u*B+t := by
+        rw [Nat.mul_comm B]
+        exact Nat.le_trans (Nat.mul_le_mul_right B le) (Nat.le_add_right _ _)
+      have e := Nat.mul_le_mul_right k pp
+      rw [Nat.mul_assoc B] at e
+      exact Nat.not_le_of_gt cap (Nat.le_trans
+        (Nat.mul_le_mul_left B (Nat.le_of_lt high)) (Nat.le_trans e lhs))
+    have top : u/B = h := Nat.le_antisymm
+      (Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (by decide)).mpr (by rwa [Nat.succ_mul]))) ge
+    have e : u = (B-1)*h+(u%B+h) := by
+      have eq := Nat.mod_add_div u B
+      rw [top] at eq
+      have aux : B*h = (B-1)*h+h := by rw [← Nat.succ_mul]; rfl
+      omega
+    exact correction x y k u h v t _ _ hs hh hv ht lhs rhs low high e (by decide) cap
+  next lt =>
+    have b : u/h < B := by
+      rw [Nat.div_lt_iff_lt_mul hh,Nat.mul_comm]
+      exact (Nat.div_lt_iff_lt_mul (by decide)).mp (by omega)
+    have up : u*B+t < (u/h+1)*(h*B+v) := by
+      have h1 : u < (u/h+1)*h := (Nat.div_lt_iff_lt_mul hh).mp (Nat.lt_succ_self _)
+      have h2 := Nat.mul_le_mul_right B h1
+      rw [Nat.succ_mul u,Nat.mul_assoc] at h2
+      rw [Nat.mul_add _ _ v]
+      omega
+    exact correction x y k u h v t _ _ hs hh hv ht lhs rhs low high (Nat.div_add_mod' u h).symm b
+      (smallerTop _ _ _ _ _ _ rhs low up)
+
+def fixDigit (x y q : Nat) :=
+  if x < q*y then (q-1,x+y-q*y) else (q,x-q*y)
+
+theorem repaired (x y q : Nat) (lt : q < B)
+    (upper : x < (q+1)*y) (lower : q*y ≤ x+y) :
+    let d := (fixDigit x y q).1
+    let r := (fixDigit x y q).2
+    x = d*y+r ∧ d < B ∧ r < y := by
+  rw [Nat.succ_mul] at upper
+  dsimp only [fixDigit]
+  split
+  next h =>
+    have p : 0 < q := by
+      by_cases z : q = 0
+      · simp [z] at h
+      · omega
+    have e : (q-1)*y+y=q*y := by rw [← Nat.succ_mul,show (q-1).succ = q by omega]
+    dsimp; omega
+  · dsimp; omega
+
+def splitDigit (x y k : Nat) :=
+  let u := x/k/B
+  let t := x/k%B
+  let h := y/k/B
+  let v := y/k%B
+  fixDigit x y (trial u h v t)
+
+theorem windowSpec (x y k : Nat) (hs : 0 < k) (norm : B*k ≤ y) (cap : x < B*y) :
+    let q := (splitDigit x y k).1
+    let r := (splitDigit x y k).2
+    x = q*y+r ∧ q < B ∧ r < y := by
+  have h : 0 < y/k/B :=
+    (Nat.le_div_iff_mul_le (by decide)).mpr (by rw [Nat.one_mul]; exact (Nat.le_div_iff_mul_le hs).mpr norm)
+  have top (z : Nat) : z/k/B*B+z/k%B = z/k := Nat.div_add_mod' _ _
+  have lo (z : Nat) : (z/k/B*B+z/k%B)*k ≤ z := by rw [top]; exact Nat.div_mul_le_self _ _
+  have hi (z : Nat) : z < (z/k/B*B+z/k%B+1)*k := by
+    rw [top]; exact (Nat.div_lt_iff_lt_mul hs).mp (Nat.lt_succ_self _)
+  obtain ⟨b,p,r⟩ := estimate x y k _ _ _ _ hs h (Nat.mod_lt _ (by decide)) (Nat.mod_lt _ (by decide))
+      cap (lo x) (hi x) (lo y) (hi y)
+  exact repaired _ _ _ b p r
+
+theorem appendDigit (x y q r d t n : Nat) (eq : x/B=q*y+r) (dig : r*B+x%B=d*y+t)
+    (dlt : d<B) (ql : q<n) : x = (q*B+d)*y+t ∧ q*B+d<n*B := by
+  have u := Nat.mul_le_mul_right B ql
+  rw [Nat.succ_mul] at u
+  have a := Nat.div_add_mod' x B
+  rw [eq,Nat.add_mul,Nat.add_assoc,dig,Nat.mul_right_comm q] at a
+  rw [Nat.add_mul]
+  constructor <;> omega
+
+theorem fitWindow (x r y : Nat) (p : r < y) : r*B+x%B < B*y := by
+  rw [Nat.mul_comm B]
+  have u := Nat.mul_le_mul_right B p
+  rw [Nat.succ_mul] at u
+  have b := Nat.mod_lt x (show 0 < B by decide)
+  omega
+
+def longDiv (step : Nat → Nat × Nat) : Nat → Nat → Nat × Nat
+  | 0, x => (0,x)
+  | i+1, x =>
+    let prev := longDiv step i (x/B)
+    let qr := step (prev.2*B+x%B)
+    (prev.1*B+qr.1,qr.2)
+
+theorem recurrence (x y steps : Nat) (step : Nat → Nat × Nat)
+    (valid : ∀ a, a < B*y → a = (step a).1*y+(step a).2 ∧ (step a).1 < B ∧ (step a).2 < y)
+    (fit : x < y * B^steps) :
+    let q := (longDiv step steps x).1
+    let r := (longDiv step steps x).2
+    x = q*y+r ∧ q < B^steps ∧ r < y := by
+  induction steps generalizing x with
+  | zero => simpa [longDiv] using fit
+  | succ i ih =>
+    rw [Nat.pow_succ,← Nat.mul_assoc] at fit
+    obtain ⟨e,h,p⟩ := ih (x/B) ((Nat.div_lt_iff_lt_mul (by decide)).mpr fit)
+    obtain ⟨z,lt,l⟩ := valid _ (fitWindow x _ _ p)
+    obtain ⟨u,v⟩ := appendDigit _ _ _ _ _ _ _ e z lt h
+    rw [longDiv,Nat.pow_succ]
+    exact ⟨u,v,l⟩
+
+theorem normalizedDiv (x y k steps : Nat) (hs : 0 < k) (norm : B*k ≤ y)
+    (fit : x < y * B^steps) :
+    let qr := longDiv (fun a => splitDigit a y k) steps x
+    x = qr.1*y+qr.2 ∧ qr.1 < B^steps ∧ qr.2 < y :=
+  recurrence x y steps _ (fun a => windowSpec a y k hs norm) fit
+
+def subDigit (x y q b : Nat) :=
+  let p := q*y+b
+  ((x+B-p%B)%B,p/B+if x < p%B then 1 else 0)
+
+theorem borrowDigit (x y q b : Nat) (hx : x < B) (hy : y < B) (hq : q < B) (hb : b ≤ q) :
+    let d := subDigit x y q b
+    q*y+b < B*B ∧ d.1 < B ∧ d.2 ≤ q ∧ d.1+q*y+b = x+B*d.2 := by
+  have step := Nat.mul_le_mul_left q hy
+  rw [Nat.mul_succ] at step
+  have cap := Nat.mul_le_mul_right B hq
+  rw [Nat.succ_mul] at cap
+  have eq := Nat.mod_add_div (q*y+b) B
+  have sm := Nat.mod_lt (q*y+b) (show 0 < B by decide)
+  dsimp only [subDigit]
+  split <;> unfold B at * <;> omega
+
+def subtractRow (q : Nat) : List Nat → List Nat → Nat → List Nat × Nat
+  | x::xs,y::ys,b =>
+    let d := subDigit x y q b
+    let rest := subtractRow q xs ys d.2
+    (d.1::rest.1,rest.2)
+  | _,_,b => ([],b)
+
+theorem subtractSpec (q b : Nat) (xs ys : List Nat) (hx : small xs) (hy : small ys)
+    (len : xs.length = ys.length) (hq : q < B) (hb : b ≤ q) :
+    let z := subtractRow q xs ys b
+    value z.1 < B^xs.length ∧ z.2 ≤ q ∧
+    value z.1+q*value ys+b = value xs+B^xs.length*z.2 := by
+  induction xs generalizing ys b with
+  | nil =>
+    have e : ys = [] := by simpa using len.symm
+    simp [e,subtractRow,value,hb]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at len
+    | cons y ys =>
+      obtain ⟨xfit,sx⟩ := List.forall_mem_cons.mp hx
+      obtain ⟨yfit,sy⟩ := List.forall_mem_cons.mp hy
+      obtain ⟨_,fz,dc,eq⟩ := borrowDigit x y q b xfit yfit hq hb
+      obtain ⟨h,c,e⟩ := ih _ ys sx sy (by simpa using len) dc
+      simp only [subtractRow,List.length_cons,value]
+      rw [Nat.pow_succ' (m := B) (n := xs.length),Nat.mul_add q,Nat.mul_left_comm q B,Nat.mul_assoc B]
+      exact ⟨by unfold B at *; omega,c,by unfold B at *; omega⟩
+
+-- D4 ends with one more subtraction against a zero extension of the divisor.
+theorem lastBorrow (x q b : Nat) (hq : q < B) (hb : b ≤ q) :
+    subDigit x 0 q b = ((x+B-b)%B,if x < b then 1 else 0) ∧ b/B = 0 := by
+  have bound := Nat.lt_of_le_of_lt hb hq
+  simp [subDigit,Nat.mod_eq_of_lt bound,Nat.div_eq_of_lt bound]
+
+theorem addBack (R x y z q f : Nat) (hy : y < R) (hz : z < R)
+    (eq : z+q*y = x+R*f) (lower : q*y ≤ x+y) :
+    (if f ≠ 0 then (q-1,(z+y)%R) else (q,z)) = fixDigit x y q := by
+  unfold fixDigit
+  by_cases flag : f = 0
+  · rw [flag,Nat.mul_zero] at eq
+    simp [flag,show ¬x < q*y by omega,show x-q*y = z by omega]
+  · have h := Nat.mul_le_mul_left R (show 1 ≤ f by omega)
+    rw [Nat.mul_one] at h
+    have ft : f = 1 := by
+      by_cases ne : f = 1
+      · exact ne
+      have m := Nat.mul_le_mul_left R (show 2 ≤ f by omega)
+      rw [Nat.mul_two] at m
+      omega
+    rw [ft,Nat.mul_one] at eq
+    simp only [ite_eq_left flag,ite_eq_left (show x < q*y by omega),Prod.mk.injEq,true_and]
+    rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+    omega
+
+theorem unscale (x y s q r : Nat) (pos : 0 < s)
+    (eq : x*s = q*(y*s)+r) (bound : r < y*s) :
+    x = q*y+r/s ∧ r/s < y ∧ r%s = 0 := by
+  rw [← Nat.mul_assoc] at eq
+  have le : q*y ≤ x := Nat.le_of_mul_le_mul_right (by omega) pos
+  have rem : r = (x-q*y)*s := by rw [Nat.sub_mul]; omega
+  have br := (Nat.div_lt_iff_lt_mul pos).mpr bound
+  rw [rem,Nat.mul_div_cancel _ pos] at br
+  rw [rem,Nat.mul_div_cancel _ pos,Nat.mul_mod_left]
+  exact ⟨by omega,br, rfl⟩
+
+theorem shortDivision (x y : Nat) (pos : 0 < y) :
+    let qr := if x < y then (0,x) else if x = y then (1,0) else (x/y,x%y)
+    x = qr.1*y+qr.2 ∧ qr.2 < y := by
+  dsimp only
+  split
+  · simp_all
+  split
+  · simp_all
+  exact ⟨(Nat.div_add_mod' _ _).symm,Nat.mod_lt _ pos⟩
+
+theorem division (x y k s steps : Nat) (hs : 0 < s) (hk : 0 < k) (norm : B*k ≤ y*s)
+    (fit : x*s < y*s*B^steps) :
+    let qr := longDiv (fun a => splitDigit a (y*s) k) steps (x*s)
+    x = qr.1*y+qr.2/s ∧ qr.2/s < y ∧ qr.1 < B^steps := by
+  obtain ⟨eq,b,h⟩ := normalizedDiv _ _ _ _ hk norm fit
+  obtain ⟨e,lt,_⟩ := unscale _ _ _ _ _ hs eq h
+  exact ⟨e,lt,b⟩
+
 #print axioms one
 #print axioms fromWord
 #print axioms fromWide
@@ -1356,4 +1643,20 @@ theorem highWords (hi c d : Nat) (h : hi ≤ 1) (hc : c < B) (hd : d < B) :
 #print axioms convert
 #print axioms extendedRow
 #print axioms highWords
+#print axioms smallerTop
+#print axioms correction
+#print axioms estimate
+#print axioms repaired
+#print axioms windowSpec
+#print axioms appendDigit
+#print axioms fitWindow
+#print axioms recurrence
+#print axioms normalizedDiv
+#print axioms borrowDigit
+#print axioms subtractSpec
+#print axioms lastBorrow
+#print axioms addBack
+#print axioms unscale
+#print axioms shortDivision
+#print axioms division
 end Checked
