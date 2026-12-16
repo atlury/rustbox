@@ -92,3 +92,57 @@ theorem threadError (mem : Nat → Int) (location : Nat → Nat) (tid : Nat)
     rw [updates, ih _ (fun w h => isolated w (by simp [h]))]
     simp [Ne.symm ne]
 #print axioms threadError
+
+def ascii (s : String) : Bytes := s.toList.map Char.toUInt8
+
+theorem mountError (render : Failure → Bytes) (parts : List Bytes) (rs : List Reply) :
+    fail render 2 [(ascii "findmnt: "), parts.flatten, [10]].flatten 1 rs =
+      expected (ascii "findmnt") parts.flatten 1 rs := by
+  rw [show ascii "findmnt: " = ascii "findmnt" ++ [58,32] from rfl]
+  simpa [diagnostic] using onError render (ascii "findmnt") parts.flatten 1 rs
+#print axioms mountError
+
+theorem mountRead (render : Failure → Bytes) (name msg : Bytes) (rs : List Reply) :
+    fail render 2 (diagnostic (ascii "findmnt")
+      [(ascii "can't read "), name, [58,32], msg].flatten) 1 rs =
+    expected (ascii "findmnt")
+      ((ascii "can't read ") ++ name ++ [58,32] ++ msg) 1 rs := by
+  rw [onError]
+  simp
+#print axioms mountRead
+
+theorem mountColumn (render : Failure → Bytes) (cols : List Bytes) (name rest : Bytes) (rs : List Reply) :
+    (if cols.any (· == name) then ([], End.returned) else
+      fail render 2 (diagnostic (ascii "findmnt")
+        [(ascii "unknown column: "), rest].flatten) 1 rs) =
+    if name ∈ cols then ([], End.returned) else
+      expected (ascii "findmnt")
+        ((ascii "unknown column: ") ++ rest) 1 rs := by
+  rw [onError]
+  simp [List.any_eq_true]
+#print axioms mountColumn
+
+theorem awkExit (render : Failure → Bytes) (result : Int ⊕ Option Bytes) (rs : List Reply) :
+    let fallback := (ascii "awk: runtime error\n")
+    (match result with
+      | .inl n => ([], End.exited n)
+      | .inr msg => fail render 2 (msg.getD fallback) 2 rs) =
+    match result with
+      | .inl n => ([], End.exited n)
+      | .inr msg =>
+        let r := writeSpec (.os 5) (msg.getD fallback) rs 0
+        (r.1.map (2, ·), match r.2 with
+          | .outOfRange => .outOfRange
+          | .pending _ => .pending
+          | _ => .exited 2) := by
+  intro fallback
+  cases result with
+  | inl => rfl
+  | inr msg =>
+    dsimp only
+    generalize msg.getD fallback = b
+    have h := write_offset (.os 5) b rs 0 (Nat.zero_le _)
+    rw [List.drop_zero] at h
+    simp only [fail, h, writeFd]
+    cases (writeSpec (.os 5) b rs 0).2 <;> rfl
+#print axioms awkExit

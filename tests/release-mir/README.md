@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,855 | 53,861 |
+| Blocks in bodies with functional checks | 53,919 | 53,925 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,140 | 2,141 |
+| Acyclic without functional checks | 2,126 | 2,127 |
 | Cyclic without functional checks | 1,646 | 1,645 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -336,6 +336,23 @@ inputs per architecture and overflow mode. The checks rejected changes
 to 100 function blocks, one constant block and eight Lean claims per target.
 
 ## Text command status and diagnostics
+
+Fourteen further checks compose the AWK exit path, four findmnt
+diagnostic bodies and eight jq and flock error callbacks with the
+existing write and exit rules. Three supporting callbacks were
+already counted. The reader resolves their closure sites and checks
+the format bytes, arguments, status and control edges. Lean models
+the encoded AWK message or its fallback, byte-preserving file names
+and column membership. The claims take the engine result, encoding
+result, errno text and comma-separated column list as inputs. The
+eight callbacks ending in fail use the existing onError theorem.
+
+On each architecture the reader rejected 73 changed arguments, 53
+edges, 13 callees, 12 integer constants and 12 message changes across
+these 17 bodies. Both full and compact Linux installations matched
+status, empty stdout and exact stderr in 12 diagnostic cases, including
+a missing file with a non-UTF-8 name. Ten explicit AWK exit values also
+matched their low status byte with both streams empty.
 
 [The checker](reports.py) matches the outer entry points for cmp, diff3,
 patch and sdiff, the grep alias selector and the common finish routine.

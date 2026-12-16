@@ -34,3 +34,65 @@ sys writeResult write_fd(_1: i32, _2: &[u8]) -> Result<(), alloc::string::String
 _3 = write_all(move _1, move _2) -> [return: bb1, unwind unreachable];
 _0 = Result::<(), i32>::map_err::<alloc::string::String, @SITE@>(move _3, const ZeroSized: @SITE@) -> [return: bb2, unwind unreachable];
 return;
+
+awk awkExit run(_1: &[&[u8]]) -> Result<(), String>
+_3 = execute(move _1) -> [return: bb1, unwind unreachable];
+_2 = Result::<i32, String>::unwrap_or_else::<@awk@>(move _3, const ZeroSized: @awk@) -> [return: bb2, unwind unreachable];
+_4 = exit(move _2) -> unwind unreachable;
+
+awk awkExit run::{closure#0}(_1: @awk@, _2: String) -> i32
+_13 = &_2; _15 = core::fmt::rt::Argument::<'_>::new_display::<String>(move _13) -> [return: bb1, unwind unreachable];
+_14 = [move _15]; _16 = &_14; _12 = Arguments::<'_>::new::<10, 1>(const b"\x05awk: \xc0\x01\n\x00", move _16) -> [return: bb2, unwind unreachable];
+_11 = format(move _12) -> [return: bb3, unwind unreachable];
+_10 = must_use::<String>(move _11) -> [return: bb4, unwind unreachable];
+_9 = &_10; _8 = <String as Deref>::deref(move _9) -> [return: bb5, unwind unreachable];
+_7 = encode(move _8) -> [return: bb6, unwind unreachable];
+_6 = Result::<Vec<u8>, String>::unwrap_or_else::<@fallback@>(move _7, const ZeroSized: @fallback@) -> [return: bb7, unwind unreachable];
+_5 = &_6; _4 = <Vec<u8> as Deref>::deref(move _5) -> [return: bb8, unwind unreachable];
+_3 = write_fd(const 2_i32, move _4) -> [return: bb9, unwind unreachable];
+drop(_3) -> [return: bb10, unwind unreachable];
+drop(_6) -> [return: bb11, unwind unreachable];
+drop(_10) -> [return: bb12, unwind unreachable];
+_0 = const 2_i32; drop(_2) -> [return: bb13, unwind unreachable];
+return;
+
+awk - run::{closure#0}::{closure#0}(_1: @fallback@, _2: String) -> Vec<u8>
+_3 = const b"awk: runtime error\n" as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = alloc::slice::<impl [u8]>::to_vec(move _3) -> [return: bb1, unwind unreachable];
+drop(_2) -> [return: bb2, unwind unreachable];
+return;
+
+primitives mountError error(_1: &[&[u8]]) -> !
+_9 = array::<impl [u8; 9]>::as_slice(const b"findmnt: ") -> [return: bb1, unwind unreachable];
+_12 = alloc::slice::<impl [&[u8]]>::concat::<u8>(move _1) -> [return: bb2, unwind unreachable];
+_11 = &_12; _10 = <alloc::vec::Vec<u8> as Deref>::deref(move _11) -> [return: bb3, unwind unreachable];
+_13 = const b"\n" as &[u8] (PointerCoercion(Unsize, Implicit)); _8 = [copy _9, copy _10, copy _13]; _7 = &_8; _6 = copy _7 as &[&[u8]] (PointerCoercion(Unsize, Implicit)); _5 = alloc::slice::<impl [&[u8]]>::concat::<u8>(move _6) -> [return: bb4, unwind unreachable];
+_4 = &_5; _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _4) -> [return: bb5, unwind unreachable];
+_2 = rustbox_sys::write_fd(const 2_i32, move _3) -> [return: bb6, unwind unreachable];
+drop(_2) -> [return: bb7, unwind unreachable];
+drop(_5) -> [return: bb8, unwind unreachable];
+drop(_12) -> [return: bb9, unwind unreachable];
+_0 = exit(const 1_i32) -> unwind unreachable;
+
+primitives mountRead failed(_1: &[u8], _2: i32) -> !
+_3 = alloc::vec::Vec::<u8>::new() -> [return: bb1, unwind unreachable];
+_5 = &mut _3; _4 = append_strerror(move _5, move _2) -> [return: bb2, unwind unreachable];
+_9 = const b"can\'t read " as &[u8] (PointerCoercion(Unsize, Implicit)); _10 = const b": " as &[u8] (PointerCoercion(Unsize, Implicit)); _12 = &_3; _11 = <alloc::vec::Vec<u8> as Deref>::deref(move _12) -> [return: bb3, unwind unreachable];
+_8 = [copy _9, copy _1, copy _10, copy _11]; _7 = &_8; _6 = copy _7 as &[&[u8]] (PointerCoercion(Unsize, Implicit)); _0 = error(move _6) -> unwind unreachable;
+
+primitives mountColumn findmnt::valid(_1: &[u8], _2: &[u8]) -> ()
+_5 = core::slice::<impl [u8]>::split::<@comma@>(const mounts::findmnt::ALL, const ZeroSized: @comma@) -> [return: bb1, unwind unreachable];
+_4 = &mut _5; _7 = &_1; _6 = @column@ { name: copy _7 }; _3 = <core::slice::Split<'_, u8, @comma@> as Iterator>::any::<@column@>(move _4, move _6) -> [return: bb2, unwind unreachable];
+switchInt(move _3) -> [0: bb4, otherwise: bb3];
+return;
+_12 = const b"unknown column: " as &[u8] (PointerCoercion(Unsize, Implicit)); _11 = [copy _12, copy _2]; _10 = &_11; _9 = copy _10 as &[&[u8]] (PointerCoercion(Unsize, Implicit)); _8 = error(move _9) -> unwind unreachable;
+
+primitives - findmnt::valid::{closure#0}(_1: &mut @comma@, _2: &u8) -> bool
+_3 = copy (*_2); _0 = Eq(copy _3, const 44_u8); return;
+
+primitives - findmnt::valid::{closure#1}(_1: &mut @column@, _2: &[u8]) -> bool
+_3 = &_2; _4 = no_retag copy ((*_1).0: &&[u8]); _0 = <&[u8] as PartialEq>::eq(move _3, move _4) -> [return: bb1, unwind unreachable];
+return;
+
+primitives mountRead findmnt::table::{closure#2}(_1: @read@, _2: i32) -> alloc::vec::Vec<u8>
+_5 = no_retag copy (_1.0: &alloc::vec::Vec<u8>); _4 = <alloc::vec::Vec<u8> as Deref>::deref(move _5) -> [return: bb1, unwind unreachable];
+_3 = failed(move _4, move _2) -> unwind unreachable;
