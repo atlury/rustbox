@@ -17,6 +17,7 @@ structure Helpers where
 
 inductive Finish where
   | done
+  | absent
   | code (n : Int)
   | rmError
   | findStatus (n : Int)

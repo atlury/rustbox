@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,465 | 52,471 |
+| Blocks in bodies with functional checks | 52,521 | 52,527 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,206 | 2,207 |
+| Acyclic without functional checks | 2,200 | 2,201 |
 | Cyclic without functional checks | 1,671 | 1,670 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -2798,10 +2798,18 @@ of embedded NUL before a call, metadata lookup with and without following
 links, changes to descriptor metadata and error classification. They assume
 Rust conversions, returning OS calls and initialized metadata on success.
 
-[29 diagnostic bodies](text_ops.py) check message construction, attempted
+[35 diagnostic bodies](text_ops.py) check message construction, attempted
 standard error writes and return values. Shared quoting, formatting and error
 helpers are abstract. Allocation is assumed to succeed. A changed exit code
 and a changed newline give disagreements.
+
+The operand and numfmt helpers check the quoted operand position, suffix
+and program name passed to the help formatter. The seq, cksum and attr
+closures check ordered writes and the final None or exit status given
+the captured arguments and usage bytes. Per target Lean rejected six
+altered results. Of 56 single-block deletions the reader rejected 54
+and two produced changed traces. Both installed profiles on both
+architectures matched 17 command output and status cases each.
 
 [37 packed operations](packed.py) include three constant-evaluation copies.
 Four bit reversal bodies check every output position and the decreasing loop

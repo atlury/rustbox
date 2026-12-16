@@ -16,7 +16,7 @@ locale = "rustbox_primitive_core::locale::LocaleKind"
 option = "core::option::Option::<i32>::"
 vec = "alloc::vec::Vec<u8>"
 cast = " as &[u8] (PointerCoercion(Unsize, Implicit))"
-types = {"detail": "&str", "old": "XargsExcl", "newOpt": "XargsExcl", "s": sys, "e": "core::option::Option<i32>", "n": "i32", "l": locale,
+types = {"clos": "&{closure}", "detail": "&str", "old": "XargsExcl", "newOpt": "XargsExcl", "s": sys, "e": "core::option::Option<i32>", "n": "i32", "l": locale,
          "files": "&mut Files<'_>", "test": "&mut TestEval<'_, '_>", "ch": "u8",
          "dd": "&DdState<'_>", "find": "&mut FindCtx"}
 lean_types = {"old": "B × B", "newOpt": "B × B", "e": "(Option Int)", "n": "Int", "l": "Nat", "ch": "UInt8"}
@@ -29,7 +29,22 @@ def text(s):
 # Operand roles in ABI order, expected stderr payload, result or state update.
 hint = "h.fmt p none msg ++ h.hint p"
 sep = text(": ")
+core = {
+    "fmt_quote_err": ("pre arg tail l", None, "data (pre ++ h.locale arg l ++ tail)"),
+    **{name: ("p arg l", None, "data (h.fmt p none (" + text(msg) + " ++ h.locale arg l) ++ h.hint p)")
+       for name, msg in (("format_missing_operand_after", "missing operand after "),
+                         ("format_extra_operand", "extra operand "))},
+}
+seq = "parse_seq_format::{closure#0}"
+checksum = "run_checksum_applet::{closure#3}"
+attr = "run_attr::{closure#0}"
+# Captured fields in MIR order. ATTR_USAGE is an abstract constant.
+captures = {seq: ["arg", "l", "p"], checksum: ["l", "p"], attr: []}
 contracts = {
+    seq: ("clos s tail", "h.fmt p none (" + text("format ") + " ++ h.locale arg l ++ tail)", "absent"),
+    checksum: ("clos s arg msg", "h.fmt p none (" + text("invalid length: ") +
+               " ++ h.locale arg l), h.fmt p none msg", "code 1"),
+    attr: ("clos s msg", "msg, usage", "code 1"),
     "errno": ("n", None, "data (" + text("rsync: Linux errno ") + " ++ h.decimal n)"),
     "err": ("n", None, "data (" + text("ldconfig: Linux errno ") + " ++ h.decimal n)"),
     "find_err": ("p detail", None, f"data (h.lossy p ++ {sep} ++ detail ++ [10])"),
@@ -83,6 +98,13 @@ def require(ok, why):
 def operands(sig, name, roles, finish):
     args = ", ".join(f"_{i}: {types.get(a, '&[u8]')}" for i, a in enumerate(roles, 1))
     ret = {"code": "i32", "rmError": "RmStatus", "data": vec}.get(finish.split()[0], "()")
+    if name in captures:
+        sig, count = re.subn(r"\{closure@applets/primitives/src/\.\./ports/\w+\.rs:[0-9: ]+\}", "{closure}", sig)
+        require(count == 1, sig)
+        if name == seq:
+            ret = "core::option::Option<SeqFormat>"
+    if name in core:
+        args, ret = args.replace(locale, "LocaleKind"), "Vec<u8>"
     if name in ("errno", "err"):
         ret = "alloc::string::String"
     require(sig == f"fn {name}({args}) -> {ret} {{", sig)
@@ -123,7 +145,9 @@ def run(name, g, inputs, fields):
             return slots.pop(arg[5:])
         if arg.startswith("copy "):
             return slots[arg[5:]]
-        if arg == "const " + option + "None":
+        if name == attr and arg == "const ports::attr_tools::ATTR_USAGE":
+            return "usage"
+        if arg == "const " + (option if name not in core else "Option::<i32>::") + "None":
             return "none"
         if m := re.fullmatch(r"const (b" + mir_text + ")", arg):
             return str(octets(m[1]))
@@ -137,6 +161,9 @@ def run(name, g, inputs, fields):
         if m := re.fullmatch(r"copy \((_\d+)\.([01]): &str\)", expr):
             require(name == "emit_xargs_excl_warn", expr)
             return slots[m[1]] + (".1" if m[2] == "0" else ".2")
+        if name in captures and (m := re.fullmatch(r"copy \(\*(_\d+)\)", expr)):
+            require(slots.pop(m[1]) == "locale_ref", expr)
+            return "l"
         if expr.startswith("&mut "):
             require(expr[5:] in slots and expr[5:] not in inputs, expr)
             return expr[5:]
@@ -151,11 +178,17 @@ def run(name, g, inputs, fields):
         if m := re.fullmatch(re.escape(option) + r"Some\((copy _\d+)\)", expr):
             return f"(some {read(m[1])})"
         if m := re.fullmatch(r"no_retag copy \(\(\*_1\)\.(\d+): (.+)\)", expr):
+            if name in captures:
+                role = captures[name][int(m[1])]
+                require(m[2] == ("&" + locale if role == "l" else "&[u8]"), expr)
+                return "locale_ref" if role == "l" else role
             field = fields[inputs["_1"]][int(m[1])]
             return {("program_name", "&[u8]"): "p", ("sys", sys): "s"}[field, m[2]]
         raise ValueError(expr)
 
     def call(op, args):
+        if name in core:
+            op = re.sub(r"^([<]?)Vec(?=<|::<)", r"\1alloc::vec::Vec", op)
         if op == "alloc::vec::Vec::<u8>::new" and not args:
             return "[]"
         require(op not in ("styleShell", "styleLocale"), op)
@@ -203,7 +236,8 @@ def run(name, g, inputs, fields):
             # Only compose these checked dependencies. Never accept a recursive call.
             caller = {"emit_err": "emit_bad_date", "err_try_help": "emit_invalid_arg",
                       "emit_path_err": "emit_cannot_remove"}
-            require(caller[op] == name and a.pop(0) == "s", op)
+            require(caller[op] == name or (op == "emit_err" and name in (seq, checksum)), op)
+            require(a.pop(0) == "s", op)
             if op == "emit_path_err":
                 p, pre, path, err, loc = a
                 writes.append(f"h.fmt {p} {err} ({pre} ++ h.shell {path} {loc})")
@@ -214,7 +248,7 @@ def run(name, g, inputs, fields):
             else:
                 p, msg = a
                 writes.append(f"h.fmt {p} none {msg} ++ h.hint {p}")
-            return "code 1"
+            return None if name == seq else "code 1"
         dst, chunk = a
         if op == "append_try_help":
             chunk = f"h.hint {chunk}"
@@ -249,6 +283,8 @@ def run(name, g, inputs, fields):
                 slots[dst] = assign(expr)
             elif rc := re.fullmatch(r"const (\d+)_i32", expr):
                 finish = "code " + rc[1]
+            elif name == seq and expr == "core::option::Option::<SeqFormat>::None":
+                finish = "absent"
             elif expr == "const RmStatus::Error":
                 finish = "rmError"
             else:
@@ -290,16 +326,18 @@ def validate(arch, files, out):
     tables = declarations(out / (arch + ".types"))
     hits, proofs = {}, []
     for path in files:
-        if path.name.split("-")[0] != "rustbox_primitives":
+        crate = path.name.split("-")[0]
+        if crate not in ("rustbox_primitives", "rustbox_primitive_core"):
             continue
         text = path.read_text()
         table = tables[path.stem]
         for pos, raw, body in bodies(text):
             sig = re.sub(r"::<impl at applets/primitives/src/\.\./ports/[^>]+>", "", raw)
             name = sig[3:].split("(")[0]
-            if name not in contracts:
+            specs = core if crate == "rustbox_primitive_core" else contracts
+            if name not in specs:
                 continue
-            roles, msg, finish = contracts[name]
+            roles, msg, finish = specs[name]
             inputs = operands(sig, name, roles.split(), finish)
             fields = {}
             for role, record in (("find", "findutils::FindCtx"), ("dd", "dd::DdState"), ("test", "test_applet::TestEval")):
@@ -312,10 +350,11 @@ def validate(arch, files, out):
             except (KeyError, IndexError, TypeError) as exc:
                 raise ValueError(("invalid diagnostic operand", name)) from exc
             expected = "[]" if msg is None else f"[{msg}]"
-            proof = "diag_" + name.replace("::", "_")
+            proof = "diag_" + (name.split("::")[0] if name in captures else name.replace("::", "_"))
             args = " (h : Helpers)" if "h." in expected + finish else ""
-            for role in roles.split():
-                if role in ("s", "files", "find"):
+            extra = ["usage"] if name == attr else captures.get(name, [])
+            for role in roles.split() + extra:
+                if role in ("clos", "s", "files", "find"):
                     continue
                 role = "p" if role in ("test", "dd") else role
                 args += f" ({role} : {lean_types.get(role, 'B')})"
@@ -332,7 +371,7 @@ def validate(arch, files, out):
                 proofs.append("wrong_getopt_newline")
                 source += (f"theorem wrong_getopt_newline (h : Helpers) (p msg : B) : {changed} ≠ {expected} := by\n"
                            "  simp [List.append_assoc]\n")
-    if len(hits) != len(contracts) or len(set(proofs)) != len(hits)+2:
+    if len(hits) != len(contracts)+len(core) or len(set(proofs)) != len(hits)+2:
         raise ValueError(("incomplete diagnostic proofs", proofs))
     dest = out / (arch + "-text-ops.lean")
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
