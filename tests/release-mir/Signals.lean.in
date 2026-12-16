@@ -1,0 +1,203 @@
+import Std
+namespace Checked
+
+inductive Flag where
+  | child | reload | restart | stop
+  deriving DecidableEq
+open Flag
+
+-- Results list stores in program order, the attempted write and final errno.
+def branch (s : Int) : Nat := $cases
+
+def stores (pid : Bool) : Nat → List Flag
+  | 6 => [child]
+  | 5 => if pid then [restart, stop] else [stop]
+  | 4 => [stop]
+  | 3 => [reload]
+  | _ => []
+
+def handler (s fd saved : Int) (pid : Bool) :=
+  let k := branch s
+  (stores pid k, if k = 2 then none else if fd ≥ 0 then some (fd, s % 256) else none, saved)
+
+def wanted (s : Int) (pid : Bool) : List Flag :=
+  if s = 1 then [reload]
+  else if s = 2 ∧ pid then [restart, stop]
+  else if s = 17 then [child]
+  else if s = 2 ∨ s = 10 ∨ s = 12 ∨ s = 15 then [stop]
+  else []
+
+theorem signal_handle_signal (s fd saved : Int) (pid : Bool) :
+    handler s fd saved pid =
+      (wanted s pid, if wanted s pid ≠ [] ∧ 0 ≤ fd then some (fd, s) else none, saved) := by
+  by_cases h : s = 17 ∨ s = 2 ∨ s = 15 ∨ s = 10 ∨ s = 12 ∨ s = 1
+  · rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> cases pid <;>
+      simp [handler, branch, stores, wanted, ge_iff_le]
+  · simp only [not_or] at h
+    obtain ⟨a,b,c,d,e,f⟩ := h
+    simp [handler, branch, stores, wanted, a,b,c,d,e,f]
+
+def ignorePipe (state : α) (_sig : Int) := state
+theorem signal_handle_sigpipe (s : α) (x y : Int) : ignorePipe (ignorePipe s x) y = s := rfl
+
+-- Failed creation retains both descriptors. Failed publication closes
+-- just the new pair. Success publishes the read end before the write end.
+def publish (old : Int × Int) (pair : Option (Int × Int)) :=
+  match pair with
+  | none => (old, [])
+  | some (r,w) => if old.1 = -1 then ((r,w), []) else (old, [r,w])
+
+theorem signal_create_selfpipe (old : Int × Int) (pair : Option (Int × Int)) :
+    publish old pair = if old.1 = -1 then (pair.getD old, [])
+      else (old, pair.toList.flatMap (fun p => [p.1,p.2])) := by
+  cases pair <;> by_cases h : old.1 = -1 <;> simp [publish,h]
+
+def releaseFd (fd : Int) := if fd ≥ 0 then [fd] else []
+def replacePipe (rd wr : Int) (fresh : Option (Int × Int)) :=
+  (releaseFd wr ++ releaseFd rd, publish (-1,-1) fresh)
+
+theorem signal_reset_selfpipe (rd wr : Int) (fresh : Option (Int × Int)) :
+    replacePipe rd wr fresh =
+      ([wr,rd].filter (fun d => d ≥ 0), fresh.getD (-1,-1), []) := by
+  rw [replacePipe, signal_create_selfpipe]
+  by_cases a : wr ≥ 0 <;> by_cases b : rd ≥ 0 <;> simp [releaseFd,a,b]
+
+def readFd (d : Int) := if d ≥ 0 then some d else none
+theorem signal_selfpipe_read_fd (d n : Int) :
+    readFd d = some n ↔ d = n ∧ n ≥ 0 := by unfold readFd; split <;> simp_all <;> omega
+
+-- True means a positive successful read into the 64-byte buffer.
+def drain : Nat → List Bool → Nat
+  | n+1, true::rest => 1 + drain n rest
+  | _+1, false::_ => 1
+  | _, _ => 0
+
+theorem drainCount (n : Nat) (reads : List Bool) :
+    drain n reads = min n (min reads.length ((reads.takeWhile id).length + 1)) := by
+  induction n generalizing reads with
+  | zero => simp [drain]
+  | succ n ih =>
+    cases reads with
+    | nil => simp [drain]
+    | cons r rs => cases r <;> simp [drain, ih] <;> omega
+
+theorem signal_drain_selfpipe (fd : Int) (reads : List Bool) :
+    (match readFd fd with | none => 0 | some _ => drain $limit reads) =
+    if fd < 0 then 0 else min 1024 (min reads.length ((reads.takeWhile id).length + 1)) := by
+  by_cases h : fd < 0
+  · simp [readFd, h, show ¬0 ≤ fd by omega]
+  · simp [readFd, h, show 0 ≤ fd by omega, drainCount]
+
+-- Single consumer. A swap returns the previous value even if several
+-- stores coalesced between polls.
+def consume (pending : Bool) := (pending, false)
+theorem signal_take_chld_pending (p : Bool) : consume p = (p,false) ∧ consume (consume p).2 = (false,false) := by simp [consume]
+theorem signal_reload_requested (p : Bool) (n : Nat) :
+    consume (Nat.repeat (fun _ => true) (n+1) p) = (true,false) := by simp [Nat.repeat, consume]
+
+def request (r : Bool) := (if r then [restart] else []) ++ [stop]
+theorem signal_request_shutdown_flag (r : Bool) :
+    request r = if r then [restart,stop] else [stop] := by cases r <;> rfl
+
+def takeFile (path : String) (existsNow removed : Bool) :=
+  if existsNow then ([(path, removed)], true) else ([],false)
+theorem signal_take_trigger (path : String) (e ok : Bool) :
+    (takeFile path e ok).2 = e ∧ (takeFile path e ok).1.map Prod.fst = if e then [path] else [] := by
+  cases e <;> simp [takeFile]
+
+def pollFlag (path : String) (p e ok : Bool) :=
+  consume (if (takeFile path e ok).2 then true else p)
+theorem signal_shutdown_requested (p e ok : Bool) :
+    pollFlag "/run/rust-init/shutdown" p e ok = (p || e,false) := by cases e <;> simp [pollFlag,takeFile,consume]
+theorem signal_reboot_requested (p e ok : Bool) :
+    pollFlag "/run/rust-init/reboot" p e ok = (p || e,false) := by cases e <;> simp [pollFlag,takeFile,consume]
+theorem signal_commit_requested (e ok : Bool) :
+    (takeFile "/run/rust-init/commit" e ok).2 = e := (signal_take_trigger _ e ok).1
+
+inductive Reply where
+  | ok | rejected | unavailable
+  deriving DecidableEq
+open Reply
+
+-- List of fallback writes attempted, and whether the caller reports
+-- success. Errors are observed through the success bit.
+def shutdown (reply : Reply) (write : Bool) : List Flag × Bool :=
+  match reply with
+  | ok => ([],true)
+  | rejected => ([],false)
+  | unavailable => ([stop],write)
+
+theorem signal_trigger_shutdown (r : Reply) (w : Bool) :
+    shutdown r w = (if r = unavailable then [stop] else [], r == ok || (r == unavailable && w)) := by
+  cases r <;> rfl
+
+def reboot (removed missing : Bool) (r : Reply) (a b : Bool) : List Flag × Bool :=
+  if !removed && !missing then ([],false)
+  else match r with
+    | ok => ([],true)
+    | rejected => ([],false)
+    | unavailable => if a then ([restart,stop], b) else ([restart],false)
+
+theorem signal_trigger_reboot (removed missing : Bool) (r : Reply) (a b : Bool) :
+    let ready := removed || missing
+    let fallback := ready && r == unavailable
+    reboot removed missing r a b =
+      ((if fallback then [restart] else []) ++ (if fallback && a then [stop] else []),
+       ready && (r == ok || (r == unavailable && a && b))) := by
+  cases removed <;> cases missing <;> cases r <;> cases a <;> cases b <;> rfl
+
+def commit (r : Reply) := match r with | unavailable => true | _ => false
+theorem signal_trigger_commit (r : Reply) : commit r = true ↔ r = unavailable := by cases r <;> decide
+
+def control (send : String → String → α) := send "/run/rust-init/ctl.sock"
+theorem signal_send_control_request (send : String → String → α) (cmd : String) :
+    control send cmd = send "/run/rust-init/ctl.sock" cmd := rfl
+
+-- Pager stop is sticky. The dd report count is a wrapping u32.
+def mark (_ : Bool) := true
+def stopped (flag : Bool) := (flag,flag)
+theorem signal_stop_pager (p : Bool) : stopped (mark p) = (true,true) := rfl
+theorem signal_stopped (p : Bool) : stopped p = (p,p) ∧ stopped (stopped p).2 = stopped p := by simp [stopped]
+
+def report (count : Nat) := (count+1)%2^32
+def collect (count : Nat) := (count,0)
+theorem signal_report (n x : Nat) (h : x < 2^32) :
+    Nat.repeat report n x = (x+n)%2^32 := by
+  induction n with
+  | zero => simp [Nat.repeat, Nat.mod_eq_of_lt h]
+  | succ n ih => rw [Nat.repeat, ih, report, Nat.mod_add_mod, Nat.add_assoc]
+theorem signal_dd_take_sigusr1 (n : Nat) :
+    collect (Nat.repeat report n 0) = (n%2^32,0) ∧ collect (collect n).2 = (0,0) := by
+  simp [collect, signal_report n 0 (by decide)]
+
+-- A guard witnesses one successful compare-exchange on this mutex.
+-- A failed weak CAS or a poll can only leave the thread waiting.
+inductive Step where | attempt | poll | holding
+open Step
+
+def step (pc : Step) (held fail : Bool) : Step × Bool :=
+  match pc with
+  | attempt => if held || fail then (poll,held) else (holding,true)
+  | poll => (if held then poll else attempt,held)
+  | holding => (attempt,false)
+
+def init (value : α) := (false,value)
+theorem signal_new (v : α) : step (Step.attempt) (init v).1 false = (holding,true) ∧ (init v).2 = v :=
+  ⟨rfl,rfl⟩
+theorem signal_new_ctfe (v : α) : (false,v) = init v := rfl
+
+theorem signal_lock (pc : Step) (held fail : Bool) :
+    ((step pc held fail).1 = holding ↔ pc = Step.attempt ∧ held = false ∧ fail = false) ∧
+    ((step pc held fail).1 = holding → (step pc held fail).2 = true) ∧
+    (pc ≠ holding → (step pc held fail).1 ≠ holding → (step pc held fail).2 = held) := by
+  cases pc <;> cases held <;> cases fail <;> simp [step]
+
+-- The guard projects field zero (mutex) then field one (cell).
+def project (m : Bool × α) := m.2
+theorem signal_deref (v : α) : project (true,v) = v := rfl
+theorem signal_deref_mut (v : α) (f : α → α) :
+    let updated := (true, f (project (true,v)))
+    project updated = f v ∧ updated.1 = true := ⟨rfl,rfl⟩
+theorem signal_drop (fail : Bool) :
+    step holding true fail = (Step.attempt,false) ∧
+    step (step holding true fail).1 (step holding true fail).2 false = (holding,true) := ⟨rfl,rfl⟩

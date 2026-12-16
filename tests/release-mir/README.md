@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,348 | 14,348 |
-| Blocks | 276,538 | 276,520 |
-| Blocks in bodies with functional checks | 37,017 | 37,023 |
-| Acyclic bodies | 12,478 | 12,479 |
+| Function bodies | 14,349 | 14,349 |
+| Blocks | 276,498 | 276,480 |
+| Blocks in bodies with functional checks | 37,211 | 37,217 |
+| Acyclic bodies | 12,479 | 12,480 |
 | Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,524 | 3,523 |
-| Cyclic without functional checks | 1,770 | 1,769 |
+| Acyclic without functional checks | 3,500 | 3,499 |
+| Cyclic without functional checks | 1,768 | 1,767 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1747,6 +1747,41 @@ python3 tests/release-mir/installed.py "$arch" target/release-proofs target/comp
 ```
 
 The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+
+## Signals, triggers and guards
+
+The [reader](signals.py) checks 194 blocks in 27 bodies against the
+[fixed graphs](Signals.mir.in). It resolves atomic allocations by static
+name and initial bytes and checks the trigger paths, control reply tags
+and missing-file case. The signal switch and read limit feed the
+[Lean proofs](Signals.lean.in) directly. The correspondence between
+the other fixed blocks and their local models is manually reviewed.
+
+* PID 1 records pending signals before attempting a one-byte wakeup
+  and restores the saved errno. Drain stops after an empty or failed
+  read or 1,024 reads of at most 64 bytes. An existing trigger counts
+  even when removal fails, so the next poll can see it again.
+  The client uses files only for an unavailable control request.
+  The reply parser classifies a busy server as unavailable. The client
+  attempts the reboot file before the shutdown file.
+* The pager flag stays set and the dd report count wraps modulo 2³²
+  until collection. The guard checks cover both mutex initializers,
+  weak compare-exchange, polling, the two cell projections and release.
+  They assume legal borrows, returning callees and the specified atomic
+  operations. They do not prove Rust aliasing rules or eventual acquisition.
+* [Pending events](../../proofs/InitPending.tla) checks up to four
+  posts with a two-byte pipe, failed wakeups and a fair polling consumer.
+  [Mutex ownership](../../proofs/InitMutex.tla) allows three threads,
+  spurious failures and stale polling. TLC explored 266 and 20 states.
+  A split read and clear lost an event. Removing the acquisition check
+  allowed simultaneous guards. These are abstract interleavings.
+* On each target the reader rejected 267 statement deletions and 21
+  changed atomic references. Lean rejected three wrong routes and a
+  shorter drain loop. Linux guest tests with overflow checks and debug
+  assertions enabled and disabled covered 1,292 signal selections,
+  256 delivered HUPs, 131,072 direct handler calls, 24 trigger and flag
+  combinations, four socket responses and 40,000 mutex increments per run.
+  Separate cold boots used the installed binaries and a single service.
 
 ## Process entry and allocation
 

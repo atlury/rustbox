@@ -26,6 +26,9 @@ static RELOAD: AtomicBool = AtomicBool::new(false);
 static CHLD_PENDING: AtomicBool = AtomicBool::new(false);
 
 const TRIGGER_DIR: &str = "/run/rust-init";
+const SHUTDOWN_FILE: &str = "/run/rust-init/shutdown";
+const REBOOT_FILE: &str = "/run/rust-init/reboot";
+const COMMIT_FILE: &str = "/run/rust-init/commit";
 pub const CTL_SOCKET: &str = "/run/rust-init/ctl.sock";
 
 const MAX_CTL_CLIENTS: usize = 16;
@@ -166,32 +169,31 @@ pub fn reload_requested() -> bool {
     RELOAD.swap(false, Ordering::Acquire)
 }
 
-/// [R6-03] Consume-on-read for consistent semantics across signals and trigger files.
+// A visible trigger requests the action even if removal fails.
+fn take_trigger(path: &str) -> bool {
+    if !linux::fs::Path::new(path).exists() {
+        return false;
+    }
+    let _ = linux::fs::remove_file(path);
+    true
+}
+
 pub fn shutdown_requested() -> bool {
-    let path = format!("{}/shutdown", TRIGGER_DIR);
-    if linux::fs::Path::new(&path).exists() {
-        let _ = linux::fs::remove_file(&path);
+    if take_trigger(SHUTDOWN_FILE) {
         SHUTDOWN.store(true, Ordering::Release);
     }
     SHUTDOWN.swap(false, Ordering::Acquire)
 }
 
 pub fn reboot_requested() -> bool {
-    let path = format!("{}/reboot", TRIGGER_DIR);
-    if linux::fs::Path::new(&path).exists() {
-        let _ = linux::fs::remove_file(&path);
+    if take_trigger(REBOOT_FILE) {
         REBOOT.store(true, Ordering::Release);
     }
     REBOOT.swap(false, Ordering::Acquire)
 }
 
 pub fn commit_requested() -> bool {
-    let path = format!("{}/commit", TRIGGER_DIR);
-    if linux::fs::Path::new(&path).exists() {
-        let _ = linux::fs::remove_file(&path);
-        return true;
-    }
-    false
+    take_trigger(COMMIT_FILE)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -215,13 +217,13 @@ pub fn trigger_shutdown() -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(ControlError::Rejected(msg)) => Err(msg),
         Err(ControlError::Unavailable(_)) => {
-            linux::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
+            linux::fs::write(SHUTDOWN_FILE, "").map_err(|e| e.to_string())
         }
     }
 }
 
 pub fn trigger_reboot() -> Result<(), String> {
-    match linux::fs::remove_file(format!("{}/tryboot", TRIGGER_DIR)) {
+    match linux::fs::remove_file("/run/rust-init/tryboot") {
         Ok(()) => {}
         Err(e) if e.kind() == linux::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
@@ -230,8 +232,8 @@ pub fn trigger_reboot() -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(ControlError::Rejected(msg)) => Err(msg),
         Err(ControlError::Unavailable(_)) => {
-            linux::fs::write(format!("{}/reboot", TRIGGER_DIR), "").map_err(|e| e.to_string())?;
-            linux::fs::write(format!("{}/shutdown", TRIGGER_DIR), "").map_err(|e| e.to_string())
+            linux::fs::write(REBOOT_FILE, "").map_err(|e| e.to_string())?;
+            linux::fs::write(SHUTDOWN_FILE, "").map_err(|e| e.to_string())
         }
     }
 }
@@ -242,7 +244,7 @@ pub fn trigger_commit() {
         send_control_request("commit"),
         Err(ControlError::Unavailable(_))
     ) {
-        let _ = linux::fs::write(format!("{}/commit", TRIGGER_DIR), "");
+        let _ = linux::fs::write(COMMIT_FILE, "");
     }
 }
 
