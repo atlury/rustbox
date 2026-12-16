@@ -253,3 +253,94 @@ theorem codec_decLimit (x : Nat) :
 theorem codec_encLimit (x : Nat) :
     (if x < 4096 then 4096 else if x > 1610612736 then 1610612736 else x) =
     min (3 <<< 29) (max 4096 x) := by rw [Nat.shiftLeft_eq]; split <;> first | omega | split <;> omega
+
+-- RFC 1951 §3.2.5. Four codes per doubling for lengths, two for distances.
+private def band (first stride i : Nat) : Nat × Nat :=
+  if i < 2*stride then (first+i,0) else
+    let b := i / stride - 1
+    (first+(stride+i%stride)*2^b,b)
+
+private def payload (bases bits : List Nat) (i : Nat) : Nat × Nat :=
+  ((bases[i]?.getD 0) <<< 16,bits[i]?.getD 0)
+
+private def packed (p : Nat × Nat) := (p.1*65536,p.2)
+
+theorem codec_litPayload :
+    (∀ s : Fin 256, (16384 ||| (s.val <<< 16)) = s.val*65536+2^14) ∧
+    36864 = 2^15+2^12 ∧ 40960 = 2^15+2*2^12 ∧
+    (∀ s : Nat, 257 ≤ s → s ≤ 285 → s-257 < 29 ∧ 257+(s-257) = s) ∧
+    (∀ i : Fin 29, let p := if i.val = 28 then (258,0) else band 3 4 i.val
+      payload @LENGTH_BASE@ @LENGTH_EXTRA@ i.val = packed p ∧
+      (packed p).1 < 2^32 ∧ p.2 ≤ 5) := by
+  refine ⟨?_,rfl,rfl,by intros; omega,?_⟩ <;> decide +kernel
+
+theorem codec_distPayload : ∀ i : Fin 30,
+    let p := band 1 2 i.val
+    payload @DIST_BASE@ @DIST_EXTRA@ i.val = packed p ∧
+    (packed p).1 < 2^32 ∧ p.1+2^p.2 ≤ 32769 := by decide +kernel
+
+theorem codec_xfl (level strategy : Nat) (hs : strategy < 5) :
+    (if level ≥ 9 then 2 else if level < 2 then 4 else
+       if strategy = 2 ∨ strategy = 3 ∨ strategy = 4 then 4 else 0) =
+    (if level ≤ 8 then (if level ≥ 2 ∧ strategy < 2 then 0 else 4) else 2) := by
+  repeat (first | omega | split)
+
+theorem codec_link (heads prev : Nat → UInt32) (idx : Fin 32768) (pos : UInt32) :
+    let slot := pos.toNat &&& 32767
+    let old := heads idx
+    let h := fun j => if j = idx.val then pos else heads j
+    let p := fun j => if j = slot then old else prev j
+    slot < 32768 ∧ h idx = pos ∧ p (pos.toNat % 32768) = heads idx ∧
+    (∀ j, j ≠ idx.val → h j = heads j) ∧
+    (∀ j, j ≠ pos.toNat % 32768 → p j = prev j) := by
+  have e : pos.toNat &&& 32767 = pos.toNat % 32768 := Nat.and_two_pow_sub_one_eq_mod _ 15
+  simp [e]
+  exact ⟨Nat.mod_lt _ (by decide),fun _ h e => (h e).elim,fun _ h e => (h e).elim⟩
+
+theorem codec_sample (n s add same : Nat) (old : Bool)
+    (hn : n+add < 2^32) (hs : s+same < 2^32) :
+    let a := n+add
+    let b := s+same
+    a*3 < 2^64 ∧ b*4 < 2^64 ∧
+    (if a ≥ 4096 then (0,0,decide (b*4 > a*3)) else (a,b,old)) =
+    (if a < 4096 then (a,b,old) else (0,0,decide (b > (3*a)/4))) := by
+  dsimp
+  refine ⟨by omega,by omega,?_⟩
+  split <;> split <;> first | rfl | omega | simp only [Prod.mk.injEq, true_and, decide_eq_decide]; omega
+
+private def extendMatch (x : Nat → UInt8) (a p q n : Nat) : Nat × Nat × Nat :=
+  if _ : p > a ∧ q > 0 ∧ x (p-1) = x (q-1) then extendMatch x a (p-1) (q-1) (n+1)
+  else (p,q,n)
+termination_by p
+decreasing_by omega
+
+theorem codec_resolve (x : Nat → UInt8) (a p q n size : Nat)
+    (ha : a ≤ p) (hq : q ≤ p) (hp : p+n ≤ size) (hs : size < 2^63)
+    (matchBytes : ∀ i, i < n → x (p+i) = x (q+i)) :
+    let r := extendMatch x a p q n; let u := r.1; let v := r.2.1; let k := r.2.2
+    a ≤ u ∧ u ≤ p ∧ u-v = p-q ∧ u+k = p+n ∧ v+k = q+n ∧
+    (∀ i, i < k → x (u+i) = x (v+i)) ∧
+    (u = a ∨ v = 0 ∨ x (u-1) ≠ x (v-1)) ∧
+    (p > a → q > 0 → p-1 < size ∧ q-1 < size ∧ n+1 < 2^64) := by
+  rw [extendMatch]
+  split
+  · rename_i step
+    have recBytes : ∀ i, i < n+1 → x (p-1+i) = x (q-1+i) := by
+      intro i hi
+      cases i with
+      | zero => exact step.2.2
+      | succ j =>
+        rw [show p-1+j.succ = p+j by omega,show q-1+j.succ = q+j by omega]
+        exact matchBytes j (by omega)
+    obtain ⟨l,h,d,e,f,b,t,_⟩ := codec_resolve x a (p-1) (q-1) (n+1) size
+      (by omega) (by omega) (by omega) hs recBytes
+    exact ⟨l,by omega,by omega,by omega,by omega,b,t,by omega⟩
+  · rename_i stop
+    refine ⟨ha,Nat.le_refl _,rfl,rfl,rfl,matchBytes,?_,by omega⟩
+    by_cases h : p = a
+    · exact Or.inl h
+    by_cases z : q = 0
+    · exact Or.inr (Or.inl z)
+    exact Or.inr (Or.inr (fun eq => stop ⟨by omega,by omega,eq⟩))
+termination_by p
+decreasing_by omega

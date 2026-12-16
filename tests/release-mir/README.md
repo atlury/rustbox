@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,238 | 54,244 |
+| Blocks in bodies with functional checks | 54,284 | 54,290 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,086 | 2,087 |
-| Cyclic without functional checks | 1,642 | 1,641 |
+| Acyclic without functional checks | 2,081 | 2,082 |
+| Cyclic without functional checks | 1,641 | 1,640 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -615,8 +615,27 @@ decoder remain separate obligations.
 
 ## Codec state and costs
 
-The [reader](codec_state.py) matches [186 release blocks](CodecState.mir.in)
-across 54 runtime bodies and five constant-evaluation copies. Expanded declarations supply field indices. The checked
+For DEFLATE, Lean compares all four emitted base and extra-bit
+arrays with the doubling intervals in [RFC 1951 §3.2.5](https://www.rfc-editor.org/rfc/rfc1951.html#section-3.2.5).
+It checks the packed payloads and literal, end and invalid tags.
+The contract stops before consuming extra bits, including the last
+length interval where code 284 covers 227 through 257. Other claims
+cover gzip's strategy flag, LZ77 ring placement and preservation for
+in-range hash indices, and LZMA's strict three-quarter threshold
+when the counter sums fit u32. For LZ4, given a bounded matching
+pair in a slice, backward extension terminates, preserves the offset
+and both ends, and stops at the anchor, reference start or a mismatch.
+
+For these six bodies each target rejected 46 block deletions and
+changes to 207 registers, 56 operations, 55 edges, 39 constants and
+16 fields. Lean rejected seven altered claims. On both Linux guests,
+with overflow checks on and off, extracted functions checked every
+16-bit symbol and usize::MAX, 1,280 flags, 135,428 match extensions,
+65,537 ring updates and 73,786 samples. The two stateful methods
+used records containing only the accessed fields.
+
+The [reader](codec_state.py) matches [232 release blocks](CodecState.mir.in)
+across 60 runtime bodies and five constant-evaluation copies. Expanded declarations supply field indices. The checked
 constants include the zlib dictionary phase and XZ stream flags.
 The [Lean contracts](CodecState.lean.in) cover initialization, selected
 fields after reset, error propagation, stop flags around block decoding,

@@ -8,6 +8,8 @@ from sys_calls import check
 
 here = Path(__file__).parent
 layouts = {
+    "finder": "deflate::lz77::MatchFinder",
+    "tree": "lzma::match_finder::BinTree",
     "adler": "checksum::Adler32",
     "inflateConfig": "deflate::decoder::DecoderConfig",
     "inflate": "deflate::decoder::Decoder",
@@ -56,6 +58,18 @@ def extract(path, out, arch):
     patterns = (here/"CodecState.mir.in").read_text()
     patterns = re.sub(r"\$(\w+)\.(\w+)", field, patterns)
     params, hits = {}, {}
+    strategies = ("Default", "Filtered", "HuffmanOnly", "Rle", "Fixed")
+    check(table["deflate::encoder::Strategy"] == [[k, str(i), "unit"] for i, k in enumerate(strategies)], "XFL")
+    for prefix, n in (("LENGTH", 29), ("DIST", 30)):
+        for suffix, width in (("BASE", 16), ("EXTRA", 8)):
+            key = prefix+"_"+suffix
+            header = f"const {key}: [u{width}; {n}] = {{\n"
+            check(text.count(header) == 1, key)
+            graph = abi.graph(text.split(header)[1].partition("\n}")[0]+"\n")
+            values = re.findall(rf"const ([0-9]+)_u{width}", graph)
+            seq = ", ".join(f"const {x}_u{width}" for x in values)
+            check(len(values) == n and graph == f"_0 = [{seq}]; return;", key)
+            params[key] = "["+", ".join(values)+"]"
     for item in patterns.strip().split("\n\n"):
         name, graph = item.split(" ", 1)
         header, pattern = graph.split("\n", 1)
@@ -79,7 +93,7 @@ def extract(path, out, arch):
             second = abi.capture(pattern if other == "same" else other, abi.graph(block))
             check(second == fields, name)
             hits[path.name, text.count("\n", 0, copy)+1, sig] = "codec_state", "codec_"+name
-    check(len(hits) == 59 and len(set(hits.values())) == 55, "codec state coverage")
+    check(len(hits) == 65 and len(set(hits.values())) == 61, "codec state coverage")
     return params, hits
 
 

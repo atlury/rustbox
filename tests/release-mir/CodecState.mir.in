@@ -297,3 +297,61 @@ _4 = const 20_i32 as u32 (IntToInt); _5 = Lt(move _4, const 32_u32); assert(move
 _0 = Shl(const 128_u32, const 20_i32); goto -> bb5;
 return;
 resume;
+
+litPayload lit_payload(_1: usize) -> (u32, u32)
+_4 = Le(const 0_usize, copy _1); switchInt(move _4) -> [0: bb3, otherwise: bb7];
+_0 = const (40960_u32, 0_u32); goto -> bb11;
+_8 = copy _1 as u32 (IntToInt); _7 = Shl(move _8, const 16_i32); _6 = BitOr(const 16384_u32, move _7); _0 = (move _6, const 0_u32); goto -> bb11;
+switchInt(copy _1) -> [256: bb8, otherwise: bb4];
+_2 = Le(const 257_usize, copy _1); switchInt(move _2) -> [0: bb1, otherwise: bb6];
+_9 = Sub(copy _1, const 257_usize); _13 = const deflate::tables::LENGTH_BASE; _14 = Lt(copy _9, const 29_usize); assert(copy _14, "index out of bounds: the length is {} but the index is {}", const 29_usize, copy _9) -> [success: bb9, unwind unreachable];
+_3 = Le(copy _1, const 285_usize); switchInt(move _3) -> [0: bb1, otherwise: bb5];
+_5 = Le(copy _1, const 255_usize); switchInt(move _5) -> [0: bb3, otherwise: bb2];
+_0 = const (36864_u32, 0_u32); goto -> bb11;
+_12 = copy _13[_9]; _11 = move _12 as u32 (IntToInt); _10 = Shl(move _11, const 16_i32); _17 = const deflate::tables::LENGTH_EXTRA; assert(copy _14, "index out of bounds: the length is {} but the index is {}", const 29_usize, copy _9) -> [success: bb10, unwind unreachable];
+_16 = copy _17[_9]; _15 = move _16 as u32 (IntToInt); _0 = (move _10, move _15); goto -> bb11;
+return;
+
+distPayload dist_payload(_1: usize) -> (u32, u32)
+_2 = Lt(copy _1, const 30_usize); switchInt(move _2) -> [0: bb4, otherwise: bb1];
+_6 = const deflate::tables::DIST_BASE; _7 = Lt(copy _1, const 30_usize); assert(copy _7, "index out of bounds: the length is {} but the index is {}", const 30_usize, copy _1) -> [success: bb2, unwind unreachable];
+_5 = copy _6[_1]; _4 = move _5 as u32 (IntToInt); _3 = Shl(move _4, const 16_i32); _10 = const deflate::tables::DIST_EXTRA; assert(copy _7, "index out of bounds: the length is {} but the index is {}", const 30_usize, copy _1) -> [success: bb3, unwind unreachable];
+_9 = copy _10[_1]; _8 = move _9 as u32 (IntToInt); _0 = (move _3, move _8); goto -> bb5;
+_0 = const (40960_u32, 0_u32); goto -> bb5;
+return;
+
+xfl xfl_for(_1: u8, _2: Strategy) -> u8
+_3 = Ge(copy _1, const 9_u8); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_0 = const 2_u8; goto -> bb8;
+_4 = Lt(copy _1, const 2_u8); switchInt(move _4) -> [0: bb3, otherwise: bb6];
+_5 = discriminant(_2); switchInt(move _5) -> [2: bb5, 3: bb5, 4: bb5, otherwise: bb4];
+_0 = const 0_u8; goto -> bb7;
+goto -> bb6;
+_0 = const 4_u8; goto -> bb7;
+goto -> bb8;
+return;
+
+resolve hc_resolve(_1: &[u8], _2: usize, _3: (usize, usize), _4: usize) -> (usize, usize, usize)
+_5 = copy (_3.0: usize); _6 = copy (_3.1: usize); goto -> bb1;
+_8 = copy _2; _7 = Gt(move _8, copy _4); switchInt(move _7) -> [0: bb9, otherwise: bb2];
+_10 = copy _5; _9 = Gt(move _10, const 0_usize); switchInt(move _9) -> [0: bb8, otherwise: bb3];
+_14 = copy _2; _13 = Sub(move _14, const 1_usize); _15 = PtrMetadata(copy _1); _16 = Lt(copy _13, copy _15); assert(move _16, "index out of bounds: the length is {} but the index is {}", copy _15, copy _13) -> [success: bb4, unwind unreachable];
+_12 = copy (*_1)[_13]; _19 = copy _5; _18 = Sub(move _19, const 1_usize); _20 = Lt(copy _18, copy _15); assert(move _20, "index out of bounds: the length is {} but the index is {}", copy _15, copy _18) -> [success: bb5, unwind unreachable];
+_17 = copy (*_1)[_18]; _11 = Eq(move _12, move _17); switchInt(move _11) -> [0: bb7, otherwise: bb6];
+_2 = Sub(copy _2, const 1_usize); _5 = Sub(copy _5, const 1_usize); _6 = Add(copy _6, const 1_usize); goto -> bb1;
+goto -> bb10;
+goto -> bb10;
+goto -> bb10;
+_0 = (move _2, move _5, move _6); return;
+
+link lz77::<impl at engines/compcol/src/deflate/lz77.rs:43:1: 43:17>::link(_1: &mut MatchFinder, _2: usize, _3: u32) -> u32
+_4 = Lt(copy _2, const 32768_usize); assert(copy _4, "index out of bounds: the length is {} but the index is {}", const 32768_usize, copy _2) -> [success: bb1, unwind unreachable];
+_11 = no_retag copy (((*_1).$finder.head: alloc::boxed::Box<[u32; 32768]>).0: core::ptr::Unique<[u32; 32768]>); _8 = copy _11 as *const [u32; 32768] (BoxDerefTransmute); _0 = copy (*_8)[_2]; _6 = copy _3 as usize (IntToInt); _5 = BitAnd(move _6, const 32767_usize); _7 = Lt(copy _5, const 32768_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 32768_usize, copy _5) -> [success: bb2, unwind unreachable];
+_12 = no_retag copy (((*_1).$finder.prev: alloc::boxed::Box<[u32; 32768]>).0: core::ptr::Unique<[u32; 32768]>); _9 = copy _12 as *const [u32; 32768] (BoxDerefTransmute); (*_9)[_5] = copy _0; assert(copy _4, "index out of bounds: the length is {} but the index is {}", const 32768_usize, copy _2) -> [success: bb3, unwind unreachable];
+_13 = no_retag copy (((*_1).$finder.head: alloc::boxed::Box<[u32; 32768]>).0: core::ptr::Unique<[u32; 32768]>); _10 = copy _13 as *const [u32; 32768] (BoxDerefTransmute); (*_10)[_2] = copy _3; return;
+
+sample match_finder::<impl at engines/compcol/src/lzma/match_finder.rs:301:1: 301:13>::sample(_1: &mut BinTree, _2: u32, _3: u32) -> ()
+((*_1).$tree.sample_nodes: u32) = Add(copy ((*_1).$tree.sample_nodes: u32), copy _2); ((*_1).$tree.sample_same: u32) = Add(copy ((*_1).$tree.sample_same: u32), copy _3); _5 = copy ((*_1).$tree.sample_nodes: u32); _4 = Ge(move _5, const 4096_u32); switchInt(move _4) -> [0: bb2, otherwise: bb1];
+_8 = copy ((*_1).$tree.sample_same: u32); _7 = move _8 as u64 (IntToInt); _6 = Mul(move _7, const 4_u64); _11 = copy ((*_1).$tree.sample_nodes: u32); _10 = move _11 as u64 (IntToInt); _9 = Mul(move _10, const 3_u64); ((*_1).$tree.branchy: bool) = Gt(move _6, move _9); ((*_1).$tree.sample_nodes: u32) = const 0_u32; ((*_1).$tree.sample_same: u32) = const 0_u32; goto -> bb3;
+goto -> bb3;
+return;
