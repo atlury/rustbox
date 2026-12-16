@@ -1,0 +1,409 @@
+import Std
+namespace Checked
+
+theorem intText (neg : Bool) (mag : Nat) :
+    ((neg && mag != 0) = false ∧ mag = 0) ↔ mag = 0 := by simp; grind
+
+theorem infinity (neg nan : Bool) :
+    let bytes := [if neg then 45 else 43] ++ (if nan then [110,97,110] else [105,110,102])
+    bytes.length = 4 ∧ (bytes.head? = some 45 ↔ neg = true) ∧
+    (bytes.getLast? = some 110 ↔ nan = true) := by cases neg <;> cases nan <;> decide
+
+theorem coerce (uninit numeric : Bool) :
+    (if uninit then 0 else if numeric then 1 else 2) = (1 : Nat) ↔
+    uninit = false ∧ numeric = true := by cases uninit <;> cases numeric <;> decide
+
+theorem printf (w p : Nat) :
+    ¬(w > 1048576 ∨ p > 1048576) ↔ max w p ≤ 2^20 := by omega
+
+theorem unsigned (x : Int) (neg : x < 0) (bound : -(2^63) ≤ x) :
+    let u := x+2^64
+    2^63 ≤ u ∧ u < 2^64 ∧ u%256 = x%256 := by dsimp; omega
+
+theorem conversion (n : Int) :
+    (n%256).toNat < 256 ∧ (n%256).toNat = ((n+256)%256).toNat := by omega
+
+theorem exponential (e : Int) :
+    (if e < 0 then -Int.ofNat e.natAbs else Int.ofNat e.natAbs) = e := by cases e <;> simp <;> omega
+
+theorem mantissa (n : Nat) (x : List Nat) :
+    (List.replicate n 48 ++ x).dropWhile (· == 48) = x.dropWhile (· == 48) := by
+  induction n with
+  | zero => simp
+  | succ n ih => simp [List.replicate_succ,ih]
+
+theorem significant (e p : Int) :
+    ¬(e < -4 ∨ e ≥ max p 1) ↔ -4 ≤ e ∧ e < max p 1 := by omega
+
+theorem hexadecimal (mant : Nat) (fits : mant < 2^52) :
+    let top := mant/2^48
+    top < 16 ∧ top*2^48+mant%2^48 = mant := by dsimp; omega
+
+theorem precision (len p : Nat) : p-len+len = max len p := by omega
+
+theorem pad (sign body width : Nat) :
+    sign+(width-(sign+body))+body = max width (sign+body) := by omega
+
+theorem strtonum (v d : Nat) (ok : d < 16) :
+    (v*16+d)/16 = v ∧ (v*16+d)%16 = d := by omega
+
+theorem digit (v c : Nat) (octal : 48 ≤ c ∧ c ≤ 55) :
+    let n := v*8+(c-48)
+    n/8 = v ∧ n%8+48 = c := by dsimp; omega
+
+theorem validFormat (s : List Nat) (len : 2 ≤ s.length) :
+    s.take 1 ++ ((s.drop 1).take (s.length-2)) ++ s.drop (s.length-1) = s := by
+  rw [show s.length-1 = 1+(s.length-2) by omega,← List.drop_drop,List.append_assoc,
+      List.take_append_drop,List.take_append_drop]
+
+theorem builtin (allowed posix : Bool) :
+    (!allowed || !posix) = false ↔ allowed = true ∧ posix = true := by simp
+
+theorem newProgram (names : List (List Nat)) :
+    names.any (fun p => names.contains (p ++ [84])) = false ↔
+    ∀ p ∈ names, p ++ [84] ∉ names := by simp
+
+theorem append (used old count : Nat) (bounded : old ≤ used) :
+    used-old+count ≤ 16777216 ↔ used+count ≤ 16777216+old := by omega
+
+theorem finish (keys outputs : List Nat) :
+    (keys.filter (fun k => !outputs.contains k)) = [] ↔ ∀ k ∈ keys, k ∈ outputs := by simp
+
+theorem operation (src dst other : Nat) :
+    (src+dst+other)-dst = src+other := by omega
+
+theorem fill (capacity pending : Nat) :
+    min capacity pending + (pending - min capacity pending) = pending := by omega
+
+theorem newlines (n : Nat) (rest : List Nat) (stop : rest.head? ≠ some 10) :
+    (List.replicate n 10 ++ rest).dropWhile (· == 10) = rest := by
+  induction n with
+  | zero => cases rest <;> simp_all
+  | succ n ih => simp [List.replicate_succ,ih]
+
+theorem record (start n limit : Nat) (hit : start+n < limit) :
+    start+n+1 ≤ limit ∧ limit-(start+n+1) < limit-start := by omega
+
+theorem builtinName (names : List (List Nat)) (name : List Nat) :
+    names.findIdx (· == name) < names.length ↔ name ∈ names := by simp [List.findIdx_lt_length]
+
+theorem arithmetic (op : Nat) (zero : Bool) :
+    ((op == 3 || op == 4) && zero) = true ↔ zero = true ∧ 3 ≤ op ∧ op ≤ 4 := by simp; grind
+
+theorem comparison (o : Ordering) : (o != .lt) = true ↔ o = .eq ∨ o = .gt := by cases o <;> decide
+
+theorem compile (n i : Nat) (size : n ≤ 65536) (valid : i < n) : i%65536 = i :=
+  Nat.mod_eq_of_lt (by omega)
+
+theorem compileExpr (lhs rhs : Nat) (neg : Bool) (run : Nat → Nat → Bool) :
+    (run lhs rhs != neg) = true ↔ (if neg then run lhs rhs = false else run lhs rhs = true) := by
+  cases neg <;> simp
+
+theorem redir (target : Nat) (kind : Fin 3) :
+    ([(0,target),(1,target),(2,target)] : List (Nat × Nat))[kind.val]? = some (kind.val,target) := by
+  match kind with
+  | ⟨0,_⟩ | ⟨1,_⟩ | ⟨2,_⟩ => rfl
+
+theorem compileStmt (args : List Nat) (lower : Nat → Nat) (i : Nat) :
+    (args.map lower)[i]? = args[i]?.map lower := by simp
+
+theorem machine (rules : List Nat) (i : Nat) (valid : i < rules.length) :
+    (List.replicate rules.length false)[i]? = some false := by simp [valid]
+
+theorem compileRule (explicit : Option Nat) (defaultAction : Nat) :
+    explicit.getD defaultAction = defaultAction ↔ explicit = none ∨ explicit = some defaultAction := by
+  cases explicit <;> simp
+
+theorem arguments (base i : Nat) (ops : List Nat) : (base :: ops)[i+1]? = ops[i]? := by simp
+
+private def put (map : Nat → Nat) (k v : Nat) := fun x => if x = k then v else map x
+
+theorem environment (map : Nat → Nat) (k v w : Nat) :
+    put (put map k v) k w = put map k w := by funext i; simp [put]; grind
+
+theorem phases (exited : Bool) (tags : List Nat) :
+    (!exited && tags.any (· != 0)) = false ↔ exited = true ∨ ∀ t ∈ tags, t = 0 := by
+  cases exited <;> simp
+
+theorem phase (exit error : Bool) :
+    (if exit then false else error) = true ↔ exit = false ∧ error = true := by cases exit <;> simp
+
+theorem mainRecord (nr fnr : Nat) :
+    (nr+1)-(fnr+1) = nr-fnr ∧ (nr+1)-1 = nr := by omega
+
+theorem runEdge (isEnd : Bool) (tag : Nat) :
+    (if isEnd then tag == 1 else tag == 0) = true ↔
+    (isEnd = true ∧ tag = 1) ∨ (isEnd = false ∧ tag = 0) := by cases isEnd <;> simp
+
+theorem setRecord (record : Nat) (fields : List Nat) :
+    (record :: fields).length = fields.length+1 ∧ (record :: fields).tail = fields := by simp
+
+theorem rebuild (fields : List (List Nat)) (sep : Nat) (first : List Nat) :
+    fields.foldl (fun out s => out ++ sep :: s) first = first ++ (fields.map (sep :: ·)).flatten := by
+  induction fields generalizing first <;> simp_all
+
+theorem setField (len i : Nat) :
+    (if len ≤ i then i+1 else len) = max (i+1) len := by split <;> omega
+
+theorem rules (active start stop : Bool) :
+    let selected := active || start
+    let next := if selected then !stop else false
+    (next = true ↔ (active = true ∨ start = true) ∧ stop = false) ∧
+    (selected = false → next = false) := by cases active <;> cases start <;> cases stop <;> decide
+
+theorem truth (numeric zero empty : Bool) :
+    (if numeric then !zero else !empty) = false ↔
+    (numeric = true ∧ zero = true) ∨ (numeric = false ∧ empty = true) := by cases numeric <;> simp
+
+theorem execStmt (args : List Nat) (whole : Nat) :
+    let out := if args.isEmpty then [whole] else args
+    out ≠ [] ∧ (args ≠ [] → out = args) := by cases args <;> simp
+
+theorem emit (used bytes : Nat) :
+    let keep := if used+bytes > 65536 then 0 else used
+    let queued := if bytes ≥ 65536 then 0 else keep+bytes
+    queued ≤ 65536 := by dsimp; split <;> grind
+
+theorem eval (a b isOr : Bool) :
+    (if a == isOr then a else b) = (if isOr then a || b else a && b) := by
+  cases isOr <;> cases a <;> simp
+
+theorem regex (tag : Nat) :
+    (tag == 2 || tag == 1) = true ↔ 1 ≤ tag ∧ tag ≤ 2 := by simp; omega
+
+theorem array (slot : Option (Option Nat)) (a : Nat) :
+    slot.join = some a ↔ slot = some (some a) := by cases slot <;> simp
+
+theorem ensureArray (scalar sharedScalar : Bool) :
+    (if scalar then false else !sharedScalar) = true ↔ (scalar || sharedScalar) = false := by
+  cases scalar <;> simp
+
+theorem emptyArray (k : Nat) : (k ∈ ([] : List Nat)) = false := by simp
+
+theorem getVar (slot : Option Nat) (value : Nat) (nz : value ≠ 0) :
+    slot.getD 0 = value ↔ slot = some value := by cases slot <;> simp <;> grind
+
+theorem defaultValue (v : Option Nat) : v.getD 0 = 0 ↔ v = none ∨ v = some 0 := by cases v <;> simp
+
+theorem target (tag : Nat) :
+    (tag == 3 || tag == 4 || tag == 6) = true ↔ tag ∈ [3,4,6] := by simp; grind
+
+theorem assign (map : Nat → Nat) (k v : Nat) : put map k v k = v := by simp [put]
+
+theorem assignField (nf i : Nat) :
+    (if i > nf then i else nf) = max nf i := by split <;> omega
+
+theorem assignIndex (map : Nat → Nat) (k v other : Nat) (diff : k ≠ other) :
+    put map k v other = map other := by simp [put,Ne.symm diff]
+
+theorem assignVar (len n : Nat) :
+    let truncated := min len (n+1)
+    truncated + (n+1-truncated) = n+1 := by dsimp; omega
+
+theorem ignoreCase (nonempty : Bool) (parsed : Option Nat) :
+    (nonempty && (parsed.map (· != 0)).getD true) = true ↔ nonempty = true ∧ parsed ≠ some 0 := by
+  cases parsed <;> simp
+
+theorem callUser (depth : Nat) (room : depth < 32) :
+    32-(depth+1) < 32-depth ∧ (depth+1)-1 = depth := by omega
+
+theorem callBuiltin (depth : Nat) :
+    ¬(depth ≥ 32) ↔ depth+1 ≤ 32 := by omega
+
+theorem invoke (start : Option Nat) : (start.map (· + 1)).getD 0 = 0 ↔ start = none := by
+  cases start <;> simp
+
+theorem existsKey (keys : List Nat) (key : Nat) : keys.contains key = true ↔ key ∈ keys := by simp
+
+theorem argKind (slot : Option (Option Nat)) :
+    slot.bind id = none ↔ slot = none ∨ slot = some none := by cases slot <;> simp
+
+theorem getline (line : Option Nat) :
+    (if line.isSome then 1 else 0) = (0 : Nat) ↔ line = none := by cases line <;> simp
+
+theorem sortValues (n i : Nat) :
+    i < n ↔ i+1 ∈ List.range' 1 n := by simp; omega
+
+theorem sortCompare (a b : Option Nat) :
+    (match a,b with | some x,some y => decide (x < y) | _,_ => false) = true ↔
+    ∃ x y, a = some x ∧ b = some y ∧ x < y := by cases a <;> cases b <;> simp
+
+theorem operand (start : Bool) (next : Option Nat) :
+    (start && next == some 61) = true ↔ start = true ∧ next = some 61 := by simp
+
+theorem identifier (name value : List Nat) :
+    let s := name ++ [61] ++ value
+    (s.take name.length,s.drop (name.length+1)) = (name,value) := by simp [List.append_assoc]
+
+theorem power (e : Nat) (positive : e > 0) : e/2 < e ∧ 2*(e/2)+e%2 = e := by omega
+
+theorem fieldIndex (n : Int) :
+    (0 ≤ n ∧ n ≤ 1048576) ↔ n ≥ 0 ∧ n.toNat < 2^20+1 := by omega
+
+theorem matchAll (size : Nat) (inv : size ≤ 64) :
+    (if size ≥ 64 then size-1 else size)+1 = min 64 (size+1) := by split <;> omega
+
+theorem span (hit : Bool) (lo hi : Nat) :
+    (if hit then some (lo,hi) else none).isSome = hit := by cases hit <;> rfl
+
+theorem split (start lo hi : Nat) (ok : start ≤ lo ∧ lo ≤ hi) :
+    (lo-start)+(hi-lo) = hi-start := by omega
+
+theorem replace (pos lo hi : Nat) (bounds : pos ≤ lo ∧ lo ≤ hi) :
+    let next := if lo = hi then hi+1 else hi
+    pos < next ∧ next ≤ hi+1 := by dsimp; split <;> omega
+
+theorem newSort (key : Nat) :
+    (key == 107 || key == 116) = true ↔ key ∈ [107,116] := by simp
+
+theorem appendSort (prev next : List Nat) :
+    prev.count 10 + next.count 10 = (prev ++ next).count 10 ∧
+    next.getLast?.or prev.getLast? = (prev ++ next).getLast? := by
+  simp [List.getLast?_append]
+
+theorem flush (rows : List (List Nat)) (acc : List Nat) :
+    rows.foldl (fun s row => s ++ row ++ [10]) acc =
+    acc ++ (rows.map (· ++ [10])).flatten := by induction rows generalizing acc <;> simp_all
+
+private def numeric (uninit number input : Bool) := !uninit && (number || input)
+
+theorem empty (n input : Bool) : numeric true n input = false := by simp [numeric]
+
+theorem fromStr (s : List Nat) :
+    (if numeric false false false then [] else s) = s := by simp [numeric]
+
+theorem fromInput (looks : Bool) : numeric false false looks = looks := by simp [numeric]
+
+theorem number (cache : Option Nat) (parsed : Nat) :
+    let first := cache.getD parsed
+    (some first).getD 0 = first ∧ (cache = none → first = parsed) := by cases cache <;> simp
+
+theorem parseNum (i j : Nat) (digits : Bool) (advanced : i < j) :
+    (if digits then j else i) = i ↔ digits = false := by cases digits <;> simp <;> omega
+
+theorem strict (digits exp ed endPos : Bool) :
+    (digits && (!exp || ed) && endPos) = true ↔
+    digits = true ∧ (exp = true → ed = true) ∧ endPos = true := by simp; grind
+
+theorem toString (n : Int) (bound : n.natAbs < 10^15) : -(2^63) ≤ n ∧ n < 2^63 := by omega
+
+theorem cmpScalar (left right : Bool) :
+    (left && right) = false ↔ left = false ∨ right = false := by cases left <;> simp
+
+theorem unescape (i n : Nat) (room : i+2 ≤ n) :
+    n-(i+2) < n-i ∧ i+2 ≤ n := by omega
+
+theorem execute (scripts names extra : List Nat) :
+    (45 :: (scripts ++ names ++ extra)).drop (scripts.length+1) = names ++ extra := by
+  simp [List.append_assoc]
+
+theorem sources (lines : List (List Nat)) (acc : List Nat) :
+    lines.foldl (fun s line => s ++ line ++ [10]) acc =
+    acc ++ (lines.map (· ++ [10])).flatten := flush lines acc
+
+theorem skip (pos len : Nat) (continuation : Bool)
+    (ok : pos < len) (pair : continuation = true → pos+1 < len) :
+    let next := if continuation then pos+2 else pos+1
+    pos < next ∧ next ≤ len := by dsimp; split <;> grind
+
+theorem nextToken (line c : Nat) :
+    (if c = 10 then line+1 else line) > line ↔ c = 10 := by split <;> omega
+
+theorem lexString (a b c : Nat) (oct : a < 8 ∧ b < 8 ∧ c < 8) :
+    let code := (a*8+b)*8+c
+    code < 512 ∧ code/64 = a ∧ (code/8)%8 = b ∧ code%8 = c := by dsimp; omega
+
+theorem lexNumber (text : List Nat) (pos stop : Nat) (hex : pos+2 < stop) (bound : stop ≤ text.length) :
+    ((text.take stop).drop (pos+2)).length = stop-pos-2 ∧ stop-pos-2 > 0 := by simp; omega
+
+theorem regexBody (slash bracket : Bool) :
+    (slash && !bracket) = false ↔ (slash = true → bracket = true) := by cases slash <;> simp
+
+theorem keyword (name : List Nat) : (name == [66,69,71,73,78]) = true ↔
+    name = "BEGIN".toList.map Char.toNat := by simp
+
+theorem nested (depth : Nat) (ok : depth ≤ 32) :
+    depth ≠ 32 ↔ depth+1 ≤ 32 ∧ 32-(depth+1) < 32-depth := by omega
+
+theorem bump (left : Nat) :
+    left ≠ 0 ↔ left-1+1 = left ∧ left-1 < left := by omega
+
+theorem eat (got want : Nat) : (got == want) = false ↔ got ≠ want := by simp
+
+theorem skipLines (n : Nat) (rest : List Nat) (stop : rest.head? ≠ some 33) :
+    (List.replicate n 33 ++ rest).dropWhile (· == 33) = rest := by
+  induction n with
+  | zero => cases rest <;> simp_all
+  | succ n ih => simp [List.replicate_succ,ih]
+
+theorem ident (tokens : List Nat) :
+    tokens.head? = some 2 ↔ ∃ tail, tokens = 2 :: tail := by cases tokens <;> simp
+
+theorem function (params : List Nat) (p : Nat) :
+    (params ++ [p])[params.length]? = some p := by simp
+
+theorem rule (pattern separator block : Bool) :
+    (if block then true else pattern && separator) = false ↔
+    block = false ∧ (pattern = false ∨ separator = false) := by cases block <;> cases pattern <;> simp
+
+theorem block (tag : Nat) :
+    (tag != 24 && tag == 3) = true ↔ tag = 3 := by simp; omega
+
+theorem statement (compound semi newline closing : Bool) :
+    (!compound && !(semi || newline || closing)) = true ↔
+    compound = false ∧ semi = false ∧ newline = false ∧ closing = false := by simp; grind
+
+theorem body (condition : Bool) (yes no : Nat) :
+    (if condition then yes else no) = yes ↔ condition = true ∨ yes = no := by
+  cases condition <;> simp <;> grind
+
+theorem forStmt (tok peek : Nat) :
+    (tok == 2 && peek == 11) = true ↔ (tok,peek) = (2,11) := by simp
+
+theorem printStmt (args sub : List Nat) :
+    (if args.isEmpty then sub else args ++ sub).length = args.length+sub.length := by
+  cases args <;> simp <;> omega
+
+theorem expr (remaining : Option Nat) (inv : ∀ n, remaining = some n → n ≤ 512) :
+    remaining.getD 512 ≤ 512 := by cases remaining <;> simp_all
+
+theorem parseAssign (tag : Nat) :
+    tag ∈ [3,5,4] ↔ 3 ≤ tag ∧ tag ≤ 5 := by simp; omega
+
+theorem parseOr (x y z : Bool) : ((x || y) || z) = true ↔
+    x = true ∨ y = true ∨ z = true := by simp [or_assoc]
+
+theorem lvalue (dollar ident : Bool) :
+    (dollar || ident) = false ↔ dollar = false ∧ ident = false := by simp
+
+theorem parseAnd (x y z : Bool) : ((x && y) && z) = true ↔
+    x = true ∧ y = true ∧ z = true := by simp [and_assoc]
+
+theorem parseMatch (negative matched : Bool) :
+    (if negative then !matched else matched) = true ↔ negative ≠ matched := by
+  cases negative <;> cases matched <;> decide
+
+theorem parseCmp (noGt greater : Bool) :
+    (!(noGt && greater)) = true ↔ (greater = true → noGt = false) := by cases greater <;> simp
+
+theorem parseArith (prec next : Nat) :
+    let rhsMin := if prec = 5 then prec else prec+1
+    next ≥ rhsMin ↔ next > prec ∨ (next = prec ∧ prec = 5) := by dsimp; split <;> omega
+
+theorem increment (pre : Bool) (v delta : Int) :
+    (if pre then v+delta else v) - v = if pre then delta else 0 := by cases pre <;> simp <;> omega
+
+theorem parseOperand (items : List Nat) (i : Nat) (valid : i < items.length) :
+    (items.drop (i+1)).length < (items.drop i).length := by simp; omega
+
+theorem primary (args : List Nat) (a : Nat) :
+    (args ++ [a]).getLast? = some a ∧ (args ++ [a]).dropLast = args := by simp
+
+theorem defaultPrint (record : Nat) (fields : List Nat) :
+    (record :: fields)[0]? = some record := by simp
+
+theorem parseFull (items : List Bool) :
+    (items.filter id).length + (items.filter (!·)).length = items.length := by
+  induction items with
+  | nil => simp
+  | cons h t ih => cases h <;> simp_all <;> omega

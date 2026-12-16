@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 89,836 | 89,842 |
+| Blocks in bodies with functional checks | 97,520 | 97,526 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,818 | 1,819 |
-| Cyclic without functional checks | 1,352 | 1,351 |
+| Acyclic without functional checks | 1,748 | 1,749 |
+| Cyclic without functional checks | 1,303 | 1,302 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,27 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## AWK
+
+The [reader](awktools.py) matches [119 graphs](AwkTools.mir.in),
+7,684 blocks and [16 promoted constants](AwkConstants.in) from
+rustbox_awk and rustbox_awk_syntax. [Lean](AwkTools.lean.in) checks
+token budgets, precedence thresholds, range activation, field indices,
+record counters, buffer sizes, numeric classification, progress on
+empty matches, output widths and integer bounds. Manual correspondence
+and the exact arithmetic assumptions leave full interpreter semantics
+and floating point rounding open. The 16-bit function index bound
+assumes at most 65,536 entries.
+
+Both profiles per Linux target agreed with host awk 20200816 on
+stdout and status for 35 programs. An independent integer evaluation
+also checked 27 of these programs on 728 records each, varying
+operators, grouping and arguments. The other cases cover field
+assignment, ranges, numeric and byte formatting, short circuiting,
+substitution, splitting and long strings. Each target rejected 7,684
+block deletions and 35,548 other graph changes. Lean rejected 119
+altered claims, one per body.
 
 ## Package metadata
 

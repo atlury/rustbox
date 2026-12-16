@@ -1,0 +1,16 @@
+rustbox_awk do_printf::promoted[0] _4 = const 42_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk do_printf::promoted[1] _4 = const 46_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk do_printf::promoted[2] _4 = const 42_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk do_printf::promoted[3] _4 = const 37_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk fmt_a::promoted[0] _4 = const 0_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk parse_strtonum::{closure#2}::promoted[0] _1 = core::ops::RangeInclusive::<u8>::new(const 48_u8, const 55_u8) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+rustbox_awk operand_assign::promoted[0] _4 = const 61_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_awk field_index::promoted[0] _1 = core::ops::RangeInclusive::<f64>::new(const 0f64, const 1048576f64) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+rustbox_awk cmp_scalar::promoted[0] _1 = const 0f64; _0 = &_1; return;
+rustbox_awk cmp_scalar::promoted[1] _1 = const 0f64; _0 = &_1; return;
+rustbox_awk unescape::promoted[0] _1 = core::ops::RangeInclusive::<u8>::new(const 48_u8, const 55_u8) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+rustbox_awk execute::promoted[0] _1 = const b"--input"; _0 = &_1; return;
+rustbox_awk execute::promoted[1] _1 = const b"--build-root"; _0 = &_1; return;
+rustbox_awk execute::promoted[2] _1 = const b"--help"; _0 = &_1; return;
+rustbox_awk execute::promoted[3] _1 = const b"--version"; _0 = &_1; return;
+rustbox_awk execute::promoted[4] _1 = const b"--"; _0 = &_1; return;

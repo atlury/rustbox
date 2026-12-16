@@ -1,7 +1,7 @@
 """Match complete graph groups, promoted constants and their named Lean claims."""
 import re
 from abi import graph
-from values import bodies, check_lean
+from values import bodies, check_lean, declarations
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -36,3 +36,24 @@ def certify(arch, out, files, family, title, table, crates, count, names):
     check_lean(dest,names)
     print(arch,len(hits),family,"contracts")
     return hits
+
+
+def check_layouts(arch, out, crates, expected):
+    layouts = {}
+    for crate in crates:
+        table, = [v for k,v in declarations(out/(arch+".types")).items() if k.startswith(crate+"-")]
+        layouts.update({k:v for k,v in table.items() if not k.startswith("$")})
+    for name, shape in expected.items():
+        if shape.startswith(("named ", "tuple ")):
+            tags = [[shape]]
+        else:
+            tags = []
+            for i, item in enumerate(shape.split()):
+                tag, _, fields = item.partition(":")
+                kind = "named "+fields.replace(",", " ") if fields else "unit"
+                if tag[-1].isdigit():
+                    kind = "tuple "+" ".join(map(str, range(int(tag[-1]))))
+                    tag = tag[:-1]
+                tags.append([tag,str(i),kind])
+        if layouts.get(name) != tags:
+            raise ValueError(("unexpected layout", name))
