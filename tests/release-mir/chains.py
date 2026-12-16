@@ -459,6 +459,11 @@ def promoted_value(body, init):
 def promotions(text):
     """Accept a checked initializer followed by returning its reference."""
     data = {}
+    # Prefer the fully qualified element type on the MIR return place.
+    for name, header, local in re.findall(
+            r"^const (\w+): (&?\[.+; \d+\]) = (?:\{\n    let mut _0: (\[.+; \d+\]);|const b\")", text, re.M):
+        key = "array:"+name
+        data[key] = None if key in data else local or header
     for m in re.finditer(r"^const ([^\n]+::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.M | re.S):
         graph = instructions(m[2])
         tail = ["_0 = &_1;", "return;"]
@@ -471,6 +476,9 @@ def promotions(text):
         if len(graph) == 1 and graph[0][1:] == tail:
             if val := re.fullmatch(r"_1 = (const .+|(?:\w+::)+\w+);", graph[0][0]):
                 data[m[1]] = val[1].removeprefix("const ")
+                if sizes := re.search(r"let mut _0: (&\[.+; \d+\]);\n    let mut _1: (.+);", m[2]):
+                    if sizes[1] == "&"+sizes[2]:
+                        data[m[1]+":type"] = sizes[1]
             elif val := re.fullmatch(r"_1 = core::ops::Range::<"+ty+r"> \{ start: const (\d+)_\1, end: const (\d+)_\1 \};",
                                      graph[0][0]):
                 data[m[1]] = ("Range", *val.groups())
@@ -621,7 +629,17 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             raise KeyError(owner)
         return constants[scope+promoted[2]]
 
+    def named_array(name, ty):
+        leaf = name.rsplit("::", 1)[-1]
+        if ([v[0] for v in table.get("$literal"+leaf, [])] != [name] or
+                constants.get("array:"+leaf) != ty):
+            raise KeyError(name)
+        return "$"+name
+
     def atom(x, dest=None):
+        if dest and re.fullmatch(r"&?\[u\d+; \d+\]", types[dest]):
+            if m := re.fullmatch(r"const ((?:\w+::)*[A-Z_][A-Z_0-9]*)", x):
+                return named_array(m[1], types[dest]), types[dest]
         if cast := re.fullmatch(r"copy (_\d+) as (&mut dyn (?:for<[^>]+> )?(?:core::ops::)?FnMut\(.+\) -> .+) "
                                 r"\(PointerCoercion\(Unsize, Implicit\)\)", x):
             if types.get(dest) != cast[2] or not re.fullmatch(r"&mut \{closure@[^}]+\}", types.get(cast[1], "")):
@@ -854,13 +872,29 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             continue
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\]) as &\[(.+)\] \(PointerCoercion\(Unsize, Implicit\)\)", rhs):
             arr = promotion(promoted)
-            if not isinstance(arr, tuple) or len(arr) != 2 or arr[0] != promoted[3] or types[reg] != "&["+arr[0]+"]":
+            if types[reg] != "&["+promoted[3]+"]":
+                return
+            if isinstance(arr, str) and re.fullmatch(r"(?:\w+::)*[A-Z_][A-Z_0-9]*", arr):
+                ty = constants.get("array:"+arr.rsplit("::", 1)[-1])
+                if not ty or not re.fullmatch(r"\["+re.escape(promoted[3])+r"; \d+\]", ty):
+                    return
+                if constants.get(sig.split("(", 1)[0][3:]+promoted[2]+":type") != "&"+ty:
+                    return
+                aliases.append((len(calls), reg, named_array(arr, ty)))
+                regs[reg] = "@"+reg, types[reg]
+                continue
+            if (isinstance(arr, tuple) and len(arr) == 3 and arr[0].startswith("#repeat ") and
+                    arr[2] == "&["+promoted[3]+"; "+arr[0].split()[1]+"]"):
+                op = arr[0]
+            elif isinstance(arr, tuple) and len(arr) == 2 and arr[0] == promoted[3]:
+                op = "#array"
+            else:
                 return
             regs[reg] = "%"+str(len(calls)), types[reg]
-            calls.append(("#array", arr[1]))
+            calls.append((op, arr[1]))
             targets.append(reg)
             if widths is not None:
-                widths.append(([arr[0]]*len(arr[1]), types[reg]))
+                widths.append(([promoted[3]]*len(arr[1]), types[reg]))
             continue
         try:
             if unit := re.fullmatch(r"((?:\w+::)*\w+)(?:::(<.+>))?::(\w+)", rhs):
@@ -2942,6 +2976,35 @@ def store_rules(candidates, hits):
         ("xxh64_round", ["0", "arg1"]), ("BitXor", ["arg0", "%0"]),
         ("wrapping_mul", ["%1", prime]), ("wrapping_add", ["%2", "9650029242287828579"])], "%3"))
 
+    require("rustbox_tar", "fn finish(", ([
+        ("#repeat 1024", ["0"]), ("#tuple", ["%0"]), ("#apply", ["arg0", "%1"])], "%2"))
+    require("rustbox_objdump", "fn push_hex_byte(", ([
+        ("Shr", ["arg1", "4"]), ("as_usize", ["%0"]), ("#index", ["$HEX", "%1"]),
+        ("as_char", ["%2"]), ("push", ["arg0", "%3"]), ("BitAnd", ["arg1", "15"]),
+        ("as_usize", ["%5"]), ("#index", ["$HEX", "%6"]), ("as_char", ["%7"]),
+        ("push", ["arg0", "%8"])], "()"))
+    baud = "$ports::stty::BAUD"
+    require("rustbox_primitives", "fn baud_rate(", ([
+        ("BitAnd", ["arg0", "15"]), ("Shr", ["arg0", "8"]), ("BitAnd", ["%1", "16"]),
+        ("BitOr", ["%0", "%2"]), ("as_usize", ["%3"]), ("#index", [baud, "%4"])], "%5"))
+    require("rustbox_primitives", "fn baud_to_cflag(", ([
+        ("iter", [baud]), ("#record @closure @body rate", [r'closure1"!Eq\targ0\t$rate\t=%0"', "arg0"]),
+        ("position", ["%0", "%1"]), ("#try", ["%2"]), ("as_u32", ["%3"]),
+        ("BitAnd", ["%4", "15"]), ("BitAnd", ["%4", "16"]), ("Shl", ["%6", "8"]),
+        ("BitOr", ["%5", "%7"]), ("Some", ["%8"])], "%9"))
+    for kind, limit, bias in (("ll", "64", "19"), ("ml", "128", "36")):
+        prefix = [("Sub", ["arg0", "3"])] if kind == "ml" else []
+        x = "%0" if prefix else "arg0"
+        a0, _, a2, a3, a4, a5, a6, a7, a8, a9 = ["%"+str(i+len(prefix)) for i in range(10)]
+        test = prefix+[("Lt", [x, limit])]
+        require("zrip_encode", "fn "+kind+"_split(", [
+            (test+[("#when false", [a0]), ("leading_zeros", [x]), ("Sub", ["31", a2]),
+                   ("as_u8", [a3]), ("Add", [a4, bias]), ("Shl", ["1", a3]), ("Sub", [x, a6]),
+                   ("#tuple", [a5, a3, a7])], a8),
+            (test+[("#when true", [a0]), ("as_usize", [x]), ("#index", ["$block_encoder::"+kind.upper()+"_ROWS", a2]),
+                   ("as_u8", [a3]), ("Shr", [a3, "8"]), ("BitAnd", [a5, "255"]), ("Shr", [a3, "16"]),
+                   ("Sub", [x, a7]), ("#tuple", [a4, a6, a8])], a9)])
+
     used = "arg0.bits_consumed"
     require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
         ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
@@ -3189,10 +3252,10 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1813, closure=1185+2*extra, arithmetic=94+extra,
-                       branching=961, paths=4433, callbacks=453+extra, cleanup=99, captures=153,
-                       scalar=368, indices=671, indexed=297)
-    required.update({"#try Option": 71, "#try Result": 211})
+    required = Counter(function=1823, closure=1185+2*extra, arithmetic=94+extra,
+                       branching=964, paths=4441, callbacks=455+extra, cleanup=99, captures=155,
+                       scalar=368, indices=676, indexed=301)
+    required.update({"#try Option": 72, "#try Result": 211})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -3203,7 +3266,7 @@ def validate(arch, files, out, checked, pool=None):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 41:
         raise ValueError("missing inline arithmetic")

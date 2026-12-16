@@ -1160,3 +1160,29 @@ theorem windowLead (size lead : Nat) (bound : lead < 2^64) :
     lead ≤ min (2^64-1) (512+lead) ∧ min (2^64-1) (512+lead) - lead ≤ 512 := by
   split <;> omega
 #print axioms windowLead
+
+theorem splitLength (x base bits : Nat) (lo : base ≤ x) (hi : x < base + 2^bits) :
+    x - base < 2^bits ∧ base + (x - base) = x := by omega
+#print axioms splitLength
+
+theorem splitRow (code bits base : Nat) (c : code < 256) (b : bits < 256)
+    (h : base < 65536) :
+    let row := code + 256 * bits + 65536 * base
+    row < 2^32 ∧ row % 256 = code ∧ row / 256 % 256 = bits ∧
+      row / 65536 = base := by dsimp; omega
+#print axioms splitRow
+
+theorem baudSlot (i : Nat) (h : i < 32) :
+    let flag := i % 16 + (i / 16 % 2) * 4096
+    flag % 16 + (flag / 4096 % 2) * 16 = i := by dsimp; omega
+#print axioms baudSlot
+
+theorem byteDigits (v : Nat) (h : v < 256) :
+    v / 16 < 16 ∧ v % 16 < 16 ∧ v / 16 * 16 + v % 16 = v := by omega
+#print axioms byteDigits
+
+theorem tarEndBlocks {R : Type} (sink : List UInt8 → R) :
+    sink (List.replicate 1024 0) =
+      sink (List.replicate 512 0 ++ List.replicate 512 0) := by
+  rw [List.replicate_append_replicate]
+#print axioms tarEndBlocks
