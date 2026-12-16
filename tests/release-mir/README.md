@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,624 | 51,630 |
+| Blocks in bodies with functional checks | 51,640 | 51,646 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,265 | 2,266 |
+| Acyclic without functional checks | 2,249 | 2,250 |
 | Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1151,6 +1151,32 @@ service states and five actions with repeated reads, replacement payload
 checks, dynamic and static gates and the existing conflict test in both
 overflow modes. Installed jq, awk, sed, m4, gzip and xz passed command
 checks including invalid assignment and truncated inputs.
+
+## Local state transitions
+
+The [local state checker](local_state.py) matches complete single-block
+graphs. It resolves the projected struct fields from expanded declarations
+and takes literal operands from release MIR. Lean proves that each valid
+32-bit reduction number has a negative, invertible signed 64-bit code,
+that a suffix hit gives an in-range absolute position, and that the
+byte and bit offsets after a seek reconstruct the requested position.
+These checks assume a valid suffix hit and a position in the input.
+The suffix callback occurs in a debug assertion.
+
+The remaining contracts cover two match-length conversions, the three
+exhausted-budget stores and diagnostics, device and inode identity,
+all five LZMA price validity fields, skip retention and checksum options,
+zeroed Zstandard histograms and FSE tables, initial regex loop state
+and the initial line counter buffer and indices. For repeated arrays the
+reader checks which fields receive the array. The histogram sum proof
+uses the shared array once. These checks do not prove the codec loops.
+
+On each target the reader rejected 94 operand changes and seven invalid
+field selections. Lean proved the negations of 39 changed claims.
+Linux guests exercised extracted helpers in both overflow modes. Each
+run included 8,193 cursor positions, 1,000,001 line numbers checked
+against decimal formatting, 16 synthetic device and inode pairs and
+boundary cases for reductions, offsets, budgets and codec state.
 
 ## Ordered expressions
 
