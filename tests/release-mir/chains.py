@@ -693,6 +693,16 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 target = conv[1]+"::from"
             elif method := re.fullmatch(r"core::(?:num|str)::<impl (\w+)>::(\w+)", passed[2]):
                 target = method[1]+"::"+method[2]
+            elif passed[2] in ("char::methods::<impl char>::is_control", "char::methods::<impl char>::is_whitespace"):
+                target = "char::"+passed[2].split("::")[-1]
+            elif target in ("Option::Some", "core::option::Option::Some", "core::mem::drop"):
+                target = target.split("::")[-1]
+            elif target in ("alloc::vec::Vec::new", "alloc::vec::Vec::as_slice"):
+                target = target.removeprefix("alloc::vec::")
+            elif (target == "decimal::BigDec::zero" and tables.get("rustbox_bc") is table and
+                  lookup(table, "BigDec") is table.get("decimal::BigDec") and
+                  "use decimal::*;" in (here.parents[1]/"applets/bc/src/lib.rs").read_text().splitlines()):
+                target = "BigDec::zero"
             if not re.fullmatch(r"(?:\w+::)*\w+", target):
                 return
             item = "$"+target
@@ -806,6 +816,15 @@ def callee(name, op):
         return True
     if "::" in name:
         ty, method = name.rsplit("::", 1)
+        if name in ("Sys::reference_stat", "Sys::timezone_bytes") and original == (
+                f"primitives::attributes::<impl rustbox_sys::primitives::Sys>::{method}"):
+            return True
+        if original == {
+            "Location::default": "<addr2line::Location<'_> as core::default::Default>::default",
+            "FxMap::default": "<FxMap<(Vec<u8>, bool, bool), usize> as Default>::default",
+            "Rc::from": "<Rc<[u8]> as From<alloc::vec::Vec<u8>>>::from",
+        }.get(name):
+            return True
         if original.endswith(f"::<impl {ty}>::{method}"):
             return True
         match = re.fullmatch(r"<((?:\w+::)*\w+) as [^()]+>::(\w+)", op)
@@ -2086,10 +2105,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1427, closure=1105+2*extra, arithmetic=90+extra,
-                       branching=634, paths=1923, callbacks=373+extra, cleanup=99, captures=121,
+    required = Counter(function=1434, closure=1114+2*extra, arithmetic=90+extra,
+                       branching=637, paths=1929, callbacks=376+extra, cleanup=99, captures=121,
                        scalar=217, indices=493, indexed=255)
-    required.update({"#try Option": 60, "#try Result": 125})
+    required.update({"#try Option": 62, "#try Result": 125})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

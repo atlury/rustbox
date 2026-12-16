@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,026 | 43,032 |
+| Blocks in bodies with functional checks | 43,110 | 43,116 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,797 | 2,798 |
+| Acyclic without functional checks | 2,781 | 2,782 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,427 | 1,427 |
-| Closures | 1,105 | 1,107 |
+| Functions | 1,434 | 1,434 |
+| Closures | 1,114 | 1,116 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,417 | 2,420 |
+| Distinct trace and arithmetic theorems | 2,432 | 2,435 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1561,9 +1561,21 @@ settings and all 1,025 numeric stop signal inputs from −512 through 512
 in both debug and release assertion modes.
 
 For named function items the MIR callback must match the function in
-the generic arguments and the source expression. Each target rejected
+the generic arguments and the source expression. Before the changes
+to function paths, each target rejected
 62 changes to the resolved and passed targets across 31 calls in 27
 bodies. The general trace still assumes the contracts of these methods.
+
+The reader now recognizes the qualified paths of two character tests,
+two vector methods, `Some`, `drop` and the bc zero constructor. The full
+target stays in the trace. Each target rejected changes to the resolved
+and supplied targets in ten additional calls, six different method owners
+and four missing callback links. Lean rejected ten altered argument traces.
+
+In each overflow mode both Linux guests checked whitespace and the
+account field predicate on all 1,112,064 Unicode scalar values. They
+checked 131,082 USB number selections, 65,536 m4 macro pushes and
+131,074 find user and group lookups using extracted source and test data.
 
 For 22 closures the checker requires a single owned value to be dropped
 on each return edge. This includes two closures with an early error
@@ -1637,8 +1649,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 373 ARM64 callers to 482 callback references
-and 374 x86_64 callers to 484 references.
+`ARCH-callbacks.tsv` index links 376 ARM64 callers to 486 callback references
+and 377 x86_64 callers to 488 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1677,8 +1689,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,923 paths through 634 bodies and
-185 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,929 paths through 637 bodies and
+187 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
