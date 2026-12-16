@@ -1832,7 +1832,13 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1342, closure=1071+2*extra, arithmetic=91+extra,
+    # The empty sysreg_name override and its CTFE copy are gone. Require
+    # the direct lookup and both render paths in addition to the surviving traces.
+    sysreg = {sig.split(">::")[-1].split("(")[0] for path, _, sig in checked
+              if path.startswith("fARM64-") and sig.startswith("fn sysreg::<impl at ")}
+    if not {"name", "text", "render", "render_to"} <= sysreg:
+        raise ValueError("missing system register checks")
+    required = Counter(function=1341, closure=1071+2*extra, arithmetic=91+extra,
                        branching=586, paths=1803, callbacks=365+extra, cleanup=84, captures=119,
                        scalar=206, indices=395, indexed=215)
     required.update({"#try Option": 55, "#try Result": 115})

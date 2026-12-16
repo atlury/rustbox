@@ -1,5 +1,5 @@
 //! Flat zero-relocation `&'static str` name pools backing [`Register::name`],
-//! [`Mnemonic::name`], [`Condition::name`], and [`SystemReg::name`].
+//! [`Mnemonic::name`], and [`Condition::name`].
 
 use crate::enums::Condition;
 use crate::mnemonic::Mnemonic;
@@ -29,12 +29,6 @@ pub const fn mnemonic_name(m: Mnemonic) -> &'static str {
 pub const fn condition_name(c: Condition) -> &'static str {
     let off = (c as usize) * 2;
     COND_TEXT.split_at(off + 2).0.split_at(off).1
-}
-
-/// Optional override hook for [`crate::sysreg::SystemReg::name`] (currently empty).
-#[inline]
-pub const fn sysreg_name(_packed: u16) -> Option<&'static str> {
-    None
 }
 
 static COND_TEXT: &str = "eqnehslomiplvsvchilsgeltgtlealnv";

@@ -107,7 +107,7 @@ fn format_operand<W: Write + ?Sized>(op: Operand, out: &mut W) {
         Operand::ShiftAmount(a) => { put(out, "#"); emit_dec(a as u64, out); }
         Operand::Label(addr) => emit_hex(addr, out),
         Operand::Cond(c) => put(out, c.name()),
-        Operand::SysReg(sr) => emit_sysreg(sr, out),
+        Operand::SysReg(sr) => { let _ = SystemReg::render(sr, out); }
         Operand::SysOp(tok) => put(out, tok.name()),
         Operand::MemImm { base, imm, mode } => {
             put(out, "[");
@@ -342,26 +342,6 @@ fn emit_sme_za_mask<W: Write + ?Sized>(mask: u8, zt0: bool, out: &mut W) {
         put(out, suffix);
     }
     put(out, " }");
-}
-
-fn emit_sysreg<W: Write + ?Sized>(sr: SystemReg, out: &mut W) {
-    if let Some(name) = sr.name() {
-        put(out, name);
-    } else {
-        let mut buf = [0u8; 16];
-        buf[0] = b's'; buf[1] = b'0' + (sr.op0() & 7); buf[2] = b'_';
-        buf[3] = b'0' + (sr.op1() & 7); buf[4] = b'_'; buf[5] = b'c';
-        let mut n = 6;
-        let crn = sr.crn() & 15;
-        if crn >= 10 { buf[n] = b'1'; buf[n + 1] = b'0' + (crn - 10); n += 2; }
-        else { buf[n] = b'0' + crn; n += 1; }
-        buf[n] = b'_'; buf[n + 1] = b'c'; n += 2;
-        let crm = sr.crm() & 15;
-        if crm >= 10 { buf[n] = b'1'; buf[n + 1] = b'0' + (crm - 10); n += 2; }
-        else { buf[n] = b'0' + crm; n += 1; }
-        buf[n] = b'_'; buf[n + 1] = b'0' + (sr.op2() & 7); n += 2;
-        if let Ok(s) = core::str::from_utf8(&buf[..n]) { put(out, s); }
-    }
 }
 
 fn emit_hex<W: Write + ?Sized>(mut v: u64, out: &mut W) {

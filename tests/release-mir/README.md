@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,347 | 14,347 |
-| Blocks | 276,436 | 276,418 |
-| Blocks in bodies with functional checks | 40,170 | 40,182 |
-| Acyclic bodies | 12,478 | 12,479 |
+| Function bodies | 14,342 | 14,342 |
+| Blocks | 276,130 | 276,112 |
+| Blocks in bodies with functional checks | 40,240 | 40,252 |
+| Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,089 | 3,088 |
-| Cyclic without functional checks | 1,751 | 1,750 |
+| Acyclic without functional checks | 3,082 | 3,081 |
+| Cyclic without functional checks | 1,750 | 1,749 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,27 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## System register rendering
+
+The [shared renderer](../../engines/farm64/src/sysreg.rs) gives direct
+writes the same leading s as the buffer and disassembler paths. Short
+buffers remain unchanged. The [reader](pools.py) checks the [graphs](SysReg.mir.in)
+and follows the emitted slice to its 58 sorted key and offset pairs.
+[Lean](SysReg.lean.in) compares the names to the previous directory,
+checks adjacent index bounds, models both field writes in a 14-byte
+array and proves the prefix copy preserves the tail. This assumes Rust
+binary search, slice, UTF-8 and two-element iterator contracts. The
+sorted directory establishes compatibility with the previous names
+without claiming that every architectural register has a name.
+
+Linux guests checked every u16 key, writer failure and buffer lengths
+0 through 24 in both overflow modes. Both installed disassemblers matched
+the previous output for 32,768 register reads. Each target rejected
+changes to 72 blocks and six formulas. The key projection is counted
+under value operations. Removing the unused override retired two call
+traces. Only objdump changed size, saving 960 and 928 bytes on ARM64
+and x86_64 respectively.
 
 ## A64 result selectors
 
@@ -1021,7 +1042,7 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,343 | 1,343 |
+| Functions | 1,341 | 1,341 |
 | Closures | 1,071 | 1,073 |
 | Also checked as decisions | 21 | 21 |
 | With additional arithmetic proof | 91 | 92 |
@@ -2231,7 +2252,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Debug calls | 343 | 343 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 422 | 422 | Equality, inequality and digit classification agree with the source for every byte |
 | Literal messages | 272 | 272 | Return the exact source string |
-| Closure field projections | 167 | 167 | Select the declared field or tuple position |
+| Closure field projections | 168 | 168 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |

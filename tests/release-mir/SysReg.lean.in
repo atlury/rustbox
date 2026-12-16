@@ -1,0 +1,59 @@
+import Std
+namespace Checked
+set_option maxHeartbeats 1000000
+
+-- Decimal bytes for a four-bit field. The reference uses quotient and remainder.
+def digits (v : Nat) := if v/10 = 0 then [48+v] else [48+v/10,48+v%10]
+
+theorem decimal (v : Nat) (limit : v < 16) :
+    digits v = (if v ≥ 10 then [49,48+v%10] else [48+v%10]) ∧
+    48+v%10 < 128 := by
+  unfold digits
+  split <;> split <;> simp <;> omega
+#print axioms decimal
+
+-- The two-step array iterator visits CRn and CRm once in order.
+def field (s : List Nat × Nat) (v : Nat) :=
+  let (buf,n) := s
+  let (b,i) := if v ≥ 10 then (buf.set n 49,n+1) else (buf,n)
+  ((((b.set i (48+v%10)).set (i+1) 95).set (i+2) 99),i+3)
+
+theorem renderGeneric (a b n m c : Nat)
+    (a0 : a < 4) (b0 : b < 8) (n0 : n < 16) (m0 : m < 16) (c0 : c < 8) :
+    let buf := [115,48,95,48,95,99,48,48,95,99,48,48,95,48]
+    let first := field (((buf.set 1 (48+a)).set 3 (48+b)),6) n
+    let (last,len) := field first m
+    9 ≤ first.2 ∧ first.2 ≤ 10 ∧ 12 ≤ len ∧ len ≤ 14 ∧
+    48+a < 128 ∧ 48+b < 128 ∧ 48+c < 128 ∧
+    ((last.set (len-1) (48+c)).take len) =
+      [115,48+a,95,48+b,95,99] ++ digits n ++ [95,99] ++ digits m ++ [95,48+c] := by
+  simp only [(decimal n n0).1, (decimal m m0).1]
+  by_cases h : n ≥ 10 <;> by_cases j : m ≥ 10 <;>
+    simp [field,h,j,List.set,List.take] <;> omega
+#print axioms renderGeneric
+
+-- Binary search on strictly increasing keys returns the matching position or a miss.
+theorem lookupBounds (i : Nat) (found : i < 58) :
+    (i = 0 ∨ i-1 < 58 ∧ i-1+1 = i) ∧ i < 58 := by omega
+#print axioms lookupBounds
+
+theorem send {α : Type} (token : Option String) (write : String → α) :
+    (match token with | none => none | some s => some (write s)) = token.map write := by
+  cases token <;> rfl
+#print axioms send
+
+theorem buffer (text dst : List UInt8) :
+    let result := if text.length ≤ dst.length then
+      (some text, text ++ dst.drop text.length) else (none, dst)
+    result.2.length = dst.length ∧
+    (text.length ≤ dst.length → result.1 = some text ∧
+      result.2.take text.length = text ∧ result.2.drop text.length = dst.drop text.length) ∧
+    (dst.length < text.length → result = (none, dst)) := by
+  dsimp only
+  split
+  · rename_i h
+    simp [Nat.not_lt.mpr h]
+    omega
+  · rename_i h
+    simp [h]
+#print axioms buffer

@@ -3,6 +3,7 @@ from itertools import accumulate
 import json
 import re
 from abi import graph
+from numeric import table_words
 from chains import static_arrays
 from values import bodies, check_lean, declarations, here, lookup
 
@@ -75,4 +76,56 @@ def validate(arch, files, out):
     dest.write_text(lean)
     check_lean(dest, proofs)
     print(arch, len(hits), "formatter bodies and 2065 names")
+    hits.update(system_registers(arch, arm, text, out))
+    return hits
+
+
+def system_registers(arch, arm, text, out):
+    # Preserve the previous 58-key directory independently of the new packing.
+    expected = """8858:trcstallctlr 8881:trcrsctlr16 88f8:trcrsctlr15 8950:trcacvr5 8980:trccidcvr0
+c000:midr_el1 c005:mpidr_el1 c080:sctlr_el1 c082:cpacr_el1 c100:ttbr0_el1
+c101:ttbr1_el1 c102:tcr_el1 c109:apiakeyhi_el1 c200:spsr_el1 c201:elr_el1
+c208:sp_el0 c210:spsel c212:currentel c213:pan c214:uao
+c290:esr_el1 c300:far_el1 c4f2:pmintenclr_el1 c510:mair_el1 c518:amair_el1
+c600:vbar_el1 c609:disr_el1 c681:contextidr_el1 c684:tpidr_el1 da10:nzcv
+da11:daif da15:dit da16:ssbs da17:tco da20:fpcr
+da21:fpsr dce3:pmovsclr_el0 de82:tpidr_el0 de83:tpidrro_el0 df00:cntfrq_el0
+df01:cntpct_el0 df02:cntvct_el0 df47:pmevcntr7_el0 df4c:pmevcntr12_el0 df58:pmevcntr24_el0
+df68:pmevtyper8_el0 e200:spsr_el2 e201:elr_el2 e208:sp_el1 e641:ich_ap0r1_el2
+e682:tpidr_el2 ea00:spsr_el12 ea01:elr_el12 f200:spsr_el3 f201:elr_el3
+f208:sp_el2 f667:icc_igrpen1_el3 f682:tpidr_el3""".split()
+    (slot, target, raw), = set(re.findall(
+        r"^(alloc\d+) \(static: TABLE, size: 16, align: 8\) \{\n"
+        r" +╾─+(alloc\d+)<imm>─+╼ ([0-9a-f ]+)│ [^\n]*\n\}", text, re.M))
+    data, words = table_words(text, r"TABLE::\{nested#0\}", 232, 2)
+    pool, = re.findall(r'^const NAMES: &str = const "([a-z0-9_]+)";', text, re.M)
+    if target != data or bytes.fromhex(raw) != (58).to_bytes(8, "little"):
+        raise ValueError(slot)
+    start, actual = 0, []
+    for key, end in zip(words[::2], words[1::2]):
+        if not start < end <= len(pool):
+            raise ValueError((start, end))
+        actual.append(f"{key:04x}:{pool[start:end]}")
+        start = end
+    if start != len(pool) or len(actual) != 58 or words[::2] != sorted(set(words[::2])):
+        raise ValueError(data)
+    lean = (here/"SysReg.lean.in").read_text()
+    dest = out/(arch+"-sysreg.lean")
+    dest.write_text(lean + f'\ntheorem directory : "{",".join(actual)}" = "{",".join(expected)}" := rfl\n'
+                    '#print axioms directory\n')
+    check_lean(dest, ["decimal", "renderGeneric", "lookupBounds", "send", "buffer", "directory"])
+    patterns = (here/"SysReg.mir.in").read_text().replace("@table@", slot).strip().split("\n\n")
+    claims = ("directory", None, "renderGeneric", "send", "buffer")
+    targets = {sig: (body, claim) for p, claim in zip(patterns, claims) for sig, body in [p.split("\n", 1)]}
+    hits = {}
+    for pos, sig, body in bodies(text):
+        if sig in targets:
+            expected_body, claim = targets[sig]
+            if graph(body) != expected_body or text.endswith("// MIR FOR CTFE\n", 0, pos):
+                raise ValueError(sig)
+            targets[sig] = None, None
+            if claim:  # values.py checks the key projection separately.
+                hits[arm.name, text.count("\n", 0, pos)+1, sig] = "sysreg", claim
+    if len(hits) != 4 or len(patterns) != len(claims) or any(b for b,_ in targets.values()):
+        raise ValueError("missing system-register graph")
     return hits
