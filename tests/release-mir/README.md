@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,284 | 54,290 |
+| Blocks in bodies with functional checks | 54,349 | 54,355 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,081 | 2,082 |
+| Acyclic without functional checks | 2,072 | 2,073 |
 | Cyclic without functional checks | 1,641 | 1,640 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -575,6 +575,27 @@ cover lookup and metadata, leaving digest computation and processing
 of the rest of a checksum line separate.
 
 ## Zstandard weights and sequences
+
+Given a positive distance, the repeat selector returns the first
+matching zero-based index under [RFC 8878 §3.1.1.5](https://www.rfc-editor.org/rfc/rfc8878.html#section-3.1.1.5),
+including the shift for zero literals. This leaves history updates
+to the caller. Other checks cover small negative levels, sparse
+search strength, entropy selection, literal lengths, a bounded
+output store, a masked FSE cell write and a histogram reduction
+whose sum fits u32. The whole table and histogram builders remain
+separate. For lengths through 131,072 passing both early Huffman
+guards, Lean proves that the emitted cost model prefers pairs iff
+eight times the compressed length reaches the literal count.
+It checks score bounds and the reachable rows of the cost table.
+
+Each architecture rejected deletion of 65 blocks and changes to
+231 registers, 76 edges, 59 operations, 35 constants and nine fields.
+Lean rejected nine altered claims. Both guests in each overflow mode
+compared 25,344 repeat choices, 917,511 pairs of lengths, 517 input
+histograms, 13 mask widths and 256 output positions. The probe linked
+the release histogram and pair routines and extracted the private
+functions, including the cell writer. It also checked literal counts,
+sparse flags and small-input levels.
 
 Four additional graphs cover the two length searches and the two
 decoder lookups. The reader builds consecutive ranges from

@@ -133,3 +133,86 @@ MLLengths runtime fn ml_extra(_1: u8) -> (u8, u32) {
 _3 = const <static(zrip_core::fse::ML_BITS_TABLE)>; _4 = copy _1 as usize (IntToInt); _5 = Lt(copy _4, const 53_usize); assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _4) -> [success: bb1, unwind unreachable];
 _2 = copy (*_3)[_4]; _7 = const {ML: &[u32; 53]}; assert(copy _5, "index out of bounds: the length is {} but the index is {}", const 53_usize, copy _4) -> [success: bb2, unwind unreachable];
 _6 = copy (*_7)[_4]; _0 = (move _2, move _6); return;
+
+putEntry runtime fn build_decode_table_into::{closure#0}(_1: &mut {closure@engines/zrip-core/src/fse/table_builder.rs:266:20: 266:75}, _2: usize, _3: u8, _4: u16, _5: u8) -> () {
+_6 = FseDecodeEntry { base_line: copy _4, num_bits: copy _5, symbol: copy _3 }; _11 = no_retag copy ((*_1).1: &usize); _8 = copy (*_11); _7 = BitAnd(copy _2, move _8); _12 = no_retag copy ((*_1).0: &mut [fse::FseDecodeEntry]); _9 = PtrMetadata(copy _12); _10 = Lt(copy _7, copy _9); assert(move _10, "index out of bounds: the length is {} but the index is {}", move _9, copy _7) -> [success: bb1, unwind unreachable];
+_13 = no_retag copy ((*_1).0: &mut [fse::FseDecodeEntry]); (*_13)[_7] = move _6; return;
+
+pairs runtime fn prefers_pairs(_1: usize, _2: usize) -> bool {
+_3 = Lt(copy _1, const 24576_usize); switchInt(move _3) -> [0: bb1, otherwise: bb3];
+_5 = Mul(copy _2, const 8_usize); _6 = Mul(copy _1, const 5_usize); _4 = Gt(move _5, move _6); switchInt(move _4) -> [0: bb4, otherwise: bb2];
+goto -> bb3;
+_0 = const false; goto -> bb10;
+_8 = Ge(copy _2, copy _1); switchInt(move _8) -> [0: bb6, otherwise: bb5];
+_7 = const 15_usize; goto -> bb8;
+_9 = Mul(copy _2, const 16_usize); _10 = Eq(copy _1, const 0_usize); assert(!move _10, "attempt to divide `{}` by zero", copy _9) -> [success: bb7, unwind unreachable];
+_7 = Div(move _9, copy _1); goto -> bb8;
+_12 = Shr(copy _1, const 8_i32); _11 = move _12 as u32 (IntToInt); _13 = const huffman::decode::ALGO_TIME; _14 = Lt(copy _7, const 16_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 16_usize, copy _7) -> [success: bb9, unwind unreachable];
+_21 = copy (_13[_7][0 of 2].0: u32); _22 = copy (_13[_7][0 of 2].1: u32); _23 = copy (_13[_7][1 of 2].0: u32); _24 = copy (_13[_7][1 of 2].1: u32); _16 = Mul(copy _22, copy _11); _15 = Add(copy _21, move _16); _18 = Mul(copy _24, copy _11); _17 = Add(copy _23, move _18); _20 = Shr(copy _17, const 5_i32); _19 = Add(copy _17, move _20); _0 = Lt(move _19, copy _15); goto -> bb10;
+return;
+
+histogram runtime fn byte_histogram::{closure#0}(_1: &mut {closure@engines/zrip-core/src/huffman/encode.rs:650:26: 650:29}, _2: usize) -> u32 {
+_6 = Lt(copy _2, const 256_usize); assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _2) -> [success: bb1, unwind unreachable];
+_10 = no_retag copy ((*_1).0: &[[u32; 256]; 4]); _5 = copy (*_10)[0 of 1][_2]; assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _2) -> [success: bb2, unwind unreachable];
+_11 = no_retag copy ((*_1).0: &[[u32; 256]; 4]); _7 = copy (*_11)[1 of 2][_2]; _4 = Add(move _5, move _7); assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _2) -> [success: bb3, unwind unreachable];
+_12 = no_retag copy ((*_1).0: &[[u32; 256]; 4]); _8 = copy (*_12)[2 of 3][_2]; _3 = Add(move _4, move _8); assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _2) -> [success: bb4, unwind unreachable];
+_13 = no_retag copy ((*_1).0: &[[u32; 256]; 4]); _9 = copy (*_13)[3 of 4][_2]; _0 = Add(move _3, move _9); return;
+
+putByte runtime fn huf_output_write(_1: &mut [u8], _2: usize, _3: u8) -> () {
+_4 = PtrMetadata(copy _1); _5 = Lt(copy _2, copy _4); assert(move _5, "index out of bounds: the length is {} but the index is {}", move _4, copy _2) -> [success: bb1, unwind unreachable];
+(*_1)[_2] = copy _3; return;
+
+repeatCode runtime fn rep_match_code(_1: u32, _2: &[u32; 3], _3: u32) -> Option<u8> {
+_4 = Gt(copy _3, const 0_u32); switchInt(move _4) -> [0: bb11, otherwise: bb1];
+_6 = copy (*_2)[0 of 1]; _5 = Eq(copy _1, move _6); switchInt(move _5) -> [0: bb3, otherwise: bb2];
+_0 = const Option::<u8>::Some(0_u8); goto -> bb10;
+_8 = copy (*_2)[1 of 2]; _7 = Eq(copy _1, move _8); switchInt(move _7) -> [0: bb5, otherwise: bb4];
+_0 = const Option::<u8>::Some(1_u8); goto -> bb9;
+_10 = copy (*_2)[2 of 3]; _9 = Eq(copy _1, move _10); switchInt(move _9) -> [0: bb7, otherwise: bb6];
+_0 = const Option::<u8>::Some(2_u8); goto -> bb8;
+_0 = const Option::<u8>::None; goto -> bb8;
+goto -> bb9;
+goto -> bb10;
+goto -> bb23;
+_12 = copy (*_2)[1 of 2]; _11 = Eq(copy _1, move _12); switchInt(move _11) -> [0: bb13, otherwise: bb12];
+_0 = const Option::<u8>::Some(0_u8); goto -> bb22;
+_14 = copy (*_2)[2 of 3]; _13 = Eq(copy _1, move _14); switchInt(move _13) -> [0: bb15, otherwise: bb14];
+_0 = const Option::<u8>::Some(1_u8); goto -> bb21;
+_16 = copy (*_2)[0 of 1]; _15 = Gt(copy _16, const 1_u32); switchInt(move _15) -> [0: bb19, otherwise: bb16];
+_18 = Sub(copy _16, const 1_u32); _17 = Eq(copy _1, move _18); switchInt(move _17) -> [0: bb18, otherwise: bb17];
+_0 = const Option::<u8>::Some(2_u8); goto -> bb20;
+goto -> bb19;
+_0 = const Option::<u8>::None; goto -> bb20;
+goto -> bb21;
+goto -> bb22;
+goto -> bb23;
+return;
+
+smallSearch runtime fn small_input_search(_1: i32) -> Option<(u32, u32, u32)> {
+switchInt(copy _1) -> [4294967290: bb6, 4294967291: bb5, 4294967292: bb4, 4294967293: bb3, 4294967294: bb3, 4294967295: bb2, otherwise: bb1];
+_0 = Option::<(u32, u32, u32)>::None; goto -> bb8;
+_2 = (const 1_u32, const 5_u32, const 7_u32); goto -> bb7;
+_2 = (const 2_u32, const 5_u32, const 7_u32); goto -> bb7;
+_2 = (const 2_u32, const 5_u32, const 6_u32); goto -> bb7;
+_2 = (const 3_u32, const 5_u32, const 6_u32); goto -> bb7;
+_2 = (const 4_u32, const 5_u32, const 6_u32); goto -> bb7;
+_0 = Option::<(u32, u32, u32)>::Some(move _2); goto -> bb8;
+return;
+
+matchPolicy runtime fn strategy::<impl at engines/zrip-encode/src/strategy.rs:188:1: 188:17>::for_matches(_1: BlockPolicy, _2: usize, _3: usize) -> BlockPolicy {
+_5 = Div(copy _2, const 8_usize); _4 = Lt(copy _3, move _5); switchInt(move _4) -> [0: bb2, otherwise: bb1];
+_0 = copy _1; goto -> bb3;
+_6 = copy (_1.2: u32); _0 = BlockPolicy { custom_tables: copy (_1.0: bool), max_literal_entropy_fp8: copy _6, max_matched_literal_entropy_fp8: copy _6 }; goto -> bb3;
+return;
+
+sparse runtime fn strategy::<impl at engines/zrip-encode/src/strategy.rs:408:1: 408:15>::params(_1: DfastSkip, _2: &LevelParams) -> LevelParams {
+_0 = copy (*_2); _3 = copy (_1.1: bool); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+(_0.7: u32) = const 0_u32; goto -> bb2;
+return;
+
+literalCount runtime fn literals::<impl at engines/zrip-decode/src/literals.rs:100:1: 100:16>::len(_1: LiteralsAt) -> usize {
+_2 = discriminant(_1); switchInt(move _2) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+_0 = copy ((_1 as Block).1: usize); goto -> bb4;
+_0 = copy ((_1 as Buffer).0: usize); goto -> bb4;
+return;

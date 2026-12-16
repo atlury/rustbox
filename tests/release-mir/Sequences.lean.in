@@ -139,3 +139,108 @@ theorem lengthCode (base bits : Nat → Nat) (offset direct last stop v : Nat)
     rw [(next ⟨_,Nat.lt_succ_of_le top⟩).1] at right
     exact ⟨top, Nat.add_sub_of_le left, by dsimp only at right ⊢; omega⟩
 #print axioms lengthCode
+
+-- RFC 8878 §3.1.1.5. The return value indexes the offset history from zero.
+def repCode (d a b c ll : Nat) : Option Nat :=
+  if ll > 0 then
+    if d = a then some 0 else if d = b then some 1 else if d = c then some 2 else none
+  else
+    if d = b then some 0 else if d = c then some 1 else
+      if a > 1 ∧ d = a-1 then some 2 else none
+
+theorem repeatCode (d a b c ll : Nat) (hd : 0 < d) :
+    let history := if ll = 0 then [b,c,a-1] else [a,b,c]
+    repCode d a b c ll = history.findIdx? (· == d) := by
+  by_cases z : ll = 0 <;> simp [z, List.findIdx?, List.findIdx?.go, repCode]
+  all_goals repeat (first | rfl | omega | split)
+#print axioms repeatCode
+
+theorem matchPolicy (custom : Bool) (ordinary matched n m : Nat) :
+    (if m < n/8 then (custom,ordinary,matched) else (custom,matched,matched)) =
+    (custom,if n < 8*(m+1) then matched else ordinary,matched) := by
+  split <;> split <;> first | rfl | omega
+#print axioms matchPolicy
+
+theorem sparse (params : Nat → Nat) (flag : Bool) (i : Nat) :
+    (if flag then (fun j => if j = 7 then 0 else params j) else params) i =
+    (if i = 7 ∧ flag then 0 else params i) := by cases flag <;> simp
+#print axioms sparse
+
+theorem smallSearch (level : Int) (lo : -2147483648 ≤ level) (hi : level < 2147483648) :
+    let v := level % 4294967296
+    (if v = 4294967290 then some (4,5,6) else if v = 4294967291 then some (3,5,6)
+     else if v = 4294967292 then some (2,5,6) else if v = 4294967293 ∨ v = 4294967294 then
+       some (2,5,7) else if v = 4294967295 then some (1,5,7) else none) =
+    (if -6 ≤ level ∧ level < 0 then
+      some (if level = -1 then 1 else max 2 ((-level).toNat-2),5,if level ≤ -4 then 6 else 7)
+     else none) := by
+  dsimp
+  repeat (first | rfl | omega | split | apply congrArg some | apply Prod.ext)
+#print axioms smallSearch
+
+theorem literalCount (block : Bool) (start n : Nat) :
+    (if block then (start,n).2 else n) = (if block then start+n else n) - (if block then start else 0) := by
+  cases block <;> simp
+#print axioms literalCount
+
+theorem putByte {α : Type} (data : List α) (i j : Nat) (v : α) (ok : i < data.length) :
+    (data.set i v).length = data.length ∧
+    (data.set i v)[j]? = if j = i then some v else data[j]? := by
+  simp [List.getElem?_set, ok, eq_comm]
+#print axioms putByte
+
+theorem putEntry (data : List (UInt16 × UInt8 × UInt8)) (log i j : Nat)
+    (len : data.length = 2^log) (sym : UInt8) (base : UInt16) (bits : UInt8) :
+    let v := (base,bits,sym)
+    let r := data.set (i &&& (2^log-1)) v
+    r.length = data.length ∧ r[j]? = if j = i % 2^log then some v else data[j]? := by
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  exact putByte _ _ _ _ (by rw [len]; exact Nat.mod_lt _ (Nat.pow_pos (by decide)))
+#print axioms putEntry
+
+theorem histogram (a b c d : Nat) (bounded : a+b+c+d < 2^32) :
+    a+b < 2^32 ∧ a+b+c < 2^32 ∧ a+b+c+d = [a,b,c,d].sum := by
+  simp; omega
+#print axioms histogram
+
+private def cost (i : Nat) : Nat × Nat × Nat × Nat :=
+  (@costs@ : List (Nat × Nat × Nat × Nat))[i]?.getD (0,0,0,0)
+
+private theorem scores (i : Fin 11) (k : Nat) (hk : 96 ≤ k ∧ k ≤ 512) :
+    let (a,b,c,d) := cost i
+    let single := a+b*k
+    let pair := c+d*k
+    single < 2^32 ∧ pair+pair/32 < 2^32 ∧ (pair+pair/32 < single ↔ 2 ≤ i.val) := by
+  have rows : ∀ j : Fin 11, let (a,b,c,d) := cost j
+      a ≤ 2048 ∧ b ≤ 256 ∧ c ≤ 2048 ∧ d ≤ 256 ∧
+      (if j.val < 2 then a = 0 ∧ b = 0 else
+        33*(c+d*96) < 32*(a+b*96) ∧ 33*d ≤ 32*b) := by decide +kernel
+  specialize rows i
+  generalize cost i = r at *
+  obtain ⟨a,b,c,d⟩ := r
+  dsimp only at rows ⊢
+  obtain ⟨ha,hb,hc,hd,e⟩ := rows
+  have ub := Nat.mul_le_mul hb hk.2
+  have ud := Nat.mul_le_mul hd hk.2
+  split at e
+  · simp [e.1,e.2]; omega
+  · have le := Nat.mul_le_mul_right (k-96) e.2
+    have lower := Nat.mul_le_mul_left b hk.1
+    rw [Nat.mul_sub, Nat.mul_sub, Nat.mul_assoc 33, Nat.mul_assoc 32] at le
+    omega
+
+theorem pairs (n m : Nat) (hn : n ≤ 131072) (hm : m ≤ 131072)
+    (enough : n ≥ 24576) (ratio : m*8 ≤ n*5) :
+    let i := m*16/n
+    let (a,b,c,d) := cost i
+    let k := n >>> 8
+    let single := a+b*k
+    let pair := c+d*k
+    m < n ∧ i < 16 ∧ single < 2^32 ∧ pair+pair/32 < 2^32 ∧
+      (pair+pair/32 < single ↔ n ≤ 8*m) := by
+  have h : m*16/n < 11 := (Nat.div_lt_iff_lt_mul (by omega)).mpr (by omega)
+  have t : 2 ≤ m*16/n ↔ n ≤ 8*m := by rw [Nat.le_div_iff_mul_le (by omega)]; omega
+  rw [Nat.shiftRight_eq_div_pow]
+  have r := scores ⟨_,h⟩ (n/2^8) (by omega)
+  exact ⟨by omega,by omega,r.1,r.2.1,r.2.2.trans t⟩
+#print axioms pairs

@@ -148,6 +148,21 @@ def length_graph(body, slots):
     return re.sub(r"DefId\(\d+:\d+ ~ zrip_core\[[a-f0-9]+\]::fse::([LM]L_BITS_TABLE)\)", r"zrip_core::fse::\1", value)
 
 
+def pair_costs(text):
+    body, = re.findall(r"^const ALGO_TIME: \[\[\(u32, u32\); 2\]; 16\] = \{\n(.*?)^}", text, re.M | re.S)
+    assignments, pairs = [], []
+    for i in range(1, 49, 3):
+        for j in (i+1, i+2):
+            assignments.append(f"_{j} = (const @a{j}@_u32, const @b{j}@_u32);")
+        assignments.append(f"_{i} = [move _{i+1}, move _{i+2}];")
+    cells = ", ".join(f"move _{j}" for j in range(1, 49, 3))
+    fields = abi.capture(" ".join(assignments)+f" _0 = [{cells}]; return;", abi.graph(body))
+    check(fields is not None, "Huffman cost rows")
+    for i in range(1, 49, 3):
+        pairs.append("("+", ".join(fields[k+str(j)] for j in (i+1, i+2) for k in "ab")+")")
+    return "["+", ".join(pairs)+"]"
+
+
 def sequences(arch, files, out):
     decls = declarations(out/(arch+".types"))
     (core,), (decoder,), (encoder,) = ([p for p in files if p.name.startswith("zrip_"+name+"-")]
@@ -155,6 +170,16 @@ def sequences(arch, files, out):
     text, code = core.read_text(), decoder.read_text()
     for k, n in (("LL", 9), ("ML", 9), ("OF", 8)):
         check(text.count(f"const {k}_MAX_ACCURACY_LOG: u8 = const {n}_u8;") == 1, k)
+    enc = decls[encoder.stem]
+    for ty, order in (
+        ("LevelParams", "strategy window_log hash_log chain_log search_log min_match target_length search_strength force_raw_literals"),
+        ("DfastSkip", "enabled sparse"),
+        ("BlockPolicy", "custom_tables max_literal_entropy_fp8 max_matched_literal_entropy_fp8"),
+    ):
+        check(enc["strategy::"+ty] == [["named "+order]], ty)
+    check(decls[core.stem]["fse::FseDecodeEntry"] == [["named base_line num_bits symbol"]], "FSE cell")
+    check(decls[decoder.stem]["literals::LiteralsAt"] ==
+          [["Buffer", "0", "tuple 0"], ["Block", "1", "named start len"]], "literal counts")
     fields = [["named base_line num_bits extra_bits baseline_value"]]
     table = decls[decoder.stem]
     check(decls[core.stem]["fse::FseSeqDecodeEntry"] == table["seq_table::SeqEntry"] == fields, "entry")
@@ -171,7 +196,9 @@ def sequences(arch, files, out):
     for item in (here/"Sequences.mir.in").read_text().strip().split("\n\n"):
         name, mode, sig = item.split("\n", 1)[0].split(" ", 2)
         path = decoder if sig.startswith("fn seq_table::") or name.endswith("Lengths") else core
-        if name == "lengthCode":
+        if name == "literalCount":
+            path = decoder
+        if name in ("lengthCode", "repeatCode", "matchPolicy", "sparse", "smallSearch"):
             path = encoder
         key = path, sig, mode == "ctfe"
         check(key not in pending and mode in ("ctfe", "runtime"), sig)
@@ -187,11 +214,12 @@ def sequences(arch, files, out):
                 pending[key] = None, None
                 if claim != "constructor":  # Already counted in ordered calls.
                     hits[path.name, data.count("\n", 0, pos)+1, sig] = "sequences", claim
-    check(len(hits) == 20 and len(pending) == 22 and not any(x[0] for x in pending.values()), "sequence coverage")
+    check(len(hits) == 29 and len(pending) == 31 and not any(x[0] for x in pending.values()), "sequence coverage")
     dest = out/(arch+"-sequences.lean")
-    dest.write_text((here/"Sequences.lean.in").read_text()+proofs)
+    dest.write_text((here/"Sequences.lean.in").read_text().replace("@costs@", pair_costs(text))+proofs)
     check_lean(dest, ["accuracy", "workspace", "fits", "bitCount", "widen", "convert", "emptyTable",
-                      "clonePrefix", "update", "interval", "lengthCode", "LLLengths", "MLLengths"])
+                      "clonePrefix", "update", "interval", "lengthCode", "repeatCode", "matchPolicy", "sparse",
+                      "smallSearch", "literalCount", "putByte", "putEntry", "histogram", "pairs", "LLLengths", "MLLengths"])
     print(arch, len(hits), "weight and sequence table contracts")
     return hits
 
