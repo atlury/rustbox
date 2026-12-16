@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,899 | 51,905 |
+| Blocks in bodies with functional checks | 51,935 | 51,941 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,232 | 2,233 |
-| Cyclic without functional checks | 1,687 | 1,686 |
+| Cyclic without functional checks | 1,683 | 1,682 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1285,6 +1285,30 @@ eight constant changes plus 31 single-block deletions per target.
 Each guest tested the extracted encoder against interval arithmetic
 and byte-by-byte carry propagation in both overflow modes. Each run
 covered 119,220 adaptive steps, 60 direct steps and 8,192 carry cases.
+
+## LZMA bit trees
+
+The [reader](bit_tree.py) binds all 36 blocks of the [four loops](Tree.mir.in),
+including the shared reverse traversal. For widths through 31, the
+[proof](Tree.lean.in) gives each node from the value of the preceding
+digits, bounds the node and the next shift, and shows that the low-bit
+traversal reverses the high-bit order. It uses the same bit expansion as
+[direct emission](emission.lean.in). The price fold sums the visited
+costs when the sum fits in 32 bits.
+
+For special distances the slot at step i is the base plus 2^i − 1 plus
+the low i bits of the extra distance. Lean proves the initial value,
+both transitions and bounds including the final unused index given
+space for the offsets. These checks assume adequately sized tables,
+ordinary range iteration and returning bit and price operations.
+They do not establish the quality of the price estimates.
+
+Per target the reader rejected 196 register, 39 operation, 37 edge and
+17 constant changes and all 36 single-block deletions. Lean rejected
+six incorrect examples. In each overflow mode each Linux guest tested
+4,094 symbol and width combinations with both traversal orders,
+price sums and 12,282 distance traces. The probes used the extracted
+loops with a recording bit sink and every symbol through width ten.
 
 ## Ordered expressions
 

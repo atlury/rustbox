@@ -1,0 +1,123 @@
+-- Emit (probability table slot, bit) at each internal node.
+abbrev Step := Nat × Nat
+def path : Nat → List Nat → List Step
+  | _, [] => []
+  | node, b::bs => (node,b) :: path ((node <<< 1) ||| b) bs
+
+def nodeFor (root : Nat) (prefixBits : List Nat) :=
+  root * 2^prefixBits.length + binary prefixBits
+
+theorem nextNode (i b : Nat) (bit : b < 2) : ((i <<< 1) ||| b) = 2*i+b := by
+  rw [← Nat.shiftLeft_add_eq_or_of_lt (i := 1) bit, Nat.shiftLeft_eq]
+  simp [Nat.mul_comm]
+
+theorem pathSpec (node : Nat) (bs : List Nat) (digits : ∀ b ∈ bs, b < 2) :
+    (path node bs).length = bs.length ∧
+    ∀ j < bs.length, (path node bs)[j]? = some (nodeFor node (bs.take j), bs[j]!) := by
+  induction bs generalizing node with
+  | nil => simp [path]
+  | cons b bs ih =>
+    obtain ⟨bit, tail⟩ := List.forall_mem_cons.mp digits
+    obtain ⟨len, atIndex⟩ := ih (2*node+b) tail
+    rw [path, nextNode _ _ bit, List.length_cons, len]
+    refine ⟨rfl, ?_⟩
+    intro j hj
+    cases j with
+    | zero => simp [nodeFor,binary]
+    | succ j =>
+      rw [List.getElem?_cons_succ, atIndex j (by simpa using hj)]
+      simp only [nodeFor,List.take_succ_cons,List.length_cons,binary,Nat.pow_succ]
+      simp [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm, Nat.add_assoc]
+
+theorem slots (xs : List Nat) (valid : ∀ b ∈ xs, b < 2) :
+    2^xs.length ≤ nodeFor 1 xs ∧ nodeFor 1 xs < 2^(xs.length+1) := by
+  have bound : binary xs < 2^xs.length := by
+    induction xs with
+    | nil => simp [binary]
+    | cons b bs ih =>
+      obtain ⟨hb,tail⟩ := List.forall_mem_cons.mp valid
+      have h := ih tail
+      rw [binary,List.length_cons,Nat.pow_succ]
+      have choices : b = 0 ∨ b = 1 := by omega
+      rcases choices with rfl|rfl <;> simp only [Nat.zero_mul,Nat.one_mul] <;> omega
+  simp only [nodeFor, Nat.one_mul, Nat.pow_succ]
+  omega
+
+def reverseBits (x n : Nat) := (List.range n).map (fun i => (x >>> i) &&& 1)
+
+theorem opposite (x n : Nat) : reverseBits x n = (direct x n).reverse := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    unfold reverseBits at *
+    rw [List.range_succ, List.map_append, ih, direct, List.reverse_cons]; rfl
+
+theorem bounded (xs : List Nat) (valid : ∀ b ∈ xs, b < 2) (bits : xs.length ≤ 31)
+    (j : Nat) (hj : j < xs.length) :
+    nodeFor 1 (xs.take j) < 2^xs.length ∧
+    (nodeFor 1 (xs.take j) <<< 1) ||| xs[j]! < 2^32 := by
+  have take : ∀ b ∈ xs.take j, b < 2 := fun b h => valid b (List.mem_of_mem_take h)
+  have slot := (slots (xs.take j) take).2
+  have small : (xs.take j).length + 1 ≤ xs.length := by simp; omega
+  have limit := Nat.pow_le_pow_right (n := 2) (by decide) small
+  have bound := Nat.pow_le_pow_right (n := 2) (by decide) bits
+  have bit : xs[j]! < 2 := by rw [getElem!_pos xs j hj]; exact valid _ (List.getElem_mem _)
+  rw [nextNode _ _ bit]
+  omega
+
+theorem treePaths (x n : Nat) (width : n ≤ 31) (bs : List Nat)
+    (order : bs = direct x n ∨ bs = reverseBits x n) :
+    (path 1 bs).length = n ∧ ∀ j < n,
+    (path 1 bs)[j]? = some (nodeFor 1 (bs.take j), bs[j]!) ∧
+    nodeFor 1 (bs.take j) < 2^n ∧ (nodeFor 1 (bs.take j) <<< 1) ||| bs[j]! < 2^32 := by
+  obtain ⟨len, digits, _⟩ := directBits x n (by omega)
+  have facts : bs.length = n ∧ ∀ b ∈ bs, b < 2 := by
+    rcases order with rfl|rfl
+    · exact ⟨len, digits⟩
+    · simpa [opposite, len] using digits
+  obtain ⟨l, d⟩ := facts
+  obtain ⟨count, atIndex⟩ := pathSpec 1 bs d
+  rw [← l] at width ⊢
+  exact ⟨count, fun j h => ⟨atIndex j h, bounded bs d width j h⟩⟩
+
+def adding (cost : Step → Nat) (total : Nat) : List Step → Nat
+  | [] => total
+  | h::t => adding cost ((total + cost h) % 2^32) t
+
+theorem price (cost : Step → Nat) (total : Nat) (steps : List Step)
+    (fits : total + (steps.map cost).sum < 2^32) :
+    adding cost total steps = total + (steps.map cost).sum := by
+  induction steps generalizing total with
+  | nil => simp [adding]
+  | cons h t ih =>
+    simp only [List.map_cons, List.sum_cons] at fits ⊢
+    rw [adding, Nat.mod_eq_of_lt (by omega), ih _ (by omega), Nat.add_assoc]
+
+def slot (base x i : Nat) := base + (2^i - 1) + x % 2^i
+
+theorem distanceStep (base x i n : Nat) (h : i < n) (width : n ≤ 31)
+    (fit : base + 2^(n+1) ≤ 2^64) :
+    slot base x 0 = base ∧ slot base x i < base + (2^n - 1) ∧
+    slot base x (i+1) < 2^64 ∧ 2^i + 2^i = 2^(i+1) ∧ 2^(i+1) < 2^32 ∧
+    (if (x >>> i) &&& 1 = 0 then slot base x i + 2^i
+     else slot base x i + (2^i + 2^i)) = slot base x (i+1) := by
+  have pos : 0 < 2^i := Nat.pow_pos (by decide)
+  have lim := Nat.pow_le_pow_right (n := 2) (by decide) h
+  have top := Nat.pow_le_pow_right (n := 2) (by decide) width
+  have rem := Nat.mod_lt x pos
+  have digit : x / 2^i % 2 = 0 ∨ x / 2^i % 2 = 1 := by omega
+  have mask (a : Nat) : a &&& 1 = a % 2 := Nat.and_two_pow_sub_one_eq_mod a 1
+  simp only [slot, Nat.pow_zero, Nat.mod_one, Nat.pow_succ, Nat.mod_mul,
+    Nat.shiftRight_eq_div_pow, mask] at *
+  rcases digit with d|d <;> simp [d] <;> omega
+
+#print axioms directBits
+#print axioms nextNode
+#print axioms pathSpec
+#print axioms slots
+#print axioms opposite
+#print axioms bounded
+#print axioms treePaths
+#print axioms price
+#print axioms distanceStep
+end Checked
