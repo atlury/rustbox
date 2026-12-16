@@ -861,3 +861,16 @@ theorem macroPop (xs : List α) (x : α) :
   simp
 
 #print axioms macroPop
+
+-- POSIX option ordering needs one leading '+' if none is present.
+private def optstr (posix : Bool) (raw : List UInt8) :=
+  if raw.head? != some 43 && posix then 43 :: raw else raw
+
+theorem getoptPrefix (posix : Bool) (raw : List UInt8) :
+    let out := optstr posix raw
+    optstr posix out = out ∧
+    (posix → out.head? = some 43) ∧
+    (raw.head? = some 43 ∨ posix = false → out = raw) ∧
+    out.drop (out.length - raw.length) = raw := by
+  cases posix <;> by_cases h : raw.head? = some 43 <;> simp [optstr, h]
+#print axioms getoptPrefix

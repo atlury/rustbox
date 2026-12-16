@@ -71,3 +71,12 @@ rustbox_sys	disks	Ok	%9
 rustbox_sys	samples	sandbox::for_samples	%5@1
 rustbox_sys	login_records	Ok	%4
 rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::read	Ok	%1.0
+compcol	deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::transition_after_block	#store arg0.state	old
+rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::release_fds_for_shutdown	#store arg0.ctl_server	old	crate::syscall::close_fd	0
+rustbox_awk_syntax	parser::<impl at engines/awk/src/parser.rs:21:1: 21:20>::peek	#store arg0.peeked	old
+rustbox_compression	<impl at engines/compression/src/lib.rs:44:1: 44:13>::set_dictionary	#store arg0.dictionary	old	Err	arg1	Dictionary::from_bytes	arg1
+rustbox_primitives	dd::<impl at applets/primitives/src/../ports/dd.rs:422:1: 422:21>::restore_out_buf	#store arg0.obuf	old	#store arg0.ibuf	old
+rustbox_primitives	set_optstr	#store arg0.optstr	old
+rustbox_sedes	dfa::<impl at engines/sedes/src/dfa.rs:151:1: 151:9>::set_literal	#store arg0.lit	old	#when false	arg1
+rustbox_sys	listing::<impl at crates/rustbox-sys/src/primitives/listing.rs:226:1: 226:9>::start_search	#store arg0.search	old	collect	-1
+rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::pin_inputs	#store arg0.files	old	#store arg0.zones	old

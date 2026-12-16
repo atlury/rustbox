@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 45,971 | 45,977 |
+| Blocks in bodies with functional checks | 46,082 | 46,088 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,573 | 2,574 |
+| Acyclic without functional checks | 2,564 | 2,565 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,601 | 1,601 |
+| Functions | 1,610 | 1,610 |
 | Closures | 1,155 | 1,157 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,639 | 2,642 |
+| Distinct trace and arithmetic theorems | 2,648 | 2,651 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1747,7 +1747,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 73 bodies, [scope rules](scopes.tsv) specify a release on particular
+For 82 bodies, [scope rules](scopes.tsv) specify a release on particular
 paths. Each row names a crate, function and source operation. An argument
 or source result (`%N`) in the fourth column is released at the end of paths containing the
 operation. A number releases the operation result after that many more
@@ -1755,8 +1755,9 @@ operations, with -1 denoting the end of the path.
 A suffix such as `%6@3` releases result six after three more operations
 following the trigger. Multiple trigger and owner pairs apply in order,
 so a later rule can also insert a release before an earlier one.
-The MIR reader takes
-the owner from the actual drop edge. Lean checks event order, the updated
+For field replacement, `old` on a store requires the previous contents
+of that field to be released immediately before the write.
+The MIR reader takes the owner from the actual drop edge. Lean checks event order, the updated
 state and subsequent calls, assuming destructors return. Under the
 binary search contract, `setInsert` also checks membership and accounts
 for the discarded duplicate in the account and patch sets.
@@ -1790,7 +1791,16 @@ both installed profiles passed a 256-level M4 stack, a 512-word formatting
 case, a `bc` read, package graph simulation, a `free` report and UTC date
 conversion at the epoch.
 
-For 40 bodies the owners to release depend on which `?` fails.
+Nine additional bodies cover field replacement. The three `set_optstr`
+paths check the bytes copied, the optional prefix and the replaced field.
+`getoptPrefix` proves idempotence and preservation of the raw suffix.
+On each target Lean rejected 21 changed owners, 21 missing, 21 doubled
+and 16 delayed releases and two changed owners on failure. Removing
+either callback link also failed. Linux probes in both overflow modes
+per architecture exercised the Rust functions with 33,280 option and
+literal pairs, 512 buffer selections and 128 dictionary replacement cycles.
+
+For 42 bodies the owners to release depend on which `?` fails.
 The [source rules](chains.py) identify arguments or earlier expression
 results at that point. Lean loads the corresponding live MIR registers
 and checks the ordered sequence of drops after error conversion.
@@ -1809,8 +1819,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 424 ARM64 callers to 559 callback references
-and 425 x86_64 callers to 561 references.
+`ARCH-callbacks.tsv` index links 426 ARM64 callers to 561 callback references
+and 427 x86_64 callers to 563 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1886,8 +1896,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,333 paths through 777 bodies and
-255 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 2,349 paths through 784 bodies and
+259 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

@@ -204,7 +204,7 @@ def branches(graph, limit, start=0, before=None, covered=None):
             elif guard := re.fullmatch(r"(assert\(.+\)) -> \[success: bb(\d+), unwind unreachable\];", edge):
                 steps.append(guard[1])
                 n = int(guard[2])
-            elif release := re.fullmatch(r"drop\((_\d+)\) -> \[return: bb(\d+), unwind unreachable\];", edge):
+            elif release := re.fullmatch(r"drop\((.+)\) -> \[return: bb(\d+), unwind unreachable\];", edge):
                 steps.append(f"drop({release[1]});")
                 n = int(release[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
@@ -590,8 +590,9 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     for stmt in steps:
         if stmt.startswith("// DBG: "):
             continue
-        if release := re.fullmatch(r"drop\((_\d+)\);", stmt):
-            calls.append(("#drop", [regs[release[1]][0]]))
+        if release := re.fullmatch(r"drop\((.+)\);", stmt):
+            place, _ = operand("move "+release[1])
+            calls.append(("#drop", [place]))
             targets.append(None)
             continue
         if write := re.fullmatch(r"(\(\(\*(_\d+)\)\.\d+: .+\)) = (.+);", stmt):
@@ -1438,13 +1439,17 @@ def scoped(spec, trigger, owner):
     if not positions:
         return spec
     at = len(ops)
-    if "@" in owner or not owner.startswith(("arg", "%")):
+    old = owner == "old" and trigger.startswith("#store ")
+    if old:
+        at, = positions
+        owner = trigger[7:]
+    elif "@" in owner or not owner.startswith(("arg", "%")):
         i, = positions
         explicit, _, offset = owner.rpartition("@")
         if offset != "-1":
             at = i+1+int(offset)
         owner = explicit or f"%{i}"
-    if not positions[0] < at <= len(ops):
+    if not old and not positions[0] < at <= len(ops):
         raise ValueError((ops, trigger, at))
     ids = {f"%{j}": f"%{j+int(j >= at)}" for j in range(len(ops))}
     tail = [(name, [rename(ids, x) for x in args]) for name, args in ops[at:]]
@@ -1666,6 +1671,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
 # owners to release. Integers are zero-based source expression results.
 def error_owners(hits):
     rules = {
+        ("rustbox_compression", ">::set_dictionary"): {7: ["arg1"]},
+        ("rustbox_sys", "listing.rs:226:1: 226:9>::start_search"): {6: [2]},
         ("rustbox_bc", ">::read_stdin_expr"): {5: [0], 9: [0]},
         ("rustbox_pkgconf", "simulation"): {4: [1]},
         ("rustbox_primitives", "break_lines"): {i: [0] for i in (6, 7, 9, 10)},
@@ -2330,6 +2337,15 @@ def store_rules(candidates, hits):
         (pop+[("#when false", ["%4"])], "()"),
         (pop+[("#when true", ["%4"]), ("remove", ["arg0.macros", "arg1"]), ("#drop", ["%6"])], "()")])
 
+    prefix = [("starts_with", ["arg1", 'b"+"'])]
+    bare = prefix+[("#when false", ["%0"])]
+    def replace_opt(n):
+        return [("#drop", ["arg0.optstr"]), ("#store arg0.optstr", [f"%{n}"])]
+    require("rustbox_primitives", "fn set_optstr(", [
+        (bare+[("#when false", ["arg0.posixly_correct"]), ("to_vec", ["arg1"])]+replace_opt(3), "()"),
+        (bare+[("#when true", ["arg0.posixly_correct"]), ("to_vec", ['b"+"']),
+               ("extend_from_slice", ["%3", "arg1"])]+replace_opt(3), "()"),
+        (prefix+[("#when true", ["%0"]), ("to_vec", ["arg1"])]+replace_opt(2), "()")])
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2557,10 +2573,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1601, closure=1155+2*extra, arithmetic=90+extra,
-                       branching=777, paths=2333, callbacks=424+extra, cleanup=99, captures=144,
+    required = Counter(function=1610, closure=1155+2*extra, arithmetic=90+extra,
+                       branching=784, paths=2349, callbacks=426+extra, cleanup=99, captures=144,
                        scalar=237, indices=554, indexed=279)
-    required.update({"#try Option": 70, "#try Result": 185})
+    required.update({"#try Option": 70, "#try Result": 189})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2571,7 +2587,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
