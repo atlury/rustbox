@@ -14,8 +14,10 @@ def validate(arch, files, out):
     tags = ["Null", "Empty", "Set", "Cat", "Alt", "Star"]
     check(table["scanner::ScannerRegex"] == [[tag, str(i), "unit" if i<2 else "tuple 0"]
                                             for i, tag in enumerate(tags)], "scanner variants")
+    check(table["scanner::ScannerState"] == [["named accept trans"]], "scanner state")
     pending, hits = {}, {}
-    for item in (here/"Scanner.mir.in").read_text().strip().split("\n\n"):
+    patterns = "\n".join((here/(part+".mir.in")).read_text() for part in ("Scanner", "Minimize"))
+    for item in patterns.strip().split("\n\n"):
         name, rest = item.split(" ", 1)
         sig, expected = rest.split("\n", 1)
         pending[sig] = name, expected
@@ -24,10 +26,11 @@ def validate(arch, files, out):
             name, expected = pending.pop(sig)
             check(graph(body) == expected, sig)
             hits[path.name, text.count("\n",0,pos)+1, sig] = "scanner", name
-    names = ["starLaw", "catLaw", "altLaw", "derivative", "setsLaw"]
+    names = ["starLaw", "catLaw", "altLaw", "derivative", "setsLaw", "minimized"]
     check(not pending and sorted(n for _,n in hits.values()) == sorted(names), "scanner coverage")
     dest = out/(arch+"-scanner.lean")
     dest.write_text((here/"Scanner.lean.in").read_text() +
+                    (here/"Minimize.lean.in").read_text() +
                     "".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(dest,names)
     print(arch,len(hits),"scanner contracts")

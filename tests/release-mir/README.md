@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,418 | 55,424 |
+| Blocks in bodies with functional checks | 55,838 | 55,844 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,019 | 2,020 |
-| Cyclic without functional checks | 1,626 | 1,625 |
+| Cyclic without functional checks | 1,625 | 1,624 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1398,6 +1398,39 @@ bytes 0, 97 and 255. Each run compared 495,616 winning labels, 1,486,848
 normalizations, 491,520 nonempty derivative cases and 1,048,576
 single-byte queries. The generated labels deliberately differ from rule
 order. The table must choose the first matching rule.
+
+The [minimizer proof](Minimize.lean.in) uses a partition and a set
+of pending block and byte pairs, following [Hopcroft, 1971](https://www.cs.cmu.edu/~cdm/resources/Hopcroft1971.pdf).
+For states still grouped together, if their successors disagree, one
+of those successor blocks must have pending work for that byte.
+Splitting preserves this invariant and never separates states whose
+outputs agree on every word. When no work remains, two states share a
+block exactly when they agree on all input words. The pending count
+plus the alphabet size times the number of possible additional splits
+decreases at every pop given one new job per split and alphabet class.
+
+The same theorem connects the original rules to an emitted table
+model. Byte representatives need only agree on the original set leaves.
+The first nullable rule in a derivative vector supplies the label.
+The specification independently selects the first original rule whose
+language contains the input. A zero transition may replace a rejecting
+self-loop block. The [420-block release graph](Minimize.mir.in) is
+checked in full. The proof assumes successful construction, correct
+raw derivative transitions, worklist steps with consistent split
+counts and correct mapping of the emitted representatives. Refinement
+of the concrete queue, reverse indices, numbering, allocation failures
+and state limit remains open. No runtime bound for this implementation
+follows from the paper alone.
+
+Each guest in each harness mode explored all 256 transitions at 4,184
+reachable pairs of table states and independent epsilon-NFA subsets
+across 1,025 rule lists. This checks all word lengths for those lists.
+The tests also checked reachability, pairwise distinguishability,
+the raw state limit and a full 256-class alphabet. Each graph reader
+rejected 420 block deletions and 2,208 other edits. The original proof
+shared the label definition with its premise and missed a constant-zero
+mutation. The independent label proof rejects that mutation and the
+suite rejected nine other model changes.
 
 ## Regex byte parsing
 

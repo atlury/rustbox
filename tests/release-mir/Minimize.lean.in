@@ -1,0 +1,273 @@
+
+namespace Partition
+variable {Q : Type}
+structure Machine (Q : Type) where
+  step : Q → UInt8 → Q
+  label : Q → Nat
+
+def run (m : Machine Q) : Q → Word → Nat
+  | q,[] => m.label q
+  | q,b::w => run m (m.step q b) w
+
+def Equiv (m : Machine Q) (p q : Q) := ∀ w, run m p w = run m q w
+
+-- Membership in the same block and in the pending block/byte worklist.
+structure View (Q : Type) where
+  same : Q → Q → Prop
+  todo : Q → UInt8 → Prop
+
+structure Valid (m : Machine Q) (v : View Q) : Prop where
+  labels : ∀ p q, v.same p q → m.label p = m.label q
+  minimal : ∀ p q, Equiv m p q → v.same p q
+  classOf : ∀ p q, v.same p q → ∀ r, v.same p r ↔ v.same q r
+  witness : ∀ p q, v.same p q → ∀ b, ¬v.same (m.step p b) (m.step q b) →
+    v.todo (m.step p b) b ∨ v.todo (m.step q b) b
+
+def initial (m : Machine Q) : View Q :=
+  ⟨fun p q => m.label p = m.label q, fun _ _ => True⟩
+
+private theorem beginValid (m : Machine Q) : Valid m (initial m) :=
+  ⟨fun _ _ h => h,fun _ _ e => e [],fun _ _ e _ => by simp_all [initial],fun _ _ _ _ _ => .inl trivial⟩
+
+-- The splitter is a snapshot. Each old block is divided by whether its
+-- successor on the popped byte lands in that snapshot.
+def hit (m : Machine Q) (v : View Q) (s : Q) (c : UInt8) (p : Q) :=
+  v.same (m.step p c) s
+
+structure Sizes (v : View Q) where
+  parts : Q → Nat × Nat
+  uniform : ∀ p q, v.same p q → parts p = parts q
+
+private def smaller {v : View Q} (sizes : Sizes v) (p : Q) (h : Prop) :=
+  let (a,b) := sizes.parts p
+  a > 0 ∧ b > 0 ∧ (h ↔ a ≤ b)
+
+def refineView (m : Machine Q) (v : View Q) (s : Q) (c : UInt8) (sizes : Sizes v) : View Q :=
+  ⟨fun p q => v.same p q ∧ (hit m v s c p ↔ hit m v s c q),
+   fun p b => (v.todo p b ∧ ¬(b = c ∧ v.same p s)) ∨ smaller sizes p (hit m v s c p)⟩
+
+-- The counts are positive on every genuine split, regardless of which
+-- side keeps the old identifier. Pending parents keep both halves.
+def Counts (m : Machine Q) (v : View Q) (s : Q) (c : UInt8) (z : Sizes v) :=
+  ∀ p q, v.same p q → ¬(hit m v s c p ↔ hit m v s c q) →
+    (z.parts p).1 > 0 ∧ (z.parts p).2 > 0
+
+private theorem stepValid {m : Machine Q} {v : View Q} (ok : Valid m v)
+    (s : Q) (c : UInt8) (z : Sizes v) (counts : Counts m v s c z) :
+    Valid m (refineView m v s c z) := by
+  refine ⟨fun p q e => ok.labels p q e.1,?_,?_,?_⟩
+  · intro p q e
+    exact ⟨ok.minimal p q e,ok.classOf _ _ (ok.minimal _ _ (fun w => e (c::w))) s⟩
+  · intro p q h r
+    simp only [refineView] at h ⊢
+    rw [ok.classOf p q h.1 r,h.2]
+  · intro p q eq b different
+    simp only [refineView] at eq different ⊢
+    by_cases same : v.same (m.step p b) (m.step q b)
+    · have split := fun a => different ⟨same,a⟩
+      have ⟨left,right⟩ := counts _ _ same split
+      simp only [smaller,← z.uniform _ _ same]
+      grind
+    · have old := ok.witness _ _ eq.1 b same
+      by_cases e : b = c
+      · subst b
+        have no : ¬(v.same (m.step p c) s ∧ v.same (m.step q c) s) := by
+          rintro ⟨l,r⟩
+          have self := ok.minimal (m.step q c) (m.step q c) (fun _ => rfl)
+          exact same ((ok.classOf _ _ l _).mpr ((ok.classOf _ _ r _).mp self))
+        unfold hit at eq
+        grind
+      · grind
+
+inductive Trace (m : Machine Q) : View Q → Prop
+  | start : Trace m (initial m)
+  | split {v : View Q} (s : Q) (c : UInt8) (z : Sizes v) :
+      Trace m v → v.todo s c → Counts m v s c z → Trace m (refineView m v s c z)
+
+private theorem invariant {m : Machine Q} {v : View Q} (h : Trace m v) : Valid m v := by
+  induction h with
+  | start => exact beginValid m
+  | split s c z _ _ counts ih => exact stepValid ih s c z counts
+
+private theorem stable {m : Machine Q} {v : View Q}
+    (h : Trace m v) (done : ∀ p c, ¬v.todo p c) (p q : Q) :
+    v.same p q ↔ Equiv m p q := by
+  have inv := invariant h
+  refine ⟨?_,inv.minimal p q⟩
+  intro e w
+  induction w generalizing p q with
+  | nil => exact inv.labels _ _ e
+  | cons b w ih =>
+    apply ih
+    apply Classical.byContradiction
+    intro diff
+    exact (inv.witness p q e b diff).elim (done _ _) (done _ _)
+
+-- Every pop removes one job. A genuine split adds exactly one per
+-- alphabet class, even when its parent already had work queued.
+theorem decreases (classes jobs blocks states splits : Nat) (pending : 0 < jobs)
+    (room : blocks+splits ≤ states) :
+    jobs-1+splits*classes + (states-(blocks+splits))*classes <
+    jobs + (states-blocks)*classes := by
+  rw [Nat.add_assoc,← Nat.add_mul, show splits+(states-(blocks+splits)) = states-blocks by omega]
+  omega
+
+-- A table selects a representative of each block, remaps its successors
+-- and writes zero for a dead block. Model that sentinel as none.
+structure Emission (m : Machine Q) (v : View Q) where
+  repr : Q → Q
+  same : ∀ q, v.same (repr q) q
+  dead : Q → Bool
+  sink : ∀ q, dead q → m.label (repr q) = 0 ∧
+    ∀ b, v.same (m.step (repr q) b) (repr q)
+
+def emitted {m : Machine Q} {v : View Q} (e : Emission m v) : Machine (Option Q) where
+  label := fun p => match p with
+    | none => 0
+    | some q => m.label (e.repr q)
+  step := fun p b => match p with
+    | none => none
+    | some q =>
+      let t := m.step (e.repr q) b
+      if e.dead t then none else some t
+
+private theorem output {m : Machine Q} {v : View Q}
+    (trace : Trace m v) (done : ∀ p c, ¬v.todo p c) (e : Emission m v) (w : Word) (p : Q) :
+    run (emitted e) (some p) w = run m p w := by
+  have eq (q : Q) := (stable trace done _ _).mp (e.same q)
+  have sink (q : Q) (h : e.dead q) (u : Word) : run (emitted e) none u = run m q u := by
+    rw [← eq q]
+    have ⟨isZero,loop⟩ := e.sink q h
+    induction u with
+    | nil => exact isZero.symm
+    | cons b bs ih => exact ih.trans (((stable trace done _ _).mp (loop b) bs).symm)
+  induction w generalizing p with
+  | nil => exact eq p []
+  | cons b w ih =>
+    rw [← eq p,run,run]
+    change run _ (if e.dead (m.step (e.repr p) b) then none else some (m.step (e.repr p) b)) w = _
+    split
+    · apply sink; assumption
+    · exact ih _
+
+-- Index the vector by the original priority order. A representative
+-- byte has the same membership in every set of that vector.
+noncomputable def winner (rs : List (Nat × R)) (w : Word) : Nat :=
+  match rs with
+  | [] => 0
+  | (id,r)::tail =>
+    open Classical in if accepts r w then id else winner tail w
+
+private def advance (o : Order) (rs : List (Nat × R)) (b : UInt8) :=
+  rs.map fun (id,r) => (id,derive o b r)
+
+private def labelOf (rs : List (Nat × R)) : Nat :=
+  ((rs.find? (fun t => nullable t.2)).map Prod.fst).getD 0
+
+private theorem priority (rs : List (Nat × R)) : labelOf rs = winner rs [] := by
+  induction rs with
+  | nil => rfl
+  | cons t ts ih =>
+    obtain ⟨id,r⟩ := t
+    unfold labelOf at *
+    by_cases yes : nullable r <;> simp [List.find?,winner,yes,← nullEq,ih]
+
+structure Raw (o : Order) (m : Machine Q) where
+  rules : Q → List (Nat × R)
+  byte : UInt8 → UInt8
+  init : ∀ p, m.label p = labelOf (rules p)
+  next : ∀ p b, rules (m.step p b) = advance o (rules p) (byte b)
+-- Byte signatures are computed once on the original rule leaves.
+-- Mapping each input byte to its representative preserves the language.
+private def Closed (f : UInt8 → UInt8) (A : Lang) := ∀ w, A (w.map f) ↔ A w
+
+private theorem closedMult {f : UInt8 → UInt8} {A B : Lang} (a : Closed f A) (b : Closed f B) :
+    Closed f (mult A B) := by
+  intro w
+  constructor
+  · rintro ⟨x,y,eq,h,k⟩
+    refine ⟨w.take x.length,w.drop x.length,(List.take_append_drop ..).symm,(a _).mp ?_,(b _).mp ?_⟩
+    · rw [List.map_take,eq]; simpa using h
+    · rw [List.map_drop,eq]; simpa using k
+  · rintro ⟨x,y,rfl,h,k⟩
+    exact ⟨_,_,List.map_append,(a x).mpr h,(b y).mpr k⟩
+
+private theorem closedStar {f : UInt8 → UInt8} {A : Lang} (a : Closed f A) :
+    Closed f (Many A) := by
+  intro w
+  constructor
+  · intro h
+    generalize eq : w.map f = v at h
+    induction h generalizing w with
+    | done => simp at eq; rw [eq]; exact .done
+    | @more x y h _ ih =>
+      rw [← List.take_append_drop x.length w]
+      apply Many.more
+      · apply (a _).mp; rw [List.map_take,eq]; simpa using h
+      · apply ih; rw [List.map_drop,eq]; simp
+  · intro h
+    induction h with
+    | done => exact .done
+    | more h _ ih => rw [List.map_append]; exact .more ((a _).mpr h) ih
+
+private def Agree (f : UInt8 → UInt8) (r : R) :=
+  ∀ s ∈ collect r, ∀ b, s (f b) = s b
+
+private theorem closed (f : UInt8 → UInt8) (r : R) : Agree f r → Closed f (accepts r) := by
+  induction r using R.rec (motive_2 := fun rs =>
+    (∀ t ∈ rs, Agree f t) → Closed f (seq (rs.map accepts)) ∧ Closed f (union (rs.map accepts))) with
+  | zero | eps => simp [accepts,Closed]
+  | atom s =>
+    intro h w
+    cases w <;> simp [accepts]
+    rename_i x xs; have eq := h s (by simp [collect]) x; grind
+  | star x ih => intro h; rw [accepts]; exact closedStar (ih (by simpa [Agree,collect] using h))
+  | cat xs ih | alt xs ih =>
+    intro h
+    have ok : ∀ r ∈ xs, Agree f r := by
+      intro r m s l; apply h; rw [collect]; exact List.mem_flatMap.mpr ⟨r,m,l⟩
+    rw [accepts]; first | exact (ih ok).1 | exact (ih ok).2
+  | nil => simp [seq,union,Closed]
+  | cons x xs ih th h =>
+    have v := th (fun t m => h t (by simp [m]))
+    have u := ih (h x (by simp))
+    refine ⟨closedMult u v.1,?_⟩
+    intro w
+    have t (l : Word) : union ((x::xs).map accepts) l ↔ accepts x l ∨ union (xs.map accepts) l := by
+      simp [union]
+    rw [t,t,u,v.2]
+
+private theorem input {o : Order} {m : Machine Q} (a : Raw o m) (p : Q) (w : Word) :
+    run m p w = winner (a.rules p) (w.map a.byte) := by
+  induction w generalizing p with
+  | nil => exact (a.init p).trans (priority _)
+  | cons b w ih =>
+    rw [run,ih,a.next]
+    generalize a.rules p = rs at *
+    induction rs with
+    | nil => rfl
+    | cons head rs th =>
+      obtain ⟨id,r⟩ := head
+      have v := th
+      simp only [advance,List.map_cons,winner] at v ⊢
+      rw [v,derivative]; rfl
+
+private theorem win (f : UInt8 → UInt8) (rs : List (Nat × R)) (w : Word)
+    (h : ∀ id r, (id,r) ∈ rs → Agree f r) : winner rs (w.map f) = winner rs w := by
+  induction rs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨id,r⟩ := x
+    have eq := closed f r (h id r (by simp)) w
+    rw [winner,winner,eq,ih (fun i t m => h i t (by simp [m]))]
+
+end Partition
+open Partition
+
+theorem minimized {Q : Type} (o : Order) (m : Machine Q) (a : Raw o m)
+    (v : View Q) (trace : Trace m v) (done : ∀ p c, ¬v.todo p c)
+    (e : Emission m v) (p : Q) (w : Word)
+    (sig : ∀ id r, (id,r) ∈ a.rules p → Agree a.byte r) :
+    run (emitted e) (some p) w = winner (a.rules p) w ∧
+    ∀ q, v.same p q ↔ Equiv m p q :=
+  ⟨(output trace done e w p).trans ((input a p w).trans (win _ _ _ sig)),stable trace done p⟩
