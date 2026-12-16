@@ -1,0 +1,254 @@
+fn enums::<impl at engines/farm64/src/enums.rs:162:1: 162:23>::element_bits(_1: VectorArrangement) -> u16 {
+_2 = discriminant(_1); switchInt(move _2) -> [0: bb7, 1: bb6, 2: bb6, 3: bb5, 4: bb5, 5: bb4, 6: bb4, 7: bb3, 8: bb3, 9: bb5, 10: bb6, 11: bb6, 12: bb2, 13: bb6, 14: bb5, 15: bb4, 16: bb3, 17: bb2, otherwise: bb1];
+unreachable;
+_0 = const 128_u16; goto -> bb8;
+_0 = const 64_u16; goto -> bb8;
+_0 = const 32_u16; goto -> bb8;
+_0 = const 16_u16; goto -> bb8;
+_0 = const 8_u16; goto -> bb8;
+_0 = const 0_u16; goto -> bb8;
+return;
+
+fn enums::<impl at engines/farm64/src/enums.rs:162:1: 162:23>::element_bits(_1: VectorArrangement) -> u16 {
+_2 = discriminant(_1); switchInt(move _2) -> [0: bb7, 1: bb6, 2: bb6, 3: bb5, 4: bb5, 5: bb4, 6: bb4, 7: bb3, 8: bb3, 9: bb5, 10: bb6, 11: bb6, 12: bb2, 13: bb6, 14: bb5, 15: bb4, 16: bb3, 17: bb2, otherwise: bb1];
+unreachable;
+_0 = const 128_u16; goto -> bb8;
+_0 = const 64_u16; goto -> bb8;
+_0 = const 32_u16; goto -> bb8;
+_0 = const 16_u16; goto -> bb8;
+_0 = const 8_u16; goto -> bb8;
+_0 = const 0_u16; goto -> bb8;
+return;
+
+fn compare(_1: &[u8], _2: &[u8]) -> i8 {
+_3 = const 0_usize; goto -> bb1;
+_5 = copy _3; _6 = PtrMetadata(copy _1); _4 = Lt(move _5, copy _6); switchInt(move _4) -> [0: bb13, otherwise: bb2];
+_8 = copy _3; _9 = PtrMetadata(copy _2); _7 = Lt(move _8, copy _9); switchInt(move _7) -> [0: bb12, otherwise: bb3];
+_12 = copy _3; _13 = Lt(copy _12, copy _6); assert(move _13, "index out of bounds: the length is {} but the index is {}", copy _6, copy _12) -> [success: bb4, unwind unreachable];
+_11 = copy (*_1)[_12]; _15 = copy _3; _16 = Lt(copy _15, copy _9); assert(move _16, "index out of bounds: the length is {} but the index is {}", copy _9, copy _15) -> [success: bb5, unwind unreachable];
+_14 = copy (*_2)[_15]; _10 = Lt(move _11, move _14); switchInt(move _10) -> [0: bb7, otherwise: bb6];
+_0 = const -1_i8; goto -> bb18;
+_19 = copy _3; _20 = Lt(copy _19, copy _6); assert(move _20, "index out of bounds: the length is {} but the index is {}", copy _6, copy _19) -> [success: bb8, unwind unreachable];
+_18 = copy (*_1)[_19]; _22 = copy _3; _23 = Lt(copy _22, copy _9); assert(move _23, "index out of bounds: the length is {} but the index is {}", copy _9, copy _22) -> [success: bb9, unwind unreachable];
+_21 = copy (*_2)[_22]; _17 = Gt(move _18, move _21); switchInt(move _17) -> [0: bb11, otherwise: bb10];
+_0 = const 1_i8; goto -> bb18;
+_3 = Add(copy _3, const 1_usize); goto -> bb1;
+goto -> bb14;
+goto -> bb14;
+_25 = PtrMetadata(copy _2); _24 = Lt(copy _6, copy _25); switchInt(move _24) -> [0: bb16, otherwise: bb15];
+_0 = const -1_i8; goto -> bb17;
+_26 = Gt(copy _6, copy _25); _0 = move _26 as i8 (IntToInt); goto -> bb17;
+goto -> bb19;
+goto -> bb19;
+return;
+
+fn compare(_1: &[u8], _2: &[u8]) -> i8 {
+_3 = const 0_usize; goto -> bb1;
+_7 = copy _3; _9 = &(*_1); ConstEvalCounter; _8 = slice::<impl [u8]>::len(move _9) -> [return: bb2, unwind unreachable];
+_6 = Lt(move _7, move _8); switchInt(move _6) -> [0: bb15, otherwise: bb3];
+_11 = copy _3; _13 = &(*_2); ConstEvalCounter; _12 = slice::<impl [u8]>::len(move _13) -> [return: bb4, unwind unreachable];
+_10 = Lt(move _11, move _12); switchInt(move _10) -> [0: bb14, otherwise: bb5];
+_17 = copy _3; _18 = PtrMetadata(copy _1); _19 = Lt(copy _17, copy _18); assert(move _19, "index out of bounds: the length is {} but the index is {}", move _18, copy _17) -> [success: bb6, unwind unreachable];
+_16 = copy (*_1)[_17]; _21 = copy _3; _22 = PtrMetadata(copy _2); _23 = Lt(copy _21, copy _22); assert(move _23, "index out of bounds: the length is {} but the index is {}", move _22, copy _21) -> [success: bb7, unwind unreachable];
+_20 = copy (*_2)[_21]; _15 = Lt(move _16, move _20); switchInt(move _15) -> [0: bb9, otherwise: bb8];
+_0 = const -1_i8; goto -> bb24;
+_14 = const (); _28 = copy _3; _29 = PtrMetadata(copy _1); _30 = Lt(copy _28, copy _29); assert(move _30, "index out of bounds: the length is {} but the index is {}", move _29, copy _28) -> [success: bb10, unwind unreachable];
+_27 = copy (*_1)[_28]; _32 = copy _3; _33 = PtrMetadata(copy _2); _34 = Lt(copy _32, copy _33); assert(move _34, "index out of bounds: the length is {} but the index is {}", move _33, copy _32) -> [success: bb11, unwind unreachable];
+_31 = copy (*_2)[_32]; _26 = Gt(move _27, move _31); switchInt(move _26) -> [0: bb13, otherwise: bb12];
+_0 = const 1_i8; goto -> bb24;
+_25 = const (); _3 = Add(copy _3, const 1_usize); _5 = const (); ConstEvalCounter; goto -> bb1;
+goto -> bb16;
+goto -> bb16;
+_4 = const (); _41 = &(*_1); ConstEvalCounter; _40 = slice::<impl [u8]>::len(move _41) -> [return: bb17, unwind unreachable];
+_43 = &(*_2); ConstEvalCounter; _42 = slice::<impl [u8]>::len(move _43) -> [return: bb18, unwind unreachable];
+_39 = Lt(move _40, move _42); switchInt(move _39) -> [0: bb20, otherwise: bb19];
+_0 = const -1_i8; goto -> bb23;
+_46 = &(*_1); ConstEvalCounter; _45 = slice::<impl [u8]>::len(move _46) -> [return: bb21, unwind unreachable];
+_48 = &(*_2); ConstEvalCounter; _47 = slice::<impl [u8]>::len(move _48) -> [return: bb22, unwind unreachable];
+_44 = Gt(move _45, move _47); _0 = move _44 as i8 (IntToInt); goto -> bb23;
+goto -> bb25;
+goto -> bb25;
+return;
+
+fn sysop::<impl at engines/farm64/src/sysop.rs:4:1: 4:14>::of(_1: &str) -> SysToken {
+_2 = const 0_usize; _3 = const 374_usize; goto -> bb1;
+_5 = copy _2; _6 = copy _3; _4 = Lt(move _5, move _6); switchInt(move _4) -> [0: bb12, otherwise: bb2];
+_9 = copy _2; _10 = copy _3; _8 = Add(move _9, move _10); _7 = Div(move _8, const 2_usize); _12 = const sysop::INDEX; _13 = Lt(copy _7, const 374_usize); assert(move _13, "index out of bounds: the length is {} but the index is {}", const 374_usize, copy _7) -> [success: bb3, unwind unreachable];
+_11 = copy _12[_7]; _0 = SysToken(move _11); _16 = SysToken::name(copy _0) -> [return: bb4, unwind unreachable];
+_15 = str::<impl str>::as_bytes(move _16) -> [return: bb5, unwind unreachable];
+_17 = str::<impl str>::as_bytes(copy _1) -> [return: bb6, unwind unreachable];
+_14 = compare(move _15, move _17) -> [return: bb7, unwind unreachable];
+switchInt(copy _14) -> [0: bb10, 255: bb9, otherwise: bb8];
+_3 = copy _7; goto -> bb11;
+_2 = Add(copy _7, const 1_usize); goto -> bb11;
+goto -> bb13;
+goto -> bb1;
+_0 = const SysToken(0_u16); goto -> bb13;
+return;
+
+fn sysop::<impl at engines/farm64/src/sysop.rs:4:1: 4:14>::of(_1: &str) -> SysToken {
+_39 = const sysop::SysToken::of::promoted[0]; _7 = &(*_39); _6 = move _7 as &[u16] (PointerCoercion(Unsize, Implicit)); ConstEvalCounter; _5 = slice::<impl [u16]>::len(move _6) -> [return: bb1, unwind unreachable];
+_4 = (const 0_usize, move _5); _2 = copy (_4.0: usize); _3 = copy (_4.1: usize); goto -> bb2;
+_12 = copy _2; _13 = copy _3; _11 = Lt(move _12, move _13); switchInt(move _11) -> [0: bb14, otherwise: bb3];
+_16 = copy _2; _17 = copy _3; _15 = Add(move _16, move _17); _18 = Eq(const 2_usize, const 0_usize); assert(!move _18, "attempt to divide `{}` by zero", copy _15) -> [success: bb4, unwind unreachable];
+_14 = Div(move _15, const 2_usize); _21 = const sysop::INDEX; _22 = copy _14; _23 = Lt(copy _22, const 374_usize); assert(move _23, "index out of bounds: the length is {} but the index is {}", const 374_usize, copy _22) -> [success: bb5, unwind unreachable];
+_20 = copy _21[_22]; _19 = SysToken(move _20); _29 = copy _19; ConstEvalCounter; _28 = SysToken::name(move _29) -> [return: bb6, unwind unreachable];
+_27 = &(*_28); ConstEvalCounter; _26 = str::<impl str>::as_bytes(move _27) -> [return: bb7, unwind unreachable];
+_25 = &(*_26); _32 = &(*_1); ConstEvalCounter; _31 = str::<impl str>::as_bytes(move _32) -> [return: bb8, unwind unreachable];
+_30 = &(*_31); ConstEvalCounter; _24 = compare(move _25, move _30) -> [return: bb9, unwind unreachable];
+switchInt(copy _24) -> [0: bb12, 255: bb11, otherwise: bb10];
+_35 = copy _14; _3 = move _35; _10 = const (); goto -> bb13;
+_34 = copy _14; _2 = Add(move _34, const 1_usize); _10 = const (); goto -> bb13;
+_0 = copy _19; goto -> bb15;
+ConstEvalCounter; goto -> bb2;
+_9 = const (); _0 = const sysop::SysToken::EMPTY; goto -> bb15;
+return;
+
+fn sysop::<impl at engines/farm64/src/sysop.rs:4:1: 4:14>::name(_1: SysToken) -> &str {
+_3 = copy (_1.0: u16); _2 = move _3 as usize (IntToInt); _5 = Add(copy _2, const 1_usize); _4 = Lt(copy _5, const 375_usize); switchInt(move _4) -> [0: bb6, otherwise: bb1];
+_8 = const sysop::OFFSETS; _9 = Lt(copy _2, const 375_usize); assert(move _9, "index out of bounds: the length is {} but the index is {}", const 375_usize, copy _2) -> [success: bb2, unwind unreachable];
+_7 = copy (*_8)[_2]; _6 = move _7 as usize (IntToInt); _12 = const sysop::OFFSETS; _13 = Lt(copy _5, const 375_usize); assert(move _13, "index out of bounds: the length is {} but the index is {}", const 375_usize, copy _5) -> [success: bb3, unwind unreachable];
+_11 = copy (*_12)[_5]; _10 = move _11 as usize (IntToInt); _15 = str::<impl str>::split_at(const sysop::TEXT, move _10) -> [return: bb4, unwind unreachable];
+_16 = no_retag copy (_15.0: &str); _14 = str::<impl str>::split_at(move _16, move _6) -> [return: bb5, unwind unreachable];
+_0 = no_retag copy (_14.1: &str); goto -> bb7;
+_0 = const ""; goto -> bb7;
+return;
+
+fn sysop::<impl at engines/farm64/src/sysop.rs:4:1: 4:14>::name(_1: SysToken) -> &str {
+_3 = copy (_1.0: u16); _2 = move _3 as usize (IntToInt); _6 = copy _2; _5 = Add(move _6, const 1_usize); _9 = const sysop::OFFSETS; _8 = &(*_9); ConstEvalCounter; _7 = slice::<impl [u16]>::len(move _8) -> [return: bb1, unwind unreachable];
+_4 = Lt(move _5, move _7); switchInt(move _4) -> [0: bb7, otherwise: bb2];
+_12 = const sysop::OFFSETS; _13 = copy _2; _14 = PtrMetadata(copy _12); _15 = Lt(copy _13, copy _14); assert(move _15, "index out of bounds: the length is {} but the index is {}", move _14, copy _13) -> [success: bb3, unwind unreachable];
+_11 = copy (*_12)[_13]; _10 = move _11 as usize (IntToInt); _18 = const sysop::OFFSETS; _20 = copy _2; _19 = Add(move _20, const 1_usize); _21 = PtrMetadata(copy _18); _22 = Lt(copy _19, copy _21); assert(move _22, "index out of bounds: the length is {} but the index is {}", move _21, copy _19) -> [success: bb4, unwind unreachable];
+_17 = copy (*_18)[_19]; _16 = move _17 as usize (IntToInt); _27 = const sysop::TEXT; _26 = &(*_27); _28 = copy _16; ConstEvalCounter; _25 = str::<impl str>::split_at(move _26, move _28) -> [return: bb5, unwind unreachable];
+_30 = no_retag copy (_25.0: &str); _24 = &(*_30); _29 = copy _10; ConstEvalCounter; _23 = str::<impl str>::split_at(move _24, move _29) -> [return: bb6, unwind unreachable];
+_31 = no_retag copy (_23.1: &str); _0 = &(*_31); goto -> bb8;
+_0 = const ""; goto -> bb8;
+return;
+
+fn e(_1: u8, _2: u8, _3: u8, _4: u8, _5: u8, _6: Mnemonic, _7: &str, _8: bool, _9: bool) -> RawEntry {
+_11 = SysToken::of(move _7) -> [return: bb1, unwind unreachable];
+_10 = copy (_11.0: u16); _12 = Lt(copy _10, const 16384_u16); switchInt(move _12) -> [0: bb3, otherwise: bb2];
+_14 = Ne(copy _5, const 0_u8); _18 = copy _8 as u16 (IntToInt); _17 = Shl(move _18, const 14_i32); _16 = BitOr(copy _10, move _17); _20 = copy _9 as u16 (IntToInt); _19 = Shl(move _20, const 15_i32); _15 = BitOr(move _16, move _19); _0 = RawEntry { op1: copy _1, crn: copy _2, crm: copy _3, op2: copy _4, read: move _14, mnem: copy _6, packed: move _15 }; return;
+_13 = panic(const "assertion failed: tok < 0x4000") -> unwind unreachable;
+
+fn e(_1: u8, _2: u8, _3: u8, _4: u8, _5: u8, _6: Mnemonic, _7: &str, _8: bool, _9: bool) -> RawEntry {
+_12 = &(*_7); ConstEvalCounter; _11 = SysToken::of(move _12) -> [return: bb1, unwind unreachable];
+_10 = copy (_11.0: u16); _15 = copy _10; _14 = Lt(move _15, const 16384_u16); switchInt(move _14) -> [0: bb3, otherwise: bb2];
+_13 = const (); _17 = copy _1; _18 = copy _2; _19 = copy _3; _20 = copy _4; _22 = copy _5; _21 = Ne(move _22, const 0_u8); _23 = copy _6; _26 = copy _10; _29 = copy _8; _28 = move _29 as u16 (IntToInt); _27 = Shl(move _28, const 14_i32); _25 = BitOr(move _26, move _27); _32 = copy _9; _31 = move _32 as u16 (IntToInt); _30 = Shl(move _31, const 15_i32); _24 = BitOr(move _25, move _30); _0 = RawEntry { op1: move _17, crn: move _18, crm: move _19, op2: move _20, read: move _21, mnem: move _23, packed: move _24 }; return;
+ConstEvalCounter; _16 = panic(const "assertion failed: tok < 0x4000") -> unwind unreachable;
+
+fn pstate_field_op(_1: u32, _2: u32, _3: u32) -> Option<Operand> {
+switchInt(copy _1) -> [0: bb2, 3: bb3, 1: bb4, otherwise: bb1];
+_0 = Option::<Operand>::None; goto -> bb16;
+switchInt(copy _2) -> [3: bb12, 5: bb11, otherwise: bb1];
+switchInt(copy _2) -> [1: bb10, 2: bb9, 4: bb8, 6: bb7, 7: bb6, otherwise: bb1];
+switchInt(copy _2) -> [0: bb5, otherwise: bb1];
+_4 = const decode::branch_sys::pstate_field_op::{constant#7}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#6}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#5}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#4}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#3}; goto -> bb15;
+_5 = Le(copy _3, const 1_u32); switchInt(move _5) -> [0: bb14, otherwise: bb13];
+_4 = const decode::branch_sys::pstate_field_op::{constant#1}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#0}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#2}; goto -> bb15;
+goto -> bb1;
+_0 = Option::<Operand>::Some(move _4); goto -> bb16;
+return;
+
+fn pstate_field_op(_1: u32, _2: u32, _3: u32) -> Option<Operand> {
+_6 = copy _1; _7 = copy _2; _5 = (move _6, move _7); switchInt(copy (_5.0: u32)) -> [0: bb2, 3: bb3, 1: bb4, otherwise: bb1];
+_0 = Option::<Operand>::None; goto -> bb16;
+switchInt(copy (_5.1: u32)) -> [3: bb12, 5: bb11, otherwise: bb1];
+switchInt(copy (_5.1: u32)) -> [1: bb10, 2: bb9, 4: bb8, 6: bb7, 7: bb6, otherwise: bb1];
+switchInt(copy (_5.1: u32)) -> [0: bb5, otherwise: bb1];
+_4 = const decode::branch_sys::pstate_field_op::{constant#7}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#6}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#5}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#4}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#3}; goto -> bb15;
+_11 = copy _3; _10 = Le(move _11, const 1_u32); switchInt(move _10) -> [0: bb14, otherwise: bb13];
+_4 = const decode::branch_sys::pstate_field_op::{constant#1}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#0}; goto -> bb15;
+_4 = const decode::branch_sys::pstate_field_op::{constant#2}; goto -> bb15;
+goto -> bb1;
+_13 = copy _4; _0 = Option::<Operand>::Some(move _13); goto -> bb16;
+return;
+
+fn enums::<impl at engines/farm64/src/enums.rs:162:1: 162:23>::suffix(_1: VectorArrangement, _2: bool) -> &str {
+_3 = discriminant(_1); switchInt(copy _3) -> [10: bb1, otherwise: bb2];
+_0 = const ".4b"; goto -> bb36;
+switchInt(copy _3) -> [11: bb4, otherwise: bb3];
+switchInt(copy _3) -> [9: bb6, otherwise: bb5];
+_0 = const ".2b"; goto -> bb36;
+switchInt(copy _2) -> [0: bb8, otherwise: bb7];
+_0 = const ".2h"; goto -> bb36;
+switchInt(copy _3) -> [0: bb34, 1: bb33, 2: bb32, 3: bb31, 4: bb30, 5: bb29, 6: bb28, 7: bb27, 8: bb26, 9: bb25, 10: bb24, 11: bb23, 12: bb22, 13: bb21, 14: bb20, 15: bb19, 16: bb18, 17: bb17, otherwise: bb16];
+_4 = VectorArrangement::element_bits(move _1) -> [return: bb9, unwind unreachable];
+switchInt(copy _4) -> [8: bb15, 16: bb14, 32: bb13, 64: bb12, 128: bb11, otherwise: bb10];
+_0 = const ""; goto -> bb35;
+_0 = const ".q"; goto -> bb35;
+_0 = const ".d"; goto -> bb35;
+_0 = const ".s"; goto -> bb35;
+_0 = const ".h"; goto -> bb35;
+_0 = const ".b"; goto -> bb35;
+unreachable;
+_0 = const ".q"; goto -> bb36;
+_0 = const ".d"; goto -> bb36;
+_0 = const ".s"; goto -> bb36;
+_0 = const ".h"; goto -> bb36;
+_0 = const ".b"; goto -> bb36;
+_0 = const ".1q"; goto -> bb36;
+_0 = const ".2b"; goto -> bb36;
+_0 = const ".4b"; goto -> bb36;
+_0 = const ".2h"; goto -> bb36;
+_0 = const ".2d"; goto -> bb36;
+_0 = const ".1d"; goto -> bb36;
+_0 = const ".4s"; goto -> bb36;
+_0 = const ".2s"; goto -> bb36;
+_0 = const ".8h"; goto -> bb36;
+_0 = const ".4h"; goto -> bb36;
+_0 = const ".16b"; goto -> bb36;
+_0 = const ".8b"; goto -> bb36;
+_0 = const ""; goto -> bb36;
+goto -> bb36;
+return;
+
+fn enums::<impl at engines/farm64/src/enums.rs:162:1: 162:23>::suffix(_1: VectorArrangement, _2: bool) -> &str {
+_4 = discriminant(_1); switchInt(move _4) -> [10: bb1, otherwise: bb2];
+_0 = const ".4b"; goto -> bb36;
+_3 = const (); _7 = discriminant(_1); switchInt(move _7) -> [11: bb4, otherwise: bb3];
+_6 = const (); _10 = discriminant(_1); switchInt(move _10) -> [9: bb6, otherwise: bb5];
+_0 = const ".2b"; goto -> bb36;
+_9 = const (); _13 = copy _2; switchInt(move _13) -> [0: bb8, otherwise: bb7];
+_0 = const ".2h"; goto -> bb36;
+_12 = const (); _17 = discriminant(_1); switchInt(move _17) -> [0: bb34, 1: bb33, 2: bb32, 3: bb31, 4: bb30, 5: bb29, 6: bb28, 7: bb27, 8: bb26, 9: bb25, 10: bb24, 11: bb23, 12: bb22, 13: bb21, 14: bb20, 15: bb19, 16: bb18, 17: bb17, otherwise: bb16];
+_16 = copy _1; ConstEvalCounter; _15 = VectorArrangement::element_bits(move _16) -> [return: bb9, unwind unreachable];
+switchInt(copy _15) -> [8: bb15, 16: bb14, 32: bb13, 64: bb12, 128: bb11, otherwise: bb10];
+_0 = const ""; goto -> bb35;
+_0 = const ".q"; goto -> bb35;
+_0 = const ".d"; goto -> bb35;
+_0 = const ".s"; goto -> bb35;
+_0 = const ".h"; goto -> bb35;
+_0 = const ".b"; goto -> bb35;
+unreachable;
+_0 = const ".q"; goto -> bb36;
+_0 = const ".d"; goto -> bb36;
+_0 = const ".s"; goto -> bb36;
+_0 = const ".h"; goto -> bb36;
+_0 = const ".b"; goto -> bb36;
+_0 = const ".1q"; goto -> bb36;
+_0 = const ".2b"; goto -> bb36;
+_0 = const ".4b"; goto -> bb36;
+_0 = const ".2h"; goto -> bb36;
+_0 = const ".2d"; goto -> bb36;
+_0 = const ".1d"; goto -> bb36;
+_0 = const ".4s"; goto -> bb36;
+_0 = const ".2s"; goto -> bb36;
+_0 = const ".8h"; goto -> bb36;
+_0 = const ".4h"; goto -> bb36;
+_0 = const ".16b"; goto -> bb36;
+_0 = const ".8b"; goto -> bb36;
+_0 = const ""; goto -> bb36;
+goto -> bb36;
+return;

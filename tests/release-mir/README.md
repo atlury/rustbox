@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 40,240 | 40,252 |
+| Blocks in bodies with functional checks | 40,449 | 40,461 |
 | Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,082 | 3,081 |
-| Cyclic without functional checks | 1,750 | 1,749 |
+| Acyclic without functional checks | 3,074 | 3,073 |
+| Cyclic without functional checks | 1,746 | 1,745 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,25 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## A64 system operations
+
+[The checker](tokens.py) matches the runtime and constant-evaluation
+graphs for six operations and checks both copies of the element width
+helper already covered by ordered expressions. It matches the 2,643 bytes
+of keyword data and uses the target compiler to compare all 374 index
+entries and 375 boundaries with a separate sort and prefix sum.
+
+[Lean](Tokens.lean.in) relates the byte scan to lexicographic comparison
+and proves binary search terminates and finds exactly the equal entry
+under monotone comparison and unique equality. It also checks the index
+cutoff, two independent flag bits, field dispatch and all 18 vector
+arrangements in both formats. Graph matching, declaration extraction,
+constant evaluation and slice access at the checked boundaries are trusted.
+
+Linux guest tests with overflow checks on and off covered all 65,536 IDs,
+205,412 byte comparisons and 4,913 field queries per target and mode.
+Each target rejected 252 graph changes and six altered formulas.
 
 ## System register rendering
 
