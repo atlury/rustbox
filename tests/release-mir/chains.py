@@ -1205,6 +1205,8 @@ def expand(spec, values, body):
         return [expand(s, values, body) for s in spec]
 
     def resolve(x):
+        if x == "$usize::BITS":
+            return "64"
         if x not in values:
             return x
         full, n = values[x]
@@ -1427,6 +1429,7 @@ def error_owners(hits):
         ("rustbox_primitives", "split.rs:220:1: 220:16>::complete"): {5: [3], 6: [4]},
         ("rustbox_sys", "files.rs:198:1: 198:19>::new"): {5: [3, 2, 1, 0]},
         ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
+        ("rustbox_sys", "process_more.rs:329:1: 329:11>::open"): {4: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
         ("zrip_core", "parse_fse_table_description"): {2: [0]},
         ("zrip_core", "build_decode_table"): {2: [0]},
@@ -2049,6 +2052,7 @@ def validate(arch, files, out, checked):
     deadlines(candidates, hits)
     retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
+    folded.unpack(arch, out, candidates, hits)
     # Both predicates receive exactly two consecutive records from windows(2).
     for crate, name, op, field in (("rustbox_primitives", "partitions::validate", "Gt", "1"),
                                     ("rustbox_sys", "outputs", "Eq", "0")):
@@ -2082,10 +2086,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1415, closure=1100+2*extra, arithmetic=88+extra,
-                       branching=632, paths=1917, callbacks=370+extra, cleanup=99, captures=120,
-                       scalar=217, indices=460, indexed=253)
-    required.update({"#try Option": 60, "#try Result": 124})
+    required = Counter(function=1427, closure=1105+2*extra, arithmetic=90+extra,
+                       branching=634, paths=1923, callbacks=373+extra, cleanup=99, captures=121,
+                       scalar=217, indices=493, indexed=255)
+    required.update({"#try Option": 60, "#try Result": 125})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

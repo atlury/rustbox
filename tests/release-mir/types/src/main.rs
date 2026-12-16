@@ -55,7 +55,17 @@ impl Visit<'_> for Shapes {
                         (Some(ty), syn::Lit::Int(i)) => format!("{ty}\t{}", i.base10_digits()),
                         _ => String::new(),
                     },
-                    (syn::Type::Path(t), syn::Expr::Binary(_)) => t
+                    (syn::Type::Path(t), syn::Expr::Unary(u))
+                        if matches!(u.op, syn::UnOp::Neg(_)) =>
+                    {
+                        match (t.path.get_ident(), &*u.expr) {
+                            (Some(ty), syn::Expr::Lit(v)) if let syn::Lit::Int(i) = &v.lit => {
+                                format!("{ty}\t-{}", i.base10_digits())
+                            }
+                            _ => String::new(),
+                        }
+                    }
+                    (syn::Type::Path(t), syn::Expr::Binary(_) | syn::Expr::Path(_)) => t
                         .path
                         .get_ident()
                         .zip(chain::constant(&c.expr))

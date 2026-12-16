@@ -7,20 +7,30 @@ from values import check_lean, here
 
 def local(text, table, claims):
     emitted = set(re.findall(
-        r"^const ((?:\w+::)*\w+): ("+scalar+r") = const (\d+)_\2;$", text, re.M))
+        r"^const ((?:\w+::)*\w+): ("+scalar+r") = const (-?\d+)_\2;$", text, re.M))
+
+    maxima = set(re.findall(
+        r"^const ((?:\w+::)*\w+): (u(?:8|16|32|64|128|size)) = (?:const \2::MAX;|\{\s+let mut _0: \2;"
+        r"\s+bb0: \{\s+_0 = const core::num::<impl \2>::MAX;\s+return;\s+\}\s+\})$", text, re.M))
 
     def numeric(full, ty, *terms):
         if not re.fullmatch(scalar, ty):
             return
+        width = 64 if ty.endswith("size") else int(ty[1:])
         if len(terms) == 1:
             n, = terms
             parts = full.split("::")
-            if any(("::".join(parts[i:]), ty, n) in emitted for i in range(len(parts))):
+            names = ["::".join(parts[i:]) for i in range(len(parts))]
+            if ty.startswith("u") and any((name, ty) in maxima for name in names):
+                top = (1 << width) - 1
+                if n in ("=$"+ty+"::MAX", str(top)):
+                    claims.add(f"2^{width} - 1 = {top}")
+                    return "$"+ty+"::MAX"
+            if any((name, ty, n) in emitted for name in names):
                 return n
             return
         if ty.startswith("i") or len(terms) not in (4, 7) or terms[-1] != f"=%{len(terms)//3-1}":
             return
-        width = 64 if ty == "usize" else int(ty[1:])
         value = 0
         for i in range(0, len(terms)-1, 3):
             op, a, b = terms[i:i+3]
@@ -33,16 +43,19 @@ def local(text, table, claims):
                 if not rows or len(rows) != 1 or len(rows[0]) != 3 or rows[0][1] != "u32":
                     return
                 b = numeric(*rows[0])
-            if not b or not a.isdigit() or not b.isdigit() or op not in ("!Mul", "!Shl"):
+            if not b or not a.isdigit() or not b.isdigit() or op not in ("!Mul", "!Shl", "!Sub"):
                 return
             left, right = int(a), int(b)
-            if op == "!Shl" and right >= width:
+            if (op == "!Shl" and right >= width) or (op == "!Sub" and left < right):
                 return
-            value = left << right if op == "!Shl" else left * right
+            if op == "!Shl":
+                value, expr, guard = left << right, f"{left} * 2^{right}", f"{right} < {width} ∧ "
+            elif op == "!Sub":
+                value, expr, guard = left - right, f"{left} - {right}", f"{right} ≤ {left} ∧ "
+            else:
+                value, expr, guard = left * right, f"{left} * {right}", ""
             if max(left, right, value) >= 1 << width:
                 return
-            expr = f"{left} * 2^{right}" if op == "!Shl" else f"{left} * {right}"
-            guard = f"{right} < {width} ∧ " if op == "!Shl" else ""
             claims.add(f"{guard}{expr} = {value} ∧ {value} < 2^{width}")
         return str(value)
 
@@ -52,8 +65,8 @@ def local(text, table, claims):
             continue
         counts = Counter(row[0] for row in rows)
         for full, ty, *terms in rows:
-            if ty in ("c_int", "c_ulong") and full.startswith("consts::"):
-                ty = "i32" if ty == "c_int" else "u64"
+            if full.startswith(("consts::", "env_common::")):
+                ty = {"c_int": "i32", "c_short": "i16", "c_ulong": "u64"}.get(ty, ty)
             n = numeric(full, ty, *terms)
             if n and counts[full] == 1:
                 result["$"+full] = result["$crate::"+full] = ("$"+full, n)
@@ -66,8 +79,10 @@ def imports(files, tables, literals):
     counts = Counter(f.name.split("-")[0] for f in files)
     crates = {f.name.split("-")[0]: f for f in files if counts[f.name.split("-")[0]] == 1}
     libc = crates.get("libc")
-    if libc and "pub use consts::*;" not in (libc.parent.parent/"declarations"/(libc.stem+".rs")).read_text().splitlines():
-        raise ValueError("libc constant exports")
+    if libc:
+        lines = (libc.parent.parent/"declarations"/(libc.stem+".rs")).read_text().splitlines()
+        if not {"pub use consts::*;", "pub use env_common::*;"} <= set(lines):
+            raise ValueError("libc constant exports")
     for path in files:
         table, result = tables[path.stem], literals[path.name]
         for key, rows in table.items():
@@ -84,10 +99,23 @@ def imports(files, tables, literals):
                 src = "rustbox_primitive_core"
             if src in crates and (pair := literals[crates[src].name].get("$crate::"+name)):
                 result["$"+key[7:]] = ("$"+src+"::"+name, pair[1])
+        if path.name.startswith("rust_init-") and libc and "rustbox_init_abi" in crates:
+            abi = crates["rustbox_init_abi"]
+            source = (abi.parent.parent/"declarations"/(abi.stem+".rs")).read_text()
+            if table.get("$aliassyscall") == [["rustbox_init_abi"]]:
+                for name in ("SIGTERM", "POLLIN"):
+                    pair = literals[libc.name].get("$crate::consts::"+name)
+                    if pair and re.search(r"pub use libc::\{[^}]*\b"+name+r"\b", source):
+                        result["$crate::syscall::"+name] = "$libc::"+name, pair[1]
+        if path.name.startswith("zrip_decode-") and "zrip_core" in crates:
+            limit = "$crate::DEFAULT_DECOMPRESS_LIMIT"
+            if pair := literals[crates["zrip_core"].name].get(limit):
+                result["$zrip_core::DEFAULT_DECOMPRESS_LIMIT"] = "$zrip_core::DEFAULT_DECOMPRESS_LIMIT", pair[1]
         if libc and path != libc:
             for k, (_, n) in literals[libc.name].items():
-                if k.startswith("$crate::consts::"):
-                    name = k.replace("$crate::consts::", "$libc::")
+                if (k.startswith(("$crate::consts::", "$crate::env_common::")) and
+                        "$"+k.split("::")[-1] in literals[libc.name]):
+                    name = "$libc::"+k.split("::")[-1]
                     result[name] = (name, n)
 
 
@@ -130,3 +158,42 @@ def limits(candidates, hits):
         key, = [k for k in hits if k[0].startswith(crate) and k[2] == f"fn {name}(_1: {args}) -> {result} {{"]
         if candidates[key][0] != spec:
             raise ValueError(key)
+
+
+def unpack(arch, out, candidates, hits):
+    """Interpret the checked little-endian reads, then compare each limb to a bit slice."""
+    key, = [k for k in hits if k[0].startswith("rustbox_fetch-") and
+            k[2] == "fn fe_unpack(_1: &[u8; 32]) -> [u64; 5] {"]
+    ops, result = candidates[key][0]
+    expr = {}
+    for i, (op, args) in enumerate(ops):
+        ref = "%"+str(i)
+        if i < 40:
+            word, step = divmod(i, 10)
+            if step < 8:
+                want = "#index", ["arg0", str(word*8+step)]
+            elif step == 8:
+                want = "#array", ["%"+str(j) for j in range(i-8, i)]
+            else:
+                want = "u64::from_le_bytes", ["%"+str(i-1)]
+                expr[ref] = f"(x.extractLsb' {word*64} 64)"
+            if (op, args) != want:
+                raise ValueError(key)
+        elif ref == result:
+            if op != "#array" or len(args) != 5 or i+1 != len(ops):
+                raise ValueError(key)
+            limbs = [expr[a] for a in args]
+        else:
+            a, b = args
+            symbol = {"BitAnd": "&&&", "BitOr": "|||", "Shl": "<<<", "Shr": ">>>"}[op]
+            if op != "BitOr" and not (b.isdecimal() and int(b) < (2**64 if op == "BitAnd" else 64)):
+                raise ValueError(key)
+            expr[ref] = f"({expr[a]} {symbol} {expr[b] if op == 'BitOr' else b})"
+    dest = out/(arch+"-limbs.lean")
+    with dest.open("w") as f:
+        print("import Std\nnamespace Checked", file=f)
+        print((here/"Words.lean.in").read_text().split("abbrev B :=")[0], file=f)
+        for i, limb in enumerate(limbs):
+            print(f"theorem limb{i} (x : BitVec 256) : {limb} = (x.extractLsb' {51*i} 51).zeroExtend 64 "
+                  f":= by layout 64\n#print axioms limb{i}", file=f)
+    check_lean(dest, [f"limb{i}" for i in range(5)])

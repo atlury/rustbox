@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 42,931 | 42,937 |
+| Blocks in bodies with functional checks | 43,026 | 43,032 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,814 | 2,815 |
+| Acyclic without functional checks | 2,797 | 2,798 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,8 +1244,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 253 bodies the reader checks 460 index operations across all paths.
-These include 62 element selections, 239 guarded loads or fixed array
+For 255 bodies the reader checks 493 index operations across all paths.
+These include 62 element selections, 272 guarded loads or fixed array
 projections and 159 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,415 | 1,415 |
-| Closures | 1,100 | 1,102 |
+| Functions | 1,427 | 1,427 |
+| Closures | 1,105 | 1,107 |
 | Also checked as decisions | 23 | 23 |
-| With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,399 | 2,402 |
+| With additional arithmetic proof | 90 | 91 |
+| Distinct trace and arithmetic theorems | 2,417 | 2,420 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1500,13 +1500,30 @@ supervisor event loop.
 MIR literals, explicit import paths and the in-tree libc constant exports.
 The reader checks short names for ambiguity and skips imports from crates
 with multiple artifacts. It relies on compiler name resolution, type
-checking and the 64-bit Linux ABI. For shifts and products Lean checks
+checking and the 64-bit Linux ABI. For shifts, products and unsigned subtraction Lean checks
 the source arithmetic and bounds before the trace uses the resulting
-integer. The 104 distinct arithmetic checks on ARM64 and 103 on x86_64
+integer. The 112 distinct arithmetic checks on ARM64 and 111 on x86_64
 include declarations outside the matched bodies. None earns separate
 body coverage. Flipping one bit in each result failed every proof.
 Duplicating declarations excluded 1,332 local short names on ARM64 and
 1,331 on x86_64. Five widths rejected 25 malformed or overflowing cases.
+
+The reader matches signed literals and unsigned maxima to their typed
+MIR definitions. It follows the two rust-init signal and poll constants
+through the ABI re-export. On both targets the reader rejected 34 changed
+arguments, four lost callback links and a missing directory handle drop
+when listing scripts fails after open.
+
+For `fe_unpack`, the same trace checks the order of 32 bytes in four
+little-endian words. In `ARCH-limbs.lean` the [reader](folded.py) translates
+the checked masks and shifts into bit-vector operations. For every 256-bit
+input, Lean checks each output against the zero-extended 51-bit slice
+starting at bit 0, 51, 102, 153 or 204. Bit 255 has no effect. Each
+target rejected five changed masks. This covers unpacking under the
+little-endian read contract. Each Linux guest compared 65,792 inputs
+with a bit-by-bit reference per overflow mode. It also checked the sed
+cursor over those inputs, 65,729 compression size logarithms against
+powers of two and 65,536 map operations against a B-tree.
 
 [Additional bounds](limits.lean.in) apply to the checked LZMA price
 lookups and Zstandard hash and window calculations. Both prices index
@@ -1601,7 +1618,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 14 bodies the owners to release depend on which `?` fails.
+For 15 bodies the owners to release depend on which `?` fails.
 The [source rules](chains.py) identify arguments or earlier expression
 results at that point. Lean loads the corresponding live MIR registers
 and checks the ordered sequence of drops after error conversion.
@@ -1620,8 +1637,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 370 ARM64 callers to 478 callback references
-and 371 x86_64 callers to 480 references.
+`ARCH-callbacks.tsv` index links 373 ARM64 callers to 482 callback references
+and 374 x86_64 callers to 484 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1660,8 +1677,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,917 paths through 632 bodies and
-184 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,923 paths through 634 bodies and
+185 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
