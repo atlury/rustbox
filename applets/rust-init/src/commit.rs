@@ -324,7 +324,7 @@ fn chrono_timestamp() -> String {
 
 fn human_bytes(bytes: u64) -> String {
     if bytes >= 1_048_576 {
-        let tenths = (bytes.saturating_mul(10) + 524_288) / 1_048_576;
+        let tenths = ((bytes as u128 * 10 + 524_288) / 1_048_576) as u64;
         format!("{}.{} MB", tenths / 10, tenths % 10)
     } else if bytes >= 1024 {
         let tenths = (bytes * 10 + 512) / 1024;

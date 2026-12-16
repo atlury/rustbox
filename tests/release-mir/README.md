@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
-| Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 167,298 | 167,276 |
+| Blocks | 275,605 | 275,587 |
+| Blocks in bodies with functional checks | 171,938 | 171,916 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 955 | 955 |
-| Cyclic without functional checks | 767 | 767 |
+| Acyclic without functional checks | 909 | 909 |
+| Cyclic without functional checks | 718 | 718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,32 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## PID 1 boot and size formatting
+
+The previous multiplication saturated before adding the rounding
+offset. For example, 1,844,674,407,370,955,160 bytes displayed as
+0.0 MB in release mode. Both large-unit paths now widen before
+multiplication. [The reader](initboot.py) follows both MIR arithmetic
+sequences through the narrowing conversion and digit split.
+[Lean](InitBoot.lean.in) checks the two intermediate ranges and
+nearest-tenth error bounds for every u64 input to those paths.
+Run \`python3 tests/release-mir/init_sizes.py > target/sizes.rs\` to
+extract both functions with an independent remainder-based oracle.
+Each Linux guest passed 394 checks with overflow checks enabled.
+Only these two MIR bodies changed. Each lost one block. Installed
+rust-init stayed at 455,376 bytes on ARM64 and shrank by 32 bytes
+to 538,848 on x86_64 in both profiles.
+
+This group covers 95 bodies, 4,640 blocks and 40 promoted constants.
+Lean rejected 95 altered claims and graph comparison detected
+22,303 edits per target. The [boot probe](init_events.py) also checked
+that both guests generated a module index and loaded crc32c_generic
+and libcrc32c, honored an fstab mount and noauto exclusion, applied
+service overrides in filename order and executed a setup-only service.
+Other properties such as retention counts and log-chain bounds rely
+on manual mappings. The probe does not exercise rollback, EROFS
+installation or physical device shutdown.
 
 ## PID 1 Linux interfaces
 

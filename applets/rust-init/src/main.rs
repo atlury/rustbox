@@ -632,7 +632,7 @@ fn format_bytes(bytes: u64) -> String {
     const M: u64 = K * 1024;
     const G: u64 = M * 1024;
     if bytes >= G {
-        let tenths = (bytes.saturating_mul(10) + G / 2) / G;
+        let tenths = ((bytes as u128 * 10 + G as u128 / 2) / G as u128) as u64;
         format!("{}.{}G", tenths / 10, tenths % 10)
     } else if bytes >= M {
         let tenths = (bytes * 10 + M / 2) / M;

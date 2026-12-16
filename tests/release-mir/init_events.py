@@ -1,5 +1,6 @@
 """Boot staged rust-init as PID 1 in offline, disposable Linux guests."""
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -10,6 +11,32 @@ from nine import boot, fixture
 def prepare(root, arch, stage, packages):
     fixture(packages, root, arch)
     shutil.copy(stage / "rust-init", root / "init")
+    # The kernel and modules come from the same local virt package.
+    release = re.search(rb"vermagic=([a-zA-Z0-9_.+-]+) ", (root / "libcrc32c.ko").read_bytes())[1].decode()
+    modules = root / "lib/modules" / release / "kernel"
+    modules.mkdir(parents=True)
+    for name in ("crc32c_generic.ko", "libcrc32c.ko"):
+        (root / name).rename(modules / name)
+    (root / "sbin").mkdir()
+    shutil.copy(stage / "rustbox-archive", root / "sbin")
+    for tool in ("modprobe", "depmod"):
+        (root / "sbin" / tool).symlink_to("rustbox-archive")
+    (root / "etc/features.d").mkdir()
+    (root / "etc/initramfs.conf").write_text('features="crc"\n')
+    (root / "etc/features.d/crc.modules").write_text("kernel/crc32c_generic.ko\n")
+    (root / "etc/modules").write_text("libcrc32c # boot test\n")
+    (root / "etc/fstab").write_text("tmpfs /testfs tmpfs size=1m 0 0\ntmpfs /skip tmpfs noauto 0 0\n")
+    units = root / "etc/rust-init"
+    for sub in ("package/services", "services", "enabled", "sv/setup-only"):
+        (units / sub).mkdir(parents=True)
+    unit = '[[service]]\nname="order"\nexec="/bin/sh /probe {}"\nrunlevel="boot"\noneshot=true\n'
+    for filename, action in (("services/z.toml", "ok"), ("services/a.toml", "wrong"),
+                             ("package/services/z.toml", "wrong")):
+        (units / filename).write_text(unit.format(action))
+    (units / "enabled/order").touch()
+    setup = units / "sv/setup-only/setup"
+    setup.write_text("#!/bin/sh\n: >/run/setup-done\n")
+    setup.chmod(0o755)
     (root / "etc/init.toml").write_text("""[system]
 boot_mode = "sys"
 [[service]]
@@ -36,6 +63,7 @@ on_boot = "1s"
     (root / "probe").write_text("""set -eu
 exec >/dev/console 2>&1
 case "$1" in
+    ok|wrong) echo "$1" >>/run/order; exit ;;
     first) : >/run/first; exit ;;
     worker) echo $$ >>/run/live; exec /bin/busybox sleep 90 ;;
     timer) : >/run/timer; exit ;;
@@ -55,6 +83,13 @@ launched() {
     [ "$pid" != "$1" ] && [ -d "/proc/$pid" ]
 }
 [ -f /run/first ]
+[ "$(/bin/busybox cat /run/order)" = ok ]
+until_true test -f /run/setup-done
+/bin/busybox grep '^tmpfs /testfs tmpfs ' /proc/mounts
+[ ! -e /skip ]
+/bin/busybox grep '^crc32c_generic ' /proc/modules
+/bin/busybox grep '^libcrc32c ' /proc/modules
+[ -s "/lib/modules/$(/bin/busybox uname -r)/modules.dep" ]
 [ ! -e /run/live ]
 /init cond set allow
 until_true launched 0

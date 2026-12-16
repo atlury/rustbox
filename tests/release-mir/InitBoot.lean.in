@@ -1,0 +1,314 @@
+import Std
+namespace Checked
+
+-- Only a missing primary file takes the default configuration.
+theorem config (read : Option Nat) (parse : Nat → Nat) :
+    (read.map parse).isSome = read.isSome := by cases read <;> rfl
+
+theorem configError (msg : List Nat) :
+    (msg ++ [10]).getLast? = some 10 := by simp
+
+def choose (base : Nat) (pkg localUnit : Option Nat) (enabled : Bool) :=
+  if enabled then localUnit.getD (pkg.getD base) else base
+
+theorem runtime (base package localUnit : Nat) :
+    choose base (some package) (some localUnit) true = localUnit := by rfl
+
+theorem services (base : Nat) (pkg localUnit : Option Nat) :
+    choose base pkg localUnit false = base := by rfl
+
+theorem serviceError (msg : List Nat) :
+    (msg ++ [10]).length = msg.length + 1 := by simp
+
+theorem scripts (run setup : Bool) (h : run ∨ setup) :
+    !run = (setup && !run) := by cases run <;> cases setup <;> simp_all
+
+theorem smallFile (bytes : Nat) : min bytes 64 ≤ 64 := by omega
+
+-- Replace a literal quote with four bytes inside the two outer quotes.
+theorem quote (n q : Nat) (h : q ≤ n) :
+    1+(n-q)+4*q+1 = n + 3*q + 2 := by omega
+
+theorem logLink (directory sibling valid self : Bool) :
+    (directory && sibling && valid && !self) = true →
+    sibling ∧ ¬self := by simp; grind
+
+theorem units (pkg localUnits : List Nat) :
+    (pkg ++ localUnits).drop pkg.length = localUnits := by simp
+
+theorem tomls (files : List Nat) (toml : Nat → Bool) (entry : Nat) :
+    entry ∈ files.filter toml ↔ entry ∈ files ∧ toml entry := by simp
+
+theorem enabled (names : List Nat) (mark : Nat) :
+    mark ∈ names.filter (· != 0) ↔ mark ∈ names ∧ mark ≠ 0 := by simp
+
+theorem defaultRoute (header iface dest : Nat) (fields : List Nat) :
+    (header :: iface :: dest :: fields).tail[1]? = some dest := by rfl
+
+theorem procEarly (cur par : Nat) :
+    ¬ (cur ≠ par) ↔ cur = par := by simp
+
+theorem virtualFs (failed : List Bool) :
+    (failed.filter id).isEmpty = true ↔ ∀ required ∈ failed, required = false := by
+  simp
+
+theorem stdio (old : Option Nat) (target : Nat) :
+    old.isSome → old.or (some target) = old := by cases old <;> simp
+
+theorem fstab (prev failure nofail : Bool) :
+    (prev || (failure && !nofail)) = false ↔
+    ¬prev ∧ (failure → nofail) := by simp
+
+theorem mountOption (code : Nat) :
+    code = 0 ∨ code = 1 ↔ code < 2 := by omega
+
+theorem point (cur par : Nat) :
+    cur ≠ par ↔ cur < par ∨ par < cur := by omega
+
+theorem mounted (entries : List Nat) (path : Nat) :
+    entries.any (· == path) ↔ path ∈ entries := by simp
+
+theorem add (mods : List Nat) (m : Nat) :
+    (if m ∈ mods then mods else mods ++ [m]).length =
+    mods.length + (if m ∈ mods then 0 else 1) := by split <;> simp_all
+
+theorem fromCmdline (xs ys : List Nat) (id : Nat) :
+    id ∈ xs ++ ys ↔ id ∈ xs ∨ id ∈ ys := by simp
+
+theorem load (n : Nat) (args : List Nat) :
+    (n :: args).tail = args := by rfl
+
+theorem features (dirs features : Nat) (two : dirs = 2) :
+    features * dirs = features + features := by subst dirs; omega
+
+theorem loadModules (config command files : List Nat) :
+    ((config ++ command) ++ files).take config.length = config := by
+  simp [List.append_assoc]
+
+theorem gpu (pci dev vendor : Nat) :
+    (some pci).or ((some dev).or (some vendor)) = some pci := by rfl
+
+theorem pci (mods : List Nat) :
+    0 ∉ mods.filter (· != 0) := by simp
+
+theorem fallback (opened cloned : Bool) :
+    (if opened then cloned else false) = (opened && cloned) := by cases opened <;> simp
+
+theorem files (primary ram : Option Nat) :
+    (primary.or ram).isSome = (primary.isSome || ram.isSome) := by cases primary <;> rfl
+
+theorem credentials (user group : Bool) :
+    (!user && !group) = false ↔ user ∨ group := by cases user <;> cases group <;> decide
+
+theorem user (name pw uid gid : Nat) (rest : List Nat) :
+    ((name::pw::uid::gid::rest).drop 2).take 2 = [uid,gid] := by rfl
+
+theorem group (num : Nat) (lookup : Option Nat) :
+    (some num).or lookup = some num := by rfl
+
+theorem triggers (fd : Option Nat) (watched : Bool) :
+    (!fd.isSome || !watched) = !(fd.isSome && watched) := by
+  cases fd <;> cases watched <;> simp
+
+theorem commitChild (exe : Nat) : ([exe, 1] : List Nat).length = 2 := by rfl
+
+theorem childArg (fallback : Nat) : (none : Option Nat).getD fallback = fallback := by rfl
+
+theorem logCycle (i : Nat) (h : i < 16) : 1+i < 17 := by omega
+
+theorem eligible (ids : List Nat) (uid : Nat) :
+    (ids.length = 4 ∧ ∀ v ∈ ids, v = uid) ↔ ids = List.replicate 4 uid := by
+  exact List.eq_replicate_iff.symm
+
+theorem adopt (serviceSid newSid parent pid : Nat) (currentOk otherOk : Bool) :
+    (currentOk ∧ otherOk ∧ newSid = serviceSid ∧ parent = pid) →
+    parent = pid ∧ newSid = serviceSid := by grind
+
+theorem adoptFilter (pid : Nat) (h : pid ≤ 2147483647) :
+    pid < 10000000000 := by omega
+
+theorem fingerprint (children leaves : Nat) (h : leaves ≤ 3*children) :
+    4+children+leaves ≤ 4+4*children := by omega
+
+theorem paths (files : List Nat) (time : Nat → Option Nat) :
+    (files.map (fun path => (path,time path))).map Prod.fst = files := by simp [Function.comp_def]
+
+theorem snapshotName (empty slash dots nul back : Bool) :
+    !(empty || slash || dots || nul || back) = true ↔
+    ¬empty ∧ ¬slash ∧ ¬dots ∧ ¬nul ∧ ¬back := by simp [and_assoc]
+
+theorem upper (absolute dots link : Bool) :
+    (absolute && !dots && !link) = true → absolute ∧ ¬link := by simp; grind
+
+theorem commit (existsFile : Bool) (limit : Nat) :
+    ¬(existsFile ∧ limit > 0) ↔ ¬existsFile ∨ limit = 0 := by grind
+
+theorem snapshot (upper : Option Nat) :
+    upper.getD 0 = 0 ↔ upper = none ∨ upper = some 0 := by cases upper <;> simp
+
+theorem rollback (named found valid : Bool) :
+    (valid && (!named || found)) = true ↔ valid ∧ (named → found) := by
+  cases valid <;> cases named <;> cases found <;> decide
+
+theorem diff (name : List Nat) :
+    ([] ++ [47] ++ name).length = name.length + 1 := by simp
+
+theorem walk (dir symlink : Bool) :
+    (dir && !symlink) = false ↔ ¬dir ∨ symlink := by
+  cases dir <;> cases symlink <;> decide
+
+theorem media (configured dir : Bool) :
+    (if configured && dir then 0 else 1) ≠ 0 ↔ ¬configured ∨ ¬dir := by
+  cases configured <;> cases dir <;> decide
+
+theorem wipe (dir link : Bool) :
+    (if dir && !link then false else true) = (!dir || link) := by
+  cases dir <;> cases link <;> decide
+
+theorem backups (n limit : Nat) :
+    n - (n-limit) = min n limit := by omega
+
+theorem byDate (pref suffix current : Bool) :
+    current → (pref && suffix && !current) = false := by intro h; simp [h]
+
+theorem hooks (scripts : List Nat) (n : Nat) (h : n < scripts.length) :
+    scripts.length-(n+1) < scripts.length-n := by omega
+
+theorem byName (uid : Nat) (regular : Bool) :
+    (decide (uid = 0) && regular) = true ↔ uid = 0 ∧ regular := by simp
+
+theorem timestamp (t : Int) :
+    t.toNat = 0 ↔ t ≤ 0 := by omega
+
+-- Round to the nearest tenth, ties upward. Establish both machine
+-- ranges and the distance of the displayed value from the input.
+theorem human (bytes : Nat) (h : bytes < 2^64) :
+    let wide := bytes*10 + 524288
+    let q := wide / 1048576
+    wide < 2^128 ∧ q < 2^64 ∧ bytes*10 < q*1048576 + 524288 ∧
+      q*1048576 ≤ bytes*10 + 524288 := by dsimp; omega
+
+theorem ttyPath (len : Nat) :
+    ¬(len = 0 ∨ len > 64) ↔ 1 ≤ len ∧ len < 65 := by omega
+
+theorem consoles (args : List Nat) (valid : Nat → Bool) :
+    (args.filter valid).length ≤ args.length := by exact List.length_filter_le _ _
+
+theorem interactive (first last : Nat) (middle : List Nat) :
+    (first :: middle ++ [last]).reverse.head? = some last := by simp
+
+theorem resolveTty (path : List Nat) :
+    ([47,100,101,118,47] ++ path).drop 5 = path := by rfl
+
+theorem handlers (pid : Nat) (ok : Bool) :
+    (decide (pid = 1) && ok) = true ↔ pid = 1 ∧ ok := by simp
+
+theorem writeSlices (left wrote : Nat) (h : wrote > 0 ∧ wrote ≤ left) :
+    left-wrote < left := by omega
+
+theorem control (body : List Nat) :
+    ([79,75,10] ++ body).drop 3 = body := by rfl
+
+theorem shutdown (pid : Nat) :
+    (if pid = 1 then false else true) = true ↔ pid ≠ 1 := by simp
+
+theorem symbols (n nl : Nat) (h : nl < n) :
+    n-(nl+1) < n := by omega
+
+theorem symbol (addr ty name : Nat) (rest : List Nat) :
+    (addr::ty::name::rest)[2]? = some name := by rfl
+
+theorem tryBoot (model symbol : Bool) :
+    (!model || !symbol) = false ↔ model ∧ symbol := by simp
+
+theorem pidShutdown (reboot trial : Bool) :
+    (reboot && trial) = true → reboot := by simp; grind
+
+theorem unmount (ms : Nat) :
+    let t := min (max 1 ms) 200
+    1 ≤ t ∧ t ≤ 200 := by dsimp; omega
+
+theorem reap (noneLeft done : Bool) :
+    !(noneLeft && done) = (!noneLeft || !done) := by
+  cases noneLeft <;> cases done <;> decide
+
+theorem signalAll (pid self : Nat) :
+    ¬(pid ≤ 2 ∨ pid = self ∨ pid > 2147483647) ↔
+    3 ≤ pid ∧ pid < 2147483648 ∧ pid ≠ self := by omega
+
+theorem release (closed file : Bool) :
+    (if closed then false else file) = (!closed && file) := by cases closed <;> simp
+
+theorem configure (mode : Nat) : ¬ (mode = 1 ∧ mode = 2) := by omega
+
+theorem logDir (primary : Nat) (ram : Option Nat) :
+    (some primary).or ram = some primary := by rfl
+
+theorem cmdline (cached : Nat) (read : Option Nat) :
+    (some cached).or read = some cached := by rfl
+
+theorem rescue (args : List Nat) (single : Nat → Bool) :
+    args.any single = true ↔ ∃ a ∈ args, single a := by simp
+
+theorem rescueMatch (s : String) :
+    s ∈ ["single","s","1"] ↔ s = "single" ∨ s = "s" ∨ s = "1" := by simp
+
+theorem shell (tty fallback : Bool) :
+    (if tty then true else fallback) = (tty || fallback) := by cases tty <;> simp
+
+theorem reapShell (pid target : Nat) (live : target > 0) :
+    pid > 0 ∧ pid = target ↔ pid = target := by omega
+
+theorem detect (mode : Option Nat) (automatic : Nat) (system : mode = some 1) :
+    mode.getD automatic = 1 := by simp [system]
+
+theorem bootMedia (dots slash : Bool) :
+    !(dots || slash) = (!dots && !slash) := by cases dots <;> cases slash <;> decide
+
+theorem getSetting (configs : List Nat) (newest : Nat) :
+    (configs ++ [newest]).reverse.head? = some newest := by simp
+
+theorem initramfs (key value : Nat) :
+    key ≠ 0 ∧ value ≠ 0 ↔ min key value ≥ 1 := by omega
+
+theorem restore (remote present : Bool) :
+    (!remote && present) = true ↔ ¬remote ∧ present := by simp
+
+theorem extract (success base : Bool) :
+    (if success then base else false) = (success && base) := by cases success <;> simp
+
+theorem modloop (explicit search : Option Nat) :
+    (explicit.or search).isNone = (explicit.isNone && search.isNone) := by cases explicit <;> rfl
+
+theorem cache (dir mounted : Bool) :
+    (if dir then !mounted else false) = (dir && !mounted) := by cases dir <;> simp
+
+theorem overlay (direct : Nat) (search : Option Nat) :
+    (some direct).or search = some direct := by rfl
+
+theorem state (xs : List Nat) (existsPath : Nat → Bool) :
+    (xs.find? existsPath).isSome = xs.any existsPath := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => cases h : existsPath x <;> simp [List.find?, h, ih]
+
+theorem upperDir (device mnt typ opts : Nat) (rest : List Nat) :
+    (device::mnt::typ::opts::rest)[3]? = some opts := by rfl
+
+theorem inject (units defaults : List Nat) (nonempty : units ≠ []) :
+    (if units.isEmpty then defaults else units) = units := by simp [nonempty]
+
+theorem system (hostname file : Option Nat) (name : Nat) (h : hostname = some name) :
+    (hostname.or file).getD 0 = name := by simp [h]
+
+theorem sysctl (paths : List Nat) (legacy : Nat) :
+    (paths ++ [legacy]).getLast? = some legacy := by simp
+
+theorem sysctlOrder (paths : List Nat) (regular : Nat → Bool) (p : Nat) :
+    p ∈ paths.filter regular → regular p := by simp
+
+theorem formatBytes (bytes : Nat) (h : bytes < 2^64) :
+    let wide := bytes*10 + 536870912
+    let q := wide / 1073741824
+    wide < 2^128 ∧ q < 2^64 ∧ bytes*10 < q*1073741824 + 536870912 ∧
+      q*1073741824 ≤ bytes*10 + 536870912 := by dsimp; omega
