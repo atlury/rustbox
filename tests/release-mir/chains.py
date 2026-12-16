@@ -778,12 +778,25 @@ def literal_values(text, table, claims):
     return found
 
 
+def variant(x, table):
+    if m := re.fullmatch(r"\$(\w+)::(\w+)", x):
+        aliases = {name for name, in table.get("$alias"+m[1], [])}
+        if len(aliases) == 1 and not lookup(table, m[1]):
+            full, = aliases
+            ty = full.split("::")[-1]
+            rows = table.get(full.removeprefix("crate::"))
+            if full.startswith("crate::") and rows and rows is lookup(table, ty):
+                if any(r[0] == m[2] and r[-1] == "unit" for r in rows):
+                    return "$"+ty+"::"+m[2]
+    return x
+
+
 def selections(sig, graph, spec, table, tables):
     """Pair simple match arms by their scalar labels, before comparing the returned expressions."""
     if not graph or not graph[0] or not all(spec):
         raise KeyError(sig)
     *prefix, end = graph[0]
-    switch = re.fullmatch(r"switchInt\(((?:copy|move) _\d+)\) -> \[((?:\d+: bb\d+, )+)otherwise: bb(\d+)\];", end)
+    switch = re.fullmatch(r"switchInt\(((?:copy|move) .+)\) -> \[((?:\d+: bb\d+, )+)otherwise: bb(\d+)\];", end)
     if not switch:
         raise KeyError(end)
     subject, raw, default = switch.groups()
@@ -808,14 +821,14 @@ def selections(sig, graph, spec, table, tables):
         for row in layout:
             if len(row) != 3:
                 raise KeyError(ty)
-            variant, n, shape = row
+            case, n, shape = row
             if not n.isdecimal() or n in valid:
-                raise KeyError(variant)
+                raise KeyError(case)
             valid.add(n)
-            name = label_prefix+variant
+            name = label_prefix+case
             if shape.startswith("tuple "):
                 arity = len(shape.split())-1
-                payload[n] = variant
+                payload[n] = case
                 name += "/"+str(arity)
             elif shape != "unit":
                 raise KeyError(shape)
@@ -834,18 +847,24 @@ def selections(sig, graph, spec, table, tables):
         if not guard.startswith("#select "):
             raise KeyError(guard)
         pat = guard[8:]
-        if pat == "_" and len(expected)+1 == len(spec):
+        if pat == "_":
             guard = label(numbers)
         else:
-            tag = enum[pat] if enum else pat
+            if expected and expected[-1][0][0][0].startswith("#default "):
+                raise KeyError("arm after wildcard")
+            tag = enum[variant("$"+pat, table)[1:]] if enum else pat
             if not tag.isdecimal():
                 raise KeyError(tag)
-            numbers.append(tag)
+            if tag not in numbers:
+                numbers.append(tag)
             guard = "#case equal "+tag
         expected.append(([(guard, xs), *ops[1:]], result))
     if tags != sorted(numbers):
         raise KeyError(tags)
 
+    # One label can lead to several source paths through a nested if.
+    labels = [ops[0][0] for ops, _ in expected]
+    counts = Counter(labels)
     seen, paths = {0}, {}
     if graph[int(default)] == ["unreachable;"]:
         if valid != set(tags):
@@ -857,19 +876,19 @@ def selections(sig, graph, spec, table, tables):
         guard = label(tags) if tag == "_" else "#case equal "+tag
         kind = "enum" if enum else "number"
         steps = [*prefix, "select "+payload.get(tag, kind)+" "+subject+" "+guard]
-        branch = branches(graph, 1, int(target), steps, seen)
+        branch = branches(graph, counts[guard], int(target), steps, seen)
         if not branch:
             raise KeyError(target)
-        paths[guard] = branch[0]
-    if len(seen) != len(graph) or len(paths) != len(expected):
+        paths[guard] = iter(branch)
+    if len(seen) != len(graph) or paths.keys() != counts.keys():
         raise KeyError(raw)
-    return expected, [paths[ops[0][0]] for ops, _ in expected]
+    return expected, [next(paths[label]) for label in labels]
 
 
 def cases(spec, code, invert=False):
     """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
-        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ")))
+        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ", "#default ")))
 
     def path(ops, result):
         names, out = {}, []
@@ -915,18 +934,6 @@ def declaration_names(spec, table):
         return [declaration_names(s, table) for s in spec]
     calls, result = spec
 
-    def variant(x):
-        if m := re.fullmatch(r"\$(\w+)::(\w+)", x):
-            aliases = {name for name, in table.get("$alias"+m[1], [])}
-            if len(aliases) == 1 and not lookup(table, m[1]):
-                full, = aliases
-                ty = full.split("::")[-1]
-                rows = table.get(full.removeprefix("crate::"))
-                if full.startswith("crate::") and rows and rows is lookup(table, ty):
-                    if any(r[0] == m[2] and r[-1] == "unit" for r in rows):
-                        return "$"+ty+"::"+m[2]
-        return x
-
     ops = []
     for op, args in calls:
         if op.startswith("#record ") and not op.startswith("#record @closure "):
@@ -939,8 +946,8 @@ def declaration_names(spec, table):
                     values = dict(zip(names, args))
                     op = "#record "+ty+" "+" ".join(order[1:])
                     args = [values[k] for k in order[1:]]
-        ops.append((op, list(map(variant, args))))
-    return ops, variant(result)
+        ops.append((op, [variant(x, table) for x in args]))
+    return ops, variant(result, table)
 
 
 def expand(spec, values, body):
@@ -1078,7 +1085,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 if (m := closure.search(sig)) and m[1] in users:
                     values = abi | values
                 spec = declaration_names(expand(spec, values, body), table)
-            if not selection and isinstance(spec, list) and code and all(code) and all(spec):
+            if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
                     if any(name.startswith("#case ") for c in code for name, _ in c[0]):
                         spec, code = cases(spec, code)
@@ -1196,6 +1203,8 @@ def theorem(spec, code, drop=None, errors=None):
             if src.startswith("#default "):
                 if not views:
                     views = "(num : V → Nat) "
+                if len(op.split()) != len(src.split()):
+                    raise ValueError("default label count")
                 for tag, num in zip(op.split()[1:], src.split()[1:]):
                     instructions.append(f".caseOf num false {tag} {actual}")
                     source.append(f"if (num {args} == {num}) == false then (")
@@ -1668,22 +1677,28 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1279, closure=1041+2*extra, arithmetic=91+extra,
-                       branching=543, paths=1598, callbacks=357+extra, cleanup=84, captures=114,
-                       scalar=187, indices=387, indexed=211)
-    required.update({"#try Option": 54, "#try Result": 103})
+    required = Counter(function=1294, closure=1041+2*extra, arithmetic=91+extra,
+                       branching=558, paths=1723, callbacks=358+extra, cleanup=84, captures=115,
+                       scalar=202, indices=387, indexed=211)
+    required.update({"#try Option": 54, "#try Result": 105})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
-    dest = out/(arch+"-chains.lean")
-    with dest.open("w") as f:
-        print((here / "chains.lean.in").read_text(), file=f)
-        print(f"theorem spawnFailure : {retry}\n#print axioms spawnFailure", file=f)
-        for claim, proof in proofs.items():
-            f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
-                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
-                      "tailParts", "stopDeadline", "spawnFailure", *proofs.values()])
+    # Bound the kernel's memory while preserving global certificate identifiers.
+    header = (here / "chains.lean.in").read_text()
+    header += f"\ntheorem spawnFailure : {retry}\n#print axioms spawnFailure\n"
+    shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
+              "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
+              "tailParts", "stopDeadline", "spawnFailure"]
+    items = list(proofs.items())
+    for start in range(0, len(items), 800):
+        batch = items[start:start+800]
+        dest = out/f"{arch}-chains-{start}.lean"
+        with dest.open("w") as f:
+            f.write(header)
+            for claim, proof in batch:
+                f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
+        check_lean(dest, shared+[proof for _, proof in batch])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
