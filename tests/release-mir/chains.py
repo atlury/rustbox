@@ -1435,13 +1435,14 @@ def scoped(spec, trigger, owner):
     positions = [i for i, (name, _) in enumerate(ops) if name == trigger]
     if not positions:
         return spec
-    i, = positions
     at = len(ops)
-    if not owner.startswith("arg"):
-        if owner != "-1":
-            at = i+1+int(owner)
-        owner = f"%{i}"
-    if not i < at <= len(ops):
+    if "@" in owner or not owner.startswith(("arg", "%")):
+        i, = positions
+        explicit, _, offset = owner.rpartition("@")
+        if offset != "-1":
+            at = i+1+int(offset)
+        owner = explicit or f"%{i}"
+    if not positions[0] < at <= len(ops):
         raise ValueError((ops, trigger, at))
     ids = {f"%{j}": f"%{j+int(j >= at)}" for j in range(len(ops))}
     tail = [(name, [rename(ids, x) for x in args]) for name, args in ops[at:]]
@@ -1662,6 +1663,14 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
 # owners to release. Integers are zero-based source expression results.
 def error_owners(hits):
     rules = {
+        ("rust_init", "ip"): {4: [0]},
+        ("rustbox_awk", "io.rs:30:1: 30:11>::open"): {8: [6]},
+        ("rustbox_primitives", "disk"): {5: [2]},
+        ("rustbox_primitives", "findutils.rs:2716:1: 2716:11>::open"): {2: [0]},
+        ("rustbox_primitives", "reports::attr"): {8: [4]},
+        ("rustbox_primitives", "filter_input"): {3: [1]},
+        ("rustbox_sys", "timeout.rs:256:1: 256:9>::spawn_search"): {5: [2]},
+        ("rustbox_sys", "attributes.rs:271:1: 271:9>::named_read"): {3: [0]},
         ("rustbox_awk", "generated.rs:35:1: 35:15>::flush"): {4: ["arg2"]},
         ("rustbox_awk_syntax", "parse_pattern"): {5: [1], 7: [1], 9: [1]},
         ("rustbox_awk_syntax", "parse_ternary"): {5: [1], 7: [1], 9: [7, 1], 11: [7, 1]},
@@ -2284,6 +2293,21 @@ def store_rules(candidates, hits):
             (search+[("#result 0", ["%0"]), ("#drop", ["arg1"])], "false"),
             (search+[("#result 1", ["%0"]), ("insert", ["arg0", "%1", "arg1"])], "true")])
 
+    zero = [("is_zero", ["arg0"])]
+    estimate = zero+[("#when false", ["%0"]), ("bit_len", ["arg0.mag"]), ("as_u128", ["%2"]),
+                     ("Sub", ["%3", "1"]), ("Mul", ["%4", "1292913986"]), ("Shr", ["%5", "32"]),
+                     ("as_usize", ["%6"]), ("Mul", ["%3", "1292913987"]), ("Shr", ["%8", "32"]),
+                     ("as_usize", ["%9"]), ("Eq", ["%7", "%10"])]
+    compare = estimate+[("#when false", ["%11"]), ("BigUint::pow10", ["%10"]),
+                        ("cmp_num", ["arg0.mag", "%13"]), ("is_lt", ["%14"])]
+    paths = [(compare+[("#when "+test, ["%15"]), ("#drop", ["%13"]), ("Add", [slot, "1"]),
+                       ("max", ["%18", "arg0.scale"])], "%19")
+             for test, slot in (("false", "%10"), ("true", "%7"))]
+    paths += [(estimate+[("#when true", ["%11"]), ("Add", ["%7", "1"]),
+                         ("max", ["%13", "arg0.scale"])], "%14"),
+              (zero+[("#when true", ["%0"]), ("max", ["arg0.scale", "1"])], "%2")]
+    require("rustbox_bc", "::total_digits(_1: &decimal::BigDec", paths)
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2511,10 +2535,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1564, closure=1151+2*extra, arithmetic=90+extra,
-                       branching=748, paths=2265, callbacks=408+extra, cleanup=99, captures=140,
-                       scalar=236, indices=552, indexed=278)
-    required.update({"#try Option": 69, "#try Result": 161})
+    required = Counter(function=1587, closure=1154+2*extra, arithmetic=90+extra,
+                       branching=769, paths=2312, callbacks=415+extra, cleanup=99, captures=140,
+                       scalar=237, indices=552, indexed=278)
+    required.update({"#try Option": 70, "#try Result": 172})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2525,7 +2549,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

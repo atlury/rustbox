@@ -773,3 +773,79 @@ theorem setInsert (xs : List α) (x : α) (r : Except Nat Nat)
     change i ≤ xs.length ∧ x ∉ xs at h
     simp [h.2, List.length_insertIdx_of_le_length h.1, List.mem_insertIdx h.1]
 #print axioms setInsert
+
+private theorem lowBound (k : Nat) : k*1292913986 / 2^32 * 70777 ≤ 21306*k := by
+  apply Nat.le_of_mul_le_mul_right _ (by decide : 0 < 2^32)
+  rw [Nat.mul_right_comm, Nat.mul_comm 21306 k, Nat.mul_assoc k 21306]
+  refine Nat.le_trans (Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)) ?_
+  rw [Nat.mul_assoc]
+  exact Nat.mul_le_mul_left k (by decide)
+
+private theorem highBound (k : Nat) : k*33961 ≤ 112816*(k*1292913987 / 2^32+1) := by
+  apply Nat.le_of_mul_le_mul_right _ (by decide : 0 < 2^32)
+  rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_comm (k*1292913987 / 2^32+1) (2^32)]
+  refine Nat.le_trans ?_ (Nat.mul_le_mul_left _ (Nat.le_of_lt
+    (Nat.lt_mul_div_succ (k*1292913987) (by decide : 0 < 2^32))))
+  rw [Nat.mul_left_comm 112816 k]
+  exact Nat.mul_le_mul_left k (by decide)
+
+private theorem gapBound (b : Nat) (h : 1 ≤ b ∧ b ≤ 1000000000) :
+    b * 1292913987 / 2^32 ≤ (b-1)*1292913986 / 2^32 + 1 := by
+  apply Nat.le_of_lt_succ
+  rw [Nat.div_lt_iff_lt_mul (by decide)]
+  have h' := Nat.lt_mul_div_succ ((b-1)*1292913986) (by decide : 0 < 2^32)
+  rw [Nat.mul_comm _ (2^32), Nat.mul_succ (2^32)]
+  have step : b*1292913987 = (b-1)*1292913986 + (1292913986+b) := by
+    rw [← Nat.add_assoc, ← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel h.1]
+    exact Nat.mul_succ b 1292913986
+  rw [step]
+  exact Nat.add_lt_add_of_lt_of_le h' (Nat.le_trans (Nat.add_le_add_left h.2 _) (by decide))
+
+set_option exponentiation.threshold 120000 in
+private theorem ratios : 10^21306 ≤ (2:Nat)^70777 ∧ (2:Nat)^112816 ≤ 10^33961 := by decide +kernel
+
+-- Compare powers by raising both sides to a common positive exponent.
+private theorem powerBound (x y a b p q : Nat) (hx : 0 < x)
+    (hq : q ≠ 0) (ratio : x^p ≤ y^q) (size : a*q ≤ p*b) : x^a ≤ y^b := by
+  have bound := Nat.pow_le_pow_right hx size
+  rw [Nat.pow_mul, Nat.pow_mul] at bound
+  have h := Nat.le_trans bound (Nat.pow_le_pow_left ratio b)
+  rw [← Nat.pow_mul y q b, Nat.mul_comm q b, Nat.pow_mul] at h
+  exact Nat.le_of_not_lt fun bad => Nat.not_lt_of_ge h (Nat.pow_lt_pow_left bad hq)
+
+private theorem bracket (n lo hi : Nat) (bounds : lo ≤ hi ∧ hi ≤ lo+1)
+    (bot : 10^lo ≤ n) (top : n < 10^(hi+1)) :
+    let d := if lo = hi ∨ n < 10^hi then lo+1 else hi+1
+    10^(d-1) ≤ n ∧ n < 10^d := by
+  intro d
+  unfold d
+  split
+  · refine ⟨bot, ?_⟩
+    rename_i h
+    rcases h with h | h
+    · rwa [h]
+    · exact Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) bounds.2)
+  · rename_i h
+    exact ⟨Nat.le_of_not_lt (fun bad => h (Or.inr bad)), top⟩
+
+-- No floating point assumption. The constants bracket the digit exponent
+-- for every positive magnitude up to the documented billion-bit range.
+theorem decimalDigits (n b : Nat) (bits : 1 ≤ b ∧ b ≤ 1000000000)
+    (mag : 2^(b-1) ≤ n ∧ n < 2^b) :
+    let lo := (b-1)*1292913986 / 2^32
+    let hi := b*1292913987 / 2^32
+    let d := if lo = hi ∨ n < 10^hi then lo+1 else hi+1
+    10^(d-1) ≤ n ∧ n < 10^d := by
+  intro lo hi d
+  have bounds : lo ≤ hi ∧ hi ≤ lo+1 := by
+    exact ⟨Nat.div_le_div_right (Nat.mul_le_mul (Nat.sub_le b 1) (by decide)), gapBound b bits⟩
+  have bot : 10^lo ≤ n := by
+    apply Nat.le_trans _ mag.1
+    exact powerBound 10 2 lo (b-1) 21306 70777 (by decide) (by decide)
+      ratios.1 (by unfold lo; exact lowBound _)
+  have top : n < 10^(hi+1) := by
+    apply Nat.lt_of_lt_of_le mag.2
+    exact powerBound 2 10 b (hi+1) 112816 33961 (by decide) (by decide)
+      ratios.2 (by unfold hi; exact highBound _)
+  exact bracket n lo hi bounds bot top
+#print axioms decimalDigits

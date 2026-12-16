@@ -30,3 +30,29 @@ rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:77:1: 77:1
 rustbox_sys	set_insert	#result 0	arg1
 rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::read_operand	#try	-1
 zrip_encode	table::<impl at engines/zrip-encode/src/table.rs:25:1: 25:16>::clear_slots	#when true	arg1
+rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::dispatch_control_request::{closure#0}	reply	%0
+rust_init	ip	Command::new	6
+rustbox_awk	io::<impl at applets/awk/src/io.rs:30:1: 30:11>::open	encode	%6@3
+rustbox_awk	machine::<impl at applets/awk/src/machine.rs:407:1: 407:12>::subscript_key	#try	-1
+rustbox_bc	decimal::<impl at applets/bc/src/decimal.rs:13:1: 13:12>::total_digits	BigUint::pow10	3
+rustbox_jq	parse_single	Err	%4
+rustbox_pkgconf	query::{closure#6}	write_fd	0
+rustbox_primitive_core	blkid_superblocks::<impl at engines/primitive-core/src/blkid_superblocks.rs:226:1: 226:16>::set_id_label	#when true	%0
+rustbox_primitive_core	blkid_superblocks::<impl at engines/primitive-core/src/blkid_superblocks.rs:226:1: 226:16>::set_version	#when true	arg1
+rustbox_primitives	disk	pop	%2
+rustbox_primitives	findfs::{closure#2}	concat	-1
+rustbox_primitives	write_stdout_checked	format_error	-1
+rustbox_primitives	parse_cli	#result 1	-1
+rustbox_primitives	warn_ignoring_context	format_error	-1
+rustbox_primitives	is_next_word_sentence_final	next	arg0
+rustbox_primitives	ssh::line	blob	2
+rustbox_primitives	format_date_full_depth	DateSink::Vec	-1
+rustbox_primitives	findutils::<impl at applets/primitives/src/../ports/findutils.rs:2716:1: 2716:11>::open	rustbox_sys::stream::Operand::explicit	-1
+rustbox_primitives	expr::<impl at applets/primitives/src/../ports/expr.rs:23:1: 23:11>::into_string_bytes	#case equal 0	arg0.0
+rustbox_primitives	copy_reg_bytes	Vec::new	-1
+rustbox_primitives	reports::attr	trim_ascii	%4
+rustbox_primitives	primary	Err	%3
+rustbox_primitives	filter_input	Err	%1
+rustbox_sedes	push_unique_state	#when false	arg1
+rustbox_sys	timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:256:1: 256:9>::spawn_search	collect	-1
+rustbox_sys	attributes::<impl at crates/rustbox-sys/src/primitives/attributes.rs:271:1: 271:9>::named_read	stream::Operand::explicit	3
