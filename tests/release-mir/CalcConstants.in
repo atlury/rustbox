@@ -1,0 +1,10 @@
+rustbox_bc decimal::dec_pow::promoted[0] _1 = Greater; _0 = &_1; return;
+rustbox_bc decimal::format_bc_num::promoted[0] _1 = Less; _0 = &_1; return;
+rustbox_bc decimal::format_bc_num::promoted[1] _1 = Less; _0 = &_1; return;
+rustbox_bc dc::run::promoted[0] _1 = const b"-"; _0 = &_1; return;
+rustbox_bc lex_bc::promoted[0] _1 = const b"."; _0 = &_1; return;
+rustbox_bc lex_bc::promoted[1] _4 = const 42_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_bc lex_bc::promoted[2] _4 = const 10_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_bc dispatch::promoted[0] _4 = const b"dc"; _3 = &(*_4); _2 = move _3 as &[u8] (PointerCoercion(Unsize, Implicit)); _1 = core::option::Option::<&[u8]>::Some(move _2); _0 = &_1; return;
+rustbox_bc run::promoted[0] _1 = const b"--"; _0 = &_1; return;
+rustbox_bc run::promoted[1] _1 = const b"-"; _0 = &_1; return;

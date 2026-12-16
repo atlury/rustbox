@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 83,021 | 83,027 |
+| Blocks in bodies with functional checks | 86,518 | 86,524 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,873 | 1,874 |
-| Cyclic without functional checks | 1,397 | 1,396 |
+| Acyclic without functional checks | 1,845 | 1,846 |
+| Cyclic without functional checks | 1,373 | 1,372 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Calculators
+
+The [calculator reader](calculator.py) checks the last [52 graphs](Calculator.mir.in)
+in rustbox_bc, 3,497 blocks, [ten promoted constants](CalcConstants.in)
+and the decimal, parser and VM layouts. [Lean](Calculator.lean.in)
+checks decimal scale alignment, the magnitude division identity and
+remainder bound, binary exponentiation progress, expression grouping,
+short circuit results, output wrapping and restoration of two possibly
+aliased bindings. The mapping is manual. General expression parsing,
+arbitrary precision arithmetic and VM refinement remain open.
+
+On both Linux targets and profiles, bc and dc each produced the
+expected results for 440 signed integer operations, 280 powers,
+65 square roots and 225 scaled divisions. Python integer arithmetic
+and the host calculators agreed on those results. Separate cases
+covered recursion, variable restoration, array defaults, power
+associativity, register stacks, macros, quiet mode and inline commands.
+Each target rejected 3,497 block deletions and 16,760 other changes.
+Lean rejected 52 altered claims.
 
 ## Parser generators
 
