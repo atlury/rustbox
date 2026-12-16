@@ -1,4 +1,4 @@
-"""Release graphs for regular expression selection and occurrence caching."""
+"""Release graphs for regular expression trees, selection and occurrence caching."""
 from pathlib import Path
 from abi import graph
 from values import bodies, declarations, check_lean
@@ -25,8 +25,14 @@ def validate(arch, files, out):
         check(table[ty] == [["named "+fields]], ty)
     check(table["regex::It"] == [["Byte","0","tuple 0"], ["Loop","1","tuple 0"], ["Other","2","unit"]], "literal tags")
     check(tables[paths["rustbox_grep"].stem]["Pattern"] == [["Fixed","0","tuple 0"], ["Re","1","tuple 0"]], "grep tags")
+    variants = ("Empty Set Lit Cat Alt Star Group Assert Backref".split(),
+                "Bol Eol BufFirst BufLast NoWordBefore NoWordAfter WordFirst WordLast InsideWord InsideNotWord".split())
+    for ty, tags, counts in zip(("Ast", "Assert"), variants, ("011221311", "0000000000")):
+        expected = [[tag, str(i), ("unit", "tuple 0", "tuple 0 1", "tuple 0 1 2")[int(n)]]
+                    for i, (tag,n) in enumerate(zip(tags,counts))]
+        check(table["parse::"+ty] == expected, ty)
     pending, hits = {}, {}
-    for item in (here/"Regex.mir.in").read_text().strip().split("\n\n"):
+    for item in ((here/"Regex.mir.in").read_text()+"\n"+(here/"RegexTree.mir.in").read_text()).strip().split("\n\n"):
         name, rest = item.split(" ", 1)
         sig, expected = rest.split("\n", 1)
         pending[sig] = name, expected
@@ -41,9 +47,11 @@ def validate(arch, files, out):
                 check((name == "mergeable") == (crate == "rustbox_grep") and graph(body) == expected, sig)
                 hits[path.name, text.count("\n",0,pos)+1, sig] = "sedes", name
     names = ["regexInit", "preSearch", "weight", "literalRun", "asByte", "occInit", "wrapEpoch", "occNext", "mergeable"]
+    names += ["startZero", "shapeMask", "nullableLoop", "atEnd", "literal", "hasAssert", "ungroup", "lookup", "strip"]
     check(not pending and sorted(n for _, n in hits.values()) == sorted(names), "regex coverage")
     dest = out/(arch+"-sedes.lean")
     dest.write_text((here/"Regex.lean.in").read_text() +
+                    (here/"RegexTree.lean.in").read_text().split("namespace Checked\n",1)[1] +
                     "".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(dest,names)
     print(arch,len(hits),"regex selection and occurrence contracts")

@@ -1,0 +1,216 @@
+import Std
+namespace Checked
+namespace Tree
+
+abbrev Bytes := List UInt8
+inductive T where
+  | empty
+  | byte (single : Option UInt8)
+  | lit (bs : Bytes)
+  | cat (a b : T)
+  | alt (a b : T)
+  | star (a : T)
+  | group (id : Nat) (a : T) (opt : Bool)
+  | test (tag : Fin 10)
+  | ref (id : Nat)
+open T
+
+-- Overapproximation. Non-singleton sets permit every byte. References
+-- can consume arbitrary strings. Only start assertions constrain position.
+inductive Accept (multi : Bool) : T → Nat → Bytes → Prop
+  | nil : Accept multi empty p []
+  | one : Accept multi (byte (some b)) p [b]
+  | any : Accept multi (byte none) p [b]
+  | text : Accept multi (lit bs) p bs
+  | join : Accept multi a p x → Accept multi b (p+x.length) y → Accept multi (cat a b) p (x++y)
+  | left : Accept multi a p x → Accept multi (alt a b) p x
+  | right : Accept multi b p x → Accept multi (alt a b) p x
+  | stop : Accept multi (star a) p []
+  | step : Accept multi a p x → Accept multi (star a) (p+x.length) y → Accept multi (star a) p (x++y)
+  | capture : Accept multi a p x → Accept multi (group i a opt) p x
+  | check (t : Fin 10) : (t.val = 2 ∨ t.val = 0 ∧ !multi → p = 0) → Accept multi (test t) p []
+  | back : Accept multi (ref i) p x
+
+def common : Bytes → Bytes → Bytes
+  | x::xs, y::ys => if x = y then x :: common xs ys else []
+  | _,_ => []
+
+theorem both (a b : Bytes) : common a b <+: a ∧ common a b <+: b := by
+  induction a generalizing b with
+  | nil => simp [common]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [common]
+    | cons y ys =>
+      simp only [common]
+      split
+      · subst y; simpa using ih ys
+      · simp
+
+def scan : T → Bytes × Bool
+  | empty => ([],true)
+  | byte (some b) => ([b],true)
+  | lit xs => (xs,true)
+  | group _ a _ => scan a
+  | cat a b => if (scan a).2 then ((scan a).1 ++ (scan b).1,(scan b).2) else ((scan a).1,false)
+  | alt a b =>
+    let c := common (scan a).1 (scan b).1
+    (c,(scan a).2 && (scan b).2 && ((scan a).1.length == c.length) && ((scan b).1.length == c.length))
+  | _ => ([],false)
+
+theorem sound {a : T} {m : Bool} {p : Nat} {xs : Bytes} (h : Accept m a p xs) :
+    (scan a).1 <+: xs ∧ ((scan a).2 → (scan a).1 = xs) := by
+  induction h with
+  | join _ _ ih jh =>
+    simp only [scan]
+    split
+    · rename_i eq
+      rw [ih.2 eq]
+      exact ⟨(List.prefix_append_right_inj _).mpr jh.1,fun h => by rw [jh.2 h]⟩
+    · exact ⟨List.prefix_append_of_prefix ih.1,by simp⟩
+  | @left a _ _ b _ ih =>
+    have l := (both (scan a).1 (scan b).1).1
+    simp only [scan,Bool.and_eq_true,beq_iff_eq]
+    exact ⟨l.trans ih.1,fun ⟨⟨⟨e,_⟩,k⟩,_⟩ => (l.eq_of_length k.symm).trans (ih.2 e)⟩
+  | @right b _ _ a _ ih =>
+    have l := (both (scan a).1 (scan b).1).2
+    simp only [scan,Bool.and_eq_true,beq_iff_eq]
+    exact ⟨l.trans ih.1,fun ⟨⟨⟨_,e⟩,_⟩,k⟩ => (l.eq_of_length k.symm).trans (ih.2 e)⟩
+  | capture _ ih => exact ih
+  | _ => simp [scan]
+
+def zero (m : Bool) : T → Bool
+  | test t => decide (t.val = 2 ∨ t.val = 0 ∧ !m)
+  | cat a b => zero m a || ((match a with | empty => true | _ => false) && zero m b)
+  | alt a b => zero m a && zero m b
+  | group _ a _ => zero m a
+  | _ => false
+
+theorem anchored {a : T} {m : Bool} {p : Nat} {xs : Bytes} (h : Accept m a p xs) :
+    zero m a → p = 0 := by
+  induction h with
+  | @join a _ _ _ _ h _ l r =>
+    simp only [zero,Bool.or_eq_true,Bool.and_eq_true]
+    rintro (q|⟨e,q⟩)
+    · exact l q
+    · cases a <;> simp_all [zero]
+  | _ => simp_all [zero]
+
+def prune (groups : Bool) : T → T
+  | group i a o => if groups then prune groups a else group i (prune groups a) o
+  | test t => if groups then test t else empty
+  | cat a b => cat (prune groups a) (prune groups b)
+  | alt a b => alt (prune groups a) (prune groups b)
+  | star a => star (prune groups a)
+  | x => x
+
+theorem keep (g : Bool) {m : Bool} {a : T} {p : Nat} {x : Bytes} (h : Accept m a p x) :
+    Accept m (prune g a) p x := by
+  induction h with
+  | join _ _ i j => exact .join i j
+  | left _ i => exact .left i
+  | right _ i => exact .right i
+  | stop => exact .stop
+  | step _ _ i j => exact .step i j
+  | capture _ i => cases g; exact .capture i; exact i
+  | check t h => cases g; exact .nil; exact .check t h
+  | _ => simp only [prune]; constructor
+
+def groups (id : Nat) : T → List T
+  | group i a _ => (if i = id then [a] else []) ++ groups id a
+  | cat a b | alt a b => groups id a ++ groups id b
+  | star a => groups id a
+  | _ => []
+
+def search (id : Nat) : T → Option T
+  | cat a b | alt a b => search id a <|> search id b
+  | star a => search id a
+  | group i a _ => if i = id then some a else search id a
+  | _ => none
+
+theorem firstGroup (id : Nat) (a : T) : search id a = (groups id a).head? := by
+  induction a <;> simp_all [groups,search,List.head?_append]
+  split <;> simp
+
+def has : T → Bool
+  | test _ => true
+  | star a | group _ a _ => has a
+  | cat a b | alt a b => has a || has b
+  | _ => false
+
+def flags : T → Nat
+  | cat a b | alt a b => flags a ||| flags b
+  | star a => 8 ||| flags a
+  | group _ a _ => 16 ||| flags a
+  | test t => if t.val < 4 then 1 else if t.val ≥ 8 then 6 else 2
+  | ref _ => 32
+  | _ => 0
+
+theorem assertBit (a : T) : ((flags a).testBit 0 || (flags a).testBit 1) = has a := by
+  induction a <;> simp_all [flags,has,Nat.testBit_or]
+  case cat l r | alt l r =>
+    rw [← l,← r]
+    simp [Bool.or_left_comm,Bool.or_assoc]
+  case test => split <;> first | decide | split <;> decide
+  case star h => simpa [show Nat.testBit 8 1 = false by decide] using h
+  case group h => simpa [show Nat.testBit 16 1 = false by decide] using h
+  case ref => decide
+
+def nullable : T → Bool
+  | byte _ | lit _ => false
+  | cat a b => nullable a && nullable b
+  | alt a b => nullable a || nullable b
+  | group _ a _ => nullable a
+  | _ => true
+
+def danger (inside : Bool) : T → Prop
+  | cat a b => danger inside a ∨ danger inside b
+  | alt a b => (inside ∧ nullable a) ∨ danger inside a ∨ danger inside b
+  | star a => nullable a ∨ danger true a
+  | group _ a _ => danger inside a
+  | _ => False
+
+def analyse (inLoop acc : Bool) : T → Bool
+  | cat a b => analyse inLoop (analyse inLoop acc a) b
+  | alt a b => analyse inLoop (analyse inLoop (acc || inLoop && nullable a) a) b
+  | star a => analyse true (acc || nullable a) a
+  | group _ a _ => analyse inLoop acc a
+  | _ => acc
+
+end Tree
+open Tree
+
+theorem nullableLoop (inside acc : Bool) (t : T) :
+    analyse inside acc t ↔ acc ∨ danger inside t := by
+  induction t generalizing inside acc <;> simp [analyse,danger, *,or_assoc]
+
+theorem startZero (m : Bool) (a : T) (p : Nat) (xs : Bytes) (h : Accept m a p xs) :
+    zero m a → p = 0 := anchored h
+
+theorem shapeMask (a : T) : ((flags a).testBit 0 || (flags a).testBit 1) = has a := assertBit a
+
+theorem hasAssert (a : T) : has a = false ↔ prune false a = a := by
+  induction a <;> simp_all [prune,has]
+
+theorem ungroup (m : Bool) (a : T) (p : Nat) (xs : Bytes) (h : Accept m a p xs) :
+    Accept m (prune true a) p xs ∧ ∀ i, groups i (prune true a) = [] := by
+  refine ⟨keep true h,fun i => ?_⟩
+  clear h
+  induction a <;> simp_all [prune,groups]
+
+theorem strip (m : Bool) (a : T) (p : Nat) (xs : Bytes) (h : Accept m a p xs) :
+    Accept m (prune false a) p xs ∧ has (prune false a) = false := by
+  refine ⟨keep false h,?_⟩
+  clear h
+  induction a <;> simp_all [prune,has]
+
+theorem lookup (i : Nat) (t : T) : search i t = (groups i t).head? := firstGroup i t
+
+theorem literal (m : Bool) (a : T) (p : Nat) (xs out : Bytes) (h : Accept m a p xs) :
+    out ++ (scan a).1 <+: out ++ xs ∧ ((scan a).2 → out ++ (scan a).1 = out ++ xs) := by
+  simpa using sound h
+
+theorem atEnd (rest pre : Bytes) :
+    (rest.length ≥ pre.length ∧ rest.take pre.length = pre) ↔ pre <+: rest := by
+  exact ⟨fun h => List.prefix_iff_eq_take.mpr h.2.symm,
+         fun h => ⟨h.length_le,(List.prefix_iff_eq_take.mp h).symm⟩⟩

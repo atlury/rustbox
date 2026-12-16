@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,586 | 54,592 |
+| Blocks in bodies with functional checks | 54,768 | 54,774 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,050 | 2,051 |
+| Acyclic without functional checks | 2,041 | 2,042 |
 | Cyclic without functional checks | 1,637 | 1,636 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1335,6 +1335,24 @@ sliding windows. Extracted code covered 17,496 runs and a forced stamp
 wrap across 256 entries. Each reader rejected 83 block deletions and
 changes to 312 registers, 93 edges, 50 fields, 46 operations and 37
 constants. Lean rejected eleven altered claims.
+
+Nine more [tree walks](RegexTree.mir.in) use a separate
+[language model](RegexTree.lean.in). It permits arbitrary reference
+substitutions, allows any byte at non-singleton sets and only enforces
+start assertions. By induction on accepted strings, the extracted
+prefix must be present and a whole literal must equal the string.
+The same model checks anchoring and match preservation when dropping
+groups or assertions. Other claims cover first group lookup, assertion
+flags, nullable loops and matching at the buffer end. These assume
+returning calls, correct singleton and prefix iterator results,
+sufficient stack and space. Exact captures and the mapping of a real
+parse to the model are open.
+
+In each mode each guest exercised 32,768 generated trees, 127,407
+accepted examples including 35,828 exact literals, and 261,121 prefix
+pairs. Each reader rejected 182 block deletions and changes to 680
+registers, 236 edges, 131 fields, 46 operations and eight constants.
+Lean rejected ten altered claims.
 
 ## fmt path selection
 
