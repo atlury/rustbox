@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 275,912 | 275,894 |
-| Blocks in bodies with functional checks | 41,631 | 41,643 |
+| Blocks in bodies with functional checks | 41,701 | 41,713 |
 | Acyclic bodies | 12,474 | 12,475 |
 | Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 3,043 | 3,042 |
+| Acyclic without functional checks | 3,025 | 3,024 |
 | Cyclic without functional checks | 1,735 | 1,734 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,32 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Collection and service iterators
+
+[The checker](iteration.py) matches 18 constructors in the two FxMap
+implementations, FxSet, ByteMap, PID 1 and the primary partition table.
+It links 17 previously checked callbacks by closure identity. FxSet.iter
+delegates to the checked key iterator. The checks include borrow modes,
+the release of the slot vector on consumption, and field selection.
+[Lean](Iteration.lean) proves the prefix and remaining sequence after
+any number of forward steps. It relates pairs to keys and values, verifies
+the preservation of hashes, keys and the untouched suffix under modeled
+value edits, and checks descriptor pairing and partition numbering.
+Assumptions include valid arenas, Rust iterator, borrow and drop contracts
+and the translation of each matched constructor. These proofs cover arena
+order, including after removal, without asserting insertion order.
+
+Each target rejected 90 block changes and nine altered Lean claims.
+Linux guests passed 403 map and set cases per architecture using colliding
+keys, replacement, removals, partial consumption and updates. The installed
+sfdisk reported slots 1, 3 and 4 with an empty second slot.
+
+Two Bison size trials used the same release settings. Replacing its private
+map with the shared map added 688 bytes on ARM64 and 1,344 on x86_64.
+Combining that change with a shared probe loop across all map operations
+added 3,040 and 2,584 bytes respectively to full installations. Neither
+trial changed the shipping code.
 
 ## Format and command selection
 
