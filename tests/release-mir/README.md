@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,376 | 53,382 |
+| Blocks in bodies with functional checks | 53,453 | 53,459 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,187 | 2,188 |
+| Acyclic without functional checks | 2,180 | 2,181 |
 | Cyclic without functional checks | 1,647 | 1,646 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1528,6 +1528,23 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+For seven functions using `vec!`, the reader checks the allocation,
+the pointer to its uninitialized array, the single complete write and
+conversion of that same allocation. It checks the element type, count
+and register uses before representing the write as the expanded Rust
+intrinsic. Lean checks the operand order, including command argument
+cleanup and release of the proc directory on two error paths. The
+intrinsic and allocator semantics are assumed. On each architecture
+the reader rejected 54 changed lowering sequences and Lean rejected
+25 changed allocation, array and element operands.
+
+Both Linux guests linked the release libraries into a no_std probe.
+Each run checked 65,536 mode values against three ACL entries, 512
+scanner expressions, 521 time-zone path cases and a command that
+retained its program name after the original input changed. The
+probe ran twice with its own overflow checks enabled and disabled.
+The linked libraries kept their release settings.
+
 The operand reader follows explicit record imports and local re-exports
 when they resolve to one declaration. It uses the target's libc layout
 for fields projected from a successful stat call. For df it matches the
@@ -1970,11 +1987,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,858 | 1,858 |
+| Functions | 1,865 | 1,865 |
 | Closures | 1,209 | 1,211 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,951 | 2,954 |
+| Distinct trace and arithmetic theorems | 2,958 | 2,961 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2318,7 +2335,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 134 bodies, [scope rules](scopes.tsv) specify a release on particular
+For 135 bodies, [scope rules](scopes.tsv) specify a release on particular
 paths. Each row names a crate, function and source operation. An argument
 or source result (`%N`) in the fourth column is released at the end of paths containing the
 operation. A number releases the operation result after that many more
@@ -2670,7 +2687,7 @@ for `who /absent`. The successful record test checked both the user
 and the count. These observations do not prove the caller's full
 input handling or all behavior of the invoked callbacks.
 
-For 52 bodies the owners to release depend on which `?` fails.
+For 54 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
 operation to distinguish their cleanup sequences.
@@ -2692,8 +2709,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 477 ARM64 callers to 626 callback references
-and 478 x86_64 callers to 628 references.
+`ARCH-callbacks.tsv` index links 478 ARM64 callers to 628 callback references
+and 479 x86_64 callers to 630 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2769,8 +2786,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,497 paths through 984 bodies and
-297 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,502 paths through 985 bodies and
+299 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

@@ -587,6 +587,40 @@ def versions(steps, regs, types, number):
     return out, number
 
 
+def vector_init(steps, types, ceiling):
+    """Recover the expanded vec! array write from its three lowered statements."""
+    for i, row in enumerate(steps):
+        m = re.fullmatch(r"(_\d+) = copy \((_\d+)\.0: core::ptr::Unique<core::mem::MaybeUninit<"
+                         r"(\[([^;]+); (\d+)\])>>\) as \*const core::mem::MaybeUninit<\3> \(BoxDerefTransmute\);", row)
+        if not m:
+            continue
+        ptr, box, array, elem, n = m.groups()
+        slot = f"core::mem::MaybeUninit<{array}>"
+        init = f"((((*{ptr}).1: core::mem::ManuallyDrop<{array}>).0: core::mem::MaybeDangling<{array}>).0: {array})"
+        store = re.fullmatch(re.escape(init)+r" = (\[.+\]);", steps[i+1])
+        take = re.fullmatch(r"(_\d+) = alloc::boxed::box_assume_init_into_vec_unsafe::<(.+), "+n+r">\(move "+box+r"\);",
+                            steps[i+2])
+        if not store or not take or types[ptr] != "*const "+slot or types[box] != "alloc::boxed::Box<"+slot+">":
+            raise KeyError(row)
+        dst, item = take.groups()
+        if not re.fullmatch(r"(?:\w+::)*"+re.escape(item), elem):
+            raise KeyError(row)
+        alloc = f"{box} = Box::<[{item}; {n}]>::new_uninit();"
+        args = store[1][1:-1].split(", ")
+        if (alloc not in steps[:i] or types[dst] != "alloc::vec::Vec<"+elem+">"
+                or len(args) != int(n) or any(not re.fullmatch(r"(?:move|copy) _\d+", x) for x in args)
+                or any(len(re.findall(r"\b"+reg+r"\b", " ".join(steps))) != count for reg,count in ((ptr,2),(box,3)))):
+            raise KeyError(row)
+        steps[steps.index(alloc)] = alloc.replace("Box::", "alloc::boxed::Box::")
+        ceiling += 1
+        temp = "_"+str(ceiling)
+        types[temp], types[ptr] = types[box], array
+        steps[i:i+3] = [f"{ptr} = {store[1]};",
+                        f"{temp} = alloc::intrinsics::write_box_via_move(move {box}, move {ptr});",
+                        steps[i+2].replace("move "+box+")", "move "+temp+")")]
+    return ceiling
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -598,6 +632,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
     ceiling = max((int(n) for n in re.findall(r"_(\d+): ", sig+body)), default=0)
     steps, ceiling = versions(steps, regs, types, ceiling)
+    if "BoxDerefTransmute" in body:
+        ceiling = vector_init(steps, types, ceiling)
     for place, (_, name, ty) in callback_fields(sig, body).items():
         for dest in re.findall(r"(_\d+) = no_retag copy "+re.escape(place)+";", body):
             if types.get(dest) != "&"+ty:
@@ -2098,6 +2134,8 @@ def error_owners(hits):
         ("rustbox_sys", "files.rs:198:1: 198:19>::new"): {5: [3, 2, 1, 0]},
         ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
         ("rustbox_sys", "process_more.rs:329:1: 329:11>::open"): {4: [1]},
+        ("rustbox_sys", "signal_tree"): {3: [1]},
+        ("rustbox_sys", "sample_proc"): {3: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
         ("rustbox_jq", "eval_sink::{closure#11}"): {4: ["arg0"]},
         ("rustbox_primitives", "fn visit"): {1: ["arg1"]},
