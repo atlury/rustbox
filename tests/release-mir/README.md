@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,991 | 55,997 |
+| Blocks in bodies with functional checks | 56,163 | 56,169 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,017 | 2,018 |
-| Cyclic without functional checks | 1,620 | 1,619 |
+| Acyclic without functional checks | 2,012 | 2,013 |
+| Cyclic without functional checks | 1,617 | 1,616 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed run scheduling
+
+[Eight graphs](Runs.mir.in) cover 172 blocks in the [sed optimizer](../../engines/sedes/src/runs.rs).
+The [reader](runs.py) checks command tags and record fields. In the
+[model](Runs.lean.in) a missing cost entry descends to the first cached
+left child or the leaf. Reweighting adds the calls and weights of the
+selected scans. A trial pays when the cost of the union on all observed
+records is less than the cost of individual scans on the misses alone.
+After a substitution, building a new union also requires enough accrued
+savings. The history stays below 1,024 samples after aging.
+
+Other claims cover site eligibility, substitution masks, retry delay,
+waking exactly the jobs due and processing watches in reverse order.
+These assume valid indices, correct child costs and union lengths,
+representable cost arithmetic and a heap observed in removal order.
+The tree model abstracts the bottom-up storage layout. Correct skipping
+of an entire chain by the interpreter remains separate.
+
+In both overflow modes on both targets, the extracted scheduler and
+linked run constructor agreed on chain locations for 192 scripts. Tests
+checked 26,916 cost lookups, 67,200 decisions against wider arithmetic,
+watch removal, wake order and deadlines. Each reader rejected 172 block
+deletions and 1,140 other changes. Nine model changes failed in Lean.
 
 ## Capture selection
 

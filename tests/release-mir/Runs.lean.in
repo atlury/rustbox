@@ -1,0 +1,199 @@
+import Std
+namespace Checked
+
+-- A missing level recurses into its left child. The first available
+-- cached entry covers the remaining stretch.
+abbrev Cost := Nat × Nat
+private def read (leaf : Nat → Option Nat) (row : Nat → Nat → Option Cost) :
+    Nat → Nat → Cost
+  | 0,i => match leaf i with | some w => (1,w) | none => (0,0)
+  | l+1,i => (row l i).getD (read leaf row l (2*i))
+
+theorem cost (leaf : Nat → Option Nat) (row : Nat → Nat → Option Cost) (l i : Nat) :
+    (∃ d < l, row (l-1-d) (2^d*i) = some (read leaf row l i) ∧
+        ∀ k < d, row (l-1-k) (2^k*i) = none) ∨
+    ((∀ d < l, row (l-1-d) (2^d*i) = none) ∧
+      read leaf row l i = read leaf row 0 (2^l*i)) := by
+  induction l generalizing i with
+  | zero => right; simp
+  | succ l ih =>
+    cases h : row l i with
+    | some c => left; exact ⟨0,by omega,by simp [read,h],by simp⟩
+    | none =>
+      have step (d : Nat) : 2^(d+1)*i = 2^d*(2*i) := by rw [Nat.pow_succ,Nat.mul_assoc]
+      simp only [read,h,Option.getD_none]
+      rcases ih (2*i) with ⟨d,lt,v,first⟩ | ⟨missing,v⟩
+      · left; refine ⟨d+1,by omega,?_,?_⟩
+        · rw [step,show l+1-1-(d+1) = l-1-d by omega]; exact v
+        · intro k bound
+          cases k with
+          | zero => simpa
+          | succ k => rw [step,show l+1-1-(k+1) = l-1-k by omega]; exact first _ (by omega)
+      · right; refine ⟨?_,by rw [step]; exact v⟩
+        intro d bound
+        cases d with
+        | zero => simpa
+        | succ d => rw [step,show l+1-1-(d+1) = l-1-d by omega]; exact missing _ (by omega)
+
+private def price (len : Nat) (a : Cost) := 16*a.1+len*a.2/64
+private def age (m h : Nat) := if m+h ≥ 1024 then (m/2,h/2) else (m,h)
+private def wait (w : Nat) := min (2^32-1) (min (2^32-1) (w*2)+1)
+
+theorem note (len : Nat) (parts bundle : Cost) (miss hit owed count w : Nat)
+    (lost unbuilt : Bool) (history : miss+hit < 1024) :
+    let c := price len parts
+    let u := price len bundle
+    let r := age (miss+lost.toNat) (hit+(!lost).toNat)
+    let debt := if lost then owed+(c-u) else owed-u
+    let back := if lost ∧ c > u then 0 else wait w
+    r.1+r.2 < 1024 ∧ back ≤ 2^32-1 ∧
+    (back = 0 ↔ lost ∧ c > u) ∧
+    ((c > u ∧ r.1*(c-u) > r.2*u ∧ ¬(unbuilt ∧ debt < 1024*count)) ↔
+      (r.1+r.2)*u < r.1*c ∧ (unbuilt → 1024*count ≤ debt)) := by
+  dsimp only
+  refine ⟨?_,?_,?_,?_⟩
+  · cases lost <;> simp [age] <;> split <;> simp <;> omega
+  · unfold wait; split <;> omega
+  · unfold wait; split <;> simp_all <;> omega
+  · rw [Nat.mul_sub,Nat.add_mul]
+    generalize age _ _ = r
+    generalize price len parts = c
+    generalize price len bundle = u
+    by_cases lt : c > u
+    · cases unbuilt <;> simp <;> omega
+    · have v := Nat.mul_le_mul_left r.1 (Nat.le_of_not_gt lt)
+      omega
+
+inductive Plan where
+  | leaf (weight : Nat)
+  | gap
+  | pair (tried : Bool) (unions : List Nat) (estimate : Cost) (left right : Plan)
+
+-- A selected union replaces the individual scans of both children.
+private def actual : Plan → Cost
+  | .leaf w => (1,w)
+  | .gap => (0,0)
+  | .pair yes us old a b =>
+    if yes then (old.1,if us.isEmpty then old.2 else us.sum)
+    else ((actual a).1+(actual b).1,(actual a).2+(actual b).2)
+
+private def frontier : Plan → List Cost
+  | .leaf w => [(1,w)]
+  | .gap => []
+  | .pair yes us old a b =>
+    if yes then (if us.isEmpty then [old] else us.map (1,·)) else frontier a ++ frontier b
+
+private def valid : Plan → Prop
+  | .pair _ us old a b => (us ≠ [] → old.1 = us.length) ∧ valid a ∧ valid b
+  | _ => True
+
+theorem weigh (p : Plan) (h : valid p) :
+    actual p = (((frontier p).map Prod.fst).sum, ((frontier p).map Prod.snd).sum) := by
+  induction p with
+  | leaf w => simp [actual,frontier]
+  | gap => rfl
+  | pair yes us old a b i j =>
+    obtain ⟨v,l,r⟩ := h
+    cases yes
+    · simp [actual,frontier,List.sum_append,i l,j r]
+    · cases us with
+      | nil => simp [actual,frontier]
+      | cons x xs =>
+        specialize v (by simp)
+        have ones (ys : List Nat) : (ys.map (fun _ => 1)).sum = ys.length := by
+          induction ys <;> simp_all <;> omega
+        simp [actual,frontier,v,Function.comp_def,ones,Nat.add_comm]
+
+private def member (engine : Option Nat) (site next : Nat) : Option (Nat × Nat) :=
+  if engine.isSome then some (site,next) else none
+
+theorem classify (e : Option Nat) (s p : Nat) :
+    member e s p = some (s,p) ↔ ∃ i, e = some i := by cases e <;> simp [member]
+
+-- Address classes: absent, regex, other. Command tags are from script::Kind.
+private def decideRun (addr tag : Nat) (two bang : Bool) (engine : Option Nat)
+    (site sub pc jump : Nat) : Option (Nat × Nat) × Nat :=
+  if two then (none,0) else
+  if addr = 1 ∧ tag = 0 then (if bang then member engine site jump else none,0)
+  else if addr = 1 ∧ !bang then (member engine site (pc+1),0)
+  else if addr = 0 ∧ tag = 25 ∧ !bang then (member engine sub (pc+1),0)
+  else if addr = 0 ∧ tag = 4 ∧ !bang then (none,2)
+  else if addr = 0 ∧ ((tag = 1 ∨ tag = 2) ∧ !bang ∨ tag = 0 ∧ bang) then (none,1)
+  else (none,0)
+
+theorem argClass (addr tag : Nat) (two bang : Bool) (engine : Option Nat)
+    (site sub pc jump s n : Nat) :
+    let v := decideRun addr tag two bang engine site sub pc jump
+    (v.1 = some (s,n) ↔ ¬two ∧ engine.isSome ∧
+      ((addr = 1 ∧ s = site ∧ ((bang ∧ tag = 0 ∧ n = jump) ∨
+       (¬bang ∧ tag ≠ 0 ∧ n = pc+1))) ∨
+       (addr = 0 ∧ ¬bang ∧ tag = 25 ∧ s = sub ∧ n = pc+1))) ∧
+    (v.2 ≠ 0 ↔ ¬two ∧ addr = 0 ∧
+      ((¬bang ∧ (tag = 1 ∨ tag = 2 ∨ tag = 4)) ∨ (bang ∧ tag = 0))) ∧
+    (v.2 = 2 ↔ ¬two ∧ addr = 0 ∧ ¬bang ∧ tag = 4) := by
+  simp only [decideRun,member,Bool.not_eq_true]
+  cases two <;> cases bang <;> simp <;> grind
+
+theorem kind (present branch : Bool) :
+    let mask := if present then 5+10*(!branch).toNat else 0
+    (mask.testBit 0 = present ∧ mask.testBit 2 = present ∧
+      mask.testBit 1 = (present && !branch) ∧ mask.testBit 3 = mask.testBit 1 ∧ mask < 16) := by
+  cases present <;> cases branch <;> decide
+
+-- Jobs are observed in heap removal order as (time,command,state).
+abbrev Job := Nat × Nat × Nat
+private def ready (clock : Nat) : List Job → List Job × List Job
+  | [] => ([],[])
+  | j::js =>
+    if j.1 > clock then ([],j::js) else
+    let r := ready clock js
+    (j::r.1,r.2)
+
+private def enable (bits : Nat → Nat) (j : Job) (pc : Nat) :=
+  if pc = j.2.1 then bits pc ||| (1 <<< j.2.2) else bits pc
+
+private theorem bit (xs : List Job) (old : Nat → Nat) (pc x : Nat) :
+    (xs.foldl enable old pc).testBit x ↔
+      (old pc).testBit x ∨ ∃ j ∈ xs, j.2 = (pc,x) := by
+  induction xs generalizing old with
+  | nil => simp
+  | cons j js ih =>
+    obtain ⟨t,p,b⟩ := j
+    rw [List.foldl_cons,ih]
+    simp [enable]
+    split <;> simp_all <;> grind
+
+theorem wake (clock : Nat) (xs : List Job)
+    (sorted : xs.Pairwise (fun a b => a.1 ≤ b.1)) (old : Nat → Nat) (pc x : Nat) :
+    let q := ready clock xs
+    q.1 = xs.filter (fun j => decide (j.1 ≤ clock)) ∧
+    q.2 = xs.filter (fun j => decide (clock < j.1)) ∧
+    ((q.1.foldl enable old pc).testBit x ↔
+      (old pc).testBit x ∨ ∃ j ∈ xs, j.1 ≤ clock ∧ j.2 = (pc,x)) := by
+  have partition :
+      ready clock xs = (xs.filter (fun j => decide (j.1 ≤ clock)),
+                        xs.filter (fun j => decide (clock < j.1))) := by
+    induction xs with
+    | nil => rfl
+    | cons j js ih =>
+      obtain ⟨head,tail⟩ := List.pairwise_cons.mp sorted
+      by_cases late : j.1 > clock
+      · have lt (k) (m : k ∈ js) : clock < k.1 := Nat.lt_of_lt_of_le late (head k m)
+        have no : js.filter (fun k => decide (k.1 ≤ clock)) = [] := by
+          rw [List.filter_eq_nil_iff]; intro k m; simp [Nat.not_le_of_lt (lt k m)]
+        have all : js.filter (fun k => decide (clock < k.1)) = js := by
+          rw [List.filter_eq_self]; exact fun k m => decide_eq_true (lt k m)
+        simp [ready,late,Nat.not_le_of_lt late,no,all]
+      · simp [ready,late,Nat.le_of_not_gt late,ih tail]
+  simp only [partition,bit,List.mem_filter,decide_eq_true_eq]
+  grind
+
+-- Pop watches from the end, recording a hit once for every watch.
+private def drain (noteHit : α → β → α) (xs : List β) (s : α) :=
+  xs.reverse.foldl noteHit s
+
+theorem hit (noteHit : α → β → α) (xs : List β) (s : α) :
+    drain noteHit xs s = xs.foldr (fun w state => noteHit state w) s := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [drain,List.foldl_append] at ih ⊢
