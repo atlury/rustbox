@@ -1,0 +1,6 @@
+rustbox_bison nonterminal::promoted[0] _1 = const "error"; _0 = &_1; return;
+rustbox_bison run::promoted[0] _1 = const b"-"; _0 = &_1; return;
+rustbox_flex action_end::promoted[0] _4 = const 47_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_flex action_end::promoted[1] _4 = const 42_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_flex run::promoted[0] _1 = []; _0 = &_1; return;
+rustbox_flex run::promoted[1] _1 = const b"-"; _0 = &_1; return;

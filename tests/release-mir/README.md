@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 79,322 | 79,328 |
+| Blocks in bodies with functional checks | 83,021 | 83,027 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,888 | 1,889 |
-| Cyclic without functional checks | 1,426 | 1,425 |
+| Acyclic without functional checks | 1,873 | 1,874 |
+| Cyclic without functional checks | 1,397 | 1,396 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Parser generators
+
+The [reader](generators.py) checks [44 graphs](Generators.mir.in)
+with 3,699 blocks, [six promoted constants](GeneratorConstants.in)
+and the LALR, Bison and Flex data layouts. The [proofs](Generators.lean.in)
+cover linear probing, bitmap operations, nullable progress, equality
+of lookahead sets within a strongly connected component at a fixed
+point, precedence decisions, sparse row lookup, signed action encoding,
+repetition bounds and trailing context. Correspondence is manual.
+Convergence to the least fixed point and correctness of arbitrary
+generated parsers and scanners remain open.
+
+Each Linux guest ran both installed profiles to generate an arithmetic
+parser and scanner. Host Clang compiled all four C outputs and a
+reference generated with GNU Bison and Flex. All five programs agreed
+with independent integer evaluation on 3,375 expressions, including
+parenthesis and precedence cases. They also matched on status, stdout
+and stderr for five malformed inputs. Each target rejected 3,699 block
+deletions and 17,050 other graph changes. Lean rejected 44 altered claims.
 
 ## Diff and grep
 

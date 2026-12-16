@@ -1,0 +1,218 @@
+import Std
+namespace Checked
+
+theorem hashBytes (n : Nat) :
+    let chunks := n/8
+    let tail := n%8
+    8*chunks+tail = n ∧ tail < 8 ∧ chunks+tail ≤ n := by dsimp; omega
+
+-- The wrapped product loses no bits of the mixed word.
+theorem hash (mixed : BitVec 64) :
+    mixed * 0x517cc1b727220a95 * 2323857671730065597 = mixed := by
+  rw [BitVec.mul_assoc, show (0x517cc1b727220a95 : BitVec 64) * 2323857671730065597 = 1 by decide]
+  exact BitVec.mul_one mixed
+
+theorem rehash (start free cap : Nat) (s : start < cap) (f : free < cap) :
+    ∃ steps < cap, (start+steps)%cap = free := by
+  by_cases le : start ≤ free
+  · exact ⟨free-start,by omega,by rw [Nat.add_sub_of_le le, Nat.mod_eq_of_lt f]⟩
+  refine ⟨cap-start+free,by omega,?_⟩
+  rw [show start+(cap-start+free) = free+cap by omega,Nat.add_mod_right,Nat.mod_eq_of_lt f]
+
+theorem getSlot (h : Nat → Nat) (a b : Nat) :
+    ((h a == h b) && (a == b)) = true ↔ a = b := by simp; grind
+
+theorem insertSlot (used slots : Nat) (inv : used < slots) :
+    let next := if (used+1)*10 ≥ slots*7 then slots*2 else slots
+    used+1 < next ∧ (used+1)*10 < next*7 := by dsimp; split <;> omega
+
+theorem grammar (explicit : Option Nat) (lhs : List Nat) :
+    (explicit.or lhs.head?) = none ↔ explicit = none ∧ lhs = [] := by
+  cases explicit <;> cases lhs <;> simp
+
+theorem terminal (names : List Nat) (name : Nat) (room : names.length < 65536) :
+    let extended := names ++ [name]
+    extended[names.length]? = some name ∧ names.length < 2^16 ∧
+    ∀ i < names.length, extended[i]? = names[i]? := by
+  dsimp
+  exact ⟨by simp,room,fun _ h => List.getElem?_append_left h⟩
+
+theorem setBit (w i j : Nat) :
+    (w ||| 2^i).testBit j = true ↔ j = i ∨ w.testBit j = true := by
+  rw [Nat.testBit_or,Nat.testBit_two_pow]; simp; grind
+
+theorem rowBit (row words i : Nat) (bound : i < 64*words) :
+    let pos := row*words+i/64
+    row*words ≤ pos ∧ pos < (row+1)*words ∧ (pos-row*words)*64 + i%64 = i := by
+  dsimp; rw [Nat.add_mul]; omega
+
+theorem merge (x y i : Nat) :
+    (x ||| y).testBit i = false ↔ x.testBit i = false ∧ y.testBit i = false := by
+  simp [Nat.testBit_or]
+
+theorem states (terminals : Nat) :
+    let words := (max terminals 1+63)/64
+    0 < words ∧ terminals ≤ words*64 ∧ (words-1)*64 < max terminals 1 := by dsimp; omega
+
+-- Each productive transition decreases the number of non-nullable symbols.
+theorem nullable (before after : List Bool) :
+    (before ++ true :: after).count false + 1 = (before ++ false :: after).count false := by
+  simp; omega
+
+theorem emptyRule (nulls : Nat → Bool) (rhs : List (Option Nat)) :
+    rhs.all (fun s => s.any nulls) = true ↔
+    ∀ s ∈ rhs, ∃ n, s = some n ∧ nulls n = true := by
+  rw [List.all_eq_true]
+  apply forall_congr'; intro s; cases s <;> simp
+
+theorem closure (kernel rules : List Nat) (start : Nat → Nat) (item : Nat) :
+    item ∈ kernel ++ rules.map start ↔ item ∈ kernel ∨ ∃ r ∈ rules, start r = item := by simp
+
+theorem automaton (items : List Nat) (sym : Nat → Option Nat) (a j : Nat) :
+    (a,j) ∈ items.filterMap (fun i => (sym i).map (fun s => (s,i+1))) ↔
+    ∃ i ∈ items, sym i = some a ∧ j = i+1 := by simp; grind
+
+-- At a fixed point, mutually reachable vertices carry equal lookahead sets.
+private inductive Path (edge : Nat → Nat → Prop) : Nat → Nat → Prop where
+  | direct {x y} (h : edge x y) : Path edge x y
+  | step {x y z} (h : edge x y) (p : Path edge y z) : Path edge x z
+
+private theorem propagate {e f : Nat → Nat → Prop} {x y t : Nat}
+    (closed : ∀ a b k, e a b → f b k → f a k) (p : Path e x y) (v : f y t) : f x t := by
+  induction p with
+  | direct h => exact closed _ _ _ h v
+  | step h _ ih => exact closed _ _ _ h (ih v)
+
+theorem digraph (e f : Nat → Nat → Prop) (x y : Nat)
+    (closed : ∀ a b k, e a b → f b k → f a k) (p : Path e x y) (q : Path e y x) :
+    ∀ t, f x t ↔ f y t := fun _ => ⟨propagate closed q,propagate closed p⟩
+
+theorem traverse (d low next : Nat) (inv : low ≤ d) :
+    (if next < low then next else low) = d ↔ low = d ∧ d ≤ next := by split <;> omega
+
+theorem tables (tok prod : Nat) (left : Bool) :
+    (if tok < prod then true else if tok > prod then false else left) = true ↔
+    prod > tok ∨ (prod = tok ∧ left = true) := by split <;> grind
+
+theorem resolve (r : Nat) (fallback : Option Nat) :
+    let emitted := if some r = fallback then none else some r
+    emitted.or fallback = some r := by dsimp; split <;> simp_all
+
+theorem describe (lhs : List Nat) (rhs : List (List Nat)) :
+    rhs.foldl (fun out sym => out ++ 32 :: sym) (lhs ++ [58]) =
+    lhs ++ [58] ++ (rhs.map (32 :: ·)).flatten := by
+  generalize lhs ++ [58] = acc
+  induction rhs generalizing acc <;> simp_all
+
+theorem token (src : List Nat) (endPos : Nat) (length : 0 < endPos ∧ endPos ≤ src.length) :
+    src.take endPos ++ src.drop endPos = src ∧ (src.drop endPos).length < src.length := by
+  simp; omega
+
+theorem decl (input : List Nat) :
+    (input.isEmpty || input.head? == some 37) = false ↔
+    ∃ c rest, input = c :: rest ∧ c ≠ 37 := by cases input <;> simp
+
+theorem readGrammar (before after : List Nat) (mid : Nat) :
+    (before ++ [mid] ++ after).take before.length = before ∧
+    (before ++ [mid] ++ after).drop (before.length+1) = after := by
+  simp [List.append_assoc]
+
+theorem action (prior rhs pos top : Nat) :
+    top ≥ max prior (rhs+pos) ↔ prior ≤ top ∧ (top-(rhs+pos)) + rhs + pos = top := by omega
+
+theorem charCode (n : Nat) :
+    (if n ≤ 255 then (if n ≠ 0 then some n else none) else none).isSome = true ↔
+    1 ≤ n ∧ n < 256 := by split <;> simp <;> omega
+
+theorem symbol (code : Nat) (byte : code < 256) :
+    let hi := code/16
+    let lo := code%16
+    hi < 16 ∧ lo < 16 ∧ hi*16+lo = code := by dsimp; omega
+
+theorem nonterminal (name : List Nat) :
+    (!(name == [101,114,114,111,114] || name.head? == some 39)) = true ↔
+    name ≠ [101,114,114,111,114] ∧ name.head? ≠ some 39 := by simp
+
+-- A different row cannot pass yycheck at the same displaced position.
+theorem parser (base other key stored : Int) (cell : base+key = other+stored) :
+    (stored == key) = true ↔ base = other := by simp; omega
+
+theorem index (n : Nat) :
+    let shift := Int.ofNat n + 1
+    let reduce := -Int.ofNat n - 1
+    shift > 0 ∧ reduce < 0 ∧ (shift-1).toNat = n ∧ (-reduce-1).toNat = n := by
+  dsimp; omega
+
+theorem ints (vals : List (List Nat)) (acc : List Nat) :
+    vals.foldl (fun s v => s ++ v ++ [44]) acc =
+    acc ++ (vals.map (· ++ [44])).flatten := by
+  induction vals generalizing acc <;> simp_all
+
+theorem bison (out header : Nat) (defines : Bool) :
+    let dests := if defines then [out,header] else [out]
+    dests[0]? = some out ∧ dests[1]? = if defines then some header else none := by
+  cases defines <;> simp
+
+theorem escape (a b c : Nat) (digits : a < 8 ∧ b < 8 ∧ c < 8) :
+    ((a*8+b)*8+c ≤ 255) ↔ a ≤ 3 := by omega
+
+theorem charClass (a b i : Nat) :
+    i ∈ List.range' a (b+1-a) ↔ a ≤ i ∧ i ≤ b := by simp; omega
+
+theorem repeatCount (lo hi : Nat) :
+    ¬(hi < lo ∨ (lo = 0 ∧ hi = 0)) ↔
+    0 < hi ∧ (∀ n, lo ≤ n ∧ n ≤ hi ↔ ∃ extra ≤ hi-lo, n = lo+extra) := by
+  constructor
+  · intro bounds
+    refine ⟨by omega,fun n => ⟨fun h => ⟨n-lo,by omega,by omega⟩,?_⟩⟩
+    rintro ⟨k,h,e⟩; omega
+  · rintro ⟨positive,range⟩
+    have := (range lo).mpr ⟨0,by omega,by omega⟩
+    omega
+
+theorem group (depth nodes add : Nat) :
+    depth < 128 ∧ nodes+add ≤ 16384 ↔ depth+1 ≤ 128 ∧ nodes ≤ 16384 ∧ add ≤ 16384-nodes := by
+  omega
+
+theorem width (w : Nat) (rest : List Nat) :
+    rest.all (· == w) = true ↔ ∀ n ∈ w :: rest, n = w := by simp
+
+theorem pattern (head tail : List Nat) :
+    (head ++ tail).take ((head ++ tail).length-tail.length) = head := by simp
+
+theorem patternEnd (space escaped inClass quoted : Bool) :
+    (!escaped && space && !inClass && !quoted) = true ↔
+    space = true ∧ (escaped || inClass || quoted) = false := by simp; grind
+
+theorem actionEnd (i len : Nat) (inside : i < len) (pair : Bool)
+    (seen : pair = true → i+1 < len) :
+    let j := if pair then i+2 else i+1
+    j ≤ len ∧ len-j < len-i := by dsimp; split <;> grind
+
+theorem readScanner (line rest src : List Nat) (start : line = src.take line.length)
+    (suffix : line.drop (line.length-rest.length) = rest) :
+    (src.drop (line.length-rest.length)).take rest.length = rest := by
+  have h := congrArg List.length suffix
+  simp only [List.length_drop] at h
+  have eq := congrArg (List.drop (line.length-rest.length)) start
+  rw [suffix,List.drop_take,h] at eq
+  exact eq.symm
+
+theorem rule (modes : List Nat) (name : Nat) :
+    modes.findIdx (· == name) < modes.length ↔ name ∈ modes := by
+  simp [List.findIdx_lt_length]
+
+theorem scanner (active anchor bol : Bool) :
+    (active && (bol || !anchor)) = true ↔ active = true ∧ (anchor = true → bol = true) := by
+  cases anchor <;> simp
+
+theorem array (maxVal : Nat) (fits : maxVal < 2^32) :
+    let bits : Nat := if maxVal ≤ 255 then 8 else if maxVal ≤ 65535 then 16 else 32
+    maxVal < 2^bits ∧ (bits > 8 → maxVal ≥ 2^8) ∧ (bits > 16 → maxVal ≥ 2^16) := by
+  dsimp; split <;> try split
+  all_goals omega
+
+theorem flex (stdout : Bool) (path : Nat) :
+    let files := if stdout then [] else [path]
+    (files.length = 0 ↔ stdout = true) ∧ (files = [path] ↔ stdout = false) := by
+  cases stdout <;> simp
