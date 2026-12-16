@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,708 | 53,714 |
+| Blocks in bodies with functional checks | 53,781 | 53,787 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,159 | 2,160 |
+| Acyclic without functional checks | 2,152 | 2,153 |
 | Cyclic without functional checks | 1,646 | 1,645 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -868,7 +868,7 @@ it with the same tables had increased ARM64 size.
 ## x86 decoder state
 
 The full installation includes the x86 decoder in `objdump` on both targets.
-[Independent rules](x86_state.py) specify 35 updates to operand widths,
+[Independent rules](x86_state.py) specify 38 updates to operand widths,
 element counts, prefix flags and related fields. The reader checks the
 shared and mutable projections to `State.fields` and resolves field indices
 through the emitted declarations. It follows every switch arm and fallback
@@ -880,7 +880,26 @@ ordinary Rust field accesses and the recorded layout. The rules describe
 local decoder state transitions. Instruction selection and agreement with
 the complete x86 instruction set remain separate questions.
 
-For each target, Lean rejected 274 altered write sequences, including
+Three of these rules cover control-register widths, the implicit one
+and signed immediates. Four additional ordered expression checks
+follow the ModR/M selection and VSIB index calculation for the
+two register ranges. They include calls before the switch and
+reload the relevant bytes after the base call. The reader classifies
+each use of the mutable state argument in seven base helpers, allowing
+direct writes only to the error and displacement flags. The other
+mutable projection returns the disjoint Fields record. This relies
+on Rust reference semantics and the absence of interior mutability
+in these records.
+
+Lean proves the 16- and 32-register index formulas and the scale
+and addition bounds for shifts up to three and bases up to 65,504.
+It rejected 21 altered writes and 27 changed calls, stores or stale
+reads per target. Both Linux guests ran the in-tree decoder with a
+private test driver. Each overflow mode checked 127,608 transitions,
+including all byte selectors for the three width rules, invalid scales
+and all encoded combinations of base and index in the tested modes.
+
+For the earlier 35 rules, Lean rejected 274 altered write sequences, including
 missing, extra and reordered writes. The reader rejected 25 changed
 selectors and a spurious jump in each of 198 blocks. Linux guests exercised
 the original functions on all 256 selector bytes and four initial state
@@ -2059,11 +2078,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,884 | 1,884 |
+| Functions | 1,888 | 1,888 |
 | Closures | 1,213 | 1,215 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,981 | 2,984 |
+| Distinct trace and arithmetic theorems | 2,985 | 2,988 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2858,7 +2877,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,561 paths through 1,003 bodies and
+Each architecture covers 4,573 paths through 1,007 bodies and
 305 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

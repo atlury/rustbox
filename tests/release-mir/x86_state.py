@@ -12,6 +12,9 @@ def accept(field, writes, keys=range(3)):
 
 
 rules = {
+    "one": accept("mode", [("imm_width", 8), ("uimm0", 1)]),
+    "cr_width": ("mode", {0: [("eosz", 2), ("osz", 0)], 1: [("eosz", 2), ("osz", 0)], 2: force}, invalid),
+    "simmz": ("eosz", {i: [("imm_width", 16 if i == 1 else 32), ("imm0signed", 1)] for i in (1, 2, 3)}, invalid),
     "se_imm8": ("", {}, [("imm_width", 8)]),
     "simm8": ("", {}, [("imm_width", 8), ("imm0signed", 1)]),
     "sae": accept("bcrc", [("sae", 1)], [1]),
@@ -54,11 +57,12 @@ def decode(graph, state, fields):
                 "_2 = <State as Deref>::deref(move _3) -> [return: bb1, unwind unreachable];") and pc == 0:
             return walk(1, seen=seen, reader=True)
         for stmt in block[:-1]:
-            m = re.fullmatch(r"\(\(\*(_\d+)\)\.(\d+): (u8|u16)\) = const (\d+)_\3;", stmt)
+            m = re.fullmatch(r"\(\(\*(_\d+)\)\.(\d+): (u8|u16|u64)\) = const (\d+)_\3;", stmt)
             if not m or m[1] not in ("_1", ref):
                 raise ValueError(stmt)
             name = (state if m[1] == "_1" else fields)[int(m[2])]
-            if m[3] != ("u16" if name in ("element_size", "nelem", "seg0") else "u8"):
+            width = "u16" if name in ("element_size", "nelem", "seg0") else "u8"
+            if m[3] != ("u64" if name == "uimm0" else width):
                 raise ValueError(stmt)
             writes += ((name, int(m[4])),)
         end = block[-1]
@@ -108,6 +112,33 @@ def theorem(rule, actual):
             f"  generalize s {quote(key)} = n\n  match n with\n  | 0 | 1 | 2 | 3 | _+4 => rfl")
 
 
+def base_writes(sig, body, state, helpers):
+    """Classify every use of &mut State reachable from either VSIB base call."""
+    name = sig[3:].partition("(")[0]
+    if name not in helpers:
+        return
+    if not re.fullmatch(r"fn \w+\(_1: &mut State(?:, _2: (?:bool|u16))?\) -> \(\) \{", sig):
+        raise ValueError(sig)
+    for block in instructions(body):
+        for op in block:
+            if not re.search(r"\b_1\b", op):
+                continue
+            if re.fullmatch(r"_\d+ = (?:&\(\*_1\)|copy \(\(\*_1\)\.\d+: u\d+\));", op):
+                continue
+            # DerefMut returns the disjoint Fields record, checked below.
+            if re.fullmatch(r"_\d+ = <State as DerefMut>::deref_mut\((?:copy|move) _1\)"
+                            r" -> \[return: bb\d+, unwind unreachable\];", op):
+                continue
+            call = re.fullmatch(r"_\d+ = (\w+)\((?:copy|move) _1(?:, (?:copy|move) _(?!1\b)\d+)?\)"
+                                r" -> \[return: bb\d+, unwind unreachable\];", op)
+            if call and call[1] in helpers:
+                continue
+            store = re.fullmatch(r"\(\(\*_1\)\.(\d+): u8\) = (?:const 3_u8|(?:copy|move) _\d+(?: as u8 \(IntToInt\))?);", op)
+            if not store or state[int(store[1])] not in {"error", "need_memdisp"}:
+                raise ValueError((name, op))
+    return name
+
+
 def validate(arch, files, out):
     path, = [p for p in files if p.name.startswith("binbun_x86-")]
     types = declarations(out/(arch+".types"))[path.stem]
@@ -121,7 +152,12 @@ def validate(arch, files, out):
         raise ValueError("decoder layout")
     text = path.read_text()
     checks, accessors, claims = {}, set(), {"preserve": None}
+    helpers = {"nt_vsib_base", "nt_uisa_vsib_base", "run_base_tab", "apply_final_seg",
+               "nt_memdisp32", "nt_sib", "nt_sib_base0"}
+    seen = []
     for pos, sig, body in bodies(text):
+        if name := base_writes(sig, body, state, helpers):
+            seen.append(name)
         if sig.startswith("fn state::<impl ") and (m := re.search(r"::deref(_mut)?\(_1: &(mut )?State\)", sig)):
             mut = m[2] or ""
             if bool(m[1]) != bool(mut) or instructions(body) != [
@@ -135,7 +171,7 @@ def validate(arch, files, out):
                 raise ValueError(sig)
             claims[name] = theorem(rules[m[1]], decode(instructions(body), state, fields))
             checks[path.name, text.count("\n", 0, pos)+1, sig] = "x86_state", name
-    if len(checks) != len(rules) or accessors != {"", "mut "}:
+    if sorted(seen) != sorted(helpers) or len(checks) != len(rules) or accessors != {"", "mut "}:
         raise ValueError((rules.keys()-{k[3:] for k in claims}, accessors))
     dest = out/(arch+"-x86-state.lean")
     with dest.open("w") as f:

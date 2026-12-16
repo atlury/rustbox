@@ -835,8 +835,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     return
                 left, right = atom(update[2]), atom(update[3])
                 if update[1] in ("Shr", "Shl"):
-                    if (left[1] != ty or not right[0].isdigit() or
-                            int(right[0]) >= int(ty[1:].replace("size", "64"))):
+                    scale = (tables.get("binbun_x86") is table and vsib.fullmatch(sig) and
+                             key == "arg0.scale" and update[1] == "Shl" and left == ("1", "u8") and
+                             ty == right[1] == "u8" and right[0].startswith("@") and
+                             (len(calls), right[0][1:], "arg0.sibscale") in aliases)
+                    if not scale and (left[1] != ty or not right[0].isdigit() or
+                                      int(right[0]) >= int(ty[1:].replace("size", "64"))):
                         return
                 elif left[1] != ty or right[1] != ty:
                     return
@@ -1417,7 +1421,22 @@ def selections(sig, graph, spec, table, tables):
             yes, no = ("true", "false") if tag[1] == "Eq" else ("false", "true")
             graph = [[d, f"switchInt(move _2) -> [{tag[2]}: bb1, otherwise: bb2];"],
                      [f"_0 = const {yes};", "return;"], [f"_0 = const {no};", "return;"]]
-    *prefix, end = graph[0]
+    # Carry straight-line calls up to a scalar switch. Keep their original
+    # order, and make any edge back into the prefix fail path validation.
+    prefix, seen = [], set()
+    n = 0
+    while n not in seen and n < len(graph) and graph[n]:
+        seen.add(n)
+        *ops, end = graph[n]
+        prefix.extend(ops)
+        call = re.fullmatch(r"(_\d+ = .+) -> \[return: bb(\d+), unwind unreachable\];", end)
+        if not call:
+            break
+        prefix.append(call[1]+";")
+        n = int(call[2])
+    else:
+        raise KeyError(sig)
+    graph = [None if i in seen else block for i, block in enumerate(graph)]
     switch = re.fullmatch(r"switchInt\(((?:copy|move) .+)\) -> \[((?:\d+: bb\d+, )+)otherwise: bb(\d+)\];", end)
     if not switch:
         raise KeyError(end)
@@ -1487,7 +1506,7 @@ def selections(sig, graph, spec, table, tables):
     # One label can lead to several source paths through a nested if.
     labels = [ops[0][0] for ops, _ in expected]
     counts = Counter(labels)
-    seen, paths = {0}, {}
+    paths = {}
     if graph[int(default)] == ["unreachable;"]:
         if valid != set(tags):
             raise KeyError(default)
@@ -2172,7 +2191,12 @@ def error_owners(hits):
     return owners
 
 
+vsib = re.compile(r"fn nt_(?:uisa_)?vsib\(_1: &mut State, _2: u16\) -> \(\) \{")
+
+
 def live_fields(key):
+    if key[0].startswith("binbun_x86-") and vsib.fullmatch(key[2]):
+        return {"arg0."+k for k in ("sibscale", "rexx", "vexdest4", "sibindex")}
     # The decoder can set the error byte in either tail or part1.
     if key[0].startswith("binbun_x86-") and key[2].startswith("fn generic("):
         if key[2] != "fn generic(_1: &mut State) -> u16 {":
@@ -2663,6 +2687,24 @@ def store_rules(candidates, hits):
         keys = [k for k in hits if k[0].startswith(crate+"-") and sig in k[2]]
         if len(keys) != 1 or candidates[keys[0]][0] != paths:
             raise ValueError(("field transition", crate, sig, keys))
+
+    for extra in ("", "uisa_"):
+        name = "nt_"+extra+"vsib"
+        guard = ("Le", ["arg0.sibscale", "3"])
+        ops = [guard, ("#when true", ["%0"]), (name+"_base", ["arg0"])]
+        if extra:
+            ops += [("BitAnd", ["arg0.vexdest4", "1"]), ("Shl", ["%3", "4"])]
+        n = len(ops)
+        ops += [("BitAnd", ["arg0.rexx", "1"]), ("Shl", [f"%{n}", "3"])]
+        if extra:
+            ops.append(("BitOr", ["%4", "%6"]))
+        n = len(ops)
+        ops += [("BitAnd", ["arg0.sibindex", "7"]), ("BitOr", [f"%{n-1}", f"%{n}"]),
+                ("u16::from", [f"%{n+1}"]), ("Add", ["arg1", f"%{n+2}"]),
+                ("#store arg0.index", [f"%{n+3}"]), ("Shl", ["1", "arg0.sibscale"]),
+                ("#store arg0.scale", [f"%{n+5}"])]
+        require("binbun_x86", "fn "+name+"(", [
+            ([guard, ("#when false", ["%0"]), ("#store arg0.error", ["3"])], "()"), (ops, "()")])
 
     tab = "arg0.opts.tabwidth"
     width = [("#when false", ["arg3"])]
@@ -3367,7 +3409,7 @@ def validate(arch, files, out, checked, pool=None):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "wordTab", "distanceSlot", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "wordTab", "distanceSlot", "vsibIndex", "vsibScale", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 43:
         raise ValueError("missing inline arithmetic")
