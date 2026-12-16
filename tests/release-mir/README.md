@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 165,877 | 165,855 |
+| Blocks in bodies with functional checks | 167,298 | 167,276 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 989 | 989 |
-| Cyclic without functional checks | 779 | 779 |
+| Acyclic without functional checks | 955 | 955 |
+| Cyclic without functional checks | 767 | 767 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## PID 1 Linux interfaces
+
+[The reader](initplatform.py) matches the last 46 rustbox-init-abi
+bodies (1,421 blocks), 27 promoted constants and 13 target variants.
+It checks the branch leading to truncation in file copy, the
+same-inode error path and five terminal rate mappings. The startup
+signature differs because the target C character types differ.
+Graph comparisons detected 7,568 edits on ARM64 and 7,570 on x86_64.
+[Lean](InitPlatform.lean.in) rejected 46 altered claims. The claims
+cover local properties such as copy identity, timeout conversion,
+argument preservation and progress on positive reads. They assume
+the modeled OS calls and do not establish full ABI or memory safety.
+
+[The guest probe](init_platform.rs) uses the release library's own
+entry point. Link it against rustbox_init_abi with panic abort and
+fat LTO for each musl target. In a fresh guest with /proc, /dev,
+BusyBox and /bin/sh, use /tmp/platform as the working directory.
+Create test/ and an empty source with hard link test/twin, export
+ALPHA=original and ALPHABET=second, then invoke /test "arg one" "".
+Both guests passed same-file preservation, six copy lengths,
+symlink selection, directory iteration and removal, process status
+and capture, environment replacement, local datagrams and clock
+bounds. Installed binaries were byte-identical.
 
 ## PID 1 service events
 

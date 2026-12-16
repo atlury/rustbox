@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).parent
 
 
-def certify(arch, out, files, family, title, table, crates, count, names, x86=(), scope=None):
+def certify(arch, out, files, family, title, table, crates, count, names, x86=(), scope=None, x86_signatures=()):
     def check(ok, context):
         if not ok:
             raise ValueError(("unexpected MIR", family, context))
@@ -19,6 +19,10 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
         check((crate,sig) not in pending, sig)
         pending[crate,sig] = name, expected
     if x86 and arch == "x86_64":
+        # Linux c_char changes the type of argv across targets.
+        for crate, arm, x64 in x86_signatures:
+            check((crate,x64) not in pending and pending[crate,arm][0] in x86, x64)
+            pending[crate,x64] = pending.pop((crate,arm))
         variants = set(x86)
         for item in (here/(title+".x86_64.mir.in")).read_text().strip().split("\n\n"):
             head, expected = item.split("\n",1)

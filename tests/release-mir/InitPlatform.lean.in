@@ -1,0 +1,166 @@
+import Std
+namespace Checked
+
+-- Model the distinction between stat and lstat with optional resolution.
+def inspectFile (follow : Bool) (file : Nat) (link : Option (Option Nat)) :=
+  if follow then link.getD (some file) else some file
+
+theorem metadata (id : Nat) (target : Option Nat) :
+    inspectFile true id (some target) = target := by rfl
+
+theorem linkMetadata (id : Nat) (target : Option Nat) :
+    inspectFile false id (some target) = some id := by rfl
+
+theorem copy (dev ino dstDev dstIno : Nat) :
+    (dev, ino) ≠ (dstDev, dstIno) ↔ dev ≠ dstDev ∨ ino ≠ dstIno := by
+  simp; grind
+
+-- Model successful publication or acceptance of an existing entry.
+def publish (old : Option Nat) (target : Nat) (replace : Bool) :=
+  if replace then some target else old.or (some target)
+
+theorem linkPublish (id target : Nat) :
+    publish (some id) target false = some id := by rfl
+
+theorem linkTarget (old : Option Nat) (target : Nat) :
+    publish old target true = some target := by rfl
+
+theorem linkPath (success replace existsAlready : Bool) :
+    (success || (!replace && existsAlready)) = false ↔
+    ¬success ∧ (existsAlready → replace) := by
+  cases success <;> cases replace <;> cases existsAlready <;> decide
+
+theorem readLink (n : Int) (h : n ≤ 4096) :
+    (¬(n < 0) ∧ n ≠ 4096) ↔ 0 ≤ n ∧ n ≤ 4095 := by omega
+
+theorem canonicalize (n : Nat) (terminated : n+1 ≤ 4096) :
+    n < 4096 := by omega
+
+theorem mkdirAll (n : Nat) (strip : n > 1) :
+    0 < n-1 ∧ n-1 < n := by omega
+
+theorem entryPath (dir name : List Nat) (sep : Bool) :
+    (dir ++ (if sep then [47] else []) ++ name).length =
+    dir.length + name.length + (if sep then 1 else 0) := by
+  cases sep <;> simp <;> omega
+
+theorem readDir (count i : Nat) (more : i < count) :
+    count-(i+1) < count-i := by omega
+
+theorem nextEntry (name : List Nat) :
+    (name ≠ [46] ∧ name ≠ [46,46]) ↔ name ∉ [[46],[46,46]] := by simp
+
+theorem removeTree (link : Bool) :
+    (if link then 0 else 1) = 1 ↔ ¬link := by cases link <;> decide
+
+-- Recursive descent on a finite tree without concurrent mutation.
+theorem remove (siblings childNodes : Nat) :
+    childNodes < 1+childNodes+siblings := by omega
+
+theorem localSocket (n : Nat) :
+    ¬ (n ≥ 108) ↔ n+1 ≤ 108 := by omega
+
+theorem logListener (busy refused socket : Bool) :
+    (busy && refused && socket) = true ↔ busy ∧ refused ∧ socket := by
+  simp [and_assoc]
+
+theorem tcpListener (port : Nat) (h : port < 65536) :
+    (port%256*256+port/256)%256*256+(port%256*256+port/256)/256 = port := by omega
+
+theorem nonblocking (flags : BitVec 32) :
+    (flags ||| 2048) &&& ~~~2048 = flags &&& ~~~2048 := by
+  rw [BitVec.and_or_distrib_right, BitVec.and_not_self]; simp
+
+theorem timeouts (nanos : Nat) (h : nanos < 1000000000) :
+    nanos/1000 < 1000000 ∧ nanos - nanos/1000*1000 < 1000 := by omega
+
+theorem dhcpBind : (68*256 : Nat) = 17408 := by decide
+
+theorem broadcast (n len : Nat) (h : n ≤ len) :
+    n = len ↔ len-n = 0 := by omega
+
+theorem receive (n cap port : Nat) :
+    ¬(n > cap ∨ port ≠ 67) ↔ n ≤ cap ∧ port = 67 := by omega
+
+theorem status (exitCode : Nat) (h : exitCode < 256) :
+    (exitCode*256)/256%256 = exitCode := by omega
+
+theorem wait (errno : Int) :
+    (if errno = 4 then none else some errno) = none ↔ errno = 4 := by simp
+
+theorem args (initial extra : List Nat) :
+    (initial ++ extra).drop initial.length = extra := by simp
+
+theorem cwd (dir : List Nat) :
+    0 ∉ dir → (dir ++ [0]).idxOf 0 = dir.length := by
+  intro h
+  simp [List.idxOf_append, h]
+
+theorem capture (err : Bool) :
+    let stream := if err then 2 else 1
+    0 < stream ∧ stream < 3 ∧ (stream = 2 ↔ err) := by cases err <;> decide
+
+theorem spawn (k n : Nat) (matchKey : n > k) : k+1 ≤ n := by omega
+
+theorem mapFd (target : Nat) :
+    3 < max target 3 + 1 ∧ target < max target 3 + 1 := by omega
+
+-- ENOENT and ENOTDIR preserve a previous EACCES during executable search.
+def remember (prev err : Nat) := if err = 2 ∨ err = 20 then prev else err
+
+theorem launchChild (err : Nat) (retry : err ∈ [2,13,20]) :
+    remember 13 err = 13 := by simp at retry; rcases retry with h|h|h <;> subst err <;> decide
+
+theorem envVar (present utf8 : Bool) :
+    (if present then utf8 else false) = (present && utf8) := by cases present <;> simp
+
+theorem start (argc : Int) (null : Bool) :
+    ¬ (argc < 1 ∨ null) ↔ argc.toNat ≥ 1 ∧ ¬null := by grind
+
+theorem credentials (groups gid uid : Bool) :
+    (if groups then (if gid then uid else false) else false) =
+    (groups && gid && uid) := by cases groups <;> cases gid <;> simp
+
+theorem peer (n : Nat) :
+    n = 3*4 ↔ n ≥ 12 ∧ n < 13 := by omega
+
+-- with_cpath uses a 256-byte stack buffer for short arguments.
+theorem mount (n : Nat) : n < 256 ↔ n+1 ≤ 256 := by omega
+
+theorem source (src dst : List Nat) :
+    0 ∈ src ++ dst ↔ 0 ∈ src ∨ 0 ∈ dst := by simp
+
+theorem target (src dst typ : List Nat) :
+    0 ∉ src ++ dst ++ typ ↔ 0 ∉ src ∧ 0 ∉ dst ∧ 0 ∉ typ := by
+  simp
+
+theorem kind (arg : Option (List Nat)) :
+    (arg.getD []).isEmpty = true ↔ arg = none ∨ arg = some [] := by cases arg <;> simp
+
+theorem options (data : List Nat) (h : data ≠ []) :
+    (data ++ [0]).length ≥ 2 := by cases data <;> simp_all
+
+theorem fill (left got : Nat) (h : 0 < got ∧ got ≤ left) :
+    left-got < left ∧ left-got+got = left := by omega
+
+theorem clock (h m s : Nat) (hh : h < 24) (mm : m < 60) :
+    h*3600+m*60+min s 59 < 86400 := by omega
+
+theorem attach (fd : Nat) :
+    fd > 2 ↔ fd ∉ [0,1,2] := by simp; omega
+
+theorem forkResult (pid : Int) (parent : pid ≠ 0) :
+    (if pid > 0 then some pid else none) = none ↔ pid < 0 := by split <;> simp_all <;> omega
+
+theorem prepare (listener writer target : Nat) (h : target > 3)
+    (l : listener ≠ target) (w : writer ≠ 3) :
+    (if writer = 3 then listener else writer) = writer ∧
+    (if listener = target then writer else listener) = listener ∧ target ≠ 3 := by
+  simp [w,l,show target ≠ 3 by omega]
+
+theorem loginTerminal (rate : Nat) :
+    rate ∈ [9600,19200,38400,57600,115200] ↔
+    rate = 9600 ∨ rate = 19200 ∨ rate = 38400 ∨ rate = 57600 ∨ rate = 115200 := by simp
+
+theorem execLogin (user : Nat) (h : user ≠ 0) :
+    ([1,user,0] : List Nat).idxOf 0 = 2 := by simp [List.idxOf_cons, h]
