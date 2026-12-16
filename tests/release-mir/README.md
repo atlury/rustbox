@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 42,789 | 42,795 |
+| Blocks in bodies with functional checks | 42,811 | 42,817 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,841 | 2,842 |
+| Acyclic without functional checks | 2,833 | 2,834 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1236,8 +1236,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 246 bodies the reader checks 451 index operations across all paths.
-These include 62 element selections, 230 guarded loads or fixed array
+For 253 bodies the reader checks 460 index operations across all paths.
+These include 62 element selections, 239 guarded loads or fixed array
 projections and 159 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1256,6 +1256,23 @@ comparison, assertion and load must be adjacent on the path.
 For a fixed array the bound must equal its declared size. Each target
 rejected 76 changed operands, 43 changed registers and 33 changed fields.
 Lean rejected a substituted index base in each of the 21 traces.
+
+Nine guarded loads select fields of the indexed element. The reader
+keeps the base projection separate from the selected field. Two
+checks connect these projections to predicates over adjacent records.
+For half-open ranges sorted by start, Lean proves the adjacent test
+equivalent to checking every earlier end against every later start.
+For sorted device and inode pairs, it proves the adjacent equality
+test detects any duplicate. These results assume the indicated sort
+order and complete traversal of two-element windows.
+
+Each target rejected 18 operand changes, nine wrong fields, two missing
+callback links and a wrong capture. Lean rejected the ten changed
+field and capture traces. Separate witnesses distinguish touching
+partitions from overlaps and different inodes sharing a device.
+Per overflow mode, each Linux guest checked 54,241 lists against
+all-pairs comparisons, 57,344 map lookups against linear search,
+1,974 bit costs for two-symbol tables and 348,192 decoder states.
 
 Static table references require a unique source declaration and matching
 allocation bytes, length and alignment. The reader follows the relocation
@@ -1390,11 +1407,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,411 | 1,411 |
-| Closures | 1,096 | 1,098 |
+| Functions | 1,415 | 1,415 |
+| Closures | 1,100 | 1,102 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,391 | 2,394 |
+| Distinct trace and arithmetic theorems | 2,399 | 2,402 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1595,8 +1612,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 369 ARM64 callers to 476 callback references
-and 370 x86_64 callers to 478 references.
+`ARCH-callbacks.tsv` index links 370 ARM64 callers to 478 callback references
+and 371 x86_64 callers to 480 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.

@@ -253,6 +253,9 @@ def checked_reads(steps):
         alias = re.fullmatch(r"(_\d+) = no_retag copy (\((?:\(\*_\d+\)|_\d+)\.\d+: &\[.+\]\));", step)
         if alias:
             step = next(rows, "")
+        projection = re.fullmatch(r"(_\d+) = (?:copy |&)\((.+\])(\.\d+: .+)\);", step)
+        if projection:
+            step = f"{projection[1]} = copy {projection[2]};"
         load = re.fullmatch(r"(_\d+) = (?:(?:no_retag )?copy |&)(.+)\[(_\d+|\d+ of \d+)\];", step)
         if not test or not load or not result:
             raise KeyError(row)
@@ -279,7 +282,8 @@ def checked_reads(steps):
             size = "slice"
         if alias:
             result.append(alias[0])
-        result.append(f"{dest} = #checked {size}({index}, {base});")
+        suffix = " #field "+projection[3] if projection else ""
+        result.append(f"{dest} = #checked {size}({index}, {base}){suffix};")
     # Keep metadata when source also uses len().
     used = set(re.findall(r"_\d+\b", "\n".join(x for x in result if " = PtrMetadata(" not in x)))
     return [r for r in result if r.split(" ", 1)[0] not in needed-used]
@@ -619,7 +623,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             continue
         except KeyError:
             pass
-        callback = item = None
+        callback = item = field = None
         if unit := re.fullmatch(r"const (?:core::result::)?Result::<([^,]+), ([^,]+)>::(Ok|Err)\(\(\)\)", rhs):
             # Match the constructor against its declared local. rustc may
             # shorten type paths in the initializer.
@@ -639,8 +643,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     or not int(index) + 1 == int(bound) <= int(size[2])):
                 return
             name, args = "#index checked", "copy "+base+", const "+index+"_usize"
-        elif checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+)\)", rhs):
-            size, index, base = checked.groups()
+        elif checked := re.fullmatch(r"#checked (\d+|slice)\(([^,]+), (.+?)\)(?: #field (\.\d+: .+))?", rhs):
+            size, index, base, field = checked.groups()
             base = "copy "+base
             _, ty = operand(base)
             ty = ty.lstrip("&").removeprefix("mut ")
@@ -649,6 +653,14 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             n = re.search(r"; (\d+)\]$", ty)
             if size != (n[1] if n else "slice") or not n and ";" in ty:
                 return
+            if field:
+                # Represent a field load as a guarded whole element followed by a projection.
+                element = ty[1:-1].removesuffix("; "+size)
+                regs[reg] = "%"+str(len(calls)), element
+                value, projected = operand(f"copy ({reg}{field})")
+                if types[reg] not in (projected, "&"+projected):
+                    return
+                regs[reg] = value, types[reg]
             name, args = "#index checked", base+", "+index
         elif capture := re.fullmatch("("+site+r") \{ (.+) \}", rhs):
             callback = callback_value((capture[2], capture[3]))
@@ -739,7 +751,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             _, kind, *released = name.split()
             name = "#try "+kind+"".join(" "+regs[r][0] for r in released)
             continued[reg] = "%"+str(len(calls))
-        else:
+        elif not field:
             regs[reg] = "%"+str(len(calls)), types[reg]
         calls.append((name, xs))
         targets.append(reg)
@@ -2037,6 +2049,14 @@ def validate(arch, files, out, checked):
     deadlines(candidates, hits)
     retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
+    # Both predicates receive exactly two consecutive records from windows(2).
+    for crate, name, op, field in (("rustbox_primitives", "partitions::validate", "Gt", "1"),
+                                    ("rustbox_sys", "outputs", "Eq", "0")):
+        key, = [k for k in hits if k[0].startswith(crate+"-") and
+                k[2].startswith("fn "+name+"::{closure#1}(")]
+        if candidates[key][0] != ([("#index", ["arg0", "0"]), ("#index", ["arg0", "1"]),
+                                   (op, ["%0."+field, "%1.0"])], "%2"):
+            raise ValueError(("window comparison", key))
     word_reads.validate(arch, out, candidates, hits)
     lzma_states.validate(arch, files, out, candidates, hits, literals)
     sha2.validate(arch, files, out, candidates, hits)
@@ -2062,9 +2082,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1411, closure=1096+2*extra, arithmetic=88+extra,
-                       branching=632, paths=1917, callbacks=369+extra, cleanup=99, captures=119,
-                       scalar=217, indices=451, indexed=246)
+    required = Counter(function=1415, closure=1100+2*extra, arithmetic=88+extra,
+                       branching=632, paths=1917, callbacks=370+extra, cleanup=99, captures=120,
+                       scalar=217, indices=460, indexed=253)
     required.update({"#try Option": 60, "#try Result": 124})
     missing = required - counts
     if missing:
@@ -2075,7 +2095,8 @@ def validate(arch, files, out, checked):
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
-              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec", "spawnFailure"]
+              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
+              "disjointWindows", "distinctWindows", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
