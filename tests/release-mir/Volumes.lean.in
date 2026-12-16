@@ -1,0 +1,277 @@
+import Std
+namespace Checked
+
+theorem number (n : Nat) (h : n < 2^32) : n ≤ 4294967295 := by omega
+
+theorem storage (size : Nat) (h : size ≤ 2^64-1) : size < 2^64 := by omega
+
+theorem range (punch zero : Bool) :
+    (punch && zero) = false ↔ ¬punch ∨ ¬zero := by cases punch <;> cases zero <;> decide
+
+theorem findfs (label uuid : Bool) :
+    (!label && !uuid) = true ↔ ¬(label ∨ uuid) := by cases label <;> cases uuid <;> decide
+
+theorem zram (flags : Nat) (device : Bool) :
+    ¬(device ∨ flags ≠ 1) ↔ ¬device ∧ flags = 1 := by simp
+
+theorem partx (start size : Nat) (h : size > 0) :
+    (start+size-1)-start+1 = size := by omega
+
+theorem ext (bytes : Nat) : ¬bytes > 16 ↔ bytes < 17 := by omega
+
+theorem copies (blocks first group : Nat) (h : blocks > first ∧ group > 0) :
+    0 < (blocks-first+group-1)/group := by
+  apply Nat.div_pos <;> omega
+
+theorem decode : 2 * (4+2+2+2+6) + 4 = (36 : Nat) := by decide
+
+theorem randomUuid (byte ver : Nat) :
+    (byte%16+ver*16)/16 = ver ∧ (byte%64+128)/64 = 2 := by omega
+
+theorem uuidArg (room rest : Nat) :
+    min room rest + (rest-min room rest) = rest := by omega
+
+theorem stamp (ticks : Int) : ticks/10*10 + ticks%10 = ticks := by omega
+
+theorem parseUuid (idx : Nat) (h : idx < 4) : idx ≤ 3 := by omega
+
+theorem uuidTime (n : Nat) (h : n > 0) :
+    (n-1) + 1 = n := by omega
+
+theorem uuidField (b : Nat) :
+    (128 ≤ b ∧ b < 192) ↔ b/64 = 2 := by omega
+
+theorem zone (offset sec : Int) : sec+offset-offset = sec := by omega
+
+theorem pop (parent component : List Nat) :
+    (parent ++ 47 :: component).take parent.length = parent := by simp
+
+theorem push (path : List Nat) :
+    ([47] ++ path).length = path.length+1 := by simp
+
+theorem suffix (first : Option (List Nat)) :
+    (first = none ∨ first = some [46] ∨ first = some [46,46]) ↔
+    first ∈ [none,some [46],some [46,46]] := by simp
+
+theorem canonical (seen : Nat) : seen+1 > 40 ↔ seen ≥ 40 := by omega
+
+theorem component (mode : Nat) :
+    (mode &&& 61440) &&& 61440 = mode &&& 61440 := by rw [Nat.and_assoc, Nat.and_self]
+
+theorem prefixPath (p tail : List Nat) :
+    (p ++ 47 :: tail).drop p.length = 47 :: tail := by simp
+
+theorem common (p a b : List Nat) :
+    (p ++ a).take p.length = (p ++ b).take p.length := by simp
+
+theorem relative (shared parent dest : Nat) (h : shared ≤ parent ∧ shared ≤ dest) :
+    parent-shared + (dest-shared) = parent+dest-2*shared := by omega
+
+theorem fill (atPos stop n : Nat) (h : atPos < stop ∧ n > 0) :
+    atPos + min (stop-atPos) n ≤ stop ∧ n-min (stop-atPos) n < n := by omega
+
+theorem shuffle (xs : List Nat) (ys : List Nat) (h : xs.Perm ys) :
+    xs.length = ys.length := by exact h.length_eq
+
+theorem shuffleArg (first rest : Nat) :
+    some rest ≠ some first ↔ rest ≠ first := by simp
+
+theorem shufflePick (lo hi : Nat) (h : lo ≤ hi) :
+    hi+1-lo = hi-lo+1 := by omega
+
+theorem mode (triplet bit : Nat) (h : triplet < 3 ∧ bit < 3) :
+    1+triplet*3+bit < 10 := by omega
+
+theorem time (ns : Nat) (h : ns < 1000000000) :
+    ns/1000000 < 1000 := by omega
+
+theorem value (sz : Nat) :
+    sz = sz/512*512 + sz%512 := by omega
+
+theorem fsValue (free avail : Nat) (h : avail ≤ free) :
+    free-avail + avail = free := by omega
+
+theorem render (i n : Nat) (h : i+1 < n) : n-(i+2) < n-i := by omega
+
+theorem stat (failed prior : Bool) (h : failed) :
+    (prior || failed) = true := by simp [h]
+
+theorem statArg (operand : List Nat) :
+    operand = [45] ↔ operand.length = 1 ∧ operand.head? = some 45 := by
+  cases operand <;> simp [and_comm]
+
+theorem line (parts : List (List Nat)) :
+    (parts.flatten ++ [10]).getLast? = some 10 := by simp
+
+theorem status (pin : Except Nat Nat) (query : Nat → Except Nat Nat) (err : Nat) (h : pin = .error err) :
+    pin.bind query = .error err := by rw [h]; rfl
+
+theorem mounted (attr : Nat) :
+    (attr &&& 8192) &&& 8192 = attr &&& 8192 := by rw [Nat.and_assoc, Nat.and_self]
+
+theorem point (x d : Bool) (h : x) :
+    (x && d) = d := by simp [h]
+
+theorem append (raw escaped : Nat) (h : escaped ≤ raw) :
+    raw-escaped+4*escaped = raw+3*escaped := by omega
+
+theorem parse (s rest : List Nat) :
+    (s ++ 32 :: rest).drop (s.length+1) = rest := by induction s <;> simp_all
+
+theorem table (used remaining cap : Nat) (h : remaining ≤ cap ∧ used ≤ remaining) :
+    used+(remaining-used) ≤ cap := by omega
+
+theorem filter (requested limit : Nat) :
+    min requested limit ≤ limit := by omega
+
+theorem cell (src root : List Nat) :
+    (src ++ 91 :: root ++ [93]).length = src.length + root.length + 2 := by simp; omega
+
+theorem cellArg (n : Nat) (digits : List Nat) (h : n = 0) :
+    (if n = 0 then [] else digits) = [] := by simp [h]
+
+theorem order (seen total : Nat) (h : seen < total) :
+    total-(seen+1) < total-seen := by omega
+
+theorem orderKey (a b c : Nat) (h : a ≤ b ∧ b ≤ c) : a ≤ c := by omega
+
+theorem orderId (root expand : Bool) (h : expand) : (root && !expand) = false := by simp [h]
+
+theorem quoted (normal slash control : Nat) :
+    normal+2*slash+6*control = normal+slash+control+slash+5*control := by omega
+
+theorem find (whole expand tree : Bool) (h : whole = (tree && !expand)) :
+    (whole || expand) = (tree || expand) := by rw [h]; cases expand <;> simp
+
+theorem findArg (i size : Nat) (h : i+2 ≤ size) : size-(i+2) + i + 2 = size := by omega
+
+theorem lookup (predicate : Nat → Bool) :
+    (none : Option Nat).all predicate = true := by rfl
+
+theorem lookupArg (matchesCol invert : Bool) :
+    (matchesCol ≠ invert) ↔ matchesCol = !invert := by cases matchesCol <;> cases invert <;> decide
+
+theorem mount (fromPath dest : List Nat) :
+    [fromPath,dest].length = 2 := by rfl
+
+theorem mountArg (allowed : List Nat) (fs : Nat) :
+    allowed.any (· == fs) = true ↔ fs ∈ allowed := by simp
+
+theorem unmount (rows lines : Nat) :
+    ¬(rows = 0 ∨ rows ≠ lines) ↔ rows > 0 ∧ rows = lines := by omega
+
+theorem handoff (root init : Nat) (args : List Nat) :
+    (root :: init :: args).drop 1 = init :: args := by rfl
+
+theorem swap (values args : List Nat) :
+    ¬(values ≠ [] ∨ args ≠ []) ↔ values = [] ∧ args = [] := by simp
+
+theorem make (pages : Nat) (h : pages ≥ 10 ∧ pages ≤ 4294967295) :
+    9 ≤ pages-1 ∧ pages-1 < 2^32 := by omega
+
+theorem blank (pos bytes size : Nat) (h : bytes > 0 ∧ pos+bytes ≤ size) :
+    size-(pos+bytes) < size-pos := by omega
+
+theorem volume (length : Nat) : length ≠ 0 ↔ length ≥ 1 := by omega
+
+theorem volumeArg (value : Option Nat) (fallback : Nat) (h : value = none) :
+    value.getD fallback = fallback := by simp [h]
+
+theorem volumeFind (id : List Nat) :
+    ([47,100,101,118,47,108,111,111,112] ++ id).drop 9 = id := by simp
+
+theorem volumeField (n : Nat) (h : n < 2^32) : n/10 ≤ 429496729 := by omega
+
+theorem volumePart (n : Nat) : n/10*10 + n%10 = n := by omega
+
+theorem human (exp : Nat) (h : exp ≤ 63) : exp/10 < 7 := by omega
+
+theorem lsblk (raw listMode : Bool) (h : raw) :
+    (listMode && raw) = listMode := by simp [h]
+
+theorem lsKey (size : Nat) (h : size ≤ 65536) : size ≤ 2^16 := by omega
+
+theorem lsName (tag val : List Nat) :
+    (tag ++ val).drop tag.length = val := by simp
+
+theorem lsPart (name : List Nat) (full : Bool) (h : ¬full) :
+    (if name.isEmpty || !full then name else [47] ++ name) = name := by simp [h]
+
+theorem lsValue (key : List Nat) : ([46,46,47] ++ key).drop 3 = key := by simp
+
+theorem signatures (err : Option Nat) (code : Nat) (h : err = some code) :
+    err.isSome = true := by simp [h]
+
+theorem probe (off size len : Nat) (h : off ≤ size) :
+    off+len ≤ size ↔ len ≤ size-off := by omega
+
+theorem identify (count : Nat) (tolerant : Bool) (h : ¬tolerant) :
+    ¬(count > 1 ∧ ¬tolerant) ↔ count ≤ 1 := by simp [h]
+
+theorem blkid (v : List Nat) (key : Nat) :
+    (key :: 61 :: v).drop 2 = v := by simp
+
+theorem wipe (erase dry : Bool) (h : dry) : (erase && !dry) = false := by simp [h]
+
+theorem wipeArg (types : List Nat) (fs : Nat) :
+    types.any (· == fs) = false ↔ fs ∉ types := by simp; grind
+
+theorem uuid (n : Nat) : 128 ≤ n%64+128 ∧ n%64+128 < 192 := by omega
+
+theorem fdisk (start last : Nat) (h : start ≤ last) :
+    start + (last-start+1) - 1 = last := by omega
+
+theorem createGpt (sectors : Nat) (h : sectors ≥ 68) :
+    34 ≤ sectors-1-33 ∧ sectors-1-33 < sectors-1-32 := by omega
+
+theorem gptArg (idx : Nat) (h : idx < 128) : 128*idx+128 ≤ 32*512 := by omega
+
+theorem fromDisk (boot : Nat) : ¬(boot ≠ 0 ∧ boot ≠ 128) ↔ boot = 0 ∨ boot = 128 := by omega
+
+theorem toDisk (lba count : List Nat) (h : lba.length = 4 ∧ count.length = 4) :
+    8+(lba ++ count).length = 16 := by simp [h.1,h.2]
+
+theorem fromEntry (i : Nat) (h : i < 4) : 462+i*16 ≤ 510 := by omega
+
+theorem toEntry (i j : Nat) (h : i < j ∧ j < 4) :
+    462+i*16 ≤ 446+j*16 ∧ 462+j*16 ≤ 510 := by omega
+
+theorem entry (n : Nat) (h : n ≥ 1) : n-1 < 4 ↔ n ≤ 4 := by omega
+
+theorem next (base rel : Nat) (h : base < 2^32) :
+    base+rel < 2^32 ↔ rel < 2^32-base := by omega
+
+theorem feed (prev nextLba : Nat) (h : nextLba > 0 ∧ ¬prev ≥ nextLba ∧ nextLba < 2^32) :
+    2^32-nextLba < 2^32-prev := by omega
+
+theorem sector (lba : Nat) : lba*512 < 2^64 ↔ lba < 2^55 := by omega
+
+theorem dos (n : Nat) (h : 1 ≤ n ∧ n ≤ 4) :
+    446+16*(n-1)+4 < 510 := by omega
+
+theorem guid (a b c d : Nat) :
+    (fun (w,x,y,z) => (z,y,x,w)) (d,c,b,a) = (a,b,c,d) := by rfl
+
+theorem gpt (count : Nat) :
+    count*128 ≤ (count+3)/4*512 ∧ (count+3)/4*512-count*128 < 512 := by omega
+
+theorem gptRead (h : List Nat) (len : h.length = 512) :
+    (h.take 16 ++ [0,0,0,0] ++ (h.drop 20).take 72).length = 92 := by simp [len]
+
+theorem read (sys : Nat) (used : Bool) (h : used = decide (sys ≠ 0)) :
+    used = false ↔ sys = 0 := by simp [h]
+
+theorem validate (start size sectors : Nat) (h : start < sectors) :
+    size ≤ sectors-start ↔ start+size ≤ sectors := by omega
+
+theorem partition (start size : Nat) (h : size > 0) :
+    start ≤ start+size-1 := by omega
+
+theorem create (n : Nat) (h : 1 ≤ n ∧ n ≤ 4) : n*16+446 ≤ 510 := by omega
+
+theorem edit (i : Nat) (h : 1 ≤ i ∧ i ≤ 4) : 446+16*(i-1) ≤ 494 := by omega
+
+theorem partType (c : Nat) (h : 49 ≤ c ∧ c ≤ 52) : 1 ≤ c-48 ∧ c-48 ≤ 4 := by omega
+
+theorem typeArg (requested index : Nat) :
+    decide (requested = index) = true ↔ requested = index := by simp

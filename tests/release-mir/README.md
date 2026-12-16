@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 223,502 | 223,480 |
+| Blocks in bodies with functional checks | 231,822 | 231,800 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 562 | 562 |
-| Cyclic without functional checks | 350 | 350 |
+| Acyclic without functional checks | 507 | 507 |
+| Cyclic without functional checks | 305 | 305 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Volumes and mount tables
+
+The [reader](volumes.py) checks 100 graphs, 8,320 blocks and 145 promoted
+constants. Two graphs differ on x86_64. It checks the use of checked
+multiplication for 512-byte sector offsets and two checked additions
+in the extended partition walk. The [local claims](Volumes.lean.in)
+cover offset ranges, traversal progress, field boundaries, UUID encoding,
+path components and mount selection. Lean rejected 100 altered claims.
+The reader distinguished 44,601 graph changes on ARM64 and 44,593 on
+x86_64. These checks do not establish crash consistency or successful
+operation on physical devices.
+
+Run `python3 tests/release-mir/volume_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+In each profile and guest, sfdisk produced an exact 4 MiB image matching
+a Python [UEFI §5.3](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html)
+fixture with a protective MBR, both GPT copies, CRCs and a Unicode name.
+Overlap, duplicate UUID, dry run and repeated initialization preserved
+the image. A DOS type edit changed just byte 450. Both readers handled
+an empty extended partition. Other cases covered partx and fdisk sizes,
+Python UUID v3 and v5 comparisons, UUID type, stat, realpath, shuf and
+a guest tmpfs mount, lookup and unmount. All image writes used private
+regular files.
 
 ## File utilities and streaming codecs
 
