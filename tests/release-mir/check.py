@@ -33,6 +33,7 @@ import cli_ops
 import codec_calls
 import codec_state
 import patch_search
+import prefix
 import diff_spans
 import emission
 import elf_headers
@@ -564,7 +565,7 @@ def inventory(arch, inputs, files, jobs=1):
     fields("applets/rust-init/src/notify.rs", "NotifyManager", {0: "sockets"})
     fields("applets/primitives/src/partitions.rs", "MbrHeader", {1: "entries"})
     fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
-    families = (patch_search, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
+    families = (patch_search, prefix, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,

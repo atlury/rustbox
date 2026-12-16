@@ -1,0 +1,121 @@
+fn common_prefix(_1: &[u8], _2: &[u8]) -> usize {
+_4 = PtrMetadata(copy _1); _5 = PtrMetadata(copy _2); _3 = <usize as Ord>::min(move _4, move _5) =>
+_7 = RangeTo::<usize> { end: copy _3 }; _6 = <[u8] as Index<RangeTo<usize>>>::index(move _1, copy _7) =>
+_8 = <[u8] as Index<RangeTo<usize>>>::index(move _2, move _7) =>
+_9 = const 0_usize; _13 = $sliceas_chunks::<8>(copy _6) =>
+_41 = no_retag copy (_13.0: &[[u8; 8]]); _12 = core::slice::<impl [[u8; 8]]>::iter(move _41) =>
+_15 = $sliceas_chunks::<8>(copy _8) =>
+_14 = copy (_15.0: &[[u8; 8]]); _11 = <$words as Iterator>::zip::<&[[u8; 8]]>(move _12, move _14) =>
+_10 = <Zip<$words, $words> as IntoIterator>::into_iter(move _11) =>
+_16 = move _10; goto -> bb9;
+_18 = &mut _16; _17 = <Zip<$words, $words> as Iterator>::next(move _18) =>
+_19 = discriminant(_17); switchInt(move _19) -> [0: bb13, 1: bb12, otherwise: bb11];
+unreachable;
+_20 = copy (((_17 as Some).0: (&[u8; 8], &[u8; 8])).0: &[u8; 8]); _21 = copy (((_17 as Some).0: (&[u8; 8], &[u8; 8])).1: &[u8; 8]); _23 = copy (*_20); _22 = $u64from_le_bytes(move _23) -> [return: bb14, unwind unreachable];
+goto -> bb19;
+_25 = copy (*_21); _24 = $u64from_le_bytes(move _25) =>
+_26 = BitXor(copy _22, copy _24); switchInt(copy _26) -> [0: bb18, otherwise: bb16];
+_29 = $u64trailing_zeros(move _26) =>
+_28 = Div(move _29, const @divisor@_u32); _27 = move _28 as usize (IntToInt); _0 = Add(move _9, move _27); goto -> bb27;
+_9 = Add(copy _9, const @commonStride@_usize); goto -> bb9;
+_31 = copy _9; _30 = Lt(move _31, copy _3); switchInt(move _30) -> [0: bb25, otherwise: bb20];
+_34 = copy _9; _35 = PtrMetadata(copy _6); _36 = Lt(copy _34, copy _35); assert(move _36, $bounds, move _35, copy _34) -> [success: bb21, unwind unreachable];
+_33 = copy (*_6)[_34]; _38 = copy _9; _39 = PtrMetadata(copy _8); _40 = Lt(copy _38, copy _39); assert(move _40, $bounds, move _39, copy _38) -> [success: bb22, unwind unreachable];
+_37 = copy (*_8)[_38]; _32 = Eq(move _33, move _37); switchInt(move _32) -> [0: bb24, otherwise: bb23];
+_9 = Add(copy _9, const 1_usize); goto -> bb19;
+goto -> bb26;
+goto -> bb26;
+_0 = copy _9; goto -> bb27;
+return;
+
+fn match_len_from(_1: &[u8], _2: usize, _3: usize, _4: usize, _5: usize) -> u32 {
+_10 = Add(copy _2, copy _4); _11 = Add(copy _2, copy _5); _9 = core::ops::Range::<usize> { start: move _10, end: move _11 }; _8 = $sliceget::<core::ops::Range<usize>>(copy _1, move _9) =>
+_14 = Add(copy _3, copy _4); _15 = Add(copy _3, copy _5); _13 = core::ops::Range::<usize> { start: move _14, end: move _15 }; _12 = $sliceget::<core::ops::Range<usize>>(move _1, move _13) =>
+_17 = discriminant(_8); switchInt(move _17) -> [1: bb3, 0: bb5, otherwise: bb13];
+_16 = discriminant(_12); switchInt(move _16) -> [1: bb4, 0: bb5, otherwise: bb13];
+_6 = copy ((_8 as Some).0: &[u8]); _7 = copy ((_12 as Some).0: &[u8]); _20 = $sliceas_chunks::<8>(move _6) -> [return: bb6, unwind unreachable];
+_0 = copy _4 as u32 (IntToInt); goto -> bb31;
+_18 = copy (_20.0: &[[u8; 8]]); _19 = copy (_20.1: &[u8]); _23 = $sliceas_chunks::<8>(move _7) =>
+_21 = copy (_23.0: &[[u8; 8]]); _22 = copy (_23.1: &[u8]); _26 = core::slice::<impl [[u8; 8]]>::iter(move _18) =>
+_25 = <$words as Iterator>::zip::<&[[u8; 8]]>(move _26, move _21) =>
+_24 = <Zip<$words, $words> as IntoIterator>::into_iter(move _25) =>
+_27 = move _24; goto -> bb11;
+_29 = &mut _27; _28 = <Zip<$words, $words> as Iterator>::next(move _29) =>
+_30 = discriminant(_28); switchInt(move _30) -> [0: bb15, 1: bb14, otherwise: bb13];
+unreachable;
+_31 = copy (((_28 as Some).0: (&[u8; 8], &[u8; 8])).0: &[u8; 8]); _32 = copy (((_28 as Some).0: (&[u8; 8], &[u8; 8])).1: &[u8; 8]); _35 = copy (*_31); _34 = $u64from_le_bytes(move _35) -> [return: bb16, unwind unreachable];
+_44 = $sliceiter(move _19) -> [return: bb21, unwind unreachable];
+_37 = copy (*_32); _36 = $u64from_le_bytes(move _37) =>
+_33 = BitXor(move _34, move _36); switchInt(copy _33) -> [0: bb20, otherwise: bb18];
+_41 = $u64trailing_zeros(move _33) =>
+_40 = Shr(move _41, const @fromShift@_i32); _39 = move _40 as usize (IntToInt); _38 = Add(move _4, move _39); _0 = move _38 as u32 (IntToInt); goto -> bb31;
+_4 = Add(copy _4, const @fromStride@_usize); goto -> bb11;
+_43 = <$bytes as Iterator>::zip::<&[u8]>(move _44, move _22) =>
+_42 = <Zip<$bytes, $bytes> as IntoIterator>::into_iter(move _43) =>
+_45 = move _42; goto -> bb24;
+_47 = &mut _45; _46 = <Zip<$bytes, $bytes> as Iterator>::next(move _47) =>
+_48 = discriminant(_46); switchInt(move _48) -> [0: bb30, 1: bb26, otherwise: bb13];
+_49 = copy (((_46 as Some).0: (&u8, &u8)).0: &u8); _50 = copy (((_46 as Some).0: (&u8, &u8)).1: &u8); _52 = &_49; _53 = &_50; _51 = <&u8 as PartialEq>::ne(move _52, move _53) =>
+switchInt(move _51) -> [0: bb29, otherwise: bb28];
+goto -> bb30;
+_4 = Add(copy _4, const 1_usize); goto -> bb24;
+_0 = move _4 as u32 (IntToInt); goto -> bb31;
+return;
+
+fn match_extend(_1: &[u8], _2: usize, _3: usize, _4: usize) -> usize {
+_5 = const 0_usize; goto -> bb1;
+_8 = copy _5; _7 = Add(move _8, const 8_usize); _6 = Le(move _7, copy _4); switchInt(move _6) -> [0: bb14, otherwise: bb2];
+_15 = copy _5; _14 = Add(copy _2, move _15); _18 = copy _5; _17 = Add(copy _2, move _18); _16 = Add(move _17, const 8_usize); _13 = core::ops::Range::<usize> { start: move _14, end: move _16 }; _12 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _1, move _13) =>
+_11 = <&[u8] as TryInto<[u8; 8]>>::try_into(move _12) =>
+_10 = Result::<[u8; 8], TryFromSliceError>::unwrap(move _11) =>
+_9 = $u64from_le_bytes(move _10) =>
+_25 = copy _5; _24 = Add(copy _3, move _25); _28 = copy _5; _27 = Add(copy _3, move _28); _26 = Add(move _27, const 8_usize); _23 = core::ops::Range::<usize> { start: move _24, end: move _26 }; _22 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _1, move _23) =>
+_21 = <&[u8] as TryInto<[u8; 8]>>::try_into(move _22) =>
+_20 = Result::<[u8; 8], TryFromSliceError>::unwrap(move _21) =>
+_19 = $u64from_le_bytes(move _20) =>
+_29 = BitXor(copy _9, copy _19); switchInt(copy _29) -> [0: bb11, otherwise: bb12];
+_5 = Add(copy _5, const @extendStride@_usize); goto -> bb1;
+_32 = $u64trailing_zeros(move _29) =>
+_31 = Shr(move _32, const @extendShift@_i32); _30 = move _31 as usize (IntToInt); _0 = Add(move _5, move _30); goto -> bb23;
+goto -> bb15;
+_34 = copy _5; _33 = Lt(move _34, copy _4); switchInt(move _33) -> [0: bb21, otherwise: bb16];
+_38 = copy _5; _37 = Add(copy _2, move _38); _39 = PtrMetadata(copy _1); _40 = Lt(copy _37, copy _39); assert(move _40, $bounds, copy _39, copy _37) -> [success: bb17, unwind unreachable];
+_36 = copy (*_1)[_37]; _43 = copy _5; _42 = Add(copy _3, move _43); _44 = Lt(copy _42, copy _39); assert(move _44, $bounds, copy _39, copy _42) -> [success: bb18, unwind unreachable];
+_41 = copy (*_1)[_42]; _35 = Eq(move _36, move _41); switchInt(move _35) -> [0: bb20, otherwise: bb19];
+_5 = Add(copy _5, const 1_usize); goto -> bb15;
+goto -> bb22;
+goto -> bb22;
+_0 = copy _5; goto -> bb23;
+return;
+
+fn count_match(_1: &[u8], _2: usize, _3: usize, _4: usize) -> usize {
+_6 = core::ops::Range::<usize> { start: copy _2, end: copy _4 }; _5 = <[u8] as Index<core::ops::Range<usize>>>::index(copy _1, move _6) =>
+_9 = core::ops::RangeFrom::<usize> { start: copy _3 }; _8 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _1, move _9) =>
+_11 = PtrMetadata(copy _5); _10 = RangeTo::<usize> { end: move _11 }; _7 = <[u8] as Index<RangeTo<usize>>>::index(move _8, move _10) =>
+_12 = const 0_usize; _16 = $sliceas_chunks::<8>(copy _5) =>
+_43 = no_retag copy (_16.0: &[[u8; 8]]); _15 = core::slice::<impl [[u8; 8]]>::iter(move _43) =>
+_18 = $sliceas_chunks::<8>(copy _7) =>
+_17 = copy (_18.0: &[[u8; 8]]); _14 = <$words as Iterator>::zip::<&[[u8; 8]]>(move _15, move _17) =>
+_13 = <Zip<$words, $words> as IntoIterator>::into_iter(move _14) =>
+_19 = move _13; goto -> bb9;
+_21 = &mut _19; _20 = <Zip<$words, $words> as Iterator>::next(move _21) =>
+_22 = discriminant(_20); switchInt(move _22) -> [0: bb13, 1: bb12, otherwise: bb11];
+unreachable;
+_23 = copy (((_20 as Some).0: (&[u8; 8], &[u8; 8])).0: &[u8; 8]); _24 = copy (((_20 as Some).0: (&[u8; 8], &[u8; 8])).1: &[u8; 8]); _27 = copy (*_23); _26 = $u64from_le_bytes(move _27) -> [return: bb14, unwind unreachable];
+_33 = copy _12; _40 = copy _12; _39 = core::ops::RangeFrom::<usize> { start: move _40 }; _38 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _5, move _39) -> [return: bb19, unwind unreachable];
+_29 = copy (*_24); _28 = $u64from_le_bytes(move _29) =>
+_25 = BitXor(move _26, move _28); switchInt(copy _25) -> [0: bb18, otherwise: bb16];
+_32 = $u64trailing_zeros(move _25) =>
+_31 = Shr(move _32, const @countShift@_i32); _30 = move _31 as usize (IntToInt); _0 = Add(move _12, move _30); goto -> bb25;
+_12 = Add(copy _12, const @countStride@_usize); goto -> bb9;
+_37 = $sliceiter(move _38) =>
+_42 = core::ops::RangeFrom::<usize> { start: move _12 }; _41 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _7, move _42) =>
+_36 = <$bytes as Iterator>::zip::<&[u8]>(move _37, move _41) =>
+_35 = <Zip<$bytes, $bytes> as Iterator>::take_while::<$callback>(move _36, const ZeroSized: $callback) =>
+_34 = <TakeWhile<Zip<$bytes, $bytes>, $callback> as Iterator>::count(move _35) =>
+_0 = Add(move _33, move _34); goto -> bb25;
+return;
+
+fn count_match::{closure#0}(_1: &mut $callback, _2: &(&u8, &u8)) -> bool {
+_3 = &((*_2).0: &u8); _4 = &((*_2).1: &u8); _5 = &_3; _6 = &_4; _0 = <&&u8 as PartialEq>::eq(move _5, move _6) =>
+return;

@@ -43,7 +43,7 @@ def translate(text):
 def validate(arch, files, out):
     mir, = [f for f in files if f.name.startswith("diffy-")]
     hits, params = translate(mir.read_text())
-    source = (here/"PatchSearch.lean.in").read_text()
+    source = (here/"PatchSearch.lean.in").read_text().replace("@least@", (here/"LowBits.lean.in").read_text())
     if set(re.findall(r"@(\w+)@", source)) != params.keys():
         raise ValueError(params)
     for key, value in params.items():

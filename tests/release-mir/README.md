@@ -41,11 +41,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,190 | 43,196 |
+| Blocks in bodies with functional checks | 43,300 | 43,306 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,770 | 2,771 |
-| Cyclic without functional checks | 1,723 | 1,722 |
+| Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1740,6 +1740,34 @@ claims covering the output, input, intermediate result, order, unbound
 register, alias, capture, state and target. Concrete counterexamples
 also distinguished five changes to narrowing, shifts, masks, order and
 wraparound.
+
+## Compression prefix loops
+
+The [reader](prefix.py) checks [110 blocks](Prefix.mir.in) in
+`common_prefix`, `match_len_from`, `match_extend` and `count_match`. It
+also checks the two blocks of the already counted tail predicate.
+The [proof](Prefix.lean.in) uses the [low-bit lemmas](LowBits.lean.in)
+shared with patch search. Little-endian word XOR compares eight byte
+pairs at once. The first set bit identifies the first unequal byte.
+Lean checks the four strides, three shifts and divisor from MIR.
+It proves the scan reaches at least length k exactly when both inputs
+have k bytes and their first k bytes agree.
+
+The window proofs require valid slice lengths and nonoverflowing
+offsets. They cover unequal inputs, overlapping windows and the initial
+skip in LZMA. The skip and limit must fit in 32 bits for the exact
+return conversion. The reader checks both failed slice lookups return
+the converted skip. The model assumes core slice, iterator and integer
+operations and the reader's translation of the matched loop shapes.
+The guard proof shows the remaining length decreases on each advance.
+
+On both targets the reader rejected 112 control-flow changes,
+191 register changes and nine changed literals. Lean rejected all eight
+changes to the extracted constants. Eight equal bytes witness a bad
+stride. A difference at bit eight distinguishes dividing by nine or
+shifting by two from dividing by eight. Each Linux guest ran 967,252
+joint comparisons, 194,688 trials varying input lengths and mismatch
+positions, and 122,146 invalid windows per overflow mode.
 
 ## Patch search
 

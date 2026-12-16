@@ -1,0 +1,179 @@
+import Std
+namespace Checked
+abbrev B := BitVec 8
+variable {w : Nat}
+@least@
+
+private theorem byteStep (x : BitVec w) (b : B) :
+    least (x ++ b) / 8 = if b = 0 then least x / 8 + 1 else 0 := by
+  split
+  next h => subst b; change least (x ++ 0#8) / 8 = _; rw [lowerZero]; omega
+  next h =>
+    apply Nat.div_eq_of_lt
+    apply Nat.lt_of_not_ge
+    intro bad
+    apply h
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    have := below (x ++ b) (i:=i) (by omega)
+    simpa [BitVec.getLsbD_append, hi] using this
+
+private theorem lowByte (b : B) : least b / 8 = if b = 0 then 1 else 0 := by
+  split
+  next h => subst b; decide +kernel
+  next h =>
+    apply Nat.div_eq_of_lt
+    rw [least, ite_eq_right h]
+    exact BitVec.ctz_lt_iff_ne_zero.mpr h
+
+def word (a b c d e f g h : B) := h ++ g ++ f ++ e ++ d ++ c ++ b ++ a
+
+def zeros : List B → Nat
+  | [] => 0
+  | b::rest => if b = 0 then zeros rest + 1 else 0
+
+def run (stride : Nat) (lane : Nat → Nat) : List B → Nat
+  | a::b::c::d::e::f::g::h::xs =>
+    let z := word a b c d e f g h
+    if z = 0 then stride + run stride lane xs else lane z.ctz.toNat
+  | xs => zeros xs
+
+theorem wordXor (a b c d e f g h i j k l m n o p : B) :
+    word a b c d e f g h ^^^ word i j k l m n o p =
+    word (a ^^^ i) (b ^^^ j) (c ^^^ k) (d ^^^ l) (e ^^^ m) (f ^^^ n) (g ^^^ o) (h ^^^ p) := by
+  simp only [word, BitVec.xor_append]
+
+theorem prefixBytes (xs : List B) : run 8 (· / 8) xs = zeros xs := by
+  unfold run
+  split
+  next a b c d e f g h rest =>
+    let z := word a b c d e f g h
+    have pos : least z / 8 = zeros [a,b,c,d,e,f,g,h] := by
+      simp only [z,word,byteStep,lowByte,zeros,Nat.zero_add]
+    have len : least z / 8 = 8 ↔ z = 0 := by
+      by_cases hz : z = 0
+      · simp [least,hz]
+      have lt := BitVec.ctz_lt_iff_ne_zero.mpr hz
+      rw [BitVec.lt_def] at lt
+      change z.ctz.toNat < 64 at lt
+      rw [least, ite_eq_right hz]
+      exact iff_of_false (by omega) hz
+    rw [prefixBytes rest]
+    change (if z = 0 then _ else _) = _
+    split
+    next hz =>
+      have full := pos.symm.trans (len.mpr hz)
+      simp only [zeros] at full ⊢
+      repeat' split at full <;> first | contradiction | omega | skip
+      all_goals simp_all <;> omega
+    next hz =>
+      have short : zeros [a,b,c,d,e,f,g,h] ≠ 8 := by
+        exact fun e => hz (len.mp (pos.trans e))
+      rw [least, ite_eq_right hz] at pos
+      rw [pos]
+      simp only [zeros] at short ⊢
+      repeat' split at short
+      all_goals simp_all
+  · rfl
+
+def lengths (a b : List B) := run 8 (· / 8) (List.zipWith (· ^^^ ·) a b)
+
+-- Characterize the maximum by its entire set of lower bounds.
+theorem longest (a b : List B) (k : Nat) :
+    k ≤ lengths a b ↔ k ≤ a.length ∧ k ≤ b.length ∧ a.take k = b.take k := by
+  simp only [lengths, prefixBytes]
+  induction k generalizing a b with
+  | zero => simp
+  | succ n ih =>
+    cases a <;> cases b <;> simp only [List.zipWith, zeros,
+      List.length_cons, List.length_nil, List.take_succ_cons, List.cons.injEq]
+    all_goals try omega
+    split <;> simp_all
+
+theorem bounds (a b : List B) : lengths a b ≤ min a.length b.length := by
+  have h := (longest a b _).mp (Nat.le_refl _)
+  exact Nat.le_min.mpr ⟨h.1, h.2.1⟩
+
+theorem tailCount (a b : List B) :
+    ((a.zip b).takeWhile (fun p => p.1 == p.2)).length = lengths a b := by
+  simp only [lengths, prefixBytes]
+  induction a generalizing b with
+  | nil => simp [zeros]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [zeros]
+    | cons y ys =>
+      by_cases eq : x = y
+      · simp [eq,zeros,ih]
+      · simp [zeros,BitVec.xor_eq_zero_iff,eq]
+
+theorem guard (i n base size : Nat) (h : i ≤ n) (within : base+n ≤ size)
+    (small : size < 2^63) :
+    i+8 < 2^64 ∧ (i+8 ≤ n → base+i+8 ≤ size ∧ n-(i+8) < n-i) ∧
+    (i < n → base+i < size ∧ n-(i+1) < n-i) := by omega
+
+-- Both slice::get calls must succeed before the first word comparison.
+def checked (xs : List B) (lo hi : Nat) :=
+  if lo ≤ hi ∧ hi ≤ xs.length then some ((xs.drop lo).take (hi-lo)) else none
+
+theorem windows (xs : List B) (a b start limit : Nat) :
+    ((checked xs (a+start) (a+limit)).isSome ∧ (checked xs (b+start) (b+limit)).isSome) ↔
+    start ≤ limit ∧ a+limit ≤ xs.length ∧ b+limit ≤ xs.length := by
+  simp only [checked]
+  split <;> split <;> simp <;> omega
+
+def window (xs : List B) (p n : Nat) := (xs.drop p).take n
+
+def post (xs : List B) (p q n r : Nat) :=
+  ∀ k, k ≤ r ↔ k ≤ n ∧ window xs p k = window xs q k
+
+private theorem windowSpec (xs : List B) (p q n : Nat)
+    (hp : p+n ≤ xs.length) (hq : q+n ≤ xs.length) :
+    post xs p q n (lengths (window xs p n) (window xs q n)) := by
+  intro k
+  rw [longest]
+  simp only [window, List.length_take, List.length_drop, List.take_take]
+  by_cases h : k ≤ n
+  · simp [Nat.min_eq_left h, h, Nat.min_eq_left (show n ≤ xs.length-p by omega),
+      Nat.min_eq_left (show n ≤ xs.length-q by omega)]
+  · simp [h, Nat.le_min]
+
+theorem commonSpec (a b : List B) (k : Nat) :
+    let n := min a.length b.length
+    k ≤ run @commonStride@ (· / @divisor@) (List.zipWith (· ^^^ ·) (a.take n) (b.take n)) ↔
+      k ≤ a.length ∧ k ≤ b.length ∧ a.take k = b.take k := by
+  intro n
+  change k ≤ lengths (a.take n) (b.take n) ↔ _
+  rw [longest]
+  simp only [List.length_take,List.take_take]
+  by_cases h : k ≤ n
+  · simp [Nat.min_eq_left h, Nat.le_min, h, (Nat.le_min.mp h).1, (Nat.le_min.mp h).2]
+  · unfold n at *; omega
+
+theorem extendSpec (xs : List B) (a b n : Nat)
+    (ha : a+n ≤ xs.length) (hb : b+n ≤ xs.length) :
+    post xs a b n (run @extendStride@ (· >>> @extendShift@)
+      (List.zipWith (· ^^^ ·) (window xs a n) (window xs b n))) := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  exact windowSpec xs a b n ha hb
+
+theorem countSpec (xs : List B) (p q stop : Nat) (behind : q < p)
+    (ok : p ≤ stop) (endPos : stop ≤ xs.length) :
+    let n := stop - p
+    post xs p q n (run @countStride@ (· >>> @countShift@)
+      (List.zipWith (· ^^^ ·) (window xs p n) (window xs q n))) := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  exact windowSpec xs p q _ (by omega) (by omega)
+
+theorem fromSpec (xs : List B) (a b start limit : Nat) (small : limit < 2^32)
+    (ok : start ≤ limit) (ha : a+limit ≤ xs.length) (hb : b+limit ≤ xs.length) :
+    let n := limit - start
+    let r := run @fromStride@ (· >>> @fromShift@) (List.zipWith (· ^^^ ·)
+      (window xs (a+start) n) (window xs (b+start) n))
+    (start + r) % 2^32 = start + r ∧ post xs (a+start) (b+start) n r := by
+  intro n r
+  have h : post xs (a+start) (b+start) n r := by
+    simp only [r, Nat.shiftRight_eq_div_pow]
+    exact windowSpec xs _ _ n (by omega) (by omega)
+  have := (h r).mp (Nat.le_refl _)
+  exact ⟨Nat.mod_eq_of_lt (by omega),h⟩

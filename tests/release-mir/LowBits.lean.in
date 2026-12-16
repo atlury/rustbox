@@ -1,0 +1,39 @@
+-- Count low zero bits, using the full width for zero.
+def least (z : BitVec w) := if z = 0 then w else z.ctz.toNat
+
+theorem below (z : BitVec w) {i : Nat} (h : i < least z) : z.getLsbD i = false := by
+  unfold least at h
+  split at h
+  · simp_all
+  · exact BitVec.getLsbD_false_of_lt_ctz h
+
+theorem bound (z : BitVec w) : least z ≤ w := by
+  unfold least
+  split
+  · exact Nat.le_refl _
+  next h =>
+    have := BitVec.ctz_lt_iff_ne_zero.mpr h
+    rw [BitVec.lt_def] at this
+    exact Nat.le_trans (Nat.le_of_lt this) (by simp)
+
+theorem atLeast (z : BitVec w) (h : least z < w) : z.getLsbD (least z) = true := by
+  unfold least at *
+  split at *
+  · omega
+  next ne => rw [ite_eq_right ne]; exact BitVec.getLsbD_true_ctz_of_ne_zero ne
+
+theorem lowerZero (z : BitVec w) : least (z ++ 0#8) = least z + 8 := by
+  have := bound z
+  by_cases lt : least (z ++ 0#8) < least z + 8
+  · have eq := atLeast (z ++ 0#8) (by omega)
+    rw [BitVec.getLsbD_append] at eq
+    split at eq
+    · simp at eq
+    · rw [below z (by omega)] at eq
+      contradiction
+  by_cases gt : least z + 8 < least (z ++ 0#8)
+  · have eq := below _ gt
+    have := bound (z ++ 0#8)
+    simp [BitVec.getLsbD_append,atLeast z (by omega)] at eq
+    omega
+  omega
