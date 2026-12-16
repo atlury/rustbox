@@ -109,6 +109,8 @@ impl Chain {
     fn load(&mut self, place: String) -> String {
         if self.ops.iter().any(|op| {
             (place == "arg0.hist_end" && op.starts_with("!slide\targ0\t"))
+                || (op == "!refill\targ0"
+                    && matches!(place.as_str(), "arg0.container" | "arg0.bits_consumed"))
                 || (op == "!build\targ0"
                     && matches!(place.as_str(), "arg0.eng" | "arg0.glushkov" | "arg0.pre_len"))
                 || op.split_once('\t')

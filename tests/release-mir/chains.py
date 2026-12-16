@@ -534,6 +534,7 @@ def callback_fields(sig, body):
     return fields
 
 
+bit_fields = {"arg0.container", "arg0.bits_consumed"}
 regex_fields = {"arg0.eng", "arg0.glushkov", "arg0.pre_len"}
 
 
@@ -711,7 +712,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 elif left[1] != ty or right[1] != ty:
                     return
                 if left[0] in written or right[0] in written:
-                    if left[0] != "arg0.hist_end" or left[0] != key or right[0] in written or not path:
+                    if (left[0] not in ("arg0.hist_end", "arg0.bits_consumed") or left[0] != key
+                            or right[0] in written or not path):
                         return
                     left = "%"+str(len(calls)), ty
                     calls.append(("#load "+key, []))
@@ -1001,6 +1003,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             written.add("arg0.hist_end")
         if name == "Regex::build" and xs == ["arg0"] and tables.get("rustbox_sedes") is table:
             written.update(regex_fields)
+        if name == "ReverseBitReader::<'_>::refill" and xs == ["arg0"] and tables.get("zrip_core") is table:
+            written.update(bit_fields)
         if name in ("Div", "Rem"):
             if len(xs) != 2 or not re.fullmatch(bindings.scalar, types[reg]):
                 return
@@ -1144,6 +1148,8 @@ def matches(spec, code):
             written.add("arg0.hist_end")
         if op == "build" and args == ["arg0"] and any(step[0] == "Regex::build" for step in got):
             written.update(regex_fields)
+        if op == "refill" and got[i] == ("ReverseBitReader::<'_>::refill", ["arg0"]):
+            written.update(bit_fields)
     env = {}
 
     def resolve(x):
@@ -1338,14 +1344,17 @@ def selections(sig, graph, spec, table, tables):
     return expected, [next(paths[label]) for label in labels]
 
 
-def inline_constants(spec, claims):
+def inline_constants(spec, claims, sig):
     """Evaluate only nonnegative literal operations, retaining their arithmetic obligations."""
     if isinstance(spec, list):
-        return [inline_constants(s, claims) for s in spec]
+        return [inline_constants(s, claims, sig) for s in spec]
     ops, result = spec
     if any(op == "copy_from_slice" for op, _ in ops):
         return spec  # Mutable scratch buffers need an explicit reload.
-    names, out = {}, []
+    # Only by-value unsigned arguments can share a cast or a literal mask.
+    inputs = {f"arg{int(k)-1}" for k in re.findall(
+        r"(?:^|, )_([1-9]\d*): u(?:8|32)(?=[,)])", sig.split("(", 1)[1])}
+    names, out, known = {}, [], {}
     for i, (op, args) in enumerate(ops):
         xs = [rename(names, x) for x in args]
         ref = f"%{i}"
@@ -1368,7 +1377,14 @@ def inline_constants(spec, claims):
                     claims.add(f"{a} {sym} {b} = {n} ∧ {n} < 2^64")
                     names[ref] = str(n)
                     continue
+        key = op, tuple(xs)
+        if key in known:
+            names[ref] = known[key]
+            continue
         names[ref] = f"%{len(out)}"
+        if xs and xs[0] in inputs and ((op == "as_u32" and len(xs) == 1) or
+                                        (op == "BitAnd" and len(xs) == 2 and xs[1].isdecimal())):
+            known[key] = names[ref]
         out.append((op, xs))
     return out, rename(names, result)
 
@@ -1900,10 +1916,10 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     continue  # Whole tuple, nested field or invalid index.
             if code and key not in drops and not matches(spec, code) and (not isinstance(spec, list) or all(spec)):
                 claims = set()
-                reduced = inline_constants(spec, claims)
-                if claims and matches(reduced, code):
+                reduced = inline_constants(spec, claims, sig)
+                if matches(reduced, code):
                     spec = reduced
-                    if reductions is not None:
+                    if claims and reductions is not None:
                         reductions[key] = claims
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
@@ -2286,7 +2302,9 @@ def arithmetic(spec, code, widths):
         rhs = side(*spec, [], False)
     except KeyError:
         return
-    params = " ".join(f"({v} : {ty})" for (_, ty), v in inputs.items())
+    # A final store can advance a cursor independently of the returned value.
+    used = set(re.findall(r"\bv\d+\b", lhs+" "+rhs))
+    params = " ".join(f"({v} : {ty})" for (_, ty), v in inputs.items() if v in used)
     return f"{params} : {lhs} = {rhs} := by\n  bit_formula"
 
 
@@ -2755,6 +2773,31 @@ def store_rules(candidates, hits):
         timestamps.append((ops, f"%{i+8}"))
     require("rustbox_primitives", "fn ntp_wire_us(", timestamps)
 
+    fields = [("Ge", ["arg0", "225"]), ("#when false", ["%0"]), ("as_u32", ["arg0"]),
+              ("Rem", ["%2", "9"]), ("Div", ["%2", "9"]), ("Rem", ["%4", "5"]),
+              ("Div", ["%4", "5"]), ("Add", ["%3", "%5"]), ("Gt", ["%7", "4"])]
+    corrupt = ("Err", ["$error::Error::Corrupt"])
+    require("compcol", ">::parse(_1: u8) -> Result<Props,", [
+        (fields+[("#when false", ["%8"]), ("#record Props lc lp pb", ["%3", "%5", "%6"]),
+                 ("Ok", ["%10"])], "%11"),
+        (fields+[("#when true", ["%8"]), corrupt], "%10"),
+        ([fields[0], ("#when true", ["%0"]), corrupt], "%2")])
+
+    used = "arg0.bits_consumed"
+    require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
+        ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
+        ("as_u32", ["arg1"]), ("Sub", ["63", "%3"]), ("Shr", ["%2", "%4"]),
+        ("as_u32", ["%5"]), ("Add", [used, "%3"]), ("#store "+used, ["%7"])], "%6"))
+    read = [("#case other 0", ["arg1"]), ("refill", ["arg0"]), ("#load "+used, []),
+            ("saturating_sub", ["64", "%2"]), ("as_u32", ["arg1"]), ("Gt", ["%4", "%3"])]
+    require("zrip_core", ">::read_bits(_1: &mut ReverseBitReader", [
+        (read+[("#when false", ["%5"]), ("#load arg0.container", []), ("#load "+used, []),
+               ("Shl", ["%7", "%8"]), ("Sub", ["64", "%4"]), ("Shr", ["%9", "%10"]),
+               ("as_u32", ["%11"]), ("#load "+used, []), ("Add", ["%13", "%4"]),
+               ("#store "+used, ["%14"]), ("Ok", ["%12"])], "%16"),
+        (read+[("#when true", ["%5"]), ("Err", ["$DecompressError::InputExhausted"])], "%7"),
+        ([("#case equal 0", ["arg1"]), ("Ok", ["0"])], "%1")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2987,9 +3030,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1786, closure=1174+2*extra, arithmetic=93+extra,
-                       branching=946, paths=4314, callbacks=448+extra, cleanup=99, captures=149,
-                       scalar=357, indices=626, indexed=294)
+    required = Counter(function=1792, closure=1174+2*extra, arithmetic=94+extra,
+                       branching=951, paths=4328, callbacks=448+extra, cleanup=99, captures=149,
+                       scalar=361, indices=626, indexed=294)
     required.update({"#try Option": 71, "#try Result": 207})
     missing = required - counts
     if missing:
@@ -3001,9 +3044,9 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
-    if len(equations) < 39:
+    if len(equations) < 41:
         raise ValueError("missing inline arithmetic")
     with (out/(arch+"-inline.lean")).open("w") as f:
         print("import Std\nnamespace Checked", file=f)

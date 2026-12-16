@@ -1028,3 +1028,30 @@ theorem hcIndex (word : UInt32) :
   · change (word.toNat * 2654435761 % 4294967296) / 131072 < 32768
     omega
 #print axioms hcIndex
+
+-- A reverse read returns precisely the next n bits, including width zero at exhaustion.
+theorem reverseField (word : BitVec 64) (c n i : Nat) (width : n ≤ 32) (avail : c+n ≤ 64) :
+    let bit := decide (i < n) && word.getLsbD (64-c-n+i)
+    ((((word <<< (c &&& 63)) >>> 1) >>> (63-n)).setWidth 32).getLsbD i = bit ∧
+    (((word <<< c) >>> (64-n)).setWidth 32).getLsbD i = bit ∧ c+n ≤ 64 := by
+  have mask : c &&& 63 = c % 64 := Nat.and_two_pow_sub_one_eq_mod c 6
+  simp only [mask, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft]
+  by_cases h : i < n
+  · rw [Nat.mod_eq_of_lt (show c < 64 by omega)]
+    simp [h, show i < 32 by omega, show 1+(63-n+i) = 64-n+i by omega,
+          show 64-n+i < 64 by omega, show ¬64-n+i < c by omega,
+          show 64-n+i-c = 64-c-n+i by omega, avail]
+  · simp [h, show ¬1+(63-n+i) < 64 by omega, show ¬64-n+i < 64 by omega, avail]
+#print axioms reverseField
+
+-- The accepted property byte is exactly the mixed-radix encoding of valid fields.
+theorem lzmaProperties (b : Nat) :
+    (b < 225 ∧ b%9 + b/9%5 ≤ 4) ↔
+    ∃ lc lp pb : Nat, lc+lp ≤ 4 ∧ pb ≤ 4 ∧ b = lc + 9*(lp + 5*pb) ∧
+                       lc = b%9 ∧ lp = b/9%5 ∧ pb = b/9/5 := by
+  constructor
+  · intro h
+    exact ⟨b%9, b/9%5, b/9/5, h.2, by omega, by omega, rfl, rfl, rfl⟩
+  · rintro ⟨lc, lp, pb, h, hpb, he, hl, hp, hb⟩
+    omega
+#print axioms lzmaProperties

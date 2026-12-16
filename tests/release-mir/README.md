@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,491 | 50,497 |
+| Blocks in bodies with functional checks | 50,526 | 50,532 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,370 | 2,371 |
+| Acyclic without functional checks | 2,364 | 2,365 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,786 | 1,786 |
+| Functions | 1,792 | 1,792 |
 | Closures | 1,174 | 1,176 |
 | Also checked as decisions | 24 | 24 |
-| With additional arithmetic proof | 93 | 94 |
-| Distinct trace and arithmetic theorems | 2,843 | 2,846 |
+| With additional arithmetic proof | 94 | 95 |
+| Distinct trace and arithmetic theorems | 2,850 | 2,853 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1944,10 +1944,10 @@ Checks included preservation of untouched count and broadcast fields.
 
 When the compiler folds nonnegative integer operations within an
 expression, the reader checks the resulting literals and registers.
-`ARCH-inline.lean` validates 39 distinct natural number equations and
+`ARCH-inline.lean` validates 41 distinct natural number equations and
 bounds, including representable casts. This assumes the source constants
 and intermediate operations fit their original Rust types. A modified
-result failed in all 39 cases per target. Lean also rejected changes
+result failed in all 41 cases per target. Lean also rejected changes
 to 58 operands and four register copies. Six callback dependencies
 were checked by removing the corresponding targets. The 26 expression
 checks add 25 bodies because `poll_millis` already had a decision proof.
@@ -1965,6 +1965,26 @@ Each Linux guest ran 589,860 timestamp conversions, 65,540 hash and
 65,540 fixed-point price cases, 65,537 length threshold cases and 54
 timer cases per overflow mode. The timer probe linked the engine.
 The remaining probes used extracted private functions.
+
+The reader shares identical literal masks and widening casts on
+by-value unsigned arguments. For the LZMA properties parser, the
+source and MIR paths must agree on both rejection tests and all
+three fields. `lzmaProperties` proves the accepted byte encodes
+the fields in bases nine and five with the engine’s joint limit
+on `lc + lp`. A probe of the extracted parser compared all 256 bytes
+with independently enumerated field triples.
+
+For the two Zstd reverse readers, `reverseField` proves each output bit
+selects the corresponding input bit for widths up to 32 and enough
+buffered bits. This includes width zero at exhaustion. The regular
+reader reloads the cursor and word after refill, rejects insufficient
+input and advances the cursor on success. The branchless reader requires
+enough buffered bits from its caller. The proof assumes a correct refill.
+Lean rejected 149 changed operands and five stale reads per target.
+
+In each overflow mode on each Linux guest, the linked engine matched
+a bit-at-a-time reference for 2,242,064 reads per method. Another
+197,296 short reads reported exhaustion without consuming input.
 
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
@@ -2065,7 +2085,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,314 paths through 946 bodies and
+Each architecture covers 4,328 paths through 951 bodies and
 278 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
