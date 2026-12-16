@@ -1,0 +1,186 @@
+import Std
+namespace Checked
+
+theorem regexInit (shape groups : Nat) (nullable : Bool) :
+    (shape &&& 3 ≠ 0 ↔ shape%2 = 1 ∨ shape/2%2 = 1) ∧
+    ((if nullable then groups ≠ 0 else False) ↔ nullable ∧ 0 < groups) := by
+  rw [show shape &&& 3 = shape%4 from Nat.and_two_pow_sub_one_eq_mod _ 2]
+  cases nullable <;> simp <;> omega
+
+theorem preSearch (p size : Nat) (found : Nat → Bool)
+    (h : p = 2^64-1 ∨ p ≤ size) (small : size < 2^63) :
+    (if p = 18446744073709551615 then false else found p) =
+    (if p ≤ size then found p else false) := by
+  split <;> split <;> first | rfl | omega
+
+theorem weight (preLen : Nat) (present backref : Bool) (shift : Nat) (bound : shift ≤ 6) :
+    let w := if preLen ≠ 0 then 1 else if !present then 32 else
+      if backref then 64 else 64 >>> shift
+    1 ≤ w ∧ w ≤ 64 ∧ (preLen ≠ 0 → w = 1) ∧
+      (preLen = 0 → !present → w = 32) ∧
+      (preLen = 0 → present → backref → w = 64) ∧
+      (preLen = 0 → present → !backref → w*2^shift = 64) := by
+  have h : ∀ i : Fin 7, 1 ≤ 64 >>> i.val ∧ 64 >>> i.val ≤ 64 ∧ (64 >>> i.val)*2^i.val = 64 :=
+    by decide +kernel
+  specialize h ⟨shift,by omega⟩
+  by_cases p : preLen = 0 <;> cases present <;> cases backref <;> simp_all
+
+def runBytes : List (Option UInt8) → List UInt8
+  | some b::xs => b :: runBytes xs
+  | _ => []
+
+theorem literalRun (xs : List (Option UInt8)) :
+    ∃ tail, xs = (runBytes xs).map some ++ tail ∧ (tail = [] ∨ tail.head? = some none) := by
+  induction xs with
+  | nil => exact ⟨[],rfl,Or.inl rfl⟩
+  | cons x xs ih =>
+    cases x with
+    | none => exact ⟨none::xs,rfl,Or.inr rfl⟩
+    | some b =>
+      obtain ⟨tail,e,h⟩ := ih
+      exact ⟨tail,by simp only [runBytes,List.map_cons,List.cons_append]; rw [← e],h⟩
+
+theorem asByte (t : Fin 3) (b : UInt8) :
+    let out := if t.val = 0 then some b else none
+    (out = some b ↔ t.val = 0) ∧ (out = none ↔ t.val = 1 ∨ t.val = 2) := by
+  simp only
+  split <;> simp_all <;> omega
+
+theorem occInit : let stamps := List.replicate 256 0
+    stamps.length = 256 ∧ ∀ i : Fin 256, stamps[i.val]? ≠ some 1 := by
+  simp only [List.length_replicate, List.getElem?_replicate]; simp
+
+def reset : List (Nat × α) → List (Nat × α)
+  | [] => []
+  | (_,v)::xs => (0,v)::reset xs
+
+theorem wrapEpoch (xs : List (Nat × α)) (hi : Nat) (ok : hi+1 < 2^32) :
+    (reset xs).map Prod.snd = xs.map Prod.snd ∧
+    (reset xs).map Prod.fst = List.replicate xs.length 0 ∧
+    hi*2^32+(2^32-1) < (hi+1)*2^32+1 ∧ (hi+1)*2^32+1 < 2^64 := by
+  refine ⟨?_,?_,by omega,by omega⟩
+  · induction xs <;> simp_all [reset]
+  · induction xs <;> simp_all [reset,List.replicate_succ]
+
+-- P i means the requested byte occurs at i. A cache describes the entire
+-- half-open prefix for every starting offset, including offsets past it.
+def First (P : Nat → Prop) (lo hi : Nat) : Option Nat → Prop
+  | none => ∀ j, lo ≤ j → j < hi → ¬P j
+  | some q => lo ≤ q ∧ q < hi ∧ P q ∧ ∀ j, lo ≤ j → j < q → ¬P j
+
+def Cached (P : Nat → Prop) (endPos : Nat) (xs : List Nat) :=
+  xs.length ≤ 5 ∧ ∀ i, First P i endPos (xs.find? (· ≥ i))
+
+private theorem skipPrefix (P : Nat → Prop) (lo k : Nat)
+    (absent : First P lo k none) (hi : Nat) (out : Option Nat)
+    (right : First P (max lo k) hi out) : First P lo hi out := by
+  have extend (n : Nat) (h : ∀ j, max lo k ≤ j → j < n → ¬P j) :
+      ∀ j, lo ≤ j → j < n → ¬P j := by
+    intro j l u
+    by_cases b : j < k
+    · exact absent j l b
+    · exact h j (by omega) u
+  cases out with
+  | none => exact extend _ right
+  | some q =>
+    obtain ⟨a,b,c,d⟩ := right
+    exact ⟨by omega,b,c,extend _ d⟩
+
+def growCache (k size : Nat) (xs : List Nat) (found : Option Nat) :=
+  match found with
+  | none => (size,xs)
+  | some q => if xs.length < 5 then (q+1,xs ++ [q]) else (k,xs)
+
+private theorem grow (P : Nat → Prop) (k size : Nat) (xs : List Nat)
+    (old : Cached P k xs) (h : k ≤ size) (found : Option Nat) (hit : First P k size found) :
+    let r := growCache k size xs found
+    r.1 ≤ size ∧ Cached P r.1 r.2 := by
+  cases found with
+  | none =>
+    refine ⟨Nat.le_refl _,old.1,fun i => ?_⟩
+    have a := old.2 i
+    simp only [growCache]
+    cases e : xs.find? (· ≥ i) with
+    | none =>
+      rw [e] at a
+      exact skipPrefix P i k a size none (fun j l u => hit j (by omega) u)
+    | some q =>
+      rw [e] at a
+      exact ⟨a.1,Nat.lt_of_lt_of_le a.2.1 h,a.2.2⟩
+  | some q =>
+    obtain ⟨l,u,p,first⟩ := hit
+    simp only [growCache]
+    split
+    · refine ⟨by omega,by simp; omega,fun i => ?_⟩
+      have a := old.2 i
+      rw [List.find?_append]
+      cases e : xs.find? (· ≥ i) with
+      | some j =>
+        rw [e] at a
+        exact ⟨a.1,Nat.lt_of_lt_of_le a.2.1 (by omega),a.2.2⟩
+      | none =>
+        rw [e] at a
+        by_cases b : i ≤ q
+        · simp [b,First]
+          exact ⟨p,fun j lo hi => if m : j < k then a j lo m else first j (by omega) hi⟩
+        · simp [b,First]; omega
+    · exact ⟨h,old⟩
+
+def scanCache (xs : List Nat) (k size fromPos : Nat) (scan : Nat → Option Nat) :=
+  match xs.find? (· ≥ fromPos) with
+  | some q => (some q,k,xs)
+  | none =>
+    let start := max k fromPos
+    if start ≥ size then (none,k,xs) else
+      let r := scan start
+      (r,if start = k then growCache k size xs r else (k,xs))
+
+private theorem shortScan (P : Nat → Prop) (k size i : Nat) (xs : List Nat)
+    (old : Cached P k xs) (h : k ≤ size) (small : size < 2^32-1)
+    (scan : Nat → Option Nat) (spec : ∀ j, j < size → First P j size (scan j)) :
+    let (r,k',xs') := scanCache xs k size i scan
+    First P i size r ∧ k' ≤ size ∧ k' < 2^32 ∧ Cached P k' xs' := by
+  have a := old.2 i
+  unfold scanCache
+  cases e : xs.find? (· ≥ i) with
+  | some q =>
+    rw [e] at a
+    exact ⟨⟨a.1,Nat.lt_of_lt_of_le a.2.1 h,a.2.2⟩,h,by omega,old⟩
+  | none =>
+    rw [e] at a
+    simp only
+    split
+    · exact ⟨skipPrefix P i k a size none (by intro j l u; omega),h,by omega,old⟩
+    have hit := spec (max k i) (by omega)
+    have r := skipPrefix P i k a size _ (by rw [Nat.max_comm i k]; exact hit : First P (max i k) size (scan (max k i)))
+    split
+    · rename_i start
+      rw [start] at hit ⊢ r
+      obtain ⟨b,c⟩ := grow P k size xs old h _ hit
+      exact ⟨r,b,by omega,c⟩
+    · exact ⟨r,h,by omega,old⟩
+
+-- A stale stamp discards the prefix. The wide-buffer path bypasses
+-- the cache entirely, even for a stale stamp.
+theorem occNext (P : Nat → Prop) (k size i : Nat) (xs : List Nat) (fresh : Bool)
+    (old : fresh → k ≤ size ∧ Cached P k xs) (start : i ≤ size)
+    (scan : Nat → Option Nat) (spec : ∀ j, j ≤ size → First P j size (scan j)) :
+    let result := if size ≥ 4294967295 then (scan i,k,xs) else
+      scanCache (if fresh then xs else []) (if fresh then k else 0) size i scan
+    First P i size result.1 ∧
+      (if size ≥ 4294967295 then result.2 = (k,xs) else
+        result.2.1 ≤ size ∧ result.2.1 < 2^32 ∧ Cached P result.2.1 result.2.2) := by
+  by_cases b : size ≥ 4294967295
+  · simp [b,spec i start]
+  simp only [b,ite_false]
+  have init : (if fresh then k else 0) ≤ size ∧
+      Cached P (if fresh then k else 0) (if fresh then xs else []) := by
+    cases fresh
+    · exact ⟨Nat.zero_le _,by simp,fun _ _ _ h => (Nat.not_lt_zero _ h).elim⟩
+    · exact old rfl
+  have r := shortScan P _ size i _ init.2 init.1 (by omega) scan (fun j l => spec j (by omega))
+  exact r
+
+theorem mergeable (re : Bool) (groups : Nat) :
+    (if re then decide (groups = 0) else false) = (re && !(groups > 0)) := by
+  cases re <;> cases groups <;> simp

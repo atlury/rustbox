@@ -1,0 +1,100 @@
+regexInit fn regex::<impl at engines/sedes/src/regex.rs:65:1: 65:11>::new(_1: Parsed, _2: bool, _3: bool) -> Regex {
+_5 = copy (_1.3: bool); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+_6 = copy (_1.1: usize); _4 = Ne(move _6, const 0_usize); goto -> bb3;
+_4 = const false; goto -> bb3;
+_7 = copy (_1.1: usize); _10 = copy (_1.5: u8); _9 = BitAnd(move _10, const 3_u8); _8 = Ne(move _9, const 0_u8); _11 = move (_1.0: parse::Ast); _12 = copy (_1.2: bool); _13 = [const 0_u8; 8]; _0 = Regex { pre_len: const 0_u8, pre: move _13, pre_whole: const false, all_lit: const false, has_inner: const false, in_wait: const 0_u32, np_from: const 0_u32, np_epoch: const 0_u64, np_upto: const 0_usize, en_epoch: const 0_u64, asserts: move _8, eng: const core::option::Option::<Box<Engine>>::None, glushkov: const core::option::Option::<Box<Glushkov64>>::None, inner: const core::option::Option::<Box<Inner>>::None, nsub: move _7, ast: move _11, multiline: copy _2, icase: copy _3, has_backref: move _12, capture_bt: move _4, made: const false }; return;
+
+preSearch fn regex::<impl at engines/sedes/src/regex.rs:65:1: 65:11>::exec_pre(_1: &mut Regex, _2: &[u8], _3: usize, _4: Mode, _5: &mut Vec<(isize, isize)>, _6: &mut Occ) -> bool {
+_8 = &(*_1); _10 = copy ((*_1).0: u8); _9 = move _10 as usize (IntToInt); _7 = Regex::starts(move _8, copy _2, copy _3, move _9, copy _6) -> [return: bb1, unwind unreachable];
+switchInt(copy _7) -> [18446744073709551615: bb2, otherwise: bb3];
+_0 = const false; goto -> bb5;
+_0 = Regex::exec_found(move _1, move _2, move _3, move _7, move _4, move _5, move _6) -> [return: bb4, unwind unreachable];
+goto -> bb5;
+return;
+
+weight fn regex::<impl at engines/sedes/src/regex.rs:65:1: 65:11>::weight(_1: &Regex) -> u32 {
+_3 = copy ((*_1).0: u8); switchInt(copy _3) -> [0: bb5, otherwise: bb4];
+unreachable;
+// DBG: _4 = &((((*_1).11: core::option::Option<alloc::boxed::Box<regex::Engine>>) as Some).0: alloc::boxed::Box<regex::Engine>); // DBG: _5 = &_4; _11 = no_retag copy (((((*_1).11: core::option::Option<alloc::boxed::Box<regex::Engine>>) as Some).0: alloc::boxed::Box<regex::Engine>).0: core::ptr::Unique<regex::Engine>); _9 = copy _11 as *const regex::Engine (BoxDerefTransmute); _6 = copy ((*_9).0: bool); switchInt(move _6) -> [0: bb7, otherwise: bb6];
+_0 = const 32_u32; goto -> bb8;
+_0 = const 1_u32; goto -> bb8;
+_2 = discriminant(((*_1).11: core::option::Option<alloc::boxed::Box<regex::Engine>>)); switchInt(move _2) -> [0: bb3, 1: bb2, otherwise: bb1];
+_0 = const 64_u32; goto -> bb8;
+// DBG: _7 = &((((*_1).11: core::option::Option<alloc::boxed::Box<regex::Engine>>) as Some).0: alloc::boxed::Box<regex::Engine>); _12 = no_retag copy (((((*_1).11: core::option::Option<alloc::boxed::Box<regex::Engine>>) as Some).0: alloc::boxed::Box<regex::Engine>).0: core::ptr::Unique<regex::Engine>); _10 = copy _12 as *const regex::Engine (BoxDerefTransmute); _8 = copy (((*_10).3: dfa::Fwd).8: u8); _0 = Shr(const 64_u32, move _8); goto -> bb8;
+return;
+
+literalRun fn inner_literal::{closure#0}(_1: &{closure@engines/sedes/src/regex.rs:700:15: 700:39}, _2: usize) -> Vec<u8> {
+_7 = no_retag copy ((*_1).0: &alloc::vec::Vec<regex::inner_literal::It<'_>>); _6 = core::ops::RangeFrom::<usize> { start: copy _2 }; _5 = <Vec<It<'_>> as Index<core::ops::RangeFrom<usize>>>::index(move _7, move _6) -> [return: bb1, unwind unreachable];
+_4 = core::slice::<impl [It<'_>]>::iter(move _5) -> [return: bb2, unwind unreachable];
+_3 = <core::slice::Iter<'_, It<'_>> as Iterator>::map_while::<u8, {closure@engines/sedes/src/regex.rs:703:24: 703:27}>(move _4, const ZeroSized: {closure@engines/sedes/src/regex.rs:703:24: 703:27}) -> [return: bb3, unwind unreachable];
+_0 = <MapWhile<core::slice::Iter<'_, It<'_>>, {closure@engines/sedes/src/regex.rs:703:24: 703:27}> as Iterator>::collect::<Vec<u8>>(move _3) -> [return: bb4, unwind unreachable];
+return;
+
+asByte fn inner_literal::{closure#0}::{closure#0}(_1: &mut {closure@engines/sedes/src/regex.rs:703:24: 703:27}, _2: &It<'_>) -> core::option::Option<u8> {
+_3 = discriminant((*_2)); switchInt(move _3) -> [0: bb1, otherwise: bb2];
+// DBG: _4 = &(((*_2) as Byte).0: u8); _5 = copy (((*_2) as Byte).0: u8); _0 = core::option::Option::<u8>::Some(move _5); goto -> bb3;
+_0 = const core::option::Option::<u8>::None; goto -> bb3;
+return;
+
+occInit fn regex::<impl at engines/sedes/src/regex.rs:889:1: 889:9>::new() -> Occ {
+_4 = [const 0_u32; 5]; _3 = OccE { stamp: const 0_u32, upto: const 0_u32, n: const 0_u32, pos: move _4 }; _2 = [move _3; 256]; _1 = Box::<[OccE; 256]>::new(move _2) -> [return: bb1, unwind unreachable];
+_0 = Occ { ver: const 1_u32, hi: const 0_u32, grown: const false, e: move _1 }; return;
+
+wrapEpoch fn regex::<impl at engines/sedes/src/regex.rs:889:1: 889:9>::wrapped(_1: &mut Occ) -> () {
+_12 = no_retag copy (((*_1).3: alloc::boxed::Box<[regex::OccE; 256]>).0: core::ptr::Unique<[regex::OccE; 256]>); _11 = copy _12 as *const [regex::OccE; 256] (BoxDerefTransmute); _5 = &mut (*_11); _4 = copy _5 as &mut [regex::OccE] (PointerCoercion(Unsize, Implicit)); _3 = core::slice::<impl [OccE]>::iter_mut(move _4) -> [return: bb1, unwind unreachable];
+_2 = <core::slice::IterMut<'_, OccE> as IntoIterator>::into_iter(move _3) -> [return: bb2, unwind unreachable];
+_6 = move _2; goto -> bb3;
+_8 = &mut _6; _7 = <core::slice::IterMut<'_, OccE> as Iterator>::next(move _8) -> [return: bb4, unwind unreachable];
+_9 = discriminant(_7); switchInt(move _9) -> [0: bb7, 1: bb6, otherwise: bb5];
+unreachable;
+_10 = copy ((_7 as Some).0: &mut regex::OccE); ((*_10).0: u32) = const 0_u32; goto -> bb3;
+((*_1).0: u32) = const 1_u32; ((*_1).1: u32) = Add(copy ((*_1).1: u32), const 1_u32); return;
+
+occNext fn regex::<impl at engines/sedes/src/regex.rs:889:1: 889:9>::next0(_1: &mut Occ, _2: u8, _3: &[u8], _4: usize) -> core::option::Option<usize> {
+_5 = PtrMetadata(copy _3); _6 = Ge(copy _5, const 4294967295_usize); switchInt(move _6) -> [0: bb5, otherwise: bb1];
+_9 = core::ops::RangeFrom::<usize> { start: copy _4 }; _8 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _3, move _9) -> [return: bb2, unwind unreachable];
+_7 = memchr(move _2, move _8) -> [return: bb3, unwind unreachable];
+_11 = &_4; _10 = {closure@engines/sedes/src/regex.rs:938:62: 938:65} { from: copy _11 }; _0 = core::option::Option::<usize>::map::<usize, {closure@engines/sedes/src/regex.rs:938:62: 938:65}>(move _7, move _10) -> [return: bb4, unwind unreachable];
+goto -> bb36;
+_13 = copy _2 as usize (IntToInt); _14 = Lt(copy _13, const 256_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _13) -> [success: bb6, unwind unreachable];
+_53 = no_retag copy (((*_1).3: alloc::boxed::Box<[regex::OccE; 256]>).0: core::ptr::Unique<[regex::OccE; 256]>); _52 = copy _53 as *const [regex::OccE; 256] (BoxDerefTransmute); _12 = &mut (*_52)[_13]; _15 = copy ((*_1).0: u32); _17 = copy ((*_12).0: u32); _16 = Ne(move _17, copy _15); switchInt(move _16) -> [0: bb8, otherwise: bb7];
+((*_12).0: u32) = copy _15; ((*_12).1: u32) = const 0_u32; ((*_12).2: u32) = const 0_u32; goto -> bb9;
+goto -> bb9;
+_21 = copy ((*_12).2: u32); _20 = move _21 as usize (IntToInt); _19 = core::ops::Range::<usize> { start: const 0_usize, end: move _20 }; _18 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _19) -> [return: bb10, unwind unreachable];
+_22 = move _18; goto -> bb11;
+_24 = &mut _22; _23 = <core::ops::Range<usize> as Iterator>::next(move _24) -> [return: bb12, unwind unreachable];
+_25 = discriminant(_23); switchInt(move _25) -> [0: bb15, 1: bb14, otherwise: bb13];
+unreachable;
+_26 = copy ((_23 as Some).0: usize); _30 = Lt(copy _26, const 5_usize); assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _26) -> [success: bb16, unwind unreachable];
+_34 = copy ((*_12).1: u32); _33 = move _34 as usize (IntToInt); _35 = core::cmp::max::<usize>(copy _4, copy _33) -> [return: bb20, unwind unreachable];
+_29 = copy ((*_12).3: [u32; 5])[_26]; _28 = move _29 as usize (IntToInt); _27 = Ge(move _28, copy _4); switchInt(move _27) -> [0: bb19, otherwise: bb17];
+assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _26) -> [success: bb18, unwind unreachable];
+_32 = copy ((*_12).3: [u32; 5])[_26]; _31 = move _32 as usize (IntToInt); _0 = core::option::Option::<usize>::Some(move _31); goto -> bb35;
+goto -> bb11;
+_36 = Ge(copy _35, copy _5); switchInt(move _36) -> [0: bb22, otherwise: bb21];
+_0 = const core::option::Option::<usize>::None; goto -> bb35;
+_39 = core::ops::RangeFrom::<usize> { start: copy _35 }; _38 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _3, move _39) -> [return: bb23, unwind unreachable];
+_37 = memchr(move _2, move _38) -> [return: bb24, unwind unreachable];
+_40 = discriminant(_37); switchInt(move _40) -> [0: bb25, 1: bb26, otherwise: bb13];
+_51 = Eq(copy _35, copy _33); switchInt(move _51) -> [0: bb33, otherwise: bb32];
+_41 = copy ((_37 as Some).0: usize); _42 = Add(copy _35, copy _41); _43 = Eq(copy _35, copy _33); switchInt(move _43) -> [0: bb31, otherwise: bb27];
+_46 = copy ((*_12).2: u32); _45 = move _46 as usize (IntToInt); _44 = Lt(move _45, const 5_usize); switchInt(move _44) -> [0: bb30, otherwise: bb28];
+_48 = copy ((*_12).2: u32); _47 = move _48 as usize (IntToInt); _49 = Lt(copy _47, const 5_usize); assert(move _49, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _47) -> [success: bb29, unwind unreachable];
+((*_12).3: [u32; 5])[_47] = copy _42 as u32 (IntToInt); ((*_12).2: u32) = Add(copy ((*_12).2: u32), const 1_u32); _50 = copy _42 as u32 (IntToInt); ((*_12).1: u32) = Add(move _50, const 1_u32); goto -> bb31;
+goto -> bb31;
+_0 = core::option::Option::<usize>::Some(copy _42); goto -> bb34;
+((*_12).1: u32) = copy _5 as u32 (IntToInt); goto -> bb33;
+_0 = const core::option::Option::<usize>::None; goto -> bb34;
+goto -> bb37;
+goto -> bb36;
+goto -> bb37;
+return;
+
+mergeable fn execute::{closure#5}(_1: &mut {closure@applets/grep/src/lib.rs:489:21: 489:24}, _2: &&Pattern) -> bool {
+_7 = no_retag copy (*_2); _3 = discriminant((*_7)); switchInt(move _3) -> [1: bb2, 0: bb1, otherwise: bb6];
+_0 = const false; goto -> bb5;
+_8 = no_retag copy (*_2); // DBG: _4 = &(((*_8) as Re).0: alloc::boxed::Box<rustbox_sedes::regex::Regex>); // DBG: _5 = &_4; _10 = no_retag copy ((((*_8) as Re).0: alloc::boxed::Box<rustbox_sedes::regex::Regex>).0: core::ptr::Unique<rustbox_sedes::regex::Regex>); _9 = copy _10 as *const rustbox_sedes::regex::Regex (BoxDerefTransmute); _6 = copy ((*_9).14: usize); switchInt(copy _6) -> [0: bb3, otherwise: bb4];
+_0 = const true; goto -> bb5;
+goto -> bb1;
+return;
+unreachable;

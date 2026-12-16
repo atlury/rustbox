@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,503 | 54,509 |
+| Blocks in bodies with functional checks | 54,586 | 54,592 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,057 | 2,058 |
-| Cyclic without functional checks | 1,639 | 1,638 |
+| Acyclic without functional checks | 2,050 | 2,051 |
+| Cyclic without functional checks | 1,637 | 1,636 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1314,6 +1314,27 @@ tested the extracted helpers against independent field arithmetic
 and mnemonic construction. Each overflow mode covered the 384
 shift cases, 1,536 structure selections, 392 pair and multiply
 selections and 192 increment or decrement selections.
+
+## Regex selection and byte cache
+
+The [reader](sedes.py) binds nine [release graphs](Regex.mir.in) to
+field and variant declarations. [Lean](Regex.lean.in) proves that for
+every starting offset in bounds the occurrence cache returns the first
+matching byte or reports absence. Its five entries describe a prefix
+that stays valid across appends. A stale stamp resets the prefix and
+buffers of at least 2³²−1 bytes bypass the cache. This uses the first-hit
+contract of the underlying scan. The reset proof requires the high
+counter to have room for one increment.
+
+Other checks cover initialization flags, the prefix miss sentinel,
+search weights for shifts up to six, literal runs, and the grep group
+test. Full matching, filter construction and caller invalidation remain
+separate. Each guest in each overflow mode checked 2,236,416 cache
+queries against a linear search and 319,488 literal searches against
+sliding windows. Extracted code covered 17,496 runs and a forced stamp
+wrap across 256 entries. Each reader rejected 83 block deletions and
+changes to 312 registers, 93 edges, 50 fields, 46 operations and 37
+constants. Lean rejected eleven altered claims.
 
 ## fmt path selection
 
