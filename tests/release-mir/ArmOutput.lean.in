@@ -1,0 +1,90 @@
+import Std
+namespace Checked
+theorem packTile : ∀ index : Fin 16, ∀ size : Fin 8,
+    let n := BitVec.ofNat 16 index.val
+    let code := BitVec.ofNat 16 size.val
+    let packed := n ||| (code <<< 4)
+    (packed &&& 15) = n ∧ ((packed >>> 4) &&& 7) = code ∧ packed < 128 := by decide +kernel
+
+theorem memExt (rm rn : Nat) :
+    (rm &&& 31) < 32 ∧ (rn &&& 31) < 32 := by
+  change rm &&& (2^5-1) < 32 ∧ rn &&& (2^5-1) < 32
+  simp only [Nat.and_two_pow_sub_one_eq_mod]
+  omega
+
+theorem crypto (op : Nat) :
+    (op &&& 7) = 5 ↔ ∃ k, op = 8*k + 5 := by
+  rw [show 7 = 2^3-1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  constructor
+  · intro h; exact ⟨op/8,by omega⟩
+  · rintro ⟨k,h⟩; omega
+
+theorem formLookup (forms : List Nat) (matchesWord : Nat → Bool) :
+    forms.find? matchesWord = none ↔ ∀ f ∈ forms, matchesWord f = false := by
+  simp
+
+theorem mul (probes : List Bool) :
+    probes.any id = false ↔ ∀ hit ∈ probes, hit = false := by simp
+
+theorem aluLookup (earlier later : List Nat) (f : Nat) (p : Nat → Bool)
+    (skip : ∀ x ∈ earlier, p x = false) (hit : p f = true) :
+    (earlier ++ f :: later).find? p = some f := by
+  induction earlier <;> simp_all [List.find?]
+
+theorem zaIndex (n bits : Nat) :
+    let unit := 2^bits
+    (n%unit) + unit*(n/unit) = n := by exact Nat.mod_add_div _ _
+
+theorem tile (n : Nat) : (n &&& 31) = n % 32 := by
+  rw [show 31 = 2^5-1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+
+theorem mopa (a b : Nat) (half : Bool) :
+    ((a = 0 ∨ a = 1) ∧ (b = 0 ∨ (b = 1 ∧ half = false))) ↔
+    a < 2 ∧ b < (if half then 1 else 2) := by cases half <;> simp <;> omega
+
+theorem mop4s (a b sizeTag : Nat) :
+    ((a = 0 ∨ a = 1) ∧ ((sizeTag = 0 ∧ b ≤ 1) ∨ (sizeTag = 1 ∧ b = 0))) ↔
+    a < 2 ∧ sizeTag+b < 2 := by omega
+
+theorem mop4d (a b c d : Nat) (ok : a ≤ 1 ∧ b ≤ 1 ∧ c ≤ 1 ∧ d ≤ 1) :
+    (2*a+b = 2*c+d) ↔ (a = c ∧ b = d) := by omega
+
+theorem code (form : Nat) :
+    (form = 1 ∨ form = 2 ∨ form = 3 ∨ form = 4) ↔
+      1 ≤ form ∧ form < 5 := by omega
+
+theorem decodeInto (n pos : Nat) (ok : pos ≤ n) :
+    (4 ≤ n-pos ↔ pos+4 ≤ n) ∧
+    (4 ≤ n-pos → n-(pos+4)+4 = n-pos) := by omega
+
+theorem formatInsn (used : Nat) :
+    let pad := if used < 8 then 8-used else 1
+    pad ≤ 8 ∧ used+pad = max 8 (used+1) := by dsimp; split <;> omega
+
+theorem formatOperand (name lane : List UInt8) :
+    let text := name ++ [91] ++ lane ++ [93]
+    text.take name.length = name ∧ text.getLast? = some 93 := by
+  constructor
+  · simp [List.append_assoc]
+  · exact List.getLast?_concat
+
+theorem zaMask (mask : Nat) (fit : mask < 256) :
+    (mask ≠ 0 ∧ mask ≠ 255) ↔ 1 ≤ mask ∧ mask ≤ 254 := by omega
+
+theorem zaCollect (count i n : Nat) (bound : count ≤ i ∧ i < n ∧ n ≤ 8) :
+    count < 8 ∧ count+1 ≤ i+1 ∧ i+1 ≤ n := by omega
+
+theorem hexDigits (n : Nat) (pos : 0 < n) (bound : n < 2^64) :
+    n/16 < n ∧ n/16^16 = 0 ∧ n%16 < 16 := by omega
+
+theorem decDigits (n : Nat) (pos : 0 < n) (bound : n < 2^64) :
+    n/10 < n ∧ n/10^20 = 0 ∧ 48+n%10 ≤ 57 := by omega
+
+theorem floatDigits (ip fp : Nat) (ok : fp ≤ 10000000) :
+    let carry := if fp ≥ 10000000 then 1 else 0
+    let digits := fp-carry*10000000
+    digits < 10^7 ∧ (ip+carry)*10000000 + digits = ip*10000000 + fp := by
+  dsimp; split <;> omega
+
+theorem sysLookup (read op1 crn crm op2 : Nat) (r : read ≤ 1) :
+    128*read+16*(op1%8)+crn%16 < 256 ∧ 8*(crm%16)+op2%8 < 128 := by omega

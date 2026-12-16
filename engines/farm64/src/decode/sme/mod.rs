@@ -100,7 +100,7 @@ use crate::register::BANK_P as P;
     let zn = bits(word, 5, 5);
     let zm = bits(word, 16, 5);
     out.set(code);
-    out.push_operand(zreg(zada, dst));
+    out.push_operand(sme2::za_tile(zada, dst));
     out.push_operand(preg_m(pn));
     out.push_operand(preg_m(pm));
     out.push_operand(zreg(zn, src));
@@ -353,7 +353,7 @@ fn decode_mop4(word: u32, out: &mut Instruction) {
         None => return,
     };
     out.set(code);
-    out.push_operand(zreg(zada, dst));
+    out.push_operand(sme2::za_tile(zada, dst));
     out.push_operand(zn);
     out.push_operand(zm);
 }
@@ -408,7 +408,7 @@ fn decode_addha_addva(word: u32, out: &mut Instruction) {
     } else {
         Mnemonic::Addva
     });
-    out.push_operand(zreg(zada, arr));
+    out.push_operand(sme2::za_tile(zada, arr));
     out.push_operand(preg_m(pn));
     out.push_operand(preg_m(pm));
     out.push_operand(zreg(zn, arr));

@@ -43,13 +43,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,313 | 14,313 |
-| Blocks | 275,638 | 275,620 |
-| Blocks in bodies with functional checks | 148,062 | 148,040 |
-| Acyclic bodies | 12,449 | 12,450 |
+| Function bodies | 14,314 | 14,314 |
+| Blocks | 275,640 | 275,622 |
+| Blocks in bodies with functional checks | 149,991 | 149,969 |
+| Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,219 | 1,219 |
-| Cyclic without functional checks | 929 | 929 |
+| Acyclic without functional checks | 1,181 | 1,181 |
+| Cyclic without functional checks | 922 | 922 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1354,14 +1354,15 @@ now use the selector proofs. This reduces the unchecked total by two
 and saves 144 bytes on ARM64 and 192 on x86_64 in full installations.
 Compact installations omit objdump and were unchanged.
 
-LLVM 23.1.2 reassembled all 30,261 instructions printed by each installed
+LLVM 23.1.2 reassembled all 33,187 instructions printed by each installed
 full-profile objdump. The 80 hint and predicate cases included 33
 spelling differences after whitespace normalization, including seven
 numeric prefetch hints in place of names. Another 320 cases exercise loads
 and stores. Another 21,336 cases cover all distinct SVE masks
 for the four operations and check the MOV or DUPM alias explicitly.
 The [decoder field checks](#aarch64-decoder-fields) added 8,525 arithmetic,
-vector and shift cases. Four altered logs failed in the earlier run.
+vector and shift cases. [Operand checks](#aarch64-operand-output) added
+2,926 more. Four altered logs failed in the earlier run.
 To repeat, generate the
 object on the host, run the middle command on each Linux target and
 check the captured logs on the host.
@@ -1371,6 +1372,32 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## AArch64 operand output
+
+The LLVM comparison caught an incorrect destination in the installed
+disassembler. The matrix outer products printed a Z vector instead of
+a ZA tile in 124 cases. MOPA, MOP4, ADDHA and ADDVA now share the
+tile constructor with TMOPA. The [reader](armoutput.py) checks the
+constructor and its four direct uses. The [packing proof](ArmOutput.lean.in)
+recovers all 16 tile indices and eight size codes independently.
+The full installations grew by 288 bytes on ARM64 and 96 on x86_64.
+The compact binaries stayed identical.
+
+The [capacity proof](ArmCapacity.lean.in) follows all control-flow edges
+in 25 functions. It checks that each direct push has a free slot assuming
+an empty operand list on entry, except the pattern and barrier helpers
+which permit three and four existing operands respectively. This uses
+the reader's effect bounds for nested calls and assumes they hold.
+Another [21 graphs](ArmOutput.mir.in) and [four promoted constants](ArmOutputConstants.in)
+cover selection, tile packing, indices, cursor advancement and formatting.
+Those correspondences are manual. Complete instruction decoding and
+formatting remain open.
+
+Each Linux full install passed all 33,187 [LLVM round trips](arm_roundtrip.py),
+including every ZA mask. Lean rejected 25 changed operand counts and
+21 changed claims. Each target rejected 805 block deletions and 3,993
+other edits to the 21 graphs.
 
 ## AArch64 decoder fields
 

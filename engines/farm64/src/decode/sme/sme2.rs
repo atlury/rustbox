@@ -107,7 +107,7 @@ fn build(f: &Form, word: u32, out: &mut Instruction) {
     let gbase = |mid: u8| group_base(word, SME2_MASKS[mid as usize]);
     out.set(f.code);
     if d.shape == Sh::Tmopa {
-        out.push_operand(Operand::SmeTile { tile: mext(word, d.za) as u16 | (size_code(d.acc) << 4), slice: SliceIndicator::None });
+        out.push_operand(za_tile(mext(word, d.za), d.acc));
         out.push_operand(zgroup(gbase(d.zn), 2, d.src));
         out.push_operand(zsrc(mext(word, d.zm), d.src));
         let zkf = mext(word, d.zk);
@@ -1233,3 +1233,7 @@ pub static SME2_FORMS: &[Form] = &[
     F { mask: 0xfff09030, val: 0xc1d01020, code: Mnemonic::Fvdot, desc: 68 }, F { mask: 0xfff09078, val: 0xc1508020, code: Mnemonic::Svdot, desc: 84 },
     F { mask: 0xfff09078, val: 0xc1508030, code: Mnemonic::Uvdot, desc: 84 },
 ];
+
+#[inline] pub(super) fn za_tile(n: u32, arr: VA) -> Operand {
+    Operand::SmeTile { tile: n as u16 | (size_code(arr) << 4), slice: SliceIndicator::None }
+}

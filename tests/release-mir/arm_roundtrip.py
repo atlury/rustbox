@@ -34,8 +34,36 @@ for n in range(31):
             cases.append(f'{op} x{n}, x{30-n}, #{imm}')
 
 
+# Every ZA mask and all tile indices, with vector and predicate registers
+# chosen independently of the destination.
+for mask in range(256):
+    tiles = ", ".join(f"za{i}.d" for i in range(8) if mask >> i & 1)
+    cases.append("zero {" + tiles + "}")
+for i in range(31):
+    for lane in ("4h", "8h", "2s", "4s", "2d"):
+        regs = ", ".join(f"v{r}.{lane}" for r in (i, 31-i, i+1))
+        for angle in (0, 90, 180, 270):
+            cases.append(f"fcmla {regs}, #{angle}")
+            if angle % 180:
+                cases.append(f"fcadd {regs}, #{angle}")
+    for op in ("bfmlalb", "bfmlalt", "fmlalb", "fmlalt"):
+        cases.append(f"{op} z{i}.s, z{31-i}.h, z{i+1}.h")
+    for op in ("ubfx", "sbfx", "bfi", "bfxil"):
+        for start in (0, 1, 15, 31, 32, 63):
+            for width in sorted({1, 64-start}):
+                cases.append(f"{op} x{i}, x{30-i}, #{start}, #{width}")
+    pred = f"p{i%8}/m, p{7-i%8}/m"
+    for op in ("smopa", "umopa", "sumopa", "usmopa"):
+        cases.append(f"{op} za{i%4}.s, {pred}, z{i}.b, z{31-i}.b")
+    for lane, count in (("s", 4), ("d", 8)):
+        for op in ("addha", "addva"):
+            cases.append(f"{op} za{i%count}.{lane}, {pred}, z{i}.{lane}")
+for i in range(4):
+    cases.append(f"smop4a za{i}.s, z{2*i}.b, z{16+2*i}.b")
+
+
 def assemble(lines, *args):
-    return subprocess.check_output(["llvm-mc", "-triple=aarch64", "-mattr=+sve", *args],
+    return subprocess.check_output(["llvm-mc", "-triple=aarch64", "-mattr=+sve2,+sme2,+sme-i16i64,+sme-mop4,+fullfp16,+complxnum,+bf16", *args],
                                    input=("\n".join(lines)+"\n").encode())
 
 

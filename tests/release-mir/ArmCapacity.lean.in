@@ -1,0 +1,43 @@
+import Std
+namespace Checked
+
+structure Block where
+  cap : Nat
+  reset : Bool
+  added : Nat
+  targets : List Nat
+  deriving Inhabited
+
+def Block.next (b : Block) (n : Nat) := (if b.reset then 0 else n) + b.added
+
+def valid (g : Array Block) (initial : Nat) : Bool :=
+  0 < g.size && initial ≤ g[0]!.cap && (List.range g.size).all fun i =>
+    let b := g[i]!
+    b.cap ≤ 5 && b.next b.cap ≤ 5 &&
+    b.targets.all fun j => j < g.size && b.next b.cap ≤ g[j]!.cap
+
+-- A successful call can add fewer operands than its upper bound.
+inductive At (g : Array Block) (initial : Nat) : Nat → Nat → Prop where
+  | start (n) : n ≤ initial → At g initial 0 n
+  | step {i j n m} : At g initial i n → j ∈ g[i]!.targets →
+      m ≤ g[i]!.next n → At g initial j m
+
+def safe (g : Array Block) (initial : Nat) :=
+  ∀ i n, At g initial i n → n ≤ 5 ∧ g[i]!.next n ≤ 5 ∧
+    (g[i]!.reset = false → 0 < g[i]!.added → n < 5)
+
+theorem verified {g : Array Block} {initial : Nat} (h : valid g initial = true) :
+    safe g initial := by
+  simp only [valid, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq] at h
+  intro i n run
+  have inv : i < g.size ∧ n ≤ g[i]!.cap := by
+    induction run with
+    | start n hn => exact ⟨h.1.1, Nat.le_trans hn h.1.2⟩
+    | @step i j n m _ edge ret ih =>
+      obtain ⟨hj, bound⟩ := (h.2 i ih.1).2 j edge
+      refine ⟨hj, ?_⟩
+      unfold Block.next at ret bound
+      cases eq : g[i]!.reset <;> simp [eq] at ret bound <;> omega
+  have cap := (h.2 i inv.1).1
+  unfold Block.next at cap ⊢
+  cases eq : g[i]!.reset <;> simp [eq] at cap ⊢ <;> omega
