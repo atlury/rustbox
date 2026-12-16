@@ -412,3 +412,27 @@ theorem releaseResult (read : String → V) (get : V → String → V) (regs : N
         subst out
         simpa using ih _ _ hy
 #print axioms releaseResult
+
+-- test advances even on a missing operand. The diagnostic receives
+-- that updated cursor. On success unary_advance consumes one more.
+def testStep (n i : Nat) (check : Bool) (err : Nat → Int) : Nat × Except Int Unit :=
+  let j := (i+1) % 2^64
+  (j, if check && decide (j ≥ n) then .error (err j) else .ok ())
+
+theorem stepSpec (n i : Nat) (check : Bool) (err : Nat → Int) (hi : i ≤ n) (hn : n < 2^63) :
+    testStep n i check err =
+    (i+1, if check = true ∧ n ≤ i+1 then .error (err (i+1)) else .ok ()) := by
+  simp [testStep, Nat.mod_eq_of_lt (show i+1 < 2^64 by omega), ge_iff_le]
+
+theorem unarySpec (args : List V) (i : Nat) (err : Nat → Int)
+    (hi : i ≤ args.length) (hn : args.length < 2^63) :
+    (match testStep args.length i true err with
+     | (j, .error e) => some (j, Except.error e)
+     | (j, .ok ()) => if h : j < args.length then some ((j+1) % 2^64, .ok args[j]) else none) =
+    some (if h : i+1 < args.length then (i+2, .ok args[i+1]) else (i+1, .error (err (i+1)))) := by
+  rw [stepSpec _ _ _ _ hi hn]
+  by_cases h : i+1 < args.length
+  · simp [h, Nat.not_le.mpr h, Nat.mod_eq_of_lt (show i+1+1 < 2^64 by omega)]
+  · simp [h, Nat.le_of_not_lt h]
+#print axioms stepSpec
+#print axioms unarySpec

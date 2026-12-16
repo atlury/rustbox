@@ -248,13 +248,20 @@ def checked_reads(steps):
         test = re.fullmatch(r'assert\((?:move|copy) (_\d+), "index out of bounds: the length is \{\} '
                             r'but the index is \{\}", ((?:move|copy) _\d+|const \d+_usize), '
                             r'(copy _\d+|const \d+_usize)\)', row)
-        load = re.fullmatch(r"(_\d+) = (?:copy |&)(.+)\[(_\d+|\d+ of \d+)\];", next(rows, ""))
+        step = next(rows, "")
+        # A closure can reload a shared slice between its guard and load.
+        alias = re.fullmatch(r"(_\d+) = no_retag copy (\((?:\(\*_\d+\)|_\d+)\.\d+: &\[.+\]\));", step)
+        if alias:
+            step = next(rows, "")
+        load = re.fullmatch(r"(_\d+) = (?:(?:no_retag )?copy |&)(.+)\[(_\d+|\d+ of \d+)\];", step)
         if not test or not load or not result:
             raise KeyError(row)
         cond, bound, index = test.groups()
         if result.pop() != f"{cond} = Lt({index}, {bound.replace('move ', 'copy ')});":
             raise KeyError(row)
         dest, base, offset = load.groups()
+        if alias and base != f"(*{alias[1]})":
+            raise KeyError(row)
         pos = index.split()[1].removesuffix("_usize")
         if offset != (pos if pos.startswith("_") else f"{pos} of {int(pos)+1}"):
             raise KeyError(row)
@@ -262,10 +269,16 @@ def checked_reads(steps):
             size = bound.split()[1].removesuffix("_usize")
         else:
             reg = bound.split()[1]
-            if base != f"(*{lengths[reg]})":
+            source = lengths[reg]
+            if alias:
+                if result[-2:] != [f"{source} = no_retag copy {alias[2]};", f"{reg} = PtrMetadata(copy {source});"]:
+                    raise KeyError(row)
+            elif base != f"(*{source})":
                 raise KeyError(row)
             needed.add(reg)
             size = "slice"
+        if alias:
+            result.append(alias[0])
         result.append(f"{dest} = #checked {size}({index}, {base});")
     # Keep metadata when source also uses len().
     used = set(re.findall(r"_\d+\b", "\n".join(x for x in result if " = PtrMetadata(" not in x)))
@@ -1219,7 +1232,35 @@ def release_value(owner, ops):
     return "%"+str(i)+dot+field
 
 
-def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None):
+def test_cursor(sig, graph, layout):
+    """The unary read must follow a successful cursor advance."""
+    if layout != [["named program_name args pos locale sys"]]:
+        raise ValueError(layout)
+    pos, args = "((*_1).2: usize)", "no_retag copy ((*_1).1: &[&[u8]])"
+    bump = f"{pos} = Add(copy {pos}, const 1_usize);"
+    method = "TestEval::<'_, '_>::"
+    arg = "_1: &mut TestEval<'_, '_>"
+    result = "core::result::Result"
+    if sig.endswith(f"::advance({arg}, _2: bool) -> {result}<(), i32> {{"):
+        if graph == [[bump, "switchInt(copy _2) -> [0: bb5, otherwise: bb1];"],
+                     [f"_4 = copy {pos};", f"_7 = {args};", "_5 = PtrMetadata(copy _7);",
+                      "_3 = Ge(move _4, move _5);", "switchInt(move _3) -> [0: bb4, otherwise: bb2];"],
+                     [f"_6 = {method}beyond(move _1) -> [return: bb3, unwind unreachable];"],
+                     [f"_0 = {result}::<(), i32>::Err(move _6);", "goto -> bb6;"], ["goto -> bb5;"],
+                     [f"_0 = const {result}::<(), i32>::Ok(());", "goto -> bb6;"], ["return;"]]:
+            return "stepSpec"
+    if sig.endswith(f"::unary_advance({arg}) -> {result}<&[u8], i32> {{"):
+        paths = branches(graph, 1)
+        if paths and checked_reads(paths[0][0]) == [
+                f"_3 = {method}advance(copy _1, const true);", "_2 = #try Result(move _3);",
+                f"_7 = copy {pos};", f"_10 = {args};", f"_11 = {args};",
+                "_6 = #checked slice(copy _7, (*_11));", bump,
+                f"_0 = {result}::<&[u8], i32>::Ok(copy _6);", "return;"]:
+            return "unarySpec"
+    raise ValueError(sig)
+
+
+def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None, cursors=None):
     tables = declarations(out/(arch+".types"))
     if drops is None:
         drops = {}
@@ -1245,6 +1286,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 sites.setdefault((f.name, m.groups()), []).append(key)
                 layouts[key] = [(int(i), name) for name, _, i, _ in bindings.captures(body)]
             if key in checked:
+                continue
+            if (f.name.startswith("rustbox_primitives-") and sig.startswith("fn test_applet::<impl at ")
+                    and re.search(r">::(?:unary_)?advance\(", sig)):
+                layout = lookup(tables[f.stem], "ports::test_applet::TestEval")
+                claim = test_cursor(sig, instructions(body), layout)
+                if cursors is not None:
+                    cursors[key] = "chain_cursor", claim
                 continue
             if m := method.match(sig):
                 paths.add(m[1])
@@ -1912,8 +1960,10 @@ def validate(arch, files, out, checked):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
     links, drops, literals = {}, {}, {}
-    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals)
+    candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals, hits)
                   if c and matches(s, c)}
+    if sorted(p for _, p in hits.values()) != ["stepSpec", "unarySpec"]:
+        raise ValueError(("test cursor coverage", hits))
     ready = linked(candidates, links, checked)
     # Keep each shared project view tied to a separately checked implementation.
     for crate, ty in (("binbun_x86", "State"), ("rustbox_jq", "RcStr"), ("zrip_encode", "MatchTable"),
@@ -2012,10 +2062,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1405, closure=1081+2*extra, arithmetic=88+extra,
-                       branching=626, paths=1895, callbacks=369+extra, cleanup=99, captures=119,
-                       scalar=215, indices=413, indexed=225)
-    required.update({"#try Option": 60, "#try Result": 121})
+    required = Counter(function=1411, closure=1096+2*extra, arithmetic=88+extra,
+                       branching=632, paths=1917, callbacks=369+extra, cleanup=99, captures=119,
+                       scalar=217, indices=451, indexed=246)
+    required.update({"#try Option": 60, "#try Result": 124})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2025,7 +2075,7 @@ def validate(arch, files, out, checked):
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
-              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "spawnFailure"]
+              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
@@ -2035,7 +2085,7 @@ def validate(arch, files, out, checked):
             for claim, proof in batch:
                 f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
         check_lean(dest, shared+[proof for _, proof in batch])
-    print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
+    print(arch, len(hits)-2, "ordered expressions and two test cursor contracts", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:
             raise ValueError(key)

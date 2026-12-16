@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 42,621 | 42,627 |
+| Blocks in bodies with functional checks | 42,789 | 42,795 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,864 | 2,865 |
+| Acyclic without functional checks | 2,841 | 2,842 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -977,6 +977,25 @@ explicit shifts. The nonblank scanner passed 16,448 cursor and result
 checks per run. These probes exercise the extracted functions separately
 from installed executables.
 
+## Test argument cursor
+
+The `test` applet advances past a unary operator before fetching
+its operand. The checker binds both methods to the declared argument
+slice and cursor fields. It requires a fresh read after the successful
+call, checks propagation of the error and follows the explicit bounds
+assertion. For an initial cursor at or before the end of a slice of
+length below 2^63, Lean proves the two increments cannot wrap. A missing
+operand calls the diagnostic with the advanced cursor. Otherwise the
+result is the next argument and the final cursor skips both words.
+The diagnostic is assumed to return without moving the cursor.
+
+Each target rejected 33 instruction edits and two layout changes. Lean
+rejected an incorrect boundary, a missed increment and a stale read.
+In each overflow mode Linux guests checked 165,888 parser cases using
+a recording diagnostic and 1,638,400 regex byte and LZ4 lane operations.
+The full and compact installations ran `test`, `expr`, `tr`, `grep`,
+`sed`, `diff3` and `m4` command cases.
+
 ## Ordered expressions
 
 The [Rust reader](types/src/chain.rs) uses syn to read call sequences
@@ -1217,8 +1236,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 225 bodies the reader checks 413 index operations across all paths.
-These include 62 element selections, 192 guarded loads or fixed array
+For 246 bodies the reader checks 451 index operations across all paths.
+These include 62 element selections, 230 guarded loads or fixed array
 projections and 159 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1229,6 +1248,14 @@ This assumes the supplied list and natural number views represent the
 Rust values. It leaves panic diagnostics and caller bounds open.
 Per target the reader rejected 726 changes to operands or range kinds
 and Lean rejected eleven incorrect claims.
+
+For 21 further bodies rustc reloads a shared reference between the
+bounds check and the indexed load. A reloaded slice must refer to the
+exact field used to obtain the length. The two projections, metadata,
+comparison, assertion and load must be adjacent on the path.
+For a fixed array the bound must equal its declared size. Each target
+rejected 76 changed operands, 43 changed registers and 33 changed fields.
+Lean rejected a substituted index base in each of the 21 traces.
 
 Static table references require a unique source declaration and matching
 allocation bytes, length and alignment. The reader follows the relocation
@@ -1363,11 +1390,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,405 | 1,405 |
-| Closures | 1,081 | 1,083 |
+| Functions | 1,411 | 1,411 |
+| Closures | 1,096 | 1,098 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,371 | 2,374 |
+| Distinct trace and arithmetic theorems | 2,391 | 2,394 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1608,8 +1635,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,895 paths through 626 bodies and
-181 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,917 paths through 632 bodies and
+184 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
