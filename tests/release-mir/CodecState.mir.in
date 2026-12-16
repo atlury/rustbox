@@ -1,0 +1,212 @@
+adler checksum::<impl at engines/compcol/src/checksum.rs:9:1: 9:13>::new() -> Adler32
+_0 = const Adler32 {{ a: @a@_u32, b: @b@_u32 }}; return;
+
+update checksum::<impl at engines/compcol/src/checksum.rs:9:1: 9:13>::update(_1: &mut Adler32, _2: &[u8]) -> ()
+_6 = copy ((*_1).$adler.a: u32); _7 = copy ((*_1).$adler.b: u32); _5 = adler32_@adlerCall@(move _6, move _7, move _2) =>
+_3 = copy (_5.0: u32); _4 = copy (_5.1: u32); ((*_1).$adler.a: u32) = copy _3; ((*_1).$adler.b: u32) = copy _4; return;
+
+resetAdler checksum::<impl at engines/compcol/src/checksum.rs:9:1: 9:13>::reset(_1: &mut Adler32) -> ()
+_2 = Adler32::new() =>
+(*_1) = move _2; return;
+
+crc checksum::<impl at engines/compcol/src/checksum.rs:138:1: 138:11>::new() -> checksum::Crc32
+_0 = const checksum::Crc32 {{ state: u32::MAX }}; return;
+
+crcConst checksum::<impl at engines/compcol/src/checksum.rs:138:1: 138:11>::new() -> checksum::Crc32
+_0 = checksum::Crc32 { state: const u32::MAX }; return;
+
+resetCrc checksum::<impl at engines/compcol/src/checksum.rs:138:1: 138:11>::reset(_1: &mut checksum::Crc32) -> ()
+_2 = checksum::Crc32::new() =>
+(*_1) = move _2; return;
+
+inflateConfig deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:16:1: 16:31>::default() -> deflate::decoder::DecoderConfig
+_1 = Vec::<u8>::new() =>
+_0 = deflate::decoder::DecoderConfig { dictionary: move _1, window_size: const @defaultWindow@_usize }; return;
+
+replaceDictionary deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:25:1: 25:19>::with_dictionary(_1: deflate::decoder::DecoderConfig, _2: Vec<u8>) -> deflate::decoder::DecoderConfig
+drop((_1.$inflateConfig.dictionary: alloc::vec::Vec<u8>)) =>
+(_1.$inflateConfig.dictionary: alloc::vec::Vec<u8>) = copy _2; _0 = move _1; return;
+
+inflate deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::new() -> deflate::decoder::Decoder
+_0 = deflate::decoder::Decoder::with_window_capacity(const @inflateWindow@_usize) =>
+return;
+
+block deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::decode_block(_1: &mut deflate::decoder::Decoder, _2: &[u8], _3: &mut [u8]) -> Result<(Progress, Status), error::Error>
+((*_1).$inflate.stop_at_block: bool) = const @block0Call@; _0 = <deflate::decoder::Decoder as traits::Decoder>::decode(copy _1, move _2, move _3) =>
+((*_1).$inflate.stop_at_block: bool) = const @block1Call@; return;
+
+boundary deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::at_block_boundary(_1: &deflate::decoder::Decoder) -> bool
+_3 = discriminant(((*_1).$inflate.state: deflate::decoder::DecState)); _2 = Eq(copy _3, const 0_isize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_4 = copy ((*_1).$inflate.pending: usize); _0 = Eq(move _4, const 0_usize); goto -> bb3;
+_0 = const false; goto -> bb3;
+return;
+
+load deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::load_dictionary(_1: &mut deflate::decoder::Decoder, _2: &[u8]) -> ()
+((*_1).$inflate.hist_end: usize) = const @hist@_usize; ((*_1).$inflate.pending: usize) = const @pending@_usize; _3 = deflate::decoder::Decoder::push_history(move _1, move _2) =>
+return;
+
+keep deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::reset_keep_window(_1: &mut deflate::decoder::Decoder) -> ()
+_3 = &mut ((*_1).$inflate.bit_reader: bits::BitReader); _2 = bits::BitReader::reset(move _3) =>
+((*_1).$inflate.pending: usize) = const @pendingK@_usize; ((*_1).$inflate.deferred: core::option::Option<error::Error>) = const core::option::Option::<error::Error>::None; _4 = DecState::BlockHeader; drop(((*_1).$inflate.state: deflate::decoder::DecState)) =>
+((*_1).$inflate.state: deflate::decoder::DecState) = move _4; ((*_1).$inflate.last_block: bool) = const @keep0Call@; ((*_1).$inflate.poisoned: bool) = const @keep1Call@; ((*_1).$inflate.block_ended: bool) = const @keep2Call@; return;
+
+slide deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::slide(_1: &mut deflate::decoder::Decoder, _2: usize) -> ()
+_4 = copy ((*_1).$inflate.hist_end: usize); _3 = <usize as Ord>::min(move _2, move _4) =>
+_12 = no_retag copy (((*_1).$inflate.window: alloc::boxed::Box<[u8]>).0: core::ptr::Unique<[u8]>); _11 = copy _12 as *const [u8] (BoxDerefTransmute); _6 = &mut (*_11); _9 = copy ((*_1).$inflate.hist_end: usize); _8 = Sub(move _9, copy _3); _10 = copy ((*_1).$inflate.hist_end: usize); _7 = core::ops::Range::<usize> { start: move _8, end: move _10 }; _5 = core::slice::<impl [u8]>::copy_within::<core::ops::Range<usize>>(move _6, move _7, const 0_usize) =>
+((*_1).$inflate.hist_end: usize) = copy _3; return;
+
+poisonDeflate deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::poison(_1: &mut deflate::decoder::Decoder, _2: error::Error) -> error::Error
+((*_1).$inflate.poisoned: bool) = const @poisonDeflate0Call@; _0 = copy _2; return;
+
+deflateConfig deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:41:1: 41:31>::default() -> deflate::encoder::EncoderConfig
+_0 = deflate::encoder::EncoderConfig { level: const @defaultLevel@_u8, max_distance: const @distance@_usize, strategy: const Strategy::Default, mem_level: const @mem@_u8 }; return;
+
+bits deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:52:1: 52:19>::with_window_bits(_1: deflate::encoder::EncoderConfig, _2: u8) -> deflate::encoder::EncoderConfig
+_3 = <u8 as Ord>::clamp(move _2, const @low@_u8, const @high@_u8) =>
+(_1.$deflateConfig.max_distance: usize) = Shl(const @one@_usize, move _3); _0 = copy _1; return;
+
+bitWriter deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:252:1: 252:15>::new() -> deflate::encoder::BitWriter
+_0 = const deflate::encoder::BitWriter {{ acc: @acc@_u64, nbits: @nbits@_u32 }}; return;
+
+dictionary deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:632:1: 632:13>::with_dictionary(_1: deflate::encoder::Encoder, _2: &[u8]) -> deflate::encoder::Encoder
+_4 = PtrMetadata(copy _2); _3 = <usize as Ord>::min(copy _4, const @history@_usize) =>
+_6 = &mut (_1.$deflate.dictionary: alloc::vec::Vec<u8>); _5 = Vec::<u8>::clear(move _6) =>
+_8 = &mut (_1.$deflate.dictionary: alloc::vec::Vec<u8>); _11 = Sub(copy _4, copy _3); _10 = core::ops::RangeFrom::<usize> { start: move _11 }; _9 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _2, move _10) =>
+_7 = Vec::<u8>::extend_from_slice(move _8, move _9) =>
+_13 = &mut _1; _12 = <deflate::encoder::Encoder as RawEncoder>::raw_reset(move _13) =>
+_0 = move _1; return;
+
+params deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:632:1: 632:13>::set_params(_1: &mut deflate::encoder::Encoder, _2: u8, _3: Strategy) -> ()
+_4 = <u8 as Ord>::min(move _2, const @maxLevel@_u8) =>
+((*_1).$deflate.level: u8) = move _4; _6 = copy ((*_1).$deflate.level: u8); _5 = LevelParams::from_level(move _6) =>
+((*_1).$deflate.params: deflate::encoder::LevelParams) = move _5; ((*_1).$deflate.strategy: deflate::encoder::Strategy) = copy _3; return;
+
+table inftable::<impl at engines/compcol/src/deflate/inftable.rs:82:1: 82:36>::new() -> Table<SIZE>
+_1 = [const @unused@_u32; SIZE]; _2 = Vec::<u32>::new() =>
+_0 = Table::<SIZE> { root: move _1, sub: move _2, max_len: const @maxLen@_u32 }; return;
+
+finder lz77::<impl at engines/compcol/src/deflate/lz77.rs:43:1: 43:17>::new() -> MatchFinder
+_0 = MatchFinder::with_max_distance(const @finderWindow@_usize) =>
+return;
+
+scan scan_window(_1: usize) -> (usize, u32)
+_2 = Ge(copy _1, const @width@_usize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_3 = Sub(copy _1, const @back@_usize); _0 = (move _3, const u32::MAX); goto -> bb3;
+_0 = const (@start@_usize, @mask@_u32); goto -> bb3;
+return;
+
+zdict zlib::<impl at engines/compcol/src/zlib.rs:38:1: 38:13>::with_config(_1: zlib::DecoderConfig) -> zlib::Decoder
+_2 = zlib::Decoder::new() =>
+_3 = move (_1.$zlibConfig.dictionary: alloc::vec::Vec<u8>); drop((_2.$zlib.dictionary: alloc::vec::Vec<u8>)) =>
+(_2.$zlib.dictionary: alloc::vec::Vec<u8>) = move _3; _0 = move _2; return;
+
+needs zlib::<impl at engines/compcol/src/zlib.rs:38:1: 38:13>::needs_dictionary(_1: &zlib::Decoder) -> bool
+_2 = &((*_1).$zlib.phase: zlib::DecPhase); _0 = <zlib::DecPhase as PartialEq>::eq(move _2, const zlib::Decoder::needs_dictionary::promoted[0]) =>
+return;
+
+zblock zlib::<impl at engines/compcol/src/zlib.rs:38:1: 38:13>::decode_block(_1: &mut zlib::Decoder, _2: &[u8], _3: &mut [u8]) -> Result<(Progress, Status), error::Error>
+((*_1).$zlib.stop_at_block: bool) = const @zblock0Call@; _5 = &mut ((*_1).$zlib.inner: deflate::decoder::Decoder); _4 = deflate::decoder::Decoder::set_stop_at_block(move _5, const @zblock1Call@) =>
+_0 = <zlib::Decoder as traits::Decoder>::decode(copy _1, move _2, move _3) =>
+((*_1).$zlib.stop_at_block: bool) = const @zblock2Call@; _7 = &mut ((*_1).$zlib.inner: deflate::decoder::Decoder); _6 = deflate::decoder::Decoder::set_stop_at_block(move _7, const @zblock3Call@) =>
+return;
+
+poisonZlib zlib::<impl at engines/compcol/src/zlib.rs:38:1: 38:13>::poison(_1: &mut zlib::Decoder, _2: error::Error) -> error::Error
+((*_1).$zlib.poisoned: bool) = const @poisonZlib0Call@; _0 = copy _2; return;
+
+resetZlib zlib::<impl at engines/compcol/src/zlib.rs:162:1: 162:28>::raw_reset(_1: &mut zlib::Decoder) -> ()
+_3 = &mut ((*_1).$zlib.inner: deflate::decoder::Decoder); _2 = <deflate::decoder::Decoder as RawDecoder>::raw_reset(move _3) =>
+_5 = &mut ((*_1).$zlib.adler: checksum::Adler32); _4 = Adler32::reset(move _5) =>
+((*_1).$zlib.header_idx: u8) = const @headZ@_u8; ((*_1).$zlib.dictid_idx: u8) = const @dictZ@_u8; ((*_1).$zlib.trailer_idx: u8) = const @trailerZ@_u8; ((*_1).$zlib.phase: zlib::DecPhase) = const zlib::DecPhase::Header; ((*_1).$zlib.poisoned: bool) = const @resetZlib0Call@; return;
+
+gzipLevel full::<impl at engines/compcol/src/gzip/full.rs:23:1: 23:31>::default() -> full::EncoderConfig
+_0 = const full::EncoderConfig {{ level: @gzip@_u8 }}; return;
+
+gblock full::<impl at engines/compcol/src/gzip/full.rs:63:1: 63:13>::decode_block(_1: &mut full::Decoder, _2: &[u8], _3: &mut [u8]) -> Result<(Progress, Status), error::Error>
+((*_1).$gzip.stop_at_block: bool) = const @gblock0Call@; _5 = &mut ((*_1).$gzip.inner: deflate::decoder::Decoder); _4 = deflate::decoder::Decoder::set_stop_at_block(move _5, const @gblock1Call@) =>
+_0 = <full::Decoder as traits::Decoder>::decode(copy _1, move _2, move _3) =>
+((*_1).$gzip.stop_at_block: bool) = const @gblock2Call@; _7 = &mut ((*_1).$gzip.inner: deflate::decoder::Decoder); _6 = deflate::decoder::Decoder::set_stop_at_block(move _7, const @gblock3Call@) =>
+return;
+
+poisonGzip full::<impl at engines/compcol/src/gzip/full.rs:63:1: 63:13>::poison(_1: &mut full::Decoder, _2: error::Error) -> error::Error
+((*_1).$gzip.poisoned: bool) = const @poisonGzip0Call@; _0 = copy _2; return;
+
+resetGzip full::<impl at engines/compcol/src/gzip/full.rs:179:1: 179:28>::raw_reset(_1: &mut full::Decoder) -> ()
+_3 = &mut ((*_1).$gzip.inner: deflate::decoder::Decoder); _2 = <deflate::decoder::Decoder as RawDecoder>::raw_reset(move _3) =>
+_5 = &mut ((*_1).$gzip.crc: checksum::Crc32); _4 = checksum::Crc32::reset(move _5) =>
+((*_1).$gzip.isize_count: u32) = const @countG@_u32; ((*_1).$gzip.header_idx: u8) = const @headG@_u8; ((*_1).$gzip.flg: u8) = const @flg@_u8; ((*_1).$gzip.aux_idx: u8) = const @aux@_u8; ((*_1).$gzip.aux_xlen: u16) = const @xlen@_u16; ((*_1).$gzip.aux_remaining: u32) = const @remaining@_u32; ((*_1).$gzip.trailer_idx: u8) = const @trailerG@_u8; _7 = &mut ((*_1).$gzip.hcrc: checksum::Crc32); _6 = checksum::Crc32::reset(move _7) =>
+((*_1).$gzip.phase: gzip::full::DecPhase) = const full::DecPhase::FixedHeader; ((*_1).$gzip.poisoned: bool) = const @resetGzip0Call@; return;
+
+header build_header(_1: u8) -> [u8; 10]
+_0 = [const @id1@_u8, const @id2@_u8, const @method@_u8, const @flags@_u8, const @t0@_u8, const @t1@_u8, const @t2@_u8, const @t3@_u8, copy _1, const u8::MAX]; return;
+
+resetGzipEnc full::<impl at engines/compcol/src/gzip/full.rs:575:1: 575:28>::raw_reset(_1: &mut full::Encoder) -> ()
+_3 = &mut ((*_1).$gzipEnc.inner: deflate::encoder::Encoder); _2 = <deflate::encoder::Encoder as RawEncoder>::raw_reset(move _3) =>
+_5 = &mut ((*_1).$gzipEnc.crc: checksum::Crc32); _4 = checksum::Crc32::reset(move _5) =>
+((*_1).$gzipEnc.isize_count: u32) = const @isize@_u32; ((*_1).$gzipEnc.header_idx: u8) = const @head@_u8; ((*_1).$gzipEnc.trailer: [u8; 8]) = [const @trailer@_u8; 8]; ((*_1).$gzipEnc.trailer_idx: u8) = const @tail@_u8; ((*_1).$gzipEnc.phase: gzip::full::EncPhase) = const full::EncPhase::Header; return;
+
+range engine::<impl at engines/compcol/src/lzma/engine.rs:119:1: 119:18>::new() -> RangeEncoder
+_1 = Vec::<u8>::new() =>
+_0 = RangeEncoder { low: const @origin@_u64, range: const u32::MAX, cache: const @cache@_u8, cache_size: const @cacheSize@_u64, out: move _1 }; return;
+
+resetDict lzma2_encoder::<impl at engines/compcol/src/lzma2_internal/lzma2_encoder.rs:81:1: 81:24>::reset_dict(_1: &mut Lzma2StreamEncoder) -> ()
+_6 = &mut ((*_1).$stream.win: alloc::vec::Vec<u8>); _5 = Vec::<u8>::clear(move _6) =>
+_7 = copy ((*_1).$stream.pos: u64); ((*_1).$stream.win_base: u64) = move _7; ((*_1).$stream.first: bool) = const @resetDict0Call@; ((*_1).$stream.need_state_reset: bool) = const @resetDict1Call@; (((*_1).$stream.core: lzma::engine::LzmaEncCore).$core.output_pos: u64) = const @output@_u64; return;
+
+xzLevel xz::<impl at engines/compcol/src/xz/mod.rs:134:1: 134:31>::default() -> xz::EncoderConfig
+_0 = const xz::EncoderConfig {{ level: @xz@_u8 }}; return;
+
+maxDict xz::<impl at engines/compcol/src/xz/mod.rs:146:1: 146:19>::new() -> xz::DecoderConfig
+_0 = const xz::DecoderConfig {{ max_dict_size: @limit@_u64 }}; return;
+
+xzHeader build_stream_header() -> [u8; 12]
+_3 = const xz::build_stream_header::promoted[0] as &[u8] (PointerCoercion(Unsize, Implicit)); _2 = crc32(move _3) =>
+_1 = core::num::<impl u32>::to_le_bytes(move _2) =>
+_4 = copy _1[0 of 1]; _5 = copy _1[1 of 2]; _6 = copy _1[2 of 3]; _7 = copy _1[3 of 4]; _0 = [const @magic1@_u8, const @magic2@_u8, const @magic3@_u8, const @magic4@_u8, const @magic5@_u8, const @magic6@_u8, const @flag0@_u8, const @flag1@_u8, move _4, move _5, move _6, move _7]; return;
+
+poisonXz xz::<impl at engines/compcol/src/xz/mod.rs:781:1: 781:13>::poison(_1: &mut xz::Decoder, _2: error::Error) -> error::Error
+((*_1).$xz.poisoned: bool) = const @poisonXz0Call@; _0 = copy _2; return;
+
+resetXz xz::<impl at engines/compcol/src/xz/mod.rs:1793:1: 1793:28>::raw_reset(_1: &mut xz::Decoder) -> ()
+_4 = copy ((*_1).$xz.max_dict_size: u64); _3 = xz::DecoderConfig::with_max_dict_size(move _4) =>
+_2 = xz::Decoder::with_config(move _3) =>
+drop((*_1)) =>
+(*_1) = move _2; return;
+
+fast block::<impl at engines/compcol/src/lz4/block.rs:68:1: 68:15>::new() -> FastTable
+_1 = [const u32::MAX; @slotCount@]; _0 = FastTable { slots: move _1 }; return;
+
+clear block::<impl at engines/compcol/src/lz4/block.rs:68:1: 68:15>::clear(_1: &mut FastTable) -> ()
+_4 = &mut ((*_1).$fast.slots: [u32; 4096]); _3 = copy _4 as &mut [u32] (PointerCoercion(Unsize, Implicit)); _2 = core::slice::<impl [u32]>::fill(move _3, const u32::MAX) =>
+return;
+
+literals literals_price(_1: usize) -> usize
+_0 = copy _1; _2 = Ge(copy _1, const @litThreshold@_usize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_5 = Sub(copy _1, const @litBias@_usize); _4 = Div(move _5, const @litDiv@_usize); _3 = Add(const @litExtra@_usize, move _4); _0 = Add(copy _0, move _3); goto -> bb2;
+return;
+
+sequence sequence_overhead(_1: usize) -> usize
+_0 = const @overhead@_usize; _2 = Ge(copy _1, const @matchThreshold@_usize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_5 = Sub(copy _1, const @matchBias@_usize); _4 = Div(move _5, const @matchDiv@_usize); _3 = Add(const @matchExtra@_usize, move _4); _0 = Add(copy _0, move _3); goto -> bb2;
+return;
+
+multiFrame frame::<impl at engines/compcol/src/lz4/frame.rs:105:1: 105:31>::default() -> frame::DecoderConfig
+_0 = const frame::DecoderConfig {{ multi_frame: @multiFrame0Call@ }}; return;
+
+poisonLz4 frame::<impl at engines/compcol/src/lz4/frame.rs:661:1: 661:13>::poison(_1: &mut frame::Decoder, _2: error::Error) -> Result<T, error::Error>
+((*_1).$lz4.poisoned: bool) = const @poisonLz40Call@; _0 = Result::<T, error::Error>::Err(copy _2); return;
+
+resetLz4 frame::<impl at engines/compcol/src/lz4/frame.rs:883:1: 883:28>::raw_reset(_1: &mut frame::Decoder) -> ()
+((*_1).$lz4.phase: lz4::frame::DecPhase) = const frame::DecPhase::Magic; ((*_1).$lz4.accum_len: u8) = const @used@_u8; ((*_1).$lz4.accum_need: u8) = const @need@_u8; ((*_1).$lz4.skip_remaining: u32) = const @skip@_u32; _2 = frame::Decoder::begin_frame(copy _1) =>
+((*_1).$lz4.poisoned: bool) = const @resetLz40Call@; return;
+
+multiStream bzip2::decoder::<impl at engines/compcol/src/bzip2/decoder.rs:30:1: 30:31>::default() -> bzip2::decoder::DecoderConfig
+_0 = const bzip2::decoder::DecoderConfig {{ multi_stream: @multiStream0Call@ }}; return;
+
+poisonBzip bzip2::decoder::<impl at engines/compcol/src/bzip2/decoder.rs:273:1: 273:13>::poison(_1: &mut bzip2::decoder::Decoder, _2: error::Error) -> error::Error
+((*_1).$bzip.poisoned: bool) = const @poisonBzip0Call@; _0 = copy _2; return;
+
+resetBzip bzip2::decoder::<impl at engines/compcol/src/bzip2/decoder.rs:671:1: 671:28>::raw_reset(_1: &mut bzip2::decoder::Decoder) -> ()
+_3 = &mut ((*_1).$bzip.in_buf: alloc::vec::Vec<u8>); _2 = Vec::<u8>::clear(move _3) =>
+((*_1).$bzip.bit_pos: usize) = const @cursor@_usize; _4 = core::option::Option::<BlockOut>::None; drop(((*_1).$bzip.out: core::option::Option<bzip2::decoder::BlockOut>)) =>
+((*_1).$bzip.out: core::option::Option<bzip2::decoder::BlockOut>) = move _4; drop(((*_1).$bzip.block: core::option::Option<alloc::boxed::Box<bzip2::decoder::BlockDecode>>)) =>
+((*_1).$bzip.block: core::option::Option<alloc::boxed::Box<bzip2::decoder::BlockDecode>>) = const core::option::Option::<Box<BlockDecode>>::None; ((*_1).$bzip.combined_crc: u32) = const @combined@_u32; ((*_1).$bzip.level: u8) = const @level@_u8; ((*_1).$bzip.phase: bzip2::decoder::Phase) = const bzip2::decoder::Phase::Header; ((*_1).$bzip.poisoned: bool) = const @resetBzip0Call@; ((*_1).$bzip.finishing: bool) = const @resetBzip1Call@; ((*_1).$bzip.retry_at: usize) = const @retry@_usize; ((*_1).$bzip.output_produced: u64) = const @produced@_u64; return;

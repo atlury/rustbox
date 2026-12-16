@@ -1,0 +1,198 @@
+import Std
+namespace Checked
+
+-- The machine and the reference operate on logical field values.
+-- Calls and drops are assumed to return. Input and output slices are
+-- represented by their initialized bytes. Allocation identity is hidden.
+abbrev Bytes := List UInt8
+
+def initialAdler : Nat × Nat := (@a@, @b@)
+
+theorem codec_adler : initialAdler.1 + 65536 * initialAdler.2 = 1 ∧
+    initialAdler.1 < 65521 ∧ initialAdler.2 < 65521 := by decide
+
+theorem codec_resetAdler : initialAdler = (1,0) := by decide
+
+theorem codec_update (run : String → Nat → Nat → Bytes → Nat × Nat)
+    (s : Nat × Nat) (input : Bytes) :
+    let r := run "@adlerCall@" s.1 s.2 input
+    (r.1, r.2) = run "@adlerRef@" s.1 s.2 input := by rfl
+
+def initialCrc := (UInt32.ofNat (2^32-1))
+theorem codec_crc : initialCrc ^^^ 0xffffffff = 0 := by decide
+theorem codec_crcConst : initialCrc = ~~~(0 : UInt32) := by decide
+theorem codec_resetCrc (s : UInt32) : (fun _ => initialCrc) s = 0xffffffff := by rfl
+
+theorem codec_inflateConfig : (([] : Bytes), @defaultWindow@) = ([], 2^15) := by decide
+
+def replace {α β : Type} (p : α × β) (v : α) := (v,p.2)
+theorem codec_replaceDictionary (config : Bytes × Nat) (dict : Bytes) :
+    let r := replace config dict
+    r.1 = dict ∧ r.2 = config.2 := ⟨rfl,rfl⟩
+
+theorem codec_inflate {S : Type} (create : Nat → S) :
+    create @inflateWindow@ = create (2^15) := by rfl
+theorem codec_finder {S : Type} (create : Nat → S) :
+    create @finderWindow@ = create (2^15) := by rfl
+
+-- The stop flags apply during exactly the inner call. A reply can
+-- carry either progress or an error, including all other state effects.
+def once {F R : Type} (on off : F) (decode : F → R) := (decode on,off)
+theorem codec_block {R : Type} (decode : Bool → R) :
+    once @block0Call@ @block1Call@ decode = (decode true,false) := by rfl
+theorem codec_zblock {R : Type} (decode : Bool × Bool → R) :
+    once (@zblock0Call@,@zblock1Call@) (@zblock2Call@,@zblock3Call@) decode =
+    (decode (true,true),false,false) := by rfl
+theorem codec_gblock {R : Type} (decode : Bool × Bool → R) :
+    once (@gblock0Call@,@gblock1Call@) (@gblock2Call@,@gblock3Call@) decode =
+    (decode (true,true),false,false) := by rfl
+
+theorem codec_boundary (tag pending : Nat) :
+    (if tag == 0 then pending == 0 else false) = true ↔ tag = 0 ∧ pending = 0 := by
+  by_cases h : tag = 0 <;> simp [h]
+
+theorem codec_load {S : Type} (push : Nat → Nat → Bytes → S) (dict : Bytes) :
+    push @hist@ @pending@ dict = push 0 0 dict := by rfl
+
+-- Copy the suffix to the front. An overlapping copy reads from
+-- the old slice. Only the first kept bytes remain logically live.
+def suffix (xs : Bytes) (n : Nat) := xs.drop (xs.length - min n xs.length)
+theorem codec_slide (xs : Bytes) (keep : Nat) :
+    let n := min keep xs.length
+    let buf := suffix xs keep ++ xs.drop n
+    xs.length - n + n = xs.length ∧ buf.length = xs.length ∧
+    buf.take n = xs.drop (xs.length - keep) := by
+  have h : (suffix xs keep).length = min keep xs.length := by
+    simp only [suffix,List.length_drop]; omega
+  dsimp
+  refine ⟨by omega,by simp only [List.length_append,h,List.length_drop]; omega,?_⟩
+  rw [← h, List.take_left]
+  unfold suffix
+  rw [show xs.length - min keep xs.length = xs.length - keep by omega]
+
+theorem codec_dictionary (xs : Bytes) :
+    let r := suffix xs @history@
+    r.length = min xs.length 32768 ∧ r = xs.drop (xs.length - 32768) := by
+  unfold suffix
+  simp only [List.length_drop]
+  exact ⟨by omega, congrArg (fun n => xs.drop n) (by omega)⟩
+
+theorem codec_deflateConfig :
+    (@defaultLevel@,@distance@,@mem@) = (6,2^15,8) := by decide
+
+theorem codec_bits (b : Nat) :
+    let k := min (max b @low@) @high@
+    9 ≤ k ∧ k ≤ 15 ∧ @one@ * 2^k = 2^(if b < 9 then 9 else if b > 15 then 15 else b) := by
+  refine ⟨by omega, by omega, ?_⟩
+  rw [Nat.one_mul]
+  congr 1
+  split <;> first | omega | split <;> omega
+
+theorem codec_bitWriter : @acc@ = 0 ∧ @nbits@ = 0 := by decide
+theorem codec_params {P : Type} (fromLevel : Nat → P) (n : Nat) :
+    let level := min n @maxLevel@
+    (level,fromLevel level) = if n ≤ 9 then (n,fromLevel n) else (9,fromLevel 9) := by
+  dsimp
+  split <;> congr 1 <;> first | omega | congr 1; omega
+
+theorem codec_table (n i : Nat) (h : i < n) :
+    let root := List.replicate n (@unused@ : Nat)
+    root.length = n ∧ root[i]? = some (2^15 + 3*2^12) ∧ @maxLen@ = 0 := by
+  simp [h]
+
+theorem codec_scan (n : Nat) :
+    let p := if n ≥ @width@ then (n-@back@,2^32-1) else (@start@,@mask@)
+    p.1 + min n 3 = n ∧ p.2 = 2^(8 * (if n < 3 then 3 else 4)) - 1 := by
+  dsimp
+  split <;> split <;> simp <;> omega
+
+theorem codec_zdict {S : Type} (fresh : Bytes × S) (dict : Bytes) :
+    replace fresh dict = (dict,fresh.2) := by rfl
+theorem codec_needs (phase : Nat) : (phase == 2) = true ↔ phase = 2 := by simp
+
+-- A poison transition retains the exact error and all other logical fields.
+def poison {S E : Type} (b : Bool) (s : S) (e : E) := ((s,b),e)
+theorem codec_poisonDeflate {S E : Type} (s : S) (e : E) :
+    poison @poisonDeflate0Call@ s e = ((s,true),e) := by rfl
+theorem codec_poisonZlib {S E : Type} (s : S) (e : E) :
+    poison @poisonZlib0Call@ s e = ((s,true),e) := by rfl
+theorem codec_poisonGzip {S E : Type} (s : S) (e : E) :
+    poison @poisonGzip0Call@ s e = ((s,true),e) := by rfl
+theorem codec_poisonXz {S E : Type} (s : S) (e : E) :
+    poison @poisonXz0Call@ s e = ((s,true),e) := by rfl
+theorem codec_poisonBzip {S E : Type} (s : S) (e : E) :
+    poison @poisonBzip0Call@ s e = ((s,true),e) := by rfl
+theorem codec_poisonLz4 {S E T : Type} (s : S) (e : E) :
+    poison @poisonLz40Call@ s (Except.error (α := T) e) = ((s,true),Except.error e) := by rfl
+
+-- Resets are projections onto the affected fields. Scratch buffers and
+-- saved configuration stay outside the projection unless named below.
+theorem codec_keep (history : Bytes) :
+    (@pendingK@, @keep0Call@, @keep1Call@, @keep2Call@, history) =
+    (0,false,false,false,history) := by rfl
+
+theorem codec_resetZlib :
+    (initialAdler,@headZ@,@dictZ@,@trailerZ@,@resetZlib0Call@) =
+    ((1,0),0,0,0,false) := by decide
+theorem codec_resetGzip :
+    (initialCrc,@countG@,@headG@,@flg@,@aux@,@xlen@,@remaining@,@trailerG@,initialCrc,@resetGzip0Call@) =
+    (0xffffffff,0,0,0,0,0,0,0,0xffffffff,false) := by rfl
+theorem codec_resetGzipEnc :
+    (initialCrc,@isize@,@head@,List.replicate 8 (@trailer@ : UInt8),@tail@) =
+    (0xffffffff,0,0,[0,0,0,0,0,0,0,0],0) := by decide
+theorem codec_resetDict (pos : Nat) :
+    (([] : Bytes),pos,@resetDict0Call@,@resetDict1Call@,@output@) =
+    ([],pos,true,true,0) := by rfl
+theorem codec_resetLz4 {S : Type} (beginFrame : Nat → Nat → Nat → S) :
+    (beginFrame @used@ @need@ @skip@,@resetLz40Call@) = (beginFrame 0 4 0,false) := by rfl
+theorem codec_resetBzip (limit : Nat) :
+    (@cursor@,@combined@,@level@,@resetBzip0Call@,@resetBzip1Call@,@retry@,limit,@produced@) =
+    (0,0,0,false,false,0,limit,0) := by rfl
+
+theorem codec_resetXz {S : Type} (create : Nat → S) (readLimit : S → Nat)
+    (configured : ∀ n, readLimit (create n) = n) (old : S) :
+    readLimit (create (readLimit old)) = readLimit old := configured _
+
+theorem codec_gzipLevel : @gzip@ = 6 := by decide
+theorem codec_xzLevel : @xz@ = 6 := by decide
+theorem codec_maxDict : @limit@ = 128*2^20 := by decide
+theorem codec_multiFrame : @multiFrame0Call@ = true := by decide
+theorem codec_multiStream : @multiStream0Call@ = true := by decide
+
+theorem codec_header (xfl : UInt8) :
+    [@id1@,@id2@,@method@,@flags@,@t0@,@t1@,@t2@,@t3@,xfl,255] =
+    [0x1f,0x8b,8,0,0,0,0,0,xfl,0xff] := by rfl
+
+theorem codec_xzHeader (crcLE : Bytes → Fin 4 → UInt8) :
+    let c := crcLE [0,1]
+    [@magic1@,@magic2@,@magic3@,@magic4@,@magic5@,@magic6@,@flag0@,@flag1@,c 0,c 1,c 2,c 3] =
+    [0xfd,0x37,0x7a,0x58,90,0,0,1] ++ List.ofFn (crcLE [0,1]) := by rfl
+
+theorem codec_range :
+    (@origin@,(UInt32.ofNat (2^32-1)),@cache@,@cacheSize@) = (0,0xffffffff,0,1) := by decide
+
+def vacant := (0xffffffff : UInt32)
+theorem codec_fast (i : Nat) (h : i < 4096) :
+    (List.replicate @slotCount@ vacant)[i]? = some vacant ∧ @slotCount@ = 2^12 := by
+  refine ⟨?_,rfl⟩
+  simp only [List.getElem?_replicate, h, ite_true]
+theorem codec_clear (before : List UInt32) (h : before.length = 4096) :
+    before.map (fun _ => vacant) = List.replicate @slotCount@ vacant := by
+  rw [List.map_const', h]
+
+-- Count the additional bytes needed to encode lengths above the
+-- four-bit token, including the mandatory final byte after a run of 255.
+def extensions (n : Nat) := (n+240)/255
+theorem codec_literals (n : Nat) (h : n < 2^63) :
+    let price := if n ≥ @litThreshold@ then n+(@litExtra@+(n-@litBias@)/@litDiv@) else n
+    price = n + extensions n ∧ price < 2^64 := by
+  unfold extensions
+  dsimp
+  split <;> omega
+theorem codec_sequence (n : Nat) (h : n < 2^64) (lo : n ≥ 4) :
+    let price := if n ≥ @matchThreshold@ then @overhead@+(@matchExtra@+(n-@matchBias@)/@matchDiv@)
+                 else @overhead@
+    price = 1 + 2 + extensions (n-4) ∧ price < 2^64 := by
+  unfold extensions
+  dsimp
+  split <;> omega

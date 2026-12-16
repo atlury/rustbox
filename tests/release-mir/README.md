@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 37,578 | 37,584 |
+| Blocks in bodies with functional checks | 37,689 | 37,695 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,449 | 3,448 |
+| Acyclic without functional checks | 3,398 | 3,397 |
 | Cyclic without functional checks | 1,762 | 1,761 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -156,6 +156,32 @@ rustc --edition 2024 --target "$a-unknown-linux-musl" -C linker=rust-lld \
   --extern rustbox_primitive_core=$(echo "$deps"/librustbox_primitive_core-*.rlib) \
   tests/release-mir/scans.rs -o "$out/scans-$a"
 ```
+
+## Codec state and costs
+
+The [reader](codec_state.py) matches [111 release blocks](CodecState.mir.in)
+across 50 runtime bodies and the constant-evaluation copy of the CRC
+constructor. Expanded declarations supply field indices. The checked
+constants include the zlib dictionary phase and XZ stream flags.
+The [Lean contracts](CodecState.lean.in) cover initialization, selected
+fields after reset, error propagation, stop flags around block decoding,
+dictionary suffixes, header bytes and length costs. The LZ4 costs
+use the number of extension bytes implied by a four-bit length token.
+The literal length must fit a Rust slice and the match length must be
+at least four. The Adler update checks target-specific dispatch and
+result placement. The arithmetic inside the selected routine is separate.
+
+The matcher rejected 111 single-block deletions and 539 changes to
+registers, fields and jump targets on each architecture. Changing each
+of 108 captured values separately broke a Lean proof on both targets.
+Calls, drops, allocation and slice operations assume their specified
+effects. These local projections do not imply whole-stream correctness.
+
+In each Linux guest with overflow and debug checks enabled and disabled,
+the same six decoders processed independent raw DEFLATE, zlib, gzip,
+XZ, bzip2 and LZ4 fixtures for 23 input lengths. The 552 successful
+decodes per run used 8,192-, 31- and one-byte buffers and included
+138 replays after a rejected stream and a reset.
 
 ## Streaming callbacks and adapters
 
