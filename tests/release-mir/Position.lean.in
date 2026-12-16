@@ -1,0 +1,169 @@
+import Std
+namespace Checked
+
+-- The prefix test considers only occurrences of its first byte.
+private def firstAt (ok : Nat → Bool) (xs : List Nat) := xs.find? ok
+
+theorem starts (first complete : Nat → Bool) (spots : List Nat)
+    (needed : ∀ i, complete i = true → first i = true) :
+    firstAt complete (spots.filter first) = spots.find? complete := by
+  induction spots with
+  | nil => rfl
+  | cons i xs ih =>
+    unfold firstAt at *
+    cases a : first i <;> cases b : complete i <;> simp [List.find?,a,b,ih] <;> grind
+
+-- For an all-literal expression the match is precisely the indicated slice.
+theorem found (before lit after : List Nat) :
+    let stop := before.length + lit.length
+    ((before++lit++after).drop before.length).take (stop-before.length) = lit ∧
+    stop ≤ (before++lit++after).length := by simp
+
+-- The first inner occurrence stays first when the lower bound moves up
+-- to that occurrence. A cached miss remains a miss on every suffix.
+theorem inner (atText : Nat → Prop) (start low : Nat) (last : Option Nat)
+    (known : ∀ i, start ≤ i → atText i → ∃ k, last = some k ∧ atText k ∧ k ≤ i)
+    (lo : start ≤ low) (hi : ∀ k, last = some k → low ≤ k) :
+    ∀ i, low ≤ i → atText i → ∃ k, last = some k ∧ low ≤ k ∧ atText k ∧ k ≤ i := by
+  intro i le h
+  obtain ⟨k,r,yes,w⟩ := known i (Nat.le_trans lo le) h
+  exact ⟨k,r,hi k r,yes,w⟩
+
+-- An old negative search excludes exactly the possible starts that
+-- fully fit in the old bytes. The overlap is one less than the width.
+private def resumeAt (low old width : Nat) := max low (old-(width-1))
+
+theorem growth (low old width i : Nat) (pos : 0 < width) :
+    resumeAt low old width ≤ i ↔ low ≤ i ∧ old < i+width := by
+  unfold resumeAt
+  omega
+
+private def setup (len : Nat) (relaxed : Bool) := (min len 8, decide (min len 8 = len) && !relaxed)
+
+theorem configure (len : Nat) (relaxed : Bool) (pos : 2 ≤ len) :
+    2 ≤ (setup len relaxed).1 ∧ (setup len relaxed).1 ≤ 8 ∧
+    ((setup len relaxed).2 = true ↔ len ≤ 8 ∧ relaxed = false) := by
+  simp [setup]; omega
+
+-- One round of the balanced union tree preserves the disjunction and
+-- strictly decreases the number of subexpressions for nonterminal rounds.
+private def pair : List Bool → List Bool
+  | a::b::xs => (a || b)::pair xs
+  | xs => xs
+
+theorem unions (xs : List Bool) :
+    ((pair xs).any id = xs.any id) ∧ (pair xs).length = (xs.length+1)/2 ∧
+    (2 ≤ xs.length → (pair xs).length < xs.length) := by
+  match xs with
+  | [] => decide
+  | [_] => simp [pair]
+  | a::b::xs =>
+    obtain ⟨eq,len,_⟩ := unions xs
+    simp only [pair,List.any_cons,eq,List.length_cons]
+    exact ⟨by simp [Bool.or_assoc], by omega⟩
+
+-- The kth consuming state uses bit k, and no slot is available at 64.
+theorem positions (used : Nat) :
+    (used < 64 ↔ 2^used < (2^64 : Nat)) ∧
+    (used < 64 → 2^used + (2^used-1) < (2^64 : Nat)) := by
+  have step (a b : Nat) : (2:Nat)^a < 2^b ↔ a < b := Nat.pow_lt_pow_iff_right (by decide)
+  refine ⟨(step used 64).symm, fun h => ?_⟩
+  have bound : (2:Nat)^(used+1) ≤ 2^64 := Nat.pow_le_pow_right (by decide) h
+  have nz : 0 < (2:Nat)^used := Nat.pow_pos (by decide)
+  rw [Nat.pow_succ] at bound
+  omega
+
+-- When the epsilon stack is empty, a successor-closed visited set
+-- containing the entry covers every path of non-consuming edges.
+private inductive Path (edge : Nat → Nat → Prop) (s : Nat) : Nat → Prop
+  | start : Path edge s s
+  | more {p q} : Path edge s p → edge p q → Path edge s q
+
+theorem reach (edge : Nat → Nat → Prop) (s : Nat) (seen : Nat → Prop)
+    (seed : seen s) (closed : ∀ i j, seen i → edge i j → seen j)
+    (pushed : ∀ i, seen i → Path edge s i) (n : Nat) : seen n ↔ Path edge s n := by
+  refine ⟨pushed n, fun p => ?_⟩
+  induction p with
+  | start => exact seed
+  | more _ step ih => exact closed _ _ ih step
+
+-- Independent single-thread runs versus a union of active positions.
+private def one (hit : Nat → Nat → Bool) (last : Nat → Bool)
+    (follow : Nat → List Nat) (q : Nat) : List Nat → Bool
+  | [] => false
+  | b::bs => hit q b && (last q || (follow q).any fun i => one hit last follow i bs)
+
+private def scan (hit : Nat → Nat → Bool) (last : Nat → Bool)
+    (follow : Nat → List Nat) (initial : List Nat) (active : List Nat) : List Nat → Bool
+  | [] => false
+  | b::bs =>
+    let d := active.filter fun i => hit i b
+    d.any last || scan hit last follow initial (initial ++ d.flatMap follow) bs
+
+theorem matchesPos (hit : Nat → Nat → Bool) (last : Nat → Bool)
+    (follow : Nat → List Nat) (initial active : List Nat) (xs : List Nat) :
+    scan hit last follow initial active xs = true ↔
+      (∃ i ∈ active, one hit last follow i xs = true) ∨
+      (∃ a b, a ≠ [] ∧ xs = a++b ∧ ∃ i ∈ initial, one hit last follow i b = true) := by
+  induction xs generalizing active with
+  | nil => simp [scan,one]
+  | cons c cs ih =>
+    simp only [scan,Bool.or_eq_true,List.any_eq_true,List.mem_filter,ih,List.mem_append,List.mem_flatMap]
+    simp only [one,Bool.and_eq_true,Bool.or_eq_true,List.any_eq_true,and_assoc]
+    constructor
+    · rintro (⟨x,mem,h,endHere⟩ | ⟨j,(mem|⟨x,mem,h,followed⟩),ok⟩ | ⟨a,b,nz,eq,ok⟩)
+      · exact Or.inl ⟨x,mem,h,Or.inl endHere⟩
+      · exact Or.inr ⟨[c],cs,by simp,rfl,j,mem,ok⟩
+      · exact Or.inl ⟨x,mem,h,Or.inr ⟨j,followed,ok⟩⟩
+      · exact Or.inr ⟨c::a,b,by simp,by simp [eq],ok⟩
+    · rintro (⟨x,mem,h,(yes|⟨j,followed,ok⟩)⟩ | ⟨a,b,nz,eq,j,mem,ok⟩)
+      · exact Or.inl ⟨x,mem,h,yes⟩
+      · exact Or.inr (Or.inl ⟨j,Or.inr ⟨x,mem,h,followed⟩,ok⟩)
+      · cases a with
+        | nil => contradiction
+        | cons u us =>
+          obtain ⟨_,rest⟩ := List.cons.inj eq
+          by_cases empty : us = []
+          · subst us; simp at rest; subst cs
+            exact Or.inr (Or.inl ⟨j,Or.inl mem,ok⟩)
+          · exact Or.inr (Or.inr ⟨us,b,empty,rest,j,mem,ok⟩)
+
+-- Truncating mandatory text can weaken a rejection test, never rule
+-- out a string containing that text.
+theorem required (before text after : List Nat) :
+    ∃ a b, before ++ text ++ after = a ++ text.take 32 ++ b := by
+  exact ⟨before,text.drop 32 ++ after,by rw [List.append_assoc before (text.take 32),← List.append_assoc (text.take 32), List.take_append_drop, List.append_assoc]⟩
+
+-- Captured bytes must be in the language of the referenced group with
+-- assertions removed. Outside the expansion budget every slice is allowed.
+private inductive Expr where
+  | atom (p : List Nat → Prop)
+  | ref (g : Nat)
+  | alt (x y : Expr)
+  | cat (x y : Expr)
+  | star (x : Expr)
+  | fallback (x : Expr)
+
+private def accepts (relax : Bool) (env : Nat → List Nat) (group : Nat → List Nat → Prop) :
+    Expr → List Nat → Prop
+  | .atom p,s => p s
+  | .ref g,s => if relax then group g s else env g = s
+  | .alt x y,s => accepts relax env group x s ∨ accepts relax env group y s
+  | .cat x y,s => ∃ u v, s = u++v ∧ accepts relax env group x u ∧ accepts relax env group y v
+  | .star x,s => ∃ us : List (List Nat), us.flatten = s ∧ ∀ u ∈ us, accepts relax env group x u
+  | .fallback x,s => relax = true ∨ accepts relax env group x s
+
+theorem loosen (env : Nat → List Nat) (group : Nat → List Nat → Prop)
+    (valid : ∀ g, group g (env g)) (r : Expr) (s : List Nat) :
+    accepts false env group r s → accepts true env group r s := by
+  induction r generalizing s with
+  | atom => exact id
+  | ref g => simp [accepts]; intro eq; rw [← eq]; exact valid g
+  | alt _ _ a b => exact fun h => Or.imp (a s) (b s) h
+  | cat _ _ a b =>
+    rintro ⟨u,v,e,l,r⟩
+    exact ⟨u,v,e,a u l,b v r⟩
+  | star _ ih =>
+    rintro ⟨us,e,h⟩
+    exact ⟨us,e,fun u m => ih u (h u m)⟩
+  | fallback => exact fun _ => Or.inl rfl

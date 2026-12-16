@@ -23,6 +23,10 @@ def validate(arch, files, out):
         ("nfa::B", "st sets has_assert has_word loop_groups"),
         ("nfa::Nfa", "ncls start only_at_zero has_assert has_word multiline icase cls ctx_of_cls st sets nsub "
                      "preds_eps preds_byte rep loop_groups group_descendants"),
+        ("regex::Inner", "finder jump epoch from at backoff"),
+        ("regex::Jump", "start set"),
+        ("regex::Glushkov64", "nullable first last char_mask follow"),
+        ("regex::Saved", "epoch len from gstart s gknown"),
         ("regex::Occ", "ver hi grown e"),
         ("regex::OccE", "stamp upto n pos"),
     ):
@@ -37,8 +41,9 @@ def validate(arch, files, out):
         expected = [[tag, str(i), ("unit", "tuple 0", "tuple 0 1", "tuple 0 1 2")[int(n)]]
                     for i, (tag,n) in enumerate(zip(tags,counts))]
         check(table[ty] == expected, ty)
+    check(table["regex::Mode"] == [["Bool","0","unit"], ["Span","1","unit"], ["Caps","2","unit"]], "mode")
     pending, hits = {}, {}
-    for part in ("Regex","RegexTree","RegexPaths","LazyDfa","Thompson"):
+    for part in ("Regex","RegexTree","RegexPaths","LazyDfa","Thompson","Position"):
         for item in (here/(part+".mir.in")).read_text().strip().split("\n\n"):
             name, rest = item.split(" ", 1)
             sig, expected = rest.split("\n", 1)
@@ -49,6 +54,8 @@ def validate(arch, files, out):
             for k, bit in (("ANCHOR",1), ("WORD",2)):
                 check(text.count(f"const SH_{k}: u8 = const {bit}_u8;") == 1, k)
             for key, val in (
+                ("::exec_found::promoted[0]: &Mode =", "_1 = Mode::Bool; _0 = &_1;"),
+                ("::exec_found::promoted[1]: &Mode =", "_1 = Mode::Bool; _0 = &_1;"),
                 ("const SEP: u32 =", "_0 = const core::num::<impl u32>::MAX;"),
                 ("::new::{closure#0}::promoted[0]: &[u64; 4] =",
                  "_1 = [const core::num::<impl u64>::MAX; 4]; _0 = &_1;"),
@@ -69,8 +76,10 @@ def validate(arch, files, out):
     dfa = ["skipSet","forward","tailPath","tailBit","restart","intern","initial","litState","stay","leave",
            "idle","waiting","advance","resetBack","memoBack","initBack","retreat"]
     nfa = ["descendants","visit","build","partition","refineClass","context","predecessors"]
-    check(not pending and sorted(n for _, n in hits.values()) == sorted(names+dfa+nfa), "regex coverage")
-    for part, suffix, group in (("LazyDfa","lazy-dfa",dfa), ("Thompson","thompson",nfa)):
+    position = ["found","inner","growth","starts","configure","unions","positions","reach","matchesPos","required","loosen"]
+    check(not pending and sorted(n for _, n in hits.values()) == sorted(names+dfa+nfa+position), "regex coverage")
+    for part, suffix, group in (("LazyDfa","lazy-dfa",dfa), ("Thompson","thompson",nfa),
+                                ("Position","position",position)):
         dest = out/(arch+"-"+suffix+".lean")
         dest.write_text((here/(part+".lean.in")).read_text() +
                         "".join("#print axioms "+n+"\n" for n in group)+"end Checked\n")

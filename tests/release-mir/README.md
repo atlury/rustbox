@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 60,063 | 60,069 |
+| Blocks in bodies with functional checks | 60,554 | 60,560 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,981 | 1,982 |
-| Cyclic without functional checks | 1,573 | 1,572 |
+| Acyclic without functional checks | 1,977 | 1,978 |
+| Cyclic without functional checks | 1,566 | 1,565 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,25 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Regex position matching
+
+[Eleven release graphs](Position.mir.in) cover 491 blocks of the
+[regex engine](../../engines/sedes/src/regex.rs). [Lean](Position.lean.in)
+relates the union of active positions to single-thread matches beginning
+at any offset. It checks the 64-position cutoff, closure coverage, literal
+filters and the overlap needed after appending bytes, balanced disjunction
+and language inclusion when relaxing backreferences. This assumes correct
+first, last and follow sets, immutable previous bytes in a growing buffer
+and valid capture bindings. The MIR mapping, actual bitset iteration,
+dynamic binding updates and choice of mandatory text remain manual.
+
+Per target and overflow mode, the linked library passed 63,221 pairs
+of span and Boolean checks, 5,832 union queries and 6,357 incremental
+prefix searches. Cases include width 8, position counts 63 through 65,
+empty matches and distinct captures accepted only by the relaxed union.
+Each reader rejected 491 block deletions and 2,887 other changes.
+Lean rejected fourteen model changes.
 
 ## Regex automata
 
