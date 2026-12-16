@@ -207,7 +207,7 @@ def branches(graph, limit, start=0, before=None, covered=None):
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
             elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[([01]): bb(\d+), ([01]): bb(\d+), otherwise: bb(\d+)\];", edge):
-                # Only Option has this contract. Check its type during translation.
+                # Check the Option or Result type during translation.
                 discr = ops and re.fullmatch(tag[1]+r" = discriminant\((_\d+)\);", ops[-1])
                 if (not discr or tag[2] == tag[4] or graph[int(tag[6])] != ["unreachable;"]
                         or len(paths)+len(pending)+2 > limit):
@@ -216,8 +216,8 @@ def branches(graph, limit, start=0, before=None, covered=None):
                 steps.pop()
                 pair = f" {tag[1]} {discr[1]}"
                 edges = {tag[2]: int(tag[3]), tag[4]: int(tag[5])}
-                pending.append((edges["1"], visited.copy(), steps+["option 1"+pair]))
-                steps.append("option 0"+pair)
+                pending.append((edges["1"], visited.copy(), steps+["sum 1"+pair]))
+                steps.append("sum 0"+pair)
                 n = edges["0"]
             elif test := re.fullmatch(r"switchInt\((.+)\) -> \[(\d+): bb(\d+), otherwise: bb(\d+)\];", edge):
                 if len(paths)+len(pending)+2 > limit:
@@ -641,17 +641,22 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             calls.append((guard, [x]))
             targets.append(None)
             continue
-        if path and stmt.startswith("option "):
+        if path and stmt.startswith("sum "):
             _, tag, dst, reg = stmt.split()
             x, ty = operand("copy "+reg)
-            payload = re.fullmatch(r"(?:core::option::)?Option<(.+)>", ty)
-            if not payload or types[dst] != "isize" or dst in regs:
+            if types[dst] != "isize" or dst in regs:
                 return
-            # The tag is dead on both edges. Only Some binds a payload.
-            if tag == "1":
-                regs[f"(({reg} as Some).0: {payload[1]})"] = "%"+str(len(calls)), payload[1]
+            if m := re.fullmatch(r"(?:core::option::)?Option<(.+)>", ty):
+                kind, variant, payload = "option", ("None", "Some")[int(tag)], m[1]
+            elif m := re.fullmatch(r"(?:core::result::)?Result<([^,]+), ([^,]+)>", ty):
+                kind, variant, payload = "result", ("Ok", "Err")[int(tag)], m[int(tag)+1]
+            else:
+                return
+            # The tag is dead on both edges. Expose only the selected payload.
+            if variant != "None":
+                regs[f"(({reg} as {variant}).0: {payload})"] = "%"+str(len(calls)), payload
             targets.append(dst)
-            calls.append(("#option "+tag, [x]))
+            calls.append((f"#{kind} {tag}", [x]))
             continue
         if path and stmt.startswith(("equal ", "other ")):
             side, literal, arg = stmt.split(" ", 2)
@@ -1199,7 +1204,7 @@ def selections(sig, graph, spec, table, tables):
 def cases(spec, code, invert=False):
     """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
-        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ", "#option ", "#default ")))
+        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ", "#option ", "#result ", "#default ")))
 
     def path(ops, result):
         names, out = {}, []
@@ -1580,7 +1585,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     spec = byte_aliases(spec, table, sig)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
-                    if any(name.startswith(("#case ", "#option ")) for c in code for name, _ in c[0]):
+                    if any(name.startswith(("#case ", "#option ", "#result ")) for c in code for name, _ in c[0]):
                         spec, code = cases(spec, code)
                     if not matches(spec, code) and any(name == "Not" for s in spec for name, _ in s[0]):
                         spec, code = cases(spec, code, invert=True)
@@ -1629,6 +1634,7 @@ def error_owners(hits):
         ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
         ("rustbox_sys", "process_more.rs:329:1: 329:11>::open"): {4: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
+        ("rustbox_sys", "rewrite.rs:332:1: 332:17>::pin::{closure#0}"): {6: ["%1.1"]},
         ("rustbox_sys", "split.rs:17:1: 17:12>::contexts"): {4: ["%2.0"]},
         ("rustbox_sys", "editor.rs:12:1: 12:12>::open"): {3: ["%1.1"], 6: [3, "%1.1"]},
         ("zrip_core", "parse_fse_table_description"): {2: [0]},
@@ -1662,7 +1668,7 @@ def theorem(spec, code, drop=None, errors=None):
         elif name.startswith("%"):
             n = int(name[1:])
             v = ".reg "+targets[n][1:] if mir else f"v{n}.2"
-            if not mir and want[n][0] in ("#try", "#option 1"):
+            if not mir and want[n][0] in ("#try", "#option 1", "#result 0", "#result 1"):
                 v = f"_ok{n}"
         else:
             v = (".read " if mir else "read ")+quote(name)
@@ -1707,19 +1713,22 @@ def theorem(spec, code, drop=None, errors=None):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#option ", "#default ")):
+        if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#option ", "#result ", "#default ")):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
-            if src.startswith("#option "):
-                instructions.append(f".option {targets[i][1:]} {str(op == '#option 1').lower()} {actual}")
-                source.append(f'(match split "Option" {args} with')
-                if src == "#option 1":
+            if src.startswith(("#option ", "#result ")):
+                kind = src.split()[0][1:]
+                success = "#option 1" if kind == "option" else "#result 0"
+                instructions.append(f".{kind} {targets[i][1:]} {str(op == success).lower()} {actual}")
+                source.append(f'(match split "{kind.title()}" {args} with')
+                if src == success:
                     source.append(f"| .error _ => none | .ok _ok{i} => (")
                     closing.append("))")
                 else:
-                    source.append("| .error _ => (")
+                    error = "_" if kind == "option" else f"_ok{i}"
+                    source.append(f"| .error {error} => (")
                     closing.append(") | .ok _ => none)")
                 continue
             if src.startswith("#default "):
@@ -2171,6 +2180,31 @@ def store_rules(candidates, hits):
                            ("usize::try_from", [ref(9)]), ("unwrap_or", [ref(10), "$usize::MAX"])], ref(11)))
     require("rustbox_primitive_core", "fn randperm_bound(", paths)
 
+    search = [("#record @closure @body self name",
+               [r'closure1"!get\t$self\targ0\t!cmp\t%0\t$name\t=%1"', "arg0", "arg1"]),
+              ("binary_search_by", ["arg0.ids", "%0"])]
+    require("rust_init", "::intern(_1: &mut NameTable", [
+        (search+[("#result 0", ["%1"]), ("#index", ["arg0.ids", "%2"])], "%3"),
+        (search+[("#result 1", ["%1"]), ("len", ["arg0.pool"]), ("ServiceId", ["%3"]),
+                 ("String::from", ["arg1"]), ("push", ["arg0.pool", "%5"]),
+                 ("insert", ["arg0.ids", "%2", "%4"])], "%4")])
+    table = "arg0.diversions"
+    search = [("binary_search_by_key", [table, "arg1", 'closure1"=arg0.0"'])]
+    require("rustbox_primitives", "::diversion_mut(", [
+        (search+[("#result 0", ["%0"]), ("#index", [table, "%1"])], "%2.1"),
+        (search+[("#result 1", ["%0"]), ("Vec::new", []), ("#tuple", ["arg1", "%2"]),
+                 ("insert", [table, "%1", "%3"]), ("#index", [table, "%1"])], "%5.1")])
+
+    offset = [("usize::try_from", ["arg0"])]
+    read = offset+[("#result 0", ["%0"]), ("len", ["$buf"]), ("Ge", ["%1", "%2"])]
+    require("rustbox_primitives", "fn classify_buffer::{closure#1}(", [
+        (read+[("#when false", ["%3"]), ("len", ["$buf"]), ("Sub", ["%5", "%1"]),
+               ("len", ["arg1"]), ("min", ["%6", "%7"]), ("#record RangeTo end", ["%8"]),
+               ("#index", ["arg1", "%9"]), ("Add", ["%1", "%8"]),
+               ("#record Range start end", ["%1", "%11"]), ("#index", ["$buf", "%12"]),
+               ("copy_from_slice", ["%10", "%13"])], "%8"),
+        (read+[("#when true", ["%3"])], "0"), (offset+[("#result 1", ["%0"])], "0")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2392,10 +2426,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1528, closure=1142+2*extra, arithmetic=90+extra,
-                       branching=710, paths=2162, callbacks=400+extra, cleanup=99, captures=137,
-                       scalar=234, indices=530, indexed=271)
-    required.update({"#try Option": 69, "#try Result": 150})
+    required = Counter(function=1533, closure=1144+2*extra, arithmetic=90+extra,
+                       branching=717, paths=2181, callbacks=403+extra, cleanup=99, captures=138,
+                       scalar=234, indices=536, indexed=275)
+    required.update({"#try Option": 69, "#try Result": 152})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2406,7 +2440,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

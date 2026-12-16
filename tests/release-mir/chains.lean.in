@@ -21,6 +21,7 @@ inductive Instr (V S : Type) where
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
+  | result (dst : Nat) (ok : Bool) (x : Ref)
   | option (dst : Nat) (present : Bool) (x : Ref)
   | attempt (dst : Nat) (kind : String) (x : Ref) (onError : List Ref := [])
   | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
@@ -121,6 +122,16 @@ def execute (drop : List Ref) (read : String → V) (get : V → String → V) (
     let xs ← args.mapM (load read get regs)
     let a ← assemble shape xs
     execute drop read get pack test split put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+  | .result dst ok x :: rest => do
+    let v ← load read get regs x
+    match split "Result" v with
+    | .error e =>
+      if ok then none else
+        execute drop read get pack test split put f ret (fun i => if i == dst then some e else regs i) s rest
+    | .ok y =>
+      if ok then
+        execute drop read get pack test split put f ret (fun i => if i == dst then some y else regs i) s rest
+      else none
   | .option dst present x :: rest => do
     let v ← load read get regs x
     match split "Option" v with
@@ -667,3 +678,35 @@ theorem wordTail (xs : List UInt8) (i width : Nat)
     exact ⟨hs, (blockRead width (xs.drop i) (Nat.le_of_lt hs)).1⟩
 #print axioms tarName
 #print axioms wordTail
+
+-- A binary search miss supplies an insertion point. Access at the
+-- returned index selects the new entry and removing it restores the table.
+theorem searchInsert (xs : List α) (x : α) (i : Nat) (hi : i ≤ xs.length) :
+    let ys := xs.insertIdx i x
+    ys.length = xs.length + 1 ∧ ys[i]? = some x ∧ ys.eraseIdx i = xs := by
+  dsimp only
+  rw [List.length_insertIdx_of_le_length hi, List.getElem?_insertIdx_self,
+      List.eraseIdx_insertIdx_self]
+  simp [hi]
+
+-- Service IDs index an append-only pool, independently of search order.
+theorem servicePool (pool : List α) (name : α) :
+    let next := pool ++ [name]
+    next[pool.length]? = some name ∧
+    ∀ i, i < pool.length → next[i]? = pool[i]? := by
+  dsimp only
+  constructor
+  · simp
+  · intro i hi
+    exact List.getElem?_append_left hi
+
+-- File classification reads at most the suffix and the destination capacity.
+theorem bufferedRead (n off cap : Nat) :
+    let got := if off ≥ n then 0 else min (n-off) cap
+    got ≤ cap ∧ (got ≠ 0 → off + got ≤ n) ∧
+      (got = 0 ↔ n ≤ off ∨ cap = 0) := by
+  dsimp only
+  split <;> omega
+#print axioms searchInsert
+#print axioms servicePool
+#print axioms bufferedRead

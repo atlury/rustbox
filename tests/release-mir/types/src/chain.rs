@@ -7,15 +7,19 @@ fn test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-fn option_arms<'a>(a: &'a syn::Arm, b: &'a syn::Arm) -> Option<(&'a syn::Arm, &'a syn::Arm)> {
-    let none = |p: &Pat| matches!(p, Pat::Ident(i) if i.ident == "None" && i.subpat.is_none());
-    let some = |p: &Pat| matches!(p, Pat::TupleStruct(t) if t.path.is_ident("Some"));
-    if some(&a.pat) && (none(&b.pat) || matches!(b.pat, Pat::Wild(_))) {
-        Some((a, b))
-    } else if none(&a.pat) && some(&b.pat) {
-        Some((b, a))
-    } else {
-        None
+fn variant(pat: &Pat) -> Option<(&'static str, usize, Option<&Pat>)> {
+    match pat {
+        Pat::Ident(i) if i.ident == "None" && i.subpat.is_none() => Some(("option", 0, None)),
+        Pat::TupleStruct(t) if t.qself.is_none() && t.elems.len() == 1 => {
+            let x = Some(&t.elems[0]);
+            match t.path.get_ident()?.to_string().as_str() {
+                "Some" => Some(("option", 1, x)),
+                "Ok" => Some(("result", 0, x)),
+                "Err" => Some(("result", 1, x)),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -49,20 +53,25 @@ impl Chain {
         Some(yes)
     }
 
-    fn some(&mut self, owner: &str, pat: &Pat, init: &Expr) -> Option<bool> {
-        let Pat::TupleStruct(t) = pat else { return None };
-        if t.qself.is_some() || !t.path.is_ident("Some") || t.elems.len() != 1 {
-            return None;
-        }
+    fn select(&mut self, owner: &str, init: &Expr, first: &Pat, other: Option<&Pat>) -> Option<bool> {
+        let (kind, expected, yes) = variant(first)?;
+        let no = match other {
+            Some(p) if !matches!(p, Pat::Wild(_)) => {
+                let (k, tag, payload) = variant(p)?;
+                if k != kind || tag == expected { return None; }
+                payload
+            }
+            _ => None,
+        };
         let value = self.expr(owner, init)?;
         self.at += 1;
         self.alternatives = 2;
         let tag = *self.choices.get(self.at - 1)?;
-        let payload = self.call(format!("#option {tag}"), vec![value]);
-        if tag == 1 {
-            self.bind(&t.elems[0], payload)?;
+        let payload = self.call(format!("#{kind} {tag}"), vec![value]);
+        if let Some(pat) = if tag == expected { yes } else { no } {
+            self.bind(pat, payload)?;
         }
-        Some(tag == 1)
+        Some(tag == expected)
     }
 
     fn bind(&mut self, p: &Pat, value: String) -> Option<()> {
@@ -146,10 +155,10 @@ impl Chain {
                 if let [a, b] = m.arms.as_slice()
                     && a.guard.is_none() && b.guard.is_none()
                     && a.attrs.is_empty() && b.attrs.is_empty()
-                    && let Some((present, absent)) = option_arms(a, b) =>
+                    && variant(&a.pat).is_some() =>
             {
                 let saved = self.names.len();
-                let arm = if self.some(owner, &present.pat, &m.expr)? { present } else { absent };
+                let arm = if self.select(owner, &m.expr, &a.pat, Some(&b.pat))? { a } else { b };
                 let result = self.expr(owner, &arm.body)?;
                 self.names.truncate(saved);
                 result
@@ -213,7 +222,7 @@ impl Chain {
             }
             Expr::If(i) if let Expr::Let(l) = &*i.cond => {
                 let saved = self.names.len();
-                if self.some(owner, &l.pat, &l.expr)? {
+                if self.select(owner, &l.expr, &l.pat, None)? {
                     let value = self.block(owner, &i.then_branch)?;
                     self.names.truncate(saved);
                     value
@@ -445,7 +454,7 @@ impl Chain {
                     if term.is_some() { "()".into() } else { x }
                 }
                 Stmt::Local(l) if let Some((_, other)) = &l.init.as_ref()?.diverge => {
-                    if !self.some(owner, &l.pat, &l.init.as_ref()?.expr)? {
+                    if !self.select(owner, &l.init.as_ref()?.expr, &l.pat, None)? {
                         self.expr(owner, other)?;
                         return None;
                     }

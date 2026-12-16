@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 44,710 | 44,716 |
+| Blocks in bodies with functional checks | 44,805 | 44,811 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,659 | 2,660 |
+| Acyclic without functional checks | 2,652 | 2,653 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,9 +1244,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 271 bodies the reader checks 530 index operations across all paths.
-These include 68 element selections, 288 guarded loads or fixed array
-projections and 174 slice ranges. A range must
+For 275 bodies the reader checks 536 index operations across all paths.
+These include 72 element selections, 288 guarded loads or fixed array
+projections and 176 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,528 | 1,528 |
-| Closures | 1,142 | 1,144 |
+| Functions | 1,533 | 1,533 |
+| Closures | 1,144 | 1,146 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,554 | 2,557 |
+| Distinct trace and arithmetic theorems | 2,561 | 2,564 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1488,6 +1488,21 @@ On each Linux guest, extracted helpers passed 33,153 tar field cases,
 8,193 bit lengths and 33,667 pairs of four- and eight-byte reads in
 each overflow mode. With wrapping enabled, 2,056 additional pairs
 checked offsets near `usize::MAX` against zero.
+
+The Result interpreter binds the selected payload on both edges.
+It checks seven bodies across 95 blocks. On failure to pin a parent,
+the rewrite closure must release the leaf name. For a valid search
+miss, `searchInsert` proves the inserted value occupies the returned
+slot and erasing that slot restores the table. `servicePool` checks
+stable IDs under append. `bufferedRead` proves the file classifier's
+read count fits both buffers and specifies when it is zero.
+
+Each target rejected 21 altered edges, seven reachable defaults and
+three missing links. Lean rejected 18 inverted tags, 18 substituted
+inputs and one wrong cleanup owner. In each overflow mode, each guest
+compared 4,112 service-name and M4 diversion operations apiece with
+ordered maps. The classifier callback passed 304,920 offset and length
+cases including checks for unchanged destination bytes.
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1721,7 +1736,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 19 bodies the owners to release depend on which `?` fails.
+For 20 bodies the owners to release depend on which `?` fails.
 The [source rules](chains.py) identify arguments or earlier expression
 results at that point. Lean loads the corresponding live MIR registers
 and checks the ordered sequence of drops after error conversion.
@@ -1740,8 +1755,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 400 ARM64 callers to 528 callback references
-and 401 x86_64 callers to 530 references.
+`ARCH-callbacks.tsv` index links 403 ARM64 callers to 531 callback references
+and 404 x86_64 callers to 533 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1817,8 +1832,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,162 paths through 710 bodies and
-219 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 2,181 paths through 717 bodies and
+221 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
