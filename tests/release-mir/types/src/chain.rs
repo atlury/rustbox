@@ -195,7 +195,7 @@ impl Chain {
                 let mut args = vec![format!("closure{}{:?}", c.inputs.len(), body)];
                 let mut fields = Vec::new();
                 for token in body.split('\t') {
-                    let Some(place) = token.trim_start_matches('=').strip_prefix('$') else {
+                    let Some(place) = token.trim_start_matches('=').strip_prefix(['$', '!']) else {
                         continue;
                     };
                     let name = place.split('.').next()?;

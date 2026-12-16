@@ -97,8 +97,15 @@ def operands(sig, body, table, tables):
     closure = "closure@" in sig
     args = sig.split("}, ",1)[-1] if closure else sig.split("(",1)[1]
     start = 2 if closure else 1
+    # A callback type may itself contain one or more function arrows.
+    depth = 1
+    for end, ch in enumerate(args):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0:
+            args = args[:end]
+            break
     regs = {i:(f"arg{int(i[1:])-start}", ty) for i,ty in
-            re.findall(r"(_\d+): (.*?)(?=, _\d+: |$)", args.split(") -> ")[0]) if int(i[1:]) >= start}
+            re.findall(r"(_\d+): (.*?)(?=, _\d+: |$)", args) if int(i[1:]) >= start}
     for name, place, _, ty in captures(body):
         if closure:
             regs[place] = "$"+name.replace("__","."), ty

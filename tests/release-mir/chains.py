@@ -586,7 +586,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             raise KeyError(owner)
         return constants[scope+promoted[2]]
 
-    def atom(x):
+    def atom(x, dest=None):
+        if cast := re.fullmatch(r"copy (_\d+) as (&mut dyn (?:for<[^>]+> )?(?:core::ops::)?FnMut\(.+\) -> .+) "
+                                r"\(PointerCoercion\(Unsize, Implicit\)\)", x):
+            if types.get(dest) != cast[2] or not re.fullmatch(r"&mut \{closure@[^}]+\}", types.get(cast[1], "")):
+                raise KeyError(x)
+            return regs[cast[1]][0], cast[2]
         if string := re.fullmatch(r"const \{(alloc\d+): &&str\}", x):
             name, ty, n = constants[string[1]]
             if ty != "str":
@@ -836,7 +841,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 else:
                     return
             else:
-                value, ty = atom(rhs)
+                value, ty = atom(rhs, reg)
                 # A shared scalar load has the declared pointee type.
                 if re.fullmatch(r"copy \(\*_\d+\)", rhs) and ty == "&"+types.get(reg, "") and re.fullmatch(
                         bindings.scalar+"|bool|char", ty[1:]):
@@ -949,6 +954,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             if not re.fullmatch(r"(?:\w+::)*\w+", target):
                 return
             item = "$"+target
+        elif invoked := re.fullmatch(r"(<dyn .+ as (?:core::ops::)?FnMut<\(.+\)>>::call_mut)\(((?:move|copy) _\d+, (?:move|copy) _\d+)\)", rhs):
+            name, args = invoked.groups()
         elif call := re.fullmatch(r"((?:[^()]|\([^()]*\))+)\((.*)\)", rhs):
             name, args = call.groups()
         else:
@@ -1096,6 +1103,22 @@ def callee(name, op):
     return False
 
 
+def tuple_arity(fields):
+    """Count top-level tuple fields, excluding commas inside callback types."""
+    close = {"(": ")", "[": "]", "<": ">", "{": "}"}
+    stack, count = [], 1
+    for ch in fields.removesuffix(",").replace("->", ""):
+        if ch in close:
+            stack.append(close[ch])
+        elif ch in ")]>}":
+            if not stack or stack.pop() != ch:
+                return
+        elif ch == "," and not stack:
+            count += 1
+    if not stack:
+        return count
+
+
 def matches(spec, code):
     if isinstance(spec, list):
         return len(spec) == len(code) and all(s and c and matches(s, c) for s, c in zip(spec, code))
@@ -1119,7 +1142,7 @@ def matches(spec, code):
                 fields = op.rsplit("<(", 1)[-1].split(")>>::")[0]
                 count = len(got[i-1][1])
                 if (not fields or fields.endswith(",") != (count == 1)
-                        or len(fields.removesuffix(",").split(", ")) != count):
+                        or tuple_arity(fields) != count):
                     return False
         elif op in ("#index element", "#index checked"):
             if len(args) != 2:
@@ -1964,6 +1987,7 @@ def error_owners(hits):
         ("rustbox_sys", "rewrite.rs:332:1: 332:17>::pin"): {7: [5, 1, 0]},
         ("rustbox_sys", "fn disks"): {11: [9, 5]},
         ("rustbox_sys", "fn samples"): {7: [5, 2]},
+        ("rustbox_archive", "fn collect_hint"): {4: [1]},
         ("rustbox_sys", "fn login_records"): {7: [4, 1]},
         ("rustbox_sys", "lib.rs:565:1: 565:20>::read"): {3: ["%1.1", "%1.0"]},
         ("rust_init", "ip"): {4: [0]},
@@ -2840,6 +2864,17 @@ def store_rules(candidates, hits):
         ("as_u128", ["$fields"]), ("#case other 0", ["%3"]), ("Div", ["%2", "%3"]),
         ("as_usize", ["%5"])], "%6"))
 
+    require("rustbox_cpio", "fn read(", ([
+        ("#record @closure @body visit", [r'closure3"!visit\targ1\targ2\t=%0"', "arg1"]),
+        ("read_segments", ["arg0", "%0"])], "%1"))
+    require("rustbox_cpio", "fn read::{closure#0}(", ([
+        ("#tuple", ["arg1", "arg2"]), ("#apply", ["$visit", "%0"])], "%1"))
+    prefix = [("read_prefix", ["arg0", "arg1"]), ("#try", ["%0"]), ("is_some", ["%1"])]
+    require("rustbox_cpio", "fn read_segments(", [
+        (prefix+[("#when false", ["%2"]), ("Ok", ["()"])], "%4"),
+        (prefix+[("#when true", ["%2"]), ("into", ['"expected newc or crc archive"']),
+                 ("Err", ["%4"])], "%5")])
+
     used = "arg0.bits_consumed"
     require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
         ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
@@ -3087,10 +3122,10 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1799, closure=1179+2*extra, arithmetic=94+extra,
-                       branching=955, paths=4341, callbacks=448+extra, cleanup=99, captures=149,
+    required = Counter(function=1806, closure=1184+2*extra, arithmetic=94+extra,
+                       branching=956, paths=4343, callbacks=453+extra, cleanup=99, captures=153,
                        scalar=365, indices=641, indexed=296)
-    required.update({"#try Option": 71, "#try Result": 207})
+    required.update({"#try Option": 71, "#try Result": 211})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -3101,7 +3136,7 @@ def validate(arch, files, out, checked, pool=None):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 41:
         raise ValueError("missing inline arithmetic")

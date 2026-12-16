@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,613 | 50,619 |
+| Blocks in bodies with functional checks | 50,672 | 50,678 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,352 | 2,353 |
+| Acyclic without functional checks | 2,340 | 2,341 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1419,11 +1419,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,799 | 1,799 |
-| Closures | 1,179 | 1,181 |
+| Functions | 1,806 | 1,806 |
+| Closures | 1,184 | 1,186 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,862 | 2,865 |
+| Distinct trace and arithmetic theorems | 2,874 | 2,877 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2021,7 +2021,23 @@ exact total at the last field. Each Linux guest checked the extracted
 expressions against 524,416 indentation, 1,049,600 rate and 2,154,688
 padding cases per overflow mode.
 
-For 48 bodies the owners to release depend on which `?` fails.
+The MIR reader counts nested parentheses in function parameters and
+counts only outer tuple fields for calls through trait objects. It
+checks the source closure, its captured visitor and the coercion to
+a mutable callback. Removing any of six new callback dependencies or
+omitting the release of the partially collected byte buffer on a copy
+error failed the check. Lean rejected 81 changed operands per target.
+
+For cpio, `cpioEndSpec` checks error propagation and rejection of
+foreign suffixes after the prefix reader returns. `visitEntries`
+proves that dropping the segment identifier preserves visit order,
+state transitions and the first failure. This assumes the prefix
+reader supplies the correct entries. In each overflow mode the linked
+engines passed 1,280 archive tests and 2,145 exact-read tests per guest.
+The inputs include concatenated archives reusing inode 1, plain and gzip
+streams, truncated trailers and an error returned by either visitor.
+
+For 49 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
 operation to distinguish their cleanup sequences.
@@ -2043,8 +2059,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 448 ARM64 callers to 586 callback references
-and 449 x86_64 callers to 588 references.
+`ARCH-callbacks.tsv` index links 453 ARM64 callers to 592 callback references
+and 454 x86_64 callers to 594 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2120,8 +2136,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,341 paths through 955 bodies and
-278 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,343 paths through 956 bodies and
+282 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

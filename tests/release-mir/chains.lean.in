@@ -1100,3 +1100,31 @@ theorem padShare (total n count : Nat) (h : 0 < count) (hn : n ≤ count)
   rw [Nat.mul_div_cancel _ h] at c
   exact ⟨by omega, c, Nat.mul_div_cancel _ h⟩
 #print axioms padShare
+
+-- A prefix reader returns None exactly when no foreign suffix remains.
+def cpioEnd : Except String (Option α) → Except String Unit
+  | .error e => .error e
+  | .ok tail => if tail.isSome then .error "expected newc or crc archive" else .ok ()
+
+theorem cpioEndSpec (r : Except String (Option α)) :
+    (cpioEnd r = .ok () ↔ r = .ok none) ∧
+    (∀ e, r = .error e → cpioEnd r = .error e) := by
+  cases r with
+  | error => simp [cpioEnd]
+  | ok v => cases v <;> simp [cpioEnd]
+#print axioms cpioEndSpec
+
+-- Forward state and errors unchanged, dropping only the segment number.
+def feedEntries (f : σ → α → Except String σ) (s : σ) : List α → Except String σ
+  | [] => .ok s
+  | a :: xs => match f s a with
+    | .error e => .error e
+    | .ok t => feedEntries f t xs
+
+theorem visitEntries (f : σ → α → Except String σ) (s : σ) (xs : List (Nat × α)) :
+    feedEntries (fun t x => f t x.2) s xs = feedEntries f s (xs.map Prod.snd) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : f s x.2 <;> simp [feedEntries, h, ih]
+#print axioms visitEntries
