@@ -1715,7 +1715,8 @@ def local_values(sig, table, values, spec, code):
         if m := re.fullmatch(r"\$((?:\w+::)+)(\w+)::(\w+)", x):
             mod, ty, label = m.groups()
             if (("::"+scope).endswith("::"+mod) and lookup(table, mod+ty) is table.get(scope+ty) and
-                    any(r[0] == label and r[-1] == "unit" for r in table.get(scope+ty, []))):
+                    any(r[0] == label and (r[-1] == "unit" or r[-1].startswith("tuple "))
+                        for r in table.get(scope+ty, []))):
                 result["$"+ty+"::"+label] = x, x
     for ops, ret in spec if isinstance(spec, list) else [spec]:
         for x in [ret, *(v for _, xs in ops for v in xs)]:
@@ -1975,6 +1976,11 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                         names.add("Files<'_>")
                     roots = {v for v, ty in regs.values() if ty.lstrip("&").removeprefix("mut ") in names}
                     spec = receiver(spec, roots)
+                if key[0].startswith("rustbox_primitives-"):
+                    if (sig.startswith("fn mounts::status::{closure#") and
+                            table.get("$usemounts::/Cache") == [["rustbox_sys::paths::Cache"]] and
+                            ["Default", "0", "unit"] in tables["rustbox_sys"].get("paths::Cache", [])):
+                        values = values | {"$Cache::Default": ("$rustbox_sys::paths::Cache::Default",)*2}
                 values = local_values(sig, table, values, spec, code)
                 if (tables.get("binbun_x86") is table and
                         table.get("$scope"+sig[3:].split("(")[0]) == [["generated::dynamic::"]] and
@@ -2084,6 +2090,8 @@ def error_owners(hits):
         ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
         ("rustbox_sys", "process_more.rs:329:1: 329:11>::open"): {4: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
+        ("rustbox_jq", "eval_sink::{closure#11}"): {4: ["arg0"]},
+        ("rustbox_primitives", "fn visit"): {1: ["arg1"]},
         ("rustbox_sys", "rewrite.rs:332:1: 332:17>::pin::{closure#0}"): {6: ["%1.1"]},
         ("rustbox_sys", "split.rs:17:1: 17:12>::contexts"): {4: ["%2.0"]},
         ("rustbox_sys", "editor.rs:12:1: 12:12>::open"): {3: ["%1.1"], 6: [3, "%1.1"]},
@@ -3252,10 +3260,10 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1837, closure=1185+2*extra, arithmetic=94+extra,
+    required = Counter(function=1845, closure=1191+2*extra, arithmetic=94+extra,
                        branching=970, paths=4458, callbacks=457+extra, cleanup=99, captures=155,
                        scalar=369, indices=681, indexed=302)
-    required.update({"#try Option": 72, "#try Result": 211})
+    required.update({"#try Option": 72, "#try Result": 214})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

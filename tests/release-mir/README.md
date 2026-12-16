@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,312 | 51,318 |
+| Blocks in bodies with functional checks | 51,415 | 51,421 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,300 | 2,301 |
+| Acyclic without functional checks | 2,286 | 2,287 |
 | Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1507,11 +1507,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,837 | 1,837 |
-| Closures | 1,185 | 1,187 |
+| Functions | 1,845 | 1,845 |
+| Closures | 1,191 | 1,193 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,906 | 2,909 |
+| Distinct trace and arithmetic theorems | 2,920 | 2,923 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1855,7 +1855,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 112 bodies, [scope rules](scopes.tsv) specify a release on particular
+For 124 bodies, [scope rules](scopes.tsv) specify a release on particular
 paths. Each row names a crate, function and source operation. An argument
 or source result (`%N`) in the fourth column is released at the end of paths containing the
 operation. A number releases the operation result after that many more
@@ -2180,7 +2180,34 @@ Only the release build uses the normal aborting ABI in that comparison.
 These checks cover successful directory creation and mode repair.
 They leave the policy of ignoring filesystem errors open.
 
-For 49 bodies the owners to release depend on which `?` fails.
+Another twelve scoped traces include the XZ constructor, legacy
+LZ4 output, the init poll callback and the login record visitor.
+Matching the callback and the local tuple constructor also covers
+the argument-matching wrapper and IP literal dispatch. The declaration
+checks resolve the DNS type numbers through the dependency alias
+and the default status cache mode through the mount module's import.
+On both targets the reader rejected 15 missing drops and seven
+missing links. Lean rejected 14 changed operands, 15 wrong drop
+arguments and two wrong cleanup owners on error paths.
+
+Each Linux guest ran the extracted polling helper on 4,096 combinations
+of four local listeners. Address dispatch agreed with the Rust standard
+library on 65,536 IPv4 and 65,536 IPv6 addresses, with seven additional
+malformed inputs rejected. DNS type dispatch covered every one- and
+two-byte string, plus all case variants of AAAA, PTR and CNAME with
+and without an extra NUL. Both overflow modes passed. The tests
+use the init ABI with unwinding for linkage to the standard runtime.
+
+The installed commands also exercised jq assignment and failure,
+environment passing, bad options and file operands, a populated
+login database, paging, XZ and legacy LZ4 round trips and mountpoint
+detection. The first missing-database expectation was wrong. Linux
+GNU coreutils 9.4 and Rustbox both returned success without output
+for `who /absent`. The successful record test checked both the user
+and the count. These observations do not prove the caller's full
+input handling or all behavior of the invoked callbacks.
+
+For 51 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
 operation to distinguish their cleanup sequences.
@@ -2202,8 +2229,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 457 ARM64 callers to 597 callback references
-and 458 x86_64 callers to 599 references.
+`ARCH-callbacks.tsv` index links 463 ARM64 callers to 604 callback references
+and 464 x86_64 callers to 606 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2279,8 +2306,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,458 paths through 970 bodies and
-283 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,460 paths through 971 bodies and
+286 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

@@ -139,7 +139,7 @@ def imports(files, tables, literals):
             if len(names) != 1:
                 continue
             src, _, name = names.pop().partition("::")
-            if path.name.startswith("rustbox_primitives-") and src == "rustbox_core" and name.startswith("acl_xattr::"):
+            if path.name.startswith("rustbox_primitives-") and src == "rustbox_core" and name.startswith(("acl_xattr::", "dns::QTYPE_")):
                 manifest = (here.parents[1]/"applets/primitives/Cargo.toml").read_text()
                 if 'rustbox-core = { package = "rustbox-primitive-core", path = "../../engines/primitive-core" }' not in manifest.splitlines():
                     raise ValueError("primitive core dependency alias")
