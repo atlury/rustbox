@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 47,932 | 47,938 |
+| Blocks in bodies with functional checks | 48,291 | 48,297 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,456 | 2,457 |
+| Acyclic without functional checks | 2,445 | 2,446 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,8 +1244,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 287 bodies the reader checks 588 index operations across all paths.
-These include 80 element selections, 314 guarded loads or fixed array
+For 288 bodies the reader checks 600 index operations across all paths.
+These include 80 element selections, 326 guarded loads or fixed array
 projections and 194 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,704 | 1,704 |
+| Functions | 1,715 | 1,715 |
 | Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,757 | 2,760 |
+| Distinct trace and arithmetic theorems | 2,768 | 2,771 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1882,6 +1882,24 @@ and three short inputs against an arithmetic oracle. This covers header
 parsing only. The probes also checked 512 suffix and 641 integer
 conversion cases.
 
+When rustc splits a tuple across locals, the source reader substitutes
+individual field projections from constants and already evaluated
+temporaries. It preserves producer order and refuses whole-tuple
+uses and invalid indices in this substitution. This adds ten A64
+decoders and the DEFLATE level selector. Per target Lean rejected
+78 changed projection operands and 45 changed tuning fields.
+
+The selector must construct the exact row of `deflateLevels` for
+each arm. Assuming the standard integer clamp, `deflateLevel` proves
+the positive search budget up to 4,096, ordered match thresholds
+within [3–258](https://www.rfc-editor.org/rfc/rfc1951.html#section-3.2.5),
+the lazy matching cutover at four and the special limit for six and
+seven. Each Linux guest exercised the extracted private selector
+on all 256 inputs and the linked decoder on 4,194,304 literal words
+per overflow mode. The decoder oracle checked the mnemonic, operand
+count and applicable target address over all 19-bit displacements
+and eight opcode classes, with the register and PC varying by field.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1981,7 +1999,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,980 paths through 872 bodies and
+Each architecture covers 3,095 paths through 883 bodies and
 275 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

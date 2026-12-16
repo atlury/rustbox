@@ -959,3 +959,32 @@ theorem blockHeader (n : Nat) (h : n < 2^24) :
   refine ⟨Nat.and_two_pow_sub_one_eq_mod n 1, Nat.and_two_pow_sub_one_eq_mod _ 2, trivial, ?_⟩
   omega
 #print axioms blockHeader
+
+def deflateLevels : List (Nat × Nat × Nat × Bool × Nat) :=
+  [(4,8,4,false,258), (8,16,5,false,258), (32,32,6,false,258),
+   (16,16,4,true,258), (32,32,8,true,258), (128,128,8,true,32),
+   (256,128,8,true,32), (1024,258,32,true,258), (4096,258,32,true,258)]
+
+theorem deflateLevel (level : Nat) :
+    let k := min (max level 1) 9
+    ∃ chain nice good lazyMatch limit,
+      deflateLevels[k-1]? = some (chain, nice, good, lazyMatch, limit) ∧
+      0 < chain ∧ chain ≤ 4096 ∧ 3 ≤ good ∧ good ≤ nice ∧ nice ≤ 258 ∧
+      (lazyMatch = true ↔ 4 ≤ level) ∧ limit = if level = 6 ∨ level = 7 then 32 else 258 := by
+  have allLevels : ∀ i : Fin 9,
+      (deflateLevels[i.val]?.map fun (chain,nice,good,lazyMatch,limit) =>
+        decide (0 < chain ∧ chain ≤ 4096 ∧ 3 ≤ good ∧ good ≤ nice ∧ nice ≤ 258 ∧
+          (lazyMatch = true ↔ 3 ≤ i.val) ∧ limit = if i.val = 5 ∨ i.val = 6 then 32 else 258)) = some true := by decide
+  intro k
+  specialize allLevels ⟨k-1, by unfold k; omega⟩
+  cases h : deflateLevels[k-1]? with
+  | none => simp [h] at allLevels
+  | some row =>
+    obtain ⟨a,b,c,d,e⟩ := row
+    simp only [h, Option.map_some, Option.some.injEq, decide_eq_true_eq] at allLevels
+    refine ⟨a,b,c,d,e,rfl,?_⟩
+    have h1 : 3 ≤ k-1 ↔ 4 ≤ level := by unfold k; omega
+    have h2 : k-1 = 5 ↔ level = 6 := by unfold k; omega
+    have h3 : k-1 = 6 ↔ level = 7 := by unfold k; omega
+    simpa only [h1,h2,h3] using allLevels
+#print axioms deflateLevel

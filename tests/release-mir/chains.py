@@ -1324,6 +1324,26 @@ def selections(sig, graph, spec, table, tables):
     return expected, [next(paths[label]) for label in labels]
 
 
+def unpack_tuple(spec):
+    """Resolve immediate projections of local tuples made of constants or temporaries."""
+    ops, result = spec
+    names, fields, out = {}, {}, []
+
+    def project(x):
+        if x in fields:
+            return fields[x]
+        return rename(names, x)
+
+    for i, (op, args) in enumerate(ops):
+        xs = [project(x) for x in args]
+        if op == "#tuple" and xs and all(re.fullmatch(r"%\d+|\d+|true|false|\$\w+::\w+", x) for x in xs):
+            fields.update((f"%{i}.{j}", x) for j, x in enumerate(xs))
+        else:
+            names[f"%{i}"] = f"%{len(out)}"
+            out.append((op, xs))
+    return out, project(result)
+
+
 def cases(spec, code, invert=False):
     """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
@@ -1824,6 +1844,11 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                         continue
                     if captures and not matches(spec, code):
                         spec = declaration_names(spec, table, captures)
+            if isinstance(spec, list) and code and all(spec) and key not in drops and not matches(spec, code):
+                try:
+                    spec = [unpack_tuple(s) for s in spec]
+                except KeyError:
+                    continue  # Whole tuple, nested field or invalid index.
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
@@ -2599,6 +2624,16 @@ def store_rules(candidates, hits):
         (header + [("#default 0 1 2", ["%11"]), ("Err", ["$DecompressError::BadBlockType"])], "%14"),
         (short + [("#when true", ["%1"]), ("Err", ["$DecompressError::InputExhausted"])], "%3")])
 
+    # Link each clamped DEFLATE level to the row checked in deflateLevel.
+    levels = (here / "chains.lean.in").read_text().split("def deflateLevels :", 1)[1].split("theorem deflateLevel", 1)[0]
+    rows = re.findall(r"\((\d+),(\d+),(\d+),(true|false),(\d+)\)", levels)
+    if len(rows) != 9:
+        raise ValueError("DEFLATE level table")
+    require("compcol", ">::from_level(_1: u8) -> LevelParams", [
+        ([("clamp", ["arg0", "1", "9"]), ("#case equal "+str(i) if i < 9 else "#default 1 2 3 4 5 6 7 8", ["%0"]),
+          ("#record LevelParams max_chain nice_match good_match use_lazy max_lazy", list(row))], "%2")
+        for i, row in enumerate(rows, 1)])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2830,9 +2865,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1704, closure=1169+2*extra, arithmetic=91+extra,
-                       branching=872, paths=2980, callbacks=441+extra, cleanup=99, captures=146,
-                       scalar=296, indices=588, indexed=287)
+    required = Counter(function=1715, closure=1169+2*extra, arithmetic=91+extra,
+                       branching=883, paths=3095, callbacks=441+extra, cleanup=99, captures=146,
+                       scalar=307, indices=600, indexed=288)
     required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
@@ -2844,7 +2879,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
