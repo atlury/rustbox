@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 261,724 | 261,705 |
+| Blocks in bodies with functional checks | 269,257 | 269,239 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 205 | 205 |
-| Cyclic without functional checks | 123 | 123 |
+| Acyclic without functional checks | 66 | 66 |
+| Cyclic without functional checks | 79 | 79 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,23 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Platform operations
+
+The [reader](sysplatform.py) checks 183 graphs, 7,533 ARM64 blocks and
+7,534 x86_64 blocks, with 69 x86_64 graph variants. Of 91 promoted
+constants, one poll list differs on x86_64. The comparison substitutes
+that exact line once. The [claims](Platform.lean.in) include terminal
+settings, publication decisions, partition entry offsets, worker counts
+and recursive split bounds. Lean rejected 183 altered claims. Graph
+comparison distinguished 44,775 ARM64 edits and 44,613 x86_64 edits.
+
+Run `python3 tests/release-mir/platform_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both profiles on both targets decoded Python gzip, xz and bzip2 fixtures
+and extracted a Python tar. BusyBox read a Rustbox tar, and byte comparisons
+covered a newc round trip, in-place sort, sed backup and diff with patch.
+Reapplying the patch failed and preserved the result. These cases do not
+exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 

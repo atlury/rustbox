@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).parent
 
 
-def certify(arch, out, files, family, title, table, crates, count, names, x86=(), scope=None, x86_signatures=()):
+def certify(arch, out, files, family, title, table, crates, count, names, x86=(), scope=None, x86_signatures=(), x86_constants=()):
     def check(ok, context):
         if not ok:
             raise ValueError(("unexpected MIR", family, context))
@@ -44,7 +44,12 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
                 name, expected = pending.pop((crate,sig))
                 check(graph(body) == expected,sig)
                 hits[path.name,text.count("\n",0,pos)+1,sig] = family, name
-    check(len(constants) == count and constants == (here/(table+".in")).read_text().splitlines(), "constants")
+    expected = (here/(table+".in")).read_text().splitlines()
+    if arch == "x86_64":
+        for arm, x64 in x86_constants:
+            check(expected.count(arm) == 1 and x64 not in expected, arm)
+            expected[expected.index(arm)] = x64
+    check(len(constants) == count and constants == expected, "constants")
     check(not pending and sorted(n for _,n in hits.values()) == sorted(names), "coverage")
     dest = out/(arch+"-"+family+".lean")
     dest.write_text((here/(title+".lean.in")).read_text() +
