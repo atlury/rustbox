@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,312 | 14,312 |
-| Blocks | 275,684 | 275,666 |
-| Blocks in bodies with functional checks | 121,384 | 121,362 |
+| Blocks | 275,648 | 275,630 |
+| Blocks in bodies with functional checks | 126,083 | 126,061 |
 | Acyclic bodies | 12,448 | 12,449 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,468 | 1,468 |
-| Cyclic without functional checks | 1,043 | 1,043 |
+| Acyclic without functional checks | 1,437 | 1,437 |
+| Cyclic without functional checks | 1,021 | 1,021 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Civil time and date formatting
+
+The [reader](timetools.py) checks [53 graphs](TimeTools.mir.in),
+[the x86_64 date entry](TimeTools.x86_64.mir.in) and
+[75 promoted constants](TimeConstants.in). The [Lean claims](TimeTools.lean.in)
+include the two-digit year window, leap-second bounds, last-weekday
+selection, TZif record widths, negative epoch rounding, signed zone limits
+and formatter progress. The graph correspondence is manual. These are
+local properties, leaving general date grammar and time zone behavior open.
+
+All four Linux installations initially disagreed with GNU date 9.12 on
+16 of 154 cases. Rustbox allowed offsets past one day. The corrected
+parser checks the total, preserving accepted spellings such as +2360.
+Each installation then passed all 154 cases. An additional batch compared
+both signs and both HHMM and HH:MM spellings for hours 00–25 and minutes
+00–99. GNU date, a separate arithmetic oracle and each guest agreed on
+9,448 timestamps and 952 rejected offsets. The
+[unit test](../../engines/primitive-core/src/tz_datetime.rs) repeats
+the matrix using minutes.
+
+Lean rejected 53 altered claims. Both graph checks rejected 4,699 block
+deletions and another 22,445 changes on ARM64 and 22,441 on x86_64.
 
 ## File identification
 

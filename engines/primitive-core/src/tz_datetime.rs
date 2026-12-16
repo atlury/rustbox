@@ -889,55 +889,33 @@ pub fn parse_epoch_seconds(input: &[u8]) -> Option<(i64, i64)> {
 }
 
 fn parse_signed_zone_offset(tok: &[u8]) -> Option<i32> {
-    let (sign, rest) = if let Some(r) = tok.strip_prefix(b"+") {
-        (1i32, r)
-    } else if let Some(r) = tok.strip_prefix(b"-") {
-        (-1i32, r)
-    } else {
-        return None;
+    let (sign, rest) = match tok.split_first()? {
+        (b'+', rest) => (1, rest),
+        (b'-', rest) => (-1, rest),
+        _ => return None,
     };
-    if let Some(colon) = rest.iter().position(|&b| b == b':') {
+    let (hh, mm, ss) = if let Some(colon) = rest.iter().position(|&b| b == b':') {
         let hh = parse_i64_digits(&rest[..colon])?;
         let after = &rest[colon + 1..];
-        let (mm, ss) = if let Some(c2) = after.iter().position(|&b| b == b':') {
-            (
-                parse_i64_digits(&after[..c2])?,
-                parse_i64_digits(&after[c2 + 1..])?,
-            )
+        if let Some(c2) = after.iter().position(|&b| b == b':') {
+            (hh, parse_i64_digits(&after[..c2])?, parse_i64_digits(&after[c2 + 1..])?)
         } else {
-            (parse_i64_digits(after)?, 0)
-        };
-        if mm > 99 || ss >= 60 || hh > 24 {
-            return None;
+            (hh, parse_i64_digits(after)?, 0)
         }
-        return Some(sign * ((hh as i32) * 3600 + (mm as i32) * 60 + (ss as i32)));
+    } else {
+        let n = parse_i64_digits(rest)?;
+        match rest.len() {
+            1 | 2 => (n, 0, 0),
+            3 | 4 => (n / 100, n % 100, 0),
+            _ => return None,
+        }
+    };
+    // GNU date accepts minute overflow (e.g. +2360) up to a day in total.
+    if hh > 24 || mm > 99 || ss >= 60 {
+        return None;
     }
-    match rest.len() {
-        1 | 2 => {
-            let hh = parse_i64_digits(rest)?;
-            if hh > 24 {
-                return None;
-            }
-            Some(sign * (hh as i32) * 3600)
-        }
-        3 => {
-            let hh = parse_i64_digits(&rest[..1])?;
-            let mm = parse_i64_digits(&rest[1..3])?;
-            if mm > 99 {
-                return None;
-            }
-            Some(sign * ((hh as i32) * 3600 + (mm as i32) * 60))
-        }
-        4 => {
-            let hh = parse_i64_digits(&rest[..2])?;
-            let mm = parse_i64_digits(&rest[2..4])?;
-            if mm > 99 || hh > 24 {
-                return None;
-            }
-            Some(sign * ((hh as i32) * 3600 + (mm as i32) * 60))
-        }
-        _ => None,
-    }
+    let seconds = (hh * 3600 + mm * 60 + ss) as i32;
+    (seconds <= 86_400).then_some(sign * seconds)
 }
 
 fn format_utc_offset_tag(off: i32) -> Vec<u8> {
@@ -1307,7 +1285,8 @@ fn parse_datetime(
 
         // Signed number: check timezone offset after `HH:MM:SS` (`+1 hour` -> `+01` zone + `hour` unit), else relative or zone.
         if (tok.starts_with(b"+") || tok.starts_with(b"-")) && tok.len() >= 2 {
-            let attach_time_zone = has_time && zone_tok.is_none() && parse_signed_zone_offset(tok).is_some();
+            let offset = parse_signed_zone_offset(tok);
+            let attach_time_zone = has_time && zone_tok.is_none() && offset.is_some();
             if !attach_time_zone {
                 if let Some((unit, mult)) = tokens.get(i + 1).and_then(|u| rel_unit_from_name(u)) {
                     let sign = if tok[0] == b'-' { -1i64 } else { 1i64 };
@@ -1315,7 +1294,7 @@ fn parse_datetime(
                     continue;
                 }
             }
-            if let Some(zoff) = parse_signed_zone_offset(tok) {
+            if let Some(zoff) = offset {
                 if zone_tok.is_some() {
                     return Err(debug);
                 }
@@ -2079,6 +2058,24 @@ fn apply_rel_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_zone_is_bounded_by_one_day() {
+        for n in 0..2600 {
+            let (h, m) = (n / 100, n % 100);
+            let minutes = h * 60 + m;
+            for (sign, scale) in [('+', 60), ('-', -60)] {
+                let expected = (minutes <= 1440).then_some(scale * minutes);
+                for sep in ["", ":"] {
+                    let token = format!("{sign}{h:02}{sep}{m:02}");
+                    assert_eq!(parse_signed_zone_offset(token.as_bytes()), expected, "{token}");
+                }
+            }
+        }
+        for token in ["+24:00:01", "-00:00:60", "+25"] {
+            assert_eq!(parse_signed_zone_offset(token.as_bytes()), None);
+        }
+    }
 
     #[test]
     fn civil_date_rejects_epochs_outside_linux_tm_year() {

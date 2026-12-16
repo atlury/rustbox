@@ -1,0 +1,185 @@
+import Std
+namespace Checked
+
+theorem civilClock (h m s : Nat) (hh : h < 24) (mm : m < 60) (ss : s ≤ 60) :
+    h * 3600 + m * 60 + min s 59 + (if s = 60 then 1 else 0) ≤ 86400 := by
+  split <;> omega
+
+theorem pairs (n i : Nat) (h : 8 ≤ n ∧ n ≤ 12) (slot : i < n / 2) :
+    i < 6 ∧ 2*i+1 < n := by omega
+
+theorem pivot (yy : Nat) (h : yy < 100) :
+    let y := if yy ≤ 68 then 2000+yy else 1900+yy
+    1969 ≤ y ∧ y ≤ 2068 ∧ y % 100 = yy := by
+  dsimp
+  split <;> omega
+
+theorem abbreviation (len close : Nat) (found : close < len-1) :
+    close+2 ≤ len := by omega
+
+theorem digits (v b : Nat) (digit : 48 ≤ b ∧ b ≤ 57) :
+    (v*10+(b-48))/10 = v ∧ (v*10+(b-48))%10 = b-48 := by omega
+
+theorem hms (h m s : Nat) (minutes : m < 60) (seconds : s < 60) :
+    (h*3600 + m*60 + s)/3600 = h := by omega
+
+theorem rule (j : Nat) (ok : 1 ≤ j ∧ j ≤ 365) :
+    j-1 < 365 ∧ j-1+1 = j := by omega
+
+theorem slash (i used len : Nat) (ok : i < len ∧ used ≤ len-(i+1)) :
+    i < i+1+used ∧ i+1+used ≤ len := by omega
+
+theorem posix (utc off : Int) :
+    (utc - off + 3600) - (utc + -off) = 60*60 := by omega
+
+theorem transition (first week days : Nat)
+    (f : 1 ≤ first ∧ first ≤ 7) (w : 1 ≤ week ∧ week ≤ 5) (d : 28 ≤ days ∧ days ≤ 31) :
+    let raw := first + (week-1)*7
+    let day := if raw > days then raw-7 else raw
+    1 ≤ day ∧ day ≤ days ∧ day % 7 = first % 7 ∧ (week = 5 → days < day+7) := by
+  dsimp
+  split <;> omega
+
+theorem tzifBlock (start i count : Nat) (wide : Bool) (h : i < count) :
+    let stride := if wide then 8 else 4
+    start + i*stride + stride ≤ start + count*(if wide then 8 else 4) := by
+  cases wide <;> simp <;> omega
+
+theorem v1Skip (t k names leaps flags : Nat) :
+    44+t*5+k*6+names+leaps*8+flags =
+    44+4*t+t+(4+1+1)*k+names+(4+4)*leaps+flags := by omega
+
+theorem tzif (ver : Nat) :
+    (ver = 50 ∨ ver = 51 ∨ ver = 52) ↔ 50 ≤ ver ∧ ver ≤ 52 := by omega
+
+theorem ruleSelect (binary posix : Option Int) (b : Int) (ok : binary = some b) :
+    (binary.orElse (fun _ => posix)).getD 0 = b := by simp [ok, Option.orElse]
+
+theorem resolve (t next x : Int) (inRange : t ≤ x ∧ x < next) :
+    t ≤ x ∧ ¬(next ≤ x + 0) := by omega
+
+theorem localUtc (wall off : Int) :
+    (wall - off) + off = wall := by omega
+
+theorem load (paths : List Nat) (n : Nat) (h : paths.length = n+1) :
+    paths.tail.length = n := by simp [h]
+
+theorem military (c : Nat) (h : 78 ≤ c ∧ c ≤ 89) :
+    1 ≤ c-78+1 ∧ (c-78+1)*3600 ≤ 43200 := by omega
+
+theorem zone : (5*3600+1800 : Nat) = 330*60 := by decide
+
+theorem prefixZone (p n : Nat) (esc : p+1 < n) :
+    p < p+2 ∧ p+2 ≤ n := by omega
+
+theorem comments (depth : Nat) (inside : 0 < depth) :
+    (depth-1)+1 = depth := by omega
+
+theorem decimal (v digit : Nat) (d : digit ≤ 9) :
+    10*v+digit ≤ 9223372036854775807 ↔
+    v < 922337203685477580 ∨ (v = 922337203685477580 ∧ digit ≤ 7) := by omega
+
+theorem fraction (ns digit : Nat) (prior : ns < 100000000) (d : digit < 10) :
+    ns*10+digit < 1000000000 := by omega
+
+theorem epoch (s ns lost : Int) (valid : 0 ≤ ns ∧ ns < 1000000000)
+    (bit : lost = 0 ∨ lost = 1) (borrow : ns ≠ 0 ∨ lost = 1) :
+    let rem := 1000000000-ns-lost
+    0 ≤ rem ∧ rem < 1000000000 ∧
+    (s-1)*1000000000+rem = s*1000000000-ns-lost := by dsimp; omega
+
+theorem offset (hh mm ss : Nat) (negative : Bool)
+    (fields : hh ≤ 24 ∧ mm ≤ 99 ∧ ss < 60) :
+    let n := hh * 3600 + mm * 60 + ss
+    let signed := if negative then -(n : Int) else (n : Int)
+    n < 2147483648 ∧ (n ≤ 86400 ↔ -86400 ≤ signed ∧ signed ≤ 86400) := by
+  cases negative <;> simp <;> omega
+
+theorem zoneTag (n : Nat) :
+    n/3600*3600 + (n%3600)/60*60 + n%60 = n := by omega
+
+theorem tokens (t len : Nat) (ok : 8 ≤ t ∧ t+1 < len) :
+    t + 1 + (len-(t+1)) = len := by omega
+
+theorem trailing (splitAt n : Nat) (h : 0 < splitAt ∧ splitAt < n) :
+    0 < n-splitAt ∧ n-splitAt < n := by omega
+
+theorem debugRel (enabled any : Bool) :
+    (!(enabled && any)) = (!enabled || !any) := by
+  cases enabled <;> cases any <;> decide
+
+theorem debugBad (n : Nat) : n+1+1+1+1+1+1 = n+6 := by omega
+
+theorem debugFinal (utc off : Int) :
+    (utc+off) % 86400 + (utc+off) / 86400 * 86400 = utc+off := by omega
+
+theorem dateTime (year : Int) :
+    -2147483648 ≤ year - 1900 ∧ year - 1900 ≤ 2147483647 ↔
+      -2147481748 ≤ year ∧ year ≤ 2147485547 := by omega
+
+theorem datePredicate (start last len : Nat) (ok : start ≤ last ∧ last < len) :
+    0 < last+1-start ∧ start+(last+1-start) ≤ len := by omega
+
+theorem relative (whole frac : Int) :
+    -whole*1000000000 + -frac = -(whole*1000000000+frac) := by omega
+
+theorem localeName (left enc kept suffixLen : Nat) (h : kept ≤ enc) :
+    left+1+kept+suffixLen ≤ left+1+enc+suffixLen := by omega
+
+theorem localeLoad (all time lang : Option String) (h : all = none) :
+    (all.orElse (fun _ => time)).orElse (fun _ => lang) =
+    time.orElse (fun _ => lang) := by simp [h, Option.orElse]
+
+theorem localeIndex (off : Int) (h : 0 ≤ off) :
+    (off.toNat : Int) = off + 0 := by omega
+
+theorem localeData (n size : Nat) (h : 8+n*4 ≤ size ∧ size ≤ 262144) :
+    n ≤ 65534 := by omega
+
+theorem localeText (hash : Nat) :
+    (if hash = 0 then 4294967295 else hash) ≠ 0 := by split <;> omega
+
+theorem localeTable (idx inc size : Nat) (h : idx < size ∧ 1 ≤ inc ∧ inc ≤ size) :
+    (if idx+inc ≥ size then idx+inc-size else idx+inc) < size := by
+  split <;> omega
+
+theorem localeField (idx n size : Nat) (h : idx < n ∧ 8+n*4 ≤ size) :
+    12+idx*4 ≤ size := by omega
+
+theorem flush (pending sent : Nat) (ok : sent = pending) :
+    pending-sent = 0 := by omega
+
+theorem push (len : Nat) (h : len < 4096) :
+    len+1 ≥ 4096 ↔ len = 4095 := by omega
+
+theorem extend (len n : Nat) :
+    ¬(len+n ≥ 4096) ↔ len+n ≤ 4095 := by omega
+
+theorem repeatByte (n : Nat) (pos : n > 0) :
+    n - min n 4096 < n ∧ n - min n 4096 + min n 4096 = n := by omega
+
+theorem padNumber (w digits sign : Nat) :
+    sign + (w-(digits+sign)) + digits = max w (digits+sign) := by omega
+
+theorem padText (w n : Nat) (h : n < w) :
+    w-n+n = w := by omega
+
+theorem zoneFmt (n : Nat) :
+    (n%3600)/60 < 60 ∧ n%60 < 60 := by omega
+
+theorem resolution (s ns : Nat) :
+    (if s > 0 ∨ ns > 0 then (s, ns) else (0, 1)) ≠ (0, 0) := by
+  split <;> simp_all <;> omega
+
+theorem width (places : Nat) (h : places < 9) :
+    9-(places+1) + 1 = 9-places := by omega
+
+theorem adjust (i n : Nat) (token : i+2 < n) :
+    i+3 ≤ n ∧ n-(i+3) < n-i := by omega
+
+theorem dateFmt (depth : Nat) (ok : depth < 8) :
+    depth+1 ≤ 8 ∧ 8-(depth+1) < 8-depth := by omega
+
+theorem runDate (utc resolutionMode : Bool) :
+    (!(utc || resolutionMode)) = (!utc && !resolutionMode) := by
+  cases utc <;> cases resolutionMode <;> decide
