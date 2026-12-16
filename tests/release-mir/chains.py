@@ -318,13 +318,50 @@ def static_arrays(f, text):
     return verified
 
 
+def array_literal(body, rows):
+    """Read a promoted array of literal values and shared reborrows."""
+    types = dict(re.findall(r"^    let (?:mut )?(_\d+): (.*);$", body, re.M))
+    arr = re.fullmatch(r"\[(.+); (\d+)\]", types.get("_1", ""))
+    if not arr or types.get("_0") != "&"+types["_1"] or not rows:
+        return
+    elem, size = arr.groups()
+    init = re.fullmatch(r"_1 = \[(.*)\];", rows[-1])
+    if not init:
+        return
+    refs = {}
+
+    def literal(x):
+        if m := re.fullmatch(r"(?:move |copy )(_\d+)|&\(\*(_\d+)\)", x):
+            return refs[m[1] or m[2]]
+        if elem == "&str" and x.startswith('const "') and re.fullmatch("const "+bindings.literal_text, x):
+            return x[6:]
+        if re.fullmatch(bindings.scalar, elem) and (m := re.fullmatch(r"const (-?\d+)_"+elem, x)):
+            return m[1]
+        raise KeyError(x)
+
+    try:
+        for stmt in rows[:-1]:
+            m = re.fullmatch(r"(_\d+) = (.+);", stmt)
+            if not m or m[1] in ("_0", "_1") or m[1] in refs or types[m[1]] != elem:
+                return
+            refs[m[1]] = literal(m[2])
+        items = [literal(x) for x in init[1].split(", ")] if init[1] else []
+        if len(items) == int(size):
+            return elem, items
+    except KeyError:
+        return
+
+
 def promotions(text):
-    """Accept only a single initializer followed by returning its reference."""
+    """Accept a checked initializer followed by returning its reference."""
     data = {}
     for m in re.finditer(r"^const ([^\n]+::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.M | re.S):
         graph = instructions(m[2])
         tail = ["_0 = &_1;", "return;"]
         ty = "("+bindings.scalar+")"
+        if len(graph) == 1 and graph[0][-2:] == tail:
+            if arr := array_literal(m[2], graph[0][:-2]):
+                data[m[1]] = arr
         if len(graph) == 1 and graph[0][1:] == tail:
             if val := re.fullmatch(r"_1 = (const .+|(?:\w+::)+\w+);", graph[0][0]):
                 data[m[1]] = val[1].removeprefix("const ")
@@ -356,6 +393,16 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         arity, *expr = rows[0]
         return "closure"+arity+quote("\t".join(expr)), "callback"
 
+    def promotion(promoted):
+        scope = sig.split("(", 1)[0][3:]
+        owner = promoted[1]
+        while generic := re.search(r"::<[^<>]*(?:<[^<>]*>[^<>]*)*>", owner):
+            owner = owner[:generic.start()]+owner[generic.end():]
+        pattern = r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope)))
+        if not re.fullmatch(r"(?:\w+::)*"+pattern, owner):
+            raise KeyError(owner)
+        return constants[scope+promoted[2]]
+
     def atom(x):
         if string := re.fullmatch(r"const \{(alloc\d+): &&str\}", x):
             name, ty, n = constants[string[1]]
@@ -375,15 +422,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 raise KeyError(x)
             return value, "&mut ["+elem+"]"
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\])", x):
-            scope = sig.split("(", 1)[0][3:]
-            owner = promoted[1]
-            while generic := re.search(r"::<[^<>]*(?:<[^<>]*>[^<>]*)*>", owner):
-                owner = owner[:generic.start()]+owner[generic.end():]
-            pattern = r"\w+".join(map(re.escape, re.split(r"<impl at [^>]+>", scope)))
-            if not re.fullmatch(r"(?:\w+::)*"+pattern, owner):
-                raise KeyError(x)
-            value = constants[scope+promoted[2]]
+            value = promotion(promoted)
             if isinstance(value, tuple):
+                if len(value) != 4:
+                    raise KeyError(x)
                 kind, t, lo, hi = value
                 return f"#between {str(kind == 'RangeInclusive').lower()} {lo} {hi}", f"{kind}::<{t}>::contains::<{t}>"
             x = "const "+value
@@ -483,6 +525,16 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if not m or m[1] in regs or m[1] == "_1" and start == 2:
             return
         reg, rhs = m.groups()
+        if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\]) as &\[(.+)\] \(PointerCoercion\(Unsize, Implicit\)\)", rhs):
+            arr = promotion(promoted)
+            if not isinstance(arr, tuple) or len(arr) != 2 or arr[0] != promoted[3] or types[reg] != "&["+arr[0]+"]":
+                return
+            regs[reg] = "%"+str(len(calls)), types[reg]
+            calls.append(("#array", arr[1]))
+            targets.append(reg)
+            if widths is not None:
+                widths.append(([arr[0]]*len(arr[1]), types[reg]))
+            continue
         try:
             if unit := re.fullmatch(r"((?:\w+::)*\w+)(?:::(<.+>))?::(\w+)", rhs):
                 owner, params, variant = unit.groups()
@@ -1677,10 +1729,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1294, closure=1041+2*extra, arithmetic=91+extra,
-                       branching=558, paths=1723, callbacks=358+extra, cleanup=84, captures=115,
-                       scalar=202, indices=387, indexed=211)
-    required.update({"#try Option": 54, "#try Result": 105})
+    required = Counter(function=1308, closure=1043+2*extra, arithmetic=91+extra,
+                       branching=563, paths=1742, callbacks=361+extra, cleanup=84, captures=117,
+                       scalar=205, indices=387, indexed=211)
+    required.update({"#try Option": 55, "#try Result": 106})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
