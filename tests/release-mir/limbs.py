@@ -11,7 +11,9 @@ proofs = {"one": "one", "from_u64": "fromWord", "from_u128": "fromWide",
           "gcd_u64": "binaryGcd", "mul_schoolbook": "schoolbook", "from_decimal": "parseDigits",
           "to_be_bytes_trimmed": "bigEndian", "add_slices": "sumSpec", "sub_slices": "diffSpec",
           "sub_in_place": "diffSpec", "add_at_offset": "offsetSpec", "cmp_slices": "cmpSpec",
-          "mul_slices": "karatsuba", "shl_bits": "shiftL", "shr_bits": "shiftR"}
+          "mul_slices": "karatsuba", "shl_bits": "shiftL", "shr_bits": "shiftR",
+          "mont_sub_cond": "reduction", "mont_add": "modularAdd", "limbs_abs_diff": "absolute",
+          "mont_r_and_r2": "radices", "mont_mul": "montProduct", "mont_from": "convert"}
 
 
 def validate(arch, files, out):
@@ -56,6 +58,9 @@ def validate(arch, files, out):
                       "lowWord", "sumSpec", "diffSpec", "valueAppend", "neutral", "bumpSpec", "placeSpec", "padded",
                       "offsetSpec", "shorter", "equalWidth", "cmpSpec", "blockSpec", "cross",
                       "splitSpec", "balanced", "orderedSpec", "karatsuba",
-                      "radixSplit", "shuttle", "lspec", "rspec", "splitPower", "shiftL", "dropWords", "shiftR"])
+                      "radixSplit", "shuttle", "lspec", "rspec", "splitPower", "shiftL", "dropWords", "shiftR",
+                      "pairSpec", "walkSpec", "mask", "reduction", "modularAdd", "complement", "absolute", "doubleWord",
+                      "doubleSpec", "radices", "invert", "cancelSpec", "stepBound", "ciosSpec", "montProduct",
+                      "convert", "extendedRow", "highWords"])
     print(arch, len(hits), "multiword integer operations")
     return hits

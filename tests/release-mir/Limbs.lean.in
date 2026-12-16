@@ -1049,6 +1049,231 @@ theorem shiftR (xs : List Nat) (n : Nat) (fit : small xs) :
       rw [(rspec _ _ s hk).1]
       exact ((Nat.div_mod_unique p).mpr ⟨(Nat.add_comm ..).trans e.symm,r⟩).1.symm
 
+-- Modular arithmetic on fixed-length word arrays.
+def adjust (sub : Bool) (x y : Nat) :=
+  if sub then ((x+B-y)%B, decide (x < y))
+  else ((x+y)%B, decide (B ≤ x+y))
+
+def pair (sub : Bool) (x y c : Nat) :=
+  let (a,f) := adjust sub x y
+  let (b,g) := adjust sub a c
+  (b,if f || g then 1 else 0)
+
+def balance (sub : Bool) (R x y c z d : Nat) :=
+  if sub then z+y+c = x+R*d else z+R*d = x+y+c
+
+theorem pairSpec (sub : Bool) (x y c : Nat) (hx : x < B) (hy : y < B) (hc : c ≤ 1) :
+    (pair sub x y c).1 < B ∧ (pair sub x y c).2 ≤ 1 ∧
+    balance sub B x y c (pair sub x y c).1 (pair sub x y c).2 := by
+  cases sub <;> simp only [pair,adjust,balance,Bool.false_eq_true,ite_false,ite_true,
+    Bool.or_eq_true,decide_eq_true_eq]
+  all_goals unfold B at *; split <;> omega
+
+def walk (sub : Bool) : List Nat → List Nat → Nat → List Nat × Nat
+  | x::xs,y::ys,c =>
+    let (z,d) := pair sub x y c
+    let (zs,r) := walk sub xs ys d
+    (z::zs,r)
+  | _,_,c => ([],c)
+
+theorem walkSpec (sub : Bool) (xs ys : List Nat) (c : Nat)
+    (hx : small xs) (hy : small ys) (len : xs.length = ys.length) (hc : c ≤ 1) :
+    (walk sub xs ys c).1.length = xs.length ∧ value (walk sub xs ys c).1 < B^xs.length ∧
+    (walk sub xs ys c).2 ≤ 1 ∧
+    balance sub (B^xs.length) (value xs) (value ys) c (value (walk sub xs ys c).1) (walk sub xs ys c).2 := by
+  induction xs generalizing ys c with
+  | nil =>
+    have e : ys = [] := by simpa using len.symm
+    cases sub <;> simp [e,walk,value,balance,hc]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at len
+    | cons y ys =>
+      obtain ⟨xfit,sx⟩ := List.forall_mem_cons.mp hx
+      obtain ⟨yfit,sy⟩ := List.forall_mem_cons.mp hy
+      obtain ⟨fz,dc,eq⟩ := pairSpec sub x y c xfit yfit hc
+      obtain ⟨l,h,b,e⟩ := ih ys _ sx sy (by simpa using len) dc
+      simp only [walk,List.length_cons,value]
+      rw [Nat.pow_succ' (m := B) (n := xs.length)]
+      refine ⟨congrArg Nat.succ l,?_,b,?_⟩
+      · unfold B at *; omega
+      · unfold balance at *
+        rw [Nat.mul_assoc]
+        cases sub <;> simp only [Bool.false_eq_true,ite_false,ite_true] at e eq ⊢ <;> unfold B at * <;> omega
+
+theorem mask (x diff carry borrow : BitVec 64) (c : carry = 0 ∨ carry = 1)
+    (b : borrow = 0 ∨ borrow = 1) :
+    x ^^^ (-((carry ||| (borrow ^^^ 1)) &&& 1) &&& (x ^^^ diff)) =
+      if carry ≠ 0 ∨ borrow = 0 then diff else x := by
+  rcases c with rfl|rfl <;> rcases b with rfl|rfl <;> simp
+  all_goals
+    change x ^^^ (BitVec.allOnes 64 &&& (x ^^^ diff)) = diff
+    rw [BitVec.allOnes_and, ← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
+
+def reduce (x d c b : Nat) := if c ≠ 0 ∨ b = 0 then d else x
+
+theorem reduction (R m x d c b : Nat) (hm : m < R) (_hx : x < R) (hd : d < R)
+    (hc : c ≤ 1) (hb : b ≤ 1) (step : d+m = x+R*b) (lt : x+R*c < 2*m) :
+    reduce x d c b = (x+R*c)%m := by
+  have choice : c=0 ∨ c=1 := by omega
+  have borrow : b=0 ∨ b=1 := by omega
+  rcases choice with rfl|rfl <;> rcases borrow with rfl|rfl <;> simp [reduce] at *
+  all_goals first | omega | (rw [Nat.mod_eq_of_lt (by omega)]; done) | skip
+  all_goals rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]; omega
+
+theorem modularAdd (R m a b x d c f : Nat) (hm : m < R) (ha : a < m) (hb : b < m)
+    (hx : x < R) (hd : d < R) (hc : c ≤ 1) (hf : f ≤ 1)
+    (sum : x + R*c = a+b) (sub : d+m = x+R*f) :
+    reduce x d c f = (a+b)%m := by
+  rw [reduction R m x d c f hm hx hd hc hf sub (by omega),sum]
+
+theorem complement (x c : Nat) (hx : x < B) (hc : c ≤ 1) (first : Bool) :
+    let bit := first.toNat
+    let (z,d) := pair false (B-1-x) bit c
+    z + B*d = B-1-x + bit + c := by
+  have e := (pairSpec false (B-1-x) first.toNat c (by omega)
+    (by cases first <;> decide) hc).2.2
+  exact e
+
+theorem absolute (R a b d f z c : Nat) (hb : b < R)
+    (hd : d < R) (hf : f ≤ 1)
+    (sub : d+b = a+R*f) (neg : f ≠ 0 → z+R*c = R-1-d+1) :
+    (if f = 0 then d else z) = (a-b)+(b-a) := by
+  split
+  · simp_all; omega
+  next h =>
+    have n := neg h
+    have : f = 1 := by omega
+    rw [this,Nat.mul_one] at sub
+    by_cases e : c = 0
+    · rw [e,Nat.mul_zero] at n; omega
+    · have u := Nat.mul_le_mul_left R (show 1 ≤ c by omega)
+      rw [Nat.mul_one] at u
+      omega
+
+theorem doubleWord (x c : Nat) (hx : x < B) (hc : c ≤ 1) :
+    ((x <<< 1)%B ||| c) + B*(x >>> 63) = 2*x+c ∧ (x >>> 63) ≤ 1 := by
+  have h : (x <<< 1)%B = (x % 2^63) <<< 1 := by
+    rw [Nat.shiftLeft_eq,Nat.shiftLeft_eq,show B = 2^63*2^1 by decide,Nat.mul_mod_mul_right]
+  rw [h,← Nat.shiftLeft_add_eq_or_of_lt (show c < 2^1 by omega),Nat.shiftLeft_eq,Nat.shiftRight_eq_div_pow]
+  unfold B at *; omega
+
+def doubles (m : Nat) : Nat → Nat
+  | 0 => 1%m
+  | n+1 => (2*doubles m n)%m
+
+theorem doubleSpec (m n : Nat) : doubles m n = 2^n%m := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [doubles,ih,Nat.pow_succ',Nat.mul_comm, Nat.mod_mul_mod,Nat.mul_comm]
+
+theorem radices (m k : Nat) (pos : 0 < k) (fit : 128*k < B) :
+    64*k < 128*k ∧ 64*k < B ∧ doubles m (64*k) = (B^k)%m ∧
+    doubles m (128*k) = (B^k)^2%m := by
+  rw [doubleSpec,doubleSpec,show B = 2^64 by decide,← Nat.pow_mul,← Nat.pow_mul,
+      show 64*k*2=128*k by omega]
+  unfold B at *; omega
+
+theorem invert (xs : List Nat) (hx : small xs) :
+    value (xs.map (fun x => B-1-x)) + value xs + 1 = B^xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨f,s⟩ := List.forall_mem_cons.mp hx
+    have := ih s
+    rw [List.map_cons,value,value,List.length_cons,Nat.pow_succ']
+    unfold B at *; omega
+
+def digit (t inv : Nat) := (t%B * inv)%B
+def cancel (t m inv : Nat) := (t+digit t inv*m)/B
+
+theorem cancelSpec (t m inv : Nat) (hi : (1+inv*m)%B = 0) :
+    B * cancel t m inv = t + digit t inv*m := by
+  have zero : (t + digit t inv * m)%B = 0 := by
+    rw [digit,Nat.mod_mul_mod,Nat.add_mod,Nat.mod_mul_mod,← Nat.add_mod,
+        show t+t*inv*m = t*(1+inv*m) by grind, ← Nat.mul_mod_mod, hi, Nat.mul_zero, Nat.zero_mod]
+  exact Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero zero)
+
+theorem stepBound (a b t m inv : Nat) (ha : a < B) (hb : b < m) (ht : t < 2*m)
+    (hi : (1+inv*m)%B = 0) : cancel (t+a*b) m inv < 2*m := by
+  have y := Nat.mul_le_mul_right m (show digit (t+a*b) inv ≤ B-1 from Nat.le_pred_of_lt (Nat.mod_lt _ (by decide)))
+  have z := cancelSpec (t+a*b) m inv hi
+  have le := Nat.mul_le_mul_right b (show a ≤ B-1 by omega)
+  have ll := Nat.mul_le_mul_left (B-1) hb
+  unfold B at *
+  omega
+
+def cios (b m inv : Nat) : List Nat → Nat → Nat
+  | [], t => t
+  | a::xs,t => cios b m inv xs (cancel (t+a*b) m inv)
+
+theorem ciosSpec (xs : List Nat) (t b m inv : Nat) (fit : small xs) (hb : b < m) (ht : t < 2*m)
+    (hi : (1+inv*m)%B = 0) :
+    cios b m inv xs t < 2*m ∧
+      ∃ e, B^xs.length * cios b m inv xs t = t + value xs*b + e*m := by
+  induction xs generalizing t with
+  | nil => exact ⟨ht,0, by simp [value,cios]⟩
+  | cons a xs ih =>
+    obtain ⟨ha,hxs⟩ := List.forall_mem_cons.mp fit
+    obtain ⟨lt,e,v⟩ := ih _ hxs (stepBound _ _ _ _ _ ha hb ht hi)
+    refine ⟨lt, digit (t+a*b) inv + B*e, ?_⟩
+    rw [List.length_cons,Nat.pow_succ',cios,Nat.mul_assoc,v,Nat.mul_add,Nat.mul_add,cancelSpec _ _ _ hi,value]
+    grind
+
+theorem montProduct (xs : List Nat) (b m inv : Nat) (fit : small xs) (hb : b < m)
+    (hi : (1+inv*m)%B = 0) :
+    let result := cios b m inv xs 0 % m
+    result < m ∧ B^xs.length * result % m = value xs*b % m := by
+  obtain ⟨_,e,eq⟩ := ciosSpec xs 0 b m inv fit hb (by omega) hi
+  refine ⟨Nat.mod_lt _ (by omega),?_⟩
+  rw [Nat.mul_mod_mod,eq,Nat.add_mul_mod_self_right,Nat.zero_add]
+
+theorem convert (k t m inv : Nat) (ht : t < m) (hi : (1+inv*m)%B = 0) :
+    let result := cios 0 m inv (List.replicate k 0) t % m
+    result < m ∧ B^k * result % m = t := by
+  obtain ⟨_,e,eq⟩ := ciosSpec (List.replicate k 0) t 0 m inv
+    (by simp [small,B]) (by omega) (by omega) hi
+  rw [List.length_replicate,Nat.mul_zero,Nat.add_zero] at eq
+  refine ⟨Nat.mod_lt _ (by omega),?_⟩
+  rw [Nat.mul_mod_mod,eq,Nat.add_mul_mod_self_right,Nat.mod_eq_of_lt ht]
+
+-- Recombine a row of multiply-accumulate writes and the extra high words.
+theorem extendedRow (x hi c : Nat) (ys ts : List Nat) (hx : x < B)
+    (hy : small ys) (ht : small ts) (hc : c < B) (len : ts.length = ys.length) :
+    let ws := row x ys ts c
+    let k := ys.length
+    let carry := ws[k]?.getD 0
+    value (ws.take k) + B^k*(hi+carry) =
+      value ts + B^k*hi + x*value ys + c ∧ carry < B := by
+  obtain ⟨eq,s,l⟩ := rowSpec x ys ts c hx hy ht hc len
+  have last : (row x ys ts c).drop ys.length = [((row x ys ts c)[ys.length]?).getD 0] := by
+    have d := List.length_drop (l:=row x ys ts c) (i:=ys.length)
+    have h : ((row x ys ts c).drop ys.length).head? = (row x ys ts c)[ys.length]? := by simp
+    cases e : (row x ys ts c).drop ys.length with
+    | nil => simp [e,l] at d
+    | cons z zs =>
+      rw [e] at h d
+      simp at d
+      have nil : zs = [] := by simp [l] at d; exact d
+      simp [nil,← h]
+  have t := valueAppend ((row x ys ts c).take ys.length) ((row x ys ts c).drop ys.length)
+  rw [List.take_append_drop,List.length_take,Nat.min_eq_left (by omega),last,value,value,Nat.mul_zero,Nat.add_zero,eq] at t
+  constructor
+  · rw [Nat.mul_add]
+    omega
+  · apply s
+    apply List.mem_of_mem_drop (i:=ys.length)
+    rw [last]
+    simp
+
+theorem highWords (hi c d : Nat) (h : hi ≤ 1) (hc : c < B) (hd : d < B) :
+    let top := hi+c
+    let mid := top%B+d
+    top < 2^128 ∧ mid < 2^128 ∧ top/B + mid/B < B ∧
+      mid%B + B*(top/B + mid/B) = hi+c+d := by
+  unfold B at *
+  omega
+
 #print axioms one
 #print axioms fromWord
 #print axioms fromWide
@@ -1113,4 +1338,22 @@ theorem shiftR (xs : List Nat) (n : Nat) (fit : small xs) :
 #print axioms shiftL
 #print axioms dropWords
 #print axioms shiftR
+#print axioms pairSpec
+#print axioms walkSpec
+#print axioms mask
+#print axioms reduction
+#print axioms modularAdd
+#print axioms complement
+#print axioms absolute
+#print axioms doubleWord
+#print axioms doubleSpec
+#print axioms radices
+#print axioms invert
+#print axioms cancelSpec
+#print axioms stepBound
+#print axioms ciosSpec
+#print axioms montProduct
+#print axioms convert
+#print axioms extendedRow
+#print axioms highWords
 end Checked

@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,980 | 52,986 |
+| Blocks in bodies with functional checks | 53,162 | 53,168 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,200 | 2,201 |
-| Cyclic without functional checks | 1,654 | 1,653 |
+| Cyclic without functional checks | 1,648 | 1,647 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1340,7 +1340,7 @@ Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Multiword integers
 
-The [reader](limbs.py) checks the limb layout and the [twenty-two release
+The [reader](limbs.py) checks the limb layout and the [twenty-eight release
 graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
 as a little-endian base 2^64 integer. It checks the one-word and
 two-word constructors and shows that trimming drops only high zeros,
@@ -1427,6 +1427,29 @@ Across shifts and decimal appends the matcher rejected 321 register,
 deletions per target. Lean ruled out ten wrong results. Each Linux
 guest checked 12,288 shifts and 4,096 prefixed decimal outputs per
 overflow mode, including right shifts by usize::MAX.
+
+For six fixed-width word-array operations, Lean checks the two
+overflow flags per word, the final carry or borrow identity, mask
+selection, complement and absolute difference. Reduction requires
+a one-bit carry and an input below twice the modulus. The doubling
+proof gives the residues at 64k and 128k steps for k words.
+
+For Montgomery multiplication the invariant is that the running
+value stays below twice the modulus and each digit removes a
+multiple of the radix. At completion, multiplying the result by
+the radix power recovers the operand product modulo the modulus.
+Conversion uses k cancellation steps with no product contribution.
+These are arithmetic proofs under the word-array interpretation
+and the negative-inverse contract. They assume reduced inputs,
+a positive odd modulus, matching nonempty widths, sufficient scratch
+space and representable index calculations. Scratch contents on
+return and timing behavior are outside the claims.
+
+The matcher rejected 906 register, 196 edge, 198 operation and
+57 constant changes and 182 block deletions per target. Lean ruled
+out ten wrong outcomes. Each Linux guest compared all six routines
+against Python integers for 2,800 cases per overflow mode with widths
+from one through 32 words, checking the untouched scratch suffix.
 
 ## Find arguments
 

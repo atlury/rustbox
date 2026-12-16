@@ -544,3 +544,197 @@ _36 = &mut _11; _35 = trim_vec(move _36) =>
 _37 = move _11; _0 = BigUint { limbs: move _37 }; goto -> bb23;
 goto -> bb23;
 return;
+
+fn mont_sub_cond(_1: &mut [u64], _2: u64, _3: &[u64]) -> () {
+_4 = PtrMetadata(copy _3); _23 = const 0_u64; _6 = core::ops::Range::<usize> { start: const 0_usize, end: copy _4 }; _5 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _6) =>
+_7 = move _5; goto -> bb2;
+_9 = &mut _7; _8 = <core::ops::Range<usize> as Iterator>::next(move _9) =>
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_11 = copy ((_8 as Some).0: usize); _16 = PtrMetadata(copy _1); _17 = Lt(copy _11, copy _16); assert(move _17, "index out of bounds: the length is {} but the index is {}", move _16, copy _11) -> [success: bb7, unwind unreachable];
+_27 = BitXor(move _23, const 1_u64); _26 = BitOr(copy _2, move _27); _25 = BitAnd(move _26, const 1_u64); _28 = core::num::<impl u64>::wrapping_neg(move _25) -> [return: bb12, unwind unreachable];
+_15 = copy (*_1)[_11]; _19 = Lt(copy _11, copy _4); assert(move _19, "index out of bounds: the length is {} but the index is {}", copy _4, copy _11) -> [success: bb8, unwind unreachable];
+_18 = copy (*_3)[_11]; _14 = core::num::<impl u64>::overflowing_sub(move _15, move _18) =>
+_12 = copy (_14.0: u64); _13 = copy (_14.1: bool); _22 = core::num::<impl u64>::overflowing_sub(move _12, move _23) =>
+_20 = copy (_22.0: u64); _21 = copy (_22.1: bool); _24 = BitOr(copy _13, copy _21); _23 = <u64 as From<bool>>::from(move _24) =>
+goto -> bb2;
+_46 = const 0_u64; _29 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _6) =>
+_30 = move _29; goto -> bb14;
+_32 = &mut _30; _31 = <core::ops::Range<usize> as Iterator>::next(move _32) =>
+_33 = discriminant(_31); switchInt(move _33) -> [0: bb17, 1: bb16, otherwise: bb4];
+_34 = copy ((_31 as Some).0: usize); _39 = PtrMetadata(copy _1); _40 = Lt(copy _34, copy _39); assert(copy _40, "index out of bounds: the length is {} but the index is {}", copy _39, copy _34) -> [success: bb18, unwind unreachable];
+return;
+_38 = copy (*_1)[_34]; _42 = Lt(copy _34, copy _4); assert(move _42, "index out of bounds: the length is {} but the index is {}", copy _4, copy _34) -> [success: bb19, unwind unreachable];
+_41 = copy (*_3)[_34]; _37 = core::num::<impl u64>::overflowing_sub(move _38, move _41) =>
+_35 = copy (_37.0: u64); _36 = copy (_37.1: bool); _45 = core::num::<impl u64>::overflowing_sub(move _35, move _46) =>
+_43 = copy (_45.0: u64); _44 = copy (_45.1: bool); _47 = BitOr(copy _36, copy _44); _46 = <u64 as From<bool>>::from(move _47) =>
+assert(copy _40, "index out of bounds: the length is {} but the index is {}", copy _39, copy _34) -> [success: bb23, unwind unreachable];
+_50 = copy (*_1)[_34]; _49 = BitXor(move _50, copy _43); _48 = BitAnd(copy _28, move _49); assert(copy _40, "index out of bounds: the length is {} but the index is {}", copy _39, copy _34) -> [success: bb24, unwind unreachable];
+(*_1)[_34] = BitXor(copy (*_1)[_34], move _48); goto -> bb14;
+
+fn mont_mul(_1: &mut [u64], _2: &[u64], _3: &[u64], _4: &[u64], _5: u64, _6: &mut [u64]) -> () {
+_7 = PtrMetadata(copy _4); _10 = Add(copy _7, const 2_usize); _9 = RangeTo::<usize> { end: move _10 }; _8 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(move _6, move _9) =>
+_11 = core::slice::<impl [u64]>::fill(copy _8, const 0_u64) =>
+_14 = RangeTo::<usize> { end: copy _7 }; _13 = <[u64] as Index<RangeTo<usize>>>::index(move _2, copy _14) =>
+_12 = <&[u64] as IntoIterator>::into_iter(move _13) =>
+_15 = move _12; goto -> bb5;
+_17 = &mut _15; _16 = <core::slice::Iter<'_, u64> as Iterator>::next(move _17) =>
+_18 = discriminant(_16); switchInt(move _18) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_96 = no_retag copy ((_16 as Some).0: &u64); _19 = copy (*_96); _20 = <u128 as From<u64>>::from(move _19) -> [return: bb10, unwind unreachable];
+_88 = PtrMetadata(copy _8); _89 = Lt(copy _7, copy _88); assert(move _89, "index out of bounds: the length is {} but the index is {}", move _88, copy _7) -> [success: bb49, unwind unreachable];
+_21 = const 0_u128; _23 = core::ops::Range::<usize> { start: const 0_usize, end: copy _7 }; _22 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _23) =>
+_24 = move _22; goto -> bb12;
+_26 = &mut _24; _25 = <core::ops::Range<usize> as Iterator>::next(move _26) =>
+_27 = discriminant(_25); switchInt(move _27) -> [0: bb15, 1: bb14, otherwise: bb7];
+_28 = copy ((_25 as Some).0: usize); _33 = PtrMetadata(copy _8); _34 = Lt(copy _28, copy _33); assert(copy _34, "index out of bounds: the length is {} but the index is {}", copy _33, copy _28) -> [success: bb16, unwind unreachable];
+_43 = PtrMetadata(copy _8); _44 = Lt(copy _7, copy _43); assert(copy _44, "index out of bounds: the length is {} but the index is {}", copy _43, copy _7) -> [success: bb21, unwind unreachable];
+_32 = copy (*_8)[_28]; _31 = <u128 as From<u64>>::from(move _32) =>
+_38 = PtrMetadata(copy _3); _39 = Lt(copy _28, copy _38); assert(move _39, "index out of bounds: the length is {} but the index is {}", move _38, copy _28) -> [success: bb18, unwind unreachable];
+_37 = copy (*_3)[_28]; _36 = <u128 as From<u64>>::from(move _37) =>
+_35 = Mul(copy _20, move _36); _30 = Add(move _31, move _35); _29 = Add(move _30, move _21); assert(copy _34, "index out of bounds: the length is {} but the index is {}", copy _33, copy _28) -> [success: bb20, unwind unreachable];
+(*_8)[_28] = copy _29 as u64 (IntToInt); _21 = Shr(copy _29, const 64_i32); goto -> bb12;
+_42 = copy (*_8)[_7]; _41 = <u128 as From<u64>>::from(move _42) =>
+_40 = Add(move _41, move _21); assert(copy _44, "index out of bounds: the length is {} but the index is {}", copy _43, copy _7) -> [success: bb23, unwind unreachable];
+(*_8)[_7] = copy _40 as u64 (IntToInt); _45 = Shr(copy _40, const 64_i32); _46 = Add(copy _7, const 1_usize); _47 = Lt(copy _46, copy _43); assert(copy _47, "index out of bounds: the length is {} but the index is {}", copy _43, copy _46) -> [success: bb24, unwind unreachable];
+(*_8)[_46] = move _45 as u64 (IntToInt); _51 = Lt(const 0_usize, copy _43); assert(copy _51, "index out of bounds: the length is {} but the index is {}", copy _43, const 0_usize) -> [success: bb25, unwind unreachable];
+_50 = copy (*_8)[0 of 1]; _49 = core::num::<impl u64>::wrapping_mul(move _50, copy _5) =>
+_48 = <u128 as From<u64>>::from(move _49) =>
+assert(copy _51, "index out of bounds: the length is {} but the index is {}", copy _43, const 0_usize) -> [success: bb28, unwind unreachable];
+_54 = copy (*_8)[0 of 1]; _53 = <u128 as From<u64>>::from(move _54) =>
+_58 = Lt(const 0_usize, copy _7); assert(move _58, "index out of bounds: the length is {} but the index is {}", copy _7, const 0_usize) -> [success: bb30, unwind unreachable];
+_57 = copy (*_4)[0 of 1]; _56 = <u128 as From<u64>>::from(move _57) =>
+_55 = Mul(copy _48, move _56); _52 = Add(move _53, move _55); _59 = Shr(copy _52, const 64_i32); _61 = core::ops::Range::<usize> { start: const 1_usize, end: copy _7 }; _60 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _61) =>
+_62 = move _60; goto -> bb33;
+_64 = &mut _62; _63 = <core::ops::Range<usize> as Iterator>::next(move _64) =>
+_65 = discriminant(_63); switchInt(move _65) -> [0: bb36, 1: bb35, otherwise: bb7];
+_66 = copy ((_63 as Some).0: usize); _71 = Lt(copy _66, copy _43); assert(move _71, "index out of bounds: the length is {} but the index is {}", copy _43, copy _66) -> [success: bb37, unwind unreachable];
+assert(copy _44, "index out of bounds: the length is {} but the index is {}", copy _43, copy _7) -> [success: bb42, unwind unreachable];
+_70 = copy (*_8)[_66]; _69 = <u128 as From<u64>>::from(move _70) =>
+_75 = Lt(copy _66, copy _7); assert(move _75, "index out of bounds: the length is {} but the index is {}", copy _7, copy _66) -> [success: bb39, unwind unreachable];
+_74 = copy (*_4)[_66]; _73 = <u128 as From<u64>>::from(move _74) =>
+_72 = Mul(copy _48, move _73); _68 = Add(move _69, move _72); _67 = Add(move _68, move _59); _76 = Sub(copy _66, const 1_usize); _77 = Lt(copy _76, copy _43); assert(move _77, "index out of bounds: the length is {} but the index is {}", copy _43, copy _76) -> [success: bb41, unwind unreachable];
+(*_8)[_76] = copy _67 as u64 (IntToInt); _59 = Shr(copy _67, const 64_i32); goto -> bb33;
+_80 = copy (*_8)[_7]; _79 = <u128 as From<u64>>::from(move _80) =>
+_78 = Add(move _79, move _59); _81 = Sub(copy _7, const 1_usize); _82 = Lt(copy _81, copy _43); assert(move _82, "index out of bounds: the length is {} but the index is {}", copy _43, copy _81) -> [success: bb44, unwind unreachable];
+(*_8)[_81] = copy _78 as u64 (IntToInt); assert(copy _47, "index out of bounds: the length is {} but the index is {}", copy _43, copy _46) -> [success: bb45, unwind unreachable];
+_84 = copy (*_8)[_46]; _86 = Shr(copy _78, const 64_i32); _85 = move _86 as u64 (IntToInt); _83 = core::num::<impl u64>::wrapping_add(move _84, move _85) =>
+assert(copy _44, "index out of bounds: the length is {} but the index is {}", copy _43, copy _7) -> [success: bb47, unwind unreachable];
+(*_8)[_7] = move _83; assert(copy _47, "index out of bounds: the length is {} but the index is {}", copy _43, copy _46) -> [success: bb48, unwind unreachable];
+(*_8)[_46] = const 0_u64; goto -> bb5;
+_87 = copy (*_8)[_7]; _91 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(copy _8, copy _14) =>
+_90 = mont_sub_cond(move _91, move _87, move _4) =>
+_93 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(move _1, copy _14) =>
+_95 = &(*_8); _94 = <[u64] as Index<RangeTo<usize>>>::index(move _95, move _14) =>
+_92 = core::slice::<impl [u64]>::copy_from_slice(move _93, move _94) =>
+return;
+
+fn mont_from(_1: &mut [u64], _2: &[u64], _3: &[u64], _4: u64, _5: &mut [u64]) -> () {
+_6 = PtrMetadata(copy _3); _9 = Add(copy _6, const 2_usize); _8 = RangeTo::<usize> { end: move _9 }; _7 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(move _5, move _8) =>
+_12 = RangeTo::<usize> { end: copy _6 }; _11 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(copy _7, copy _12) =>
+_13 = <[u64] as Index<RangeTo<usize>>>::index(move _2, copy _12) =>
+_10 = core::slice::<impl [u64]>::copy_from_slice(move _11, move _13) =>
+_14 = PtrMetadata(copy _7); _15 = Lt(copy _6, copy _14); assert(copy _15, "index out of bounds: the length is {} but the index is {}", copy _14, copy _6) -> [success: bb5, unwind unreachable];
+(*_7)[_6] = const 0_u64; _16 = Add(copy _6, const 1_usize); _17 = Lt(copy _16, copy _14); assert(move _17, "index out of bounds: the length is {} but the index is {}", copy _14, copy _16) -> [success: bb6, unwind unreachable];
+(*_7)[_16] = const 0_u64; _19 = core::ops::Range::<usize> { start: const 0_usize, end: copy _6 }; _18 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _19) =>
+_20 = move _18; goto -> bb8;
+_22 = &mut _20; _21 = <core::ops::Range<usize> as Iterator>::next(move _22) =>
+_23 = discriminant(_21); switchInt(move _23) -> [0: bb12, 1: bb11, otherwise: bb10];
+unreachable;
+_27 = Lt(const 0_usize, copy _14); assert(copy _27, "index out of bounds: the length is {} but the index is {}", copy _14, const 0_usize) -> [success: bb13, unwind unreachable];
+assert(copy _15, "index out of bounds: the length is {} but the index is {}", copy _14, copy _6) -> [success: bb34, unwind unreachable];
+_26 = copy (*_7)[0 of 1]; _25 = core::num::<impl u64>::wrapping_mul(move _26, copy _4) =>
+_24 = <u128 as From<u64>>::from(move _25) =>
+assert(copy _27, "index out of bounds: the length is {} but the index is {}", copy _14, const 0_usize) -> [success: bb16, unwind unreachable];
+_30 = copy (*_7)[0 of 1]; _29 = <u128 as From<u64>>::from(move _30) =>
+_34 = Lt(const 0_usize, copy _6); assert(move _34, "index out of bounds: the length is {} but the index is {}", copy _6, const 0_usize) -> [success: bb18, unwind unreachable];
+_33 = copy (*_3)[0 of 1]; _32 = <u128 as From<u64>>::from(move _33) =>
+_31 = Mul(copy _24, move _32); _28 = Add(move _29, move _31); _35 = Shr(copy _28, const 64_i32); _37 = core::ops::Range::<usize> { start: const 1_usize, end: copy _6 }; _36 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _37) =>
+_38 = move _36; goto -> bb21;
+_40 = &mut _38; _39 = <core::ops::Range<usize> as Iterator>::next(move _40) =>
+_41 = discriminant(_39); switchInt(move _41) -> [0: bb24, 1: bb23, otherwise: bb10];
+_42 = copy ((_39 as Some).0: usize); _47 = Lt(copy _42, copy _14); assert(move _47, "index out of bounds: the length is {} but the index is {}", copy _14, copy _42) -> [success: bb25, unwind unreachable];
+assert(copy _15, "index out of bounds: the length is {} but the index is {}", copy _14, copy _6) -> [success: bb30, unwind unreachable];
+_46 = copy (*_7)[_42]; _45 = <u128 as From<u64>>::from(move _46) =>
+_51 = Lt(copy _42, copy _6); assert(move _51, "index out of bounds: the length is {} but the index is {}", copy _6, copy _42) -> [success: bb27, unwind unreachable];
+_50 = copy (*_3)[_42]; _49 = <u128 as From<u64>>::from(move _50) =>
+_48 = Mul(copy _24, move _49); _44 = Add(move _45, move _48); _43 = Add(move _44, move _35); _52 = Sub(copy _42, const 1_usize); _53 = Lt(copy _52, copy _14); assert(move _53, "index out of bounds: the length is {} but the index is {}", copy _14, copy _52) -> [success: bb29, unwind unreachable];
+(*_7)[_52] = copy _43 as u64 (IntToInt); _35 = Shr(copy _43, const 64_i32); goto -> bb21;
+_56 = copy (*_7)[_6]; _55 = <u128 as From<u64>>::from(move _56) =>
+_54 = Add(move _55, move _35); _57 = Sub(copy _6, const 1_usize); _58 = Lt(copy _57, copy _14); assert(move _58, "index out of bounds: the length is {} but the index is {}", copy _14, copy _57) -> [success: bb32, unwind unreachable];
+(*_7)[_57] = copy _54 as u64 (IntToInt); _59 = Shr(copy _54, const 64_i32); assert(copy _15, "index out of bounds: the length is {} but the index is {}", copy _14, copy _6) -> [success: bb33, unwind unreachable];
+(*_7)[_6] = move _59 as u64 (IntToInt); goto -> bb8;
+_60 = copy (*_7)[_6]; _62 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(copy _7, copy _12) =>
+_61 = mont_sub_cond(move _62, move _60, move _3) =>
+_64 = <[u64] as IndexMut<RangeTo<usize>>>::index_mut(move _1, copy _12) =>
+_66 = &(*_7); _65 = <[u64] as Index<RangeTo<usize>>>::index(move _66, move _12) =>
+_63 = core::slice::<impl [u64]>::copy_from_slice(move _64, move _65) =>
+return;
+
+fn mont_add(_1: &mut [u64], _2: &[u64], _3: &[u64], _4: &[u64]) -> () {
+_5 = PtrMetadata(copy _4); _27 = const 0_u64; _7 = core::ops::Range::<usize> { start: const 0_usize, end: copy _5 }; _6 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _7) =>
+_8 = move _6; goto -> bb2;
+_10 = &mut _8; _9 = <core::ops::Range<usize> as Iterator>::next(move _10) =>
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_12 = copy ((_9 as Some).0: usize); _17 = PtrMetadata(copy _2); _18 = Lt(copy _12, copy _17); assert(move _18, "index out of bounds: the length is {} but the index is {}", move _17, copy _12) -> [success: bb7, unwind unreachable];
+_29 = mont_sub_cond(move _1, move _27, move _4) -> [return: bb13, unwind unreachable];
+_16 = copy (*_2)[_12]; _20 = PtrMetadata(copy _3); _21 = Lt(copy _12, copy _20); assert(move _21, "index out of bounds: the length is {} but the index is {}", move _20, copy _12) -> [success: bb8, unwind unreachable];
+_19 = copy (*_3)[_12]; _15 = core::num::<impl u64>::overflowing_add(move _16, move _19) =>
+_13 = copy (_15.0: u64); _14 = copy (_15.1: bool); _24 = core::num::<impl u64>::overflowing_add(move _13, move _27) =>
+_22 = copy (_24.0: u64); _23 = copy (_24.1: bool); _25 = PtrMetadata(copy _1); _26 = Lt(copy _12, copy _25); assert(move _26, "index out of bounds: the length is {} but the index is {}", move _25, copy _12) -> [success: bb11, unwind unreachable];
+(*_1)[_12] = copy _22; _28 = BitOr(copy _14, copy _23); _27 = <u64 as From<bool>>::from(move _28) =>
+goto -> bb2;
+return;
+
+fn limbs_abs_diff(_1: &mut [u64], _2: &[u64], _3: &[u64]) -> () {
+_4 = PtrMetadata(copy _2); _25 = const 0_u64; _6 = core::ops::Range::<usize> { start: const 0_usize, end: copy _4 }; _5 = <core::ops::Range<usize> as IntoIterator>::into_iter(copy _6) =>
+_7 = move _5; goto -> bb2;
+_9 = &mut _7; _8 = <core::ops::Range<usize> as Iterator>::next(move _9) =>
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_11 = copy ((_8 as Some).0: usize); _16 = Lt(copy _11, copy _4); assert(move _16, "index out of bounds: the length is {} but the index is {}", copy _4, copy _11) -> [success: bb7, unwind unreachable];
+switchInt(copy _25) -> [0: bb14, otherwise: bb13];
+_15 = copy (*_2)[_11]; _18 = PtrMetadata(copy _3); _19 = Lt(copy _11, copy _18); assert(move _19, "index out of bounds: the length is {} but the index is {}", move _18, copy _11) -> [success: bb8, unwind unreachable];
+_17 = copy (*_3)[_11]; _14 = core::num::<impl u64>::overflowing_sub(move _15, move _17) =>
+_12 = copy (_14.0: u64); _13 = copy (_14.1: bool); _22 = core::num::<impl u64>::overflowing_sub(move _12, move _25) =>
+_20 = copy (_22.0: u64); _21 = copy (_22.1: bool); _23 = PtrMetadata(copy _1); _24 = Lt(copy _11, copy _23); assert(move _24, "index out of bounds: the length is {} but the index is {}", move _23, copy _11) -> [success: bb11, unwind unreachable];
+(*_1)[_11] = copy _20; _26 = BitOr(copy _13, copy _21); _25 = <u64 as From<bool>>::from(move _26) =>
+goto -> bb2;
+_45 = const 0_u64; _27 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _6) -> [return: bb15, unwind unreachable];
+goto -> bb26;
+_28 = move _27; goto -> bb16;
+_30 = &mut _28; _29 = <core::ops::Range<usize> as Iterator>::next(move _30) =>
+_31 = discriminant(_29); switchInt(move _31) -> [0: bb19, 1: bb18, otherwise: bb4];
+_32 = copy ((_29 as Some).0: usize); _38 = PtrMetadata(copy _1); _39 = Lt(copy _32, copy _38); assert(copy _39, "index out of bounds: the length is {} but the index is {}", copy _38, copy _32) -> [success: bb20, unwind unreachable];
+goto -> bb26;
+_37 = copy (*_1)[_32]; _36 = Not(move _37); _41 = Eq(copy _32, const 0_usize); _40 = <u64 as From<bool>>::from(move _41) =>
+_35 = core::num::<impl u64>::overflowing_add(move _36, move _40) =>
+_33 = copy (_35.0: u64); _34 = copy (_35.1: bool); _44 = core::num::<impl u64>::overflowing_add(move _33, move _45) =>
+_42 = copy (_44.0: u64); _43 = copy (_44.1: bool); assert(copy _39, "index out of bounds: the length is {} but the index is {}", copy _38, copy _32) -> [success: bb24, unwind unreachable];
+(*_1)[_32] = copy _42; _46 = BitOr(copy _34, copy _43); _45 = <u64 as From<bool>>::from(move _46) =>
+goto -> bb16;
+return;
+
+fn mont_r_and_r2(_1: &mut [u64], _2: &mut [u64], _3: &[u64]) -> () {
+_4 = PtrMetadata(copy _3); _5 = core::slice::<impl [u64]>::fill(copy _2, const 0_u64) =>
+_6 = PtrMetadata(copy _2); _7 = Lt(const 0_usize, copy _6); assert(move _7, "index out of bounds: the length is {} but the index is {}", move _6, const 0_usize) -> [success: bb2, unwind unreachable];
+(*_2)[0 of 1] = const 1_u64; _8 = mont_sub_cond(copy _2, const 0_u64, copy _3) =>
+_11 = Mul(const 128_usize, copy _4); _10 = core::ops::Range::<usize> { start: const 0_usize, end: move _11 }; _9 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _10) =>
+_12 = move _9; goto -> bb5;
+_14 = &mut _12; _13 = <core::ops::Range<usize> as Iterator>::next(move _14) =>
+_15 = discriminant(_13); switchInt(move _15) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_16 = copy ((_13 as Some).0: usize); _18 = Mul(const 64_usize, copy _4); _17 = Eq(copy _16, move _18); switchInt(move _17) -> [0: bb12, otherwise: bb10];
+return;
+_20 = &(*_2); _19 = core::slice::<impl [u64]>::copy_from_slice(copy _1, move _20) =>
+goto -> bb13;
+goto -> bb13;
+_21 = const 0_u64; _23 = core::slice::<impl [u64]>::iter_mut(copy _2) =>
+_22 = <core::slice::IterMut<'_, u64> as IntoIterator>::into_iter(move _23) =>
+_24 = move _22; goto -> bb16;
+_26 = &mut _24; _25 = <core::slice::IterMut<'_, u64> as Iterator>::next(move _26) =>
+_27 = discriminant(_25); switchInt(move _27) -> [0: bb19, 1: bb18, otherwise: bb7];
+_28 = copy ((_25 as Some).0: &mut u64); _31 = copy (*_28); _30 = Shl(move _31, const 1_i32); _29 = BitOr(move _30, move _21); _32 = copy (*_28); _21 = Shr(move _32, const 63_i32); (*_28) = copy _29; goto -> bb16;
+_33 = mont_sub_cond(copy _2, move _21, copy _3) =>
+goto -> bb5;
