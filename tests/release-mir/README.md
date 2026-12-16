@@ -32,12 +32,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
-| Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 41,134 | 41,146 |
-| Acyclic bodies | 12,473 | 12,474 |
-| Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,060 | 3,059 |
-| Cyclic without functional checks | 1,737 | 1,736 |
+| Blocks | 275,912 | 275,894 |
+| Blocks in bodies with functional checks | 41,225 | 41,237 |
+| Acyclic bodies | 12,474 | 12,475 |
+| Cyclic bodies | 1,868 | 1,867 |
+| Acyclic without functional checks | 3,056 | 3,055 |
+| Cyclic without functional checks | 1,735 | 1,734 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,26 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Shared character classes
+
+[The checker](classes.py) decodes the length and byte decisions for all
+twelve C locale class names, including rejection of unknown names. It links
+each accepted name to the predicate passed to the glob and regex consumers.
+Seven predicates use Rust ASCII methods and five have exhaustive byte checks.
+The six new contracts include the shared lookup, glob callback, insertion,
+fill loop and both regex bitmap constructors. The loop model assumes Rust's
+inclusive byte iterator and a deterministic predicate. [Lean](Classes.lean.in)
+proves that insertion preserves other bits, filling preserves previous members
+and the two constructors agree on every byte for a recognized class.
+
+Each target rejected 105 graph mutations and seven altered Lean claims.
+Linux QEMU passed 112 checks per architecture across tr, find, sed, grep,
+awk and M4. The tr cases cover all 256 bytes. Line tests exclude NUL and
+newline. M4 retained the GNU default behavior and matched C classes in
+POSIX extended mode over printable ASCII. Sharing the resolver and bitmap
+loop removed 52 production lines and saved 5,600 bytes on ARM64 and 6,928
+on x86_64 in each profile. Most of the saving came from M4.
 
 ## Text and ELF dispatch
 

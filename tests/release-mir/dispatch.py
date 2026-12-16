@@ -18,9 +18,13 @@ def trie(code, roots, source, miss, end=None, gate=False):
     # pop rejects shared prefixes reached with two different input states,
     # backward edges and cycles. Every load must be dominated by its length test.
     leaves = {}
+    direct = source.startswith("_")
+    stable = direct or source.startswith("((")
     def load(i, prior):
         row = code.pop(i)
-        if prior and source.startswith("(("):
+        if direct:
+            return source,row
+        if prior and stable:
             return prior, row
         m = re.fullmatch(r"(_\d+) = no_retag copy "+re.escape(source)+r"; (.*)",row)
         if not m:
@@ -55,7 +59,7 @@ def trie(code, roots, source, miss, end=None, gate=False):
     base = length = None
     seen = set()
     for i,alt in zip(roots,roots[1:]+[miss]):
-        if base and source.startswith("(("):
+        if base and stable:
             row = code.pop(i)
         else:
             base,row = load(i,None)

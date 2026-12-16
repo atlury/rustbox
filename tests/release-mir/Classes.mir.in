@@ -1,0 +1,35 @@
+fn class_set(_1: &[u8]) -> core::option::Option<[u64; 4]> {
+_3 = posix_class(move _1) -> [return: bb1, unwind unreachable];
+_2 = <core::option::Option<fn(u8) -> bool> as Try>::branch(move _3) -> [return: bb2, unwind unreachable];
+_4 = discriminant(_2); switchInt(move _4) -> [0: bb4, 1: bb5, otherwise: bb3];
+unreachable;
+_5 = copy ((_2 as Continue).0: fn(u8) -> bool); _6 = [const 0_u64; 4]; _8 = &mut _6; _7 = add_class(move _8, move _5) -> [return: bb7, unwind unreachable];
+_0 = <core::option::Option<[u64; 4]> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb6, unwind unreachable];
+goto -> bb8;
+_9 = copy _6; _0 = core::option::Option::<[u64; 4]>::Some(move _9); goto -> bb8;
+return;
+
+fn class_bitmap(_1: fn(u8) -> bool, _2: bool) -> CharMatcher {
+_3 = [const 0_u64; 4]; _5 = &mut _3; _4 = add_class(move _5, move _1) -> [return: bb1, unwind unreachable];
+_6 = copy _3; _0 = CharMatcher::Class { negated: copy _2, bitmap: move _6 }; return;
+
+fn add_class(_1: &mut [u64; 4], _2: fn(u8) -> bool) -> () {
+_4 = core::ops::RangeInclusive::<u8>::new(const 0_u8, const u8::MAX) -> [return: bb1, unwind unreachable];
+_3 = <core::ops::RangeInclusive<u8> as IntoIterator>::into_iter(move _4) -> [return: bb2, unwind unreachable];
+_5 = move _3; goto -> bb3;
+_7 = &mut _5; _6 = <core::ops::RangeInclusive<u8> as Iterator>::next(move _7) -> [return: bb4, unwind unreachable];
+_8 = discriminant(_6); switchInt(move _8) -> [0: bb7, 1: bb6, otherwise: bb5];
+unreachable;
+_9 = copy ((_6 as Some).0: u8); _10 = copy _2(copy _9) -> [return: bb8, unwind unreachable];
+return;
+switchInt(move _10) -> [0: bb10, otherwise: bb9];
+_11 = set_add(copy _1, move _9) -> [return: bb10, unwind unreachable];
+goto -> bb3;
+
+fn set_add(_1: &mut [u64; 4], _2: u8) -> () {
+_4 = BitAnd(copy _2, const 63_u8); _3 = Shl(const 1_u64, move _4); _6 = Shr(copy _2, const 6_i32); _5 = move _6 as usize (IntToInt); _7 = Lt(copy _5, const 4_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _5) -> [success: bb1, unwind unreachable];
+(*_1)[_5] = BitOr(copy (*_1)[_5], move _3); return;
+
+fn parse_special_bracket::{closure#0}(_1: {closure@engines/primitive-core/src/fnmatch_glob.rs:52:87: 52:93}, _2: fn(u8) -> bool) -> bool {
+_4 = no_retag copy (_1.0: &u8); _3 = copy (*_4); _0 = copy _2(move _3) -> [return: bb1, unwind unreachable];
+return;

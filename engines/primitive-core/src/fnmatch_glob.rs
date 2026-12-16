@@ -2,22 +2,23 @@
 
 extern crate alloc;
 
-pub fn match_posix_class(class_name: &[u8], b: u8) -> bool {
-    match class_name {
-        b"alnum" => b.is_ascii_alphanumeric(),
-        b"alpha" => b.is_ascii_alphabetic(),
-        b"blank" => b == b' ' || b == b'\t',
-        b"cntrl" => b.is_ascii_control(),
-        b"digit" => b.is_ascii_digit(),
-        b"graph" => b.is_ascii_graphic(),
-        b"lower" => b.is_ascii_lowercase(),
-        b"print" => b.is_ascii_graphic() || b == b' ',
-        b"punct" => b.is_ascii_punctuation(),
-        b"space" => matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c),
-        b"upper" => b.is_ascii_uppercase(),
-        b"xdigit" => b.is_ascii_hexdigit(),
-        _ => false,
-    }
+/// Resolve a C-locale class once, before enumerating its members.
+pub fn posix_class(name: &[u8]) -> Option<fn(u8) -> bool> {
+    Some(match name {
+        b"alpha" => |c| c.is_ascii_alphabetic(),
+        b"upper" => |c| c.is_ascii_uppercase(),
+        b"lower" => |c| c.is_ascii_lowercase(),
+        b"digit" => |c| c.is_ascii_digit(),
+        b"alnum" => |c| c.is_ascii_alphanumeric(),
+        b"punct" => |c| c.is_ascii_punctuation(),
+        b"space" => |c| c == b' ' || (9..=13).contains(&c),
+        b"blank" => |c| c == b' ' || c == b'\t',
+        b"cntrl" => |c| c < 32 || c == 127,
+        b"print" => |c| (32..127).contains(&c),
+        b"graph" => |c| (33..127).contains(&c),
+        b"xdigit" => |c| c.is_ascii_hexdigit(),
+        _ => return None,
+    })
 }
 
 enum BracketAtom {
@@ -48,7 +49,7 @@ fn parse_special_bracket(
             let name = &name_buf[..name_len];
             let next_i = j + 2;
             return match delim {
-                b':' => Some((BracketAtom::ClassMatched(match_posix_class(name, ch)), next_i)),
+                b':' => Some((BracketAtom::ClassMatched(posix_class(name).is_some_and(|test| test(ch))), next_i)),
                 // In POSIX C/UTF-8 single-byte locale, [.c.] and [=c=] represent byte c.
                 b'.' | b'=' if name_len == 1 => {
                     Some((BracketAtom::Byte(name[0]), next_i))

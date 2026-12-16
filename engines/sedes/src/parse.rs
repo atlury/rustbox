@@ -115,28 +115,18 @@ fn is_word(c: u8) -> bool {
 }
 
 pub fn class_set(name: &[u8]) -> Option<Set> {
-    let f: fn(u8) -> bool = match name {
-        b"alpha" => |c| c.is_ascii_alphabetic(),
-        b"upper" => |c| c.is_ascii_uppercase(),
-        b"lower" => |c| c.is_ascii_lowercase(),
-        b"digit" => |c| c.is_ascii_digit(),
-        b"alnum" => |c| c.is_ascii_alphanumeric(),
-        b"punct" => |c| c.is_ascii_punctuation(),
-        b"space" => |c| c == b' ' || (9..=13).contains(&c),
-        b"blank" => |c| c == b' ' || c == b'\t',
-        b"cntrl" => |c| c < 32 || c == 127,
-        b"print" => |c| (32..127).contains(&c),
-        b"graph" => |c| (33..127).contains(&c),
-        b"xdigit" => |c| c.is_ascii_hexdigit(),
-        _ => return None,
-    };
-    let mut s = [0u64; 4];
-    for b in 0..=255u8 {
-        if f(b) {
-            set_add(&mut s, b);
+    let f = rustbox_primitive_core::fnmatch_glob::posix_class(name)?;
+    let mut s = [0; 4];
+    add_class(&mut s, f);
+    Some(s)
+}
+
+pub(crate) fn add_class(set: &mut Set, test: fn(u8) -> bool) {
+    for b in 0..=255 {
+        if test(b) {
+            set_add(set, b);
         }
     }
-    Some(s)
 }
 
 impl<'a> P<'a> {

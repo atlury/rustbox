@@ -1,0 +1,66 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+abbrev Mask := Nat → Nat
+
+def member (s : Mask) (x : Nat) := (s (x/64)).testBit (x%64)
+
+def insert (s : Mask) (x : Nat) : Mask := fun j =>
+  if j = x/64 then (s j) ||| (1 <<< (x%64)) else s j
+
+theorem index (x : Fin 256) :
+    x.val >>> 6 = x.val/64 ∧ x.val &&& 63 = x.val%64 ∧
+    x.val/64 < 4 ∧ 1 <<< (x.val%64) < 2^64 := by
+  revert x; decide +kernel
+#print axioms index
+
+theorem preserves (s : Mask) (x y : Nat) :
+    member (insert s x) y = (member s y || decide (x = y)) := by
+  unfold member insert
+  by_cases row : y/64 = x/64
+  · have col : x%64 = y%64 ↔ x = y := by omega
+    simp [row,Nat.testBit_or,Nat.shiftLeft_eq,Nat.testBit_two_pow,col]
+  · have ne : x ≠ y := by omega
+    simp [row,ne]
+#print axioms preserves
+
+def fill (p : Nat → Bool) : List Nat → Mask → Mask
+  | [], s => s
+  | x::xs, s => fill p xs (if p x then insert s x else s)
+
+theorem members (p : Nat → Bool) (xs : List Nat) (s : Mask) (y : Nat) :
+    member (fill p xs s) y = (member s y || (decide (y ∈ xs) && p y)) := by
+  induction xs generalizing s with
+  | nil => simp [fill]
+  | cons x xs ih =>
+    rw [fill, ih]
+    by_cases equal : x = y
+    · subst x; cases e : p y <;> simp [preserves]
+    · cases e : p x <;> simp [preserves, equal,Ne.symm equal]
+#print axioms members
+
+theorem bitmap (p : Nat → Bool) (y : Fin 256) (negated : Bool) :
+    (negated,member (fill p (List.range 256) (fun _ => 0)) y.val) =
+      (negated,p y.val) := by
+  simp [members, y.isLt]; simp [member]
+#print axioms bitmap
+
+theorem optional (p : Option (Nat → Bool)) (y : Fin 256) :
+    (p.map fun f => member (fill f (List.range 256) (fun _ => 0)) y.val) =
+      p.map (fun f => f y.val) := by
+  cases p with
+  | none => rfl
+  | some f => simp [members, y.isLt]; simp [member]
+#print axioms optional
+
+theorem glob (f : Nat → Bool) (byte : Fin 256) :
+    ((some f).any fun test => test byte.val) =
+      member (fill f (List.range 256) (fun _ => 0)) byte.val := by
+  simp [members, byte.isLt]; simp [member]
+#print axioms glob
+
+theorem classes : (@MAP@ : List (String × Nat)) =
+    [("alnum",4),("alpha",0),("blank",7),("cntrl",8),("digit",3),("graph",10),
+     ("lower",2),("print",9),("punct",5),("space",6),("upper",1),("xdigit",11)] := by
+  decide +kernel
+#print axioms classes

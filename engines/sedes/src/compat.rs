@@ -2,9 +2,10 @@
 
 extern crate alloc;
 
+use crate::parse::{add_class, set_add};
 use alloc::{boxed::Box, vec, vec::Vec};
 use rustbox_primitive_core::{
-    fnmatch_glob::match_posix_class, locale::LocaleKind, mcel::decode_utf8_char,
+    fnmatch_glob::posix_class, locale::LocaleKind, mcel::decode_utf8_char,
 };
 
 const RE_DUP_MAX: usize = 32767;
@@ -121,18 +122,9 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-#[inline]
-fn set_bitmap(bitmap: &mut [u64; 4], b: u8) {
-    bitmap[(b >> 6) as usize] |= 1u64 << (b & 63);
-}
-
 fn class_bitmap(pred: fn(u8) -> bool, negated: bool) -> CharMatcher {
     let mut bitmap = [0u64; 4];
-    for b in 0u8..=255 {
-        if pred(b) {
-            set_bitmap(&mut bitmap, b);
-        }
-    }
+    add_class(&mut bitmap, pred);
     CharMatcher::Class { negated, bitmap }
 }
 
@@ -177,8 +169,8 @@ fn parse_bracket(
                     let up_b = b.to_ascii_uppercase();
                     let up = ((bitmap[(up_b >> 6) as usize] >> (up_b & 63)) & 1) != 0;
                     if lo || up {
-                        set_bitmap(&mut bitmap, b);
-                        set_bitmap(&mut bitmap, up_b);
+                        set_add(&mut bitmap, b);
+                        set_add(&mut bitmap, up_b);
                     }
                 }
             }
@@ -202,28 +194,8 @@ fn parse_bracket(
             }
             if k > i + 2 && k + 1 < n && pat[k] == b':' && pat[k + 1] == b']' {
                 let cname = &pat[i + 2..k];
-                if !matches!(
-                    cname,
-                    b"alnum"
-                        | b"alpha"
-                        | b"blank"
-                        | b"cntrl"
-                        | b"digit"
-                        | b"graph"
-                        | b"lower"
-                        | b"print"
-                        | b"punct"
-                        | b"space"
-                        | b"upper"
-                        | b"xdigit"
-                ) {
-                    return Err(b"Invalid character class name");
-                }
-                for b in 0u8..=255 {
-                    if match_posix_class(cname, b) {
-                        set_bitmap(&mut bitmap, b);
-                    }
-                }
+                let test = posix_class(cname).ok_or(&b"Invalid character class name"[..])?;
+                add_class(&mut bitmap, test);
                 i = k + 2;
                 continue;
             }
@@ -236,7 +208,7 @@ fn parse_bracket(
                         if first_c <= last_c {
                             if (last_c as u32) < 128 {
                                 for b in (first_c as u8)..=(last_c as u8) {
-                                    set_bitmap(&mut bitmap, b);
+                                    set_add(&mut bitmap, b);
                                 }
                             } else {
                                 ranges.push((first_c, last_c));
@@ -247,7 +219,7 @@ fn parse_bracket(
                     }
                 }
                 if (first_c as u32) < 128 {
-                    set_bitmap(&mut bitmap, first_c as u8);
+                    set_add(&mut bitmap, first_c as u8);
                 } else if !chars.contains(&first_c) {
                     chars.push(first_c);
                 }
@@ -273,12 +245,12 @@ fn parse_bracket(
             };
             if first <= last {
                 for b in first..=last {
-                    set_bitmap(&mut bitmap, b);
+                    set_add(&mut bitmap, b);
                 }
             }
             i = after_last;
         } else {
-            set_bitmap(&mut bitmap, first);
+            set_add(&mut bitmap, first);
             i = after_first;
         }
     }

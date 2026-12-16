@@ -2,23 +2,6 @@
 use super::{filter_input, options, stream, write_fd};
 use alloc::{string::String, vec::Vec};
 
-fn class(name: &[u8], b: u8) -> Result<bool, String> {
-    Ok(match name {
-        b"alnum" => b.is_ascii_alphanumeric(),
-        b"alpha" => b.is_ascii_alphabetic(),
-        b"blank" => matches!(b, b' ' | b'\t'),
-        b"cntrl" => b.is_ascii_control(),
-        b"digit" => b.is_ascii_digit(),
-        b"graph" => b.is_ascii_graphic(),
-        b"lower" => b.is_ascii_lowercase(),
-        b"print" => (32..=126).contains(&b),
-        b"punct" => b.is_ascii_punctuation(),
-        b"space" => matches!(b, 9..=13 | b' '),
-        b"upper" => b.is_ascii_uppercase(),
-        b"xdigit" => b.is_ascii_hexdigit(),
-        _ => return Err("tr: unknown character class".into()),
-    })
-}
 // Preserve quoting of '-', brackets and '*' until the set syntax is parsed.
 fn unquote(raw: &[u8]) -> Result<Vec<(u8, bool)>, String> {
     let mut result = Vec::new();
@@ -103,12 +86,14 @@ impl Set {
                     let inner = &s[2..2 + end];
                     if marker == b':' {
                         let name: Vec<u8> = inner.iter().map(|p| p.0).collect();
+                        let test = rustbox_core::fnmatch_glob::posix_class(&name)
+                            .ok_or("tr: unknown character class")?;
                         set.classes.push((
                             set.runs.len(),
                             matches!(name.as_slice(), b"lower" | b"upper"),
                         ));
                         for b in 0..=255 {
-                            if class(&name, b)? {
+                            if test(b) {
                                 set.push(b, 1);
                             }
                         }
