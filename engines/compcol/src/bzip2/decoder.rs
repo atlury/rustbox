@@ -743,8 +743,10 @@ impl RawDecoder for Decoder {
         self.retry_at = 0;
         self.output_produced = 0;
     }
+}
 
-    fn raw_set_output_limit(&mut self, max_output_bytes: u64) {
+impl Decoder {
+    pub fn set_output_limit(&mut self, max_output_bytes: u64) {
         self.output_limit = Some(max_output_bytes);
     }
 }

@@ -112,6 +112,7 @@ import compressiontools
 import zstddecode
 import zstdencode
 import compcoltools
+import filemagic
 import runs
 import sed_script
 import sets
@@ -607,7 +608,7 @@ def inventory(arch, inputs, files, jobs=1):
     fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
     families = (patch_search, prefix, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, arm_switch, variants, local_state, callbacks, transfer, cursors, range_coder, bit_tree, reservoir, limbs, find_args, roots, tokens, help_text, budget,
-                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, names, linebreak, sedes, arm_tables, two_way, regex_bytes, scanner, compat, archives, objects, libraries, dwarf, diffs, generators, calculator, pkgconfig, awktools, jqtools, compressiontools, zstddecode, zstdencode, compcoltools, runs, sed_script, sys_init,
+                   primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, names, linebreak, sedes, arm_tables, two_way, regex_bytes, scanner, compat, archives, objects, libraries, dwarf, diffs, generators, calculator, pkgconfig, awktools, jqtools, compressiontools, zstddecode, zstdencode, compcoltools, filemagic, runs, sed_script, sys_init,
                    byte_rules, digits, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, trim, byte_iter, radix, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections)

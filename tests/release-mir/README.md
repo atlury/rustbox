@@ -43,13 +43,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,316 | 14,316 |
-| Blocks | 275,690 | 275,672 |
-| Blocks in bodies with functional checks | 119,787 | 119,765 |
-| Acyclic bodies | 12,452 | 12,453 |
+| Function bodies | 14,312 | 14,312 |
+| Blocks | 275,684 | 275,666 |
+| Blocks in bodies with functional checks | 121,384 | 121,362 |
+| Acyclic bodies | 12,448 | 12,449 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,480 | 1,480 |
-| Cyclic without functional checks | 1,056 | 1,056 |
+| Acyclic without functional checks | 1,468 | 1,468 |
+| Cyclic without functional checks | 1,043 | 1,043 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -713,7 +713,7 @@ The check assumes the supplied guard, counts and callbacks, 64-bit lengths,
 ordinary Rust library semantics and successful allocation. Selection of the
 guard, the outer decoder loop and the final flush remain open.
 
-[Fourteen compcol adapters](codec_calls.py) preserve the call target,
+[Twelve compcol adapters](codec_calls.py) preserve the call target,
 arguments, state and error under the [streaming contract](Codec.lean.in).
 Successful raw calls also check consumption, output progress and status.
 The proofs treat the codec implementation as an arbitrary callee.
@@ -1370,6 +1370,22 @@ objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
 
+## File identification
+
+The [reader](filemagic.py) checks [23 graphs](FileMagic.mir.in),
+[three x86_64 stat variants](FileMagic.x86_64.mir.in) and
+[39 promoted constants](FileConstants.in). The [Lean claims](FileMagic.lean.in)
+cover read progress, ELF note alignment, MIME output lengths, JSON parser
+bounds, compression limits, symlink handling and other local decisions.
+The mapping is manual. It does not prove the full format recognizers.
+
+Each target rejected 1,601 block deletions. ARM64 rejected 7,552 other
+graph edits and x86_64 rejected 7,544. Lean rejected 23 altered claims.
+Each Linux installation passed 82 file cases including JSON nesting at
+255, 256 and 257, gzip output around 64 KiB, bzip2 trailing data,
+symlinks and file lists. After the decoder change each installation
+also repeated the 48 encode and 74 decode and error checks below.
+
 ## Compcol streams
 
 The [reader](compcoltools.py) checks [205 graphs](Compcol.mir.in)
@@ -1377,7 +1393,8 @@ and [69 promoted constants](CompcolConstants.in). The [Lean claims](Compcol.lean
 cover local properties of Huffman codes, DEFLATE, LZMA, XZ, LZ4, bzip2
 and the branch and delta filters. The correspondence between the claims
 and graph operations is manual. Full codec equivalence and termination
-remain open. The two default output limit methods are outside this group.
+remain open. The bzip2 decoder now owns its output limit directly. Removing two
+empty trait defaults and their two forwarders left no pending Compcol bodies.
 
 Each target rejected 8,494 block deletions and 62,445 other graph changes.
 Lean rejected 205 altered claims. Full and compact Linux guests on ARM64

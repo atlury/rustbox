@@ -12,7 +12,6 @@ methods = {
     "decode": (["src", "dst"], ", _2: &[u8], _3: &mut [u8]"),
     "finish": (["dst"], ", _2: &mut [u8]"),
     "reset": ([], ""),
-    "set_output_limit": (["limit"], ", _2: u64"),
 }
 
 
@@ -31,7 +30,7 @@ def implementations(path):
             head = f"fn traits::<impl at engines/compcol/src/traits.rs:{line}:1: {line}:{len(decl)+1}>::"
             ty = f"Box<dyn traits::{trait}>" if boxed else "T"
             for method, (args, params) in methods.items():
-                if method == "encode" and trait == "Decoder" or method in ("decode", "set_output_limit") and trait == "Encoder":
+                if method == "encode" and trait == "Decoder" or method == "decode" and trait == "Encoder":
                     continue
                 ret = result if "dst" in args else "()"
                 yield f"{head}{method}(_1: &mut {ty}{params}) -> {ret} {{", (trait, boxed, method, args)
@@ -171,7 +170,7 @@ def validate(arch, files, out):
                 source += (f"theorem {witness} : let n := 1; let cap := 0; let p : Raw := ⟨1, 0, false⟩\n"
                            f"    (({expr}) : Raw → Reply) p ≠ expected .decode n cap p := by decide\n")
                 proofs.append(witness)
-    require(len(hits) == len(contracts) == 14 and len(set(proofs)) == 16, proofs)
+    require(len(hits) == len(contracts) == 12 and len(set(proofs)) == 14, proofs)
     dest = out / (arch + "-codec.lean")
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
     check_lean(dest, proofs)

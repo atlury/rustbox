@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).parent
 
 
-def certify(arch, out, files, family, title, table, crates, count, names, x86=()):
+def certify(arch, out, files, family, title, table, crates, count, names, x86=(), scope=None):
     def check(ok, context):
         if not ok:
             raise ValueError(("unexpected MIR", family, context))
@@ -32,6 +32,8 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
         path, = [p for p in files if p.name.startswith(crate+"-")]
         text = path.read_text()
         for key, body in re.findall(r"^const ([^\n]+?::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.S|re.M):
+            if scope is not None and key.split("::",1)[0] not in scope:
+                continue
             constants.append(crate+" "+key+" "+graph(body).replace("\n"," "))
         for pos, sig, body in bodies(text):
             if (crate,sig) in pending:
@@ -51,8 +53,12 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
 def check_layouts(arch, out, crates, expected):
     layouts = {}
     for crate in crates:
-        table, = [v for k,v in declarations(out/(arch+".types")).items() if k.startswith(crate+"-")]
-        layouts.update({k:v for k,v in table.items() if not k.startswith("$")})
+        for key, table in declarations(out/(arch+".types")).items():
+            if key.startswith(crate+"-"):
+                for k in expected.keys() & table.keys():
+                    if k in layouts:
+                        raise ValueError(("ambiguous layout", k))
+                    layouts[k] = table[k]
     for name, shape in expected.items():
         if isinstance(shape, list):
             tags = shape

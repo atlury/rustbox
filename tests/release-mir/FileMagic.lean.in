@@ -1,0 +1,93 @@
+import Std
+namespace Checked
+
+theorem render (mime charset : String) :
+    (mime ++ "; charset=" ++ charset).length = mime.length + 10 + charset.length := by
+  simp [String.length_append]
+  <;> decide +revert
+
+theorem fdBound (used cap n : Nat) (more : used < cap)
+    (read : n ≤ min (cap-used) 16384) (progress : 0 < n) :
+    used+n ≤ cap ∧ cap-(used+n) < cap-used := by omega
+
+theorem listFile (stdin follow : Bool) :
+    (if stdin then false else !follow) = (!stdin && !follow) := by
+  cases stdin <;> cases follow <;> decide
+
+theorem buildId (n : Nat) :
+    n ≤ (n+3)/4*4 ∧ (n+3)/4*4 < n+4 := by omega
+
+theorem dynamicTail (skip filled need n : Nat) (missing : skip ≠ 0 ∨ filled < need)
+    (progress : 0 < n) (bound : n ≤ min (if skip ≠ 0 then skip else need-filled) 16384) :
+    (if skip ≠ 0 then skip-n+(need-filled) else need-(filled+n)) < skip+(need-filled) := by
+  by_cases h : skip ≠ 0 <;> simp [h] at * <;> omega
+
+theorem elfKind (pie entry interp : Bool) :
+    (!(pie || entry || interp)) = (!pie && !entry && !interp) := by
+  cases pie <;> cases entry <;> cases interp <;> decide
+
+theorem dynRange (off size n : Nat) :
+    off + size ≤ n ↔ off ≤ n ∧ size ≤ n - off := by omega
+
+theorem noteSize (off size : Nat) :
+    min (off+size) (off+4096) - off = min size 4096 := by omega
+
+theorem noteFallback (program fallback : Option String) (h : program = none) :
+    program.orElse (fun _ => fallback) = fallback := by simp [h, Option.orElse]
+
+theorem tarSum (outside : Nat) (h : outside ≤ (512-8)*255) :
+    outside + (156-148)*32 ≤ 128776 := by omega
+
+theorem gzipBound (n cap : Nat) :
+    ¬(n > min cap 65536) ↔ n ≤ cap ∧ n ≤ 65536 := by omega
+
+theorem bzipBound (n written cap : Nat) (invariant : n ≤ cap) :
+    n + written ≤ cap ↔ written ≤ cap - n := by omega
+
+theorem jsonDepth (depth limit : Nat) :
+    depth < limit ↔ depth + 1 ≤ limit := by omega
+
+theorem jsonString (u len : Nat) :
+    u+4 < len ↔ u + 5 ≤ len := by omega
+
+theorem jsonNumber (e len : Nat) (sign : Bool) :
+    (if sign then e+2 else e+1) < len ↔ len-e ≥ (if sign then 3 else 2) := by
+  cases sign <;> simp <;> omega
+
+theorem encoding (b : Nat) :
+    (b < 128 ∨ b ≥ 160) ↔ ¬(128 ≤ b ∧ b < 160) := by omega
+
+theorem shebang (opts : List String) (tool : String)
+    (args : ∀ a ∈ opts, a.startsWith "-" = true) (cmd : tool.startsWith "-" = false) :
+    (opts ++ [tool]).find? (fun a => !a.startsWith "-") = some tool := by
+  induction opts with
+  | nil => simp [cmd]
+  | cons a rest ih =>
+    have h := args a (by simp)
+    simp [h, ih (by intro b hb; exact args b (by simp [hb]))]
+
+theorem magic (off len sig : Nat) :
+    off+sig ≤ len ↔ off ≤ len ∧ sig ≤ len - off := by omega
+
+theorem buffer (excl : Nat) :
+    (excl ||| 1) &&& 1 = 1 := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [Nat.testBit_and, Nat.testBit_or]
+  <;> cases excl.testBit i <;> cases Nat.testBit 1 i <;> rfl
+
+theorem symlinkKind (ok : Bool) (dest : String) :
+    ((if ok then "symbolic link to " else "broken symbolic link to ") ++ dest).length =
+    dest.length + (if ok then 17 else 24) := by
+  cases ok <;> simp <;> rw [Nat.add_comm] <;> rfl
+
+theorem special (mode : Nat) (p : mode < 4096) :
+    (16384 + mode) / 4096 = 4 := by omega
+
+theorem target (link follow missing : Bool) :
+    (link && (!follow || missing)) = ((link && !follow) || (link && missing)) := by
+  cases link <;> cases follow <;> cases missing <;> decide
+
+theorem output (width name : Nat) :
+    name + (if width < name then 0 else width-name) + 1 = max width name + 1 := by
+  split <;> omega

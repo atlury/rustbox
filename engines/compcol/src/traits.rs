@@ -33,10 +33,6 @@ pub trait RawDecoder {
     fn raw_decode(&mut self, input: &[u8], output: &mut [u8]) -> Result<RawProgress, Error>;
     fn raw_finish(&mut self, output: &mut [u8]) -> Result<RawProgress, Error>;
     fn raw_reset(&mut self);
-
-    fn raw_set_output_limit(&mut self, max_output_bytes: u64) {
-        let _ = max_output_bytes;
-    }
 }
 
 pub trait Encoder {
@@ -49,10 +45,6 @@ pub trait Decoder {
     fn decode(&mut self, input: &[u8], output: &mut [u8]) -> Result<(Progress, Status), Error>;
     fn finish(&mut self, output: &mut [u8]) -> Result<(Progress, Status), Error>;
     fn reset(&mut self);
-
-    fn set_output_limit(&mut self, max_output_bytes: u64) {
-        let _ = max_output_bytes;
-    }
 }
 
 impl<T: RawEncoder> Encoder for T {
@@ -133,10 +125,6 @@ impl<T: RawDecoder> Decoder for T {
     fn reset(&mut self) {
         self.raw_reset()
     }
-
-    fn set_output_limit(&mut self, max_output_bytes: u64) {
-        self.raw_set_output_limit(max_output_bytes)
-    }
 }
 
 #[cfg(feature = "alloc")]
@@ -165,9 +153,6 @@ impl Decoder for alloc::boxed::Box<dyn Decoder + '_> {
     }
     fn reset(&mut self) {
         (**self).reset()
-    }
-    fn set_output_limit(&mut self, max_output_bytes: u64) {
-        (**self).set_output_limit(max_output_bytes)
     }
 }
 
