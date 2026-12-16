@@ -1,0 +1,200 @@
+import Std
+namespace Checked
+abbrev Bytes := List UInt8
+
+private def digit (b : UInt8) : Bool := decide (48 ≤ b.toNat ∧ b.toNat ≤ 57)
+private def step (v : Nat) (b : UInt8) := 10*v + (b.toNat-48)
+private def cap := 2^63-1
+private def wide := 2^64-1
+
+-- The caller has already fetched the first byte. Reading a delimiter
+-- and pushing it back consumes no position, including at EOF.
+private def scan : Bytes → Nat → Nat × Nat
+  | [], v => (v,0)
+  | b::bs, v =>
+    if digit b then
+      let r := scan bs (min cap (min wide (min wide (v*10)+(b.toNat-48))))
+      (r.1, r.2+1)
+    else (v,0)
+
+theorem number (xs : Bytes) (v : Nat) :
+    scan xs (min cap v) =
+      (min cap ((xs.takeWhile digit).foldl step v),(xs.takeWhile digit).length) := by
+  induction xs generalizing v with
+  | nil => rfl
+  | cons b bs ih =>
+    have h : min cap (min wide (min wide (min cap v*10)+(b.toNat-48))) = min cap (step v b) :=
+      by unfold cap wide step; omega
+    by_cases d : digit b <;> simp [scan,d,h,ih]
+
+private def blank (b : UInt8) := b == 9 || b == 32
+
+private def term : Option UInt8 → Bool × Nat
+  | none => (true,1)
+  | some b => if b = 125 ∨ b = 35 then (true,0) else (b == 10 || b == 59,1)
+
+theorem terminator (xs : Bytes) :
+    let b := (xs.dropWhile blank).head?
+    let out := term b
+    (out.1 ↔ b = none ∨ b = some 10 ∨ b = some 35 ∨ b = some 59 ∨ b = some 125) ∧
+    out.2 = (if b = some 35 ∨ b = some 125 then 0 else 1) := by
+  dsimp only
+  generalize (xs.dropWhile blank).head? = b
+  cases b <;> simp [term] <;> grind
+
+private def read : Bytes → Bytes × Nat
+  | [] => ([],0)
+  | b::bs =>
+    if b = 10 ∨ b = 32 ∨ b = 9 ∨ b = 59 ∨ b = 125 ∨ b = 35 then ([],0)
+    else (b::(read bs).1,(read bs).2+1)
+
+theorem label (xs : Bytes) :
+    let rest := xs.dropWhile blank
+    let text := rest.takeWhile (fun b => ![9,10,32,35,59,125].contains b)
+    read rest = (text,text.length) := by
+  dsimp only
+  generalize xs.dropWhile blank = ys
+  induction ys with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [read,List.takeWhile_cons,ih]
+    simp
+    grind
+
+private def feed (out chunk : Bytes) :=
+  let joined := out ++ chunk
+  if chunk.getLast? = some 10 then joined else joined ++ [10]
+
+private def quiet (cs : List Bytes) := cs.head?.any (fun s => s.take 2 == [35,110])
+
+theorem script (cs : List Bytes) (out : Bytes) :
+    (quiet cs ↔ ∃ suffix tail, cs = (35::110::suffix)::tail) ∧
+    cs.foldl feed out = out ++ cs.flatMap (fun s => s ++ if s.getLast? = some 10 then [] else [10]) := by
+  constructor
+  · cases cs with
+    | nil => simp [quiet]
+    | cons s tail =>
+      cases s with
+      | nil => simp [quiet]
+      | cons b bs => cases bs <;> simp [quiet] <;> grind
+  · induction cs generalizing out with
+    | nil => simp
+    | cons c cs ih =>
+      rw [List.foldl_cons,ih]
+      by_cases h : c.getLast? = some 10 <;> simp [feed,h]
+
+private inductive Phase where
+  | outer | opened | nested (d : UInt8) | closing (d : UInt8)
+open Phase
+
+private abbrev marker (b : UInt8) := b = 46 ∨ b = 58 ∨ b = 61
+
+private def transition (s : Phase) (b : UInt8) : Option Phase :=
+  if b = 10 then none else match s with
+  | outer => if b = 93 then none else some (if b = 91 then opened else outer)
+  | opened => if b = 93 then none else
+    some (if marker b then nested b else if b = 91 then opened else outer)
+  | nested d => some (if b = d ∧ marker d then closing d else nested d)
+  | closing d => some (if b = 93 then outer else if b = 91 then closing d else nested d)
+
+private def decode (k : Nat) (d : UInt8) :=
+  if k = 0 then outer else if k = 1 then opened else if k = 2 then nested d else closing d
+
+private def advance (state : Nat × UInt8) (b : UInt8) : Option (Nat × UInt8) :=
+  let (k,d) := state
+  if b = 10 then none
+  else if marker b ∧ k = 1 then some (2,b)
+  else if marker b ∧ k = 2 ∧ b = d then some (3,d)
+  else if b = 91 then some (if k = 0 then 1 else k,d)
+  else if b = 93 ∧ k ≤ 1 then none
+  else some (if b = 93 ∧ k = 3 then 0 else k &&& 2,d)
+
+private def crawl {α : Type} (next : α → UInt8 → Option α) : Bytes → α → Bytes × Option UInt8
+  | [], _ => ([],none)
+  | b::bs, s => match next s b with
+    | none => ([],some b)
+    | some t => let r := crawl next bs t; (b::r.1,r.2)
+
+theorem bracket (xs : Bytes) (k : Nat) (d : UInt8) (h : k < 4) :
+    crawl advance xs (k,d) = crawl transition xs (decode k d) := by
+  induction xs generalizing k d with
+  | nil => rfl
+  | cons b bs ih =>
+    have step : (advance (k,d) b).map (fun z => decode z.1 z.2) = transition (decode k d) b ∧
+        ∀ z ∈ advance (k,d) b, z.1 < 4 := by
+      have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+      rcases this with rfl | rfl | rfl | rfl <;>
+        simp [advance,transition,decode,marker] <;> grind
+    rw [crawl,crawl,← step.1]
+    cases e : advance (k,d) b with
+    | none => rfl
+    | some z => simp [ih _ _ (step.2 z e)]
+
+private def ordinary (sep b : UInt8) := b != sep && b != 92 && b != 10
+private def keepEscape (sep b : UInt8) (rx : Bool) :=
+  b != 10 && (b != sep || (!rx && b == 38))
+
+theorem slash (xs : Bytes) (sep b : UInt8) (rx : Bool) :
+    let run := xs.takeWhile (ordinary sep)
+    (if rx then run.takeWhile (· != 91) else run) =
+      xs.takeWhile (fun x => !(x == sep || x == 92 || x == 10 || (rx && x == 91))) ∧
+    (keepEscape sep b rx = false ↔ b = 10 ∨ (b = sep ∧ (rx ∨ b ≠ 38))) := by
+  constructor
+  · induction xs with
+    | nil => cases rx <;> rfl
+    | cons x xs ih =>
+      cases rx <;> simp [List.takeWhile_cons,ordinary] at * <;> split <;> simp [List.takeWhile_cons,ih] <;> grind
+  · cases rx <;> simp [keepEscape] <;> grind
+
+private def emit (buffer : Bool) (b : UInt8) : Option Bytes :=
+  if b = 97 then some [7] else if b = 102 then some [12] else
+  if b = 10 ∨ b = 110 then some [10] else if b = 114 then some [13] else
+  if b = 116 then some [9] else if b = 118 then some [11] else
+  if b = 100 ∨ b = 120 ∨ b = 111 ∨ b = 99 then none
+  else some (if buffer then [b] else [92,b])
+
+private def normalize (buf : Bool) : Bytes → Option Bytes
+  | [] => some []
+  | 92::b::bs => do
+    let text ← emit buf b
+    return text ++ (← normalize buf bs)
+  | b::bs => (normalize buf bs).map (b::·)
+
+private theorem bound (buf : Bool) (xs ys : Bytes) (h : normalize buf xs = some ys) :
+    ys.length ≤ xs.length := by
+  induction xs using normalize.induct generalizing ys with
+  | case1 => simp [normalize] at h; simp [h]
+  | case2 b bs ih =>
+    have e : ∀ t ∈ emit buf b, t.length ≤ 2 := by
+      unfold emit; grind
+    simp [normalize] at h
+    cases a : emit buf b <;> cases t : normalize buf bs <;> simp [a,t] at h <;> grind
+  | case3 b bs ne ih =>
+    rw [normalize] at h <;> try assumption
+    cases t : normalize buf bs <;> simp [t] at h <;> grind
+
+theorem unescape (buf : Bool) (xs : Bytes) (b : UInt8) :
+    (normalize buf xs = (normalize buf (xs.dropWhile (· != 92))).map
+      (xs.takeWhile (· != 92) ++ ·)) ∧
+    (∀ ys ∈ normalize buf xs, ys.length ≤ xs.length) ∧
+    (emit buf b = none ↔ b ∈ [99,100,111,120]) := by
+  refine ⟨?_,fun ys h => bound buf xs ys h,?_⟩
+  · induction xs with
+    | nil => rfl
+    | cons c cs ih =>
+      by_cases h : c = 92
+      · simp [h]
+      · rw [normalize] <;> try grind
+        simp [h,ih,Function.comp_def]
+  · unfold emit; simp; grind
+
+theorem escapes (buf : Bool) (b : UInt8) :
+    emit buf b =
+      if b ∈ [99,100,111,120] then none else
+      some (match ([(10,10),(97,7),(102,12),(110,10),(114,13),(116,9),(118,11)] :
+        List (UInt8 × UInt8)).lookup b with
+        | some c => [c]
+        | none => if buf then [b] else [92,b]) := by
+  unfold emit
+  simp [List.lookup]
+  grind

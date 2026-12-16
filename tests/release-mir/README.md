@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 56,163 | 56,169 |
+| Blocks in bodies with functional checks | 56,409 | 56,415 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,012 | 2,013 |
-| Cyclic without functional checks | 1,617 | 1,616 |
+| Acyclic without functional checks | 2,011 | 2,012 |
+| Cyclic without functional checks | 1,611 | 1,610 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed script reader
+
+[Seven graphs](SedScript.mir.in) cover 246 blocks of the
+[script reader](../../engines/sedes/src/script.rs). The [checker](sed_script.py)
+also verifies the reader layout, error and text tags, delimiter range and
+buffer constant. The [proofs](SedScript.lean.in) cover decimal saturation
+at the signed maximum, consumed digits, label and terminator boundaries,
+first-chunk quiet mode and newline insertion. The class loop implements
+four phases after any leading literal caret and closing bracket. Searching
+first for three delimiters then for a bracket gives the same literal run
+as a single scan. Escape checks cover backslash retention, the translation
+table, refusals, nonexpansion and skipping ordinary text in bulk.
+
+These are manual models assuming correct byte search, cursor operations,
+representable lengths and successful allocations. They do not compose the
+entire parser. Guest tests also exercised special prefixes, control escapes,
+EOF and cursor movement. Each target in each overflow mode passed 14,616
+reader inputs, 263,088 delimiter parses and 42 two-chunk scripts. The first
+test oracle mishandled repeated colons inside a bracket. The corrected one
+follows [GNU sed](https://github.com/mirror/sed/blob/master/sed/compile.c)
+4.10's switch back from phase 3 to 2 on a second colon. Each reader rejected
+246 block deletions and 1,017 other changes. Lean rejected ten model edits.
 
 ## Sed run scheduling
 
