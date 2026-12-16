@@ -1,0 +1,157 @@
+import Std
+namespace Checked
+abbrev Bytes := List UInt8
+
+-- Buffers are in emission order. An I/O error stops the trace.
+private def drain (ok : Bool) (sent pending : Bytes) : Option (Bytes × Bytes) :=
+  if !ok then none else some (sent ++ pending,[])
+
+theorem flush (ok : Bool) (sent pending : Bytes) :
+    (drain ok sent pending = none ↔ ¬ok) ∧
+    (∀ pair ∈ drain ok sent pending, pair.1 ++ pair.2 = sent ++ pending ∧ pair.2 = []) := by
+  cases ok <;> simp [drain]
+
+private def refill (eof opened single : Bool) (cap n : Nat) :=
+  if eof || !opened then none
+  else some (if single then 1 else cap, n == 0, n, n != 0)
+
+theorem fill (eof opened single : Bool) (cap n : Nat) (size : 0 < cap)
+    (h : n ≤ if single then 1 else cap) :
+    (refill eof opened single cap n = none ↔ eof ∨ ¬opened) ∧
+    ∀ r ∈ refill eof opened single cap n,
+      r.1 ≤ cap ∧ n ≤ r.1 ∧ (r.2.2.2 ↔ n > 0) ∧ (r.2.1 ↔ ¬r.2.2.2) ∧ r.2.2.1 = n := by
+  cases n <;> cases eof <;> cases opened <;> cases single <;> simp [refill] at * <;> omega
+
+private def advance (files : List Bool) (i bad : Nat) : Nat × Nat :=
+  files.foldl (fun s ok => (s.1+1, if ok then s.2 else s.2+1)) (i,bad)
+
+theorem openNext (files : List Bool) (i bad : Nat) :
+    advance files i bad = (i + files.length, bad + files.count false) := by
+  induction files generalizing i bad with
+  | nil => simp [advance]
+  | cons a as ih =>
+    change advance as (i+1) (if a then bad else bad+1) = _
+    rw [ih]
+    cases a <;> simp <;> omega
+
+-- The third field is the still unread stream after consuming one delimiter.
+private def cut (d : UInt8) : Bytes → Bytes × Bool × Bytes
+  | [] => ([],false,[])
+  | b::bs => if b = d then ([],true,bs)
+    else let r := cut d bs; (b::r.1,r.2)
+
+private def chunks (d : UInt8) : List Bytes → Bytes × Bool × Bytes
+  | [] => ([],false,[])
+  | block::more =>
+    let r := cut d block
+    if r.2.1 then (r.1,true,r.2.2 ++ more.flatten)
+    else let t := chunks d more; (block ++ t.1,t.2)
+
+private theorem join (d : UInt8) (a b : Bytes) :
+    cut d (a ++ b) =
+      let r := cut d a
+      if r.2.1 then (r.1,true,r.2.2 ++ b)
+      else let t := cut d b; (a ++ t.1,t.2) := by
+  induction a with
+  | nil => simp [cut]
+  | cons x xs ih =>
+    by_cases h : x = d
+    · simp [cut,h]
+    · cases e : (cut d xs).2.1 <;> simp [cut,h,ih,e]
+
+theorem readLine (d : UInt8) (parts : List Bytes) :
+    chunks d parts = cut d parts.flatten ∧
+    (chunks d parts).1 = parts.flatten.takeWhile (· != d) ∧
+    ((chunks d parts).2.1 ↔ d ∈ parts.flatten) ∧
+    (chunks d parts).2.2 = (parts.flatten.dropWhile (· != d)).drop 1 := by
+  have h : chunks d parts = cut d parts.flatten := by
+    induction parts with
+    | nil => rfl
+    | cons b bs ih => simp [chunks,join,ih]
+  rw [h]
+  generalize parts.flatten = xs
+  induction xs with
+  | nil => simp [cut]
+  | cons b bs ih =>
+    by_cases e : b = d <;> simp [cut,e,ih] <;> grind
+
+private def noMore : List (Option Bytes) → Bool
+  | [] => true
+  | some (_::_)::_ => false
+  | _::fs => noMore fs
+
+theorem lastFile (fs : List (Option Bytes)) :
+    noMore fs ↔ ∀ b ∈ fs, b = none ∨ b = some [] := by
+  induction fs with
+  | nil => simp [noMore]
+  | cons a fs ih => cases a with
+    | none => simp [noMore,ih]
+    | some b => cases b <;> simp [noMore,ih]
+
+-- Output is observed across the buffered and already flushed portions.
+private def complete (d : UInt8) (s : Bytes × Bool) : Bytes × Bool :=
+  if s.2 then (s.1 ++ [d],false) else s
+
+theorem newline (d : UInt8) (s : Bytes × Bool) :
+    complete d (complete d s) = complete d s ∧
+    (complete d s).1 = s.1 ++ (if s.2 then [d] else []) ∧ (complete d s).2 = false := by
+  cases e : s.2 <;> simp [complete,e]
+
+private def send (d : UInt8) (s : Bytes × Bool) (b : Bytes) (nl : Bool) :=
+  let t := (complete d s).1 ++ b
+  if nl then (t ++ [d],false) else (t,true)
+
+theorem output (d : UInt8) (s : Bytes × Bool) (a b : Bytes) (nl final : Bool) :
+    send d (send d s a nl) b final =
+      ((complete d s).1 ++ a ++ [d] ++ b ++ (if final then [d] else []), !final) := by
+  cases nl <;> cases final <;> simp [send,complete]
+
+private def render (d : UInt8) (s : Bytes × Bool) (line : Bytes) (term : Bool) :
+    Option Nat → Bytes × Bool
+  | some n => send d s (line.take n) true
+  | none => send d s line term
+
+theorem pattern (d : UInt8) (s : Bytes × Bool) (line : Bytes) (term : Bool) (n : Nat) :
+    render d s line term (some n) = ((complete d s).1 ++ line.take n ++ [d],false) ∧
+    render d s line term none =
+      ((complete d s).1 ++ line ++ (if term then [d] else []),!term) := by
+  cases term <;> simp [render,send]
+
+private def appendFile (sent : Bytes) (job : Option (List Bytes)) :=
+  (job.getD []).foldl (· ++ ·) sent
+
+theorem appendQueue (jobs : List (Option (List Bytes))) (s : Bytes) :
+    jobs.foldl appendFile s = s ++ jobs.flatMap (fun j => (j.getD []).flatten) := by
+  induction jobs generalizing s with
+  | nil => simp
+  | cons j js ih =>
+    have h (parts : List Bytes) (t : Bytes) : parts.foldl (· ++ ·) t = t ++ parts.flatten := by
+      induction parts generalizing t with
+      | nil => simp
+      | cons x xs step => simp [step]
+    rw [List.foldl_cons,ih]
+    simp [appendFile,h]
+
+private def init (commands : Nat) := (List.replicate commands (0,0),List.replicate (2^16) (0:UInt8))
+
+theorem initState (n i : Nat) (h : i < n) :
+    (init n).1[i]? = some (0,0) ∧ (init n).2.length = 65536 := by
+  simp only [init,List.getElem?_replicate,ite_eq_left h,List.length_replicate]; decide
+
+-- The first file resets ranges even without -s. Later files reset only
+-- under -s, including when intervening operands were empty or unreadable.
+private def start (separate : Bool) (o : Bool × Nat × Bytes) (_ : Unit) :=
+  if o.1 then (separate,0,[]) else o
+
+theorem readSpace (separate first : Bool) (n : Nat) (hold : Bytes) (rest : List Unit) :
+    (()::rest).foldl (start separate) (first,n,hold) =
+      if first then (separate,0,[]) else (false,n,hold) := by
+  cases first <;> cases separate <;> rw [List.foldl_cons] <;>
+    induction rest <;> simp [start] at * <;> assumption
+
+private def ranges (addresses : List (Option Nat)) :=
+  addresses.map fun a => (if a = some 0 then 1 else 0, (0:Nat))
+
+theorem resetRange (addresses : List (Option Nat)) (i : Nat) (h : i < addresses.length) :
+    (ranges addresses)[i]? = some (1,0) ↔ addresses[i] = some 0 := by
+  simp [ranges,List.getElem?_eq_getElem h]

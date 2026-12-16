@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 57,089 | 57,095 |
+| Blocks in bodies with functional checks | 57,309 | 57,315 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,009 | 2,010 |
-| Cyclic without functional checks | 1,604 | 1,603 |
+| Acyclic without functional checks | 2,002 | 2,003 |
+| Cyclic without functional checks | 1,600 | 1,599 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed stream I/O
+
+[Eleven graphs](SedIO.mir.in) cover 220 blocks in the [stream and
+interpreter](../../applets/sed/src/exec.rs). The [models](SedIO.lean.in)
+show that arbitrary buffer splits preserve the first record, delimiter
+presence and the exact unread suffix. They also cover refill size, operand
+and failure counts, last-file lookahead, initial buffer and range state,
+range reset on address zero and the first-file reset policy. Output checks
+cover flush order, supplying a missing delimiter exactly once, prefix and
+full printing, and appending successful reads in queue order.
+
+These properties assume correct byte search, valid offsets, representable
+counters and the specified reader and writer outcomes. The queue proof
+models unreadable entries as absent and successful reads as byte chunks.
+It excludes fatal errors mid-drain and does not model kernel effects.
+
+Each installed profile on both Linux targets passed 124 output and exit
+status cases. These include 65,535, 65,536 and 65,537 byte prefixes,
+newline and NUL records, unterminated input, adjacent files, empty files,
+unbuffered reads, deferred appends and missing operands. Each [checker](sed_script.py)
+rejected 220 block deletions and 1,124 other changes. Lean rejected twelve
+model changes.
 
 ## Sed execution plan
 

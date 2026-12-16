@@ -42,6 +42,10 @@ def validate(arch, files, out):
     for ty, fields in (
         ("script::Subst", "site rep max_id global print numb"),
         ("runs::Runs", "at on chains watched watching hint armed len clock out due flip regs"),
+        ("regex::Occ", "ver hi grown e"),
+        ("exec::Config", "quiet posix_eof separate unbuffered delim line_len"),
+        ("exec::Line", "buf off chomped"), ("exec::Stream", "fd buf missing_newline"),
+        ("exec::Input", "files next fp buf pos end eof line_number bad_count reset_at_next_file unbuffered"),
         ("exec::Exec", "sc cfg line hold accum input out range replaced append reads regs occ last_site runs hot"),
         ("exec::Hot", "op addr bang chain site j next"),
     ):
@@ -65,6 +69,8 @@ def validate(arch, files, out):
         ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
         ("SedAction", "sed-action", "engine address textLine replacement finish", ["escapedToken","interval"]),
         ("SedPlan", "sed-plan", "program jumpTable hot flips", ["translate","accepts","braces","skip"]),
+        ("SedIO", "sed-io", "flush fill openNext readLine lastFile initState newline output "
+         "pattern appendQueue readSpace", ["resetRange"]),
     ):
         names = labels.split()
         for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
@@ -72,7 +78,7 @@ def validate(arch, files, out):
             sig, expected = rest.split("\n", 1)
             check(name in names and sig not in pending, sig)
             names.remove(name)
-            pending[sig] = name, expected
+            pending[sig] = name, expected, stem == "SedIO" or name in ("jumpTable","hot","flips")
         check(not names, "missing "+stem)
         proofs = labels.split()+extra
         dest = out/(arch+"-"+suffix+".lean")
@@ -82,8 +88,8 @@ def validate(arch, files, out):
     for src, mir in ((path,text), (app,app.read_text())):
         for pos, sig, body in bodies(mir):
             if sig in pending:
-                name, expected = pending.pop(sig)
-                check((src == app) == (name in ("jumpTable","hot","flips")), sig)
+                name, expected, in_app = pending.pop(sig)
+                check((src == app) == in_app, sig)
                 check(graph(body) == expected, sig)
                 hits[src.name, mir.count("\n",0,pos)+1, sig] = "sed_script", name
     check(not pending, "script coverage")
