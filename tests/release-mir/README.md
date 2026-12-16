@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,415 | 51,421 |
+| Blocks in bodies with functional checks | 51,575 | 51,581 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,286 | 2,287 |
+| Acyclic without functional checks | 2,278 | 2,279 |
 | Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1095,6 +1095,35 @@ and nines. The oracle used the standard Rust numeric parsers with
 explicit length and character checks. Each run committed 259,123
 JSON prefixes and compared the exact slice pointer and length on
 both success and failure.
+
+## ARM shift and mnemonic selectors
+
+The [switch translator](arm_switch.py) follows every edge of eight
+acyclic MIR graphs. Five selectors use natural numbers, with zero
+for an absent mnemonic and the dense declaration index plus one
+for each present mnemonic. The proofs cover register counts, pair
+address modes, multiply choices and the three bits selecting vector
+increment or decrement. They include fallback behavior outside the
+usual register counts. Boolean and pair-kind inputs must have valid
+tags. The bit calls use the separately checked `field_bit` contract.
+
+For the shift helpers, the kernel checks every four-bit high field
+and three-bit low field. Each result packs an option tag and two
+32-bit values. The specification derives the element width from
+the highest set bit, then uses the immediate arithmetic for
+[SHL](https://www.scs.stanford.edu/~zyedidia/arm64/shl_advsimd.html),
+[SSHR](https://www.scs.stanford.edu/~zyedidia/arm64/sshr_advsimd.html)
+and [SHRN](https://www.scs.stanford.edu/~zyedidia/arm64/shrn_advsimd.html).
+It includes the reserved zero field and narrowing size exclusion.
+Caller checks for vector length, feature availability and validity
+of a full instruction are separate.
+
+On each target Lean rejected 45 changed mnemonic choices, three
+changed bit positions and nine shift mutations. Both Linux guests
+tested the extracted helpers against independent field arithmetic
+and mnemonic construction. Each overflow mode covered the 384
+shift cases, 1,536 structure selections, 392 pair and multiply
+selections and 192 increment or decrement selections.
 
 ## Ordered expressions
 

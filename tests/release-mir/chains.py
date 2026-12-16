@@ -3261,7 +3261,7 @@ def validate(arch, files, out, checked, pool=None):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
     required = Counter(function=1845, closure=1191+2*extra, arithmetic=94+extra,
-                       branching=970, paths=4458, callbacks=457+extra, cleanup=99, captures=155,
+                       branching=971, paths=4460, callbacks=463+extra, cleanup=99, captures=161,
                        scalar=369, indices=681, indexed=302)
     required.update({"#try Option": 72, "#try Result": 214})
     missing = required - counts
