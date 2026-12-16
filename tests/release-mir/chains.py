@@ -486,6 +486,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         return operand(x)
 
     calls, aliases, targets = [], [], []
+    written = set()
     # Synthetic results of range construction and field arithmetic must
     # be distinct from all real locals and each other.
     def fresh():
@@ -515,6 +516,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 x, _ = atom(write[3])
             if not re.fullmatch(r"arg\d+\.\w+", key):
                 return
+            written.add(key)
             calls.append(("#store "+key, [x]))
             targets.append(None)
             continue
@@ -582,6 +584,14 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 if re.fullmatch(r"copy \(\*_\d+\)", rhs) and ty == "&"+types.get(reg, "") and re.fullmatch(
                         bindings.scalar+"|bool|char", ty[1:]):
                     ty = ty[1:]
+            if value in written:
+                if not (rhs.startswith("copy ") and re.fullmatch(bindings.scalar+"|bool|char", ty)
+                        and types[reg] == ty):
+                    return
+                regs[reg] = "%"+str(len(calls)), ty
+                calls.append(("#load "+value, []))
+                targets.append(reg)
+                continue
             aliases.append((len(calls), reg, value))
             regs[reg] = "@"+reg, ty
             continue
@@ -801,12 +811,14 @@ def matches(spec, code):
                 if name not in (f"#record {kind} " + " ".join(fields),
                                 f"#record core::ops::{kind} " + " ".join(fields)) or len(bounds) != len(fields):
                     return False
-    # The input projection model has no post-write load. Reject dependent
+    # Only #load may read back a stored field. Reject dependent
     # reads, including saved aliases, enclosing records and return operands.
     written = set()
     for op, args in [*want, ("return", [result])]:
         if any(x == k or x.startswith(k+".") or k.startswith(x+".")
                for x in args for k in written):
+            return False
+        if op.startswith("#load ") and (op[6:] not in written or args):
             return False
         if op.startswith("#store "):
             written.add(op[7:])
@@ -1438,6 +1450,11 @@ def theorem(spec, code, drop=None, errors=None):
             source.append(f"let v{i} := ({state}, boolean ({test}));")
             rewrites.add("interval")
             continue
+        if src.startswith("#load "):
+            key = quote(src.split()[1])
+            instructions.append(f".reload {targets[i][1:]} (fun st => st {quote(op.split()[1])})")
+            source.append(f"let v{i} := ({state}, {state} {key});")
+            continue
         if src.startswith("#store "):
             key = quote(src.split()[1])
             params, put, ty = "", "storeField", "(String → V)"
@@ -1726,7 +1743,7 @@ def base_rules(candidates, hits):
 
 
 def store_rules(candidates, hits):
-    """Bind cutUnion, eatByte and readyGate to both possible effects and their guards."""
+    """Bind field transition theorems to the checked guards and effects."""
     def require(crate, sig, paths):
         keys = [k for k in hits if k[0].startswith(crate+"-") and sig in k[2]]
         if len(keys) != 1 or candidates[keys[0]][0] != paths:
@@ -1751,6 +1768,34 @@ def store_rules(candidates, hits):
         (marked+[("#when false", ["%2"])], "()"), (starting+[("#when true", ["arg0.config.oneshot"])], "()"),
         (daemon+[("#when false", ["%5"])], "()"),
         (daemon+[("#when true", ["%5"]), ("#store arg0.state", ["$ServiceState::Running"])], "()")])
+
+    charge = [("saturating_add", ["arg0.nodes", "arg1"]), ("#store arg0.nodes", ["%0"]),
+              ("#load arg0.nodes", []), ("Gt", ["%2", "16384"])]
+    require("rustbox_flex", "::bump(_1: &mut pattern::Parser", [
+        (charge+[("#when false", ["%3"]), ("Ok", ["()"])], "%5"),
+        (charge+[("#when true", ["%3"]), ("into", ['"scanner pattern exceeds node budget"']),
+                 ("Err", ["%5"])], "%6")])
+
+    tick = [("saturating_add", ["arg0.steps", "1"]), ("#store arg0.steps", ["%0"]),
+            ("#load arg0.steps", []), ("Gt", ["%2", "200000000"])]
+    size = tick+[("#when false", ["%3"]), ("len", ["arg0.out"]), ("Gt", ["%5", "16777216"])]
+    require("rustbox_bc", "::tick(_1: &mut BcVm)", [
+        (size+[("#when false", ["%6"]), ("Ok", ["()"])], "%8"),
+        (size+[("#when true", ["%6"]), ("Err", ['b"Output size budget exceeded"'])], "%8"),
+        (tick+[("#when true", ["%3"]), ("Err", ['b"Execution step budget exceeded"'])], "%5")])
+
+    limits = []
+    fields = ["arg0.hash_log", "arg0.chain_log", "arg0.window_log"]
+    for key in fields:
+        bounds = ["10", "27"] if key == fields[-1] else ["6", "30"]
+        limits.extend([("clamp", [key, *bounds]), ("#store "+key, ["%"+str(len(limits))])])
+    limits.append(("strategy::src_log", ["arg1"]))
+    for key in fields:
+        limits.extend([("#load "+key, []), ("min", ["%"+str(len(limits)), "%6"])])
+        if key != fields[-1]:
+            limits.append(("max", ["%"+str(len(limits)-1), "6"]))
+        limits.append(("#store "+key, ["%"+str(len(limits)-1)]))
+    require("zrip_encode", "fn clamp_params_to_src_size(", (limits, "()"))
 
 
 def tag_rules(candidates, formulas):
@@ -1883,9 +1928,9 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn resolve_gid::{closure#0}(") and kind == "binding_invoke"
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
-    required = Counter(function=1363, closure=1068+2*extra, arithmetic=88+extra,
-                       branching=598, paths=1830, callbacks=365+extra, cleanup=84, captures=119,
-                       scalar=208, indices=403, indexed=220)
+    required = Counter(function=1375, closure=1068+2*extra, arithmetic=88+extra,
+                       branching=608, paths=1855, callbacks=365+extra, cleanup=84, captures=119,
+                       scalar=209, indices=407, indexed=221)
     required.update({"#try Option": 57, "#try Result": 119})
     missing = required - counts
     if missing:
@@ -1895,7 +1940,8 @@ def validate(arch, files, out, checked):
     header += f"\ntheorem spawnFailure : {retry}\n#print axioms spawnFailure\n"
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
-              "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate", "spawnFailure"]
+              "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
+              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

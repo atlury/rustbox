@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,746 | 275,728 |
-| Blocks in bodies with functional checks | 42,240 | 42,246 |
+| Blocks in bodies with functional checks | 42,323 | 42,329 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,917 | 2,918 |
+| Acyclic without functional checks | 2,907 | 2,908 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1078,7 +1078,7 @@ locals used again after a mutable borrow. For example, the regex
 engine passes a work counter to a helper and reads it back. Reusing
 the initial zero here would give an incorrect trace.
 
-Of the 64 bodies with field writes, 24 gained traces in this run.
+At `bd127792`, 24 of 64 bodies with field writes gained traces.
 PID 1's retry scheduler already had a decision proof. Independent
 rules check the two outcomes of a byte match in Flex and jq, the
 union of sorted overlapping closed ranges in cut, and the four paths
@@ -1094,6 +1094,27 @@ Each Linux installation checked every ordered pair of nonempty closed
 ranges over six byte positions against set union (441 cases), plus
 valid and malformed jq and Flex inputs, AWK, find, sed and round trips
 of a mixed binary input through Zstandard and LZ4.
+
+For 11 more bodies, both readers emit a separate operation for each
+scalar read after a write. The source reader tracks the field path at
+the point of evaluation. The MIR reader requires a typed copy into a
+fresh register. Lean reads the field from the state at that step.
+The checks distinguish an old value saved before a write from a later
+load. Ambiguous aliases and unmodelled effects through mutable borrows
+remain outside this rule. One of the 11 bodies, PID 1's delay update,
+already had a decision proof.
+
+Separate rules check the Flex node charge, bc step and output error
+priority, and the hash, chain and window size clamps for Zstandard.
+These assume the standard saturating addition, comparison and clamp
+contracts. The window proof accounts for inputs whose size logarithm
+is below the configured minimum. Per target the reader rejected 81
+changed loads, 27 loads with no prior store, 76 changed writes, 228
+dependent reads and 25 wrong returns. Lean rejected 11 changed claims.
+In both Linux guests, with overflow checks enabled and disabled,
+each run of the extracted methods checked 17,664 output column cases,
+24 budget boundaries, 98,316 node charges, 47,905 sed buffer cuts and
+19,635 BCJ buffer drains including the untouched output prefix and suffix.
 
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
@@ -1176,9 +1197,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 220 bodies the reader checks 403 index operations across all paths.
+For 221 bodies the reader checks 407 index operations across all paths.
 These include 62 element selections, 188 guarded loads or fixed array
-projections and 153 slice ranges. A range must
+projections and 157 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1298,11 +1319,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,364 | 1,364 |
+| Functions | 1,375 | 1,375 |
 | Closures | 1,068 | 1,070 |
-| Also checked as decisions | 22 | 22 |
+| Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,320 | 2,323 |
+| Distinct trace and arithmetic theorems | 2,331 | 2,334 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1525,7 +1546,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,832 paths through 599 bodies and
+Each architecture covers 1,855 paths through 608 bodies and
 176 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

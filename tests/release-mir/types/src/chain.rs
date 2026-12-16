@@ -59,6 +59,27 @@ impl Chain {
         result
     }
 
+    fn field(&mut self, owner: &str, e: &Expr) -> Option<String> {
+        let Expr::Field(f) = e else { return None };
+        let x = self.expr(owner, &f.base)?;
+        let label = match &f.member {
+            Member::Named(n) => n.to_string(),
+            Member::Unnamed(n) => n.index.to_string(),
+        };
+        Some(format!("{x}.{label}"))
+    }
+
+    fn load(&mut self, place: String) -> String {
+        if self.ops.iter().any(|op| {
+            op.split_once('\t')
+                .is_some_and(|(key, _)| key.strip_prefix("!#store ") == Some(&place))
+        }) {
+            self.call(format!("#load {place}"), vec![])
+        } else {
+            place
+        }
+    }
+
     fn expr(&mut self, owner: &str, e: &Expr) -> Option<String> {
         Some(match e {
             Expr::Paren(p) => self.expr(owner, &p.expr)?,
@@ -193,8 +214,9 @@ impl Chain {
                             "Sub"
                         };
                         let x = self.expr(owner, &b.right)?;
-                        let place = self.expr(owner, &b.left)?;
-                        let result = self.call(op.into(), vec![place.clone(), x]);
+                        let place = self.field(owner, &b.left)?;
+                        let old = self.load(place.clone());
+                        let result = self.call(op.into(), vec![old, x]);
                         self.call(format!("#store {place}"), vec![result]);
                         return Some("()".into());
                     }
@@ -221,13 +243,9 @@ impl Chain {
                     .map(|(_, v)| v.clone())
                     .unwrap_or_else(|| format!("${name}"))
             }
-            Expr::Field(f) => {
-                let x = self.expr(owner, &f.base)?;
-                let label = match &f.member {
-                    Member::Named(n) => n.to_string(),
-                    Member::Unnamed(n) => n.index.to_string(),
-                };
-                format!("{x}.{label}")
+            Expr::Field(_) => {
+                let place = self.field(owner, e)?;
+                self.load(place)
             }
             Expr::Lit(l) => match &l.lit {
                 Lit::Byte(x) => x.value().to_string(),
@@ -243,7 +261,7 @@ impl Chain {
             Expr::Block(b) if b.label.is_none() => self.block(owner, &b.block)?,
             Expr::Assign(a) if matches!(&*a.left, Expr::Field(_)) => {
                 let value = self.expr(owner, &a.right)?;
-                let place = self.expr(owner, &a.left)?;
+                let place = self.field(owner, &a.left)?;
                 self.call(format!("#store {place}"), vec![value]);
                 "()".into()
             }
