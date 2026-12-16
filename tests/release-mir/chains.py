@@ -482,6 +482,13 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             return callback_value(m.groups())
         if m := re.fullmatch(r"(?:copy|move) \(\((_\d+) as Continue\).0: (.+)\)", x):
             return continued[m[1]], m[2]
+        if m := re.fullmatch(r"(?:copy|move) \(\(\((_\d+) as Continue\).0: (\([^()]+\))\)\.(\d+): (.+)\)", x):
+            src, payload, field, ty = m.groups()
+            if (not types[src].endswith(", "+payload+">") or not re.fullmatch(r"\([^(),]+(?:, [^(),]+)+\)", payload)
+                    or any(s.count("<") != s.count(">") for s in payload[1:-1].split(", "))
+                    or payload[1:-1].split(", ")[int(field)] != ty):
+                raise KeyError(x)
+            return continued[src]+"."+field, ty
         if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
             return "$None", "constant"
         if re.fullmatch(r"const '(?:[^']|\\.)'", x):
@@ -719,21 +726,27 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             name = "#index "+("element" if kind == "usize" else kind)
         operands = []
         for token in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args) if args else []:
-            # rustc may fold a half-open range into the final call argument.
-            if literal := re.fullmatch(r"const (?:core::ops::)?Range(To|From)?::<usize> \{\{ "
-                                       r"(start: \d+_usize(?:, end: \d+_usize)?|end: \d+_usize) \}\}", token):
+            # rustc may fold a single byte tuple or half-open range into an argument.
+            if one := re.fullmatch(r"const \((\d+)_u8,\)", token):
+                if int(one[1]) > 255 or not name.endswith(" as Fn<(u8,)>>::call"):
+                    return
+                op, vals, ty, elem = "#tuple", [one[1]], "(u8,)", "u8"
+            elif literal := re.fullmatch(r"const (?:core::ops::)?Range(To|From)?::<usize> \{\{ "
+                                         r"(start: \d+_usize(?:, end: \d+_usize)?|end: \d+_usize) \}\}", token):
                 suffix, record = literal.groups()
                 keys, vals = zip(*re.findall(r"(start|end): (\d+)_usize", record))
                 if keys != {None: ("start", "end"), "To": ("end",), "From": ("start",)}[suffix]:
                     return
                 tag = "Range"+(suffix or "")
-                operands.append(("%"+str(len(calls)), tag+"<usize>"))
-                calls.append(("#record "+tag+" "+" ".join(keys), list(vals)))
-                targets.append(fresh())
-                if widths is not None:
-                    widths.append((["usize"]*len(keys), tag+"<usize>"))
+                op, ty, elem = "#record "+tag+" "+" ".join(keys), tag+"<usize>", "usize"
             else:
                 operands.append(atom(token))
+                continue
+            operands.append(("%"+str(len(calls)), ty))
+            calls.append((op, list(vals)))
+            targets.append(fresh())
+            if widths is not None:
+                widths.append(([elem]*len(vals), ty))
         if operands and operands[0][0].startswith("#between "):
             if len(operands) != 2 or name != "core::ops::"+operands[0][1]:
                 return
@@ -1504,11 +1517,14 @@ def error_owners(hits):
         ("rustbox_jq", "filter.rs:1582:1: 1582:13>::run"): {3: [0]},
         ("rustbox_primitive_core", "try_alloc_zeroed"): {5: [2]},
         ("rustbox_primitive_core", "encode_dns_query"): {17: [3]},
+        ("rustbox_primitives", "stat"): {i: [2] for i in (4, 7, *range(9, 48, 5), *range(12, 48, 5))},
         ("rustbox_primitives", "split.rs:220:1: 220:16>::complete"): {5: [3], 6: [4]},
         ("rustbox_sys", "files.rs:198:1: 198:19>::new"): {5: [3, 2, 1, 0]},
         ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
         ("rustbox_sys", "process_more.rs:329:1: 329:11>::open"): {4: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
+        ("rustbox_sys", "split.rs:17:1: 17:12>::contexts"): {4: ["%2.0"]},
+        ("rustbox_sys", "editor.rs:12:1: 12:12>::open"): {3: ["%1.1"], 6: [3, "%1.1"]},
         ("zrip_core", "parse_fse_table_description"): {2: [0]},
         ("zrip_core", "build_decode_table"): {2: [0]},
         ("zrip_core", "decode_4_streams"): {7: [2]},
@@ -1973,6 +1989,15 @@ def store_rules(candidates, hits):
         if len(keys) != 1 or candidates[keys[0]][0] != paths:
             raise ValueError(("field transition", crate, sig, keys))
 
+    for crate, method, first, field, err in (
+            ("rustbox_flex", "::pop(_1: &mut pattern::Parser", "split_first", "s",
+             ("ok_or", ["%0", '"incomplete scanner pattern"'])),
+            ("rustbox_readelf", "::take(_1: &mut Cur", "split_at_checked", "0",
+             ("ok_or_else", ["%0", r'closure0"!bad\t\"truncated DWARF section\"\t=%0"']))):
+        key = "arg0."+field
+        require(crate, method, ([(first, [key] if field == "s" else [key, "arg1"]), err,
+                ("#try", ["%1"]), ("#store "+key, ["%2.1"]), ("Ok", ["%2.0"])], "%4"))
+
     gap = [("Gt", ["arg0.lo", "arg1.hi"])]
     require("rustbox_primitives", "fn ranges::{closure#3}(", [
         (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
@@ -2176,10 +2201,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1449, closure=1121+2*extra, arithmetic=90+extra,
-                       branching=643, paths=1956, callbacks=381+extra, cleanup=99, captures=126,
-                       scalar=220, indices=508, indexed=258)
-    required.update({"#try Option": 63, "#try Result": 127})
+    required = Counter(function=1468, closure=1128+2*extra, arithmetic=90+extra,
+                       branching=652, paths=1979, callbacks=386+extra, cleanup=99, captures=129,
+                       scalar=221, indices=509, indexed=259)
+    required.update({"#try Option": 69, "#try Result": 140})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2190,7 +2215,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

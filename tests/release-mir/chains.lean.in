@@ -493,3 +493,33 @@ theorem extensionSpec (stem tail : List UInt8) (h : 46 ∉ tail) :
     simp [dotIndex]
   cases stem <;> simp_all [suffixOf, Nat.add_comm, Nat.add_left_comm]
 #print axioms extensionSpec
+
+-- A failed read leaves the cursor untouched. Characterize success by
+-- reconstruction and length, independently of how the slice is split.
+private def consume (xs : List UInt8) (n : Nat) :=
+  if n ≤ xs.length then (some (xs.take n), xs.drop n) else (none, xs)
+
+theorem consumeSpec (xs head tail : List UInt8) (n : Nat) :
+    (consume xs n = (some head, tail) ↔ xs = head ++ tail ∧ head.length = n) ∧
+    (xs.length < n → consume xs n = (none, xs)) := by
+  constructor
+  · constructor
+    · unfold consume
+      split
+      · intro h
+        simp only [Prod.mk.injEq, Option.some.injEq] at h
+        rw [← h.1, ← h.2]
+        simp [List.length_take, Nat.min_eq_left (by assumption : n ≤ xs.length)]
+      · simp
+    · rintro ⟨rfl, rfl⟩
+      simp [consume]
+  · intro h
+    simp [consume, Nat.not_le.mpr h]
+
+theorem popSpec (xs : List UInt8) :
+    (match xs with
+     | [] => (none, xs)
+     | b :: rest => (some [b], rest)) = consume xs 1 := by
+  cases xs <;> simp [consume]
+#print axioms consumeSpec
+#print axioms popSpec

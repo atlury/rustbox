@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,374 | 43,380 |
+| Blocks in bodies with functional checks | 43,789 | 43,795 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,759 | 2,760 |
+| Acyclic without functional checks | 2,733 | 2,734 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,9 +1244,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 258 bodies the reader checks 508 index operations across all paths.
+For 259 bodies the reader checks 509 index operations across all paths.
 These include 68 element selections, 272 guarded loads or fixed array
-projections and 168 slice ranges. A range must
+projections and 169 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,449 | 1,449 |
-| Closures | 1,121 | 1,123 |
+| Functions | 1,468 | 1,468 |
+| Closures | 1,128 | 1,130 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,454 | 2,457 |
+| Distinct trace and arithmetic theorems | 2,480 | 2,483 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1653,7 +1653,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 15 bodies the owners to release depend on which `?` fails.
+For 18 bodies the owners to release depend on which `?` fails.
 The [source rules](chains.py) identify arguments or earlier expression
 results at that point. Lean loads the corresponding live MIR registers
 and checks the ordered sequence of drops after error conversion.
@@ -1672,8 +1672,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 381 ARM64 callers to 493 callback references
-and 382 x86_64 callers to 495 references.
+`ARCH-callbacks.tsv` index links 386 ARM64 callers to 500 callback references
+and 387 x86_64 callers to 502 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1713,14 +1713,33 @@ per target, including one that substituted a different operand for the
 child PID in `Supervisor::reap_children`. This checks the PID passed to
 the callback under the same debug mapping and callee assumptions.
 
-A further 34 bodies invoke function arguments or captured callbacks.
-For each of 35 calls, the reader checks the receiver, the method for
+At `664a3cd3`, 34 bodies invoked function arguments or captured callbacks.
+For each of those 35 calls, the reader checks the receiver, the method for
 `Fn`, `FnMut` or `FnOnce` and the arguments in order. It requires unit
 or a fresh tuple of matching arity. The target is a supplied value, so
 these traces leave its effects under contract. On each architecture
 the reader rejected 35 changes each to receivers, methods and tuple
 operands, 43 field substitutions and 31 arity changes. Lean rejected
 one altered receiver per body.
+
+The reader also checks one-byte argument tuples folded into `Fn` calls
+and typed tuple fields extracted from the successful branch of `?`.
+The 26 additions cover 415 blocks. On error, `stat` releases the
+copied process name at 18 exits. `Pieces::contexts` releases the reader
+if its prefix is absent. The editor releases the saved name if opening
+the directory fails, and the directory then the name on a later error.
+The checker rejected 21 missing releases per target. Lean rejected 56
+changes to used fields, 12 to byte arguments, two to inputs of `?`
+and four to owner identity or order.
+
+For the DWARF cursor and scanner, `consumeSpec` and `popSpec` characterize
+success by exact prefix length and reconstruction of the input. On
+failure the cursor is unchanged. This assumes the slice split contracts.
+Both Linux guests exercised extracted functions with overflow checks
+enabled and disabled. Each run passed 66,563 DWARF reads, 257 scanner
+drains, 7,424 process rows, 65,536 hardware IDs, 10,006 uptime cases
+and six command selections. The probe used just the scanner input field
+and an uninhabited type for the absent task handle.
 
 For `blkid_superblocks` the `blockRead` theorem assumes a callback that
 writes a prefix and reports its exact length. Under this assumption
@@ -1730,8 +1749,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,956 paths through 643 bodies and
-190 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,979 paths through 652 bodies and
+209 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
