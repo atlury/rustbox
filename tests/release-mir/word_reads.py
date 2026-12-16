@@ -47,6 +47,23 @@ def claim(code, width, order, fixed):
             f"{tactic}split <;> split <;> first | omega | apply congrArg some; omega | rfl")
 
 
+def packet_word(paths):
+    guard = [("Add", ["arg1", "2"]), ("len", ["arg0"]), ("Gt", ["%0", "%1"])]
+    ok = [("#index", ["arg0", "arg1"]), ("Add", ["arg1", "1"]), ("#index", ["arg0", "%5"]),
+          ("#array", ["%4", "%6"]), ("u16::from_be_bytes", ["%7"]), ("Ok", ["%8"])]
+    if paths != [(guard+[("#when false", ["%2"])]+ok, "%9"),
+                 (guard+[("#when true", ["%2"]), ("Err", ["()"])], "%4")]:
+        raise ValueError(paths)
+    return """(b : Nat → Fin 256) (n i : Nat) (hi : i ≤ n) (hn : n < 2^63) :
+  (if (i+2) % 2^64 > n then none else
+    if i < n ∧ (i+1) % 2^64 < n then
+      some ((b i).val * 256 + (b ((i+1) % 2^64)).val) else none) =
+  (if 2 ≤ n-i then some (256 * (b i).val + (b (i+1)).val) else none) := by
+  rw [Nat.mod_eq_of_lt (show i+2 < 2^64 by omega), Nat.mod_eq_of_lt (show i+1 < 2^64 by omega)]
+  simp only [Nat.mul_comm (b i).val]
+  split <;> split <;> first | rfl | omega | split <;> first | rfl | omega"""
+
+
 def copied(spec, width, order):
     # A temporary fixed-size array, one slice copy and conversion of that same local.
     buf, start, index = ("%1", "%0", 1) if width == 8 else ("%0", "arg1", 0)
@@ -158,11 +175,13 @@ theorem overwrite4 (xs data : List Nat) (i : Nat) (h : i + 4 ≤ xs.length) (hd 
         print("mir", "line", "trace", "word", sep="\t", file=rows)
         for key, (_, trace) in hits.items():
             crate = key[0].split("-")[0]
-            if crate not in ("compcol", "rustbox_archive", "rustbox_primitive_core", "rustbox_core"):
-                continue
-            m = re.fullmatch(r"fn (rd_(le|be)32|(?:read_)?u(?:16|32|64)_(le|be))"
+            m = re.fullmatch(r"fn (?:byte_io::)?(rd_(le|be)32|(?:read_)?u(?:16|32|64)_(le|be))"
                              r"\(_1: &\[u8\](, _2: usize)?\) -> u(16|32|64) \{", key[2])
-            if m:
+            if crate == "rustbox_primitives" and key[2] == "fn process_more::efi::word(_1: &[u8]) -> u16 {":
+                name, spec = "efiWord", claim(candidates[key][1], 2, "le", True)
+            elif crate == "rustbox_primitive_core" and key[2].startswith("fn dns::read_u16_be("):
+                name, spec = "packetWord", packet_word(candidates[key][0])
+            elif m and crate in ("compcol", "rustbox_archive", "rustbox_primitive_core", "rustbox_core"):
                 name = m[1]
                 spec = claim(candidates[key][1], int(m[5])//8, m[2] or m[3], not m[4])
             elif crate == "compcol" and (writer := re.fullmatch(
@@ -179,6 +198,6 @@ theorem overwrite4 (xs data : List Nat) (i : Nat) (h : i + 4 ≤ xs.length) (hd 
             names.append(name)
             print(f"theorem {name} {spec}\n#print axioms {name}", file=lean)
             print(*key[:2], trace, name, sep="\t", file=rows)
-    if len(names) != 18:
+    if len(names) != 21 or not {"read_u16_be", "packetWord", "efiWord"} <= set(names):
         raise ValueError(names)
     check_lean(proof, names)

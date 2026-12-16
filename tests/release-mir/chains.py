@@ -56,6 +56,15 @@ def contract(sig, table, spans):
             return
     elif entry := function_contract(sig, table, "$chain"):
         row, _ = entry
+    elif m := re.fullmatch(r"fn ((?:\w+::)+)(\w+)\((.*)\) -> .+ \{", sig):
+        # Resolve a qualified free function only when the scope and
+        # expression rows are in one-to-one correspondence.
+        n = len(re.findall(r"(?:^|, )_\d+: ", m[3]))
+        scopes = table.get("$scope"+m[2], [])
+        entries = table.get(f"$chain/{m[2]}/{n}", [])
+        if len(scopes) != len(entries) or scopes.count([m[1]]) != 1:
+            return
+        row = entries[scopes.index([m[1]])]
     else:
         return
     if "|" in row:
@@ -699,6 +708,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if callback:
             operands.insert(0, callback)
         xs = [x for x, _ in operands]
+        # A moved mutable argument retains its identity. The effect
+        # trace supplies its current state and the actual method symbol.
+        if (xs and any(k.startswith(xs[0]+".") for k in written)
+                and operands[0][1].startswith("&mut ") and "::" in name
+                and re.match(r"move _\d+(?:, |$)", args)):
+            name = "#transfer "+name
         if name in ("Div", "Rem"):
             if len(xs) != 2 or not re.fullmatch(bindings.scalar, types[reg]):
                 return
@@ -726,6 +741,7 @@ def primitive(op):
 
 
 def callee(name, op):
+    op = op.removeprefix("#transfer ")
     if name == "Add" and op == "<Instant as Add<Duration>>::add":
         return True
     if name == "Not" and op == "<&bool as Not>::not":
@@ -814,7 +830,13 @@ def matches(spec, code):
     # Only #load may read back a stored field. Reject dependent
     # reads, including saved aliases, enclosing records and return operands.
     written = set()
-    for op, args in [*want, ("return", [result])]:
+    for i, (op, args) in enumerate([*want, ("return", [result])]):
+        if i < len(got) and got[i][0].startswith("#transfer "):
+            # A final call consumes the receiver. No later projections.
+            if (i != len(want)-1 or result not in ("()", "%"+str(i)) or not args
+                    or not any(k.startswith(args[0]+".") for k in written)):
+                return False
+            args = args[1:]
         if any(x == k or x.startswith(k+".") or k.startswith(x+".")
                for x in args for k in written):
             return False
@@ -1074,6 +1096,29 @@ def receiver(spec, files):
     return calls, ret
 
 
+def byte_aliases(spec, table, sig):
+    """Require a unique expanded import and its spelling in the closure source."""
+    if isinstance(spec, list):
+        return [byte_aliases(path, table, sig) for path in spec]
+    m = closure.search(sig)
+    if not m:
+        return spec
+
+    def resolve(op):
+        if name := re.fullmatch(r"u32_?(be|le)", op):
+            paths = {p for p, in table.get("$alias"+op, [])}
+            if len(paths) == 1:
+                p, = paths
+                prefix = "crate" if "_" in op else "rustbox_core"
+                fn = "read_u32_"+name[1]
+                if (p == prefix+"::byte_io::"+fn and
+                        re.search(r"\b"+fn+" as "+op+r"\b", (here.parents[1]/m[1]).read_text())):
+                    return fn
+        return op
+    ops, result = spec
+    return [(resolve(op), args) for op, args in ops], result
+
+
 def local_values(sig, table, values, spec, code):
     """Resolve module-relative constants before matching emitted paths."""
     head = sig[3:].split("(", 1)[0].split("::{closure#")[0]
@@ -1251,6 +1296,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     spec = receiver(spec, roots)
                 values = local_values(sig, table, values, spec, code)
                 spec = declaration_names(expand(spec, values, body), table)
+                if not matches(spec, code):
+                    spec = byte_aliases(spec, table, sig)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
                     if any(name.startswith("#case ") for c in code for name, _ in c[0]):
@@ -1357,6 +1404,7 @@ def theorem(spec, code, drop=None, errors=None):
         if i == len(calls):
             break
         op, operands = calls[i]
+        op = op.removeprefix("#transfer ")
         actual = ", ".join(value(x, True) for x in operands)
         src, xs = want[i]
         values = [value(x, False) for x in xs]
@@ -1928,10 +1976,10 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn resolve_gid::{closure#0}(") and kind == "binding_invoke"
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
-    required = Counter(function=1375, closure=1068+2*extra, arithmetic=88+extra,
-                       branching=608, paths=1855, callbacks=365+extra, cleanup=84, captures=119,
-                       scalar=209, indices=407, indexed=221)
-    required.update({"#try Option": 57, "#try Result": 119})
+    required = Counter(function=1394, closure=1072+2*extra, arithmetic=88+extra,
+                       branching=620, paths=1883, callbacks=368+extra, cleanup=84, captures=119,
+                       scalar=213, indices=415, indexed=226)
+    required.update({"#try Option": 57, "#try Result": 121})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
