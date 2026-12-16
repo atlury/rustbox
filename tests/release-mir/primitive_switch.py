@@ -49,6 +49,7 @@ enums = {
                                dict(Base32=False, Base32Hex=True)),
 }
 direct = {
+    "acl_tag_order": ("u16", "u8", 6, {1 << i: i for i in range(6)}),
     "mode_to_type_char": ("u32", "u8", ord("?"), {k << 12: ord(v) for k, v in dtype.items()}),
     "findutils::dtype_to_mode": ("u8", "Option<u32>", None, {k: k << 12 for k in dtype if k != 4}),
     "ls::dtype_to_mode": ("u8", "u32", 0, {k: k << 12 for k in dtype}),
@@ -177,7 +178,19 @@ def classifier(name, sig, g, arch, table, fields):
 letters = "(65 ≤ x ∧ x ≤ 90) ∨ (97 ≤ x ∧ x ≤ 122)"
 alnum = letters + " ∨ (48 ≤ x ∧ x ≤ 57)"
 space = "x = 32 ∨ (9 ≤ x ∧ x ≤ 13)"
+horizontal = "x = 5760 ∨ (8192 ≤ x ∧ x ≤ 8202 ∧ x ≠ 8199) ∨ x = 8287 ∨ x = 12288"
+parameters = {"is_unicode_sep": "char", "is_unicode_space": "u32, _2: bool",
+              "is_iso88591_space": "u8, _2: bool", "is_base32_symbol": "u8, _2: bool",
+              "fp_misc_scalar_allowed": "u32, _2: u32"}
 predicates = {
+    "is_unicode_sep": f"x = 9 ∨ x = 32 ∨ {horizontal}",
+    "is_unicode_space": (f"{space} ∨ {horizontal} ∨ x = 8232 ∨ x = 8233 ∨ "
+                         "(¬flag ∧ (x = 160 ∨ x = 8199 ∨ x = 8239 ∨ x = 8288))"),
+    "is_iso88591_space": f"{space} ∨ (¬flag ∧ x = 160)",
+    "is_base32_symbol": ("(flag ∧ ((48 ≤ x ∧ x < 58) ∨ (65 ≤ x ∧ x < 87))) ∨ "
+                         "(¬flag ∧ ((65 ≤ x ∧ x < 91) ∨ (50 ≤ x ∧ x < 56)))"),
+    "fp_misc_scalar_allowed": ("(x = 0 ∧ 26 ≤ y ∧ y ≤ 29) ∨ "
+                               "(x = 1 ∧ ((12 ≤ y ∧ y ≤ 14) ∨ y = 26 ∨ y = 27 ∨ y = 29))"),
     "is_ident_start": letters + " ∨ x = 95", "is_ident_cont": alnum + " ∨ x = 95",
     "is_base64_char": alnum + " ∨ x = 43 ∨ x = 47",
     "is_portable_byte": alnum + " ∨ x = 45 ∨ x = 46 ∨ x = 47 ∨ x = 95",
@@ -193,10 +206,10 @@ ascii_views = {
 
 
 def predicate(name, sig, graph, fields):
-    """Translate a finite acyclic byte classifier to a Lean arithmetic proposition."""
+    """Translate a finite acyclic scalar classifier to a Lean arithmetic proposition."""
     ref = name == "dircolors::space"
     mbr = name.startswith("partitions::")
-    arg = "&partitions::MbrEntry" if mbr else "&u8" if ref else "u8"
+    arg = "&partitions::MbrEntry" if mbr else "&u8" if ref else parameters.get(name, "u8")
     require(sig == f"fn {name}(_1: {arg}) -> bool {{", sig)
     field = "boot" if name == "partitions::is_active" else "sys"
     byte = "(*_1)" if ref else "_1"
@@ -209,7 +222,10 @@ def predicate(name, sig, graph, fields):
         vals = vals.copy()
 
         def operand(token):
-            if m := re.fullmatch(r"const (\d+)_u8", token):
+            if arg == "char" and (m := re.fullmatch(r"const '\\u\{([a-f0-9]+)\}'", token)):
+                return str(int(m[1], 16))
+            if m := re.fullmatch(r"const (\d+)_(u8|u32)", token):
+                require(m[2] == ("u32" if arg.startswith("u32") else "u8"), token)
                 return m[1]
             if token.startswith("move "):
                 return vals.pop(token[5:])
@@ -258,16 +274,25 @@ def predicate(name, sig, graph, fields):
         require(m, edge)
         value = operand(m[1])
         arms = re.findall(r"(\d+): bb(\d+)", m[2])
-        require(len(set(dest for _, dest in arms)) == 1, edge)
+        require(len(dict(arms)) == len(arms), edge)
+        if len(set(dest for _, dest in arms)) != 1:
+            require(value in ("x", "y"), edge)
+            result = jump(int(m[3]))
+            for k, dest in reversed(arms):
+                result = f"(({value} = {k} ∧ {jump(int(dest))}) ∨ ({value} ≠ {k} ∧ {result}))"
+            return result
         hit, miss = jump(int(arms[0][1])), jump(int(m[3]))
-        if value == "x":
-            test = " ∨ ".join("x = " + k for k, _ in arms)
+        if value in ("x", "y"):
+            test = " ∨ ".join(value + " = " + k for k, _ in arms)
         else:
             require([k for k, _ in arms] == ["0"], edge)
             test, hit, miss = value, miss, hit
         return f"((({test}) ∧ {hit}) ∨ (¬({test}) ∧ {miss}))"
 
-    expression = visit(0, {} if mbr else {byte: "x"})
+    args = {} if mbr else {byte: "x"}
+    if "_2:" in arg:
+        args["_2"] = "flag" if arg.endswith("bool") else "y"
+    expression = visit(0, args)
     require(len(seen) == len(graph), name)
     return expression
 
@@ -283,12 +308,17 @@ def validate(arch, files, out):
     source = (here / "primitive_switch.lean.in").read_text()
     proofs, hits = [], {}
     for path in files:
-        if path.name.split("-")[0] != "rustbox_primitives":
+        crate = path.name.split("-")[0]
+        if crate not in ("rustbox_primitives", "rustbox_primitive_core", "fARM64"):
             continue
         text = path.read_text()
         for pos, raw, body in bodies(text):
             sig = re.sub(r"::<impl at applets/primitives/src/[^>]+>", "", raw)
             name = sig[3:].split("(")[0]
+            expected = ("fARM64" if name == "fp_misc_scalar_allowed" else "rustbox_primitive_core"
+                        if name in parameters or name == "acl_tag_order" else "rustbox_primitives")
+            if crate != expected:
+                continue
             if name == "findutils::names" and "XargsExcl" not in sig:
                 continue
             if name not in enums and name not in direct and name not in predicates:
@@ -298,7 +328,12 @@ def validate(arch, files, out):
             if name in predicates:
                 condition = predicate(name, sig, graph, fields)
                 tactic = "omega" if name.startswith("partitions::") else "simp <;> omega"
-                source += f"theorem {proof} (x : Nat) : {condition} ↔ ({predicates[name]}) := by {tactic}\n"
+                params = "(x : Nat)"
+                if "_2:" in parameters.get(name, ""):
+                    params += " (flag : Prop)" if parameters[name].endswith("bool") else " (y : Nat)"
+                    if parameters[name].endswith("bool"):
+                        tactic = "by_cases h : flag <;> simp [h] <;> omega"
+                source += f"theorem {proof} {params} : {condition} ↔ ({predicates[name]}) := by {tactic}\n"
                 if name == "is_base64_char":
                     changed = instructions(body.replace("47_u8", "46_u8"))
                     bad = predicate(name, sig, changed, fields)

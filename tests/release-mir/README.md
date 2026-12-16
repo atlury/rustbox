@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,104 | 54,110 |
+| Blocks in bodies with functional checks | 54,167 | 54,173 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,104 | 2,105 |
+| Acyclic without functional checks | 2,098 | 2,099 |
 | Cyclic without functional checks | 1,642 | 1,641 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -733,10 +733,23 @@ controls change the UID source, the file type and the close-on-exec flag.
 bodies for register fields and codec words. The proofs assume valid shift
 positions for nonempty fields, 16-bit Adler accumulators and 16/8/8-bit
 Huffman components. Calling code must establish these bounds.
-[Classifier checks](primitive_switch.py) cover nine enum switches, nine
-direct classifications and ten predicates. They check default branches
+[Classifier checks](primitive_switch.py) cover nine enum switches, ten
+direct classifications and fifteen predicates. They check default branches
 and use the target declarations, valid Rust values and the contracts of
 ASCII routines and `is_xargs_blank`. Altered ELF and Base64 cases disagree.
+
+The scalar reader checks Unicode separators, wc's two space predicates,
+both Base32 alphabets, ACL tag ordering and an ARM scalar floating-point
+opcode selector. The reader rejected 79 invalid targets and each of 63
+single-block deletions per architecture. Lean rejected a changed rule
+for each of the six classifiers. Both Linux guests in each overflow
+mode exercised all 1,112,064 Unicode scalar values, 1,024 byte cases,
+65,536 ACL tags and 320 selector pairs. The reference used Rust's
+Unicode whitespace predicate with explicit locale exceptions, literal
+alphabets, the ordered ACL tag list and opcode bit masks. The driver
+linked the release ACL routine and extracted the other five functions.
+These checks cover the selector policy, leaving the full instruction
+decoder and the choice of locale to separate checks.
 
 For A64 logical immediates both callers need only the rotated word.
 The reader checks the full graph against a fixed template. Under the
