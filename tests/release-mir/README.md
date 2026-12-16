@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 71,276 | 71,282 |
+| Blocks in bodies with functional checks | 74,716 | 74,722 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,930 | 1,931 |
-| Cyclic without functional checks | 1,476 | 1,475 |
+| Acyclic without functional checks | 1,914 | 1,915 |
+| Cyclic without functional checks | 1,460 | 1,459 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## DWARF and ELF reports
+
+The [reader](dwarf.py) checks [32 graphs](Dwarf.mir.in), 3,440 blocks
+and [18 promoted constants](DwarfConstants.in) from rustbox_readelf
+and rustbox_nm. The [Lean models](Dwarf.lean.in) cover section budgets,
+half-open ranges, line opcode arithmetic, unit consumption, query
+deduplication, relocation fields and output bounds. The signed LEB
+claim covers sign extension below 64 bits. The relocation packing model
+assumes disjoint fields. The graph correspondence is manual. Complete
+DWARF semantics, overflow rejection and formatting remain open.
+
+Clang and LLD produced tiny linked executables for both machines at
+DWARF versions 2 through 5. For each guest and profile, 120 checks
+included 2,656 absolute and section-relative address queries compared
+with LLVM addr2line on plain and zlib-compressed sections, including
+reversed and duplicate queries. Additional cases exercised section
+limits, hex dumps, absence of relocations and nm ordering against LLVM.
+Each target rejected 3,440 block deletions and 16,195 other graph
+changes. Lean rejected 32 altered models.
 
 ## Static libraries
 

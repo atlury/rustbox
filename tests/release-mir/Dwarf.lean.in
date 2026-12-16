@@ -1,0 +1,152 @@
+import Std
+namespace Checked
+
+theorem sections (budget used size : Nat) (inv : budget+used = 2^28) (fits : size ≤ budget) :
+    budget-size+(used+size) = 2^28 ∧ size+1 < 2^64 := by omega
+
+-- A continuing decoder step consumes input or produces bytes.
+theorem load (size used input got made : Nat) (prior : used ≤ size) (consumed : got ≤ input)
+    (more : used+made ≤ size) (progress : 0 < got ∨ 0 < made) :
+    used < min (used+16384) (size+1) ∧
+    input-got + (size-(used+made)) < input+(size-used) := by omega
+
+theorem lookup (suffix : List Nat) :
+    ([46,100,101,98,117,103,95] ++ suffix) ≠ ([46,122,100,101,98,117,103,95] ++ suffix) := by simp
+
+theorem lines (addr len pc : Nat) :
+    (addr ≤ pc ∧ pc < min (addr+len) (2^64-1)) ↔
+      addr ≤ pc ∧ pc-addr < len ∧ pc < 2^64-1 := by omega
+
+theorem row (left mid right pc : Nat) (ordered : left ≤ mid ∧ mid ≤ right) :
+    ((left ≤ pc ∧ pc < mid) ∨ (mid ≤ pc ∧ pc < right)) ↔ left ≤ pc ∧ pc < right := by omega
+
+theorem functions (start size limit pc : Nat) (inside : start ≤ pc ∧ pc < limit) :
+    let stop := if size = 0 then limit else min (start+size) limit
+    pc < stop ↔ size = 0 ∨ pc-start < size := by dsimp; split <;> omega
+
+theorem addresses (len : Nat) (name : List Nat) (longOpt : List Nat) (matched : longOpt.length = len) :
+    (longOpt ++ name).drop len = name := by rw [← matched]; simp
+
+theorem resolve (sorted pcs : List Nat) (same : sorted.Perm pcs) (pc : Nat) :
+    pc ∈ sorted.eraseDups ↔ pc ∈ pcs := by rw [List.mem_eraseDups,same.mem_iff]
+
+theorem query (base size off : Nat) :
+    (if off ≥ size then none else if base+off < 2^64 then some (base+off) else none).isSome ↔
+    off < size ∧ base+off < 2^64 := by split <;> simp <;> omega
+
+theorem order (queries : List (Nat × List Nat)) :
+    queries.any (fun p => p.2.isEmpty) = true ↔ ∃ pc, (pc,[]) ∈ queries := by
+  simp [List.any_eq_true]
+
+-- The tenth unsigned group carries just the top bit.
+theorem uleb (shift digit : Nat) (grouped : shift%7 = 0) (low : digit < 128)
+    (ok : shift < 64 ∧ (shift = 63 → digit ≤ 1)) :
+    shift ≤ 63 ∧ (shift < 57 ∨ digit ≤ 1) ∧ (shift+7 < 64 → shift < 57) := by omega
+
+-- For a terminating signed group ending before bit 64 the sign bit
+-- subtracts the full power of two from the unsigned accumulator.
+theorem sleb (top x : Int) (bits : 0 ≤ x ∧ x < 2*top) :
+    let signed := if x ≥ top then x-2*top else x
+    (-top) ≤ signed ∧ signed < top ∧ (signed < 0 ↔ x ≥ top) := by dsimp; split <;> omega
+
+theorem initial (first : Nat) (word : first < 2^32) :
+    (first ≠ 4294967295 ∧ first ≥ 4294967280) ↔ 2^32-16 ≤ first ∧ first < 2^32-1 := by omega
+
+theorem form (bytes header n : Nat) (fits : header ≤ bytes ∧ n ≤ bytes-header) :
+    bytes-header-n + (header+n) = bytes ∧ (header > 0 → bytes-header-n < bytes) := by omega
+
+theorem program (op base range : Nat) (special : base ≤ op) (pos : 0 < range) :
+    let adj := op-base
+    base + range*(adj/range) + adj%range = op ∧ adj%range < range := by
+  have h := Nat.mod_add_div (op-base) range
+  exact ⟨by omega, Nat.mod_lt _ pos⟩
+
+theorem advance (idx delta maxOps : Nat) (valid : idx < maxOps) (limit : maxOps ≤ 255) :
+    let total := (idx+delta)%2^64
+    let next := total%maxOps
+    next < 256 ∧ next + maxOps*(total/maxOps) = total := by
+  have h := Nat.mod_lt ((idx+delta)%2^64) (show 0 < maxOps by omega)
+  exact ⟨by omega,Nat.mod_add_div _ _⟩
+
+theorem units (bytes size : Nat) (wide : Bool)
+    (fits : (if wide then 12 else 4)+size ≤ bytes) :
+    let rest := bytes-((if wide then 12 else 4)+size)
+    rest < bytes ∧ rest+size+(if wide then 12 else 4) = bytes := by cases wide <;> simp at * <;> omega
+
+theorem run (files modes : Nat) :
+    ¬(files = 0 ∨ modes = 0) ↔ 0 < files ∧ 0 < modes := by omega
+
+theorem inspect (wide : Bool) :
+    let digits := if wide then 16 else 8
+    4*digits = (if wide then 64 else 32) := by cases wide <;> decide
+
+theorem emit (buf input : List Nat) :
+    let before := if buf.length+input.length > 16384 then (buf,[]) else ([],buf)
+    let after := if input.length > 16384 then (before.1 ++ input,before.2)
+                 else (before.1,before.2 ++ input)
+    after.1 ++ after.2 = buf ++ input ∧ after.2.length ≤ 16384 := by
+  dsimp; split <;> split <;> simp_all <;> omega
+
+theorem fmt (buf n : Nat) (small : n ≤ 256) :
+    let start := if buf+256 > 16384 then 0 else buf
+    start+n ≤ 16384 := by dsimp; split <;> omega
+
+theorem charge (used budget len : Nat) (inv : used+budget = 2^28) (room : len+1 ≤ budget) :
+    let rest := budget-(len+1)
+    rest < budget ∧ used+len+1+rest = 2^28 := by dsimp; omega
+
+theorem sectionName (index cost : Nat) :
+    let billed := if index = 0 then 0 else cost+1
+    billed = 0 ↔ index = 0 := by dsimp; split <;> omega
+
+theorem indices (index count : Nat) :
+    ¬(index = 0 ∨ index ≥ count) ↔ 1 ≤ index ∧ index < count := by omega
+
+theorem symbol (stored : Nat) (short : stored < 65536) :
+    (stored < 65280 ∨ stored = 65535) ↔ ¬(65280 ≤ stored ∧ stored < 65535) := by omega
+
+theorem reloc (wide : Bool) (sym typ : Nat)
+    (fits : sym < (if wide then 2^32 else 2^24) ∧ typ < (if wide then 2^32 else 2^8)) :
+    let scale := if wide then 2^32 else 2^8
+    let info := sym*scale + typ
+    info/scale = sym ∧ info%scale = typ ∧ info < (if wide then 2^64 else 2^32) := by
+  cases wide <;> simp at * <;> omega
+
+private def selected (entry : Nat × Nat) :=
+  [18,8,2,35].contains entry.1 && entry.2 != 0
+
+theorem flags (t v : Nat) :
+    selected (t,v) = true ↔ (t = 2 ∨ t = 8 ∨ t = 18 ∨ t = 35) ∧ v ≠ 0 := by
+  simp [selected]; omega
+
+theorem dyn (entries suffix : List (Nat × Nat)) (v : Nat) :
+    let check := fun xs : List (Nat × Nat) => (xs.takeWhile (·.1 != 0)).any selected
+    check (entries ++ (0,v)::suffix) = check entries := by
+  induction entries with
+  | nil => simp
+  | cons p ps ih =>
+    dsimp at *
+    cases h : (p.1 != 0) <;> simp [List.takeWhile,h,ih]
+
+theorem header (data : List Nat) (enough : 16 ≤ data.length) :
+    ((data.take 16).flatMap fun b => [b/16,b%16,32]).length = 48 := by
+  have h (xs : List Nat) : (xs.flatMap fun b => [b/16,b%16,32]).length = 3*xs.length := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => rw [List.flatMap_cons,List.length_append,ih]; simp; omega
+  rw [h,List.length_take]; omega
+
+theorem dump (digits len : Nat) (width : 8 ≤ digits ∧ digits ≤ 16) (row : len ≤ 16) :
+    let asciiPos := 5+digits+36
+    5+digits+len*2+(len+3)/4 ≤ asciiPos ∧ asciiPos+len+1 ≤ 80 := by dsimp; omega
+
+-- Numeric and unsorted modifiers override previous sort choices.
+theorem nm (earlier : List Nat) (last : Nat) :
+    (earlier ++ [last]).foldl (fun _ mode => mode) 0 = last := by simp
+
+theorem listing (version : List Nat) (defaultVersion : Bool) :
+    let sep := if version.isEmpty then [] else if defaultVersion then [64,64] else [64]
+    (sep = [] ↔ version = []) ∧
+    (sep = [64,64] ↔ version ≠ [] ∧ defaultVersion) ∧
+    (sep = [64] ↔ version ≠ [] ∧ ¬defaultVersion) := by
+  cases version <;> cases defaultVersion <;> simp
