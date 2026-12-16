@@ -27,6 +27,7 @@ import bit_fields
 import bit_reader
 import budget
 import byte_rules
+import digits
 import bzip_bits
 import chains
 import cli_ops
@@ -570,7 +571,7 @@ def inventory(arch, inputs, files, jobs=1):
     families = (patch_search, prefix, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
-                   byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
+                   byte_rules, digits, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, trim, byte_iter, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections)
     # Independent proof families write separate artifacts. Preserve the

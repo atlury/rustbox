@@ -114,7 +114,7 @@ def promoted(text, key, inclusive):
     return range(int(m[1]), int(m[2]) + inclusive)
 
 
-def translate(graph, arg, text):
+def translate(graph, arg, text, numeric=None):
     seen = set()
 
     def walk(i, env, path):
@@ -127,6 +127,8 @@ def translate(graph, arg, text):
 
         def read(s):
             if s.startswith("const "):
+                if numeric == "dict" and (n := re.fullmatch(r"const (\d+)_u64", s)):
+                    return n[1]
                 if re.fullmatch(r"const \d+_u8", s):
                     return s[6:-3]
                 return {"true": "1", "false": "0", "u8::MAX": "255"}[s[6:]]
@@ -134,11 +136,42 @@ def translate(graph, arg, text):
             return env[m[1]]
 
         def rhs(s):
-            if m := re.fullmatch(r"(Eq|Ne|Lt|Le|Ge|BitAnd)\((.+), (.+)\)", s):
+            if numeric == "dict":
+                if s == "Result::<u32, error::Error>::Err(const error::Error::Corrupt)":
+                    return "0"
+                if s == "Result::<u32, error::Error>::Ok(const u32::MAX)":
+                    return "4294967296"
+                if m := re.fullmatch(r"Result::<u32, error::Error>::Ok\((move _\d+)\)", s):
+                    return f"({read(m[1])} + 1)"
+                if m := re.fullmatch(r"(copy _\d+) as u(32|64) \(IntToInt\)", s):
+                    return f"({read(m[1])} % 2^{m[2]})"
+                if m := re.fullmatch(r"(Add|BitAnd|BitOr|Div|Shl)\(((?:move|copy) _\d+|const \d+_u64), "
+                                     r"((?:move|copy) _\d+|const \d+_u64)\)", s):
+                    op = {"Add":"+", "BitAnd":"&&&", "BitOr":"|||", "Div":"/", "Shl":"<<<"}[m[1]]
+                    a, b = read(m[2]), read(m[3])
+                    if op == "/" and (not b.isdecimal() or int(b) == 0):
+                        raise ValueError(s)
+                    if op == "<<<":
+                        b = f"({b} % 64)"
+                    return f"(({a} {op} {b}) % 2^64)"
+            elif numeric:
+                if val := re.fullmatch(r"const (\d+)_u32", s):
+                    return val[1]
+                if m := re.fullmatch(r"(Add|Sub)\((.+), (const \d+_u8)\)", s):
+                    a, b = read(m[2]), read(m[3])
+                    return f"(({a} + {b}) % 256)" if m[1] == "Add" else f"(({a} + 256 - {b}) % 256)"
+                if m := re.fullmatch(r"<u32 as From<u8>>::from\((move _\d+)\)", s):
+                    return read(m[1])
+                # Encode None by 0 and Some n by n+1.
+                if re.fullmatch(r"const (?:core::option::)?Option::<u(?:8|32)>::None", s):
+                    return "0"
+                if m := re.fullmatch(r"(const )?(?:core::option::)?Option::<u(?:8|32)>::Some\((.+)\)", s):
+                    return f"({read((m[1] or '')+m[2])} + 1)"
+            if m := re.fullmatch(r"(Eq|Ne|Lt|Le|Ge|Gt|BitAnd)\((.+), (.+)\)", s):
                 a, b = read(m[2]), read(m[3])
                 if m[1] == "BitAnd":
                     return f"({a} &&& {b})"
-                op = {"Eq":"=", "Ne":"≠", "Lt":"<", "Le":"≤", "Ge":"≥"}[m[1]]
+                op = {"Eq":"=", "Ne":"≠", "Lt":"<", "Le":"≤", "Ge":"≥", "Gt":">"}[m[1]]
                 return f"(if {a} {op} {b} then 1 else 0)"
             if m := re.fullmatch(r"copy (_\d+)\[0 of 1\]", s):
                 return str(env[m[1]][0])
@@ -183,7 +216,7 @@ def translate(graph, arg, text):
     result = walk(0, {arg: "x"}, set())
     if len(seen) != len(graph):
         raise ValueError("unvisited blocks")
-    return f"({result} == 1)"
+    return result if numeric else f"({result} == 1)"
 
 
 def validate(arch, files, out):

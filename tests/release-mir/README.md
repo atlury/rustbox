@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,000 | 51,006 |
+| Blocks in bodies with functional checks | 51,090 | 51,096 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,322 | 2,323 |
+| Acyclic without functional checks | 2,314 | 2,315 |
 | Cyclic without functional checks | 1,705 | 1,704 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1050,6 +1050,29 @@ decisions across six alphabets. The 255- and 256-symbol cases used
 nonuniform frequencies after the uniform constructor returned None.
 The tests linked the hex, filename and membership implementations
 and extracted the private histogram, hash and indentation helpers.
+
+## Byte decoders
+
+The [decoder checks](digits.py) reuse the [byte predicate reader](byte_rules.py).
+They translate each complete graph to a Lean function and compare its
+256 results with an independent table. An absent digit or corrupt
+dictionary property maps to zero. A successful value maps to one
+plus the result, so zero remains a valid digit. The LZ4 attempt count
+is compared directly. The release expressions use unsigned modular
+arithmetic and the actual widths of casts and shifts.
+
+Four hex decoders share a theorem. The hex, standard Base32 and
+standard Base64 oracles use the [RFC 4648 alphabets](https://www.rfc-editor.org/rfc/rfc4648.html)
+with both hex cases and uppercase Base32. The LZ4 budget doubles
+between levels 3 and 12 and is clamped outside that range. The
+LZMA2 check covers the two dictionary sizes per exponent, the maximum
+size at 40 and rejection above 40. It agrees with liblzma for all
+256 property bytes. Lean rejected 36 altered constants on each target.
+
+Both Linux guests checked all 2,048 cases with overflow checks enabled
+and disabled, linking the public nibble and sextet decoders and
+extracting the other six helpers. Full-stream validation, padding
+and allocation behavior are separate questions.
 
 ## Ordered expressions
 
