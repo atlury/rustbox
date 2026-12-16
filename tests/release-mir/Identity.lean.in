@@ -1,0 +1,157 @@
+import Std
+namespace Checked
+abbrev Bytes := List UInt8
+
+theorem nonzero (x : UInt8) : (x != 0) = decide (x.toNat ≠ 0) := by
+  decide +revert
+
+theorem unsigned (x : UInt8) : x.toInt8.toUInt8 = x := by simp
+
+def bytes (xs : Bytes) := (xs.takeWhile (· != 0)).map fun x => x.toInt8.toUInt8
+
+theorem decoded (xs : Bytes) : bytes xs = xs.take (xs.idxOf 0) := by
+  induction xs with
+  | nil => rfl
+  | cons b bs ih =>
+    by_cases h : b = 0
+    · simp [bytes, List.takeWhile, h]
+    · have hb : (b != 0) = true := by simp [h]
+      simp [bytes, List.idxOf_cons, List.takeWhile, h, hb] at ih ⊢
+      exact ih
+
+def call (rc : Int) (err : Nat) (data : List Bytes) : Except Nat (List Bytes) :=
+  if rc < 0 then .error err else
+  .ok ([@src0@,@src1@,@src2@,@src3@,@src4@].map fun i => bytes (data[i]?.getD []))
+
+theorem kernel (rc : Int) (err : Nat) (s n r v m d : Bytes) (h : rc = -1 ∨ rc = 0) :
+    call rc err [s,n,r,v,m,d] =
+    (if rc = 0 then .ok ([s,n,r,v,m].map fun x => x.take (x.idxOf 0)) else .error err) := by
+  rcases h with rfl|rfl <;> simp [call,decoded]
+
+theorem field (s n r v m : Bytes) :
+    [@dst1@,@dst2@,@dst3@,@dst4@,@dst5@].map (fun i => [s,n,r,v,m][i]?) =
+    [some s,some n,some r,some v,some m] := rfl
+
+theorem linkNode (s n r v m : Bytes) (escape : Bytes → Bool → Bytes) :
+    ([s,n,r,v,m][@node@]?).map (escape · false) = some (escape n false) := rfl
+
+theorem hostname (rc : Int) (err : Nat) (h : rc = -1 ∨ rc = 0) :
+    (if rc < 0 then some err else none) = (if rc = 0 then none else some err) := by
+  rcases h with rfl|rfl <;> rfl
+
+def alphabet : Bytes := @hex@
+def cell (n i : Nat) :=
+  alphabet[((n >>> ((7-i)*@width@)) &&& @mask@)]?.getD 0
+def writeHex (n : Nat) : Nat → Bytes
+  | 0 => List.replicate 9 @newline@
+  | i+1 => (writeHex n i).set i (cell n i)
+
+def symbol (j : Nat) : UInt8 := UInt8.ofNat (if j < 10 then 48+j else 87+j)
+
+theorem digit (n i : Nat) :
+    cell n i = symbol (n / 16^(7-i) % 16) ∧
+    ((n >>> ((7-i)*4)) &&& 15) < alphabet.length := by
+  have mask (x : Nat) : x &&& 15 = x % 16 := Nat.and_two_pow_sub_one_eq_mod x 4
+  have width : 2^((7-i)*4) = (16:Nat)^(7-i) := by
+    rw [Nat.mul_comm, Nat.pow_mul]
+  unfold cell
+  rw [mask,Nat.shiftRight_eq_div_pow,width]
+  have all : ∀ j : Fin 16, alphabet[j.val]?.getD 0 = symbol j.val := by decide +kernel
+  exact ⟨all ⟨_, Nat.mod_lt _ (by decide)⟩, Nat.mod_lt _ (by decide)⟩
+
+theorem hexLine (n : Nat) : writeHex n 8 =
+    ((List.range 8).map (fun i => symbol (n / 16^(7-i) % 16))) ++ [10] := by
+  have h (i : Nat) := (digit n i).1
+  change [cell n 0,cell n 1,cell n 2,cell n 3,cell n 4,cell n 5,cell n 6,cell n 7,10] = _
+  simp only [h]; rfl
+
+-- A read reply is a positive prefix, EOF (empty) or error. Partial
+-- executions use the accumulated prefix as the next write position.
+def collect (acc : Bytes) : List (Option Bytes) → Option Bytes
+  | [] => if acc.length = 4 then some acc else none
+  | next::rest =>
+    if acc.length = 4 then some acc else
+    match next with
+    | some (b::bs) => collect (acc ++ (b::bs)) rest
+    | _ => none
+
+-- A complete prefix consists solely of nonempty successful replies.
+-- Anything after the completed prefix must be ignored.
+def good (v : Option Bytes) := v.any fun b => !b.isEmpty
+
+def exactPrefix (acc : Bytes) (xs : List (Option Bytes)) (v : Bytes) :=
+  ∃ before after, xs = before ++ after ∧ before.all good ∧
+    v = acc ++ before.flatMap (·.getD []) ∧ v.length = 4
+
+theorem enough (xs : List (Option Bytes)) (acc v : Bytes) (h : acc.length = 4) :
+    exactPrefix acc xs v ↔ acc = v := by
+  constructor
+  · rintro ⟨a,b,_,_,rfl,hv⟩
+    have : a.flatMap (·.getD []) = [] := by
+      apply List.length_eq_zero_iff.mp
+      simp only [List.length_append,h] at hv
+      omega
+    rw [this, List.append_nil]
+  · rintro rfl
+    exact ⟨[],xs,rfl,rfl,by simp,h⟩
+
+theorem exactRead (xs : List (Option Bytes)) (acc v : Bytes) :
+    collect acc xs = some v ↔ exactPrefix acc xs v := by
+  induction xs generalizing acc with
+  | nil => simp [collect,exactPrefix]; grind
+  | cons x xs ih =>
+    by_cases h : acc.length = 4
+    · simp [collect, h, enough _ _ _ h]
+    · constructor
+      · intro he
+        cases x with
+        | none => simp [collect,h] at he
+        | some chunk => cases chunk with
+          | nil => simp [collect,h] at he
+          | cons b bs =>
+            simp [collect,h] at he
+            obtain ⟨a,t,rfl,hg,hv,hl⟩ := (ih _).mp he
+            exact ⟨some (b::bs)::a,t,rfl,by simp [good] at *; assumption,
+              by simp [hv],hl⟩
+      · rintro ⟨a,t,eq,hg,hv,hl⟩
+        cases a with
+        | nil => simp at hv; grind
+        | cons y ys =>
+          simp only [List.cons_append,List.cons.injEq] at eq
+          obtain ⟨rfl,rfl⟩ := eq
+          cases x with
+          | none => simp [good] at hg
+          | some part => cases part with
+            | nil => simp [good] at hg
+            | cons b bs =>
+              simp [collect,h]
+              exact (ih _).mpr ⟨ys,t,rfl,(by simpa [good] using hg),by simpa using hv,hl⟩
+
+theorem four (size : Nat) (opened : Bool) (xs : List (Option Bytes)) (v : Bytes) :
+    ((if size < @minLen@ then none else if opened then collect [] xs else none) = some v) ↔
+    4 ≤ size ∧ opened = true ∧ exactPrefix [] xs v := by
+  rw [← exactRead]
+  cases opened <;> split <;> simp_all <;> omega
+
+abbrev Tagged := Nat × Bytes
+def payload (tag : Nat) (v : Tagged) := if v.1 == tag then some v.2 else none
+theorem first (xs : List Tagged) :
+    xs.findSome? (payload 0) = ((xs.filter fun x => x.1 == 0).head?).map Prod.snd := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => by_cases h : x.1 = 0 <;> simp [List.findSome?, payload, h] at * <;> assumption
+
+theorem hosts (xs : List Tagged) : xs.findSome? (payload @runc1c0Tag@) =
+    ((xs.filter fun x => x.1 == 0).head?).map Prod.snd := first xs
+theorem answers (xs : List Tagged) : xs.findSome? (payload @lookupc0c0Tag@) =
+    ((xs.filter fun x => x.1 == 0).head?).map Prod.snd := first xs
+
+theorem ipv4 (v : Bytes) : payload 0 (0,v) = some v ∧ payload 0 (1,v) = none := ⟨rfl,rfl⟩
+theorem aRecord (tag : Nat) (v : Bytes) : payload 0 (tag,v) = some v ↔ tag = 0 := by simp [payload]
+theorem hasAddress (tag : Nat) : (tag = @aTag@ ∨ tag = @aaaaTag@) ↔ tag < 2 := by omega
+theorem address (tag : Nat) (v : Bytes) (h : tag = 0 ∨ tag = 1)
+    (len : v.length = if tag = 0 then 4 else 16) :
+    (if tag = 1 then 16 else 4) = v.length := by grind
+theorem resolver {α : Type} (parse : Bytes → α) (r : Except Int Bytes) :
+    parse (r.toOption.getD []) =
+    (match r with | .ok xs => parse xs | .error _ => parse []) := by cases r <;> rfl

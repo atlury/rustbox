@@ -1,0 +1,148 @@
+kernel fn primitives::SYS::uname(_1: &Sys) -> Result<UtsName, i32> {
+_2 = core::mem::MaybeUninit::<utsname>::uninit() =>
+_6 = &mut _2; _5 = core::mem::MaybeUninit::<utsname>::as_mut_ptr(move _6) =>
+_4 = uname(move _5) =>
+_3 = Lt(move _4, const 0_i32); switchInt(move _3) -> [0: bb6, otherwise: bb4];
+_7 = errno() =>
+_0 = Result::<UtsName, i32>::Err(move _7); goto -> bb13;
+_9 = copy _2; _8 = core::mem::MaybeUninit::<utsname>::assume_init(move _9) =>
+_13 = &_10; _16 = &(_8.@src0@: [CHAR; 65]); _15 = copy _16 as &[CHAR] (PointerCoercion(Unsize, Implicit)); _14 = (copy _15,); _12 = <F as Fn<(&[CHAR],)>>::call(move _13, move _14) =>
+_18 = &_10; _21 = &(_8.@src1@: [CHAR; 65]); _20 = copy _21 as &[CHAR] (PointerCoercion(Unsize, Implicit)); _19 = (copy _20,); _17 = <F as Fn<(&[CHAR],)>>::call(move _18, move _19) =>
+_23 = &_10; _26 = &(_8.@src2@: [CHAR; 65]); _25 = copy _26 as &[CHAR] (PointerCoercion(Unsize, Implicit)); _24 = (copy _25,); _22 = <F as Fn<(&[CHAR],)>>::call(move _23, move _24) =>
+_28 = &_10; _31 = &(_8.@src3@: [CHAR; 65]); _30 = copy _31 as &[CHAR] (PointerCoercion(Unsize, Implicit)); _29 = (copy _30,); _27 = <F as Fn<(&[CHAR],)>>::call(move _28, move _29) =>
+_33 = &_10; _36 = &(_8.@src4@: [CHAR; 65]); _35 = copy _36 as &[CHAR] (PointerCoercion(Unsize, Implicit)); _34 = (copy _35,); _32 = <F as Fn<(&[CHAR],)>>::call(move _33, move _34) =>
+_11 = UtsName { sysname: move _12, nodename: move _17, release: move _22, version: move _27, machine: move _32 }; _0 = Result::<UtsName, i32>::Ok(move _11); goto -> bb13;
+return;
+
+decoded fn primitives::SYS::uname::{closure#0}(_1: &F, _2: &[CHAR]) -> alloc::vec::Vec<u8> {
+_5 = core::slice::<impl [CHAR]>::iter(move _2) =>
+_4 = <core::slice::Iter<'_, CHAR> as Iterator>::take_while::<N>(move _5, const ZeroSized: N) =>
+_3 = <TakeWhile<core::slice::Iter<'_, CHAR>, N> as Iterator>::map::<u8, U>(move _4, const ZeroSized: U) =>
+_0 = <Map<TakeWhile<core::slice::Iter<'_, CHAR>, N>, U> as Iterator>::collect::<alloc::vec::Vec<u8>>(move _3) =>
+return;
+
+nonzero fn primitives::SYS::uname::{closure#0}::{closure#0}(_1: &mut N, _2: &&CHAR) -> bool {
+_4 = no_retag copy (*_2); _3 = copy (*_4); _0 = Ne(copy _3, const 0_CHAR); return;
+
+unsigned fn primitives::SYS::uname::{closure#0}::{closure#1}(_1: &mut U, _2: &CHAR) -> u8 {
+BYTECAST
+
+hostname fn environment::SYS::set_hostname(_1: &Sys, _2: &[u8]) -> Result<(), i32> {
+_6 = core::slice::<impl [u8]>::as_ptr(copy _2) =>
+_5 = core::ptr::const_ptr::<impl *const u8>::cast::<CHAR>(move _6) =>
+_7 = PtrMetadata(copy _2); _4 = sethostname(move _5, move _7) =>
+_3 = Lt(move _4, const 0_i32); switchInt(move _3) -> [0: bb6, otherwise: bb4];
+_8 = errno() =>
+_0 = Result::<(), i32>::Err(move _8); goto -> bb7;
+_0 = const Result::<(), i32>::Ok(()); goto -> bb7;
+return;
+
+linkNode fn run_with_personality::{closure#7}(_1: LINK, _2: UtsName) -> alloc::vec::Vec<u8> {
+_4 = &(_2.@node@: alloc::vec::Vec<u8>); _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _4) =>
+_0 = file_escape_uri(move _3, const false) =>
+drop(_2) -> [return: bb3, unwind unreachable];
+return;
+
+hexLine fn format_hostid(_1: u32) -> [u8; 9] {
+_0 = [const @newline@_u8; 9]; _2 = const 0_usize; goto -> bb1;
+_4 = copy _2; _3 = Lt(move _4, const 8_usize); switchInt(move _3) -> [0: bb5, otherwise: bb2];
+_7 = copy _2; _6 = Sub(const 7_usize, move _7); _5 = Mul(move _6, const @width@_usize); _9 = const hostid::format_hostid::HEX; _12 = Shr(copy _1, copy _5); _11 = BitAnd(move _12, const @mask@_u32); _10 = move _11 as usize (IntToInt); _13 = Lt(copy _10, const 16_usize); assert(move _13, "index out of bounds: the length is {} but the index is {}", const 16_usize, copy _10) -> [success: bb3, unwind unreachable];
+_8 = copy (*_9)[_10]; _14 = copy _2; _15 = Lt(copy _14, const 9_usize); assert(move _15, "index out of bounds: the length is {} but the index is {}", const 9_usize, copy _14) -> [success: bb4, unwind unreachable];
+_0[_14] = move _8; _2 = Add(copy _2, const 1_usize); goto -> bb1;
+return;
+
+four fn read_id(_1: &rustbox_sys::stream::Operand) -> core::option::Option<u32> {
+_6 = rustbox_sys::stream::Operand::regular_size(copy _1) =>
+_5 = core::result::Result::<core::option::Option<u64>, alloc::string::String>::ok(move _6) =>
+_4 = <core::option::Option<core::option::Option<u64>> as Try>::branch(move _5) =>
+_7 = discriminant(_4); switchInt(move _7) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_8 = copy ((_4 as Continue).0: core::option::Option<u64>); _3 = <core::option::Option<u64> as Try>::branch(move _8) -> [return: bb7, unwind unreachable];
+_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb34, unwind unreachable];
+_9 = discriminant(_3); switchInt(move _9) -> [0: bb8, 1: bb9, otherwise: bb4];
+_10 = copy ((_3 as Continue).0: u64); _2 = Lt(copy _10, const @minLen@_u64); switchInt(move _2) -> [0: bb11, otherwise: bb10];
+_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb34, unwind unreachable];
+_0 = const core::option::Option::<u32>::None; goto -> bb35;
+_14 = rustbox_sys::stream::Operand::open(move _1) =>
+_13 = core::result::Result::<Reader, alloc::string::String>::ok(move _14) =>
+_12 = <core::option::Option<Reader> as Try>::branch(move _13) =>
+_15 = discriminant(_12); switchInt(move _15) -> [0: bb15, 1: bb16, otherwise: bb4];
+_16 = move ((_12 as Continue).0: rustbox_sys::stream::Reader); _11 = move _16; _17 = [const 0_u8; 4]; _18 = const 0_usize; goto -> bb18;
+_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) =>
+goto -> bb33;
+_20 = copy _18; _19 = Lt(move _20, const 4_usize); switchInt(move _19) -> [0: bb29, otherwise: bb19];
+_24 = &_11; _26 = &mut _17; _28 = copy _18; _27 = core::ops::RangeFrom::<usize> { start: move _28 }; _25 = <[u8; 4] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _26, move _27) =>
+_23 = Reader::read(move _24, move _25) =>
+_22 = core::result::Result::<usize, alloc::string::String>::ok(move _23) =>
+_21 = <core::option::Option<usize> as Try>::branch(move _22) =>
+_29 = discriminant(_21); switchInt(move _29) -> [0: bb24, 1: bb25, otherwise: bb4];
+_30 = copy ((_21 as Continue).0: usize); switchInt(copy _30) -> [0: bb27, otherwise: bb28];
+_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) =>
+goto -> bb32;
+_0 = const core::option::Option::<u32>::None; goto -> bb32;
+_18 = Add(copy _18, copy _30); goto -> bb18;
+_32 = &_17; _31 = copy _32 as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = hostid_from_file(move _31) =>
+drop(_11) -> [return: bb31, unwind unreachable];
+goto -> bb36;
+drop(_11) -> [return: bb33, unwind unreachable];
+goto -> bb36;
+goto -> bb35;
+goto -> bb36;
+return;
+
+hosts fn hostid::run::{closure#1}(_1: HOSTS) -> core::option::Option<[u8; 4]> {
+_7 = no_retag copy (_1.0: &alloc::vec::Vec<u8>); _5 = <alloc::vec::Vec<u8> as Deref>::deref(move _7) =>
+_8 = no_retag copy (_1.1: &alloc::vec::Vec<u8>); _6 = <alloc::vec::Vec<u8> as Deref>::deref(move _8) =>
+_4 = lookup_etc_hosts(move _5, move _6) =>
+_3 = <alloc::vec::Vec<rustbox_primitive_core::dns::IpAddr> as IntoIterator>::into_iter(move _4) =>
+_2 = &mut _3; _0 = <alloc::vec::IntoIter<rustbox_primitive_core::dns::IpAddr> as Iterator>::find_map::<[u8; 4], V4>(move _2, const ZeroSized: V4) =>
+drop(_3) -> [return: bb6, unwind unreachable];
+return;
+
+ipv4 fn hostid::run::{closure#1}::{closure#0}(_1: &mut V4, _2: rustbox_primitive_core::dns::IpAddr) -> core::option::Option<[u8; 4]> {
+_3 = discriminant(_2); switchInt(move _3) -> [@runc1c0Tag@: bb2, 1: bb1, otherwise: bb4];
+_0 = core::option::Option::<[u8; 4]>::None; goto -> bb3;
+_4 = copy ((_2 as V4).0: [u8; 4]); _0 = core::option::Option::<[u8; 4]>::Some(copy _4); goto -> bb3;
+return;
+unreachable;
+
+answers fn lookup::{closure#0}(_1: ANSWER, _2: (alloc::vec::Vec<u8>, alloc::vec::Vec<DnsAnswer>)) -> core::option::Option<[u8; 4]> {
+_3 = move (_2.1: alloc::vec::Vec<rustbox_primitive_core::dns::DnsAnswer>); _5 = <alloc::vec::Vec<DnsAnswer> as IntoIterator>::into_iter(move _3) =>
+_4 = &mut _5; _0 = <alloc::vec::IntoIter<DnsAnswer> as Iterator>::find_map::<[u8; 4], FIND>(move _4, const ZeroSized: FIND) =>
+drop(_5) -> [return: bb3, unwind unreachable];
+drop((_2.0: alloc::vec::Vec<u8>)) -> [return: bb4, unwind unreachable];
+return;
+
+aRecord fn lookup::{closure#0}::{closure#0}(_1: &mut FIND, _2: DnsAnswer) -> core::option::Option<[u8; 4]> {
+_3 = discriminant(_2); switchInt(move _3) -> [@lookupc0c0Tag@: bb2, otherwise: bb1];
+_0 = core::option::Option::<[u8; 4]>::None; goto -> bb3;
+_4 = copy ((_2 as A).0: [u8; 4]); _0 = core::option::Option::<[u8; 4]>::Some(copy _4); goto -> bb3;
+drop(_2) -> [return: bb4, unwind unreachable];
+return;
+
+resolver fn hostid::configuration() -> ResolvConf {
+_5 = const b"/etc/resolv.conf" as &[u8] (PointerCoercion(Unsize, Implicit)); _4 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _5) =>
+_3 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _4) =>
+_2 = &_3; _1 = <alloc::vec::Vec<u8> as Deref>::deref(move _2) =>
+_0 = parse_resolv_conf(move _1) =>
+drop(_3) -> [return: bb5, unwind unreachable];
+return;
+
+address fn peers::{closure#0}(_1: &mut PEER, _2: &rustbox_primitive_core::dns::IpAddr) -> core::net::IpAddr {
+_3 = discriminant((*_2)); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+// DBG: _6 = &(((*_2) as V6).0: [u8; 16]); _7 = copy (((*_2) as V6).0: [u8; 16]); _0 = <[u8; 16] as Into<core::net::IpAddr>>::into(move _7) -> [return: bb5, unwind unreachable];
+// DBG: _4 = &(((*_2) as V4).0: [u8; 4]); _5 = copy (((*_2) as V4).0: [u8; 4]); _0 = <[u8; 4] as Into<core::net::IpAddr>>::into(move _5) =>
+goto -> bb6;
+goto -> bb6;
+return;
+
+hasAddress fn resolve::{closure#2}(_1: &mut ADDR, _2: &rustbox_primitive_core::dns::Record) -> bool {
+_3 = discriminant(((*_2).2: rustbox_primitive_core::dns::DnsAnswer)); switchInt(move _3) -> [@aTag@: bb2, @aaaaTag@: bb2, otherwise: bb1];
+_0 = const false; goto -> bb3;
+_0 = const true; goto -> bb3;
+return;
+
+field fn run_uname::{closure#INDEX}(_1: VIEW, _2: &UtsName) -> &[u8] {
+_3 = &((*_2).@dstINDEX@: alloc::vec::Vec<u8>); _0 = alloc::vec::Vec::<u8>::as_slice(move _3) =>
+return;

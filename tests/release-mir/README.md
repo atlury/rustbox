@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,746 | 275,728 |
-| Blocks in bodies with functional checks | 41,958 | 41,970 |
+| Blocks in bodies with functional checks | 42,082 | 42,088 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,957 | 2,956 |
-| Cyclic without functional checks | 1,725 | 1,724 |
+| Acyclic without functional checks | 2,940 | 2,941 |
+| Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -2367,6 +2367,32 @@ python3 tests/release-mir/installed.py "$arch" target/release-proofs target/comp
 ```
 
 The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+
+## System names and host identifiers
+
+[Linux uname](https://man7.org/linux/man-pages/man2/uname.2.html) supplies
+the field order and return convention. The [reader](identity.py) checks
+both layouts, the syscall result branches, the byte conversion on signed
+and unsigned targets, five field selectors and the node name used by
+`ls`. [Lean](Identity.lean.in) proves that each decoded field ends at
+the first zero byte and that the domain field is omitted.
+
+For [hostid](https://man7.org/linux/man-pages/man3/gethostid.3.html)
+the file check requires a successful open, sufficient reported size and
+a prefix of nonempty replies totaling four bytes. EOF or an error before
+that point fails the read. Replies after that point have no effect.
+This assumes each read respects the requested remaining length.
+The fallback closures select the first IPv4 address or A record in
+order. Each of the eight lowercase digits is proved equal to a base-16
+digit of the input, followed by a newline. System calls, address lookup
+and the byte decoder are separate contracts.
+
+On each target the reader rejected changes to each of 125 blocks across
+20 bodies. Lean rejected 14 altered claims. Existing rules already cover
+one body on ARM64 and three on x86_64. Each Linux installation ran 24
+`uname` and `arch` comparisons with BusyBox at two hostname lengths,
+plus five `hostid` cases with short, exact and overlong files and
+ordered local addresses. The tests used no external DNS service.
 
 ## PID 1 Linux calls
 
