@@ -1,0 +1,67 @@
+precedence fn filter::<impl at applets/jq/src/filter.rs:439:1: 439:11>::prec(_1: &BinOp) -> u8 {
+_4 = discriminant((*_1)); switchInt(move _4) -> [0: bb2, 1: bb12, 2: bb9, 3: bb9, 4: bb9, 5: bb9, 6: bb10, 7: bb8, 8: bb7, 9: bb6, 10: bb3, otherwise: bb1];
+unreachable;
+_2 = discriminant((((*_1) as Pipe).0: core::option::Option<filter::Pat>)); switchInt(move _2) -> [0: bb13, 1: bb11, otherwise: bb1];
+_3 = discriminant((((*_1) as Math).0: filter::MathOp)); switchInt(move _3) -> [0: bb5, 1: bb5, 2: bb4, 3: bb4, 4: bb4, otherwise: bb1];
+_0 = const @precedence9@_u8; goto -> bb14;
+_0 = const @precedence8@_u8; goto -> bb14;
+_0 = const @precedence7@_u8; goto -> bb14;
+_0 = const @precedence6@_u8; goto -> bb14;
+_0 = const @precedence5@_u8; goto -> bb14;
+_0 = const @precedence4@_u8; goto -> bb14;
+_0 = const @precedence3@_u8; goto -> bb14;
+_0 = const @precedence2@_u8; goto -> bb14;
+_0 = const @precedence1@_u8; goto -> bb14;
+_0 = const @precedence0@_u8; goto -> bb14;
+return;
+
+term fn filter::<impl at applets/jq/src/filter.rs:542:1: 542:15>::parse_term(_1: &mut P<'_>, _2: bool) -> core::result::Result<Expr, String> {
+_5 = P::<'_>::parse_atom(copy _1) -> [return: bb1, unwind unreachable];
+_4 = <core::result::Result<Expr, String> as Try>::branch(move _5) -> [return: bb2, unwind unreachable];
+_6 = discriminant(_4); switchInt(move _6) -> [0: bb4, 1: bb5, otherwise: bb3];
+unreachable;
+_8 = move ((_4 as Continue).0: filter::Expr); _3 = move _8; _9 = Vec::<(BinOp, Expr)>::new() -> [return: bb7, unwind unreachable];
+_7 = move ((_4 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<Expr, String> as FromResidual<core::result::Result<Infallible, String>>>::from_residual(move _7) -> [return: bb6, unwind unreachable];
+goto -> bb36;
+_10 = const 0_u16; goto -> bb8;
+_12 = P::<'_>::parse_binop(copy _1, copy _2) -> [return: bb9, unwind unreachable];
+_11 = <core::result::Result<Option<BinOp>, String> as Try>::branch(move _12) -> [return: bb10, unwind unreachable];
+_13 = discriminant(_11); switchInt(move _13) -> [0: bb11, 1: bb12, otherwise: bb3];
+_15 = move ((_11 as Continue).0: core::option::Option<filter::BinOp>); _16 = discriminant(_15); switchInt(move _16) -> [1: bb15, 0: bb14, otherwise: bb3];
+_14 = move ((_11 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<Expr, String> as FromResidual<core::result::Result<Infallible, String>>>::from_residual(move _14) -> [return: bb13, unwind unreachable];
+goto -> bb34;
+_36 = move _3; _39 = move _9; _38 = <Vec<(BinOp, Expr)> as IntoIterator>::into_iter(move _39) -> [return: bb29, unwind unreachable];
+_17 = copy ((_15 as Some).0: filter::BinOp); _20 = &_17; _19 = BinOp::prec(move _20) -> [return: bb16, unwind unreachable];
+_18 = Shl(const 1_u16, move _19); _22 = copy _10; _21 = BitAnd(move _22, copy _18); switchInt(copy _21) -> [0: bb19, otherwise: bb17];
+_23 = err(const "syntax error") -> [return: bb18, unwind unreachable];
+_0 = core::result::Result::<Expr, String>::Err(move _23); drop(_17) -> [return: bb33, unwind unreachable];
+_24 = Sub(copy _18, const 1_u16); _10 = BitAnd(copy _10, move _24); _25 = discriminant(_17); switchInt(move _25) -> [2: bb21, 3: bb21, 4: bb21, 5: bb21, 9: bb21, otherwise: bb20];
+goto -> bb22;
+_10 = BitOr(copy _10, copy _18); goto -> bb22;
+_27 = &mut _9; _29 = move _17; _31 = P::<'_>::parse_atom(copy _1) -> [return: bb23, unwind unreachable];
+_30 = <core::result::Result<Expr, String> as Try>::branch(move _31) -> [return: bb24, unwind unreachable];
+_32 = discriminant(_30); switchInt(move _32) -> [0: bb25, 1: bb26, otherwise: bb3];
+_34 = move ((_30 as Continue).0: filter::Expr); _28 = (move _29, copy _34); _26 = Vec::<(BinOp, Expr)>::push(move _27, move _28) -> [return: bb28, unwind unreachable];
+_33 = move ((_30 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<Expr, String> as FromResidual<core::result::Result<Infallible, String>>>::from_residual(move _33) -> [return: bb27, unwind unreachable];
+drop(_29) -> [return: bb32, unwind unreachable];
+goto -> bb8;
+_37 = &mut _38; _35 = climb_as::<alloc::vec::IntoIter<(BinOp, Expr)>>(move _36, move _37) -> [return: bb30, unwind unreachable];
+_0 = core::result::Result::<Expr, String>::Ok(move _35); drop(_38) -> [return: bb31, unwind unreachable];
+goto -> bb37;
+goto -> bb33;
+goto -> bb34;
+drop(_9) -> [return: bb35, unwind unreachable];
+drop(_3) -> [return: bb36, unwind unreachable];
+goto -> bb37;
+return;
+
+valueOrder fn value::<impl at applets/jq/src/value.rs:553:1: 553:7>::rank(_1: &V) -> usize {
+_2 = discriminant((*_1)); switchInt(move _2) -> [0: bb7, 1: bb6, 2: bb5, 3: bb5, 4: bb4, 5: bb3, 6: bb2, otherwise: bb1];
+unreachable;
+_0 = const @valueOrder5@_usize; goto -> bb8;
+_0 = const @valueOrder4@_usize; goto -> bb8;
+_0 = const @valueOrder3@_usize; goto -> bb8;
+_0 = const @valueOrder2@_usize; goto -> bb8;
+_0 = const @valueOrder1@_usize; goto -> bb8;
+_0 = const @valueOrder0@_usize; goto -> bb8;
+return;

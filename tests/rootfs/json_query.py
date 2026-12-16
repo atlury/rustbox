@@ -26,6 +26,17 @@ for q in ['true','false','null','empty','false,true','true,null','0','[]','""']:
 add('[$s,$a]',opts=('-nc','--arg','s','hi','--argjson','a','[1,2]'))
 add('[range(0;6) | .*.]',opts=('-nc',))
 add('[1+2, 4/2, 5%3, "α"*2, [1,2]-[1], {k:1}+{k:2}]',opts=('-nc',))
+for ops,terms in [("+-*/%", ("20","4","3")),
+                  (("==","!=","<","<=",">",">="), ("1","2","3")),
+                  (("=","|=","+=","-=","*=","/=","%=","//="), (".a",".b","3"))]:
+    x,y,z=terms
+    for a in ops:
+        for b in ops:
+            add(f"{x} {a} {y} {b} {z}")
+for q in ["1 < 2 + 3 == 4", "1 < 2 and 2 < 3", "1 < 2, 2 < 3", "(1 < 2) == true",
+          "true == (2 < 3)", ".a = 1 < 2", ".a = .b < 3 = 1", ".a = (.b = 2)",
+          ".a = false // 3", ".a // .b = 2", "null // false // 3", "1 < 2 | . == true"]:
+    add(q)
 add('.', ''.join(map(chr,range(32)))+'\x7f')
 add('length','🤗é')
 add('.[1:3]', 'aébc')

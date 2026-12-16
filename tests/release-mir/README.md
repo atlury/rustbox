@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
-| Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,349 | 54,355 |
+| Blocks | 275,717 | 275,699 |
+| Blocks in bodies with functional checks | 54,411 | 54,417 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,072 | 2,073 |
-| Cyclic without functional checks | 1,641 | 1,640 |
+| Acyclic without functional checks | 2,070 | 2,071 |
+| Cyclic without functional checks | 1,640 | 1,639 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1316,6 +1316,26 @@ shift cases, 1,536 structure selections, 392 pair and multiply
 selections and 192 increment or decrement selections.
 
 ## Named variant checks
+
+The [jq graphs](Jq.mir.in) cover value ranks, operator precedence
+and term parsing. The [reference grammar](https://github.com/jqlang/jq/blob/jq-1.7.1/src/parser.y#L95-L103)
+groups multiplicative operations together and makes comparisons
+and assignments non-associative. [Lean](Jq.lean.in) checks all
+operator tags and proves the two-bit record of pending comparisons
+and assignments agrees with two independent flags on every finite
+trace. A looser operator clears the corresponding flag. The term
+proof starts after the head atom succeeds, treats errors as failure
+and checks the list passed to tree construction. It assumes returning
+calls and drops, successful allocation and finite operator streams.
+Tokenization, error text, tree construction and evaluation are outside
+this claim.
+
+Each target rejected 62 block deletions and changes to 131 registers,
+95 edges, 24 operations, nine fields and three fixed constants. Lean
+rejected changes to all 16 rank and precedence results and three
+changes to the mask logic. The [guest comparisons](../rootfs/json_query.py)
+added 137 cases including all 25 arithmetic pairs, 36 comparison pairs
+and 64 assignment pairs.
 
 The [variant checker](variants.py) binds discriminants to variant names from
 the expanded declarations. Lean enumerates every valid tag. It checks AWK

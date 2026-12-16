@@ -442,22 +442,17 @@ impl BinOp {
             Self::Pipe(None) => 0,
             Self::Comma => 1,
             Self::Pipe(Some(_)) => 2,
-            Self::Assign | Self::Update | Self::UpdateMath(_) | Self::UpdateAlt => 3,
-            Self::Alt => 4,
+            Self::Alt => 3,
+            Self::Assign | Self::Update | Self::UpdateMath(_) | Self::UpdateAlt => 4,
             Self::Or => 5,
             Self::And => 6,
-            Self::Cmp(CmpOp::Eq | CmpOp::Ne) => 7,
-            Self::Cmp(_) => 8,
-            Self::Math(MathOp::Add | MathOp::Sub) => 9,
-            Self::Math(MathOp::Mul | MathOp::Div) => 10,
-            Self::Math(MathOp::Rem) => 11,
+            Self::Cmp(_) => 7,
+            Self::Math(MathOp::Add | MathOp::Sub) => 8,
+            Self::Math(MathOp::Mul | MathOp::Div | MathOp::Rem) => 9,
         }
     }
     fn right_assoc(&self) -> bool {
-        matches!(
-            self,
-            Self::Pipe(_) | Self::Assign | Self::Update | Self::UpdateMath(_) | Self::UpdateAlt
-        )
+        matches!(self, Self::Pipe(_) | Self::Alt)
     }
 }
 
@@ -834,7 +829,18 @@ impl<'a> P<'a> {
     fn parse_term(&mut self, with_comma: bool) -> Result<Expr, String> {
         let head = self.parse_atom()?;
         let mut tail = Vec::new();
+        // A looser operator separates non-associative comparisons and assignments.
+        let mut pending = 0u16;
         while let Some(op) = self.parse_binop(with_comma)? {
+            let bit = 1 << op.prec();
+            if pending & bit != 0 {
+                return Err(err("syntax error"));
+            }
+            pending &= bit - 1;
+            use BinOp::*;
+            if matches!(op, Cmp(_) | Assign | Update | UpdateMath(_) | UpdateAlt) {
+                pending |= bit;
+            }
             tail.push((op, self.parse_atom()?));
         }
         Ok(climb_as(head, &mut tail.into_iter()))

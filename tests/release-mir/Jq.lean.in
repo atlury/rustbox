@@ -1,0 +1,64 @@
+-- Discriminants come from the checked V, BinOp and MathOp declarations.
+theorem valueOrder : ∀ i : Fin 7,
+    [@valueOrder0@,@valueOrder1@,@valueOrder2@,@valueOrder2@,@valueOrder3@,@valueOrder4@,@valueOrder5@][i.val]? =
+      some (if i.val > 2 then i.val-1 else i.val) := by decide +kernel
+#print axioms valueOrder
+
+def priority (tag math : Nat) (pat : Bool) : Nat :=
+  match tag with
+  | 0 => if pat then @precedence2@ else @precedence0@
+  | 1 => @precedence1@
+  | 6 => @precedence3@
+  | 7 => @precedence5@
+  | 8 => @precedence6@
+  | 9 => @precedence7@
+  | 10 => if math < 2 then @precedence8@ else @precedence9@
+  | _ => @precedence4@
+
+theorem precedence : ∀ t : Fin 11, ∀ m : Fin 5, ∀ pat : Bool,
+    let p := priority t m pat
+    p < 10 ∧ (p = 4 ∨ p = 7 ↔ [2,3,4,5,9].contains t.val) ∧
+    [if pat then 2 else 0, 1, 4, 4, 4, 4, 3, 5, 6, 7,
+     if [2,3,4].contains m.val then 9 else 8][t.val]? = some p := by decide +kernel
+#print axioms precedence
+
+-- Track whether an assignment or comparison has occurred since the last
+-- looser operator. Parenthesized subexpressions are separate parse calls.
+abbrev Pending := Bool × Bool
+def mask (s : Pending) : Nat := (if s.1 then 16 else 0) + (if s.2 then 128 else 0)
+def advance (s : Pending) (p : Nat) : Option Pending :=
+  if (p = 4 ∧ s.1) ∨ (p = 7 ∧ s.2) then none else
+    some (decide (p = 4 ∨ p > 4 ∧ s.1),decide (p = 7 ∨ p > 7 ∧ s.2))
+
+def machineStep (n p : Nat) : Option Nat :=
+  let bit := 1 <<< p
+  if n &&& bit != 0 then none else
+    let kept := n &&& (bit-1)
+    some (if p = 4 ∨ p = 7 then kept ||| bit else kept)
+
+private theorem step (s : Pending) (p : Fin 10) :
+    machineStep (mask s) p = (advance s p).map mask := by
+  have all : ∀ a b : Bool, ∀ j : Fin 10,
+      machineStep (mask (a,b)) j = (advance (a,b) j).map mask := by decide +kernel
+  exact all s.1 s.2 p
+
+-- None in the stream is an operand error. The caller supplies the
+-- result of parsing the head and the final parse_binop status.
+abbrev Tail := List (Fin 10 × Option Nat)
+def parseTail {α : Type} (next : α → Nat → Option α) (s : α)
+    (acc : List (Fin 10 × Nat)) (stop : Bool) : Tail → Option (List (Fin 10 × Nat))
+  | [] => if stop then some acc else none
+  | (p,x)::xs => do
+    let t ← next s p
+    let v ← x
+    parseTail next t (acc ++ [(p,v)]) stop xs
+
+theorem term (s : Pending) (acc : List (Fin 10 × Nat)) (stop : Bool) (xs : Tail) :
+    parseTail machineStep (mask s) acc stop xs = parseTail advance s acc stop xs := by
+  induction xs generalizing s acc with
+  | nil => rfl
+  | cons pair xs ih =>
+    obtain ⟨p,x⟩ := pair
+    rw [parseTail,parseTail,step]
+    cases h : advance s p <;> cases x <;> first | rfl | exact ih _ _
+#print axioms term

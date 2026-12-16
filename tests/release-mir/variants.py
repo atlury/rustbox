@@ -1,5 +1,7 @@
 """Check release discriminants against named variants and field declarations."""
 import json
+import re
+from pathlib import Path
 from abi import capture, graph
 from values import bodies, check_lean, declarations
 
@@ -126,6 +128,37 @@ def claim(ty, rows, want, tags):
     return f"∀ i : Fin {len(rows)}, {body} := by decide +kernel"
 
 
+def jq(path, table, hits):
+    for ty, order in (
+        ("value::V", "Null Bool* Num* Wide* Str* Array* Object*"),
+        ("filter::BinOp", "Pipe* Comma Assign Update UpdateMath* UpdateAlt Alt Or And Cmp* Math*"),
+        ("filter::MathOp", "Add Sub Mul Div Rem"),
+    ):
+        expected = [[k.rstrip("*"), str(i), "tuple 0" if k.endswith("*") else "unit"]
+                    for i, k in enumerate(order.split())]
+        if table[ty] != expected:
+            raise ValueError(ty)
+    here = Path(__file__).parent
+    patterns, params = {}, {}
+    for item in (here/"Jq.mir.in").read_text().strip().split("\n\n"):
+        name, rest = item.split(" ", 1)
+        sig, expected = rest.split("\n", 1)
+        patterns[sig] = name, expected
+    text = path.read_text()
+    for pos, sig, body in bodies(text):
+        if sig in patterns:
+            name, expected = patterns.pop(sig)
+            found = capture(expected, graph(body))
+            if found is None or not params.keys().isdisjoint(found):
+                raise ValueError(sig)
+            params.update(found)
+            hits[path.name, text.count("\n", 0, pos)+1, sig] = "variants", name
+    lean = (here/"Jq.lean.in").read_text()
+    if patterns or set(re.findall(r"@(\w+)@", lean)) != params.keys():
+        raise ValueError("jq parameter binding")
+    return re.sub(r"@(\w+)@", lambda m: params[m[1]], lean)
+
+
 def validate(arch, files, out):
     tables = declarations(out/(arch+".types"))
     hits, proofs = {}, []
@@ -150,6 +183,11 @@ def validate(arch, files, out):
                 proofs.append(name)
     if len(set(proofs)) != sum(map(len, patterns.values())) or len(hits) != len(proofs):
         raise ValueError(proofs)
+    path, = [p for p in files if p.name.startswith("rustbox_jq-")]
+    lean += jq(path, tables[path.stem], hits)
+    proofs.extend(("valueOrder", "precedence", "term"))
+    if len(hits) != len(proofs):
+        raise ValueError("jq coverage")
     dest = out/(arch+"-variants.lean")
     dest.write_text(lean+"end Checked\n")
     check_lean(dest, proofs)
