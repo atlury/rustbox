@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 60,554 | 60,560 |
+| Blocks in bodies with functional checks | 62,030 | 62,036 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,977 | 1,978 |
-| Cyclic without functional checks | 1,566 | 1,565 |
+| Acyclic without functional checks | 1,968 | 1,969 |
+| Cyclic without functional checks | 1,547 | 1,546 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Regex backtracking
+
+The [reader](sedes.py) checks [22 backtracking graphs](Backtrack.mir.in)
+and [six search graphs](Span.mir.in), including ten promoted mode values.
+[Backtracking proofs](Backtrack.lean.in) cover forced runs, lower bounds
+on path lengths, memo keys and capacity, register restoration, overlap
+between search windows, pruning and longest-end tie handling.
+[Span proofs](Span.lean.in) cover selection from ordered matches,
+reverse traversal, bounded retries and split priority. These are partial
+contracts. They rely on conservative relaxed matches and closure tables,
+valid offsets, sound memo keys and the ordering of candidate spans.
+The graph mapping, full state transitions and global termination remain open.
+
+Each guest run checked 51,667 capture and Boolean pairs and 29,524
+ordinary group spans against separate matchers. Cases include anchors,
+repeated captures, alternatives and lengths around 16,384. Both targets
+passed under each overflow setting of the probe linked to the release
+library. Each reader rejected 1,476 block deletions and 9,486 other
+changes. Lean rejected 29 altered models.
 
 ## Regex position matching
 

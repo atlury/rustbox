@@ -1,0 +1,212 @@
+import Std
+namespace Checked
+
+-- A register read after the first 256 literal bytes no longer matters.
+private def fixedPart : List (Option Nat) → Nat → Option (List Nat)
+  | _,0 => some []
+  | [],_+1 => some []
+  | none::_,_+1 => none
+  | some b::xs,k+1 => (fixedPart xs k).map (b::·)
+
+theorem fixed (xs : List Nat) (k : Nat) :
+    fixedPart (xs.map some ++ [none]) k =
+      if k ≤ xs.length then some (xs.take k) else none := by
+  induction xs generalizing k with
+  | nil => cases k <;> simp [fixedPart]
+  | cons b xs ih => cases k <;> simp [fixedPart,ih] <;> split <;> simp
+
+-- The memo key can omit only registers never used by a continuation.
+private def keep (allRegs : Bool) (n : Nat) (refs : List Nat) (g : Nat) :=
+  allRegs || decide (63 < n) || decide (63 < g) || refs.contains g
+
+theorem refMask (allRegs : Bool) (n : Nat) (refs : List Nat) (g : Nat) :
+    keep allRegs n refs g = false ↔
+    allRegs = false ∧ n ≤ 63 ∧ g ≤ 63 ∧ g ∉ refs := by simp [keep,and_assoc]
+
+-- A head reaching Match or a group above 62 uses the conservative mask.
+private def safeHead (reaches : Bool) (writes : List Nat) :=
+  !reaches && writes.all (· ≤ 62)
+
+theorem heads (reaches : Bool) (writes : List Nat) (h : safeHead reaches writes) :
+    reaches = false ∧ ∀ g ∈ writes, g < 63 := by
+  simp [safeHead] at h
+  exact ⟨h.1,fun g m => Nat.lt_succ_of_le (h.2 g m)⟩
+
+-- No byte consumed in the forced loop could start the way out.
+theorem loops (loop exitB : Nat → Bool) (input : List Nat) (b : Nat)
+    (h : b ∈ input.takeWhile (fun c => loop c && !(exitB c))) :
+    loop b = true ∧ exitB b = false := by
+  induction input with
+  | nil => simp at h
+  | cons x xs ih =>
+    simp only [List.takeWhile] at h
+    split at h <;> simp_all <;> grind
+
+private def tag (k : Nat) := if k < 253 then 5 else 1+(256-k)
+
+theorem encoding (k : Nat) (bound : k ≤ 256) :
+    (tag k = 5 ↔ 3 < 256-k) ∧ (tag k ≠ 5 → tag k - 1 = 256-k ∧ tag k ≤ 4) := by
+  unfold tag; split <;> omega
+
+private def shape : Option (List Nat) → Nat
+  | none => 0
+  | some [] => 1
+  | some [_] => 2
+  | some _ => 3
+
+theorem tables (p : Option (List Nat)) :
+    (shape p = 0 ↔ p = none) ∧ (shape p = 2 ↔ ∃ b, p = some [b]) ∧
+    (shape p = 3 ↔ ∃ bs, p = some bs ∧ 1 < bs.length) := by
+  match p with
+  | none | some [] | some [_] | some (_::_::_) => simp [shape]
+
+theorem firsts (sets : List (List Nat)) (b : Nat) :
+    (sets.any (fun s => s.contains b) = true) ↔ b ∈ sets.flatten := by
+  simp [List.mem_flatten]
+
+-- A stable minimum-distance table gives a lower bound along every
+-- accepting path, even when backreferences cost zero in the table.
+private inductive Route (edge : Nat → Nat → Nat → Prop) (done : Nat → Prop) :
+    Nat → Nat → Prop
+  | finish {p} : done p → Route edge done p 0
+  | step {p q w d} : edge p q w → Route edge done q d → Route edge done p (w+d)
+
+theorem lengths (edge : Nat → Nat → Nat → Prop) (done : Nat → Prop)
+    (cost : Nat → Nat) (zero : ∀ p, done p → cost p = 0)
+    (stable : ∀ p q w, edge p q w → cost p ≤ w + cost q)
+    (p d : Nat) (path : Route edge done p d) : cost p ≤ d := by
+  induction path with
+  | finish h => exact Nat.le_of_eq (zero _ h)
+  | step h _ ih => exact Nat.le_trans (stable _ _ _ h) (Nat.add_le_add_left ih _)
+
+theorem leaves (a b : List Nat) :
+    a.any b.contains = true ↔ ∃ x, x ∈ a ∧ x ∈ b := by simp
+
+-- Reserving the sentinel prevents reuse as a real interning ID.
+private def assign (old : Option Nat) (n : Nat) :=
+  match old with
+  | some i => (some i,n)
+  | none => if n = 2^32-1 then (none,n) else (some n,n+1)
+
+theorem btIntern (old : Option Nat) (n : Nat) (bound : n < 2^32)
+    (past : ∀ i, old = some i → i < n) :
+    let p := assign old n
+    p.2 < 2^32 ∧ (∀ i, p.1 = some i → i < p.2) ∧
+    (p.1 = none ↔ old = none ∧ n = 2^32-1) := by
+  cases old with
+  | some => simp [assign] at *; omega
+  | none => simp [assign]; split <;> simp <;> omega
+
+private def capacity (branches space : Nat) :=
+  max 16 (min (2^64-1) (max 1 branches * space))
+
+theorem takeUp (branches space : Nat) :
+    16 ≤ capacity branches space ∧ capacity branches space < 2^64 ∧
+    (branches = 0 → capacity branches space ≥ min space (2^64-1)) := by
+  unfold capacity
+  constructor
+  · omega
+  constructor
+  · omega
+  · rintro rfl; simp; omega
+
+private def insert (xs : List Nat) (x paid : Nat) :=
+  if xs.contains x then (xs,paid+1,true) else (x::xs,paid,false)
+
+theorem seen (xs : List Nat) (x paid : Nat) :
+    let p := insert xs x paid
+    x ∈ p.1 ∧ (p.2.2 = true ↔ x ∈ xs) ∧
+    p.1.length + p.2.1 = xs.length + paid + 1 := by
+  unfold insert
+  split <;> simp_all <;> omega
+
+private def adjust (total base paid lim : Nat) :=
+  if paid ≥ total-base then (total,total,min (2^64-1) (lim*2)) else (0,0,lim)
+
+theorem full (total base paid lim : Nat) (lo : base ≤ total)
+    (busy : 0 < lim ∧ lim ≤ total) (bounded : total < 2^64) :
+    let p := adjust total base paid lim
+    (p.1 = 0 ↔ base+paid < total) ∧ p.2.1 = p.1 ∧ lim ≤ p.2.2 ∧ p.2.2 < 2^64 := by
+  unfold adjust
+  split <;> dsimp <;> omega
+
+-- A LIFO trail records the old value before each write. Restoring in
+-- reverse order matters even if the same register is written repeatedly.
+private def set (r : Nat → Nat) (k v i : Nat) := if i = k then v else r i
+private def visit (r : Nat → Nat) : List (Nat × Nat) → Nat → Nat
+  | [] => r
+  | (k,v)::xs => set (visit (set r k v) xs) k (r k)
+
+theorem undo (r : Nat → Nat) (xs : List (Nat × Nat)) : visit r xs = r := by
+  induction xs generalizing r with
+  | nil => rfl
+  | cons a xs ih =>
+    rcases a with ⟨k,v⟩
+    rw [visit,ih]
+    funext i
+    simp [set]
+    grind
+
+theorem needle (before groupBytes : List Nat) (h : before.length ≤ 256) :
+    before ++ groupBytes.take (256-before.length) = (before ++ groupBytes).take 256 ∧
+    (before ++ groupBytes.take (256-before.length)).length ≤ 256 := by
+  rw [List.take_append]
+  simp [List.take_of_length_le h]
+  omega
+
+theorem canLeave (steps work : Nat) :
+    (steps - work/16 = 0 ↔ steps*16 ≤ work) ∧ steps-work/16 ≤ steps := by omega
+
+-- A full needle fitting at p also fits as a short prefix. If a second
+-- needle must occur later, searching from the first short hit plus k
+-- cannot pass it.
+theorem possible (p first k next size limit : Nat) (order : first ≤ p)
+    (fits : p+k ≤ next) (later : next+size ≤ limit) :
+    first ≤ limit-k ∧ p+min k 16 ≤ limit ∧ first+k ≤ next ∧
+    size ≤ limit-(first+k) := by omega
+
+theorem window (lo hi width pos : Nat) :
+    (lo ≤ pos ∧ pos+width ≤ hi+width) ↔ lo ≤ pos ∧ pos ≤ hi := by omega
+
+-- After covering [low,q], the remaining candidates are exactly the
+-- starts before low. Chunking overlaps the haystack by k-1 bytes.
+theorem jump (pos low q hi k r : Nat) (covered : low ≤ q) (width : 0 < k) :
+    ((pos ≤ r ∧ r ≤ q ∧ ¬(low ≤ r ∧ r ≤ q)) ↔ pos ≤ r ∧ r < low) ∧
+    let lo := max pos (hi-16384)
+    (pos < hi → lo < hi ∧ hi-lo ≤ 16384) ∧
+    ((lo ≤ r ∧ r+k ≤ hi+k-1) ↔ lo ≤ r ∧ r < hi) := by dsimp; omega
+
+private def trial (r q : Nat) (memo visited done : Bool) :=
+  if r < q && memo && visited then (false,false) else (done,!done)
+
+theorem attempt (r q : Nat) (memo visited done : Bool) :
+    let t := trial r q memo visited done
+    (t.1 || t.2) = !((r < q) && memo && visited) ∧ !(t.1 && t.2) = true := by
+  unfold trial
+  split <;> simp_all <;> grind
+
+-- Longest end wins for a fixed start, retaining the earlier path on a tie.
+private def select (best : Nat × Nat) : List (Nat × Nat) → Nat × Nat
+  | [] => best
+  | p::xs => select (if p.1 > best.1 then p else best) xs
+
+theorem search (best : Nat × Nat) (xs : List (Nat × Nat)) :
+    let r := select best xs
+    r ∈ best::xs ∧ (∀ p ∈ best::xs, p.1 ≤ r.1) ∧ (r.1 = best.1 → r = best) := by
+  induction xs generalizing best with
+  | nil => simp [select]
+  | cons p xs ih =>
+    rw [select]
+    split
+    · specialize ih p
+      have h := ih.2.1 p (by simp)
+      simp only [List.mem_cons] at *; grind
+    · specialize ih best
+      have h := ih.2.1 best (by simp)
+      simp only [List.mem_cons] at *; grind
+
+theorem runLength (allowed : Nat → Bool) (bs : List Nat) :
+    bs.findIdx (fun x => !(allowed x)) = (bs.takeWhile allowed).length := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih => cases h : allowed b <;> simp [List.findIdx_cons,List.takeWhile,h,ih]

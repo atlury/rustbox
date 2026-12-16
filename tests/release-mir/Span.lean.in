@@ -1,0 +1,71 @@
+import Std
+namespace Checked
+
+-- Encountered ends have increasing offsets. A later viable group
+-- starts no later, since the first match excludes all younger groups.
+private def choose (best : Nat × Nat) : List (Nat × Nat) → Nat × Nat
+  | [] => best
+  | p::ps => choose p ps
+
+theorem execute (p : Nat × Nat) (ps : List (Nat × Nat))
+    (ordered : (p::ps).Pairwise (fun x y => y.1 ≤ x.1 ∧ x.2 ≤ y.2)) :
+    let r := choose p ps
+    r ∈ p::ps ∧ ∀ q ∈ p::ps, r.1 ≤ q.1 ∧ q.2 ≤ r.2 := by
+  induction ps generalizing p with
+  | nil => simp [choose]
+  | cons q ps ih =>
+    obtain ⟨earlier,tail⟩ := List.pairwise_cons.mp ordered
+    obtain ⟨mem,win⟩ := ih q tail
+    exact ⟨List.mem_cons_of_mem _ mem,fun x h => by
+      rcases List.mem_cons.mp h with rfl|h
+      · exact earlier _ mem
+      · exact win x h⟩
+
+-- The final hit when traversing offsets in reverse is the earliest hit.
+private def backward (ok : Nat → Bool) (last : Option Nat) : List Nat → Option Nat
+  | [] => last
+  | p::ps => backward ok (if ok p then some p else last) ps
+
+theorem reverse (ok : Nat → Bool) (xs : List Nat) (last : Option Nat) :
+    backward ok last xs = (xs.reverse.find? ok).orElse (fun _ => last) := by
+  induction xs generalizing last with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [backward,ih,List.reverse_cons,List.find?_append]
+    cases xs.reverse.find? ok <;> cases h : ok x <;> simp [List.find?,h]
+
+-- A retry decreases the upper limit. Charge the work actually spent
+-- before taking the slow path when the capture search budget runs out.
+theorem bounded (lo r hi steps start stop : Nat) (range : lo ≤ r ∧ r < hi)
+    (allowed : steps+1+hi-r ≤ 8*(stop-start)+256) :
+    r-lo < hi-lo ∧ steps < 8*(stop-start)+256 ∧ steps < steps+1+hi-r := by omega
+
+private def side (unset left right : Bool) :=
+  if unset && right then false else if left then true else false
+
+theorem walk (unset left right : Bool) (somePath : left || right) :
+    (if side unset left right then left else right) = true ∧
+    (side unset left right = true ↔ left ∧ (unset = false ∨ right = false)) := by
+  cases unset <;> cases left <;> cases right <;> simp_all [side]
+
+-- At offset zero, the relaxed end and the buffer length are both valid bounds.
+theorem zero (actual loose : Nat → Prop) (bound len : Nat) (alone : Bool)
+    (covers : ∀ e, actual e → loose e) (upper : ∀ e, loose e → e ≤ bound)
+    (fits : bound ≤ len) (endPos : Nat) (ok : actual endPos) :
+    endPos ≤ (if alone then len else bound) := by
+  have := upper endPos (covers endPos ok)
+  split <;> omega
+
+-- Retrying from one past each rejected relaxed start must pick the
+-- same first true start as an exhaustive search, including at EOF.
+private def attempt (exactAt loose : Nat → Bool) : List Nat → Option Nat
+  | [] => none
+  | i::is => if loose i && exactAt i then some i else attempt exactAt loose is
+
+theorem retry (real relaxed : Nat → Bool) (spots : List Nat)
+    (covers : ∀ i, real i = true → relaxed i = true) :
+    attempt real relaxed spots = spots.find? real := by
+  induction spots with
+  | nil => rfl
+  | cons p ps ih =>
+    cases a : real p <;> cases b : relaxed p <;> simp [attempt,List.find?,a,b,ih] <;> grind

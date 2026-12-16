@@ -27,6 +27,13 @@ def validate(arch, files, out):
         ("regex::Jump", "start set"),
         ("regex::Glushkov64", "nullable first last char_mask follow"),
         ("regex::Saved", "epoch len from gstart s gknown"),
+        ("regex::Frame", "node mark lo hi"),
+        ("regex::Bt", "nfa buf n best_end bound bool_mode capture_mode done memo steps id loop_depth st"),
+        ("regex::BtLoop", "kind b set rkind rb rset head nk nb"),
+        ("regex::Leave", "kind overlap b min_out"),
+        ("regex::BtState", "memo intern next_id cover lim base paid forks room0 key_mask heads ahead far far_from far_at "
+                           "lv_wait lv_backoff ahead_from ahead_at regs best trail trail_id trail_g first loops needle "
+                           "found tw_wait tw_backoff tw_need tw_streak"),
         ("regex::Occ", "ver hi grown e"),
         ("regex::OccE", "stamp upto n pos"),
     ):
@@ -43,7 +50,7 @@ def validate(arch, files, out):
         check(table[ty] == expected, ty)
     check(table["regex::Mode"] == [["Bool","0","unit"], ["Span","1","unit"], ["Caps","2","unit"]], "mode")
     pending, hits = {}, {}
-    for part in ("Regex","RegexTree","RegexPaths","LazyDfa","Thompson","Position"):
+    for part in ("Regex","RegexTree","RegexPaths","LazyDfa","Thompson","Position","Backtrack","Span"):
         for item in (here/(part+".mir.in")).read_text().strip().split("\n\n"):
             name, rest = item.split(" ", 1)
             sig, expected = rest.split("\n", 1)
@@ -53,7 +60,12 @@ def validate(arch, files, out):
         if crate == "rustbox_sedes":
             for k, bit in (("ANCHOR",1), ("WORD",2)):
                 check(text.count(f"const SH_{k}: u8 = const {bit}_u8;") == 1, k)
+            engine = "regex.rs:1296:1: 1296:12>::"
+            modes = (("exec","Caps Caps Caps Span Bool Caps"), ("run_bt","Caps Bool"), ("run_bt_zero","Caps Bool"))
+            promoted = [(engine+fn+f"::promoted[{i}]: &Mode =", f"_1 = Mode::{mode}; _0 = &_1;")
+                        for fn, tags in modes for i, mode in enumerate(tags.split())]
             for key, val in (
+                *promoted,
                 ("::exec_found::promoted[0]: &Mode =", "_1 = Mode::Bool; _0 = &_1;"),
                 ("::exec_found::promoted[1]: &Mode =", "_1 = Mode::Bool; _0 = &_1;"),
                 ("const SEP: u32 =", "_0 = const core::num::<impl u32>::MAX;"),
@@ -77,9 +89,15 @@ def validate(arch, files, out):
            "idle","waiting","advance","resetBack","memoBack","initBack","retreat"]
     nfa = ["descendants","visit","build","partition","refineClass","context","predecessors"]
     position = ["found","inner","growth","starts","configure","unions","positions","reach","matchesPos","required","loosen"]
-    check(not pending and sorted(n for _, n in hits.values()) == sorted(names+dfa+nfa+position), "regex coverage")
+    bt = ["fixed","refMask","heads","loops","encoding","tables","firsts","lengths","leaves","btIntern","takeUp",
+          "seen","full","undo","needle","canLeave","possible","window","jump","attempt","search","runLength"]
+    span = ["execute","reverse","bounded","walk","zero","retry"]
+    expected = names+dfa+nfa+position+bt+span
+    check(not pending and len(set(expected)) == len(expected) and
+          sorted(n for _, n in hits.values()) == sorted(expected), "regex coverage")
     for part, suffix, group in (("LazyDfa","lazy-dfa",dfa), ("Thompson","thompson",nfa),
-                                ("Position","position",position)):
+                                ("Position","position",position), ("Backtrack","backtrack",bt),
+                                ("Span","span",span)):
         dest = out/(arch+"-"+suffix+".lean")
         dest.write_text((here/(part+".lean.in")).read_text() +
                         "".join("#print axioms "+n+"\n" for n in group)+"end Checked\n")
