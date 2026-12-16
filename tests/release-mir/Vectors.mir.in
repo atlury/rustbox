@@ -1,0 +1,70 @@
+fn vlist(_1: u32, _2: u8, _3: VectorArrangement, _4: Option<u8>) -> Operand {
+_5 = <u8 as Ord>::clamp(move _2, const @vlistMin@_u8, const @vlistMax@_u8) =>
+_6 = [const Register::None; 4]; _7 = const 0_u32; goto -> bb2;
+_9 = copy _7; _10 = copy _5 as u32 (IntToInt); _8 = Lt(move _9, move _10); switchInt(move _8) -> [0: bb6, otherwise: bb3];
+_12 = const register::BANK_V; _16 = copy _7; _15 = Add(copy _1, move _16); _14 = BitAnd(move _15, const 31_u32); _13 = move _14 as usize (IntToInt); _17 = Lt(copy _13, const 32_usize); assert(move _17, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _13) -> [success: bb4, unwind unreachable];
+_11 = copy _12[_13]; _19 = copy _7; _18 = move _19 as usize (IntToInt); _20 = Lt(copy _18, const 4_usize); assert(move _20, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _18) -> [success: bb5, unwind unreachable];
+_6[_18] = move _11; _7 = Add(copy _7, const @vlistStep@_u32); goto -> bb2;
+_21 = Option::<VectorArrangement>::Some(copy _3); _0 = Operand::MultiReg { regs: move _6, count: copy _5, arr: move _21, lane: copy _4 }; return;
+
+fn vlist_16b(_1: u32, _2: u8) -> Operand {
+_3 = [const Register::None; 4]; _4 = <u8 as Ord>::clamp(move _2, const @vlist_16bMin@_u8, const @vlist_16bMax@_u8) =>
+_5 = const 0_u32; goto -> bb2;
+_7 = copy _5; _8 = copy _4 as u32 (IntToInt); _6 = Lt(move _7, move _8); switchInt(move _6) -> [0: bb6, otherwise: bb3];
+_10 = const register::BANK_V; _14 = copy _5; _13 = Add(copy _1, move _14); _12 = BitAnd(move _13, const 31_u32); _11 = move _12 as usize (IntToInt); _15 = Lt(copy _11, const 32_usize); assert(move _15, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _11) -> [success: bb4, unwind unreachable];
+_9 = copy _10[_11]; _17 = copy _5; _16 = move _17 as usize (IntToInt); _18 = Lt(copy _16, const 4_usize); assert(move _18, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _16) -> [success: bb5, unwind unreachable];
+_3[_16] = move _9; _5 = Add(copy _5, const @vlist_16bStep@_u32); goto -> bb2;
+_0 = Operand::MultiReg { regs: move _3, count: copy _4, arr: const Option::<VectorArrangement>::Some(VectorArrangement::V16B), lane: const Option::<u8>::None }; return;
+
+fn PAIR(_1: u32, _2: VectorArrangement) -> Operand {
+_5 = const register::BANK_KIND; _7 = BitAnd(copy _1, const MASK_u32); _6 = move _7 as usize (IntToInt); _8 = Lt(copy _6, const CAP_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const CAP_usize, copy _6) -> [success: bb1, unwind unreachable];
+_4 = copy _5[_6]; _10 = const register::BANK_KIND; _13 = Add(copy _1, const @PAIRStep@_u32); _12 = BitAnd(move _13, const MASK_u32); _11 = move _12 as usize (IntToInt); _14 = Lt(copy _11, const CAP_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const CAP_usize, copy _11) -> [success: bb2, unwind unreachable];
+_9 = copy _10[_11]; _3 = [move _4, move _9, const Register::None, const Register::None]; _15 = Option::<VectorArrangement>::Some(copy _2); _0 = Operand::MultiReg { regs: move _3, count: const @PAIRCount@_u8, arr: move _15, lane: const Option::<u8>::None }; return;
+
+fn vec_pair(_1: u32, _2: VectorArrangement) -> Operand {
+_4 = const register::BANK_Z; _6 = BitAnd(copy _1, const 31_u32); _5 = move _6 as usize (IntToInt); _7 = Lt(copy _5, const 32_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _5) -> [success: bb1, unwind unreachable];
+_3 = copy _4[_5]; _8 = Option::<VectorArrangement>::Some(copy _2); _0 = Operand::SveVecGroup { first: move _3, count: const 2_u8, arr: move _8, range: const false, stride: const 1_u8, lane: const Option::<u8>::None }; return;
+
+fn zlist(_1: u32, _2: u8, _3: VectorArrangement) -> Operand {
+_4 = [const Register::None; 4]; _5 = <u8 as Ord>::min(move _2, const @zlistMax@_u8) =>
+_6 = const 0_u32; goto -> bb2;
+_8 = copy _6; _9 = copy _5 as u32 (IntToInt); _7 = Lt(move _8, move _9); switchInt(move _7) -> [0: bb6, otherwise: bb3];
+_11 = const register::BANK_Z; _15 = copy _6; _14 = Add(copy _1, move _15); _13 = BitAnd(move _14, const 31_u32); _12 = move _13 as usize (IntToInt); _16 = Lt(copy _12, const 32_usize); assert(move _16, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _12) -> [success: bb4, unwind unreachable];
+_10 = copy _11[_12]; _18 = copy _6; _17 = move _18 as usize (IntToInt); _19 = Lt(copy _17, const 4_usize); assert(move _19, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _17) -> [success: bb5, unwind unreachable];
+_4[_17] = move _10; _6 = Add(copy _6, const @zlistStep@_u32); goto -> bb2;
+_20 = Option::<VectorArrangement>::Some(copy _3); _0 = Operand::MultiReg { regs: move _4, count: copy _5, arr: move _20, lane: const Option::<u8>::None }; return;
+
+fn m_xz(_1: u32, _2: u32, _3: VectorArrangement, _4: ExtendType, _5: u8) -> Operand {
+_7 = copy _1 as u8 (IntToInt); _6 = gp_register(const @baseCall@, const RegWidth::X64, move _7) -> [return: bb1, unwind unreachable];
+_9 = const register::BANK_Z; _11 = BitAnd(copy _2, const 31_u32); _10 = move _11 as usize (IntToInt); _12 = Lt(copy _10, const 32_usize); assert(move _12, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _10) -> [success: bb2, unwind unreachable];
+_8 = copy _9[_10]; _13 = Option::<VectorArrangement>::Some(copy _3); _0 = Operand::SveMem { base: move _6, offset: move _8, arr: move _13, extend: copy _4, imm: const 0_i32, amount: copy _5, mode: const SveMemMode::ScalarVec }; return;
+
+fn m_vi(_1: u32, _2: VectorArrangement, _3: i32) -> Operand {
+_5 = const register::BANK_Z; _7 = BitAnd(copy _1, const 31_u32); _6 = move _7 as usize (IntToInt); _8 = Lt(copy _6, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _6) -> [success: bb1, unwind unreachable];
+_4 = copy _5[_6]; _9 = Option::<VectorArrangement>::Some(copy _2); _0 = Operand::SveMem { base: move _4, offset: const Register::None, arr: move _9, extend: const ExtendType::Uxtx, imm: copy _3, amount: const 0_u8, mode: const SveMemMode::VecImm }; return;
+
+fn m_vs(_1: u32, _2: VectorArrangement, _3: u32) -> Operand {
+_5 = const register::BANK_Z; _7 = BitAnd(copy _1, const 31_u32); _6 = move _7 as usize (IntToInt); _8 = Lt(copy _6, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _6) -> [success: bb1, unwind unreachable];
+_4 = copy _5[_6]; _10 = copy _3 as u8 (IntToInt); _9 = gp_register(const @offsetCall@, const RegWidth::X64, move _10) -> [return: bb2, unwind unreachable];
+_11 = Option::<VectorArrangement>::Some(copy _2); _0 = Operand::SveMem { base: move _4, offset: move _9, arr: move _11, extend: const ExtendType::Uxtx, imm: const 0_i32, amount: const 0_u8, mode: const SveMemMode::VecScalar }; return;
+
+fn sve::zgroup(_1: u32, _2: u8, _3: VectorArrangement) -> Operand {
+_5 = const register::BANK_Z; _7 = BitAnd(copy _1, const 31_u32); _6 = move _7 as usize (IntToInt); _8 = Lt(copy _6, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _6) -> [success: bb1, unwind unreachable];
+_4 = copy _5[_6]; _9 = Option::<VectorArrangement>::Some(copy _3); _10 = Eq(copy _2, const @range@_u8); _0 = Operand::SveVecGroup { first: move _4, count: copy _2, arr: move _9, range: move _10, stride: const 1_u8, lane: const Option::<u8>::None }; return;
+
+fn sve::scalar_fp(_1: u32, _2: u32) -> Operand {
+_4 = BitAnd(copy _1, const 31_u32); _3 = move _4 as usize (IntToInt); _6 = BitAnd(copy _2, const @size@_u32); switchInt(copy _6) -> [0: bb4, 1: bb3, 2: bb2, otherwise: bb1];
+_13 = const register::BANK_D; _14 = Lt(copy _3, const 32_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb8, unwind unreachable];
+_11 = const register::BANK_S; _12 = Lt(copy _3, const 32_usize); assert(move _12, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb7, unwind unreachable];
+_9 = const register::BANK_H; _10 = Lt(copy _3, const 32_usize); assert(move _10, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb6, unwind unreachable];
+_7 = const register::BANK_B; _8 = Lt(copy _3, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb5, unwind unreachable];
+_5 = copy _7[_3]; goto -> bb9;
+_5 = copy _9[_3]; goto -> bb9;
+_5 = copy _11[_3]; goto -> bb9;
+_5 = copy _13[_3]; goto -> bb9;
+_0 = Operand::Reg { reg: move _5, arr: const Option::<VectorArrangement>::None, lane: const Option::<u8>::None, shift: const Option::<(ShiftType, u8)>::None, extend: const Option::<ExtendType>::None, pred: const Option::<PredQual>::None }; return;
+
+fn zlist2(_1: u32, _2: VectorArrangement) -> Operand {
+_4 = BitAnd(copy _1, const 31_u32); _3 = move _4 as usize (IntToInt); _7 = Add(copy _1, const @zlist2Step@_u32); _6 = BitAnd(move _7, const 31_u32); _5 = move _6 as usize (IntToInt); _10 = const register::BANK_Z; _11 = Lt(copy _3, const 32_usize); assert(move _11, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb1, unwind unreachable];
+_9 = copy _10[_3]; _13 = const register::BANK_Z; _14 = Lt(copy _5, const 32_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _5) -> [success: bb2, unwind unreachable];
+_12 = copy _13[_5]; _8 = [move _9, move _12, const Register::None, const Register::None]; _15 = Option::<VectorArrangement>::Some(copy _2); _0 = Operand::MultiReg { regs: move _8, count: const @zlist2Count@_u8, arr: move _15, lane: const Option::<u8>::None }; return;

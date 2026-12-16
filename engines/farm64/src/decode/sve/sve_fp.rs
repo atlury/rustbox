@@ -1,54 +1,13 @@
+use super::{arr, preg, preg_q, preg_sz, vreg, zd_of, zgroup, zreg, zreg_idx};
 use crate::decode::bits::{bit, bits, fp_immediate};
 use crate::enums::VectorArrangement as VA;
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::{Operand, PredQual};
 use crate::register::Register;
-use crate::register::BANK_Z as Z;
-use crate::register::BANK_P as P;
 use crate::register::BANK_H as HR;
 use crate::register::BANK_S as SR;
 use crate::register::BANK_D as DR;
-#[inline] fn arr(size: u32) -> VA {
-    match size & 3 {
-        0 => VA::Sb,
-        1 => VA::Sh,
-        2 => VA::Ss,
-        _ => VA::Sd,
-    }
-}
-#[inline] fn zreg(n: u32, a: VA) -> Operand {
-    Operand::Reg { reg: Z[(n & 0x1f) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn zreg_idx(n: u32, a: VA, lane: u8) -> Operand {
-    Operand::Reg {
-        reg: Z[(n & 0x1f) as usize],
-        arr: Some(a),
-        lane: Some(lane),
-        shift: None,
-        extend: None,
-        pred: None,
-    }
-}
-#[inline] fn preg_q(n: u32, q: PredQual) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: None, lane: None, shift: None, extend: None, pred: Some(q), }
-}
-#[inline] fn preg(n: u32) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: None, lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn preg_sz(n: u32, a: VA) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn vreg(n: u32, a: VA) -> Operand {
-    Operand::Reg {
-        reg: crate::register::v_numbered((n & 0x1f) as u8),
-        arr: Some(a),
-        lane: None,
-        shift: None,
-        extend: None,
-        pred: None,
-    }
-}
 #[inline] fn va_neon(size: u32) -> VA {
     match size & 3 {
         1 => VA::V8H,
@@ -69,16 +28,6 @@ use crate::register::BANK_D as DR;
 }
 #[inline] fn fpimm_bits(bits: u64) -> Operand {
     Operand::FpImm(f32::from_bits(bits as u32))
-}
-#[inline] fn zgroup(first: u32, count: u8, a: VA) -> Operand {
-    Operand::SveVecGroup {
-        first: Z[(first & 0x1f) as usize],
-        count,
-        arr: Some(a),
-        range: count == 4,
-        stride: 1,
-        lane: None,
-    }
 }
 #[inline] fn decode_65_convert_cluster(
     word: u32,
@@ -1257,9 +1206,6 @@ use crate::register::BANK_D as DR;
     out.set(Mnemonic::Fmov);
     out.push_operand(zreg(zd_of(word), a));
     out.push_operand(Operand::FpImm(fp_immediate(imm8)));
-}
-#[inline] fn zd_of(word: u32) -> u32 {
-    bits(word, 0, 5)
 }
 const ZERO: u64 = 0x0000_0000; // 0.0f
 const HALF: u64 = 0x3f00_0000; // 0.5f

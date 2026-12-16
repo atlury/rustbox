@@ -31,13 +31,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,342 | 14,342 |
-| Blocks | 275,912 | 275,894 |
-| Blocks in bodies with functional checks | 41,835 | 41,847 |
-| Acyclic bodies | 12,474 | 12,475 |
+| Function bodies | 14,322 | 14,322 |
+| Blocks | 275,855 | 275,837 |
+| Blocks in bodies with functional checks | 41,845 | 41,857 |
+| Acyclic bodies | 12,454 | 12,455 |
 | Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 2,979 | 2,978 |
-| Cyclic without functional checks | 1,735 | 1,734 |
+| Acyclic without functional checks | 2,967 | 2,966 |
+| Cyclic without functional checks | 1,732 | 1,731 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -393,6 +393,24 @@ Linux guest tests with overflow checks on and off covered all 65,536 IDs,
 205,412 byte comparisons and 4,913 field queries per target and mode.
 Each target rejected 252 graph changes and six altered formulas.
 
+## Vector register lists
+
+[The reader](vectors.py) checks twelve [complete graphs](Vectors.mir.in)
+against the register banks, including the arrangement, lane, stride and
+addressing fields. [Lean](Vectors.lean.in) proves that three bounded loops
+fill consecutive slots modulo 32, leave trailing slots empty and perform
+at most four writes. V lists have at least one entry. Z lists may be empty.
+The other checks cover predicate pairs modulo 16, vector pairs modulo 32,
+range notation, scalar sizes and stack versus zero register selection.
+They assume wrapping u32 addition, the GP selector contract and standard
+min and clamp semantics. These are operand checks, independent of dispatch.
+
+Sharing thirteen SVE helpers removed 123 Rust lines and twenty duplicate
+bodies per target, seventeen previously checked. Installed sizes stayed
+unchanged. Each Linux guest matched all 23,552 SVE disassemblies against
+the prior executable byte for byte and LLVM ignoring whitespace. Replacing
+each of 52 blocks and changing thirteen Lean claims failed as expected.
+
 ## System register rendering
 
 The [shared renderer](../../engines/farm64/src/sysreg.rs) gives direct
@@ -592,10 +610,10 @@ The proofs treat the codec implementation as an arbitrary callee.
   corresponding fields on each declared variant. Lean checks the order
   is a permutation of all field indices. Short-circuiting and reordering
   rely on pure, terminating field comparisons.
-* [46 fARM64 bodies](arm_fields.py) cover register banks, index masks,
+* [34 fARM64 bodies](arm_fields.py) cover register banks, index masks,
   operand forms and width selection. Lean compares indexing against
   arithmetic remainders. Two bodies are constant-evaluation copies.
-  [34 more bodies](arm_gp.py) cover register 31 as stack pointer or zero,
+  [32 more bodies](arm_gp.py) cover register 31 as stack pointer or zero,
   register width and memory indexing modes, and scalar and vector operand
   construction. One is a constant-evaluation copy. These checks assume valid
   scalar inputs and leave instruction dispatch open.
@@ -660,7 +678,7 @@ types, arguments, descriptor flags and result conversion. They assume
 returning calls and the declared effects of external functions. Negative
 controls change the UID source, the file type and the close-on-exec flag.
 
-[Scalar fields](bit_fields.py) cover 24 runtime and eight constant-evaluation
+[Scalar fields](bit_fields.py) cover 21 runtime and eight constant-evaluation
 bodies for register fields and codec words. The proofs assume valid shift
 positions for nonempty fields, 16-bit Adler accumulators and 16/8/8-bit
 Huffman components. Calling code must establish these bounds.

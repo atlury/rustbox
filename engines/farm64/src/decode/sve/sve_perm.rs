@@ -1,3 +1,4 @@
+use super::{arr, gpr, preg, preg_q, preg_sz, scalar_fp, zlist1, zlist2, zreg};
 use crate::decode::bits::{bit, bits};
 use crate::enums::VectorArrangement as VA;
 use crate::instruction::Instruction;
@@ -6,50 +7,8 @@ use crate::operand::{Operand, PredQual};
 use crate::register::{gp_register, RegWidth, Register};
 use crate::register::BANK_Z as Z;
 use crate::register::BANK_P as P;
-use crate::register::BANK_B as BR;
-use crate::register::BANK_H as HR;
-use crate::register::BANK_S as SR;
-use crate::register::BANK_D as DR;
-#[inline] fn arr(size: u32) -> VA {
-    match size & 3 {
-        0 => VA::Sb,
-        1 => VA::Sh,
-        2 => VA::Ss,
-        _ => VA::Sd,
-    }
-}
-#[inline] fn zreg(n: u32, a: VA) -> Operand {
-    Operand::Reg { reg: Z[(n & 0x1f) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
-}
 #[inline] fn zreg_q(n: u32) -> Operand {
     Operand::Reg { reg: Z[(n & 0x1f) as usize], arr: Some(VA::Sq), lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn preg_q(n: u32, q: PredQual) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: None, lane: None, shift: None, extend: None, pred: Some(q), }
-}
-#[inline] fn preg(n: u32) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: None, lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn preg_sz(n: u32, a: VA) -> Operand {
-    Operand::Reg { reg: P[(n & 0xf) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn gpr(n: u32, w: RegWidth) -> Operand {
-    Operand::Reg { reg: gp_register(false, w, n as u8), arr: None, lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn scalar_fp(n: u32, size: u32) -> Operand {
-    let n = (n & 0x1f) as usize;
-    let reg = match size & 3 {
-        0 => BR[n],
-        1 => HR[n],
-        2 => SR[n],
-        _ => DR[n],
-    };
-    Operand::Reg { reg, arr: None, lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn zlist2(n: u32, a: VA) -> Operand {
-    let n0 = (n & 0x1f) as usize;
-    let n1 = ((n + 1) & 0x1f) as usize;
-    Operand::MultiReg { regs: [Z[n0], Z[n1], Register::None, Register::None], count: 2, arr: Some(a), lane: None, }
 }
 #[inline] pub fn decode(word: u32, ip: u64, out: &mut Instruction) {
     let _ = ip;
@@ -395,19 +354,6 @@ use crate::register::BANK_D as DR;
             out.push_operand(zreg_q(s1));
         }
         _ => {}
-    }
-}
-#[inline] fn zlist1(n: u32, a: VA) -> Operand {
-    Operand::MultiReg {
-        regs: [
-            Z[(n & 0x1f) as usize],
-            Register::None,
-            Register::None,
-            Register::None,
-        ],
-        count: 1,
-        arr: Some(a),
-        lane: None,
     }
 }
 #[inline] fn decode_ext_des(word: u32, out: &mut Instruction) {

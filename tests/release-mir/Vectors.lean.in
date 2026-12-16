@@ -1,0 +1,93 @@
+
+theorem wrapped (tab : List Nat) (bits n i : Nat)
+    (ht : tab = List.range (2^bits)) (hb : bits = 4 ∨ bits = 5) :
+    readBank tab (2^bits) (2^bits - 1) ((n+i)%2^32) = some ((n+i)%2^bits) := by
+  rw [valid tab _ bits _ ht (by omega)]
+  rcases hb with rfl | rfl <;> simp <;> omega
+
+-- One remaining iteration per slot. Both an invalid bank read and a write
+-- past the end fail. None in a successful result denotes an unused slot.
+def fill (tab : List Nat) (n step i : Nat) (slots : List (Option Nat)) :
+    Nat → Option (List (Option Nat))
+  | 0 => some slots
+  | k+1 => do
+    if i ≥ slots.length then none else
+      let r ← readBank tab 32 31 ((n+i)%2^32)
+      fill tab n step (i+step) (slots.set i (some r)) k
+
+def wanted (n c : Nat) := (List.range 4).map fun i =>
+  if i < c then some ((n+i)%32) else none
+
+theorem fillSpec (tab : List Nat) (n c : Nat) (h : c ≤ 4) (ht : tab = List.range 32) :
+    fill tab n 1 0 [none,none,none,none] c = some (wanted n c) := by
+  have bank : ∀ i, readBank tab 32 31 ((n+i)%2^32) = some ((n+i)%32) :=
+    fun i => wrapped tab 5 n i ht (.inr rfl)
+  have first : readBank tab 32 31 (n%4294967296) = some (n%32) := bank 0
+  have cases : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 := by omega
+  rcases cases with rfl|rfl|rfl|rfl|rfl <;>
+    simp [fill, wanted, List.range_succ, bank, first, bind, Option.bind]
+
+def listOk (tab : List Nat) (n step c expected : Nat) :=
+  step = 1 ∧ c = expected ∧ c ≤ 4 ∧
+  fill tab n step 0 [none,none,none,none] c = some (wanted n expected)
+
+theorem vlist (n c : Nat) :
+    listOk tabV n @vlistStep@ (min (max c @vlistMin@) @vlistMax@) (max 1 (min c 4)) := by
+  unfold listOk
+  refine ⟨rfl, by omega, by omega, ?_⟩
+  rw [show max 1 (min c 4) = min (max c 1) 4 by omega]
+  exact fillSpec _ _ _ (by omega) (by decide)
+
+theorem vlist_16b (n c : Nat) :
+    listOk tabV n @vlist_16bStep@ (min (max c @vlist_16bMin@) @vlist_16bMax@) (max 1 (min c 4)) :=
+  vlist n c
+
+theorem zlist (n c : Nat) : listOk tabZ n @zlistStep@ (min c @zlistMax@) (min c 4) :=
+  ⟨rfl, rfl, by omega, fillSpec _ _ _ (by omega) (by decide)⟩
+
+def pair (tab : List Nat) (bits step count n : Nat) :=
+  (count, readBank tab (2^bits) (2^bits-1) n,
+    readBank tab (2^bits) (2^bits-1) ((n+step)%2^32))
+
+theorem vlist2 (n : Nat) : pair tabV 5 @vlist2Step@ @vlist2Count@ n =
+    (2, some (n%32), some ((n+1)%32)) := by
+  unfold pair
+  rw [valid _ _ _ _ (by decide) (by omega), wrapped _ _ _ _ (by decide) (by decide)]
+
+theorem pred_pair (n : Nat) : pair tabP 4 @pred_pairStep@ @pred_pairCount@ n =
+    (2, some (n%16), some ((n+1)%16)) := by
+  unfold pair
+  rw [valid _ _ _ _ (by decide) (by omega), wrapped _ _ _ _ (by decide) (by decide)]
+
+theorem zlist2 (n : Nat) : pair tabZ 5 @zlist2Step@ @zlist2Count@ n =
+    (2, some (n%32), some ((n+1)%32)) := vlist2 n
+
+theorem zgroup (n c : Nat) :
+    (readBank tabZ 32 31 n, c, decide (c = @range@)) = (some (n%32), c, decide (c = 4)) := by
+  rw [show readBank tabZ 32 31 n = some (n%32) from valid tabZ 32 5 n (by decide) (by decide)]
+
+theorem vec_pair (n : Nat) : (readBank tabZ 32 31 n, 2, false) =
+    (some (n%32), 2, false) := zgroup n 2
+
+theorem m_vi (n : Nat) : readBank tabZ 32 31 n = some (n%32) :=
+  valid tabZ 32 5 n (by decide) (by decide)
+
+theorem m_xz (b z : Nat) :
+    (gpr @baseCall@ true (b%256), readBank tabZ 32 31 z) = (gpr true true b, some (z%32)) := by
+  rw [m_vi]; simp [gpr, show b%256%32 = b%32 by omega]
+
+theorem m_vs (z i : Nat) :
+    (readBank tabZ 32 31 z, gpr @offsetCall@ true (i%256)) = (some (z%32), gpr false true i) := by
+  rw [m_vi]; simp [gpr, show i%256%32 = i%32 by omega]
+
+theorem scalar_fp (n s : Nat) :
+    (match s &&& @size@ with
+     | 0 => ("B", readBank tabB 32 31 n)
+     | 1 => ("H", readBank tabH 32 31 n)
+     | 2 => ("S", readBank tabS 32 31 n)
+     | _ => ("D", readBank tabD 32 31 n)) =
+    (["B","H","S","D"][s%4]!, some (n%32)) := by
+  have h : s &&& 3 = s%4 := Nat.and_two_pow_sub_one_eq_mod s 2
+  have cases : s%4 = 0 ∨ s%4 = 1 ∨ s%4 = 2 ∨ s%4 = 3 := by omega
+  rw [h]
+  rcases cases with h0|h0|h0|h0 <;> rw [h0] <;> exact congrArg (Prod.mk _) (m_vi n)

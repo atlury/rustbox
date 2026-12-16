@@ -1,31 +1,10 @@
+use super::{zlist1, zlist2, zreg};
 use crate::decode::bits::{bit, bits};
 use crate::enums::VectorArrangement as VA;
 use crate::instruction::Instruction;
 use crate::mnemonic::Mnemonic;
 use crate::operand::Operand;
-use crate::register::Register;
 use crate::register::BANK_Z as Z;
-#[inline] fn zreg(n: u32, a: VA) -> Operand {
-    Operand::Reg { reg: Z[(n & 0x1f) as usize], arr: Some(a), lane: None, shift: None, extend: None, pred: None, }
-}
-#[inline] fn zlist1(n: u32, a: VA) -> Operand {
-    Operand::MultiReg {
-        regs: [
-            Z[(n & 0x1f) as usize],
-            Register::None,
-            Register::None,
-            Register::None,
-        ],
-        count: 1,
-        arr: Some(a),
-        lane: None,
-    }
-}
-#[inline] fn zlist2(n: u32, a: VA) -> Operand {
-    let n0 = (n & 0x1f) as usize;
-    let n1 = ((n + 1) & 0x1f) as usize;
-    Operand::MultiReg { regs: [Z[n0], Z[n1], Register::None, Register::None], count: 2, arr: Some(a), lane: None, }
-}
 #[inline] fn zidx(m: u32, index: u32) -> Operand {
     Operand::Reg {
         reg: Z[(m & 0x1f) as usize],

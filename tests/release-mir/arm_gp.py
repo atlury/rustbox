@@ -15,7 +15,7 @@ groups = [
     ("sn", "s", "true", "", "branch_sys::xreg"),
     ("sxn", "s", "x", "", "branch_sys::reg dp_imm::reg dp_reg::reg gp"),
     ("xn", "false", "x", "", "scalar_fp::gpr simd_data::gpr"),
-    ("nx", "false", "x", "", "sve_int::gpr sve_perm::gpr"),
+    ("nx", "false", "x", "", "sve::gpr"),
     ("nx", "true", "x", "", "gpr_sp"),
     ("ni", "true", "true", "Offset", "mem_off"),
     ("ni", "true", "true", "PostImm", "mem_post mem_post_imm"),
@@ -28,7 +28,7 @@ scalar = {"qreg": "Q", "sreg": "S"}
 vectors = {
     "zsrc": ("na", "Z", "arr"), "zsrc_idx": ("nal", "Z", "idx"),
     "sme_lut::zidx": ("nl", "Z", "narrow"), "sme_zero_movt::zreg": ("n", "Z", "bare"),
-    "sve_fp::vreg": ("na", "V", "arr"), "sve_int::vreg": ("na", "V", "arr"),
+    "sve::vreg": ("na", "V", "arr"),
 }
 targets = plain | contracts.keys() | scalar.keys() | vectors.keys() | {"gp_register"}
 callees = {"sve_register": "Z", "v_numbered": "V"}

@@ -120,13 +120,13 @@ def trace(name, graph, promoted):
             return f'tag "{a[1]}"'
         if fn == "scalar_reg" and a == ["d", "64"]:
             return 'tag "D"'
-        if fn == "sve_fp::arr" and x == "size":
+        if fn == "arr" and x == "size":
             return "arr"
-        if fn == "sve_fp::zd_of" and x == "word":
+        if fn == "zd_of" and x == "word":
             return "d"
-        if fn == "sve_fp::zreg" and a == ["d", "arr"]:
+        if fn == "sve::zreg" and a == ["d", "arr"]:
             return '("z", size, "d")'
-        if fn == "sve_fp::preg_q" and a == ["pg", "merge"]:
+        if fn == "sve::preg_q" and a == ["pg", "merge"]:
             return 'tag "pg/m"'
         if fn == "fp_immediate" and x == "imm8":
             return "fp8"

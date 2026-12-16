@@ -10,13 +10,13 @@ from values import bodies, check_lean, here, instructions
 
 # Residues in increasing order, including the default on reserved encodings.
 arrangement = {
-    "size_to_va sve_fp::arr sve_int::arr esz sve_perm::arr": "Sb Sh Ss Sd",
+    "size_to_va arr esz": "Sb Sh Ss Sd",
     "arr_hsd": "Sd Sh Ss Sd", "wide_arr": "V8H V4S V2D V2D",
     "sve_fp::va_neon": "V2D V8H V4S V2D", "arr_fp16": "V4H V8H", "int_holder_prec": "S D",
 }
 tables = {n: v.split() for names, v in arrangement.items() for n in names.split()}
 both = {"bit", "bits", "bits64", "sign_extend"}
-destinations = {"sve_fp::zd_of", "sve_int::zd_of"}
+destinations = {"zd_of"}
 
 
 def selector(name, body, theorem):
