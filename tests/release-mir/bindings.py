@@ -92,7 +92,27 @@ def captures(body):
                       body.partition("    bb0:")[0], re.M)
 
 
-def operands(sig, body, table, tables):
+def imported(table, tables, owner):
+    # Resolve an unqualified record only if every explicit import agrees,
+    # following local re-exports through their actual module declarations.
+    targets = set()
+    for path, in table.get("$import"+owner, []):
+        seen = set()
+        while path.startswith("crate::"):
+            module, _, name = path[7:].rpartition("::")
+            use = table.get("$use"+module+"::/"+name, [])
+            if path in seen or len(use) != 1:
+                return []
+            seen.add(path)
+            path = use[0][0]
+        targets.add(path)
+    if len(targets) != 1:
+        return []
+    crate, _, name = targets.pop().partition("::")
+    return tables.get(crate, {}).get(name, [])
+
+
+def operands(sig, body, table, tables, imports=False):
     # Register bindings carry both the origin and the projected Rust type.
     closure = "closure@" in sig
     args = sig.split("}, ",1)[-1] if closure else sig.split("(",1)[1]
@@ -134,6 +154,8 @@ def operands(sig, body, table, tables):
                 layout = lookup(tables[crate], short)
             else:
                 layout = lookup(table, owner)
+                if imports and not sep and not layout:
+                    layout = imported(table, tables, owner)
             if len(layout) != 1 or len(layout[0]) != 1:
                 raise KeyError(owner)
             label = layout[0][0].split()[1:][int(label)]
@@ -162,8 +184,8 @@ def operands(sig, body, table, tables):
     return regs, operand, start
 
 
-def linear(sig, body, graph, table, tables, cleanup=True):
-    regs, operand, start = operands(sig, body, table, tables)
+def linear(sig, body, graph, table, tables, cleanup=True, imports=False):
+    regs, operand, start = operands(sig, body, table, tables, imports)
     steps = []
     for i, block in enumerate(graph):
         if not block:

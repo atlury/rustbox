@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,305 | 53,311 |
+| Blocks in bodies with functional checks | 53,376 | 53,382 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,200 | 2,201 |
+| Acyclic without functional checks | 2,187 | 2,188 |
 | Cyclic without functional checks | 1,647 | 1,646 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1528,6 +1528,23 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+The operand reader follows explicit record imports and local re-exports
+when they resolve to one declaration. It uses the target's libc layout
+for fields projected from a successful stat call. For df it matches the
+zero-sized Paths capture to the caller's field order and checks release
+of the pinned inode after the metadata or filesystem call. The thirteen
+additional traces include five service configuration closures, ar archive
+type selection, awk function construction, four df closures, csplit file
+identity and pr timestamps. Lean rejected 25 changed field, capture and
+cleanup operands per target.
+
+Both profiles in each guest exercised df on existing and missing paths,
+awk parameter order, archive replacement with extraction, rejection of
+a thin archive update on a regular archive, csplit output and cleanup
+after an out-of-range split, and a fixed pr timestamp. The separate
+`ar p` print operation remains unsupported. These runs do not exercise
+every callback or establish PID 1 behavior.
+
 The byte-string reader accepts a compiler escape for an apostrophe
 only when the decoded bytes before and after removing it agree.
 This covers the help suffix and rm's search for its first five bytes.
@@ -1953,11 +1970,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,856 | 1,856 |
-| Closures | 1,198 | 1,200 |
+| Functions | 1,858 | 1,858 |
+| Closures | 1,209 | 1,211 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,938 | 2,941 |
+| Distinct trace and arithmetic theorems | 2,951 | 2,954 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2301,7 +2318,7 @@ substitutes with the extracted Rust expressions for 343 locale triples,
 five hook paths and 65,792 parser token cases. Both installations also
 ran `bc`, `m4`, `patch`, `awk` and `bison` examples.
 
-For 132 bodies, [scope rules](scopes.tsv) specify a release on particular
+For 134 bodies, [scope rules](scopes.tsv) specify a release on particular
 paths. Each row names a crate, function and source operation. An argument
 or source result (`%N`) in the fourth column is released at the end of paths containing the
 operation. A number releases the operation result after that many more
@@ -2675,8 +2692,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 475 ARM64 callers to 624 callback references
-and 476 x86_64 callers to 626 references.
+`ARCH-callbacks.tsv` index links 477 ARM64 callers to 626 callback references
+and 478 x86_64 callers to 628 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2752,8 +2769,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,493 paths through 982 bodies and
-293 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,497 paths through 984 bodies and
+297 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

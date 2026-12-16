@@ -536,12 +536,13 @@ def sum_literal(rhs, ty, table):
 
 
 def callback_fields(sig, body):
-    """A captured zero-sized callback has a debug constant instead of a place."""
+    """Match zero-sized captures to their debug constants and unique slots."""
     if not closure.search(sig):
         return {}
     fields = {}
-    for name, path, loc in re.findall(r"^    debug (\w+) => const ZeroSized: "+site+";", body, re.M):
-        ty = "{closure@"+path+":"+loc+"}"
+    kinds = re.findall(r"^    debug (\w+) => const ZeroSized: (\{closure@[^}]+\});", body, re.M)
+    kinds += re.findall(r"^    debug (\w+) => const (rustbox_sys::paths::Paths)\(\(\)\);", body, re.M)
+    for name, ty in kinds:
         slots = set(re.findall(r"no_retag copy (\((?:\(\*_1\)|_1)\.(\d+): &"+re.escape(ty)+r"\));", body))
         if len(slots) == 1:
             place, i = slots.pop()
@@ -589,7 +590,7 @@ def versions(steps, regs, types, number):
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
-    parsed = bindings.linear(sig, body, path or instructions(body), table, tables, cleanup=False)
+    parsed = bindings.linear(sig, body, path or instructions(body), table, tables, cleanup=False, imports=True)
     if not parsed:
         return
     regs, operand, steps, start = parsed
@@ -681,6 +682,13 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     or payload[1:-1].split(", ")[int(field)] != ty):
                 raise KeyError(x)
             return continued[src]+"."+field, ty
+        if m := re.fullmatch(r"copy \(\(\((_\d+) as Continue\).0: libc::stat\)\.(\d+): (.+)\)", x):
+            src, field, ty = m.groups()
+            layout = lookup(tables.get("libc", {}), "stat")
+            if (len(layout) != 1 or len(layout[0]) != 1 or not layout[0][0].startswith("named ")
+                    or not types[src].endswith(", libc::stat>") or types[dest] != ty):
+                raise KeyError(x)
+            return continued[src]+"."+layout[0][0].split()[1+int(field)], ty
         if re.fullmatch(r"const (?:core::option::)?Option::<.+>::None", x):
             return "$None", "constant"
         if re.fullmatch(r"const '(?:[^']|\\.)'", x):
