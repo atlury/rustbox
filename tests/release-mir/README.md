@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 39,600 | 39,612 |
+| Blocks in bodies with functional checks | 39,705 | 39,717 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,177 | 3,176 |
+| Acyclic without functional checks | 3,155 | 3,154 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -757,6 +757,20 @@ decoder results, observing short-circuit behavior and call counts in
 8,192 cases. Each target and overflow mode also passed 12,300 window
 initializations and 65,536 hash updates against wider arithmetic.
 
+The shared borrow rules check receiver and result types and require
+separate checks on five local Deref implementations. The model uses
+the contents of immutable string, path, table and state wrappers. It
+assumes pure shared projections and abstracts away addresses. Calls
+through Files select its sys field. The archive callback also uses
+the original wrapper for metadata.
+
+Across 22 new bodies per target the reader rejected 69 changes to
+receiver type, mutability or return type at 23 borrow sites and
+seven missing sys projections. Removing either callback proof
+excluded its caller. Lean rejected 204 distinct altered claims from
+208 argument and alias changes. Linux guests checked 100,620 table
+decisions and 65,536 path and string cases per compiler mode.
+
 For 109 additional methods the reader uses the file and span of the
 `impl` header, method name and arity to recover the owner and expression.
 It requires the same expression in the expanded declaration table.
@@ -914,11 +928,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,329 | 1,329 |
-| Closures | 1,047 | 1,049 |
+| Functions | 1,331 | 1,331 |
+| Closures | 1,067 | 1,069 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,264 | 2,267 |
+| Distinct trace and arithmetic theorems | 2,284 | 2,287 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1101,8 +1115,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 363 ARM64 callers to 465 callback references
-and 364 x86_64 callers to 467 references.
+`ARCH-callbacks.tsv` index links 365 ARM64 callers to 467 callback references
+and 366 x86_64 callers to 469 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1141,8 +1155,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,780 paths through 576 bodies and
-165 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,787 paths through 579 bodies and
+166 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

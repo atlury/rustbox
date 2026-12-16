@@ -375,6 +375,20 @@ def promotions(text):
     return data
 
 
+# Model a borrowed wrapper by its shared view. Restrict both the receiver
+# and result, including the full paths rustc emits in the local types.
+views = {
+    "alloc::ffi::CString": ("alloc::ffi::CString", "core::ffi::CStr"),
+    "Cow<'_, str>": ("alloc::borrow::Cow<'_, str>", "str"),
+    "Cow<'_, [u8]>": ("alloc::borrow::Cow<'_, [u8]>", "[u8]"),
+    "RcStr": ("value::RcStr", "str"),
+    "MatchTable": ("table::MatchTable", "[u32]"),
+    "Files<'_>": ("rustbox_sys::primitives::Files<'_>", "rustbox_sys::primitives::Sys"),
+    "rustbox_sys::primitives::Files<'_>": ("rustbox_sys::primitives::Files<'_>", "rustbox_sys::primitives::Sys"),
+    "PathBuf": ("rustbox_init_abi::fs::PathBuf", "rustbox_init_abi::fs::Path"),
+}
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -450,9 +464,16 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if (tables.get("binbun_x86") is table and
                 (m := re.fullmatch(r"<State as Deref>::deref\(((?:copy|move) _\d+)\)", x))):
             a, ty = operand(m[1])
-            if ty not in ("&State", "&mut State") or types[reg] != "&generated::state::Fields":
+            if ty not in ("&State", "&mut State", "&generated::state::State") or types[reg] != "&generated::state::Fields":
                 raise KeyError(x)
             return a, "&generated::state::Fields"
+        if m := re.fullmatch(r"<(.+) as Deref>::deref\(((?:copy|move) (_\d+))\)", x):
+            pair = views.get(m[1])
+            if pair:
+                v, ty = operand(m[2])
+                owner, result = pair
+                if types.get(m[3], ty) == "&"+owner and types[reg] == "&"+result:
+                    return (v+".sys" if result.endswith("::Sys") else v), types[reg]
         return operand(x)
 
     calls, aliases, targets = [], [], []
@@ -1002,6 +1023,20 @@ def declaration_names(spec, table):
     return ops, variant(result, table)
 
 
+def receiver(spec, files):
+    # Files delegates these operations to its Sys field. Other operations,
+    # e.g. metadata, require the complete wrapper.
+    if isinstance(spec, list):
+        return [receiver(s, files) for s in spec]
+    ops, ret = spec
+    calls = []
+    for name, xs in ops:
+        if name in {"close_fd", "write_fd", "lseek_set", "getuid", "getgid", "geteuid"} and xs and xs[0] in files:
+            xs = [xs[0]+".sys", *xs[1:]]
+        calls.append((name, xs))
+    return calls, ret
+
+
 def local_values(sig, table, values, spec, code):
     """Resolve module-relative constants before matching emitted paths."""
     head = sig[3:].split("(", 1)[0].split("::{closure#")[0]
@@ -1169,6 +1204,14 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 values = literals[key[0]]
                 if (m := closure.search(sig)) and m[1] in users:
                     values = abi | values
+                if "rustbox_sys::primitives::Files<'_>" in sig+body:
+                    regs, _, _ = bindings.operands(sig, body, table, tables)
+                    owner = "rustbox_sys::primitives::Files"
+                    names = {owner+"<'_>"}
+                    if {row[0] for row in table.get("$importFiles", [])} == {owner} and not lookup(table, "Files"):
+                        names.add("Files<'_>")
+                    roots = {v for v, ty in regs.values() if ty.lstrip("&").removeprefix("mut ") in names}
+                    spec = receiver(spec, roots)
                 values = local_values(sig, table, values, spec, code)
                 spec = declaration_names(expand(spec, values, body), table)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
@@ -1685,6 +1728,12 @@ def validate(arch, files, out, checked):
     candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals)
                   if c and matches(s, c)}
     ready = linked(candidates, links, checked)
+    # Keep each shared project view tied to a separately checked implementation.
+    for crate, ty in (("binbun_x86", "State"), ("rustbox_jq", "RcStr"), ("zrip_encode", "MatchTable"),
+                      ("rustbox_sys", "Files<'_>"), ("rustbox_init_abi", "PathBuf")):
+        refs = [k for k in ready if k[0].startswith(crate+"-") and "::deref(_1: &"+ty+")" in k[2]]
+        if len(refs) != 1:
+            raise ValueError(("missing shared view", crate, ty))
     on_error = error_owners(ready & candidates.keys())
     covered = Counter(
         (key[0].rsplit("-", 1)[0], key[2].split("(", 1)[0])
@@ -1763,10 +1812,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1329, closure=1047+2*extra, arithmetic=91+extra,
-                       branching=576, paths=1780, callbacks=363+extra, cleanup=84, captures=118,
+    required = Counter(function=1331, closure=1067+2*extra, arithmetic=91+extra,
+                       branching=579, paths=1787, callbacks=365+extra, cleanup=84, captures=119,
                        scalar=205, indices=393, indexed=214)
-    required.update({"#try Option": 55, "#try Result": 110})
+    required.update({"#try Option": 55, "#try Result": 111})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
