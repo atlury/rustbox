@@ -1,0 +1,58 @@
+fn deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::drain_trailing_bytes(_1: &mut deflate::decoder::Decoder) -> Vec<u8> {
+_3 = &mut ((*_1).0: bits::BitReader); _2 = bits::BitReader::align_to_byte(move _3) =>
+_4 = Vec::<u8>::new() =>
+_7 = &((*_1).0: bits::BitReader); _6 = bits::BitReader::bits_available(move _7) =>
+_5 = Ge(move _6, const 8_u32); switchInt(move _5) -> [0: bb8, otherwise: bb4];
+_9 = &mut _4; _12 = &((*_1).0: bits::BitReader); _11 = bits::BitReader::peek(move _12, const 8_u32) =>
+_10 = move _11 as u8 (IntToInt); _8 = Vec::<u8>::push(move _9, move _10) =>
+_14 = &mut ((*_1).0: bits::BitReader); _13 = bits::BitReader::drop_bits(move _14, const 8_u32) =>
+goto -> bb2;
+_0 = move _4; return;
+
+fn deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::refill(_1: &mut deflate::decoder::Decoder, _2: &[u8], _3: &mut usize) -> () {
+goto -> bb1;
+_5 = copy (*_3); _6 = PtrMetadata(copy _2); _4 = Lt(move _5, copy _6); switchInt(move _4) -> [0: bb8, otherwise: bb2];
+_9 = &((*_1).0: bits::BitReader); _8 = bits::BitReader::bits_available(move _9) =>
+_7 = Le(move _8, const 56_u32); switchInt(move _7) -> [0: bb7, otherwise: bb4];
+_11 = &mut ((*_1).0: bits::BitReader); _13 = copy (*_3); _14 = Lt(copy _13, copy _6); assert(move _14, "index out of bounds: the length is {} but the index is {}", copy _6, copy _13) -> [success: bb5, unwind unreachable];
+_12 = copy (*_2)[_13]; _10 = bits::BitReader::feed(move _11, move _12) =>
+(*_3) = Add(copy (*_3), const 1_usize); goto -> bb1;
+goto -> bb9;
+goto -> bb9;
+return;
+
+fn deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:252:1: 252:15>::put(_1: &mut deflate::encoder::BitWriter, _2: u32, _3: u32, _4: &mut Vec<u8>) -> () {
+_6 = <u64 as From<u32>>::from(move _2) =>
+_7 = copy ((*_1).1: u32); _5 = Shl(move _6, move _7); ((*_1).0: u64) = BitOr(copy ((*_1).0: u64), move _5); ((*_1).1: u32) = Add(copy ((*_1).1: u32), copy _3); _9 = copy ((*_1).1: u32); _8 = Ge(move _9, const 32_u32); switchInt(move _8) -> [0: bb5, otherwise: bb2];
+_15 = copy ((*_1).0: u64); _14 = move _15 as u32 (IntToInt); _13 = core::num::<impl u32>::to_le_bytes(move _14) =>
+_12 = &_13; _11 = copy _12 as &[u8] (PointerCoercion(Unsize, Implicit)); _10 = Vec::<u8>::extend_from_slice(move _4, move _11) =>
+((*_1).0: u64) = Shr(copy ((*_1).0: u64), const 32_i32); ((*_1).1: u32) = Sub(copy ((*_1).1: u32), const 32_u32); goto -> bb6;
+goto -> bb6;
+return;
+
+fn writer::<impl at engines/zrip-core/src/bitstream/writer.rs:24:1: 24:15>::write_bits(_1: &mut BitWriter, _2: u32, _3: u8) -> () {
+switchInt(copy _3) -> [0: bb1, otherwise: bb2];
+goto -> bb14;
+_4 = Le(copy _3, const 25_u8); switchInt(move _4) -> [0: bb4, otherwise: bb3];
+_8 = Shl(const 1_u32, copy _3); _7 = Lt(copy _2, move _8); switchInt(move _7) -> [0: bb7, otherwise: bb6];
+_6 = Arguments::<'_>::from_str(const "bit count must be <= 25") =>
+_5 = panic_fmt(move _6) -> unwind unreachable;
+_12 = copy _2 as u64 (IntToInt); _13 = copy ((*_1).2: u8); _11 = Shl(move _12, move _13); ((*_1).1: u64) = BitOr(copy ((*_1).1: u64), move _11); ((*_1).2: u8) = Add(copy ((*_1).2: u8), copy _3); _15 = copy ((*_1).2: u8); _14 = Ge(move _15, const 32_u8); switchInt(move _14) -> [0: bb10, otherwise: bb9];
+_10 = Arguments::<'_>::from_str(const "value does not fit in bit count") =>
+_9 = panic_fmt(move _10) -> unwind unreachable;
+_16 = BitWriter::ensure_capacity(copy _1) -> [return: bb11, unwind unreachable];
+goto -> bb13;
+_18 = &mut ((*_1).0: alloc::vec::Vec<u8>); _19 = copy ((*_1).3: usize); _20 = copy ((*_1).1: u64); _17 = write_u64_le_unaligned(move _18, move _19, move _20) =>
+_23 = copy ((*_1).2: u8); _22 = Shr(move _23, const 3_i32); _21 = move _22 as usize (IntToInt); ((*_1).3: usize) = Add(copy ((*_1).3: usize), copy _21); _24 = Shl(copy _21, const 3_i32); ((*_1).1: u64) = Shr(copy ((*_1).1: u64), move _24); ((*_1).2: u8) = BitAnd(copy ((*_1).2: u8), const 7_u8); goto -> bb13;
+goto -> bb14;
+return;
+
+fn writer::<impl at engines/zrip-core/src/bitstream/writer.rs:24:1: 24:15>::flush_remaining(_1: &mut BitWriter) -> () {
+_3 = &mut ((*_1).0: alloc::vec::Vec<u8>); _4 = copy ((*_1).3: usize); _2 = set_vec_len(move _3, move _4) =>
+goto -> bb2;
+_6 = copy ((*_1).2: u8); _5 = Gt(move _6, const 0_u8); switchInt(move _5) -> [0: bb6, otherwise: bb3];
+_8 = &mut ((*_1).0: alloc::vec::Vec<u8>); _10 = copy ((*_1).1: u64); _9 = move _10 as u8 (IntToInt); _7 = Vec::<u8>::push(move _8, move _9) =>
+((*_1).1: u64) = Shr(copy ((*_1).1: u64), const 8_i32); _12 = copy ((*_1).2: u8); _11 = core::num::<impl u8>::saturating_sub(move _12, const 8_u8) =>
+((*_1).2: u8) = move _11; goto -> bb2;
+_14 = &((*_1).0: alloc::vec::Vec<u8>); _13 = Vec::<u8>::len(move _14) =>
+((*_1).3: usize) = move _13; return;

@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,935 | 51,941 |
+| Blocks in bodies with functional checks | 51,984 | 51,990 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,232 | 2,233 |
-| Cyclic without functional checks | 1,683 | 1,682 |
+| Acyclic without functional checks | 2,230 | 2,231 |
+| Cyclic without functional checks | 1,680 | 1,679 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1309,6 +1309,31 @@ six incorrect examples. In each overflow mode each Linux guest tested
 4,094 symbol and width combinations with both traversal orders,
 price sums and 12,282 distance traces. The probes used the extracted
 loops with a recording bit sink and every symbol through width ten.
+
+## Bit buffers
+
+The [reader](reservoir.py) checks the field layouts and 49 blocks of
+[five operations](Reservoir.mir.in). The [proofs](Reservoir.lean.in)
+reuse the little-endian byte expansion from [emission](emission.lean.in).
+For DEFLATE the reader fills as many bytes as fit, advances within
+the input and discards only the low partial byte on alignment.
+Draining then reconstructs all aligned bits and empties the reader.
+
+At 32 or more bits DEFLATE emits four bytes. The Zstandard writer
+commits all complete bytes and keeps fewer than eight bits. Lean
+reconstructs the combined value from the committed bytes and the
+remaining word. It covers the Zstandard width and value guards,
+including zero width, and the final padded byte count and value.
+The assumptions are bounded counts, zero unused high bits, fitting
+values on the writing paths, ordinary little-endian stores, enough
+output space and successful buffer operations. The proofs describe
+the logical prefix and leave the storage beyond it unspecified.
+
+Per target the reader rejected 194 register, 51 edge, 34 operation and
+17 constant changes and 49 block deletions. Lean rejected ten false
+examples. In each overflow mode the Linux guests compared the extracted
+operations to individual bits for 21,120 DEFLATE writes, 16,640
+Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Ordered expressions
 
