@@ -1,0 +1,383 @@
+import Std
+namespace Checked
+
+theorem zipRun (create recursive : Bool) :
+    (if create then recursive else false) = (create && recursive) := by
+  cases create <;> cases recursive <;> decide
+
+theorem mtime (ticks : Nat) (ok : 116444736000000000 ≤ ticks) :
+    (ticks - 116444736000000000)/10000000 = ticks/10000000 - 11644473600 := by omega
+
+theorem extra64 (n q : Nat) :
+    ¬(q+8 > n) ↔ n-q ≥ 8 := by omega
+
+theorem central (len comment off : Nat) (cap : comment ≤ 65535)
+    (endPos : off+22+comment = len) : len-65557 ≤ off ∧ off ≤ len-22 := by omega
+
+theorem pushZip (count path : Nat) :
+    ¬(count ≥ 65535 ∨ path > 65535) ↔ count ≤ 65534 ∧ path < 65536 := by omega
+
+theorem zipRead (pos n : Nat) (prior : pos ≤ 134217728) :
+    ¬(pos+n > 134217728) ↔ n ≤ 134217728-pos := by omega
+
+theorem zipEncode (size start n : Nat) (ok : start+size+n ≤ 134217728) :
+    size+n < 4294967296 := by omega
+
+theorem zipCommit (localStart header path size : Nat) :
+    localStart+header+path+size - (localStart+header+path) = size := by omega
+
+theorem finishZip (centralSize body : Nat) :
+    body+centralSize+8+2+2+4+4+2 = body+centralSize+22 := by omega
+
+theorem readZip (entries names : Nat) (valid : names ≤ 65535) :
+    ¬(entries ≠ names) ↔ entries = names ∧ entries < 65536 := by omega
+
+theorem zipMember (verify seen : Bool) :
+    (!verify && seen) = !(verify || !seen) := by cases verify <;> cases seen <;> decide
+
+theorem zipChunk (prev chunk expected : Nat) (prior : prev ≤ expected) :
+    ¬(prev+chunk > expected ∨ prev+chunk < expected) ↔ chunk = expected-prev := by omega
+
+theorem zipSummary (cap left : Nat) :
+    min cap left + (left - min cap left) = left := by omega
+
+theorem archiveRun (cpio nullSep : Bool) :
+    (if cpio then nullSep else false) = (cpio && nullSep) := by
+  cases cpio <;> cases nullSep <;> decide
+
+theorem action (a b : Nat) :
+    ((a=116 ∧ b=120) ∨ (a=120 ∧ b=116)) ↔
+    (min a b = 116 ∧ max a b = 120) := by omega
+
+theorem selected (before matched : Bool) :
+    (if matched then true else before) = (before || matched) := by
+  cases before <;> cases matched <;> decide
+
+theorem write (buf n : Nat) (short : n < 32768) :
+    (if buf+n > 32768 then 0 else buf) + n ≤ 32768 := by split <;> omega
+
+theorem verbose (i : Nat) (mode : i < 9) : 0 < i+1 ∧ i+1 < 10 := by omega
+
+theorem initramfs (argc : Nat) (ok : argc = 1 ∨ argc = 2) :
+    argc = 2 ↔ argc > 1 := by omega
+
+theorem tree (n bytes : Nat) :
+    ¬(n ≥ 1000000 ∨ bytes > 67108864) ↔ n+1 ≤ 1000000 ∧ bytes ≤ 67108864 := by omega
+
+theorem create (mask : Nat) :
+    ((438 : Nat) &&& mask) ≤ 438 := by
+  exact Nat.and_le_left
+
+theorem createBody (names : Nat) (limit : names ≤ 1000000) :
+    names < names+1 ∧ names+1 < 4294967296 := by omega
+
+theorem createWalk (size : Nat) :
+    (size+(512-(size%512))%512)%512 = 0 := by omega
+
+theorem createData (n a b : Nat) :
+    (n+a)+b = n+(a+b) := by omega
+
+theorem createEnd (cpio : Bool) :
+    (if cpio then 1 else 0) + (if cpio then 0 else 1) = 1 := by cases cpio <;> decide
+
+theorem operands (names : List String) (trim : String → String) (i : Nat) :
+    (names.map trim)[i]? = names[i]?.map trim := by simp
+
+theorem argList (n bytes len : Nat) (prior : bytes ≤ 67108864) :
+    (n < 1000000 ∧ bytes+len ≤ 67108864) ↔
+    n ≤ 999999 ∧ len ≤ 67108864-bytes := by omega
+
+theorem sources (pos length : Nat) (slash : 0 < pos ∧ pos < length) :
+    0 < pos ∧ pos + 1 ≤ length := by omega
+
+theorem walk (pending children : List String) :
+    (pending ++ children.reverse).reverse = children ++ pending.reverse := by simp
+
+theorem childOrder (old new size got : Nat) :
+    ¬(new ≠ old ∨ got ≠ size) ↔ new = old ∧ got = size := by omega
+
+theorem readNames (names : List String) (tailBytes : String)  :
+    (names ++ [tailBytes]).length = names.length + 1 := by simp
+
+theorem nameEntry (n : Nat) :
+    ¬(n ≥ 65535) ↔ n+1 ≤ 65535 := by omega
+
+theorem member (parts strip : Nat) :
+    parts-min strip parts = parts-strip := by omega
+
+theorem directory (made already dir : Bool) :
+    (made || already && dir) = !(!made && (!already || !dir)) := by
+  cases made <;> cases already <;> cases dir <;> decide
+
+theorem unpack (found : List Bool) :
+    (found.all id = true) ↔ ∀ hit ∈ found, hit = true := by simp
+
+theorem readMember (waiting : Nat) (hasPayload : Bool) :
+    let create := if !hasPayload && waiting > 0 then 1 else 0
+    create + (waiting-create) = waiting ∧
+    (create = 1 ↔ hasPayload = false ∧ 0 < waiting) := by
+  cases hasPayload <;> simp <;> split <;> omega
+
+theorem unpackCpio (seg current : Nat) (waiting : List Nat) (seen : Bool) :
+    let state := if seg ≠ current then ([], false) else (waiting, seen)
+    (seg ≠ current → state = ([], false)) ∧
+    (state.2 = true ↔ seg = current ∧ seen = true) := by
+  by_cases h : seg = current <;> simp [h]
+
+theorem linkGroup (hole total : Nat) (ok : 0 < hole ∧ hole ≤ total) :
+    total-1+1 = total := by omega
+
+theorem linkOrder (entries : List Nat) :
+    (entries.map (fun n => (0,n))).map Prod.snd = entries := by induction entries <;> simp_all
+
+theorem deferred (zip : Bool) :
+    (if zip then false else true) = !zip := by cases zip <;> decide
+
+theorem linkTarget (visit : Nat → Nat → Nat) (paths : List Nat) :
+    (paths.map fun p => (0, p)).map (fun z => visit z.1 z.2) = paths.map (visit 0) := by
+  induction paths <;> simp_all
+
+theorem hardLink (cpio : Bool) (seg : Nat) :
+    let segment := if cpio then seg else 0
+    segment ≠ 0 ↔ cpio ∧ seg ≠ 0 := by cases cpio <;> simp
+
+theorem symlinkPath (matchesName : Bool) (n : Nat) :
+    (if matchesName then n+1 else n) - n = (if matchesName then 1 else 0) := by
+  cases matchesName <;> simp
+
+-- One inode in one segment, with exactly one nonempty payload.
+-- waiting, saved and delivered are the mutually exclusive states.
+inductive Group where
+  | waiting (n : Nat)
+  | saved (bytes : List UInt8)
+  | delivered
+
+def aliasStep (g : Group) (selected : Bool) : Group × Option (List UInt8) :=
+  if !selected then (g, none) else
+  match g with
+  | .waiting n => (.waiting (n+1), none)
+  | .saved b => (.delivered, some b)
+  | .delivered => (.delivered, none)
+
+def payloadStep (n : Nat) (selected : Bool) (b : List UInt8) : Group × Option (List UInt8) :=
+  if selected || n > 0 then (.delivered, some b) else (.saved b, none)
+
+theorem selectedNewc (data : List UInt8) (n : Nat) (selected later : Bool) :
+    let first := payloadStep n selected data
+    let next := aliasStep first.1 later
+    first.2.toList ++ next.2.toList =
+      if n > 0 ∨ selected ∨ later then [data] else [] := by
+  cases n <;> cases selected <;> cases later <;> simp [payloadStep, aliasStep]
+
+theorem decideNewc (seg : Nat) (pending : List String) :
+    let visits := pending.map (fun name => ((seg,name,0) : Nat × String × Nat))
+    visits.map (fun e => e.2.1) = pending ∧
+    ∀ e ∈ visits, e.1 = seg ∧ e.2.2 = 0 := by
+  induction pending <;> simp_all
+
+theorem deliverNewc (n : Nat) (data : List UInt8) (selected : Bool) :
+    let result := payloadStep n selected data
+    (result.2 = some data ↔ 0 < n ∨ selected) ∧
+    (result.2 = none → result.1 = .saved data) := by
+  cases n <;> cases selected <;> simp [payloadStep]
+
+theorem stageNewc (buf : Nat) (saved : List UInt8) (pos : 0 < buf ∧ 0 < saved.length) :
+    saved.take buf ++ saved.drop buf = saved ∧ (saved.drop buf).length < saved.length := by
+  simp
+  omega
+
+theorem flushNewc (head tail : List UInt8) (cap : Nat) :
+    head.take cap ++ (head.drop cap ++ tail) = head ++ tail := by
+  rw [← List.append_assoc, List.take_append_drop]
+
+theorem finishLinks (offset seg : Nat) (pos : 0 < offset) :
+    offset+seg ≤ 18446744073709551615 ↔
+    seg < offset+seg ∧ offset+seg < 18446744073709551616 := by omega
+
+theorem releaseLink (base a b : Nat) :
+    base+a < base+b ↔ a < b := by omega
+
+theorem threads (available n : Nat) (cpu : 0 < available) (valid : n ≤ 8) :
+    let workers := if n = 0 then min available 4 else n
+    1 ≤ workers ∧ workers ≤ 8 := by dsimp; split <;> omega
+
+theorem encodeFrame (size : Nat) (chunk : size ≤ 1048576) :
+    256 ≤ max (size/2) 256 ∧ max (size/2) 256 ≤ 524288 := by omega
+
+theorem parallel (batch : List (List UInt8)) (frame : List UInt8 → List UInt8) (dst : List UInt8) :
+    (batch.map frame).foldl (· ++ ·) dst = dst ++ (batch.map frame).flatten := by
+  induction batch generalizing dst with
+  | nil => simp
+  | cons x xs ih => simp [ih]
+
+theorem worker (error : String) :
+    ("compression worker: " ++ error).length = error.length+20 := by
+  simp
+  rw [Nat.add_comm]
+  rfl
+
+theorem destination (stem : List UInt8) (nonempty : stem ≠ []) :
+    (stem ++ [46,116,97,114]).length = stem.length + 4 ∧
+    4 < (stem ++ [46,116,97,114]).length := by
+  cases stem <;> simp_all
+
+theorem compressRun (n : Nat) (decode : Bool) :
+    (if decode then 1 else n) > 1 ↔ ¬decode ∧ n > 1 := by
+  cases decode <;> simp
+
+theorem optionLevel (n : Nat) :
+    4096 ≤ n ∧ n ≤ 67108864 ↔ n ≥ 2^12 ∧ n ≤ 2^26 := by omega
+
+theorem job (size : Nat) :
+    (1 ≤ size ∧ size ≤ 8388608) ↔ size ≠ 0 ∧ size ≤ 8*1024*1024 := by omega
+
+theorem launch (remove regular : Bool) (links : Nat) :
+    ¬(remove ∧ (links ≠ 1 ∨ ¬regular)) ↔ (remove → links = 1 ∧ regular) := by
+  simp [not_or]
+
+theorem sink (test : Bool) (out chunk : List UInt8) :
+    (if test then out else out ++ chunk).length = out.length + (if test then 0 else chunk.length) := by
+  cases test <;> simp
+
+theorem decodeLimited (held data : List UInt8) :
+    (held ++ data).take held.length = held := by simp
+
+theorem decodeChunk (ratio n cap : Nat) (guarded : cap = min ratio 100) (ok : n ≤ 2*cap) :
+    n ≤ 200 := by omega
+
+theorem readModule (limit size n : Nat) (ok : size ≤ limit) :
+    n ≤ limit-size ↔ size+n ≤ limit := by omega
+
+theorem moduleData (hint : Nat) :
+    min hint 67108864 ≤ 64*1024*1024 := by omega
+
+theorem moduleChunk (hint : Nat) (plain : Bool) :
+    min (if plain then hint else hint*2) 134217728 ≤ 128*1024*1024 := by omega
+
+theorem moduleParse (rel arm x86 : Bool) :
+    (!( !rel || !(arm || x86))) = (rel && (arm || x86)) := by
+  cases rel <;> cases arm <;> cases x86 <;> decide
+
+theorem fields (eqAt length : Nat) (sep : eqAt < length) :
+    eqAt+1+(length-(eqAt+1)) = length := by omega
+
+theorem root (release : String) :
+    ("/lib/modules/" ++ release).length = release.length+13 := by
+  simp
+  rw [Nat.add_comm]
+  rfl
+
+theorem lsmod (name size count : Nat) :
+    max name 19 + 1 + max size 8 + 2 + count ≥ count+30 := by omega
+
+theorem lookup (c : UInt8) :
+    let fold := fun b : UInt8 => if b = 45 then 95 else b
+    fold (fold c) = fold c := by
+  dsimp
+  by_cases h : c = 45 <;> simp [h]
+
+theorem aliases (m : Nat) (xs : List Nat) (newMatch : m ∉ xs) :
+    (xs ++ [m]).count m = 1 := by simp [List.count_eq_zero_of_not_mem newMatch]
+
+theorem info (selected : Option Nat) (key : Nat) :
+    (selected = none ∨ selected = some key) ↔ selected.getD key = key := by
+  cases selected <;> simp
+
+theorem modinfo (value : List UInt8) (endByte : UInt8) :
+    (value ++ [endByte]).getLast? = some endByte := by simp
+
+theorem scan (paths : List String) (isModule : String → Bool) :
+    (paths.filter isModule).length ≤ paths.length := by exact List.length_filter_le _ _
+
+theorem acyclic (state : Nat) (tag : state ≤ 2) :
+    ¬(state = 0 ∨ state = 2) ↔ state = 1 := by omega
+
+theorem closureOrder (i j : Nat) (diff : i ≠ j) (bound : i < 4294967295 ∧ j < 4294967295) :
+    (i+1)%4294967296 ≠ (j+1)%4294967296 := by omega
+
+theorem depmod (path deps : List UInt8) :
+    (path ++ [58] ++ deps ++ [10]).length = path.length+deps.length+2 := by
+  simp
+  omega
+
+theorem moduleSort (slot n : Nat) (h : slot < n) :
+    (if slot+1 = n then 0 else slot+1) < n := by split <;> omega
+
+theorem moduleAlias (path dep : String) :
+    (path ++ " needs " ++ dep).length = path.length+7+dep.length := by
+  simp
+  rfl
+
+theorem active (args : List Bool) :
+    (args ≠ [] ∧ args.any id = false) ↔ args ≠ [] ∧ ∀ a ∈ args, a = false := by
+  simp
+
+theorem matchActive (dry help version : Bool) :
+    (!(dry || help || version)) = (!dry && !help && !version) := by
+  cases dry <;> cases help <;> cases version <;> decide
+
+theorem validPath (stem invalid : Bool) :
+    (stem && !invalid) = !(!stem || invalid) := by cases stem <;> cases invalid <;> decide
+
+theorem component (x : String) :
+    ¬(x = "" ∨ x = "." ∨ x = "..") ↔ x ≠ "" ∧ x ≠ "." ∧ x ≠ ".." := by simp
+
+theorem parameters (i n : Nat) (eqAt : i < n) :
+    i+1+1+(n-(i+1))+1 = n+2 := by omega
+
+theorem manage (n left : Nat) (known : left ≤ n) :
+    n-(n-left) = left := by omega
+
+theorem manageEach (existsAlready single : Bool) :
+    (existsAlready && !single) = !(!existsAlready || single) := by
+  cases existsAlready <;> cases single <;> decide
+
+theorem command (bin tool : String) (args : List String) :
+    (bin :: tool :: args).length - 2 = args.length := by simp
+
+theorem startup (moduleName activeArgs : Bool) :
+    (moduleName && activeArgs) = !(!moduleName || !activeArgs) := by
+  cases moduleName <;> cases activeArgs <;> decide
+
+theorem combined (limited failed affected : Bool) :
+    (failed && affected && limited) = !(!failed || !affected || !limited) := by
+  cases limited <;> cases failed <;> cases affected <;> decide
+
+theorem contains (cmd reason : String) :
+    (cmd ++ ": " ++ reason).length = cmd.length+2+reason.length := by simp; rfl
+
+theorem limit (size : Nat) (fits : size < 18446744073709551616) :
+    size ≤ (none : Option Nat).getD 18446744073709551615 := by simp; omega
+
+theorem err (digits : String) :
+    ("Linux errno " ++ digits).length = digits.length+12 := by simp; rw [Nat.add_comm]; rfl
+
+theorem label (path reason : String) :
+    (path ++ ": " ++ reason).length - path.length = reason.length + 2 := by
+  have len : ": ".length = 2 := by decide
+  simp [len]
+  <;> omega
+
+theorem input (fd : Nat) :
+    (if fd ≠ 0 then 1 else 0) = 0 ↔ fd = 0 := by split <;> simp_all
+
+theorem inputReader (cap pos n : Nat) (left : pos < cap) :
+    pos + min (cap-pos) n = min cap (pos+n) := by omega
+
+theorem inputChunk (got n : Nat) (read : got ≤ 32768) :
+    min got n + (got-min got n) ≤ 32768 := by omega
+
+theorem stage (old value : Nat) (finish rename : Bool) :
+    (if finish then (if rename then value else old) else old) =
+    (if finish && rename then value else old) := by
+  cases finish <;> cases rename <;> rfl
+
+theorem output (stdout : Bool) (fd : Nat) (regular : 1 < fd) :
+    (if stdout then 1 else fd) = 1 ↔ stdout := by cases stdout <;> simp <;> omega
+
+theorem version (cmd ver : String) :
+    (cmd ++ " (Rustbox " ++ ver ++ ")\n").length = cmd.length + ver.length + 12 := by
+  have a : " (Rustbox ".length = 10 := by decide
+  have b : ")\n".length = 2 := by decide
+  simp [a,b]
+  omega

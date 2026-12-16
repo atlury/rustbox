@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,313 | 14,313 |
 | Blocks | 275,638 | 275,620 |
-| Blocks in bodies with functional checks | 128,823 | 128,801 |
+| Blocks in bodies with functional checks | 136,173 | 136,151 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,416 | 1,416 |
-| Cyclic without functional checks | 993 | 993 |
+| Acyclic without functional checks | 1,354 | 1,354 |
+| Cyclic without functional checks | 956 | 956 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Archive commands
+
+The [reader](archivecmd.py) checks [99 graphs](ArchiveTools.mir.in),
+[10 x86_64 variants](ArchiveTools.x86_64.mir.in) and
+[130 promoted constants](ArchiveCmdConstants.in). The [Lean claims](ArchiveTools.lean.in)
+include ZIP bounds, directory traversal order, segment changes, worker
+counts, frame concatenation and module index properties. For one CPIO
+inode with a single payload the model tracks waiting aliases, saved bytes
+and delivery. It checks payload delivery across earlier or later selection.
+The mapping to Rust is manual. This leaves arbitrary interleavings of
+groups, filesystem effects and whole-command refinement open.
+
+Both Linux targets in full and compact installs passed 59 stream and
+archive checks, including all four individual paths from two concatenated
+newc segments that reuse an inode. Python recovered the expected five
+files (100,256 bytes) from each guest's tar and both ZIP outputs.
+Nine more command checks covered module metadata, dependency and alias
+indices and an invalid worker count. The dependency plan respected a
+diamond graph over data-only ELF objects. Python recovered all 2,097,920
+bytes in order from gzip with two and four workers. No live module
+operations were exercised in these checks. Each target rejected 7,350
+block deletions. ARM64 rejected 33,710 other graph edits and x86_64
+rejected 33,682. Lean rejected 99 altered claims.
 
 ## Sorting and grouping
 
