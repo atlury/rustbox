@@ -210,3 +210,90 @@ _3 = &mut ((*_1).$bzip.in_buf: alloc::vec::Vec<u8>); _2 = Vec::<u8>::clear(move 
 ((*_1).$bzip.bit_pos: usize) = const @cursor@_usize; _4 = core::option::Option::<BlockOut>::None; drop(((*_1).$bzip.out: core::option::Option<bzip2::decoder::BlockOut>)) =>
 ((*_1).$bzip.out: core::option::Option<bzip2::decoder::BlockOut>) = move _4; drop(((*_1).$bzip.block: core::option::Option<alloc::boxed::Box<bzip2::decoder::BlockDecode>>)) =>
 ((*_1).$bzip.block: core::option::Option<alloc::boxed::Box<bzip2::decoder::BlockDecode>>) = const core::option::Option::<Box<BlockDecode>>::None; ((*_1).$bzip.combined_crc: u32) = const @combined@_u32; ((*_1).$bzip.level: u8) = const @level@_u8; ((*_1).$bzip.phase: bzip2::decoder::Phase) = const bzip2::decoder::Phase::Header; ((*_1).$bzip.poisoned: bool) = const @resetBzip0Call@; ((*_1).$bzip.finishing: bool) = const @resetBzip1Call@; ((*_1).$bzip.retry_at: usize) = const @retry@_usize; ((*_1).$bzip.output_produced: u64) = const @produced@_u64; return;
+
+decLimit effective_max_dict_size(_1: u64) -> u64
+_2 = Lt(copy _1, const 4096_u64); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const 4096_u64; goto -> bb6;
+_3 = Gt(copy _1, const 4294967295_u64); switchInt(move _3) -> [0: bb4, otherwise: bb3];
+_0 = const 4294967295_u64; goto -> bb5;
+_0 = copy _1; goto -> bb5;
+goto -> bb6;
+return;
+-- CTFE
+_3 = copy _1; _2 = Lt(move _3, const lzma2_internal::lzma2_decoder::MIN_DICT_SIZE); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const lzma2_internal::lzma2_decoder::MIN_DICT_SIZE; goto -> bb6;
+_5 = copy _1; _4 = Gt(move _5, const lzma2_internal::lzma2_decoder::MAX_DICT_SIZE); switchInt(move _4) -> [0: bb4, otherwise: bb3];
+_0 = const lzma2_internal::lzma2_decoder::MAX_DICT_SIZE; goto -> bb5;
+_0 = copy _1; goto -> bb5;
+goto -> bb6;
+return;
+
+encLimit encoder_dict_size(_1: u32) -> u32
+_2 = Lt(copy _1, const 4096_u32); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const 4096_u32; goto -> bb6;
+_3 = Gt(copy _1, const 1610612736_u32); switchInt(move _3) -> [0: bb4, otherwise: bb3];
+_0 = const 1610612736_u32; goto -> bb5;
+_0 = copy _1; goto -> bb5;
+goto -> bb6;
+return;
+-- CTFE
+_3 = copy _1; _2 = Lt(move _3, const lzma2_internal::lzma2_encoder::MIN_ENCODER_DICT_SIZE); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const lzma2_internal::lzma2_encoder::MIN_ENCODER_DICT_SIZE; goto -> bb6;
+_5 = copy _1; _4 = Gt(move _5, const lzma2_internal::lzma2_encoder::MAX_ENCODER_DICT_SIZE); switchInt(move _4) -> [0: bb4, otherwise: bb3];
+_0 = const lzma2_internal::lzma2_encoder::MAX_ENCODER_DICT_SIZE; goto -> bb5;
+_0 = copy _1; goto -> bb5;
+goto -> bb6;
+return;
+
+dictCode dict_prop_byte(_1: u32) -> u8
+_0 = const 0_u8; goto -> bb1;
+_3 = copy _0; _2 = Lt(move _3, const 40_u8); switchInt(move _2) -> [0: bb5, otherwise: bb2];
+_8 = copy _0; _7 = move _8 as u64 (IntToInt); _6 = BitAnd(move _7, const 1_u64); _5 = BitOr(const @baseBits@_u64, move _6); _11 = copy _0; _10 = Div(move _11, const 2_u8); _9 = Add(move _10, const @power@_u8); _4 = Shl(move _5, move _9); _13 = copy _1 as u64 (IntToInt); _12 = Ge(copy _4, move _13); switchInt(move _12) -> [0: bb4, otherwise: bb3];
+goto -> bb6;
+_0 = Add(copy _0, const 1_u8); goto -> bb1;
+_0 = const 40_u8; goto -> bb6;
+return;
+-- CTFE
+_2 = const 0_u8; goto -> bb1;
+_6 = copy _2; _5 = Lt(move _6, const 40_u8); switchInt(move _5) -> [0: bb6, otherwise: bb2];
+_11 = copy _2; _10 = move _11 as u64 (IntToInt); _9 = BitAnd(move _10, const 1_u64); _8 = BitOr(const @baseBits@_u64, move _9); _14 = copy _2; _15 = Eq(const 2_u8, const 0_u8); assert(!move _15, "attempt to divide `{}` by zero", copy _14) -> [success: bb3, unwind unreachable];
+_13 = Div(move _14, const 2_u8); _12 = Add(move _13, const @power@_u8); _7 = Shl(move _8, move _12); _18 = copy _7; _20 = copy _1; _19 = move _20 as u64 (IntToInt); _17 = Ge(move _18, move _19); switchInt(move _17) -> [0: bb5, otherwise: bb4];
+_0 = copy _2; goto -> bb7;
+_16 = const (); _2 = Add(copy _2, const 1_u8); _4 = const (); ConstEvalCounter; goto -> bb1;
+_3 = const (); _0 = const 40_u8; goto -> bb7;
+return;
+
+checkWidth check_size_for(_1: u8) -> usize
+switchInt(copy _1) -> [0: bb14, otherwise: bb2];
+_0 = const @width5@_usize; goto -> bb15;
+_8 = Le(const 1_u8, copy _1); switchInt(move _8) -> [0: bb4, otherwise: bb13];
+_0 = const @width1@_usize; goto -> bb15;
+_6 = Le(const 4_u8, copy _1); switchInt(move _6) -> [0: bb6, otherwise: bb12];
+_0 = const @width2@_usize; goto -> bb15;
+_4 = Le(const 7_u8, copy _1); switchInt(move _4) -> [0: bb8, otherwise: bb11];
+_0 = const @width3@_usize; goto -> bb15;
+_2 = Le(const 10_u8, copy _1); switchInt(move _2) -> [0: bb1, otherwise: bb10];
+_0 = const @width4@_usize; goto -> bb15;
+_3 = Le(copy _1, const 12_u8); switchInt(move _3) -> [0: bb1, otherwise: bb9];
+_5 = Le(copy _1, const 9_u8); switchInt(move _5) -> [0: bb8, otherwise: bb7];
+_7 = Le(copy _1, const 6_u8); switchInt(move _7) -> [0: bb6, otherwise: bb5];
+_9 = Le(copy _1, const 3_u8); switchInt(move _9) -> [0: bb4, otherwise: bb3];
+_0 = const @width0@_usize; goto -> bb15;
+return;
+-- CTFE
+same
+
+const MAX_DICT_SIZE
+_2 = const core::num::<impl isize>::MAX as u64 (IntToInt); _3 = const core::num::<impl u32>::MAX as u64 (IntToInt); _1 = Lt(move _2, move _3); switchInt(move _1) -> [0: bb2, otherwise: bb1];
+_0 = const core::num::<impl isize>::MAX as u64 (IntToInt); goto -> bb3;
+_0 = const core::num::<impl u32>::MAX as u64 (IntToInt); goto -> bb3;
+return;
+
+const MAX_ENCODER_DICT_SIZE
+_1 = Ge(const core::num::<impl usize>::BITS, const 64_u32); switchInt(move _1) -> [0: bb3, otherwise: bb1];
+_2 = const 29_i32 as u32 (IntToInt); _3 = Lt(move _2, const 32_u32); assert(move _3, "attempt to shift left by `{}`, which would overflow", const 29_i32) -> [success: bb2, unwind: bb6];
+_0 = Shl(const 3_u32, const 29_i32); goto -> bb5;
+_4 = const 20_i32 as u32 (IntToInt); _5 = Lt(move _4, const 32_u32); assert(move _5, "attempt to shift left by `{}`, which would overflow", const 20_i32) -> [success: bb4, unwind: bb6];
+_0 = Shl(const 128_u32, const 20_i32); goto -> bb5;
+return;
+resume;

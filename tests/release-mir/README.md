@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 38,504 | 38,516 |
+| Blocks in bodies with functional checks | 38,579 | 38,591 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,269 | 3,268 |
-| Cyclic without functional checks | 1,761 | 1,760 |
+| Acyclic without functional checks | 3,263 | 3,262 |
+| Cyclic without functional checks | 1,759 | 1,758 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -179,9 +179,8 @@ pseudorandom bytes around row and block boundaries.
 
 ## Codec state and costs
 
-The [reader](codec_state.py) matches [111 release blocks](CodecState.mir.in)
-across 50 runtime bodies and the constant-evaluation copy of the CRC
-constructor. Expanded declarations supply field indices. The checked
+The [reader](codec_state.py) matches [186 release blocks](CodecState.mir.in)
+across 54 runtime bodies and five constant-evaluation copies. Expanded declarations supply field indices. The checked
 constants include the zlib dictionary phase and XZ stream flags.
 The [Lean contracts](CodecState.lean.in) cover initialization, selected
 fields after reset, error propagation, stop flags around block decoding,
@@ -191,7 +190,24 @@ The literal length must fit a Rust slice and the match length must be
 at least four. The Adler update checks target-specific dispatch and
 result placement. The arithmetic inside the selected routine is separate.
 
-The matcher rejected 111 single-block deletions and 539 changes to
+The [XZ file format](https://tukaani.org/xz/xz-file-format.txt) defines
+the 16 check widths in section 2.1.1.2 and the dictionary sizes in
+section 5.3.1. Lean checks every width, proves that the selector returns
+the least sufficient dictionary code for every 32-bit request and
+bounds its search by 40 iterations. The two local clamps use separate
+limits for encoding and decoding. The checker requires both emitted
+graphs for each function, the associated constant initializers and
+agreement on captured values. Compile-time runs assume sufficient fuel.
+
+For these eight bodies the reader rejected all 75 block deletions and
+321 changes to fixed operands or edges per target. Sixteen further
+changes affected the eight shared parameters. Lean rejected a change
+to each parameter. Both Linux guests compared 124 boundary inputs,
+two larger decoder limits, 16 check widths and 131,072 more requests
+per build mode. These tests select sizes without allocating dictionaries
+of those sizes.
+
+For the earlier 51 bodies the matcher rejected 111 single-block deletions and 539 changes to
 registers, fields and jump targets on each architecture. Changing each
 of 108 captured values separately broke a Lean proof on both targets.
 Calls, drops, allocation and slice operations assume their specified

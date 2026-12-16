@@ -31,6 +31,8 @@ def extract(path, out, arch):
     check(table["deflate::decoder::DecState"][0] == ["BlockHeader", "0", "unit"], "block header")
     check(table["zlib::DecPhase"][2] == ["NeedDict", "2", "unit"], "dictionary phase")
     check("const STREAM_FLAGS_CHECK_CRC32: u8 = const 1_u8;" in text, "CRC32 check")
+    for ty, name in (("u64", "MIN_DICT_SIZE"), ("u32", "MIN_ENCODER_DICT_SIZE")):
+        check(text.count(f"const {name}: {ty} = const 4096_{ty};") == 1, name)
     for name, expected in (
         (r"zlib::<impl at [^>]+>::needs_dictionary::promoted\[0\]", "zlib::DecPhase::NeedDict"),
         (r"build_stream_header::promoted\[0\]", "const xz::STREAM_FLAGS"),
@@ -56,15 +58,27 @@ def extract(path, out, arch):
     for item in patterns.strip().split("\n\n"):
         name, graph = item.split(" ", 1)
         header, pattern = graph.split("\n", 1)
+        if name == "const":
+            body, = re.findall(r"^const "+header+r": [^\n]+ = \{\n(.*?)^\}", text, re.M | re.S)
+            check(abi.graph(body.replace("bb6 (cleanup):", "bb6:")) == pattern, header)
+            continue
         sig = "fn "+header+" {"
         group = groups[sig]
-        check(len(group) == (2 if name in ("adler", "crc", "bitWriter", "maxDict") else 1), sig)
+        pattern, paired, other = pattern.partition("\n-- CTFE\n")
+        check(len(group) == (2 if paired or name in ("adler", "crc", "bitWriter", "maxDict") else 1), sig)
         pos, body = group.pop(0)
         fields = abi.capture(pattern, abi.graph(body))
         check(fields is not None and params.keys().isdisjoint(fields), name)
         params.update(fields)
         hits[path.name, text.count("\n", 0, pos)+1, sig] = "codec_state", "codec_"+name
-    check(len(hits) == len(set(hits.values())) == 51, "codec state coverage")
+        if paired:
+            copy, block = group.pop()
+            check(not text.endswith("// MIR FOR CTFE\n", 0, pos) and
+                  text.endswith("// MIR FOR CTFE\n", 0, copy), name)
+            second = abi.capture(pattern if other == "same" else other, abi.graph(block))
+            check(second == fields, name)
+            hits[path.name, text.count("\n", 0, copy)+1, sig] = "codec_state", "codec_"+name
+    check(len(hits) == 59 and len(set(hits.values())) == 55, "codec state coverage")
     return params, hits
 
 
@@ -95,11 +109,11 @@ def validate(arch, files, out):
     params["adlerRef"] = {"aarch64": "lanes", "x86_64": "swar"}[arch]
     lean = (here/"CodecState.lean.in").read_text()
     check(set(re.findall(r"@(\w+)@", lean)) == params.keys(), "codec parameters")
-    proofs = [name for _, name in hits.values()]
+    proofs = dict.fromkeys(name for _, name in hits.values())
     dest = out/(arch+"-codec-state.lean")
     dest.write_text(re.sub(r"@(\w+)@", lambda m: params[m[1]], lean) +
                     "".join("#print axioms "+p+"\n" for p in proofs)+"end Checked\n")
     check_lean(dest, proofs)
-    print(arch, len(hits), "codec state and cost contracts, one Adler block loop")
+    print(arch, len(hits), "codec state and cost contracts, Adler and dictionary loops")
     hits.update(adler(arch, path, out))
     return hits
