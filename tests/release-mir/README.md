@@ -32,12 +32,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
-| Blocks | 276,498 | 276,480 |
-| Blocks in bodies with functional checks | 37,451 | 37,457 |
-| Acyclic bodies | 12,479 | 12,480 |
-| Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,451 | 3,450 |
-| Cyclic without functional checks | 1,765 | 1,764 |
+| Blocks | 276,484 | 276,466 |
+| Blocks in bodies with functional checks | 37,578 | 37,584 |
+| Acyclic bodies | 12,480 | 12,481 |
+| Cyclic bodies | 1,869 | 1,868 |
+| Acyclic without functional checks | 3,449 | 3,448 |
+| Cyclic without functional checks | 1,762 | 1,761 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1750,12 +1750,12 @@ The [comparison](installed.py) checks installed binaries against their respectiv
 
 ## PID 1 Linux calls
 
-The [reader](linux_io.py) reuses the ABI graph matcher for 52 release
-bodies including three loops. It checks [240 blocks](Linux.mir.in),
+The [reader](linux_io.py) reuses the ABI graph matcher for 57 release
+bodies including five cyclic bodies. It checks [367 blocks](Linux.mir.in),
 target-specific pointer casts, declaration layouts, C string allocations
-and unit callbacks. Ninety-one extracted values feed the
-[Lean contracts](Linux.lean.in). Fixed operand paths and branches are
-reviewed against their models. Each of 91 individual changes failed
+and unit callbacks. The [Linux](Linux.lean.in) and [buffer](Buffered.lean.in)
+contracts use 99 extracted values. Fixed operand paths and branches are
+reviewed against their models. Each of 99 individual changes failed
 its intended theorem per target, including the owner and group slots,
 signal list, buffer size, flags and call targets.
 
@@ -1768,6 +1768,21 @@ closed on a finite sequence of opens. The parking loop checks finite
 prefixes of returning calls. The watchdog check covers the selected
 timeout given the two ioctl results. Reboot checks cover the chosen
 request and returned status under the syscall contract.
+
+The buffer proof compares the byte accumulator with a remaining-budget
+reader on finite traces. It assumes the reported bytes are initialized,
+the allocator reports its result and UTF-8 decoding is correct. It
+covers interruptions, EOF, a full 65,536-byte line, and preservation of
+the caller's string on failure. Output is the sequence of attempted
+writes plus residual bytes. The formatter ignores write errors, so
+delivery is a separate property.
+
+The smaller formatter saved 128 bytes on ARM64 and 64 on x86_64. In
+each guest and mode, the old and new writers matched on 526,338 length
+pairs and 2,052 Unicode cases with a failing sink. Real files and pipes
+covered 392 bounded reads, 1,026 formatted writes, seven line reads
+and six numeric errors. Full reboot and compact shutdown passed on both
+targets.
 
 Linux guest runs with overflow checks and debug assertions enabled and
 disabled each tested 1,025 pipe lengths, 256 datagram pairs and 512

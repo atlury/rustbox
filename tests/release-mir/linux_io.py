@@ -4,6 +4,7 @@ import re
 import abi
 from values import bodies, check_lean
 from sys_calls import check
+from sys_init import layout
 
 hostname = {
     "aarch64": """_4 = core::str::<impl str>::as_ptr(copy _1) =>
@@ -18,11 +19,13 @@ def extract(arch, path, text):
     folder = Path(__file__).parent
     arm = arch == "aarch64"
     decl = (path.parent.parent/"declarations"/(path.stem+".rs")).read_text()
-    for layout in ("#[repr(transparent)] pub struct Path([u8]);", "pub struct File(pub(crate) i32);",
+    for record in ("struct FdWriter { fd: i32, buf: [u8; 512], len: usize, }",
+                   "pub struct Error(i32, Option<String>);",
+                   "#[repr(transparent)] pub struct Path([u8]);", "pub struct File(pub(crate) i32);",
                    "pub struct Entries { dir: alloc::rc::Rc<PathBuf>, stream: *mut c::DIR, done: bool, }",
                    "struct DirGuard(*mut c::DIR);", "pub struct UnixDatagram(pub File);",
                    "pub enum RebootMode { Restart, PowerOff, Halt, }"):
-        check(layout in " ".join(decl.split()), layout)
+        check(record in " ".join(decl.split()), record)
 
     def literal(m):
         key, size = m.groups()
@@ -31,6 +34,9 @@ def extract(arch, path, text):
         check(len(value) == int(size), key)
         return "alloc_id: "+literals[value]+", meta: "+size
 
+    for method in (r"io::<impl at [^>]+>::read_bytes", "io::read_line"):
+        block, = re.findall(r"^const "+method+r"::promoted\[0\]: &io::ErrorKind = \{\n(.*?)^}", text, re.M | re.S)
+        check(abi.graph(block) == "_1 = io::ErrorKind::Interrupted; _0 = &_1; return;", method)
     table = {}
     closures = {}
     for pos, sig, body in bodies(text):
@@ -40,6 +46,8 @@ def extract(arch, path, text):
         table.setdefault(sig, []).append((pos, body))
     patterns = (folder/"Linux.mir.in").read_text().strip()
     patterns = patterns.replace("$char", "u8" if arm else "i8").replace("$hostname", hostname[arch])
+    stat = layout(path)
+    patterns = patterns.replace("$mode", str(stat.index("st_mode"))).replace("$size", str(stat.index("st_size")))
     params, hits = {}, {}
     for item in patterns.replace("$len", "5" if arm else "6").split("\n\n"):
         key, template = item.split(" ", 1)
@@ -53,7 +61,7 @@ def extract(arch, path, text):
         check(fields is not None and fields.keys().isdisjoint(params), (sig, raw))
         params.update(fields)
         hits[path.name, text.count("\n", 0, pos)+1, sig] = "linux_io", "linux_"+key
-    check(len(hits) == len(set(hits.values())) == 52, hits)
+    check(len(hits) == len(set(hits.values())) == 57, hits)
     return params, hits
 
 
@@ -106,6 +114,7 @@ def validate(arch, files, out):
     lean = "import Std\nnamespace Checked\n"+shared[shared.index("abbrev Sample"):shared.index("theorem typeBits")]
     lean += "".join(call_thm(key, *row) for key, row in calls.items())
     lean += (folder/"Linux.lean.in").read_text()
+    lean += (folder/"Buffered.lean.in").read_text()
     params.update(directory="0x4000" if arch == "aarch64" else "0x10000", rebootNr="142" if arch == "aarch64" else "169")
     check(set(params) == set(re.findall(r"@(\w+)@", lean)), "Linux slot coverage")
     for key, value in params.items():

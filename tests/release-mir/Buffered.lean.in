@@ -1,0 +1,189 @@
+
+-- Buffered output records requests to write_all. A returning error is
+-- discarded by the formatter, so this is not a delivery guarantee.
+abbrev Bytes := List UInt8
+
+def flush (buf : Bytes) : List Bytes × Bytes :=
+  (if buf.length > 0 then [buf] else [], [])
+
+def put (buf input : Bytes) : List Bytes × Bytes :=
+  if input.length > @capacity@ - buf.length then
+    let r := flush buf
+    if input.length ≥ @direct@ then (r.1 ++ [input], [])
+    else (r.1, r.2 ++ input)
+  else ([], buf ++ input)
+
+theorem linux_flush (buf : Bytes) :
+    (flush buf).1.flatten = buf ∧ (flush buf).2 = [] ∧
+    (flush buf).1.length = if buf = [] then 0 else 1 := by
+  cases buf <;> simp [flush]
+
+theorem linux_write_str (buf input : Bytes) (h : buf.length ≤ 512) :
+    let r := put buf input
+    r.1.flatten ++ r.2 = buf ++ input ∧ r.2.length ≤ 512 ∧
+    (buf.length + input.length ≤ 512 → r = ([],buf ++ input)) ∧
+    (buf.length + input.length > 512 → r.1.length = (if buf = [] then 0 else 1) +
+      (if input.length ≥ 512 then 1 else 0)) := by
+  have hf := linux_flush buf
+  dsimp [put]
+  split
+  · split <;> simp [hf.1,hf.2.1,hf.2.2] <;> omega
+  · simp; omega
+
+def message (e : Int) : Option String → String
+  | some text => text
+  | none => "Linux error " ++ toString e
+theorem linux_fmt (e : Int) (msg : Option String) :
+    message e msg = msg.getD ("Linux error " ++ toString e) := by cases msg <;> rfl
+
+-- Finite input traces. A missing reply represents a pending read.
+-- A positive read supplies initialized bytes only, bounded by the
+-- requested count. Spare capacity is measured immediately before read.
+inductive Read where
+  | reserve (ok : Bool)
+  | error (code : Nat)
+  | data (spare : Nat) (bytes : Bytes)
+
+inductive End where
+  | pending | done | error (n : Nat) | badReply
+  deriving DecidableEq
+
+def gather (limit : Nat) (acc : Bytes) : List Read → Bytes × End
+  | [] => (acc, if acc.length < limit then .pending else .done)
+  | e::es =>
+    if acc.length < limit then
+      match e with
+      | .reserve ok => if ok then gather limit acc es else (acc,.error @nomem@)
+      | .error n => if n == 4 then gather limit acc es else (acc,.error n)
+      | .data spare bs =>
+        if bs.length > min spare (limit - acc.length) then (acc,.badReply)
+        else if bs.isEmpty then (acc,.done)
+        else gather limit (acc ++ bs) es
+    else (acc,.done)
+
+-- The reference counts remaining capacity and prepends each chunk to
+-- the suffix independently of the growable vector used by gather.
+def prefixRead (room : Nat) : List Read → Bytes × End
+  | [] => ([], if room = 0 then .done else .pending)
+  | e::es =>
+    if room = 0 then ([],.done) else
+    match e with
+    | .reserve false => ([],.error 12)
+    | .reserve true => prefixRead room es
+    | .error n => if n = 4 then prefixRead room es else ([],.error n)
+    | .data _ [] => ([],.done)
+    | .data spare bs =>
+      if bs.length ≤ room ∧ bs.length ≤ spare then
+        let r := prefixRead (room-bs.length) es
+        (bs ++ r.1,r.2)
+      else ([],.badReply)
+
+theorem gatherPrefix (limit : Nat) (acc : Bytes) (es : List Read) (h : acc.length ≤ limit) :
+    let r := gather limit acc es
+    let ref := prefixRead (limit - acc.length) es
+    r = (acc ++ ref.1,ref.2) ∧ r.1.length ≤ limit := by
+  induction es generalizing acc with
+  | nil =>
+    simp [gather,prefixRead,h]
+    split <;> split <;> first | rfl | omega
+  | cons e es ih =>
+    have step := ih acc h
+    by_cases lt : acc.length < limit
+    · have ne : limit - acc.length ≠ 0 := by omega
+      cases e with
+      | reserve ok => cases ok <;> simp [gather,prefixRead,lt,ne,h]
+                      exact step
+      | error n =>
+        by_cases eq : n = 4
+        · subst n; simpa [gather,prefixRead,lt,ne] using step
+        · simp [gather,prefixRead,lt,ne,eq,h]
+      | data spare bs =>
+        cases bs with
+        | nil => simp [gather,prefixRead,lt,ne,h]
+        | cons x xs =>
+          have len : (acc ++ x::xs).length = acc.length + (x::xs).length := by simp
+          by_cases room : (x::xs).length ≤ limit - acc.length ∧ (x::xs).length ≤ spare
+          · have sub : limit - (acc ++ x::xs).length = limit - acc.length - (x::xs).length := by omega
+            have ok : ¬(x::xs).length > min spare (limit-acc.length) := by omega
+            have tail := ih (acc ++ x::xs) (by omega)
+            rw [sub] at tail
+            simp only [gather, prefixRead, lt, ne, room, ok, ite_true, ite_false, List.isEmpty_cons,
+              Bool.false_eq_true, tail.1, List.append_assoc]
+            simpa [tail.1] using tail.2
+          · have large : (x::xs).length > min spare (limit-acc.length) := by omega
+            simp only [gather,prefixRead,lt,ne,room,large,ite_true,ite_false,List.append_nil,h,and_self]
+    · simp [gather,prefixRead,lt,show limit - acc.length = 0 by omega,h]
+
+theorem linux_read_bytes (limit size used : Nat) (mode : BitVec 32)
+    (valid : size < 2^63) (lt : used < limit) (es : List Read) :
+    (mode &&& @mask@ == @reg@) = (mode &&& 0xf000 == 0x8000) ∧
+    min size limit + 1 ≤ 2^64-1 ∧
+    (0 < min (limit-used) @reserve@ ∧ min (limit-used) @reserve@ = min (limit-used) 8192) ∧
+    gather limit [] es = prefixRead limit es ∧ (gather limit [] es).1.length ≤ limit := by
+  have h := gatherPrefix limit [] es (by simp)
+  simp only [List.length_nil,Nat.sub_zero,List.nil_append] at h
+  exact ⟨rfl,by omega,⟨by omega,by omega⟩,h⟩
+
+inductive Input where
+  | byte (b : UInt8)
+  | error (code : Nat)
+  | eof
+
+def line (acc : Bytes) : List Input → Bytes × End
+  | [] => (acc,.pending)
+  | .eof::_ => (acc,.done)
+  | .error n::es => if n == 4 then line acc es else (acc,.error n)
+  | .byte b::es =>
+    if acc.length ≥ @maxLine@ then (acc,.error 84)
+    else if b == @newline@ then (acc ++ [b],.done)
+    else line (acc ++ [b]) es
+
+def firstLine (room : Nat) : List Input → Bytes × End
+  | [] => ([],.pending)
+  | .eof::_ => ([],.done)
+  | .error n::es => if n = 4 then firstLine room es else ([],.error n)
+  | .byte b::es =>
+    if room = 0 then ([],.error 84)
+    else if b = 10 then ([10],.done)
+    else let r := firstLine (room-1) es
+         (b :: r.1, r.2)
+
+theorem linePrefix (acc : Bytes) (es : List Input) (h : acc.length ≤ 65536) :
+    let r := line acc es
+    let ref := firstLine (65536-acc.length) es
+    r = (acc ++ ref.1,ref.2) ∧ r.1.length ≤ 65536 := by
+  induction es generalizing acc with
+  | nil => simp [line,firstLine,h]
+  | cons e es ih =>
+    cases e with
+    | eof => simp [line,firstLine,h]
+    | error n =>
+      by_cases eq : n = 4 <;> simp [line,firstLine,eq,h]
+      exact ih acc h
+    | byte b =>
+      by_cases full : acc.length ≥ 65536
+      · simp [line,firstLine,full,h,show 65536-acc.length=0 by omega]
+      have ne : 65536-acc.length ≠ 0 := by omega
+      have ok : (acc ++ [b]).length ≤ 65536 := by simp; omega
+      by_cases nl : b = 10
+      · subst b; simp [line,firstLine,full,ne]; omega
+      have tail := ih (acc ++ [b]) ok
+      rw [show 65536 - (acc ++ [b]).length = 65536 - acc.length - 1 by simp; omega] at tail
+      simpa [line,firstLine,full,ne,nl] using tail
+
+def publish (decode : Bytes → Option String) (old : String) (r : Bytes × End) : String × End :=
+  match r.2 with
+  | .done => match decode r.1 with
+    | some s => (old ++ s,.done)
+    | none => (old,.error 84)
+  | other => (old,other)
+
+theorem linux_read_line (es : List Input) (decode : Bytes → Option String) (old : String) :
+    let r := publish decode old (line [] es)
+    r = publish decode old (firstLine 65536 es) ∧ (line [] es).1.length ≤ 65536 ∧
+    (r.2 ≠ .done → r.1 = old) := by
+  have h := linePrefix [] es (by simp)
+  simp only [List.length_nil,Nat.sub_zero,List.nil_append] at h
+  refine ⟨congrArg _ h.1,h.2,?_⟩
+  dsimp [publish]
+  split <;> first | simp | split <;> simp

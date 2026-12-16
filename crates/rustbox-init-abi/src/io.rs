@@ -155,27 +155,18 @@ impl FdWriter {
     }
 }
 impl fmt::Write for FdWriter {
-    fn write_str(&mut self, mut s: &str) -> fmt::Result {
-        while !s.is_empty() {
-            let avail = self.buf.len() - self.len;
-            if s.len() <= avail {
-                self.buf[self.len..self.len + s.len()].copy_from_slice(s.as_bytes());
-                self.len += s.len();
-                break;
-            }
-            if self.len > 0 {
-                self.flush();
-            }
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        if s.len() > self.buf.len() - self.len {
+            self.flush();
             if s.len() >= self.buf.len() {
                 let file = core::mem::ManuallyDrop::new(File(self.fd));
                 let _ = file.write_all(s.as_bytes());
-                break;
+                return Ok(());
             }
-            let take = s.len().min(self.buf.len());
-            self.buf[..take].copy_from_slice(&s.as_bytes()[..take]);
-            self.len = take;
-            s = &s[take..];
         }
+        let end = self.len + s.len();
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
         Ok(())
     }
 }
