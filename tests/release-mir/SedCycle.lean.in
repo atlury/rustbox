@@ -1,0 +1,118 @@
+import Std
+namespace Checked
+
+-- Branch on substitution success (t) or failure (T). An unselected
+-- command cannot consume the substitution flag.
+private def branch (sel bang success test : Bool) (jump next : Nat) :=
+  if sel == bang then (next,success)
+  else if test then
+    if success then (jump,false) else (next,success)
+  else if !success then (jump,success) else (next,false)
+
+theorem cycle (sel bang success test : Bool) (jump next : Nat) :
+    branch sel bang success test jump next =
+      (if sel != bang && success == test then jump else next,
+       success && sel == bang) := by
+  cases sel <;> cases bang <;> cases success <;> cases test <;> rfl
+
+private def enters (mask : UInt8) (success watch : Bool) :=
+  let bits := mask >>> (if success then 1 else 0)
+  bits &&& 1 != 0 || (bits &&& 4 != 0 && watch)
+
+theorem chains (mask : UInt8) (success watch : Bool) :
+    enters mask success watch =
+      ((mask &&& (if success then 2 else 1)) != 0 ||
+       (watch && (mask &&& (if success then 8 else 4)) != 0)) := by
+  revert mask success watch; decide
+
+-- The decimal output loop grows a suffix by one digit on the left.
+private def digits : Nat → Nat → List Nat
+  | 0, _ => []
+  | f+1, n => if n = 0 then [] else digits f (n/10) ++ [n%10 + 48]
+
+private def value (ds : List Nat) := ds.foldl (fun acc c => acc*10+(c-48)) 0
+
+theorem decimal (n : Nat) (h : n < 2^64) :
+    let ds := if n = 0 then [48] else digits 23 n
+    value ds = n ∧ ds.length ≤ 23 ∧ ds ≠ [] ∧ ∀ c ∈ ds, 48 ≤ c ∧ c ≤ 57 := by
+  have loop (f m : Nat) (small : m < 10^f) :
+      value (digits f m) = m ∧ (digits f m).length ≤ f ∧
+      ∀ c ∈ digits f m, 48 ≤ c ∧ c ≤ 57 := by
+    induction f generalizing m with
+    | zero =>
+      have : m = 0 := by simpa using small
+      subst m; simp [digits,value]
+    | succ f ih =>
+      rw [Nat.pow_succ] at small
+      specialize ih (m/10) (by omega)
+      by_cases e : m = 0
+      · simp [digits,e,value]
+      · simp [digits,e,value] at *
+        grind
+  by_cases e : n = 0
+  · simp [e,value]
+  · have ne : digits 23 n ≠ [] := by rw [digits]; simp [e]
+    simpa [e,ne] using loop 23 n (by omega)
+
+private def execute : List (Option Int) → Option Int × Nat
+  | [] => (none,0)
+  | some status::_ => (some status,1)
+  | none::xs => let p := execute xs; (p.1,p.2+1)
+
+theorem runLoop (xs : List (Option Int)) :
+    (execute xs).1 = xs.findSome? id ∧
+    (execute xs).2 = min xs.length ((xs.takeWhile Option.isNone).length + 1) := by
+  induction xs with
+  | nil => decide
+  | cons x xs ih =>
+    cases x <;> simp [execute,ih] <;> omega
+
+-- Match endpoints are distinct for counted non-overlapping matches,
+-- even when a match has zero length. Every captured group lies within
+-- its corresponding match.
+theorem replace (n literal groups hits captured : Nat)
+    (length : n ≤ 2^24) (litBound : literal ≤ 2^24) (groupBound : groups ≤ 2^24)
+    (ends : hits ≤ n+1) (spans : captured ≤ n) :
+    let bound := literal * (n+1) + groups*n
+    literal*hits + groups*captured ≤ bound ∧ bound < 2^64 ∧
+    (bound ≤ 2^24 → n + literal*hits + groups*captured ≤ 2^25) := by
+  have a := Nat.mul_le_mul_left literal ends
+  have b := Nat.mul_le_mul_left groups spans
+  have c := Nat.mul_le_mul litBound (show n+1 ≤ 2^24+1 by omega)
+  have d := Nat.mul_le_mul groupBound length
+  dsimp; omega
+
+-- P prints the first segment. D cuts through the delimiter and restarts
+-- on a strictly shorter line, or finishes if no delimiter exists.
+theorem segment (data : List UInt8) (d : UInt8) :
+    let a := data.takeWhile (· != d)
+    let b := data.dropWhile (· != d)
+    data = a ++ b ∧ (b = [] ∨ b.head? = some d) ∧
+    (b ≠ [] → (b.drop 1).length < data.length) := by
+  have h : data = data.takeWhile (· != d) ++ data.dropWhile (· != d) :=
+    List.takeWhile_append_dropWhile.symm
+  have e : data.dropWhile (· != d) = [] ∨ (data.dropWhile (· != d)).head? = some d := by
+    induction data with
+    | nil => simp
+    | cons b bs ih =>
+      by_cases t : b = d <;> simp [t] at * <;> assumption
+  have len := congrArg List.length h
+  rw [List.length_append] at len
+  refine ⟨h,e,?_⟩
+  intro ne
+  rw [List.length_drop]
+  have := List.length_pos_iff.mpr ne
+  omega
+
+private def track : List Bool → Nat → Option Nat → Option Nat
+  | [], _, last => last
+  | yes::xs, i, last => track xs (i+1) (if yes then some i else last)
+
+theorem lastChange (xs : List Bool) (i : Nat) (last : Option Nat) :
+    track xs i last =
+      (((xs.zipIdx i).filterMap (fun (b,k) => if b then some k else none)).getLast? <|> last) := by
+  induction xs generalizing i last with
+  | nil => simp [track]
+  | cons b bs ih =>
+    cases b <;> simp [track,List.zipIdx_cons,ih,List.getLast?_cons]
+    all_goals generalize List.getLast? _ = v; cases v <;> rfl

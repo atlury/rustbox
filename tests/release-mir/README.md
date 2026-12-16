@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 57,309 | 57,315 |
+| Blocks in bodies with functional checks | 57,878 | 57,884 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,002 | 2,003 |
-| Cyclic without functional checks | 1,600 | 1,599 |
+| Acyclic without functional checks | 1,999 | 2,000 |
+| Cyclic without functional checks | 1,594 | 1,593 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,48 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed interpreter cycles
+
+[Three graphs](SedCycle.mir.in) cover 280 blocks across the
+[cycle, outer loop and editor substitution](../../applets/sed/src/exec.rs).
+[Lean](SedCycle.lean.in) checks selection and consumption of the success
+flag for both conditional branches, scheduler masks, decimal line number
+encoding and the first-segment split. The finite outer trace stops at
+the first quit status. The editor reports the last changed row. For
+16 MiB rows and bounded replacement programs, the expansion estimate
+fits 64 bits given disjoint captures per reference and at most one
+counted match per endpoint. These are conditional properties. No claim
+is made that arbitrary scripts terminate or that the regex engine always
+supplies the required spans.
+
+Each installed profile on both architectures passed 136 interpreter and
+40 editor cases, including repeated branching, hold and pattern spaces,
+output on quit, partial deletion and last-change reporting.
+The [checker](sed_script.py) rejected 280 block deletions and 1,684
+other edits per target. Lean rejected eight model changes.
+
+## Sed matching and substitution
+
+[Six graphs](SedMatch.mir.in) cover 289 blocks of the [interpreter](../../applets/sed/src/exec.rs).
+[Lean](SedMatch.lean.in) checks previous-site selection, capture mode,
+periodic addresses, saturated next multiples, numeric range inclusion,
+capture slices and concatenation, splice endpoints, octal output and
+wrapping. Substitution uses a decreasing natural number equal to twice
+the remaining length plus one when a zero-length match can be counted.
+After an empty replacement at the same offset, a second empty match
+must consume a byte or stop. The proof assumes ordered, bounded spans,
+representable lengths and a terminating matcher. It does not prove the
+entire regex engine or the in-place memory moves.
+
+A strict upper bound on a newly opened range survived the original
+consecutive-line theorem. Earlier commands may skip the start. The new
+first-visit theorem rejects this change even if execution begins on the
+last addressed line. Both profiles on both Linux architectures passed
+304 command cases including 63 with skipped lines. Tests included 255
+input strings per substitution script, optional captures, empty matches
+and wrapped byte listings. Each [reader](sed_script.py) rejected 289
+block deletions and 1,855 other edits. Lean rejected eleven model edits.
 
 ## Sed stream I/O
 

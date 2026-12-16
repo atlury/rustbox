@@ -1,0 +1,152 @@
+import Std
+namespace Checked
+
+private def choose (previous : Option Nat) (index : Nat) (concrete : Bool) :=
+  if concrete then some index else previous
+
+theorem site (sites : List (Option Nat)) (old : Option Nat) (regs : Nat) :
+    sites.foldl (fun acc s => match s with
+      | none => acc
+      | some i => choose acc i true) old = (sites.reverse.findSome? id <|> old) ∧
+    (∀ i, choose old i false = old) ∧
+    ((match regs with | 0 => 0 | 1 => 1 | _ => 2) = min 2 regs) := by
+  have last (ss : List (Option Nat)) (e : Option Nat) :
+      ss.foldl (fun acc s => match s with
+        | none => acc
+        | some i => choose acc i true) e = (ss.reverse.findSome? id <|> e) := by
+    induction ss generalizing e with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.foldl_cons,ih,List.reverse_cons,List.findSome?_append]
+      cases u : xs.reverse.findSome? id <;> cases x <;> rfl
+  refine ⟨last sites old,fun _ => rfl,?_⟩
+  match regs with
+  | 0 | 1 => rfl
+  | n+2 => simp
+
+theorem periodic (line start step : Nat) (_pos : step > 0) :
+    (line ≥ start ∧ (line-start) % step = 0) ↔ ∃ i, line = start + i * step := by
+  constructor
+  · rintro ⟨h,e⟩
+    exact ⟨(line-start)/step, by
+      rw [Nat.mul_comm]; have := Nat.mod_add_div (line-start) step; omega⟩
+  · rintro ⟨i,rfl⟩; simp
+
+-- Saturation preserves the first strict multiple unless it lies beyond
+-- the representable counter, in which case the cap ends the range.
+theorem range (line step limit : Nat) (h : step > 0) :
+    let finish := min limit (line + (step - line % step))
+    finish = min limit ((line / step + 1)*step) ∧
+    (line < limit → line < finish) ∧
+    ∀ k, line < k*step → finish ≤ k*step := by
+  have m := Nat.mod_lt line h
+  have div := Nat.mod_add_div line step
+  have e : line + (step - line % step) = (line / step + 1)*step := by
+    rw [Nat.add_mul, Nat.mul_comm (line / step), Nat.one_mul]; omega
+  refine ⟨by rw [e], by omega,?_⟩
+  intro k hk
+  rw [e]
+  exact Nat.le_trans (Nat.min_le_right _ _) (Nat.mul_le_mul_right _ ((Nat.div_lt_iff_lt_mul h).mpr hk))
+
+abbrev Bytes := List UInt8
+private inductive Part where
+  | literal (s : Bytes)
+  | capture (i : Nat)
+
+private def part (data : Bytes) (regs : List (Int × Int)) : Part → Bytes
+  | .literal text => text
+  | .capture i => match regs[i]? with
+    | some (a,b) => if a ≥ 0 ∧ b > a then (data.drop a.toNat).take (b-a).toNat else []
+    | none => []
+
+theorem expand (data acc : Bytes) (regs : List (Int × Int)) (rep : List Part) :
+    rep.foldl (fun out p => out ++ part data regs p) acc =
+      acc ++ rep.flatMap (part data regs) ∧
+    (∀ i, regs.length ≤ i → part data regs (.capture i) = []) ∧
+    (∀ i a b, regs[i]? = some (a,b) → a < 0 ∨ b ≤ a → part data regs (.capture i) = []) := by
+  refine ⟨?_,?_,?_⟩
+  · induction rep generalizing acc with
+    | nil => simp
+    | cons x xs ih => simp [ih]
+  · intro i h; simp [part,List.getElem?_eq_none h]
+  · intro i a b h hb; simp [part,h]; grind
+
+-- The first empty match at a new offset can replace without moving.
+-- A second empty match at that offset must advance by one or stop.
+private def rank (len start last count : Nat) :=
+  2 * (len-start) + if count = 0 ∨ start > last then 1 else 0
+
+theorem substitute (len start last count a b nth : Nat)
+    (p : start ≤ a) (q : a ≤ b) (r : b ≤ len) :
+    let eligible := b-a > 0 ∨ count = 0 ∨ a > last
+    let total := if eligible then count+1 else count
+    let replace := eligible ∧ total ≥ nth
+    let stop := ¬replace ∧ b-a = 0 ∧ a = len
+    let next := if ¬replace ∧ b-a = 0 then a+1 else b
+    (replace ↔ eligible ∧ count+1 ≥ nth) ∧
+    (¬stop → next ≤ len ∧ rank len next b total < rank len start last count) := by
+  simp only [rank]
+  split <;> split <;> split <;> split <;> omega
+
+-- Either the prefix moves into existing slack, or the suffix shifts
+-- and the buffer is resized. Endpoints are exclusive.
+theorem splice (off len a b r : Nat) (p : a ≤ b) (q : b ≤ len) :
+    let old := off+len
+    let m := b-a
+    let e := off+b
+    let noff := e-r-a
+    (e ≥ r+a → noff+a+r = e ∧ old-noff = a+r+(len-b)) ∧
+    (if r > m then old+r-m else old-(m-r)) = off+a+r+(len-b) := by
+  dsimp
+  split <;> omega
+
+private def octets (x : UInt8) :=
+  ((x >>> 6).toNat, ((x >>> 3) &&& 7).toNat, (x &&& 7).toNat)
+
+theorem listLine (x : UInt8) (limit width n : Int) :
+    let (a,b,c) := octets x
+    a < 4 ∧ b < 8 ∧ c < 8 ∧ 64*a + 8*b + c = x.toNat ∧
+      ((0 < limit ∧ limit-n ≤ width) ↔ (limit > 0 ∧ width+n ≥ limit)) := by
+  have h : ∀ y : UInt8, let (a,b,c) := octets y;
+                         a < 4 ∧ b < 8 ∧ c < 8 ∧ 64*a + 8*b + c = y.toNat := by decide
+  have := h x
+  dsimp only at *
+  omega
+
+-- On a consecutive pass through every positive line, a numeric range
+-- selects the start itself even if the second number precedes it.
+private inductive Phase where
+  | waiting | active | closed
+open Phase
+
+private def step (a b i : Nat) (st : Phase) : Bool × Phase :=
+  match st with
+  | closed => (false,closed)
+  | waiting => if i < a then (false,waiting) else
+      (decide (i ≤ b ∨ i = a), if i ≥ b then closed else active)
+  | active => (decide (i ≤ b), if i ≥ b then closed else active)
+
+private def beforeLine (a b i : Nat) :=
+  if i < a then waiting else if i ≥ b then closed else active
+
+theorem numericRange (a b i : Nat) :
+    step a b (i+1) (beforeLine a b i) =
+      (decide (a ≤ i+1 ∧ i+1 ≤ max a b),beforeLine a b (i+1)) := by
+  unfold beforeLine
+  split <;> try split
+  all_goals simp [step] <;> grind
+
+-- A register over the active line is offset by all preceding discarded
+-- bytes. The end of a participating group is exclusive.
+theorem captured (data : Bytes) (off a b : Nat) (h : a < b) :
+    part (data.drop off) [(a,b)] (.capture 0) =
+      (data.drop (off+a)).take (b-a) := by
+  simp [part,h,List.drop_drop]
+
+-- A preceding branch can skip the addressed command on any earlier
+-- lines. The first visit can be exactly the final line of its range.
+theorem numericEntry (a b i : Nat) :
+    ((step a b i waiting).1 ↔ a ≤ i ∧ (i = a ∨ i ≤ b)) ∧
+    ((step a b i waiting).2 = closed ↔ a ≤ i ∧ b ≤ i) := by
+  simp [step]
+  split <;> simp <;> omega

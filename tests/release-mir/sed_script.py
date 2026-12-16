@@ -64,6 +64,16 @@ def validate(arch, files, out):
         actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
         check(" ".join(actual.split()) == code+" _0 = &_1; return; }", key)
     check(text.count("::program::{constant#0}: usize = const 256_usize;") == 1, "translation table")
+    check(table["regex::Mode"] == [[k,str(i),"unit"] for i,k in enumerate(("Bool","Span","Caps"))],
+          "capture mode")
+    interpreter = app.read_text()
+    _, block = interpreter.split("::do_list::promoted[0]: &core::ops::Range<u8> = {")
+    actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
+    check(" ".join(actual.split()) == "_1 = core::ops::Range::<u8> { start: const 32_u8, "
+          "end: const 127_u8 }; _0 = &_1; return; }", "printable ASCII")
+    _, block = interpreter.split("const exec::replace::promoted[0]: &u8 = {")
+    actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
+    check(" ".join(actual.split()) == "_1 = const 10_u8; _0 = &_1; return; }", "ed row delimiter")
     pending, hits = {}, {}
     for stem, suffix, labels, extra in (
         ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
@@ -71,6 +81,9 @@ def validate(arch, files, out):
         ("SedPlan", "sed-plan", "program jumpTable hot flips", ["translate","accepts","braces","skip"]),
         ("SedIO", "sed-io", "flush fill openNext readLine lastFile initState newline output "
          "pattern appendQueue readSpace", ["resetRange"]),
+        ("SedMatch", "sed-match", "site periodic range expand substitute listLine",
+         ["splice","numericRange","captured","numericEntry"]),
+        ("SedCycle", "sed-cycle", "cycle runLoop replace", ["chains","decimal","segment","lastChange"]),
     ):
         names = labels.split()
         for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
@@ -78,14 +91,14 @@ def validate(arch, files, out):
             sig, expected = rest.split("\n", 1)
             check(name in names and sig not in pending, sig)
             names.remove(name)
-            pending[sig] = name, expected, stem == "SedIO" or name in ("jumpTable","hot","flips")
+            pending[sig] = name, expected, stem in ("SedIO","SedMatch","SedCycle") or name in ("jumpTable","hot","flips")
         check(not names, "missing "+stem)
         proofs = labels.split()+extra
         dest = out/(arch+"-"+suffix+".lean")
         dest.write_text((here/(stem+".lean.in")).read_text() +
                         "".join("#print axioms "+n+"\n" for n in proofs)+"end Checked\n")
         check_lean(dest,proofs)
-    for src, mir in ((path,text), (app,app.read_text())):
+    for src, mir in ((path,text), (app,interpreter)):
         for pos, sig, body in bodies(mir):
             if sig in pending:
                 name, expected, in_app = pending.pop(sig)
