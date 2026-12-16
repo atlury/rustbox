@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 231,822 | 231,800 |
+| Blocks in bodies with functional checks | 243,294 | 243,272 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 507 | 507 |
-| Cyclic without functional checks | 305 | 305 |
+| Acyclic without functional checks | 467 | 467 |
+| Cyclic without functional checks | 242 | 242 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## System and process tools
+
+The [reader](systemtools.py) checks 103 graphs, 11,472 blocks and 184
+promoted constants with 16 x86_64 variants. It checks the use of
+saturating addition and the priority clamp in renice. [Local claims](SystemTools.lean.in)
+cover selected process fields, copy progress, cache layout, CPU masks,
+resource limits and counter arithmetic. Lean rejected 103 altered claims.
+The reader distinguished 61,525 graph edits on ARM64 and 61,497 on
+x86_64. These checks do not prove all scheduler or filesystem interleavings.
+
+Run `python3 tests/release-mir/system_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both profiles on each target ran the existing [guest suite](../rootfs/wave-process.sh)
+for process observations, EFI fixtures and local rsync. Additional checks
+covered four memory units, /proc totals, CPU architecture, sysctl, which,
+flock contention and release, watch and prlimit. The guests compared
+ldd names for BusyBox with the native musl loader. The static ARM64
+executable returned 1 with a diagnostic. The x86_64 static PIE returned
+0 with a static-link message. No network transfer or real firmware
+change was exercised.
 
 ## Volumes and mount tables
 

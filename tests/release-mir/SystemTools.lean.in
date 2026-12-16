@@ -1,0 +1,290 @@
+import Std
+namespace Checked
+
+theorem admin (bytes : List Nat) (h : bytes.length = 16) :
+    2*bytes.length = 32 := by omega
+
+theorem capsh (keys args : Nat) :
+    ¬(keys ≠ 1 ∨ args ≠ 0) ↔ keys = 1 ∧ args = 0 := by simp
+
+theorem deviceClass (wd : Bool) (watch radio : Nat) :
+    (if wd then watch else radio) = (if !wd then radio else watch) := by cases wd <;> rfl
+
+theorem classTag (dev key : List Nat) :
+    (dev ++ 47 :: key).drop (dev.length+1) = key := by induction dev <;> simp_all
+
+theorem classField (v : Option Nat) :
+    v.isSome = true ↔ v ≠ none := by cases v <;> simp
+
+theorem classArg (v : Nat) : (v = 0 ∨ v = 1) ↔ v < 2 := by omega
+
+theorem dmi (size endPos n : Nat) (h : size ≥ 4 ∧ size+endPos+2 ≤ n) :
+    n-(size+endPos+2) + 6 ≤ n := by omega
+
+theorem dmiArg (a b : Nat) : [a,b] = [0,0] ↔ a+b = 0 := by simp
+
+theorem split (name guid : List Nat) (h : guid.length = 36) :
+    (name ++ 45 :: guid).length-36 = name.length+1 := by simp [h]
+
+theorem splitArg : ([8,13,18,23] : List Nat).length + 32 = 36 := by decide
+
+theorem boot (n : Nat) (h : n%2 = 0) : n/2*2 = n := by omega
+
+theorem option (size rest : Nat) (h : 4 ≤ size ∧ size ≤ rest) :
+    rest-size + 4 ≤ rest := by omega
+
+theorem efi (data attrs : List Nat) (h : attrs.length = 4) :
+    (attrs ++ data).drop 4 = data := by rw [← h]; simp
+
+theorem renice (old delta : Int) (h : -20 ≤ old+delta ∧ old+delta ≤ 19) :
+    max (-20) (min (old+delta) 19) = old+delta := by omega
+
+theorem priority (x : Int) :
+    -20 ≤ max (-20) (min x 19) ∧ max (-20) (min x 19) ≤ 19 := by omega
+
+theorem parts (test listOnly : Bool) (h : test) :
+    (test && listOnly) = listOnly := by simp [h]
+
+theorem drop (n : Nat) (h : n < 2^32) : n ≠ 4294967295 ↔ n < 4294967295 := by omega
+
+theorem decode (rev len : Nat) (h : (rev = 2 ∧ len = 20) ∨ (rev = 3 ∧ len = 24)) :
+    len = 12 + rev*4 := by omega
+
+theorem encode (mask : Nat) :
+    (mask/2^32)*2^32 + mask%2^32 = mask := by omega
+
+theorem parse (p i : Bool) :
+    (p || i) = false ↔ ¬p ∧ ¬i := by simp
+
+theorem showCaps (p i bit : Nat) :
+    (p ||| i) &&& bit = (p &&& bit) ||| (i &&& bit) := by
+  exact Nat.and_or_distrib_right _ _ _
+
+theorem caps (set verify : Bool) (h : verify) :
+    (set && !verify) = false := by simp [h]
+
+theorem scaled (centis : Nat) :
+    centis/100*100 + centis%100 = centis := by omega
+
+theorem top (empty selected : Bool) :
+    (!empty && !selected) = true ↔ ¬(empty ∨ selected) := by cases empty <;> cases selected <;> decide
+
+theorem topArg (n : Nat) (h : n ≤ 8192) : n ≤ 2^13 := by omega
+
+theorem map (first last : Nat) (h : first ≤ last) :
+    last-first + first = last := by omega
+
+theorem mapArg (field rest : List Nat) :
+    (field ++ rest).drop field.length = rest := by simp
+
+theorem io (disk cpu : Bool) : (disk || !cpu) = false ↔ ¬disk ∧ cpu := by simp
+
+theorem ioArg (ticks : Nat) (h : ticks < 2^64) : ticks < 2^128 := by omega
+
+theorem namespaces (pid : Nat) (h : pid > 0) : pid ≠ 0 := by omega
+
+theorem nsArg (column : Nat) :
+    column ∈ [0,1,2,3] ↔ column < 4 := by simp; omega
+
+theorem fuser (dev inode dev' inode' : Nat) :
+    (dev,inode) = (dev',inode') ↔ dev = dev' ∧ inode = inode' := by simp
+
+theorem existing (err : Nat) (h : err ≠ 2) :
+    (if err = 2 then none else some err) = some err := by simp [h]
+
+theorem scan (read close : Except Nat Unit) (e : Nat) (h : read = .error e) :
+    (read.bind fun _ => close) = .error e := by rw [h]; rfl
+
+theorem scanArg (left n : Nat) (h : n > 0 ∧ n ≤ left) :
+    left-n < left ∧ left-n+n = left := by omega
+
+theorem digest (history chunk : List Nat) :
+    (history ++ chunk).drop history.length = chunk := by simp
+
+theorem absolute (base name : List Nat) :
+    (base ++ 47 :: name).take base.length = base := by simp
+
+theorem daemon (src dst : Bool) :
+    (src ≠ dst) ↔ (src ∧ ¬dst) ∨ (¬src ∧ dst) := by cases src <;> cases dst <;> decide
+
+theorem sync (links dry : Bool) (h : dry) :
+    (links && !dry) = false := by simp [h]
+
+theorem children (dirs i j : Nat) (h : i < dirs) : i < dirs+j := by omega
+
+theorem visit (sameSize checksum changed : Bool) (h : sameSize ∧ checksum) :
+    (!sameSize || (checksum && changed)) = changed := by simp [h.1,h.2]
+
+theorem visitName (dir unchanged : Bool) (h : dir) :
+    (!dir || !unchanged) = !unchanged := by simp [h]
+
+theorem visitArg (same size time : Bool) :
+    (!same || !size || !time) = false ↔ same ∧ size ∧ time := by simp [and_assoc]
+
+theorem process (args : List Nat) :
+    args.isEmpty = false ↔ args.length > 0 := by cases args <;> simp
+
+theorem apply (major minor : Nat) (h : major > 0 ∧ major < 4096 ∧ minor < 2^20) :
+    major*2^20+minor < 2^32 := by omega
+
+theorem mdev (major minor : List Nat) :
+    (major ++ 58 :: minor).drop (major.length+1) = minor := by induction major <;> simp_all
+
+theorem which (paths : List Nat) (matchesPath : Nat → Bool) :
+    (paths.filter matchesPath).length ≤ paths.length := by exact List.length_filter_le _ _
+
+theorem flock (offset n next : Nat) (h : n > 0) :
+    offset + n ≤ next ↔ offset+n-1 < next := by omega
+
+theorem loader (dyn needed : Bool) :
+    (dyn && !needed) = true ↔ dyn ∧ ¬needed := by simp
+
+theorem ldd (failed : Bool) (rc : Nat) (h : rc ≠ 0) :
+    (failed || decide (rc ≠ 0)) = true := by simp [h]
+
+theorem watch (ms : Nat) :
+    100 ≤ max 100 (min ms 86400000) ∧ max 100 (min ms 86400000) ≤ 86400000 := by omega
+
+theorem watchArg (b : Nat) (h : b = 9 ∨ b = 10) :
+    (if b < 32 ∧ b ≠ 10 ∧ b ≠ 9 then 63 else b) = b := by split <;> omega
+
+theorem soname (n : Nat) (h : n ≤ 1024) :
+    n*56 ≤ 57344 := by omega
+
+theorem compare (a b i j : Nat) (h : 0 < i ∧ i ≤ a ∧ 0 < j ∧ j ≤ b) :
+    a-i + (b-j) < a+b := by omega
+
+theorem component (digits rest : List Nat) :
+    (digits ++ rest).drop digits.length = rest := by simp
+
+theorem inspect (i count : Nat) (h : i < count) :
+    48+24*i+24 ≤ 48+24*count := by omega
+
+theorem config (depth budget : Nat) (h : depth ≤ 8 ∧ budget > 0) :
+    budget-1 < budget ∧ depth+1 ≤ 9 := by omega
+
+theorem existsFile (e : Nat) :
+    (if e = 2 then none else some e) = none ↔ e = 2 := by split <;> simp_all
+
+theorem ldconfig (count bytes : Nat) (h : 48+count*24 ≤ bytes) :
+    count ≤ (bytes-48)/24 := by omega
+
+theorem openSys (inputs : List Nat) (h : inputs = [0]) :
+    inputs.length = 1 := by simp [h]
+
+theorem memory (kb : Nat) : kb*1024 < 2^64 ↔ kb < 2^54 := by omega
+
+theorem samples (i n : Nat) (h : i < n) : n-(i+1) < n-i := by omega
+
+theorem free (a b : Nat) :
+    (a+b)/1024 - (a/1024+b/1024) ≤ 1 := by omega
+
+theorem report (total avail : Nat) (h : avail ≤ total) :
+    total-avail+avail = total := by omega
+
+theorem reportArg (bytes : Nat) :
+    bytes/1024/1024 = bytes/2^20 := by omega
+
+theorem lsmem (first last : Nat) (h : first ≤ last) :
+    last-first+1 = last+1-first := by omega
+
+theorem caches (sizes : List Nat) (v : Nat) :
+    (v :: sizes).sum = v+sizes.sum := by simp
+
+theorem cacheArg (path key : List Nat) :
+    (path ++ 47 :: key).drop path.length = 47 :: key := by simp
+
+theorem lscpu (online core socket : Bool) (h : ¬online) :
+    (online && (core || socket)) = false := by simp [h]
+
+theorem cpuKey (id key : List Nat) :
+    (id ++ 47 :: key).take id.length = id := by simp
+
+theorem cpuArg (n : Nat) (h : n > 0) : n-1 + 1 = n := by omega
+
+theorem sysctl (names values binary : Bool) (h : names) :
+    (names && (values || binary)) = false ↔ ¬values ∧ ¬binary := by simp [h]
+
+theorem sysctlArg (b : Nat) :
+    let flip := fun c : Nat => if c = 46 then 47 else if c = 47 then 46 else c
+    flip (flip b) = b := by dsimp; grind
+
+theorem counter (key rest : List Nat) :
+    (key ++ 32 :: rest).take key.length = key := by simp
+
+theorem vmstat (samples : Nat) (h : samples > 0) :
+    samples-1 < samples := by omega
+
+theorem vmReport (prev now : Nat) :
+    now-prev = 0 ↔ now ≤ prev := by omega
+
+theorem fields (vendor device : Nat) (h : vendor < 65536 ∧ device < 65536) :
+    vendor*65536+device < 2^32 := by omega
+
+theorem product (v d v' d' : Nat) (h : d < 65536 ∧ d' < 65536) :
+    v*65536+d = v'*65536+d' ↔ v = v' ∧ d = d' := by omega
+
+theorem bus (n : Nat) (h : n < 256) : n/16 < 16 := by omega
+
+theorem usb (n : Nat) (h : n < 65536) : n/4096 < 16 := by omega
+
+theorem pci (classCode : Nat) (h : classCode < 2^24) :
+    classCode/256 < 2^16 := by omega
+
+theorem pciArg (label : Option Nat) (id : Nat) (h : label = none) :
+    label.getD id = id := by simp [h]
+
+theorem levels (level : Nat) (h : level < 8) : 2^level < (256 : Nat) := by
+  exact Nat.pow_lt_pow_right (by decide : 1 < 2) h
+
+theorem dmesg (priority : Nat) : priority%8 < 8 := by omega
+
+theorem task (args : List Nat) :
+    (args.map (fun c => if c = 0 then 32 else c)).length = args.length := by simp
+
+theorem snapshot (args uid : Bool) (old fresh : Nat) (h : args ∨ uid) :
+    ¬((args ∨ uid) ∧ fresh ≠ old) ↔ fresh = old := by simp [h]
+
+theorem snapshotArg (size : Nat) : size ≤ 4*2^20 ↔ size ≤ 2^22 := by omega
+
+theorem run (args : List Nat) (sig : Nat) :
+    (sig :: args).drop 1 = args := by rfl
+
+theorem runArg (sig : List Nat) : (45 :: sig).tail = sig := by rfl
+
+theorem hierarchy (root : Option Nat) (h : root = none) : root.getD 1 = 1 := by simp [h]
+
+theorem tree (a b c : Nat) (h : a < b ∧ b ≤ c) : a < c := by omega
+
+theorem treeArg (numeric : Bool) (ord : Ordering) (h : numeric) :
+    (if numeric then Ordering.eq else ord) = .eq := by simp [h]
+
+theorem descriptors (pid fd pid' fd' : Nat) :
+    (pid,fd) = (pid',fd') ↔ pid = pid' ∧ fd = fd' := by simp
+
+theorem pidof (rows : List Nat) :
+    rows.isEmpty = false ↔ rows.length > 0 := by cases rows <;> simp
+
+theorem execute (e : Nat) : (if e = 2 then 127 else 126 : Nat) = 127 ↔ e = 2 := by
+  split <;> omega
+
+theorem mask (i words : Nat) (h : i < words*64) :
+    i/64 < words ∧ i%64 < 64 := by omega
+
+theorem scheduler (word bit : Nat) (h : bit < 64) :
+    (word*64+bit)/64 = word ∧ (word*64+bit)%64 = bit := by omega
+
+theorem schedule (a b step : Nat) (h : a ≤ b ∧ step > 0) :
+    b+1-(a+step) < b+1-a := by omega
+
+theorem limits (soft hard : Nat) : ¬(soft > hard) ↔ soft ≤ hard := by omega
+
+theorem resource (i n : Nat) (h : i < n) : i+1 ≤ n := by omega
+
+theorem hard (n : Nat) (h : n > 0) :
+    ((List.range n).drop 1).length + 1 = n := by simp; omega
+
+theorem soft (v : List Nat) (old parsed : Nat) (h : v = []) :
+    (if v.isEmpty then old else parsed) = old := by simp [h]
+
+theorem limitArg (n : Nat) : n = 2^64-1 ↔ n+1 = 2^64 := by omega
