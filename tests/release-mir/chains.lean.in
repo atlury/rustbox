@@ -65,11 +65,14 @@ def prepend (e : String × List V × S × V) (rest : Option (Trace S V)) :
   let z ← rest
   return (e :: z.1, z.2)
 
-def finish (drop : Option V) (f : S → String → List V → S × V) (s : S) (v : V) :
-    Trace S V :=
+def finish (drop : Option Ref) (read : String → V) (get : V → String → V)
+    (regs : Nat → Option V) (f : S → String → List V → S × V) (s : S) (v : V) :
+    Option (Trace S V) :=
   match drop with
-  | none => ([], v)
-  | some x => ([("drop", [x], f s "drop" [x])], v)
+  | none => some ([], v)
+  | some ref => do
+    let x ← load read get regs ref
+    return ([("drop", [x], f s "drop" [x])], v)
 
 -- Rust ranges are half open. Never truncate an invalid end to the slice length.
 def checkedSlice (xs : List V) (lo hi : Nat) : Option (List V) :=
@@ -102,12 +105,12 @@ theorem interval (closed : Bool) (lo hi x : Int) :
 
 #print axioms interval
 
-def execute (drop : Option V) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
+def execute (drop : Option Ref) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
     (ret : Ref) (regs : Nat → Option V) (s : S) :
     List (Instr V) → Option (Trace S V)
-  | [] => (load read get regs ret).map (finish drop f s)
+  | [] => (load read get regs ret).bind (finish drop read get regs f s)
   | .copy dst x :: rest => do
     let v ← load read get regs x
     execute drop read get pack test split put f ret (fun i => if i == dst then some v else regs i) s rest
@@ -122,7 +125,7 @@ def execute (drop : Option V) (read : String → V) (get : V → String → V) (
       let args := [if kind == "Option" then read "$None" else e]
       let op := kind ++ "::from_residual"
       let z := f s op args
-      prepend (op, args, z) (some (finish drop f z.1 z.2))
+      prepend (op, args, z) (finish drop read get regs f z.1 z.2)
     | .ok value =>
       execute drop read get pack test split put f ret
         (fun i => if i == dst then some value else regs i) s rest

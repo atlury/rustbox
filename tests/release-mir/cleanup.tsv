@@ -1,0 +1,51 @@
+diffy	create_patch_bytes	DiffOptions::new
+lilytub_lalr	build	Builder::new
+rust_init	is_mounted_in::{closure#0}::{closure#0}	rustbox_init_core::fstab::decode
+rust_init	load_cmdline_modules	Vec::new
+rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::write_status::{closure#0}::{closure#0}	arg0
+rust_init	sys_kill	crate::syscall::kill_process
+rust_init	signal::<impl at applets/rust-init/src/signal.rs:327:1: 327:28>::drop	linux::fs::remove_file
+rust_init	logging::<impl at applets/rust-init/src/logging.rs:59:1: 59:15>::write::{closure#0}	write_all
+rust_init	setup_erofs_overlay::{closure#0}	collect
+rust_init	has_service_watchdogs	and_then
+rust_init	has_service_watchdogs::{closure#0}	arg0
+rust_init	cron::<impl at applets/rust-init/src/cron.rs:128:1: 128:14>::reload::{closure#0}	unwrap_or_default
+rust_init	install_data_mode::{closure#0}	arg0
+rust_init	get_uuid	linux::process::Command::new
+rustbox_bc	decimal::dec_sub	negate
+rustbox_fetch	rsa_verify_pkcs1	hash
+rustbox_grep	tree::{closure#3}	arg0.0
+rustbox_init_abi	fs::<impl at crates/rustbox-init-abi/src/fs.rs:71:1: 71:10>::join	arg1
+rustbox_init_abi	process::<impl at crates/rustbox-init-abi/src/process.rs:87:1: 87:13>::arg	arg1
+rustbox_jq	eval_sink::{closure#9}::{closure#0}	arg0
+rustbox_jq	eval_sink::{closure#11}::{closure#0}	arg0
+rustbox_jq	eval_sink::{closure#12}	arg0
+rustbox_jq	eval_if_sink::{closure#0}	arg0
+rustbox_jq	eval_builtin_sink::{closure#6}	arg0
+rustbox_jq	run::{closure#2}	String::from_utf8_lossy
+rustbox_primitive_core	format_version	collect
+rustbox_primitive_core	expr_eval::<impl at engines/primitive-core/src/expr_eval.rs:17:1: 17:12>::sub	#record BigInt neg mag
+rustbox_primitives	admin::hex	Vec::new
+rustbox_primitives	is_posixly_correct	env_var
+rustbox_primitives	attr_walk	Vec::new
+rustbox_primitives	logname::{closure#0}	arg0
+rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::warn	current_file_line.0
+rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::emit_bytes	current_file_line.0
+rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::take_builtin_token::{closure#1}	arg0
+rustbox_primitives	produce_frozen_state::{closure#0}	operand_error
+rustbox_primitives	ptx::run::{closure#7}	unescape
+rustbox_primitives	detect_date_locale_cal	unwrap_or_default
+rustbox_primitives	format_date_with_tz_rule	resolve_utc.2
+rustbox_primitives	findutils::<impl at applets/primitives/src/../ports/findutils.rs:299:1: 299:13>::names::{closure#0}	unwrap_or_default
+rustbox_primitives	eval_find_expr::{closure#7}	arg0
+rustbox_primitives	is_posix_time_locale::{closure#0}	arg0
+rustbox_primitives	stat_entry_with_type::{closure#3}::{closure#0}	link_target_full_path
+rustbox_primitives	nohup::run::{closure#0}::{closure#0}	format_error
+rustbox_primitives	pidof::{closure#7}	arg0
+rustbox_sys	mounted::{closure#0}	arg0
+rustbox_sys	environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:9:1: 9:9>::executable::{closure#1}	arg0
+rustbox_sys	named_reader	Operand
+rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::header	arg0
+rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::dos_id	arg0
+rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::primary_type	arg0
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::nested_name	Vec::new

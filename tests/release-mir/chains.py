@@ -899,14 +899,40 @@ def expand(spec, values, body):
     return [(op, list(map(resolve, xs))) for op, xs in ops], resolve(result)
 
 
+def cleanup_rules():
+    # The third column names a source argument, unique source call or
+    # record construction. A numeric suffix projects a tuple field.
+    rows = (here/"cleanup.tsv").read_text().splitlines()
+    rules = {}
+    for row in rows:
+        crate, name, owner = row.split("\t")
+        rules[crate, "fn "+name] = owner
+    if len(rules) != len(rows):
+        raise ValueError("duplicate cleanup rule")
+    return rules
+
+
+def release_value(owner, ops):
+    if re.fullmatch(r"arg\d+(?:\.\d+)?", owner):
+        return owner
+    call, dot, field = owner.partition(".")
+    i, = [i for i, (name, _) in enumerate(ops) if name == call]
+    if any(name == "#try" for name, _ in ops[:i+1]):
+        raise ValueError("possible exit before construction")
+    return "%"+str(i)+dot+field
+
+
 def discover(arch, files, out, checked, reader, typed=False, links=None, drops=None, literals=None):
     tables = declarations(out/(arch+".types"))
+    if drops is None:
+        drops = {}
     pending = []
     claims = set()
     if literals is None:
         literals = {}
     paths = set()
     sites, layouts = {}, {}
+    rules = cleanup_rules()
     for f in files:
         text = f.read_text()
         constants = promotions(text)
@@ -949,6 +975,15 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     spec = nested(spec, {"$"+name for _,name in layouts[key]})
                 widths = []
                 graph = instructions(body)
+                owner = rules.get((key[0].rsplit("-", 1)[0], sig.split("(", 1)[0]))
+                if owner:
+                    # Independently extract the dropped place. If it is
+                    # not an input, Lean must load the live register.
+                    (slot,) = set(re.findall(r"drop\((_\d+)\) ->", body))
+                    if not cleanup(graph, slot):
+                        raise ValueError(("incomplete cleanup", sig))
+                    regs, _, _ = bindings.operands(sig, body, table, tables)
+                    drops[key] = (owner, regs[slot][0] if slot in regs else "@"+slot)
                 selection = isinstance(spec, list) and spec[0] and any(
                     op.startswith("#select ") for op, _ in spec[0][0])
                 if isinstance(spec, list):
@@ -957,7 +992,10 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     else:
                         paths = branches(graph, len(spec))
                     code = paths and [translate(sig, body, table, tables, spans, constants, path=p) for p in paths]
-                elif drops is not None and (slot := owned(sig, body, spec[1], table, tables)):
+                elif owner:
+                    paths = branches(graph, 1)
+                    code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
+                elif slot := owned(sig, body, spec[1], table, tables):
                     paths = cleanup(graph, slot[1]) and branches(graph, 1)
                     code = paths and translate(sig, body, table, tables, spans, constants, path=paths[0])
                     if paths == [[["return;"]]] and sig.endswith(" -> core::fmt::Error {"):
@@ -1011,7 +1049,7 @@ def theorem(spec, code, drop=None):
     if isinstance(spec, list):
         cases, tactics = [], []
         for s, c in zip(spec, code):
-            claim, tactic = theorem(s, c).rsplit(" := by ", 1)
+            claim, tactic = theorem(s, c, drop).rsplit(" := by ", 1)
             cases.append("(∀ "+claim.replace(" :\n", ",\n", 1)+")")
             tactics.append("by intros; "+tactic)
         return ": " + " ∧\n".join(cases) + " := by exact ⟨"+", ".join(tactics)+"⟩"
@@ -1036,7 +1074,12 @@ def theorem(spec, code, drop=None):
     # The LHS runs the emitted register assignments. The RHS is a
     # composition of source calls, with no register identifiers.
     instructions, source, events = [], [], []
-    runner = "run" if not drop else f"execute (some {value(drop,False)})"
+    if isinstance(drop, tuple):
+        owner, place = drop
+        drop = release_value(owner, want)
+    else:
+        place = drop
+    runner = "run" if not drop else f"execute (some {value(place,True)})"
 
     def release(s):
         arg = value(drop, False)
@@ -1379,6 +1422,12 @@ def validate(arch, files, out, checked):
     candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals)
                   if c and matches(s, c)}
     ready = linked(candidates, links, checked)
+    covered = Counter(
+        (key[0].rsplit("-", 1)[0], key[2].split("(", 1)[0])
+        for key in ready if isinstance(drops.get(key), tuple))
+    expected = Counter(cleanup_rules().keys())
+    if covered != expected:
+        raise ValueError(("cleanup coverage", expected-covered, covered-expected))
     for key, (spec, code, widths) in candidates.items():
         if key not in ready:
             continue
@@ -1442,9 +1491,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1211, closure=960+2*extra, arithmetic=81+extra,
-                       branching=487, paths=1454, callbacks=334+extra, cleanup=33, captures=105,
-                       scalar=169, indices=355, indexed=190)
+    required = Counter(function=1238, closure=988+2*extra, arithmetic=81+extra,
+                       branching=498, paths=1483, callbacks=346+extra, cleanup=84, captures=110,
+                       scalar=169, indices=360, indexed=193)
     required.update({"#try Option": 52, "#try Result": 83})
     missing = required - counts
     if missing:
