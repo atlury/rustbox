@@ -1,0 +1,75 @@
+import Std
+namespace Checked
+set_option maxRecDepth 8192
+set_option maxHeartbeats 3000000
+abbrev W := BitVec 64
+def step (x y : W) := y*(2-x*y)
+
+theorem square (x y : W) : 1-x*(step x y)=(1-x*y)*(1-x*y) := by
+  unfold step
+  grind
+#print axioms square
+
+def liftInv (x : W) : Nat → W
+  | 0 => 1
+  | n+1 => step x (liftInv x n)
+
+theorem inverse (x : W) (odd : x.toNat % 2 = 1) : x * (-liftInv x 6) = -1 := by
+  let k := BitVec.ofNat 64 (x.toNat / 2)
+  have h : x = 2*k+1 := by
+    apply BitVec.eq_of_toNat_eq
+    unfold k
+    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
+      show (2:W).toNat = 2 by rfl, show (1:W).toNat = 1 by rfl]
+    have := x.isLt
+    omega
+  have double {n : Nat} {a : W} (prev : ∃ y, 1-x*liftInv x n = a*y) :
+      ∃ z, 1-x*liftInv x (n+1) = (a*a)*z := by
+    obtain ⟨y, hy⟩ := prev
+    refine ⟨y*y, ?_⟩
+    rw [liftInv, square, hy]
+    grind
+  have one : ∃ y, 1-x*liftInv x 0 = 2*y := by
+    refine ⟨-k, ?_⟩
+    rw [liftInv]
+    grind
+  have last : ∃ y, 1-x*liftInv x 6 = 0*y :=
+    double (double (double (double (double (double one)))))
+  obtain ⟨y, hy⟩ := last
+  grind
+#print axioms inverse
+
+def octets := List.range 256
+
+theorem prefixes :
+    @prefixes@ = octets.map fun b => if b ∈ [38,46,54,62,240,242,243] ∨
+      b / 16 = 4 ∨ b / 4 = 25 then 1 else 0 := by decide
+
+def address (wide : Bool) (b : Nat) : Nat :=
+  let mode := b/64
+  let rm := b%8
+  let full := if wide then 32 else 16
+  let special := if wide then 5 else 6
+  let disp := match mode with
+    | 0 => if rm = special then full else 0
+    | 1 => 8
+    | 2 => full
+    | _ => 0
+  let sib := if wide ∧ mode < 3 ∧ rm = 4 then 128 else 0
+  disp + sib
+
+theorem layout : @layout0@ = octets.map (address false) ∧
+    @layout1@ = octets.map (address true) := by decide
+
+def digit (b : Nat) :=
+  if 49 ≤ b ∧ b ≤ 57 then b-49
+  else if 65 ≤ b ∧ b ≤ 90 ∧ b ≠ 73 ∧ b ≠ 79 then
+    b-65+9-(if b>73 then 1 else 0)-(if b>79 then 1 else 0)
+  else if 97 ≤ b ∧ b ≤ 122 ∧ b ≠ 108 then b-97+33-(if b>108 then 1 else 0)
+  else 255
+
+theorem base58 : @base58@ = octets.map digit := by decide
+#print axioms prefixes
+#print axioms layout
+#print axioms base58
+end Checked

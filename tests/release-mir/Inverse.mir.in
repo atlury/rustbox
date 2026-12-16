@@ -1,0 +1,17 @@
+_5 = const 1_u64; _2 = const 0_i32; goto -> bb1;
+_4 = copy _2; _3 = Lt(move _4, const 6_i32); switchInt(move _3) -> [0: bb6, otherwise: bb2];
+_6 = copy _5; _8 = core::num::<impl u64>::wrapping_mul(copy _1, move _5) -> [return: bb3, unwind unreachable];
+_7 = core::num::<impl u64>::wrapping_sub(const 2_u64, move _8) -> [return: bb4, unwind unreachable];
+_5 = core::num::<impl u64>::wrapping_mul(move _6, move _7) -> [return: bb5, unwind unreachable];
+_2 = Add(copy _2, const 1_i32); goto -> bb1;
+_0 = core::num::<impl u64>::wrapping_neg(move _5) -> [return: bb7, unwind unreachable];
+return;
+
+_2 = const 1_u64; _3 = const 0_i32; goto -> bb1;
+_7 = copy _3; _6 = Lt(move _7, const 6_i32); switchInt(move _6) -> [0: bb6, otherwise: bb2];
+_9 = copy _2; _12 = copy _1; _13 = copy _2; ConstEvalCounter; _11 = core::num::<impl u64>::wrapping_mul(move _12, move _13) -> [return: bb3, unwind unreachable];
+ConstEvalCounter; _10 = core::num::<impl u64>::wrapping_sub(const 2_u64, move _11) -> [return: bb4, unwind unreachable];
+ConstEvalCounter; _8 = core::num::<impl u64>::wrapping_mul(move _9, move _10) -> [return: bb5, unwind unreachable];
+_2 = move _8; _3 = Add(copy _3, const 1_i32); _5 = const (); ConstEvalCounter; goto -> bb1;
+_4 = const (); _17 = copy _2; ConstEvalCounter; _0 = core::num::<impl u64>::wrapping_neg(move _17) -> [return: bb7, unwind unreachable];
+return;

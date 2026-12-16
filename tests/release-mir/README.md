@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 38,923 | 38,935 |
+| Blocks in bodies with functional checks | 39,027 | 39,039 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without functional checks | 3,243 | 3,242 |
-| Cyclic without functional checks | 1,759 | 1,758 |
+| Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,30 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Fixed tables and inverse
+
+The [reader](fixed.py) checks the runtime and constant-evaluation
+copies of four loops. It replays the Base58 and x86 table constructors
+on every input, including both address modes. Every block must run,
+every index must be in bounds and each run must return within the
+step budget. The reader trusts Rust typing, models array copies by value
+and assumes sufficient constant-evaluation fuel. [Lean](Fixed.lean.in)
+checks the resulting 1,024 entries against character ranges, prefix
+classes and displacement and SIB rules. This relies on the replay
+interpreter and checks the constructors separately from table consumers.
+
+For [both inverse graphs](Inverse.mir.in), Lean proves that each update
+squares the error in 64-bit arithmetic. Starting with one correct bit
+for an odd input, six updates give a negative inverse modulo 2^64.
+The result excludes even inputs.
+
+Per target, replacing each of the 104 blocks with an unreachable edge
+failed verification. Lean rejected a changed digit, prefix, address
+entry and inverse sign. Each Linux guest checked all table entries
+and 262,144 inverse products in each overflow mode. The guest uses
+a wider product for the reference and also checks 512 odd inputs at
+compile time.
 
 ## Codec state and costs
 
