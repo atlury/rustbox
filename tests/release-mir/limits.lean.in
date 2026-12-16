@@ -66,3 +66,23 @@ theorem repWindow (base pos size dist : Nat) (lo : base ≤ pos) (hi : pos - bas
 
 #print axioms decodeTable
 #print axioms repWindow
+
+-- The four bits above the permission and special mode bits select the file kind.
+theorem fileKind (mode : Nat) :
+    mode &&& 61440 = mode / 4096 % 16 * 4096 := by
+  have high : (mode &&& 61440) / 2^12 = mode / 4096 % 16 := by
+    rw [Nat.and_div_two_pow]
+    exact Nat.and_two_pow_sub_one_eq_mod (mode / 4096) 4
+  have low : (mode &&& 61440) % 2^12 = 0 := by
+    rw [Nat.and_mod_two_pow,show 61440 % 2^12 = 0 by decide,Nat.and_zero]
+  have e := Nat.div_add_mod' (mode &&& 61440) (2^12)
+  rw [high,low,Nat.add_zero] at e
+  exact e.symm
+
+-- Half-open byte ranges for the two GPT tables on a regular image.
+theorem gptLayout (size : Nat) (minimum : 34816 ≤ size) (aligned : size%512=0) :
+    1024 + 16384 < size-16896 ∧ (size-16896)%512=0 ∧
+    size-16896+16384 = size-512 ∧ size-512+512 = size := by omega
+
+#print axioms fileKind
+#print axioms gptLayout

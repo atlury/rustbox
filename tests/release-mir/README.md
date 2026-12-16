@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,453 | 53,459 |
+| Blocks in bodies with functional checks | 53,591 | 53,597 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,180 | 2,181 |
+| Acyclic without functional checks | 2,174 | 2,175 |
 | Cyclic without functional checks | 1,647 | 1,646 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1528,6 +1528,26 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+The constant reader checks the expanded libc mode_t alias and
+matches the numeric constants against MIR. Eight traces were added.
+Two already had decision checks for null_device and mkfifo, giving
+six newly covered bodies. For the six file-kind tests,
+Lean proves the mask selects bits 12 through 15. The reader checks
+the file-kind comparisons, GPT size guards and the order, offsets
+and arguments of the five writes. Given a stable sector-aligned size
+of at least 68 sectors, the two 32-sector tables and headers fit with
+at least one data sector between them. This assumes the call contracts
+and does not prove crash recovery. Each target rejected 28 changed
+layout operands and Lean rejected 24 changes to masks and sizes.
+
+Both installed profiles in both guests created one-sector partitions
+on temporary images of 68, 69 and 128 sectors. Reads matched the
+requested extents and both copies of each partition table agreed.
+Dry runs, rejected lengths of 34,304, 34,815 and 34,817 bytes and
+repeated initialization left the images byte-identical. The guests
+also checked cat on hard-linked output and a distinct output, plus
+archive listing and directory rejection.
+
 For seven functions using `vec!`, the reader checks the allocation,
 the pointer to its uninitialized array, the single complete write and
 conversion of that same allocation. It checks the element type, count
@@ -1987,11 +2007,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,865 | 1,865 |
-| Closures | 1,209 | 1,211 |
-| Also checked as decisions | 24 | 24 |
+| Functions | 1,872 | 1,872 |
+| Closures | 1,210 | 1,212 |
+| Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,958 | 2,961 |
+| Distinct trace and arithmetic theorems | 2,966 | 2,969 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2786,8 +2806,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,502 paths through 985 bodies and
-299 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,520 paths through 992 bodies and
+305 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

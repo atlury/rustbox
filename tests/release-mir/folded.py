@@ -113,7 +113,7 @@ def local(text, table, claims):
         counts = Counter(row[0] for row in rows)
         for full, ty, *terms in rows:
             if full.startswith(("consts::", "env_common::")):
-                ty = {"c_int": "i32", "c_short": "i16", "c_ulong": "u64"}.get(ty, ty)
+                ty = {"c_int": "i32", "c_short": "i16", "c_ulong": "u64", "mode_t": "u32"}.get(ty, ty)
             n = numeric(full, ty, *terms)
             if n and counts[full] == 1:
                 result["$"+full] = result["$crate::"+full] = ("$"+full, n)
@@ -128,7 +128,7 @@ def imports(files, tables, literals):
     libc = crates.get("libc")
     if libc:
         lines = (libc.parent.parent/"declarations"/(libc.stem+".rs")).read_text().splitlines()
-        if not {"pub use consts::*;", "pub use env_common::*;"} <= set(lines):
+        if not {"pub use consts::*;", "pub use env_common::*;", "pub type mode_t = u32;"} <= set(lines):
             raise ValueError("libc constant exports")
     for path in files:
         table, result = tables[path.stem], literals[path.name]
@@ -168,7 +168,7 @@ def imports(files, tables, literals):
 
 def validate(arch, out, claims):
     dest = out/(arch+"-folded.lean")
-    names = ["prices", "adapt", "endpoints", "hashBound", "descriptor", "decodeTable", "repWindow"]
+    names = ["prices", "adapt", "endpoints", "hashBound", "descriptor", "decodeTable", "repWindow", "fileKind", "gptLayout"]
     with dest.open("w") as f:
         print((here/"limits.lean.in").read_text(), file=f)
         for i, claim in enumerate(sorted(claims)):
@@ -178,8 +178,41 @@ def validate(arch, out, claims):
     check_lean(dest, names)
 
 
+def modes(candidates, hits):
+    # File kind tests must consume the masked mode of the stat result.
+    for name, field, tag in (("trusted", 1, 16384), ("regular_bytes", 1, 32768),
+                             ("same_regular_stdout", 1, 32768), ("read_open", 1, 32768),
+                             ("initialize_gpt", 8, 32768), ("close_extra_fds::{closure#0}", 12, 4096)):
+        prefix = ">::" if name in ("same_regular_stdout", "read_open", "initialize_gpt") else "fn "
+        key, = [k for k in hits if k[0].startswith("rustbox_sys-") and prefix+name+"(" in k[2]]
+        branches = candidates[key][0]
+        tests = [path[i+1] for path, _ in branches for i, op in enumerate(path)
+                 if op == ("BitAnd", [f"%{field}.st_mode", "61440"])]
+        if tag == 4096:
+            if tests != [("Eq", ["%13", "4096"])]:
+                raise ValueError(key)
+        elif (any(args != [f"%{field+1}"] for _, args in tests) or
+              {op for op, _ in tests} != {f"#case equal {tag}", f"#case other {tag}"}):
+            raise ValueError(key)
+        if name != "initialize_gpt":
+            continue
+        success, = [ops for ops, _ in branches if ops[-1][0] == "replace"]
+        if (not key[2].endswith("(_1: &LockedDisk, _2: &[u8; 512], _3: &[u8; 512], "
+                                "_4: &[u8; 16384], _5: &[u8; 512]) -> Result<(), alloc::string::String> {")
+                or success[:6] != [("size", ["arg0"]), ("Lt", ["%0", "34816"]), ("#when false", ["%1"]),
+                                   ("size", ["arg0"]), ("Rem", ["%3", "512"]), ("#case equal 0", ["%4"])]
+                or success[11:13]+success[15:17] != [
+                    ("size", ["arg0"]), ("Sub", ["%11", "16896"]), ("size", ["arg0"]), ("Sub", ["%15", "512"])]
+                or [args for op, args in success if op == "replace"] != [
+                    ["arg0", off, "$None", "arg"+src] for off, src in
+                    (("%12", "3"), ("%16", "4"), ("1024", "3"), ("512", "2"), ("0", "1"))]):
+            raise ValueError(key)
+
+
 def limits(candidates, hits):
     """Tie the bound proofs to the checked paths, including both probability branches."""
+    modes(candidates, hits)
+
     def price(test=None, complement=False):
         calls = [] if not test else [("#case "+test+" 0", ["arg2"])]
         calls.append(("as_u32", ["arg1"]))
