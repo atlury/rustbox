@@ -80,6 +80,15 @@ def validate(arch, files, out):
         for i,v in enumerate(values):
             constant(interpreter, f"{func}::promoted[{i}]: &&[u8; {len(v)}]", f'const b"{v}"')
     constant(interpreter, "const edit::promoted[4]: &[&[u8]; 0]", "[]")
+    check(types[app.stem]["ScriptArg"] == [["Text","0","tuple 0"],["File","1","tuple 0"]],
+          "script arguments")
+    sys, = [t for k,t in types.items() if k.startswith("rustbox_sys-")]
+    check(sys["rewrite::Edited"] == [["Continue","0","unit"], ["Quit","1","tuple 0"],
+          ["Failed","2","tuple 0"], ["Unreadable","3","tuple 0"]], "edit outcomes")
+    for i,v in enumerate(("--version","--help","--")):
+        constant(interpreter, f"const run::promoted[{i}]: &&[u8; {len(v)}]", f'const b"{v}"')
+    constant(interpreter, "const backup_name::promoted[0]: &u8", "const 42_u8")
+    constant(interpreter, "const backup_name::promoted[1]: &&[u8; 1]", 'const b"*"')
     pending, hits = {}, {}
     for stem, suffix, labels, extra in (
         ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
@@ -91,6 +100,8 @@ def validate(arch, files, out):
          ["splice","numericRange","captured","numericEntry"]),
         ("SedCycle", "sed-cycle", "cycle runLoop replace", ["chains","decimal","segment","lastChange"]),
         ("Ed", "ed-rows", "line edAddress printRows change editor byteCount", ["indices","undo","joinRows","insertion","history"]),
+        ("SedDriver", "sed-driver", "driver compile report interpret validate rewrite backup",
+         ["sameParent","order","operands"]),
     ):
         names = labels.split()
         for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
@@ -98,7 +109,7 @@ def validate(arch, files, out):
             sig, expected = rest.split("\n", 1)
             check(name in names and sig not in pending, sig)
             names.remove(name)
-            pending[sig] = name, expected, stem in ("SedIO","SedMatch","SedCycle","Ed") or name in ("jumpTable","hot","flips")
+            pending[sig] = name, expected, stem not in ("SedScript","SedAction") and name != "program"
         check(not names, "missing "+stem)
         proofs = labels.split()+extra
         dest = out/(arch+"-"+suffix+".lean")

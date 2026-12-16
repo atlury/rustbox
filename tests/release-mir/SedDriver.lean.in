@@ -1,0 +1,150 @@
+import Std
+namespace Checked
+
+private inductive Outcome where
+  | done | unreadable | quit (code : Nat) | failed (code : Nat)
+open Outcome
+
+-- A read error wins over an explicit quit, but not a hard edit failure.
+private def edit : List Outcome → Nat → Nat
+  | [], status => status
+  | done::xs, s => edit xs s
+  | unreadable::xs, _ => edit xs 2
+  | quit code::_, s => if s = 0 then code else s
+  | failed code::_, _ => code
+
+private def stops : Outcome → Bool
+  | quit _ | failed _ => true
+  | _ => false
+
+private def missing : Outcome → Bool
+  | unreadable => true
+  | _ => false
+
+private def status (s : Nat) : Option Outcome → Nat
+  | some (failed c) => c
+  | some (quit c) => if s = 0 then c else s
+  | _ => s
+
+theorem driver (xs : List Outcome) (prev : Nat) :
+    edit xs prev =
+      status (if (xs.takeWhile (fun x => !stops x)).any missing then 2 else prev)
+        (xs.find? stops) := by
+  induction xs generalizing prev with
+  | nil => rfl
+  | cons a xs ih =>
+    cases a <;> simp [edit,stops,missing,ih,status,List.find?_cons]
+
+-- Explicit -e scripts can add read operands only in streaming mode.
+private def explicit (scripts files : Nat) (inPlace : Bool) :=
+  scripts != 0 && files == 0 && !inPlace
+
+theorem compile (scripts files : Nat) (inPlace reads : Bool) :
+    (reads && !explicit scripts files inPlace) = false ↔
+      (reads → 0 < scripts ∧ files = 0 ∧ ¬inPlace) := by
+  cases reads <;> simp [explicit] <;> grind
+
+private inductive Failure where
+  | bad | label | refused
+
+private def diagnostic : Failure → Option Nat
+  | .bad => none
+  | .label => some 4
+  | .refused => none
+
+theorem report (e : Failure) :
+    (diagnostic e = some 4 ↔ e = .label) ∧ (diagnostic e = none ↔ e = .bad ∨ e = .refused) := by
+  cases e <;> simp [diagnostic]
+
+theorem interpret (quiet scriptQuiet bad : Bool) (quitCode : Option Nat) :
+    ((quiet || scriptQuiet) = false ↔ ¬quiet ∧ ¬scriptQuiet) ∧
+    ((if bad then 2 else quitCode.getD 0) = 0 ↔
+      ¬bad ∧ (quitCode = none ∨ quitCode = some 0)) := by
+  cases bad <;> cases quitCode <;> simp
+
+-- After the first successful edit or successful validation of an
+-- unreadable operand, later unreadable operands need no revalidation.
+private def validations : List Bool → Bool → Nat
+  | [], _ => 0
+  | ok::xs, valid => (if !ok && !valid then 1 else 0) + validations xs true
+
+theorem validate (xs : List Bool) (prior : Bool) :
+    validations xs prior = if xs.head? = some false ∧ ¬prior then 1 else 0 := by
+  induction xs generalizing prior with
+  | nil => simp [validations]
+  | cons b bs ih => cases b <;> cases prior <;> simp [validations,ih]
+
+private def finishEdit (bad : Bool) (quitCode : Option Nat) :=
+  if bad then none else some quitCode
+
+theorem rewrite (bad : Bool) (quitCode code : Option Nat) :
+    (finishEdit bad quitCode = some code ↔ ¬bad ∧ quitCode = code) ∧
+    (finishEdit bad quitCode = none ↔ bad) := by
+  cases bad <;> simp [finishEdit]
+
+abbrev Bytes := List UInt8
+private def put (name : Bytes) (c : UInt8) := if c = 42 then name else [c]
+
+private def expand (name : Bytes) : Bytes → Bytes → Option Bytes
+  | [], acc => some acc
+  | b::bs, acc =>
+    let next := acc ++ put name b
+    if next.length > 4096 then none else expand name bs next
+
+theorem backup (name suffix acc : Bytes) (h : acc.length ≤ 4096) :
+    let full := acc ++ suffix.flatMap (put name)
+    expand name suffix acc = if full.length ≤ 4096 then some full else none := by
+  induction suffix generalizing acc with
+  | nil => simp [expand,h]
+  | cons b bs ih =>
+    rw [expand]
+    split
+    · simp [List.length_append] at *; omega
+    · rw [ih _ (by omega)]
+      simp
+
+-- A successful expanded name consists of precisely the original
+-- directory prefix and a leaf without a separator.
+private def leaf (parent full : Bytes) :=
+  if parent <+: full then
+    let rest := full.drop parent.length
+    if rest.contains 47 then none else some rest
+  else none
+
+theorem sameParent (parent full result : Bytes) :
+    leaf parent full = some result ↔ full = parent ++ result ∧ 47 ∉ result := by
+  constructor
+  · unfold leaf
+    split
+    · rename_i h
+      obtain ⟨s,rfl⟩ := h
+      simp; grind
+    · simp
+  · rintro ⟨rfl,h⟩; simp [leaf,h]
+
+private inductive Arg where
+  | inlineText (b : Bytes)
+  | file (index : Nat)
+
+private def resolve (files : List Bytes) : Arg → Option Bytes
+  | .inlineText b => some b
+  | .file i => files[i]?
+
+theorem order (args : List Arg) (files : List Bytes) (i : Nat) (h : i < args.length) :
+    (args.map (resolve files))[i]? = some (resolve files args[i]) ∧
+    (∀ a ∈ args, resolve files a ≠ none) ↔
+    ∀ k, Arg.file k ∈ args → k < files.length := by
+  simp [List.getElem?_eq_getElem h]
+  constructor
+  · intro all k mem
+    have := all (.file k) mem
+    simpa [resolve] using this
+  · intro all a mem
+    cases a <;> simp [resolve] <;> apply all <;> assumption
+
+theorem operands (files inputs reads : List Bytes) :
+    let all := files ++ inputs ++ reads
+    all.take files.length = files ∧
+    (all.drop files.length).take inputs.length = inputs ∧
+    (all.drop files.length).drop inputs.length = reads := by
+  simp [List.append_assoc]

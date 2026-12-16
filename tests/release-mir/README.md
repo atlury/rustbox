@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 58,395 | 58,401 |
+| Blocks in bodies with functional checks | 59,013 | 59,019 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,997 | 1,998 |
-| Cyclic without functional checks | 1,590 | 1,589 |
+| Acyclic without functional checks | 1,992 | 1,993 |
+| Cyclic without functional checks | 1,588 | 1,587 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,25 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed command line
+
+[Seven graphs](SedDriver.mir.in) cover 618 blocks in the
+[command driver](../../applets/sed/src/lib.rs). The [reader](sed_script.py)
+also checks script and edit result tags, option strings and backup
+markers. The [models](SedDriver.lean.in) cover script order and file
+indices, input operand splitting, explicit script selection, quiet mode,
+label errors, validation after read errors, failure and quit precedence,
+and backup expansion within the original parent. They assume correct
+tokenization, valid paths and accurate compile, read and edit outcomes.
+They leave the full filesystem transaction and parser composition open.
+
+The seven checks bring the rustbox_sed crate to 74 of 74 bodies on
+each target. The separate sedes engine still has open bodies.
+Each installed profile passed 131 command cases per architecture,
+including 64 script combinations, 36 quiet and extended mode combinations
+and 16 in-place edits. Each reader rejected 618 block deletions and
+2,576 other changes. Lean rejected ten model changes.
 
 ## Ed row editing
 
