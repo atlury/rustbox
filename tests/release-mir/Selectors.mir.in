@@ -1,0 +1,131 @@
+compression magic fn detect(_1: &[u8]) -> Format {
+22 _8 = const detect::promoted[0] as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = core::slice::<impl [u8]>::starts_with(move _1, move _8) -> [return: bb28, unwind unreachable];
+23 _0 = const Format::Lz4; goto -> bb31;
+24 _0 = const Format::Zstd; goto -> bb31;
+25 _0 = const Format::Bzip2; goto -> bb31;
+26 _0 = const Format::Xz; goto -> bb31;
+27 _0 = const Format::Gzip; goto -> bb31;
+28 switchInt(move _7) -> [0: bb30, otherwise: bb29];
+29 _0 = const Format::Legacy; goto -> bb31;
+30 _0 = const Format::Plain; goto -> bb31;
+31 return;
+
+compression suffix fn by_name(_1: &[u8]) -> Format {
+0 _5 = core::slice::<impl [u8]>::rsplit::<{closure@engines/compression/src/lib.rs:73:23: 73:27}>(move _1, const ZeroSized: {closure@engines/compression/src/lib.rs:73:23: 73:27}) -> [return: bb1, unwind unreachable];
+1 _4 = &mut _5; _3 = <core::slice::RSplit<'_, u8, {closure@engines/compression/src/lib.rs:73:23: 73:27}> as Iterator>::next(move _4) -> [return: bb2, unwind unreachable];
+2 _2 = core::option::Option::<&[u8]>::unwrap_or_default(move _3) -> [return: bb3, unwind unreachable];
+4 _0 = const Format::Plain; goto -> bb32;
+27 _0 = const Format::Lz4; goto -> bb32;
+28 _0 = const Format::Zstd; goto -> bb32;
+29 _0 = const Format::Bzip2; goto -> bb32;
+30 _0 = const Format::Xz; goto -> bb32;
+31 _0 = const Format::Gzip; goto -> bb32;
+32 return;
+
+archive archive fn archive_format(_1: &[u8], _2: bool) -> core::result::Result<rustbox_tar::Format, alloc::string::String> {
+0 switchInt(copy _2) -> [0: bb7, otherwise: bb2];
+1 _5 = <&str as Into<alloc::string::String>>::into(const "unsupported archive format") -> [return: bb26, unwind unreachable];
+23 _0 = core::result::Result::<rustbox_tar::Format, alloc::string::String>::Ok(const Ustar); goto -> bb27;
+24 _0 = core::result::Result::<rustbox_tar::Format, alloc::string::String>::Ok(const Pax); goto -> bb27;
+25 _0 = core::result::Result::<rustbox_tar::Format, alloc::string::String>::Ok(const Gnu); goto -> bb27;
+26 _0 = core::result::Result::<rustbox_tar::Format, alloc::string::String>::Err(move _5); goto -> bb27;
+27 return;
+
+archive modules fn kmod::run(_1: &[u8], _2: &[&[u8]]) -> core::result::Result<(), alloc::string::String> {
+0 _5 = PtrMetadata(copy _2); switchInt(copy _5) -> [1: bb1, otherwise: bb72];
+8 _6 = const b"kmod COMMAND [ARGS...]\nlsmod\nmodinfo [-F FIELD] MODULE\ndepmod [-b DIR] [RELEASE]\ninsmod FILE [PARAM...]\nrmmod MODULE\nmodprobe [-n] MODULE [PARAM...]\n" as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = rustbox_sys::write_fd(const 1_i32, move _6) -> [return: bb9, unwind unreachable];
+9 goto -> bb71;
+10 goto -> bb26;
+23 switchInt(move _7) -> [0: bb26, otherwise: bb24];
+24 _0 = version(move _1) -> [return: bb25, unwind unreachable];
+25 goto -> bb71;
+27 _11 = <&str as Into<alloc::string::String>>::into(const "expected lsmod, modinfo or depmod") -> [return: bb70, unwind unreachable];
+66 _0 = depmod(move _2) -> [return: bb71, unwind unreachable];
+67 _0 = modinfo(move _2) -> [return: bb71, unwind unreachable];
+68 _0 = lsmod(move _2) -> [return: bb71, unwind unreachable];
+69 _0 = manage(move _1, move _2) -> [return: bb71, unwind unreachable];
+70 _0 = core::result::Result::<(), alloc::string::String>::Err(move _11); goto -> bb71;
+71 return;
+72 goto -> bb10;
+73 goto -> bb74;
+
+grep mode fn git_mode(_1: &[u8]) -> Result<bool, String> {
+1 _3 = <&str as Into<String>>::into(const "unsupported Git file mode") -> [return: bb12, unwind unreachable];
+10 _0 = Result::<bool, String>::Ok(const true); goto -> bb13;
+11 _0 = Result::<bool, String>::Ok(const false); goto -> bb13;
+12 _0 = Result::<bool, String>::Err(move _3); goto -> bb13;
+13 return;
+
+primitives hashes fn ports::hash(_1: &[u8], _2: &[&[u8]]) -> core::result::Result<(), alloc::string::String> {
+1 _5 = <&str as Into<alloc::string::String>>::into(const "rustbox-hash: unknown applet") -> [return: bb52, unwind unreachable];
+50 _4 = ports::cksum::run_applet as for<'a, 'b, 'c, 'd> fn(&'a [u8], &'b [&'c [u8]], &'d mut rustbox_sys::primitives::Sys) -> i32 (PointerCoercion(ReifyFnPointer(Safe), Implicit)); _0 = invoke(const NamedInputs, move _4, move _1, move _2) -> [return: bb51, unwind unreachable];
+51 goto -> bb53;
+52 _0 = core::result::Result::<(), alloc::string::String>::Err(move _5); goto -> bb53;
+53 return;
+
+primitives checksums fn run_applet(_1: &[u8], _2: &[&[u8]], _3: &mut rustbox_sys::primitives::Sys) -> i32 {
+1 _4 = FixedDigestSpec { alg: const DigestAlg::Sha512, version_name: const "sha512sum", display_alg: const "SHA512", sha2_info_doc: const true }; goto -> bb54;
+45 _4 = FixedDigestSpec { alg: const DigestAlg::Sha384, version_name: const "sha384sum", display_alg: const "SHA384", sha2_info_doc: const true }; goto -> bb54;
+46 _4 = FixedDigestSpec { alg: const DigestAlg::Sha256, version_name: const "sha256sum", display_alg: const "SHA256", sha2_info_doc: const true }; goto -> bb54;
+47 _4 = FixedDigestSpec { alg: const DigestAlg::Sha224, version_name: const "sha224sum", display_alg: const "SHA224", sha2_info_doc: const true }; goto -> bb54;
+48 _4 = FixedDigestSpec { alg: const DigestAlg::Sha1, version_name: const "sha1sum", display_alg: const "SHA1", sha2_info_doc: const false }; goto -> bb54;
+49 _4 = FixedDigestSpec { alg: const DigestAlg::Md5, version_name: const "md5sum", display_alg: const "MD5", sha2_info_doc: const false }; goto -> bb54;
+50 _7 = core::option::Option::<FixedDigestSpec>::None; _0 = run_checksum_applet(const false, move _1, move _2, move _7, move _3) -> [return: bb53, unwind unreachable];
+51 _6 = core::option::Option::<FixedDigestSpec>::None; _0 = run_checksum_applet(const true, move _1, move _2, move _6, move _3) -> [return: bb52, unwind unreachable];
+52 goto -> bb56;
+53 goto -> bb56;
+54 _8 = core::option::Option::<FixedDigestSpec>::Some(move _4); _0 = run_checksum_applet(const false, move _1, move _2, move _8, move _3) -> [return: bb55, unwind unreachable];
+55 goto -> bb57;
+56 goto -> bb57;
+57 return;
+
+primitives encode fn ports::encode(_1: &[u8], _2: &[&[u8]]) -> core::result::Result<(), alloc::string::String> {
+1 _5 = <&str as Into<alloc::string::String>>::into(const "rustbox-encode: unknown applet") -> [return: bb12, unwind unreachable];
+10 _4 = ports::base_codec::run as for<'a, 'b, 'c, 'd> fn(&'a [u8], &'b [&'c [u8]], &'d mut rustbox_sys::primitives::Sys) -> i32 (PointerCoercion(ReifyFnPointer(Safe), Implicit)); _0 = invoke(const NamedInputs, move _4, move _1, move _2) -> [return: bb11, unwind unreachable];
+11 goto -> bb13;
+12 _0 = core::result::Result::<(), alloc::string::String>::Err(move _5); goto -> bb13;
+13 return;
+
+primitives label fn label(_1: &[u8]) -> &str {
+1 _0 = const "basenc"; goto -> bb11;
+9 _0 = const "base32"; goto -> bb11;
+10 _0 = const "base64"; goto -> bb11;
+11 return;
+
+primitives listing fn run_ls(_1: &[u8], _2: &[&[u8]], _3: &mut rustbox_sys::primitives::Sys) -> i32 {
+1 _4 = const LsPersonality::Ls; goto -> bb12;
+10 _4 = const LsPersonality::Vdir; goto -> bb12;
+11 _4 = const LsPersonality::Dir; goto -> bb12;
+12 _0 = run_with_personality(move _4, move _1, move _2, move _3) -> [return: bb13, unwind unreachable];
+13 return;
+
+primitives environment fn environment(_1: &[u8], _2: &[&[u8]]) -> core::result::Result<(), alloc::string::String> {
+1 _0 = dispatch_port(const ports::ENV_PORTS, move _1, move _2, const "rustbox-env: unknown applet") -> [return: bb19, unwind unreachable];
+17 _0 = updatedb(move _2) -> [return: bb20, unwind unreachable];
+18 _0 = locate(move _2) -> [return: bb20, unwind unreachable];
+19 goto -> bb20;
+20 return;
+
+primitives console fn extras::run(_1: &[u8], _2: &[&[u8]]) -> core::result::Result<(), alloc::string::String> {
+1 _5 = &_1; _4 = <&[u8] as PartialEq<&[u8; 4]>>::eq(move _5, const console_more::extras::run::promoted[0]) -> [return: bb19, unwind unreachable];
+17 _0 = script(move _2) -> [return: bb21, unwind unreachable];
+18 _0 = dump(move _2) -> [return: bb21, unwind unreachable];
+19 _0 = calendar(move _4, move _2) -> [return: bb20, unwind unreachable];
+20 goto -> bb21;
+21 return;
+
+primitives uuid fn namespace(_1: &[u8]) -> core::option::Option<[u8; 16]> {
+1 _0 = uuid::decode(move _1) -> [return: bb27, unwind unreachable];
+16 _2 = const 20_u8; goto -> bb20;
+17 _2 = const 18_u8; goto -> bb20;
+18 _2 = const 17_u8; goto -> bb20;
+19 _2 = const 16_u8; goto -> bb20;
+20 _6 = const b"6ba7b810-9dad-11d1-80b4-00c04fd430c8" as &[u8] (PointerCoercion(Unsize, Implicit)); _5 = uuid::decode(move _6) -> [return: bb21, unwind unreachable];
+21 _4 = <core::option::Option<[u8; 16]> as Try>::branch(move _5) -> [return: bb22, unwind unreachable];
+22 _7 = discriminant(_4); switchInt(move _7) -> [0: bb24, 1: bb25, otherwise: bb23];
+23 unreachable;
+24 _8 = copy ((_4 as Continue).0: [u8; 16]); _8[3 of 4] = move _2; _0 = core::option::Option::<[u8; 16]>::Some(move _8); goto -> bb28;
+25 _0 = <core::option::Option<[u8; 16]> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb26, unwind unreachable];
+26 goto -> bb27;
+27 goto -> bb28;
+28 return;

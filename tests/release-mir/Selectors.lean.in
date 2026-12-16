@@ -1,0 +1,83 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+abbrev Routes := List (String × Nat)
+
+-- Leaf indices refer to the calls and result constructors in Selectors.mir.in.
+-- The final LZ4 test uses the little-endian bytes of a promoted word.
+theorem magic :
+    (@magic@ : List (List Nat × Nat)) =
+      [([0x1f,0x8b],27),([0xfd,0x37,0x7a,0x58,0x5a,0],26),([66,90,104],25),
+       ([0x28,0xb5,0x2f,0xfd],24),([4,0x22,0x4d,0x18],23)] ∧
+    ([0,1,2,3] : List Nat).map (fun i => (0x184c2102 >>> (8*i)) % 256) =
+      [2,0x21,0x4c,0x18] := by decide +kernel
+#print axioms magic
+
+theorem suffix : (@suffix@ : Routes) =
+    [("bz2",29),("gz",31),("lz4",27),("tbz",29),("tbz2",29),("tgz",31),
+     ("txz",30),("tzst",28),("xz",30),("zst",28)] := by decide +kernel
+#print axioms suffix
+
+theorem archive : ((@archive@) : Routes × Routes) =
+    ([("newc",25)],[("gnu",25),("pax",24),("posix",24),("ustar",23)]) := by decide +kernel
+#print axioms archive
+
+theorem modules : ((@modules@) : Routes × Routes × Routes) =
+    ([("--help",8)],[("--version",24),("-V",24)],
+     [("depmod",66),("insmod",69),("lsmod",68),("modinfo",67),("modprobe",69),("rmmod",69)]) :=
+  by decide +kernel
+#print axioms modules
+
+theorem mode : (@mode@ : Routes) = [("100644",11),("100755",10)] := by decide +kernel
+#print axioms mode
+
+def accepted : Routes := @hashes@
+def selected : Routes := @checksums@
+theorem hashes : accepted =
+    ["b2sum","cksum","md5sum","sha1sum","sha224sum","sha256sum","sha384sum","sha512sum"].map
+      (fun k => (k,50)) := by decide +kernel
+#print axioms hashes
+
+theorem checksums : selected =
+    [("b2sum",50),("cksum",51),("md5sum",49),("sha1sum",48),
+     ("sha224sum",47),("sha256sum",46),("sha384sum",45)] := by decide +kernel
+#print axioms checksums
+
+def codecs : Routes := @encode@
+def labels : Routes := @label@
+theorem encode : codecs = [("base32",10),("base64",10),("basenc",10)] := by decide +kernel
+#print axioms encode
+
+theorem label : labels = [("base32",9),("base64",10)] := by decide +kernel
+#print axioms label
+
+theorem listing : (@listing@ : Routes) = [("dir",11),("vdir",10)] := by decide +kernel
+#print axioms listing
+
+theorem environment : (@environment@ : Routes) = [("locate",18),("updatedb",17)] := by decide +kernel
+#print axioms environment
+
+theorem console : (@console@ : Routes) = [("script",17),("utmpdump",18)] := by decide +kernel
+#print axioms console
+
+theorem uuid : (@uuid@ : Routes) =
+    [("@dns",19),("@oid",17),("@url",18),("@x500",16)] := by decide +kernel
+#print axioms uuid
+
+-- The two early exits to block 22 skip only impossible prefix lengths.
+theorem shortInput (n : Nat) :
+    (n < 2 → n < 6 ∧ n < 3 ∧ n < 4) ∧ (n < 3 → n < 4) := by omega
+#print axioms shortInput
+
+def fallsThrough (outer inner : Routes) (k : String) :=
+  k ∈ outer.map Prod.fst ∧ k ∉ inner.map Prod.fst
+
+theorem hashDefault (k : String) : fallsThrough accepted selected k ↔ k = "sha512sum" := by
+  simp [fallsThrough, hashes, checksums]
+  grind
+#print axioms hashDefault
+
+theorem encodingDefault (k : String) : fallsThrough codecs labels k ↔ k = "basenc" := by
+  simp [fallsThrough, encode, label]
+  grind
+#print axioms encodingDefault

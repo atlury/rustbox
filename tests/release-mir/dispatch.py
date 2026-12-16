@@ -46,9 +46,9 @@ def trie(code, roots, source, miss, end=None, gate=False):
         if not m or len(prefix)+1 != n:
             raise ValueError((i,row))
         if gate:
-            if m[2] != "_8" or m[4] != "goto -> bb31;":
+            flag,join,dst = gate
+            if m[2] != flag or m[4] != f"goto -> bb{join};":
                 raise ValueError(row)
-            dst = 32
         else:
             k, = re.findall(r'otherwise: bb(\d+)',m[4])
             dst = int(k)
@@ -83,7 +83,7 @@ def recover(elf,code):
                 for i,miss,end in [(82,81,91),(93,92,103),(106,198,199),(113,112,129)]]
         return [names,handlers,*opts]
     name = "((_3 as Some).0: &[u8])"
-    return [trie(code,[5,9,14,28],name,4,gate=True),
+    return [trie(code,[5,9,14,28],name,4,gate=("_8",31,32)),
             trie(code,[57,60,66,88],name,56),trie(code,[34,44],"(*_11)[0 of 1]",55)]
 
 

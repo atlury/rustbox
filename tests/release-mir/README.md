@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 275,912 | 275,894 |
-| Blocks in bodies with functional checks | 41,225 | 41,237 |
+| Blocks in bodies with functional checks | 41,631 | 41,643 |
 | Acyclic bodies | 12,474 | 12,475 |
 | Cyclic bodies | 1,868 | 1,867 |
-| Acyclic without functional checks | 3,056 | 3,055 |
+| Acyclic without functional checks | 3,043 | 3,042 |
 | Cyclic without functional checks | 1,735 | 1,734 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,27 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Format and command selection
+
+[The reader](name_selectors.py) checks 13 bodies including the prefix
+guards for five compression signatures, the promoted legacy LZ4 word and
+the last-dot predicate for ten filename suffixes. It follows all accepted
+byte strings to [specific calls or return blocks](Selectors.mir.in) for tar
+and cpio formats, kmod flags and names, Git modes, checksums, base encodings,
+ls, locate, updatedb, console commands and UUID namespaces. It checks the
+default branches, arguments and errors too.
+
+[Lean](Selectors.lean.in) checks the tables and the lengths skipped on short
+inputs. Among names accepted by the public dispatchers, exactly sha512sum
+and basenc use the respective internal defaults. The translation trusts the
+reader, standard slice operations, and the association between leaf blocks
+and their effects. Handler and decoder internals remain separate obligations.
+
+Per target, 406 individual block changes, four auxiliary changes and 16
+altered claims were rejected. Linux QEMU passed 96 command checks including
+signature bytes, archive round trips, Git modes, UUIDs and checksum output.
+The public command checks sample the paths covered by the tables.
 
 ## Shared character classes
 
