@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,167 | 54,173 |
+| Blocks in bodies with functional checks | 54,194 | 54,200 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,098 | 2,099 |
+| Acyclic without functional checks | 2,091 | 2,092 |
 | Cyclic without functional checks | 1,642 | 1,641 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -550,6 +550,29 @@ entry and inverse sign. Each Linux guest checked all table entries
 and 262,144 inverse products in each overflow mode. The guest uses
 a wider product for the reference and also checks 512 odd inputs at
 compile time.
+
+## Builtin and checksum names
+
+The [reader](names.py) compares [nine graphs](Names.mir.in) and
+eight constant initializers with the expanded declarations. Two
+checksum callbacks already have separate checks. It verifies the
+builtin spellings against the lowercase variant names with three
+special forms, and the digest names, tags and widths against a fixed
+list. [Lean](Names.lean.in) proves builtin name lookup recovers the
+ordinal and the eight-byte scan agrees with lookup of the entire
+delimiter-bounded tag, including the no-match case. It checks the
+width bound and identifies the two variable-width entries.
+The connection assumes slice iteration, first-match search, option
+mapping and byte equality use their Rust contracts.
+
+Per target, the reader rejected 221 changed register moves in table
+initializers, 73 changed strings, 59 variants, 14 widths and deletion
+of each of 34 blocks. Lean rejected five changed lookup and width claims.
+On each guest in both overflow modes, extracted
+functions checked all 45 builtins and 14 algorithms, 302 substitutions
+of a non-ASCII byte and 20,224 single-byte insertions. These claims
+cover lookup and metadata, leaving digest computation and processing
+of the rest of a checksum line separate.
 
 ## Zstandard weights and sequences
 

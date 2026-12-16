@@ -1,0 +1,72 @@
+import Std
+namespace Checked
+abbrev NameBytes := List Nat
+
+theorem nameIndex (xs : List NameBytes) (key : NameBytes) (i : Nat) (uniq : xs.Nodup) :
+    xs.idxOf? key = some i ↔ ∃ h : i < xs.length, xs[i] = key := by
+  rw [List.idxOf?_eq_some_iff]
+  constructor
+  · rintro ⟨h,e,_⟩; exact ⟨h,e⟩
+  · rintro ⟨h,rfl⟩
+    exact ⟨h,rfl,fun j hj e => Nat.ne_of_lt hj (uniq.getElem_inj.mp e)⟩
+#print axioms nameIndex
+
+def part (b : Nat) : Bool := ![32,9,45,40].contains b
+
+theorem boundScan (s : NameBytes) (n : Nat) :
+    (s.take n).takeWhile part = (s.takeWhile part).take n := by
+  induction s generalizing n with
+  | nil => simp
+  | cons b s ih =>
+    cases n with
+    | zero => simp
+    | succ n => cases h : part b <;> simp [List.takeWhile, h, ih]
+#print axioms boundScan
+
+def parseTag (xs : List NameBytes) (s : NameBytes) :=
+  let name := (s.take 8).takeWhile part
+  if name.length > 7 then none else xs.idxOf? name
+
+theorem tagIndex (xs : List NameBytes) (s : NameBytes) (i : Nat) (uniq : xs.Nodup)
+    (short : ∀ j : Fin xs.length, xs[j.val].length ≤ 7) :
+    parseTag xs s = some i ↔ ∃ h : i < xs.length, xs[i] = s.takeWhile part := by
+  unfold parseTag
+  rw [boundScan]
+  dsimp only
+  by_cases h : (s.takeWhile part).length ≤ 7
+  · rw [List.take_of_length_le (by omega : (s.takeWhile part).length ≤ 8), ite_eq_right (by omega)]
+    exact nameIndex xs _ i uniq
+  · rw [ite_eq_left (by rw [List.length_take]; omega)]
+    constructor
+    · simp
+    · rintro ⟨hi, eq⟩
+      have le := short ⟨i, hi⟩
+      dsimp only at le
+      rw [eq] at le
+      contradiction
+#print axioms tagIndex
+
+def builtinNamesTable : List NameBytes := @builtin@
+def digestNamesTable : List NameBytes := @digest@
+def digestWidths : List Nat := @widths@
+
+theorem builtinNames (i : Fin 45) :
+    ∃ h : i.val < builtinNamesTable.length,
+      builtinNamesTable.idxOf? builtinNamesTable[i.val] = some i.val := by
+  have h : i.val < builtinNamesTable.length := i.isLt
+  exact ⟨h, (nameIndex _ _ _ (by decide +kernel : builtinNamesTable.Nodup)).mpr ⟨h, rfl⟩⟩
+#print axioms builtinNames
+
+theorem digestNames (s : NameBytes) (i : Nat) :
+    parseTag digestNamesTable s = some i ↔
+      ∃ h : i < digestNamesTable.length, digestNamesTable[i] = s.takeWhile part := by
+  exact tagIndex _ _ _ (by decide +kernel) (by decide +kernel)
+#print axioms digestNames
+
+theorem digestBits (i : Fin 14) :
+    ∃ h : i.val < digestWidths.length,
+      (digestWidths[i.val] = 0 ↔ i.val = 10 ∨ i.val = 11) ∧
+      digestWidths[i.val] ≤ 512 ∧ digestWidths[i.val] % 8 = 0 := by
+  revert i
+  decide +kernel
+#print axioms digestBits

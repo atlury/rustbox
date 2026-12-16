@@ -1,0 +1,51 @@
+fn m4::<impl at applets/primitives/src/../ports/m4.rs:59:9: 59:21>::name(_1: Builtin) -> &[u8] {
+_2 = const m4::Builtin::name::NAMES; _4 = discriminant(_1); _3 = move _4 as usize (IntToInt); _5 = Lt(copy _3, const 45_usize); assert(move _5, "index out of bounds: the length is {} but the index is {}", const 45_usize, copy _3) -> [success: bb1, unwind unreachable];
+_0 = copy (*_2)[_3]; return;
+
+fn m4::<impl at applets/primitives/src/../ports/m4.rs:59:9: 59:21>::from_name(_1: &[u8]) -> core::option::Option<Builtin> {
+_4 = core::slice::<impl [Builtin]>::iter(const m4::Builtin::ALL) -> [return: bb1, unwind unreachable];
+_3 = <core::slice::Iter<'_, Builtin> as Iterator>::copied::<'_, Builtin>(move _4) -> [return: bb2, unwind unreachable];
+_2 = &mut _3; _6 = &_1; _5 = {closure@applets/primitives/src/../ports/m4.rs:68:48: 68:52} { name: copy _6 }; _0 = <Copied<core::slice::Iter<'_, Builtin>> as Iterator>::find::<{closure@applets/primitives/src/../ports/m4.rs:68:48: 68:52}>(move _2, move _5) -> [return: bb3, unwind unreachable];
+return;
+
+fn m4::<impl at applets/primitives/src/../ports/m4.rs:59:9: 59:21>::from_name::{closure#0}(_1: &mut {closure@applets/primitives/src/../ports/m4.rs:68:48: 68:52}, _2: &Builtin) -> bool {
+_5 = copy (*_2); _4 = Builtin::name(move _5) -> [return: bb1, unwind unreachable];
+_3 = &_4; _6 = no_retag copy ((*_1).0: &&[u8]); _0 = <&[u8] as PartialEq>::eq(move _3, move _6) -> [return: bb2, unwind unreachable];
+return;
+
+fn tag_name(_1: DigestAlg) -> &[u8] {
+_2 = const ports::cksum::TAG_NAMES; _3 = discriminant(_1); _4 = Lt(copy _3, const 14_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 14_usize, copy _3) -> [success: bb1, unwind unreachable];
+_0 = copy _2[_3]; return;
+
+fn algorithm_bits(_1: DigestAlg) -> usize {
+_2 = const ports::cksum::ALG_BITS; _3 = discriminant(_1); _4 = Lt(copy _3, const 14_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 14_usize, copy _3) -> [success: bb1, unwind unreachable];
+_0 = copy _2[_3]; return;
+
+fn algorithm_from_tag(_1: &[u8]) -> core::option::Option<DigestAlg> {
+_6 = core::slice::<impl [u8]>::iter(copy _1) -> [return: bb1, unwind unreachable];
+_5 = <core::slice::Iter<'_, u8> as Iterator>::take(move _6, const 8_usize) -> [return: bb2, unwind unreachable];
+_4 = &mut _5; _3 = <core::iter::Take<core::slice::Iter<'_, u8>> as Iterator>::position::<{closure@applets/primitives/src/../ports/cksum.rs:152:39: 152:43}>(move _4, const ZeroSized: {closure@applets/primitives/src/../ports/cksum.rs:152:39: 152:43}) -> [return: bb3, unwind unreachable];
+_8 = PtrMetadata(copy _1); _7 = <usize as Ord>::min(move _8, const 8_usize) -> [return: bb4, unwind unreachable];
+_2 = core::option::Option::<usize>::unwrap_or(move _3, move _7) -> [return: bb5, unwind unreachable];
+_9 = Gt(copy _2, const 7_usize); switchInt(move _9) -> [0: bb7, otherwise: bb6];
+_0 = const core::option::Option::<DigestAlg>::None; goto -> bb11;
+_13 = const ports::cksum::algorithm_from_tag::promoted[0] as &[&[u8]] (PointerCoercion(Unsize, Implicit)); _12 = core::slice::<impl [&[u8]]>::iter(move _13) -> [return: bb8, unwind unreachable];
+_11 = &mut _12; _15 = &_2; _14 = {closure@applets/primitives/src/../ports/cksum.rs:156:31: 156:35} { s: copy _1, i: copy _15 }; _10 = <core::slice::Iter<'_, &[u8]> as Iterator>::position::<{closure@applets/primitives/src/../ports/cksum.rs:156:31: 156:35}>(move _11, move _14) -> [return: bb9, unwind unreachable];
+_0 = core::option::Option::<usize>::map::<DigestAlg, {closure@applets/primitives/src/../ports/cksum.rs:156:54: 156:59}>(move _10, const ZeroSized: {closure@applets/primitives/src/../ports/cksum.rs:156:54: 156:59}) -> [return: bb10, unwind unreachable];
+goto -> bb11;
+return;
+
+fn algorithm_from_tag::{closure#0}(_1: &mut {closure@applets/primitives/src/../ports/cksum.rs:152:39: 152:43}, _2: &u8) -> bool {
+_3 = copy (*_2); switchInt(copy _3) -> [32: bb2, 9: bb2, 45: bb2, 40: bb2, otherwise: bb1];
+_0 = const false; goto -> bb3;
+_0 = const true; goto -> bb3;
+return;
+
+fn algorithm_from_tag::{closure#1}(_1: &mut {closure@applets/primitives/src/../ports/cksum.rs:156:31: 156:35}, _2: &&[u8]) -> bool {
+_3 = copy (*_2); _4 = &_3; _10 = no_retag copy ((*_1).0: &[u8]); _11 = no_retag copy ((*_1).1: &usize); _9 = copy (*_11); _8 = RangeTo::<usize> { end: move _9 }; _7 = <[u8] as Index<RangeTo<usize>>>::index(move _10, move _8) -> [return: bb1, unwind unreachable];
+_6 = copy _7; _5 = &_6; _0 = <&[u8] as PartialEq>::eq(move _4, move _5) -> [return: bb2, unwind unreachable];
+return;
+
+fn algorithm_from_tag::{closure#2}(_1: {closure@applets/primitives/src/../ports/cksum.rs:156:54: 156:59}, _2: usize) -> DigestAlg {
+_3 = const ports::cksum::ALG_ENTRIES; _4 = Lt(copy _2, const 14_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 14_usize, copy _2) -> [success: bb1, unwind unreachable];
+_0 = copy (_3[_2].1: ports::cksum::DigestAlg); return;
