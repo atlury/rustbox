@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,498 | 276,480 |
-| Blocks in bodies with functional checks | 37,211 | 37,217 |
+| Blocks in bodies with functional checks | 37,451 | 37,457 |
 | Acyclic bodies | 12,479 | 12,480 |
 | Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,500 | 3,499 |
-| Cyclic without functional checks | 1,768 | 1,767 |
+| Acyclic without functional checks | 3,451 | 3,450 |
+| Cyclic without functional checks | 1,765 | 1,764 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1747,6 +1747,34 @@ python3 tests/release-mir/installed.py "$arch" target/release-proofs target/comp
 ```
 
 The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+
+## PID 1 Linux calls
+
+The [reader](linux_io.py) reuses the ABI graph matcher for 52 release
+bodies including three loops. It checks [240 blocks](Linux.mir.in),
+target-specific pointer casts, declaration layouts, C string allocations
+and unit callbacks. Ninety-one extracted values feed the
+[Lean contracts](Linux.lean.in). Fixed operand paths and branches are
+reviewed against their models. Each of 91 individual changes failed
+its intended theorem per target, including the owner and group slots,
+signal list, buffer size, flags and call targets.
+
+The checks include errno access, descriptor-pair ordering and conversion
+of a returned minus one to an error, the zero-terminated argument vector,
+signal reset and the watch mask. The process probe models a successful
+zero-signal call for a positive PID. Failure can include a permission
+error. The standard descriptor check covers the first extra descriptor
+closed on a finite sequence of opens. The parking loop checks finite
+prefixes of returning calls. The watchdog check covers the selected
+timeout given the two ioctl results. Reboot checks cover the chosen
+request and returned status under the syscall contract.
+
+Linux guest runs with overflow checks and debug assertions enabled and
+disabled each tested 1,025 pipe lengths, 256 datagram pairs and 512
+delivered signals on both targets. They also checked argv, non-UTF8
+names, symlink targets, file ownership, umask and inotify. The runs
+used no physical watchdog or Pi firmware. Kernel behavior, pointer
+validity, asynchronous delivery and progress require separate evidence.
 
 ## Signals, triggers and guards
 

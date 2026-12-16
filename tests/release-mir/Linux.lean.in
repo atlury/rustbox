@@ -1,0 +1,165 @@
+
+-- A Path is transparent over the full slice, including non-UTF8 names.
+def pathView (slice : Nat × Nat) := (slice.1, slice.2)
+theorem linux_as_path (buf : α) (deref : α → Nat × Nat) : pathView (deref buf) = deref buf := rfl
+theorem linux_path_new (input : α) (bytes : α → Nat × Nat) :
+    pathView (bytes input) = bytes input := rfl
+theorem linux_bad_link (err : Int → α) : err @bad_linkArg0@ = err 22 := rfl
+theorem linux_dir_open {S : Type} (op : String → Nat → Sample S) (file : BitVec 32 → α) :
+    converted file (op "@dir_open1Call@64" @dir_openArg0@) =
+    resultOf file (op "open64" (0x80000 + @directory@)) := resultOf_eq _ _
+theorem linux_realpath (op : String → α → β → Nat) (path : α) (buf : β) :
+    (!(op "@realpath1Call@" path buf == 0)) = true ↔ op "realpath" path buf ≠ 0 := by simp
+theorem linux_create_all (input : α) (bytes : α → β) (inner : β → γ) (drop : γ → α → δ) :
+    (let r := inner (bytes input); (drop r input, r)) =
+    (drop (inner (bytes input)) input, inner (bytes input)) := rfl
+theorem linux_remove (remove : String → Int → α → β) (path : α) :
+    remove "@remove1Call@" (-@removeArg0@) path = remove "remove" (-100) path := rfl
+theorem linux_error_other (msg : α → String) (e : α) (drop : α → β) :
+    (let text := msg e; ((0, some text), drop e)) = ((0, some (msg e)), drop e) := rfl
+inductive Kind where | InvalidData | InvalidInput deriving DecidableEq
+theorem linux_read_text_error (convert : Kind → α) (drop : β → γ) (e : β) :
+    (let err := convert .@textCall@; (err, drop e)) = (convert .InvalidData, drop e) := rfl
+theorem linux_read_line_error (e : Kind → α) : e .@lineCall@ = e .InvalidData := rfl
+theorem linux_parse_error (e : Kind → α) : e .@parseCall@ = e .InvalidInput := rfl
+
+theorem linux_print (fd : Int) (args : α) (write : Int → List Nat → Nat → α → β × Bool) (flush : β → γ) :
+    (let buf := List.replicate @printArg0@ 0; let r := write fd buf 0 args; flush r.1) =
+    flush (write fd (List.replicate 512 0) 0 args).1 := rfl
+
+-- The two descriptor slots are read only on success.
+def pairResult (wrap : Int → α) (r : Sample (Int × Int)) :=
+  (converted (fun _ => (wrap r.1.1, wrap r.1.2)) r).2
+theorem pair_ok (wrap : Int → α) (r : Sample (Int × Int)) :
+    pairResult wrap r = if r.2.1 = -1 then .inl r.2.2 else .inr (wrap r.1.1, wrap r.1.2) := by
+  rw [pairResult, resultOf_eq]
+  simp [resultOf]; split <;> rfl
+
+theorem linux_socketpair (op : String → Nat → Nat → Nat → Sample (Int × Int)) (wrap : Int → α) :
+    pairResult wrap (op "@socketpair1Call@" @socketpairArg0@ @socketpairArg1@ @socketpairArg2@) =
+    let r := op "socketpair" 1 (0x80000+2) 0
+    if r.2.1 = -1 then .inl r.2.2 else .inr (wrap r.1.1, wrap r.1.2) := pair_ok _ _
+theorem linux_pipe2 (op : String → Int → Sample (Int × Int)) (flags : Int) :
+    pairResult id (op "@pairCall@2" flags) =
+    let r := op "pipe2" flags
+    if r.2.1 = -1 then .inl r.2.2 else .inr r.1 := pair_ok _ _
+theorem linux_pipe (op : String → Nat → α ⊕ (Int × Int)) (file : Int → β) :
+    Sum.map id (fun p => (file p.1,file p.2)) (op "@pipe1Call@2_flags" @pipeArg0@) =
+    match op "pipe2_flags" 0x80000 with
+    | .inl e => .inl e
+    | .inr (r,w) => .inr (file r,file w) := by
+  cases op "pipe2_flags" 0x80000 <;> rfl
+
+def ptrs (ptr : α → Nat) (items : List α) := items.map ptr ++ [0]
+theorem linux_pointers (ptr : α → Nat) (items : List α) (nz : ∀ s, ptr s ≠ 0) :
+    (ptrs ptr items).length = items.length+1 ∧
+    (ptrs ptr items).getLast? = some 0 ∧ 0 ∉ items.map ptr := by
+  simp [ptrs, nz]
+theorem linux_pointer (bytes : α → β) (ptr : β → Nat) (x : α) :
+    ptr (bytes x) = (ptr ∘ bytes) x := rfl
+
+theorem linux_pid (op : String → BitVec 32) : (op "@pid1Call@").toNat = (op "getpid").toNat := rfl
+def writeErr (mem : Nat → Int) (p : Nat) (x : Int) := fun i => if i = p then x else mem i
+theorem linux_errno (mem : Nat → Int) (addr : String → Nat) :
+    mem (addr "@errno1Call@") = mem (addr "__errno_location") := rfl
+theorem linux_set_errno (mem : Nat → Int) (addr : String → Nat) (x : Int) :
+    let p := addr "__errno_location"
+    let after := writeErr mem (addr "@set_errno1Call@") x
+    after p = x ∧ ∀ j, j ≠ p → after j = mem j := by simp [writeErr]; grind
+
+theorem linux_exists (pid : Int) (op : String → Int → Int → Bool) :
+    (if pid ≤ 0 then false else op "@exists1Call@" pid @existsArg0@) = true ↔
+    0 < pid ∧ op "kill_process" pid 0 = true := by split <;> simp_all <;> omega
+
+theorem linux_chown (op : String → Nat → Nat → Nat → Sample S) (p u g : Nat) :
+    converted (fun _ => ()) (op "@chown1Call@" p [0,p,u,g][@owner@]! [0,p,u,g][@group@]!) =
+    resultOf (fun _ => ()) (op "chown" p u g) := resultOf_eq _ _
+
+theorem linux_reboot (op : String → BitVec 32 → Sample S) (mode : Fin 3) :
+    converted (fun _ => ()) (op "@reboot1Call@" [@rebootArg2@,@rebootArg1@,-@rebootArg0@][mode.val]!) =
+    resultOf (fun _ => ()) (op "reboot" [0x01234567,0x4321fedc,0xcdef0123][mode.val]!) := resultOf_eq _ _
+
+theorem linux_tryboot (op : String → Nat → List (BitVec 32) → String → Sample S) :
+    converted (fun _ => ()) (op "@tryboot1Call@" @trybootArg0@
+      [-@trybootArg1@,@trybootArg2@,-@trybootArg3@] "0 tryboot") =
+    resultOf (fun _ => ()) (op "syscall" @rebootNr@ [0xfee1dead,0x28121969,0xa1b2c3d4] "0 tryboot") :=
+    resultOf_eq _ _
+
+theorem linux_root_ro (op : String → String → String → String → Nat → Option Nat → Sample S) :
+    converted (fun _ => ()) (op "@root_ro1Call@" "/" "/" "" @root_roArg0@ none) =
+    resultOf (fun _ => ()) (op "mount" "/" "/" "" (32+1) none) := resultOf_eq _ _
+
+def clearFlag (get : String → Nat → Option (BitVec 32))
+    (put : String → Nat → BitVec 32 → α) :=
+  match get "@clear_cloexec1Call@" @clear_cloexecArg0@ with
+  | none => none
+  | some v => some (put "@clear_cloexec2Call@" @clear_cloexecArg2@ (v &&& (-@clear_cloexecArg1@)))
+
+theorem linux_clear_cloexec (get : String → Nat → Option (BitVec 32))
+    (put : String → Nat → BitVec 32 → α) :
+    clearFlag get put = (get "fcntl" 1).map (fun v => put "fcntl" 2 (v &&& 0xfffffffe)) := by
+  unfold clearFlag; cases get "fcntl" 1 <;> rfl
+
+theorem linux_watch (fd : Int) (path : α) (encode : α → Option β) (watch : Int → β → γ) :
+    (encode path).map (fun name => watch fd name) =
+    match encode path with | none => none | some p => some (watch fd p) := by
+  cases encode path <;> rfl
+
+def watchdog (ioctl : String → BitVec 32 → Int → Int × Int) (n : Int) :=
+  let r := ioctl "@watchdog1Call@" (-@watchdogArg0@) n
+  if r.1 < 0 then
+    let t := ioctl "@watchdog2Call@" (-@watchdogArg1@) 0
+    if t.1 < 0 then 0 else t.2
+  else r.2
+
+theorem linux_watchdog (op : String → BitVec 32 → Int → Int × Int) (n : Int) :
+    watchdog op n =
+    let set := op "ioctl" 0xc0045706 n
+    let get := op "ioctl" 0x80045707 0
+    if 0 ≤ set.1 then set.2 else if 0 ≤ get.1 then get.2 else 0 := by
+  unfold watchdog
+  rw [show (-@watchdogArg0@ : BitVec 32) = 0xc0045706 by decide,
+      show (-@watchdogArg1@ : BitVec 32) = 0x80045707 by decide]
+  dsimp; grind
+
+theorem linux_install (op : String → Int → Nat → BitVec 64) (sig : Int) (ptr : Nat) :
+    (op "@install1Call@" sig ptr == @installArg0@) = true ↔ op "signal" sig ptr = -1 := by
+  rw [beq_iff_eq]; rfl
+
+def unblock (op : String → Int) (set : String → Nat → List Int → Option Nat → α) :=
+  if op "@unblock1Call@" = 0 then some (set "@unblock2Call@" @unblockArg0@ [] none) else none
+theorem linux_unblock (op : String → Int) (set : String → Nat → List Int → Option Nat → α) :
+    unblock op set = if op "sigemptyset" ≠ 0 then none else some (set "sigprocmask" 2 [] none) := by
+  simp [unblock]
+
+def reset (signals : List Nat) (apply : String → Nat → Nat → α) (finish : α) :=
+  signals.map (fun i => apply "@reset1Call@" i @dfl@) ++ [finish]
+theorem linux_reset (apply : String → Nat → Nat → α) (unblockMask : α) :
+    reset [@sig0@,@sig1@,@sig2@,@sig3@,@sig4@,@sig5@,@sig6@,@sig7@,@sig8@,@sig9@,@sig10@] apply unblockMask =
+    [1,2,3,10,12,13,15,17,20,21,22].map (fun i => apply "signal" i 0) ++ [unblockMask] := by rfl
+
+-- A finite trace records returning calls only. The first open error or
+-- descriptor above stderr stops the loop. Only the latter is closed.
+def closeExtra : List (Option Nat) → Option Nat
+  | some fd :: tail => if fd > @ensure_stdioArg1@ then some fd else closeExtra tail
+  | _ => none
+theorem linux_ensure_stdio (op : String → String → Nat → List (Option Nat)) :
+    let rs := op "open_raw" "/dev/null" 0x102
+    closeExtra (op "@ensure_stdio1Call@" "/dev/null" @ensure_stdioArg0@) =
+      ((rs.takeWhile Option.isSome).filterMap id).find? (fun fd => fd ≥ 3) := by
+  generalize op "open_raw" "/dev/null" 0x102 = rs
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    cases r with
+    | none => rfl
+    | some fd =>
+      by_cases h : fd ≥ 3
+      · simp [closeExtra, h, show fd > @ensure_stdioArg1@ by omega]
+      · simp [closeExtra, h, show ¬ fd > @ensure_stdioArg1@ by omega, ih]
+
+def park : Nat → List String
+  | 0 => []
+  | n+1 => "@park1Call@" :: park n
+theorem linux_park (n : Nat) : park n = List.replicate n "pause" := by
+  induction n <;> simp_all [park, List.replicate_succ]

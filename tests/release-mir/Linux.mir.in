@@ -1,0 +1,342 @@
+as_path fs::<impl at crates/rustbox-init-abi/src/fs.rs:63:1: 63:13>::as_path(_1: &PathBuf) -> &Path
+_0 = <PathBuf as Deref>::deref(move _1) =>
+return;
+
+path_new fs::<impl at crates/rustbox-init-abi/src/fs.rs:71:1: 71:10>::new(_1: &T) -> &Path
+_4 = <T as AsRef<[u8]>>::as_ref(move _1) =>
+_3 = &raw const (*_4); _2 = copy _3 as *const fs::Path (PtrToPtr); _0 = &(*_2); return;
+
+fstat fs::<impl at crates/rustbox-init-abi/src/fs.rs:211:1: 211:10>::metadata::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:216:14: 216:17}, _2: *mut stat) -> i32
+_4 = no_retag copy (_1.0: &io::File); _3 = copy ((*_4).0: i32); _0 = @fstat1Call@(move _3, move _2) =>
+return;
+
+bad_link symlink_pinned::{closure#1}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:391:41: 391:43}) -> io::Error
+_0 = io::Error::from_raw_os_error(const @bad_linkArg0@_i32) =>
+return;
+
+dir_open symlink_pinned::{closure#2}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:392:40: 392:44}, _2: &CStr) -> core::result::Result<File, io::Error>
+_5 = CStr::as_ptr(move _2) =>
+_4 = @dir_open1Call@64(move _5, const @dir_openArg0@_i32) =>
+_3 = cvt(move _4) =>
+_0 = core::result::Result::<i32, io::Error>::map::<File, fn(i32) -> File {File}>(move _3, File) =>
+return;
+
+readlink read_link::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:410:27: 410:31}, _2: &CStr) -> core::result::Result<isize, io::Error>
+_4 = CStr::as_ptr(move _2) =>
+_8 = no_retag copy (_1.0: &mut [u8; 4096]); _7 = copy _8 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _6 = core::slice::<impl [u8]>::as_mut_ptr(move _7) =>
+_5 = core::ptr::mut_ptr::<impl *mut u8>::cast::<$char>(move _6) =>
+_3 = @readlink1Call@(move _4, move _5, const @readlinkArg0@_usize) =>
+_0 = core::result::Result::<isize, io::Error>::Ok(move _3); return;
+
+realpath canonicalize::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:423:28: 423:32}, _2: &CStr) -> core::result::Result<bool, io::Error>
+_6 = CStr::as_ptr(move _2) =>
+_9 = no_retag copy (_1.0: &mut [$char; 4096]); _8 = copy _9 as &mut [$char] (PointerCoercion(Unsize, Implicit)); _7 = core::slice::<impl [$char]>::as_mut_ptr(move _8) =>
+_5 = @realpath1Call@(move _6, move _7) =>
+_4 = core::ptr::mut_ptr::<impl *mut $char>::is_null(move _5) =>
+_3 = Not(move _4); _0 = core::result::Result::<bool, io::Error>::Ok(move _3); return;
+
+create_all create_dir_all(_1: impl AsRef<[u8]>) -> core::result::Result<(), io::Error>
+_3 = &_1; _2 = <impl AsRef<[u8]> as AsRef<[u8]>>::as_ref(move _3) =>
+_0 = inner(move _2) =>
+drop(_1) =>
+return;
+
+mkdir inner::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:439:32: 439:36}, _2: &CStr) -> core::result::Result<i32, io::Error>
+_4 = CStr::as_ptr(move _2) =>
+_3 = @mkdir1Call@(move _4, const @mkdirArg0@_u32) =>
+_0 = cvt(move _3) =>
+return;
+
+retry_mkdir inner::{closure#1}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:448:55: 448:59}, _2: &CStr) -> core::result::Result<i32, io::Error>
+_4 = CStr::as_ptr(move _2) =>
+_3 = @retry_mkdir1Call@(move _4, const @retry_mkdirArg0@_u32) =>
+_0 = cvt(move _3) =>
+return;
+
+unlink remove_file::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:470:19: 470:23}, _2: &CStr) -> core::result::Result<(), io::Error>
+_5 = CStr::as_ptr(move _2) =>
+_4 = @unlink1Call@(move _5) =>
+_3 = cvt(move _4) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/fs.rs:470:67: 470:70}>(move _3, const ZeroSized: {closure@crates/rustbox-init-abi/src/fs.rs:470:67: 470:70}) =>
+return;
+
+rmdir remove_dir::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:473:19: 473:23}, _2: &CStr) -> core::result::Result<(), io::Error>
+_5 = CStr::as_ptr(move _2) =>
+_4 = @rmdir1Call@(move _5) =>
+_3 = cvt(move _4) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/fs.rs:473:66: 473:69}>(move _3, const ZeroSized: {closure@crates/rustbox-init-abi/src/fs.rs:473:66: 473:69}) =>
+return;
+
+closedir fs::<impl at crates/rustbox-init-abi/src/fs.rs:503:1: 503:22>::drop(_1: &mut Entries) -> ()
+_3 = copy ((*_1).1: *mut libc::DIR); _2 = @closedir1Call@(move _3) =>
+return;
+
+opendir read_dir::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:511:33: 511:37}, _2: &CStr) -> core::result::Result<*mut DIR, io::Error>
+_4 = CStr::as_ptr(move _2) =>
+_3 = @opendir1Call@(move _4) =>
+_0 = core::result::Result::<*mut DIR, io::Error>::Ok(copy _3); return;
+
+guard_close remove_dir_all::<impl at crates/rustbox-init-abi/src/fs.rs:546:5: 546:27>::drop(_1: &mut DirGuard) -> ()
+_3 = copy ((*_1).0: *mut libc::DIR); _2 = @guard_close1Call@(move _3) =>
+return;
+
+remove remove_dir_all::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/fs.rs:596:19: 596:23}, _2: &CStr) -> core::result::Result<(), io::Error>
+_0 = @remove1Call@(const -@removeArg0@_i32, move _2) =>
+return;
+
+error_other io::<impl at crates/rustbox-init-abi/src/io.rs:23:1: 23:11>::other(_1: impl ToString) -> io::Error
+_4 = &_1; _3 = <impl ToString as ToString>::to_string(move _4) =>
+_2 = Option::<String>::Some(move _3); _0 = io::Error(const 0_i32, move _2); drop(_1) =>
+return;
+
+read_text_error io::<impl at crates/rustbox-init-abi/src/io.rs:77:1: 77:10>::read_text::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/io.rs:125:60: 125:63}, _2: FromUtf8Error) -> io::Error
+_0 = <io::ErrorKind as Into<io::Error>>::into(const io::ErrorKind::@textCall@) =>
+drop(_2) =>
+return;
+
+print print(_1: i32, _2: Arguments<'_>) -> ()
+_4 = [const 0_u8; @printArg0@]; _3 = FdWriter { fd: copy _1, buf: move _4, len: const 0_usize }; _6 = &mut _3; _5 = <FdWriter as core::fmt::Write>::write_fmt(move _6, move _2) =>
+_8 = &mut _3; _7 = FdWriter::flush(move _8) =>
+return;
+
+read_line_error io::read_line::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/io.rs:211:56: 211:59}, _2: Utf8Error) -> io::ErrorKind
+_0 = const io::ErrorKind::@lineCall@; return;
+
+socketpair net::<impl at crates/rustbox-init-abi/src/net.rs:43:1: 43:18>::pair() -> core::result::Result<(UnixDatagram, UnixDatagram), io::Error>
+_1 = [const 0_i32; 2]; _7 = &mut _1; _6 = copy _7 as &mut [i32] (PointerCoercion(Unsize, Implicit)); _5 = core::slice::<impl [i32]>::as_mut_ptr(move _6) =>
+_4 = @socketpair1Call@(const @socketpairArg0@_i32, const @socketpairArg1@_i32, const @socketpairArg2@_i32, move _5) =>
+_3 = cvt(move _4) =>
+_2 = <core::result::Result<i32, io::Error> as Try>::branch(move _3) =>
+_8 = discriminant(_2); switchInt(move _8) -> [0: bb6, 1: bb7, otherwise: bb5];
+unreachable;
+_10 = copy ((_2 as Continue).0: i32); _14 = copy _1[0 of 1]; _13 = File(move _14); _12 = UnixDatagram(move _13); _17 = copy _1[1 of 2]; _16 = File(move _17); _15 = UnixDatagram(move _16); _11 = (move _12, move _15); _0 = core::result::Result::<(UnixDatagram, UnixDatagram), io::Error>::Ok(move _11); goto -> bb9;
+_9 = move ((_2 as Break).0: core::result::Result<core::convert::Infallible, io::Error>); _0 = <core::result::Result<(UnixDatagram, UnixDatagram), io::Error> as FromResidual<core::result::Result<Infallible, io::Error>>>::from_residual(move _9) =>
+goto -> bb9;
+return;
+
+parse_error net::<impl at crates/rustbox-init-abi/src/net.rs:74:1: 74:17>::bind::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/net.rs:84:56: 84:59}, _2: ParseIntError) -> io::ErrorKind
+_0 = const io::ErrorKind::@parseCall@; return;
+
+shutdown_write net::<impl at crates/rustbox-init-abi/src/net.rs:121:1: 121:10>::shutdown_write(_1: &File) -> core::result::Result<(), io::Error>
+_5 = copy ((*_1).0: i32); _4 = @shutdown_write1Call@(move _5, const @shutdown_writeArg0@_i32) =>
+_3 = cvt(move _4) =>
+_2 = <core::result::Result<i32, io::Error> as Try>::branch(move _3) =>
+_6 = discriminant(_2); switchInt(move _6) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_8 = copy ((_2 as Continue).0: i32); _0 = core::result::Result::<(), io::Error>::Ok(const ()); goto -> bb8;
+_7 = move ((_2 as Break).0: core::result::Result<core::convert::Infallible, io::Error>); _0 = <core::result::Result<(), io::Error> as FromResidual<core::result::Result<Infallible, io::Error>>>::from_residual(move _7) =>
+goto -> bb8;
+return;
+
+pid id() -> u32
+_1 = libc::@pid1Call@() =>
+_0 = move _1 as u32 (IntToInt); return;
+
+exit process::exit(_1: i32) -> !
+_0 = libc::@exit1Call@(move _1) -> unwind unreachable;
+
+pipe pipe() -> core::result::Result<(File, File), io::Error>
+_1 = @pipe1Call@2_flags(const @pipeArg0@_i32) =>
+_0 = core::result::Result::<(i32, i32), io::Error>::map::<(File, File), {closure@crates/rustbox-init-abi/src/process.rs:81:42: 81:50}>(move _1, const ZeroSized: {closure@crates/rustbox-init-abi/src/process.rs:81:42: 81:50}) =>
+return;
+
+pointers pointers(_1: &[CString]) -> Vec<*const $char>
+_4 = core::slice::<impl [CString]>::iter(move _1) =>
+_3 = <core::slice::Iter<'_, CString> as Iterator>::map::<*const $char, {closure@crates/rustbox-init-abi/src/process.rs:84:22: 84:25}>(move _4, const ZeroSized: {closure@crates/rustbox-init-abi/src/process.rs:84:22: 84:25}) =>
+_6 = null::<$char>() =>
+_5 = [copy _6]; _2 = <Map<core::slice::Iter<'_, CString>, {closure@crates/rustbox-init-abi/src/process.rs:84:22: 84:25}> as Iterator>::chain::<[*const $char; 1]>(move _3, move _5) =>
+_0 = <core::iter::Chain<Map<core::slice::Iter<'_, CString>, {closure@crates/rustbox-init-abi/src/process.rs:84:22: 84:25}>, core::array::IntoIter<*const $char, 1>> as Iterator>::collect::<Vec<*const $char>>(move _2) =>
+return;
+
+pointer pointers::{closure#0}(_1: &mut {closure@crates/rustbox-init-abi/src/process.rs:84:22: 84:25}, _2: &CString) -> *const $char
+_3 = <CString as Deref>::deref(move _2) =>
+_0 = CStr::as_ptr(move _3) =>
+return;
+
+getenv env_var::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/lib.rs:30:33: 30:36}, _2: &CStr) -> core::result::Result<*mut $char, io::Error>
+_4 = CStr::as_ptr(move _2) =>
+_3 = @getenv1Call@(move _4) =>
+_0 = core::result::Result::<*mut $char, io::Error>::Ok(copy _3); return;
+
+errno get_errno() -> i32
+_1 = libc::@errno1Call@() =>
+_0 = copy (*_1); return;
+
+set_errno set_errno(_1: i32) -> ()
+_2 = libc::@set_errno1Call@() =>
+(*_2) = copy _1; return;
+
+exists process_exists(_1: i32) -> bool
+_2 = Le(copy _1, const 0_i32); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const false; goto -> bb6;
+_4 = @exists1Call@(move _1, const @existsArg0@_i32) =>
+_3 = &_4; _0 = core::result::Result::<(), io::Error>::is_ok(move _3) =>
+drop(_4) =>
+goto -> bb6;
+return;
+
+sync sync_filesystems() -> ()
+_0 = libc::@sync1Call@() =>
+return;
+
+reboot reboot_system(_1: RebootMode) -> core::result::Result<(), io::Error>
+_3 = discriminant(_1); switchInt(move _3) -> [0: bb4, 1: bb3, 2: bb2, otherwise: bb1];
+unreachable;
+_2 = const -@rebootArg0@_i32; goto -> bb5;
+_2 = const @rebootArg1@_i32; goto -> bb5;
+_2 = const @rebootArg2@_i32; goto -> bb5;
+_5 = libc::@reboot1Call@(move _2) =>
+_4 = cvt(move _5) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:153:35: 153:38}>(move _4, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:153:35: 153:38}) =>
+return;
+
+hostname set_hostname(_1: &str) -> core::result::Result<(), io::Error>
+$hostname
+_3 = libc::@hostname1Call@(move _4, move _$len) =>
+_2 = cvt(move _3) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:157:79: 157:82}>(move _2, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:157:79: 157:82}) =>
+return;
+
+chown chown_path(_1: &CString, _2: u32, _3: u32) -> core::result::Result<(), io::Error>
+_7 = <CString as Deref>::deref(move _1) =>
+_6 = CStr::as_ptr(move _7) =>
+_5 = libc::@chown1Call@(move _6, move _@owner@, move _@group@) =>
+_4 = cvt(move _5) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:161:58: 161:61}>(move _4, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:161:58: 161:61}) =>
+return;
+
+poll poll_fds(_1: &mut [pollfd], _2: i32) -> core::result::Result<i32, io::Error>
+_4 = core::slice::<impl [pollfd]>::as_mut_ptr(copy _1) =>
+_6 = PtrMetadata(copy _1); _5 = move _6 as u64 (IntToInt); _3 = libc::@poll1Call@(move _4, move _5, move _2) =>
+_0 = cvt(move _3) =>
+return;
+
+clear_cloexec clear_cloexec(_1: i32) -> core::result::Result<(), io::Error>
+_4 = libc::@clear_cloexec1Call@(copy _1, const @clear_cloexecArg0@_i32) =>
+_3 = cvt(move _4) =>
+_2 = <core::result::Result<i32, io::Error> as Try>::branch(move _3) =>
+_5 = discriminant(_2); switchInt(move _5) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_7 = copy ((_2 as Continue).0: i32); _10 = BitAnd(copy _7, const -@clear_cloexecArg1@_i32); _9 = libc::@clear_cloexec2Call@(move _1, const @clear_cloexecArg2@_i32, move _10) -> [return: bb8, unwind unreachable];
+_6 = move ((_2 as Break).0: core::result::Result<core::convert::Infallible, io::Error>); _0 = <core::result::Result<(), io::Error> as FromResidual<core::result::Result<Infallible, io::Error>>>::from_residual(move _6) =>
+goto -> bb11;
+_8 = cvt(move _9) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:203:58: 203:61}>(move _8, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:203:58: 203:61}) =>
+goto -> bb11;
+return;
+
+root_ro remount_root_ro() -> core::result::Result<(), io::Error>
+_3 = CStr::as_ptr(const Slice { alloc_id: root, meta: 2 }: &CStr) =>
+_4 = CStr::as_ptr(const Slice { alloc_id: root, meta: 2 }: &CStr) =>
+_5 = CStr::as_ptr(const Slice { alloc_id: empty, meta: 1 }: &CStr) =>
+_6 = null::<libc::c_void>() =>
+_2 = libc::@root_ro1Call@(move _3, move _4, move _5, const @root_roArg0@_u64, move _6) =>
+_1 = cvt(move _2) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:265:14: 265:17}>(move _1, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:265:14: 265:17}) =>
+return;
+
+pipe2 pipe2_flags(_1: i32) -> core::result::Result<(i32, i32), io::Error>
+_2 = [const -1_i32; 2]; _8 = &mut _2; _7 = copy _8 as &mut [i32] (PointerCoercion(Unsize, Implicit)); _6 = core::slice::<impl [i32]>::as_mut_ptr(move _7) =>
+_5 = libc::@pairCall@2(move _6, move _1) =>
+_4 = cvt(move _5) =>
+_3 = <core::result::Result<i32, io::Error> as Try>::branch(move _4) =>
+_9 = discriminant(_3); switchInt(move _9) -> [0: bb6, 1: bb7, otherwise: bb5];
+unreachable;
+_11 = copy ((_3 as Continue).0: i32); _13 = copy _2[0 of 1]; _14 = copy _2[1 of 2]; _12 = (move _13, move _14); _0 = core::result::Result::<(i32, i32), io::Error>::Ok(move _12); goto -> bb9;
+_10 = move ((_3 as Break).0: core::result::Result<core::convert::Infallible, io::Error>); _0 = <core::result::Result<(i32, i32), io::Error> as FromResidual<core::result::Result<Infallible, io::Error>>>::from_residual(move _10) =>
+goto -> bb9;
+return;
+
+watch inotify_watch_dir_triggers(_1: i32, _2: &str) -> core::result::Result<i32, io::Error>
+_4 = &_1; _3 = {closure@crates/rustbox-init-abi/src/lib.rs:280:26: 280:34} { fd: copy _4 }; _0 = with_cpath::<i32, &str, {closure@crates/rustbox-init-abi/src/lib.rs:280:26: 280:34}>(move _2, move _3) =>
+return;
+
+watch_path inotify_watch_dir_triggers::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/lib.rs:280:26: 280:34}, _2: &CStr) -> core::result::Result<i32, io::Error>
+_6 = no_retag copy (_1.0: &i32); _4 = copy (*_6); _5 = CStr::as_ptr(move _2) =>
+_3 = libc::@watch_path1Call@(move _4, move _5, const @watch_pathArg0@_u32) =>
+_0 = cvt(move _3) =>
+return;
+
+write write_raw_nonblock(_1: i32, _2: &[u8]) -> ()
+_5 = core::slice::<impl [u8]>::as_ptr(copy _2) =>
+_4 = copy _5 as *const libc::c_void (PtrToPtr); _6 = PtrMetadata(copy _2); _3 = libc::@write1Call@(move _1, move _4, move _6) =>
+return;
+
+watchdog watchdog_timeout(_1: i32, _2: i32) -> i32
+_5 = &raw mut _2; _4 = libc::@watchdog1Call@(copy _1, const -@watchdogArg0@_i32, move _5) =>
+_3 = Lt(move _4, const 0_i32); switchInt(move _3) -> [0: bb6, otherwise: bb2];
+_2 = const 0_i32; _8 = &raw mut _2; _7 = libc::@watchdog2Call@(move _1, const -@watchdogArg1@_i32, move _8) =>
+_6 = Lt(move _7, const 0_i32); switchInt(move _6) -> [0: bb5, otherwise: bb4];
+_0 = const 0_i32; goto -> bb8;
+goto -> bb7;
+goto -> bb7;
+_0 = copy _2; goto -> bb8;
+return;
+
+uid real_uid() -> u32
+_0 = libc::@uid1Call@() =>
+return;
+
+install install_signal_handler(_1: i32, _2: extern "C" fn(i32)) -> core::result::Result<(), io::Error>
+_4 = copy _2 as usize (PointerExposeProvenance); _3 = libc::@install1Call@(move _1, move _4) =>
+switchInt(copy _3) -> [@installArg0@: bb2, otherwise: bb4];
+_5 = io::Error::last_os_error() =>
+_0 = core::result::Result::<(), io::Error>::Err(move _5); goto -> bb5;
+_0 = core::result::Result::<(), io::Error>::Ok(const ()); goto -> bb5;
+return;
+
+unblock unblock_all_signals() -> ()
+_1 = MaybeUninit::<libc::sigset_t>::uninit() =>
+_4 = &mut _1; _3 = MaybeUninit::<libc::sigset_t>::as_mut_ptr(move _4) =>
+_2 = libc::@unblock1Call@(move _3) =>
+switchInt(copy _2) -> [0: bb4, otherwise: bb8];
+_7 = &_1; _6 = MaybeUninit::<libc::sigset_t>::as_ptr(move _7) =>
+_8 = null_mut::<libc::sigset_t>() =>
+_5 = libc::@unblock2Call@(const @unblockArg0@_i32, move _6, move _8) =>
+goto -> bb9;
+goto -> bb9;
+return;
+
+reset reset_child_signals() -> ()
+_2 = [const @sig0@_i32, const @sig1@_i32, const @sig2@_i32, const @sig3@_i32, const @sig4@_i32, const @sig5@_i32, const @sig6@_i32, const @sig7@_i32, const @sig8@_i32, const @sig9@_i32, const @sig10@_i32]; _1 = <[i32; 11] as IntoIterator>::into_iter(move _2) =>
+_3 = move _1; goto -> bb2;
+_5 = &mut _3; _4 = <core::array::IntoIter<i32, 11> as Iterator>::next(move _5) =>
+_6 = discriminant(_4); switchInt(move _6) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_7 = copy ((_4 as Some).0: i32); _8 = libc::@reset1Call@(move _7, const @dfl@_usize) -> [return: bb7, unwind unreachable];
+drop(_3) -> [return: bb8, unwind unreachable];
+goto -> bb2;
+_9 = unblock_all_signals() =>
+return;
+
+umask set_umask(_1: u32) -> ()
+_2 = libc::@umask1Call@(move _1) =>
+return;
+
+ensure_stdio ensure_stdio_fds() -> ()
+goto -> bb1;
+_1 = @ensure_stdio1Call@(const Slice { alloc_id: devnull, meta: 10 }: &CStr, const @ensure_stdioArg0@_i32) =>
+_2 = discriminant(_1); switchInt(move _2) -> [0: bb3, 1: bb8, otherwise: bb13];
+_3 = copy ((_1 as Ok).0: i32); _4 = Gt(copy _3, const @ensure_stdioArg1@_i32); switchInt(move _4) -> [0: bb7, otherwise: bb4];
+_5 = close_fd(move _3) =>
+drop(_5) =>
+drop(_1) -> [return: bb11, unwind unreachable];
+drop(_1) -> [return: bb10, unwind unreachable];
+drop(_1) =>
+goto -> bb12;
+goto -> bb1;
+goto -> bb12;
+return;
+unreachable;
+
+park park_forever() -> !
+goto -> bb1;
+_1 = libc::@park1Call@() =>
+goto -> bb1;
+
+tryboot reboot_tryboot() -> core::result::Result<(), io::Error>
+_2 = CStr::as_ptr(const Slice { alloc_id: trial, meta: 10 }: &CStr) =>
+_1 = libc::@tryboot1Call@(const @trybootArg0@_i64, const -@trybootArg1@_i32, const @trybootArg2@_i32, const -@trybootArg3@_i32, move _2) =>
+_4 = copy _1 as i32 (IntToInt); _3 = cvt(move _4) =>
+_0 = core::result::Result::<i32, io::Error>::map::<(), {closure@crates/rustbox-init-abi/src/lib.rs:485:26: 485:29}>(move _3, const ZeroSized: {closure@crates/rustbox-init-abi/src/lib.rs:485:26: 485:29}) =>
+return;
