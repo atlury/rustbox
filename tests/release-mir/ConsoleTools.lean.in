@@ -1,0 +1,221 @@
+import Std
+namespace Checked
+
+theorem reverse (first second : Nat) (h : first < 16 ∧ second < 16) :
+    (first*16+second)/16 = first ∧ (first*16+second)%16 = second := by omega
+
+theorem hexdump (cols : Nat) (h : cols ≤ 4096) : cols ≤ 2^12 := by omega
+
+theorem hexArg (off len : Nat) (h : off < 2^64) :
+    off+len < 2^64 ↔ len < 2^64-off := by omega
+
+theorem calendar (year : Nat) (h : year%400 = 0) : year%4 = 0 := by omega
+
+theorem dump (n : Nat) : (n = 0 ∨ n = 1) ↔ n ≤ 1 := by omega
+
+theorem dumpArg (addr : List Nat) (h : addr.length = 16) :
+    (addr.drop 4).length = 12 := by simp [h]
+
+theorem script (returnCode : Bool) (code : Nat) (h : returnCode) :
+    (if returnCode then code else 0) = code := by simp [h]
+
+theorem load (size : Nat) : size ≤ 2^20 ↔ size ≤ 1048576 := by omega
+
+theorem take (raw : List Nat) (n : Nat) (h : n ≤ raw.length) :
+    raw.take n ++ raw.drop n = raw ∧ (raw.take n).length = n := by simp [h]
+
+theorem length (first second : Nat) (h : 192 ≤ first ∧ first < 224 ∧ second < 256) :
+    let n := (first-192)*256+192+second
+    192 ≤ n ∧ n ≤ 8383 ∧ (n-192)%256 = second := by dsimp; omega
+
+theorem packet (tag width : Nat) (h : width < 3) :
+    (128+4*tag+width)/4 = 32+tag := by omega
+
+theorem verify (issuer valid : Bool) (h : ¬issuer) :
+    (issuer && valid) = false := by simp [h]
+
+theorem gpgv (body : List Nat) :
+    ([153,0,0] ++ body).drop 3 = body := by simp
+
+theorem gpgArg (rest buf : Nat) (h : rest > 0 ∧ buf > 0) :
+    rest-min rest buf < rest := by omega
+
+theorem inflate (size written : Nat) (h : size ≤ 8*2^20) :
+    size+written ≤ 8*2^20 ↔ written ≤ 8*2^20-size := by omega
+
+theorem literal (text : List Nat) (h : text.length ≥ 2) :
+    (text.drop 2).length + 2 = text.length := by simp; omega
+
+theorem render (n : Nat) : n > 8*2^20 ↔ n ≥ 8388609 := by omega
+
+theorem roff (n : Nat) : n < 256 ↔ n+1 ≤ 256 := by omega
+
+theorem next (i n width : Nat) (h : i < n ∧ 0 < width ∧ width ≤ n-i) :
+    i < i+width ∧ i+width ≤ n := by omega
+
+theorem prev (i width : Nat) (h : 0 < width ∧ width ≤ 4 ∧ width ≤ i) :
+    i-width < i ∧ i-(i-width) ≤ 4 := by omega
+
+theorem draw (h : Nat) : (if h < 3 then 23 else min h 500 - 1) ≤ 499 := by split <;> omega
+
+theorem vi (n : Nat) (h : n < 16*2^20) : n+1 ≤ 2^24 := by omega
+
+theorem console (clear reset : Bool) (h : clear ≠ reset) :
+    (clear || reset) = true := by cases clear <;> cases reset <;> simp_all
+
+theorem textArg (flags : List Nat) :
+    (flags.reverse).reverse = flags := by simp
+
+theorem clocks (ns : Nat) (h : ns < 1000000000) : ns/1000 < 1000000 := by omega
+
+theorem factorLine (n divisor : Nat) (h : n%divisor = 0) :
+    n/divisor*divisor = n := by
+  have := Nat.div_add_mod n divisor
+  rw [h, Nat.add_zero, Nat.mul_comm] at this
+  exact this
+
+theorem factor (n d : Nat) (h : n > 0 ∧ d > 1) :
+    n/d < n := by exact Nat.div_lt_self h.1 h.2
+
+theorem session (kind : Nat) (name : List Nat) :
+    (kind = 7 ∧ ¬name.isEmpty) ↔ kind = 7 ∧ name ≠ [] := by cases name <;> simp
+
+theorem records (size start width : Nat)
+    (h : (size = 400 ∧ start = 344 ∧ width = 8) ∨ (size = 384 ∧ start = 340 ∧ width = 4)) :
+    start+2*width+16 ≤ size ∧ 332 < start := by omega
+
+theorem users (n : Nat) (h : n > 0) :
+    (n-1) + 1 = n := by omega
+
+theorem logname (tty : List Nat) :
+    ([47,100,101,118,47] ++ tty).drop 5 = tty := by simp
+
+theorem loginArg (first next : Nat) :
+    (some first <|> some next) = some first := by rfl
+
+theorem uptime (elapsed : Nat) :
+    elapsed/60*60 + elapsed%60 = elapsed := by omega
+
+theorem uptimeArg (now boot : Nat) (h : boot ≤ now) :
+    now-boot + boot = now := by omega
+
+theorem fullname (login tail : List Nat) :
+    (login ++ 44 :: tail).take login.length = login := by simp
+
+theorem timestamp (sec : Nat) :
+    sec%3600/60 < 60 := by omega
+
+theorem report (queried : Nat) (canonical : Option Nat) (h : canonical = none) :
+    canonical.getD queried = queried := by simp [h]
+
+theorem reportArg (v4 v6 : Option Nat) (h : v4 = none) :
+    (v4 <|> v6) = v6 := by simp [h]
+
+theorem reportField (first last : Nat) :
+    [first,last].reverse.head? = some last := by rfl
+
+theorem pinkyLong (home leaf : List Nat) :
+    (home ++ 47 :: leaf).drop home.length = 47 :: leaf := by simp
+
+theorem pinky (args : List Nat) (h : args ≠ []) : args.length ≥ 1 := by cases args <;> simp_all
+
+theorem pinkyArg (user empty selected : Bool) :
+    (!user || (!empty && !selected)) = false ↔ user ∧ (empty ∨ selected) := by
+  cases user <;> cases empty <;> cases selected <;> decide
+
+theorem row (width len : Nat) : len + (width-len) = max len width := by omega
+
+theorem who (users : Nat) :
+    (List.range users).length = users := by simp
+
+theorem whoArg (live user positive alive : Bool) (h : ¬live) :
+    (live && user && positive && !alive) = false := by simp [h]
+
+theorem hostid (id : Nat) (h : id < 2^32) : id < 16^8 := by omega
+
+theorem record (start stop len : Nat) (hit : stop < len) :
+    start < start + stop + 1 ∧ start + stop + 1 ≤ start + len := by omega
+
+theorem sum (bytes : Nat) :
+    ((bytes + 511) / 512 + 1) / 2 = (bytes + 1023) / 1024 := by omega
+
+theorem checksum (acc byte : Nat) (h : acc < 2^32 ∧ byte < 256) :
+    (acc + byte) % (2^32) = if acc + byte < 2^32 then acc + byte else acc + byte - 2^32 := by split <;> omega
+
+theorem unquote (n d : Nat) (hd : d < 8) :
+    n*8+d < 256 ↔ n < 32 := by omega
+
+theorem members (complement : Bool) :
+    (if complement then false else true) = !complement := by cases complement <;> decide
+
+theorem parse (lo hi : Nat) (h : lo ≤ hi ∧ hi < 256) :
+    0 < hi+1-lo ∧ hi+1-lo ≤ 256 := by omega
+
+theorem parseArg (marker : Nat) (quoted : Bool) :
+    [(marker,false),(93,quoted)] = [(marker,false),(93,false)] ↔ quoted = false := by simp
+
+theorem offsets (before : List Nat) (count : Nat) :
+    (before ++ [count]).sum = before.sum + count := by simp
+
+theorem translation (lower : Nat) (h : 97 ≤ lower ∧ lower ≤ 122) :
+    65 ≤ lower-32 ∧ lower-32 < 65+26 := by omega
+
+theorem tr (delete squeeze : Bool) :
+    (!delete || squeeze) = false ↔ delete ∧ ¬squeeze := by
+  cases delete <;> cases squeeze <;> decide
+
+theorem counts (a b : List Nat) :
+    (a ++ b).count 10 = a.count 10 + b.count 10 := by simp
+
+theorem printCounts (fields : Nat) (h : 0 < fields) :
+    fields + (fields-1) + 1 = 2*fields := by omega
+
+theorem wc (prev next : Nat) :
+    max prev next = prev ↔ next ≤ prev := by omega
+
+theorem options (rest : List Nat) :
+    ((45::45::rest).drop 2) = rest := by rfl
+
+theorem info (flags : List Nat) :
+    (flags ++ [254]).getLast? = some 254 := by simp
+
+theorem fsStartup (before after : List Bool) :
+    (before ++ true :: after).any id = true := by simp
+
+theorem envStartup (args : List Nat) :
+    args.isEmpty = false ↔ args.length > 0 := by cases args <;> simp
+
+theorem envArg (verb : String) :
+    verb ∈ ["set","add","del"] ↔ verb = "set" ∨ verb = "add" ∨ verb = "del" := by simp
+
+theorem envSelect (arg : String) :
+    arg ∈ ["-exec","-execdir","-ok","-okdir"] ↔
+    arg = "-exec" ∨ arg = "-execdir" ∨ arg = "-ok" ∨ arg = "-okdir" := by simp
+
+theorem table (base size : Nat) (h : size > 0) :
+    base ≤ base + size/2 ∧ base + size/2 < base + size := by omega
+
+theorem pathPart (value : List Nat) :
+    (value ++ [0]).getLast? = some 0 := by simp
+
+theorem hostname (name : List Nat) :
+    (name ++ [10]).drop name.length = [10] := by simp
+
+theorem fs (failure : Nat) : (none : Option Nat).getD failure = failure := by rfl
+
+theorem text (code fallback : Nat) :
+    (some code).getD fallback = code := by rfl
+
+theorem isFs (index : Nat) : (Except.ok index : Except Nat Nat).toOption.isSome = true := by rfl
+
+theorem isText (missing : Nat) :
+    (Except.error missing : Except Nat Nat).toOption.isSome = false := by rfl
+
+theorem startup (first : Nat) (rest : List Nat) :
+    rest.length < (first :: rest).length := by simp
+
+theorem startArg (step hw flag s w : Bool) (h : ¬hw) :
+    (step || (hw && flag && (s || w))) = step := by simp [h]
+
+theorem primitives (args : List Nat) :
+    (args.drop 1).length = args.length - 1 := by simp

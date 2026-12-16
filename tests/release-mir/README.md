@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 243,294 | 243,272 |
+| Blocks in bodies with functional checks | 250,066 | 250,047 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 467 | 467 |
-| Cyclic without functional checks | 242 | 242 |
+| Acyclic without functional checks | 430 | 430 |
+| Cyclic without functional checks | 204 | 204 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,24 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Console tools and dispatch
+
+The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
+6,772 blocks on ARM64 and 6,775 on x86_64 with two variant graphs.
+It checks utmp field offsets and follows wc counters into the output
+column order. The [local claims](ConsoleTools.lean.in) include set ranges,
+checksum block counts, buffer consumption and dispatch. Lean rejected 75
+altered claims. The reader distinguished 37,911 graph edits on ARM64
+and 37,925 on x86_64. These checks do not establish complete editor
+or signature verification semantics.
+
+Run `python3 tests/release-mir/console_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both installations on each target passed the [console](../rootfs/wave-console.sh),
+[terminal and login](../rootfs/wave-extra-console.sh) and
+[signature](../rootfs/wave-gpgv.sh) suites. The guests also matched GNU
+output in 15 cases covering tr, wc, sum and factor. Each wc comparison
+used matching descriptor types, with regular files and pipes tested separately.
 
 ## System and process tools
 
