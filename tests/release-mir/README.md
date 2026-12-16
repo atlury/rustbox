@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 201,701 | 201,679 |
+| Blocks in bodies with functional checks | 208,789 | 208,767 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 697 | 697 |
-| Cyclic without functional checks | 486 | 486 |
+| Acyclic without functional checks | 654 | 654 |
+| Cyclic without functional checks | 450 | 450 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## File operations and attributes
+
+The [reader](fileops.py) matches 79 graphs, 7,088 blocks and 119 promoted
+constants. Twenty-six graphs have separate x86_64 forms. For non-directory
+destinations the reader checks that target_path_for branches directly to
+a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
+cover individual facts about suffix preservation, directory entries,
+copy offsets, ACL merging, backup decisions and numeric ranges.
+The reader distinguished 41,335 graph changes on ARM64 and 41,257 on
+x86_64. One altered claim per body failed. These checks do not prove
+the upstream classification of each operand or the complete mutation trace.
+
+Run `python3 tests/release-mir/file_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Each Linux guest checked cp, mv and install against five directory-requiring
+suffixes on an existing regular file, hard link or symbolic link to a file.
+All 45 cases returned failure with a diagnostic and retained source and
+destination inode numbers and contents, including linked contents.
+Real directories succeeded. Other checks covered 21 mode changes against
+GNU chmod, sparse contents, simple backup, /dev/null, nested installation,
+numeric ownership, user attributes and named ACLs. Setting a user attribute
+on a test file just transferred to uid 200 failed with EACCES. The passing
+attribute round trips use files owned by the caller. Cross-owner writes,
+copy races and physical extent layout remain outside this result.
 
 ## Transfers and command operands
 

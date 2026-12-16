@@ -1,0 +1,246 @@
+import Std
+namespace Checked
+
+theorem colon (name rest : List Nat) :
+    (name ++ 58 :: rest).take name.length = name := by simp
+
+theorem user (name : Option Nat) (uid : Nat) (numeric : Bool) (h : numeric) :
+    (if numeric then uid else name.getD uid) = uid := by simp [h]
+
+theorem group (name : Option Nat) (gid : Nat) (h : name = none) :
+    name.getD gid = gid := by simp [h]
+
+theorem relative (p : List Nat) :
+    (47 :: p).drop 1 = p := by simp
+
+theorem readAcl (mode : Nat) :
+    ((mode / 64)%8)*64 + ((mode/8)%8)*8 + mode%8 = mode%512 := by omega
+
+theorem standard (perm mask : Nat) :
+    (perm &&& mask) &&& mask = perm &&& mask := by rw [Nat.and_assoc, Nat.and_self]
+
+theorem tabular (allowed mask : Bool) :
+    (allowed && !mask) = true ↔ allowed ∧ ¬mask := by simp
+
+theorem shortAcl (name perms : List Nat) :
+    (name ++ 58 :: perms).drop (name.length+1) = perms := by induction name <;> simp_all
+
+-- Each ACL merge step consumes an access entry, a default entry or both.
+theorem getAcl (a b da db : Nat) (h : da ≤ a ∧ db ≤ b ∧ da+db > 0) :
+    (a-da)+(b-db) < a+b := by omega
+
+theorem aclFirst (tag id tag' id' : Nat) :
+    (tag,id) = (tag',id') ↔ tag = tag' ∧ id = id' := by simp
+
+theorem aclSecond (owner gid : Nat) (isUser : Bool) :
+    (if isUser then owner else gid) = (if !isUser then gid else owner) := by
+  cases isUser <;> rfl
+
+theorem permissions (r w x : Bool) :
+    r.toNat*4+w.toNat*2+x.toNat < 8 := by cases r <;> cases w <;> cases x <;> decide
+
+theorem parseAcl (defaultFlag explicitDefault : Bool) :
+    (defaultFlag || explicitDefault) = false ↔ ¬defaultFlag ∧ ¬explicitDefault := by simp
+
+theorem upsert (found : Bool) (n : Nat) :
+    (if found then n else n+1) - n = if found then 0 else 1 := by cases found <;> simp
+
+theorem finalize (named mask explicitMask : Bool) :
+    (¬explicitMask ∧ (mask ∨ named)) ↔
+      ¬(explicitMask ∨ ¬mask ∧ ¬named) := by grind
+
+theorem removeAttr (errno : Nat) :
+    ¬(errno = 61 ∨ errno = 95) ↔ errno ≠ 61 ∧ errno ≠ 95 := by grind
+
+theorem writeAcl (hasAccess hasDefault : Bool) :
+    ¬(hasAccess ∨ hasDefault) ↔ ¬hasAccess ∧ ¬hasDefault := by grind
+
+theorem setAcl (cond dir exec : Bool) :
+    ¬(cond ∧ ¬dir ∧ ¬exec) ↔ ¬cond ∨ dir ∨ exec := by grind
+
+theorem setEntries (op : Nat) (h : op = 109 ∨ op = 77) :
+    op ≠ 120 ∧ op ≠ 88 := by omega
+
+theorem chacl (both : Bool) (n : Nat) :
+    n < (if both then 3 else 2) ↔ n < 2 ∨ both ∧ n = 2 := by split <;> grind
+
+theorem changes (user group other : Nat) :
+    ([user, group, other] : List Nat).length = 3 := rfl
+
+theorem applyChange (items : List Nat) :
+    items.isEmpty = false ↔ items.length > 0 := by cases items <;> simp
+
+theorem changeOne (message spec : List Nat) :
+    (message ++ spec ++ [10]).getLast? = some 10 := by simp
+
+theorem attr (key payload : List Nat) : (key ++ payload).drop key.length = payload := by simp
+
+theorem encode (bytes : Nat) : bytes*2+2 = (bytes+1)*2 := by omega
+
+theorem getAttr (name value : List Nat) :
+    (name ++ 61 :: value).drop (name.length+1) = value := by induction name <;> simp_all
+
+theorem encodeField (present forced empty : Bool) :
+    (present ∧ (¬empty ∨ forced)) ↔ ¬(¬present ∨ empty ∧ ¬forced) := by grind
+
+theorem setAttr (payload : List Nat) (n : Nat) :
+    payload.take n ++ payload.drop n = payload := by simp
+
+theorem dash (b : Nat) :
+    48 ≤ b ∧ b ≤ 55 ↔ 48 ≤ b ∧ b-48 < 8 := by omega
+
+theorem modeTree (mask requested : Nat) :
+    requested &&& mask &&& mask = requested &&& mask := by rw [Nat.and_assoc, Nat.and_self]
+
+theorem chmod (old bits : Nat) :
+    (old ||| bits) ||| bits = old ||| bits := by rw [Nat.or_assoc, Nat.or_self]
+
+theorem chmodArg (source : Option Nat) : source.isSome = true ↔ source ≠ none := by cases source <;> simp
+
+theorem preserveRoot (recursive preserve root : Bool) :
+    ¬(recursive ∧ preserve ∧ root) ↔ ¬recursive ∨ ¬preserve ∨ ¬root := by grind
+
+theorem parsePair (u g : List Nat) :
+    (u ++ 58 :: g).take u.length = u := by simp
+
+theorem specNames (u g : List Nat) :
+    (u ++ 58 :: g).length = u.length+g.length+1 := by simp; omega
+
+theorem join (u g : List Nat) :
+    (u ++ 58 :: g).drop (u.length+1) = g := by induction u <;> simp_all
+
+theorem change (old new : Nat) : ¬old ≠ new ↔ old = new := by simp
+
+theorem ownerSpec (owner group : Option Nat) :
+    ¬(owner = none ∧ group = none) ↔ owner ≠ none ∨ group ≠ none := by grind
+
+theorem ownership (old new gid : Nat) :
+    (new, gid) = (old, gid) ↔ new = old := by simp
+
+theorem ownerHelp (name body : List Nat) :
+    (name ++ body).drop name.length = body := by simp
+
+theorem chown (before after : Bool) :
+    (before || after) = false ↔ ¬before ∧ ¬after := by simp
+
+theorem arrow (src dst : List Nat) :
+    (src ++ [32,45,62,32] ++ dst).length = src.length+dst.length+4 := by simp; omega
+
+theorem backupType (cli env : Nat) :
+    (some cli).getD env = cli := by rfl
+
+theorem argBackup (name arg : List Nat) :
+    (name ++ arg).drop name.length = arg := by simp
+
+theorem envBackup (raw : List Nat) :
+    raw.isEmpty = false ↔ raw.length > 0 := by cases raw <;> simp
+
+theorem suffix (s : List Nat) :
+    47 ∉ (if s.isEmpty ∨ 47 ∈ s then [126] else s) := by split <;> simp_all
+
+theorem splitName (dir base : List Nat) :
+    (dir ++ 47 :: base).drop (dir.length+1) = base := by induction dir <;> simp_all
+
+theorem backupPath (dst suffix : List Nat) (h : suffix ≠ []) :
+    dst ++ suffix ≠ dst := by simp [h]
+
+theorem backup (old fresh : Nat) (h : old ≠ fresh) :
+    (fresh,old).2 ≠ (fresh,old).1 := h
+
+theorem sparse (bytes : Nat) (h : 0 < bytes) :
+    bytes - min 4096 bytes < bytes := by omega
+
+theorem copyStream (off hole stop : Nat) (h : off < hole ∧ hole ≤ stop) :
+    (hole-off)+(stop-hole) = stop-off ∧ stop-hole < stop-off := by omega
+
+theorem hole (off h size : Nat) (k : off < size) :
+    let stop := if h > off then min h size else size
+    off < stop ∧ stop ≤ size := by dsimp; split <;> omega
+
+theorem tree (children : List Nat) (node : Nat) :
+    (children ++ [node]).getLast? = some node := by simp
+
+theorem missing (n : Nat) (h : 0 < n) :
+    n < 2 ↔ n = 1 := by omega
+
+-- The non-directory branch clones the destination verbatim. In particular
+-- no suffix which requires directory resolution disappears in this branch.
+theorem target (dest : List Nat) (suffix : List Nat) (h : suffix ≠ []) :
+    (dest ++ suffix).drop dest.length = suffix ∧ dest ++ suffix ≠ dest := by simp [h]
+
+theorem justCreated (directory created numbered : Bool) :
+    ¬(¬directory ∧ created ∧ ¬numbered) ↔ directory ∨ ¬created ∨ numbered := by grind
+
+theorem justLink (link created : Bool) :
+    ¬(link ∧ created) ↔ ¬link ∨ ¬created := by grind
+
+theorem backupSrc (src dst suffix : List Nat) (h : src.length ≠ dst.length + suffix.length) :
+    src ≠ dst ++ suffix := by intro he; apply h; rw [he, List.length_append]
+
+theorem sameEntry (dev ino dev' ino' : Nat) (name name' : List Nat) :
+    (dev,ino,name) = (dev',ino',name') ↔
+      dev = dev' ∧ ino = ino' ∧ name = name' := by simp
+
+-- Hard links may share an inode and still be distinct directory entries.
+theorem sameFile (dev ino : Nat) (a b : List Nat) (h : a ≠ b) :
+    (dev,ino,a) ≠ (dev,ino,b) := by simp [h]
+
+theorem writable (link root access : Bool) :
+    ¬(link ∨ root ∨ access) ↔ ¬link ∧ ¬root ∧ ¬access := by grind
+
+theorem prompt (move unlink : Bool) :
+    ¬(move ∨ unlink) ↔ ¬move ∧ ¬unlink := by grind
+
+theorem metadata (mode : Nat) : mode % 4096 ≤ 4095 := by omega
+
+theorem xattrs (name bytes : List Nat) :
+    (name ++ bytes).drop name.length = bytes := by simp
+
+theorem preserve (owner times mode : Bool) :
+    ¬(owner ∨ mode ∨ times) ↔ ¬owner ∧ ¬mode ∧ ¬times := by grind
+
+theorem parents (dirs leaf : List Nat) :
+    (dirs ++ 47 :: leaf).take dirs.length = dirs := by simp
+
+theorem restore (parents : List Nat) (child : Nat) :
+    (parents ++ [child]).reverse.head? = some child := by simp
+
+theorem copyOne (ancestors : List Nat) (dir : Nat) :
+    (dir :: ancestors).contains dir := by simp
+
+theorem skipped (debug : Bool) (old msg : List Nat) (h : ¬debug) :
+    (if debug then old ++ msg else old) = old := by simp [h]
+
+theorem cp (src dst : Nat) (refused : Bool) (h : refused) :
+    (if refused then (src,dst) else (src,src)) = (src,dst) := by simp [h]
+
+theorem idValue (n digit : Nat) (h : digit < 10) :
+    n*10+digit < 2^32 ↔ n < 429496729 ∨ n = 429496729 ∧ digit ≤ 5 := by omega
+
+theorem identical (x y a b : List Nat) (h : x.length = y.length) :
+    x ++ a = y ++ b ↔ x = y ∧ a = b := by
+  constructor
+  · intro eq
+    have he := congrArg (List.take x.length) eq
+    have hl : (y ++ b).take x.length = y := by rw [h, List.take_left]
+    rw [List.take_left, hl] at he
+    simp_all
+  · rintro ⟨rfl,rfl⟩; rfl
+
+theorem mkdirs (path : List Nat) (i : Nat) (h : i < path.length) :
+    (path.take (i+1)).length > (path.take i).length := by simp; omega
+
+theorem install (mode : Nat) (h : mode < 4096) :
+    mode%4096 = mode := by omega
+
+theorem stripFile (status : Nat) : status ≠ 0 ↔ status > 0 := by omega
+
+theorem pid (mag : Int) (h : mag ≥ 0) :
+    -2147483648 ≤ -mag ∧ -mag ≤ 2147483647 ↔ mag ≤ 2147483648 := by omega
+
+theorem signals (s : Nat) (h : 1 ≤ s ∧ s ≤ 64) : s+128 ≤ 192 := by omega
+
+theorem send (error previous : Bool) :
+    (previous || error) = false ↔ ¬previous ∧ ¬error := by simp
+
+theorem kill (args : List Nat) : args.isEmpty = false ↔ args.length > 0 := by cases args <;> simp
