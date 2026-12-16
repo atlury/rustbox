@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 38,367 | 38,379 |
+| Blocks in bodies with functional checks | 38,438 | 38,450 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,301 | 3,300 |
+| Acyclic without functional checks | 3,290 | 3,289 |
 | Cyclic without functional checks | 1,761 | 1,760 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -716,7 +716,7 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 205 bodies the reader checks 381 index operations across all paths.
+For 211 bodies the reader checks 387 index operations across all paths.
 These include 48 vector element selections, 153 guarded loads, 28 fixed array
 projections and 132 slice ranges. A range must
 be built immediately before use with matching start and end operands.
@@ -740,6 +740,23 @@ values remain outside the claim. Per target, changing one byte in each
 of seven tables prevented the match and Lean rejected five field edits.
 Linux guests exercised the lookup methods on all records and checked
 530 ARM mask cases per mode, varying the bits outside each mask.
+
+For eleven more x86 decoder bodies, the reader uses the independently
+checked projection of `State` onto its first field. The two records have
+disjoint field names. Lean proves the register and table index formulas
+for all byte inputs, including the 32, 64 and 128 entry bounds. The
+reader requires the six corresponding table lengths, field names,
+masks, shifts and dispatch calls. Lean also proves the size index is
+below 24 for three modes and Boolean flags, and that the three parts of
+a tail entry reconstruct its 16 bits. The calls on the tail path assume
+the input buffer is stable and use the value of the EVEX flag at the
+branch. The proofs leave the effects of the invoked handlers open.
+
+On each target, 356 changes to source operations or operands failed the
+formula checks. Lean rejected all 228 changed trace operands. In Linux
+guests with overflow checks on and off, each run compared 32,768 register
+and table selections, 48 mode and size results and all 65,536 tail entries
+against separate arithmetic driving the same handlers.
 
 Fixed projections require a declared array, an in-bounds constant
 index, the corresponding minimum length and a matching element type.
@@ -821,11 +838,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,241 | 1,241 |
+| Functions | 1,252 | 1,252 |
 | Closures | 1,027 | 1,029 |
 | Also checked as decisions | 20 | 20 |
-| With additional arithmetic proof | 81 | 82 |
-| Distinct trace and arithmetic theorems | 2,155 | 2,158 |
+| With additional arithmetic proof | 82 | 83 |
+| Distinct trace and arithmetic theorems | 2,167 | 2,170 |
 
 For 18 of 25 ELF and ACL closures the checker also fixes the expected
 field, comparison and tag number independently of the imported constant.
@@ -985,7 +1002,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,576 paths through 534 bodies and
+Each architecture covers 1,578 paths through 535 bodies and
 136 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

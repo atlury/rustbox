@@ -285,6 +285,10 @@ def static_arrays(f, text):
         verified[slot] = (name, "str", None)
         arrays[name] = actual
     if f.name.startswith("binbun_x86-"):
+        for name, size in (("MODRM16", 32), ("MODRM32", 32), ("VSIB_BASE", 64),
+                           ("UISA_VSIB_BASE", 128), ("SIB_BASE0", 128), ("MODRM64ALT32", 128)):
+            if len(arrays["NT_"+name+"_TAB"]) != size:
+                raise ValueError(name)
         offsets = arrays["MNEM_OFFS"]
         if not (offsets[0] == 0 and offsets[-1] == len(arrays["INTEL_TEXT"])
                 and all(i <= j for i, j in zip(offsets, offsets[1:]))):
@@ -385,6 +389,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if re.match(r"^<(?:alloc::)?(?:rc::)?Rc<[^;]+> as Deref>::deref\(", x) or re.match(
                 r"^<(?:alloc::vec::)?Vec<[^;]+> as DerefMut>::deref_mut\(", x):
             return operand(x[x.index("(")+1:-1])
+        if (tables.get("binbun_x86") is table and
+                (m := re.fullmatch(r"<State as Deref>::deref\(((?:copy|move) _\d+)\)", x))):
+            a, ty = operand(m[1])
+            if ty not in ("&State", "&mut State") or types[reg] != "&generated::state::Fields":
+                raise KeyError(x)
+            return a, "&generated::state::Fields"
         return operand(x)
 
     calls, aliases, targets = [], [], []
@@ -1393,6 +1403,53 @@ def quotient_rules(arch, out, candidates, hits):
                 print(*k[:2], hits[k][1], rule, sep="\t", file=rows)
 
 
+def base_rules(candidates, hits):
+    # baseIndex, sizePoint and tailParts. Each field is a byte in State or Fields.
+    def check(fn, expected):
+        keys = [k for k in hits if k[0].startswith("binbun_x86-") and
+                k[2].partition("(")[0].removeprefix("fn ").split("::")[-1] == fn]
+        if len(keys) != 1 or candidates[keys[0]][0] != expected:
+            raise ValueError((fn, keys))
+
+    def emit(op, *args):
+        ops.append((op, list(args)))
+        return "%"+str(len(ops)-1)
+
+    for fn, fields in {
+        "r5_b": "rexb4 rexb rm", "r5_bx": "rexx rexb rm",
+        "nt_modrm16": "mod_ rm", "nt_modrm32": "mod_ rm",
+        "nt_vsib_base": "mod_ rexb sibbase", "nt_uisa_vsib_base": "mod_ rexb rexb4 sibbase",
+        "nt_sib_base0": "mod_ rexb rexb4 sibbase", "nt_modrm64alt32": "mod_ rexb rexb4 rm",
+    }.items():
+        ops, index = [], None
+        table = fn.startswith("nt_")
+        for field, shift in zip(fields.split(), [5, 4, 3, 0][-len(fields.split()):]):
+            part = emit("BitAnd", "arg0."+field, "3" if field == "mod_" else "1" if shift else "7")
+            if table:
+                part = emit("u32::from", part)
+            if shift:
+                part = emit("Shl", part, str(shift))
+            index = emit("BitOr", index, part) if index else part
+        if table:
+            slot = emit("#index", "$"+fn.upper()+"_TAB", emit("as_usize", index))
+            emit("run_modrm16_32" if fields == "mod_ rm" else "run_base_tab", "arg0", slot)
+            check(fn, (ops, "()"))
+        else:
+            check(fn, (ops, emit("u16::from", index)))
+    ops = []
+    point = emit("usize::from", "arg0.mode")
+    for flag in ("osz", "asz", "rexw"):
+        point = emit("Add", emit("Mul", point, "2"), emit("usize::from", "arg0."+flag))
+    check("size_point", (ops, point))
+    check("mode64", ([("Eq", ["arg0.mode", "2"])], "%0"))
+    front = [("BitAnd", ["arg1", "3"]), ("modrm", ["arg0", "arg0.buf", "%0"]),
+             ("sib", ["arg0", "arg0.buf"]), ("Shr", ["arg1", "8"]),
+             ("displacement", ["arg0", "arg0.buf", "%3"]), ("Shr", ["arg1", "2"]),
+             ("BitAnd", ["%5", "63"]), ("immediate", ["arg0", "arg0.buf", "%6"])]
+    check("tail", [(front+[("#case other 2", ["arg0.vexvalid"])], "()"),
+                   (front+[("#case equal 2", ["arg0.vexvalid"]), ("late_evex", ["arg0"])], "()")])
+
+
 def tag_rules(candidates, formulas):
     # Independent tag numbers, fields and polarities for the ABI predicates.
     # Also require a bit-vector certificate for every comparison.
@@ -1478,6 +1535,7 @@ def validate(arch, files, out, checked):
         for k in keys:
             if [x for x in candidates[k][0][0] if x[0] in ("BitAnd", "Shr")] != fields:
                 raise ValueError(k)
+    base_rules(candidates, hits)
     tag_rules(candidates, formulas)
     block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
@@ -1496,9 +1554,9 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1241, closure=1027+2*extra, arithmetic=81+extra,
-                       branching=534, paths=1576, callbacks=350+extra, cleanup=84, captures=113,
-                       scalar=184, indices=381, indexed=205)
+    required = Counter(function=1252, closure=1027+2*extra, arithmetic=82+extra,
+                       branching=535, paths=1578, callbacks=350+extra, cleanup=84, captures=113,
+                       scalar=185, indices=387, indexed=211)
     required.update({"#try Option": 53, "#try Result": 83})
     missing = required - counts
     if missing:
@@ -1510,7 +1568,7 @@ def validate(arch, files, out, checked):
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
-                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "spawnFailure", *proofs.values()])
+                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint", "tailParts", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:

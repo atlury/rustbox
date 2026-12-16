@@ -281,3 +281,48 @@ theorem decoderFields (x : Nat) :
   exact ⟨Nat.and_two_pow_sub_one_eq_mod x 11, Nat.and_two_pow_sub_one_eq_mod _ 12,
     Nat.and_two_pow_sub_one_eq_mod _ 6, Nat.and_two_pow_sub_one_eq_mod x 13, trivial⟩
 #print axioms decoderFields
+
+theorem baseIndex (m a b x : BitVec 8) :
+    let i := ((a &&& 1) <<< 4 ||| (b &&& 1) <<< 3 ||| (x &&& 7)).setWidth 16
+    let u := (m &&& 3).setWidth 32
+    let v := (a &&& 1).setWidth 32
+    let w := (b &&& 1).setWidth 32
+    let r := (x &&& 7).setWidth 32
+    let j := (u <<< 3 ||| r).toNat
+    let k := (u <<< 4 ||| v <<< 3 ||| r).toNat
+    let l := (u <<< 5 ||| v <<< 4 ||| w <<< 3 ||| r).toNat
+    let p := m.toNat % 4
+    let q := a.toNat % 2
+    let s := b.toNat % 2
+    let t := x.toNat % 8
+    i.toNat = 16*q + 8*s + t ∧ i.toNat < 32 ∧
+    j = 8*p + t ∧ j < 32 ∧ k = 16*p + 8*q + t ∧ k < 64 ∧
+    l = 32*p + 16*q + 8*s + t ∧ l < 128 := by
+  simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_and,
+    BitVec.toNat_setWidth, show (3 : BitVec 8).toNat = 2^2-1 by rfl,
+    show (1 : BitVec 8).toNat = 2^1-1 by rfl, show (7 : BitVec 8).toNat = 2^3-1 by rfl, Nat.and_two_pow_sub_one_eq_mod]
+  simp only [show 2^2 = 4 by rfl, show 2^1 = 2 by rfl, show 2^3 = 8 by rfl]
+  rw [show m.toNat % 4 = (Fin.ofNat 4 m.toNat).val by rfl,
+      show a.toNat % 2 = (Fin.ofNat 2 a.toNat).val by rfl,
+      show b.toNat % 2 = (Fin.ofNat 2 b.toNat).val by rfl,
+      show x.toNat % 8 = (Fin.ofNat 8 x.toNat).val by rfl]
+  generalize Fin.ofNat 4 m.toNat = p, Fin.ofNat 2 a.toNat = q,
+    Fin.ofNat 2 b.toNat = s, Fin.ofNat 8 x.toNat = t
+  revert p q s t
+  decide
+#print axioms baseIndex
+
+theorem sizePoint (m o a w : Nat) (hm : m < 3) (ho : o < 2) (ha : a < 2) (hw : w < 2) :
+    let i := ((m*2+o)*2+a)*2+w
+    i = m*8+o*4+a*2+w ∧ i < 24 := by
+  dsimp
+  omega
+#print axioms sizePoint
+
+theorem tailParts (e : BitVec 16) :
+    (e &&& 3).toNat + 4*((e >>> 2) &&& 63).toNat + 256*(e >>> 8).toNat = e.toNat := by
+  simp only [BitVec.toNat_ushiftRight, BitVec.toNat_and,
+    show (3 : BitVec 16).toNat = 2^2-1 by rfl, show (63 : BitVec 16).toNat = 2^6-1 by rfl,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+  omega
+#print axioms tailParts
