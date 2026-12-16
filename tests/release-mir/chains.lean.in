@@ -20,7 +20,7 @@ inductive Instr (V : Type) where
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
-  | attempt (dst : Nat) (kind : String) (x : Ref)
+  | attempt (dst : Nat) (kind : String) (x : Ref) (onError : List Ref := [])
   | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
   | caseOf (num : V → Nat) (equal : Bool) (tag : Nat) (x : Ref)
   | between (integer : V → Int) (boolean : Bool → V) (dst : Nat) (closed : Bool) (lo hi : Int) (x : Ref)
@@ -105,6 +105,14 @@ theorem interval (closed : Bool) (lo hi x : Int) :
 
 #print axioms interval
 
+def releaseOnError (read : String → V) (get : V → String → V) (regs : Nat → Option V)
+    (f : S → String → List V → S × V) (v : V) : List Ref → S → Option (Trace S V)
+  | [], _ => some ([], v)
+  | x :: rest, s => do
+    let y ← load read get regs x
+    let z := f s "drop" [y]
+    prepend ("drop", [y], z) (releaseOnError read get regs f v rest z.1)
+
 def execute (drop : Option Ref) (read : String → V) (get : V → String → V) (pack : Aggregate V → V)
     (test : V → Bool) (split : String → V → Except V V) (put : S → String → V → S)
     (f : S → String → List V → S × V)
@@ -118,14 +126,17 @@ def execute (drop : Option Ref) (read : String → V) (get : V → String → V)
     let xs ← args.mapM (load read get regs)
     let a ← assemble shape xs
     execute drop read get pack test split put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
-  | .attempt dst kind x :: rest => do
+  | .attempt dst kind x onError :: rest => do
     let v ← load read get regs x
     match split kind v with
     | .error e =>
       let args := [if kind == "Option" then read "$None" else e]
       let op := kind ++ "::from_residual"
       let z := f s op args
-      prepend (op, args, z) (finish drop read get regs f z.1 z.2)
+      let tail := match onError with
+        | [] => finish drop read get regs f z.1 z.2
+        | xs => releaseOnError read get regs f z.2 xs z.1
+      prepend (op, args, z) tail
     | .ok value =>
       execute drop read get pack test split put f ret
         (fun i => if i == dst then some value else regs i) s rest

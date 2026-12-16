@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 38,579 | 38,591 |
+| Blocks in bodies with functional checks | 38,923 | 38,935 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,263 | 3,262 |
+| Acyclic without functional checks | 3,243 | 3,242 |
 | Cyclic without functional checks | 1,759 | 1,758 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -854,11 +854,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,260 | 1,260 |
-| Closures | 1,040 | 1,042 |
+| Functions | 1,279 | 1,279 |
+| Closures | 1,041 | 1,043 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,190 | 2,193 |
+| Distinct trace and arithmetic theorems | 2,210 | 2,213 |
 
 For integer field updates the source reader evaluates the right operand
 first. The MIR reader splits the operation from the write with a fresh
@@ -993,11 +993,27 @@ its bytes when dropped. With debug and overflow checks enabled and
 disabled each target matched Unix path joining on 121,836 byte-string
 pairs and preserved 781 command arguments through child execution.
 
+For 14 bodies the owners to release depend on which `?` fails.
+The [source rules](chains.py) identify arguments or earlier expression
+results at that point. Lean loads the corresponding live MIR registers
+and checks the ordered sequence of drops after error conversion.
+The rules assume that destructors return. Unit and `core::fmt::Error`
+have just one value each. A constant residual requires matching types
+on the branch, conversion and payload. This covers returned errors and
+leaves panic unwinding outside the claim.
+
+Across 20 new bodies the checker rejected 61 extra or missing releases
+per target. Lean rejected all 89 changes to operands, owners and ordering.
+Both Linux guests checked 20,480 fstab rows and 8,192 allocation results
+per overflow mode. Both installed profiles exercised AWK ranges, ternaries
+and five syntax errors, jq success and failure, and seven-way splitting.
+The guest checks observe results, while the proofs check drop events.
+
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 350 ARM64 callers to 444 callback references
-and 351 x86_64 callers to 446 references.
+`ARCH-callbacks.tsv` index links 357 ARM64 callers to 454 callback references
+and 358 x86_64 callers to 456 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1036,8 +1052,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,584 paths through 537 bodies and
-137 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,598 paths through 543 bodies and
+157 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

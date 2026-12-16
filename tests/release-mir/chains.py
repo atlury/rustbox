@@ -121,7 +121,7 @@ def nested(spec, captured):
     return out, rename(names, result)
 
 
-def residual(graph, seen, n, reg, kind):
+def residual(graph, seen, n, reg, kind, origin):
     """Require the Break payload to reach the conversion and then exit."""
     seen.add(n)
     switch = re.fullmatch(r"(_\d+) = discriminant\("+reg+r"\); switchInt\(move \1\) -> "
@@ -140,15 +140,30 @@ def residual(graph, seen, n, reg, kind):
     else:
         pattern = convert+r"\(const (?:core::option::)?Option::<(?:core::convert::)?Infallible>::None\)"
     err = re.fullmatch(pattern+r" -> \[return: bb(\d+), unwind unreachable\];", " ".join(graph[fail]))
+    # Infallible leaves only Err. Unit and fmt::Error each have one value.
+    if not err and kind == "Result":
+        for ty in ("()", "core::fmt::Error"):
+            if ", "+ty+"> as Try>::branch(" in origin and any(
+                    " as FromResidual<"+prefix+"Result<Infallible, "+ty+">>>::from_residual(" in graph[fail][0]
+                    for prefix in ("", "core::result::")):
+                tag = re.escape(ty)
+                err = re.fullmatch(convert+r"\(const (?:core::result::)?Result::<Infallible, "+tag+
+                                   r">::Err\("+tag+r"\)\) -> \[return: bb(\d+), unwind unreachable\];",
+                                   " ".join(graph[fail]))
+                break
     if not err:
         raise KeyError(fail)
-    exits = set()
+    exits, released = set(), []
     i = int(err.groups()[-1])
     while i not in exits:
         exits.add(i)
+        if jump := re.fullmatch(r"drop\((_\d+)\) -> \[return: bb(\d+), unwind unreachable\];", " ".join(graph[i])):
+            released.append(jump[1])
+            i = int(jump[2])
+            continue
         if graph[i] == ["return;"]:
             seen.update(exits)
-            return success
+            return success, released
         jump = re.fullmatch(r"goto -> bb(\d+);", " ".join(graph[i]))
         if not jump:
             break
@@ -172,8 +187,9 @@ def branches(graph, limit, start=0, before=None, covered=None):
             if call := re.fullmatch(r"(_\d+ = .+) -> \[return: bb(\d+), unwind unreachable\];", edge):
                 n = int(call[2])
                 if t := re.fullmatch(r"(_\d+) = <(?:core::\w+::)?(Option|Result)<.+> as Try>::branch\((.+)\)", call[1]):
-                    n = residual(graph, seen, n, t[1], t[2])
-                    steps.append(f"{t[1]} = #try {t[2]}({t[3]});")
+                    n, released = residual(graph, seen, n, t[1], t[2], call[1])
+                    suffix = "".join(" "+r for r in released)
+                    steps.append(f"{t[1]} = #try {t[2]}{suffix}({t[3]});")
                 else:
                     steps.append(call[1]+";")
             elif guard := re.fullmatch(r"(assert\(.+\)) -> \[success: bb(\d+), unwind unreachable\];", edge):
@@ -595,6 +611,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if widths is not None:
             widths.append(([ty.lstrip("&").removeprefix("mut ") for _, ty in operands], types[reg]))
         if name.startswith("#try "):
+            _, kind, *released = name.split()
+            name = "#try "+kind+"".join(" "+regs[r][0] for r in released)
             continued[reg] = "%"+str(len(calls))
         else:
             regs[reg] = "%"+str(len(calls)), types[reg]
@@ -623,7 +641,7 @@ def callee(name, op):
     if name == "#index":
         return op.startswith("#index ")
     if name == "#try":
-        return op in ("#try Option", "#try Result")
+        return op.split()[:2] in (["#try", "Option"], ["#try", "Result"])
     if name.startswith("#record ") and op.startswith("#record "):
         _, want, *keys = name.split()
         _, got, *fields = op.split()
@@ -1087,11 +1105,39 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
             yield (key, spec, code, widths) if typed else (key, spec, code)
 
 
-def theorem(spec, code, drop=None):
+# For each failing ? (numbered in source evaluation order), list the
+# owners to release. Integers are zero-based source expression results.
+def error_owners(hits):
+    rules = {
+        ("rustbox_awk_syntax", "parse_pattern"): {5: [1], 7: [1], 9: [1]},
+        ("rustbox_awk_syntax", "parse_ternary"): {5: [1], 7: [1], 9: [7, 1], 11: [7, 1]},
+        ("rustbox_init_core", "entries::{closure#2}"): {
+            8: [6], 11: [9, 6], 15: [13, 12, 9, 6], 20: [13, 12, 9, 6]},
+        ("rustbox_jq", "filter.rs:1582:1: 1582:13>::run"): {3: [0]},
+        ("rustbox_primitive_core", "try_alloc_zeroed"): {5: [2]},
+        ("rustbox_primitive_core", "encode_dns_query"): {17: [3]},
+        ("rustbox_primitives", "split.rs:220:1: 220:16>::complete"): {5: [3], 6: [4]},
+        ("rustbox_sys", "files.rs:198:1: 198:19>::new"): {5: [3, 2, 1, 0]},
+        ("rustbox_sys", "files.rs:198:1: 198:19>::output_tree"): {7: [5, 3, 4]},
+        ("rustbox_sys", "check_input"): {1: ["arg0"]},
+        ("zrip_core", "parse_fse_table_description"): {2: [0]},
+        ("zrip_core", "build_decode_table"): {2: [0]},
+        ("zrip_core", "decode_4_streams"): {7: [2]},
+        ("zrip_encode", "with_dict"): {3: ["arg1"]},
+    }
+    owners = {}
+    for (crate, name), plan in rules.items():
+        key, = [k for k in hits if k[0].startswith(crate+"-") and
+                k[2].split("(", 1)[0].endswith(name)]
+        owners[key] = plan
+    return owners
+
+
+def theorem(spec, code, drop=None, errors=None):
     if isinstance(spec, list):
         cases, tactics = [], []
         for s, c in zip(spec, code):
-            claim, tactic = theorem(s, c, drop).rsplit(" := by ", 1)
+            claim, tactic = theorem(s, c, drop, errors).rsplit(" := by ", 1)
             cases.append("(∀ "+claim.replace(" :\n", ",\n", 1)+")")
             tactics.append("by intros; "+tactic)
         return ": " + " ∧\n".join(cases) + " := by exact ⟨"+", ".join(tactics)+"⟩"
@@ -1195,13 +1241,25 @@ def theorem(spec, code, drop=None):
                 closing.append("))")
                 continue
             if src == "#try":
-                kind = op.split()[1]
-                instructions.append(f".attempt {targets[i][1:]} {quote(kind)} {actual}")
+                _, kind, *released = op.split()
+                extra = ""
+                cleanup_events = ""
+                if released or errors and i in errors:
+                    if drop or not errors or len(released) != len(errors.get(i, ())):
+                        raise ValueError(("error cleanup", op, i))
+                    extra = " ["+", ".join(value(x, True) for x in released)+"]"
+                    prior = "z.1"
+                    for owner in errors[i]:
+                        arg = value("%"+str(owner) if isinstance(owner, int) else owner, False)
+                        done = f'f {prior} "drop" [{arg}]'
+                        cleanup_events += f', ("drop", [{arg}], {done})'
+                        prior = f"({done}).1"
+                instructions.append(f".attempt {targets[i][1:]} {quote(kind)} {actual}{extra}")
                 convert = quote(kind+"::from_residual")
                 err = 'read "$None"' if kind == "Option" else "e"
                 source.append(f"(match split {quote(kind)} {args} with "
                               f"| .error {'_' if kind == 'Option' else 'e'} => let z := f {state} {convert} [{err}]; "
-                              f"some ([({convert}, [{err}], z){', '+release('z.1') if drop else ''}], z.2) "
+                              f"some ([({convert}, [{err}], z){cleanup_events}{', '+release('z.1') if drop else ''}], z.2) "
                               f"| .ok _ok{i} => (")
                 closing.append("))")
                 continue
@@ -1532,6 +1590,7 @@ def validate(arch, files, out, checked):
     candidates = {k: (s, c, w) for k, s, c, w in discover(arch, files, out, checked, reader, True, links, drops, literals)
                   if c and matches(s, c)}
     ready = linked(candidates, links, checked)
+    on_error = error_owners(ready & candidates.keys())
     covered = Counter(
         (key[0].rsplit("-", 1)[0], key[2].split("(", 1)[0])
         for key in ready if isinstance(drops.get(key), tuple))
@@ -1542,7 +1601,13 @@ def validate(arch, files, out, checked):
         if key not in ready:
             continue
         kind = "closure" if closure.search(key[2]) else "function"
-        claim = theorem(spec, code, drops.get(key))
+        errors = on_error.get(key)
+        if errors:
+            indices = {i for ops, _ in (spec if isinstance(spec, list) else [spec])
+                       for i, (op, _) in enumerate(ops) if op == "#try"}
+            if errors.keys() - indices:
+                raise ValueError(("missing error exits", key))
+        claim = theorem(spec, code, drops.get(key), errors)
         if key in drops:
             counts["cleanup"] += 1
         hits[key] = "chain_"+kind, proofs.setdefault(claim, f"chain{len(proofs)}")
@@ -1552,7 +1617,7 @@ def validate(arch, files, out, checked):
             if any(name.startswith("#record @closure ") for ops, *_ in
                    (code if isinstance(spec, list) else [code]) for name, _ in ops):
                 counts["captures"] += 1
-        for attempt in {op for ops, *_ in (code if isinstance(spec, list) else [code])
+        for attempt in {" ".join(op.split()[:2]) for ops, *_ in (code if isinstance(spec, list) else [code])
                         for op, _ in ops if op.startswith("#try ")}:
             counts[attempt] += 1
         indexed = sum(op.startswith("#index ") for ops, *_ in (code if isinstance(spec, list) else [code])
@@ -1603,10 +1668,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1260, closure=1040+2*extra, arithmetic=91+extra,
-                       branching=537, paths=1584, callbacks=350+extra, cleanup=84, captures=113,
-                       scalar=186, indices=387, indexed=211)
-    required.update({"#try Option": 54, "#try Result": 83})
+    required = Counter(function=1279, closure=1041+2*extra, arithmetic=91+extra,
+                       branching=543, paths=1598, callbacks=357+extra, cleanup=84, captures=114,
+                       scalar=187, indices=387, indexed=211)
+    required.update({"#try Option": 54, "#try Result": 103})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
