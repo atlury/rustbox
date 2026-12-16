@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 182,262 | 182,240 |
+| Blocks in bodies with functional checks | 188,452 | 188,430 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 813 | 813 |
-| Cyclic without functional checks | 648 | 648 |
+| Acyclic without functional checks | 771 | 771 |
+| Cyclic without functional checks | 604 | 604 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,27 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Search and expression predicates
+
+The [reader](predicates.py) matches 86 functions, 6,190 blocks and 103
+promoted constants. Seventeen graphs have separate x86_64 forms and
+seven signatures use the target's stat type. The reader checks size units,
+nanosecond scales and xargs statuses directly. The [local proofs](Predicates.lean.in)
+include commutativity for pure predicates, timestamp normalization,
+delimiter bounds, signed LOCATE02 deltas, expr short circuit values and
+test exit conventions. The graph comparisons distinguished 37,825 edits
+on ARM64 and 37,727 on x86_64. Lean rejected all 86 altered claims.
+These properties do not establish purity of every reordered predicate,
+termination of a child process or correctness of every file traversal.
+
+Run `python3 tests/release-mir/predicate_cases.py STAGE PACKAGES LOGS GNU_BIN`
+with the boot fixtures and a directory containing GNU test and expr.
+Each offline guest matched coreutils 9.12 on stdout and status for 184
+cases. The staged commands also passed find at optimization levels 0–3
+with block rounding, permissions, pruning and formatting, parallel NUL
+input and exit handling in xargs, and locate on a tree with long prefix
+changes. An update from a missing root preserved the entire prior index.
 
 ## M4 streams
 

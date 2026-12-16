@@ -1,0 +1,266 @@
+import Std
+namespace Checked
+
+theorem rank (hit disj : Bool) :
+    2 + (hit != disj).toNat = 2 ↔ hit = disj := by cases hit <;> cases disj <;> decide
+
+-- Only applies to two pure predicates whose order can be swapped.
+theorem join (x y disj : Bool) :
+    (if disj then x || y else x && y) = (if disj then y || x else y && x) := by
+  cases disj <;> cases x <;> cases y <;> decide
+
+theorem effects (left right : Bool) :
+    (left || right) = false ↔ ¬left ∧ ¬right := by simp
+
+theorem table (uid : Nat) : uid ≤ 4294967295 ↔ uid < 2^32 := by omega
+
+theorem names (uid gid result : Nat) (user : Bool) :
+    (if user then (result,gid) else (uid,result)).2 = (if user then gid else result) := by
+  cases user <;> rfl
+
+theorem openFile (d i d' i' : Nat) :
+    (d,i) = (d',i') ↔ d = d' ∧ i = i' := by simp
+
+theorem flushFiles (files : List Nat) (out : List Nat) :
+    (out ++ files).length - out.length = files.length := by simp
+
+theorem typeMask (a b : Nat) : (a ||| b) ||| a = a ||| b := by
+  rw [Nat.or_comm _ a, ← Nat.or_assoc, Nat.or_self]
+
+theorem number (n v : Nat) : ¬(n < v ∨ n > v) ↔ n = v := by omega
+
+theorem size (n blocks : Nat) :
+    (n+511)/512 ≤ blocks ↔ n ≤ 512*blocks := by omega
+
+theorem permission (mode required : Nat) :
+    mode &&& required = required → mode &&& required = 0 → required = 0 := by grind
+
+theorem relative (days hours : Int) :
+    86400 * days + 3600 * hours = 3600 * (24*days + hours) := by omega
+
+theorem iso (localTime offset : Int) :
+    (localTime - offset) + offset = localTime := by omega
+
+theorem digits (hours minutes : Int) :
+    3600 * hours + 60 * minutes = 60 * (60 * hours + minutes) := by omega
+
+theorem frac (d : Nat) (h : d < 10) (tail : Nat) (k : tail < 100000000) :
+    (d*100000000+tail)/100000000 = d ∧ d*100000000+tail < 1000000000 := by omega
+
+theorem validate (i n : Nat) (h : i < n) :
+    i + 1 ≥ n ↔ n - i = 1 := by omega
+
+theorem expression (n pos : Nat) (h : pos ≤ n) :
+    ¬pos < n ↔ pos = n := by omega
+
+theorem comma (before left right : List Nat) :
+    (before ++ left) ++ right = before ++ (left ++ right) := by simp
+
+theorem orExpr (a b c : Bool) : ((a || b) || c) = (a || (b || c)) := by
+  cases a <;> cases b <;> cases c <;> decide
+
+theorem andExpr (a b c : Bool) : ((a && b) && c) = (a && (b && c)) := by
+  cases a <;> cases b <;> cases c <;> decide
+
+theorem refStat (mode : Nat) (h : mode < 3) :
+    (mode = 1 ∨ mode = 2) ↔ mode ≠ 0 := by omega
+
+theorem unary (b : Bool) : (!(!b)) = b := by simp
+
+theorem relativePath (root path : List Nat) :
+    (root ++ 47 :: path).drop (root.length+1) = path := by induction root <;> simp_all
+
+theorem dirname (dir leaf : List Nat) :
+    (dir ++ 47 :: leaf).take dir.length = dir := by simp
+
+theorem basename (dir leaf : List Nat) :
+    (dir ++ leaf).drop dir.length = leaf := by simp
+
+theorem field (s width : Nat) : s + (width - s) = max s width := by omega
+
+theorem findTime (seconds : Nat) (h : seconds < 86400) :
+    seconds/3600 < 24 ∧ (seconds%3600)/60 < 60 := by omega
+
+theorem typeY (link target : Nat) (follow : Bool) :
+    (if follow then target else link) = (if !follow then link else target) := by
+  cases follow <;> rfl
+
+theorem render (out data : List Nat) :
+    (out ++ data).take out.length = out := by simp
+
+theorem fmtFirst (i n : Nat) (digit : Bool) :
+    ¬(i < n ∧ digit) ↔ i ≥ n ∨ ¬digit := by grind
+
+theorem fmtSecond (v d : Nat) (h : d < 10) :
+    min (min (v*10) (2^64-1) + d) (2^64-1) =
+      min (v*10+d) (2^64-1) := by omega
+
+theorem fmtThird (n : Option Nat) :
+    n.getD 0 = 0 ↔ n = none ∨ n = some 0 := by cases n <;> simp
+
+theorem listLine (path line : List Nat) :
+    (line ++ path ++ [10]).getLast? = some 10 := by simp
+
+theorem splitDir (leaf : List Nat) :
+    ([46,47] ++ leaf).drop 2 = leaf := by simp
+
+theorem braces (a b value : List Nat) :
+    (a ++ value ++ b).length = a.length+b.length+value.length := by simp; omega
+
+theorem child (success : Bool) (status : Option Nat) :
+    (if success then status else none) = some 0 ↔ success ∧ status = some 0 := by
+  cases success <;> simp
+
+theorem batch (args paths : List Nat) :
+    (args ++ paths).drop args.length = paths := by simp
+
+theorem glob (x y : List Nat) (fold : Nat → Nat) (h : x = y) :
+    x.map fold = y.map fold := by rw [h]
+
+theorem diagnose (ignore : Bool) (depth errno : Nat) :
+    ¬(ignore ∧ depth > 0 ∧ errno = 2) ↔ ¬ignore ∨ depth = 0 ∨ errno ≠ 2 := by grind
+
+theorem ensure (cached : Option Nat) (v : Nat) :
+    (cached.or (some v)).getD 0 = cached.getD v := by cases cached <;> rfl
+
+theorem timeField (s ns : Int) (h : ns < 0) (k : -1000000000 < ns) :
+    0 ≤ ns+1000000000 ∧ ns+1000000000 < 1000000000 ∧
+    (s-1)*1000000000 + (ns+1000000000) = s*1000000000+ns := by omega
+
+theorem evaluate (left right : Bool) (effects : List Nat) :
+    ((if left then right else false), (if left then effects else [])) =
+    (left && right, (if !left then [] else effects)) := by cases left <;> rfl
+
+theorem walk (depth limit : Nat) : depth < limit ↔ depth+1 ≤ limit := by omega
+
+theorem find (roots : List Nat) (fallback : Nat) :
+    (if roots.isEmpty then [fallback] else roots).length = max 1 roots.length := by
+  cases roots <;> simp <;> omega
+
+theorem exclusive (n : Nat) (replace : Bool) :
+    (if replace && n == 1 then none else some n) = none ↔ replace ∧ n = 1 := by
+  cases replace <;> simp <;> grind
+
+theorem byte (pos last : Nat) (h : pos < last) :
+    pos+1 ≤ last ∧ last-(pos+1) < last-pos := by omega
+
+theorem pushByte (b : Nat) (buf : List Nat) (h : 0 ∉ buf) :
+    0 ∉ (if b = 0 then buf else b :: buf) := by split <;> simp_all <;> omega
+
+theorem quoteError (c : Nat) (h : c = 34 ∨ c = 39) :
+    c ≠ 34 ↔ c = 39 := by omega
+
+theorem readLine (token : List Nat) (b : Nat) (h : b ≠ 0) :
+    (token ++ [b]).getLast? ≠ some 0 := by simp [h]
+
+theorem delimited (start pos stop buf : Nat) (h : pos < stop-start) :
+    start + pos + 1 ≤ stop ∧ (buf + pos < 131072 ↔ buf+pos+1 ≤ 131072) := by omega
+
+-- Normal failures set the batch status. A child exiting 255 stops dispatch.
+theorem outcome (code : Nat) (h : code ≤ 255) :
+    (if code = 0 then 0 else if code = 255 then 124 else 123) = 123 ↔
+    1 ≤ code ∧ code < 255 := by grind
+
+theorem reap (idx n : Nat) (h : idx < n) :
+    n-1 < n ∧ n-1+1 = n := by omega
+
+theorem finish (previous error : Nat) :
+    (some previous).or (some error) = some previous := by rfl
+
+theorem submit (running limit : Nat) : running < limit ↔ running+1 ≤ limit := by omega
+
+theorem xargs (total item budget : Nat) (h : total ≤ budget) :
+    total + item + 1 ≤ budget ↔ item < budget - total := by omega
+
+theorem record (prev delta size : Int) :
+    (0 ≤ prev + delta ∧ prev + delta ≤ size) ↔ -prev ≤ delta ∧ delta ≤ size-prev := by omega
+
+theorem locate (n limit : Nat) (h : n ≤ limit) :
+    n ≠ limit ↔ n+1 ≤ limit := by omega
+
+theorem locateFilter (p fallback : List Nat) (h : fallback ≠ []) :
+    (if p.isEmpty then fallback else p) ≠ [] := by cases p <;> simp_all
+
+-- LOCATE02 reserves 128 for the signed big-endian escape. Both indices
+-- are lengths of prefixes of Linux pathnames.
+theorem update (prev curr : Int) (a : 0 ≤ prev ∧ prev < 4096) (b : 0 ≤ curr ∧ curr < 4096) :
+    -32768 ≤ curr-prev ∧ curr-prev ≤ 32767 ∧
+    (-127 ≤ curr-prev ∧ curr-prev ≤ 127 → (curr-prev)%256 ≠ 128) := by omega
+
+theorem arithmetic (v : Int) (neg : Bool) :
+    (if neg then -v else v) = 0 ↔ v = 0 := by split <;> omega
+
+theorem chars (widths : List Nat) (h : ∀ w ∈ widths, 0 < w) :
+    widths.length ≤ widths.sum := by
+  induction widths with
+  | nil => simp
+  | cons a l ih => simp at h ⊢; specialize ih h.2; omega
+
+theorem offset (before after : List Nat) :
+    (before ++ after).take before.length = before := by simp
+
+theorem span (i len : Nat) (h : i < len) :
+    i+1 ≠ 0 ∧ i+1 ≤ len := by omega
+
+theorem substring (text : List Nat) (pos len : Nat) (h : 0 < pos) :
+    ((text.drop (pos-1)).take len).length = min len (text.length+1-pos) := by
+  simp; omega
+
+theorem require (idx len : Nat) (h : idx ≤ len) :
+    ¬idx < len ↔ idx = len := by omega
+
+theorem colon (s e len : Nat) (h : s ≤ e ∧ e ≤ len) :
+    s+(e-s) = e ∧ e-s ≤ len := by omega
+
+theorem disjunction (x y : Nat) :
+    (if x = 0 then y else x) = 0 ↔ x = 0 ∧ y = 0 := by grind
+
+theorem conjunction (x y : Nat) :
+    (if x = 0 ∨ y = 0 then 0 else x) ≠ 0 ↔ x ≠ 0 ∧ y ≠ 0 := by grind
+
+theorem compare (x y : Int) : ¬x < y ↔ x ≥ y := by omega
+
+theorem sum (x y z : Int) : (x-y)-z = x-(y+z) := by omega
+
+theorem product (x y : Int) :
+    x.tmod y + x.tdiv y * y = x := by exact Int.tmod_add_tdiv_mul x y
+
+theorem matchExpr (xs : List Nat) (cap : Nat) (h : cap ≤ xs.length) :
+    (xs.take cap).length = cap := by simp [h]
+
+theorem function (start len total : Nat) (h : 0 < start ∧ start ≤ total) :
+    start-1 + min len (total-(start-1)) ≤ total := by omega
+
+theorem atom (idx len : Nat) (h : idx < len) :
+    len - (idx+1) < len - idx := by omega
+
+theorem expr (null : Bool) : null.toNat = 0 ↔ ¬null := by cases null <;> decide
+
+theorem beyond (args : List Nat) (last fallback : Nat) :
+    (args ++ [last]).getLast?.getD fallback = last := by simp
+
+theorem integer (d : Nat) :
+    48 ≤ d ∧ d ≤ 57 ↔ 48 ≤ d ∧ d-48 < 10 := by omega
+
+theorem mtime (s ns : Int) (h : -(2^63) ≤ s) (k : ns ≥ 0) :
+    -(2^63) < s ∨ s = -(2^63) ∧ -1 < ns := by omega
+
+theorem unaryTest (len : Nat) : ¬len = 0 ↔ len > 0 := by omega
+
+theorem binaryTest (d i d' i' : Nat) :
+    (d,i) ≠ (d',i') ↔ d ≠ d' ∨ i ≠ i' := by simp; grind
+
+theorem two (s : List Nat) : ¬s ≠ [] ↔ s = [] := by simp
+
+theorem three (binary neg : Bool) :
+    (if binary then 1 else if neg then 2 else 3) = 2 ↔ ¬binary ∧ neg := by
+  cases binary <;> cases neg <;> decide
+
+theorem term (b : Bool) : (!(!b)) = b := by simp
+
+theorem testAnd (l r : Bool) : (l && r) = false ↔ ¬l ∨ ¬r := by
+  cases l <;> cases r <;> decide
+
+theorem testOr (l r : Bool) : (l || r) = true ↔ l ∨ r := by simp
+
+theorem mode (b : Bool) : (if b then 0 else 1) = 0 ↔ b := by cases b <;> decide
