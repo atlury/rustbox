@@ -85,3 +85,47 @@ theorem zeroTile (b : Fin 5) (n : Nat) : regId b n ≠ 339 := by
   unfold regId
   rw [show n &&& 31 = n%32 from Nat.and_two_pow_sub_one_eq_mod _ 5]
   omega
+
+-- A signed byte is represented modulo 256. Arithmetic right shift
+-- rounds toward minus infinity, including for negative elements.
+def byteCast (x : Int) : Int := if x%256 < 128 then x%256 else x%256-256
+def otherMov (x : Int) := ∃ b : Int, -128 ≤ b ∧ b < 128 ∧ (x = b ∨ x = b*256)
+def preferred (x : Int) := x ≠ byteCast x ∧ x ≠ byteCast (x/256)*256
+
+theorem preferMask (x : Int) : preferred x ↔ ¬otherMov x := by
+  unfold preferred otherMov
+  have repr (a : Int) : -128 ≤ byteCast a ∧ byteCast a < 128 := by
+    unfold byteCast; split <;> omega
+  constructor
+  · rintro ⟨p,q⟩ ⟨b,l,h,e⟩
+    unfold byteCast at *
+    rcases e with e|e <;> subst x <;> split at p <;> split at q <;> omega
+  · intro h
+    exact ⟨fun e => h ⟨_,(repr x).1,(repr x).2,.inl e⟩,
+           fun e => h ⟨_,(repr (x/256)).1,(repr (x/256)).2,.inr e⟩⟩
+
+theorem extractElement (w v : Nat) (valid : 0 < w ∧ w ≤ 64) (fit : v < 2^64) :
+    (if w ≥ 64 then v else v &&& (2^w-1)) = v % 2^w ∧ v % 2^w < 2^w := by
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  refine ⟨?_,Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+  split
+  · have : w = 64 := by omega
+    subst w
+    exact (Nat.mod_eq_of_lt fit).symm
+  · rfl
+
+inductive Logical where | orr | eor | andOp | mov | dupm
+theorem decodeLogical (op : Fin 4) (x : Int) (reg : Nat) [Decidable (preferred x)] :
+    let code := match op.val with
+      | 0 => Logical.orr
+      | 1 => Logical.eor
+      | 2 => Logical.andOp
+      | _ => if preferred x then Logical.mov else Logical.dupm
+    let regs := if op.val ≠ 3 then [reg,reg] else [reg]
+    (code = Logical.mov ↔ op.val = 3 ∧ ¬otherMov x) ∧
+    (code = Logical.dupm ↔ op.val = 3 ∧ otherMov x) ∧
+    (op.val < 3 → [Logical.orr,Logical.eor,Logical.andOp][op.val]? = some code) ∧
+    regs.length + 1 ≤ 5 ∧ regs.length = (if op.val = 3 then 1 else 2) := by
+  have h : op.val = 0 ∨ op.val = 1 ∨ op.val = 2 ∨ op.val = 3 := by omega
+  rcases h with h|h|h|h <;> simp [h]
+  simp [preferMask]

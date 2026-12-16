@@ -10,16 +10,27 @@ cases = ([f"prfm #{n}, [x0]" for n in range(32)] +
          [f"{op} {reg}{n}, [x1]" for op in ("ldr", "str") for reg in "bhsdq" for n in range(32)])
 
 
+# Every cyclic run of ones in every power-of-two lane, repeated to 64 bits.
+for width in (2, 4, 8, 16, 32, 64):
+    mask = (1 << width) - 1
+    for ones in range(1, width):
+        x = (1 << ones) - 1
+        for shift in range(width):
+            v = ((x << shift | x >> (width-shift)) & mask) * (((1 << 64)-1) // mask)
+            cases.append(f"dupm z0.d, #0x{v:x}")
+            cases.extend(f"{op} z0.d, z0.d, #0x{v:x}" for op in ("orr", "eor", "and"))
+
+
 def assemble(lines, *args):
     return subprocess.check_output(["llvm-mc", "-triple=aarch64", "-mattr=+sve", *args],
                                    input=("\n".join(lines)+"\n").encode())
 
 
 def words(lines):
-    raw = re.findall(r"// encoding: \[([^\]]+)\]", assemble(lines, "-show-encoding").decode())
+    raw = re.findall(r"^\s*(\w+)\s+[^\n]*// encoding: \[([^\]]+)\]", assemble(lines, "-show-encoding").decode(), re.M)
     if len(raw) != len(lines):
         raise ValueError("incomplete assembly")
-    return [bytes(int(b, 16) for b in code.split(",")) for code in raw]
+    return [(name, bytes(int(b, 16) for b in code.split(","))) for name, code in raw]
 
 
 def verify(path):
@@ -28,7 +39,9 @@ def verify(path):
         raise ValueError(f"{path}: expected {len(cases)} decoded instructions, got {len(rows)} rows")
     emitted = words([text for _, _, text in rows])
     for i, ((address, raw, text), expected) in enumerate(zip(rows, words(cases))):
-        if int(address, 16) != 4*i or bytes.fromhex(raw) != expected or emitted[i] != expected:
+        if cases[i].startswith("dupm ") and text.split()[0] != expected[0]:
+            raise ValueError((path, i, expected[0], text))
+        if int(address, 16) != 4*i or bytes.fromhex(raw) != expected[1] or emitted[i] != expected:
             raise ValueError((path, i, cases[i], text))
     print(path, len(rows), "ARM64 instructions reassembled")
 

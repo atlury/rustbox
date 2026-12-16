@@ -101,7 +101,7 @@ def validate(arch, files, out):
             continue
         hits[path.name,text.count("\n",0,pos)+1,sig] = "arm_tables",label
     names = [n for _,n in hits.values()]
-    check(not pending and len(set(names))==len(names)==13,"ARM selectors")
+    check(not pending and len(set(names))==len(names)==16,"ARM selectors")
     dest = out/(arch+"-arm-tables.lean")
     dest.write_text((here/"ArmTables.lean.in").read_text().replace("-- MIR",code)
                     +"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")

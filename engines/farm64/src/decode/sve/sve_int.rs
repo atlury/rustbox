@@ -1,4 +1,4 @@
-use super::{arr, gpr, preg, preg_q, preg_sz, scalar_fp, vreg, zd_of, zgroup, zlist1, zreg, zreg_idx};
+use super::{arr, gpr, preg, preg_q, preg_sz, scalar_fp, vreg, zgroup, zlist1, zreg, zreg_idx};
 use crate::decode::bits::{bit, bits, bits64, logical_mask, sign_extend};
 use crate::enums::{ExtendType, VectorArrangement as VA};
 use crate::instruction::Instruction;
@@ -35,24 +35,10 @@ use crate::register::BANK_P as P;
     let imms = bits(imm13, 0, 6);
     logical_mask(imm_n, imms, immr)
 }
-#[inline] fn sve_move_mask_preferred(imm: u64) -> bool {
-    let f = |hi: u32, lo: u32| -> u64 { bits64(imm, lo, hi - lo + 1) };
-    let is_zero = |hi: u32, lo: u32| f(hi, lo) == 0;
-    let is_ones = |hi: u32, lo: u32| {
-        let w = hi - lo + 1;
-        f(hi, lo) == (u64::MAX >> (64 - w))
-    };
-    if (imm & 0xff) != 0 {
-        if imm == (imm & 0xff).wrapping_mul(0x0101_0101_0101_0101) { return false; }
-        if is_zero(63, 8) || is_ones(63, 8) { return false; }
-        if f(63, 32) == f(31, 0) && (is_zero(31, 8) || is_ones(31, 8)) { return false; }
-        if f(63, 48) == f(31, 16) && f(63, 48) == f(47, 32) && (is_zero(15, 8) || is_ones(15, 8)) { return false; }
-    } else {
-        if is_zero(63, 16) || is_ones(63, 16) { return false; }
-        if f(63, 32) == f(31, 0) && (is_zero(31, 16) || is_ones(31, 16)) { return false; }
-        if f(63, 48) == f(31, 16) && f(63, 48) == f(47, 32) { return false; }
-    }
-    true
+// MOV must not alias DUPM when a signed byte, optionally shifted by eight,
+// already encodes this element with the other immediate form of MOV.
+#[inline] fn sve_move_mask_preferred(x: i64) -> bool {
+    x != x as i8 as i64 && x != ((x >> 8) as i8 as i64) << 8
 }
 #[inline] fn tsz_size(tsz: u32) -> Option<u32> {
     if tsz == 0 {
@@ -237,36 +223,17 @@ use crate::register::BANK_P as P;
     let zdn = bits(word, 0, 5);
     let Some(val) = sve_bitmask(imm13) else { return; };
     let a = imm_arrangement(val);
-    match opc {
-        0b00 => {
-            out.set(Mnemonic::Orr);
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(Operand::ImmUnsigned(element_value(val, a)));
-        }
-        0b01 => {
-            out.set(Mnemonic::Eor);
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(Operand::ImmUnsigned(element_value(val, a)));
-        }
-        0b10 => {
-            out.set(Mnemonic::And);
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(zreg(zdn, a));
-            out.push_operand(Operand::ImmUnsigned(element_value(val, a)));
-        }
-        _ => {
-            out.set(Mnemonic::Dupm);
-            out.set_alias(if sve_move_mask_preferred(val) {
-                Mnemonic::Mov
-            } else {
-                Mnemonic::Dupm
-            });
-            out.push_operand(zreg(zd_of(word), a));
-            out.push_operand(Operand::ImmUnsigned(element_value(val, a)));
-        }
-    }
+    let reg = zreg(zdn, a);
+    out.set(match opc {
+        0 => Mnemonic::Orr,
+        1 => Mnemonic::Eor,
+        2 => Mnemonic::And,
+        _ if sve_move_mask_preferred(sign_extend(val, a.element_bits() as u32)) => Mnemonic::Mov,
+        _ => Mnemonic::Dupm,
+    });
+    out.push_operand(reg);
+    if opc != 3 { out.push_operand(reg); }
+    out.push_operand(Operand::ImmUnsigned(element_value(val, a)));
 }
 #[inline] fn imm_arrangement(val: u64) -> VA {
     let b = val & 0xff;
@@ -278,12 +245,7 @@ use crate::register::BANK_P as P;
     VA::Sd
 }
 #[inline] fn element_value(val: u64, a: VA) -> u64 {
-    match a {
-        VA::Sb => val & 0xff,
-        VA::Sh => val & 0xffff,
-        VA::Ss => val & 0xffff_ffff,
-        _ => val,
-    }
+    bits64(val, 0, a.element_bits() as u32)
 }
 #[inline] fn decode_dup_indexed(word: u32, out: &mut Instruction) {
     let tsz = (bits(word, 22, 2) << 5) | bits(word, 16, 5); // 7-bit imm2:tsz

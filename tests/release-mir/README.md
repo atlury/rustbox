@@ -43,12 +43,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,319 | 14,319 |
-| Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,926 | 54,932 |
-| Acyclic bodies | 12,455 | 12,456 |
+| Function bodies | 14,316 | 14,316 |
+| Blocks | 275,623 | 275,605 |
+| Blocks in bodies with functional checks | 54,906 | 54,912 |
+| Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,028 | 2,029 |
+| Acyclic without functional checks | 2,026 | 2,027 |
 | Cyclic without functional checks | 1,637 | 1,636 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1334,11 +1334,33 @@ the fixed graphs rejected 94 block deletions and changes to 300
 registers, 112 edges, 88 operations and 71 constants. Lean rejected
 13 altered claims.
 
-LLVM 23.1.2 reassembled all 400 instructions printed by each installed
+Three more graphs cover SVE logical immediates. Lean proves that the
+signed byte test selects MOV exactly when no signed byte, with or
+without a left shift of eight, can represent the signed element.
+It checks low-bit extraction at widths from 1 to 64 and the operation
+and register counts for a valid mask. These assume correct sign
+extension, size selection and returning operand helpers. Per target
+the reader rejected 37 block deletions and changes to 87 registers,
+41 edges, 11 operations, ten constants and one field. Lean rejected
+five altered claims.
+
+At `c33444cb` the decoder differed from LLVM on 79 of 5,334 distinct
+mask aliases. The revised decoder matched all names, widths and values.
+Each guest in each overflow mode checked all 1,048,576 combinations of
+four operations, 8,192 immediate fields and 32 registers, including
+65,536 reserved encodings. Three closures disappeared, two previously
+checked. The helper gained a proof and two former expression checks
+now use the selector proofs. This reduces the unchecked total by two
+and saves 144 bytes on ARM64 and 192 on x86_64 in full installations.
+Compact installations omit objdump and were unchanged.
+
+LLVM 23.1.2 reassembled all 21,736 instructions printed by each installed
 full-profile objdump. The 80 hint and predicate cases included 33
 spelling differences after whitespace normalization, including seven
-numeric prefetch hints in place of names. The other 320 cases exercise
-loads and stores. Four altered logs failed. To repeat, generate the
+numeric prefetch hints in place of names. Another 320 cases exercise loads
+and stores. The remaining 21,336 cases cover all distinct SVE masks
+for the four operations and check the MOV or DUPM alias explicitly.
+Four altered logs failed. To repeat, generate the
 object on the host, run the middle command on each Linux target and
 check the captured logs on the host.
 
@@ -2392,11 +2414,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,901 | 1,901 |
-| Closures | 1,227 | 1,229 |
+| Functions | 1,899 | 1,899 |
+| Closures | 1,225 | 1,227 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 3,006 | 3,009 |
+| Distinct trace and arithmetic theorems | 3,002 | 3,005 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -3191,7 +3213,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,601 paths through 1,014 bodies and
+Each architecture covers 4,588 paths through 1,012 bodies and
 308 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
