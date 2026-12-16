@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,090 | 51,096 |
+| Blocks in bodies with functional checks | 51,177 | 51,183 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,314 | 2,315 |
-| Cyclic without functional checks | 1,705 | 1,704 |
+| Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1073,6 +1073,28 @@ Both Linux guests checked all 2,048 cases with overflow checks enabled
 and disabled, linking the public nibble and sextet decoders and
 extracting the other six helpers. Full-stream validation, padding
 and allocation behavior are separate questions.
+
+## Radix accumulators
+
+The [reader](radix.py) shares the [iterator checks](byte_iter.py).
+It checks four complete graphs, including the JSON cursor write
+after a successful four-digit prefix. [Lean](radix.lean.in)
+proves the hex digit range, the equivalence of 16-bit shift and OR
+to positional evaluation for up to four digits, DNS length limits,
+and the JSON remainder in the digit model. For nonempty decimal
+input, saturation at 65,535 followed by narrowing to a byte agrees
+with unbounded evaluation followed by narrowing. These proofs
+assume the indicated byte classification, slice, iterator, option
+and conversion operations. Cursor pointer identity is tested separately.
+
+Both readers rejected 236 changed registers, 112 changed edges
+and 80 changed literals. Each guest tested the four extracted helpers
+on 272,911 inputs per overflow mode, including every 16-bit value
+in decimal and hex, byte substitutions and long strings of zeros
+and nines. The oracle used the standard Rust numeric parsers with
+explicit length and character checks. Each run committed 259,123
+JSON prefixes and compared the exact slice pointer and length on
+both success and failure.
 
 ## Ordered expressions
 

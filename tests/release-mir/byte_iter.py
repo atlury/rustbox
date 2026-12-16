@@ -82,19 +82,12 @@ rules = {
 }
 
 
-def validate(arch, files, out):
+def verify_loops(arch, files, out, family, rules, names, fields):
     hits = {}
     for crate, methods in rules.items():
         f, = [p for p in files if p.name.startswith(crate+"-") and "fn "+next(iter(methods))+" {" in p.read_text()]
         text = f.read_text()
-        if crate == "rustbox_primitive_core":
-            for name, letters in (("LOWER", "abcdef"), ("UPPER", "ABCDEF")):
-                if text.count(f'\nconst HEX_{name}: &[u8; 16] = const b"0123456789{letters}";\n') != 1:
-                    raise ValueError(name)
-        if crate == "zrip_core":
-            source = (root/"engines/zrip-core/src/huffman/encode.rs").read_text()
-            if not re.search(r"struct HuffmanEncodeTable \{\s*num_bits: \[u8; MAX_SYMBOL_VALUE \+ 1\],", source):
-                raise ValueError("Huffman field")
+        fields(crate, text)
         seen = set()
         for pos, sig, body in bodies(text):
             name = sig[3:-2]
@@ -103,14 +96,28 @@ def validate(arch, files, out):
             pattern, proof = methods[name]
             if name in seen or capture(pattern, graph(body)) is None:
                 raise ValueError((name, graph(body)))
-            hits[f.name, text.count("\n", 0, pos)+1, sig] = "byte_iter", proof
+            hits[f.name, text.count("\n", 0, pos)+1, sig] = family, proof
             seen.add(name)
         if seen != methods.keys():
             raise ValueError((crate, seen))
-    proof = out/(arch+"-byte-iter.lean")
+    proof = out/(arch+"-"+family.replace("_", "-")+".lean")
+    proof.write_text((here/(family+".lean.in")).read_text()+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
+    check_lean(proof, names)
+    print(arch, len(hits), family, "loop contracts")
+    return hits
+
+
+def validate(arch, files, out):
+    def fields(crate, text):
+        if crate == "rustbox_primitive_core":
+            for name, letters in (("LOWER", "abcdef"), ("UPPER", "ABCDEF")):
+                if text.count(f'\nconst HEX_{name}: &[u8; 16] = const b"0123456789{letters}";\n') != 1:
+                    raise ValueError(name)
+        if crate == "zrip_core":
+            source = (root/"engines/zrip-core/src/huffman/encode.rs").read_text()
+            if not re.search(r"struct HuffmanEncodeTable \{\s*num_bits: \[u8; MAX_SYMBOL_VALUE \+ 1\],", source):
+                raise ValueError("Huffman field")
+
     names = ["builder", "filename", "hexDigits", "hexBuilder", "encodable", "weightCount",
              "weightBound", "indentation", "nameHash", "archiveKey", "reserveSize"]
-    proof.write_text((here/"byte_iter.lean.in").read_text()+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
-    check_lean(proof, names)
-    print(arch, len(hits), "byte iterator contracts")
-    return hits
+    return verify_loops(arch, files, out, "byte_iter", rules, names, fields)

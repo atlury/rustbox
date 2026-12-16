@@ -1,0 +1,103 @@
+import Std
+namespace Checked
+
+-- Entries are the optional values of consecutive input bytes.
+abbrev Digits := List (Option Nat)
+
+def readDigits (step : Nat → Nat → Nat) (acc : Nat) : Digits → Option Nat
+  | [] => some acc
+  | none :: _ => none
+  | some v :: vs => readDigits step (step acc v) vs
+
+def positional (radix : Nat) (a b : Nat) := a * radix + b
+
+def nibble (a b : Nat) := ((a <<< 4) % 65536) ||| b
+
+theorem hexBound (xs : Digits) (a n : Nat) (ha : a < 16^n) (fit : n + xs.length ≤ 4)
+    (ok : ∀ b, some b ∈ xs → b < 16) :
+    readDigits nibble a xs = readDigits (positional 16) a xs := by
+  induction xs generalizing a n with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | none => rfl
+    | some b =>
+      have small := ok b (by simp)
+      have top := Nat.pow_le_pow_right (by decide : 0 < 16) (show n ≤ 3 by simp at fit; omega)
+      have room : a <<< 4 < 65536 := by rw [Nat.shiftLeft_eq]; omega
+      have eq : nibble a b = a * 16 + b := by
+        unfold nibble
+        rw [Nat.mod_eq_of_lt room, ← Nat.shiftLeft_add_eq_or_of_lt (i := 4) small, Nat.shiftLeft_eq]
+      rw [readDigits, readDigits, eq]
+      apply ih (a * 16 + b) (n+1)
+      · rw [Nat.pow_succ]; omega
+      · simp at fit; omega
+      · exact fun b h => ok b (List.mem_cons_of_mem _ h)
+
+def consume (xs : Digits) : Option Nat × Digits :=
+  if xs.length < 4 then (none, xs)
+  else match readDigits nibble 0 (xs.take 4) with
+       | some v => (some v, xs.drop 4)
+       | none => (none, xs)
+
+theorem cursor (xs : Digits) (ok : ∀ b, some b ∈ xs → b < 16) :
+    consume xs =
+      let result := if xs.length < 4 then none else readDigits (positional 16) 0 (xs.take 4)
+      (result, if result.isSome then xs.drop 4 else xs) := by
+  have eq := hexBound (xs.take 4) 0 0 (by decide) (by simp; omega)
+    (fun b h => ok b (List.mem_of_mem_take h))
+  unfold consume
+  split
+  · simp_all
+  · rw [eq]; split <;> simp_all
+
+def sat (a b : Nat) := min 65535 (min 65535 (a * 10) + b)
+
+def narrow (x : Nat) := if x ≤ 255 then some x else none
+
+theorem cron (xs : Digits) (a : Nat) :
+    (readDigits sat (min 65535 a) xs).bind narrow =
+    (readDigits (positional 10) a xs).bind narrow := by
+  induction xs generalizing a with
+  | nil => simp [readDigits, narrow]; split <;> split <;> simp_all <;> omega
+  | cons x xs ih =>
+    cases x with
+    | none => rfl
+    | some b =>
+      have h : sat (min 65535 a) b = min 65535 (positional 10 a b) := by
+        unfold sat positional; omega
+      rw [readDigits, readDigits, h, ih]
+
+def hex (b : Nat) :=
+  if 48 ≤ b ∧ b ≤ 57 then some (b - 48)
+  else if 97 ≤ b ∧ b ≤ 102 then some (b - 97 + 10)
+  else if 65 ≤ b ∧ b ≤ 70 then some (b - 65 + 10)
+  else none
+
+theorem hexRange (xs : List Nat) (v : Nat) (h : some v ∈ xs.map hex) : v < 16 := by
+  obtain ⟨b, _, eq⟩ := List.mem_map.mp h
+  unfold hex at eq
+  repeat
+    first | split at eq | contradiction | (simp at eq; omega)
+
+theorem dnsWord (xs : List Nat) :
+    (if xs.isEmpty || decide (4 < xs.length) then none
+     else readDigits nibble 0 (xs.map hex)) =
+    (if 1 ≤ xs.length ∧ xs.length ≤ 4 then readDigits (positional 16) 0 (xs.map hex)
+     else none) := by
+  cases xs with
+  | nil => simp
+  | cons b bs =>
+    simp only [List.isEmpty_cons, Bool.false_or, decide_eq_true_eq, List.length_cons]
+    split
+    · rw [ite_eq_right (by omega)]
+    · rw [ite_eq_left (by omega)]
+      exact hexBound _ 0 0 (by decide) (by simp; omega) (hexRange _)
+
+theorem jsonWord (xs : List Nat) :
+    consume (xs.map hex) =
+      let result := if xs.length < 4 then none else readDigits (positional 16) 0 ((xs.take 4).map hex)
+      (result, (if result.isSome then xs.drop 4 else xs).map hex) := by
+  rw [cursor _ (hexRange xs)]
+  simp only [List.length_map, List.map_take]
+  split <;> simp <;> split <;> simp_all
