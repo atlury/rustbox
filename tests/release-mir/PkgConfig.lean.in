@@ -1,0 +1,217 @@
+import Std
+namespace Checked
+
+theorem words (quoted space empty : Bool) :
+    (!quoted && space && !empty) = true ↔ space = true ∧ (quoted || empty) = false := by
+  simp; grind
+
+theorem kind (arg simple special : Bool) :
+    (!(arg && !simple || special)) = true ↔ (arg = true → simple = true) ∧ special = false := by
+  simp; grind
+
+theorem fragments (n : Nat) (sizes : List Nat) (counts : ∀ k ∈ sizes, k = 1 ∨ k = 2)
+    (all : sizes.sum = n) : sizes.length ≤ n ∧ n ≤ sizes.length*2 := by
+  subst n
+  induction sizes with
+  | nil => simp
+  | cons k rest ih =>
+    simp at counts
+    have := ih counts.2
+    simp; omega
+
+theorem fragment (paired forwarded dash available : Bool) :
+    (paired && (forwarded || (available && !dash)) && available) = true ↔
+    paired = true ∧ available = true ∧ (dash = true → forwarded = true) := by simp; grind
+
+theorem extend (total word arg : Nat) :
+    total+32+word+arg ≤ 16777216 ↔
+    total+32 ≤ 16777216 ∧ word+arg ≤ 16777216-(total+32) := by omega
+
+theorem render (scope1 scope2 : Nat) (search : Bool) :
+    (if search then 0 else scope1) = (if search then 0 else scope2) ↔
+    search = true ∨ scope1 = scope2 := by cases search <;> simp
+
+theorem keep (prev ty : Nat) :
+    (ty == 0 || prev == 108 || prev == 76 || prev == 73 || prev == ty) = false ↔
+    ty ≠ 0 ∧ prev ∉ [108,76,73,ty] := by simp; grind
+
+theorem msvc (slashes : Nat) :
+    let encoded := 2*slashes+1
+    encoded%2 = 1 ∧ encoded/2 = slashes := by dsimp; omega
+
+theorem escapeWord (i len : Nat) (tilde : Bool) :
+    (i == 0 && len == 0 && tilde) = true ↔ i+len = 0 ∧ tilde = true := by simp
+
+theorem write (used bytes : Nat) (bound : used ≤ 16777216) :
+    bytes > 16777216-used ↔ used+bytes > 16777216 := by omega
+
+theorem node (id : Nat) (deps : List Nat) (src dst : Nat) :
+    (src,dst) ∈ deps.map (fun d => (d,id)) ↔ src ∈ deps ∧ dst = id := by simp; grind
+
+theorem graph (roots visits : List Nat) (edges : Nat → List Nat) :
+    (roots :: visits.map edges).flatten = roots ++ (visits.map edges).flatten := by simp
+
+theorem inspection (roots : List Nat) (resolve : Nat → Nat) (i : Nat) :
+    (roots.map resolve)[i]? = roots[i]?.map resolve := by simp
+
+theorem inspect (enabled : Nat → Bool) (tag : Nat) :
+    tag ∈ (List.range 8).filter enabled ↔ tag < 8 ∧ enabled tag = true := by simp
+
+theorem versionCheck (o : Ordering) :
+    (o != .gt) = true ↔ o = .lt ∨ o = .eq := by cases o <;> decide
+
+-- Use the same bit numbering as PkgProvides.matches_reference.
+theorem accepts (mask bit : Nat) :
+    (mask &&& 2^bit) ≠ 0 ↔ mask.testBit bit = true := by
+  constructor
+  · intro h
+    apply Classical.byContradiction
+    intro hn
+    apply h
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_and,Nat.testBit_two_pow]
+    by_cases b : bit = i <;> simp_all
+  · intro h e
+    have v := congrArg (fun n : Nat => n.testBit bit) e
+    simp [Nat.testBit_and,h] at v
+
+theorem accept (ops : List Nat) (op : Nat) :
+    ops.findIdx (· == op) < ops.length ↔ op ∈ ops := by simp [List.findIdx_lt_length]
+
+theorem requirements (xs : List Nat) (name op v : Nat) :
+    (name :: op :: v :: xs).drop 3 = xs ∧ xs.length < (name :: op :: v :: xs).length := by
+  simp; omega
+
+theorem split (explicit slash suffix : Bool) :
+    (explicit && slash && suffix) = false ↔ explicit = false ∨ slash = false ∨ suffix = false := by
+  cases explicit <;> cases slash <;> cases suffix <;> simp
+
+theorem operator (text : List Nat) (n : Nat) (bounds : 1 ≤ n ∧ n ≤ text.length) :
+    text.take n ++ text.drop n = text ∧ (text.drop n).length < text.length := by simp; omega
+
+private def isOp (c : Nat) := c == 60 || c == 62 || c == 61 || c == 33
+
+theorem part (c : Nat) :
+    isOp c = true ↔ c ∈ [33,60,61,62] := by simp [isOp]; grind
+
+theorem version (c : Nat) :
+    (c != 44 && !isOp c) = true ↔ c ∉ [33,44,60,61,62] := by simp [isOp]; grind
+
+theorem expand (stack : List Nat) (k : Nat) :
+    (stack.length < 64 ∧ k ∉ stack) ↔
+    ((k :: stack).length ≤ 64 ∧ (k :: stack).count k = 1) := by
+  simp [List.count_eq_zero]; omega
+
+theorem charge (budget a b : Nat) :
+    a ≤ budget ∧ b ≤ budget-a ↔ a+b ≤ budget ∧ budget-a-b = budget-(a+b) := by omega
+
+theorem parse (title ver : List Nat) (description : Bool) :
+    (title.isEmpty || !description || ver.isEmpty) = false ↔
+    title ≠ [] ∧ description = true ∧ ver ≠ [] := by simp; grind
+
+theorem display (name op v : List Nat) :
+    (name ++ [32] ++ op ++ [32] ++ v).length = name.length+op.length+v.length+2 := by simp; omega
+
+theorem key (n : Nat) (d : Nat) (tail : List Nat) (significant : d ≠ 48) :
+    (List.replicate n 48 ++ d :: tail).dropWhile (· == 48) = d :: tail := by
+  induction n with
+  | zero => simp [significant]
+  | succ n ih => simp [List.replicate_succ,ih]
+
+theorem parts (runs : List (Option Nat)) :
+    (runs.filterMap id ++ [1]).getLast? = some 1 := by simp
+
+theorem compare (same : Bool) (ord : Ordering) :
+    (if same then Ordering.eq else ord) = .eq ↔ same = true ∨ ord = .eq := by
+  cases same <;> simp
+
+theorem personality (lower : List Nat) :
+    (lower == [116,114,117,101] || lower == [121,101,115] || lower == [49]) = true ↔
+    lower ∈ [[49],[116,114,117,101],[121,101,115]] := by simp; grind
+
+theorem dump (paths : List (List Nat)) (label : List Nat) :
+    paths.foldl (fun s p => s ++ p ++ [32]) label =
+    label ++ (paths.map (· ++ [32])).flatten := by
+  induction paths generalizing label <;> simp_all
+
+theorem arguments (first requested : Nat) (rest : List Nat) :
+    (first == requested || rest.any (· == requested)) = true ↔
+    requested ∈ first :: rest := by simp; grind
+
+theorem paths (parts : List (List Nat)) (x : List Nat) :
+    x ∈ parts.filter (fun p => !p.isEmpty) ↔ x ∈ parts ∧ x.length > 0 := by cases x <;> simp
+
+theorem load (cache trace miss : Bool) :
+    (!cache && !trace && miss) = true ↔ miss = true ∧ (cache || trace) = false := by simp; grind
+
+theorem scan (entries : List (Option Nat)) (idNum : Nat) :
+    idNum ∈ entries.filterMap id ↔ some idNum ∈ entries := by simp
+
+theorem resolve (explicit uninstalled : Bool) (suffixDash : Bool) :
+    (!(suffixDash && (explicit || !uninstalled))) = true ↔
+    (suffixDash = true → explicit = false ∧ uninstalled = true) := by simp; grind
+
+theorem provider (dir : Nat) (same : Bool) :
+    (dir == 18446744073709551615 && same) = true ↔
+    dir+1 = 2^64 ∧ same = true := by simp
+
+theorem valid (constraint : Option Bool) :
+    constraint.getD true = false ↔ constraint = some false := by
+  cases constraint <;> simp
+
+theorem bounded (used : Nat) :
+    ¬(used+1 > 65536) ↔ 0 < used+1 ∧ used < 65536 := by omega
+
+theorem visit (depth limit : Nat) :
+    ¬(depth+1 ≥ limit) ∧ depth < 64 ↔ depth+1 ≤ min 64 (limit-1) := by omega
+
+theorem order (ids : List Nat) (conflict : Nat → Nat → Bool) :
+    ids.any (fun i => ids.any (conflict i)) = false ↔
+    ∀ i ∈ ids, ∀ j ∈ ids, conflict i j = false := by simp
+
+-- An already rooted path must end or have a separator at the root boundary.
+theorem rooted (root rest : List Nat) :
+    (root ++ rest = root ∨ (root ++ rest)[root.length]? = some 47) ↔
+    rest = [] ∨ ∃ suffix, rest = 47 :: suffix := by cases rest <;> simp
+
+private def collapse : Bool → List Nat → List Nat
+  | _, [] => []
+  | prev, b :: bs =>
+    if prev && b == 47 then collapse true bs else b :: collapse (b == 47) bs
+
+theorem normalize (s : List Nat) (prev : Bool) :
+    collapse prev (collapse prev s) = collapse prev s := by
+  induction s generalizing prev with
+  | nil => simp [collapse]
+  | cons b bs ih =>
+    by_cases h : b = 47 <;> cases prev <;> simp [collapse,h,ih]
+
+theorem query (out env name : Nat) (v : List Nat) :
+    let expanded := (v.flatMap (fun b => if b = 39 then [39,92,39,39] else [b])).length
+    out+env+name+6+v.length+3*v.count 39 = out+env+name+6+expanded := by
+  induction v with
+  | nil => simp
+  | cons x xs ih =>
+    by_cases h : x = 39 <;> simp [h] at * <;> omega
+
+theorem filterPath (setting : Option (List Nat)) (fallback : List Nat) :
+    setting.getD fallback = [] ↔ setting = some [] ∨ setting = none ∧ fallback = [] := by
+  cases setting <;> simp
+
+theorem builtin (paths includes libs : Nat) :
+    [0,1,2].zip [paths,includes,libs] = [(0,paths),(1,includes),(2,libs)] := by rfl
+
+theorem relocate (path : List Nat) (prev : Bool) :
+    (collapse prev path).length ≤ path.length := by
+  induction path generalizing prev with
+  | nil => simp [collapse]
+  | cons x xs ih =>
+    rw [collapse]; split
+    · exact Nat.le.step (ih true)
+    · exact Nat.succ_le_succ (ih _)
+
+theorem run (about tool help : Bool) :
+    (if about then 1 else if tool then 2 else if help then 3 else 4) = (3 : Nat) ↔
+    about = false ∧ tool = false ∧ help = true := by
+  cases about <;> cases tool <;> cases help <;> decide

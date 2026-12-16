@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 86,518 | 86,524 |
+| Blocks in bodies with functional checks | 89,836 | 89,842 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,845 | 1,846 |
-| Cyclic without functional checks | 1,373 | 1,372 |
+| Acyclic without functional checks | 1,818 | 1,819 |
+| Cyclic without functional checks | 1,352 | 1,351 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,27 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Package metadata
+
+The [reader](pkgconfig.py) checks the last [48 graphs](PkgConfig.mir.in)
+in rustbox_pkgconf, 3,318 blocks and [23 promoted constants](PkgConstants.in).
+The [claims](PkgConfig.lean.in) cover flag grouping, escape lengths,
+version keys, provider masks, byte budgets, dependency traversal limits,
+and repeated slash removal. The separate [provider proof](../../proofs/PkgProvides.lean)
+also passed, including the comparison with the compiled table source.
+Graph correspondence is manual. Complete option parsing, graph
+resolution, and flag ordering remain open.
+
+Both installed profiles per guest matched Linux pkgconf 1.8.1 exactly
+on stdout and exit status for 224 queries split between the pkgconf
+and pkg-config names. They cover 192 version comparisons and 32
+queries on four packages with public and private requirements.
+The initial ARM64 comparison with host pkgconf 3.0.7 differed in
+20 flag lists. The newer tool omits a final space and in one static
+link query also drops a repeated dependency. The 1.8.1 reference
+repeats it. Each target rejected 3,318 block deletions and 14,583
+other graph changes. Lean rejected 48 altered claims.
 
 ## Calculators
 
