@@ -59,6 +59,7 @@ import classes
 import name_selectors
 import iteration
 import trim
+import byte_iter
 import records
 import system_io
 import vectors
@@ -570,7 +571,7 @@ def inventory(arch, inputs, files, jobs=1):
                    signals, linux_io, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, sys_init,
                    byte_rules, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
-                   iteration, trim, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
+                   iteration, trim, byte_iter, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
                    elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections)
     # Independent proof families write separate artifacts. Preserve the
     # serial merge order and require every result before linking callbacks.

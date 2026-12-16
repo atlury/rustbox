@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,924 | 50,930 |
+| Blocks in bodies with functional checks | 51,000 | 51,006 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,322 | 2,323 |
-| Cyclic without functional checks | 1,712 | 1,711 |
+| Cyclic without functional checks | 1,705 | 1,704 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1029,6 +1029,27 @@ leaving path resolution and filesystem effects to separate checks.
 The reader rejected 158 altered register references, 71 edge changes
 and 40 changed literals per target. Both Linux guests ran the seven
 extracted helpers on 111,633 inputs each with overflow checks on and off.
+
+## Byte iterator loops
+
+The [reader](byte_iter.py) checks the slice passed to the iterator,
+the next call, both tags, byte load, effects, result and back edge
+in seven loops. [Lean](byte_iter.lean.in) proves prefix preservation
+and exact output lengths for hex, bounds for filename escaping,
+indentation growth for positive tab stops, and the archive name hash
+over concatenated input. The Huffman checks cover the first missing
+symbol and the per-bucket count for weights modulo 13. They assume
+returning library operations, sufficient output capacity, representable
+indentation and fewer than 2³² weights. They make no claim about the
+availability of a Huffman table for a given distribution.
+
+Each reader rejected 249 changed register references, 80 changed
+edges and 38 changed literals. In each overflow mode each Linux
+guest checked 65,794 byte strings and 393,216 two-byte membership
+decisions across six alphabets. The 255- and 256-symbol cases used
+nonuniform frequencies after the uniform constructor returned None.
+The tests linked the hex, filename and membership implementations
+and extracted the private histogram, hash and indentation helpers.
 
 ## Ordered expressions
 
