@@ -477,6 +477,38 @@ views = {
 }
 
 
+def sum_literal(rhs, ty, table):
+    """Check both the destination type and the selected payload before packing."""
+    result = re.fullmatch(r"const (?:core::result::)?Result::<([^,]+), ([^,]+)>::(Ok|Err)\((.+)\)", rhs)
+    option = re.fullmatch(r"const (?:core::option::)?Option::<([^,]+)>::Some\((.+)\)", rhs)
+    if result:
+        left, right, tag, x = result.groups()
+        params, payload = f"Result<{left}, {right}>", left if tag == "Ok" else right
+        prefix = "core::result::"
+    elif option:
+        payload, x = option.groups()
+        params, tag, prefix = f"Option<{payload}>", "Some", "core::option::"
+    else:
+        return
+    def qualify(m):
+        name = m[0]
+        choices = [k for k in table if k.endswith("::"+name)]
+        return choices[0] if name not in table and len(choices) == 1 else name
+
+    if ty != prefix+params and ty != prefix+re.sub(r"(?<=[< ])[A-Z]\w*(?=[,>])", qualify, params):
+        return
+    if x in ("true", "false") and payload == "bool":
+        return tag, x
+    if re.fullmatch(bindings.scalar, payload) and re.fullmatch(r"-?\d+_"+payload, x):
+        n = int(x.partition("_")[0])
+        top = 1 << (int(payload[1:].replace("size", "64")) - (payload[0] == "i"))
+        if (-top if payload[0] == "i" else 0) <= n < top:
+            return tag, x
+    owner, sep, variant = x.rpartition("::")
+    if sep and owner == payload and any(r[0] == variant and r[-1] == "unit" for r in lookup(table, owner)):
+        return tag, x
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -750,7 +782,9 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             args = re.sub(r"(?<![\w:])([A-Z]\w*)(?![\w:])", r"(?:\\w+::)*\1", args)
             if not re.fullmatch("core::result::Result"+args, types[reg]):
                 return
-            name, args = "#unit "+unit[3], "const ()"
+            name, args = "#payload "+unit[3], "const ()"
+        elif rhs.startswith("const ") and (tagged := sum_literal(rhs, types[reg], table)):
+            name, args = "#payload "+tagged[0], "const "+tagged[1]
         elif fixed := re.fullmatch(r"copy (.+)\[(\d+) of (\d+)\]", rhs):
             base, index, bound = fixed.groups()
             _, ty = operand("copy "+base)
@@ -910,8 +944,8 @@ def callee(name, op):
         return True
     if op.startswith("<") and primitive(op) == name:
         return True
-    if op.startswith("#unit "):
-        return name in ("Ok", "Err") and op == "#unit "+name
+    if op.startswith("#payload "):
+        return name in ("Ok", "Err", "Some") and op == "#payload "+name
     if name == "#apply":
         m = re.fullmatch(r"<.+ as (?:core::ops::)?(Fn|FnMut|FnOnce)<\(.*\)>>::(\w+)", op)
         return m is not None and {"Fn": "call", "FnMut": "call_mut", "FnOnce": "call_once"}[m[1]] == m[2]
@@ -1913,10 +1947,10 @@ def theorem(spec, code, drop=None, errors=None):
             state = f"v{i}.1"
             rewrites.add("store_spec")
             continue
-        if op.startswith("#unit "):
-            tag = quote("Result::"+op.split()[1])
+        if op.startswith("#payload "):
+            tag = quote(("Option::" if op == "#payload Some" else "Result::")+op.split()[1])
             instructions.append(f'.build {targets[i][1:]} (.record {tag} ["0"]) [{actual}]')
-            label = quote("Result::"+src)
+            label = quote(("Option::" if src == "Some" else "Result::")+src)
             source.append(f'let v{i} := ({state}, pack (.record {label} [("0", {args})]));')
             continue
         if src.startswith(("#record ", "#repeat ")) or src == "#array":
@@ -2366,6 +2400,32 @@ def store_rules(candidates, hits):
         (compare+[("#when true", ["%5"]), ("#drop", ["%1"])], "%2"),
         ([("#case equal 0", ["arg2.opt_window"]), greedy], "%1")])
 
+    for method_name, count, cap, error in (
+        ("record_entry", "cur_entries", "max_entries", "TooManyEntries"),
+        ("enter_nesting", "cur_nesting", "max_nesting", "NestingTooDeep")):
+        place = "arg0."+count
+        step = [("checked_add", [place, "1"]), ("ok_or", ["%0", "$LimitError::ArithmeticOverflow"]),
+                ("#try", ["%1"]), ("Gt", ["%2", "arg0."+cap])]
+        require("rustbox_primitive_core", ">::"+method_name+"(", [
+            (step+[("#when false", ["%3"]), ("#store "+place, ["%2"]), ("Ok", ["()"])], "%6"),
+            (step+[("#when true", ["%3"]), ("Err", ["$LimitError::"+error])], "%5")])
+
+    io = []
+    for i, field in enumerate(("total_in_bytes", "total_out_bytes")):
+        place = "arg0."+field
+        io.extend([("checked_add", [place, f"arg{i+1}"]),
+                   ("ok_or", [f"%{4*i}", "$LimitError::ArithmeticOverflow"]),
+                   ("#try", [f"%{4*i+1}"]), ("#store "+place, [f"%{4*i+2}"])])
+    enabled = io+[("Gt", ["arg0.max_expansion_ratio", "0"])]
+    large = enabled+[("#when true", ["%8"]), ("#load arg0.total_out_bytes", []), ("Gt", ["%10", "1048576"])]
+    ratio = large+[("#when true", ["%11"]), ("#load arg0.total_in_bytes", []), ("max", ["%13", "1"]),
+                   ("as_u64", ["arg0.max_expansion_ratio"]), ("saturating_mul", ["%14", "%15"]),
+                   ("#load arg0.total_out_bytes", []), ("Gt", ["%17", "%16"])]
+    require("rustbox_primitive_core", ">::record_io_and_check_ratio(",
+            [(p+[("#when false", [f"%{n}"]), ("Ok", ["()"])], f"%{n+2}")
+             for p, n in ((enabled, 8), (large, 11), (ratio, 18))]+[
+                (ratio+[("#when true", ["%18"]), ("Err", ["$LimitError::ExpansionRatioExceeded"])], "%20")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2594,10 +2654,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1624, closure=1157+2*extra, arithmetic=90+extra,
-                       branching=799, paths=2405, callbacks=428+extra, cleanup=99, captures=144,
-                       scalar=238, indices=566, indexed=281)
-    required.update({"#try Option": 70, "#try Result": 196})
+    required = Counter(function=1638, closure=1158+2*extra, arithmetic=90+extra,
+                       branching=814, paths=2481, callbacks=429+extra, cleanup=99, captures=145,
+                       scalar=244, indices=566, indexed=281)
+    required.update({"#try Option": 70, "#try Result": 201})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2608,7 +2668,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

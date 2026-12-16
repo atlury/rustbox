@@ -889,3 +889,26 @@ theorem chunkChoice (opt greedy : List UInt8) :
   · rename_i h
     exact ⟨(Nat.min_eq_left (Nat.le_of_not_gt h)).symm, Or.inl rfl, fun _ => rfl⟩
 #print axioms chunkChoice
+
+-- A budget counter changes iff the mathematical successor fits both
+-- the representation and the configured ceiling. Overflow wins on ties.
+private def charge (used limit top : Nat) :=
+  if used + 1 > top then (used, some true)
+  else if used + 1 > limit then (used, some false)
+  else (used + 1, none)
+
+theorem chargeSpec (used limit top : Nat) (h : limit ≤ top) :
+    let out := charge used limit top
+    (out.2 = none ↔ used < limit) ∧
+    (out.2 = some true ↔ used ≥ top) ∧
+    (out.1 = if used < limit then used + 1 else used) := by
+  unfold charge
+  by_cases a : used + 1 > top <;> by_cases b : used + 1 > limit <;>
+    by_cases c : used < limit <;> simp [a, b, c] <;> omega
+#print axioms chargeSpec
+
+theorem ratioSpec (input output ratio : Nat) (h : output < 2^64) :
+    (ratio > 0 ∧ output > 1048576 ∧ output > min (max input 1 * ratio) (2^64-1)) ↔
+    (ratio ≠ 0 ∧ output > max 1048576 (max input 1 * ratio)) := by
+  omega
+#print axioms ratioSpec

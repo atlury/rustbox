@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 46,471 | 46,477 |
+| Blocks in bodies with functional checks | 46,647 | 46,653 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,548 | 2,549 |
+| Acyclic without functional checks | 2,533 | 2,534 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,624 | 1,624 |
-| Closures | 1,157 | 1,159 |
+| Functions | 1,638 | 1,638 |
+| Closures | 1,158 | 1,160 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,664 | 2,667 |
+| Distinct trace and arithmetic theorems | 2,679 | 2,682 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1813,6 +1813,20 @@ Lean rejected 73 changed, 73 omitted, 73 doubled and 17 delayed
 releases, 34 changed owners on error and seven reversed sequences
 per target. Each of three callback links was necessary.
 
+For 15 additional bodies the compiler emits complete `Option` or `Result`
+constants. The reader checks the destination type, payload type, integer
+range and enum declaration where applicable. Lean constructs the tag
+and field on both sides. `chargeSpec` checks when an entry or nesting
+increment is allowed and that rejection preserves the counter.
+`ratioSpec` relates saturated multiplication to the mathematical bound.
+Both require the corresponding Rust paths, including the input update
+before output overflow and both updates before a ratio error.
+
+Each target rejected 50 changed payloads, 50 changed tags, 14 wrong
+stores and loss of one callback link. In both overflow modes on both
+Linux guests the library passed 63 sets of item, entry and nesting
+checks, 32,805 expansion ratio cases and 20,490 raw path checks.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1835,8 +1849,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 428 ARM64 callers to 564 callback references
-and 429 x86_64 callers to 566 references.
+`ARCH-callbacks.tsv` index links 429 ARM64 callers to 565 callback references
+and 430 x86_64 callers to 567 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1912,8 +1926,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,405 paths through 799 bodies and
-266 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 2,481 paths through 814 bodies and
+271 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
