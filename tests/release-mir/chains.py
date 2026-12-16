@@ -208,7 +208,7 @@ def branches(graph, limit, start=0, before=None, covered=None):
                 n = int(jump[1])
             elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[([01]): bb(\d+), ([01]): bb(\d+), otherwise: bb(\d+)\];", edge):
                 # Check the Option or Result type during translation.
-                discr = ops and re.fullmatch(tag[1]+r" = discriminant\((_\d+)\);", ops[-1])
+                discr = ops and re.fullmatch(tag[1]+r" = discriminant\((.+)\);", ops[-1])
                 if (not discr or tag[2] == tag[4] or graph[int(tag[6])] != ["unreachable;"]
                         or len(paths)+len(pending)+2 > limit):
                     return
@@ -642,7 +642,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             targets.append(None)
             continue
         if path and stmt.startswith("sum "):
-            _, tag, dst, reg = stmt.split()
+            _, tag, dst, reg = stmt.split(" ", 3)
             x, ty = operand("copy "+reg)
             if types[dst] != "isize" or dst in regs:
                 return
@@ -2205,6 +2205,33 @@ def store_rules(candidates, hits):
                ("copy_from_slice", ["%10", "%13"])], "%8"),
         (read+[("#when true", ["%3"])], "0"), (offset+[("#result 1", ["%0"])], "0")])
 
+    require("zrip_encode", "fn apply_options(", [
+        ([("#option 0", ["arg1.window_log"])], "()"),
+        ([("#option 1", ["arg1.window_log"]), ("clamp", ["%0", "10", "27"]),
+          ("#store arg0.window_log", ["%1"])], "()")])
+    word = [("#index", ["arg1", str(i)]) for i in range(4)]
+    word += [("#array", ["%0", "%1", "%2", "%3"]), ("u32::from_le_bytes", ["%4"])]
+    compare = word+[("#option 1", ["arg0.hasher"]), ("finish", ["%6"]), ("BitAnd", ["%7", "4294967295"]),
+                    ("as_u32", ["%8"]), ("Ne", ["%9", "%5"])]
+    require("zrip_decode", "::verify_checksum(_1: &FrameState", [
+        (word+[("#option 0", ["arg0.hasher"]), ("Ok", ["()"])], "%7"),
+        (compare+[("#when false", ["%10"]), ("Ok", ["()"])], "%12"),
+        (compare+[("#when true", ["%10"]),
+                  ("#record DecompressError::ChecksumMismatch expected got", ["%5", "%9"]),
+                  ("Err", ["%12"])], "%13")])
+
+    idle = [("#when false", ["arg0.1.started"])]
+    wait = idle+[("#option 1", ["arg0.1.cooldown"]), ("duration_since", ["$now", "%1.0"]),
+                 ("saturating_sub", ["%1.1", "%2"]), ("is_zero", ["%3"])]
+    def listen(n):
+        return [("as_str", ["arg0.0"]), ("as_raw_fd", ["arg0.1.listener"]),
+                ("#tuple", [f"%{n}", f"%{n+1}"]), ("#apply", ["$add", f"%{n+2}"])]
+    require("rust_init", "::prepare_poll::{closure#0}(", [
+        (idle+[("#option 0", ["arg0.1.cooldown"])]+listen(2), "$None"),
+        (wait+[("#when false", ["%4"]), ("rustbox_init_core::poll_millis", ["%3"]), ("Some", ["%6"])], "%7"),
+        (wait+[("#when true", ["%4"])]+listen(6), "$None"),
+        ([("#when true", ["arg0.1.started"])], "$None")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2426,9 +2453,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1533, closure=1144+2*extra, arithmetic=90+extra,
-                       branching=717, paths=2181, callbacks=403+extra, cleanup=99, captures=138,
-                       scalar=234, indices=536, indexed=275)
+    required = Counter(function=1538, closure=1145+2*extra, arithmetic=90+extra,
+                       branching=723, paths=2213, callbacks=403+extra, cleanup=99, captures=138,
+                       scalar=234, indices=548, indexed=276)
     required.update({"#try Option": 69, "#try Result": 152})
     missing = required - counts
     if missing:
@@ -2440,7 +2467,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

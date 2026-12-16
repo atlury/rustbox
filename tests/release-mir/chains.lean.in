@@ -710,3 +710,36 @@ theorem bufferedRead (n off cap : Nat) :
 #print axioms searchInsert
 #print axioms servicePool
 #print axioms bufferedRead
+
+-- Saturated cooldown subtraction and rounding must not rearm early.
+theorem listenerWait (since now delay : Nat) (h : since ≤ now)
+    (bound : delay ≤ (2^64-1) * 1000000) :
+    let left := delay - (now - since)
+    let ms := min ((left + 999999) / 1000000) (2^64-1)
+    (left = 0 ↔ since + delay ≤ now) ∧
+    (left > 0 → ms > 0 ∧ (ms-1)*1000000 < left ∧ left ≤ ms*1000000) := by
+  dsimp only
+  omega
+
+-- Given UTC transition instants, the complement of a year-spanning
+-- DST season is the ordinary half-open interval from end to start.
+theorem season (t start stop : Int) :
+    (if start < stop then t ≥ start ∧ t < stop else t ≥ start ∨ t < stop) ↔
+    (start < stop ∧ start ≤ t ∧ t < stop) ∨
+    (stop ≤ start ∧ ¬ (stop ≤ t ∧ t < start)) := by
+  split <;> omega
+
+theorem windowLog (x : Nat) :
+    let n := min (max x 10) 27
+    10 ≤ n ∧ n ≤ 27 ∧ (10 ≤ x → x ≤ 27 → n = x) ∧
+    (x < 10 → n = 10) ∧ (27 < x → n = 27) := by
+  dsimp only
+  omega
+
+theorem checksumWord (x : UInt64) :
+    (x &&& 4294967295).toUInt32 = x.toUInt32 := by
+  bv_decide
+#print axioms listenerWait
+#print axioms season
+#print axioms windowLog
+#print axioms checksumWord

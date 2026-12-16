@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 44,805 | 44,811 |
+| Blocks in bodies with functional checks | 44,921 | 44,927 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,652 | 2,653 |
+| Acyclic without functional checks | 2,646 | 2,647 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,8 +1244,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 275 bodies the reader checks 536 index operations across all paths.
-These include 72 element selections, 288 guarded loads or fixed array
+For 276 bodies the reader checks 548 index operations across all paths.
+These include 72 element selections, 300 guarded loads or fixed array
 projections and 176 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,533 | 1,533 |
-| Closures | 1,144 | 1,146 |
+| Functions | 1,538 | 1,538 |
+| Closures | 1,145 | 1,147 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,561 | 2,564 |
+| Distinct trace and arithmetic theorems | 2,567 | 2,570 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1503,6 +1503,17 @@ inputs and one wrong cleanup owner. In each overflow mode, each guest
 compared 4,112 service-name and M4 diversion operations apiece with
 ordered maps. The classifier callback passed 304,920 offset and length
 cases including checks for unchanged destination bytes.
+
+Six bodies across 116 blocks inspect Option fields directly. The reader
+resolves each field through the type layout. Lean checks cooldown rounding
+for representable delays, seasonal interval selection given UTC boundaries,
+window limits and checksum truncation. The checksum proof assumes
+a completed hash. The seasonal proof assumes computed transition times.
+
+Each target rejected 21 altered edges and seven reachable defaults.
+Lean rejected 42 tag changes and 42 field substitutions. Per overflow
+mode, both Linux guests passed 126 listener polls, 514 window choices,
+16,962 checksum cases and 2,920 timestamp queries across two seasons.
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1832,7 +1843,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,181 paths through 717 bodies and
+Each architecture covers 2,213 paths through 723 bodies and
 221 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
