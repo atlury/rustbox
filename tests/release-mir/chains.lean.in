@@ -326,3 +326,13 @@ theorem tailParts (e : BitVec 16) :
     Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
   omega
 #print axioms tailParts
+
+-- The three supervisor deadlines add seven seconds in nanoseconds.
+theorem stopDeadline (now : Int) (lo : -(2^127) ≤ now) (hi : now < 2^127) :
+    let limit := (2:Int)^127 - 1
+    let nanos := (7:Nat) * 1000000000
+    let t := max (-(2^127)) (min limit (now + (BitVec.ofNat 128 nanos).toInt))
+    t = if now ≤ limit - 7000000000 then now + 7000000000 else limit := by
+  change max (-(2^127)) (min _ (now + 7000000000)) = _
+  split <;> omega
+#print axioms stopDeadline

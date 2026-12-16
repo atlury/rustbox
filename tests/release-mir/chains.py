@@ -398,6 +398,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         return operand(x)
 
     calls, aliases, targets = [], [], []
+    # Synthetic results of range construction and field arithmetic must
+    # be distinct from all real locals and each other.
+    def fresh():
+        return "_"+str(len(calls)+max(int(n) for n in re.findall(r"_(\d+): ", sig+body)))
+
     stores = False
     if path and any(r.startswith("assert(") for r in steps):
         steps = checked_reads(steps)
@@ -407,8 +412,20 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if write := re.fullmatch(r"(\(\(\*(_\d+)\)\.\d+: .+\)) = (.+);", stmt):
             if not regs[write[2]][1].startswith("&mut "):
                 return
-            key, _ = operand("copy "+write[1])
-            x, _ = atom(write[3])
+            key, ty = operand("copy "+write[1])
+            if update := re.fullmatch(r"(Add|Sub|BitXor)\((.+), ((?:copy|move|const) .+)\)", write[3]):
+                if stores or not re.fullmatch(bindings.scalar, ty):
+                    return
+                left, right = atom(update[2]), atom(update[3])
+                if left[1] != ty or right[1] != ty:
+                    return
+                x = "%"+str(len(calls))
+                calls.append((update[1], [left[0], right[0]]))
+                if widths is not None:
+                    widths.append(([left[1], right[1]], ty))
+                targets.append(fresh())
+            else:
+                x, _ = atom(write[3])
             if not re.fullmatch(r"arg\d+\.\w+", key) or stores and x.startswith(("arg", "@")):
                 return
             stores = True
@@ -555,8 +572,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 tag = "Range"+(suffix or "")
                 operands.append(("%"+str(len(calls)), tag+"<usize>"))
                 calls.append(("#record "+tag+" "+" ".join(keys), list(vals)))
-                # A synthetic destination must be disjoint from every MIR local and argument.
-                targets.append("_"+str(len(calls)+max(int(n) for n in re.findall(r"_(\d+): ", sig+body))))
+                targets.append(fresh())
                 if widths is not None:
                     widths.append((["usize"]*len(keys), tag+"<usize>"))
             else:
@@ -589,7 +605,18 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     return calls, regs.get("_0", ("()", None))[0], aliases, targets
 
 
+def primitive(op):
+    m = re.fullmatch(r"<&?("+bindings.scalar+r") as (?:core::ops::)?(Add|Sub|BitAnd|BitOr)(?:<&?\1>)?>::(\w+)", op)
+    return m[2] if m and m[2].lower() == m[3] else op
+
+
 def callee(name, op):
+    if name == "Add" and op == "<Instant as Add<Duration>>::add":
+        return True
+    if name == "Not" and op == "<&bool as Not>::not":
+        return True
+    if op.startswith("<") and primitive(op) == name:
+        return True
     if name == "#apply":
         m = re.fullmatch(r"<.+ as (?:core::ops::)?(Fn|FnMut|FnOnce)<\(.*\)>>::(\w+)", op)
         return m is not None and {"Fn": "call", "FnMut": "call_mut", "FnOnce": "call_once"}[m[1]] == m[2]
@@ -1237,7 +1264,10 @@ def arithmetic(spec, code, widths):
     ops = {"Div": "/", "Rem": "%", "Add": "+", "Sub": "-", "Mul": "*", "BitAnd": "&&&", "BitOr": "|||",
            "BitXor": "^^^", "Shl": "<<<", "Shr": ">>>",
            "Eq": "=", "Ne": "≠", "Ge": "≥", "Gt": ">", "Le": "≤", "Lt": "<"}
-    if not widths or not all(name in ops or name.startswith("as_") for name, _ in code[0]):
+    if widths and len(code[0]) == len(widths)+1 and code[0][-1][0].startswith("#store "):
+        code = code[0][:-1], code[0][-1][1][0], *code[2:]
+        spec = spec[0][:-1], spec[0][-1][1][0]
+    if not widths or not all(primitive(name) in ops or name.startswith("as_") for name, _ in code[0]):
         return
     inputs = {}
 
@@ -1279,6 +1309,7 @@ def arithmetic(spec, code, widths):
             return name if mir else name+".toNat"
 
         for i, ((op, args), (tys, result)) in enumerate(zip(calls, widths)):
+            op = primitive(op)
             xs = [value(x, t) for x, t in zip(args, tys)]
             x = xs[0]
             if op.startswith("as_"):
@@ -1324,6 +1355,23 @@ def linked(candidates, links, checked):
         if not new:
             return ready
         ready.update(new)
+
+
+def deadlines(candidates, hits):
+    # Connect stopDeadline to the interval and to the ABI's clock arithmetic.
+    names = {"request_stop_service", "request_restart_service", "poll_conditions"}
+    for name in names:
+        key, = [k for k in hits if k[0].startswith("rust_init-") and
+                "::"+name+"::{closure#" in k[2] and k[2].endswith(" -> Instant {")]
+        expected = [("Instant::now", []), ("Duration::from_secs", ["7"]),
+                    ("<Instant as Add<Duration>>::add", ["%0", "%1"])]
+        if candidates[key][1][:2] != (expected, "%2"):
+            raise ValueError(key)
+    add, = [k for k in hits if k[0].startswith("rustbox_init_abi-") and
+            k[2].endswith("::add(_1: Instant, _2: Duration) -> Instant {")]
+    if candidates[add][0] != ([("as_nanos", ["arg1"]), ("as_i128", ["%0"]),
+                               ("saturating_add", ["arg0.0", "%1"]), ("Instant", ["%2"])], "%3"):
+        raise ValueError(add)
 
 
 def spawn_failure(candidates, hits):
@@ -1539,6 +1587,7 @@ def validate(arch, files, out, checked):
     tag_rules(candidates, formulas)
     block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
+    deadlines(candidates, hits)
     retry = spawn_failure(candidates, hits)
     folded.limits(candidates, hits)
     word_reads.validate(arch, out, candidates, hits)
@@ -1554,10 +1603,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1252, closure=1027+2*extra, arithmetic=82+extra,
-                       branching=535, paths=1578, callbacks=350+extra, cleanup=84, captures=113,
-                       scalar=185, indices=387, indexed=211)
-    required.update({"#try Option": 53, "#try Result": 83})
+    required = Counter(function=1260, closure=1040+2*extra, arithmetic=91+extra,
+                       branching=537, paths=1584, callbacks=350+extra, cleanup=84, captures=113,
+                       scalar=186, indices=387, indexed=211)
+    required.update({"#try Option": 54, "#try Result": 83})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1568,7 +1617,8 @@ def validate(arch, files, out, checked):
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
     check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
-                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint", "tailParts", "spawnFailure", *proofs.values()])
+                      "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
+                      "tailParts", "stopDeadline", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:

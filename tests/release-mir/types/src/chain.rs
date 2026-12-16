@@ -186,6 +186,18 @@ impl Chain {
                     Ge(_) => "Ge",
                     Shl(_) => "Shl",
                     Shr(_) => "Shr",
+                    AddAssign(_) | SubAssign(_) if matches!(&*b.left, Expr::Field(_)) => {
+                        let op = if matches!(b.op, AddAssign(_)) {
+                            "Add"
+                        } else {
+                            "Sub"
+                        };
+                        let x = self.expr(owner, &b.right)?;
+                        let place = self.expr(owner, &b.left)?;
+                        let result = self.call(op.into(), vec![place.clone(), x]);
+                        self.call(format!("#store {place}"), vec![result]);
+                        return Some("()".into());
+                    }
                     _ => return None,
                 };
                 let lhs = self.expr(owner, &b.left)?;

@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 38,438 | 38,450 |
+| Blocks in bodies with functional checks | 38,504 | 38,516 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,290 | 3,289 |
+| Acyclic without functional checks | 3,269 | 3,268 |
 | Cyclic without functional checks | 1,761 | 1,760 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -838,11 +838,29 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,252 | 1,252 |
-| Closures | 1,027 | 1,029 |
+| Functions | 1,260 | 1,260 |
+| Closures | 1,040 | 1,042 |
 | Also checked as decisions | 20 | 20 |
-| With additional arithmetic proof | 82 | 83 |
-| Distinct trace and arithmetic theorems | 2,167 | 2,170 |
+| With additional arithmetic proof | 91 | 92 |
+| Distinct trace and arithmetic theorems | 2,190 | 2,193 |
+
+For integer field updates the source reader evaluates the right operand
+first. The MIR reader splits the operation from the write with a fresh
+register and requires the two operands and destination to agree in
+width and signedness. A terminal store can also have a separate bit
+arithmetic proof. For operations on borrowed integers the full resolved
+method remains in the trace. The arithmetic interpretation relies on
+Rust's primitive operator contracts.
+
+Three PID 1 closures request a deadline seven seconds after the clock
+sample. The reader checks the call sequence and the ABI addition body.
+Lean proves the deadline in nanoseconds including signed saturation,
+assuming a valid clock sample. Delivery and scheduling remain separate.
+Across 21 new bodies per target the checks rejected 14 changed method
+targets and 116 changes to operands or store destinations. Lean rejected
+the 110 distinct altered claims. In both Linux guests, with overflow
+checks on and off, each run compared 20,485 deadlines and 4,097 cases
+each for codec positions, `tr` runs and `sed` input pushback.
 
 For 18 of 25 ELF and ACL closures the checker also fixes the expected
 field, comparison and tag number independently of the imported constant.
@@ -1002,8 +1020,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,578 paths through 535 bodies and
-136 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,584 paths through 537 bodies and
+137 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
