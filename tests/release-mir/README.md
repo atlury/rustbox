@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 62,030 | 62,036 |
+| Blocks in bodies with functional checks | 63,680 | 63,686 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,968 | 1,969 |
-| Cyclic without functional checks | 1,547 | 1,546 |
+| Acyclic without functional checks | 1,965 | 1,966 |
+| Cyclic without functional checks | 1,534 | 1,533 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Regex dialects
+
+The [reader](compat.py) checks [16 graphs](Dialects.mir.in), 1,650
+blocks and 44 promoted constants. [Lean](Dialects.lean.in) covers
+branch delimiters, group numbering, optional copy counts, character
+classes, lazy suffixes, references and backreference advances. The
+repeat argument decreases even for zero-byte moves under the stated
+progress rule and bounded input. It assumes monotone positions and
+representable counters. Parsing composition, decoding, the full syntax
+and the correspondence of the heap and stack to these models remain open.
+
+Each target and probe overflow mode passed 58,590 shared decisions over
+basic and extended patterns and 13 syntax cases. A further 3,906 inputs
+tested a dialect difference. For `^(a|b)x\1$`, the extended sed parser
+matches `axa` and `bxb`. The compatibility parser in `PosixExtended`
+matches `ax1` and `bx1` instead. The latter two strings were also checked
+separately. These decisions do not establish parity between the modes.
+Each reader rejected 1,650 block deletions, 8,713 other graph changes and
+44 altered constants. Lean rejected 16 model changes.
+
+All 446 emitted rustbox_sedes bodies now have at least one functional
+check per target. The number measures coverage of claims, with the
+limitations above.
 
 ## Regex backtracking
 

@@ -1,0 +1,126 @@
+import Std
+namespace Checked
+
+-- A class match consumes one decoded character, including all its bytes.
+private def width (member neg : Bool) (n : Nat) :=
+  if xor member neg then some n else none
+
+theorem character (member neg : Bool) (pos n len : Nat)
+    (live : 0 < n ∧ pos+n ≤ len) (j : Nat) (yes : width member neg n = some j) :
+    member ≠ neg ∧ pos < pos+j ∧ pos+j ≤ len := by
+  cases member <;> cases neg <;> simp_all [width] <;> omega
+
+theorem compatClass (ranges : List (Nat × Nat)) (b : Nat) :
+    (ranges.any fun r => r.1 ≤ b && b ≤ r.2) = true ↔
+    ∃ l h, (l,h) ∈ ranges ∧ l ≤ b ∧ b ≤ h := by simp
+
+private def separator (extended : Bool) (suffix : List Nat) :=
+  if extended && suffix.head? == some 124 then 1
+  else if !extended && suffix.take 2 == [92,124] then 2 else 0
+
+theorem alternatives (e : Bool) (s : List Nat) :
+    separator e s ≤ s.length ∧
+    (separator e s ≠ 0 ↔ ∃ rest, s = (if e then [124] else [92,124]) ++ rest) := by
+  match s with
+  | [] | [_] | _::_::_ => cases e <;> simp [separator] <;> grind
+
+-- The compatibility parser uses escaped digits as references only in
+-- basic mode. Some other Rustbox parsers support this extension in ERE.
+private def digit (extended : Bool) (g closed : Nat) : Option Nat :=
+  if extended then some 0 else if closed < g then none else some g
+
+theorem reference (e : Bool) (g closed : Nat) (valid : 1 ≤ g ∧ g ≤ 9) :
+    (digit e g closed = some g ↔ e = false ∧ g ≤ closed) ∧
+    (digit e g closed = none ↔ e = false ∧ closed < g) := by
+  unfold digit; split <;> simp_all <;> grind
+
+theorem lazyToken (perl : Bool) (next : Option Nat) (pos len : Nat)
+    (inside : next.isSome → pos < len) (bound : pos ≤ len) :
+    let q := if perl && next == some 63 then pos+1 else pos
+    q ≤ len ∧ (pos < q ↔ perl ∧ next = some 63) := by
+  cases next <;> simp_all <;> split <;> grind
+
+-- A successful comparison advances by exactly the captured length.
+theorem states (a b rest : List Nat) (same : rest.take b.length = b) :
+    let input := a ++ rest
+    (input.drop a.length).take b.length = b ∧ a.length+b.length ≤ input.length := by
+  have h := congrArg List.length same
+  simp at h
+  simp [same]; omega
+
+-- In an unbounded repetition a non-consuming recursive edge is possible
+-- only below the minimum or in the first two rounds. A bounded repetition
+-- can charge every call to its remaining count.
+theorem repeatPath (min step p q len : Nat) (limit : Option Nat)
+    (pos : p ≤ q ∧ q ≤ len) (room : ∀ x, limit = some x → step < x)
+    (progress : p = q → min ≤ step → limit = none → step ≤ 1) :
+    let fuel := limit.getD (max min 2)
+    (len-q)+(fuel-(step+1)) < (len-p)+(fuel-step) := by
+  cases limit <;> simp_all <;> omega
+
+-- A branch-anchor decision differs from a plain byte only in BRE.
+theorem peek (basic here : Bool) (pos : Nat) :
+    (!(basic && !here && pos != 0)) = true ↔
+      basic = false ∨ here = true ∨ pos = 0 := by simp [or_assoc]
+
+private def joinGroups (initial : List Nat) (branches : List (List Nat)) :=
+  branches.foldl (· ++ ·) initial
+
+theorem expression (initial : List Nat) (bs : List (List Nat)) (i : Nat) :
+    i ∈ joinGroups initial bs ↔ i ∈ initial ∨ ∃ b ∈ bs, i ∈ b := by
+  induction bs generalizing initial with
+  | nil => simp [joinGroups]
+  | cons b bs ih =>
+    change i ∈ joinGroups (initial++b) bs ↔ _
+    simp [ih]; grind
+
+-- Missing expressions are empty concatenands, preserving left-to-right order.
+theorem concatenate (xs : List (Option (List Nat))) :
+    xs.foldl (fun a b => a ++ b.getD []) [] = (xs.filterMap id).flatten := by
+  suffices ∀ acc, xs.foldl (fun a b => a ++ b.getD []) acc =
+      acc ++ (xs.filterMap id).flatten from by simpa using this []
+  induction xs with
+  | nil => simp
+  | cons x xs ih => cases x <;> simp [ih]
+
+theorem atom (digit : Nat) (range : 49 ≤ digit ∧ digit ≤ 57) :
+    digit-49 < 9 ∧ (digit-49)+1 = digit-48 := by omega
+
+theorem group (nest count : Nat) (openOK : nest+1 ≤ 64) (closed : List Nat)
+    (past : ∀ i ∈ closed, i < count) :
+    nest < 64 ∧ count ∉ closed ∧ ∀ i ∈ count::closed, i < count+1 := by
+  simp; grind
+
+-- A bounded repeat concatenates mandatory copies with a nested chain
+-- of optional copies. Counts of copies need not be counts of input bytes.
+private def optionalCopies : Nat → List Nat
+  | 0 => [0]
+  | k+1 => 0 :: (optionalCopies k).map Nat.succ
+
+theorem duplicate (lo hi n : Nat) (valid : lo ≤ hi) :
+    n ∈ (optionalCopies (hi-lo)).map (lo+·) ↔ lo ≤ n ∧ n ≤ hi := by
+  have all (k i : Nat) : i ∈ optionalCopies k ↔ i ≤ k := by
+    induction k generalizing i with
+    | zero => simp [optionalCopies]
+    | succ k ih => cases i <;> simp [optionalCopies,ih]
+  simp only [List.mem_map,all]
+  constructor
+  · rintro ⟨i,h,rfl⟩; omega
+  · intro bounds; exact ⟨n-lo,by omega,by omega⟩
+
+theorem element (kind : Nat) (name : List Nat) (special : 4 ≤ kind ∧ kind ≤ 6)
+    (single : kind ≠ 6 → name.length = 1) (collating : kind ≠ 6) :
+    (kind = 4 ∨ kind = 5) ∧ ∃ b, name = [b] := by
+  exact ⟨by omega, List.length_eq_one_iff.mp (single collating)⟩
+
+theorem bracketSet (a b c : Nat) (ok : a ≤ b) :
+    c ∈ List.range' a (b+1-a) ↔ a ≤ c ∧ c ≤ b := by
+  rw [List.mem_range']
+  simp only [Nat.one_mul]
+  constructor
+  · rintro ⟨i,h,rfl⟩; omega
+  · intro h; exact ⟨c-a,by omega,by omega⟩
+
+theorem parse (used : Nat) (word : Bool) (bound : used ≤ 2048) :
+    (used + (if word then 4 else 0) ≤ 2048 ↔ word = false ∨ used ≤ 2044) := by
+  cases word <;> simp <;> omega
