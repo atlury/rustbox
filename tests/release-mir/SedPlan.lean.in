@@ -1,0 +1,179 @@
+import Std
+namespace Checked
+
+-- Bottom-up table, with the end sentinel as the successor of the last command.
+private def build : List Bool → Nat → List Nat
+  | [], n => [n]
+  | skip :: xs, n =>
+    let tail := build xs (n+1)
+    (if skip then tail.head?.getD (n+1) else n) :: tail
+
+private theorem first (xs : List Bool) (n : Nat) :
+    (build xs n).head?.getD n = n + (xs.takeWhile id).length := by
+  induction xs generalizing n with
+  | nil => simp [build]
+  | cons b bs ih =>
+    cases b <;> simp [build,ih]
+    omega
+
+theorem jumpTable (xs : List Bool) (n pc : Nat) (h : pc ≤ xs.length) :
+    (build xs n)[pc]? = some (n + pc + ((xs.drop pc).takeWhile id).length) ∧
+    n + pc + ((xs.drop pc).takeWhile id).length ≤ n + xs.length := by
+  have hl := congrArg List.length (List.takeWhile_append_dropWhile (p:=id) (l:=xs.drop pc))
+  rw [List.length_append] at hl
+  rw [List.length_drop] at hl
+  refine ⟨?_, by omega⟩
+  clear hl
+  induction xs generalizing n pc with
+  | nil => simp at h; simp [h,build]
+  | cons b bs ih =>
+    cases pc with
+    | zero => cases b <;> simp [build,first] <;> omega
+    | succ pc =>
+      simp at h
+      simp [build,ih (n+1) pc h]
+      omega
+
+-- Opcode and target fields from the compact interpreter record.
+private def classify (k j : Nat) (lookup : Nat → Nat) : Nat × Nat :=
+  if k = 0 ∨ k = 3 then (1,lookup j) else if k = 4 then (2,lookup j)
+  else if k = 25 then (3,0) else (0,0)
+
+private def address (a : Option (Option Nat)) (second : Bool) : Nat × Nat :=
+  match a, second with
+  | none, _ => (0,0)
+  | some (some s), false => (1,s)
+  | _, _ => (2,0)
+
+theorem hot (k j : Nat) (lookup : Nat → Nat) (a : Option (Option Nat)) (second : Bool) :
+    let (op,pc) := classify k j lookup
+    (op = 1 ↔ k = 0 ∨ k = 3) ∧ (op = 2 ↔ k = 4) ∧ (op = 3 ↔ k = 25) ∧
+    pc = (if k ∈ [0,3,4] then lookup j else 0) ∧
+    (∀ i, address a second = (1,i) ↔ a = some (some i) ∧ ¬second) ∧
+    (address a second = (0,0) ↔ a = none) := by
+  have t : (∀ i, address a second = (1,i) ↔ a = some (some i) ∧ ¬second) ∧
+      (address a second = (0,0) ↔ a = none) := by
+    cases a with
+    | none => simp [address]
+    | some v => cases v <;> cases second <;> simp [address]
+  unfold classify
+  simp
+  grind
+
+private def applyOne (kind old : Nat → Nat) (index pc : Nat) :=
+  if pc = index then kind index else old pc
+
+theorem flips (pending : List Nat) (kind old : Nat → Nat) (pc : Nat) :
+    pending.reverse.foldl (applyOne kind) old pc = if pc ∈ pending then kind pc else old pc := by
+  induction pending with
+  | nil => simp
+  | cons i is ih =>
+    rw [List.reverse_cons,List.foldl_append,List.foldl_cons,List.foldl_nil,applyOne,ih]
+    simp; grind
+
+-- Transliteration is simultaneous. Only the last entry for a repeated
+-- input byte counts, and an absent byte stays unchanged.
+private def write (table : UInt8 → UInt8) (entry : UInt8 × UInt8) (x : UInt8) :=
+  if x = entry.1 then entry.2 else table x
+
+theorem translate (pairs : List (UInt8 × UInt8)) (x : UInt8) :
+    pairs.foldl write id x = (pairs.reverse.lookup x).getD x := by
+  suffices ∀ table : UInt8 → UInt8,
+      pairs.foldl write table x = (pairs.reverse.lookup x).getD (table x) from this id
+  induction pairs with
+  | nil => simp
+  | cons p ps ih =>
+    intro t
+    rw [List.foldl_cons,ih,List.reverse_cons,List.lookup_append]
+    cases e : ps.reverse.lookup x <;> simp [write,List.lookup] <;> grind
+
+-- Flags are tokenized, so consecutive digits make a single number.
+private inductive Flag where
+  | ignoreCase | multiline | print | global | number (n : Nat)
+open Flag
+private structure Options where
+  ic : Bool
+  ml : Bool
+  p : Bool
+  g : Bool
+  n : Nat
+
+private def flags : List Flag → Options → Option Options
+  | [], o => some o
+  | ignoreCase::xs, o => flags xs { o with ic := true }
+  | multiline::xs, o => flags xs { o with ml := true }
+  | print::xs, o => if o.p then none else flags xs { o with p := true }
+  | global::xs, o => if o.g then none else flags xs { o with g := true }
+  | number k::xs, o => if o.n ≠ 0 ∨ k = 0 then none else flags xs { o with n := k }
+
+private def numbers (xs : List Flag) := xs.filterMap fun f =>
+  match f with
+  | number n => some n
+  | _ => none
+
+private def spell (k : Nat) := if k = 0 then [] else [k]
+
+theorem program (xs : List Flag) (o r : Options) (h : flags xs o = some r) :
+    (r.ic ↔ o.ic ∨ ignoreCase ∈ xs) ∧ (r.ml ↔ o.ml ∨ multiline ∈ xs) ∧
+    (r.p ↔ o.p ∨ print ∈ xs) ∧ (r.g ↔ o.g ∨ global ∈ xs) ∧
+    spell r.n = spell o.n ++ numbers xs := by
+  induction xs generalizing o with
+  | nil => simp [flags] at h; simp [h,numbers]
+  | cons f fs ih =>
+    cases f <;> simp [flags] at h
+    all_goals try obtain ⟨pre,h⟩ := h
+    all_goals
+      specialize ih _ h
+      simp [numbers,spell] at *
+      grind
+
+private def countP : Flag → Bool
+  | print => true
+  | _ => false
+private def countG : Flag → Bool
+  | global => true
+  | _ => false
+
+theorem accepts (xs : List Flag) (o : Options) :
+    (flags xs o).isSome ↔
+      xs.countP countP + o.p.toNat ≤ 1 ∧ xs.countP countG + o.g.toNat ≤ 1 ∧
+      (numbers xs).length + (spell o.n).length ≤ 1 ∧ 0 ∉ numbers xs := by
+  induction xs generalizing o with
+  | nil => simp [flags,spell,numbers,Bool.toNat]; grind
+  | cons f fs ih =>
+    cases f <;> simp only [flags,countP,countG,List.countP_cons,numbers,spell,
+      List.filterMap_cons, List.mem_cons, List.length_cons, Bool.toNat] at ih ⊢
+    all_goals try split
+    all_goals simp only [Option.isSome_none,Bool.false_eq_true,ih] <;> grind
+
+-- Projection onto open/close actions. A closing brace must have a
+-- preceding unmatched opener, and finish requires an empty stack.
+private def balance : List Bool → Nat → Bool
+  | [], d => d == 0
+  | true::bs, d => balance bs (d+1)
+  | false::bs, d => d != 0 && balance bs (d-1)
+
+private def safePrefix (xs : List Bool) (d : Nat) :=
+  xs.count false ≤ d + xs.count true
+
+theorem braces (xs : List Bool) (d : Nat) :
+    balance xs d ↔ (∀ p, p <+: xs → safePrefix p d) ∧
+      xs.count false = d + xs.count true := by
+  induction xs generalizing d with
+  | nil => simp [balance,safePrefix]; omega
+  | cons b bs ih =>
+    have step : (∀ p, p <+: b::bs → safePrefix p d) ↔
+        ∀ p, p <+: bs → safePrefix (b::p) d := by
+      constructor
+      · intro h p hp; exact h _ (List.cons_prefix_cons.mpr ⟨rfl,hp⟩)
+      · intro h p hp
+        cases p with
+        | nil => simp [safePrefix]
+        | cons x xs => simp at hp; exact hp.1.symm ▸ h _ hp.2
+    rw [step]
+    have empty : ([] : List Bool) <+: bs := by simp
+    cases b <;> simp [balance,ih,safePrefix] <;> grind
+
+theorem skip (k : Nat) (addr bang : Bool) :
+    ((k = 1 ∨ k = 2) ∧ ¬addr ∧ ¬bang) ↔
+      k ∈ [1,2] ∧ (addr || bang) = false := by simp

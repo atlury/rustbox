@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 56,677 | 56,683 |
+| Blocks in bodies with functional checks | 57,089 | 57,095 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,010 | 2,011 |
-| Cyclic without functional checks | 1,607 | 1,606 |
+| Acyclic without functional checks | 2,009 | 2,010 |
+| Cyclic without functional checks | 1,604 | 1,603 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,31 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sed execution plan
+
+[Four graphs](SedPlan.mir.in) cover 412 blocks across the
+[command parser](../../engines/sedes/src/script.rs) and the
+[interpreter](../../applets/sed/src/exec.rs). [Lean](SedPlan.lean.in)
+characterizes substitution flags over recognized tokens including
+duplicate and zero rejection. A translation takes the last assignment
+for each byte. A finished block sequence has equal brace counts and
+never closes more blocks than it opened in any prefix.
+
+The reverse pass computes the first non-skipped instruction at or
+after every position, bounded by the end sentinel. The skip predicate
+requires an unaddressed, uninverted label or closing brace. Other
+checks cover compact opcodes, single-regex address selection and
+refreshing precisely the pending chain entries even with duplicates.
+These manual models assume correct tokenization and table lookups,
+valid indices and positions that fit u32. They cover selected parser
+decisions, leaving whole-program equivalence open.
+
+Both Linux guests in both overflow modes ran the linked parser and
+extracted table code on 10,000 option strings, all 4,095 brace strings
+through length 11, 729 translations over all byte values and 64 jump
+scripts. Each [reader](sed_script.py) rejected 412 block deletions and
+1,801 other edits. Lean rejected ten model mutations.
 
 ## Sed script actions
 

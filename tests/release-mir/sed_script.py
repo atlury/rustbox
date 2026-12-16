@@ -8,9 +8,11 @@ here = Path(__file__).parent
 
 
 def validate(arch, files, out):
+    app, = [p for p in files if p.name.startswith("rustbox_sed-")]
     path, = [p for p in files if p.name.startswith("rustbox_sedes-")]
     text = path.read_text()
-    table = declarations(out/(arch+".types"))[path.stem]
+    types = declarations(out/(arch+".types"))
+    table = types[path.stem]
     check(table["script::Rd"] == [["named d p"]], "reader fields")
     for ty, tags, kind in (("ParseError","Bad MissingLabel Refused","tuple 0"),
                            ("Text","Buffer Replacement Regex","unit")):
@@ -37,10 +39,32 @@ def validate(arch, files, out):
     check(table["script::Kind"][3:6] ==
           [[k,str(i),"tuple 0"] for i,k in enumerate(("B","T","TT"),3)], "branch tags")
     check(table["script::Rep"] == [["Lit","0","tuple 0"],["Group","1","tuple 0"]], "replacement")
+    for ty, fields in (
+        ("script::Subst", "site rep max_id global print numb"),
+        ("runs::Runs", "at on chains watched watching hint armed len clock out due flip regs"),
+        ("exec::Exec", "sc cfg line hold accum input out range replaced append reads regs occ last_site runs hot"),
+        ("exec::Hot", "op addr bang chain site j next"),
+    ):
+        source = types[app.stem] if ty.startswith("exec::") else table
+        check(source[ty] == [["named "+fields]], ty)
+    kinds = "Block EndBlock Label B T TT A Read I C D DD Eq F G GG H HH L N NN P PP Q QQ S X Y Z"
+    check([tag[:2] for tag in table["script::Kind"]] ==
+          [[k,str(i)] for i,k in enumerate(kinds.split())], "command tags")
+    for key, code in (
+        ("[0]: &&[u8; 1]", '_1 = const b"-";'),
+        ("[1]: &core::ops::RangeInclusive<u8>",
+         "_1 = core::ops::RangeInclusive::<u8>::new(const 9_u8, const 13_u8) -> "
+         "[return: bb1, unwind unreachable]; } bb1: {"),
+    ):
+        _, block = text.split("::program::promoted"+key+" = {")
+        actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
+        check(" ".join(actual.split()) == code+" _0 = &_1; return; }", key)
+    check(text.count("::program::{constant#0}: usize = const 256_usize;") == 1, "translation table")
     pending, hits = {}, {}
     for stem, suffix, labels, extra in (
         ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
         ("SedAction", "sed-action", "engine address textLine replacement finish", ["escapedToken","interval"]),
+        ("SedPlan", "sed-plan", "program jumpTable hot flips", ["translate","accepts","braces","skip"]),
     ):
         names = labels.split()
         for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
@@ -55,11 +79,13 @@ def validate(arch, files, out):
         dest.write_text((here/(stem+".lean.in")).read_text() +
                         "".join("#print axioms "+n+"\n" for n in proofs)+"end Checked\n")
         check_lean(dest,proofs)
-    for pos, sig, body in bodies(text):
-        if sig in pending:
-            name, expected = pending.pop(sig)
-            check(graph(body) == expected, sig)
-            hits[path.name, text.count("\n",0,pos)+1, sig] = "sed_script", name
+    for src, mir in ((path,text), (app,app.read_text())):
+        for pos, sig, body in bodies(mir):
+            if sig in pending:
+                name, expected = pending.pop(sig)
+                check((src == app) == (name in ("jumpTable","hot","flips")), sig)
+                check(graph(body) == expected, sig)
+                hits[src.name, mir.count("\n",0,pos)+1, sig] = "sed_script", name
     check(not pending, "script coverage")
     print(arch,len(hits),"script contracts")
     return hits
