@@ -1,0 +1,261 @@
+import Std
+namespace Checked
+
+-- The streaming loop deliberately leaves the final full block pending.
+theorem blocks (used off size : Nat) (step : 0 < size) (h : size < used-off) :
+    off+size < used ∧ used-(off+size) < used-off := by omega
+
+theorem md5 (r : Nat) (h : r < 64) :
+    r+1+8 ≤ 64 ↔ r < 56 := by omega
+
+theorem md5Step (i : Nat) (h : i < 16) :
+    (((5*i+1)%16)*13+3)%16 = i ∧ (((3*i+5)%16)*11+9)%16 = i ∧ (7*i%16*7)%16 = i := by omega
+
+theorem sha1 (n : Nat) : n*8 < 2^64 ↔ n < 2^61 := by omega
+
+theorem sha1Step (i : Nat) (a : 16 ≤ i) (b : i < 80) :
+    i-16 < i-14 ∧ i-14 < i-8 ∧ i-8 < i-3 ∧ i-3 ≤ 76 := by omega
+
+theorem sha256 (i : Nat) (a : 16 ≤ i) (b : i < 64) :
+    i-16 < i-15 ∧ i-15 < i-7 ∧ i-7 < i-2 ∧ i-2 ≤ 61 := by omega
+
+theorem sha512 (i : Nat) (lo : 16 ≤ i) (hi : i < 80) :
+    i-16+16 = i ∧ i-2 < i ∧ i-2 ≤ 77 := by omega
+
+theorem update256 (used n : Nat) (h : used < 64) :
+    used+min (64-used) n = min 64 (used+n) := by omega
+
+theorem finish256 (used : Nat) :
+    used+1 > 56 ↔ used ≥ 56 := by omega
+
+theorem update512 (used n : Nat) (h : used < 128) :
+    used+min (128-used) n = min 128 (used+n) := by omega
+
+theorem finish512 (used : Nat) :
+    used+1+16 > 128 ↔ used ≥ 112 := by omega
+
+theorem xxh (idx len : Nat) :
+    idx+32 ≤ len ↔ idx + 3*8 + 7 < len := by omega
+
+theorem round (bit : Nat) (h : bit < 64) :
+    ((bit+31)%64+33)%64 = bit := by omega
+
+theorem merge (a v : Bool) : ((a ^^ v) ^^ v) = a := by cases a <;> cases v <;> decide
+
+theorem sha3 (bits : Nat) (h : bits ∈ [224,256,384,512]) :
+    let rate := (1600-2*bits)/8
+    rate % 8 = 0 ∧ bits/8 ≤ rate ∧ rate + bits/4 = 200 := by
+  simp at h
+  rcases h with rfl|rfl|rfl|rfl <;> decide
+
+-- Inverse of the Keccak lane permutation (x,y) ↦ (y,2x+3y) mod 5.
+theorem absorb : ∀ i j : Fin 5,
+    let x := i.val
+    let y := j.val
+    let dst := y + 5*((2*x+3*y)%5)
+    dst < 25 ∧ dst%5 = y ∧ (3*(dst/5)+1*(dst%5))%5 = x := by decide +kernel
+
+theorem squeeze (bytes lane : Nat) (hi : bytes ≤ 144) (inside : lane < bytes/8) :
+    lane < 18 ∧ lane*8+7 < bytes := by omega
+
+theorem blake (n : Nat) :
+    1 ≤ n ∧ n ≤ 64 ↔ n ≠ 0 ∧ n*8 ≤ 512 := by omega
+
+theorem mix (i : Nat) (h : i < 64) :
+    ((i+64-32)%64+32)%64 = i := by omega
+
+theorem blakeBlock (i : Nat) (h : i < 8) :
+    i+8 < 16 ∧ i < i+8 := by omega
+
+theorem sm3 (words : Nat) : words = 8 → words*4 = 32 := by omega
+
+theorem sm3Step (i : Nat) (h : i < 64) :
+    i+4 < 68 ∧ i%32 < 32 := by omega
+
+theorem modeCompile (a b c d : Nat) (ha : a < 8) (hb : b < 8) (hc : c < 8) (hd : d < 8) :
+    ((a*8+b)*8+c)*8+d < 4096 := by omega
+
+theorem modeAdjust (old add : Bool) : ((old || add) && !add) = (old && !add) := by
+  cases old <;> cases add <;> decide
+
+theorem device (v d : Nat) (hd : d < 16) : v*16+d < 2^32 ↔ v < 2^28 := by omega
+
+theorem permission (r w x : Nat) (a : r < 2) (b : w < 2) (c : x < 2) :
+    let p := r*4+w*2+x
+    p < 8 ∧ p/4 = r ∧ p/2%2 = w ∧ p%2 = x := by dsimp; omega
+
+theorem decodeAcl (size : Nat) (h : size ≥ 4) :
+    (size-4)%8 = 0 ↔ size%8 = 4 := by omega
+
+theorem encodeAcl (count i : Nat) (h : i < count) :
+    4+i*8+7 < 4+count*8 := by omega
+
+theorem aclMask (bit prev : Bool) : ((prev || bit) || bit) = (prev || bit) := by
+  cases bit <;> cases prev <;> decide
+
+theorem modeAcl (old u g o : Nat) :
+    let v := old/512*512+u%8*64+g%8*8+o%8
+    v/512 = old/512 ∧ v/8%8 = g%8 := by dsimp; omega
+
+theorem quoteAttr (s : List Nat) : (34 :: s ++ [34]).length = s.length + 2 := by simp
+
+theorem quotePath (b : Nat) (h : b < 256) :
+    b/64 ≤ 3 ∧ (b/8)%8*8 + b%8 = b%64 := by omega
+
+theorem unquote (a b c : Nat) (ha : a < 4) (hb : b < 8) (hc : c < 8) :
+    a*64+b*8+c < 256 ∧ (a*64+b*8+c)/64 = a ∧ (a*64+b*8+c)%8 = c := by omega
+
+theorem value (n : Nat) :
+    (2+2*n)-2 = 2*n := by omega
+
+theorem ipv4 (tens units : Nat) (h : units < 10) :
+    tens*10+units < 256 ↔ tens < 25 ∨ (tens = 25 ∧ units ≤ 5) := by omega
+
+theorem groups (g d : Nat) (h : d < 16) : 16*g+d < 65536 ↔ g < 4096 := by omega
+
+theorem zone (i n : Nat) (h : i < n) : n-(i+1) > 0 ↔ i+1 < n := by omega
+
+theorem ipv6 (left right : Nat) (fit : left+right < 8) :
+    let gap := 8-left-right
+    0 < gap ∧ (left+gap+right)*2 = 16 := by dsimp; omega
+
+theorem split (i j n : Nat) (lo : i < j) (hi : j ≤ n) :
+    n-j < n-i := by omega
+
+theorem hosts (aliases : List String) (target : String) :
+    aliases.any (· == target) = true ↔ target ∈ aliases := by simp
+
+theorem resolver (xs : List Nat) (v : Nat) :
+    (xs ++ [v]).getLast? = some v := by simp
+
+theorem encodeName (n prev : Nat) :
+    prev+1+n ≤ 255 ↔ prev+n ≤ 254 := by omega
+
+theorem decodeName (hops : Nat) (fit : hops < 64) :
+    64-(hops+1) < 64-hops := by omega
+
+theorem response (flags : Nat) (bound : flags < 65536) : flags/32768 = 1 ↔ flags ≥ 32768 := by omega
+
+theorem genmax (max excess : Nat) :
+    let width := max+1
+    let last := max+excess-excess%width
+    last+1 = width*(excess/width+1) := by
+  dsimp
+  rw [Nat.mul_add, Nat.mul_one]
+  have := Nat.div_add_mod excess (max+1)
+  omega
+
+theorem permutation (i n j : Nat) (fits : j < n-i) :
+    i ≤ i+j ∧ i+j < n := by omega
+
+theorem crc32c (n off len : Nat) :
+    min n off + (min n (off+len) - min n off) + (n-min n (off+len)) = n := by omega
+
+theorem lvmUuid :
+    ((List.range 32).filter fun i => (0x4444440 : Nat).testBit i) =
+      [6,10,14,18,22,26] := by decide +kernel
+
+theorem mergeLabel (i cap : Nat) (fit : 2*i+2 ≤ cap) :
+    2*i+1 < cap := by omega
+
+theorem safePrint (c : Nat) (lo : 128 ≤ c) (hi : c < 256) :
+    c-128 < 128 ∧ c-128+128 = c := by omega
+
+theorem uuid (bytes : Nat) (h : bytes = 16) : bytes*2+4 = 36 := by omega
+
+theorem utf8 (a b : Nat) (ha : a < 256) (hb : b < 256) :
+    a*256+b < 65536 ∧ (a*256+b)/256 = a ∧ (a*256+b)%256 = b := by omega
+
+theorem assign (xs ys : List Nat) (old v : Nat) :
+    (xs ++ v :: ys).length = (xs ++ old :: ys).length := by simp
+
+-- Exact spelling and cacheability of the four distinct metadata keys.
+def tag (k : String) (n : Nat) := (k, toString n, k == "BLOCK_SIZE")
+
+theorem blockSize (n : Nat) : (tag "BLOCK_SIZE" n).2 = (toString n, true) := by rfl
+
+theorem fsBlockSize (n : Nat) : (tag "FSBLOCKSIZE" n).2.2 = false := by rfl
+
+theorem fsSize (n : Nat) : (tag "FSSIZE" n).1 ≠ (tag "FSBLOCKSIZE" n).1 := by simp [tag]
+
+theorem fsLast (n : Nat) : (tag "FSLASTBLOCK" n).1 ≠ (tag "FSSIZE" n).1 := by simp [tag]
+
+theorem probe (size : Nat) : min 4096 size ≤ 4096 ∧ min 4096 size ≤ size := by omega
+
+theorem probeRead (valid offset requested : Nat) (h : offset < valid) :
+    let n := min requested (valid-offset)
+    offset+n ≤ valid ∧ n ≤ requested ∧ (requested > 0 → n > 0) := by dsimp; omega
+
+theorem all (size : Nat) : size ≤ 1024 ↔ size < 1025 := by omega
+
+theorem btrfs : 4096 - 32 = 4064 ∧ 65536 + 0x40 = 65600 := by decide
+
+theorem squashfs (major : Nat) : ¬ major ≥ 4 ↔ major ≤ 3 := by omega
+
+theorem erofs (bits : Nat) (lo : 9 ≤ bits) (hi : bits ≤ 16) :
+    512 ≤ 2^bits ∧ 2^bits ≤ 65536 :=
+  ⟨Nat.pow_le_pow_right (n := 2) (by decide) lo, Nat.pow_le_pow_right (n := 2) (by decide) hi⟩
+
+theorem raid (size : Nat) (h : size > 65536) :
+    size/65536*65536-65536 + 65536 ≤ size ∧
+    (size/65536*65536-65536)%65536 = 0 := by omega
+
+theorem raid1 (i : Nat) (h : i < 3) :
+    52+4*i+4 ≤ 64 ∧ 4+4*i+4 ≤ 16 := by omega
+
+theorem raid2 (n : Nat) :
+    256+n*2 ≤ 65536 ↔ n ≤ 32640 := by omega
+
+theorem raidRead (primary secondary : Option Nat) (h : primary = none) :
+    primary.or secondary = secondary := by simp [h]
+
+theorem lvm (sector size : Nat) : sector*512+512 ≤ size ↔ sector < size/512 := by omega
+
+theorem luks (primary safe : Bool) :
+    (!(primary || safe)) = (!primary && !safe) := by cases primary <;> cases safe <;> decide
+
+theorem luksHeader (off n : Nat) : off+264 ≤ n ↔ off + 263 < n := by omega
+
+theorem bitlocker (offset : Nat) :
+    (offset ≠ 0 ∧ offset%64 = 0) ↔ (offset/64 > 0 ∧ offset/64*64 = offset) := by omega
+
+theorem vfat (entries : Nat) :
+    (entries*32 + 511)/512 = (entries+15)/16 := by omega
+
+theorem fatFirst : (0x52+8 : Nat) ≤ 512 ∧ (0x1fe+2 : Nat) ≤ 512 := by decide
+
+theorem fatNext (i n : Nat) (inside : i < n) :
+    i*32+31 < 32*n := by omega
+
+theorem swap (page : Nat) (h : page ≥ 4096) :
+    page-10+10 = page := by omega
+
+theorem xfs (bits : Nat) (lo : 9 ≤ bits) (hi : bits ≤ 15) :
+    512 ≤ 2^bits ∧ 2^bits ≤ 32768 :=
+  ⟨Nat.pow_le_pow_right (n := 2) (by decide) lo, Nat.pow_le_pow_right (n := 2) (by decide) hi⟩
+
+theorem ext : (0x400 + 0x38 : Nat) = 1080 ∧ 0x3fc + 4 = 1024 := by decide
+
+theorem iso : (0x8001 : Nat) = 16*2048+1 ∧ 0x8009 = 16*2048+9 := by decide
+
+theorem isoLabel : (16 + [4,6,8,10,12,14].length : Nat) = 22 := by decide
+
+theorem zfs : (16+112 : Nat)*1024 ≤ 256*1024 ∧ 64*1024*1024 = 67108864 := by decide
+
+theorem zfsLabel (n pos len : Nat) (lo : 0 < len) (hi : pos+len ≤ n) :
+    n-(pos+len) < n-pos := by omega
+
+theorem ntfs (sectors : Nat) :
+    4096*sectors ≤ 2*1024*1024 ↔ sectors ≤ 512 := by omega
+
+theorem exfat (bytes shift : Nat) (lo : 9 ≤ bytes) (hi : bytes ≤ 12) (h : shift ≤ 25-bytes) :
+    9 ≤ bytes+shift ∧ bytes+shift ≤ 25 := by omega
+
+theorem f2fs (off : Nat) (aligned : off%4 = 0) :
+    off+4 ≤ 4096 ↔ off/4 < 1024 := by omega
+
+theorem fill (remaining n : Nat) (lo : 0 < n) (hi : n ≤ remaining) :
+    remaining-n < remaining ∧ remaining-n+n = remaining := by omega
+
+theorem copy (n count : Nat) (lo : 0 < n) (hi : n ≤ min count 16384) :
+    n ≤ 16384 ∧ count-n < count ∧ count-n+n = count := by omega

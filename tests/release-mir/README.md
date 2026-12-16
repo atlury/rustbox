@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 157,536 | 157,514 |
+| Blocks in bodies with functional checks | 161,739 | 161,717 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,076 | 1,076 |
-| Cyclic without functional checks | 867 | 867 |
+| Acyclic without functional checks | 1,046 | 1,046 |
+| Cyclic without functional checks | 811 | 811 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,33 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Digests, records and streams
+
+[The reader](coredata.py) matches the last 86 rustbox-primitive-core
+graphs, 4,203 blocks and 73 promoted constants. It derives the 176
+SHA-2 initialization and round words from integer square and cube
+roots of primes, checking the compiled arrays on both architectures.
+Every single-word low-bit change was rejected. The reader also checks
+four metadata key and cache flag pairs and follows the buffer borrows
+to the first fixed-size read for eleven image headers.
+
+[Lean](CoreData.lean.in) covers selected properties of padding, index
+schedules, the inverse Keccak lane mapping, record and permission
+packing, bounded reads and copy progress. Lean rejected 86 altered
+claims. The graph comparison detected 27,903 edits on each target.
+These checks depend on manual interpretation of the graphs. They do
+not prove complete digest, parser or filesystem recognition semantics.
+
+Run [the host generator](core_data.py) with Python and an OpenSSL
+providing SM3, directing stdout to a file named vectors beside a
+temporary copy of [the Linux test](core_data.rs). Linked against each
+validated release library, it compared 14 digest configurations over
+34 input lengths and two read sizes with hashlib and OpenSSL. Both
+guests passed all 952 comparisons. Other cases include six synthetic
+filesystem headers and their one-byte changes, 4,096 numeric modes and
+ACL round trips, address literals, permutations and partial archive
+reads. All installed binaries remained identical.
 
 ## Shared numeric and text operations
 
