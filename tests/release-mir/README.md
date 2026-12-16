@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,671 | 53,677 |
+| Blocks in bodies with functional checks | 53,679 | 53,685 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,165 | 2,166 |
-| Cyclic without functional checks | 1,647 | 1,646 |
+| Cyclic without functional checks | 1,646 | 1,645 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -625,8 +625,8 @@ The proofs treat the codec implementation as an arbitrary callee.
   corresponding fields on each declared variant. Lean checks the order
   is a permutation of all field indices. Short-circuiting and reordering
   rely on pure, terminating field comparisons.
-* [34 fARM64 bodies](arm_fields.py) cover register banks, index masks,
-  operand forms and width selection. Lean compares indexing against
+* [35 fARM64 bodies](arm_fields.py) cover register banks, index masks,
+  operand forms, width selection and parallel bit extraction. Lean compares indexing against
   arithmetic remainders. Two bodies are constant-evaluation copies.
   [32 more bodies](arm_gp.py) cover register 31 as stack pointer or zero,
   register width and memory indexing modes, and scalar and vector operand
@@ -720,6 +720,21 @@ Full installations saved 576 ARM64 bytes and 608 x86_64 bytes.
 The compact executables stayed identical.
 
 ## ARM64 instructions and fields
+
+For [parallel bit extraction](Pext.lean.in), the reference scans
+32 bits in increasing order and packs the selected bits consecutively.
+Lean proves that the wrapping negation isolates the lowest set bit
+under AND, that clearing it decreases the mask and that each iteration
+consumes exactly one reference position. The accumulator fits below
+the next bit and every executed shift is less than 32. The
+[reader](arm_fields.py) checks the eight-block graph on both targets.
+
+The reader rejected 34 changed register uses or assignments, nine
+control edges, eight operations, five constants and eight single-block
+deletions per target. Lean rejected six wrong results. Each Linux guest
+compared the extracted Rust routine with a high-to-low scan on 720,896
+cases per overflow mode. These include all input and mask byte pairs
+in each byte position and 65,536 full-width words with seven masks each.
 
 [The reader](arm_operand.py) checks 11 runtime and eight constant-evaluation
 bodies in the full installation on each target. It matches the instruction

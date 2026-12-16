@@ -6,6 +6,8 @@ every optional field. We trust rustc's valid scalar inputs, lossless u8/u32 to
 usize widening on the two targets, and the usual erasure of storage markers.
 """
 import re
+from pathlib import Path
+from abi import graph
 from values import bodies, check_lean, instructions
 
 # Architectural register file, encoded field width, operand form, function names.
@@ -198,6 +200,17 @@ def width(sig, name, body, theorem):
             "(if n % 2 = 0 then 32 else 64) := by rw [Nat.and_one_is_mod]; split <;> split <;> omega\n")
 
 
+pext = """fn pext(_1: u32, _2: u32) -> u32 {
+_0 = const 0_u32; _3 = const 0_u32; goto -> bb1;
+_4 = copy _2; switchInt(copy _4) -> [0: bb7, otherwise: bb2];
+_6 = copy _2; _8 = copy _2; _7 = core::num::<impl u32>::wrapping_neg(move _8) -> [return: bb3, unwind unreachable];
+_5 = BitAnd(move _6, move _7); _9 = BitAnd(copy _1, copy _5); switchInt(copy _9) -> [0: bb5, otherwise: bb4];
+_11 = copy _3; _10 = Shl(const 1_u32, move _11); _0 = BitOr(copy _0, move _10); goto -> bb6;
+goto -> bb6;
+_3 = Add(copy _3, const 1_u32); _13 = copy _2; _12 = Sub(move _13, const 1_u32); _2 = BitAnd(copy _2, move _12); goto -> bb1;
+return;"""
+
+
 def validate(arch, files, out):
     (path,) = [p for p in files if p.name.startswith("fARM64-")]
     text = path.read_text()
@@ -205,6 +218,11 @@ def validate(arch, files, out):
     hits, proofs = {}, []
     for pos, sig, body in bodies(text):
         name = sig[3:].split("(")[0]
+        if name == "pext":
+            if sig+"\n"+graph(body) != pext or text.endswith("// MIR FOR CTFE\n", 0, pos):
+                raise ValueError(sig)
+            hits[path.name, text.count("\n", 0, pos)+1, sig] = "arm_field", "arm_pext"
+            continue
         if name not in contracts and name not in widths:
             continue
         ctfe = text.endswith("// MIR FOR CTFE\n", 0, pos)
@@ -235,10 +253,12 @@ def validate(arch, files, out):
                 proofs.append("arm_wrong_predicate")
         hits[path.name, text.count("\n", 0, pos)+1, sig] = "arm_field", theorem
         proofs.append(theorem)
-    if len(hits) != len(contracts) + len(widths) + 2 or len(set(proofs)) != len(hits) + 1:
+    if len(hits) != len(contracts) + len(widths) + 3 or len(set(proofs)) != len(hits):
         raise ValueError(("missing fARM64 body", proofs))
     dest = out / (arch + "-arm-fields.lean")
+    source += Path(__file__).with_name("Pext.lean.in").read_text()
+    proofs.extend(["isolated", "zeroMask", "evenAnd", "clears", "pop", "scanBound", "gathers", "arm_pext"])
     dest.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")
     check_lean(dest, proofs)
-    print(arch, len(hits), "fARM64 register decisions and incorrect mask witness")
+    print(arch, len(hits), "fARM64 register and bit selections and incorrect mask witness")
     return hits
