@@ -30,4 +30,4 @@ def validate(arch, files, out):
              "expand charge parse display key parts compare personality dump arguments paths load "
              "scan resolve provider valid bounded visit order rooted normalize query filterPath "
              "builtin relocate run").split()
-    return certify(arch, out, files, "pkgconfig", "PkgConfig", "PkgConstants", ("rustbox_pkgconf",), 23, names)
+    return certify(arch, out, files, "pkgconfig", "PkgConfig", "PkgConstants", ("rustbox_pkgconf",), 33, names)

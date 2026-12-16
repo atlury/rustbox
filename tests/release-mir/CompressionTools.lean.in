@@ -1,0 +1,59 @@
+import Std
+namespace Checked
+
+theorem encode (n : Nat) :
+    let z := min 22 n
+    z ≤ 22 ∧ (n ≤ 22 → z = n) := by dsimp; omega
+
+theorem zstdPush (input used produced : Nat) (valid : used ≤ input) :
+    used + produced > 0 ↔ input - used < input ∨ 0 < produced := by omega
+
+theorem pump (input : List UInt8) (used : Nat) (valid : used ≤ input.length) :
+    (input.drop used).isEmpty = true ↔ used = input.length := by
+  simp; omega
+
+theorem chunks (blocks : List (List UInt8)) (last : List UInt8) :
+    (if last.isEmpty then blocks else blocks ++ [last]).flatten = blocks.flatten ++ last := by
+  cases last <;> simp
+
+theorem chunkFeed (n held offered : Nat) (ok : held < n) (avail : 0 < offered) :
+    let k := min offered (n-held)
+    offered-k < offered ∧ held+k ≤ n ∧ (held+k = n ∨ k = offered) := by dsimp; omega
+
+theorem legacyDecode (a b c d : UInt8) :
+    a.toNat + 256*b.toNat + 65536*c.toNat + 16777216*d.toNat = 0x184c2102 ↔
+    a.toNat = 2 ∧ b.toNat = 33 ∧ c.toNat = 76 ∧ d.toNat = 24 := by
+  have := a.toNat_lt
+  have := b.toNat_lt
+  have := c.toNat_lt
+  omega
+
+theorem legacyRead (pos size cap : Nat) (remaining : pos < size) (space : 0 < cap) :
+    let k := min cap (size-pos)
+    pos < pos+k ∧ pos+k ≤ size ∧ k ≤ cap := by dsimp; omega
+
+private def skip (n : Nat) (s : List UInt8) :=
+  if n ≤ s.length then some (s.drop n) else none
+
+theorem decodeWith (a b tail : List UInt8) :
+    (skip a.length (a ++ b ++ tail) >>= skip b.length) = some tail ∧
+    (∀ n, tail.length < n → skip n tail = none) := by
+  simp [skip, List.append_assoc]
+
+theorem replay (head rest : List UInt8) (k : Nat) :
+    head.take k ++ (head.drop k ++ rest) = head ++ rest := by simp [← List.append_assoc]
+
+theorem decodeStep (used start stop : Nat) (ok : used + start ≤ stop) :
+    (start + used < stop) ↔ (stop - start - used ≠ 0) := by omega
+
+theorem poolEncode (buf : List UInt8) (n : Nat) (fits : n ≤ buf.length) :
+    (buf.take n).length = n := by simp [Nat.min_eq_left fits]
+
+theorem poolPump (input used written : Nat) (fits : used ≤ input) :
+    ¬ (written + used > 0) ↔ input - used = input ∧ written = 0 := by omega
+
+theorem poolDecode (s : List UInt8) :
+    s.isEmpty = false ↔ ∃ x xs, s = x :: xs := by cases s <;> simp
+
+theorem poolRead (input : List UInt8) (used : Nat) :
+    (input.drop used ≠ []) ↔ used < input.length := by simp

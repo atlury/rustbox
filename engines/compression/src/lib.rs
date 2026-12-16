@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use alloc::{boxed::Box, format, vec, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 use compcol::{
     Decoder, Encoder, Status, bzip2, gzip,
     lz4::{block, frame},
@@ -233,16 +233,37 @@ pub fn decode(expected: Option<Format>, opts: &Options, read: &mut Source, consu
 
 pub fn decode_with(expected: Option<Format>, opts: &Options, read: &mut Source,
                    visitor: &mut dyn FnMut(Format, &mut Source) -> Result) -> Result {
-    let mut prefix = [0; 6];
-    let mut n = 0;
-    while n < prefix.len() {
-        let got = read(&mut prefix[n..])?;
-        if got == 0 {
-            break;
+    let mut prefix = [0; 8];
+    let mut input = Vec::new();
+    // Zstandard and LZ4 share skippable frames. Only a data frame identifies
+    // the codec. Reuse the decoder buffer even for very large metadata.
+    let n = loop {
+        let mut n = 0;
+        while n < prefix.len() {
+            let got = read(&mut prefix[n..])?;
+            if got == 0 {
+                break;
+            }
+            n += got;
         }
-        n += got;
-    }
+        if expected.is_some() || !matches!(&prefix[..n], [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..]) {
+            break n;
+        }
+        if n != prefix.len() {
+            return Err("truncated skippable frame".into());
+        }
+        let mut left = u32::from_le_bytes(prefix[4..].try_into().unwrap()) as usize;
+        input.resize(16384, 0);
+        while left != 0 {
+            let count = left.min(input.len());
+            exact(read, &mut input[..count])?;
+            left -= count;
+        }
+    };
     let detected = detect(&prefix[..n]);
+    if !input.is_empty() && n != 0 && !matches!(detected, Zstd | Lz4) {
+        return Err("invalid frame after skippable data".into());
+    }
     let mut head = &prefix[..n];
     let mut source = |dst: &mut [u8]| {
         if head.is_empty() {
@@ -284,7 +305,7 @@ pub fn decode_with(expected: Option<Format>, opts: &Options, read: &mut Source,
     } else {
         None
     };
-    let mut input = vec![0; 16384];
+    input.resize(16384, 0);
     let (mut start, mut end) = (0, 0);
     let mut status = Status::InputEmpty;
     let mut eof = false;
@@ -435,6 +456,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn skippable_boundaries() {
+        let frame = [0x5a, 0x2a, 0x4d, 0x18, 2, 0, 0, 0, 7, 8, 9];
+        for n in 4..=frame.len() {
+            let mut src = &frame[..n];
+            let result = decode(None, &Options::default(), &mut |buf| {
+                let k = src.len().min(buf.len());
+                buf[..k].copy_from_slice(&src[..k]);
+                src = &src[k..];
+                Ok(k)
+            }, &mut |read| {
+                assert_eq!(read(&mut [0])?, 0);
+                Ok(())
+            });
+            assert_eq!(result.is_ok(), n == 10);
+        }
+    }
+
+    #[test]
     fn bytewise_roundtrip() {
         let data: Vec<_> = (0..=255).cycle().take(513).collect();
         for fmt in [Plain, Gzip, Xz, Zstd, Bzip2, Lz4, Legacy] {
@@ -450,6 +489,13 @@ mod tests {
             )
             .unwrap();
             assert_eq!(detect(&bytes), fmt);
+            if matches!(fmt, Zstd | Lz4) {
+                let mut wrapped = alloc::vec![0x50, 0x2a, 0x4d, 0x18, 1, 64, 0, 0];
+                wrapped.resize(8 + 16385, 0xff);
+                wrapped.extend([0x5f, 0x2a, 0x4d, 0x18, 0, 0, 0, 0]);
+                wrapped.extend(bytes);
+                bytes = wrapped;
+            }
             let mut it = bytes.into_iter();
             let mut observed = Vec::new();
             decode(

@@ -30,4 +30,4 @@ def validate(arch, files, out):
              "token decl readGrammar action charCode symbol nonterminal parser index ints bison "
              "escape charClass repeatCount group width pattern patternEnd actionEnd readScanner "
              "rule scanner array flex").split()
-    return certify(arch, out, files, "generators", "Generators", "GeneratorConstants", crates, 6, names)
+    return certify(arch, out, files, "generators", "Generators", "GeneratorConstants", crates, 33, names)

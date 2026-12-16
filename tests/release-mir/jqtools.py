@@ -42,4 +42,4 @@ def validate(arch, files, out):
              "exact fmtString spaces parseStr parseNum parseDepth length sorted intValue asString pairs "
              "enumerate values index slice updateValues updateIndex updateSlice render indent rangeObj cmp "
              "equal add sub neg mul div rem run output").split()
-    return certify(arch, out, files, "jqtools", "JqTools", "JqConstants", crates, 20, names)
+    return certify(arch, out, files, "jqtools", "JqTools", "JqConstants", crates, 88, names)

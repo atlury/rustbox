@@ -21,7 +21,7 @@ def certify(arch, out, files, family, title, table, crates, count, names):
     for crate in crates:
         path, = [p for p in files if p.name.startswith(crate+"-")]
         text = path.read_text()
-        for key, body in re.findall(r"^const (\S*?::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.S|re.M):
+        for key, body in re.findall(r"^const ([^\n]+?::promoted\[\d+\]): [^\n]+ = \{\n(.*?)^\}", text, re.S|re.M):
             constants.append(crate+" "+key+" "+graph(body).replace("\n"," "))
         for pos, sig, body in bodies(text):
             if (crate,sig) in pending:
@@ -49,9 +49,10 @@ def check_layouts(arch, out, crates, expected):
         else:
             tags = []
             for i, item in enumerate(shape.split()):
-                tag, _, fields = item.partition(":")
+                # A trailing colon disambiguates a unit tag ending in a digit.
+                tag, colon, fields = item.partition(":")
                 kind = "named "+fields.replace(",", " ") if fields else "unit"
-                if tag[-1].isdigit():
+                if not colon and tag[-1].isdigit():
                     kind = "tuple "+" ".join(map(str, range(int(tag[-1]))))
                     tag = tag[:-1]
                 tags.append([tag,str(i),kind])

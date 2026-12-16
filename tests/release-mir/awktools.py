@@ -67,4 +67,4 @@ def validate(arch, files, out):
              "skipLines ident function rule block statement body forStmt printStmt expr parseAssign parseOr "
              "lvalue parseAnd parseMatch parseCmp parseArith increment parseOperand primary defaultPrint "
              "parseFull").split()
-    return certify(arch, out, files, "awktools", "AwkTools", "AwkConstants", crates, 16, names)
+    return certify(arch, out, files, "awktools", "AwkTools", "AwkConstants", crates, 92, names)

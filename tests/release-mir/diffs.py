@@ -26,4 +26,4 @@ def validate(arch, files, out):
              "tree isLink fill cmp patchArgs patchName patchTree paths texts readOne sdiff column pad "
              "formatRow diff3 changes mapping compile find boundary records put printLine search "
              "matchLine execute message oneFile").split()
-    return certify(arch, out, files, "diffs", "Diffs", "DiffConstants", ("diffy","rustbox_grep"), 41, names)
+    return certify(arch, out, files, "diffs", "Diffs", "DiffConstants", ("diffy","rustbox_grep"), 44, names)

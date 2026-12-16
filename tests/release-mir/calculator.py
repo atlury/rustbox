@@ -33,4 +33,4 @@ def validate(arch, files, out):
              "lex lineNo stmtEnd top func stmt statement expr parseOr parseAnd parseNot assign add mul pow unary "
              "primary parse readExpr emitNum array getArray lookup setArray getVar setVar binary eval inner call "
              "localVar execStmt unescape line unit program dispatch run message").split()
-    return certify(arch, out, files, "calculator", "Calculator", "CalcConstants", ("rustbox_bc",), 10, names)
+    return certify(arch, out, files, "calculator", "Calculator", "CalcConstants", ("rustbox_bc",), 47, names)

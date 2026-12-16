@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
-| Blocks | 275,643 | 275,625 |
-| Blocks in bodies with functional checks | 104,061 | 104,067 |
+| Blocks | 275,685 | 275,667 |
+| Blocks in bodies with functional checks | 104,695 | 104,701 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,691 | 1,692 |
-| Cyclic without functional checks | 1,258 | 1,257 |
+| Acyclic without functional checks | 1,685 | 1,686 |
+| Cyclic without functional checks | 1,250 | 1,249 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1370,10 +1370,35 @@ objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
 
+## Compression streams
+
+The [reader](compressiontools.py) checks the remaining [14 driver
+graphs](CompressionTools.mir.in), 634 blocks and [21 promoted
+constants](CodecConstants.in). The [Lean claims](CompressionTools.lean.in)
+cover input progress, splitting and replaying a prefix, the legacy LZ4
+magic number, bounds on chunk sizes, and skipping successive metadata
+payloads. These claims rely on manual mapping and the stated codec
+progress assumptions. Codec equivalence remains open.
+
+With a skippable frame before a Zstandard frame, zstdcat previously
+returned the compressed input unchanged with status zero. Both
+architectures and both profiles reproduced this. Detection now reads
+past shared metadata using the same 16 KiB buffer as the decoder.
+On each installed profile and target, 64 cases passed, including all
+16 skippable prefixes, both Zstandard and LZ4 data, repeated metadata,
+truncation, plain input, concatenation and checksum errors. Only
+rustbox-archive changed, adding 272 bytes on ARM64 and 304 on x86_64.
+Each target rejected 634 block deletions and 3,184 other graph changes.
+Lean rejected 14 altered claims.
+
+The shared [graph reader](graph_group.py) now includes promoted
+constants in method paths containing spaces. This adds 221 checks
+across the six groups below without increasing body counts.
+
 ## JSON queries
 
 The [reader](jqtools.py) checks the remaining [102 jq graphs](JqTools.mir.in)
-with 6,541 blocks and [20 promoted constants](JqConstants.in).
+with 6,541 blocks and [88 promoted constants](JqConstants.in).
 The [claims](JqTools.lean.in) cover surrogate decoding, precedence
 climbing, shadowing, stream limits, object probes, negative array
 indices, wide integers, slices and updates. The mapping is manual.
@@ -1395,7 +1420,7 @@ and the complete array for an upper slice bound. Each target rejected
 ## AWK
 
 The [reader](awktools.py) matches [119 graphs](AwkTools.mir.in),
-7,684 blocks and [16 promoted constants](AwkConstants.in) from
+7,684 blocks and [92 promoted constants](AwkConstants.in) from
 rustbox_awk and rustbox_awk_syntax. [Lean](AwkTools.lean.in) checks
 token budgets, precedence thresholds, range activation, field indices,
 record counters, buffer sizes, numeric classification, progress on
@@ -1416,7 +1441,7 @@ altered claims, one per body.
 ## Package metadata
 
 The [reader](pkgconfig.py) checks the last [48 graphs](PkgConfig.mir.in)
-in rustbox_pkgconf, 3,318 blocks and [23 promoted constants](PkgConstants.in).
+in rustbox_pkgconf, 3,318 blocks and [33 promoted constants](PkgConstants.in).
 The [claims](PkgConfig.lean.in) cover flag grouping, escape lengths,
 version keys, provider masks, byte budgets, dependency traversal limits,
 and repeated slash removal. The separate [provider proof](../../proofs/PkgProvides.lean)
@@ -1437,7 +1462,7 @@ other graph changes. Lean rejected 48 altered claims.
 ## Calculators
 
 The [calculator reader](calculator.py) checks the last [52 graphs](Calculator.mir.in)
-in rustbox_bc, 3,497 blocks, [ten promoted constants](CalcConstants.in)
+in rustbox_bc, 3,497 blocks, [47 promoted constants](CalcConstants.in)
 and the decimal, parser and VM layouts. [Lean](Calculator.lean.in)
 checks decimal scale alignment, the magnitude division identity and
 remainder bound, binary exponentiation progress, expression grouping,
@@ -1457,7 +1482,7 @@ Lean rejected 52 altered claims.
 ## Parser generators
 
 The [reader](generators.py) checks [44 graphs](Generators.mir.in)
-with 3,699 blocks, [six promoted constants](GeneratorConstants.in)
+with 3,699 blocks, [33 promoted constants](GeneratorConstants.in)
 and the LALR, Bison and Flex data layouts. The [proofs](Generators.lean.in)
 cover linear probing, bitmap operations, nullable progress, equality
 of lookahead sets within a strongly connected component at a fixed
@@ -1477,7 +1502,7 @@ deletions and 17,050 other graph changes. Lean rejected 44 altered claims.
 ## Diff and grep
 
 The [reader](diffs.py) checks [60 graphs](Diffs.mir.in), 4,606 blocks
-and [41 promoted constants](DiffConstants.in) for diffy and rustbox_grep.
+and [44 promoted constants](DiffConstants.in) for diffy and rustbox_grep.
 The [proofs](Diffs.lean.in) cover escape decoding, hunk arithmetic,
 progress for nondegenerate splits, preservation of the two edit
 projections under adjacent swaps, linear probe coverage, search
