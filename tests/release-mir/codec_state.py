@@ -68,6 +68,27 @@ def extract(path, out, arch):
     return params, hits
 
 
+def adler(arch, path, out):
+    x86 = arch == "x86_64"
+    source = path.read_text()
+    header, pattern = (here/"Adler.mir.in").read_text().strip().split("\n\n")[x86].split("\n", 1)
+    sig = "fn "+header+" {"
+    (pos, block), = [(p, b) for p, s, b in bodies(source) if s == sig]
+    params = abi.capture(pattern, abi.graph(block))
+    shared, arm, intel = re.split(r"^-- (?:ARM64|x86_64)\n", (here/"Adler.lean.in").read_text(), flags=re.M)
+    layout = (abi.here/"Words.lean.in").read_text().split("abbrev B :=", 1)[0]
+    code = shared + (intel.replace("@layout@", layout) if x86 else arm)
+    check(params and set(re.findall(r"@(\w+)@", code)) == params.keys(), sig)
+    names = re.findall(r"^theorem (\w+)", code, re.M)
+    name = "adler_swar" if x86 else "adler_lanes"
+    check(name in names, name)
+    dest = out/(arch+"-adler.lean")
+    dest.write_text(re.sub(r"@(\w+)@", lambda m: params[m[1]], code) +
+                    "".join("#print axioms "+p+"\n" for p in names)+"end Checked\n")
+    check_lean(dest, names)
+    return {(path.name, source.count("\n", 0, pos)+1, sig): ("adler", name)}
+
+
 def validate(arch, files, out):
     path, = [p for p in files if p.name.startswith("compcol-")]
     params, hits = extract(path, out, arch)
@@ -79,5 +100,6 @@ def validate(arch, files, out):
     dest.write_text(re.sub(r"@(\w+)@", lambda m: params[m[1]], lean) +
                     "".join("#print axioms "+p+"\n" for p in proofs)+"end Checked\n")
     check_lean(dest, proofs)
-    print(arch, len(hits), "codec state and cost contracts")
+    print(arch, len(hits), "codec state and cost contracts, one Adler block loop")
+    hits.update(adler(arch, path, out))
     return hits

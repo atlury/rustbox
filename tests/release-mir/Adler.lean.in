@@ -1,0 +1,190 @@
+import Std
+namespace Checked
+
+-- Byte-by-byte definition without reductions. The second accumulator
+-- includes the current byte. Rows are processed in input order.
+abbrev Pair := Nat × Nat
+def byte (ab : Pair) (x : Nat) : Pair := (ab.1 + x, ab.2 + (ab.1 + x))
+def scan (s : Pair) (xs : List Nat) := xs.foldl byte s
+
+def moment : List Nat → Nat
+  | [] => 0
+  | _ :: xs => xs.sum + moment xs
+
+theorem row (s : Pair) (xs : List Nat) :
+    (scan s xs).1 = s.1 + xs.sum ∧
+    (scan s xs).2 + moment xs = s.2 + xs.length * s.1 + xs.length * xs.sum := by
+  induction xs generalizing s with
+  | nil => simp [scan,moment]
+  | cons x xs ih =>
+    have h := ih (byte s x)
+    change (scan (byte s x) xs).1 = _ ∧ (scan (byte s x) xs).2 + _ = _
+    simp only [byte,List.sum_cons,List.length_cons,moment,Nat.add_mul,Nat.mul_add,Nat.one_mul] at h ⊢
+    omega
+
+-- The first component of a row's weight is the sum of byte * column.
+-- The second component weights each byte by its distance from the end.
+def weight : List Nat → Nat
+  | [] => 0
+  | x :: xs => (xs.length+1)*x + weight xs
+
+theorem complement (xs : List Nat) : weight xs + moment xs = xs.length * xs.sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [weight,moment,List.sum_cons,List.length_cons,Nat.add_mul,Nat.mul_add,Nat.one_mul]
+    omega
+
+structure Totals where
+  count : Nat
+  sum : Nat
+  prefixSum : Nat
+  inclusive : Nat
+  bias : Nat
+  weighted : Nat
+
+def addRow (t : Totals) (xs : List Nat) : Totals :=
+  ⟨t.count+1, t.sum+xs.sum, t.prefixSum+t.sum, t.inclusive+(t.sum+xs.sum),
+   t.bias+moment xs,t.weighted+weight xs⟩
+
+def inv (base s : Pair) (t : Totals) :=
+  s.1 = base.1 + t.sum ∧
+  s.2 + t.bias = base.2 + 32*t.count*base.1 + 32*t.inclusive ∧
+  s.2 = base.2 + 32*t.count*base.1 + 32*t.prefixSum + t.weighted
+
+theorem blocks (base s : Pair) (t : Totals) (rs : List (List Nat))
+    (h : inv base s t) (shape : ∀ r ∈ rs, r.length = 32) :
+    inv base (scan s rs.flatten) (rs.foldl addRow t) := by
+  induction rs generalizing s t with
+  | nil => exact h
+  | cons r rs ih =>
+    have len := shape r (by simp)
+    have one := row s r
+    have two := complement r
+    rw [len] at one two
+    unfold scan at one
+    rw [List.flatten_cons,List.foldl_cons]
+    change inv base ((r ++ rs.flatten).foldl byte s) _
+    rw [List.foldl_append]
+    apply ih
+    · simp only [inv, addRow, Nat.mul_add, Nat.add_mul, Nat.mul_one] at h ⊢
+      omega
+    · exact fun x hx => shape x (by simp [hx])
+
+def reduce (s : Pair) : Pair := (s.1 % 65521,s.2 % 65521)
+theorem restart (s : Pair) (xs : List Nat) :
+    reduce (scan (reduce s) xs) = reduce (scan s xs) := by
+  induction xs generalizing s with
+  | nil => simp [scan,reduce]
+  | cons x xs ih =>
+    have r : reduce (byte (reduce s) x) = reduce (byte s x) := by
+      simp only [byte,reduce]; congr 1 <;> omega
+    change reduce (scan (byte (reduce s) x) xs) = reduce (scan (byte s x) xs)
+    rw [← ih (byte (reduce s) x),r,ih]
+
+theorem tail (a b n : Nat) (ha : a < 65521) (hb : b < 65521) (hn : n ≤ 31) :
+    a+n*255 < 2^32 ∧ b+n*(65520+31*255) < 2^32 ∧
+    (a % @tailA@, b % @tailB@) = reduce (a,b) := by
+  exact ⟨by omega,by omega,rfl⟩
+
+def empty : Totals := ⟨0,0,0,0,0,0⟩
+theorem summary (ab : Pair) (rs : List (List Nat)) (shape : ∀ r ∈ rs, r.length = 32) :
+    inv ab (scan ab rs.flatten) (rs.foldl addRow empty) :=
+  blocks ab ab empty rs (by simp [inv,empty]) shape
+
+theorem tailExact (ab : Pair) (xs : List Nat) :
+    let t := scan (reduce ab) xs
+    (t.1 % @tailA@,t.2 % @tailB@) = reduce (scan ab xs) := restart ab xs
+
+-- Upper envelope for 32 columns each accumulating 4096 octets.
+theorem totalBounds (a b k s t w : Nat) (ha : a < 65521) (hb : b < 65521)
+    (hk : k ≤ 4096) (hs : s ≤ 32*4096*255)
+    (ht : t ≤ 32*(2^32-1)) (hw : w ≤ 32*(32*4096*255)) :
+    a+s < 2^64 ∧ b+32*k*a+32*t+w < 2^64 := by
+  have bound := Nat.mul_le_mul (show 32*k ≤ 131072 by omega) (show a ≤ 65520 by omega)
+  omega
+-- ARM64
+
+-- A single column has at most 4096 entries. Its running total and
+-- sum of inclusive prefixes both fit in a 32-bit accumulator.
+theorem batch : @size@ = 32 * 4096 := by decide
+
+theorem column (k s t x : Nat) (h : k < @size@ / 32) (hs : s ≤ k*255)
+    (ht : 2*t ≤ k*(k+1)*255) (hx : x ≤ 255) :
+    s+x ≤ (k+1)*255 ∧ 2*(t+(s+x)) ≤ (k+1)*(k+2)*255 ∧
+    s+x < 2^32 ∧ t+(s+x) < 2^32 := by
+  have b := Nat.mul_le_mul (show k ≤ 4095 by omega) (show k+1 ≤ 4096 by omega)
+  simp only [Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul] at ht b ⊢
+  omega
+
+theorem adler_lanes (ab : Pair) (rs : List (List Nat)) (xs : List Nat)
+    (shape : ∀ r ∈ rs, r.length = 32) :
+    let t := rs.foldl addRow empty
+    let v := ab.2 + t.count * @stride@ * ab.1 + @scale@ * t.inclusive
+    let out := ((ab.1+t.sum) % @m1@, (v - t.bias) % @m2@)
+    t.bias ≤ v ∧ reduce (scan out xs) = reduce (scan ab (rs.flatten ++ xs)) := by
+  have ⟨ha,hb,_⟩ := summary ab rs shape
+  dsimp
+  rw [Nat.mul_comm _ @stride@, ← hb, Nat.add_sub_cancel, ← ha]
+  refine ⟨by omega,?_⟩
+  simp only [scan,List.foldl_append]
+  exact restart _ _
+-- x86_64
+
+-- Base-65536 digits. Each column accumulates at most 256 bytes
+-- and the horizontal sum for one row is at most 32 * 255.
+def packed (a b c d : Nat) := a + 65536*b + 2^32*c + 2^48*d
+theorem batch : @size@ * 32 = 8192 := by decide
+
+theorem columns (k a b c d : Nat) (n : k ≤ @size@)
+    (h : a ≤ k*255 ∧ b ≤ k*255 ∧ c ≤ k*255 ∧ d ≤ k*255) :
+    packed a b c d < 2^64 ∧
+    packed a b c d % (@mask0@+1) = a ∧
+    packed a b c d / 2^@step@ % (@mask1@+1) = b ∧
+    packed a b c d / 2^(2*@step@) % (@mask0@+1) = c ∧
+    packed a b c d / 2^(3*@step@) % (@mask1@+1) = d := by
+  unfold packed
+  omega
+
+theorem horizontal (a b c d : Nat) (h : a+b+c+d ≤ 32*255) :
+    packed a b c d * @multiplier@ % 2^64 / 2^@top@ = a+b+c+d := by
+  have eq : packed a b c d * @multiplier@ =
+      packed a (a+b) (a+b+c) (a+b+c+d) + (b + 65537*c + 4295032833*d) * 2^64 := by
+    unfold packed
+    omega
+  rw [eq, Nat.add_mul_mod_self_right]
+  rw [Nat.mod_eq_of_lt (by unfold packed; omega)]
+  unfold packed
+  omega
+
+@layout@
+theorem splitWord (w : BitVec 64) :
+    w &&& @lo@ = (w &&& 255) ||| ((w >>> 16 &&& 255) <<< 16) |||
+      ((w >>> 32 &&& 255) <<< 32) ||| ((w >>> 48 &&& 255) <<< 48) ∧
+    (w >>> @shift@) &&& @hi@ = (w >>> 8 &&& 255) ||| ((w >>> 24 &&& 255) <<< 16) |||
+      ((w >>> 40 &&& 255) <<< 32) ||| ((w >>> 56 &&& 255) <<< 48) := by
+  constructor <;> layout 64
+
+theorem addPacked (a b c d x y z w : Nat) :
+    packed a b c d + packed x y z w = packed (a+x) (b+y) (c+z) (d+w) := by
+  unfold packed
+  omega
+
+theorem pairIndex (word lane : Nat) (hw : word < 4) (hl : lane < 4) :
+    let i := @bytes@*word+@pair@*lane
+    i+1 < 32 ∧ @width@ - i = 32 - (8*word+2*lane) ∧
+    @widthOdd@ - i = 32 - (8*word+2*lane+1) := by
+  dsimp
+  omega
+
+theorem adler_swar (ab : Pair) (rs : List (List Nat)) (xs : List Nat)
+    (shape : ∀ r ∈ rs, r.length = 32) :
+    let t := rs.foldl addRow empty
+    let v := ab.2 + @stride@ * t.count * ab.1 + @scale@ * t.prefixSum + t.weighted
+    let out := ((ab.1+t.sum) % @m1@, v % @m2@)
+    reduce (scan out xs) = reduce (scan ab (rs.flatten ++ xs)) := by
+  have ⟨ha,_,hb⟩ := summary ab rs shape
+  dsimp
+  rw [← hb,← ha]
+  simp only [scan,List.foldl_append]
+  exact restart _ _

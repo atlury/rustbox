@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 37,689 | 37,695 |
+| Blocks in bodies with functional checks | 37,728 | 37,740 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without functional checks | 3,398 | 3,397 |
-| Cyclic without functional checks | 1,762 | 1,761 |
+| Cyclic without functional checks | 1,761 | 1,760 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -156,6 +156,26 @@ rustc --edition 2024 --target "$a-unknown-linux-musl" -C linker=rust-lld \
   --extern rustbox_primitive_core=$(echo "$deps"/librustbox_primitive_core-*.rlib) \
   tests/release-mir/scans.rs -o "$out/scans-$a"
 ```
+
+## Adler-32 blocks
+
+For each [release graph](Adler.mir.in), the [proof](Adler.lean.in)
+compares a block of 32-byte rows and its tail with two sums updated
+one byte at a time. It proves that reducing both accumulators between
+blocks leaves the final residues unchanged. ARM64 uses the sum of
+inclusive prefixes minus a column correction. Its per-column bound
+uses the triangular sum for 4,096 rows. x86_64 packs even and odd
+bytes separately. The proofs cover the masks, lane widths and carries,
+the high 16 bits of the wrapping product, and both weights at each
+word and lane index. The arithmetic assumes the vector loops visit
+the given rows and columns in order. The graph-to-model correspondence
+and iterator contracts remain trusted.
+
+Lean rejected changes to all seven ARM64 parameters and all 19 x86_64
+parameters. Each guest checked 10,040 split updates per mode with a
+byte-at-a-time reference, comparing the intermediate and final checksums
+after a reset. Inputs included zeros, maximum bytes, a counter and
+pseudorandom bytes around row and block boundaries.
 
 ## Codec state and costs
 
