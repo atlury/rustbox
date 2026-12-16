@@ -250,6 +250,680 @@ theorem gcdSpec (smallGcd : Nat → Nat → Nat) (ok : ∀ x y, x < B → y < B 
 termination_by b
 decreasing_by exact Nat.mod_lt _ (by omega)
 
+def tz (x : Nat) := if x > 0 ∧ x%2 = 0 then tz (x/2) + 1 else 0
+termination_by x
+decreasing_by omega
+
+def strip (x : Nat) := x >>> tz x
+
+theorem stripped (x : Nat) (h : 0 < x) :
+    strip x % 2 = 1 ∧ strip x ≤ x ∧ strip x * 2^tz x = x := by
+  unfold strip
+  rw [tz]
+  split
+  · have ⟨odd,le,mul⟩ := stripped (x/2) (by omega)
+    unfold strip at *
+    rw [Nat.shiftRight_eq_div_pow, Nat.pow_succ, Nat.mul_comm (2^_), ← Nat.div_div_eq_div_mul,
+        ← Nat.shiftRight_eq_div_pow, Nat.mul_left_comm]
+    exact ⟨odd,by omega,by omega⟩
+  · simp; omega
+termination_by x
+decreasing_by omega
+
+theorem boundedShift (x : Nat) (h : 0 < x) (fit : x < B) : tz x < 64 := by
+  obtain ⟨odd,_,mul⟩ := stripped x h
+  have le := Nat.mul_le_mul_right (2^tz x) (show 1 ≤ strip x by omega)
+  rw [Nat.one_mul,mul] at le
+  exact Nat.lt_of_not_ge fun ge => Nat.not_le_of_gt fit (Nat.le_trans (Nat.pow_le_pow_right (by decide) ge) le)
+
+theorem dropEven (a b : Nat) (odd : a%2 = 1) (hb : 0 < b) :
+    a.gcd (strip b) = a.gcd b := by
+  have one : a.gcd 2 = 1 := by rw [Nat.gcd_comm, Nat.gcd_rec, odd]; decide
+  have h := Nat.gcd_pow_right_of_gcd_eq_one (k:=tz b) one
+  have e := Nat.gcd_mul_right_right_of_gcd_eq_one (k:=strip b) h
+  rw [Nat.mul_comm, (stripped b hb).2.2] at e
+  exact e.symm
+
+theorem common (a b : Nat) (ha : 0 < a) (hb : 0 < b) :
+    (strip a).gcd (strip b) <<< tz (a ||| b) = a.gcd b := by
+  have oa : 0 < a ||| b := Nat.lt_of_lt_of_le ha Nat.left_le_or
+  rw [tz.eq_1 (a ||| b),Nat.or_mod_two]
+  by_cases ea : a%2 = 0
+  · by_cases eb : b%2 = 0
+    · have half (x : Nat) (h : 0 < x) (e : x%2 = 0) : strip x = strip (x/2) := by
+        unfold strip
+        rw [tz.eq_1 x,ite_eq_left ⟨h,e⟩,Nat.shiftRight_eq_div_pow,Nat.pow_succ,Nat.mul_comm (2^_),
+            ← Nat.div_div_eq_div_mul,Nat.shiftRight_eq_div_pow]
+      rw [ea,eb,ite_eq_left ⟨oa,rfl⟩,Nat.or_div_two,half a ha ea,half b hb eb,Nat.shiftLeft_eq,
+          Nat.pow_succ,← Nat.mul_assoc,← Nat.shiftLeft_eq,common (a/2) (b/2) (by omega) (by omega),
+          ← Nat.gcd_mul_right, show a/2*2=a by omega, show b/2*2=b by omega]
+    · have ob : b%2 = 1 := by omega
+      have sb : strip b = b := by simp [strip, tz.eq_1 b, ob]
+      rw [ea,ob,ite_eq_right (fun h => (by decide : (0 ||| 1 : Nat) ≠ 0) h.2),Nat.shiftLeft_zero,sb,Nat.gcd_comm,dropEven b a ob ha,Nat.gcd_comm]
+  · have odd : a%2=1 := by omega
+    have sa : strip a = a := by simp [strip,tz.eq_1 a,odd]
+    have ne : a%2 ||| b%2 ≠ 0 := by have := Nat.left_le_or (n:=a%2) (m:=b%2); omega
+    rw [ite_eq_right (fun h => ne h.2),Nat.shiftLeft_zero,sa,dropEven a b odd hb]
+termination_by a
+decreasing_by omega
+
+def stein (a b : Nat) (ha : a%2 = 1) (hb : 0 < b) : Nat :=
+  let c := strip b
+  let x := min a c
+  let y := max a c - x
+  if h : y = 0 then x else stein x y (by
+    have hc := (stripped b hb).1
+    unfold x c; rw [Nat.min_def]; split <;> assumption) (Nat.pos_of_ne_zero h)
+termination_by a+b
+decreasing_by
+  have ⟨odd,le,_⟩ := stripped b hb
+  dsimp [x,y,c] at *
+  omega
+
+theorem steinSpec (a b : Nat) (ha : a%2=1) (hb : 0 < b) :
+    stein a b ha hb = a.gcd b := by
+  have ⟨odd,le,_⟩ := stripped b hb
+  have eq : (min a (strip b)).gcd (max a (strip b) - min a (strip b)) = a.gcd b := by
+    rw [Nat.gcd_sub_self_right (by omega), ← dropEven a b ha hb]
+    simp only [Nat.min_def,Nat.max_def]
+    split <;> simp [Nat.gcd_comm]
+  rw [stein]
+  split
+  next h => simpa only [h, Nat.gcd_zero_right] using eq
+  · rw [steinSpec]
+    exact eq
+termination_by a+b
+decreasing_by omega
+
+def gcd64 (a b : Nat) :=
+  if ha : a = 0 then b else if hb : b = 0 then a else
+  stein (strip a) b (stripped a (Nat.pos_of_ne_zero ha)).1 (Nat.pos_of_ne_zero hb) <<< tz (a ||| b)
+
+theorem binaryGcd (a b : Nat) : gcd64 a b = a.gcd b := by
+  rw [gcd64]
+  split
+  · simp_all
+  split
+  · simp_all
+  next ha hb =>
+    have pa := Nat.pos_of_ne_zero ha
+    have pb := Nat.pos_of_ne_zero hb
+    rw [steinSpec, ← dropEven (strip a) b (stripped a pa).1 pb, common a b pa pb]
+
+theorem gcdFits (a b : Nat) (fa : a < B) (fb : b < B) :
+    gcd64 a b < B ∧ (0 < a → tz a < 64 ∧ tz (a ||| b) < 64) := by
+  rw [binaryGcd]
+  constructor
+  · by_cases h : a = 0
+    · simpa [h] using fb
+    exact Nat.lt_of_le_of_lt (Nat.gcd_le_left b (by omega)) fa
+  · intro ha
+    exact ⟨boundedShift a ha fa, boundedShift _ (Nat.lt_of_lt_of_le ha Nat.left_le_or) (Nat.or_lt_two_pow fa fb)⟩
+
+-- The active window contains |ys| words. Its next word is still zero.
+def row (x : Nat) : List Nat → List Nat → Nat → List Nat
+  | [], _, c => [c]
+  | y::ys, zs, c =>
+    let t := x*y + zs.headD 0 + c
+    t%B :: row x ys zs.tail (t >>> 64)
+
+theorem rowBound (x y z c : Nat) (hx : x < B) (hy : y < B) (hz : z < B) (hc : c < B) :
+    x*y+z+c < 2^128 ∧ (x*y+z+c) >>> 64 < B := by
+  have upper := Nat.mul_le_mul (show x ≤ B-1 by omega) (show y ≤ B-1 by omega)
+  rw [Nat.shiftRight_eq_div_pow]
+  unfold B at *
+  omega
+
+theorem rowSpec (x : Nat) (ys zs : List Nat) (c : Nat) (hx : x < B)
+    (hy : small ys) (hz : small zs) (hc : c < B) (len : zs.length = ys.length) :
+    let out := row x ys zs c
+    value out = x * value ys + value zs + c ∧ small out ∧ out.length = ys.length+1 := by
+  induction ys generalizing zs c with
+  | nil =>
+    simp at len
+    simp [len,row,value,small,hc]
+  | cons y ys ih =>
+    cases zs with
+    | nil => simp at len
+    | cons z zs =>
+      obtain ⟨yfit,sy⟩ := List.forall_mem_cons.mp hy
+      obtain ⟨zfit,sz⟩ := List.forall_mem_cons.mp hz
+      obtain ⟨eq,s,l⟩ := ih zs _ sy sz (rowBound x y z c hx yfit zfit hc).2 (by simpa using len)
+      simp only [row,List.headD_cons,List.tail_cons,List.length_cons]
+      refine ⟨?_,List.forall_mem_cons.mpr ⟨Nat.mod_lt _ (by decide),s⟩,by omega⟩
+      rw [value,eq,value,value,Nat.mul_add x,Nat.mul_left_comm x B,Nat.shiftRight_eq_div_pow,
+          Nat.mul_add B (_ + _), Nat.mul_add B (x * _)]
+      have := Nat.mod_add_div (x*y+z+c) B
+      unfold B at *
+      omega
+
+def school (ys : List Nat) : List Nat → List Nat → List Nat
+  | [], zs => zs
+  | x::xs, zs =>
+    let w := if x = 0 then zs ++ [0] else row x ys zs 0
+    w.headD 0 :: school ys xs w.tail
+
+theorem window (x : Nat) (ys zs : List Nat) (hx : x < B)
+    (hy : small ys) (hz : small zs) (len : zs.length = ys.length) :
+    let out := if x = 0 then zs ++ [0] else row x ys zs 0
+    value out = x * value ys + value zs ∧ small out ∧ out.length = ys.length+1 := by
+  split
+  next h =>
+    have zero : value (zs ++ [0]) = value zs := by
+      clear hz len
+      induction zs <;> simp_all [value]
+    simp only [h,Nat.zero_mul,Nat.zero_add,zero,List.length_append,len]
+    refine ⟨trivial, ?_, rfl⟩
+    intro n hn
+    simp at hn
+    rcases hn with h | rfl
+    · exact hz n h
+    · decide
+  · exact rowSpec x ys zs 0 hx hy hz (by decide) len
+
+theorem schoolSpec (xs ys zs : List Nat) (hx : small xs) (hy : small ys) (hz : small zs)
+    (len : zs.length = ys.length) :
+    let out := school ys xs zs
+    value out = value xs * value ys + value zs ∧ small out ∧ out.length = xs.length + ys.length := by
+  induction xs generalizing zs with
+  | nil => simp [school,value,len,hz]
+  | cons x xs ih =>
+    obtain ⟨fit,sx⟩ := List.forall_mem_cons.mp hx
+    obtain ⟨e,s,l⟩ := window x ys zs fit hy hz len
+    rw [school]
+    cases h : (if x = 0 then zs ++ [0] else row x ys zs 0) with
+    | nil => simp [h] at l
+    | cons w ws =>
+      rw [h] at e s l
+      obtain ⟨hw,sw⟩ := List.forall_mem_cons.mp s
+      obtain ⟨t,u,f⟩ := ih ws sx sw (by simpa using l)
+      simp only [List.headD_cons,List.tail_cons,List.length_cons]
+      refine ⟨?_, List.forall_mem_cons.mpr ⟨hw,u⟩, by omega⟩
+      rw [value] at e
+      rw [value,t,value,Nat.add_mul,Nat.mul_assoc,Nat.mul_add B]
+      omega
+
+theorem schoolbook (xs ys : List Nat) (hx : small xs) (hy : small ys) :
+    let out := school ys xs (List.replicate ys.length 0)
+    value out = value xs * value ys ∧ small out ∧ out.length = xs.length + ys.length := by
+  have zero (n : Nat) : value (List.replicate n 0) = 0 := by
+    induction n <;> simp_all [List.replicate_succ,value]
+  simpa only [zero,Nat.add_zero] using schoolSpec xs ys (List.replicate ys.length 0) hx hy
+    (by simp [small,B]) (by simp)
+
+theorem indices (n m i : Nat) (fit : n+m < B) (hi : i < n) :
+    i+m < n+m ∧ i+m < B ∧ ∀ j, j < m → i+j < i+m := by
+  refine ⟨by omega, by omega, fun j hj => ?_⟩
+  omega
+
+theorem packaged (a b : Nat) : euclid gcd64 a b = a.gcd b :=
+  gcdSpec _ (fun x y _ _ => binaryGcd x y) a b
+
+def numeral : List Nat → Nat → Option Nat
+  | [], a => some a
+  | d::ds, a =>
+    if 48 ≤ d ∧ d < 58 then numeral ds (10*a + (d-48)) else none
+
+def chunks : List Nat → List Nat → Nat → Nat → Nat → Option (List Nat)
+  | [], zs, c, m, k => some (if k > 0 then mulAdd zs m c else zs)
+  | d::ds, zs, c, m, k =>
+    if 48 ≤ d ∧ d ≤ 57 then
+      let v := c*10+(d-48)
+      if k+1=19 then chunks ds (mulAdd zs (m*10) v) 0 1 0
+      else chunks ds zs v (m*10) (k+1)
+    else none
+
+theorem chunkSpec (ds zs : List Nat) (c m k : Nat) (fit : small zs)
+    (len : k < 19) (scale : m = 10^k) (lt : c < m) :
+    (chunks ds zs c m k).map value = numeral ds (value zs*m+c) := by
+  induction ds generalizing zs c m k with
+  | nil =>
+    simp only [chunks, Option.map_some, numeral]
+    split
+    · have hm : m < B := scale ▸ Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) (show k ≤ 19 by omega)) (by decide)
+      rw [(mulAddSpec zs m c fit hm (by omega)).1]
+    · simp_all [show k = 0 by omega]
+  | cons d ds ih =>
+    rw [chunks,numeral]
+    by_cases ok : 48 ≤ d ∧ d ≤ 57
+    · rw [ite_eq_left ok,ite_eq_left (show 48 ≤ d ∧ d < 58 by omega)]
+      have eq : m*10=10^(k+1) := by rw [Nat.pow_succ,scale]
+      have hm : m*10 < B := by
+        rw [eq]
+        exact Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) len) (by decide)
+      have hc : c*10+(d-48) < m*10 := by omega
+      have step : value zs*(m*10)+(c*10+(d-48)) = 10*(value zs*m)+(c*10+(d-48)) := by
+        rw [← Nat.mul_assoc,Nat.mul_comm _ 10]
+      split
+      · obtain ⟨v,_,s⟩ := mulAddSpec zs (m*10) _ fit hm (Nat.lt_trans hc hm)
+        rw [ih _ 0 1 0 s (by decide) rfl (by decide),v,Nat.mul_one,Nat.add_zero,step]
+        congr 1; omega
+      · rw [ih _ _ _ _ fit (by omega) eq hc,step]
+        congr 1; omega
+    · rw [ite_eq_right ok,ite_eq_right (by omega)]
+      rfl
+
+theorem parseDigits (ds : List Nat) :
+    (if ds = [] then none else chunks ds [] 0 1 0).map value =
+      (if ds = [] then none else numeral ds 0) := by
+  split
+  · rfl
+  · simpa [value] using chunkSpec ds [] 0 1 0 (by simp [small]) (by decide) rfl (by decide)
+
+-- u64::to_be_bytes, and leading_zeros divided by eight.
+def readBE (xs : List Nat) := xs.foldl (fun a d => a*256 + d) 0
+variable (be : Nat → List Nat) (skip : Nat → Nat)
+
+theorem appendBE (xs ys : List Nat) :
+    readBE (xs ++ ys) = readBE xs * 256^ys.length + readBE ys := by
+  let f := fun a d : Nat => a*256 + d
+  have grow (zs : List Nat) (a b : Nat) :
+      zs.foldl f (a + b) = a * 256^zs.length + zs.foldl f b := by
+    induction zs generalizing a b with
+    | nil => simp
+    | cons d ds ih =>
+      simp only [List.length_cons,List.foldl_cons,Nat.pow_succ]
+      rw [show f (a+b) d = a*256 + f b d by simp [f,Nat.add_mul,Nat.add_assoc],ih]
+      grind
+  rw [readBE,List.foldl_append]
+  exact grow ys (readBE xs) 0
+
+def emitBE (top : Nat) (ls : List Nat) :=
+  (be top).drop (skip top) ++ ls.reverse.flatMap be
+
+theorem readBack (top : Nat) (ls : List Nat) (fit : small ls)
+    (full : ∀ x, x < B → (be x).length = 8 ∧ readBE (be x) = x)
+    (high : readBE ((be top).drop (skip top)) = top) :
+    readBE (emitBE be skip top ls) = value (ls ++ [top]) ∧
+    (emitBE be skip top ls).length = ((be top).length - skip top) + ls.length*8 := by
+  induction ls with
+  | nil => simp [emitBE,value,high]
+  | cons x xs ih =>
+    obtain ⟨h,t⟩ := List.forall_mem_cons.mp fit
+    obtain ⟨v,l⟩ := ih t
+    obtain ⟨s,r⟩ := full x h
+    have eq : emitBE be skip top (x::xs) = emitBE be skip top xs ++ be x := by
+      simp [emitBE,List.append_assoc]
+    rw [eq,appendBE,v,List.length_append,l,s,r,List.cons_append,value,List.length_cons]
+    change value (xs ++ [top]) * B + x = _ ∧ _
+    rw [Nat.mul_comm _ B]
+    omega
+
+theorem bigEndian (top : Nat) (ls : List Nat) (fit : small ls) (ht : top < B)
+    (full : ∀ x, x < B → (be x).length = 8 ∧ readBE (be x) = x)
+    (zeros : (be top).take (skip top) = List.replicate (skip top) 0)
+    (first : ((be top).drop (skip top)).head? = some d) (nz : d ≠ 0)
+    (capacity : (ls.length+1)*8 < B) :
+    readBE (emitBE be skip top ls) = value (ls ++ [top]) ∧
+    (emitBE be skip top ls).length = (8 - skip top) + ls.length*8 ∧
+    (emitBE be skip top ls).length < B ∧ skip top < 8 ∧
+    (emitBE be skip top ls).head? ≠ some 0 := by
+  have z (n : Nat) : readBE (List.replicate n 0) = 0 := by
+    induction n <;> simp_all [List.replicate_succ,readBE]
+  obtain ⟨len,v⟩ := full top ht
+  have high := appendBE ((be top).take (skip top)) ((be top).drop (skip top))
+  rw [List.take_append_drop,v,zeros,z,Nat.zero_mul,Nat.zero_add] at high
+  obtain ⟨eq,s⟩ := readBack be skip top ls fit full high.symm
+  rw [len] at s
+  have l := List.length_drop (l:=be top) (i:=skip top)
+  cases h : (be top).drop (skip top) with
+  | nil => simp [h] at first
+  | cons a as =>
+    simp [h] at first l
+    refine ⟨eq,s,by omega,by omega,?_⟩
+    simp [emitBE,h,first,nz]
+
+theorem zeroBytes : readBE [0] = value [] := by rfl
+
+theorem lowWord (xs : List Nat) (h : small xs) :
+    xs.headD 0 < B ∧ small xs.tail ∧ value xs = xs.headD 0 + B*value xs.tail := by
+  cases xs <;> simp_all [value,small,B]
+
+def plus : Nat → List Nat → List Nat → Nat → List Nat
+  | 0, _, _, c => word c
+  | n+1, xs, ys, c =>
+    let s := xs.headD 0 + ys.headD 0 + c
+    s%B :: plus n xs.tail ys.tail (s >>> 64)
+
+theorem sumSpec (n : Nat) (xs ys : List Nat) (c : Nat) (hx : small xs) (hy : small ys)
+    (lx : xs.length ≤ n) (ly : ys.length ≤ n) (hc : c ≤ 1) :
+    let z := plus n xs ys c
+    value z = value xs + value ys + c ∧ small z ∧ n ≤ z.length ∧ z.length ≤ n+1 := by
+  induction n generalizing xs ys c with
+  | zero =>
+    simp at lx ly
+    obtain ⟨eq,_,s⟩ := fromWord c (by unfold B; omega)
+    simp [plus,lx,ly,value,s,eq]
+    unfold word; split <;> simp
+  | succ n ih =>
+    obtain ⟨x,sx,vx⟩ := lowWord xs hx
+    obtain ⟨y,sy,vy⟩ := lowWord ys hy
+    let t := xs.headD 0 + ys.headD 0 + c
+    have bound : t < 2^128 ∧ t >>> 64 ≤ 1 := by
+      rw [Nat.shiftRight_eq_div_pow]
+      unfold t B at *
+      omega
+    obtain ⟨eq,s,lo,hi⟩ := ih xs.tail ys.tail _ sx sy
+      (by rw [List.length_tail]; omega) (by rw [List.length_tail]; omega) bound.2
+    rw [plus]
+    refine ⟨?_,List.forall_mem_cons.mpr ⟨Nat.mod_lt _ (by decide),s⟩,?_,?_⟩
+    · rw [value,eq,Nat.mul_add B,Nat.mul_add B,Nat.shiftRight_eq_div_pow]
+      have := Nat.mod_add_div t B
+      unfold t B at *
+      omega
+    · unfold t at lo hi; simp only [List.length_cons]; omega
+    · unfold t at lo hi; simp only [List.length_cons]; omega
+
+def minus (early : Bool) : List Nat → List Nat → Nat → List Nat
+  | [], _, _ => []
+  | x::xs, ys, b =>
+    let v := ys.headD 0 + b
+    if early ∧ v = 0 ∧ ys = [] then x::xs
+    else if x ≥ v then (x-v)::minus early xs ys.tail 0
+    else (B+x-v)::minus early xs ys.tail 1
+
+theorem diffSpec (early : Bool) (xs ys : List Nat) (b : Nat) (hx : small xs) (hy : small ys)
+    (hb : b ≤ 1) (le : value ys+b ≤ value xs) :
+    let z := minus early xs ys b
+    value z + value ys + b = value xs ∧ small z ∧ z.length = xs.length := by
+  induction xs generalizing ys b with
+  | nil => simp [minus,value] at le ⊢; exact ⟨by omega,by simp [small]⟩
+  | cons x xs ih =>
+    obtain ⟨fit,sx⟩ := List.forall_mem_cons.mp hx
+    obtain ⟨y,sy,vy⟩ := lowWord ys hy
+    rw [value] at le
+    rw [minus]
+    split
+    next h =>
+      have z : value ys + b = 0 := by simp [h.2.2,value] at *; omega
+      exact ⟨by omega,hx,rfl⟩
+    · split
+      · obtain ⟨eq,s,l⟩ := ih ys.tail 0 sx sy (by decide) (by unfold B at *; omega)
+        simp only [value]
+        refine ⟨?_,List.forall_mem_cons.mpr ⟨by omega,s⟩,by simp [l]⟩
+        unfold B at *; omega
+      · obtain ⟨eq,s,l⟩ := ih ys.tail 1 sx sy (by decide) (by unfold B at *; omega)
+        simp only [value]
+        refine ⟨?_,List.forall_mem_cons.mpr ⟨by omega,s⟩,by simp [l]⟩
+        unfold B at *; omega
+
+theorem valueAppend (xs ys : List Nat) : value (xs ++ ys) = value xs + B^xs.length * value ys := by
+  induction xs with
+  | nil => simp [value]
+  | cons x xs ih =>
+    simp only [List.cons_append,List.length_cons,value,ih,Nat.pow_succ']
+    rw [Nat.mul_add,Nat.mul_assoc B (B^_),Nat.add_assoc]
+
+theorem neutral (xs : List Nat) (fit : small xs) : plus xs.length xs [] 0 = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨h,s⟩ := List.forall_mem_cons.mp fit
+    simp [plus,Nat.shiftRight_eq_div_pow,Nat.div_eq_of_lt h,Nat.mod_eq_of_lt h,ih s,B] at *
+
+def bump : List Nat → Nat → List Nat
+  | [], c => word c
+  | x::xs, c =>
+    if c = 0 then x::xs else (x+c)%B :: bump xs ((x+c) >>> 64)
+
+theorem bumpSpec (xs : List Nat) (c : Nat) (hx : small xs) :
+    bump xs c = plus xs.length xs [] c := by
+  induction xs generalizing c with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : c = 0
+    · rw [h,neutral _ hx,bump,ite_eq_left rfl]
+    simp [bump,h,ih _ (List.forall_mem_cons.mp hx).2,plus]
+
+def place : List Nat → List Nat → Nat → List Nat
+  | xs, [], c => bump xs c
+  | xs, y::ys, c =>
+    let s := xs.headD 0 + y + c
+    s%B :: place xs.tail ys (s >>> 64)
+
+theorem placeSpec (xs ys : List Nat) (c : Nat) (hx : small xs) (h : ys.length ≤ xs.length) :
+    place xs ys c = plus xs.length xs ys c := by
+  induction ys generalizing xs c with
+  | nil => exact bumpSpec xs c hx
+  | cons y ys ih =>
+    cases xs with
+    | nil => simp at h
+    | cons x xs =>
+      simp [place,plus,ih xs _ (List.forall_mem_cons.mp hx).2 (by simpa using h)]
+
+def grow (xs : List Nat) (n : Nat) := xs ++ List.replicate (n-xs.length) 0
+
+theorem padded (xs : List Nat) (n : Nat) (fit : small xs) :
+    value (grow xs n) = value xs ∧ small (grow xs n) ∧ (grow xs n).length = max xs.length n := by
+  have z (k : Nat) : value (List.replicate k 0) = 0 := by
+    induction k <;> simp_all [List.replicate_succ,value]
+  unfold grow
+  rw [valueAppend,z,Nat.mul_zero,Nat.add_zero,List.length_append,List.length_replicate]
+  refine ⟨rfl,?_,by omega⟩
+  intro x h
+  rcases List.mem_append.mp h with h|h
+  · exact fit _ h
+  · simp at h; rw [h.2]; decide
+
+def offset (xs ys : List Nat) (k : Nat) :=
+  let src := trim ys
+  if src = [] then xs else
+    let zs := grow xs (k+src.length+1)
+    zs.take k ++ place (zs.drop k) src 0
+
+theorem offsetSpec (xs ys : List Nat) (k : Nat) (hx : small xs) (hy : small ys) :
+    value (offset xs ys k) = value xs + B^k*value ys ∧ small (offset xs ys k) := by
+  have eq := (trimSpec ys).1
+  rw [offset]
+  split
+  next z =>
+    rw [← eq,z,value,Nat.mul_zero,Nat.add_zero]
+    exact ⟨rfl,hx⟩
+  · let zs := grow xs (k+(trim ys).length+1)
+    obtain ⟨v,s,l⟩ := padded xs (k+(trim ys).length+1) hx
+    change value zs = _ at v
+    change small zs at s
+    change zs.length = _ at l
+    have lt : (trim ys).length ≤ (zs.drop k).length := by rw [List.length_drop]; omega
+    have hd : small (zs.drop k) := fun x h => s x (List.mem_of_mem_drop h)
+    obtain ⟨sum,fit,_⟩ := sumSpec _ _ _ 0 hd (trimmed ys hy) (Nat.le_refl _) lt (by decide)
+    change value (zs.take k ++ place (zs.drop k) (trim ys) 0) = _ ∧ small (zs.take k ++ place (zs.drop k) (trim ys) 0)
+    rw [placeSpec _ _ _ hd lt]
+    have len : (zs.take k).length = k := by rw [List.length_take]; omega
+    have t := valueAppend (zs.take k) (zs.drop k)
+    rw [List.take_append_drop,len,v] at t
+    constructor
+    · rw [valueAppend,len,sum,eq,Nat.add_zero,Nat.mul_add,← Nat.add_assoc,← t]
+    · intro x h
+      rcases List.mem_append.mp h with a|a
+      · exact s x (List.mem_of_mem_take a)
+      · exact fit x a
+
+theorem shorter (xs ys : List Nat) (h : xs.length < ys.length)
+    (hx : small xs) (hy : normal ys) : value xs < value ys := by
+  induction ys generalizing xs with
+  | nil => simp at h
+  | cons y ys ih =>
+    cases ys with
+    | nil =>
+      have nil : xs = [] := by simpa using h
+      simp [normal] at hy
+      simp [value,nil]; omega
+    | cons z zs =>
+      have norm : normal (z::zs) := by simpa [normal] using hy
+      have ⟨fit,s,v⟩ := lowWord xs hx
+      have t := ih xs.tail (by simp at h ⊢; omega) s norm
+      rw [value]
+      unfold B at *; omega
+
+def highFirst : List Nat → List Nat → Ordering
+  | [], _ => .eq
+  | x::xs, ys =>
+    let prev := highFirst xs ys.tail
+    if prev = .eq then compare x (ys.headD 0) else prev
+
+theorem equalWidth (xs ys : List Nat) (hx : small xs) (hy : small ys) (h : xs.length = ys.length) :
+    highFirst xs ys = compare (value xs) (value ys) := by
+  induction xs generalizing ys with
+  | nil => have e : ys = [] := by simpa using h.symm
+           simp [e,highFirst]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at h
+    | cons y ys =>
+      obtain ⟨a,s⟩ := List.forall_mem_cons.mp hx
+      obtain ⟨b,t⟩ := List.forall_mem_cons.mp hy
+      simp only [highFirst,List.tail_cons,List.headD_cons,ih ys s t (by simpa using h),
+        value,Nat.compare_eq_ite_lt]
+      unfold B at *
+      grind
+
+def cmpWords (xs ys : List Nat) :=
+  if (trim xs).length = (trim ys).length then highFirst (trim xs) (trim ys)
+  else compare (trim xs).length (trim ys).length
+
+theorem cmpSpec (xs ys : List Nat) (hx : small xs) (hy : small ys) :
+    cmpWords xs ys = compare (value xs) (value ys) := by
+  obtain ⟨vx,nx,_⟩ := trimSpec xs
+  obtain ⟨vy,ny,_⟩ := trimSpec ys
+  have u := trimmed _ hx
+  have v := trimmed _ hy
+  rw [cmpWords,← vx,← vy]
+  split
+  next h => exact equalWidth _ _ u v h
+  · by_cases h : (trim xs).length < (trim ys).length
+    · rw [Nat.compare_eq_lt.mpr h,Nat.compare_eq_lt.mpr (shorter _ _ h u ny)]
+    · have lt : (trim ys).length < (trim xs).length := by omega
+      rw [Nat.compare_eq_gt.mpr lt,Nat.compare_eq_gt.mpr (shorter _ _ lt v nx)]
+
+-- Work at the level of values after the carry, borrow and offset lemmas.
+abbrev Product := List Nat → List Nat → Nat
+def smaller (f : Product) (n : Nat) :=
+  ∀ a b, small a → small b → a.length < n → b.length < n → f a b = value a * value b
+
+def blocks (f : Product) (ys : List Nat) (pos : 0 < ys.length) (xs : List Nat) : Nat :=
+  if xs = [] then 0 else
+    f (xs.take ys.length) ys + B^ys.length * blocks f ys pos (xs.drop ys.length)
+termination_by xs.length
+decreasing_by rw [List.length_drop]; have : xs.length ≠ 0 := by simp_all
+              omega
+
+theorem blockSpec (f : Product) (n : Nat) (ih : smaller f n) (xs ys : List Nat)
+    (hx : small xs) (hy : small ys) (pos : 0 < ys.length) (lt : ys.length < n) :
+    blocks f ys pos xs = value xs * value ys := by
+  rw [blocks]
+  split
+  · simp_all [value]
+  · have eq := valueAppend (xs.take ys.length) (xs.drop ys.length)
+    rw [List.take_append_drop] at eq
+    rw [ih _ _ (fun x h => hx x (List.mem_of_mem_take h)) hy
+          (by rw [List.length_take]; omega) lt,
+        blockSpec f n ih _ _ (fun x h => hx x (List.mem_of_mem_drop h)) hy pos lt,
+        eq,Nat.add_mul,Nat.mul_assoc]
+    by_cases le : ys.length ≤ xs.length
+    · rw [List.length_take,Nat.min_eq_left le]
+    · simp [List.drop_eq_nil_of_le (by omega : xs.length ≤ ys.length),value]
+termination_by xs.length
+decreasing_by rw [List.length_drop]; have : xs.length ≠ 0 := by simp_all
+              omega
+
+theorem cross (a b c d r : Nat) :
+    a*c + b*d ≤ (a+b)*(c+d) ∧
+    a*c + r*((a+b)*(c+d)-a*c-b*d) + (r*r)*(b*d) = (a+r*b)*(c+r*d) := by
+  have h : (a+b)*(c+d) = a*c + b*d + (a*d+b*c) := by grind
+  rw [h, show a*c + b*d + (a*d+b*c) - a*c - b*d = a*d+b*c by omega]
+  exact ⟨by omega,by grind⟩
+
+def halves (xs : List Nat) (k : Nat) :=
+  plus (max (xs.take k).length (xs.drop k).length) (xs.take k) (xs.drop k) 0
+
+theorem splitSpec (xs : List Nat) (k n : Nat) (hx : small xs)
+    (len : k ≤ xs.length) (hi : xs.length ≤ n) (minSize : 32 ≤ n) (mid : k = n/2) :
+    value xs = value (xs.take k) + B^k*value (xs.drop k) ∧
+    value (halves xs k) = value (xs.take k) + value (xs.drop k) ∧
+    small (halves xs k) ∧ (halves xs k).length < n := by
+  have eq := valueAppend (xs.take k) (xs.drop k)
+  rw [List.take_append_drop,List.length_take,Nat.min_eq_left len] at eq
+  obtain ⟨v,s,_,l⟩ := sumSpec (max (xs.take k).length (xs.drop k).length)
+    (xs.take k) (xs.drop k) 0 (fun x h => hx x (List.mem_of_mem_take h))
+    (fun x h => hx x (List.mem_of_mem_drop h)) (Nat.le_max_left ..) (Nat.le_max_right ..) (by decide)
+  refine ⟨eq,v,s,Nat.lt_of_le_of_lt l ?_⟩
+  rw [List.length_take,List.length_drop]
+  omega
+
+def splitProduct (f : Product) (a b : List Nat) (k : Nat) :=
+  let z0 := f (a.take k) (b.take k)
+  let z2 := f (a.drop k) (b.drop k)
+  let z1 := f (halves a k) (halves b k) - z0 - z2
+  z0 + B^k*z1 + B^(2*k)*z2
+
+theorem balanced (f : Product) (a b : List Nat) (ha : small a) (hb : small b)
+    (ord : b.length ≤ a.length) (minSize : 32 ≤ b.length) (bal : a.length < 2*b.length)
+    (ih : smaller f a.length) : splitProduct f a b (a.length/2) = value a * value b := by
+  let k := a.length/2
+  obtain ⟨ea,va,sa,la⟩ := splitSpec a k a.length ha (by unfold k; omega) (by omega) (by omega) rfl
+  obtain ⟨eb,vb,sb,lb⟩ := splitSpec b k a.length hb (by unfold k; omega) ord (by omega) rfl
+  change splitProduct f a b k = _
+  unfold splitProduct
+  dsimp only
+  rw [ih _ _ sa sb la lb,va,vb,ea,eb,
+      ih (a.take k) (b.take k) (fun x h => ha x (List.mem_of_mem_take h))
+        (fun x h => hb x (List.mem_of_mem_take h)) (by rw [List.length_take]; unfold k; omega)
+        (by rw [List.length_take]; unfold k; omega),
+      ih (a.drop k) (b.drop k) (fun x h => ha x (List.mem_of_mem_drop h))
+        (fun x h => hb x (List.mem_of_mem_drop h)) (by rw [List.length_drop]; unfold k; omega)
+        (by rw [List.length_drop]; unfold k; omega),
+      Nat.two_mul,Nat.pow_add]
+  exact (cross _ _ _ _ _).2
+
+def orderedProduct (f : Product) (a b : List Nat) :=
+  if h : b.length < 32 then value (school b a (List.replicate b.length 0))
+  else if a.length ≥ 2*b.length then blocks f b (by omega) a
+  else splitProduct f a b (a.length/2)
+
+theorem orderedSpec (f : Product) (a b : List Nat) (ha : small a) (hb : small b)
+    (ord : b.length ≤ a.length) (ih : smaller f a.length) :
+    orderedProduct f a b = value a * value b := by
+  unfold orderedProduct
+  split
+  · exact (schoolbook a b ha hb).1
+  split
+  · exact blockSpec f _ ih _ _ ha hb (by omega) (by omega)
+  · exact balanced f a b ha hb ord (by omega) (by omega) ih
+
+def multiply : Nat → Product
+  | 0 => fun _ _ => 0
+  | n+1 => fun xs ys =>
+    let a := trim xs
+    let b := trim ys
+    if a.isEmpty || b.isEmpty then 0 else
+    if a.length < b.length then orderedProduct (multiply n) b a
+    else orderedProduct (multiply n) a b
+
+theorem karatsuba (n : Nat) : smaller (multiply n) n := by
+  induction n with
+  | zero => intro a b _ _ lt; omega
+  | succ n ih =>
+    intro xs ys hx hy ax ay
+    obtain ⟨vx,_,k,lx⟩ := trimSpec xs
+    obtain ⟨vy,_,j,ly⟩ := trimSpec ys
+    have sub (m : Nat) (h : m ≤ n) : smaller (multiply n) m :=
+      fun a b ha hb sa sb => ih _ _ ha hb (by omega) (by omega)
+    have u := trimmed _ hx
+    have v := trimmed _ hy
+    rw [multiply,← vx,← vy]
+    dsimp only
+    split
+    next e =>
+      simp only [Bool.or_eq_true,List.isEmpty_iff] at e
+      rcases e with h|h <;> simp [h,value]
+    · have lenX := congrArg List.length lx
+      have lenY := congrArg List.length ly
+      rw [List.length_append] at lenX lenY
+      split
+      · rw [orderedSpec _ _ _ v u (by omega) (sub _ (by omega)),Nat.mul_comm]
+      · exact orderedSpec _ _ _ u v (by omega) (sub _ (by omega))
+
 #print axioms one
 #print axioms fromWord
 #print axioms fromWide
@@ -268,4 +942,42 @@ decreasing_by exact Nat.mod_lt _ (by omega)
 #print axioms leftSpec
 #print axioms montWide
 #print axioms gcdSpec
+#print axioms stripped
+#print axioms boundedShift
+#print axioms dropEven
+#print axioms common
+#print axioms steinSpec
+#print axioms binaryGcd
+#print axioms gcdFits
+#print axioms rowBound
+#print axioms rowSpec
+#print axioms window
+#print axioms schoolSpec
+#print axioms schoolbook
+#print axioms indices
+#print axioms packaged
+#print axioms chunkSpec
+#print axioms parseDigits
+#print axioms appendBE
+#print axioms readBack
+#print axioms bigEndian
+#print axioms zeroBytes
+#print axioms lowWord
+#print axioms sumSpec
+#print axioms diffSpec
+#print axioms valueAppend
+#print axioms neutral
+#print axioms bumpSpec
+#print axioms placeSpec
+#print axioms padded
+#print axioms offsetSpec
+#print axioms shorter
+#print axioms equalWidth
+#print axioms cmpSpec
+#print axioms blockSpec
+#print axioms cross
+#print axioms splitSpec
+#print axioms balanced
+#print axioms orderedSpec
+#print axioms karatsuba
 end Checked

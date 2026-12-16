@@ -7,7 +7,11 @@ base = Path(__file__).with_name("Limbs.mir.in")
 rules = dict(s.split("\n", 1) for s in base.read_text().strip().split("\n\n"))
 proofs = {"one": "one", "from_u64": "fromWord", "from_u128": "fromWide",
           "trim": "trimSpec", "mul_add_u64": "mulAddSpec", "div_rem_u64": "divRem", "pow10": "pow10",
-          "pow": "montWord", "pow_mont": "montWide", "gcd_big": "gcdSpec"}
+          "pow": "montWord", "pow_mont": "montWide", "gcd_big": "gcdSpec",
+          "gcd_u64": "binaryGcd", "mul_schoolbook": "schoolbook", "from_decimal": "parseDigits",
+          "to_be_bytes_trimmed": "bigEndian", "add_slices": "sumSpec", "sub_slices": "diffSpec",
+          "sub_in_place": "diffSpec", "add_at_offset": "offsetSpec", "cmp_slices": "cmpSpec",
+          "mul_slices": "karatsuba"}
 
 
 def validate(arch, files, out):
@@ -20,6 +24,17 @@ def validate(arch, files, out):
                for name, fields in (("BigUint", "limbs"), ("Mont64", "n n_inv r2 one"), ("MontBig", "m n0i one r2"))):
             raise ValueError("factor limbs")
         text = path.read_text()
+        zero = "&u64", "let mut _0: &u64; let mut _1: u64; bb0: { _1 = const 0_u64; _0 = &_1; return; }"
+        empty = "&[u64; 0]", "let mut _0: &[u64; 0]; let mut _1: [u64; 0]; bb0: { _1 = []; _0 = &_1; return; }"
+        some = ("&Option<&u64>", "let mut _0: &core::option::Option<&u64>; let mut _1: core::option::Option<&u64>; "
+                "let mut _2: &u64; let mut _3: &u64; let mut _4: u64; bb0: { _4 = const 0_u64; _3 = &_4; "
+                "_2 = &(*_3); _1 = Option::<&u64>::Some(move _2); _0 = &_1; return; }")
+        for name, constants in (("add_slices", [zero, zero]), ("sub_slices", [zero]), ("sub_in_place", [zero]),
+                                ("mul_slices", [empty, some, some])):
+            for i, (ty, init) in enumerate(constants):
+                label = f"const {name}::promoted[{i}]: {ty} = {{"
+                if text.count(label) != 1 or " ".join(text.split(label)[1].partition("\n}")[0].split()) != init:
+                    raise ValueError(label)
         for pos, sig, body in bodies(text):
             if sig not in rules:
                 continue
@@ -29,10 +44,17 @@ def validate(arch, files, out):
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "limbs", proofs[name]
     if {sig for _, _, sig in hits} != set(rules) or len(hits) != len(proofs):
         raise ValueError(hits)
-    dest = out/(arch+"-limbs.lean")
-    dest.write_text(base.with_name("Limbs.lean.in").read_text())
+    dest = out/(arch+"-factor.lean")
+    with dest.open("x") as proof:
+        proof.write(base.with_name("Limbs.lean.in").read_text())
     check_lean(dest, ["one", "fromWord", "fromWide", "trimSpec", "trimmed", "carry", "productSpec",
                       "mulAddSpec", "divideStep", "divideSpec", "divRem", "powerSpec", "pow10",
-                      "rightSpec", "montWord", "leftSpec", "montWide", "gcdSpec"])
+                      "rightSpec", "montWord", "leftSpec", "montWide", "gcdSpec",
+                      "stripped", "boundedShift", "dropEven", "common", "steinSpec", "binaryGcd", "gcdFits", "rowBound",
+                      "rowSpec", "window", "schoolSpec", "schoolbook", "indices", "packaged", "chunkSpec", "parseDigits",
+                      "appendBE", "readBack", "bigEndian", "zeroBytes",
+                      "lowWord", "sumSpec", "diffSpec", "valueAppend", "neutral", "bumpSpec", "placeSpec", "padded",
+                      "offsetSpec", "shorter", "equalWidth", "cmpSpec", "blockSpec", "cross",
+                      "splitSpec", "balanced", "orderedSpec", "karatsuba"])
     print(arch, len(hits), "multiword integer operations")
     return hits

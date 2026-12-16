@@ -254,7 +254,7 @@ def unpack(arch, out, candidates, hits):
                 raise ValueError(key)
             expr[ref] = f"({expr[a]} {symbol} {expr[b] if op == 'BitOr' else b})"
     dest = out/(arch+"-limbs.lean")
-    with dest.open("w") as f:
+    with dest.open("x") as f:
         print("import Std\nnamespace Checked", file=f)
         print((here/"Words.lean.in").read_text().split("abbrev B :=")[0], file=f)
         for i, limb in enumerate(limbs):

@@ -171,3 +171,315 @@ _1 = move _18; _2 = copy _14; goto -> bb1;
 drop(_1) =>
 return;
 unreachable;
+
+fn gcd_u64(_1: u64, _2: u64) -> u64 {
+_3 = copy _1; switchInt(copy _3) -> [0: bb1, otherwise: bb2];
+_0 = copy _2; goto -> bb15;
+_4 = copy _2; switchInt(copy _4) -> [0: bb3, otherwise: bb4];
+_0 = copy _1; goto -> bb15;
+_7 = copy _1; _8 = copy _2; _6 = BitOr(move _7, move _8); _5 = core::num::<impl u64>::trailing_zeros(move _6) =>
+_10 = copy _1; _9 = core::num::<impl u64>::trailing_zeros(move _10) =>
+_1 = Shr(copy _1, move _9); goto -> bb7;
+_12 = copy _2; _11 = core::num::<impl u64>::trailing_zeros(move _12) =>
+_2 = Shr(copy _2, move _11); _14 = copy _1; _15 = copy _2; _13 = Gt(move _14, move _15); switchInt(move _13) -> [0: bb11, otherwise: bb9];
+_17 = &mut _1; _18 = &mut _2; _16 = core::mem::swap::<u64>(move _17, move _18) =>
+goto -> bb12;
+goto -> bb12;
+_19 = copy _1; _2 = Sub(copy _2, move _19); _20 = copy _2; switchInt(copy _20) -> [0: bb13, otherwise: bb14];
+_21 = copy _1; _0 = Shl(move _21, copy _5); goto -> bb15;
+goto -> bb7;
+return;
+
+fn mul_schoolbook(_1: &[u64], _2: &[u64]) -> Vec<u64> {
+_5 = PtrMetadata(copy _1); _6 = PtrMetadata(copy _2); _4 = Add(move _5, copy _6); _3 = alloc::vec::from_elem::<u64>(const 0_u64, move _4) =>
+_9 = core::slice::<impl [u64]>::iter(move _1) =>
+_8 = <core::slice::Iter<'_, u64> as Iterator>::enumerate(move _9) =>
+_7 = <Enumerate<core::slice::Iter<'_, u64>> as IntoIterator>::into_iter(move _8) =>
+_10 = move _7; goto -> bb5;
+_12 = &mut _10; _11 = <Enumerate<core::slice::Iter<'_, u64>> as Iterator>::next(move _12) =>
+_13 = discriminant(_11); switchInt(move _13) -> [0: bb9, 1: bb8, otherwise: bb7];
+unreachable;
+_14 = copy (((_11 as Some).0: (usize, &u64)).0: usize); _41 = no_retag copy (((_11 as Some).0: (usize, &u64)).1: &u64); _15 = copy (*_41); switchInt(copy _15) -> [0: bb10, otherwise: bb11];
+_0 = move _3; return;
+goto -> bb5;
+_16 = const 0_u128; _19 = core::slice::<impl [u64]>::iter(copy _2) =>
+_18 = <core::slice::Iter<'_, u64> as Iterator>::enumerate(move _19) =>
+_17 = <Enumerate<core::slice::Iter<'_, u64>> as IntoIterator>::into_iter(move _18) =>
+_20 = move _17; goto -> bb15;
+_22 = &mut _20; _21 = <Enumerate<core::slice::Iter<'_, u64>> as Iterator>::next(move _22) =>
+_23 = discriminant(_21); switchInt(move _23) -> [0: bb18, 1: bb17, otherwise: bb7];
+_24 = copy (((_21 as Some).0: (usize, &u64)).0: usize); _42 = no_retag copy (((_21 as Some).0: (usize, &u64)).1: &u64); _25 = copy (*_42); _29 = <u128 as From<u64>>::from(copy _15) -> [return: bb19, unwind unreachable];
+_39 = &mut _3; _40 = Add(copy _14, copy _6); _38 = <Vec<u64> as IndexMut<usize>>::index_mut(move _39, move _40) -> [return: bb24, unwind unreachable];
+_30 = <u128 as From<u64>>::from(move _25) =>
+_28 = Mul(move _29, move _30); _34 = &_3; _35 = Add(copy _14, copy _24); _33 = <Vec<u64> as Index<usize>>::index(move _34, copy _35) =>
+_32 = copy (*_33); _31 = <u128 as From<u64>>::from(move _32) =>
+_27 = Add(move _28, move _31); _26 = Add(move _27, move _16); _37 = &mut _3; _36 = <Vec<u64> as IndexMut<usize>>::index_mut(move _37, move _35) =>
+(*_36) = copy _26 as u64 (IntToInt); _16 = Shr(copy _26, const 64_i32); goto -> bb15;
+(*_38) = move _16 as u64 (IntToInt); goto -> bb5;
+
+fn factor::<impl at engines/primitive-core/src/factor.rs:16:1: 16:13>::from_decimal(_1: &[u8]) -> Option<BigUint> {
+_2 = core::slice::<impl [u8]>::is_empty(copy _1) =>
+switchInt(move _2) -> [0: bb3, otherwise: bb2];
+_0 = Option::<BigUint>::None; goto -> bb24;
+_3 = BigUint::zero() =>
+_4 = const 0_u64; _5 = const 1_u64; _6 = const 0_u32; _7 = <&[u8] as IntoIterator>::into_iter(move _1) =>
+_8 = move _7; goto -> bb6;
+_10 = &mut _8; _9 = <core::slice::Iter<'_, u8> as Iterator>::next(move _10) =>
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb10, 1: bb9, otherwise: bb8];
+unreachable;
+_25 = no_retag copy ((_9 as Some).0: &u8); _12 = copy (*_25); _14 = &_12; _13 = core::num::<impl u8>::is_ascii_digit(move _14) -> [return: bb11, unwind unreachable];
+_21 = Gt(move _6, const 0_u32); switchInt(move _21) -> [0: bb20, otherwise: bb19];
+switchInt(move _13) -> [0: bb13, otherwise: bb12];
+_15 = Mul(move _4, const 10_u64); _17 = Sub(copy _12, const 48_u8); _16 = <u64 as From<u8>>::from(move _17) -> [return: bb14, unwind unreachable];
+_0 = Option::<BigUint>::None; drop(_3) -> [return: bb23, unwind unreachable];
+_4 = Add(move _15, move _16); _5 = Mul(copy _5, const 10_u64); _6 = Add(copy _6, const 1_u32); _18 = copy _6; switchInt(copy _18) -> [19: bb15, otherwise: bb17];
+_20 = &mut _3; _19 = BigUint::mul_add_u64(move _20, move _5, move _4) =>
+_4 = const 0_u64; _5 = const 1_u64; _6 = const 0_u32; goto -> bb18;
+goto -> bb18;
+goto -> bb6;
+_23 = &mut _3; _22 = BigUint::mul_add_u64(move _23, move _5, move _4) -> [return: bb21, unwind unreachable];
+goto -> bb22;
+goto -> bb22;
+_24 = move _3; _0 = Option::<BigUint>::Some(move _24); goto -> bb24;
+goto -> bb24;
+return;
+
+fn factor::<impl at engines/primitive-core/src/factor.rs:16:1: 16:13>::to_be_bytes_trimmed(_1: &BigUint) -> Vec<u8> {
+_6 = &((*_1).0: alloc::vec::Vec<u64>); _5 = <Vec<u64> as Deref>::deref(move _6) -> [return: bb2, unwind unreachable];
+_42 = copy (_2.0: core::ptr::Unique<core::mem::MaybeUninit<[u8; 1]>>) as *const core::mem::MaybeUninit<[u8; 1]> (BoxDerefTransmute); ((((*_42).1: core::mem::ManuallyDrop<[u8; 1]>).0: core::mem::MaybeDangling<[u8; 1]>).0: [u8; 1]) = [const 0_u8]; _0 = alloc::boxed::box_assume_init_into_vec_unsafe::<u8, 1>(move _2) -> [return: bb23, unwind unreachable];
+_4 = core::slice::<impl [u64]>::last(move _5) =>
+_7 = discriminant(_4); switchInt(move _7) -> [1: bb4, 0: bb5, otherwise: bb18];
+_40 = no_retag copy ((_4 as Some).0: &u64); _3 = copy (*_40); _10 = core::num::<impl u64>::leading_zeros(copy _3) -> [return: bb6, unwind unreachable];
+_2 = Box::<[u8; 1]>::new_uninit() -> [return: bb1, unwind unreachable];
+_9 = Div(move _10, const 8_u32); _8 = move _9 as usize (IntToInt); _13 = &((*_1).0: alloc::vec::Vec<u64>); _12 = Vec::<u64>::len(move _13) =>
+_11 = Sub(move _12, const 1_usize); _16 = Sub(const 8_usize, copy _8); _17 = Mul(copy _11, const 8_usize); _15 = Add(move _16, move _17); _14 = Vec::<u8>::with_capacity(move _15) =>
+_19 = &mut _14; _22 = core::num::<impl u64>::to_be_bytes(move _3) =>
+_21 = &_22; _23 = core::ops::RangeFrom::<usize> { start: copy _8 }; _20 = <[u8; 8] as Index<core::ops::RangeFrom<usize>>>::index(move _21, move _23) =>
+_18 = Vec::<u8>::extend_from_slice(move _19, move _20) =>
+_28 = &((*_1).0: alloc::vec::Vec<u64>); _29 = RangeTo::<usize> { end: copy _11 }; _27 = <Vec<u64> as Index<RangeTo<usize>>>::index(move _28, move _29) =>
+_26 = core::slice::<impl [u64]>::iter(move _27) =>
+_25 = <core::slice::Iter<'_, u64> as Iterator>::rev(move _26) =>
+_24 = <Rev<core::slice::Iter<'_, u64>> as IntoIterator>::into_iter(move _25) =>
+_30 = move _24; goto -> bb16;
+_32 = &mut _30; _31 = <Rev<core::slice::Iter<'_, u64>> as Iterator>::next(move _32) =>
+_33 = discriminant(_31); switchInt(move _33) -> [0: bb20, 1: bb19, otherwise: bb18];
+unreachable;
+_41 = no_retag copy ((_31 as Some).0: &u64); _34 = copy (*_41); _36 = &mut _14; _39 = core::num::<impl u64>::to_be_bytes(move _34) -> [return: bb21, unwind unreachable];
+_0 = move _14; goto -> bb23;
+_38 = &_39; _37 = copy _38 as &[u8] (PointerCoercion(Unsize, Implicit)); _35 = Vec::<u8>::extend_from_slice(move _36, move _37) =>
+goto -> bb16;
+return;
+
+fn cmp_slices(_1: &[u64], _2: &[u64]) -> core::cmp::Ordering {
+_3 = PtrMetadata(copy _1); goto -> bb1;
+_5 = copy _3; _4 = Gt(move _5, const 0_usize); switchInt(move _4) -> [0: bb6, otherwise: bb2];
+_8 = copy _3; _7 = Sub(move _8, const 1_usize); _9 = PtrMetadata(copy _1); _10 = Lt(copy _7, copy _9); assert(move _10, "index out of bounds: the length is {} but the index is {}", move _9, copy _7) -> [success: bb3, unwind unreachable];
+_6 = copy (*_1)[_7]; switchInt(copy _6) -> [0: bb4, otherwise: bb5];
+_3 = Sub(copy _3, const 1_usize); goto -> bb1;
+goto -> bb7;
+goto -> bb7;
+_11 = PtrMetadata(copy _2); goto -> bb8;
+_13 = copy _11; _12 = Gt(move _13, const 0_usize); switchInt(move _12) -> [0: bb13, otherwise: bb9];
+_16 = copy _11; _15 = Sub(move _16, const 1_usize); _17 = PtrMetadata(copy _2); _18 = Lt(copy _15, copy _17); assert(move _18, "index out of bounds: the length is {} but the index is {}", move _17, copy _15) -> [success: bb10, unwind unreachable];
+_14 = copy (*_2)[_15]; switchInt(copy _14) -> [0: bb11, otherwise: bb12];
+_11 = Sub(copy _11, const 1_usize); goto -> bb8;
+goto -> bb14;
+goto -> bb14;
+_20 = copy _3; _21 = copy _11; _19 = Ne(move _20, move _21); switchInt(move _19) -> [0: bb16, otherwise: bb15];
+_22 = &_3; _23 = &_11; _0 = <usize as Ord>::cmp(move _22, move _23) -> [return: bb17, unwind unreachable];
+_27 = copy _3; _26 = core::ops::Range::<usize> { start: const 0_usize, end: move _27 }; _25 = <core::ops::Range<usize> as Iterator>::rev(move _26) -> [return: bb18, unwind unreachable];
+goto -> bb32;
+_24 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _25) =>
+_28 = move _24; goto -> bb20;
+_30 = &mut _28; _29 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _30) =>
+_31 = discriminant(_29); switchInt(move _31) -> [0: bb24, 1: bb23, otherwise: bb22];
+unreachable;
+_32 = copy ((_29 as Some).0: usize); _35 = PtrMetadata(copy _1); _36 = Lt(copy _32, copy _35); assert(copy _36, "index out of bounds: the length is {} but the index is {}", copy _35, copy _32) -> [success: bb25, unwind unreachable];
+_0 = const Equal; goto -> bb33;
+_34 = copy (*_1)[_32]; _38 = PtrMetadata(copy _2); _39 = Lt(copy _32, copy _38); assert(copy _39, "index out of bounds: the length is {} but the index is {}", copy _38, copy _32) -> [success: bb26, unwind unreachable];
+_37 = copy (*_2)[_32]; _33 = Ne(move _34, move _37); switchInt(move _33) -> [0: bb31, otherwise: bb27];
+assert(copy _36, "index out of bounds: the length is {} but the index is {}", copy _35, copy _32) -> [success: bb28, unwind unreachable];
+_40 = &(*_1)[_32]; assert(copy _39, "index out of bounds: the length is {} but the index is {}", copy _38, copy _32) -> [success: bb29, unwind unreachable];
+_41 = &(*_2)[_32]; _0 = <u64 as Ord>::cmp(move _40, move _41) =>
+goto -> bb32;
+goto -> bb20;
+goto -> bb33;
+return;
+
+fn add_slices(_1: &[u64], _2: &[u64]) -> Vec<u64> {
+_4 = PtrMetadata(copy _1); _5 = PtrMetadata(copy _2); _3 = <usize as Ord>::max(move _4, move _5) =>
+_7 = Add(copy _3, const 1_usize); _6 = Vec::<u64>::with_capacity(move _7) =>
+_8 = const 0_u128; _10 = core::ops::Range::<usize> { start: const 0_usize, end: copy _3 }; _9 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _10) =>
+_11 = move _9; goto -> bb4;
+_13 = &mut _11; _12 = <core::ops::Range<usize> as Iterator>::next(move _13) =>
+_14 = discriminant(_12); switchInt(move _14) -> [0: bb8, 1: bb7, otherwise: bb6];
+unreachable;
+_15 = copy ((_12 as Some).0: usize); _19 = core::slice::<impl [u64]>::get::<usize>(copy _1, copy _15) -> [return: bb9, unwind unreachable];
+_29 = copy _8; switchInt(copy _29) -> [0: bb17, otherwise: bb16];
+_18 = Option::<&u64>::unwrap_or(move _19, const factor::add_slices::promoted[1]) =>
+_17 = copy (*_18); _16 = <u128 as From<u64>>::from(move _17) =>
+_23 = core::slice::<impl [u64]>::get::<usize>(copy _2, move _15) =>
+_22 = Option::<&u64>::unwrap_or(move _23, const factor::add_slices::promoted[0]) =>
+_21 = copy (*_22); _20 = <u128 as From<u64>>::from(move _21) =>
+_25 = Add(copy _16, copy _20); _24 = Add(move _25, move _8); _27 = &mut _6; _28 = copy _24 as u64 (IntToInt); _26 = Vec::<u64>::push(move _27, move _28) =>
+_8 = Shr(copy _24, const 64_i32); goto -> bb4;
+_31 = &mut _6; _32 = move _8 as u64 (IntToInt); _30 = Vec::<u64>::push(move _31, move _32) -> [return: bb18, unwind unreachable];
+goto -> bb19;
+goto -> bb19;
+_0 = move _6; return;
+
+fn sub_slices(_1: &[u64], _2: &[u64]) -> Vec<u64> {
+_4 = PtrMetadata(copy _1); _3 = Vec::<u64>::with_capacity(copy _4) =>
+_5 = const 0_u128; _7 = core::ops::Range::<usize> { start: const 0_usize, end: copy _4 }; _6 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _7) =>
+_8 = move _6; goto -> bb3;
+_10 = &mut _8; _9 = <core::ops::Range<usize> as Iterator>::next(move _10) =>
+_11 = discriminant(_9); switchInt(move _11) -> [0: bb7, 1: bb6, otherwise: bb5];
+unreachable;
+_12 = copy ((_9 as Some).0: usize); _15 = Lt(copy _12, copy _4); assert(move _15, "index out of bounds: the length is {} but the index is {}", copy _4, copy _12) -> [success: bb8, unwind unreachable];
+_0 = move _3; return;
+_14 = copy (*_1)[_12]; _13 = <u128 as From<u64>>::from(move _14) =>
+_20 = core::slice::<impl [u64]>::get::<usize>(copy _2, move _12) =>
+_19 = Option::<&u64>::unwrap_or(move _20, const factor::sub_slices::promoted[0]) =>
+_18 = copy (*_19); _17 = <u128 as From<u64>>::from(move _18) =>
+_16 = Add(move _17, move _5); _21 = Ge(copy _13, copy _16); switchInt(move _21) -> [0: bb15, otherwise: bb13];
+_23 = &mut _3; _25 = Sub(copy _13, copy _16); _24 = move _25 as u64 (IntToInt); _22 = Vec::<u64>::push(move _23, move _24) =>
+_5 = const 0_u128; goto -> bb17;
+_27 = &mut _3; _30 = Add(const 18446744073709551616_u128, copy _13); _29 = Sub(move _30, copy _16); _28 = move _29 as u64 (IntToInt); _26 = Vec::<u64>::push(move _27, move _28) =>
+_5 = const 1_u128; goto -> bb17;
+goto -> bb3;
+
+fn sub_in_place(_1: &mut [u64], _2: &[u64]) -> () {
+_3 = const 0_u128; _6 = core::slice::<impl [u64]>::iter_mut(move _1) =>
+_5 = <core::slice::IterMut<'_, u64> as Iterator>::enumerate(move _6) =>
+_4 = <Enumerate<core::slice::IterMut<'_, u64>> as IntoIterator>::into_iter(move _5) =>
+_7 = move _4; goto -> bb4;
+_9 = &mut _7; _8 = <Enumerate<core::slice::IterMut<'_, u64>> as Iterator>::next(move _9) =>
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb19, 1: bb7, otherwise: bb6];
+unreachable;
+_11 = copy (((_8 as Some).0: (usize, &mut u64)).0: usize); _12 = copy (((_8 as Some).0: (usize, &mut u64)).1: &mut u64); _17 = core::slice::<impl [u64]>::get::<usize>(copy _2, copy _11) =>
+_16 = Option::<&u64>::unwrap_or(move _17, const factor::sub_in_place::promoted[0]) =>
+_15 = copy (*_16); _14 = <u128 as From<u64>>::from(move _15) =>
+_13 = Add(move _14, move _3); switchInt(copy _13) -> [0: bb11, otherwise: bb14];
+_19 = PtrMetadata(copy _2); _18 = Ge(copy _11, move _19); switchInt(move _18) -> [0: bb13, otherwise: bb12];
+goto -> bb19;
+goto -> bb14;
+_21 = copy (*_12); _20 = <u128 as From<u64>>::from(move _21) =>
+_22 = Ge(copy _20, copy _13); switchInt(move _22) -> [0: bb17, otherwise: bb16];
+_23 = Sub(copy _20, copy _13); (*_12) = move _23 as u64 (IntToInt); _3 = const 0_u128; goto -> bb18;
+_25 = Add(const 18446744073709551616_u128, copy _20); _24 = Sub(move _25, copy _13); (*_12) = move _24 as u64 (IntToInt); _3 = const 1_u128; goto -> bb18;
+goto -> bb4;
+return;
+
+fn add_at_offset(_1: &mut Vec<u64>, _2: &[u64], _3: usize) -> () {
+_4 = PtrMetadata(copy _2); goto -> bb1;
+_6 = copy _4; _5 = Gt(move _6, const 0_usize); switchInt(move _5) -> [0: bb6, otherwise: bb2];
+_9 = copy _4; _8 = Sub(move _9, const 1_usize); _10 = PtrMetadata(copy _2); _11 = Lt(copy _8, copy _10); assert(move _11, "index out of bounds: the length is {} but the index is {}", move _10, copy _8) -> [success: bb3, unwind unreachable];
+_7 = copy (*_2)[_8]; switchInt(copy _7) -> [0: bb4, otherwise: bb5];
+_4 = Sub(copy _4, const 1_usize); goto -> bb1;
+goto -> bb7;
+goto -> bb7;
+_12 = copy _4; switchInt(copy _12) -> [0: bb8, otherwise: bb9];
+goto -> bb37;
+_15 = &(*_1); _14 = Vec::<u64>::len(move _15) =>
+_18 = copy _4; _17 = Add(copy _3, move _18); _16 = Add(move _17, const 1_usize); _13 = Lt(move _14, move _16); switchInt(move _13) -> [0: bb13, otherwise: bb11];
+_22 = copy _4; _21 = Add(copy _3, move _22); _20 = Add(move _21, const 1_usize); _19 = Vec::<u64>::resize(copy _1, move _20, const 0_u64) =>
+goto -> bb14;
+goto -> bb14;
+_23 = const 0_u128; _26 = copy _4; _25 = core::ops::Range::<usize> { start: const 0_usize, end: move _26 }; _24 = <core::ops::Range<usize> as IntoIterator>::into_iter(move _25) =>
+_27 = move _24; goto -> bb16;
+_29 = &mut _27; _28 = <core::ops::Range<usize> as Iterator>::next(move _29) =>
+_30 = discriminant(_28); switchInt(move _30) -> [0: bb20, 1: bb19, otherwise: bb18];
+unreachable;
+_31 = copy ((_28 as Some).0: usize); _37 = &(*_1); _38 = Add(copy _3, copy _31); _36 = <Vec<u64> as Index<usize>>::index(move _37, copy _38) -> [return: bb21, unwind unreachable];
+_44 = Add(copy _3, move _4); goto -> bb26;
+_35 = copy (*_36); _34 = <u128 as From<u64>>::from(move _35) =>
+_41 = PtrMetadata(copy _2); _42 = Lt(copy _31, copy _41); assert(move _42, "index out of bounds: the length is {} but the index is {}", move _41, copy _31) -> [success: bb23, unwind unreachable];
+_40 = copy (*_2)[_31]; _39 = <u128 as From<u64>>::from(move _40) =>
+_33 = Add(move _34, move _39); _32 = Add(move _33, move _23); _43 = <Vec<u64> as IndexMut<usize>>::index_mut(copy _1, move _38) =>
+(*_43) = copy _32 as u64 (IntToInt); _23 = Shr(copy _32, const 64_i32); goto -> bb16;
+_45 = copy _23; switchInt(copy _45) -> [0: bb35, otherwise: bb27];
+_47 = copy _44; _49 = &(*_1); _48 = Vec::<u64>::len(move _49) =>
+_46 = Ge(move _47, move _48); switchInt(move _46) -> [0: bb31, otherwise: bb29];
+_51 = move _23 as u64 (IntToInt); _50 = Vec::<u64>::push(move _1, move _51) =>
+goto -> bb36;
+_56 = &(*_1); _57 = copy _44; _55 = <Vec<u64> as Index<usize>>::index(move _56, move _57) =>
+_54 = copy (*_55); _53 = <u128 as From<u64>>::from(move _54) =>
+_52 = Add(move _53, move _23); _59 = copy _44; _58 = <Vec<u64> as IndexMut<usize>>::index_mut(copy _1, move _59) =>
+(*_58) = copy _52 as u64 (IntToInt); _23 = Shr(copy _52, const 64_i32); _44 = Add(copy _44, const 1_usize); goto -> bb26;
+goto -> bb36;
+goto -> bb37;
+return;
+
+fn mul_slices(_1: &[u64], _2: &[u64]) -> Vec<u64> {
+goto -> bb1;
+_6 = copy _1; _5 = core::slice::<impl [u64]>::last(move _6) =>
+_4 = &_5; _3 = <Option<&u64> as PartialEq>::eq(move _4, const factor::mul_slices::promoted[2]) =>
+switchInt(move _3) -> [0: bb6, otherwise: bb4];
+_8 = copy _1; _12 = copy _1; _11 = PtrMetadata(copy _12); _10 = Sub(move _11, const 1_usize); _9 = RangeTo::<usize> { end: move _10 }; _7 = <[u64] as Index<RangeTo<usize>>>::index(move _8, move _9) =>
+_1 = copy _7; goto -> bb1;
+goto -> bb7;
+_16 = copy _2; _15 = core::slice::<impl [u64]>::last(move _16) =>
+_14 = &_15; _13 = <Option<&u64> as PartialEq>::eq(move _14, const factor::mul_slices::promoted[1]) =>
+switchInt(move _13) -> [0: bb12, otherwise: bb10];
+_18 = copy _2; _22 = copy _2; _21 = PtrMetadata(copy _22); _20 = Sub(move _21, const 1_usize); _19 = RangeTo::<usize> { end: move _20 }; _17 = <[u64] as Index<RangeTo<usize>>>::index(move _18, move _19) =>
+_2 = copy _17; goto -> bb7;
+_24 = copy _1; _23 = core::slice::<impl [u64]>::is_empty(move _24) =>
+switchInt(move _23) -> [0: bb15, otherwise: bb14];
+goto -> bb18;
+_26 = copy _2; _25 = core::slice::<impl [u64]>::is_empty(move _26) =>
+switchInt(move _25) -> [0: bb19, otherwise: bb17];
+goto -> bb18;
+_0 = Vec::<u64>::new() -> [return: bb70, unwind unreachable];
+_29 = copy _1; _28 = PtrMetadata(copy _29); _31 = copy _2; _30 = PtrMetadata(copy _31); _27 = Lt(move _28, move _30); switchInt(move _27) -> [0: bb22, otherwise: bb20];
+_33 = &mut _1; _34 = &mut _2; _32 = core::mem::swap::<&[u64]>(move _33, move _34) =>
+goto -> bb23;
+goto -> bb23;
+_37 = copy _2; _36 = PtrMetadata(copy _37); _35 = Lt(move _36, const 32_usize); switchInt(move _35) -> [0: bb26, otherwise: bb24];
+_38 = copy _1; _39 = copy _2; _0 = mul_schoolbook(move _38, move _39) =>
+goto -> bb71;
+_42 = copy _1; _41 = PtrMetadata(copy _42); _45 = copy _2; _44 = PtrMetadata(copy _45); _43 = Mul(move _44, const 2_usize); _40 = Ge(move _41, move _43); switchInt(move _40) -> [0: bb38, otherwise: bb27];
+_49 = copy _1; _48 = PtrMetadata(copy _49); _51 = copy _2; _50 = PtrMetadata(copy _51); _47 = Add(move _48, move _50); _46 = alloc::vec::from_elem::<u64>(const 0_u64, move _47) =>
+_53 = copy _2; _52 = PtrMetadata(copy _53); _54 = const 0_usize; goto -> bb29;
+_56 = copy _54; _58 = copy _1; _57 = PtrMetadata(copy _58); _55 = Lt(move _56, move _57); switchInt(move _55) -> [0: bb37, otherwise: bb30];
+_61 = copy _54; _60 = Add(move _61, copy _52); _63 = copy _1; _62 = PtrMetadata(copy _63); _59 = <usize as Ord>::min(move _60, move _62) =>
+_66 = copy _1; _68 = copy _54; _67 = core::ops::Range::<usize> { start: move _68, end: copy _59 }; _65 = <[u64] as Index<core::ops::Range<usize>>>::index(move _66, move _67) =>
+_69 = copy _2; _64 = mul_slices(move _65, move _69) =>
+_71 = &mut _46; _73 = &_64; _72 = <Vec<u64> as Deref>::deref(move _73) =>
+_70 = add_at_offset(move _71, move _72, move _54) =>
+_54 = copy _59; drop(_64) =>
+goto -> bb29;
+_0 = move _46; goto -> bb71;
+_76 = copy _1; _75 = PtrMetadata(copy _76); _74 = Div(move _75, const 2_usize); _80 = copy _1; _79 = core::slice::<impl [u64]>::split_at(move _80, copy _74) =>
+_77 = copy (_79.0: &[u64]); _78 = copy (_79.1: &[u64]); _86 = copy _2; _85 = PtrMetadata(copy _86); _84 = Gt(move _85, copy _74); switchInt(move _84) -> [0: bb42, otherwise: bb40];
+_87 = copy _2; _83 = core::slice::<impl [u64]>::split_at(move _87, copy _74) =>
+goto -> bb44;
+_88 = copy _2; _89 = <[u64; 0] as Index<RangeFull>>::index(const factor::mul_slices::promoted[0], const RangeFull) =>
+_83 = (copy _88, copy _89); goto -> bb44;
+_81 = copy (_83.0: &[u64]); _82 = copy (_83.1: &[u64]); _90 = mul_slices(copy _77, copy _81) =>
+_91 = mul_slices(copy _78, copy _82) =>
+_92 = add_slices(move _77, move _78) =>
+_93 = add_slices(move _81, move _82) =>
+_96 = &_92; _95 = <Vec<u64> as Deref>::deref(move _96) =>
+_98 = &_93; _97 = <Vec<u64> as Deref>::deref(move _98) =>
+_94 = mul_slices(move _95, move _97) =>
+_101 = &mut _94; _100 = <Vec<u64> as DerefMut>::deref_mut(move _101) =>
+_103 = &_90; _102 = <Vec<u64> as Deref>::deref(move _103) =>
+_99 = sub_in_place(move _100, move _102) =>
+_106 = &mut _94; _105 = <Vec<u64> as DerefMut>::deref_mut(move _106) =>
+_108 = &_91; _107 = <Vec<u64> as Deref>::deref(move _108) =>
+_104 = sub_in_place(move _105, move _107) =>
+_113 = copy _1; _112 = PtrMetadata(copy _113); _115 = copy _2; _114 = PtrMetadata(copy _115); _111 = Add(move _112, move _114); _110 = Add(move _111, const 1_usize); _109 = alloc::vec::from_elem::<u64>(const 0_u64, move _110) =>
+_117 = &mut _109; _119 = &_90; _118 = <Vec<u64> as Deref>::deref(move _119) =>
+_116 = add_at_offset(move _117, move _118, const 0_usize) =>
+_121 = &mut _109; _123 = &_94; _122 = <Vec<u64> as Deref>::deref(move _123) =>
+_120 = add_at_offset(move _121, move _122, copy _74) =>
+_125 = &mut _109; _127 = &_91; _126 = <Vec<u64> as Deref>::deref(move _127) =>
+_128 = Mul(const 2_usize, copy _74); _124 = add_at_offset(move _125, move _126, move _128) =>
+_0 = move _109; drop(_94) =>
+drop(_93) =>
+drop(_92) =>
+drop(_91) =>
+drop(_90) =>
+goto -> bb71;
+goto -> bb71;
+return;

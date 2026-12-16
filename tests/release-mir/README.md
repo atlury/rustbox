@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,593 | 52,599 |
+| Blocks in bodies with functional checks | 52,885 | 52,891 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,200 | 2,201 |
-| Cyclic without functional checks | 1,667 | 1,666 |
+| Cyclic without functional checks | 1,657 | 1,656 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1340,7 +1340,7 @@ Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Multiword integers
 
-The [reader](limbs.py) checks the limb layout and the [ten release
+The [reader](limbs.py) checks the limb layout and the [twenty release
 graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
 as a little-endian base 2^64 integer. It checks the one-word and
 two-word constructors and shows that trimming drops only high zeros,
@@ -1366,13 +1366,55 @@ and left-to-right multiword powers. They assume a representation that
 maps one correctly and a multiplication routine that preserves it.
 The latter loop also assumes correct exponent bits, adequate scratch
 space and matching widths. The GCD proof uses Euclidean descent and
-assumes correct zero tests, conversions, division and word GCD.
+assumes correct zero tests, conversions and division. The word GCD
+proof restores the common power of two after odd-part subtraction.
+The sum of the two operands decreases at each continuing step.
+It assumes trailing-zero counts on nonzero words and ordinary swap.
+
+Schoolbook multiplication freezes one low word per row. The proof
+checks the schoolbook product, output length, index bounds and the
+128-bit sum including both the existing word and carry. Decimal parsing
+agrees with a digit-at-a-time fold for empty, invalid and valid input.
+Each 19-digit chunk fits a word. Big-endian output checks zero, byte
+order, length and removal of leading zero bytes under the standard
+word byte conversion and leading-zero contracts. It assumes normalized
+input and lengths that fit usize.
 
 Across the constructor and these three loops, per target the matcher
 rejected 232 register, 78 edge, 21 operation and 11 constant changes
 and 72 block deletions. Lean ruled out eight wrong results. In each
 overflow mode each Linux guest matched Python on 1,408 word contexts
 and powers, 1,668 multiword powers and 3,336 GCD cases.
+
+The two subtraction loops require the first operand to be at least
+the second. The in-place early stop preserves the higher words.
+Addition covers missing words and a final carry. Offset addition
+accounts for the untouched prefix, zero extension and propagation
+through the end of the vector. Comparison checks high words first
+after removing redundant zeros. The reader rejected individual
+changes to all seven promoted constants on both targets.
+
+The multiplication proof uses induction on an upper bound for both
+trimmed lengths. Below 32 words it uses the schoolbook theorem.
+For long uneven operands it sums shifted block products. Otherwise
+the three recursive calls use shorter operands including the two
+half sums. Lean checks both subtractions in the cross term. The
+recombination proof works on values and assumes the proved arithmetic
+contracts, sufficient storage and index arithmetic fitting usize.
+
+For these ten additional loops and functions the matcher rejected
+1,120 register, 329 edge, 154 operation and 61 constant changes
+and all 292 single-block deletions per target. Lean ruled out 19
+wrong outcomes. Per overflow mode each Linux guest checked 165,536
+word GCDs against Euclid, 4,096 products against Python, 816 decimal
+and big-endian conversions, 2,449 invalid strings and 2,048 cases
+across the six slice operations.
+
+The factor proofs use `ARCH-factor.lean`. The field layout checker
+previously replaced the factor proof and log in `ARCH-limbs.lean`
+after the integer checks completed. Each writer now requires a new file.
+The earlier 13 and 18 integer theorems reproduced their focused logs
+when replayed at `16b5f076` and `0f011de0` on both targets.
 
 ## Find arguments
 
