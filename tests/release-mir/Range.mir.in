@@ -1,0 +1,38 @@
+shift_low
+_4 = copy ((*_1).0: u64); _3 = Shr(move _4, const 32_i32); _2 = move _3 as u32 (IntToInt); _6 = copy ((*_1).0: u64); _5 = Lt(move _6, const @delay@_u64); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+goto -> bb3;
+switchInt(copy _2) -> [0: bb13, otherwise: bb3];
+_7 = copy _2 as u8 (IntToInt); _8 = copy ((*_1).2: u8); _11 = core::num::<impl u8>::wrapping_add(move _8, copy _7) -> [return: bb4, unwind unreachable];
+_10 = &mut ((*_1).4: alloc::vec::Vec<u8>); _9 = Vec::<u8>::push(move _10, move _11) -> [return: bb5, unwind unreachable];
+switchInt(copy _7) -> [0: bb6, otherwise: bb7];
+_11 = const u8::MAX; goto -> bb8;
+_11 = const 0_u8; goto -> bb8;
+goto -> bb9;
+_13 = copy ((*_1).3: u64); _12 = Gt(move _13, const 1_u64); switchInt(move _12) -> [0: bb12, otherwise: bb10];
+_15 = &mut ((*_1).4: alloc::vec::Vec<u8>); _16 = copy _11; _14 = Vec::<u8>::push(move _15, move _16) -> [return: bb11, unwind unreachable];
+((*_1).3: u64) = Sub(copy ((*_1).3: u64), const 1_u64); goto -> bb9;
+_18 = copy ((*_1).0: u64); _17 = Shr(move _18, const @high@_i32); ((*_1).2: u8) = move _17 as u8 (IntToInt); ((*_1).3: u64) = const 1_u64; goto -> bb14;
+((*_1).3: u64) = Add(copy ((*_1).3: u64), const 1_u64); goto -> bb14;
+_20 = copy ((*_1).0: u64); _19 = Shl(move _20, const @left@_i32); ((*_1).0: u64) = BitAnd(move _19, const @mask@_u64); return;
+
+normalize
+_3 = copy ((*_1).1: u32); _2 = Lt(move _3, const @top@_u32); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+((*_1).1: u32) = Shl(copy ((*_1).1: u32), const @scale@_i32); _4 = RangeEncoder::shift_low(move _1) -> [return: bb3, unwind unreachable];
+goto -> bb3;
+return;
+
+encode_bit
+_5 = copy (*_2); _4 = move _5 as u32 (IntToInt); _8 = copy ((*_1).1: u32); _7 = Shr(move _8, const @precision@_u32); _6 = Mul(move _7, copy _4); _9 = Ne(copy _3, const 0_u32); _11 = copy ((*_1).0: u64); switchInt(copy _3) -> [0: bb2, otherwise: bb1];
+_12 = copy _6 as u64 (IntToInt); _10 = core::num::<impl u64>::wrapping_add(move _11, move _12) -> [return: bb5, unwind unreachable];
+_12 = const 0_u64; _10 = core::num::<impl u64>::wrapping_add(move _11, move _12) -> [return: bb6, unwind unreachable];
+(*_2) = move _18 as u16 (IntToInt); _20 = RangeEncoder::normalize(move _1) -> [return: bb4, unwind unreachable];
+return;
+((*_1).0: u64) = move _10; _14 = copy ((*_1).1: u32); _13 = Sub(move _14, copy _6); ((*_1).1: u32) = move _13; _17 = Sub(const @total@_u32, copy _4); _16 = Shr(move _17, const @up@_u32); _15 = Add(copy _4, move _16); _19 = Shr(copy _4, const @down@_u32); _18 = Sub(copy _4, move _19); goto -> bb3;
+((*_1).0: u64) = move _10; _13 = copy _6; ((*_1).1: u32) = move _13; _17 = Sub(const @total2@_u32, copy _4); _16 = Shr(move _17, const @up2@_u32); _15 = Add(copy _4, move _16); _19 = Shr(copy _4, const @down2@_u32); _18 = Sub(copy _4, move _19); _18 = copy _15; goto -> bb3;
+
+encode_direct_bit
+((*_1).1: u32) = Shr(copy ((*_1).1: u32), const @direct@_i32); switchInt(copy _2) -> [0: bb3, otherwise: bb1];
+_4 = copy ((*_1).0: u64); _6 = copy ((*_1).1: u32); _5 = move _6 as u64 (IntToInt); _3 = core::num::<impl u64>::wrapping_add(move _4, move _5) -> [return: bb2, unwind unreachable];
+((*_1).0: u64) = move _3; goto -> bb3;
+_7 = RangeEncoder::normalize(move _1) -> [return: bb4, unwind unreachable];
+return;

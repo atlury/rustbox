@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,868 | 51,874 |
+| Blocks in bodies with functional checks | 51,899 | 51,905 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,235 | 2,236 |
-| Cyclic without functional checks | 1,688 | 1,687 |
+| Acyclic without functional checks | 2,232 | 2,233 |
+| Cyclic without functional checks | 1,687 | 1,686 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1258,6 +1258,33 @@ Lean disproved ten changed predicates. Both Linux guests additionally
 exercised 2,048 byte offsets, 5,103 parser starts and all 64 patterns of
 zero and nonzero limbs in six slots. The extracted helpers ran with
 overflow checks on and off against the installed build's core library.
+
+## LZMA range transitions
+
+The [reader](range_coder.py) matches the [four release graphs](Range.mir.in)
+and the expanded field layout. Lean checks fourteen literal parameters
+against the [XZ range constants](https://github.com/tukaani-project/xz/blob/master/src/liblzma/rangecoder/range_common.h)
+and [encoder](https://github.com/tukaani-project/xz/blob/master/src/liblzma/rangecoder/range_encoder.h).
+The [interval proofs](Range.lean.in) show the adaptive split is interior,
+the two sizes sum to the old range and the probability stays between
+31 and 2,017 inclusive. They cover the low offset modulo 2^64, direct
+halving with its possible unused last point and normalization to the
+interval from 2^24 through 2^32 − 1.
+
+The cache proof compares the emitted bytes with a carried first byte
+and a run of delayed bytes. It includes the case that emits nothing,
+the number of bytes outstanding, and the low word after shifting.
+It assumes a low value below 2^33 at the shift, a nonempty cache with
+room for one more byte and successful vector pushes. The range and
+probability invariants are preconditions on the individual steps.
+Reachability of all preconditions through a complete stream is open.
+
+On both targets Lean disproved all fourteen changed parameter claims.
+The reader rejected 151 register, 34 edge, 33 operation, 30 field and
+eight constant changes plus 31 single-block deletions per target.
+Each guest tested the extracted encoder against interval arithmetic
+and byte-by-byte carry propagation in both overflow modes. Each run
+covered 119,220 adaptive steps, 60 direct steps and 8,192 carry cases.
 
 ## Ordered expressions
 
