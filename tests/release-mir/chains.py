@@ -206,18 +206,19 @@ def branches(graph, limit, start=0, before=None, covered=None):
                 n = int(guard[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
-            elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[1: bb(\d+), 0: bb(\d+), otherwise: bb(\d+)\];", edge):
+            elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[([01]): bb(\d+), ([01]): bb(\d+), otherwise: bb(\d+)\];", edge):
                 # Only Option has this contract. Check its type during translation.
                 discr = ops and re.fullmatch(tag[1]+r" = discriminant\((_\d+)\);", ops[-1])
-                if (not discr or graph[int(tag[4])] != ["unreachable;"]
+                if (not discr or tag[2] == tag[4] or graph[int(tag[6])] != ["unreachable;"]
                         or len(paths)+len(pending)+2 > limit):
                     return
-                seen.add(int(tag[4]))
+                seen.add(int(tag[6]))
                 steps.pop()
                 pair = f" {tag[1]} {discr[1]}"
-                pending.append((int(tag[2]), visited.copy(), steps+["option 1"+pair]))
+                edges = {tag[2]: int(tag[3]), tag[4]: int(tag[5])}
+                pending.append((edges["1"], visited.copy(), steps+["option 1"+pair]))
                 steps.append("option 0"+pair)
-                n = int(tag[3])
+                n = edges["0"]
             elif test := re.fullmatch(r"switchInt\((.+)\) -> \[(\d+): bb(\d+), otherwise: bb(\d+)\];", edge):
                 if len(paths)+len(pending)+2 > limit:
                     return
@@ -2170,6 +2171,24 @@ def store_rules(candidates, hits):
                            ("usize::try_from", [ref(9)]), ("unwrap_or", [ref(10), "$usize::MAX"])], ref(11)))
     require("rustbox_primitive_core", "fn randperm_bound(", paths)
 
+    scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
+    require("rustbox_tar", "fn cstr(", [
+        (scan+[("#option 0", ["%1"])], "arg0"),
+        (scan+[("#option 1", ["%1"]), ("#record RangeTo end", ["%2"]), ("#index", ["arg0", "%3"])], "%4")])
+
+    for width, data, crate, name in ((4, "arg0", "compcol", "fn load4("),
+                                     (8, "arg0.data", "zrip_core", "::load_u64(_1: &BitReader")):
+        read = [("Add", ["arg1", str(width)]), ("#record Range start end", ["arg1", "%0"]), ("get", [data, "%1"])]
+        full = read+[("#option 1", ["%2"]), ("try_into", ["%3"]), ("unwrap", ["%4"]),
+                     (f"u{8*width}::from_le_bytes", ["%5"])]
+        short = read+[("#option 0", ["%2"])]
+        if width == 8:
+            short.extend([("#repeat 8", ["0"]), ("#record RangeFrom start", ["arg1"]), ("get", [data, "%5"]),
+                          ("#array", []), ("unwrap_or", ["%6", "%7"]), ("len", ["%8"]),
+                          ("#record RangeTo end", ["%9"]), ("#index", ["%4", "%10"]),
+                          ("copy_from_slice", ["%11", "%8"]), ("u64::from_le_bytes", ["%4"])])
+        require(crate, name, [(short, "0" if width == 4 else "%13"), (full, "%6")])
+
     gap = [("Gt", ["arg0.lo", "arg1.hi"])]
     require("rustbox_primitives", "fn ranges::{closure#3}(", [
         (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
@@ -2373,10 +2392,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1505, closure=1140+2*extra, arithmetic=90+extra,
-                       branching=685, paths=2087, callbacks=396+extra, cleanup=99, captures=137,
-                       scalar=227, indices=525, indexed=268)
-    required.update({"#try Option": 69, "#try Result": 146})
+    required = Counter(function=1528, closure=1142+2*extra, arithmetic=90+extra,
+                       branching=710, paths=2162, callbacks=400+extra, cleanup=99, captures=137,
+                       scalar=234, indices=530, indexed=271)
+    required.update({"#try Option": 69, "#try Result": 150})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2387,7 +2406,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

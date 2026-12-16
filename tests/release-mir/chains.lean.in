@@ -625,3 +625,45 @@ theorem permutationBytes (width count : Nat) :
   · simp [h, Nat.le_of_not_lt h]
 #print axioms comparePrefix
 #print axioms permutationBytes
+
+-- A zero in a fixed-width tar field ends the name even if later bytes
+-- are nonzero. With no zero the entire field is significant.
+theorem tarName (xs : List UInt8) :
+    (if xs.idxOf 0 < xs.length then xs.take (xs.idxOf 0) else xs) =
+      xs.takeWhile (· != 0) := by
+  have same : xs.take (xs.idxOf 0) = xs.takeWhile (· != 0) := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      by_cases h : x = 0
+      · simp [h]
+      · simp [List.idxOf_cons, h, ih]
+  rw [← same]
+  split
+  · rfl
+  · exact (List.take_of_length_le (by omega)).symm
+
+-- The release builds use wrapping offset arithmetic. The whole-word
+-- path requires an ordered, in-bounds range even after wrapping.
+theorem wordTail (xs : List UInt8) (i width : Nat)
+    (hn : xs.length < 2^63) (hi : i < 2^64) (hw : width = 4 ∨ width = 8) :
+    let stop := (i + width) % 2^64
+    let tail := xs.drop i
+    (i ≤ stop ∧ stop ≤ xs.length ↔ i + width ≤ xs.length) ∧
+    (i + width ≤ xs.length → (tail.take width).length = width) ∧
+    (¬ (i ≤ stop ∧ stop ≤ xs.length) →
+      tail.length < width ∧
+      (tail ++ (List.replicate width 0).drop tail.length).length = width) := by
+  dsimp only
+  have h := List.length_drop (l := xs) (i := i)
+  constructor
+  · omega
+  constructor
+  · intro valid
+    rw [List.length_take]
+    omega
+  · intro short
+    have hs : (xs.drop i).length < width := by omega
+    exact ⟨hs, (blockRead width (xs.drop i) (Nat.le_of_lt hs)).1⟩
+#print axioms tarName
+#print axioms wordTail

@@ -7,6 +7,18 @@ fn test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
+fn option_arms<'a>(a: &'a syn::Arm, b: &'a syn::Arm) -> Option<(&'a syn::Arm, &'a syn::Arm)> {
+    let none = |p: &Pat| matches!(p, Pat::Ident(i) if i.ident == "None" && i.subpat.is_none());
+    let some = |p: &Pat| matches!(p, Pat::TupleStruct(t) if t.path.is_ident("Some"));
+    if some(&a.pat) && (none(&b.pat) || matches!(b.pat, Pat::Wild(_))) {
+        Some((a, b))
+    } else if none(&a.pat) && some(&b.pat) {
+        Some((b, a))
+    } else {
+        None
+    }
+}
+
 #[derive(Default)]
 struct Chain {
     names: Vec<(String, String)>,
@@ -129,6 +141,18 @@ impl Chain {
                 } else {
                     self.call(format!("#record @closure @body {}", fields.join(" ")), args)
                 }
+            }
+            Expr::Match(m)
+                if let [a, b] = m.arms.as_slice()
+                    && a.guard.is_none() && b.guard.is_none()
+                    && a.attrs.is_empty() && b.attrs.is_empty()
+                    && let Some((present, absent)) = option_arms(a, b) =>
+            {
+                let saved = self.names.len();
+                let arm = if self.some(owner, &present.pat, &m.expr)? { present } else { absent };
+                let result = self.expr(owner, &arm.body)?;
+                self.names.truncate(saved);
+                result
             }
             Expr::Match(m) if self.at == 0 && self.ops.is_empty() => {
                 let x = self.expr(owner, &m.expr)?;
