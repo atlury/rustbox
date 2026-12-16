@@ -1,0 +1,191 @@
+import Std
+namespace Checked
+
+theorem lookup (prior : List (Option Nat)) (ip : Nat) (tail : List (Option Nat))
+    (h : prior.findSome? id = none) :
+    (prior ++ some ip :: tail).findSome? id = some ip := by simp [h]
+
+theorem ids (i : Nat) (h : i < 7) : 2*i+1 < 14 := by omega
+
+theorem peers (servers : List Nat) : (servers.take 3).length ≤ 3 := by
+  rw [List.length_take]; omega
+
+theorem resolve (suffixes : Nat) : (1 + min suffixes 6)*2 ≤ 14 := by omega
+
+theorem question (flags : Nat) : flags % 16 < 16 := by omega
+
+theorem reverse (byte : Nat) (h : byte < 256) :
+    byte % 16 + 16*(byte/16) = byte ∧ byte/16 < 16 := by omega
+
+theorem query (dig : Bool) : (if dig then 1 else 2) ≤ 2 := by cases dig <;> decide
+
+theorem read (plain tls : Nat) (secure : Bool) (h : secure) :
+    (if secure then tls else plain) = tls := by simp [h]
+
+theorem write (a b : List Nat) :
+    (a ++ b).take a.length = a := by simp
+
+theorem addresses (v4 v6 : List Nat) :
+    (v4.take 4 ++ v6.take 4).length ≤ 8 := by simp; omega
+
+theorem addressArg (v : Fin 4 → Nat) :
+    [v 0,v 1,v 2,v 3].getLast? = some (v 3) := by rfl
+
+theorem fetch (wget follow : Bool) :
+    (wget || follow) = false ↔ ¬wget ∧ ¬follow := by cases wget <;> cases follow <;> decide
+
+theorem fetchArg (hop : Nat) (h : hop ≤ 10) :
+    hop ≠ 10 ↔ hop+1 ≤ 10 := by omega
+
+theorem fetchUrl (received remaining : Nat) (h : received + remaining = 2^32)
+    (chunk : Nat) (fits : chunk ≤ remaining) :
+    received+chunk + (remaining-chunk) = 2^32 := by omega
+
+theorem fetchHead (status : Nat) :
+    (200 ≤ status ∧ status < 300) ↔ status/100 = 2 := by omega
+
+theorem fetchBody (prior chunk : List Nat) :
+    (prior ++ chunk).drop prior.length = chunk := by simp
+
+theorem field (len avail : Nat) (h : 4 ≤ len ∧ ((len+3)/4)*4 ≤ avail) :
+    len ≤ avail ∧ avail - ((len+3)/4)*4 < avail := by omega
+
+theorem route (n : Nat) (h : n < 2^16) : n < 65536 := by omega
+
+theorem request (len : Nat) (h : len ≥ 16) :
+    16 + (len-16) = len ∧ (len+3)/4*4 - len ≤ 3 := by omega
+
+theorem bytes (v6 : Bool) :
+    8*(if v6 then 16 else 4) = (if v6 then 128 else 32) := by cases v6 <;> decide
+
+theorem address (n : Nat) :
+    n = 4 ∨ n = 16 ↔ n*8 = 32 ∨ n*8 = 128 := by omega
+
+theorem links (len : Nat) (h : len = 16 ∨ len = 20) : 4+4 ≤ len ∧ len ≤ 20 := by omega
+
+theorem linkArg (row : List Nat) (len : Nat) (h : row.length ≥ len) :
+    len + (row.drop len).length = row.length := by rw [List.length_drop]; omega
+
+theorem linkName (handle : Nat) :
+    handle/65536*65536 + handle%65536 = handle := by omega
+
+theorem settings (length : Nat) :
+    (1 ≤ length ∧ length < 16) ↔ (length > 0 ∧ length+1 ≤ 16) := by omega
+
+theorem settingArg (c : Nat) (h : c = 47 ∨ c = 58) :
+    (c == 47 || c == 58) = true := by simp; omega
+
+theorem ip (bits : Nat) (v6 : Bool) (h : bits ≤ if v6 then 128 else 32) :
+    (bits+7)/8 ≤ (if v6 then 16 else 4) := by cases v6 <;> simp_all <;> omega
+
+theorem ipArg (af tag : Nat) (h : af ≠ 0) :
+    (af ≠ 0 ∧ af ≠ tag) ↔ af ≠ tag := by simp [h]
+
+theorem endpoint (chars i : Nat) (h : (chars = 8 ∨ chars = 32) ∧ i < chars ∧ i%8 = 0) :
+    i/2+4 ≤ chars/2 ∧ chars/2 ≤ 16 := by omega
+
+theorem sockets (udp listen : Bool) (state : Nat) (h : listen = true) :
+    ((if udp then state = 7 else state = 10) ↔ listen) ↔
+    state = (if udp then 7 else 10) := by cases udp <;> simp [h]
+
+theorem hook (p : Option Nat) (h : p = none) (old : Nat) :
+    p.getD old = old := by simp [h]
+
+theorem immediate (code : Nat) (h : code ≤ 1) :
+    code / 256 = 0 ∧ code % 256 = code := by omega
+
+theorem decode (v : Nat) : v ≤ 1 ↔ v = 0 ∨ v = 1 := by omega
+
+theorem named (name : List Nat) (h : name.length ≤ 255) :
+    (name ++ [0]).length ≤ 256 := by simp; omega
+
+theorem nameArg (a t c : Bool) : (a && t && c) = true ↔ a ∧ t ∧ c := by
+  cases a <;> cases t <;> cases c <;> decide
+
+theorem nameValue (attr : Nat) (h : attr < 32768) :
+    (attr+32768)%32768 = attr := by omega
+
+theorem namePart (header data : List Nat) (h : header.length = 4) :
+    (header ++ data).drop 4 = data := by rw [← h]; simp
+
+theorem nft (n : Nat) : 1 ≤ n ∧ n ≤ 255 ↔ n ≠ 0 ∧ n < 2^8 := by omega
+
+theorem nftArg : [1,2,3,5,7,10].Nodup := by decide
+
+theorem nftName (seq : Nat) (h : seq = 0) : seq+1 = 1 := by omega
+
+theorem nftField (af : Option Nat) (h : af = none) : af.getD 0 = 0 := by simp [h]
+
+theorem nftRow (row : List Nat) (h : 4 ≤ row.length) : (row.drop 4).length + 4 = row.length := by
+  rw [List.length_drop]; omega
+
+theorem peer (ping : Bool) : ((if ping then 1 else 2) = 1) ↔ ping := by cases ping <;> decide
+
+theorem echo (us : Nat) :
+    us ≤ (us+999)/1000*1000 ∧ (us+999)/1000*1000-us ≤ 999 := by omega
+
+theorem take (input : List Nat) (n : Nat) (h : n ≤ input.length) :
+    (input.take n).length = n ∧ input.take n ++ input.drop n = input := by
+  simp [Nat.min_eq_left h]
+
+theorem blob (alg key : List Nat) (h : alg.length = 11 ∧ key.length = 32) :
+    4 + alg.length + 4 + key.length = 51 := by omega
+
+theorem generate (size : Nat) :
+    ∃ pad ≤ 7, (size+pad)%8 = 0 := by
+  refine ⟨(8-size%8)%8, ?_, ?_⟩ <;> omega
+
+theorem genArg (check seed : Nat) (h : check = 4 ∧ seed = 32) :
+    check+seed = 36 := by omega
+
+theorem identity (n pad : Nat) (h : pad ≤ 7 ∧ (n+pad)%8 = 0) :
+    pad = (8-n%8)%8 := by omega
+
+theorem keygen (comment : List Nat) (h : comment.length ≤ 1024) :
+    160 + comment.length ≤ 1184 := by omega
+
+theorem next (counter : Nat) :
+    counter+1 < 2^64 ↔ counter < 2^64-1 := by omega
+
+theorem receive (budget used : Nat) (h : used ≤ budget) :
+    budget-used + used = budget := by omega
+
+theorem send (n : Nat) :
+    (n + 5 + 4 + (8 - (n+5+4)%8)%8)%8 = 0 ∧
+    (n + 1 + 4 + (16 - (n+1+4)%16)%16)%16 = 0 := by omega
+
+theorem packet (n pad : Nat) (h : pad ≥ 4 ∧ pad+1 < n) :
+    1 ≤ n-pad-1 ∧ n-pad-1 ≤ n-5 := by omega
+
+theorem expect (p : List Nat) (kind : Nat) (h : p.head? = some kind) :
+    p ≠ [] ∧ p.take 1 = [kind] := by cases p <;> simp_all
+
+theorem handshake (banner : List Nat) (h : (banner ++ [13,10]).length ≤ 255) :
+    banner.length ≤ 253 := by simp at h; omega
+
+theorem authenticate (msg : List Nat) (h : msg.length = 1 ∧ msg.head? = some 52) :
+    msg = [52] := by cases msg <;> simp_all
+
+theorem event (kind : Nat) (h : kind = 2 ∨ kind = 4) :
+    kind ≠ 80 := by omega
+
+theorem execute (window used : Nat) (h : used ≤ window ∧ window ≤ 2^20) :
+    window-used + (2^20 - (window-used)) = 2^20 := by omega
+
+theorem execArg (msg : List Nat) (h : msg.length = 17) :
+    ((msg.drop 5).take 4).length + 1 = 5 := by simp [h]
+
+theorem pinned (host : String) (port : Nat) (h : port = 22) :
+    (if port = 22 then host else "[" ++ host ++ "]:" ++ toString port) = host := by simp [h]
+
+theorem connect (len : Nat) : (len ≠ 0 ∧ len ≤ 32000) ↔
+    1 ≤ len ∧ len < 32001 := by omega
+
+theorem path (multi noNewline : Bool) (h : multi) :
+    (noNewline && !multi) = false := by simp [h]
+
+theorem pathArg (mode : Nat) (h : mode = 76) :
+    mode ≠ 80 := by omega
+
+theorem pathMode (earlier : List Nat) (last : Nat) :
+    (earlier ++ [last]).reverse.head? = some last := by simp

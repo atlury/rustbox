@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 250,066 | 250,047 |
+| Blocks in bodies with functional checks | 255,017 | 254,998 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 430 | 430 |
-| Cyclic without functional checks | 204 | 204 |
+| Acyclic without functional checks | 389 | 389 |
+| Cyclic without functional checks | 180 | 180 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,21 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Interfaces and paths
+
+The [reader](interfaces.py) checks 65 graphs, 4,951 blocks and 77 promoted
+constants with one x86_64 variant. It checks four-byte netlink alignment
+at the length check and cursor advance. Lean rejected 65 altered
+[claims](Interfaces.lean.in). The reader distinguished 27,474 graph edits
+per target. The claims concern local lengths, offsets, byte representations,
+selections and bounds. They do not establish protocol correctness.
+
+Run `python3 tests/release-mir/interface_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both profiles on both targets matched 12 GNU path outputs and rejected
+two invalid operands. The guests checked ip against sysfs, found the
+local fixture in ss, compared 65,792 bytes from curl and wget, and
+preserved the previous file on HTTP 404. Only guest loopback was used.
 
 ## Console tools and dispatch
 
