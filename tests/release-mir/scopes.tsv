@@ -56,3 +56,18 @@ rustbox_primitives	filter_input	Err	%1
 rustbox_sedes	push_unique_state	#when false	arg1
 rustbox_sys	timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:256:1: 256:9>::spawn_search	collect	-1
 rustbox_sys	attributes::<impl at crates/rustbox-sys/src/primitives/attributes.rs:271:1: 271:9>::named_read	stream::Operand::explicit	3
+rustbox_bc	<impl at applets/bc/src/lib.rs:60:1: 60:10>::read_stdin_expr	eval_expr	%9	Vec::new	-1
+rustbox_pkgconf	simulation	Output	-1
+rustbox_primitives	break_lines	ParaWords::new	-1
+rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::popdef	remove	0	pop	0
+rustbox_primitives	load_current_tz	#option 1	-1	#result 0	-1
+rustbox_primitives	system::<impl at applets/primitives/src/system.rs:18:1: 18:16>::read	Ok	%6	Ok	%2
+rustbox_primitives	system::<impl at applets/primitives/src/system.rs:18:1: 18:16>::ids	Err	%5	filter_map	%1@1
+rustbox_primitives	free::{closure#2}	free_report	%4
+rustbox_sys	shred::<impl at crates/rustbox-sys/src/primitives/shred.rs:17:1: 17:10>::prepare	Ok	%9	Ok	%6
+rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::zone_file	read_contents	%5
+rustbox_sys	rewrite::<impl at crates/rustbox-sys/src/rewrite.rs:332:1: 332:17>::pin	Ok	%0
+rustbox_sys	disks	Ok	%9
+rustbox_sys	samples	sandbox::for_samples	%5@1
+rustbox_sys	login_records	Ok	%4
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::read	Ok	%1.0

@@ -849,3 +849,15 @@ theorem decimalDigits (n b : Nat) (bits : 1 ≤ b ∧ b ≤ 1000000000)
       ratios.2 (by unfold hi; exact highBound _)
   exact bracket n lo hi bounds bot top
 #print axioms decimalDigits
+
+-- Stacks are oldest first. A pop after a push restores every existing
+-- definition, and removes the map entry when this was the first binding.
+theorem macroPop (xs : List α) (x : α) :
+    let stack := xs ++ [x]
+    let rest := stack.dropLast
+    stack.getLast? = some x ∧
+      (if rest.isEmpty then none else some rest) =
+        (if xs.isEmpty then none else some xs) := by
+  simp
+
+#print axioms macroPop

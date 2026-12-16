@@ -1420,8 +1420,10 @@ def scope_rules():
     rows = (here/"scopes.tsv").read_text().splitlines()
     rules = {}
     for row in rows:
-        crate, name, op, owner = row.split("\t")
-        rules[crate, "fn "+name] = op, owner
+        crate, name, *plan = row.split("\t")
+        if not plan or len(plan) % 2:
+            raise ValueError(row)
+        rules[crate, "fn "+name] = list(zip(plan[::2], plan[1::2]))
     if len(rows) != len(rules):
         raise ValueError("duplicate scope rule")
     return rules
@@ -1633,7 +1635,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 except KeyError:
                     continue
             if rule := scopes.get((key[0].rsplit("-", 1)[0], sig.split("(", 1)[0])):
-                spec = scoped(spec, *rule)
+                for step in rule:
+                    spec = scoped(spec, *step)
             if code and links is not None:
                 refs = re.findall("(?:const ZeroSized: | = )"+site, body)
                 if refs:
@@ -1663,6 +1666,18 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
 # owners to release. Integers are zero-based source expression results.
 def error_owners(hits):
     rules = {
+        ("rustbox_bc", ">::read_stdin_expr"): {5: [0], 9: [0]},
+        ("rustbox_pkgconf", "simulation"): {4: [1]},
+        ("rustbox_primitives", "break_lines"): {i: [0] for i in (6, 7, 9, 10)},
+        ("rustbox_primitives", "system.rs:18:1: 18:16>::read"): {4: [2], 6: [2]},
+        ("rustbox_primitives", "free::{closure#2}"): {8: [4]},
+        ("rustbox_sys", "shred.rs:17:1: 17:10>::prepare"): {11: [9, 6, 3]},
+        ("rustbox_sys", ">::zone_file"): {8: [5], 10: [5]},
+        ("rustbox_sys", "rewrite.rs:332:1: 332:17>::pin"): {7: [5, 1, 0]},
+        ("rustbox_sys", "fn disks"): {11: [9, 5]},
+        ("rustbox_sys", "fn samples"): {7: [5, 2]},
+        ("rustbox_sys", "fn login_records"): {7: [4, 1]},
+        ("rustbox_sys", "lib.rs:565:1: 565:20>::read"): {3: ["%1.1", "%1.0"]},
         ("rust_init", "ip"): {4: [0]},
         ("rustbox_awk", "io.rs:30:1: 30:11>::open"): {8: [6]},
         ("rustbox_primitives", "disk"): {5: [2]},
@@ -2308,6 +2323,13 @@ def store_rules(candidates, hits):
               (zero+[("#when true", ["%0"]), ("max", ["arg0.scale", "1"])], "%2")]
     require("rustbox_bc", "::total_digits(_1: &decimal::BigDec", paths)
 
+    get = [("get_mut", ["arg0.macros", "arg1"])]
+    pop = get+[("#option 1", ["%0"]), ("pop", ["%1"]), ("#drop", ["%2"]), ("is_empty", ["%1"])]
+    require("rustbox_primitives", "::popdef(_1: &mut M4State", [
+        (get+[("#option 0", ["%0"])], "()"),
+        (pop+[("#when false", ["%4"])], "()"),
+        (pop+[("#when true", ["%4"]), ("remove", ["arg0.macros", "arg1"]), ("#drop", ["%6"])], "()")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2535,10 +2557,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1587, closure=1154+2*extra, arithmetic=90+extra,
-                       branching=769, paths=2312, callbacks=415+extra, cleanup=99, captures=140,
-                       scalar=237, indices=552, indexed=278)
-    required.update({"#try Option": 70, "#try Result": 172})
+    required = Counter(function=1601, closure=1155+2*extra, arithmetic=90+extra,
+                       branching=777, paths=2333, callbacks=424+extra, cleanup=99, captures=144,
+                       scalar=237, indices=554, indexed=279)
+    required.update({"#try Option": 70, "#try Result": 185})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2549,7 +2571,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
