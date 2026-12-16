@@ -21,6 +21,19 @@ for width in (2, 4, 8, 16, 32, 64):
             cases.extend(f"{op} z0.d, z0.d, #0x{v:x}" for op in ("orr", "eor", "and"))
 
 
+for n in range(31):
+    for m in [0, 1, 15, 16, 30]:
+        for op in ['add', 'sub', 'eor', 'orr', 'and']:
+            for shift in (0, 1, 15, 31, 32, 63):
+                cases.append(f'{op} x{n}, x{m}, x{30-n}, lsl #{shift}')
+        for op in ['add', 'sub', 'mul', 'smax', 'smin', 'umin', 'umax']:
+            for lanes in ['16b', '8h', '4s']:
+                cases.append(f'{op} v{n}.{lanes}, v{m}.{lanes}, v{30-n}.{lanes}')
+    for op in ['lsl', 'lsr', 'asr', 'ror']:
+        for imm in (1, 2, 31, 32, 63):
+            cases.append(f'{op} x{n}, x{30-n}, #{imm}')
+
+
 def assemble(lines, *args):
     return subprocess.check_output(["llvm-mc", "-triple=aarch64", "-mattr=+sve", *args],
                                    input=("\n".join(lines)+"\n").encode())

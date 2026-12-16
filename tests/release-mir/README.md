@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,313 | 14,313 |
 | Blocks | 275,638 | 275,620 |
-| Blocks in bodies with functional checks | 138,123 | 138,101 |
+| Blocks in bodies with functional checks | 148,062 | 148,040 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,340 | 1,340 |
+| Acyclic without functional checks | 1,219 | 1,219 |
 | Cyclic without functional checks | 929 | 929 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1354,13 +1354,15 @@ now use the selector proofs. This reduces the unchecked total by two
 and saves 144 bytes on ARM64 and 192 on x86_64 in full installations.
 Compact installations omit objdump and were unchanged.
 
-LLVM 23.1.2 reassembled all 21,736 instructions printed by each installed
+LLVM 23.1.2 reassembled all 30,261 instructions printed by each installed
 full-profile objdump. The 80 hint and predicate cases included 33
 spelling differences after whitespace normalization, including seven
 numeric prefetch hints in place of names. Another 320 cases exercise loads
-and stores. The remaining 21,336 cases cover all distinct SVE masks
+and stores. Another 21,336 cases cover all distinct SVE masks
 for the four operations and check the MOV or DUPM alias explicitly.
-Four altered logs failed. To repeat, generate the
+The [decoder field checks](#aarch64-decoder-fields) added 8,525 arithmetic,
+vector and shift cases. Four altered logs failed in the earlier run.
+To repeat, generate the
 object on the host, run the middle command on each Linux target and
 check the captured logs on the host.
 
@@ -1369,6 +1371,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## AArch64 decoder fields
+
+The [reader](armslices.py) connects 1,335 bit and field calls in 121
+functions to [inclusive intervals](ArmSlices.in). The inventory records
+block, destination, input, return block and helper before each high and
+low bit. It freezes the observed locations. The [Lean proof](ArmSlices.lean.in)
+uses the [scalar helper model](bit_fields.lean.in) to show that for every
+32-bit input the result fits, each retained bit equals the corresponding
+input bit and every higher bit is zero. At five variable sites the reader
+follows scalar definitions through predecessor blocks. It checks 20
+position and width combinations there and 1,330 fixed calls.
+
+This trusts scalar def-use reconstruction and the MIR reader. The claims
+leave the architectural choice of field and how each caller uses it open.
+Lean rejected 121 changed widths. On each architecture, removing each
+call and changing each of 6,171 operands or return edges separately
+also disagreed with the inventory. LLVM reassembled all 30,261 outputs
+of each installed full-profile objdump to the original instruction bytes
+in the [round-trip test](arm_roundtrip.py). Compact installs omit objdump.
 
 ## Numbers and encodings
 
