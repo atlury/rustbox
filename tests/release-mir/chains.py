@@ -616,6 +616,13 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 r"^<(?:alloc::vec::)?Vec<[^;]+> as DerefMut>::deref_mut\(", x):
             return operand(x[x.index("(")+1:-1])
         if (tables.get("binbun_x86") is table and
+                (m := re.fullmatch(r"<State as DerefMut>::deref_mut\(((?:copy|move) _\d+)\)", x))):
+            a, ty = operand(m[1])
+            if (ty not in ("&mut State", "&mut generated::state::State") or
+                    types[reg] != "&mut generated::state::Fields" or not re.fullmatch(r"arg\d+", a)):
+                raise KeyError(x)
+            return a, types[reg]
+        if (tables.get("binbun_x86") is table and
                 (m := re.fullmatch(r"<State as Deref>::deref\(((?:copy|move) _\d+)\)", x))):
             a, ty = operand(m[1])
             if ty not in ("&State", "&mut State", "&generated::state::State") or types[reg] != "&generated::state::Fields":
@@ -679,11 +686,15 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 targets.append(fresh())
                 if widths is not None:
                     widths.append((["bool"], ty))
-            elif update := re.fullmatch(r"(Add|Sub|BitXor|BitAnd)\((.+), ((?:copy|move|const) .+)\)", write[3]):
+            elif update := re.fullmatch(r"(Add|Sub|BitXor|BitAnd|BitOr|Shr|Shl)\((.+), ((?:copy|move|const) .+)\)", write[3]):
                 if not re.fullmatch(bindings.scalar, ty):
                     return
                 left, right = atom(update[2]), atom(update[3])
-                if left[1] != ty or right[1] != ty:
+                if update[1] in ("Shr", "Shl"):
+                    if (left[1] != ty or not right[0].isdigit() or
+                            int(right[0]) >= int(ty[1:].replace("size", "64"))):
+                        return
+                elif left[1] != ty or right[1] != ty:
                     return
                 if left[0] in written or right[0] in written:
                     if left[0] != "arg0.hist_end" or left[0] != key or right[0] in written or not path:
@@ -811,8 +822,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 calls.append(("#load "+value, []))
                 targets.append(reg)
                 continue
-            aliases.append((len(calls), reg, value))
-            regs[reg] = "@"+reg, ty
+            if (tables.get("binbun_x86") is table and rhs.startswith("<State as DerefMut>::")
+                    and ty == "&mut generated::state::Fields"):
+                regs[reg] = value, ty
+            else:
+                aliases.append((len(calls), reg, value))
+                regs[reg] = "@"+reg, ty
             continue
         except KeyError:
             pass
@@ -1339,6 +1354,28 @@ def cases(spec, code, invert=False):
     return norm, [lookup[k] for k in order]
 
 
+def decode_errors(spec, table):
+    """Resolve constant DecodeError casts only in the decoder that defines the tags."""
+    if isinstance(spec, list):
+        return [decode_errors(path, table) for path in spec]
+    if [row for row in table["error::DecodeError"] if row[0] == "Invalid"] != [["Invalid", "3", "unit"]]:
+        raise ValueError("unexpected decoder error tag")
+    ops, result = spec
+    ids, out = {}, []
+    for i, (name, xs) in enumerate(ops):
+        args = [rename(ids, x) for x in xs]
+        if name in ("as_u8", "as_u16") and args == ["$DecodeError::Invalid"]:
+            value = "3"
+        elif (name == "BitOr" and xs == ["32768", f"%{i-1}"] and
+              ops[i-1] == ("as_u16", ["$DecodeError::Invalid"])):
+            value = str(32768 | 3)
+        else:
+            value = "%"+str(len(out))
+            out.append((name, args))
+        ids["%"+str(i)] = value
+    return out, rename(ids, result)
+
+
 def codec_paths(spec, sig, table):
     """Resolve codec imports only within their own expanded modules."""
     if isinstance(spec, list):
@@ -1623,6 +1660,11 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
         constructed = {}
         for path, loc, fields in re.findall(" = "+site+r" \{ ([^\n]+) \};", text):
             constructed.setdefault((path, loc), []).append([x.partition(": ")[0] for x in fields.split(", ")])
+        if f.name.startswith("binbun_x86-"):
+            state, fields = (lookup(tables[f.stem], "generated::state::"+t)[0][0].split()[1:]
+                             for t in ("State", "Fields"))
+            if state[0] != "fields" or set(state) & set(fields):
+                raise ValueError("ambiguous decoder projection")
         constants = promotions(text)
         constants.update(static_arrays(f, text))
         literals[f.name] = literal_values(text, tables[f.stem], claims)
@@ -1728,6 +1770,11 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     roots = {v for v, ty in regs.values() if ty.lstrip("&").removeprefix("mut ") in names}
                     spec = receiver(spec, roots)
                 values = local_values(sig, table, values, spec, code)
+                if (tables.get("binbun_x86") is table and
+                        table.get("$scope"+sig[3:].split("(")[0]) == [["generated::dynamic::"]] and
+                        table.get("$use/DecodeError") == [["error::DecodeError"]] and
+                        table.get("$usegenerated::dynamic::/DecodeError") == [["crate::DecodeError"]]):
+                    spec = decode_errors(spec, table)
                 if tables.get("compcol") is table:
                     spec = codec_paths(spec, sig, table)
                 spec = declaration_names(expand(spec, values, body), table)
@@ -2510,6 +2557,19 @@ def store_rules(candidates, hits):
                  ("#index", ["arg0.window", "%14"]), ("copy_from_slice", ["%15", "%3"]),
                  load, ("Add", ["%17", "%4"]), ("#store arg0.hist_end", ["%18"])], "()")])
 
+    require("binbun_x86", "fn nt_dfv_parser(", ([
+        ("BitAnd", ["arg0.vexdest210", "7"]), ("Shl", ["%0", "1"]), ("BitAnd", ["arg0.vexdest3", "1"]),
+        ("BitOr", ["%1", "%2"]), ("Shr", ["%3", "1"]), ("BitAnd", ["%3", "1"]),
+        ("Shl", ["%5", "3"]), ("BitOr", ["%4", "%6"]), ("#store arg0.dfv", ["%7"])], "()"))
+    sib, = [candidates[k][0] for k in hits if k[0].startswith("binbun_x86-") and ">::sib(" in k[2]]
+    fields = [("byte_at", ["arg1", "arg0.pos"]), ("Shr", ["%3", "6"]), ("#store arg0.sibscale", ["%4"]),
+              ("Shr", ["%3", "3"]), ("BitAnd", ["%6", "7"]), ("#store arg0.sibindex", ["%7"]),
+              ("BitAnd", ["%3", "7"]), ("#store arg0.sibbase", ["%9"]),
+              ("Add", ["arg0.pos", "1"]), ("#store arg0.pos", ["%11"])]
+    if (len(sib) != 5 or any(ops[3:13] != fields for ops, _ in sib[:3]) or
+            any(op.startswith("#store ") for ops, _ in sib[3:] for op, _ in ops)):
+        raise ValueError("decoder byte split")
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2619,6 +2679,9 @@ def validate(arch, files, out, checked):
         refs = [k for k in ready if k[0].startswith(crate+"-") and "::deref(_1: &"+ty+")" in k[2]]
         if len(refs) != 1:
             raise ValueError(("missing shared view", crate, ty))
+    if sum(k[0].startswith("binbun_x86-") and ">::deref_mut(_1: &mut State) -> &mut Fields" in k[2]
+           for k in ready) != 1:
+        raise ValueError("missing mutable decoder fields")
     on_error = error_owners(ready & candidates.keys())
     covered = Counter(
         (key[0].rsplit("-", 1)[0], key[2].split("(", 1)[0])
@@ -2738,9 +2801,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1653, closure=1169+2*extra, arithmetic=90+extra,
-                       branching=825, paths=2526, callbacks=441+extra, cleanup=99, captures=146,
-                       scalar=249, indices=572, indexed=284)
+    required = Counter(function=1664, closure=1169+2*extra, arithmetic=91+extra,
+                       branching=832, paths=2552, callbacks=441+extra, cleanup=99, captures=146,
+                       scalar=256, indices=572, indexed=284)
     required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
@@ -2752,7 +2815,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

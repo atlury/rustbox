@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 46,844 | 46,850 |
+| Blocks in bodies with functional checks | 46,928 | 46,934 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,507 | 2,508 |
+| Acyclic without functional checks | 2,496 | 2,497 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,653 | 1,653 |
+| Functions | 1,664 | 1,664 |
 | Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
-| With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,705 | 2,708 |
+| With additional arithmetic proof | 91 | 92 |
+| Distinct trace and arithmetic theorems | 2,717 | 2,720 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1853,6 +1853,17 @@ target rejected 15 changes each to pointer origins, conversions and
 pointee types, and one missing callback link. Lean rejected 104
 changed aliases and three stale position reads per target.
 
+Eleven decoder bodies use the separately checked mutable projection
+to disjoint state fields or a constant error code. The reader requires
+the declaration of `DecodeError::Invalid` and its imports before folding
+the cast. `decodeBytes` proves the flag rearrangement, recovery of a
+byte from its scale, index and base, and the high-bit error encoding.
+Per architecture Lean rejected 48 changed fields, 48 changed values,
+32 changed shifts or masks and three changed tags. Linux probes of
+the Rust functions exercised 65,536 byte pairs, 15,360 address byte
+splits, 3,840 opcode pairs, 256 prefix, rounding and displacement
+cases each and 16 end positions in both overflow modes.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1952,7 +1963,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,526 paths through 825 bodies and
+Each architecture covers 2,552 paths through 832 bodies and
 275 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

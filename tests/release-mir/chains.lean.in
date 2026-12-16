@@ -938,3 +938,16 @@ theorem historyAppend (cap area used bytes : Nat) (h : used ≤ cap + area) :
   dsimp only
   split <;> omega
 #print axioms historyAppend
+
+theorem decodeBytes (lo hi b : BitVec 8) :
+    let k := ((lo &&& 7) <<< 1) ||| (hi &&& 1)
+    ((k >>> 1) ||| ((k &&& 1) <<< 3)) = ((lo &&& 7) ||| ((hi &&& 1) <<< 3)) ∧
+    (((b >>> 6) <<< 6) ||| (((b >>> 3) &&& 7) <<< 3) ||| (b &&& 7)) = b ∧
+    ((32768 : BitVec 16) ||| 3) = 32771 := by
+  dsimp only
+  refine ⟨?_, ?_, by decide⟩
+  · ext i h
+    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    rcases this with h|h|h|h|h|h|h|h <;> subst i <;> simp
+  · revert b; decide +kernel
+#print axioms decodeBytes
