@@ -201,8 +201,61 @@ theorem archive (out : List Nat) (n w : Nat) (fit : out.length+w < 2^64) :
   · simp_all
   · simp; omega
 
+abbrev radix : Nat := 10^19
+
+def padded : Nat → Nat → List Nat
+  | 0, _ => []
+  | i+1, n => padded i (n/10) ++ [48+n%10]
+
+theorem padLength (i n : Nat) : (padded i n).length = i := by
+  induction i generalizing n <;> simp_all [padded]
+
+theorem regroup (n k : Nat) (h : 10^k ≤ n) :
+    decimal (n/10^k) ++ padded k (n%10^k) = decimal n := by
+  induction k generalizing n with
+  | zero => simp [padded]
+  | succ k ih =>
+    have le : 10^k ≤ n/10 := (Nat.le_div_iff_mul_le (by decide)).mpr (by rwa [← Nat.pow_succ])
+    have nz : n/10 ≠ 0 := Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) le)
+    rw [padded,Nat.pow_succ',Nat.mod_mul_right_div_self,Nat.mod_mul_right_mod,
+        ← Nat.div_div_eq_div_mul,← List.append_assoc,ih _ le,decimal.eq_1 n,ite_eq_right nz]
+
+def parts (n : Nat) : List Nat :=
+  if n = 0 then [] else n%radix :: parts (n/radix)
+termination_by n
+decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+
+def render : List Nat → List Nat
+  | [] => []
+  | x::xs => if xs = [] then decimal x else render xs ++ padded 19 x
+
+theorem chunks (n : Nat) (pos : 0 < n) :
+    render (parts n) = decimal n ∧ ∀ v ∈ parts n, v < 2^64 := by
+  rw [parts,ite_eq_right (by omega),render]
+  have bound : n%radix < 2^64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+  by_cases lt : n < radix
+  · rw [Nat.div_eq_of_lt lt, parts.eq_1 0,ite_eq_left rfl,ite_eq_left rfl]
+    exact ⟨by rw [Nat.mod_eq_of_lt lt], by simpa using bound⟩
+  · have p : 0 < n/radix := (Nat.le_div_iff_mul_le (by decide)).mpr (by omega)
+    have ne : parts (n/radix) ≠ [] := by rw [parts,ite_eq_right (by omega)]; simp
+    obtain ⟨e,h⟩ := chunks _ p
+    rw [ite_eq_right ne,e]
+    exact ⟨regroup n 19 (Nat.le_of_not_gt lt),List.forall_mem_cons.mpr ⟨bound,h⟩⟩
+termination_by n
+decreasing_by exact Nat.div_lt_self pos (by decide)
+
+theorem appendDecimal (out : List Nat) (n : Nat) :
+    (out ++ if n < 2^128 then decimal n else render (parts n)) = out ++ decimal n := by
+  split
+  · rfl
+  · rw [(chunks n (by omega)).1]
+
 #print axioms digits
 #print axioms room
 #print axioms buffers
 #print axioms archive
+#print axioms padLength
+#print axioms regroup
+#print axioms chunks
+#print axioms appendDecimal
 end Checked

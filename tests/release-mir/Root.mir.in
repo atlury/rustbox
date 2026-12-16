@@ -84,3 +84,43 @@ _18 = Vec::<u8>::extend_from_slice(copy _1, move _19) =>
 _24 = Add(copy _4, copy _3); _23 = Vec::<u8>::resize(move _1, move _24, const 32_u8) =>
 _0 = core::result::Result::<(), String>::Ok(const ()); goto -> bb12;
 return;
+
+fn factor::<impl at engines/primitive-core/src/factor.rs:16:1: 16:13>::append_decimal(_1: &BigUint, _2: &mut Vec<u8>) -> () {
+_3 = BigUint::to_u128(copy _1) =>
+_4 = discriminant(_3); switchInt(move _4) -> [1: bb2, 0: bb4, otherwise: bb29];
+_5 = copy ((_3 as Some).0: u128); _6 = append_u128(move _5, move _2) =>
+goto -> bb37;
+_7 = <BigUint as Clone>::clone(move _1) =>
+_8 = Vec::<u64>::new() =>
+_10 = &_7; _9 = BigUint::is_zero(move _10) =>
+switchInt(move _9) -> [0: bb9, otherwise: bb8];
+_19 = &_8; _18 = <Vec<u64> as Deref>::deref(move _19) -> [return: bb13, unwind unreachable];
+_14 = &_7; _13 = BigUint::div_rem_u64(move _14, const 10000000000000000000_u64) =>
+_11 = move (_13.0: factor::BigUint); _12 = copy (_13.1: u64); _16 = &mut _8; _15 = Vec::<u64>::push(move _16, move _12) =>
+drop(_7) =>
+_7 = copy _11; goto -> bb6;
+_17 = core::slice::<impl [u64]>::last(move _18) =>
+_20 = discriminant(_17); switchInt(move _20) -> [1: bb15, 0: bb18, otherwise: bb29];
+_48 = no_retag copy ((_17 as Some).0: &u64); _21 = copy (*_48); _23 = <u128 as From<u64>>::from(move _21) =>
+_22 = append_u128(move _23, copy _2) =>
+goto -> bb19;
+goto -> bb19;
+_26 = &_8; _25 = Vec::<u64>::len(move _26) =>
+_24 = core::num::<impl usize>::saturating_sub(move _25, const 1_usize) =>
+goto -> bb22;
+_28 = copy _24; _27 = Gt(move _28, const 0_usize); switchInt(move _27) -> [0: bb34, otherwise: bb23];
+_24 = Sub(copy _24, const 1_usize); _31 = &_8; _32 = copy _24; _30 = <Vec<u64> as Index<usize>>::index(move _31, move _32) =>
+_29 = copy (*_30); _33 = [const 48_u8; 19]; _35 = <core::ops::Range<usize> as Iterator>::rev(const core::ops::Range::<usize> {{ start: 0_usize, end: 19_usize }}) =>
+_34 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _35) =>
+_36 = move _34; goto -> bb27;
+_38 = &mut _36; _37 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _38) =>
+_39 = discriminant(_37); switchInt(move _39) -> [0: bb31, 1: bb30, otherwise: bb29];
+unreachable;
+_40 = copy ((_37 as Some).0: usize); _43 = copy _29; _42 = Rem(move _43, const 10_u64); _41 = move _42 as u8 (IntToInt); _44 = Lt(copy _40, const 19_usize); assert(move _44, "index out of bounds: the length is {} but the index is {}", const 19_usize, copy _40) -> [success: bb32, unwind unreachable];
+_47 = &_33; _46 = copy _47 as &[u8] (PointerCoercion(Unsize, Implicit)); _45 = Vec::<u8>::extend_from_slice(copy _2, move _46) -> [return: bb33, unwind unreachable];
+_33[_40] = Add(const 48_u8, move _41); _29 = Div(copy _29, const 10_u64); goto -> bb27;
+goto -> bb22;
+drop(_8) =>
+drop(_7) =>
+goto -> bb37;
+return;

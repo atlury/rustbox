@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,885 | 52,891 |
+| Blocks in bodies with functional checks | 52,980 | 52,986 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,200 | 2,201 |
-| Cyclic without functional checks | 1,657 | 1,656 |
+| Cyclic without functional checks | 1,654 | 1,653 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1340,7 +1340,7 @@ Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Multiword integers
 
-The [reader](limbs.py) checks the limb layout and the [twenty release
+The [reader](limbs.py) checks the limb layout and the [twenty-two release
 graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
 as a little-endian base 2^64 integer. It checks the one-word and
 two-word constructors and shows that trimming drops only high zeros,
@@ -1416,6 +1416,18 @@ after the integer checks completed. Each writer now requires a new file.
 The earlier 13 and 18 integer theorems reproduced their focused logs
 when replayed at `16b5f076` and `0f011de0` on both targets.
 
+The two shifts split a bit count into whole words and a remainder.
+The left proof checks the carry and the disjoint OR. The right
+proof reduces the high-to-low loop to division by a power of two.
+Both check numeric value given the slice and trimming contracts,
+successful allocation and index arithmetic fitting usize.
+
+Across shifts and decimal appends the matcher rejected 321 register,
+107 edge, 41 operation and 22 constant changes and 95 single-block
+deletions per target. Lean ruled out ten wrong results. Each Linux
+guest checked 12,288 shifts and 4,096 prefixed decimal outputs per
+overflow mode, including right shifts by usize::MAX.
+
 ## Find arguments
 
 The [reader](find_args.py) matches the [argument fetch and ten
@@ -1441,7 +1453,7 @@ diagnostics in eleven failure cases and one successful argument fetch.
 
 ## Integer roots and decimal output
 
-The [reader](roots.py) checks [five loops](Root.mir.in), including
+The [reader](roots.py) checks [six bodies](Root.mir.in), including
 the promoted comparison with Less. The [root proofs](Root.lean.in)
 use the floor square root from Lean's standard library. Averaging
 the estimate and the integer quotient preserves the lower bound
@@ -1467,6 +1479,12 @@ results. In each overflow mode each Linux guest compared the factor
 engine with Python integer square roots for 3,842 inputs. Extracted
 writers matched Rust formatting on 8,192 decimal writes and 90,112
 archive fields including error status and prefix preservation.
+
+For larger decimal writes each division extracts 19 digits. The
+top chunk has no padding. The proof shows the lower chunks occupy
+exactly 19 bytes each and recombine to the ordinary decimal output
+without touching the prefix. It assumes correct word division,
+conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 

@@ -6,7 +6,7 @@ from values import bodies, check_lean, declarations
 base = Path(__file__).with_name("Root.mir.in")
 rules = dict(s.split("\n", 1) for s in base.read_text().strip().split("\n\n"))
 proofs = {"isqrt": "large", "isqrt_u128": "small", "decimal": "archive",
-          "push_dec": "buffers", "append_u128": "buffers"}
+          "push_dec": "buffers", "append_u128": "buffers", "append_decimal": "appendDecimal"}
 
 
 def validate(arch, files, out):
@@ -31,11 +31,12 @@ def validate(arch, files, out):
                 if text.count(label) != 1 or " ".join(text.split(label)[1].partition("\n}")[0].split()) != expected:
                     raise ValueError(label)
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "roots", proofs[name]
-    if {sig for _, _, sig in hits} != set(rules) or len(hits) != 5:
+    if {sig for _, _, sig in hits} != set(rules) or len(hits) != len(proofs):
         raise ValueError(hits)
     dest = out/(arch+"-roots.lean")
     dest.write_text(base.with_name("Root.lean.in").read_text())
     check_lean(dest, ["below", "result", "safeSum", "seed", "small", "mask", "large",
-                      "digits", "room", "buffers", "archive"])
+                      "digits", "room", "buffers", "archive",
+                      "padLength", "regroup", "chunks", "appendDecimal"])
     print(arch, len(hits), "integer roots and decimal writes")
     return hits

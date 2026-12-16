@@ -924,6 +924,131 @@ theorem karatsuba (n : Nat) : smaller (multiply n) n := by
       · rw [orderedSpec _ _ _ v u (by omega) (sub _ (by omega)),Nat.mul_comm]
       · exact orderedSpec _ _ _ u v (by omega) (sub _ (by omega))
 
+theorem radixSplit (k : Nat) (h : k < 64) : B = 2^(64-k)*2^k := by
+  rw [← Nat.pow_add, Nat.sub_add_cancel (by omega)]
+
+theorem shuttle (x k c : Nat) (hk : k < 64) (hc : c < 2^k) :
+    ((x <<< k)%B ||| c) = (x*2^k+c)%B ∧
+    (x*2^k+c) >>> 64 = x >>> (64-k) := by
+  have eq : (x <<< k)%B = (x % 2^(64-k)) <<< k := by
+    rw [Nat.shiftLeft_eq,Nat.shiftLeft_eq,radixSplit k hk,Nat.mul_mod_mul_right]
+  have lt : x%2^(64-k)*2^k+c < B := by
+    have h := Nat.mul_le_mul_right (2^k) (Nat.mod_lt x (Nat.two_pow_pos (64-k)))
+    rw [Nat.succ_mul] at h
+    rw [radixSplit k hk]
+    omega
+  constructor
+  · rw [eq,← Nat.shiftLeft_add_eq_or_of_lt hc,Nat.shiftLeft_eq,← Nat.mod_add_mod,
+        ← Nat.shiftLeft_eq x k, eq,Nat.shiftLeft_eq,Nat.mod_eq_of_lt lt]
+  · rw [Nat.shiftRight_eq_div_pow,Nat.shiftRight_eq_div_pow]
+    change (x*2^k+c)/B = _
+    rw [radixSplit k hk,Nat.mul_comm (2^_),← Nat.div_div_eq_div_mul,Nat.add_comm,
+        Nat.add_mul_div_right _ _ (Nat.two_pow_pos k),Nat.div_eq_of_lt hc,Nat.zero_add]
+
+def lwords (k : Nat) : List Nat → Nat → List Nat
+  | [], c => [c]
+  | x::xs, c => ((x <<< k)%B ||| c) :: lwords k xs (x >>> (64-k))
+
+theorem lspec (xs : List Nat) (k c : Nat) (fit : small xs) (hk : k < 64) (hc : c < 2^k) :
+    value (lwords k xs c) = value xs*2^k+c ∧ small (lwords k xs c) ∧
+      (lwords k xs c).length = xs.length+1 := by
+  induction xs generalizing c with
+  | nil =>
+    have h := Nat.lt_of_lt_of_le hc (Nat.pow_le_pow_right (by decide) (show k ≤ 64 by omega))
+    simp [lwords,value,small,h,B] at *
+  | cons x xs ih =>
+    obtain ⟨hx,sx⟩ := List.forall_mem_cons.mp fit
+    have lt : x >>> (64-k) < 2^k := by
+      rw [Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),Nat.mul_comm,← radixSplit k hk]
+      exact hx
+    obtain ⟨v,s,l⟩ := ih _ sx lt
+    obtain ⟨lo,hi⟩ := shuttle x k c hk hc
+    rw [lwords,lo]
+    refine ⟨?_,List.forall_mem_cons.mpr ⟨Nat.mod_lt _ (by decide),s⟩,by simp [l]⟩
+    rw [value,v,← hi,value,Nat.shiftRight_eq_div_pow,Nat.mul_add,Nat.add_mul,Nat.mul_assoc]
+    have eq := Nat.mod_add_div (x*2^k+c) B
+    unfold B at *; omega
+
+def rwords (k : Nat) : List Nat → List Nat × Nat
+  | [] => ([],0)
+  | x::xs =>
+    let (out,c) := rwords k xs
+    ((x >>> k ||| c) :: out, (x <<< (64-k))%B)
+
+theorem rspec (xs : List Nat) (k : Nat) (fit : small xs) (hk : k < 64) :
+    (rwords k xs).1 = (divide (2^k) xs).1 ∧
+    (rwords k xs).2 = (divide (2^k) xs).2 <<< (64-k) := by
+  have hd : 2^k < B := Nat.pow_lt_pow_right (by decide) hk
+  induction xs with
+  | nil => simp [rwords,divide]
+  | cons x xs ih =>
+    obtain ⟨hx,sx⟩ := List.forall_mem_cons.mp fit
+    obtain ⟨_,hr,_,_⟩ := divideSpec xs _ sx (Nat.two_pow_pos k) hd
+    obtain ⟨eq,_,lt⟩ := divideStep x _ _ hx hr hd
+    have h : x >>> k < 2^(64-k) := by
+      rw [Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← radixSplit k hk]
+      exact hx
+    obtain ⟨v,c⟩ := ih sx
+    simp only [rwords,divide,v,c,Nat.mod_eq_of_lt lt]
+    rw [eq]
+    rw [Nat.or_comm, ← Nat.shiftLeft_add_eq_or_of_lt h,Nat.shiftLeft_eq,Nat.shiftRight_eq_div_pow,
+        Nat.shiftLeft_eq,Nat.shiftLeft_eq,radixSplit k hk,Nat.mul_comm (2^(64-k)) (2^k),
+        Nat.mul_assoc,Nat.mul_add_div (Nat.two_pow_pos k),Nat.mul_add_mod,Nat.mul_mod_mul_right,Nat.mul_comm]
+    exact ⟨rfl,rfl⟩
+
+def leftShift (xs : List Nat) (n : Nat) :=
+  if xs = [] ∨ n = 0 then xs else
+  trim (List.replicate (n/64) 0 ++ if n%64 = 0 then xs else lwords (n%64) xs 0)
+
+def rightShift (xs : List Nat) (n : Nat) :=
+  if n/64 ≥ xs.length then [] else
+    let rest := xs.drop (n/64)
+    trim (if n%64 = 0 then rest else (rwords (n%64) rest).1)
+
+theorem splitPower (n : Nat) : 2^n = B^(n/64)*2^(n%64) := by
+  rw [← Nat.pow_mul,← Nat.pow_add,Nat.div_add_mod]
+
+theorem shiftL (xs : List Nat) (n : Nat) (fit : small xs) :
+    value (leftShift xs n) = value xs <<< n := by
+  have v (i : Nat) : value (List.replicate i 0) = 0 := by
+    induction i <;> simp_all [value,List.replicate_succ]
+  rw [leftShift,Nat.shiftLeft_eq]
+  split
+  next h => rcases h with rfl|rfl <;> simp [value]
+  · rw [(trimSpec _).1,valueAppend,v,List.length_replicate,Nat.zero_add,splitPower]
+    split
+    next h => simp [h,Nat.mul_comm]
+    · rw [(lspec _ _ _ fit (Nat.mod_lt _ (by decide)) (Nat.two_pow_pos _)).1,Nat.add_zero]
+      ac_rfl
+
+theorem dropWords (xs : List Nat) (m : Nat) (fit : small xs) :
+    value (xs.drop m) = value xs / B^m := by
+  induction m generalizing xs with
+  | zero => simp
+  | succ m ih =>
+    cases xs with
+    | nil => simp [value]
+    | cons x xs =>
+      obtain ⟨hx,sx⟩ := List.forall_mem_cons.mp fit
+      rw [List.drop_succ_cons,ih _ sx,Nat.pow_succ',← Nat.div_div_eq_div_mul,value,
+          Nat.add_mul_div_left _ _ (by decide),Nat.div_eq_of_lt hx,Nat.zero_add]
+
+theorem shiftR (xs : List Nat) (n : Nat) (fit : small xs) :
+    value (rightShift xs n) = value xs >>> n := by
+  rw [rightShift,Nat.shiftRight_eq_div_pow,splitPower,← Nat.div_div_eq_div_mul,← dropWords _ _ fit]
+  split
+  next h => simp [List.drop_eq_nil_of_le h,value]
+  · dsimp only
+    rw [(trimSpec _).1]
+    split
+    next h => simp [h]
+    · have hk : n%64 < 64 := Nat.mod_lt _ (by decide)
+      have s : small (xs.drop (n/64)) := fun x h => fit x (List.mem_of_mem_drop h)
+      have p := Nat.two_pow_pos (n%64)
+      obtain ⟨e,r,_⟩ := divideSpec _ _ s p (Nat.pow_lt_pow_right (by decide) hk)
+      rw [(rspec _ _ s hk).1]
+      exact ((Nat.div_mod_unique p).mpr ⟨(Nat.add_comm ..).trans e.symm,r⟩).1.symm
+
 #print axioms one
 #print axioms fromWord
 #print axioms fromWide
@@ -980,4 +1105,12 @@ theorem karatsuba (n : Nat) : smaller (multiply n) n := by
 #print axioms balanced
 #print axioms orderedSpec
 #print axioms karatsuba
+#print axioms radixSplit
+#print axioms shuttle
+#print axioms lspec
+#print axioms rspec
+#print axioms splitPower
+#print axioms shiftL
+#print axioms dropWords
+#print axioms shiftR
 end Checked

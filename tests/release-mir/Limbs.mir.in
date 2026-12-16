@@ -483,3 +483,64 @@ drop(_90) =>
 goto -> bb71;
 goto -> bb71;
 return;
+
+fn factor::<impl at engines/primitive-core/src/factor.rs:16:1: 16:13>::shl_bits(_1: &BigUint, _2: usize) -> BigUint {
+_3 = BigUint::is_zero(copy _1) =>
+switchInt(move _3) -> [0: bb2, otherwise: bb3];
+switchInt(copy _2) -> [0: bb3, otherwise: bb5];
+_0 = <BigUint as Clone>::clone(move _1) =>
+goto -> bb32;
+_4 = Div(copy _2, const 64_usize); _5 = Rem(copy _2, const 64_usize); _10 = &((*_1).0: alloc::vec::Vec<u64>); _9 = Vec::<u64>::len(move _10) =>
+_8 = Add(move _9, copy _4); _12 = Ne(copy _5, const 0_usize); _11 = <usize as From<bool>>::from(move _12) =>
+_7 = Add(move _8, move _11); _6 = alloc::vec::from_elem::<u64>(const 0_u64, move _7) =>
+switchInt(copy _5) -> [0: bb9, otherwise: bb14];
+_15 = &mut _6; _19 = &((*_1).0: alloc::vec::Vec<u64>); _18 = Vec::<u64>::len(move _19) =>
+_17 = Add(copy _4, move _18); _16 = core::ops::Range::<usize> { start: copy _4, end: move _17 }; _14 = <Vec<u64> as IndexMut<core::ops::Range<usize>>>::index_mut(move _15, move _16) =>
+_21 = &((*_1).0: alloc::vec::Vec<u64>); _20 = <Vec<u64> as Deref>::deref(move _21) =>
+_13 = core::slice::<impl [u64]>::copy_from_slice(move _14, move _20) =>
+goto -> bb30;
+_22 = const 0_u64; _27 = &((*_1).0: alloc::vec::Vec<u64>); _26 = <Vec<u64> as Deref>::deref(move _27) =>
+_25 = core::slice::<impl [u64]>::iter(move _26) =>
+_24 = <core::slice::Iter<'_, u64> as Iterator>::enumerate(move _25) =>
+_23 = <Enumerate<core::slice::Iter<'_, u64>> as IntoIterator>::into_iter(move _24) =>
+_28 = move _23; goto -> bb19;
+_30 = &mut _28; _29 = <Enumerate<core::slice::Iter<'_, u64>> as Iterator>::next(move _30) =>
+_31 = discriminant(_29); switchInt(move _31) -> [0: bb23, 1: bb22, otherwise: bb21];
+unreachable;
+_32 = copy (((_29 as Some).0: (usize, &u64)).0: usize); _48 = no_retag copy (((_29 as Some).0: (usize, &u64)).1: &u64); _33 = copy (*_48); _34 = Shl(copy _33, copy _5); _36 = &mut _6; _37 = Add(copy _4, copy _32); _35 = <Vec<u64> as IndexMut<usize>>::index_mut(move _36, move _37) -> [return: bb24, unwind unreachable];
+_39 = copy _22; switchInt(copy _39) -> [0: bb26, otherwise: bb25];
+(*_35) = BitOr(move _34, move _22); _38 = Sub(const 64_usize, copy _5); _22 = Shr(copy _33, move _38); goto -> bb19;
+_41 = &mut _6; _44 = &((*_1).0: alloc::vec::Vec<u64>); _43 = Vec::<u64>::len(move _44) -> [return: bb27, unwind unreachable];
+goto -> bb29;
+_42 = Add(copy _4, move _43); _40 = <Vec<u64> as IndexMut<usize>>::index_mut(move _41, move _42) =>
+(*_40) = move _22; goto -> bb29;
+goto -> bb30;
+_46 = &mut _6; _45 = trim_vec(move _46) =>
+_47 = move _6; _0 = BigUint { limbs: move _47 }; goto -> bb32;
+return;
+
+fn factor::<impl at engines/primitive-core/src/factor.rs:16:1: 16:13>::shr_bits(_1: &BigUint, _2: usize) -> BigUint {
+_3 = Div(copy _2, const 64_usize); _6 = &((*_1).0: alloc::vec::Vec<u64>); _5 = Vec::<u64>::len(move _6) =>
+_4 = Ge(copy _3, move _5); switchInt(move _4) -> [0: bb3, otherwise: bb2];
+_0 = BigUint::zero() -> [return: bb22, unwind unreachable];
+_7 = Rem(copy _2, const 64_usize); _10 = &((*_1).0: alloc::vec::Vec<u64>); _9 = Vec::<u64>::len(move _10) =>
+_8 = Sub(move _9, copy _3); _11 = alloc::vec::from_elem::<u64>(const 0_u64, copy _8) =>
+switchInt(copy _7) -> [0: bb6, otherwise: bb10];
+_14 = &mut _11; _13 = <Vec<u64> as DerefMut>::deref_mut(move _14) =>
+_16 = &((*_1).0: alloc::vec::Vec<u64>); _17 = core::ops::RangeFrom::<usize> { start: copy _3 }; _15 = <Vec<u64> as Index<core::ops::RangeFrom<usize>>>::index(move _16, move _17) =>
+_12 = core::slice::<impl [u64]>::copy_from_slice(move _13, move _15) =>
+goto -> bb20;
+_18 = const 0_u64; _21 = core::ops::Range::<usize> { start: const 0_usize, end: copy _8 }; _20 = <core::ops::Range<usize> as Iterator>::rev(move _21) =>
+_19 = <Rev<core::ops::Range<usize>> as IntoIterator>::into_iter(move _20) =>
+_22 = move _19; goto -> bb13;
+_24 = &mut _22; _23 = <Rev<core::ops::Range<usize>> as Iterator>::next(move _24) =>
+_25 = discriminant(_23); switchInt(move _25) -> [0: bb17, 1: bb16, otherwise: bb15];
+unreachable;
+_26 = copy ((_23 as Some).0: usize); _29 = &((*_1).0: alloc::vec::Vec<u64>); _30 = Add(copy _3, copy _26); _28 = <Vec<u64> as Index<usize>>::index(move _29, move _30) -> [return: bb18, unwind unreachable];
+goto -> bb20;
+_27 = copy (*_28); _31 = Shr(copy _27, copy _7); _33 = &mut _11; _32 = <Vec<u64> as IndexMut<usize>>::index_mut(move _33, move _26) =>
+(*_32) = BitOr(move _31, move _18); _34 = Sub(const 64_usize, copy _7); _18 = Shl(copy _27, move _34); goto -> bb13;
+_36 = &mut _11; _35 = trim_vec(move _36) =>
+_37 = move _11; _0 = BigUint { limbs: move _37 }; goto -> bb23;
+goto -> bb23;
+return;

@@ -11,7 +11,7 @@ proofs = {"one": "one", "from_u64": "fromWord", "from_u128": "fromWide",
           "gcd_u64": "binaryGcd", "mul_schoolbook": "schoolbook", "from_decimal": "parseDigits",
           "to_be_bytes_trimmed": "bigEndian", "add_slices": "sumSpec", "sub_slices": "diffSpec",
           "sub_in_place": "diffSpec", "add_at_offset": "offsetSpec", "cmp_slices": "cmpSpec",
-          "mul_slices": "karatsuba"}
+          "mul_slices": "karatsuba", "shl_bits": "shiftL", "shr_bits": "shiftR"}
 
 
 def validate(arch, files, out):
@@ -55,6 +55,7 @@ def validate(arch, files, out):
                       "appendBE", "readBack", "bigEndian", "zeroBytes",
                       "lowWord", "sumSpec", "diffSpec", "valueAppend", "neutral", "bumpSpec", "placeSpec", "padded",
                       "offsetSpec", "shorter", "equalWidth", "cmpSpec", "blockSpec", "cross",
-                      "splitSpec", "balanced", "orderedSpec", "karatsuba"])
+                      "splitSpec", "balanced", "orderedSpec", "karatsuba",
+                      "radixSplit", "shuttle", "lspec", "rspec", "splitPower", "shiftL", "dropWords", "shiftR"])
     print(arch, len(hits), "multiword integer operations")
     return hits
