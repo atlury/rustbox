@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 40,699 | 40,711 |
+| Blocks in bodies with functional checks | 40,799 | 40,811 |
 | Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without functional checks | 3,062 | 3,061 |
-| Cyclic without functional checks | 1,740 | 1,739 |
+| Cyclic without functional checks | 1,737 | 1,736 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,25 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Flex and Bison scanner
+
+[The checker](generator_scan.py) requires the three generator-source
+graphs and the promoted opening brace. [Lean](Generator.lean.in)
+relates skipping escaped bytes to backslash parity and checks the byte
+bounds for terminated literals and comments. Action depth agrees with
+counting opening and closing braces separately up to the first balance.
+Complete literals and comments are opaque to this count. A comment opener
+under trim returns an error or a nonempty in-range span, so the unwrap
+has a value on success and the suffix strictly shrinks.
+
+This uses a manual translation, valid UTF-8, Rust's whitespace and
+first-match search contracts, and a stream of ordinary bytes, braces,
+skipped spans and lexical errors for the action proof. It does not prove
+that tokenization yields that stream for all source text. Linux guest
+tests compared each function with a character-based scanner on 67,874
+inputs per architecture and overflow mode. The checks rejected changes
+to 100 function blocks, one constant block and eight Lean claims per target.
 
 ## Text command status and diagnostics
 

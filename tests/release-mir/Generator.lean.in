@@ -1,0 +1,165 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+-- Byte offsets. A quote closes only after an even run of backslashes.
+abbrev B := List Nat
+
+def parity (q : Nat) : Bool → B → Option Nat
+  | _, [] => none
+  | escaped, x::xs =>
+    if !escaped && x == q then some 1
+    else (parity q (!escaped && x == 92) xs).map (·+1)
+
+def literal (q : Nat) : B → Option Nat
+  | [] => none
+  | x::xs =>
+    if x = 92 then
+      match xs with
+      | [] => none
+      | _::rest => (literal q rest).map (·+2)
+    else if x = q then some 1 else (literal q xs).map (·+1)
+
+theorem escapes (q : Nat) (ok : q ≠ 92) (xs : B) :
+    literal q xs = parity q false xs := by
+  fun_induction literal q xs with
+  | case1 => rfl
+  | case2 => simp_all [parity, Ne.symm ok]
+  | case3 =>
+    simp_all [parity, Ne.symm ok, Option.map_map, Function.comp_def]
+  | case4 => simp_all [parity]
+  | case5 x xs a b ih => simp [parity, b, show (x == 92) = false by simp [a], ih]
+#print axioms escapes
+
+theorem limit (q : Nat) (esc : Bool) (xs : B) (n : Nat)
+    (h : parity q esc xs = some n) : 0 < n ∧ n ≤ xs.length := by
+  induction xs generalizing esc n with
+  | nil => simp [parity] at h
+  | cons x xs ih =>
+    rw [parity] at h
+    split at h
+    · simp only [Option.some.injEq] at h; simp [← h]
+    · obtain ⟨k,hk,rfl⟩ := Option.map_eq_some_iff.mp h
+      have := ih _ _ hk
+      simp; omega
+#print axioms limit
+
+-- FIND returns the first delimiter, as a byte offset from the slice start.
+def enclosed (len i : Nat) := i+2 ≤ len
+theorem comment (len i : Nat) (h : enclosed len i) :
+    i+4 = 2+i+2 ∧ 4 ≤ i+4 ∧ i+4 ≤ len+2 := by unfold enclosed at h; omega
+#print axioms comment
+
+theorem line (len : Nat) (nl : Option Nat) (min : 2 ≤ len)
+    (first : ∀ i, nl = some i → 2 ≤ i ∧ i < len) :
+    2 ≤ nl.getD len ∧ nl.getD len ≤ len := by
+  cases nl with
+  | none => exact ⟨min,Nat.le_refl _⟩
+  | some i => exact ⟨(first i rfl).1,Nat.le_of_lt (first i rfl).2⟩
+#print axioms line
+
+-- The action scanner consumes bytes or entire lexemes from quoted.
+-- No brace within a consumed lexeme reaches the depth counter.
+inductive Atom where
+  | left | right | skip (extra : Nat) | bad (msg : String)
+
+abbrev Answer := String ⊕ Nat
+def walk : List Atom → Nat → Nat → Answer
+  | [], _, _ => .inl "unterminated C action"
+  | .left::xs, d, i => walk xs (d+1) (i+1)
+  | .right::xs, d, i =>
+    let next := d-1
+    if next = 0 then .inr (i+1) else walk xs next (i+1)
+  | .skip n::xs, d, i => walk xs d (i+(n+1))
+  | .bad e::_, _, _ => .inl e
+
+-- Count the two delimiter classes separately. The first equality closes
+-- the initial brace. The tail contributes no bytes and cannot cause errors.
+def balance : List Atom → Nat → Nat → Answer
+  | [], _, _ => .inl "unterminated C action"
+  | .left::xs, l, r => Sum.map id (·+1) (balance xs (l+1) r)
+  | .right::xs, l, r =>
+    if l = r+1 then .inr 1 else Sum.map id (·+1) (balance xs l (r+1))
+  | .skip n::xs, l, r => Sum.map id (·+(n+1)) (balance xs l r)
+  | .bad e::_, _, _ => .inl e
+
+theorem nesting (xs : List Atom) (l r i : Nat) (live : r < l) :
+    walk xs (l-r) i = Sum.map id (i+·) (balance xs l r) := by
+  induction xs generalizing l r i with
+  | nil => rfl
+  | cons t xs ih =>
+    cases t with
+    | bad => rfl
+    | left =>
+      rw [walk, balance, show l-r+1 = l+1-r by omega, ih (l+1) r _ (by omega)]
+      cases balance xs (l+1) r <;> simp <;> omega
+    | right =>
+      by_cases done : l = r+1
+      · simp [walk,balance,done]
+      · have ne : l-r-1 ≠ 0 := by omega
+        simp only [walk, balance, ite_eq_right done, ite_eq_right ne]
+        rw [show l-r-1 = l-(r+1) by omega, ih l (r+1) _ (by omega)]
+        cases balance xs l (r+1) <;> simp <;> omega
+    | skip n =>
+      rw [walk, balance, ih l r _ live]
+      cases balance xs l r <;> simp <;> omega
+#print axioms nesting
+
+theorem stride (i n len depth : Nat) (bound : len < 2^63)
+    (live : i < len) (invariant : 0 < depth ∧ depth ≤ i)
+    (size : 0 < n ∧ n ≤ len-i) :
+    depth+1 ≤ i+1 ∧ i+1 < 2^64 ∧ i+2 < 2^64 ∧ i+n ≤ len ∧
+    len-(i+n) < len-i ∧ (depth-1 = 0 ↔ depth = 1) := by omega
+#print axioms stride
+
+-- A trim step starts at the first non-whitespace byte. A comment
+-- opener never selects the no-literal outcome, even on malformed input.
+def opener : B → Bool
+  | 47::42::_ | 47::47::_ => true
+  | _ => false
+
+def quoted (block line : B → Option Nat) : B → Option (Option Nat)
+  | 47::42::xs => (block xs).map (fun i => some (i+4))
+  | 47::47::xs => some (some ((line xs).getD xs.length+2))
+  | q::xs => if q = 39 ∨ q = 34 then (literal q xs).map (fun i => some (i+1))
+             else some none
+  | [] => some none
+
+theorem trim (block line : B → Option Nat) (xs : B)
+    (valid : ∀ b i, block b = some i → i+2 ≤ b.length)
+    (nl : ∀ b i, line b = some i → i < b.length)
+    (h : opener xs = true) :
+    quoted block line xs = none ∨
+      ∃ n, quoted block line xs = some (some n) ∧ n ≤ xs.length ∧
+        (xs.drop n).length < xs.length := by
+  fun_cases opener xs with
+  | case1 b =>
+    cases e : block b with
+    | none => simp [quoted,e]
+    | some i =>
+      have := valid b i e
+      right; exact ⟨i+4, by simp [quoted,e], by simp; omega, by simp; omega⟩
+  | case2 b =>
+    right
+    refine ⟨(line b).getD b.length+2, by simp [quoted], ?_, ?_⟩
+    · cases e : line b with
+      | none => simp
+      | some i => have := nl b i e; simp; omega
+    · simp; omega
+  | case3 => unfold opener at h; split at h <;> simp_all
+#print axioms trim
+
+theorem quotedEnd (block line : B → Option Nat) (q : Nat) (xs : B)
+    (ok : q = 39 ∨ q = 34) :
+    quoted block line (q::xs) = (parity q false xs).map (fun i => some (i+1)) ∧
+    (∀ n, quoted block line (q::xs) = some (some n) → 2 ≤ n ∧ n ≤ xs.length+1) := by
+  have h : quoted block line (q::xs) = (parity q false xs).map (fun i => some (i+1)) := by
+    have e := escapes q (by omega) xs
+    rcases ok with rfl|rfl <;> simp [quoted,e]
+  refine ⟨h, ?_⟩
+  intro n he
+  rw [h] at he
+  obtain ⟨k,hk,eq⟩ := Option.map_eq_some_iff.mp he
+  have := limit q false xs k hk
+  simp at eq; omega
+#print axioms quotedEnd
