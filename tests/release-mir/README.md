@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,768 | 54,774 |
+| Blocks in bodies with functional checks | 54,926 | 54,932 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,041 | 2,042 |
+| Acyclic without functional checks | 2,028 | 2,029 |
 | Cyclic without functional checks | 1,637 | 1,636 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1314,6 +1314,39 @@ tested the extracted helpers against independent field arithmetic
 and mnemonic construction. Each overflow mode covered the 384
 shift cases, 1,536 structure selections, 392 pair and multiply
 selections and 192 increment or decrement selections.
+
+## ARM64 tables and prefetch operands
+
+The [reader](arm_tables.py) translates three prefetch selectors into
+[Lean](ArmTables.lean.in) and checks the label constants, fallback
+immediates and all 112 in-range inputs. It reads 60 atomic operation
+names and checks the five 32-entry register banks. [Ten fixed graphs](ArmTables.mir.in)
+cover these lookups, scalar sizes, the tile register, wide move
+selection, conditional branches and pattern names. Claims require
+valid field widths, valid table indices and returning callees. Pattern
+checks cover the named range and table contents. Full instruction
+decoding, alias preferences and exact rendering remain separate.
+
+Each guest in each overflow mode ran extracted functions on 196,608
+prefetch fields, 262,144 register choices, 16,384 move fields, 60
+mnemonics, 256 patterns, eight branch cases and one tile. Per target
+the fixed graphs rejected 94 block deletions and changes to 300
+registers, 112 edges, 88 operations and 71 constants. Lean rejected
+13 altered claims.
+
+LLVM 23.1.2 reassembled all 400 instructions printed by each installed
+full-profile objdump. The 80 hint and predicate cases included 33
+spelling differences after whitespace normalization, including seven
+numeric prefetch hints in place of names. The other 320 cases exercise
+loads and stores. Four altered logs failed. To repeat, generate the
+object on the host, run the middle command on each Linux target and
+check the captured logs on the host.
+
+```sh
+python3 tests/release-mir/arm_roundtrip.py >ops.o
+objdump -d ops.o >output.log
+python3 tests/release-mir/arm_roundtrip.py output.log
+```
 
 ## Regex selection and byte cache
 

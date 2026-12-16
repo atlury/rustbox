@@ -1,0 +1,113 @@
+moveWide fn move_wide_preferred(_1: u32, _2: u32, _3: u32, _4: u32) -> bool {
+_5 = BitAnd(copy _1, const 1_u32); _6 = BitAnd(copy _2, const 1_u32); _7 = BitAnd(copy _3, const 63_u32); _8 = BitAnd(copy _4, const 63_u32); _9 = copy _7 as i32 (IntToInt); _10 = copy _8 as i32 (IntToInt); switchInt(copy _5) -> [1: bb1, otherwise: bb2];
+_11 = const 64_i32; switchInt(copy _6) -> [1: bb4, otherwise: bb3];
+_11 = const 32_i32; goto -> bb4;
+_0 = const false; goto -> bb18;
+switchInt(copy _5) -> [0: bb5, otherwise: bb11];
+switchInt(copy _6) -> [0: bb6, otherwise: bb10];
+_12 = bit(move _7, const 5_u32) -> [return: bb7, unwind unreachable];
+switchInt(copy _12) -> [0: bb8, otherwise: bb9];
+goto -> bb11;
+goto -> bb10;
+_0 = const false; goto -> bb18;
+_13 = Lt(copy _9, const 16_i32); switchInt(move _13) -> [0: bb13, otherwise: bb12];
+_15 = Neg(copy _10); _14 = core::num::<impl i32>::rem_euclid(move _15, const 16_i32) -> [return: bb14, unwind unreachable];
+_19 = copy _11; _18 = Sub(move _19, const 15_i32); _17 = Ge(copy _9, move _18); switchInt(move _17) -> [0: bb16, otherwise: bb15];
+_16 = Sub(const 15_i32, copy _9); _0 = Le(move _14, move _16); goto -> bb18;
+_20 = core::num::<impl i32>::rem_euclid(move _10, const 16_i32) -> [return: bb17, unwind unreachable];
+_0 = const false; goto -> bb19;
+_22 = Sub(move _11, const 15_i32); _21 = Sub(copy _9, move _22); _0 = Le(move _20, move _21); goto -> bb18;
+goto -> bb19;
+return;
+
+loadBank fn ldst::fp_reg(_1: u32, _2: u32) -> Register {
+_4 = BitAnd(copy _2, const 31_u32); _3 = move _4 as usize (IntToInt); switchInt(copy _1) -> [0: bb5, 1: bb4, 2: bb3, 3: bb2, otherwise: bb1];
+_13 = const register::BANK_Q; _14 = Lt(copy _3, const 32_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb10, unwind unreachable];
+_11 = const register::BANK_D; _12 = Lt(copy _3, const 32_usize); assert(move _12, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb9, unwind unreachable];
+_9 = const register::BANK_S; _10 = Lt(copy _3, const 32_usize); assert(move _10, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb8, unwind unreachable];
+_7 = const register::BANK_H; _8 = Lt(copy _3, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb7, unwind unreachable];
+_5 = const register::BANK_B; _6 = Lt(copy _3, const 32_usize); assert(move _6, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb6, unwind unreachable];
+_0 = copy _5[_3]; goto -> bb11;
+_0 = copy _7[_3]; goto -> bb11;
+_0 = copy _9[_3]; goto -> bb11;
+_0 = copy _11[_3]; goto -> bb11;
+_0 = copy _13[_3]; goto -> bb11;
+return;
+
+atomicLoad fn lsfe_ld_code(_1: usize, _2: usize, _3: bool) -> Mnemonic {
+switchInt(copy _3) -> [0: bb4, otherwise: bb1];
+_4 = const decode::ldst::lsfe_ld_code::BF; _5 = Lt(copy _1, const 5_usize); assert(move _5, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _1) -> [success: bb2, unwind unreachable];
+_6 = Lt(copy _2, const 4_usize); assert(move _6, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _2) -> [success: bb3, unwind unreachable];
+_0 = copy _4[_1][_2]; goto -> bb7;
+_7 = const decode::ldst::lsfe_ld_code::F; _8 = Lt(copy _1, const 5_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _1) -> [success: bb5, unwind unreachable];
+_9 = Lt(copy _2, const 4_usize); assert(move _9, "index out of bounds: the length is {} but the index is {}", const 4_usize, copy _2) -> [success: bb6, unwind unreachable];
+_0 = copy _7[_1][_2]; goto -> bb7;
+return;
+
+atomicStore fn lsfe_st_code(_1: usize, _2: u32, _3: bool) -> Mnemonic {
+_4 = copy _2 as usize (IntToInt); switchInt(copy _3) -> [0: bb4, otherwise: bb1];
+_5 = const decode::ldst::lsfe_st_code::BF; _6 = Lt(copy _1, const 5_usize); assert(move _6, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _1) -> [success: bb2, unwind unreachable];
+_7 = Lt(copy _4, const 2_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 2_usize, copy _4) -> [success: bb3, unwind unreachable];
+_0 = copy _5[_1][_4]; goto -> bb7;
+_8 = const decode::ldst::lsfe_st_code::F; _9 = Lt(copy _1, const 5_usize); assert(move _9, "index out of bounds: the length is {} but the index is {}", const 5_usize, copy _1) -> [success: bb5, unwind unreachable];
+_10 = Lt(copy _4, const 2_usize); assert(move _10, "index out of bounds: the length is {} but the index is {}", const 2_usize, copy _4) -> [success: bb6, unwind unreachable];
+_0 = copy _8[_1][_4]; goto -> bb7;
+return;
+
+arithBank fn sca(_1: u32, _2: u16) -> Operand {
+_4 = BitAnd(copy _1, const 31_u32); _3 = move _4 as usize (IntToInt); switchInt(copy _2) -> [8: bb5, 16: bb4, 32: bb3, 64: bb2, otherwise: bb1];
+_14 = const register::BANK_Q; _15 = Lt(copy _3, const 32_usize); assert(move _15, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb10, unwind unreachable];
+_12 = const register::BANK_D; _13 = Lt(copy _3, const 32_usize); assert(move _13, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb9, unwind unreachable];
+_10 = const register::BANK_S; _11 = Lt(copy _3, const 32_usize); assert(move _11, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb8, unwind unreachable];
+_8 = const register::BANK_H; _9 = Lt(copy _3, const 32_usize); assert(move _9, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb7, unwind unreachable];
+_6 = const register::BANK_B; _7 = Lt(copy _3, const 32_usize); assert(move _7, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb6, unwind unreachable];
+_5 = copy _6[_3]; goto -> bb11;
+_5 = copy _8[_3]; goto -> bb11;
+_5 = copy _10[_3]; goto -> bb11;
+_5 = copy _12[_3]; goto -> bb11;
+_5 = copy _14[_3]; goto -> bb11;
+_0 = simd_arith::plain(move _5) -> [return: bb12, unwind unreachable];
+return;
+
+zeroTile fn zt0() -> Operand {
+_0 = Operand::Reg { reg: const Register::Zt0, arr: const Option::<VectorArrangement>::None, lane: const Option::<u8>::None, shift: const Option::<(ShiftType, u8)>::None, extend: const Option::<ExtendType>::None, pred: const Option::<PredQual>::None }; return;
+
+fpBank fn sve_fp::scalar_fp(_1: u32, _2: u32) -> Operand {
+_4 = BitAnd(copy _1, const 31_u32); _3 = move _4 as usize (IntToInt); _6 = BitAnd(copy _2, const 3_u32); switchInt(copy _6) -> [0: bb4, 1: bb3, 2: bb2, otherwise: bb1];
+_11 = const register::BANK_D; _12 = Lt(copy _3, const 32_usize); assert(move _12, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb7, unwind unreachable];
+_9 = const register::BANK_S; _10 = Lt(copy _3, const 32_usize); assert(move _10, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb6, unwind unreachable];
+_7 = const register::BANK_H; _8 = Lt(copy _3, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb5, unwind unreachable];
+_5 = const Register::B0; _13 = const register::BANK_H; _14 = Lt(copy _3, const 32_usize); assert(move _14, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _3) -> [success: bb8, unwind unreachable];
+_5 = copy _7[_3]; goto -> bb10;
+_5 = copy _9[_3]; goto -> bb10;
+_5 = copy _11[_3]; goto -> bb10;
+_5 = copy _13[_3]; goto -> bb9;
+_0 = Operand::Reg { reg: move _5, arr: const Option::<VectorArrangement>::None, lane: const Option::<u8>::None, shift: const Option::<(ShiftType, u8)>::None, extend: const Option::<ExtendType>::None, pred: const Option::<PredQual>::None }; return;
+goto -> bb9;
+
+wideBank fn scalar_fp_q(_1: u32, _2: u32) -> Operand {
+_3 = Ge(copy _2, const 4_u32); switchInt(move _3) -> [0: bb3, otherwise: bb1];
+_5 = const register::BANK_Q; _7 = BitAnd(copy _1, const 31_u32); _6 = move _7 as usize (IntToInt); _8 = Lt(copy _6, const 32_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 32_usize, copy _6) -> [success: bb2, unwind unreachable];
+_4 = copy _5[_6]; _0 = Operand::Reg { reg: move _4, arr: const Option::<VectorArrangement>::None, lane: const Option::<u8>::None, shift: const Option::<(ShiftType, u8)>::None, extend: const Option::<ExtendType>::None, pred: const Option::<PredQual>::None }; goto -> bb4;
+_0 = sve::scalar_fp(move _1, move _2) -> [return: bb4, unwind unreachable];
+return;
+
+branch fn is_bcond(_1: &Instruction) -> bool {
+_2 = Instruction::mnemonic(copy _1) -> [return: bb1, unwind unreachable];
+_3 = discriminant(_2); switchInt(move _3) -> [5: bb3, 1564: bb3, otherwise: bb2];
+_0 = const false; goto -> bb5;
+_4 = Instruction::op(move _1, const 0_usize) -> [return: bb4, unwind unreachable];
+_5 = discriminant(_4); _0 = Eq(copy _5, const 10_isize); goto -> bb5;
+return;
+
+patternName fn sve_pattern_name(_1: u8) -> Option<&str> {
+_2 = Le(const 0_u8, copy _1); switchInt(move _2) -> [0: bb3, otherwise: bb4];
+_0 = const Option::<&str>::None; goto -> bb9;
+_4 = const {PAT_ID: &[&str; 14]}; _5 = copy _1 as usize (IntToInt); _6 = Lt(copy _5, const 14_usize); assert(move _6, "index out of bounds: the length is {} but the index is {}", const 14_usize, copy _5) -> [success: bb8, unwind unreachable];
+switchInt(copy _1) -> [29: bb7, 30: bb6, 31: bb5, otherwise: bb1];
+_3 = Le(copy _1, const 13_u8); switchInt(move _3) -> [0: bb3, otherwise: bb2];
+_0 = Option::<&str>::Some(const "all"); goto -> bb9;
+_0 = Option::<&str>::Some(const "mul3"); goto -> bb9;
+_0 = Option::<&str>::Some(const "mul4"); goto -> bb9;
+_7 = no_retag copy (*_4)[_5]; _0 = Option::<&str>::Some(copy _7); goto -> bb9;
+return;

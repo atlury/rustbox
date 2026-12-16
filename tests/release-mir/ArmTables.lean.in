@@ -1,0 +1,87 @@
+import Std
+namespace Checked
+-- MIR
+
+def hint (x : Nat) (vector : Bool) : Nat ⊕ String :=
+  let op := x/8
+  let level := x%8/2
+  if level = 3 ∨ op = 3 then .inl x else
+    .inr ((if op = 0 then "pld" else if vector ∨ op = 2 then "pst" else "pli") ++
+      "l" ++ toString (level+1) ++ (if x%2 = 0 then "keep" else "strm"))
+
+theorem normalHint : ∀ x : Fin 32, normalHintMir x = hint x false := by decide +kernel
+theorem vectorHint : ∀ x : Fin 16, vectorHintMir x = hint x true := by decide +kernel
+theorem rangeHint : ∀ x : Fin 64, rangeHintMir x =
+    match x.val with
+    | 0 => .inr "pldkeep"
+    | 1 => .inr "pstkeep"
+    | 4 => .inr "pldstrm"
+    | 5 => .inr "pststrm"
+    | i => .inl i := by decide +kernel
+
+def mnemonic (load : Bool) (bf op order : Nat) :=
+  (if load then "Ld" else "St") ++ (if bf = 1 then "bf" else "f") ++
+  ["add","max","min","maxnm","minnm"][op]! ++
+  (if order ≥ 2 then "a" else "") ++ (if order % 2 = 1 then "l" else "")
+
+theorem atomicLoad : ∀ bf : Fin 2, ∀ op : Fin 5, ∀ order : Fin 4,
+    (ldNames[bf.val]?.bind (·[op.val]?)).bind (·[order.val]?) =
+      some (mnemonic true bf op order) := by decide +kernel
+
+theorem atomicStore : ∀ bf : Fin 2, ∀ op : Fin 5, ∀ order : Fin 2,
+    (stNames[bf.val]?.bind (·[op.val]?)).bind (·[order.val]?) =
+      some (mnemonic false bf op order) := by decide +kernel
+
+-- Masked fields, signed intermediates and Euclidean remainder.
+theorem moveWide (sf n s r : Int) (hsf : sf=0 ∨ sf=1) (hn : n=0 ∨ n=1)
+    (hs : 0 ≤ s ∧ s < 64) (_hr : 0 ≤ r ∧ r < 64) :
+    let w := if sf = 1 then 64 else 32
+    ((if sf = 1 then n = 1 else n = 0 ∧ s/32 = 0) ∧
+      (if s < 16 then (-r)%16 ≤ 15-s else s ≥ w-15 ∧ r%16 ≤ s-(w-15))) ↔
+      (n = sf ∧ s < w ∧ (s+1+(-r)%16 ≤ 16 ∨ w-1-s+r%16 ≤ 14)) := by
+  simp only
+  split <;> split <;> omega
+
+theorem branch (mn op : Nat) :
+    (if mn = 5 ∨ mn = 1564 then op = 10 else False) ↔
+    (mn,op) ∈ [(5,10),(1564,10)] := by simp; grind
+
+theorem patternName (p : Nat) :
+    (p ≤ 13 → p < 14) ∧
+    ((p ≤ 13 ∨ p = 29 ∨ p = 30 ∨ p = 31) ↔ (p < 14 ∨ 28 < p ∧ p < 32)) := by omega
+
+def regId (bank n : Nat) := 67+32*bank+(n &&& 31)
+
+theorem loadBank (s n : Nat) :
+    let b := if s = 0 then 0 else if s = 1 then 1 else if s = 2 then 2 else if s = 3 then 3 else 4
+    (n &&& 31) < 32 ∧ regId b n = 67+32*min 4 s+n%32 := by
+  have h : n &&& 31 = n%32 := Nat.and_two_pow_sub_one_eq_mod _ 5
+  simp only [regId,h]
+  repeat' first | omega | split
+
+theorem arithBank (width n : Nat) :
+    let b := if width = 8 then 0 else if width = 16 then 1 else if width = 32 then 2
+      else if width = 64 then 3 else 4
+    (n &&& 31) < 32 ∧ (width = 8*2^b ∨ b = 4) ∧ 67 ≤ regId b n ∧ regId b n < 227 := by
+  have h : n &&& 31 = n%32 := Nat.and_two_pow_sub_one_eq_mod _ 5
+  simp only [regId,h]
+  repeat' first | omega | split
+
+theorem fpBank (s n : Nat) :
+    let b := if s &&& 3 = 0 then 1 else if s &&& 3 = 1 then 1 else if s &&& 3 = 2 then 2 else 3
+    (n &&& 31) < 32 ∧ regId b n = 67+32*max 1 (s%4)+n%32 := by
+  have h : n &&& 31 = n%32 := Nat.and_two_pow_sub_one_eq_mod _ 5
+  have hs : s &&& 3 = s%4 := Nat.and_two_pow_sub_one_eq_mod _ 2
+  simp only [regId,h,hs]
+  repeat' first | omega | split
+
+theorem wideBank (s n : Nat) :
+    (if s ≥ 4 then regId 4 n else regId (s%4) n) = 67+32*min 4 s+n%32 := by
+  have h : n &&& 31 = n%32 := Nat.and_two_pow_sub_one_eq_mod _ 5
+  simp only [regId,h]
+  repeat' first | omega | split
+
+theorem zeroTile (b : Fin 5) (n : Nat) : regId b n ≠ 339 := by
+  unfold regId
+  rw [show n &&& 31 = n%32 from Nat.and_two_pow_sub_one_eq_mod _ 5]
+  omega
