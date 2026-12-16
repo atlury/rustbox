@@ -1,5 +1,6 @@
 """Trace A64 scalar, vector immediate and load/store decisions over finite selector domains."""
 from pathlib import Path
+import json
 import re
 import arm_fields
 from values import bodies, instructions, check_lean
@@ -12,14 +13,15 @@ fields = {(31, 1): "sf", (29, 1): "s", (22, 2): "t", (19, 2): "r", (16, 3): "op"
           (21, 1): "hi", (15, 1): "lo", (4, 1): "e", (0, 4): "nzcv"}
 controls = {"dp1": "op64", "dp2": "op16", "dp3": "hi2 lo2", "sel": "", "ccmp": "e2",
             "cmp": "op4 alt32", "imm": "reserved32", "2int": "r4 op8", "2fix": "r4 op8 top2"}
-helpers = {"classify_reg": ["size", "v", "op", "mode"],
+helpers = {"route": ["word", "ip", "out"], "atomic": ["size", "a", "r", "op", "rs", "rn", "rt", "out"],
+           "classify_reg": ["size", "v", "op", "mode"],
            "from_ftype": ["t"], "fp_reg": ["p", "index"],
            "fprcvt": ["r", "op", "sf", "p", "n", "d", "out"],
            "general": ["p", "sf", "sf", "op", "n", "d", "out"]}
 names = {"decode_float"+n: n for n in controls}
 names.update({"decode_fprcvt": "fprcvt", "fmov_general": "general", "scalar_fp::fp_reg": "fp_reg"})
 vector = {"modified": "q2 op2 mode16 ext2", "predicated": "size4 fixed4 mid8", "duplicate": "size4 fixed64 mid8"}
-names.update({"classify_reg": "classify_reg", "decode_modified_immediate": "modified", "decode_fcpy_05": "predicated",
+names.update({"ldst::decode": "route", "emit_atomic": "atomic", "classify_reg": "classify_reg", "decode_modified_immediate": "modified", "decode_fcpy_05": "predicated",
               "decode_fdup_25": "duplicate", "scalar_reg": "scalar_reg",
               "byte_mask": "byte_mask", "fp_immediate": "fp_immediate"})
 prefix = "scalar_fp::<impl at engines/farm64/src/decode/simd_fp/scalar_fp.rs:"
@@ -292,6 +294,53 @@ def bank(text, graph, name):
             " := by\n  exact ⟨"+", ".join(f"valid tab{b} 32 5 n (by decide) (by decide)" for b in banks)+"⟩")
 
 
+def route(graph):
+    # A field call must immediately feed its switch. A selected decoder
+    # must receive the original inputs and return without further effects.
+    seen, memo, defs = set(), {}, []
+
+    def visit(i, called=False):
+        if (i, called) in memo:
+            return memo[i, called]
+        seen.add(i)
+        step, = graph[i]
+        if step == "return;":
+            value = '""'
+        elif jump := re.fullmatch(r"goto -> bb(\d+);", step):
+            value = visit(int(jump[1]), called)
+        else:
+            m = re.fullmatch(r"(_\d+) = ([\w:]+)\((.*)\) -> \[return: bb(\d+), unwind unreachable\];", step)
+            need(m and not called and int(m[1][1:]) > 3, step)
+            reg, fn, args, j = m.groups()
+            if fn in ("bit", "bits"):
+                a = args.split(", ")
+                need(a[0] == "copy _1" and len(a) == (2 if fn == "bit" else 3), step)
+                shift, width = [int(re.fullmatch(r"const (\d+)_u32", x)[1]) for x in a[1:]+(["const 1_u32"] if fn == "bit" else [])]
+                field, base = next((x,b) for x,b,w in [("hi",24,8), ("mid",21,3), ("lo",10,2)]
+                                   if b <= shift and shift+width <= b+w and width > 0)
+                seen.add(int(j))
+                switch, = graph[int(j)]
+                cases = re.fullmatch(rf"switchInt\((?:copy|move) {reg}\) -> \[(.+)otherwise: bb(\d+)\];", switch)
+                need(cases, switch)
+                value = visit(int(cases[2]))
+                for case in reversed(cases[1].removesuffix(", ").split(", ")):
+                    label, dest = map(int, case.split(": bb"))
+                    arm = visit(dest)
+                    if arm != value:
+                        value = f'(if ({field} >>> {shift-base} &&& {2**width-1}) = {label} then {arm} else {value})'
+                defs.append(f"let b{i} := {value}")
+                value = f"b{i}"
+            else:
+                expect = "move _1, "+("move _2, " if fn == "decode_literal" else "")+"move _3"
+                need(args == expect and visit(int(j), True) == '""', step)
+                value = '"'+fn+'"'
+        memo[i, called] = value
+        return value
+    result = visit(0)
+    need(seen == set(range(len(graph))), seen)
+    return "\n  "+"\n  ".join(defs+[result])
+
+
 def validate(arch, files, out):
     f, = [p for p in files if p.name.startswith("fARM64-")]
     text = f.read_text()
@@ -313,6 +362,8 @@ def validate(arch, files, out):
         print(arm_fields.lean, file=output)
         for b in "BHSDQ":
             print(arm_fields.table(text, b, 32), file=output)
+        print("def swapNames : List String :=", json.dumps(arm_fields.entries(text, "SWAP", 12, "Mnemonic")), file=output)
+        print("def rmwNames : List (List String) :=", json.dumps(arm_fields.entries(text, "RMW", 18, "Mnemonic", 8)), file=output)
         print(Path(__file__).with_name("scalar.lean.in").read_text(), file=output)
         print("#print axioms scalar_mask_bounds", file=output)
         for pos, sig, body in bodies(text):
@@ -320,7 +371,7 @@ def validate(arch, files, out):
             name = "from_ftype" if fn.startswith(prefix) and fn.endswith("::from_ftype") else names.get(fn)
             if not name:
                 continue
-            types = {"p": "Prec", "out": "&mut Instruction"}
+            types = {"p": "Prec", "out": "&mut Instruction", "ip": "u64"}
             args = [types.get(v, "u32") for v in helpers.get(name, ["word", "out"])]
             if name == "classify_reg":
                 args[3] = "RegVariant"
@@ -333,7 +384,16 @@ def validate(arch, files, out):
             expected = ", ".join(f"_{i}: {ty}" for i, ty in enumerate(args, 1))
             need(sig == f"fn {fn}({expected}) -> {ret} {{", sig)
             graph = instructions(body)
-            if name in ("fp_reg", "scalar_reg"):
+            if name == "route":
+                claim = "def routeMir (hi mid lo : Nat) : String :="+route(graph)+"""
+set_option maxHeartbeats 8000000 in
+theorem scalar_route : ∀ (hi : Fin 256) (mid : Fin 8) (lo : Fin 4),
+    routeMir hi mid lo = routeSpec hi mid lo := by decide +kernel"""
+            elif name == "atomic":
+                template = Path(__file__).with_name("atomic.mir.in").read_text().splitlines()
+                need([" ".join(block) for block in graph] == template, sig)
+                claim = ""
+            elif name in ("fp_reg", "scalar_reg"):
                 claim = bank(text, graph, name)
             elif name in ("byte_mask", "fp_immediate"):
                 need(graph == immediate_graphs[name], graph)

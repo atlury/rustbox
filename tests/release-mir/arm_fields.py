@@ -71,19 +71,34 @@ theorem valid (tab : List Nat) (cap bits n : Nat) (h : tab = List.range cap)
 """
 
 
-def entries(text, name, cap):
-    (body,) = re.findall(rf"^const {name}: \[Register; {cap}\] = \{{\n(.*?)^}}", text, re.M | re.S)
+def entries(text, name, cap, ty="Register", rows=1):
+    element = f"[{ty}; {cap}]"
+    shape = element if rows == 1 else f"[{element}; {rows}]"
+    (body,) = re.findall(rf"^const {name}: {re.escape(shape)} = \{{\n(.*?)^}}", text, re.M | re.S)
     (block,) = instructions(body)
-    array = ", ".join(f"move _{i+1}" for i in range(cap))
-    if len(block) != cap + 2 or block[-2:] != [f"_0 = [{array}];", "return;"]:
-        raise ValueError(("unexpected register bank", name))
-    ids = []
-    for i, line in enumerate(block[:-2]):
-        m = re.fullmatch(rf"_{i+1} = Register::([A-Za-z0-9]+);", line)
-        if not m:
-            raise ValueError(line)
-        ids.append(m[1])
-    return ids
+
+    def array(reg, start, width, step=1):
+        args = ", ".join(f"move _{start+i*step}" for i in range(width))
+        return f"_{reg} = [{args}];"
+
+    result = []
+    for row in range(rows):
+        reg = 0 if rows == 1 else 1+row*(cap+1)
+        ids = []
+        for i in range(reg+1, reg+1+cap):
+            line = block.pop(0)
+            m = re.fullmatch(rf"_{i} = {ty}::([A-Za-z0-9]+);", line)
+            if not m:
+                raise ValueError(line)
+            ids.append(m[1])
+        if block.pop(0) != array(reg, reg+1, cap):
+            raise ValueError(name)
+        result.append(ids)
+    if rows > 1 and block.pop(0) != array(0, 1, rows, cap+1):
+        raise ValueError(name)
+    if block != ["return;"]:
+        raise ValueError(name)
+    return result[0] if rows == 1 else result
 
 
 def table(text, bank, cap):

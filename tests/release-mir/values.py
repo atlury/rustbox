@@ -936,8 +936,8 @@ def validate(arch, deps, out, types):
     # DecodeTable no longer stores max_len or emits its test-only accessor.
     # bzip_bits.validate checks the replacement table layout and both lookups.
     # The private BitMasks pair and its SVE projection are gone.
-    # classify_reg also subsumes the fp_immidx_code delegate.
-    floor = Counter(ctor=1108, clone=392, marker=266, payload_hash=3,
+    # classify_reg subsumes fp_immidx_code. emit_atomic uses the raw opcode without an AtomicOp clone.
+    floor = Counter(ctor=1108, clone=391, marker=266, payload_hash=3,
                     tags=154, record_eq=87, record_debug=200, unit_debug=12,
                     enum_debug=74, byte=375, digit=47, record_clone=77, record_default=88,
                     record_hash=8, tag_hash=21, message=270, nonempty=65, project=167,

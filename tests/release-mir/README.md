@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,356 | 14,356 |
-| Blocks | 276,689 | 276,671 |
-| Blocks in bodies with functional checks | 36,505 | 36,511 |
-| Acyclic bodies | 12,486 | 12,487 |
+| Function bodies | 14,348 | 14,348 |
+| Blocks | 276,538 | 276,520 |
+| Blocks in bodies with functional checks | 36,620 | 36,626 |
+| Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,870 | 1,869 |
-| Acyclic without functional checks | 3,548 | 3,547 |
+| Acyclic without functional checks | 3,542 | 3,541 |
 | Cyclic without functional checks | 1,770 | 1,769 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -368,6 +368,24 @@ hexadecimal shifts). Installed output also matched `ac437b70` byte for
 byte on 67,744 words per target. This covers the classifier. Address
 calculation and final operand formatting still need separate proofs.
 
+The dispatcher proof follows 111 blocks, checks original arguments,
+and compares all 8,192 combinations of bits 31–21 and 11–10 with an
+independent selection rule. The atomic emitter replaces a temporary
+mnemonic and subsequent override with one selection. A [fixed graph](atomic.mir.in)
+and the two emitted tables feed a separate check for every size, ordering,
+opcode (0–8) and zero-register alternative. Lean checks the lookups and
+operand sequence under the register and memory constructor contracts.
+The intermediate atomic decoder still needs a proof of its own.
+
+Changing any of the 156 table entries or five handler choices made Lean
+reject the corresponding claim. Both Linux guests compared instruction
+records with `69054799` on 32,768 dispatcher inputs and 294,912 atomic
+words per overflow mode. Installed disassembly matched on 193,536 words.
+LLVM agreed on the mnemonic and operands for all 288 representative
+cases, including 72 where LLVM adds a comment. Keeping the dispatcher
+out of line saved 1,376 ARM64 and 1,728 x86_64 bytes overall. Inlining
+it with the same tables had increased ARM64 size.
+
 ## x86 decoder state
 
 The full installation includes the x86 decoder in `objdump` on both targets.
@@ -613,7 +631,7 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 192 bodies the reader checks 361 index operations across all paths.
+For 190 bodies the reader checks 355 index operations across all paths.
 These include 48 vector element selections, 153 guarded loads, 28 fixed array
 projections and 132 slice ranges. A range must
 be built immediately before use with matching start and end operands.
@@ -718,11 +736,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,214 | 1,214 |
+| Functions | 1,211 | 1,211 |
 | Closures | 960 | 962 |
 | Also checked as decisions | 20 | 20 |
 | With additional arithmetic proof | 81 | 82 |
-| Distinct trace and arithmetic theorems | 2,064 | 2,067 |
+| Distinct trace and arithmetic theorems | 2,061 | 2,064 |
 
 For 18 of 25 ELF and ACL closures the checker also fixes the expected
 field, comparison and tag number independently of the imported constant.
@@ -865,7 +883,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,464 paths through 490 bodies and
+Each architecture covers 1,454 paths through 487 bodies and
 135 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
@@ -1760,7 +1778,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
 | Tuple and variant constructors | 1,108 | 1,108 | The declared name and every argument in order, including constant-evaluation copies |
-| Direct copies in derived Clone | 392 | 392 | The returned value is the receiver |
+| Direct copies in derived Clone | 391 | 391 | The returned value is the receiver |
 | Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 87 | 87 | Every field is compared once on the all-equal path, with early return on a mismatch |
@@ -1805,7 +1823,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 The expanded declaration reader separately records automatically derived
 methods on named types. The inventory must match the multiset of crate,
 short type name and method, and every match must have a functional check.
-Both targets have 1,593 such methods. These comprise 532 Clone, 343 Debug,
+Both targets have 1,592 such methods. These comprise 531 Clone, 343 Debug,
 280 PartialEq, 266 Eq markers, 106 Default, 32 Hash, 17 PartialOrd and 17 Ord.
 These counts overlap the tables above. [Ord](ordering.py) checks operand
 order for eight wrappers and tag comparisons for nine enums, including

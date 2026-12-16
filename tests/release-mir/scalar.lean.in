@@ -152,3 +152,45 @@ def loadStore (size v op mode : Nat) : Option Form :=
     if code = "" ∨ (hint ∧ (mode = 2 ∨ mode = 3)) then none else
     some (tag code, 0, 0, if size * 4 + op ∈ [2,6,10,12,13,14] then 1 else 0,
           if mode = 0 ∨ mode = 4 then size else 0, if hint then 1 else 0)
+
+-- The reader verifies the register slots, branch order and checked lookups.
+-- rs, rt and rn denote symbolic input slots. Only rt is tested for 31.
+def emitRmw (size a r op z : Nat) : Option Trace := do
+  let wide := if size = 3 then 1 else 0
+  let bank := if size = 3 then 2 else size
+  let order := (a <<< 1) ||| r
+  let store := op ≠ 8 ∧ z = 1 ∧ a = 0
+  let code ← if op = 8 then swapNames[4*bank+order]? else do
+    let row ← rmwNames[op]?
+    row[6*bank+(if store then 4+r else order)]?
+  return [tag code, gp wide "rs"] ++ (if store then [] else [gp wide "rt"]) ++ [tag "mem rn 0"]
+
+def wantRmw (size a r op z : Nat) : Trace :=
+  let stem := ["add","clr","eor","set","smax","smin","umax","umin","swp"][op]?.getD ""
+  let alias := stem ≠ "swp" ∧ a = 0 ∧ z = 1
+  let base := if stem = "swp" then "Swp" else (if alias then "St" else "Ld") ++ stem
+  let code := base ++ (if a = 1 then "a" else "") ++ (if r = 1 then "l" else "") ++
+    (if size = 0 then "b" else if size = 1 then "h" else "")
+  let reg := gp (size / 3)
+  if alias then [tag code, reg "rs", tag "mem rn 0"]
+  else [tag code, reg "rs", reg "rt", tag "mem rn 0"]
+
+theorem scalar_atomic : ∀ (s : Fin 4) (a r : Fin 2) (op : Fin 9) (z : Fin 2),
+    emitRmw s a r op z = some (wantRmw s a r op z) := by decide +kernel
+
+def routeSpec (hi mid lo : Nat) : String :=
+  let top := hi % 64
+  if top = 24 ∨ top = 28 then "decode_literal"
+  else if top = 8 then "decode_exclusive"
+  else if top = 9 then "decode_lsui"
+  else if (top = 12 ∨ top = 13) ∧ hi < 128 then "ldst_simd::decode"
+  else if (hi = 25 ∨ hi = 29) ∧ mid % 2 = 0 ∧ lo = 1 then "mops::decode"
+  else if hi = 29 ∧ mid = 6 ∧ lo = 0 then "decode_setg_option"
+  else if top = 25 then "decode_ldst_tags_or_ldapstl"
+  else if top = 29 ∧ mid % 2 = 0 ∧ lo = 2 then "decode_fp_ldapstl"
+  else if 40 ≤ top ∧ top ≤ 47 then "decode_pair"
+  else if top < 56 then ""
+  else if top % 2 = 1 then "decode_reg_unsigned"
+  else if mid % 2 = 1 then
+    ["decode_atomic", "decode_pac", "decode_reg_offset", "decode_pac"][lo]?.getD ""
+  else ["decode_reg_unscaled","decode_reg_immpost","decode_reg_unpriv","decode_reg_immpre"][lo]?.getD ""

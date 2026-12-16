@@ -122,9 +122,7 @@ use crate::register::BANK_Q as Q;
         _ => sop!("pstl3strm"),
     }
 }
-#[inline] pub fn decode(word: u32, ip: u64, out: &mut Instruction) {
-    let b2725 = bits(word, 25, 3); // word<27:25>
-    let b28 = bit(word, 28);
+#[inline(never)] pub fn decode(word: u32, ip: u64, out: &mut Instruction) {
     if bits(word, 27, 3) == 0b011 && bits(word, 24, 2) == 0b00 {
         decode_literal(word, ip, out);
         return;
@@ -152,9 +150,7 @@ use crate::register::BANK_Q as Q;
         && bit(word, 21) == 0
         && bits(word, 10, 2) == 0b01
     {
-        if true {
-            crate::decode::mops::decode(word, out);
-        }
+        crate::decode::mops::decode(word, out);
         return;
     }
     if bits(word, 30, 2) == 0b00
@@ -164,9 +160,7 @@ use crate::register::BANK_Q as Q;
         && bits(word, 10, 2) == 0b00
         && bits(word, 21, 3) == 0b110
     {
-        if true {
-            crate::decode::mops::decode_setg_option(word, out);
-        }
+        crate::decode::mops::decode_setg_option(word, out);
         return;
     }
     if bits(word, 24, 6) == 0b011001 {
@@ -195,7 +189,6 @@ use crate::register::BANK_Q as Q;
             match bits(word, 10, 2) {
                 0b10 => decode_reg_offset(word, out),
                 0b00 => decode_atomic(word, out),
-                0b01 => decode_pac(word, out),
                 _ => decode_pac(word, out),
             }
             return;
@@ -209,7 +202,6 @@ use crate::register::BANK_Q as Q;
             return;
         }
     }
-    let _ = (b2725, b28);
 }
 struct LdStForm {
     code: Mnemonic,
@@ -982,22 +974,8 @@ fn pair_code_gp(idx: u32, l: u32, kind: GpPairKind) -> Option<Mnemonic> {
         out.push_operand(mem_off(rn, 0));
         return;
     }
-        if o3 == 1 {
-        if opc != 0b000 { return; }
-        return emit_swp(size, a, r, rs, rn, rt, out);
-    }
-    let op = match opc {
-        0b000 => AtomicOp::Add,
-        0b001 => AtomicOp::Clr,
-        0b010 => AtomicOp::Eor,
-        0b011 => AtomicOp::Set,
-        0b100 => AtomicOp::Smax,
-        0b101 => AtomicOp::Smin,
-        0b110 => AtomicOp::Umax,
-        0b111 => AtomicOp::Umin,
-        _ => return,
-    };
-    emit_atomic_rmw(size, a, r, op, rs, rn, rt, out);
+    if o3 == 1 && opc != 0 { return; }
+    emit_atomic(size, a, r, (o3 << 3) | opc, rs, rn, rt, out);
 }
 #[inline] fn decode_lsfe(word: u32, out: &mut Instruction) {
         let size = bits(word, 30, 2);
@@ -1080,426 +1058,35 @@ fn lsfe_st_code(op_idx: usize, r: u32, is_bf: bool) -> Mnemonic {
         F[op_idx][i]
     }
 }
-#[derive(Clone, Copy)]
-enum AtomicOp {
-    Add,
-    Clr,
-    Eor,
-    Set,
-    Smax,
-    Smin,
-    Umax,
-    Umin,
-}
+// The operation is bits 15:12. Each width has four orderings, then
+// two store aliases for a discarded result without acquire semantics.
 #[allow(clippy::too_many_arguments)]
-#[inline] fn emit_atomic_rmw(
-    size: u32,
-    a: u32,
-    r: u32,
-    op: AtomicOp,
-    rs: u32,
-    rn: u32,
-    rt: u32,
-    out: &mut Instruction,
-) {
-    let code = match atomic_code(size, a, r, op) {
-        Some(c) => c,
-        None => return,
-    };
-    out.set(code);
-    let st_alias = rt == 31 && a == 0;
-    let x = size == 3;
-    let w = w_of(x as u32);
-    if st_alias {
-        out.set_alias(st_mnemonic(op, size, r));
-        out.push_operand(gp(false, w, rs));
-        out.push_operand(mem_off(rn, 0));
+#[inline] fn emit_atomic(size: u32, a: u32, r: u32, op: u32, rs: u32, rn: u32, rt: u32, out: &mut Instruction) {
+    use Mnemonic::*;
+    const RMW: [[Mnemonic; 18]; 8] = [
+        [Ldaddb, Ldaddlb, Ldaddab, Ldaddalb, Staddb, Staddlb, Ldaddh, Ldaddlh, Ldaddah, Ldaddalh, Staddh, Staddlh, Ldadd, Ldaddl, Ldadda, Ldaddal, Stadd, Staddl],
+        [Ldclrb, Ldclrlb, Ldclrab, Ldclralb, Stclrb, Stclrlb, Ldclrh, Ldclrlh, Ldclrah, Ldclralh, Stclrh, Stclrlh, Ldclr, Ldclrl, Ldclra, Ldclral, Stclr, Stclrl],
+        [Ldeorb, Ldeorlb, Ldeorab, Ldeoralb, Steorb, Steorlb, Ldeorh, Ldeorlh, Ldeorah, Ldeoralh, Steorh, Steorlh, Ldeor, Ldeorl, Ldeora, Ldeoral, Steor, Steorl],
+        [Ldsetb, Ldsetlb, Ldsetab, Ldsetalb, Stsetb, Stsetlb, Ldseth, Ldsetlh, Ldsetah, Ldsetalh, Stseth, Stsetlh, Ldset, Ldsetl, Ldseta, Ldsetal, Stset, Stsetl],
+        [Ldsmaxb, Ldsmaxlb, Ldsmaxab, Ldsmaxalb, Stsmaxb, Stsmaxlb, Ldsmaxh, Ldsmaxlh, Ldsmaxah, Ldsmaxalh, Stsmaxh, Stsmaxlh, Ldsmax, Ldsmaxl, Ldsmaxa, Ldsmaxal, Stsmax, Stsmaxl],
+        [Ldsminb, Ldsminlb, Ldsminab, Ldsminalb, Stsminb, Stsminlb, Ldsminh, Ldsminlh, Ldsminah, Ldsminalh, Stsminh, Stsminlh, Ldsmin, Ldsminl, Ldsmina, Ldsminal, Stsmin, Stsminl],
+        [Ldumaxb, Ldumaxlb, Ldumaxab, Ldumaxalb, Stumaxb, Stumaxlb, Ldumaxh, Ldumaxlh, Ldumaxah, Ldumaxalh, Stumaxh, Stumaxlh, Ldumax, Ldumaxl, Ldumaxa, Ldumaxal, Stumax, Stumaxl],
+        [Lduminb, Lduminlb, Lduminab, Lduminalb, Stuminb, Stuminlb, Lduminh, Lduminlh, Lduminah, Lduminalh, Stuminh, Stuminlh, Ldumin, Lduminl, Ldumina, Lduminal, Stumin, Stuminl],
+    ];
+    const SWAP: [Mnemonic; 12] = [Swpb, Swplb, Swpab, Swpalb, Swph, Swplh, Swpah, Swpalh, Swp, Swpl, Swpa, Swpal];
+    let bank = if size == 3 { 2 } else { size };
+    let order = (a << 1) | r;
+    let store = op != 8 && rt == 31 && a == 0;
+    let code = if op == 8 {
+        SWAP[(4 * bank + order) as usize]
     } else {
-        out.set_alias(ld_mnemonic(op, size, a, r));
-        out.push_operand(gp(false, w, rs));
-        out.push_operand(gp(false, w, rt));
-        out.push_operand(mem_off(rn, 0));
-    }
-}
-fn ld_mnemonic(op: AtomicOp, size: u32, a: u32, r: u32) -> Mnemonic {
-    let ord = (a << 1) | r; // 0 none, 1 L, 2 A, 3 AL
-    use AtomicOp::*;
-    use Mnemonic as M;
-    match op {
-        Add => pick(
-            size,
-            ord,
-            M::Ldadd,
-            M::Ldaddl,
-            M::Ldadda,
-            M::Ldaddal,
-            M::Ldaddb,
-            M::Ldaddlb,
-            M::Ldaddab,
-            M::Ldaddalb,
-            M::Ldaddh,
-            M::Ldaddlh,
-            M::Ldaddah,
-            M::Ldaddalh,
-        ),
-        Clr => pick(
-            size,
-            ord,
-            M::Ldclr,
-            M::Ldclrl,
-            M::Ldclra,
-            M::Ldclral,
-            M::Ldclrb,
-            M::Ldclrlb,
-            M::Ldclrab,
-            M::Ldclralb,
-            M::Ldclrh,
-            M::Ldclrlh,
-            M::Ldclrah,
-            M::Ldclralh,
-        ),
-        Eor => pick(
-            size,
-            ord,
-            M::Ldeor,
-            M::Ldeorl,
-            M::Ldeora,
-            M::Ldeoral,
-            M::Ldeorb,
-            M::Ldeorlb,
-            M::Ldeorab,
-            M::Ldeoralb,
-            M::Ldeorh,
-            M::Ldeorlh,
-            M::Ldeorah,
-            M::Ldeoralh,
-        ),
-        Set => pick(
-            size,
-            ord,
-            M::Ldset,
-            M::Ldsetl,
-            M::Ldseta,
-            M::Ldsetal,
-            M::Ldsetb,
-            M::Ldsetlb,
-            M::Ldsetab,
-            M::Ldsetalb,
-            M::Ldseth,
-            M::Ldsetlh,
-            M::Ldsetah,
-            M::Ldsetalh,
-        ),
-        Smax => pick(
-            size,
-            ord,
-            M::Ldsmax,
-            M::Ldsmaxl,
-            M::Ldsmaxa,
-            M::Ldsmaxal,
-            M::Ldsmaxb,
-            M::Ldsmaxlb,
-            M::Ldsmaxab,
-            M::Ldsmaxalb,
-            M::Ldsmaxh,
-            M::Ldsmaxlh,
-            M::Ldsmaxah,
-            M::Ldsmaxalh,
-        ),
-        Smin => pick(
-            size,
-            ord,
-            M::Ldsmin,
-            M::Ldsminl,
-            M::Ldsmina,
-            M::Ldsminal,
-            M::Ldsminb,
-            M::Ldsminlb,
-            M::Ldsminab,
-            M::Ldsminalb,
-            M::Ldsminh,
-            M::Ldsminlh,
-            M::Ldsminah,
-            M::Ldsminalh,
-        ),
-        Umax => pick(
-            size,
-            ord,
-            M::Ldumax,
-            M::Ldumaxl,
-            M::Ldumaxa,
-            M::Ldumaxal,
-            M::Ldumaxb,
-            M::Ldumaxlb,
-            M::Ldumaxab,
-            M::Ldumaxalb,
-            M::Ldumaxh,
-            M::Ldumaxlh,
-            M::Ldumaxah,
-            M::Ldumaxalh,
-        ),
-        Umin => pick(
-            size,
-            ord,
-            M::Ldumin,
-            M::Lduminl,
-            M::Ldumina,
-            M::Lduminal,
-            M::Lduminb,
-            M::Lduminlb,
-            M::Lduminab,
-            M::Lduminalb,
-            M::Lduminh,
-            M::Lduminlh,
-            M::Lduminah,
-            M::Lduminalh,
-        ),
-    }
-}
-#[allow(clippy::too_many_arguments)]
-fn pick(
-    size: u32,
-    ord: u32,
-    base: Mnemonic,
-    l: Mnemonic,
-    a: Mnemonic,
-    al: Mnemonic,
-    b: Mnemonic,
-    lb: Mnemonic,
-    ab: Mnemonic,
-    alb: Mnemonic,
-    h: Mnemonic,
-    lh: Mnemonic,
-    ah: Mnemonic,
-    alh: Mnemonic,
-) -> Mnemonic {
-    match size {
-        0 => [b, lb, ab, alb][ord as usize],
-        1 => [h, lh, ah, alh][ord as usize],
-        _ => [base, l, a, al][ord as usize],
-    }
-}
-fn st_mnemonic(op: AtomicOp, size: u32, r: u32) -> Mnemonic {
-    use AtomicOp::*;
-    use Mnemonic as M;
-    match op {
-        Add => pick_st(
-            size,
-            r,
-            M::Stadd,
-            M::Staddl,
-            M::Staddb,
-            M::Staddlb,
-            M::Staddh,
-            M::Staddlh,
-        ),
-        Clr => pick_st(
-            size,
-            r,
-            M::Stclr,
-            M::Stclrl,
-            M::Stclrb,
-            M::Stclrlb,
-            M::Stclrh,
-            M::Stclrlh,
-        ),
-        Eor => pick_st(
-            size,
-            r,
-            M::Steor,
-            M::Steorl,
-            M::Steorb,
-            M::Steorlb,
-            M::Steorh,
-            M::Steorlh,
-        ),
-        Set => pick_st(
-            size,
-            r,
-            M::Stset,
-            M::Stsetl,
-            M::Stsetb,
-            M::Stsetlb,
-            M::Stseth,
-            M::Stsetlh,
-        ),
-        Smax => pick_st(
-            size,
-            r,
-            M::Stsmax,
-            M::Stsmaxl,
-            M::Stsmaxb,
-            M::Stsmaxlb,
-            M::Stsmaxh,
-            M::Stsmaxlh,
-        ),
-        Smin => pick_st(
-            size,
-            r,
-            M::Stsmin,
-            M::Stsminl,
-            M::Stsminb,
-            M::Stsminlb,
-            M::Stsminh,
-            M::Stsminlh,
-        ),
-        Umax => pick_st(
-            size,
-            r,
-            M::Stumax,
-            M::Stumaxl,
-            M::Stumaxb,
-            M::Stumaxlb,
-            M::Stumaxh,
-            M::Stumaxlh,
-        ),
-        Umin => pick_st(
-            size,
-            r,
-            M::Stumin,
-            M::Stuminl,
-            M::Stuminb,
-            M::Stuminlb,
-            M::Stuminh,
-            M::Stuminlh,
-        ),
-    }
-}
-#[allow(clippy::too_many_arguments)]
-fn pick_st(
-    size: u32,
-    r: u32,
-    base: Mnemonic,
-    l: Mnemonic,
-    b: Mnemonic,
-    lb: Mnemonic,
-    h: Mnemonic,
-    lh: Mnemonic,
-) -> Mnemonic {
-    match size {
-        0 => [b, lb][r as usize],
-        1 => [h, lh][r as usize],
-        _ => [base, l][r as usize],
-    }
-}
-fn atomic_code(size: u32, a: u32, r: u32, op: AtomicOp) -> Option<Mnemonic> {
-    let ord = (a << 1) | r;
-    Some(match op {
-        AtomicOp::Add => match (size, ord) {
-            (2, 0) => Mnemonic::Ldadd,
-            (2, 1) => Mnemonic::Ldaddl,
-            (2, 2) => Mnemonic::Ldadda,
-            (2, 3) => Mnemonic::Ldaddal,
-            (3, 0) => Mnemonic::Ldadd,
-            (3, 1) => Mnemonic::Ldaddl,
-            (3, 2) => Mnemonic::Ldadda,
-            (3, 3) => Mnemonic::Ldaddal,
-            (0, _) => Mnemonic::Ldadd,
-            (1, _) => Mnemonic::Ldadd,
-            _ => return None,
-        },
-        AtomicOp::Clr => match (size, ord) {
-            (2, 0) => Mnemonic::Ldclr,
-            (2, 1) => Mnemonic::Ldclrl,
-            (2, 2) => Mnemonic::Ldclra,
-            (2, 3) => Mnemonic::Ldclral,
-            (3, 0) => Mnemonic::Ldclr,
-            (3, 1) => Mnemonic::Ldclrl,
-            (3, 2) => Mnemonic::Ldclra,
-            (3, 3) => Mnemonic::Ldclral,
-            (0, _) => Mnemonic::Ldclr,
-            (1, _) => Mnemonic::Ldclr,
-            _ => return None,
-        },
-        AtomicOp::Eor => match (size, ord) {
-            (2, 0) => Mnemonic::Ldeor,
-            (2, 1) => Mnemonic::Ldeorl,
-            (2, 2) => Mnemonic::Ldeora,
-            (2, 3) => Mnemonic::Ldeoral,
-            (3, 0) => Mnemonic::Ldeor,
-            (3, 1) => Mnemonic::Ldeorl,
-            (3, 2) => Mnemonic::Ldeora,
-            (3, 3) => Mnemonic::Ldeoral,
-            (0, _) => Mnemonic::Ldeor,
-            (1, _) => Mnemonic::Ldeor,
-            _ => return None,
-        },
-        AtomicOp::Set => match (size, ord) {
-            (2, 0) => Mnemonic::Ldset,
-            (2, 1) => Mnemonic::Ldsetl,
-            (2, 2) => Mnemonic::Ldseta,
-            (2, 3) => Mnemonic::Ldsetal,
-            (3, 0) => Mnemonic::Ldset,
-            (3, 1) => Mnemonic::Ldsetl,
-            (3, 2) => Mnemonic::Ldseta,
-            (3, 3) => Mnemonic::Ldsetal,
-            (0, _) => Mnemonic::Ldset,
-            (1, _) => Mnemonic::Ldset,
-            _ => return None,
-        },
-        AtomicOp::Smax => atomic_simple(
-            size,
-            Mnemonic::Ldsmax,
-            Mnemonic::Ldsmax,
-            Mnemonic::Ldsmax,
-            Mnemonic::Ldsmax,
-        ),
-        AtomicOp::Smin => atomic_simple(
-            size,
-            Mnemonic::Ldsmin,
-            Mnemonic::Ldsmin,
-            Mnemonic::Ldsmin,
-            Mnemonic::Ldsmin,
-        ),
-        AtomicOp::Umax => atomic_simple(
-            size,
-            Mnemonic::Ldumax,
-            Mnemonic::Ldumax,
-            Mnemonic::Ldumax,
-            Mnemonic::Ldumax,
-        ),
-        AtomicOp::Umin => atomic_simple(
-            size,
-            Mnemonic::Ldumin,
-            Mnemonic::Ldumin,
-            Mnemonic::Ldumin,
-            Mnemonic::Ldumin,
-        ),
-    })
-}
-fn atomic_simple(size: u32, c32: Mnemonic, c64: Mnemonic, cb: Mnemonic, ch: Mnemonic) -> Mnemonic {
-    match size {
-        0 => cb,
-        1 => ch,
-        3 => c64,
-        _ => c32,
-    }
-}
-#[inline] fn emit_swp(size: u32, a: u32, r: u32, rs: u32, rn: u32, rt: u32, out: &mut Instruction) {
-    let ord = (a << 1) | r;
-    let code = match (size, ord) {
-        (2, 0) => Mnemonic::Swp,
-        (2, 1) => Mnemonic::Swpl,
-        (2, 2) => Mnemonic::Swpa,
-        (2, 3) => Mnemonic::Swpal,
-        (3, 0) => Mnemonic::Swp,
-        (3, 1) => Mnemonic::Swpl,
-        (3, 2) => Mnemonic::Swpa,
-        (3, 3) => Mnemonic::Swpal,
-        (0, 0) => Mnemonic::Swpb,
-        (0, 1) => Mnemonic::Swplb,
-        (0, 2) => Mnemonic::Swpab,
-        (0, 3) => Mnemonic::Swpalb,
-        (1, 0) => Mnemonic::Swph,
-        (1, 1) => Mnemonic::Swplh,
-        (1, 2) => Mnemonic::Swpah,
-        _ => Mnemonic::Swpalh,
+        let column = if store { 4 + r } else { order };
+        RMW[op as usize][(6 * bank + column) as usize]
     };
     out.set(code);
-    let x = size == 3;
-    let w = w_of(x as u32);
+    let w = w_of((size == 3) as u32);
     out.push_operand(gp(false, w, rs));
-    out.push_operand(gp(false, w, rt));
+    if !store { out.push_operand(gp(false, w, rt)); }
     out.push_operand(mem_off(rn, 0));
 }
 #[inline] fn decode_pac(word: u32, out: &mut Instruction) {
