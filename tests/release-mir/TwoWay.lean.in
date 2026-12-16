@@ -1,0 +1,546 @@
+namespace Checked
+open TwoWay
+variable {x t : Bytes} {m n c p q a k r l s : Nat}
+
+-- The logical left index is one greater than its machine representation.
+def suffix (x : Bytes) (rev : Bool) (m : Nat) : Nat → Nat → Nat → Nat → Nat → Nat × Nat
+  | 0,l,_,_,p => (l,p)
+  | f+1,l,r,k,p =>
+    if r+k < m then
+      let u := x (r+k)
+      let v := x (l+k-1)
+      if (rev = true ∧ u > v ∨ rev = false ∧ u < v) then suffix x rev m f l (r+k) 1 (r+k+1-l)
+      else if u = v then
+        if k ≠ p then suffix x rev m f l r (k+1) p
+        else suffix x rev m f l (r+p) 1 p
+      else suffix x rev m f (r+1) (r+1) 1 1
+    else (l,p)
+
+-- Consume true entries until the first false one or the end.
+private def run (test : Nat → Bool) : Nat → Nat → Nat
+  | 0,_ => 0
+  | len+1,i => if test i then 1 + run test len (i+1) else 0
+
+private theorem scans (test : Nat → Bool) (len i : Nat) :
+    let k := run test len i
+    k ≤ len ∧ (∀ j < k, test (i+j)) ∧ (k < len → ¬test (i+k)) := by
+  induction len generalizing i with
+  | zero => simp [run]
+  | succ n ih =>
+    have ⟨u,v,w⟩ := ih (i+1)
+    simp only [run]
+    split
+    · rename_i h
+      refine ⟨by omega,?_,?_⟩
+      · rintro (_|j) l
+        · exact h
+        · rw [show i+j.succ = i+1+j by omega]; exact v _ (by omega)
+      · rw [← Nat.add_assoc]; intro l; exact w (by omega)
+    · simp_all
+
+-- An exhausted search is represented by the first excluded start n-m+1.
+private def jump (x t : Bytes) (m n atByte a : Nat) :=
+  run (fun i => t (i+atByte) != x atByte) (n-m+1-a) a
+
+private theorem skipped (old : Clear x t m n a) (fits : a+m ≤ n) (i : Nat) (hi : i < m) :
+    let b := a+jump x t m n i a
+    Clear x t m n b ∧ b ≤ n-m+1 ∧ (b+m ≤ n → t (b+i) = x i) := by
+  have ⟨u,v,w⟩ := scans (fun j => t (j+i) != x i) (n-m+1-a) a
+  unfold jump
+  refine ⟨advance old ?_,by omega,fun h => ?_⟩
+  · intro j lt hit
+    exact (bne_iff_ne.mp (v j lt)) (hit.2 i hi).symm
+  · exact of_decide_eq_true (by simpa using w (by omega))
+
+private def short (x t : Bytes) (m n : Nat) : Nat → Nat → Option Nat
+  | 0,_ => none
+  | f+1,a =>
+    if a+m > n then none else
+      let b := a+jump x t m n 0 a
+      if b+m > n then none else
+        if x (m-1) = t (b+m-1) ∧ run (fun i => x i == t (b+i)) m 0 = m then some b
+        else short x t m n f (b+1)
+
+private theorem shortFirst (pos : 0 < m) (fuel : Nat) (old : Clear x t m n a)
+    (room : n < a+m+fuel) : First x t m n (short x t m n fuel a) := by
+  induction fuel generalizing a with
+  | zero => exact exhausted old (by omega)
+  | succ f ih =>
+    simp only [short]
+    split
+    · exact exhausted old (by omega)
+    let b := a+jump x t m n 0 a
+    have prior : Clear x t m n b := (skipped old (by omega) 0 pos).1
+    split
+    · exact exhausted prior (by omega)
+    have ⟨le,eq,ne⟩ := scans (fun i => x i == t (b+i)) m 0
+    simp only [Nat.zero_add,beq_iff_eq] at eq ne
+    split
+    · rename_i h
+      exact ⟨⟨by omega,fun j hj => eq _ (by rw [h.2]; exact hj)⟩,prior⟩
+    · rename_i h
+      apply ih _ (by omega)
+      intro j lt hit
+      by_cases l : j < b
+      · exact prior _ l hit
+      have : j = b := by unfold b at *; omega
+      subst j
+      apply h
+      refine ⟨?_,?_⟩
+      · rw [show b+m-1=b+(m-1) by omega]
+        exact hit.2 _ (by omega)
+      · apply Nat.le_antisymm le; apply Nat.le_of_not_gt
+        exact fun l => ne l (hit.2 _ l)
+
+private def long (x t : Bytes) (m n c q after : Nat) : Nat → Nat → Nat → Option Nat
+  | 0,_,_ => none
+  | f+1,a,s =>
+    if a+m > n then none else
+      let b := a + if s = 0 then jump x t m n (m-1) a else 0
+      if b+m > n then none else
+        let start := max c s
+        let i := start + run (fun j => x j == t (b+j)) (m-start) start
+        if i < m then long x t m n c q after f (b+(i-c+1)) 0 else
+          let back := run (fun j => x (c-1-j) == t (b+(c-1-j))) (c-s) 0
+          if c-back ≤ s then some b else long x t m n c q after f (b+q) after
+
+private theorem longFirst {d : Nat} (crit : Critical x m c p)
+    (cut : c < q) (safe : q ≤ p) (retain : d = 0 ∨ (d = m-p ∧ q = p))
+    (fuel : Nat) (old : Clear x t m n a) (room : n < a+m+fuel)
+    (limit : s ≤ m) (known : ∀ j < s, x j = t (a+j)) :
+    First x t m n (long x t m n c q d fuel a s) := by
+  have pc := crit.cut
+  have pm := crit.bound
+  induction fuel generalizing a s with
+  | zero => exact exhausted old (by omega)
+  | succ f ih =>
+    simp only [long]
+    by_cases bound : a+m > n
+    · simp only [bound,ite_true]; exact exhausted old bound
+    simp only [bound,ite_false]
+    generalize eb : a + (if s = 0 then jump x t m n (m-1) a else 0) = b
+    have le : a ≤ b := by omega
+    have prior : Clear x t m n b ∧ ∀ j < s, x j = t (b+j) := by
+      subst b
+      split
+      · exact ⟨(skipped old (by omega) _ (by omega)).1,fun _ h => by omega⟩
+      · exact ⟨old,known⟩
+    by_cases done : b+m > n
+    · simp only [done,ite_true]; exact exhausted prior.1 done
+    simp only [done,ite_false]
+    have ⟨u,v,w⟩ := scans (fun j => x j == t (b+j)) (m-max c s) (max c s)
+    simp only [beq_iff_eq] at v w
+    generalize er : run (fun j => x j == t (b+j)) (m-max c s) (max c s) = r at *
+    have matched : ∀ j, c ≤ j → j < max c s + r → x j = t (b+j) := by
+      intro j hj lj
+      by_cases h : j < s
+      · exact prior.2 j h
+      have eq := v (j-max c s) (by omega)
+      rwa [show max c s+(j-max c s) = j by omega] at eq
+    split
+    · apply ih _ (by omega) (by omega) (by simp)
+      apply advance prior.1
+      intro j h
+      exact rightMismatch crit (by omega) matched (w (by omega)) (by omega)
+    have right : ∀ j, c ≤ j → j < m → x j = t (b+j) :=
+      fun j l h => matched j l (by omega)
+    have ⟨_,eq,ne⟩ := scans (fun j => x (c-1-j) == t (b+(c-1-j))) (c-s) 0
+    simp only [Nat.zero_add,beq_iff_eq] at eq ne
+    generalize ek : run (fun j => x (c-1-j) == t (b+(c-1-j))) (c-s) 0 = k at *
+    split
+    · apply found prior.1 (by omega) prior.2 (c := c)
+      · intro j lo hi
+        have h := eq (c-1-j) (by omega)
+        rwa [show c-1-(c-1-j) = j by omega] at h
+      · exact fun j l h => right j (by omega) h
+    · refine ih ?_ (by omega) (by omega) ?_
+      · apply advance prior.1
+        intro j h
+        exact leftMismatch crit safe right (by omega) (ne (by omega)) h
+      · intro j hj
+        have same : q = p := by omega
+        rw [same]
+        exact remember crit right (by omega)
+
+private def splitAt (x : Bytes) (m : Nat) :=
+  let f := suffix x false m (2*m-1) 0 0 1 1
+  let r := suffix x true m (2*m-1) 0 0 1 1
+  if f.1 > r.1 then f else r
+
+def search (x t : Bytes) (m n : Nat) : Option Nat :=
+  if m = 0 then some 0 else if n < m then none else
+  if m ≤ 4 then short x t m n (n-m+1) 0 else
+    let c := (splitAt x m).1
+    let q := (splitAt x m).2
+    if run (fun i => x i == x (i+q)) c 0 = c then long x t m n c q (m-q) (n-m+1) 0 0
+    else long x t m n c (max c (m-c)+1) 0 (n-m+1) 0 0
+
+private theorem searchFirst (x t : Bytes) (m n : Nat) (pre : 4 < m →
+    ∃ p, Critical x m (splitAt x m).1 p ∧ RightPeriod x m (splitAt x m).1 (splitAt x m).2) :
+    First x t m n (search x t m n) := by
+  have clear : Clear x t m n 0 := by simp [Clear]
+  unfold search
+  split
+  · subst m; exact empty
+  split
+  · exact tooShort (by omega)
+  split
+  · exact shortFirst (by omega) _ clear (by omega)
+  obtain ⟨p,h,per⟩ := pre (by omega)
+  generalize splitAt x m = res at *
+  obtain ⟨c,q⟩ := res
+  change Critical x m c p at h
+  change RightPeriod x m c q at per
+  have ⟨u,v,w⟩ := scans (fun i => x i == x (i+q)) c 0
+  simp only [Nat.zero_add,beq_iff_eq] at v w
+  simp only
+  split
+  · have eq := (periodChoice h per).1 (fun j l => v _ (by omega))
+    exact longFirst (q:=q) (s:=0) (d:=m-q) h (by have := h.cut; omega) (by omega) (.inr ⟨by omega,eq⟩)
+      (n-m+1) clear (by omega) (by omega) (by simp)
+  · have le := (periodChoice h per).2 (fun all => w (by omega) (all _ (by omega)))
+    exact longFirst (q:=max c (m-c)+1) (s:=0) (d:=0) h (by omega) le (.inl rfl) (n-m+1) clear (by omega) (by omega) (by simp)
+
+-- Half-open prefixes. A cut competes with every later start b. When
+-- they tie up to j, the next p bytes on the left repeat its first block.
+abbrev Stream := Nat → Int
+def EqN (y : Stream) (a b n : Nat) := ∀ i < n, y (a+i) = y (b+i)
+def Wins (y : Stream) (a b n : Nat) :=
+  ∀ i < n, EqN y a b i → y (b+i) ≤ y (a+i)
+
+structure Best (y : Stream) (m l : Nat) : Prop where
+  earlier : ∀ b < l, Wins y l b (m-l) ∧ ¬EqN y l b (m-l)
+  later : ∀ b, l < b → b < m → Wins y l b (m-b)
+
+private structure Block (y : Stream) (m l j p : Nat) : Prop where
+  room : l+p ≤ j
+  positive : 0 < p
+  earliest : ∀ b < l, Wins y l b (m-l) ∧ ¬EqN y l b (m-l)
+  later : ∀ b, l < b → b < j → Wins y l b (j-b)
+  solid : ∀ b, l < b → b < l+p → ¬EqN y l b (l+p-b)
+  repeatAt : ∀ b, l < b → b ≤ j → EqN y l b (j-b) →
+    l+p ≤ b ∧ EqN y l (l+(j-b)) p
+  period : ∀ i, l ≤ i → i+p < j → y i = y (i+p)
+  last : EqN y l (j-p) p
+
+private theorem unitBlock {y : Stream} {j : Nat}
+    (e : ∀ b < l, Wins y l b (m-l) ∧ ¬EqN y l b (m-l)) (one : j = l+1) :
+    Block y m l j 1 := by
+  refine ⟨by omega,by omega,e,by intros; omega,by intros; omega,?_,by intros; omega,?_⟩
+  · intro b u v _
+    rw [show j-b = 0 by omega,Nat.add_zero]
+    exact ⟨by omega,fun _ _ => rfl⟩
+  · rw [show j-1=l by omega]
+    exact fun _ _ => rfl
+
+private variable {y : Stream} {j h b i : Nat}
+
+-- Always compare a later start with l. Previous ties get their
+-- continuation from the first block. New starts lie in the partial copy.
+private theorem extension (w : Block y m l j p) (part : EqN y l j h) (hp : h < p)
+    (lb : l < b) (bj : b ≤ j+h) (atEnd : b+i = j+h) (tie : EqN y l b i) :
+    y (l+h) ≤ y (l+i) ∧ (b ≤ j → y (l+h) = y (l+i)) := by
+  have size := w.room
+  by_cases old : b ≤ j
+  · have cont := (w.repeatAt b lb old (fun u hu => tie _ (by omega))).2
+    have e := cont h hp
+    rw [show l+(j-b)+h=l+i by omega] at e
+    exact ⟨by omega,fun _ => e⟩
+  · have ahead : l < l+(b-j) := by omega
+    have hi : l+(b-j) < j := by omega
+    have e := w.later _ ahead hi i (by omega) (by
+      intro u hu
+      have a := part (b-j+u) (by omega)
+      rw [show j+(b-j+u)=b+u by omega,← Nat.add_assoc] at a
+      exact (tie u hu).trans a.symm)
+    rw [show l+(b-j)+i=l+h by omega] at e
+    exact ⟨e,by intro; omega⟩
+
+private theorem through (w : Block y m l j p) (part : EqN y l j h) (hp : h ≤ p)
+    (lb : l < b) (_last : b ≤ j+h) : Wins y l b (j+h-b) := by
+  intro i hi tie
+  by_cases old : b+i < j
+  · exact w.later _ lb (by omega) _ (by omega) tie
+  let d := b+i-j
+  have e := extension w (h:=d) (fun u hu => part u (by unfold d at hu; omega))
+    (by unfold d; omega) lb (by unfold d; omega) (by unfold d; omega) tie
+  have a := part d (by unfold d; omega)
+  rw [show j+d=b+i by unfold d; omega] at a
+  exact a ▸ e.1
+
+private theorem lower (w : Block y m l j p) (part : EqN y l j h) (hp : h < p)
+    (lt : y (j+h) < y (l+h)) : Block y m l (j+h+1) (j+h+1-l) := by
+  have size := w.room
+  have last (b : Nat) (lb : l < b) (bj : b ≤ j+h) (agree : EqN y l b (j+h-b)) :
+      y (b+(j+h-b)) < y (l+(j+h-b)) := by
+    have := (extension w part hp lb bj (by omega) agree).1
+    rw [show b+(j+h-b) = j+h by omega]
+    omega
+  have diff (b : Nat) (lb : l < b) (bj : b ≤ j+h) : ¬EqN y l b (j+h+1-b) := by
+    intro e
+    have ne := last b lb bj (fun i u => e i (by omega))
+    have := e (j+h-b) (by omega)
+    omega
+  refine ⟨by omega,by omega,w.earliest,?_,?_,?_,by intros; omega,?_⟩
+  · intro b lb bj i hi e
+    by_cases stop : i = j+h-b
+    · subst i; exact Int.le_of_lt (last b lb (by omega) e)
+    · exact through w part (by omega) lb (by omega) _ (by omega) e
+  · rw [show l+(j+h+1-l)=j+h+1 by omega]
+    exact fun b lb bj => diff b lb (by omega)
+  · intro b lb bj e
+    by_cases old : b ≤ j+h
+    · exact (diff _ lb old e).elim
+    rw [show j+h+1-b=0 by omega,Nat.add_zero]
+    exact ⟨by omega,fun _ _ => rfl⟩
+  · rw [show j+h+1-(j+h+1-l)=l by omega]
+    exact fun _ _ => rfl
+
+private theorem copied (w : Block y m l j p) (copy : EqN y l j p) :
+    Block y m l (j+p) p := by
+  have size := w.room
+  have period (i : Nat) (lo : l ≤ i) (hi : i+p < j+p) : y i = y (i+p) := by
+    by_cases same : i+p < j
+    · exact w.period i lo same
+    have a := w.last (i+p-j) (by omega)
+    have b := copy (i+p-j) (by omega)
+    rw [show j-p+(i+p-j)=i by omega] at a
+    rw [show j+(i+p-j)=i+p by omega] at b
+    exact a.symm.trans b
+  refine ⟨by omega,w.positive,w.earliest,fun _ lb bj => through w copy (by omega) lb (by omega),
+          w.solid,?_,period,by simpa⟩
+  intro b lb bj e
+  by_cases sep : b ≤ j
+  · have ⟨fit,prev⟩ := w.repeatAt b lb sep (fun u hu => e u (by omega))
+    refine ⟨fit,fun u hu => ?_⟩
+    have h := (prev u hu).trans (period (l+(j-b)+u) (by omega) (by omega))
+    rwa [show l+(j-b)+u+p=l+(j+p-b)+u by omega] at h
+  by_cases eq : b = j+p
+  · subst b
+    simp only [Nat.sub_self,Nat.add_zero]
+    exact ⟨by omega,fun _ _ => rfl⟩
+  exfalso
+  apply w.solid (l+(b-j)) (by omega) (by omega)
+  intro i hi
+  have h := copy (b-j+i) (by omega)
+  rw [show j+(b-j+i)=b+i by omega,← Nat.add_assoc] at h
+  exact (e i (by omega)).trans h.symm
+
+private theorem higher (w : Block y m l j p) (part : EqN y l j h) (hp : h < p)
+    (go : j+h < m) (gt : y (l+h) < y (j+h)) :
+    Block y m j (j+1) 1 := by
+  have size := w.room
+  apply unitBlock _ rfl
+  intro b bj
+  have same : Wins y l b (h+1) := by
+    by_cases earlier : b < l
+    · exact fun i hi => (w.earliest _ earlier).1 i (by omega)
+    by_cases self : b = l
+    · subst b
+      exact fun _ _ _ => Int.le_refl _
+    exact fun i hi => through w part (by omega) (by omega : l < b) (by omega) i (by omega)
+  have gap (all : EqN y j b h) : y (b+h) < y (j+h) := by
+    have le := same h (by omega) (fun u hu => (part u hu).trans (all u hu))
+    omega
+  constructor
+  · intro i _ eq
+    by_cases before : i < h
+    · rw [← part _ before]
+      exact same _ (by omega) (fun u hu => (part u (by omega)).trans (eq u hu))
+    have lt := gap (fun u hu => eq u (by omega))
+    by_cases stop : i = h
+    · subst i; omega
+    have := eq h (by omega)
+    omega
+  · intro eq
+    have lt := gap (fun u hu => eq u (by omega))
+    have := eq h (by omega)
+    omega
+
+def score (x : Bytes) (rev : Bool) (i : Nat) : Int :=
+  if rev then -Int.ofNat (x i).toNat else Int.ofNat (x i).toNat
+
+private theorem scoreEq (rev : Bool) (i j : Nat) :
+    score x rev i = score x rev j ↔ x i = x j := by
+  cases rev <;> simp [score,Int.ofNat_inj,UInt8.toNat_inj]
+
+private theorem finishBlock (w : Block (score x rev) m l j p)
+    (part : EqN (score x rev) l j (m-j)) (bound : m-j ≤ p) (fits : j ≤ m) :
+    Best (score x rev) m l ∧ RightPeriod x m l p := by
+  have size := w.room
+  refine ⟨⟨w.earliest,?_⟩,w.positive,by omega,?_,?_⟩
+  · intro b lb bj
+    have h := through w part bound lb (by omega : b ≤ j+(m-j))
+    rwa [show j+(m-j)=m by omega] at h
+  · intro i lo hi
+    apply (scoreEq rev _ _).mp
+    by_cases old : i+p < j
+    · exact w.period i lo old
+    have a := w.last (i+p-j) (by omega)
+    have b := part (i+p-j) (by omega)
+    rw [show j-p+(i+p-j)=i by omega] at a
+    rw [show j+(i+p-j)=i+p by omega] at b
+    exact a.symm.trans b
+  · intro r pos per
+    apply Nat.le_of_not_gt
+    intro lt
+    apply w.solid (l+r) (by omega) (by omega)
+    intro i hi
+    rw [scoreEq,show l+r+i=l+i+r by omega]
+    exact per (l+i) (by omega) (by omega)
+
+private theorem pass (rev : Bool) (fuel : Nat) (ok : Valid m l r k p)
+    (room : 2*m ≤ l+r+k+fuel)
+    (w : Block (score x rev) m l (r+1) p)
+    (part : EqN (score x rev) l (r+1) (k-1)) :
+    let result := suffix x rev m fuel l r k p
+    Best (score x rev) m result.1 ∧ RightPeriod x m result.1 result.2 := by
+  induction fuel generalizing l r k p with
+  | zero =>
+    unfold Valid at ok
+    have last : m-(r+1)=k-1 := by omega
+    rw [← last] at part
+    exact finishBlock w part (by omega) (by omega)
+  | succ f ih =>
+    simp only [suffix]
+    have h := ok
+    unfold Valid at h
+    split
+    · rename_i go
+      have next {a b u v : Nat} (step : Step l r k p a b u v)
+          (good : Block (score x rev) m a (b+1) v)
+          (matchUp : EqN (score x rev) a (b+1) (u-1)) :=
+        let valid := suffixStep ok go step
+        ih valid.2.1 (by have := valid.2.2; omega) good matchUp
+      have ra : r+1+(k-1)=r+k := by omega
+      have la : l+(k-1)=l+k-1 := by omega
+      split
+      · rename_i lt
+        apply next .less _ (by simp [EqN])
+        have low : score x rev (r+1+(k-1)) < score x rev (l+(k-1)) := by
+          rw [ra,la]; cases rev <;> simp [score, GT.gt, UInt8.lt_iff_toNat_lt] at * <;> omega
+        have z := lower w part (by omega) low
+        rwa [ra] at z
+      split
+      · rename_i eq
+        have add : EqN (score x rev) l (r+1) k := by
+          intro i hi
+          by_cases done : i < k-1
+          · exact part i done
+          rw [show i=k-1 by omega,ra,la,scoreEq]; exact eq.symm
+        split
+        · exact next (.equal (by assumption)) w add
+        · have same : k=p := by omega
+          subst k
+          apply next .repeatBlock _ (by simp [EqN])
+          rw [show r+p+1=r+1+p by omega]
+          exact copied w add
+      · apply next .more _ (by simp [EqN])
+        apply higher w part (by omega) (by omega)
+        rw [ra,la]; cases rev <;> simp [score, GT.gt, UInt8.lt_iff_toNat_lt, ← UInt8.toNat_inj] at * <;> omega
+    · rw [show k-1=m-(r+1) by omega] at part
+      exact finishBlock w part (by omega) (by omega)
+
+private theorem maximum (x : Bytes) (m : Nat) (rev : Bool) (pos : 0 < m) :
+    let result := suffix x rev m (2*m-1) 0 0 1 1
+    Best (score x rev) m result.1 ∧ RightPeriod x m result.1 result.2 :=
+  pass rev _ (initial pos) (by omega) (unitBlock (by simp) rfl) (by simp [EqN])
+
+-- If a local period d fits to the left of the larger cut, the earlier
+-- suffix at c-d would tie through the end, contradicting maximality.
+private theorem noShortCross {d : Nat} (w : Best (score x rev) m c)
+    (small : d ≤ c) (pos : 0 < d) (cross : Cross x m c d) : False := by
+  have ⟨earlier,ne⟩ := w.earlier (c-d) (by omega)
+  apply ne
+  intro i hi
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    by_cases short : i < d
+    · rw [scoreEq,show c+i=c-d+i+d by omega]
+      exact (cross (c-d+i) (by omega) (by omega) (by omega)).symm
+    have lo := earlier i hi (fun u hu => ih u hu (by omega))
+    have up := w.later (c+d) (by omega) (by omega) (i-d) (by omega) (by
+      intro j hj
+      have h := ih (j+d) (by omega) (by omega)
+      rw [show c-d+(j+d)=c+j by omega,show c+(j+d)=c+d+j by omega] at h
+      exact h.symm)
+    rw [show c+d+(i-d)=c+i by omega,show c+(i-d)=c-d+i by omega] at up
+    exact Int.le_antisymm up lo
+
+-- A later start cannot improve either ordering once the bytes on the
+-- left agree. Thus a repetition reaching past both cuts is global.
+private theorem globalPeriod {a b d : Nat} (up : Best (score x false) m a)
+    (down : Best (score x true) m b) (hi : max a b < d)
+    (cross : Cross x m (max a b) d) : Period x m d := by
+  intro i inside
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    by_cases short : i < max a b
+    · exact cross i short (by omega) inside
+    have bound (l : Nat) (rev : Bool) (w : Best (score x rev) m l) (le : l ≤ i) :
+        score x rev (i+d) ≤ score x rev i := by
+      have h := w.later (l+d) (by omega) (by omega) (i-l) (by omega) (by
+        intro u hu
+        rw [scoreEq,show l+d+u=l+u+d by omega]
+        exact ih (l+u) (by omega) (by omega))
+      rwa [show l+d+(i-l)=i+d by omega,show l+(i-l)=i by omega] at h
+    have f := bound _ false up (by omega)
+    have r := bound _ true down (by omega)
+    simp [score] at f r
+    exact UInt8.toNat_inj.mp (by omega)
+
+private theorem minimumPeriod (x : Bytes) (m : Nat) (pos : 0 < m) :
+    ∃ p, 0 < p ∧ p ≤ m ∧ Period x m p ∧ ∀ d, 0 < d → Period x m d → p ≤ d := by
+  suffices ∀ q, 0 < q → Period x m q →
+      ∃ p, 0 < p ∧ p ≤ q ∧ Period x m p ∧ ∀ d, 0 < d → Period x m d → p ≤ d from
+    this m pos (by intro j h; omega)
+  intro q
+  induction q using Nat.strongRecOn with
+  | ind q ih =>
+    intro l per
+    by_cases small : ∃ d, 0 < d ∧ d < q ∧ Period x m d
+    · obtain ⟨d,h,lt,pd⟩ := small
+      obtain ⟨p,hp,b,u,v⟩ := ih d lt h pd
+      exact ⟨p,hp,by omega,u,v⟩
+    · refine ⟨q,l,by omega,per,fun d h pr => ?_⟩
+      exact Nat.le_of_not_gt (fun lt => small ⟨d,h,lt,pr⟩)
+
+private theorem cuts (x : Bytes) (m : Nat) (pos : 0 < m) :
+    ∃ p, Critical x m (splitAt x m).1 p ∧ RightPeriod x m (splitAt x m).1 (splitAt x m).2 := by
+  have f := maximum x m false pos
+  have r := maximum x m true pos
+  unfold splitAt
+  generalize suffix x false m (2*m-1) 0 0 1 1 = a at *
+  generalize suffix x true m (2*m-1) 0 0 1 1 = b at *
+  obtain ⟨p,h,bound,per,least⟩ := minimumPeriod x m pos
+  have large (d : Nat) (hd : 0 < d) (rep : Cross x m (max a.1 b.1) d) : max a.1 b.1 < d := by
+    by_cases side : a.1 > b.1
+    · rw [Nat.max_eq_left (by omega)] at *
+      exact Nat.lt_of_not_ge (fun le => noShortCross f.1 le hd rep)
+    · rw [Nat.max_eq_right (by omega)] at *
+      exact Nat.lt_of_not_ge (fun le => noShortCross r.1 le hd rep)
+  have crit : Critical x m (max a.1 b.1) p :=
+    ⟨large p h (fun j _ _ => per j),bound,per,
+      fun d hd rep => least d hd (globalPeriod f.1 r.1 (large d hd rep) rep)⟩
+  refine ⟨p,?_⟩
+  simp only
+  split
+  · rw [Nat.max_eq_left (by omega)] at crit; exact ⟨crit,f.2⟩
+  · rw [Nat.max_eq_right (by omega)] at crit; exact ⟨crit,r.2⟩
+
+theorem maximalSuffix (x : Bytes) (m : Nat) (rev : Bool) (pos : 0 < m) (bound : m < 2^63) :
+    let result := suffix x rev m (2*m-1) 0 0 1 1
+    Best (score x rev) m result.1 ∧ RightPeriod x m result.1 result.2 ∧
+    ∀ l r k p, Valid m l r k p → r+k < m →
+      let left := if l = 0 then 2^64-1 else l-1
+      l+k-1 < m ∧ (left+k)%2^64 = l+k-1 ∧
+      (r+k+2^64-left)%2^64 = r+k+1-l ∧ (left+1)%2^64 = l := by
+  have result := maximum x m rev pos
+  refine ⟨result.1,result.2,?_⟩
+  intro l r k p h go
+  unfold Valid at h
+  simp only
+  split <;> omega
+
+theorem twoWay (x t : Bytes) (m n : Nat) : First x t m n (search x t m n) :=
+  searchFirst x t m n (fun _ => cuts x m (by omega))

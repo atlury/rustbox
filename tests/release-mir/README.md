@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 54,906 | 54,912 |
+| Blocks in bodies with functional checks | 55,021 | 55,027 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,026 | 2,027 |
-| Cyclic without functional checks | 1,637 | 1,636 |
+| Cyclic without functional checks | 1,635 | 1,634 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -128,7 +128,7 @@ concrete disagreement in Lean.
 The translation trusts valid Rust slices, 64-bit little-endian layout,
 the compiler's field and iterator representations, and the semantics of
 chunking, OR of flag bits, zero counts, population count and slice reads.
-The two-way substring search and its maximal-suffix routine remain open.
+[Two-Way search](#two-way-search) uses these scans to skip impossible starts.
 
 [Membership checks](sets.py) compare all keys of 26 complete switches
 against explicit accepted sets. They cover delimiters and whitespace,
@@ -4410,8 +4410,8 @@ period.
 | Rust decisions | Independent obligation and result |
 |---|---|
 | 146–177 | Represent the wrapping sentinel by zero and all other left indices by their successor. The four transitions preserve array bounds. The sum of the translated left index, right index and comparison offset strictly increases up to 2m. Each pass terminates in fewer than 2m iterations. |
-| 179–206 | Directly specify empty and too-long cases. One byte delegates to the scanner. Lengths two to four advance past a rejected first byte and compare at most four bytes per candidate. This short branch has executable tests only. |
-| 208–214 | Assuming a critical split and the right factor's least period, prefix agreement gives the true period. On disagreement the larger side length plus one is a safe lower bound on p. |
+| 179–206 | Directly specify empty and too-long cases. One byte delegates to the scanner. Lengths two to four advance past a rejected first byte and compare at most four bytes per candidate. The short-search proof models the one-byte case by the same first-match rule. |
+| 208–214 | The two suffix passes supply a critical split and the right factor's least period. Prefix agreement gives the true period. On disagreement the larger side length plus one is a safe lower bound on p. |
 | 221–229 | A skipped occurrence would require its last byte inside a region known to lack that byte. The anchor scan advances monotonically. |
 | 230–238 | For a mismatch at i the next possible start advances by at least i − c + 1. The proof reduces a repetition crossing the cut by p, following Lemma 2.1. A temporary Rust mutation adding one more to the shift missed offset 1 for `aaaaa` in `baaaaa`. |
 | 239–249 | A complete right match excludes shorter shifts after a left mismatch. The periodic branch carries m − p matching bytes. The first-match and exhaustion lemmas require exclusion of all earlier starts. |
@@ -4422,10 +4422,26 @@ The Lean lemmas preserve this budget on each failed attempt and bound the
 final attempt by 2n cumulative comparisons. That count excludes preprocessing,
 the anchor and the short branch. The anchor visits disjoint skipped ranges
 and at most one successful anchor per attempt. Together these arguments
-support linear work and constant auxiliary space. The lemmas cover
-mathematical transitions. A general proof of the maximal suffix result,
-the connection to both MIR bodies, machine arithmetic and the complete
-loop composition remain open. No new MIR bodies receive credit.
+support linear work and constant auxiliary space. A single cost bound
+covering the entire Rust implementation remains open.
+
+[The Lean model](TwoWay.lean.in) proves maximality in both byte orders
+and minimality of the returned suffix period. A repetition crossing the
+later cut would contradict one of the two maximal suffixes unless it
+extends to a global period. This discharges the critical split premise.
+The theorem `twoWay` composes the short scan, skips, mismatch shifts,
+remembered prefixes and exhaustion for arbitrary byte strings. Its
+only inputs are the two strings and their lengths.
+
+[The reader](two_way.py) compares all [115 MIR blocks](TwoWay.mir.in)
+and checks both theorems. The translation of those blocks into the loop
+model is manual. It assumes valid slices, first-hit byte scans, slice
+equality and indexing. The 64-bit sentinel equations are proved for
+nonempty slices shorter than 2^63. A proof of every Rust machine
+operation remains open. On each target the reader rejected 751 separate
+operand, operation and edge changes and 115 block deletions. Lean
+rejected seven changes to the suffix order, period, cut, advances and
+success result.
 
 Run the independent suffix and search checks from the repository root with
 a temporary output directory. For the last command use the target and release
@@ -4442,11 +4458,11 @@ rustc --edition 2024 --target "$a-unknown-linux-musl" -C linker=rust-lld \
   tests/release-mir/search.rs -o "$out/search-$a"
 ```
 
-The host checked both alphabet orders, least suffix periods and the
-critical split on all 219,642 nonempty binary words through length 16
-and ternary words through length 10. The temporary concatenation gives
-test code access to the private function. Each Linux QEMU guest ran
-the linked search executable and printed `SEARCH_PASS`. The window
+Each ARM64 and x86_64 Linux guest ran the linked release search and a
+copy of the private suffix function with overflow checks on and off in
+the test harness. Per run the independent oracle checked both orders,
+least suffix periods and critical splits on all 219,642 nonempty binary
+words through length 16 and ternary words through length 10. The window
 oracle checked 4,095 binary texts against 511 binary patterns including
-empty strings, plus 384 longer cases across 32 periods. Total per target
-was 2,092,929.
+empty strings, plus 384 longer cases across 32 periods, for 2,092,929
+searches.
