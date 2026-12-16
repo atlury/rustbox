@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 40,633 | 40,645 |
+| Blocks in bodies with functional checks | 40,699 | 40,711 |
 | Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,074 | 3,073 |
+| Acyclic without functional checks | 3,062 | 3,061 |
 | Cyclic without functional checks | 1,740 | 1,739 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,29 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Text command status and diagnostics
+
+[The checker](reports.py) matches the outer entry points for cmp, diff3,
+patch and sdiff, the grep alias selector and the common finish routine.
+It checks the grep and diff routes already counted by ordered expressions
+as well. Three fatal error paths cover jq, sed and flock. The system
+helpers read the current thread's errno, map write errors and call
+`_exit` with the supplied status.
+
+[Lean](Reports.lean.in) uses the [write loop](file_results.lean.in)
+to compare every requested stderr slice against an offset into the
+expected diagnostic. A returning write error still leads to the selected
+exit code. A pending write does not. Successful status zero returns to
+the caller. A separate check covers the low byte of a signed status and
+another covers writes to disjoint errno slots. The proofs assume valid
+thread-local storage, returning allocation and formatting, the matched
+display templates, and the supplied engine result. The engine algorithms
+and the surrounding multicall dispatch are separate obligations.
+
+On each architecture, the installed binaries passed 43 cases, including
+11 diagnostics with stderr open, closed and redirected to `/dev/full`.
+The checker rejected 72 individual block changes and seven altered claims.
 
 ## Compression codebooks
 

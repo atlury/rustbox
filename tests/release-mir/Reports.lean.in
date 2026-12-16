@@ -1,0 +1,94 @@
+-- Extend the existing write specification with the result visible to
+-- callers and the status supplied to _exit. The two are distinct.
+inductive End where
+  | returned | exited (code : Int) | pending | outOfRange
+  deriving DecidableEq
+abbrev Trace := List (Nat × Bytes) × End
+
+def diagnostic (name msg : Bytes) := name ++ [58,32] ++ msg ++ [10]
+
+def writeFd (render : Failure → Bytes) (r : Report) : Option (Bytes ⊕ Unit) :=
+  match r.2 with
+  | .done => some (.inr ())
+  | .failed e => some (.inl (render e))
+  | _ => none
+
+theorem writeResult (render : Failure → Bytes) (b : Bytes) (rs : List Reply) :
+    writeFd render (writeLoop 4 (.os 5) rs b) =
+    match (writeSpec (.os 5) b rs 0).2 with
+    | .done => some (.inr ())
+    | .failed e => some (.inl (render e))
+    | _ => none := by
+  simpa [writeFd] using congrArg (writeFd render)
+    (write_offset (.os 5) b rs 0 (Nat.zero_le _))
+#print axioms writeResult
+
+def fail (render : Failure → Bytes) (fd : Nat) (b : Bytes) (code : Int) (rs : List Reply) : Trace :=
+  let r := writeLoop 4 (.os 5) rs b
+  (r.1.map (fd, ·), match writeFd render r with
+    | some _ => .exited code
+    | none => if r.2 = .outOfRange then .outOfRange else .pending)
+
+def expected (name msg : Bytes) (code : Int) (rs : List Reply) : Trace :=
+  let r := writeSpec (.os 5) (name ++ [58,32] ++ msg ++ [10]) rs 0
+  (r.1.map (2, ·), match r.2 with
+    | .outOfRange => .outOfRange
+    | .pending _ => .pending
+    | _ => .exited code)
+
+theorem onError (render : Failure → Bytes) (name msg : Bytes) (code : Int) (rs : List Reply) :
+    fail render 2 (diagnostic name msg) code rs = expected name msg code rs := by
+  have h := write_offset (.os 5) (diagnostic name msg) rs 0 (Nat.zero_le _)
+  rw [List.drop_zero] at h
+  unfold fail
+  rw [h]
+  unfold expected diagnostic writeFd
+  dsimp only
+  cases (writeSpec (.os 5) (name ++ [58,32] ++ msg ++ [10]) rs 0).2 <;> rfl
+#print axioms onError
+
+def finish (render : Failure → Bytes) (name : Bytes) (rs : List Reply) : Bytes ⊕ Int → Trace
+  | .inr 0 => ([], .returned)
+  | .inr i => ([], .exited i)
+  | .inl msg => fail render 2 (diagnostic name msg) 2 rs
+
+theorem outcome (render : Failure → Bytes) (name : Bytes) (rs : List Reply) (r : Bytes ⊕ Int) :
+    finish render name rs r = match r with
+    | .inr i => ([], if i = 0 then .returned else .exited i)
+    | .inl msg => expected name msg 2 rs := by
+  cases r with
+  | inl => exact onError _ _ _ _ _
+  | inr i => by_cases h : i = 0 <;> simp [finish, h]
+#print axioms outcome
+
+-- An alias must use the same mode for both the search and its diagnostic.
+theorem aliasMode (fixed : Bool) (args : List Bytes)
+    (search : List Bytes → UInt8 → Bytes ⊕ Int) :
+    ((if fixed then "fgrep" else "egrep"), search args (if fixed then 70 else 69)) =
+    if fixed then ("fgrep", search args 'F'.toUInt8) else ("egrep", search args 'E'.toUInt8) := by
+  cases fixed <;> rfl
+#print axioms aliasMode
+
+theorem statusByte (bits : BitVec 32) :
+    bits.toInt % 256 = (bits.toNat % 256 : Nat) := by
+  rw [BitVec.toInt_eq_msb_cond]
+  split <;> omega
+#print axioms statusByte
+
+-- Writes by other threads leave this thread's errno slot alone.
+def updates (mem : Nat → Int) : List (Nat × Int) → Nat → Int
+  | [] => mem
+  | (p,e)::xs => updates (fun i => if i = p then e else mem i) xs
+
+theorem threadError (mem : Nat → Int) (location : Nat → Nat) (tid : Nat)
+    (writes : List (Nat × Int))
+    (isolated : ∀ w ∈ writes, w.1 ≠ location tid) :
+    updates mem writes (location tid) = mem (location tid) := by
+  induction writes generalizing mem with
+  | nil => rfl
+  | cons w xs ih =>
+    obtain ⟨p,e⟩ := w
+    have ne : p ≠ location tid := isolated (p,e) (by simp)
+    rw [updates, ih _ (fun w h => isolated w (by simp [h]))]
+    simp [Ne.symm ne]
+#print axioms threadError

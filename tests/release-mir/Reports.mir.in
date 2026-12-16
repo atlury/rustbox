@@ -1,0 +1,36 @@
+grep outcome finish(_1: &str, _2: Result<i32, String>) -> Result<(), String>
+_3 = discriminant(_2); switchInt(move _3) -> [0: bb2, 1: bb3, otherwise: bb1];
+unreachable;
+switchInt(copy ((_2 as Ok).0: i32)) -> [0: bb5, otherwise: bb4];
+_6 = move ((_2 as Err).0: alloc::string::String); _13 = &_1; _14 = &_6; _16 = core::fmt::rt::Argument::<'_>::new_display::<&str>(move _13) -> [return: bb6, unwind unreachable];
+_4 = copy ((_2 as Ok).0: i32); _5 = exit(move _4) -> unwind unreachable;
+_0 = Result::<(), String>::Ok(const ()); return;
+_17 = core::fmt::rt::Argument::<'_>::new_display::<String>(move _14) -> [return: bb7, unwind unreachable];
+_15 = [move _16, move _17]; _18 = &_15; _12 = Arguments::<'_>::new::<8, 2>(const b"\xc0\x02: \xc0\x01\n\x00", move _18) -> [return: bb8, unwind unreachable];
+_11 = format(move _12) -> [return: bb9, unwind unreachable];
+_10 = must_use::<String>(move _11) -> [return: bb10, unwind unreachable];
+_9 = &_10; _8 = String::as_bytes(move _9) -> [return: bb11, unwind unreachable];
+_7 = write_fd(const 2_i32, move _8) -> [return: bb12, unwind unreachable];
+drop(_7) -> [return: bb13, unwind unreachable];
+drop(_10) -> [return: bb14, unwind unreachable];
+_19 = exit(const 2_i32) -> unwind unreachable;
+
+grep aliasMode alias(_1: &[&[u8]], _2: bool) -> Result<(), String>
+switchInt(copy _2) -> [0: bb2, otherwise: bb1];
+_3 = const "fgrep"; _6 = const 70_u8; goto -> bb3;
+_3 = const "egrep"; _6 = const 69_u8; goto -> bb3;
+_5 = core::option::Option::<u8>::Some(move _6); _4 = execute(move _1, move _5) -> [return: bb4, unwind unreachable];
+_0 = finish(move _3, move _4) -> [return: bb5, unwind unreachable];
+return;
+
+sys threadError errno() -> i32
+_1 = __errno_location() -> [return: bb1, unwind unreachable];
+_0 = copy (*_1); return;
+
+sys statusByte stream::exit(_1: i32) -> !
+_0 = _exit(move _1) -> unwind unreachable;
+
+sys writeResult write_fd(_1: i32, _2: &[u8]) -> Result<(), alloc::string::String>
+_3 = write_all(move _1, move _2) -> [return: bb1, unwind unreachable];
+_0 = Result::<(), i32>::map_err::<alloc::string::String, @SITE@>(move _3, const ZeroSized: @SITE@) -> [return: bb2, unwind unreachable];
+return;
