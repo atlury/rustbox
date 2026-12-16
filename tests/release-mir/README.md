@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 214,686 | 214,664 |
+| Blocks in bodies with functional checks | 223,502 | 223,480 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 606 | 606 |
-| Cyclic without functional checks | 415 | 415 |
+| Acyclic without functional checks | 562 | 562 |
+| Cyclic without functional checks | 350 | 350 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,28 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## File utilities and streaming codecs
+
+The [reader](utilities.py) checks 109 graphs, 8,816 blocks and 163 promoted
+constants. Ten graphs differ on x86_64. It also verifies that the four
+SHA-2 callbacks each pass the entire chunk to the expected update method
+once before returning success. The [local claims](Utilities.lean.in)
+include bounds on file offsets, split positions and encoder carry, group
+selection, digest text lengths and strict verification outcomes. Lean
+rejected 109 altered claims. The graph reader distinguished 51,349
+changes on ARM64 and 51,311 on x86_64. This does not establish all I/O
+traces, scheduler behavior or the internal hash rounds.
+
+Run `python3 tests/release-mir/utility_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+Both profiles on both targets passed 31 GNU byte comparisons covering eight
+checksums, nine encodings, nine selected split chunks and five nl or numfmt
+cases. Python hashlib supplied the SHA-1 of 128 MiB plus one zero byte.
+Each guest verified that sparse file, reconstructed byte and line splits,
+decoded two GNU streams, and checked paths, time, truncation, rename,
+zero filling, removal and FIFO creation. The process tests ran true under
+nice, nohup, timeout and chroot and queried the guest console. They do
+not measure deadline races or physical media erasure.
 
 ## Listings and filesystem usage
 

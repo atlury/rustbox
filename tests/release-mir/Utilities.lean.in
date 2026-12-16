@@ -1,0 +1,332 @@
+import Std
+namespace Checked
+
+theorem choose (index : Nat) (h : index < 1) : index = 0 := by omega
+
+theorem random (remaining read : Nat) (h : read ∈ List.range (remaining+1)) (hp : read > 0) :
+    remaining-read < remaining := by simp at h; omega
+
+theorem pattern (i : Nat) : (i+3)%3 = i%3 := by omega
+
+theorem generate (i top offset : Nat) (h : offset < top-i) :
+    i ≤ i+offset ∧ i+offset < top := by omega
+
+theorem syncData (ok retry fallback : Bool) (h : ¬ok ∧ ¬retry) :
+    (ok || (retry && fallback)) = false := by simp [h.1,h.2]
+
+theorem pass (offset size block : Nat) (h : offset < size ∧ block > 0) :
+    let next := offset + min (size-offset) block
+    offset < next ∧ next ≤ size := by dsimp; omega
+
+theorem incname (pos n : Nat) (h : pos < n) :
+    ¬pos+1 < n ↔ pos = n-1 := by omega
+
+theorem wipeName (size : Nat) (h : size > 0) : size-1 < size := by omega
+
+theorem wipeFile (n : Nat) :
+    n ≤ 65536 ↔ n < 65537 := by omega
+
+theorem shred (n : Nat) (zero : Bool) :
+    n + zero.toNat = n ↔ ¬zero := by cases zero <;> simp
+
+theorem node (pipe : Bool) :
+    (if pipe then 2 else 4 : Nat) = 2 ↔ pipe := by cases pipe <;> decide
+
+theorem duration (s ns : Nat) :
+    s * 1000000000 + ns = 0 ↔ s = 0 ∧ ns = 0 := by omega
+
+theorem verbose (name : Option (List Nat)) (numeric : List Nat) (h : name = none) :
+    name.getD numeric = numeric := by simp [h]
+
+theorem timeout (preserve : Bool) (status : Nat) (h : ¬preserve) :
+    (if preserve then status else 124) = 124 := by simp [h]
+
+theorem signed (x : Int) :
+    let value := max (-(2^63)) (min x (2^63-1));
+    -(2^63) ≤ value ∧ value < 2^63 := by dsimp; omega
+
+theorem legacy (n : Nat) (sign : Bool) :
+    (if sign then 2 else 1) < n ↔ 2+sign.toNat ≤ n := by
+  cases sign <;> simp <;> omega
+
+theorem nice (a b : Int) (h : -20 ≤ a ∧ a ≤ 19 ∧ -20 ≤ b ∧ b ≤ 19) :
+    max (-39) (min (b-a) 39) = b-a := by omega
+
+theorem user (name group : List Nat) :
+    (name ++ 58 :: group).drop name.length = 58 :: group := by simp
+
+theorem groups (valid : Bool) (ids : List Nat) :
+    (if valid && !ids.isEmpty then some ids else none).isSome = true ↔
+    valid ∧ ids ≠ [] := by cases ids <;> cases valid <;> simp
+
+theorem primary (given fallback : Nat) :
+    (some given).getD fallback = given := by rfl
+
+theorem supplement (manual : Option (List Nat)) (auto : List Nat) (h : manual = some []) :
+    manual.getD auto = [] := by simp [h]
+
+theorem chroot (ok : Bool) (status : Nat) (h : ¬ok) :
+    (if ok then status else 125) = 125 := by simp [h]
+
+theorem groupArg (uid gid : Option Nat) (name : List Nat) :
+    (uid,gid,name).2.1 = gid := by rfl
+
+theorem nohup (tty : Bool) (saved : Nat) (h : ¬tty) :
+    (if tty then some saved else none) = none := by simp [h]
+
+theorem redirect (input output err : Bool) :
+    (input && !output && !err) = true ↔ input ∧ ¬output ∧ ¬err := by simp [and_assoc]
+
+-- The accepted samples decompose uniquely into one of four copies of each symbol.
+theorem randomName (x : Nat) (h : x < 248) :
+    x/62 < 4 ∧ x%62 < 62 ∧ (x/62)*62 + x%62 = x := by omega
+
+theorem mktemp (first last : Nat) :
+    3 ≤ last-first ↔ first+3 ≤ last := by omega
+
+theorem fallback (dev ino dev' ino' : Nat) :
+    (dev,ino) = (dev',ino') ↔ dev = dev' ∧ ino = ino' := by simp
+
+theorem move (args : List Nat) (h : args.length ≥ 2) :
+    args.length-1 ≥ 1 := by omega
+
+theorem moveArg (debug : Bool) (msg out : List Nat) (h : ¬debug) :
+    (if debug then out ++ msg else out) = out := by simp [h]
+
+theorem style (re : List Nat) :
+    (112 :: re).drop 1 = re := by simp
+
+theorem rangeInt (lo x hi : Int) :
+    ¬(x < lo ∨ hi < x) ↔ lo ≤ x ∧ x ≤ hi := by omega
+
+theorem number (w digits : Nat) :
+    1 + (w-(digits+1)) + digits = max w (digits+1) := by omega
+
+theorem nl (start step : Int) (i : Nat) :
+    start + i*step + step = start + (i+1 : Int)*step := by simp [Int.add_mul, Int.add_assoc]
+
+theorem ranges (start stop : Nat) (h : 1 ≤ start ∧ start ≤ stop) :
+    stop-(start-1) = stop-start+1 := by omega
+
+theorem padding (m : Int) (h : m > 0) : -m < 0 := by omega
+
+theorem stripSuffix (s suf : List Nat) :
+    (s ++ suf).take ((s ++ suf).length-suf.length) = s := by simp
+
+theorem delimiter (i n len : Nat) (h : i < n) :
+    n-(i+max len 1) < n-i := by omega
+
+theorem numfmt (pad : Int) (delim : Option Nat) (h : delim ≠ none) :
+    (decide (pad = 0) && delim.isNone) = false := by cases delim <;> simp_all
+
+theorem numField (raw : List Nat) (i : Nat) (h : i ≤ raw.length) :
+    (raw.drop i).length + i = raw.length := by simp; omega
+
+theorem numRecord (field sep rest : List Nat) :
+    (field ++ sep ++ rest).drop (field.length+sep.length) = rest := by
+  rw [← List.length_append, List.drop_left]
+
+theorem chars (pos n len : Nat) (h : pos < n ∧ len ≤ n-pos) :
+    pos + max len 1 ≤ n := by omega
+
+theorem validateName (len : Nat) : len < 256 ↔ len ≤ 255 := by omega
+
+theorem pathchk (n : Nat) : n > 14 ↔ n ≥ 15 := by omega
+
+theorem dot (part : List Nat) :
+    (part = [46] ∨ part = [46,46]) ↔ part ∈ [[46],[46,46]] := by simp
+
+theorem logical (abs clean same : Bool) :
+    (abs && clean && same) = true ↔ abs ∧ clean ∧ same := by simp [and_assoc]
+
+theorem pwd (physical : List Nat) (logical : Option (List Nat)) (h : logical = none) :
+    logical.getD physical = physical := by simp [h]
+
+theorem prompt (tty always protectedFile : Bool) (h : always) :
+    (always || (tty && protectedFile)) = true := by simp [h]
+
+theorem removed (path : List Nat) :
+    (path ++ [10]).getLast? = some 10 := by simp
+
+theorem excise (force missing : Bool) (h : ¬force) :
+    (force && missing) = false := by simp [h]
+
+theorem readDir (dev ino dev' ino' : Nat) (h : dev ≠ dev') :
+    (dev,ino) ≠ (dev',ino') := by simp [h]
+
+theorem recursive (stack : List Nat) (entry : Nat) :
+    (entry :: stack).tail = stack := by rfl
+
+theorem remove (n : Nat) (recursive : Bool) (h : ¬recursive) :
+    (recursive || decide (n > 3)) = true ↔ n ≥ 4 := by simp [h]; omega
+
+theorem ignore (ignoreNonempty known : Bool) (h : ¬ignoreNonempty) :
+    (ignoreNonempty && known) = false := by simp [h]
+
+theorem verboseDir (sys path : List Nat) :
+    (sys ++ path ++ [10]).length = sys.length+path.length+1 := by simp [Nat.add_assoc]
+
+theorem parents (p rest : List Nat) :
+    p.length < (p ++ 47 :: rest).length := by simp
+
+theorem rmdir (earlier later : Bool) (h : ¬earlier) :
+    (earlier && later) = false := by simp [h]
+
+theorem chunks (n : Nat) (h : n > 0) : n-1 < n := by omega
+
+theorem chunkArg (k n : Nat) (h : 0 < k) :
+    k ≤ n ↔ k-1 < n := by omega
+
+theorem suffix (len start : Option Nat) :
+    (len.isNone && start.isNone) = true ↔ len = none ∧ start = none := by simp
+
+theorem nextName (d base : Nat) (h : d < base) :
+    (if d+1 < base then d+1 else 0) = 0 ↔ d+1 = base := by split <;> omega
+
+theorem step (used limit : Nat) : used+1 ≤ limit ↔ used < limit := by omega
+
+theorem pieces (buf : List Nat) (n : Nat) (h : n ≤ buf.length) :
+    (buf.take n).length = n := by simp [h]
+
+theorem split (lines bytes : Bool) :
+    (lines && bytes) = false ↔ ¬lines ∨ ¬bytes := by cases lines <;> cases bytes <;> decide
+
+theorem stream (n q r : Nat) (h : n = q*3+r ∧ r < 3) :
+    n/3 = q ∧ n%3 = r := by omega
+
+theorem first (used limit len : Nat) (h : used < limit ∧ len > 0) :
+    used + min len (limit-used) ≤ limit ∧ len - min len (limit-used) < len := by omega
+
+theorem second (i n : Nat) (h : i < n) : (i+1)%n < n := by
+  exact Nat.mod_lt _ (by omega)
+
+theorem third (pos cap len i : Nat) (h : i < cap ∧ cap ≤ len-pos) :
+    pos < pos+(i+1) ∧ pos+(i+1) ≤ len := by omega
+
+theorem fourth (used len limit : Nat) (h : used ≤ limit) :
+    used + len ≤ limit ↔ len ≤ limit-used := by omega
+
+theorem touchOne (noCreate missing : Bool) (h : missing) :
+    (noCreate && missing) = noCreate := by simp [h]
+
+theorem touch (access modify : Bool) :
+    (!access && !modify) = true ↔ ¬access ∧ ¬modify := by simp
+
+theorem touchArg (parse : Int → Int → Option Int) (sec nanos : Int) :
+    (fun t : Int × Int => parse t.1 t.2) (sec,nanos) = parse sec nanos := by rfl
+
+theorem resize (reference current : Int) (h : reference < 0) :
+    (if reference ≥ 0 then reference else current) = current := by split <;> omega
+
+theorem truncate (bytes : Nat) :
+    bytes ≤ ((bytes+7)/8)*8 ∧ ((bytes+7)/8)*8-bytes ≤ 7 := by omega
+
+theorem speed (input output : Nat) :
+    ¬(input ≠ 0 ∧ input ≠ output) ↔ input = 0 ∨ input = output := by omega
+
+theorem save (cc : List Nat) (h : cc.length = 32) :
+    3 + cc.length = 35 := by omega
+
+theorem parseSave (parts : List Nat) (h : parts.length = 36) :
+    (parts.drop 4).length = 32 := by simp [h]
+
+theorem control (c : Nat) (h : 64 ≤ c ∧ c ≤ 95) :
+    c-64 < 32 ∧ c-64+64 = c := by omega
+
+theorem visible (b : Nat) (h : 128 ≤ b ∧ b < 256) :
+    b-128 = b%128 := by omega
+
+theorem describe (col len width : Nat) (h : col+len < width) :
+    col+1+len ≤ width := by omega
+
+theorem describeFlag (col len width : Nat) :
+    col+len ≥ width ↔ ¬(col+len+1 ≤ width) := by omega
+
+theorem termios (bits keep : Nat) : bits &&& keep &&& keep = bits &&& keep := by
+  rw [Nat.and_assoc, Nat.and_self]
+
+theorem stty (k argc : Nat) (h : k+1 < argc) : k+2 ≤ argc := by omega
+
+theorem sttyArg (n : Nat) : n ≤ 65535 ↔ n < 2^16 := by omega
+
+theorem sttySet (speed size : Bool) :
+    !(speed || size) = true ↔ ¬speed ∧ ¬size := by cases speed <;> cases size <;> decide
+
+theorem sttyFinal (emit : Nat → Unit) (errno : Nat) :
+    (fun e => (emit e, (1 : Nat))) errno = ((), 1) := by simp
+
+theorem tty (terminal : Bool) :
+    (if terminal then 0 else 1 : Nat) = 0 ↔ terminal := by cases terminal <;> decide
+
+theorem unlink (argc : Nat) :
+    ¬(argc = 0 ∨ argc > 1) ↔ argc = 1 := by omega
+
+theorem dispatch (lo hi : Nat) (h : lo < hi) :
+    lo ≤ lo+(hi-lo)/2 ∧ lo+(hi-lo)/2 < hi := by omega
+
+theorem invoke (err : Nat) (run : Nat → Except Nat Nat) :
+    ((Except.error err : Except Nat Nat).bind run) = .error err := by rfl
+
+theorem digestHelp (name opts : List Nat) :
+    (([85,115,97,103,101,58,32] ++ name) ++ opts).drop 7 = name ++ opts := by simp
+
+theorem length (n : Nat) (h : n ≥ 2^63) : min n (2^63-1) = 2^63-1 := by omega
+
+theorem digits (bytes : Nat) :
+    (bytes*8)%3 = (3-bytes%3)%3 := by omega
+
+theorem bsd (file rest : List Nat) :
+    (file ++ 41 :: rest).take file.length = file := by simp
+
+theorem checkLine (bytes : Nat) :
+    (bytes*8)/4 = bytes*2 := by omega
+
+theorem chunksRead (n : Nat) (h : n ≤ 8192) :
+    16384*8192+n ≤ 2^27+8192 := by omega
+
+theorem compute (bits : Nat) (h : bits%8 = 0) :
+    bits/8*8 = bits := by omega
+
+-- Feeding an intact chunk preserves the abstract stream. No claim is
+-- made about the compression rounds inside the hash implementations.
+theorem hashOne (history chunk : List Nat) :
+    (history ++ chunk).drop history.length = chunk := by simp
+
+theorem hashTwo (history chunk : List Nat) :
+    (history ++ chunk).take history.length = history := by simp
+
+theorem hashThree (history a b : List Nat) :
+    history ++ a ++ b = history ++ (a ++ b) := by simp
+
+theorem hashFour (history chunk : List Nat) :
+    (history ++ chunk).length = history.length + chunk.length := by simp
+
+theorem checksum (strict verify : Bool) (h : strict) :
+    (strict && !verify) = true ↔ ¬verify := by simp [h]
+
+theorem check (formatted matched strict : Bool) (bad io malformed : Nat) :
+    (formatted ∧ matched ∧ bad = 0 ∧ io = 0 ∧ (¬strict ∨ malformed = 0)) ↔
+    formatted ∧ matched ∧ bad+io = 0 ∧ (strict → malformed = 0) := by
+  cases strict <;> simp [and_assoc]
+
+theorem codec (decode ignore : Bool) (h : decode) :
+    (decode && ignore) = ignore := by simp [h]
+
+theorem encode (c : Nat) (h : c = 43 ∨ c = 47) :
+    (if c = 43 then 45 else if c = 47 then 95 else c) ∈ [45,95] := by
+  rcases h with rfl | rfl <;> decide
+
+theorem update (eof : Bool) (used : Nat) (h : eof) :
+    (!eof || decide (used = 0)) = true ↔ used = 0 := by simp [h]
+
+theorem transform (n : Nat) (h : n ≤ 8192) :
+    n + (8192-n) = 8192 := by omega
+
+theorem encodeStream (n quantum : Nat) (h : 0 < quantum) :
+    n - (n - n%quantum) < quantum := by
+  have := Nat.mod_lt n h
+  have := Nat.mod_le n quantum
+  omega
+
+theorem decodeStream (n got : Nat) (h : n < 5600 ∧ got > 0 ∧ got ≤ 5600-n) :
+    5600-(n+got) < 5600-n ∧ n+got ≤ 8192 := by omega
