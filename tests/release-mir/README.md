@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,605 | 275,587 |
-| Blocks in bodies with functional checks | 194,606 | 194,584 |
+| Blocks in bodies with functional checks | 201,701 | 201,679 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 746 | 746 |
-| Cyclic without functional checks | 540 | 540 |
+| Acyclic without functional checks | 697 | 697 |
+| Cyclic without functional checks | 486 | 486 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,26 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Transfers and command operands
+
+The [reader](operands.py) checks 103 functions, 7,095 blocks and 118 promoted
+constants, including four graphs with target-specific operations. It resolves
+the pending-byte selector to the input and output fields in DdState and
+checks both the cache modulus and the named decimal step limit. [Lean](Operands.lean.in)
+checks properties including partial block arithmetic, cache remainders,
+padding, field widths, decimal carry and short option argument consumption.
+One changed claim per function failed. Graph comparisons distinguished
+42,653 changes on ARM64 and 42,637 on x86_64.
+
+Run `python3 tests/release-mir/operand_cases.py STAGE PACKAGES LOGS GNU_BIN`.
+The installed binaries passed 93 successful stdout comparisons to GNU
+coreutils 9.12 per guest. Cases include dd with mismatched input and output
+block sizes, sequences crossing 10²⁴, printf conversions and tab expansion.
+Separate checks exercise tee copies, env and getopt quoting, numeric and
+named identity, processor limits, uname and arch agreement and simple
+process exits. These tests do not simulate media faults, exhaust signal
+interleavings or establish general floating point accuracy.
 
 ## Text streams and pagination
 

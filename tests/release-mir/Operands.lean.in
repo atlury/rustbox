@@ -1,0 +1,305 @@
+import Std
+namespace Checked
+
+theorem human (n : Nat) : n/1024 ≤ n/1000 ∧ n/1024 = 1 → n ≥ 1024 := by omega
+
+theorem delta (ns : Nat) :
+    (ns / 1000000000)*1000000000 + ns%1000000000 = ns := by omega
+
+theorem factor (n : Nat) : 1024*n < 2^64 ↔ n < 2^54 := by omega
+
+theorem integer (a b c : Nat) : (a*b)*c = a*(b*c) := Nat.mul_assoc _ _ _
+
+theorem symbols (m flag : Nat) :
+    (m ||| flag) ||| flag = m ||| flag := by rw [Nat.or_assoc, Nat.or_self]
+
+theorem diagFile (lead file : List Nat) :
+    (lead ++ file).drop lead.length = file := by simp
+
+theorem diagMem (n : Nat) (h : n < 2^64) : n < 10^20 := by omega
+
+theorem ibuf (size : Nat) (swab : Bool) (h : size < 2^63-1) :
+    size + swab.toNat < 2^63 ∧ (swab → size < size + swab.toNat) := by
+  cases swab <;> simp <;> omega
+
+theorem obuf (output shared input : Bool) :
+    ¬(output ∨ shared ∧ input) ↔ ¬output ∧ (¬shared ∨ ¬input) := by grind
+
+theorem advance (off inc : Int) (h : 0 ≤ off ∧ 0 ≤ inc) :
+    (if off+inc ≥ 2^63 then -1 else off+inc) < 0 ↔ off+inc ≥ 2^63 := by grind
+
+theorem transfer (n : Nat) : n * 1000000000 / 1000000000 = n := by omega
+
+theorem stats (level : Nat) (h : level < 4) :
+    (level ≠ 1 ∧ level ≠ 2) ↔ level = 0 ∨ level = 3 := by omega
+
+theorem signals (requests : Nat) :
+    (List.range requests).length = requests := by simp
+
+theorem retry (k : Nat) :
+    ((List.replicate k 4 : List Nat) ++ [0]).length = k + 1 := by simp
+
+theorem synchronize (data full : Bool) :
+    ¬(data ∨ full) ↔ ¬data ∧ ¬full := by grind
+
+theorem cleanup (closed : Bool) (fd : Nat) :
+    ¬(¬closed ∧ fd > 2) ↔ closed ∨ fd ≤ 2 := by grind
+
+-- For positive requests the saturating sum splits into whole units and
+-- a pending remainder. The zero request instead returns the pending tail.
+theorem roundCache (pending n : Nat) (h : 0 < n) :
+    let total := min (pending+n) (2^63-1)
+    let rem := total%131072
+    rem < 131072 ∧ total-rem = (total/131072)*131072 ∧ total ≥ 1 := by dsimp; omega
+
+theorem invalidate (off len : Nat) (h : len ≤ off) :
+    off-len+len = off := by omega
+
+theorem once (bytes requested : Nat) (h : 0 < bytes ∧ bytes ≤ requested) :
+    requested-bytes < requested := by omega
+
+theorem fullblock (total used got : Nat) (h : used ≤ total ∧ got ≤ total-used) :
+    used+got ≤ total ∧ total-used-got = total-(used+got) := by omega
+
+theorem writeSlice (size off written : Nat) (h : 0 < written ∧ written ≤ size-off) :
+    off < off+written ∧ size-(off+written) < size-off := by omega
+
+theorem writeOutput (full size : Nat) :
+    (full+1)*size = full*size + size := Nat.succ_mul _ _
+
+theorem outputChar (oc obs : Nat) (h : oc < obs) :
+    oc+1 ≥ obs ↔ obs-oc = 1 := by omega
+
+theorem simple (size off obs used : Nat) (h : off < size ∧ used < obs) :
+    let n := min (size-off) (obs-used)
+    off < off+n ∧ used+n ≤ obs ∧ (off+n = size ∨ used+n = obs) := by dsimp; omega
+
+theorem block (cols width : Nat) :
+    min cols width + (width-cols) = width := by omega
+
+theorem unblock (spaces cols : Nat) (h : spaces ≤ cols) :
+    cols-spaces+1 ≤ cols+1 := by omega
+
+theorem skip (n : Nat) : n*512 < 2^63 ↔ n < 2^54 := by omega
+
+theorem afterError (read size : Nat) (h : read ≤ size) :
+    read+(size-read) = size := by omega
+
+theorem copyDD (full n part : Nat) (h : part < n) :
+    (full*n+part)/n = full := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega : n > 0), Nat.div_eq_of_lt h, Nat.zero_add]
+
+theorem dd (n : Nat) : n ≤ 2^63-2 ↔ n+1 < 2^63 := by omega
+
+theorem usage (msg arg : List Nat) :
+    (msg ++ arg).take msg.length = msg := by simp
+
+theorem parse (name err : List Nat) :
+    (err ++ name).length = err.length + name.length := by simp
+
+theorem echo (args : List Nat) :
+    (args ++ [10]).getLast? = some 10 := by simp
+
+theorem splitString (a b : List Nat) :
+    (a ++ 32 :: b).drop (a.length+1) = b := by induction a <;> simp_all
+
+theorem expandArgs (start extra rest : List Nat) :
+    (start ++ extra ++ rest).drop start.length = extra ++ rest := by simp [List.append_assoc]
+
+theorem signalCsv (s : Nat) (h : 1 ≤ s ∧ s ≤ 64) :
+    s-1 < 64 := by omega
+
+theorem assignment (name a b : List Nat) :
+    name ++ 61 :: a = name ++ 61 :: b ↔ a = b := by simp
+
+theorem printEntry (name val : List Nat) :
+    (name ++ 61 :: val).take name.length = name := by simp
+
+theorem env (empty ignore : Bool) (inherited : List Nat) (h : empty ∨ ignore) :
+    (if empty || ignore then [] else inherited) = [] := by grind
+
+theorem usageEnv (lead quoted : List Nat) :
+    (lead ++ quoted ++ [10]).getLast? = some 10 := by simp
+
+theorem signalEntry (id : Nat) (h : 1 ≤ id ∧ id ≤ 64) : id < 65 := by omega
+
+theorem tabError (n previous : Nat) :
+    ¬(previous < n) ↔ n ≤ previous := by omega
+
+theorem expand (col : Nat) : col + (8-col%8) = (col/8+1)*8 := by omega
+
+theorem expandChunk (col tab : Nat) (h : tab > 0) :
+    0 < tab - col%tab ∧ tab - col%tab ≤ tab := by have := Nat.mod_lt col h; omega
+
+theorem parseWidth (n : Nat) : 0 < n ↔ n ≥ 1 := by omega
+
+theorem adjustColumn (col : Nat) :
+    (col + 8 - col%8)%8 = 0 ∧ col + 8 - col%8 > col ∧ col+8-col%8 ≤ col+8 := by omega
+
+theorem fold (n width : Nat) :
+    n+1 > width ↔ n ≥ width := by omega
+
+theorem foldChunk (line : List Nat) (splitAt : Nat) :
+    line.take splitAt ++ line.drop splitAt = line := by simp
+
+theorem appendGroup (out group : List Nat) :
+    (out ++ group).drop out.length = group := by simp
+
+theorem groups (g : Nat) (xs : List Nat) :
+    (if g ∈ xs then xs else xs ++ [g]).contains g := by split <;> simp_all
+
+theorem uid (name : Option Nat) (id : Nat) :
+    (if name.isSome then name.getD 0 else id) = name.getD id := by cases name <;> rfl
+
+theorem gid (id : Nat) (h : id < 2^32) : id < 10^10 := by omega
+
+theorem idSpec (s : List Nat) : (43 :: s).drop 1 = s := by simp
+
+theorem identity (uid gid groups : Bool) :
+    uid.toNat + gid.toNat + groups.toNat ≤ 1 ↔
+      ¬(uid ∧ gid ∨ uid ∧ groups ∨ gid ∧ groups) := by
+  cases uid <;> cases gid <;> cases groups <;> decide
+
+theorem strict (n d : Nat) (h : d < 10) :
+    10*n+d < 2^64 ↔ n < 1844674407370955161 ∨ n = 1844674407370955161 ∧ d ≤ 5 := by omega
+
+theorem threads (digits v : Nat) (comma endArg : Bool) :
+    ¬(digits = 0 ∨ v = 0 ∨ ¬(endArg ∨ comma)) ↔
+      digits > 0 ∧ v > 0 ∧ (endArg ∨ comma) := by grind
+
+theorem nproc (cpus ignore : Nat) : max (cpus-ignore) 1 = 1 ↔ cpus ≤ ignore+1 := by omega
+
+theorem printenv (present missing : Nat) :
+    present = present+missing ↔ missing = 0 := by omega
+
+theorem escape (hi lo : Nat) (h : hi < 16 ∧ lo < 16) :
+    16*hi+lo < 256 := by omega
+
+theorem constant (quote : Nat) (h : quote = 34 ∨ quote = 39) :
+    quote ≠ 34 ↔ quote = 39 := by omega
+
+theorem cInt (n d : Nat) (h : d < 8) :
+    8*n+d < 2^64 ↔ n < 2^61 := by omega
+
+theorem imax (mag : Int) (h : 0 ≤ mag) :
+    -mag ≥ -(2^63) ↔ mag ≤ 2^63 := by omega
+
+theorem floatArg (used len : Nat) (h : used ≤ len) :
+    0 < used ∧ used = len ↔ used ≠ 0 ∧ ¬used < len := by omega
+
+theorem intField (sign digits width : Nat) :
+    (width-sign-digits) + sign + digits = max width (sign+digits) := by omega
+
+theorem floatField (output field : List Nat) :
+    (output ++ field).take output.length = output := by simp
+
+theorem argument (n size : Nat) (h : 0 < n) :
+    n-1 < size ↔ n ≤ size := by omega
+
+theorem bound (v d : Nat) (h : d < 10) :
+    min (v*10+d) 2147483648 ≤ 2147483647 ↔ v < 214748364 ∨ v = 214748364 ∧ d ≤ 7 := by omega
+
+theorem printf (base used argc : Nat) (h : base < argc ∧ used > 0) :
+    argc-(base+used) < argc-base := by omega
+
+theorem flush (flushFailed : Bool) : (if flushFailed then 1 else 1 : Nat) ≠ 0 := by simp
+
+theorem scanArg (whole point frac : Nat) (h : point ≤ 1) :
+    whole+point+frac ≤ whole+frac+1 := by omega
+
+theorem seqFormat (conversions : Nat) :
+    0 < conversions ∧ conversions < 2 ↔ conversions = 1 := by omega
+
+theorem scanDigits (pos start : Nat) (h : start ≤ pos) : pos > start ↔ pos-start ≠ 0 := by omega
+
+-- The decimal increment resets every trailing nine and increases the
+-- first preceding digit. An implicit zero handles the all-nines case.
+theorem increment (lead k : Nat) :
+    lead*10^k + (10^k-1) + 1 = (lead+1)*10^k := by
+  have h : 0 < 10^k := by exact Nat.pow_pos (by decide)
+  rw [Nat.succ_mul]
+  omega
+
+theorem fastStep (n : Nat) : (1 ≤ n ∧ n ≤ 200) ↔ 0 < n ∧ n < 201 := by omega
+
+theorem seqFast (cur last step : Nat) (h : cur ≤ last ∧ step ≥ 1) :
+    last+1-(cur+step) < last+1-cur := by omega
+
+theorem zero (len lastLen : Nat) :
+    ¬len > lastLen ↔ len ≤ lastLen := by omega
+
+theorem seq (a inc n : Int) :
+    a+(n+1)*inc = (a+n*inc) + inc := by rw [Int.add_mul, Int.one_mul, Int.add_assoc]
+
+theorem finite (equals duplicate : Bool) :
+    ¬(equals ∧ ¬duplicate) ↔ ¬equals ∨ duplicate := by grind
+
+theorem sleep (ns : Nat) : ns%1000000000 < 1000000000 := by omega
+
+theorem tee (remaining : Nat) (h : remaining > 0) : remaining-1 < remaining := by omega
+
+theorem teeError (kind : Nat) :
+    (kind = 4096 ∨ kind = 49152) ↔ kind = 2^12 ∨ kind = 12*2^12 := by omega
+
+theorem pipeError (fd : Option Nat) (poll : Nat → Bool) :
+    fd.any poll = true ↔ ∃ n, fd = some n ∧ poll n := by cases fd <;> simp
+
+theorem boolHelp (name help : List Nat) :
+    (name ++ help).take name.length = name := by simp
+
+theorem boolRun (isTrue : Bool) : (if isTrue then 0 else 1) = 0 ↔ isTrue := by cases isTrue <;> decide
+
+theorem normalize (n quotes : Nat) (h : quotes ≤ n) :
+    n-quotes + 4*quotes + 2 = n+3*quotes+2 := by omega
+
+theorem shortOpt (colons : Nat) (h : colons ≤ 2) :
+    colons > 0 ∧ colons ≠ 2 ↔ colons = 1 := by omega
+
+theorem longOpt (exact : Bool) (count : Nat) :
+    ¬(exact ∨ count = 1) ↔ ¬exact ∧ (count = 0 ∨ count > 1) := by grind
+
+theorem diagnostic (prog msg : List Nat) :
+    (prog ++ msg ++ [10]).getLast? = some 10 := by simp
+
+theorem output (opts tail : List Nat) :
+    ((opts ++ [45,45]) ++ tail).drop (opts.length+2) = tail := by
+  have h : opts.length+2 = (opts ++ [45,45]).length := by simp
+  rw [h, List.drop_left]
+
+theorem shortValue (inline : Option Nat) (arg : Nat) :
+    inline.or (some arg) = some (inline.getD arg) := by cases inline <;> rfl
+
+theorem shortEmpty (i n : Nat) (h : i+1 < n) : n-(i+1) < n-i := by omega
+
+theorem longValue (i n : Nat) (h : i < n) :
+    ¬i+1 < n ↔ n-i = 1 := by omega
+
+theorem longEmpty (i n : Nat) (h : i+1 < n) : i+2 ≤ n := by omega
+
+theorem getopt (testMode : Bool) (normal : Nat) (h : normal ≤ 2) :
+    (if testMode then 4 else normal) = 4 ↔ testMode := by cases testMode <;> simp <;> omega
+
+theorem getoptName (prog version : List Nat) :
+    (prog ++ version).drop prog.length = version := by simp
+
+theorem arch (name : List Nat) : (name ++ [10]).dropLast = name := by simp
+
+theorem uname (a b : List Nat) : (a ++ 32 :: b).length = a.length+b.length+1 := by simp; omega
+
+theorem unexpand (col next : Nat) (h : next > col) :
+    col + (next-col) = next := by omega
+
+theorem unexpandChunk (col : Nat) :
+    col + (8-col%8) = 8*(col/8 + 1) := by omega
+
+theorem whoami (s : List Nat) : (s ++ [10]).getLast? = some 10 := by simp
+
+theorem yes (line : List Nat) (n : Nat) :
+    (List.replicate n line).flatten.length = n * line.length := by
+  induction n <;> simp_all [List.replicate_succ, Nat.succ_mul, Nat.add_comm]
+
+theorem sync (data fs : Bool) :
+    ¬(data ∧ fs) ↔ ¬data ∨ ¬fs := by grind
+
+theorem envEntry (exitStatus : Nat) (h : exitStatus ≤ 255) :
+    exitStatus%256 = exitStatus := by omega
