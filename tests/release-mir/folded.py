@@ -121,7 +121,7 @@ def imports(files, tables, literals):
 
 def validate(arch, out, claims):
     dest = out/(arch+"-folded.lean")
-    names = ["prices", "adapt", "endpoints", "hashBound", "descriptor"]
+    names = ["prices", "adapt", "endpoints", "hashBound", "descriptor", "decodeTable", "repWindow"]
     with dest.open("w") as f:
         print((here/"limits.lean.in").read_text(), file=f)
         for i, claim in enumerate(sorted(claims)):
@@ -149,12 +149,29 @@ def limits(candidates, hits):
         "window_descriptor_for_log": ("u32", "u8", ([
             ("clamp", ["arg0", "10", "27"]), ("Sub", ["%0", "10"]), ("as_u8", ["%1"]), ("Shl", ["%2", "3"])], "%3")),
     }
+    length = [("as_usize", ["arg3"]), ("Add", ["%0", "1"]), ("Sub", ["arg2", "arg1"]),
+              ("as_usize", ["%2"]), ("Gt", ["%1", "%3"])]
+    contracts["rep_match_len"] = ("&[u8], _2: u64, _3: u64, _4: u32", "u32", [
+        (length+[("#when false", ["%4"]), ("len", ["arg0"]), ("Sub", ["%6", "%3"]), ("as_u32", ["%7"]),
+                 ("min", ["273", "%8"]), ("as_usize", ["%9"]), ("Sub", ["%3", "%1"]),
+                 ("match_len_at", ["arg0", "%11", "%3", "%10"])], "%12"),
+        (length+[("#when true", ["%4"])], "0")])
+    tests = [("#case other 0", ["arg1"]), ("Gt", ["arg1", "12"]), ("#when false", ["%1"]),
+             ("len", ["arg0"]), ("Shl", ["1", "arg1"]), ("Lt", ["%3", "%4"])]
+    reject = ("Err", ["$DecompressError::BadHuffmanStream"])
+    cases = [(tests+[("#when false", ["%5"]), ("Ok", ["()"])], "%7"),
+             (tests+[("#when true", ["%5"]), reject], "%7"),
+             (tests[:2]+[("#when true", ["%1"]), reject], "%3"),
+             ([("#case equal 0", ["arg1"]), reject], "%1")]
+    contracts["validate_decode_table"] = ("&[HuffmanDecodeEntry], _2: u8", "Result<(), DecompressError>", cases)
     for width, prime in ((32, "2654435761"), (64, "11400714785074694791")):
         contracts[f"h{width//8}"] = (f"u{width}, _2: u32", "usize", ([
             ("wrapping_mul", ["arg0", prime]), ("Sub", [str(width), "arg1"]),
             ("Shr", ["%0", "%1"]), ("as_usize", ["%2"])], "%3"))
     for name, (args, result, spec) in contracts.items():
-        crate = "compcol-" if name.startswith("price") else "zrip_encode-"
+        crate = "compcol-" if name.startswith("price") or name == "rep_match_len" else "zrip_encode-"
+        if name == "validate_decode_table":
+            crate = "zrip_core-"
         key, = [k for k in hits if k[0].startswith(crate) and k[2] == f"fn {name}(_1: {args}) -> {result} {{"]
         if candidates[key][0] != spec:
             raise ValueError(key)

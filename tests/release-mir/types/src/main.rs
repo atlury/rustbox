@@ -8,18 +8,22 @@ struct Shapes(String);
 impl Visit<'_> for Shapes {
     fn visit_item_use(&mut self, item: &syn::ItemUse) {
         use syn::UseTree;
-        fn aliases(path: &str, t: &UseTree) {
+        fn aliases(scope: &str, path: &str, t: &UseTree) {
             match t {
-                UseTree::Path(p) => aliases(&format!("{path}{}::", p.ident), &p.tree),
-                UseTree::Group(g) => g.items.iter().for_each(|child| aliases(path, child)),
+                UseTree::Path(p) => aliases(scope, &format!("{path}{}::", p.ident), &p.tree),
+                UseTree::Group(g) => g.items.iter().for_each(|child| aliases(scope, path, child)),
                 UseTree::Name(x) if x.ident.to_string().starts_with(char::is_uppercase) => {
+                    println!("$use\t{scope}/{}\t{path}{}", x.ident, x.ident);
                     println!("$import\t{}\t{path}{}", x.ident, x.ident)
                 }
-                UseTree::Rename(r) => println!("$alias\t{}\t{path}{}", r.rename, r.ident),
+                UseTree::Rename(r) => {
+                    println!("$use\t{scope}/{}\t{path}{}", r.rename, r.ident);
+                    println!("$alias\t{}\t{path}{}", r.rename, r.ident)
+                }
                 _ => (),
             }
         }
-        aliases("", &item.tree);
+        aliases(&self.0, "", &item.tree);
     }
 
     fn visit_item(&mut self, item: &Item) {

@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,110 | 43,116 |
+| Blocks in bodies with functional checks | 43,190 | 43,196 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,781 | 2,782 |
+| Acyclic without functional checks | 2,770 | 2,771 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,9 +1244,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 255 bodies the reader checks 493 index operations across all paths.
+For 256 bodies the reader checks 495 index operations across all paths.
 These include 62 element selections, 272 guarded loads or fixed array
-projections and 159 slice ranges. A range must
+projections and 161 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,434 | 1,434 |
+| Functions | 1,445 | 1,445 |
 | Closures | 1,114 | 1,116 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,432 | 2,435 |
+| Distinct trace and arithmetic theorems | 2,443 | 2,446 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1524,6 +1524,29 @@ little-endian read contract. Each Linux guest compared 65,792 inputs
 with a bit-by-bit reference per overflow mode. It also checked the sed
 cursor over those inputs, 65,729 compression size logarithms against
 powers of two and 65,536 map operations against a B-tree.
+
+The declaration reader keeps module paths for codec imports. It resolves
+the DEFLATE tables and re-exports, XZ CRC aliases and error variants
+before comparing traces. XZ and LZ4 decoder fields use the declaration
+order of their respective modules. Changing or duplicating the imports
+at eleven sites changed the resolved expressions. Both targets rejected
+swapped decoder owners and four altered traces.
+
+[Two bounds proofs](limits.lean.in) require all four Zstandard Huffman
+table validation paths and both LZMA repeat match paths. Validation
+succeeds exactly for bit counts from 1 through 12 with room for every
+index. For positions within the window and a 32-bit encoded distance,
+both match slices stay within the window. The match length limit is the
+smaller of 273 and the remaining byte count when that count fits in
+32 bits. For larger counts the bound accounts for truncation. The
+comparison routine has a separate obligation. Lean rejected four
+alterations of the limits and inequalities.
+
+Per overflow mode, both Linux guests checked 1,049,088 table sizes and
+bit counts, 34,816 short DEFLATE cases and 139,256 window matches. With
+procfs and devtmpfs mounted, the installed commands decoded a gzip stream
+and four XZ streams using no check, CRC32, CRC64 or SHA-256. Each result
+matched all 377,696 input bytes.
 
 [Additional bounds](limits.lean.in) apply to the checked LZMA price
 lookups and Zstandard hash and window calculations. Both prices index
@@ -1689,8 +1712,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,929 paths through 637 bodies and
-187 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,950 paths through 642 bodies and
+188 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

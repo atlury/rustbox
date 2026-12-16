@@ -37,3 +37,32 @@ theorem descriptor (n : Nat) :
 #print axioms endpoints
 #print axioms hashBound
 #print axioms descriptor
+
+theorem decodeTable (bits size : Nat) :
+    (if bits = 0 then False else if bits > 12 then False else ¬ size < (1 <<< bits : Nat)) ↔
+    1 ≤ bits ∧ bits ≤ 12 ∧ ∀ i : Nat, i < 2^bits → i < size := by
+  simp only [Nat.shiftLeft_eq, Nat.one_mul]
+  split
+  · simp_all
+  split
+  · rename_i hi
+    simp [Nat.not_le.mpr hi]
+  constructor <;> intro h
+  · exact ⟨by omega, by omega, fun i hi => by omega⟩
+  · have last := h.2.2 (2^bits - 1) (Nat.sub_lt (Nat.pow_pos (by decide)) (by decide))
+    omega
+
+theorem repWindow (base pos size dist : Nat) (lo : base ≤ pos) (hi : pos - base ≤ size)
+    (len : size < 2^64) (word : dist < 2^32) :
+    let i := pos - base
+    let d := dist + 1
+    let n := min 273 ((size - i) % 2^32)
+    d < 2^64 ∧ (d > i ↔ pos < base + d) ∧
+    (d ≤ i → i - d < i ∧ i - d + n ≤ size ∧ i + n ≤ size ∧ n ≤ 273 ∧
+      (size - i < 2^32 → n = min 273 (size - i))) := by
+  dsimp
+  have := Nat.mod_le (size - (pos - base)) (2^32)
+  omega
+
+#print axioms decodeTable
+#print axioms repWindow

@@ -1123,6 +1123,44 @@ def cases(spec, code, invert=False):
     return norm, [lookup[k] for k in order]
 
 
+def codec_paths(spec, sig, table):
+    """Resolve codec imports only within their own expanded modules."""
+    if isinstance(spec, list):
+        return [codec_paths(s, sig, table) for s in spec]
+    if not (m := method.match(sig)):
+        return spec
+    module = m[1].removeprefix("engines/compcol/src/").removesuffix(".rs").removesuffix("/mod").replace("/", "::")
+
+    def uses(name, path):
+        scope, _, ident = name.rpartition("::")
+        return table.get("$use"+scope+"::/"+ident) == [[path]]
+
+    def value(x):
+        if x.startswith("$Error::") and uses(module+"::Error", "crate::error::Error"):
+            if any(tag == x[8:] and kind == "unit" for tag, _, kind in table["error::Error"]):
+                return "$error::"+x[1:]
+        if module == "deflate::encoder" and x in ("$FIXED_DIST_LENGTHS", "$FIXED_LIT_LENGTHS"):
+            if uses(module+"::"+x[1:], "super::tables::"+x[1:]):
+                return "$deflate::tables::"+x[1:]
+        return x
+
+    def resolve(op):
+        if module == "gzip::full" and (m := re.fullmatch(r"deflate::(EncoderConfig|Encoder|Decoder)::(\w+)", op)):
+            item = m[1].removesuffix("Config").lower()+"::"+m[1]
+            if uses("deflate::"+m[1], item) and "deflate::"+item in table:
+                return "deflate::"+item+"::"+m[2]
+        if module == "xz" and op in ("Crc32::new", "Crc64::new"):
+            name = op[:5]
+            ty = "Crc32Ieee" if name == "Crc32" else "Crc64Xz"
+            if uses("xz::"+name, "crc::"+name) and uses("xz::crc::"+name, "rustbox_primitive_core::crc::"+ty):
+                return ty+"::new"
+        if op.startswith("#record Decoder ") and module in ("xz", "lz4::frame"):
+            return op.replace("Decoder", module+"::Decoder", 1)
+        return op
+    ops, ret = spec
+    return [(resolve(name), list(map(value, args))) for name, args in ops], value(ret)
+
+
 def declaration_names(spec, table):
     """Place already evaluated operands into declaration order, without changing evaluation."""
     if not spec:
@@ -1212,7 +1250,17 @@ def local_values(sig, table, values, spec, code):
                 result["$"+ty+"::"+label] = x, x
     for ops, ret in spec if isinstance(spec, list) else [spec]:
         for x in [ret, *(v for _, xs in ops for v in xs)]:
-            if re.fullmatch(r"\$[A-Z_][A-Z_0-9]*", x) and (pair := values.get("$"+scope+x[1:])):
+            if not re.fullmatch(r"\$[A-Z_][A-Z_0-9]*", x):
+                continue
+            local = scope+x[1:]
+            rows = table.get("$use"+scope+"/"+x[1:])
+            if rows and len(rows) == 1 and local not in table:
+                origin, = rows[0]
+                if origin.startswith("super::") and scope:
+                    local = scope[:-2].rpartition("::")[0]+"::"+origin[7:]
+                elif origin.startswith("crate::"):
+                    local = origin[7:]
+            if pair := values.get("$"+local):
                 result.setdefault(x, pair)
     return values | result if result else values
 
@@ -1404,6 +1452,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     roots = {v for v, ty in regs.values() if ty.lstrip("&").removeprefix("mut ") in names}
                     spec = receiver(spec, roots)
                 values = local_values(sig, table, values, spec, code)
+                if tables.get("compcol") is table:
+                    spec = codec_paths(spec, sig, table)
                 spec = declaration_names(expand(spec, values, body), table)
                 if not matches(spec, code):
                     spec = byte_aliases(spec, table, sig)
@@ -2105,10 +2155,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1434, closure=1114+2*extra, arithmetic=90+extra,
-                       branching=637, paths=1929, callbacks=376+extra, cleanup=99, captures=121,
-                       scalar=217, indices=493, indexed=255)
-    required.update({"#try Option": 62, "#try Result": 125})
+    required = Counter(function=1445, closure=1114+2*extra, arithmetic=90+extra,
+                       branching=642, paths=1950, callbacks=376+extra, cleanup=99, captures=121,
+                       scalar=220, indices=495, indexed=256)
+    required.update({"#try Option": 62, "#try Result": 126})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
