@@ -200,6 +200,14 @@ theorem scalarBranch (x tag : Nat) :
 
 #print axioms scalarBranch
 
+theorem signedZero {w : Nat} (x : BitVec w) :
+    (x.toNat == 0) = decide (x.toInt = 0) := by
+  have h : x.toNat = 0 ↔ x.toInt = 0 := by
+    rw [← BitVec.toNat_zero (w := w),BitVec.toNat_inj,← BitVec.toInt_zero (w := w),BitVec.toInt_inj]
+  by_cases z : x.toNat = 0 <;> simp [← h,z]
+
+#print axioms signedZero
+
 theorem dispatch (tags : List Nat) (v : Nat) (unique : tags.Nodup) :
     tags.count v + (if tags.all (· != v) then 1 else 0) = 1 := by
   rw [unique.count]

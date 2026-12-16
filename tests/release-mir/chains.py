@@ -428,7 +428,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             x, ty = operand(arg)
             if ty == "bool" and literal == "0":
                 guard = "#when " + ("true" if side == "other" else "false")
-            elif re.fullmatch(r"u(?:8|16|32|64|128|size)|char", ty):
+            elif (re.fullmatch(r"u(?:8|16|32|64|128|size)|char", ty)
+                  or literal == "0" and re.fullmatch(r"i(?:8|16|32|64|128|size)", ty)):
                 guard = f"#case {side} {literal}"
             else:
                 return
@@ -457,6 +458,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     return
             else:
                 value, ty = atom(rhs)
+                # A shared scalar load has the declared pointee type.
+                if re.fullmatch(r"copy \(\*_\d+\)", rhs) and ty == "&"+types.get(reg, "") and re.fullmatch(
+                        bindings.scalar+"|bool|char", ty[1:]):
+                    ty = ty[1:]
             aliases.append((len(calls), reg, value))
             regs[reg] = "@"+reg, ty
             continue
@@ -1491,10 +1496,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1238, closure=988+2*extra, arithmetic=81+extra,
-                       branching=498, paths=1483, callbacks=346+extra, cleanup=84, captures=110,
-                       scalar=169, indices=360, indexed=193)
-    required.update({"#try Option": 52, "#try Result": 83})
+    required = Counter(function=1241, closure=1027+2*extra, arithmetic=81+extra,
+                       branching=534, paths=1576, callbacks=350+extra, cleanup=84, captures=113,
+                       scalar=184, indices=381, indexed=205)
+    required.update({"#try Option": 53, "#try Result": 83})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1504,7 +1509,7 @@ def validate(arch, files, out, checked):
         print(f"theorem spawnFailure : {retry}\n#print axioms spawnFailure", file=f)
         for claim, proof in proofs.items():
             f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "dispatch", "blockCeiling",
+    check_lean(dest, ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
                       "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "spawnFailure", *proofs.values()])
     print(arch, len(hits), "ordered expressions", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
