@@ -60,11 +60,12 @@ def contract(sig, table, spans):
         # Resolve a qualified free function only when the scope and
         # expression rows are in one-to-one correspondence.
         n = len(re.findall(r"(?:^|, )_\d+: ", m[3]))
-        scopes = table.get("$scope"+m[2], [])
+        scopes = table.get(f"$free/{m[2]}/{n}", [])
         entries = table.get(f"$chain/{m[2]}/{n}", [])
-        if len(scopes) != len(entries) or scopes.count([m[1]]) != 1:
+        scope = [v for v in scopes if ("::"+v[0]).endswith("::"+m[1])]
+        if len(scopes) != len(entries) or len(scope) != 1:
             return
-        row = entries[scopes.index([m[1]])]
+        row = entries[scopes.index(scope[0])]
     else:
         return
     if "|" in row:
@@ -1138,6 +1139,21 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                     return
                 tag = "Range"+(suffix or "")
                 op, ty, elem = "#record "+tag+" "+" ".join(keys), tag+"<usize>", "usize"
+            elif name in ("compile_regex_locale", "compile_regex_icase") and (case := re.fullmatch(r"const ([A-Z]\w*)", token)):
+                # rustc omits the enum name here. Check the imported declaration
+                # and the position of its unit variant at the call boundary.
+                module, path = {
+                    ("compile_regex_locale", 3): ("compat", "rustbox_primitive_core::locale::LocaleKind"),
+                    ("compile_regex_icase", 1): (sig.split("::")[0][3:], "rustbox_sedes::compat::RegexSyntax"),
+                }[name, len(operands)]
+                crate, owner = path.split("::", 1)
+                ty = owner.split("::")[-1]
+                if (table.get("$use"+module+"::/"+ty) != [[path]] or
+                        not tables["rustbox_sedes"].get("$regexArg"+name) or
+                        sum(row[0] == case[1] and row[-1] == "unit" for row in tables[crate][owner]) != 1):
+                    return
+                operands.append(("$"+ty+"::"+case[1], ty))
+                continue
             else:
                 operands.append(atom(token))
                 continue
@@ -1959,6 +1975,12 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     scopes = scope_rules()
     for f in files:
         text = f.read_text()
+        if f.name.startswith("rustbox_sedes-"):
+            for name, inputs in [("compile_regex_locale", "_3: bool, _4: LocaleKind"),
+                                 ("compile_regex_icase", "_3: bool")]:
+                prefix = f"fn {name}(_1: &[u8], _2: RegexSyntax, {inputs}) -> "
+                if text.count("\n"+prefix) == 1 and tables[f.stem].get("$scope"+name) == [["compat::"]]:
+                    tables[f.stem]["$regexArg"+name] = [["verified"]]
         constructed = {}
         for path, loc, fields in re.findall(" = "+site+r" \{ ([^\n]+) \};", text):
             constructed.setdefault((path, loc), []).append([x.partition(": ")[0] for x in fields.split(", ")])

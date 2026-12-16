@@ -30,6 +30,7 @@ impl Visit<'_> for Shapes {
         match item {
             Item::Fn(f) => {
                 println!("$scope\t{}\t{}", f.sig.ident, self.0);
+                println!("$free\t/{}/{}\t{}", f.sig.ident, f.sig.inputs.len(), self.0);
                 record("", &f.sig, &f.block);
                 visit::visit_item(self, item);
             }
