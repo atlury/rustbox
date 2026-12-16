@@ -1,0 +1,70 @@
+import Std
+namespace Checked
+
+-- For a suffix scan x is in reverse byte order. Each successful test
+-- consumes one byte. The remaining length is the loop variant.
+abbrev Bytes := List UInt8
+
+def scan (p : UInt8 → Bool) (keep : Nat) : Bytes → Bytes
+  | [] => []
+  | a :: xs => if keep < xs.length + 1 ∧ p a then scan p keep xs else a :: xs
+
+theorem cursor (n endPos keep : Nat) (h : endPos ≤ n) (g : keep < endPos) :
+    endPos - 1 < n ∧ endPos - 1 < endPos ∧ keep ≤ endPos - 1 := by omega
+
+theorem trimSpec (p : UInt8 → Bool) (keep : Nat) (xs : Bytes) :
+    scan p keep xs = xs.drop (min (xs.takeWhile p).length (xs.length - keep)) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [scan]
+    cases h : p a
+    · simp [h, List.takeWhile]
+    · by_cases g : keep < xs.length + 1
+      · have e : xs.length + 1 - keep = xs.length - keep + 1 := by omega
+        simp [h, g, ih, List.takeWhile, e, show
+          min ((xs.takeWhile p).length + 1) (xs.length - keep + 1) =
+          min (xs.takeWhile p).length (xs.length - keep) + 1 by omega]
+      · simp [g, show xs.length + 1 - keep = 0 by omega]
+
+def rm : Bytes → Bytes
+  | a :: b :: xs => if a == 47 && b == 47 then rm (b :: xs) else a :: b :: xs
+  | xs => xs
+
+theorem keepSlash (xs : Bytes) :
+    rm xs = if xs.head? == some 47 then 47 :: xs.dropWhile (· == 47) else xs := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    cases xs with
+    | nil => by_cases h : a = 47 <;> simp [rm, List.dropWhile, h]
+    | cons b xs =>
+      rw [rm, ih]
+      by_cases ha : a = 47 <;> by_cases hb : b = 47 <;> simp [ha, hb]
+
+def asciiSpace (b : UInt8) := b == 32 || b == 9 || b == 10 || b == 12 || b == 13
+def ows (b : UInt8) := b == 32 || b == 9
+
+theorem trimZero (p : UInt8 → Bool) (xs : Bytes) : scan p 0 xs = xs.dropWhile p := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => rw [scan]; cases h : p a <;> simp [h, ih]
+
+theorem trimSides (p : UInt8 → Bool) (xs : Bytes) :
+    (scan p 0 (scan p 0 xs).reverse).reverse =
+    ((xs.dropWhile p).reverse.dropWhile p).reverse := by simp only [trimZero]
+
+theorem trimRoot (xs : Bytes) :
+    let n := (xs.takeWhile (· == 47)).length
+    scan (· == 47) 1 xs = xs.drop (min n (xs.length - 1)) := trimSpec _ _ _
+
+theorem trimAscii (xs : Bytes) : scan asciiSpace 0 xs = xs.dropWhile asciiSpace :=
+  trimZero _ _
+
+theorem trimLabel (xs : Bytes) :
+    (scan asciiSpace 0 (scan asciiSpace 0 xs).reverse).reverse =
+    ((xs.dropWhile asciiSpace).reverse.dropWhile asciiSpace).reverse := trimSides _ _
+
+theorem trimOws (xs : Bytes) :
+    (scan ows 0 (scan ows 0 xs).reverse).reverse =
+    ((xs.dropWhile ows).reverse.dropWhile ows).reverse := trimSides _ _

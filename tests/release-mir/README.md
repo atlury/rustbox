@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,863 | 50,869 |
+| Blocks in bodies with functional checks | 50,924 | 50,930 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,322 | 2,323 |
-| Cyclic without functional checks | 1,719 | 1,718 |
+| Cyclic without functional checks | 1,712 | 1,711 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1007,6 +1007,28 @@ In each overflow mode Linux guests checked 165,888 parser cases using
 a recording diagnostic and 1,638,400 regex byte and LZ4 lane operations.
 The full and compact installations ran `test`, `expr`, `tr`, `grep`,
 `sed`, `diff3` and `m4` command cases.
+
+## Path and whitespace loops
+
+The [reader](trim.py) checks seven complete loop graphs. The [proof](trim.lean.in)
+uses the remaining byte count as a decreasing measure. For suffixes it
+reads the list in reverse. Each step consumes a byte only if the predicate
+matches and the required minimum length remains. The index theorem
+bounds the last byte against the original length.
+
+* The copy helper and rmdir remove trailing slashes while preserving
+  one byte of a nonempty all-slash path. The rm helper instead reduces
+  any nonempty run of trailing slashes to one, including after a filename.
+* The numeric test and disk label helpers strip ASCII whitespace.
+  The two-sided label check assumes the prefix ends at the first NUL.
+  HTTP trims only space and tab at either end.
+
+These checks assume the standard slice, vector, comparison and byte
+operations and a returning prefix reader. They cover only the helpers,
+leaving path resolution and filesystem effects to separate checks.
+The reader rejected 158 altered register references, 71 edge changes
+and 40 changed literals per target. Both Linux guests ran the seven
+extracted helpers on 111,633 inputs each with overflow checks on and off.
 
 ## Ordered expressions
 
