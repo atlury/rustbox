@@ -1,10 +1,16 @@
-"""Release contracts for the byte-oriented sed script reader."""
+"""Release contracts for sed and ed."""
 from pathlib import Path
 from abi import graph
 from values import bodies, check_lean, declarations
 from sys_calls import check
 
 here = Path(__file__).parent
+
+
+def constant(mir, header, value):
+    _, block = mir.split(header+" = {")
+    body = block.split("bb0: {",1)[1].split("\n}",1)[0]
+    check(" ".join(body.split()) == "_1 = "+value+"; _0 = &_1; return; }", header)
 
 
 def validate(arch, files, out):
@@ -22,9 +28,7 @@ def validate(arch, files, out):
          "core::ops::Range::<i32> { start: const 0_i32, end: const 256_i32 }"),
         ("const normalize_text::promoted[0]: &Text", "Text::Buffer"),
     ):
-        _, block = text.split(key+" = {")
-        code = block.split("bb0: {", 1)[1].split("\n}", 1)[0]
-        check(" ".join(code.split()) == "_1 = "+value+"; _0 = &_1; return; }", key)
+        constant(text,key,value)
     for ty, fields in (
         ("Parser", "opts cmds sites engines engine_map blocks labels jumps reads"),
         ("Script", "reads cmds sites engines quiet"), ("Site", "engine no_sub"),
@@ -47,9 +51,10 @@ def validate(arch, files, out):
         ("exec::Line", "buf off chomped"), ("exec::Stream", "fd buf missing_newline"),
         ("exec::Input", "files next fp buf pos end eof line_number bad_count reset_at_next_file unbuffered"),
         ("exec::Exec", "sc cfg line hold accum input out range replaced append reads regs occ last_site runs hot"),
+        ("ed::Input", "buf off"), ("ed::Buffer", "rows dot dirty incomplete"),
         ("exec::Hot", "op addr bang chain site j next"),
     ):
-        source = types[app.stem] if ty.startswith("exec::") else table
+        source = types[app.stem] if ty.startswith(("ed::","exec::")) else table
         check(source[ty] == [["named "+fields]], ty)
     kinds = "Block EndBlock Label B T TT A Read I C D DD Eq F G GG H HH L N NN P PP Q QQ S X Y Z"
     check([tag[:2] for tag in table["script::Kind"]] ==
@@ -67,13 +72,14 @@ def validate(arch, files, out):
     check(table["regex::Mode"] == [[k,str(i),"unit"] for i,k in enumerate(("Bool","Span","Caps"))],
           "capture mode")
     interpreter = app.read_text()
-    _, block = interpreter.split("::do_list::promoted[0]: &core::ops::Range<u8> = {")
-    actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
-    check(" ".join(actual.split()) == "_1 = core::ops::Range::<u8> { start: const 32_u8, "
-          "end: const 127_u8 }; _0 = &_1; return; }", "printable ASCII")
-    _, block = interpreter.split("const exec::replace::promoted[0]: &u8 = {")
-    actual = block.split("bb0: {",1)[1].split("\n}",1)[0]
-    check(" ".join(actual.split()) == "_1 = const 10_u8; _0 = &_1; return; }", "ed row delimiter")
+    constant(interpreter, "::do_list::promoted[0]: &core::ops::Range<u8>",
+             "core::ops::Range::<u8> { start: const 32_u8, end: const 127_u8 }")
+    constant(interpreter, "const exec::replace::promoted[0]: &u8", "const 10_u8")
+    for func, values in (("const edit", ["n","=","wq","j"]),
+                         ("ed::<impl at applets/sed/src/ed.rs:76:1: 76:12>::change", ["i",".","d","i","a"])):
+        for i,v in enumerate(values):
+            constant(interpreter, f"{func}::promoted[{i}]: &&[u8; {len(v)}]", f'const b"{v}"')
+    constant(interpreter, "const edit::promoted[4]: &[&[u8]; 0]", "[]")
     pending, hits = {}, {}
     for stem, suffix, labels, extra in (
         ("SedScript", "sed-script", "number terminator label bracket slash unescape script", ["escapes"]),
@@ -84,6 +90,7 @@ def validate(arch, files, out):
         ("SedMatch", "sed-match", "site periodic range expand substitute listLine",
          ["splice","numericRange","captured","numericEntry"]),
         ("SedCycle", "sed-cycle", "cycle runLoop replace", ["chains","decimal","segment","lastChange"]),
+        ("Ed", "ed-rows", "line edAddress printRows change editor byteCount", ["indices","undo","joinRows","insertion","history"]),
     ):
         names = labels.split()
         for item in (here/(stem+".mir.in")).read_text().strip().split("\n\n"):
@@ -91,7 +98,7 @@ def validate(arch, files, out):
             sig, expected = rest.split("\n", 1)
             check(name in names and sig not in pending, sig)
             names.remove(name)
-            pending[sig] = name, expected, stem in ("SedIO","SedMatch","SedCycle") or name in ("jumpTable","hot","flips")
+            pending[sig] = name, expected, stem in ("SedIO","SedMatch","SedCycle","Ed") or name in ("jumpTable","hot","flips")
         check(not names, "missing "+stem)
         proofs = labels.split()+extra
         dest = out/(arch+"-"+suffix+".lean")

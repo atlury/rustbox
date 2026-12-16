@@ -90,7 +90,7 @@ impl Buffer {
         end: usize,
         cmd: &[u8],
         input: &mut Input,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let len = self.rows.len();
         match cmd {
             b"d" | b"c" | b"a" | b"i" => {
@@ -111,7 +111,11 @@ impl Buffer {
                         insert.push(Rc::from(row));
                     }
                 }
-                if to == len && (from != to || !insert.is_empty()) {
+                if from == to && insert.is_empty() {
+                    self.dot = if cmd == b"i" { start.min(len) } else { end };
+                    return Ok(false);
+                }
+                if to == len {
                     self.incomplete = false
                 }
                 self.dot = from + insert.len() + usize::from(insert.is_empty() && to < len);
@@ -144,7 +148,7 @@ impl Buffer {
             return Err("buffer too large".into());
         }
         self.dirty = true;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -252,17 +256,26 @@ pub fn edit(args: &[&[u8]]) -> Result<(), String> {
             write_fd(1, format!("{n}\n").as_bytes())?;
             continue;
         }
+        // Single-address commands use only the last address.
+        let (start, end) = match cmd {
+            b"a" | b"i" => (end, end),
+            b"c" => (start.max(1), end.max(1)),
+            _ => (start, end),
+        };
         if start > end || end > len || start == 0 && !matches!(cmd, b"a" | b"i") {
             return Err("invalid range".into());
         }
         match cmd {
+            b"j" if start == end => continue,
             b"p" | b"n" | b"" => {
                 buf.dot = end;
                 buf.print(start, cmd == b"n")?
             }
             _ => {
-                undo = Some(buf.clone());
-                buf.change(start.max(1), end, cmd, &mut input)?
+                let old = buf.clone();
+                if buf.change(start.max(1), end, cmd, &mut input)? {
+                    undo = Some(old)
+                }
             }
         }
     }

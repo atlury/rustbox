@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
-| Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 57,878 | 57,884 |
+| Blocks | 275,643 | 275,625 |
+| Blocks in bodies with functional checks | 58,395 | 58,401 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,999 | 2,000 |
-| Cyclic without functional checks | 1,594 | 1,593 |
+| Acyclic without functional checks | 1,997 | 1,998 |
+| Cyclic without functional checks | 1,590 | 1,589 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Ed row editing
+
+[Six graphs](Ed.mir.in) cover 517 blocks in the [line editor](../../applets/sed/src/ed.rs).
+[Lean](Ed.lean.in) checks bounded input growth, address acceptance after
+parsing, one-based print ranges, splicing and the resulting current line,
+joining, byte counts, incomplete last lines and undo state. The models
+assume valid spans, representable lengths and successful primitive I/O.
+They do not prove that all command sequences meet those assumptions.
+
+Differential testing exposed two discrepancies with the system editor.
+A range before insert now uses its last address, and joining a single row
+preserves both the current line and undo history. Empty appends and inserts
+preserve history too. The [POSIX commands](https://man7.org/linux/man-pages/man1/ed.1p.html)
+also specify the addressed line after empty input and address zero for
+change. Each installed profile on each target passed 169 editor sessions
+and [four regressions](ed.sh). Seventy editing and printing
+sessions also matched the host editor. The first test model overlooked
+that printing a range moves the current line before undo.
+
+The shared sed binary grew by 608 bytes on ARM64 and 448 on x86_64.
+The three preceding guest suites passed again on all four installations
+(604 cases apiece). Each [reader](sed_script.py) rejected 517 block deletions
+and 2,232 other changes. Lean rejected eleven model changes.
 
 ## Sed interpreter cycles
 
