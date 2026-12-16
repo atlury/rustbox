@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 149,958 | 149,936 |
+| Blocks in bodies with functional checks | 152,477 | 152,455 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,181 | 1,181 |
-| Cyclic without functional checks | 922 | 922 |
+| Acyclic without functional checks | 1,122 | 1,122 |
+| Cyclic without functional checks | 913 | 913 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,36 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## x86 decoder and output
+
+[The reader](x86output.py) checks 68 more binbun-x86 bodies on each
+target, including 9 with loops. It compares all 2,519 blocks, 26 promoted
+constants and the layouts used by the decoder. Three bodies use
+target-specific references. [Lean](X86Output.lean.in) checks selected
+properties of those graphs, including coverage of overlapping chunk
+copies, register numbering, prefix capacity, cursor progression, address
+truncation, rule progress and packed fields. The correspondence between
+the graphs and these models is manually reviewed. This does not establish
+the meaning of every instruction or every formatting path.
+
+The reader traverses the compiled tables from all 5,120 page entries.
+The 483 reachable decision nodes are acyclic with depth at most two.
+Each rule list terminates within 21 entries. Rule and program indices,
+action slices, opcode pages, operand templates, register name boundaries
+and the 24 size combinations are checked against their own bounds or
+width rules. Eleven altered tables per target were rejected. Lean rejected
+68 altered claims. Each target distinguished 15,996 graph edits including
+deletion of each individual block.
+
+[The LLVM check](x86_roundtrip.py) builds an x86 object with 8,848
+arithmetic instructions including scaled displacements, extended
+registers and vector masks. Run it without arguments to produce ops.o,
+run the full Linux installation's objdump -d on that file, then pass
+the captured log to the same script. Both Linux guests matched every
+address and byte, including reassembly of the rendered text. Changed
+addresses, lost instructions and a changed operand were rejected on
+both targets. Installed binaries were identical to the preceding build.
 
 ## AArch64 operand output
 

@@ -1,0 +1,247 @@
+import Std
+namespace Checked
+
+-- Low address bits survive both wrapping additions and mode truncation.
+theorem relative (pc len disp : Nat) :
+    (((pc + len) % 18446744073709551616 + disp) % 18446744073709551616 % 65536) % 4294967296 =
+    (pc + len + disp) % 65536 := by omega
+
+theorem hexDirect (v : Nat) (h : v < 18446744073709551616) :
+    v / 16 < 1152921504606846976 ∧ v % 16 < 16 := by omega
+
+theorem decimalDirect (v : Nat) (h : v < 18446744073709551616) :
+    v / 10 < 1844674407370955162 := by omega
+
+-- The line printer's character path is used for ASCII punctuation.
+theorem writeChar (c used : Nat) (hc : c < 128) (hu : used < 128) :
+    c % 256 = c ∧ used + 1 ≤ 128 := by omega
+
+theorem byteError (c : Nat) : (¬ c < 256) ↔ c ≥ 256 := by omega
+
+theorem hexLine (v : Nat) : v / 16 * 16 + v % 16 = v ∧
+    (v > 0 → v / 16 < v) := by omega
+
+theorem decimalLine (v : Nat) : v / 10 * 10 + (48 + v % 10 - 48) = v ∧
+    48 + v % 10 ≤ 57 ∧ (v > 0 → v / 10 < v) := by omega
+
+theorem copyChunks (n : Nat) (lo : 0 < n) (hi : n ≤ 16) :
+    let w := if n = 1 then 1 else if n < 4 then 2 else if n < 8 then 4 else 8
+    w ≤ n ∧ n ≤ 2*w := by dsimp; (repeat' split) <;> omega
+
+-- Overlap between first and last chunks writes the same byte twice.
+theorem halves (n w i : Nat) (fit : w ≤ n) (cover : n ≤ 2*w) (inside : i < n) :
+    i < w ∨ (n-w ≤ i ∧ i-(n-w) < w ∧ n-w + (i-(n-w)) = i) := by omega
+
+-- When operand i consumes a mask at i+1 the next iteration must skip it.
+def printed : List Bool → Nat
+  | [] => 0
+  | [true] => 1
+  | true :: _ :: tail => 1 + printed tail
+  | false :: tail => 1 + printed tail
+
+theorem emitInstruction (mask : Bool) (tail : List Bool) :
+    printed (true :: mask :: tail) = 1 + printed tail ∧
+    printed (false :: tail) = 1 + printed tail := by simp [printed]
+
+-- xacquire and xrelease use disjoint repetition bytes.
+theorem prefixWords (rep other : Nat) (h : other ≤ 6) :
+    other + (if rep = 2 then 1 else 0) + (if rep = 3 then 1 else 0) ≤ 7 := by
+  (repeat' split) <;> omega
+
+theorem pushWord (n : Nat) (h : n ≤ 8) :
+    (if n < 8 then n + 1 else n) = min 8 (n+1) := by split <;> omega
+
+theorem memoryAny (xs : List Nat) (visible : Nat → Bool) :
+    xs.any visible = true ↔ ∃ i ∈ xs, visible i = true := by simp
+
+theorem memoryVisible (mem suppressed str : Bool) :
+    (mem && (!suppressed || str)) = ((mem && !suppressed) || (mem && str)) := by
+  cases mem <;> cases suppressed <;> cases str <;> decide
+
+theorem stringMemory (tag : Nat) :
+    (tag = 0 ∨ tag = 1) ↔ tag < 2 := by omega
+
+theorem operand (suppressed str : Bool) :
+    (!(suppressed && !str)) = (!suppressed || str) := by
+  cases suppressed <;> cases str <;> decide
+
+theorem registerOf (base tag : Nat) (a : base ≤ tag) (b : tag < base+10) :
+    tag-base < 10 ∧ base+(tag-base) = tag := by omega
+
+theorem registerName (implicit st0 : Bool) :
+    (if st0 && implicit then "st" else "st(0)") = "st" ↔ st0 ∧ implicit := by
+  cases implicit <;> cases st0 <;> decide
+
+theorem emitMask (first mask k0 : Bool) :
+    ((first && mask) && !k0) = true ↔ first ∧ mask ∧ ¬ k0 := by
+  cases first <;> cases mask <;> cases k0 <;> decide
+
+theorem decorations (count : Nat) : count - 1 + 1 = max count 1 := by omega
+
+theorem elementWidth (fixed fallback : Nat) :
+    (if fixed ≠ 0 then fixed else fallback) = 0 ↔ fixed = 0 ∧ fallback = 0 := by
+  split <;> omega
+
+theorem memoryFirst (negative started : Bool) :
+    (started && negative, started && !negative) =
+    (if started then (negative, !negative) else (false, false)) := by
+  cases negative <;> cases started <;> decide
+
+theorem memorySecond (amx : Bool) (bits : Nat) :
+    (¬ amx ∨ bits/8 ≠ 0) ↔ ¬(amx ∧ bits < 8) := by
+  cases amx <;> simp <;> omega
+
+theorem displacementValue (d n : Int) (lo : -128 ≤ d) (hi : d ≤ 127) (scale : 0 ≤ n) (cap : n ≤ 64) :
+    -8192 ≤ d*n ∧ d*n ≤ 8128 := by
+  constructor
+  · have := Int.mul_le_mul_of_nonneg_right lo scale; omega
+  · have := Int.mul_le_mul_of_nonneg_right hi scale; omega
+
+theorem conversions (off count : Nat) (a : off < 256) (b : count < 256) :
+    off + count ≤ 510 ∧ off + count - off = count := by omega
+
+theorem templates (start count i : Nat) (h : i < count) (fit : start+count ≤ 6320) :
+    start+i < 6320 := by omega
+
+theorem operandWidth (bits n w : Nat) :
+    (if bits = 0 then n*w else bits) = 0 ↔ bits = 0 ∧ (n = 0 ∨ w = 0) := by
+  split <;> simp_all [Nat.mul_eq_zero]
+
+theorem codeWidth (size : Nat) :
+    16 * 2^(min size 2) ∈ [16, 32, 64] := by
+  have h : min size 2 = 0 ∨ min size 2 = 1 ∨ min size 2 = 2 := by omega
+  rcases h with h|h|h <;> rw [h] <;> decide
+
+-- Instruction numbers are one-based. Zero is never a valid lookup.
+theorem decode (id : Nat) :
+    (0 < id ∧ id-1 < 9611) ↔ 1 ≤ id ∧ id ≤ 9611 := by omega
+
+theorem finalize (a b c : Nat) :
+    ¬(a = b ∨ b = c ∨ a = c) ↔ a ≠ b ∧ b ≠ c ∧ a ≠ c := by omega
+
+theorem vectorNumber (x y i j : Nat) :
+    (x+i)-x = (y+j)-y ↔ i = j := by omega
+
+theorem partOne (m o a w : Nat) (hm : m ≤ 2) (ho : o ≤ 1) (ha : a ≤ 1) (hw : w ≤ 1) :
+    let k := ((m*2+o)*2+a)*2+w
+    k < 24 ∧ k/8 = m ∧ k/4%2 = o ∧ k/2%2 = a ∧ k%2 = w := by dsimp; omega
+
+theorem actions (err : Nat) :
+    (if err = 0 then [0,1] else [0]) = [0] ↔ err ≠ 0 := by
+  split <;> simp_all
+
+-- Every literal assignment recovers exactly the chosen slot and payload.
+theorem run (slot value : Nat) (h : slot < 4) (v : value < 1024) :
+    let a := 32768 + slot*1024 + value
+    a < 65536 ∧ a/1024%4 = slot ∧ a%1024 = value := by dsimp; omega
+
+theorem setRegister (code : Nat) (h : code < 256) :
+    (32768+code)%256 = code ∧ (32768+code)/32768 = 1 := by omega
+
+theorem byteRegister (r : Nat) (lo : 4 ≤ r) (hi : r < 8) :
+    162 ≤ 158+r ∧ 158+r ≤ 165 ∧ 130+r < 162 := by omega
+
+theorem finalSegment (mode seg : Nat) :
+    mode%4*8+seg%8 < 32 ∧ (mode%4*8+seg%8)%8 = seg%8 := by omega
+
+theorem baseTable (entry : Nat) (h : entry < 32768) :
+    entry%64 + entry/64%2*64 + entry/128%2*128 + entry/256%128*256 = entry := by omega
+
+theorem modRm16 (base idx scale : Nat) (a : base < 65536) (b : idx < 65536) (c : scale < 256) :
+    let e := base + idx*65536 + scale*4294967296
+    e%65536 = base ∧ e/65536%65536 = idx ∧ e/4294967296%256 = scale := by
+  dsimp; omega
+
+theorem elements (total size : Nat) (h : 0 < size) (fit : size ≤ total) (exactly : size ∣ total) :
+    total/size ≥ 1 ∧ total/size*size = total := by
+  exact ⟨(Nat.le_div_iff_mul_le h).mpr (by simpa using fit), Nat.div_mul_cancel exactly⟩
+
+theorem immuneW (o w : Nat) (b : w ≤ 1) :
+    8 + 2*o+w = 10 ↔ o = 1 ∧ w = 0 := by omega
+
+theorem immune66 (m w : Nat) (b : w ≤ 1) :
+    2*m+w = 5 ↔ m = 2 ∧ w = 1 := by omega
+
+theorem ignore66 (m w : Nat) (b : w ≤ 1) :
+    2*m+w ≤ 1 ↔ m = 0 := by omega
+
+theorem refining66 (m w : Nat) (a : m ≤ 2) (b : w ≤ 1) :
+    (2 ≤ 2*m+w ∧ 2*m+w ≤ 4) ↔ m = 1 ∨ m = 2 ∧ w = 0 := by omega
+
+theorem default64 (o w : Nat) (a : o ≤ 1) (b : w ≤ 1) :
+    (8+2*o+w = 8 ∨ 8+2*o+w = 9 ∨ 8+2*o+w = 11) ↔ o = 0 ∨ w = 1 := by omega
+
+theorem sib (x x4 idx scale : Nat) :
+    let k := x%2*64 + x4%2*32 + idx%8*4 + scale%4
+    k < 128 ∧ k/4%8 = idx%8 ∧ k%4 = scale%4 := by dsimp; omega
+
+-- Each transition decreases the remaining depth or advances the rule cursor.
+theorem identify (depth next left : Nat) (h : next < depth) (hl : left ≤ 21) :
+    next*21 + 21 ≤ depth*21 ∧ (left > 0 → depth*21 + (left-1) < depth*21+left) := by omega
+
+theorem text (z : Nat) :
+    (if z = 0 then "" else if z = 1 then "{z}" else "BADCVT") = "BADCVT" ↔ z ≥ 2 := by
+  (repeat' split) <;> simp <;> omega
+
+theorem template (index : Nat) (h : index ≤ 612) :
+    index < 613 ∧ index%65536 = index := by omega
+
+theorem name (id : Nat) (h : 1 ≤ id) (limit : id ≤ 364) :
+    id-1+1 = id ∧ id-1+1 < 365 := by omega
+
+theorem tableIndex (space page : Nat) :
+    let slot := space%4*32 + page%32
+    slot < 128 ∧ slot/32 = space%4 ∧ slot%32 = page%32 := by dsimp; omega
+
+theorem lengthOnly (short error : Bool) :
+    (if short then 1 else if error then 2 else 0) = 0 ↔ ¬ short ∧ ¬ error := by
+  cases short <;> cases error <;> decide
+
+theorem load (length i : Nat) :
+    i < min length 15 ↔ i < length ∧ i < 15 := by omega
+
+theorem opcodeEntry (page op : Nat) (a : page < 10) (b : op < 256) :
+    256*page+op < 2560 ∧ (256*page+op)%256 = op := by omega
+
+theorem head (max pos : Nat) (h : pos < max) (cap : max ≤ 15) :
+    pos + 1 ≤ 15 ∧ pos < 16 := by omega
+
+theorem opcodeAt (pos : Nat) (h : pos < 15) :
+    pos + 1 ≤ 15 ∧ 15 - (pos + 1) < 15 - pos := by omega
+
+theorem general (v r err : Nat) :
+    (v = 0 ∧ r = 0 ∧ err = 0) ↔ v+r+err = 0 := by omega
+
+theorem vector (short failed : Bool) :
+    (!(short || failed)) = (!short && !failed) := by
+  cases short <;> cases failed <;> decide
+
+theorem scanPrefixes (pos bound : Nat) (h : pos < bound) :
+    bound-(pos+1)+1 = bound-pos := by omega
+
+theorem vexTwo (pos bound : Nat) :
+    (pos+1 < bound ∧ pos+1+1 < bound) ↔ bound-pos ≥ 3 := by omega
+
+theorem vexThree (pos bound : Nat) :
+    (pos+1 < bound ∧ pos+1+2 < bound) ↔ bound-pos ≥ 4 := by omega
+
+theorem xop (map : Nat) :
+    (map = 8 ∨ map = 9 ∨ map = 10) ↔ 8 ≤ map ∧ map ≤ 10 := by omega
+
+theorem evex (pos bound : Nat) :
+    (pos+1 < bound ∧ pos+4 < bound) ↔ bound-pos ≥ 5 := by omega
+
+theorem rexTwo (pos bound : Nat) (h : pos+2 < bound) :
+    pos + 3 ≤ bound ∧ bound-(pos+3) < bound-pos := by omega
+
+theorem opcode (second bound : Nat) (h : 0 < second) :
+    second + 1 < bound ↔ bound - (second - 1) ≥ 3 := by omega
+
+theorem modRm (b : Nat) (h : b < 256) :
+    b/64 < 4 ∧ b/64*64 + b/8%8*8 + b%8 = b := by omega
+
+theorem displacement (pos bound bytes : Nat) (h : pos ≤ bound) :
+    pos+bytes > bound ↔ bytes > bound-pos := by omega
+
+theorem immediate (pos bound count : Nat) :
+    (pos+count ≤ bound ∧ pos+count+1 ≤ bound) ↔ pos+count < bound := by omega

@@ -1,0 +1,29 @@
+binbun_x86 partOne fn part1(_1: &mut State) -> () {
+_3 = &(*_1); _2 = ild::<impl State>::size_point(move _3) -> [return: bb1, unwind unreachable];
+_5 = const <static(DefId(0:248 ~ binbun_x86[1fdd]::generated::dynamic::OSZ_NONTERM))>; _6 = Lt(copy _2, const 24_usize); assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 24_usize, copy _2) -> [success: bb2, unwind unreachable];
+_4 = copy (*_5)[_2]; _7 = <State as DerefMut>::deref_mut(copy _1) -> [return: bb3, unwind unreachable];
+((*_7).9: u8) = move _4; _9 = const <static(DefId(0:250 ~ binbun_x86[1fdd]::generated::dynamic::ASZ_NONTERM))>; assert(copy _6, "index out of bounds: the length is {} but the index is {}", const 24_usize, copy _2) -> [success: bb4, unwind unreachable];
+_8 = copy (*_9)[_2]; _10 = <State as DerefMut>::deref_mut(move _1) -> [return: bb5, unwind unreachable];
+((*_10).10: u8) = move _8; return;
+
+binbun_x86 actions fn decode_actions(_1: &mut State, _2: u16) -> () {
+_5 = const {alloc35: &[u16; 9611]}; _7 = <usize as From<u16>>::from(move _2) -> [return: bb1, unwind unreachable];
+_6 = Sub(move _7, const 1_usize); _8 = Lt(copy _6, const 9611_usize); assert(move _8, "index out of bounds: the length is {} but the index is {}", const 9611_usize, copy _6) -> [success: bb2, unwind unreachable];
+_4 = copy (*_5)[_6]; _3 = <usize as From<u16>>::from(move _4) -> [return: bb3, unwind unreachable];
+_12 = const <static(DefId(0:754 ~ binbun_x86[1fdd]::generated::dynamic::PROG_PAT))>; _13 = Lt(copy _3, const 1296_usize); assert(copy _13, "index out of bounds: the length is {} but the index is {}", const 1296_usize, copy _3) -> [success: bb4, unwind unreachable];
+_11 = copy (*_12)[_3]; _10 = <usize as From<u8>>::from(move _11) -> [return: bb5, unwind unreachable];
+_9 = run(copy _1, move _10) -> [return: bb6, unwind unreachable];
+_14 = copy ((*_1).20: u8); switchInt(copy _14) -> [0: bb7, otherwise: bb11];
+_18 = const {alloc39: &[u16; 1296]}; assert(copy _13, "index out of bounds: the length is {} but the index is {}", const 1296_usize, copy _3) -> [success: bb8, unwind unreachable];
+_17 = copy (*_18)[_3]; _16 = <usize as From<u16>>::from(move _17) -> [return: bb9, unwind unreachable];
+_15 = run(move _1, move _16) -> [return: bb10, unwind unreachable];
+goto -> bb12;
+goto -> bb12;
+return;
+
+binbun_x86 tableIndex fn table_index(_1: u8, _2: u8) -> usize {
+_6 = BitAnd(copy _1, const 3_u8); _5 = <usize as From<u8>>::from(move _6) -> [return: bb1, unwind unreachable];
+_4 = Shl(move _5, const 5_i32); _8 = BitAnd(copy _2, const 31_u8); _7 = <usize as From<u8>>::from(move _8) -> [return: bb2, unwind unreachable];
+_3 = BitOr(move _4, move _7); _10 = const <static(DefId(0:866 ~ binbun_x86[1fdd]::generated::ild::TABLE_INDEX))> as &[u8] (PointerCoercion(Unsize, Implicit)); _9 = slice::<impl [u8]>::get::<usize>(move _10, move _3) -> [return: bb3, unwind unreachable];
+_0 = Option::<&u8>::map_or::<usize, {closure@engines/binbun-x86/src/ild.rs:19:37: 19:45}>(move _9, const 0_usize, const ZeroSized: {closure@engines/binbun-x86/src/ild.rs:19:37: 19:45}) -> [return: bb4, unwind unreachable];
+return;
