@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,575 | 51,581 |
+| Blocks in bodies with functional checks | 51,624 | 51,630 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,278 | 2,279 |
+| Acyclic without functional checks | 2,265 | 2,266 |
 | Cyclic without functional checks | 1,701 | 1,700 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1125,6 +1125,33 @@ and mnemonic construction. Each overflow mode covered the 384
 shift cases, 1,536 structure selections, 392 pair and multiply
 selections and 192 increment or decrement selections.
 
+## Named variant checks
+
+The [variant checker](variants.py) binds discriminants to variant names from
+the expanded declarations. Lean enumerates every valid tag. It checks AWK
+assignment targets, array and rule classification, regex split states, m4
+file actions, LZMA match decisions and the gzip phase order. For jq it
+quantifies over both Boolean values. For DEFLATE, completion also requires
+zero pending bytes and a decoder that has not been poisoned.
+
+For rust-init the checks cover active conflict states, the returned and
+stored pending-action tags on service exit, and which conditions are
+observed immediately or retained for polling. The active predicate also
+links the reverse conflict lookup to three checked callbacks. The guest
+tests covered forward and reverse conflicts, unrelated names and self
+exclusion in each service state. The reader checks the exact
+field accesses, calls and branches. The tag proofs assume normal returns
+and the contract of `mem::replace`. They do not establish payload equality,
+the result of evaluating a condition or progress of the supervisor.
+
+Per target the reader rejected 126 changes to operands and edges, eight
+renamed fields and one invalid Boolean projection. Lean rejected 16 tag
+changes and a phase reordering. Both Linux guests exercised all seven
+service states and five actions with repeated reads, replacement payload
+checks, dynamic and static gates and the existing conflict test in both
+overflow modes. Installed jq, awk, sed, m4, gzip and xz passed command
+checks including invalid assignment and truncated inputs.
+
 ## Ordered expressions
 
 The [Rust reader](types/src/chain.rs) uses syn to read call sequences
@@ -1537,10 +1564,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,845 | 1,845 |
-| Closures | 1,191 | 1,193 |
+| Closures | 1,192 | 1,194 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,920 | 2,923 |
+| Distinct trace and arithmetic theorems | 2,921 | 2,924 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2258,8 +2285,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 463 ARM64 callers to 604 callback references
-and 464 x86_64 callers to 606 references.
+`ARCH-callbacks.tsv` index links 464 ARM64 callers to 607 callback references
+and 465 x86_64 callers to 609 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -2335,7 +2362,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,460 paths through 971 bodies and
+Each architecture covers 4,463 paths through 972 bodies and
 286 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
