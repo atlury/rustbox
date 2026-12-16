@@ -1128,3 +1128,35 @@ theorem visitEntries (f : σ → α → Except String σ) (s : σ) (xs : List (N
   | cons x xs ih =>
     cases h : f s x.2 <;> simp [feedEntries, h, ih]
 #print axioms visitEntries
+
+-- The 24-bit output repeats the low twelve bits, most significant byte first.
+theorem periodicBytes (x : BitVec 32) :
+    let lo := x &&& 4095
+    let bits := lo ||| (lo <<< 12)
+    let hi := ((bits >>> 4) &&& 255).setWidth 8
+    let mid := ((bits >>> 8) &&& 255).setWidth 8
+    let last := (bits &&& 255).setWidth 8
+    hi ++ mid ++ last = (x.setWidth 12 ++ x.setWidth 12) := by
+  dsimp
+  apply BitVec.eq_of_getLsbD_eq
+  intro i h
+  iterate 24
+    cases i
+    · rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
+      simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft,
+                 BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_and]
+      simp +decide
+    rename_i i
+  omega
+#print axioms periodicBytes
+
+theorem hashRotate (z : BitVec 64) :
+    z.rotateLeft 31 = (z <<< 31) ||| (z >>> 33) := by
+  rfl
+#print axioms hashRotate
+
+theorem windowLead (size lead : Nat) (bound : lead < 2^64) :
+    (if size = 0 then 1 else size) = max 1 size ∧
+    lead ≤ min (2^64-1) (512+lead) ∧ min (2^64-1) (512+lead) - lead ≤ 512 := by
+  split <;> omega
+#print axioms windowLead

@@ -545,6 +545,39 @@ bit_fields = {"arg0.container", "arg0.bits_consumed"}
 regex_fields = {"arg0.eng", "arg0.glushkov", "arg0.pre_len"}
 
 
+def versions(steps, regs, types, number):
+    """Give unborrowed scalar locals a new name at each write along this path."""
+    writes = Counter(r.partition(" = ")[0] for r in steps if r.startswith("_"))
+    changed = {x for x, n in writes.items() if n > 1 or x in regs}
+    if not changed:
+        return steps, number
+    for x in changed:
+        ty = types.get(x) or regs[x][1]
+        if x == "_0" or not re.fullmatch(bindings.scalar+"|bool", ty):
+            raise KeyError(x)
+        # Never rename a quoted token, a projected place, an address or a borrow.
+        for r in steps:
+            if '"' in r or re.search(r"(?<!copy )(?<!move )\b"+x+r"\b(?! = )", r):
+                raise KeyError(x)
+    names, out = {}, []
+    written = set(regs)
+    for r in steps:
+        dest, sep, rhs = r.partition(" = ")
+        if not sep:
+            dest, rhs = "", r
+        rhs = re.sub(r"\b_\d+\b", lambda m: names.get(m[0], m[0]), rhs)
+        if dest in changed:
+            if dest in written:
+                number += 1
+                target = f"_{number}"
+                types[target] = types.get(dest) or regs[dest][1]
+                names[dest] = dest = target
+            else:
+                written.add(dest)
+        out.append(dest+sep+rhs)
+    return out, number
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -554,6 +587,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     regs, operand, steps, start = parsed
     types = dict(re.findall(r"^\s+let (?:mut )?(_\d+): (.*);$", body.partition("    bb0:")[0], re.M))
 
+    ceiling = max((int(n) for n in re.findall(r"_(\d+): ", sig+body)), default=0)
+    steps, ceiling = versions(steps, regs, types, ceiling)
     for place, (_, name, ty) in callback_fields(sig, body).items():
         for dest in re.findall(r"(_\d+) = no_retag copy "+re.escape(place)+";", body):
             if types.get(dest) != "&"+ty:
@@ -669,7 +704,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     # Synthetic results of range construction and field arithmetic must
     # be distinct from all real locals and each other.
     def fresh():
-        return "_"+str(len(calls)+max(int(n) for n in re.findall(r"_(\d+): ", sig+body)))
+        reg = "_"+str(len(calls)+ceiling)
+        if not calls or reg in targets:
+            raise KeyError(reg)
+        return reg
 
     if path and any(r.startswith("assert(") for r in steps):
         steps = checked_reads(steps)
@@ -2875,6 +2913,35 @@ def store_rules(candidates, hits):
         (prefix+[("#when true", ["%2"]), ("into", ['"expected newc or crc archive"']),
                  ("Err", ["%4"])], "%5")])
 
+    # Runtime switches on the size. CTFE tests a separate equality bit.
+    windows = [candidates[k][0] for k in hits if k[0].startswith("compcol-") and "::with_lead(" in k[2]]
+    for ctfe in (False, True):
+        slack = "$lzma::kernel::WINDOW_SLACK" if ctfe else "512"
+        paths = []
+        for case, flag, n in (("other", "false", "arg0"), ("equal", "true", "1")):
+            branch = ([("Eq", ["arg0", "0"]), ("#when "+flag, ["%1"])] if ctfe
+                      else [("#case "+case+" 0", ["arg0"])])
+            paths.append(([("Vec::new", [])]+branch+[("saturating_add", [slack, "arg1"]),
+                ("#record Window buf dict_size slack pos full pos_off",
+                 ["%0", n, "%3" if ctfe else "%2", "0", "false", "0"])], "%4" if ctfe else "%3"))
+        if paths not in windows:
+            raise ValueError(("LZMA window", windows))
+        windows.remove(paths)
+    if windows:
+        raise ValueError("unexpected LZMA window")
+    require("rustbox_primitive_core", "fn shred_periodic_bytes(", ([
+        ("BitAnd", ["arg0", "4095"]), ("Shl", ["%0", "12"]), ("BitOr", ["%0", "%1"]),
+        ("Shr", ["%2", "4"]), ("BitAnd", ["%3", "255"]), ("as_u8", ["%4"]),
+        ("Shr", ["%2", "8"]), ("BitAnd", ["%6", "255"]), ("as_u8", ["%7"]),
+        ("BitAnd", ["%2", "255"]), ("as_u8", ["%9"]), ("#tuple", ["%5", "%8", "%10"])], "%11"))
+    prime = "11400714785074694791"
+    require("zrip_core", "fn xxh64_round(", ([
+        ("wrapping_mul", ["arg1", "14029467366897019727"]), ("wrapping_add", ["arg0", "%0"]),
+        ("rotate_left", ["%1", "31"]), ("wrapping_mul", ["%2", prime])], "%3"))
+    require("zrip_core", "fn xxh64_merge_round(", ([
+        ("xxh64_round", ["0", "arg1"]), ("BitXor", ["arg0", "%0"]),
+        ("wrapping_mul", ["%1", prime]), ("wrapping_add", ["%2", "9650029242287828579"])], "%3"))
+
     used = "arg0.bits_consumed"
     require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
         ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
@@ -3122,9 +3189,9 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1806, closure=1184+2*extra, arithmetic=94+extra,
-                       branching=956, paths=4343, callbacks=453+extra, cleanup=99, captures=153,
-                       scalar=365, indices=641, indexed=296)
+    required = Counter(function=1813, closure=1185+2*extra, arithmetic=94+extra,
+                       branching=961, paths=4433, callbacks=453+extra, cleanup=99, captures=153,
+                       scalar=368, indices=671, indexed=297)
     required.update({"#try Option": 71, "#try Result": 211})
     missing = required - counts
     if missing:
@@ -3136,7 +3203,7 @@ def validate(arch, files, out, checked, pool=None):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 41:
         raise ValueError("missing inline arithmetic")

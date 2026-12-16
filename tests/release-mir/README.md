@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,672 | 50,678 |
+| Blocks in bodies with functional checks | 50,815 | 50,821 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,340 | 2,341 |
+| Acyclic without functional checks | 2,332 | 2,333 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1248,8 +1248,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 296 bodies the reader checks 641 index operations across all paths.
-These include 83 element selections, 356 guarded loads or fixed array
+For 297 bodies the reader checks 671 index operations across all paths.
+These include 113 element selections, 356 guarded loads or fixed array
 projections and 202 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1419,11 +1419,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,806 | 1,806 |
-| Closures | 1,184 | 1,186 |
+| Functions | 1,813 | 1,813 |
+| Closures | 1,185 | 1,187 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,874 | 2,877 |
+| Distinct trace and arithmetic theorems | 2,882 | 2,885 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2037,6 +2037,24 @@ engines passed 1,280 archive tests and 2,145 exact-read tests per guest.
 The inputs include concatenated archives reusing inode 1, plain and gzip
 streams, truncated trailers and an error returned by either visitor.
 
+On a single path, each assignment to an unborrowed integer or Boolean
+gets a fresh register. Earlier reads keep the value they saw. The
+reader rejected 13 unsupported substitutions, including borrows and
+projected places, and checked 64 chains of dependent assignments.
+Lean rejected 32 altered operands on each target. Eight new bodies
+include the two instruction decoders, ls column sizing, the LZ4 header
+and the runtime form of the LZMA window constructor.
+
+`windowLead` proves the minimum dictionary size and bounds saturated
+slack in both forms of the constructor. `periodicBytes` proves that
+the three bytes repeat the low twelve bits twice. `hashRotate`
+specifies the rotation inside the wrapping xxHash64 round. These
+lemmas leave the full hash and decoder algorithms open. In each
+overflow mode on each Linux guest, 32,772 digest results agreed with
+`xxhash-rust` 0.8.21 across four seeds. All 32 LZ4 header configurations
+matched the expected fields and xxHash32 check byte. The byte test
+covered all 4,096 patterns with both extreme upper-bit settings.
+
 For 49 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -2136,7 +2154,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,343 paths through 956 bodies and
+Each architecture covers 4,433 paths through 961 bodies and
 282 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

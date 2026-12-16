@@ -106,6 +106,12 @@ impl Chain {
         Some(format!("{x}.{label}"))
     }
 
+    fn local(&self, e: &Expr) -> Option<usize> {
+        let Expr::Path(p) = e else { return None };
+        let id = p.path.get_ident()?;
+        self.names.iter().rposition(|(name, _)| id == name)
+    }
+
     fn load(&mut self, place: String) -> String {
         if self.ops.iter().any(|op| {
             (place == "arg0.hist_end" && op.starts_with("!slide\targ0\t"))
@@ -355,6 +361,19 @@ impl Chain {
                     Ge(_) => "Ge",
                     Shl(_) => "Shl",
                     Shr(_) => "Shr",
+                    AddAssign(_) | BitOrAssign(_) | BitXorAssign(_)
+                        if matches!(&*b.left, Expr::Path(_)) => {
+                        let op = match b.op {
+                            AddAssign(_) => "Add",
+                            BitOrAssign(_) => "BitOr",
+                            _ => "BitXor",
+                        };
+                        let right = self.expr(owner, &b.right)?;
+                        let i = self.local(&b.left)?;
+                        let old = self.names[i].1.clone();
+                        self.names[i].1 = self.call(op.into(), vec![old, right]);
+                        return Some("()".into());
+                    }
                     AddAssign(_) | SubAssign(_) if matches!(&*b.left, Expr::Field(_)) => {
                         let op = if matches!(b.op, AddAssign(_)) {
                             "Add"
@@ -407,6 +426,12 @@ impl Chain {
                 _ => return None,
             },
             Expr::Block(b) if b.label.is_none() => self.block(owner, &b.block)?,
+            Expr::Assign(a) if matches!(&*a.left, Expr::Path(_)) => {
+                let value = self.expr(owner, &a.right)?;
+                let i = self.local(&a.left)?;
+                self.names[i].1 = value;
+                "()".into()
+            }
             Expr::Assign(a) if matches!(&*a.left, Expr::Field(_)) => {
                 let value = self.expr(owner, &a.right)?;
                 let place = self.field(owner, &a.left)?;
