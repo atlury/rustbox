@@ -183,6 +183,73 @@ theorem pow10 (e : Nat) :
     exact ⟨by omega, Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) h) (by decide)⟩
   · rw [powerSpec, Nat.one_mul, Nat.shiftLeft_eq, ← Nat.mul_pow]
 
+-- repr encodes arbitrary naturals in the current Montgomery domain.
+variable {α : Type} (repr : Nat → α) (mul : α → α → α)
+  (law : ∀ x y, mul (repr x) (repr y) = repr (x*y))
+
+def rightPow (a b : α) (e : Nat) : α :=
+  if e > 0 then
+    let next := e >>> 1
+    rightPow (if e &&& 1 = 0 then a else mul a b) (if next > 0 then mul b b else b) next
+  else a
+termination_by e
+decreasing_by rw [Nat.shiftRight_eq_div_pow]; omega
+
+include law in
+theorem rightSpec (a b e : Nat) :
+    rightPow mul (repr a) (repr b) e = repr (power a b e) := by
+  rw [rightPow, power]
+  split
+  · simp only [law, ← apply_ite repr]
+    exact rightSpec _ _ _
+  · rfl
+termination_by e
+decreasing_by rw [Nat.shiftRight_eq_div_pow]; omega
+
+include law in
+theorem montWord (b e : Nat) :
+    rightPow mul (repr 1) (repr b) e = repr (b^e) := by
+  rw [rightSpec repr mul law, powerSpec, Nat.one_mul]
+
+def leftPow (b : α) (e : Nat) : Nat → α → α
+  | 0, a => a
+  | i+1, a =>
+    let sq := mul a a
+    leftPow b e i (if e.testBit i then mul sq b else sq)
+
+include law in
+theorem leftSpec (b e i : Nat) :
+    leftPow mul (repr b) e i (repr (b^(e/2^i))) = repr (b^e) := by
+  induction i with
+  | zero => simp [leftPow]
+  | succ i ih =>
+    rw [leftPow, law, law, ← Nat.pow_add, ← Nat.pow_succ, Nat.pow_succ 2 i, ← Nat.div_div_eq_div_mul,
+        Nat.testBit_eq_decide_div_mod_eq]
+    split
+    · simpa only [show (e/2^i/2+e/2^i/2).succ = e/2^i by simp_all only [decide_eq_true_eq]; omega] using ih
+    · simpa only [show e/2^i/2+e/2^i/2 = e/2^i by simp_all only [decide_eq_true_eq]; omega] using ih
+
+include law in
+theorem montWide (b e bits : Nat) (bound : e < 2^bits) :
+    leftPow mul (repr b) e bits (repr 1) = repr (b^e) := by
+  simpa only [Nat.div_eq_of_lt bound, Nat.pow_zero] using leftSpec repr mul law b e bits
+
+def euclid (smallGcd : Nat → Nat → Nat) (a b : Nat) : Nat :=
+  if b = 0 then a else if a < B ∧ b < B then smallGcd a b else euclid smallGcd b (a%b)
+termination_by b
+decreasing_by exact Nat.mod_lt _ (by omega)
+
+theorem gcdSpec (smallGcd : Nat → Nat → Nat) (ok : ∀ x y, x < B → y < B → smallGcd x y = x.gcd y)
+    (a b : Nat) : euclid smallGcd a b = a.gcd b := by
+  rw [euclid]
+  split
+  · simp_all
+  · split
+    next h => exact ok _ _ h.1 h.2
+    · rw [gcdSpec smallGcd ok, Nat.gcd_comm a b, Nat.gcd_rec b a, Nat.gcd_comm (a%b)]
+termination_by b
+decreasing_by exact Nat.mod_lt _ (by omega)
+
 #print axioms one
 #print axioms fromWord
 #print axioms fromWide
@@ -196,4 +263,9 @@ theorem pow10 (e : Nat) :
 #print axioms divRem
 #print axioms powerSpec
 #print axioms pow10
+#print axioms rightSpec
+#print axioms montWord
+#print axioms leftSpec
+#print axioms montWide
+#print axioms gcdSpec
 end Checked

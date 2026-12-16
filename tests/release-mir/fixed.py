@@ -130,6 +130,8 @@ def validate(arch, files, out):
             "fn build_decode_table() -> [u8; 256] {": "base58",
             "fn n0_inv(_1: u64) -> u64 {": "inverse"}
     inv = (here/"Inverse.mir.in").read_text().strip().split("\n\n")
+    sig64, context = inv.pop().split("\n", 1)
+    name[sig64] = "context"
     for crate in ("binbun_x86", "rustbox_primitive_core"):
         path, = [p for p in files if p.name.startswith(crate+"-")]
         text = path.read_text()
@@ -145,7 +147,10 @@ def validate(arch, files, out):
                 raise ValueError(sig)
             copies.add((key, ctfe))
             graph = instructions(body)
-            if key == "inverse":
+            if key == "context":
+                if ctfe or context != "\n".join(" ".join(row) for row in graph):
+                    raise ValueError(sig)
+            elif key == "inverse":
                 if inv[ctfe] != "\n".join(" ".join(row) for row in graph):
                     raise ValueError(sig)
             else:
@@ -158,11 +163,11 @@ def validate(arch, files, out):
                 if len(seen) != len(graph):
                     raise ValueError((key, set(range(len(graph)))-seen))
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "fixed", key
-    if len(hits) != 8:
+    if len(hits) != 9:
         raise ValueError(hits)
     lean = (here/"Fixed.lean.in").read_text()
     dest = out/(arch+"-fixed.lean")
     dest.write_text(re.sub(r"@(\w+)@", lambda m: str(arrays[m[1]]), lean))
-    check_lean(dest, ["square", "inverse", "prefixes", "layout", "base58"])
+    check_lean(dest, ["square", "inverse", "context", "prefixes", "layout", "base58"])
     print(arch, len(hits), "finite tables and inverse loops")
     return hits

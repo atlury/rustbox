@@ -38,6 +38,18 @@ theorem inverse (x : W) (odd : x.toNat % 2 = 1) : x * (-liftInv x 6) = -1 := by
   obtain ⟨y, hy⟩ := last
   grind
 #print axioms inverse
+theorem context (x : W) (odd : x.toNat % 2 = 1) (valid : 1 < x.toNat) :
+    let r := 2^64 % x.toNat
+    let r2 := r*r % x.toNat
+    x * (-liftInv x 6) = -1 ∧ r < 2^64 ∧ r*r < 2^128 ∧
+      r2 < 2^64 ∧ r2 = 2^128 % x.toNat := by
+  have pos : 0 < x.toNat := by omega
+  have lt := Nat.lt_trans (Nat.mod_lt (2^64) pos) x.isLt
+  have sq := Nat.mul_lt_mul_of_lt_of_lt lt lt
+  refine ⟨inverse x odd, lt, sq,
+    Nat.lt_trans (Nat.mod_lt _ pos) x.isLt, ?_⟩
+  exact (Nat.mul_mod (2^64) (2^64) x.toNat).symm
+#print axioms context
 
 def octets := List.range 256
 

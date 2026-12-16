@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,521 | 52,527 |
+| Blocks in bodies with functional checks | 52,593 | 52,599 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,200 | 2,201 |
-| Cyclic without functional checks | 1,671 | 1,670 |
+| Cyclic without functional checks | 1,667 | 1,666 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -522,7 +522,10 @@ interpreter and checks the constructors separately from table consumers.
 For [both inverse graphs](Inverse.mir.in), Lean proves that each update
 squares the error in 64-bit arithmetic. Starting with one correct bit
 for an odd input, six updates give a negative inverse modulo 2^64.
-The result excludes even inputs.
+The result excludes even inputs. The runtime Mont64 constructor uses
+the same recurrence. For odd moduli greater than one, the context
+proof checks the inverse, the radix and squared radix residues,
+including the width of the intermediate product.
 
 Per target, replacing each of the 104 blocks with an unreachable edge
 failed verification. Lean rejected a changed digit, prefix, address
@@ -1337,7 +1340,7 @@ Zstandard writes with repeated flush and 34,125 refill and drain pairs.
 
 ## Multiword integers
 
-The [reader](limbs.py) checks the limb layout and the [seven release
+The [reader](limbs.py) checks the limb layout and the [ten release
 graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
 as a little-endian base 2^64 integer. It checks the one-word and
 two-word constructors and shows that trimming drops only high zeros,
@@ -1357,6 +1360,19 @@ and 17 constant changes and all 96 single-block deletions. Lean
 rejected eleven incorrect examples. In each overflow mode each guest
 compared the Rust factor engine with Python integers on 4,096 cases
 and all powers of ten from exponent zero through 1,023.
+
+The Montgomery exponentiation checks cover right-to-left word powers
+and left-to-right multiword powers. They assume a representation that
+maps one correctly and a multiplication routine that preserves it.
+The latter loop also assumes correct exponent bits, adequate scratch
+space and matching widths. The GCD proof uses Euclidean descent and
+assumes correct zero tests, conversions, division and word GCD.
+
+Across the constructor and these three loops, per target the matcher
+rejected 232 register, 78 edge, 21 operation and 11 constant changes
+and 72 block deletions. Lean ruled out eight wrong results. In each
+overflow mode each Linux guest matched Python on 1,408 word contexts
+and powers, 1,668 multiword powers and 3,336 GCD cases.
 
 ## Find arguments
 
