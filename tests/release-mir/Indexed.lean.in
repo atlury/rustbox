@@ -1,0 +1,50 @@
+import Std
+namespace Checked
+set_option maxRecDepth 8192
+set_option maxHeartbeats 3000000
+
+-- The reader checks dense discriminants base through base+n-1.
+-- Casts preserve them. The unsigned adjustment and bounds test cannot fail.
+def readRow (rows : List Nat) (tag base : Nat) : Option Nat :=
+  let i := ((tag % 2^64) + 2^64 - base) % 2^64
+  if i < rows.length then rows[i]? else none
+
+theorem ordinal (rows : List Nat) (base tag : Nat)
+    (lo : base ≤ tag) (hi : tag < base + rows.length) (fit : tag < 2^64) :
+    readRow rows tag base = some (rows[tag - base]'(by omega)) := by
+  unfold readRow
+  rw [Nat.mod_eq_of_lt fit,
+      show tag + 2^64 - base = tag-base + 2^64 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show tag-base < 2^64 by omega)]
+  simp [show tag-base < rows.length by omega]
+#print axioms ordinal
+
+theorem register (x : BitVec 16) :
+    (if x.toNat = 0 then none else if x.toNat > 364 then none
+     else readRow (List.range' 1 364) x.toNat 1) =
+    (if 1 ≤ x.toNat ∧ x.toNat ≤ 364 then some x.toNat else none) := by
+  have := x.isLt
+  split
+  · simp_all
+  split
+  · rename_i h
+    simp [Nat.not_le.mpr h]
+  rw [ordinal _ _ _ (by omega) (by rw [List.length_range']; omega) (by omega)]
+  rw [ite_eq_left (by omega)]
+  simp only [List.getElem_range', Nat.one_mul]
+  congr 1
+  omega
+#print axioms register
+
+def agrees (actual declared : List Nat) (base n : Nat) :=
+  ∀ tag, base ≤ tag → tag < base + n →
+    readRow actual tag base = declared[tag - base]? ∧ declared[tag - base]? ≠ none
+
+theorem dense (actual declared : List Nat) (base n : Nat)
+    (same : actual = declared) (size : declared.length = n) (fit : base+n ≤ 2^64) :
+    agrees actual declared base n := by
+  subst actual
+  intro tag lo hi
+  rw [ordinal _ _ _ lo (by omega) (by omega)]
+  simp [show tag-base < declared.length by omega]
+#print axioms dense

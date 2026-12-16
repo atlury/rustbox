@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 39,352 | 39,364 |
+| Blocks in bodies with functional checks | 39,382 | 39,394 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,212 | 3,211 |
+| Acyclic without functional checks | 3,202 | 3,201 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -176,6 +176,28 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Enum table indexing
+
+For the x86 decoder, the [reader](indexed.py) checks runtime and
+constant-evaluation graphs of four direct lookups and the
+[checked register conversion](Register.mir.in). It requires dense
+discriminants and reads 943 rows from the emitted little-endian
+allocations and the expanded declarations. It represents four u16
+widths as one integer in low-to-high lane order.
+
+[Lean](Indexed.lean.in) checks every row, the unsigned index adjustment
+and the bounds test. Register numbers 1 through 364 round-trip through
+the register table. All other u16 inputs return None. This assumes
+valid Rust enum values and the declared layouts. Agreement with the
+generated data leaves the choice of instruction metadata open.
+
+Per target the reader rejected changes to all 30 blocks and Lean
+rejected a changed entry in each of the five tables. Each Linux
+guest checked 65,536 register inputs, 366 constant conversions,
+364 register classes, 139 width vectors and 38 element definitions
+per overflow mode. Widths use the source arrays as the reference.
+Element sizes come from the names and register classes use group counts.
 
 ## Fixed tables and inverse
 
