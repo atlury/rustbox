@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 46,711 | 46,717 |
+| Blocks in bodies with functional checks | 46,844 | 46,850 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,522 | 2,523 |
+| Acyclic without functional checks | 2,507 | 2,508 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,9 +1244,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 281 bodies the reader checks 566 index operations across all paths.
+For 284 bodies the reader checks 572 index operations across all paths.
 These include 76 element selections, 302 guarded loads or fixed array
-projections and 188 slice ranges. A range must
+projections and 194 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,638 | 1,638 |
+| Functions | 1,653 | 1,653 |
 | Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,690 | 2,693 |
+| Distinct trace and arithmetic theorems | 2,705 | 2,708 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1838,6 +1838,21 @@ negation of the captured predicate in `pkgconf` and `uniq`. Per target
 and overflow mode Linux probes of those Rust functions passed 12,276
 operator sequences and 234,372 field selections.
 
+For 15 bodies the MIR reader follows a boxed value through its unique
+pointer, the compiler's box conversion and an immediate borrow or copy.
+This checks the projected operand and types. It assumes a valid box.
+The DEFLATE history contract accounts for the change to `hist_end`
+made by `slide`, with three explicit reads after the call. Given a
+valid starting index, enough space for the configured window and
+nonoverflowing machine additions, `historyAppend` proves the bound
+and retained length assuming the specified slide and copy effects.
+
+Both guests passed 4,452 ordinary and 3,048 sliding history writes
+in each overflow mode against the suffix of the input stream. Each
+target rejected 15 changes each to pointer origins, conversions and
+pointee types, and one missing callback link. Lean rejected 104
+changed aliases and three stale position reads per target.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1860,8 +1875,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 440 ARM64 callers to 576 callback references
-and 441 x86_64 callers to 578 references.
+`ARCH-callbacks.tsv` index links 441 ARM64 callers to 577 callback references
+and 442 x86_64 callers to 579 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1937,8 +1952,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,488 paths through 817 bodies and
-274 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 2,526 paths through 825 bodies and
+275 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

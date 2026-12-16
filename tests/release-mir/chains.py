@@ -639,7 +639,28 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
 
     if path and any(r.startswith("assert(") for r in steps):
         steps = checked_reads(steps)
-    for stmt in steps:
+    stream = iter(steps)
+    for stmt in stream:
+        if unique := re.fullmatch(r"(_\d+) = no_retag copy \((.+)\.0: core::ptr::Unique<(.+)>\);", stmt):
+            slot, place, item = unique.groups()
+            ptr = re.fullmatch(r"(_\d+) = copy "+slot+r" as \*const "+re.escape(item)+r" \(BoxDerefTransmute\);",
+                               next(stream, ""))
+            if (not ptr or slot in regs or ptr[1] in regs or types[slot] != "core::ptr::Unique<"+item+">"
+                    or types[ptr[1]] != "*const "+item):
+                return
+            key, ty = operand("copy "+place)
+            if ty.lstrip("&").removeprefix("mut ") not in ("alloc::boxed::Box<"+item+">", "Box<"+item+">"):
+                return
+            # A raw pointer may only feed an immediate borrow or copy of its pointee.
+            access = re.fullmatch(r"(_\d+) = (copy |&mut |&)\(\*"+ptr[1]+r"\);", next(stream, ""))
+            if not access or access[1] in regs or access[1] in (slot, ptr[1]):
+                return
+            result, mode = access.groups()
+            if types[result] != mode.removeprefix("copy ")+item:
+                return
+            aliases.append((len(calls), result, key))
+            regs[result] = "@"+result, types[result]
+            continue
         if stmt.startswith("// DBG: "):
             continue
         if release := re.fullmatch(r"drop\((.+)\);", stmt):
@@ -664,6 +685,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 left, right = atom(update[2]), atom(update[3])
                 if left[1] != ty or right[1] != ty:
                     return
+                if left[0] in written or right[0] in written:
+                    if left[0] != "arg0.hist_end" or left[0] != key or right[0] in written or not path:
+                        return
+                    left = "%"+str(len(calls)), ty
+                    calls.append(("#load "+key, []))
+                    targets.append(fresh())
                 x = "%"+str(len(calls))
                 calls.append((update[1], [left[0], right[0]]))
                 if widths is not None:
@@ -934,6 +961,8 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 and operands[0][1].startswith("&mut ") and "::" in name
                 and re.match(r"move _\d+(?:, |$)", args)):
             name = "#transfer "+name
+        if name == "deflate::decoder::Decoder::slide" and xs[:1] == ["arg0"]:
+            written.add("arg0.hist_end")
         if name in ("Div", "Rem"):
             if len(xs) != 2 or not re.fullmatch(bindings.scalar, types[reg]):
                 return
@@ -1073,6 +1102,8 @@ def matches(spec, code):
             return False
         if op.startswith("#store "):
             written.add(op[7:])
+        if op == "slide" and args[:1] == ["arg0"]:
+            written.add("arg0.hist_end")
     env = {}
 
     def resolve(x):
@@ -2465,6 +2496,20 @@ def store_rules(candidates, hits):
         ("rustbox_primitives", ">::slice::{closure#1}(_1: &mut {closure@applets/primitives/src/uniq.rs:", "$blank")):
         require(crate, sig, ([("#tuple", ["arg0"]), ("#apply", [pred, "%0"]), ("Not", ["%1"])], "%2"))
 
+    append = [("len", ["arg1"]), ("saturating_sub", ["%0", "arg0.win_cap"]),
+              ("#record RangeFrom start", ["%1"]), ("#index", ["arg1", "%2"]), ("len", ["%3"]),
+              ("Add", ["arg0.hist_end", "%4"]), ("Add", ["arg0.win_cap", "arg0.area"]), ("Gt", ["%5", "%6"])]
+    load = ("#load arg0.hist_end", [])
+    require("compcol", ">::push_history(_1: &mut deflate::decoder::Decoder", [
+        (append+[("#when false", ["%7"]), ("Add", ["arg0.hist_end", "%4"]),
+                 ("#record Range start end", ["arg0.hist_end", "%9"]), ("#index", ["arg0.window", "%10"]),
+                 ("copy_from_slice", ["%11", "%3"]), ("Add", ["arg0.hist_end", "%4"]),
+                 ("#store arg0.hist_end", ["%13"])], "()"),
+        (append+[("#when true", ["%7"]), ("Sub", ["arg0.win_cap", "%4"]), ("slide", ["arg0", "%9"]),
+                 load, load, ("Add", ["%12", "%4"]), ("#record Range start end", ["%11", "%13"]),
+                 ("#index", ["arg0.window", "%14"]), ("copy_from_slice", ["%15", "%3"]),
+                 load, ("Add", ["%17", "%4"]), ("#store arg0.hist_end", ["%18"])], "()")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2693,10 +2738,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1638, closure=1169+2*extra, arithmetic=90+extra,
-                       branching=817, paths=2488, callbacks=440+extra, cleanup=99, captures=145,
-                       scalar=244, indices=566, indexed=281)
-    required.update({"#try Option": 70, "#try Result": 204})
+    required = Counter(function=1653, closure=1169+2*extra, arithmetic=90+extra,
+                       branching=825, paths=2526, callbacks=441+extra, cleanup=99, captures=146,
+                       scalar=249, indices=572, indexed=284)
+    required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2707,7 +2752,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

@@ -926,3 +926,15 @@ theorem initialRun {α : Type} (member : α → Bool) (xs : List α) :
       ih.2.1]
     simpa using ih.2.2
 #print axioms initialRun
+
+-- Numeric bounds for appending the last window of the input. Sliding
+-- leaves exactly enough history for the suffix to fill one window.
+theorem historyAppend (cap area used bytes : Nat) (h : used ≤ cap + area) :
+    let n := bytes - (bytes - cap)
+    let start := if used + n > cap + area then min used (cap - n) else used
+    n = min bytes cap ∧ start ≤ used ∧ start + n ≤ cap + area ∧
+    min (start + n) cap = min (used + bytes) cap ∧
+    (used + n > cap + area → start + n = cap) := by
+  dsimp only
+  split <;> omega
+#print axioms historyAppend

@@ -108,8 +108,9 @@ impl Chain {
 
     fn load(&mut self, place: String) -> String {
         if self.ops.iter().any(|op| {
-            op.split_once('\t')
-                .is_some_and(|(key, _)| key.strip_prefix("!#store ") == Some(&place))
+            (place == "arg0.hist_end" && op.starts_with("!slide\targ0\t"))
+                || op.split_once('\t')
+                    .is_some_and(|(key, _)| key.strip_prefix("!#store ") == Some(&place))
         }) {
             self.call(format!("#load {place}"), vec![])
         } else {
