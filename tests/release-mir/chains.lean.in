@@ -347,3 +347,25 @@ theorem stopDeadline (now : Int) (lo : -(2^127) ≤ now) (hi : now < 2^127) :
   change max (-(2^127)) (min _ (now + 7000000000)) = _
   split <;> omega
 #print axioms stopDeadline
+
+-- cut sorts closed intervals by lower endpoint before deduplication.
+theorem cutUnion (a b c d x : Nat) (ab : a ≤ b) (cd : c ≤ d) (ac : a ≤ c) :
+    (if c > b then (a ≤ x ∧ x ≤ b) ∨ (c ≤ x ∧ x ≤ d)
+              else a ≤ x ∧ x ≤ max b d) ↔
+    (a ≤ x ∧ x ≤ b) ∨ (c ≤ x ∧ x ≤ d) := by split <;> omega
+
+-- The two byte parsers must consume exactly the matching prefix.
+theorem eatByte (xs : List UInt8) (b : UInt8) :
+    (if xs.head? = some b then (true, xs.drop 1) else (false, xs)) =
+    (match xs with
+     | [] => (false, [])
+     | c :: cs => if c = b then (true, cs) else (false, c :: cs)) := by
+  cases xs <;> simp
+
+-- A readiness report alone never finishes a one-shot or a setup phase.
+theorem readyGate (starting oneshot run : Bool) :
+    (if starting then if oneshot then false else run else false) = true ↔
+    starting = true ∧ oneshot = false ∧ run = true := by decide +revert
+#print axioms cutUnion
+#print axioms eatByte
+#print axioms readyGate

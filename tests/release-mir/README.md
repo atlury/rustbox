@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,746 | 275,728 |
-| Blocks in bodies with functional checks | 42,082 | 42,088 |
+| Blocks in bodies with functional checks | 42,240 | 42,246 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,940 | 2,941 |
+| Acyclic without functional checks | 2,917 | 2,918 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1066,12 +1066,34 @@ For records, Lean pairs the MIR field names with their values and fails
 if the counts differ. The source side supplies named pairs directly.
 Array literals preserve order. Repetition is checked against the value
 at every index in the specified extent. The mapping from aggregates
-to logical values remains abstract. For terminal writes to named fields
+to logical values remains abstract. For writes to named fields
 through mutable arguments, the state is a function from field paths to
 values. The source specifies the new value at the selected field and the
 old value everywhere else. This comparison holds after each write. It
 assumes distinct logical field paths and does not model physical layout.
-The checker skips subsequent calls and reads that may depend on a write.
+A later call receives the state after the write. The reader rejects
+subsequent uses of the written field, its subfields or its parent as
+unchanged inputs, including aliases and returns. It also skips scalar
+locals used again after a mutable borrow. For example, the regex
+engine passes a work counter to a helper and reads it back. Reusing
+the initial zero here would give an incorrect trace.
+
+Of the 64 bodies with field writes, 24 gained traces in this run.
+PID 1's retry scheduler already had a decision proof. Independent
+rules check the two outcomes of a byte match in Flex and jq, the
+union of sorted overlapping closed ranges in cut, and the four paths
+by which PID 1 processes a readiness report. The readiness rule checks
+that a service enters Running only from Starting, in its run phase,
+with one-shot mode off. It assumes the equality operations follow
+Rust's derived semantics.
+
+For the 23 newly covered bodies on each target, the reader rejected
+128 changes to destinations or stored values, 384 dependent reads
+and 37 incorrect returns. Lean rejected 22 distinct changed claims.
+Each Linux installation checked every ordered pair of nonempty closed
+ranges over six byte positions against set union (441 cases), plus
+valid and malformed jq and Flex inputs, AWK, find, sed and round trips
+of a mixed binary input through Zstandard and LZ4.
 
 For nested generic calls the reader balances type arguments during
 name matching and retains the resolved MIR name in the trace. For folded
@@ -1154,9 +1176,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 215 bodies the reader checks 395 index operations across all paths.
+For 220 bodies the reader checks 403 index operations across all paths.
 These include 62 element selections, 188 guarded loads or fixed array
-projections and 145 slice ranges. A range must
+projections and 153 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1276,11 +1298,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,341 | 1,341 |
-| Closures | 1,067 | 1,069 |
-| Also checked as decisions | 21 | 21 |
+| Functions | 1,364 | 1,364 |
+| Closures | 1,068 | 1,070 |
+| Also checked as decisions | 22 | 22 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,297 | 2,300 |
+| Distinct trace and arithmetic theorems | 2,320 | 2,323 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1463,8 +1485,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 363 ARM64 callers to 465 callback references
-and 364 x86_64 callers to 467 references.
+`ARCH-callbacks.tsv` index links 365 ARM64 callers to 470 callback references
+and 366 x86_64 callers to 472 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1503,8 +1525,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,805 paths through 587 bodies and
-170 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,832 paths through 599 bodies and
+176 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

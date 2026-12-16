@@ -400,6 +400,13 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     regs, operand, steps, start = parsed
     types = dict(re.findall(r"^\s+let (?:mut )?(_\d+): (.*);$", body.partition("    bb0:")[0], re.M))
 
+    # A mutable borrow can invalidate a scalar local's existing value.
+    # Its post-call value cannot be recovered from the original binding.
+    for i, stmt in enumerate(steps):
+        if m := re.fullmatch(r"_\d+ = &mut (_\d+);", stmt):
+            if (re.fullmatch(bindings.scalar+"|bool|char", types.get(m[1], ""))
+                    and re.search(r"\b"+m[1]+r"\b", " ".join(steps[i+1:]))):
+                return
     continued = {}
 
     def callback_value(ref):
@@ -484,7 +491,6 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
     def fresh():
         return "_"+str(len(calls)+max(int(n) for n in re.findall(r"_(\d+): ", sig+body)))
 
-    stores = False
     if path and any(r.startswith("assert(") for r in steps):
         steps = checked_reads(steps)
     for stmt in steps:
@@ -495,7 +501,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 return
             key, ty = operand("copy "+write[1])
             if update := re.fullmatch(r"(Add|Sub|BitXor)\((.+), ((?:copy|move|const) .+)\)", write[3]):
-                if stores or not re.fullmatch(bindings.scalar, ty):
+                if not re.fullmatch(bindings.scalar, ty):
                     return
                 left, right = atom(update[2]), atom(update[3])
                 if left[1] != ty or right[1] != ty:
@@ -507,15 +513,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 targets.append(fresh())
             else:
                 x, _ = atom(write[3])
-            if not re.fullmatch(r"arg\d+\.\w+", key) or stores and x.startswith(("arg", "@")):
+            if not re.fullmatch(r"arg\d+\.\w+", key):
                 return
-            stores = True
             calls.append(("#store "+key, [x]))
             targets.append(None)
             continue
-        # The suffix may only store independent values and return unit.
-        if stores and stmt != "_0 = const ();":
-            return
         if path and stmt.startswith("select "):
             head, delim, test = stmt.partition(" #")
             if not delim:
@@ -703,7 +705,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             regs[reg] = "%"+str(len(calls)), types[reg]
         calls.append((name, xs))
         targets.append(reg)
-    if (stores or "_0" not in regs) and not sig.endswith(" -> () {"):
+    if "_0" not in regs and not sig.endswith(" -> () {"):
         return
     return calls, regs.get("_0", ("()", None))[0], aliases, targets
 
@@ -799,6 +801,15 @@ def matches(spec, code):
                 if name not in (f"#record {kind} " + " ".join(fields),
                                 f"#record core::ops::{kind} " + " ".join(fields)) or len(bounds) != len(fields):
                     return False
+    # The input projection model has no post-write load. Reject dependent
+    # reads, including saved aliases, enclosing records and return operands.
+    written = set()
+    for op, args in [*want, ("return", [result])]:
+        if any(x == k or x.startswith(k+".") or k.startswith(x+".")
+               for x in args for k in written):
+            return False
+        if op.startswith("#store "):
+            written.add(op[7:])
     env = {}
 
     def resolve(x):
@@ -1714,6 +1725,34 @@ def base_rules(candidates, hits):
                    (front+[("#case equal 2", ["arg0.vexvalid"]), ("late_evex", ["arg0"])], "()")])
 
 
+def store_rules(candidates, hits):
+    """Bind cutUnion, eatByte and readyGate to both possible effects and their guards."""
+    def require(crate, sig, paths):
+        keys = [k for k in hits if k[0].startswith(crate+"-") and sig in k[2]]
+        if len(keys) != 1 or candidates[keys[0]][0] != paths:
+            raise ValueError(("field transition", crate, sig, keys))
+
+    gap = [("Gt", ["arg0.lo", "arg1.hi"])]
+    require("rustbox_primitives", "fn ranges::{closure#3}(", [
+        (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
+        (gap+[("#when true", ["%0"])], "false")])
+    head = [("first", ["arg0.s"]), ("Some", ["arg1"]), ("Eq", ["%0", "%1"])]
+    for crate in ("rustbox_flex", "rustbox_jq"):
+        require(crate, "::eat(_1: &mut "+("pattern::Parser" if crate == "rustbox_flex" else "JsonLexer"), [
+            (head+[("#when false", ["%2"])], "false"),
+            (head+[("#when true", ["%2"]), ("#record RangeFrom start", ["1"]),
+                   ("#index", ["arg0.s", "%4"]), ("#store arg0.s", ["%5"])], "true")])
+
+    marked = [("#store arg0.ready", ["true"]), ("#store arg0.start_deadline", ["$None"]),
+              ("Eq", ["arg0.state", "$ServiceState::Starting"])]
+    starting = marked+[("#when true", ["%2"])]
+    daemon = starting+[("#when false", ["arg0.config.oneshot"]), ("Eq", ["arg0.phase", "$ServicePhase::Run"])]
+    require("rust_init", "::mark_ready(_1: &mut RunningService)", [
+        (marked+[("#when false", ["%2"])], "()"), (starting+[("#when true", ["arg0.config.oneshot"])], "()"),
+        (daemon+[("#when false", ["%5"])], "()"),
+        (daemon+[("#when true", ["%5"]), ("#store arg0.state", ["$ServiceState::Running"])], "()")])
+
+
 def tag_rules(candidates, formulas):
     # Independent tag numbers, fields and polarities for the ABI predicates.
     # Also require a bit-vector certificate for every comparison.
@@ -1813,6 +1852,7 @@ def validate(arch, files, out, checked):
             if [x for x in candidates[k][0][0] if x[0] in ("BitAnd", "Shr")] != fields:
                 raise ValueError(k)
     base_rules(candidates, hits)
+    store_rules(candidates, hits)
     tag_rules(candidates, formulas)
     block_reads(candidates, hits)
     quotient_rules(arch, out, candidates, hits)
@@ -1843,10 +1883,10 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn resolve_gid::{closure#0}(") and kind == "binding_invoke"
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
-    required = Counter(function=1341, closure=1067+2*extra, arithmetic=88+extra,
-                       branching=586, paths=1803, callbacks=363+extra, cleanup=84, captures=119,
-                       scalar=206, indices=395, indexed=215)
-    required.update({"#try Option": 55, "#try Result": 115})
+    required = Counter(function=1363, closure=1068+2*extra, arithmetic=88+extra,
+                       branching=598, paths=1830, callbacks=365+extra, cleanup=84, captures=119,
+                       scalar=208, indices=403, indexed=220)
+    required.update({"#try Option": 57, "#try Result": 119})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1855,7 +1895,7 @@ def validate(arch, files, out, checked):
     header += f"\ntheorem spawnFailure : {retry}\n#print axioms spawnFailure\n"
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
-              "tailParts", "stopDeadline", "spawnFailure"]
+              "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
