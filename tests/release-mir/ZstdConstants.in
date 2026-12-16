@@ -1,0 +1,17 @@
+zrip_core reader::<impl at engines/zrip-core/src/bitstream/reader.rs:11:1: 11:23>::load_u64::promoted[0] _1 = []; _0 = &_1; return;
+zrip_core build_decode_rows::promoted[0] _1 = core::ops::RangeInclusive::<usize>::new(const 32_usize, const fse::table_builder::SPREAD_MAX) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+zrip_core rows_of::promoted[0] _1 = []; _0 = &_1; return;
+zrip_core decode_4_streams_core::promoted[0] _1 = [const 0_u16; 2048]; _0 = &_1; return;
+zrip_core huffman::encode::<impl at engines/zrip-core/src/huffman/encode.rs:17:1: 17:24>::weights_description::promoted[0] _1 = const 0_u8; _0 = &_1; return;
+zrip_core code_lengths::promoted[0] _2 = Add(const huffman::MAX_SYMBOL_VALUE, const 1_usize); _1 = core::ops::RangeInclusive::<usize>::new(const 2_usize, move _2) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+zrip_core huffman_depths::promoted[0] _1 = core::ops::RangeInclusive::<usize>::new(const 2_usize, const huffman::encode::huffman_depths::SYMS) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+zrip_core build_huffman_decode_tables_into::promoted[0] _1 = []; _0 = &mut _1; return;
+zrip_core header::<impl at engines/zrip-core/src/frame/header.rs:6:10: 6:15>::fmt::promoted[0] _3 = const "frame_content_size"; _2 = &(*_3); _5 = const "dict_id"; _4 = &(*_5); _7 = const "content_checksum"; _6 = &(*_7); _9 = const "single_segment"; _8 = &(*_9); _11 = const "header_size"; _10 = &(*_11); _1 = [const "window_size", move _2, move _4, move _6, move _8, move _10]; _0 = &_1; return;
+zrip_core find_frame_compressed_size::promoted[0] _1 = []; _0 = &_1; return;
+zrip_decode frame_state::<impl at engines/zrip-decode/src/frame_state.rs:78:1: 78:16>::check_block_header::promoted[0] _1 = Rle; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:43:1: 43:36>::clone_from::promoted[0] _1 = TableSource::Own; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:43:1: 43:36>::clone_from::promoted[1] _1 = TableSource::Own; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:43:1: 43:36>::clone_from::promoted[2] _1 = TableSource::Own; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:71:1: 71:26>::start_dict_frame::promoted[0] _1 = TableSource::Own; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:71:1: 71:26>::start_dict_frame::promoted[1] _1 = TableSource::Own; _0 = &_1; return;
+zrip_decode sequences::<impl at engines/zrip-decode/src/sequences.rs:71:1: 71:26>::start_dict_frame::promoted[2] _1 = TableSource::Own; _0 = &_1; return;

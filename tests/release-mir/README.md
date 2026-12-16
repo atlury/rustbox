@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,685 | 275,667 |
-| Blocks in bodies with functional checks | 104,695 | 104,701 |
+| Blocks in bodies with functional checks | 108,527 | 108,505 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,685 | 1,686 |
-| Cyclic without functional checks | 1,250 | 1,249 |
+| Acyclic without functional checks | 1,629 | 1,629 |
+| Cyclic without functional checks | 1,202 | 1,202 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,29 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Zstandard decoding
+
+The [reader](zstddecode.py) checks [104 functions](ZstdDecode.mir.in)
+in zrip_core and zrip_decode and [17 promoted constants](ZstdConstants.in).
+Five [x86_64 graphs](ZstdDecode.x86_64.mir.in) differ from ARM64,
+including the optional Huffman row lookup and a crate reference in the
+sequence tables. Each target requires its exact variant.
+
+The [Lean claims](ZstdDecode.lean.in) include conservation of unread
+bits on refill, FSE stride coprimality for logs 5 through 12, direct
+weight packing, the empty XXH64 vector, chunk bounds, repeat offsets,
+header widths and decoder staging. The cold hint has no state effect.
+Mapping to [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)
+is manual. These checks leave general decoding equivalence and
+termination of the complete stream open.
+
+Each guest and profile passed 115 cases against host zstd, including
+31 input sizes with three data distributions, ten pairs of concatenated
+frames, eight raw or trained dictionary cases and four missing dictionary
+errors. The graph checks rejected 3,832 block deletions and 25,906 other
+changes on ARM64, 3,804 deletions and 25,729 other changes on x86_64.
+Lean rejected 104 altered claims.
 
 ## Compression streams
 

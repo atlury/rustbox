@@ -1,0 +1,372 @@
+import Std
+namespace Checked
+
+theorem errorSize (a b : String) :
+    "compress: " ++ a ≠ "decompress: " ++ b := by
+  intro h
+  have := congrArg (fun s => s.toList.head?) h
+  simp at this
+
+theorem errorHeader (n : String) :
+    "invalid compression level: " ++ n ≠ "invalid dictionary" := by
+  intro h
+  have := congrArg (fun s => s.toList[8]?) h
+  simp at this
+
+theorem errorKind :
+    "invalid frame magic number" ≠ "malformed frame header" := by decide
+
+theorem cold (state : List UInt8) :
+    (let _ : Unit := (); state) = state := by rfl
+
+theorem write64 (pos n : Nat) (fits : pos + 8 ≤ n) :
+    ∀ i < 8, pos+i < n := by omega
+
+theorem readBits (pos start k : Nat) :
+    8*(pos+(start+k)/8)+(start+k)%8 = 8*pos+start+k := by omega
+
+theorem reverseReader (n marker : Nat) (ok : 0 < n ∧ marker ≤ 8) :
+    let used := 64 - n*8 + marker
+    8*(n-8)+64-used = 8*n-marker := by dsimp; omega
+
+theorem refill (ptr used : Nat) :
+    let k := min (used/8) ptr
+    8*(ptr-k)+64+used = 8*ptr+64+(used-8*k) := by dsimp; omega
+
+theorem distribution (n : Nat) (i : Nat) (ok : i < n) :
+    i+1 < n+1 := by omega
+
+theorem encodeTable (log : Nat) (ok : 5 ≤ log ∧ log ≤ 12) :
+    let n := 2^log
+    Nat.gcd n (n/2+n/8+3) = 1 := by
+  have h : ∀ i : Fin 13, 5 ≤ i.val → Nat.gcd (2^i.val) (2^i.val/2+2^i.val/8+3) = 1 := by decide
+  exact h ⟨log,by omega⟩ ok.1
+
+theorem symbol (state low : Nat) (ok : low < 65536) :
+    (state * 65536 + low) / 65536 = state := by omega
+
+theorem fseParse (log : Nat) (ok : log < 16) :
+    5 ≤ log + 5 ∧ log+5 ≤ 20 := by omega
+
+theorem fseSerialize (bits : Nat) :
+    let n := (bits+7)/8
+    bits ≤ n*8 ∧ n*8 < bits+8 := by dsimp; omega
+
+theorem fseWrite (log : Nat) (ok : 5 ≤ log ∧ log ≤ 20) :
+    (log-5)%16 + 5 = log := by omega
+
+theorem normalize (sum goal peak : Nat) (ok : peak ≤ sum ∧ sum ≤ goal) :
+    sum-peak+(peak+goal-sum) = goal := by omega
+
+theorem decodeTable (log : Nat) (ok : log ≤ 12) :
+    2^log ≤ 4096 := by
+  exact Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok
+
+theorem rows (pos step mask : Nat) :
+    ((pos+step) &&& mask) ≤ mask := Nat.and_le_right
+
+theorem single (done size bits : Nat) (remain : done < size) (valid : 0 < bits) :
+    size-(done+1) < size-done ∧ bits*(done+1) > bits*done := by
+  rw [Nat.mul_add, Nat.mul_one]; omega
+
+theorem rowTable (bits sym : Nat) (ok : bits < 256) :
+    let row := bits+256*sym
+    row%256 = bits ∧ row/256 = sym := by dsimp; omega
+
+theorem rowLookup (len n : Nat) (ok : n ≤ 2048) :
+    min n len ≤ len ∧ min n len ≤ 2048 := by omega
+
+theorem pairs (syms bits count : Nat) (ok : syms < 65536 ∧ bits < 256) :
+    let v := syms+65536*bits+16777216*count
+    v%65536 = syms ∧ v/65536%256 = bits ∧ v/16777216 = count := by dsimp; omega
+
+theorem tail (used avail : Nat) (ok : 0 < used ∧ used ≤ avail) :
+    avail-used < avail := by omega
+
+theorem four (n : Nat) (ok : n ≥ 6) :
+    let k := (n+3)/4
+    3*k ≤ n ∧ n-3*k ≤ k := by dsimp; omega
+
+theorem partition (n rest room : Nat) (count : n ≤ rest/7 ∧ n ≤ room/10) :
+    7*n ≤ rest ∧ 10*n ≤ room := by omega
+
+theorem finishFast (bytes used : Nat) (ok : used ≤ 64) :
+    bytes*8 + 64 - used = 0 ↔ bytes = 0 ∧ used = 64 := by omega
+
+theorem histogram (a b : Nat) (ok : 1 < a+b) :
+    a/2 + a%2 + b/2 + b%2 ≤ a+b ∧ 0 < a/2 + a%2 + b/2 + b%2 := by omega
+
+theorem fromDecode (log bits : Nat) (ok : 1 ≤ bits ∧ bits ≤ log) :
+    let w := log+1-bits
+    1 ≤ w ∧ w ≤ log ∧ log+1-w = bits := by dsimp; omega
+
+theorem estimate (freq len : Nat) (ok : 0 < freq) :
+    freq*len = 0 ↔ len = 0 := by simp [Nat.mul_eq_zero, Nat.ne_of_gt ok]
+
+theorem encodeFour (n : Nat) :
+    let k := (n+3)/4
+    min n (4*k) = n ∧ (∀ i : Nat, i ≤ 3 → min n (i*k) ≤ min n ((i+1)*k)) := by
+  intro k
+  constructor
+  · apply Nat.min_eq_left; unfold k; omega
+  · intro i _
+    rw [Nat.add_mul, Nat.one_mul]; omega
+
+theorem encodeStream (n bits : Nat) (fits : bits ≤ n * 11) :
+    (bits+8)/8 ≤ (11*n)/8 + 1 := by omega
+
+theorem encodeN (size n : Nat) (ok : n > 0) :
+    size % (2*n) + 2*n * (size/(2*n)) = size ∧ size%(2*n) < 2*n :=
+  ⟨Nat.mod_add_div _ _, Nat.mod_lt _ (by omega)⟩
+
+theorem lengths (f sym : Nat) (ok : f < 8388608 ∧ sym < 256) :
+    256*f + sym < 2147483648 := by omega
+
+theorem limitHeight (excess target cost : Nat) (ok : cost ≥ (2:Nat)^excess) :
+    cost - 2^excess + 2^excess = cost ∧ target ≤ excess+target := by omega
+
+theorem depths (leaves : Nat) (ok : 2 ≤ leaves ∧ leaves ≤ 256) :
+    leaves+(leaves-1) < 512 ∧ leaves-1 > 0 := by omega
+
+theorem rank (i : Nat) :
+    (i &&& 511) < 512 ∧ (i &&& 255) < 256 := by
+  exact ⟨Nat.lt_succ_of_le Nat.and_le_right, Nat.lt_succ_of_le Nat.and_le_right⟩
+
+theorem describe (n : Nat) (ok : 0 < n ∧ n ≤ 128) :
+    let h := n+127
+    128 ≤ h ∧ h < 256 ∧ h-127 = n := by dsimp; omega
+
+theorem compress (states bits : Nat) (ok : states = 32 ∧ bits ≤ 5) :
+    2^bits ≤ states ∧ 2^bits ≤ 32 := by
+  have h : (2:Nat)^bits ≤ 32 := Nat.pow_le_pow_right (by decide) ok.2
+  omega
+
+theorem frequency (w : Nat) (ok : w < 13) :
+    w%13 = w := Nat.mod_eq_of_lt ok
+
+theorem put (n k : Nat) (ok : n < 32 ∧ k ≤ 32 ∧ n+k ≥ 32) :
+    n+k-32 < 32 ∧ 4*8+(n+k-32) = n+k := by omega
+
+theorem finish (used : Nat) (ok : used < 32) :
+    let tail := (used+7)/8
+    tail ≤ 4 ∧ used ≤ 8*tail ∧ tail*8 < used+8 := by dsimp; omega
+
+theorem byteCounts (xs ys : List UInt8) (k : UInt8) :
+    (xs++ys).count k = xs.count k + ys.count k := List.count_append
+
+theorem entries (log bits : Nat) (ok : 1 ≤ bits ∧ bits ≤ log ∧ log ≤ 11) :
+    1 ≤ log+1-bits ∧ log+1-bits ≤ 11 := by omega
+
+theorem direct (h : Nat) (ok : 128 ≤ h ∧ h < 256) :
+    1 ≤ h-127 ∧ 1+(h-127+1)/2 ≤ 65 := by omega
+
+theorem directInto (a b : Nat) (ok : a < 16 ∧ b < 16) :
+    let byte := 16*a+b
+    byte/16 = a ∧ byte%16 = b ∧ byte < 256 := by dsimp; omega
+
+theorem compressed (n size : Nat) :
+    n+1 > size ↔ size ≤ n := by omega
+
+theorem compressedInto (n : Nat) (ok : 0 < n ∧ n < 128) :
+    n+1 ≤ 128 ∧ n < n+1 ∧ n+1-1 = n := by omega
+
+theorem huffman (taken extent rem : Nat) (ok : taken < extent ∧ rem = extent-taken) :
+    0 < rem ∧ taken+rem = extent := by omega
+
+theorem tables (log : Nat) (ok : log ≤ 11) :
+    2^log ≤ 2048 := Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok
+
+theorem fill (base count cap i : Nat) (ok : base+count ≤ cap ∧ i < count) :
+    base+i < cap := by omega
+
+theorem runs (a b n : Nat) (ok : 0 < n ∧ a+n ≤ b) :
+    b-(a+n) < b-a := by omega
+
+theorem rounds (n : Nat) :
+    32*(n/32)+n%32 = n ∧ n%32 < 32 := by omega
+
+theorem stripe (i : Nat) (ok : i < 4) :
+    8*i + 8 ≤ 32 := by omega
+
+private def avalanche (a : UInt64) :=
+  let b := (a ^^^ (a >>> 33)) * 0xc2b2ae3d27d4eb4f
+  let c := (b ^^^ (b >>> 29)) * 0x165667b19e3779f9
+  c ^^^ (c >>> 32)
+
+theorem xxh : avalanche 0x27d4eb2f165667c5 = 0xef46db3751d8e999 := by decide
+
+theorem update (pending new : Nat) (ok : pending < 32) :
+    (pending+new)%32 = (pending+(new%32))%32 ∧ pending+new%32 < 63 := by omega
+
+theorem digest (n : Nat) :
+    n%32 = 8*((n%32)/8) + 4*((n%8)/4) + n%4 := by omega
+
+theorem header (lo hi : Nat) (ok : lo < 256 ∧ hi < 256) :
+    let fcs := lo + 256*hi + 256
+    256 ≤ fcs ∧ fcs ≤ 65791 ∧ fcs-256 = lo+256*hi := by dsimp; omega
+
+theorem frameSize (pos len input : Nat) (ok : pos+3+len ≤ input) :
+    pos < pos+3+len ∧ input-(pos+3+len) < input-pos := by omega
+
+theorem dictionary (a b c size : Nat) :
+    (∀ k ∈ [a,b,c], 0 < k ∧ k ≤ size) ↔
+    (0 < min a (min b c) ∧ max a (max b c) ≤ size) := by simp; omega
+
+theorem dictHuffman (ws : List UInt8) :
+    ws ≠ [] ↔ ws.length > 0 := by cases ws <;> simp
+
+theorem dictFse (bits n : Nat) (fits : bits ≤ 8*n) :
+    (bits+7)/8 ≤ n := by omega
+
+theorem room (op lit mat cap : Nat) (ok : op+lit+mat+64 ≤ cap) :
+    op+lit ≤ cap ∧ op+lit+mat ≤ cap-64 := by omega
+
+theorem decode (base bits window : Nat) (ok : window < 2^bits) :
+    base+window < base+2^bits := by omega
+
+theorem sequences (n left done : Nat) (inv : left+done = n) (has : 0 < left) :
+    (left-1)+(done+1) = n ∧ left-1 < left := by omega
+
+theorem newVec (data : List UInt8) (len : Nat) (ok : len ≤ data.length) :
+    (data.take len).length = len := by simp [Nat.min_eq_left ok]
+
+theorem execute (op ll ml cap : Nat) (bound : op+ll+ml+64 ≤ cap) :
+    op+ll+ml ≤ cap ∧ op+ll+ml+32 ≤ cap := by omega
+
+theorem literals (lp count n : Nat) (ok : lp+count ≤ n) :
+    n-(lp+count) + count = n-lp := by omega
+
+theorem executeCold (lp count n : Nat) :
+    (lp > n ∨ count > n-lp) ↔ lp+count > n := by omega
+
+theorem wildLiterals (lp n i len : Nat) (ok : lp+n+32 ≤ len ∧ i ≤ n) :
+    lp+i+32 ≤ len := by omega
+
+theorem chunk (src dst n : Nat) (ok : src+n ≤ dst) :
+    ∀ i < n, src+i < dst := by omega
+
+theorem wildMatch :
+    ∀ d : Fin 8, d.val > 0 →
+    let a := [0,1,2,1,4,4,4,4][d.val]!
+    let b := [8,8,8,7,8,9,10,11][d.val]!
+    (4-a)%d.val = 0 ∧ (d.val+b-a)%d.val = 0 ∧ 8 ≤ d.val+b-a := by decide
+
+theorem frameHeader (dict fcs : Nat) (single : Bool)
+    (ok : dict ≤ 4 ∧ fcs ≤ 8 ∧ (single → 0 < fcs)) :
+    let len := 5 + (if single then 0 else 1) + dict + fcs
+    6 ≤ len ∧ len ≤ 18 := by cases single <;> simp_all <;> omega
+
+theorem append (data : List UInt8) (space : Nat) :
+    data.take space ++ data.drop space = data := by simp
+
+private def defaultOffsets : List Nat := [1,4,8]
+
+theorem reset : defaultOffsets.length = 3 ∧
+    (∀ d ∈ defaultOffsets, 0 < d ∧ d ≤ 8) := by decide
+
+theorem beginFrame (requested : Option Nat) (provided : Nat) :
+    requested.all (· == provided) = true ↔
+    requested = none ∨ requested = some provided := by cases requested <;> simp
+
+theorem dictCheck (w : Nat) (failed : w ≥ 2^64) :
+    w > 18446744073709551615 := by omega
+
+theorem blockHeader (size bound : Nat) :
+    max size 1 ≤ bound ↔ size ≤ bound ∧ bound > 0 := by omega
+
+theorem grow (n k : Nat) : n+k-n = k := by omega
+
+theorem decodeInner (pos window : Nat) :
+    pos - (pos-window) = min window pos := by omega
+
+theorem account (written expected : Nat) :
+    ¬ (written > expected ∨ written ≠ expected) ↔ written = expected := by omega
+
+theorem rawHeader (a b c : Nat) (ok : a < 16 ∧ b < 256 ∧ c < 256) :
+    a+16*b+4096*c < 1048576 := by omega
+
+theorem compressedHeader (raw packed : Nat) (ok : raw < 262144) :
+    let word := raw + 262144*packed
+    word%262144 = raw ∧ word/262144 = packed := by dsimp; omega
+
+theorem resolve (xs : List UInt8) (pos n : Nat) (ok : pos+n ≤ xs.length) :
+    ((xs.drop pos).take n).length = n := by simp; omega
+
+theorem workspace (head compressed size : Nat) :
+    (head ≤ size ∧ compressed ≤ size-head) ↔ head+compressed ≤ size := by omega
+
+theorem streams (a b c n : Nat) (ok : 6+a+b+c ≤ n) :
+    let last := n-(6+a+b+c)
+    6+a+b+c+last = n := by dsimp; omega
+
+theorem push (pos cap n : Nat) (ok : pos ≤ cap) :
+    pos + min n (cap-pos) = min (pos+n) cap := by omega
+
+theorem stage (n size avail : Nat) (ok : n ≤ size) :
+    n + min (size-n) avail = size ↔ size-n ≤ avail := by omega
+
+theorem pushFinish (failed magic empty : Bool) :
+    (if failed then false else magic && empty) = true ↔
+    failed = false ∧ magic = true ∧ empty = true := by
+  cases failed <;> simp
+
+theorem run (endPos pos used : Nat) (ok : 0 < used ∧ pos+used ≤ endPos) :
+    endPos-(pos+used) < endPos-pos := by omega
+
+theorem step (remaining avail : Nat) :
+    remaining - min avail remaining = remaining - avail := by omega
+
+theorem endBlock (last checksum : Bool) :
+    (last && checksum) = true ↔ last = true ∧ checksum = true := by simp
+
+theorem fillSeq (xs : List Nat) (f : Nat → Nat) :
+    (xs.map f).length = xs.length := by simp
+
+theorem buildSeq (n i : Nat) (ok : n ≤ 512 ∧ i < n) :
+    i < 512 := by omega
+
+theorem seqEntry (sym : Nat) (ok : sym ≤ 31) :
+    2^sym ≤ 2147483648 := Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok
+
+theorem cloneSeq (src : List Nat) (i : Nat) :
+    (src.map id)[i]? = src[i]? := by simp
+
+private def pick (own dict : Bool) (a b c : Nat) :=
+  if own then a else if dict then b else c
+
+theorem startDict (hasTable : Bool) (a b c : Nat) :
+    pick false hasTable a b c = if hasTable then b else c := by simp [pick]
+
+theorem forBlock (a b c : Nat) (dict : Bool) :
+    pick true dict a b c = a := by simp [pick]
+
+theorem forEntry (a b c : Nat) :
+    pick false false a b c = c ∧ pick false true a b c = b := by simp [pick]
+
+theorem seqCount (hi lo : Nat) (ok : 128 ≤ hi ∧ hi < 255 ∧ lo ≤ 255) :
+    (hi-128)*256+lo < 32512 := by omega
+
+theorem offset (v : Nat) (ok : 3 < v) :
+    v-3 > 0 ∧ v-3+3 = v := by omega
+
+theorem seqTables (ll ofMode ml : Nat) (ok : ll < 4 ∧ ofMode < 4 ∧ ml < 4) :
+    let modes := 64*ll+16*ofMode+4*ml
+    modes/64 = ll ∧ modes/16%4 = ofMode ∧ modes/4%4 = ml := by dsimp; omega
+
+private def remember (x : Nat) (wanted : Bool) :=
+  (true, if wanted then some x else none)
+
+theorem cache (x y : Nat) :
+    let first := remember x false
+    first.2 = none ∧ (remember y first.1).2 = some y := by simp [remember]
+
+theorem cacheDict (a b c : Nat) :
+    (some [a,b,c]).getD defaultOffsets = [a,b,c] := by rfl
+
+theorem initHuff (cached dict : Option Nat) :
+    (cached.or dict).isSome = (cached.isSome || dict.isSome) := by cases cached <;> simp
+
+theorem initSeq (table : Option (List Nat)) :
+    table.getD defaultOffsets = (match table with
+      | some x => x
+      | none => [1,4,8]) := by cases table <;> rfl

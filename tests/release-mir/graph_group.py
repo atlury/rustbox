@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).parent
 
 
-def certify(arch, out, files, family, title, table, crates, count, names):
+def certify(arch, out, files, family, title, table, crates, count, names, x86=()):
     def check(ok, context):
         if not ok:
             raise ValueError(("unexpected MIR", family, context))
@@ -16,7 +16,17 @@ def certify(arch, out, files, family, title, table, crates, count, names):
     for item in (here/(title+".mir.in")).read_text().strip().split("\n\n"):
         head, expected = item.split("\n",1)
         crate, name, sig = head.split(" ",2)
+        check((crate,sig) not in pending, sig)
         pending[crate,sig] = name, expected
+    if x86 and arch == "x86_64":
+        variants = set(x86)
+        for item in (here/(title+".x86_64.mir.in")).read_text().strip().split("\n\n"):
+            head, expected = item.split("\n",1)
+            crate, name, sig = head.split(" ",2)
+            check(name in variants and pending[crate,sig][0] == name, sig)
+            variants.remove(name)
+            pending[crate,sig] = name, expected
+        check(not variants, "missing x86 graph")
     constants = []
     for crate in crates:
         path, = [p for p in files if p.name.startswith(crate+"-")]
