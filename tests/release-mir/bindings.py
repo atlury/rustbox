@@ -1,7 +1,7 @@
 """Read straight-line function and closure operands independently from Rust and MIR."""
 import re
 from collections import Counter
-from fragments import byte_literal, literal, literal_text
+from fragments import byte_literal, literal, literal_text, mir_text, octets
 from values import bodies, check_lean, declarations, function_contract, instructions, lookup, quote, source
 
 # Project values, ignoring borrow depth under Rust's reference semantics.
@@ -149,6 +149,10 @@ def operands(sig, body, table, tables):
             return operand(m[1] or m[2])
         if m := re.fullmatch(r"const (-?\d+)_("+scalar+r")", s):
             return m.groups()
+        if re.fullmatch(r"const b"+mir_text, s):
+            plain = s[6:].replace("\\'", "'")
+            if re.fullmatch(literal_text, plain) and octets(plain) == octets(s[6:]):
+                return plain, "literal"
         if re.fullmatch(r"const (?:true|false|"+literal_text+r")", s):
             return s[6:], "literal"
         if m := re.fullmatch(r"(?:(?:no_retag )?copy |move |&(?:mut )?)(.+)", s):
