@@ -3277,7 +3277,7 @@ def validate(arch, files, out, checked, pool=None):
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
               "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
-    if len(equations) < 41:
+    if len(equations) < 43:
         raise ValueError("missing inline arithmetic")
     with (out/(arch+"-inline.lean")).open("w") as f:
         print("import Std\nnamespace Checked", file=f)

@@ -1,0 +1,102 @@
+import Std
+namespace Checked
+
+-- Read and write indices are relative to distinct slices. In zip loops
+-- they count the consumed iterator elements and both start at zero.
+def transfer {α : Type} (put : α → α → α) (src dst : Nat → α)
+    (i j m n : Nat) : Nat × Nat × (Nat → α) :=
+  if h : i < m ∧ j < n then
+    transfer put src (fun k => if k = j then put (dst j) (src i) else dst k)
+      (i+1) (j+1) m n
+  else (i, j, dst)
+termination_by m - i
+decreasing_by omega
+
+def specified {α : Type} (put : α → α → α) (src dst : Nat → α) (i j count : Nat) :=
+  (i + count, j + count, fun k =>
+    if j ≤ k ∧ k < j + count then put (dst k) (src (i + (k - j))) else dst k)
+
+theorem transferSpec {α : Type} (put : α → α → α) (src dst : Nat → α) (i j m n : Nat) :
+    transfer put src dst i j m n = specified put src dst i j (min (m-i) (n-j)) := by
+  fun_induction transfer put src dst i j m n
+  · rename_i dst i j h ih
+    refine ih.trans ?_
+    unfold specified
+    congr 1
+    · omega
+    congr 1
+    · omega
+    funext k
+    by_cases e : k = j
+    · subst k
+      rw [ite_eq_right (by omega), ite_eq_left (by omega)]
+      simp
+    · split <;> rename_i h1
+      · simp only [e, ↓reduceDIte]; rw [ite_eq_left (by omega), show i+1+(k-(j+1)) = i+(k-j) by omega]
+      · simp only [e, ↓reduceDIte]; rw [ite_eq_right (by omega)]
+  · rename_i dst i j h
+    rw [show min (m-i) (n-j) = 0 by omega]
+    simp [specified]; funext k; split <;> first | rfl | omega
+
+theorem bounds (i j m n capA capB : Nat) (a : i ≤ m) (b : j ≤ n)
+    (u : m < capA) (v : n < capB) :
+    let d := min (m-i) (n-j)
+    i+d < capA ∧ j+d < capB ∧ i+d ≤ m ∧ j+d ≤ n ∧
+    (i+d = m ↔ m-i ≤ n-j) ∧ (j+d = n ↔ n-j ≤ m-i) ∧
+    (∀ k, k < d → i+k < m ∧ j+k < n) := by
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, ?_⟩
+  intro k hk; omega
+#print axioms transferSpec
+#print axioms bounds
+
+abbrev Bytes := Nat → UInt8
+abbrev copyByte := fun (_ b : UInt8) => b
+
+theorem copy_short (s d : Bytes) (len : Nat) :
+    transfer copyByte s d 0 0 len 32 =
+      (min len 32, min len 32, fun k => if k < 32 ∧ k < len then s k else d k) := by
+  rw [transferSpec]
+  simp [specified, copyByte, Nat.lt_min, and_comm]
+
+private theorem drain (s d : Bytes) (i j size cap : Nat) (hi : i ≤ size) (hj : j ≤ cap)
+    (hs : size < 256) (hc : cap < 2^64) :
+    let r := transfer copyByte s d i j size cap
+    let k := min (size-i) (cap-j)
+    r = specified copyByte s d i j k ∧ r.1 < 256 ∧ r.2.1 < 2^64 ∧
+      (r.1 = size ↔ size-i ≤ cap-j) := by
+  have h := bounds i j size cap 256 (2^64) hi hj hs hc
+  rw [transferSpec]
+  exact ⟨rfl,h.1,h.2.1,h.2.2.2.2.1⟩
+
+theorem drain_header (s d : Bytes) (i j n : Nat) (a : i ≤ 10) (b : j ≤ n) (c : n < 2^64) :
+    let r := transfer copyByte s d i j 10 n
+    r = specified copyByte s d i j (min (10-i) (n-j)) ∧ r.1 < 256 ∧ r.2.1 < 2^64 ∧
+      (r.1 = 10 ↔ 10-i ≤ n-j) := drain s d i j 10 n a b (by decide) c
+
+theorem drain_trailer (s d : Bytes) (i j n : Nat) (a : i ≤ 8) (b : j ≤ n) (c : n < 2^64) :
+    let r := transfer copyByte s d i j 8 n
+    r = specified copyByte s d i j (min (8-i) (n-j)) ∧ r.1 < 256 ∧ r.2.1 < 2^64 ∧
+      (r.1 = 8 ↔ 8-i ≤ n-j) := drain s d i j 8 n a b (by decide) c
+
+theorem fill_accum (s d : Bytes) (i j m need : Nat) (a : i ≤ m) (b : j ≤ need)
+    (c : m < 2^64) (h : need ≤ 12) :
+    let r := transfer copyByte s d i j m need
+    r = specified copyByte s d i j (min (m-i) (need-j)) ∧ r.1 < 2^64 ∧ r.2.1 ≤ 12 ∧
+      (r.2.1 = need ↔ need-j ≤ m-i) := by
+  have t := bounds i j m need (2^64) 256 a b c (by omega)
+  rw [transferSpec]
+  exact ⟨rfl, t.1, Nat.le_trans t.2.2.2.1 h, t.2.2.2.2.2.1⟩
+
+theorem union_slice (s d : Nat → BitVec 64) (m n : Nat) (k bit : Nat) :
+    ((transfer (· ||| ·) s d 0 0 m n).2.2 k).getLsbD bit =
+    ((d k).getLsbD bit || (decide (k < m ∧ k < n) && (s k).getLsbD bit)) := by
+  rw [transferSpec]
+  simp only [specified, Nat.zero_add, Nat.sub_zero, Nat.zero_le, true_and, Nat.lt_min]
+  split <;> rename_i h <;> simp [h]
+
+#print axioms copy_short
+#print axioms drain_header
+#print axioms drain_trailer
+#print axioms fill_accum
+#print axioms union_slice
+end Checked

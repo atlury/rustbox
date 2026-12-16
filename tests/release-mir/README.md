@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,752 | 51,758 |
+| Blocks in bodies with functional checks | 51,797 | 51,803 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without functional checks | 2,235 | 2,236 |
-| Cyclic without functional checks | 1,701 | 1,700 |
+| Cyclic without functional checks | 1,696 | 1,695 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1203,6 +1203,31 @@ counter updates, 768 dynamic tables and 65,536 byte and width pairs.
 The installed join, ip and zstd passed command checks. Both readelf
 builds distinguished a static executable, a static PIE and the same
 PIE with the dynamic PIE flag cleared.
+
+## Bounded transfer loops
+
+The [transfer reader](transfer.py) checks every block of five loops
+against templates for iterator zip, gzip output and LZ4 input. It
+checks the two array cursor layouts against the expanded declarations.
+The [Lean model](Transfer.lean.in) uses the number of input elements left
+as a decreasing measure. Induction gives the exact number of transfers,
+both final cursors and the contents at every index, including unchanged
+destination cells outside the written interval.
+
+For gzip, the source sizes are ten header bytes and eight trailer bytes.
+For LZ4 the target length must fit the twelve-byte accumulator. Each
+completion flag is equivalent to having room or input for all remaining
+bytes. The proofs assume valid initial cursors, representable lengths,
+disjoint buffers and the standard slice and iterator contracts.
+For the x86 decoder the copy stops at 32 bytes or the end of input.
+For parser lookahead sets each output bit is the union of the matching
+bits while both slices have elements, preserving any destination tail.
+
+On each target the reader rejected 194 register, 48 edge, 28 operation,
+28 field and 16 constant changes plus deletion of each of the 45 blocks.
+Lean disproved six altered examples. Each Linux guest ran the extracted
+loops with overflow checks on and off. Each mode covered 6,500 gzip
+drains, 29,575 LZ4 fills, 4,225 unions and 65 short copies.
 
 ## Ordered expressions
 
