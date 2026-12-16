@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 46,928 | 46,934 |
+| Blocks in bodies with functional checks | 47,932 | 47,938 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,496 | 2,497 |
+| Acyclic without functional checks | 2,456 | 2,457 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,8 +1244,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 284 bodies the reader checks 572 index operations across all paths.
-These include 76 element selections, 302 guarded loads or fixed array
+For 287 bodies the reader checks 588 index operations across all paths.
+These include 80 element selections, 314 guarded loads or fixed array
 projections and 194 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,664 | 1,664 |
+| Functions | 1,704 | 1,704 |
 | Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,717 | 2,720 |
+| Distinct trace and arithmetic theorems | 2,757 | 2,760 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1864,6 +1864,24 @@ the Rust functions exercised 65,536 byte pairs, 15,360 address byte
 splits, 3,840 opcode pairs, 256 prefix, rounding and displacement
 cases each and 16 end positions in both overflow modes.
 
+The source reader also expands integer and byte matches following
+earlier operations, requiring distinct literal tags and a final wildcard.
+Expansion stops at five decisions per path and 128 paths per body.
+The MIR reader checks each unsigned switch including the complete
+set of tags excluded by its default. On each target it accepted reordered
+entries in all 40 new bodies and rejected 40 duplicate tags, 40 missing
+arms and 40 cycles. Lean rejected 40 altered explicit tags, 40 altered
+default sets and 80 changed operands per target.
+
+For the [Zstandard block header](https://www.rfc-editor.org/rfc/rfc8878.html#section-3.1.1.2)
+the reader requires the three-byte check, little-endian assembly, all
+three block types, reserved-type error and short-input error.
+`blockHeader` proves the bit split, size bound and reconstruction.
+In each overflow mode each Linux guest checked all 16,777,216 headers
+and three short inputs against an arithmetic oracle. This covers header
+parsing only. The probes also checked 512 suffix and 641 integer
+conversion cases.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1963,7 +1981,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,552 paths through 832 bodies and
+Each architecture covers 2,980 paths through 872 bodies and
 275 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

@@ -209,6 +209,17 @@ def branches(graph, limit, start=0, before=None, covered=None):
                 n = int(release[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
+            elif (multi := re.fullmatch(r"switchInt\(((?:copy|move) .+)\) -> \[((?:\d+: bb\d+, ){2,})otherwise: bb(\d+)\];", edge)) and not (
+                    ops and " = discriminant(" in ops[-1]):
+                arms = re.findall(r"(\d+): bb(\d+)", multi[2])
+                tags = sorted(t for t, _ in arms)
+                if len(set(tags)) != len(tags) or len(paths)+len(pending)+len(tags)+1 > limit:
+                    return
+                select = "select number "+multi[1]+" "
+                for t, dst in arms:
+                    pending.append((int(dst), visited.copy(), steps+[select+"#case equal "+t]))
+                steps.append(select+"#default "+" ".join(tags))
+                n = int(multi[3])
             elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[([01]): bb(\d+), ([01]): bb(\d+), otherwise: bb(\d+)\];", edge):
                 # Check the Option or Result type during translation.
                 discr = ops and re.fullmatch(tag[1]+r" = discriminant\((.+)\);", ops[-1])
@@ -2074,6 +2085,12 @@ def theorem(spec, code, drop=None, errors=None):
             elif src.startswith("#repeat "):
                 shape = ".fill "+op.split()[1]
                 aggregate = f".array (List.ofFn (fun _ : Fin {src.split()[1]} => {args}))"
+                used = [result, *(x for _, operands in want[i+1:] for x in operands)]
+                if not any(x.split(".", 1)[0] == f"%{i}" for x in used) and not drop:
+                    # On an early return the scratch array may be dead. Still execute
+                    # its MIR build and compare the initializer in matches().
+                    instructions.append(f".build {targets[i][1:]} ({shape}) [{actual}]")
+                    continue
                 rewrites.add("← repeat_values")
             else:
                 shape, aggregate = ".array", f".array [{args}]"
@@ -2570,6 +2587,18 @@ def store_rules(candidates, hits):
             any(op.startswith("#store ") for ops, _ in sib[3:] for op, _ in ops)):
         raise ValueError("decoder byte split")
 
+    short = [("len", ["arg0"]), ("Lt", ["%0", "3"])]
+    header = short + [("#when false", ["%1"]), *(("#index", ["arg0", i]) for i in "012"),
+        ("#array", ["%3", "%4", "%5", "0"]), ("u32::from_le_bytes", ["%6"]),
+        ("BitAnd", ["%7", "1"]), ("Ne", ["%8", "0"]), ("Shr", ["%7", "1"]),
+        ("BitAnd", ["%10", "3"]), ("Shr", ["%7", "3"])]
+    variants = [(header + [("#case equal "+str(i), ["%11"]),
+        ("#record BlockHeader last_block block_type block_size", ["%9", "$BlockType::"+kind, "%12"]),
+        ("Ok", ["%14"])], "%15") for i, kind in enumerate(("Raw", "Rle", "Compressed"))]
+    require("zrip_core", "fn parse_block_header(", variants + [
+        (header + [("#default 0 1 2", ["%11"]), ("Err", ["$DecompressError::BadBlockType"])], "%14"),
+        (short + [("#when true", ["%1"]), ("Err", ["$DecompressError::InputExhausted"])], "%3")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2801,9 +2830,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1664, closure=1169+2*extra, arithmetic=91+extra,
-                       branching=832, paths=2552, callbacks=441+extra, cleanup=99, captures=146,
-                       scalar=256, indices=572, indexed=284)
+    required = Counter(function=1704, closure=1169+2*extra, arithmetic=91+extra,
+                       branching=872, paths=2980, callbacks=441+extra, cleanup=99, captures=146,
+                       scalar=296, indices=588, indexed=287)
     required.update({"#try Option": 70, "#try Result": 205})
     missing = required - counts
     if missing:
@@ -2815,7 +2844,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

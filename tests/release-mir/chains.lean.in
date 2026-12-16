@@ -951,3 +951,11 @@ theorem decodeBytes (lo hi b : BitVec 8) :
     rcases this with h|h|h|h|h|h|h|h <;> subst i <;> simp
   · revert b; decide +kernel
 #print axioms decodeBytes
+
+theorem blockHeader (n : Nat) (h : n < 2^24) :
+    n &&& 1 = n % 2 ∧ (n >>> 1) &&& 3 = n / 2 % 4 ∧ n >>> 3 = n / 8 ∧
+    n / 8 < 2^21 ∧ n = n % 2 + 2 * (n / 2 % 4) + 8 * (n / 8) := by
+  simp only [Nat.shiftRight_eq_div_pow]
+  refine ⟨Nat.and_two_pow_sub_one_eq_mod n 1, Nat.and_two_pow_sub_one_eq_mod _ 2, trivial, ?_⟩
+  omega
+#print axioms blockHeader

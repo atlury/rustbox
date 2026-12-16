@@ -164,7 +164,7 @@ impl Chain {
                 self.names.truncate(saved);
                 result
             }
-            Expr::Match(m) if self.at == 0 && self.ops.is_empty() => {
+            Expr::Match(m) => {
                 let x = self.expr(owner, &m.expr)?;
                 let mut arms = Vec::new();
                 for arm in &m.arms {
@@ -192,19 +192,42 @@ impl Chain {
                         arms.push((tag, p, &arm.body));
                     }
                 }
-                if !(2..=64).contains(&arms.len()) || !self.ops.is_empty() {
+                if !(2..=64).contains(&arms.len()) {
                     return None;
                 }
-                self.at = 1;
+                let root = self.at == 0 && self.ops.is_empty();
+                self.at += 1;
                 self.alternatives = arms.len();
-                let (tag, pat, body) = &arms[*self.choices.first()?];
+                let (tag, pat, body) = &arms[*self.choices.get(self.at-1)?];
+                let guard = if root {
+                    format!("#select {tag}")
+                } else {
+                    let mut labels = Vec::new();
+                    for (label, p, _) in &arms[..arms.len()-1] {
+                        if !matches!(p, Pat::Lit(_)) || labels.contains(&label.as_str()) {
+                            return None;
+                        }
+                        labels.push(label.as_str());
+                    }
+                    if arms.last()?.0 != "_" {
+                        return None;
+                    }
+                    if tag != "_" {
+                        format!("#case equal {tag}")
+                    } else if labels.len() == 1 {
+                        format!("#case other {}", labels[0])
+                    } else {
+                        labels.sort_unstable();
+                        format!("#default {}", labels.join(" "))
+                    }
+                };
                 let saved = self.names.len();
                 if let Pat::TupleStruct(t) = pat {
                     for (i, p) in t.elems.iter().enumerate() {
                         self.bind(p, format!("{x}.{i}"))?;
                     }
                 }
-                self.call(format!("#select {tag}"), vec![x]);
+                self.call(guard, vec![x]);
                 let result = self.expr(owner, body)?;
                 self.names.truncate(saved);
                 result
@@ -484,6 +507,9 @@ fn paths(read: impl Fn(&mut Chain) -> Option<String>) -> Option<String> {
     let mut pending = vec![Vec::new()];
     let mut out = Vec::new();
     while let Some(choices) = pending.pop() {
+        if out.len() + pending.len() >= 128 {
+            return None;
+        }
         let mut c = Chain {
             choices,
             ..Chain::default()
