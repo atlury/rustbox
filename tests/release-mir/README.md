@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,194 | 54,200 |
+| Blocks in bodies with functional checks | 54,238 | 54,244 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,091 | 2,092 |
+| Acyclic without functional checks | 2,086 | 2,087 |
 | Cyclic without functional checks | 1,642 | 1,641 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1024,6 +1024,22 @@ error variants. Each Linux guest compared 114 outputs per overflow mode
 against expected prefixes and distinct Display and Debug substitutions.
 
 ## Gregorian month lengths
+
+Five [time helper graphs](Calendar.mir.in) cover nonnegative year
+normalization, relative date and time fields, the trailing zone
+marker, date's locale-sensitive format pairs and sleep suffixes.
+Lean maps two-digit years into 1969 through 2068 and checks which
+fields and flags change. The relative quantity and sum must fit
+signed 64 bits. The format callback receives a two-byte window.
+The proofs leave caller bounds and the whole parser open.
+
+The reader rejected deletion of each of 44 blocks and changes to
+100 registers, 68 edges, 35 operations, 15 fields and 14 constants
+per architecture. Lean rejected six altered claims. In each overflow
+mode both guests checked years 0 through 9999, 224 relative changes,
+257 sleep suffix choices, 768 zone markers and all 65,536 format
+pairs. The driver linked the release sleep helper and extracted
+the other four functions or closures.
 
 For date's day-of-year loop the reader checks the ten-block graph,
 including range construction, termination on None, widening and the

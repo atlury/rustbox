@@ -71,3 +71,60 @@ theorem elapsedBound (y : Int) (n : Nat) :
     rw [elapsed]
     omega
 #print axioms elapsedBound
+
+def normalize (y old : Int) (flag : Bool) : Int × Int × Bool :=
+  if y < 100 then (if y < 69 then 2000+y else 1900+y, y, true) else (y, old, flag)
+
+theorem yearWindow (y old : Int) (flag : Bool) (ok : 0 ≤ y) :
+    normalize y old flag =
+      if y ≤ 99 then (1969 + (y+31)%100, y, true) else (y, old, flag) := by
+  by_cases h : y < 100
+  · simp [normalize, h, show y ≤ 99 by omega]
+    split <;> omega
+  · simp [normalize, h, show ¬y ≤ 99 by omega]
+#print axioms yearWindow
+
+-- Each entry is (field index, factor, date flag). Arithmetic assumes
+-- the scaled quantity and the new field value fit signed 64 bits.
+def delta (unit : Fin 7) : Nat × Int × Bool :=
+  match unit.val with
+  | 0 => (0,1,true) | 1 => (1,1,true) | 2 => (2,7,true) | 3 => (2,1,true)
+  | 4 => (3,1,false) | 5 => (4,1,false) | _ => (5,1,false)
+
+theorem relative (unit : Fin 7) (values : Nat → Int) (q : Int) (j : Nat) (date time : Bool) :
+    let (field, factor, civil) := delta unit
+    let target := if unit.val ≤ 2 then unit.val else unit.val - 1
+    (if j = field then values field + q*factor else values j, date || civil, time || !civil) =
+      (values j + if j = target then (if unit.val = 2 then 7*q else q) else 0,
+       date || decide (unit.val < 4), time || decide (4 ≤ unit.val)) ∧ field < 6 := by
+  rcases unit with ⟨n, hn⟩
+  match n with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 =>
+    simp [delta, Int.mul_comm] <;> split <;> simp_all
+  | _+7 => omega
+#print axioms relative
+
+theorem zoneSplit (i b : Nat) :
+    (i > 0 ∧ (b = 43 ∨ b = 45 ∨ b = 90 ∨ b = 122 ∨ (65 ≤ b ∧ b ≤ 90) ∨ (97 ≤ b ∧ b ≤ 122))) ↔
+    (i ≠ 0 ∧ (b = 43 ∨ b = 45 ∨ (64 < b ∧ b < 91) ∨ (96 < b ∧ b < 123))) := by omega
+#print axioms zoneSplit
+
+theorem localePair (a b : Nat) :
+    (a = 37 ∧ (b = 112 ∨ b = 99 ∨ b = 120 ∨ b = 88 ∨ b = 114 ∨ b = 69 ∨ b = 79)) ↔
+    a = 37 ∧ b ∈ [69,79,88,99,112,114,120] := by simp; omega
+#print axioms localePair
+
+theorem sleepScale (x : Option Nat) :
+    (match x with
+     | none | some 115 => some 1 | some 109 => some 60 | some 104 => some 3600
+     | some 100 => some 86400 | _ => none) =
+    [(115,1),(109,60),(104,60*60),(100,24*60*60)].lookup (x.getD 115) := by
+  cases x with
+  | none => rfl
+  | some b =>
+    simp [List.lookup]
+    split <;> simp_all
+    rename_i h1 h2 h3 h4
+    simp [beq_eq_false_iff_ne.mpr h1, beq_eq_false_iff_ne.mpr h2,
+      beq_eq_false_iff_ne.mpr h3, beq_eq_false_iff_ne.mpr h4]
+#print axioms sleepScale

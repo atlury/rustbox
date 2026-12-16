@@ -1,0 +1,53 @@
+sleepScale fn suffix_multiplier(_1: Option<u8>) -> Option<u64> {
+_2 = discriminant(_1); switchInt(move _2) -> [0: bb7, 1: bb2, otherwise: bb1];
+unreachable;
+switchInt(copy ((_1 as Some).0: u8)) -> [115: bb7, 109: bb6, 104: bb5, 100: bb4, otherwise: bb3];
+_0 = const Option::<u64>::None; goto -> bb8;
+_0 = const Option::<u64>::Some(86400_u64); goto -> bb8;
+_0 = const Option::<u64>::Some(3600_u64); goto -> bb8;
+_0 = const Option::<u64>::Some(60_u64); goto -> bb8;
+_0 = const Option::<u64>::Some(1_u64); goto -> bb8;
+return;
+
+zoneSplit fn push_time_and_trailing_zone::{closure#0}(_1: &mut {closure@engines/primitive-core/src/tz_datetime.rs:1005:19: 1005:30}, _2: (usize, &u8)) -> bool {
+_3 = copy (_2.0: usize); _10 = no_retag copy (_2.1: &u8); _4 = copy (*_10); _5 = Gt(copy _3, const 0_usize); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+switchInt(copy _4) -> [43: bb8, 45: bb8, 90: bb8, 122: bb8, otherwise: bb3];
+_0 = const false; goto -> bb9;
+_8 = Le(const 65_u8, copy _4); switchInt(move _8) -> [0: bb5, otherwise: bb7];
+_0 = const false; goto -> bb9;
+_6 = Le(const 97_u8, copy _4); switchInt(move _6) -> [0: bb4, otherwise: bb6];
+_7 = Le(copy _4, const 122_u8); _0 = Ne(copy _7, const false); goto -> bb9;
+_9 = Le(copy _4, const 90_u8); switchInt(move _9) -> [0: bb5, otherwise: bb8];
+_0 = const true; goto -> bb9;
+return;
+
+yearWindow fn normalize_year(_1: i64, _2: &mut i64, _3: &mut bool) -> i64 {
+_4 = Lt(copy _1, const 100_i64); switchInt(move _4) -> [0: bb5, otherwise: bb1];
+(*_2) = copy _1; (*_3) = const true; _5 = Lt(copy _1, const 69_i64); switchInt(move _5) -> [0: bb3, otherwise: bb2];
+_0 = Add(const 2000_i64, copy _1); goto -> bb4;
+_0 = Add(const 1900_i64, copy _1); goto -> bb4;
+goto -> bb6;
+_0 = copy _1; goto -> bb6;
+return;
+
+relative fn apply_rel_unit(_1: &mut RelAdjust, _2: RelUnit, _3: i64, _4: &mut bool, _5: &mut bool) -> () {
+_6 = discriminant(_2); switchInt(move _6) -> [0: bb8, 1: bb7, 2: bb6, 3: bb5, 4: bb4, 5: bb3, 6: bb2, otherwise: bb1];
+unreachable;
+((*_1).5: i64) = Add(copy ((*_1).5: i64), copy _3); (*_5) = const true; goto -> bb9;
+((*_1).4: i64) = Add(copy ((*_1).4: i64), copy _3); (*_5) = const true; goto -> bb9;
+((*_1).3: i64) = Add(copy ((*_1).3: i64), copy _3); (*_5) = const true; goto -> bb9;
+((*_1).2: i64) = Add(copy ((*_1).2: i64), copy _3); (*_4) = const true; goto -> bb9;
+_7 = Mul(copy _3, const 7_i64); ((*_1).2: i64) = Add(copy ((*_1).2: i64), move _7); (*_4) = const true; goto -> bb9;
+((*_1).1: i64) = Add(copy ((*_1).1: i64), copy _3); (*_4) = const true; goto -> bb9;
+((*_1).0: i64) = Add(copy ((*_1).0: i64), copy _3); (*_4) = const true; goto -> bb9;
+return;
+
+localePair fn date::run::{closure#1}(_1: &mut {closure@applets/primitives/src/../ports/date.rs:1057:33: 1057:36}, _2: &[u8]) -> bool {
+_4 = PtrMetadata(copy _2); _5 = Lt(const 0_usize, copy _4); assert(move _5, "index out of bounds: the length is {} but the index is {}", copy _4, const 0_usize) -> [success: bb1, unwind unreachable];
+_3 = copy (*_2)[0 of 1]; switchInt(copy _3) -> [37: bb2, otherwise: bb3];
+_6 = Lt(const 1_usize, copy _4); assert(move _6, "index out of bounds: the length is {} but the index is {}", copy _4, const 1_usize) -> [success: bb4, unwind unreachable];
+_0 = const false; goto -> bb7;
+switchInt(copy (*_2)[1 of 2]) -> [112: bb6, 99: bb6, 120: bb6, 88: bb6, 114: bb6, 69: bb6, 79: bb6, otherwise: bb5];
+_0 = const false; goto -> bb7;
+_0 = const true; goto -> bb7;
+return;

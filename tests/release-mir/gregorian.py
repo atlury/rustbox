@@ -1,5 +1,5 @@
 """Exact release graphs for Gregorian month lengths and signed civil date conversions."""
-from values import bodies, check_lean, here, instructions
+from values import bodies, check_lean, declarations, here, instructions
 
 
 def month(ty, end, feb):
@@ -69,6 +69,20 @@ for crate in (cron, core):
 
 
 def validate(arch, files, out):
+    expected_graphs = graphs.copy()
+    for item in (here/"Calendar.mir.in").read_text().strip().split("\n\n"):
+        head, *steps = item.splitlines()
+        label, sig = head.split(" ", 1)
+        crate = "rustbox_primitives" if label == "localePair" else core
+        expected_graphs[crate, sig, False] = label, tuple(steps)
+    if len(expected_graphs) != len(graphs)+5:
+        raise ValueError("time graphs")
+    tables = declarations(out/(arch+".types"))
+    decl, = [t for key, t in tables.items() if key.startswith(core+"-")]
+    units = "Year Month Week Day Hour Minute Second".split()
+    if (decl["tz_datetime::RelUnit"] != [[name, str(i), "unit"] for i, name in enumerate(units)]
+            or decl["tz_datetime::RelAdjust"] != [["named years months days hours minutes seconds ns"]]):
+        raise ValueError("relative adjustment layout")
     seen, claims = set(), {}
     for path in files:
         crate = path.name.split("-")[0]
@@ -77,17 +91,18 @@ def validate(arch, files, out):
         text = path.read_text()
         for pos, sig, body in bodies(text):
             key = crate, sig, text.endswith("// MIR FOR CTFE\n", 0, pos)
-            if key in graphs:
-                name, expected = graphs[key]
+            if key in expected_graphs:
+                name, expected = expected_graphs[key]
                 if key in seen or tuple(" ".join(row) for row in instructions(body)) != expected:
                     raise ValueError(key)
                 seen.add(key)
                 claims[path.name, text.count("\n", 0, pos)+1, sig] = "gregorian", name
-    if seen != graphs.keys():
-        raise ValueError(graphs.keys()-seen)
+    if seen != expected_graphs.keys():
+        raise ValueError(expected_graphs.keys()-seen)
     dest = out / (arch+"-calendar.lean")
     dest.write_text((here/"calendar.lean.in").read_text())
-    check_lean(dest, ["leap", "month", "ordinal", "elapsedBound"])
+    check_lean(dest, ["leap", "month", "ordinal", "elapsedBound", "yearWindow", "relative",
+                      "zoneSplit", "localePair", "sleepScale"])
     dest = out / (arch+"-civil.lean")
     dest.write_text((here/"Civil.lean.in").read_text())
     check_lean(dest, ["yearMono", "edge", "yearBounds", "monthBounds", "era", "yearLength",
