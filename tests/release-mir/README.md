@@ -33,11 +33,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
 | Blocks | 276,130 | 276,112 |
-| Blocks in bodies with functional checks | 40,449 | 40,461 |
+| Blocks in bodies with functional checks | 40,633 | 40,645 |
 | Acyclic bodies | 12,473 | 12,474 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without functional checks | 3,074 | 3,073 |
-| Cyclic without functional checks | 1,746 | 1,745 |
+| Cyclic without functional checks | 1,740 | 1,739 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -176,6 +176,34 @@ parameters. Each guest checked 10,040 split updates per mode with a
 byte-at-a-time reference, comparing the intermediate and final checksums
 after a reset. Inputs included zeros, maximum bytes, a counter and
 pseudorandom bytes around row and block boundaries.
+
+## Compression codebooks
+
+[The table reader](codebooks.py) resolves seven initializers and uses
+[the shared interpreter](fixed.py) to run both emitted versions of each
+constructor. Each replay has a step limit and checks the branches, array
+accesses, integer results and assertions it encounters. The two versions
+must produce identical complete tables.
+
+[Lean](Codebooks.lean.in) compares 320 reversed codes with the fixed
+ranges in [RFC 1951 §3.2.6](https://www.rfc-editor.org/rfc/rfc1951#section-3.2.6),
+192 packed length rows with the widths in
+[RFC 8878 §3.1.1.3.2.1.1](https://www.rfc-editor.org/rfc/rfc8878#section-3.1.1.3.2.1.1),
+and 160 decoder states with [Appendix A](https://www.rfc-editor.org/rfc/rfc8878#appendix-A).
+Each numbered state appears once in order, starting at state zero.
+Lean checks that every legal bit value yields an in-range successor.
+
+The scope is the seven release inputs. They reach 174 of 184 blocks.
+Zero-length DEFLATE symbols, failed assertions and invalid enum tags
+remain outside the replay. Rust typing, MIR reading and execution in
+Python, intrinsic contracts and the separately checked sequence entry
+constructor are trusted. The inventory counts emitted functions. It
+does not count every constant expression or generic instantiation.
+
+Interrupting each reached block and altering seven specification terms
+failed the corresponding checks on both targets. Linux guests compared
+all 672 static and 672 runtime rows per overflow mode with a separate
+reference using the numbered RFC tables.
 
 ## A64 system operations
 
