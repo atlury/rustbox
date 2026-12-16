@@ -715,6 +715,7 @@ pub(crate) fn compress_optimal_block(
     let mut candidate_seqs = Vec::new();
 
     for pass in 0..passes {
+        skip_until = 0;
         price.fill(u32::MAX);
         price[0] = 0;
         reps_at[0] = *rep_offsets;
@@ -734,7 +735,9 @@ pub(crate) fn compress_optimal_block(
                 reps_at[j + 1] = cur_reps;
                 runlen_at[j + 1] = runlen_at[j] + 1;
             }
-            if i + MIN_MATCH > block_end {
+            // Match collection skips the interior of long matches. Apply
+            // the same bound to repeat searches after pricing the literal.
+            if j < skip_until || i + MIN_MATCH > block_end {
                 continue;
             }
             let ll = runlen_at[j];
@@ -773,6 +776,9 @@ pub(crate) fn compress_optimal_block(
             let mut prev_max = MIN_MATCH - 1;
             for c in &cand_arena[c_start..c_end] {
                 let clen = c.length as usize;
+                if clen >= nice_match {
+                    skip_until = j + clen;
+                }
                 let d = c.distance;
                 if rep_match_code(d, &cur_reps, ll).is_some() {
                     prev_max = clen;

@@ -1,0 +1,10 @@
+zrip_encode LL_ROWS::promoted[0] _1 = const block_encoder::LL_CODE_TABLE; _0 = &_1; return;
+zrip_encode ML_ROWS::promoted[0] _1 = const block_encoder::ML_CODE_TABLE; _0 = &_1; return;
+zrip_encode frame_state::<impl at engines/zrip-encode/src/frame_state.rs:49:1: 49:17>::encode_block_inner::promoted[0] _1 = []; _0 = &_1; return;
+zrip_encode push::<impl at engines/zrip-encode/src/push.rs:61:1: 61:17>::advance::promoted[0] _1 = EndOp::Flush; _0 = &_1; return;
+zrip_encode push::<impl at engines/zrip-encode/src/push.rs:61:1: 61:17>::advance::promoted[1] _1 = EndOp::End; _0 = &_1; return;
+zrip_encode push::<impl at engines/zrip-encode/src/push.rs:61:1: 61:17>::advance::promoted[2] _1 = EndOp::End; _0 = &_1; return;
+zrip_encode strategy::<impl at engines/zrip-encode/src/strategy.rs:32:10: 32:15>::fmt::promoted[0] _3 = const "window_log"; _2 = &(*_3); _5 = const "hash_log"; _4 = &(*_5); _7 = const "chain_log"; _6 = &(*_7); _9 = const "search_log"; _8 = &(*_9); _11 = const "min_match"; _10 = &(*_11); _13 = const "target_length"; _12 = &(*_13); _15 = const "search_strength"; _14 = &(*_15); _17 = const "force_raw_literals"; _16 = &(*_17); _1 = [const "strategy", move _2, move _4, move _6, move _8, move _10, move _12, move _14, move _16]; _0 = &_1; return;
+zrip_encode raw_literals_limit::promoted[0] _1 = core::ops::RangeInclusive::<i32>::new(const -6_i32, const -1_i32) -> [return: bb1, unwind unreachable]; _0 = &_1; return;
+zrip_encode block_policy::promoted[0] _1 = Strategy::Fast; _0 = &_1; return;
+zrip_encode frame_content_size_field_size::promoted[0] _2 = Add(const 65535_usize, const 256_usize); _1 = core::ops::RangeInclusive::<usize>::new(const 256_usize, move _2) -> [return: bb1, unwind unreachable]; _0 = &_1; return;

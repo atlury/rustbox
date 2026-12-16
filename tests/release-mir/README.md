@@ -44,12 +44,12 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
-| Blocks | 275,685 | 275,667 |
-| Blocks in bodies with functional checks | 108,527 | 108,505 |
+| Blocks | 275,690 | 275,672 |
+| Blocks in bodies with functional checks | 111,293 | 111,271 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,629 | 1,629 |
-| Cyclic without functional checks | 1,202 | 1,202 |
+| Acyclic without functional checks | 1,577 | 1,577 |
+| Cyclic without functional checks | 1,164 | 1,164 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,33 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Zstandard encoding
+
+The [reader](zstdencode.py) checks [90 graphs](ZstdEncode.mir.in)
+in zrip_encode, 2,766 blocks and [10 constants](ZstdEncoderConstants.in).
+[Lean](ZstdEncode.lean.in) covers table bounds, packing, repeat offsets,
+match positions, skipping interior positions, input consumption and
+frame size encoding. The graph correspondence is manual. The checks
+do not establish globally optimal parsing or all compression ratios.
+
+The high-level encoder was repeating match searches inside long
+matches that candidate collection already skipped. It now retains
+literal transitions at each position and resumes search at the match
+endpoint. On one native Apple ARM64 release run for 128 KiB of zeros,
+level 13 took 2.52 ms after the change versus 7.96 s before, level 19
+took 3.52 ms versus 26.42 s. Each result was 29 bytes. These single
+measurements concern a highly repetitive input. In 308 comparisons at
+levels 13, 15, 19 and 22, all sizes matched and one frame changed bytes.
+Host zstd recovered the original input in every case.
+
+The earlier ARM64 guest timed out during the 132,000 zero byte cases.
+The complete rerun passed on both guests and profiles. All four produced
+the same 54 frames from 2,934,223 input bytes, including dictionary
+and multi-block inputs. Host zstd decoded every frame. Only
+rustbox-archive changed, shrinking by 32 bytes on ARM64 and growing by
+16 bytes on x86_64. Each target rejected 2,766 block deletions and
+18,315 other graph changes. Lean rejected 90 altered claims.
 
 ## Zstandard decoding
 

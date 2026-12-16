@@ -1,0 +1,315 @@
+import Std
+namespace Checked
+
+theorem dictEntropy (ll ofTable ml : Option Nat) :
+    (do let a ← ll; let b ← ofTable; let c ← ml; pure (a,b,c)).isSome =
+    (ll.isSome && ofTable.isSome && ml.isSome) := by
+  cases ll <;> cases ofTable <;> cases ml <;> rfl
+
+theorem repeatCost (d p : Int) :
+    256 + d - p < 256 ↔ d < p := by omega
+
+theorem canWin (finalCost : Int) (c : List Nat) :
+    (finalCost < 0 ∨ ∃ v ∈ c, v < 256) ↔
+    ¬ (0 ≤ finalCost ∧ ∀ v ∈ c, 256 ≤ v) := by
+  by_cases h : 0 ≤ finalCost
+  · simp [h, show ¬ finalCost < 0 by omega]
+  · simp [h, show finalCost < 0 by omega]
+
+theorem sequence (idx : Nat) :
+    (idx &&& 63) < 64 := Nat.lt_succ_of_le Nat.and_le_right
+
+theorem startFrame (huf : Bool) (dict : Option Bool) :
+    (huf && dict.getD false) = true ↔ huf = true ∧ dict = some true := by
+  cases dict <;> simp
+
+theorem frameDict (ll ml off : Bool) :
+    (ll && ml && off) = true ↔ ll ∧ ml ∧ off := by simp [and_assoc]
+
+theorem slots (i : Nat) :
+    let next := if i = 0 then 1 else 0
+    next ≠ i ∧ next < 2 := by dsimp; split <;> omega
+
+theorem build (n : Nat) (ok : n ≤ 9) :
+    2^n ≤ 512 := Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok
+
+theorem distribution (s : Nat) (ok : s ≤ 52) :
+    s+1 ≤ 64 := by omega
+
+theorem transition (idx : Nat) : (idx &&& 511) < 512 :=
+  Nat.lt_succ_of_le Nat.and_le_right
+
+theorem initState (delta : Nat) :
+    let bits := (delta+32768)/65536
+    delta ≤ bits*65536+32767 ∧ bits*65536 ≤ delta+32768 := by dsimp; omega
+
+theorem predef (ll ml off : Nat) (ok : ll < 36 ∧ ml < 53 ∧ off < 29) :
+    max ll (max ml off) < 64 := by omega
+
+theorem block (pred custom n : Nat) :
+    min pred custom < n ↔ pred < n ∨ custom < n := by omega
+
+theorem commit (i : Nat) (ok : i < 2) :
+    1-(1-i) = i := by omega
+
+theorem literalBlock (n hdr data : Nat) :
+    hdr+data < n ↔ data < n-hdr := by omega
+
+theorem rawBlock (n body : Nat) :
+    3+body < 3+n ↔ body < n := by omega
+
+theorem pack (start count total : Nat) (ok : start+count ≤ total) :
+    start+count+32 ≤ total+32 := by omega
+
+theorem over (counts : List Nat) (limit : Nat) :
+    counts.any (· > limit) = true ↔ ∃ n ∈ counts, n > limit := by simp
+
+theorem literals (data : List UInt8) (n : Nat) (ok : n ≤ data.length) :
+    (data.take n).length = n := by simp [Nat.min_eq_left ok]
+
+theorem hufHeader (regen comp scale : Nat) (fits : regen < scale ∧ comp < scale) :
+    let v := regen+scale*comp
+    v%scale = regen ∧ v/scale = comp := by
+  have h : 0 < scale := by omega
+  simp [Nat.add_mul_div_left _ _ h, Nat.mod_eq_of_lt fits.1, Nat.div_eq_of_lt fits.1]
+
+theorem bitstream (n : Nat) (ok : 0 < n) : n-1 < n := by omega
+
+theorem price (header : Nat) (compressed : Bool) :
+    (if compressed then header else 1) ≥ 1 ↔ ¬compressed ∨ header > 0 := by
+  cases compressed <;> simp <;> omega
+
+theorem cost (f table log : Nat) (ok : log ≤ table) :
+    f*(table-log) + f*log = f*table := by
+  rw [← Nat.left_distrib, Nat.sub_add_cancel ok]
+
+theorem serialize (n : Nat) :
+    let bytes := (n+7)/8
+    n ≤ 8*bytes ∧ 8*bytes < n+8 := by dsimp; omega
+
+theorem describe (n : Nat) (ok : 0 < n ∧ n ≤ 256) :
+    n-1 < 256 := by omega
+
+theorem custom (ll off ml : Nat) (ok : ll < 4 ∧ off < 4 ∧ ml < 4) :
+    let word := ll*64 + off*16 + ml*4
+    word < 256 ∧ word%4 = 0 ∧ word/16%4 = off := by dsimp; omega
+
+theorem tbl (custom : Bool) (pre own : Nat) :
+    (if custom then own else pre) ∈ [pre,own] := by cases custom <;> simp
+
+theorem estimate (a b c : Nat) (ok : a ≤ 6 ∧ b ≤ 5 ∧ c ≤ 6) :
+    a+b+c ≤ 17 := by omega
+
+theorem mask (n i : Nat) (ok : i < n ∧ n ≤ 64) :
+    i < 64 := by omega
+
+theorem fseBits (f cost : Nat) (positive : f > 0) :
+    f*cost = 0 ↔ cost = 0 := by simp [Nat.mul_eq_zero, Nat.ne_of_gt positive]
+
+theorem insert (pos : Nat) :
+    pos+1 ≠ 0 ∧ pos+1-1 = pos := by omega
+
+theorem prefill (i endPos : Nat) (valid : i+4 ≤ endPos) :
+    i+3 < endPos := by omega
+
+theorem zeroSlots (n : Nat) : n - 3 = 0 ↔ n < 4 := by omega
+
+theorem reduce (pos shift : Nat) :
+    (if pos+1 ≤ shift then 0 else pos+1-shift) =
+    (if pos < shift then 0 else pos-shift+1) := by split <;> split <;> omega
+
+theorem findMatch (pos cand maxDist : Nat) (ok : cand < pos ∧ pos-cand ≤ maxDist) :
+    pos-maxDist ≤ cand ∧ pos-cand > 0 := by omega
+
+theorem collect (len prev cap : Nat) (ok : prev < len ∧ len ≤ cap ∧ cap ≤ 65535) :
+    len < 65536 ∧ cap-len < cap-prev := by omega
+
+theorem bestAt (i n size : Nat) (ok : n ≤ size-i ∧ n ≥ 4) :
+    i+4 ≤ size := by omega
+
+private def reorder (d a b c : Nat) :=
+  if d = a then [a,b,c] else if d = b then [b,a,c] else [d,a,b]
+
+theorem advanceRep (d a b c : Nat) :
+    (reorder d a b c).head? = some d := by
+  unfold reorder; split
+  · simp_all
+  · split <;> simp_all
+
+theorem lazyBlock (i n cap : Nat) (ok : n ≥ 4 ∧ i+n ≤ cap) :
+    cap-(i+n) < cap-(i+1) := by omega
+
+theorem fromBytes (xs : List UInt8) (v : UInt8) :
+    xs.count v ≤ xs.length := List.count_le_length
+
+theorem fromSeq (start lit mat stop : Nat) (ok : start+lit+mat ≤ stop) :
+    stop-(start+lit+mat)+lit+mat = stop-start := by omega
+
+theorem evaluate (old newCost : Nat) :
+    (if newCost < old then newCost else old) = min old newCost := by split <;> omega
+
+theorem fillCosts (total log : Nat) :
+    total-log = 0 ↔ total ≤ log := by omega
+
+theorem fillHist (total log : Nat) :
+    max (total-log) (256/2) ≥ 128 := by omega
+
+-- A candidate covers [j, j+len). Literal relaxation is still available
+-- at every skipped interior position and the endpoint remains eligible.
+theorem optimal (j len size nice : Nat) (ok : 0 < nice ∧ nice ≤ len ∧ j+len ≤ size) :
+    let stop := j+len
+    j < stop ∧ stop ≤ size ∧ (∀ k, j < k → k < stop → k+1 ≤ stop) ∧ ¬ (j+len < stop) := by
+  dsimp; constructor
+  · omega
+  refine ⟨by omega, ?_, by omega⟩
+  intros; omega
+
+theorem doubleFast (i stop : Nat) (ok : i+8 ≤ stop) :
+    i+7 < stop := by omega
+
+theorem afterMatch (anchor ip len stop : Nat) (ok : anchor ≤ ip ∧ ip+len ≤ stop) :
+    anchor + (ip-anchor) + len ≤ stop := by omega
+
+theorem prefillHashes (mask hash : Nat) :
+    (hash &&& mask) < mask+1 := Nat.lt_succ_of_le Nat.and_le_right
+
+theorem zeroShort (i size : Nat) :
+    i < size-7 ↔ i+8 ≤ size := by omega
+
+theorem zeroLong (size : Nat) (large : 8 ≤ size) :
+    size-7-1+8 = size := by omega
+
+theorem fastBlock (pos addr n : Nat) (ok : addr < pos ∧ pos+8 ≤ n) :
+    addr+8 < n := by omega
+
+theorem countBack (a b n : Nat) (ok : n ≤ b ∧ b ≤ a) :
+    (a-n)-(b-n) = a-b := by omega
+
+theorem repeatLoop (pos rest n : Nat) (ok : 4 ≤ n ∧ n ≤ rest) :
+    pos+3 < pos+n ∧ rest-n < rest := by omega
+
+theorem prefillHash (n available i : Nat) (ok : i < min n (available-7)) :
+    i < n ∧ i+8 ≤ available := by omega
+
+theorem zeroPosition (n read i : Nat) :
+    i < (n+1)-read ↔ i+read ≤ n := by omega
+
+theorem hashVal (x bits limit : Nat) (ok : 0 < limit ∧ x < limit*bits) :
+    x/limit < bits := (Nat.div_lt_iff_lt_mul ok.1).mpr (by rw [Nat.mul_comm]; exact ok.2)
+
+theorem insertHash (hash mask : Nat) (ok : hash ≤ mask) :
+    hash < mask+1 := by omega
+
+theorem frame (rep : Option (List Nat)) (ok : ∀ x, rep = some x → x.length = 3) :
+    (rep.getD [1,4,8]).length = 3 := by cases rep <;> simp_all
+
+theorem onePass (pos block size : Nat) (ok : pos < size ∧ 0 < block) :
+    let n := min block (size-pos)
+    pos < pos+n ∧ pos+n ≤ size := by dsimp; omega
+
+theorem ready (log : Nat) (ok : 6 ≤ log ∧ log ≤ 30) :
+    64 ≤ 2^log ∧ 2^log ≤ 1073741824 :=
+  ⟨Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok.1,
+   Nat.pow_le_pow_right (by decide : 0 < (2:Nat)) ok.2⟩
+
+theorem takeInput (used n cap : Nat) (ok : used ≤ cap) :
+    used+min (cap-used) n = min cap (used+n) := by omega
+
+theorem blockInner (n window : Nat) (ok : 2*window < n) :
+    n - (n-window) = window ∧ window < n-window := by omega
+
+theorem assertRep (a b : Nat) :
+    ¬ (a = 0 ∨ b = 0) ↔ 0 < a ∧ 0 < b := by omega
+
+theorem coldPanic (r : Option Empty) : r = none := by
+  cases r with
+  | none => rfl
+  | some x => cases x
+
+theorem flush (atPos size : Nat) :
+    atPos+8 ≤ max (atPos+8) (size*2) := by omega
+
+theorem writeByte (pos size : Nat) :
+    pos < (if pos ≥ size then pos+1 else size) := by split <;> omega
+
+theorem finish (xs : List UInt8) (base len : Nat) (ok : base+len ≤ xs.length) :
+    (xs.take (base+len)).length = base+len := by simp [Nat.min_eq_left ok]
+
+theorem slicePut (cap pos len : Nat) (ok : pos ≤ cap) :
+    pos+min len (cap-pos) ≤ cap := by omega
+
+theorem uninitPut (cap pos len i : Nat) (ok : i < min len (cap-pos)) :
+    pos+i < cap ∧ i < len := by omega
+
+theorem withSink (start stop n : Nat) (ok : start ≤ stop ∧ stop ≤ n) :
+    (stop-start)+start ≤ n := by omega
+
+theorem toVec (out pending : List UInt8) (pos : Nat) :
+    (out ++ pending.drop pos).length = out.length + (pending.length-pos) := by simp
+
+theorem run (pos n size : Nat) (ok : pos+n ≤ size) :
+    pos+n < size ↔ n < size-pos := by omega
+
+theorem advance (more full last flush buffered : Bool) :
+    (full && more || (!more && last) || (!more && flush && buffered)) =
+    (if more then full else last || flush && buffered) := by cases more <;> simp
+
+theorem pass (data : Option (List UInt8)) (n : Nat) :
+    (data.map List.length).getD n = (match data with
+      | none => n
+      | some xs => xs.length) := by cases data <;> rfl
+
+theorem reduceHash (entry shift : Nat) :
+    (if entry < shift then 0 else entry-shift) = 0 ↔ entry ≤ shift := by
+  split <;> omega
+
+theorem debugFits (pos : Nat) (ok : pos ≤ 4294967295) :
+    pos%4294967296 = pos := by omega
+
+theorem paramsSize (log : Nat) :
+    let h := min 30 (max 6 log)
+    6 ≤ h ∧ h ≤ 30 := by dsimp; omega
+
+theorem paramsPrefix (dict len cap : Nat) (ok : dict ≤ cap ∧ len ≤ cap) :
+    max dict len ≤ min cap (dict+len) := by omega
+
+theorem shortSearch (n : Nat) (ok : n ≤ 16*1024) :
+    n ≤ 256*1024 := by omega
+
+theorem rawLimit :
+    ∀ rank : Fin 6, let base := 2048*2^(rank.val/2)
+                     let n := if rank.val%2 = 1 then base+base/2 else base
+                     2048 ≤ n ∧ n ≤ 12288 := by decide
+
+theorem policy (x : Nat) (ok : x ≤ 6*256+64) :
+    x/256 ≤ 6 := by omega
+
+theorem params (n : Int) :
+    (-8 ≤ n ∧ n ≤ 22) ↔ ((-8 ≤ n ∧ n < 0) ∨ n = 0 ∨ (0 < n ∧ n ≤ 22)) := by omega
+
+theorem window (n : Nat) :
+    (if n ≠ 0 then some n else none) = none ↔ n = 0 := by simp
+
+theorem clear (len : Nat) :
+    ∀ x ∈ List.replicate len (0 : Nat), x = 0 := by simp
+
+theorem cleared (n : Nat) :
+    (List.replicate n (0 : Nat)).length = n := by simp
+
+theorem frameHeader (log : Nat) (ok : 10 ≤ log ∧ log ≤ 27) :
+    let desc := (log-10)*8
+    desc < 256 ∧ desc/8+10 = log := by dsimp; omega
+
+theorem contentSize (n : Nat) :
+    256 ≤ n ∧ n ≤ 65791 ↔ n ≥ 256 ∧ n-256 < 65536 := by omega
+
+theorem incompressible (n i : Nat) (ok : 4096 ≤ n ∧ i < 8) :
+    n*i/8 + 512 ≤ n := by
+  have h := Nat.mul_le_mul_left n (show i ≤ 7 by omega)
+  omega
+
+theorem sample (a b c d : Nat) :
+    max (max a b) (max c d) ≤ 36 ↔ a ≤ 36 ∧ b ≤ 36 ∧ c ≤ 36 ∧ d ≤ 36 := by omega
+
+theorem addCounts (a b c d : Nat) (ok : a ≤ 1024 ∧ b ≤ 1024 ∧ c ≤ 1024 ∧ d ≤ 1024) :
+    a+b+c+d ≤ 4096 := by omega

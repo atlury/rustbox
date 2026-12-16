@@ -456,6 +456,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn long_repeat_matches() {
+        let data = alloc::vec![0; 132_000];
+        for level in [13, 19] {
+            let mut out = Vec::new();
+            PushEncoder::new(level).unwrap().encode_to_vec(&data, &mut out, EndOp::End).unwrap();
+            assert!(out.len() < 64);
+            let mut decoded = Vec::new();
+            let mut decoder = PushDecoder::new();
+            decoder.decode_to_vec(&out, &mut decoded).unwrap();
+            decoder.finish().unwrap();
+            assert_eq!(decoded, data);
+        }
+    }
+
+    #[test]
     fn skippable_boundaries() {
         let frame = [0x5a, 0x2a, 0x4d, 0x18, 2, 0, 0, 0, 7, 8, 9];
         for n in 4..=frame.len() {
