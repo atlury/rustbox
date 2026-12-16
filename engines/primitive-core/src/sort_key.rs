@@ -41,21 +41,25 @@ impl KeyOpts {
         }
         Ok(())
     }
+    #[inline(always)]
+    fn transform(&self, c: u8) -> Option<u8> {
+        if self.dictionary {
+            if !(c.is_ascii_alphanumeric() || is_blank(c)) {
+                return None;
+            }
+        } else if self.printable && !(32..=126).contains(&c) {
+            return None;
+        }
+        Some(if self.fold { c.to_ascii_uppercase() } else { c })
+    }
+
     fn compare(&self, a: &[u8], b: &[u8]) -> Ordering {
         let ord = if self.numeric {
             numeric(a, b)
         } else if self.version {
             filevercmp(a, b)
         } else if self.fold || self.dictionary || self.printable {
-            let transform = |c: u8| {
-                if (self.dictionary && !(c.is_ascii_alphanumeric() || is_blank(c)))
-                    || (!self.dictionary && self.printable && !(32..=126).contains(&c))
-                {
-                    None
-                } else {
-                    Some(if self.fold { c.to_ascii_uppercase() } else { c })
-                }
-            };
+            let transform = |c| self.transform(c);
             a.iter()
                 .copied()
                 .filter_map(transform)
@@ -445,16 +449,8 @@ impl Order {
         if self.global.fold || self.global.dictionary || self.global.printable {
             let mut n = 0usize;
             for &c in ka {
-                if (self.global.dictionary && !(c.is_ascii_alphanumeric() || is_blank(c)))
-                    || (!self.global.dictionary && self.global.printable && !(32..=126).contains(&c))
-                {
-                    continue;
-                }
-                buf[n] = if self.global.fold {
-                    c.to_ascii_uppercase()
-                } else {
-                    c
-                };
+                let Some(byte) = self.global.transform(c) else { continue };
+                buf[n] = byte;
                 n += 1;
                 if n == 8 {
                     break;

@@ -1,0 +1,175 @@
+import Std
+namespace Checked
+
+theorem hashBytes (n : Nat) :
+    8*(n/8) + 4*(n%8/4) + 2*(n%4/2) + n%2 = n := by omega
+
+theorem capacity (cap slots : Nat) (pos : 0 < cap) (room : 2*cap ≤ slots) :
+    cap*10 < 7*slots := by omega
+
+def step (i n : Nat) := if i+1 = n then 0 else i+1
+
+theorem rehash (live dead n : Nat) (load : 10*(live+dead+1) < n*7) :
+    live+dead+1 < n := by omega
+
+theorem get (i empty n : Nat) (a : i < n) (b : empty < n) (more : i ≠ empty) :
+    let distance := fun j : Nat => if j ≤ empty then empty-j else n-j+empty
+    distance (step i n) < distance i := by
+  unfold step
+  dsimp
+  split <;> split <;> split <;> omega
+
+theorem getMut (i n : Nat) (h : i < n) :
+    step i n < n ∧ (step i n = 0 ↔ i+1 = n) := by
+  unfold step
+  split <;> omega
+
+theorem insert (live dead : Nat) (reuse : 0 < dead) :
+    (live+1)+(dead-1) = live+dead := by omega
+
+theorem getInsert (n : Nat) (existing : Option Nat) (valid : ∀ i, existing = some i → i < n) :
+    existing.getD n < (if existing.isSome then n else n+1) := by
+  cases existing <;> simp_all
+
+theorem remove (live dead : Nat) (found : 0 < live) :
+    live-1+(dead+1) = live+dead := by omega
+
+theorem mapFrom (n : Nat) (adds : List Bool) :
+    n+(adds.filter id).length ≤ n+adds.length := by
+  have h := List.length_filter_le id adds
+  omega
+
+theorem setFrom (xs : List Bool) (n : Nat) :
+    ((false::xs).filter id).length+n = (xs.filter id).length+n+0 := by simp
+
+theorem flag (num ver : Bool) :
+    (!(num && ver)) = (!num || !ver) := by cases num <;> cases ver <;> decide
+
+def keep (dict print letters blank visible : Bool) :=
+  if dict then letters || blank else !print || visible
+
+theorem transform (d p a b v : Bool) :
+    keep d p a b v = !((d && !(a || b)) || (!d && p && !v)) := by
+  cases d <;> cases p <;> cases a <;> cases b <;> cases v <;> decide
+
+theorem keyCompare (o : Ordering) :
+    o.swap.swap = o := by cases o <;> rfl
+
+theorem transformCall (f : UInt8 → Option UInt8) (xs : List UInt8) :
+    xs.filterMap (fun x => f x) = xs.filterMap f := by rfl
+
+theorem numeric (n m : Int) (h : n < m) :
+    -m < -n := by omega
+
+theorem position (n digit : Nat) (d : digit < 10) :
+    10*n+digit ≤ 18446744073709551615 ↔
+    n < 1844674407370955161 ∨ n = 1844674407370955161 ∧ digit ≤ 5 := by omega
+
+theorem field (start last : Nat) (valid : start > 0 ∧ start ≤ last) :
+    last-(start-1) = last-start+1 := by omega
+
+theorem keyPart (word fields : Nat) (h : 1 ≤ word ∧ word ≤ fields) :
+    word-1 < fields := by omega
+
+theorem fieldBounds (start stop : Nat) :
+    (if start ≥ stop then start else stop) - start = stop-start ∧
+    start ≤ (if start ≥ stop then start else stop) := by split <;> omega
+
+theorem suffix (pos n : Nat) (dot : pos+1 < n) :
+    pos+2 ≤ n ∧ n-(pos+2) < n-pos := by omega
+
+theorem version (a b n : Nat) (digits : a+n < b+n) :
+    a < b := by omega
+
+theorem versionByte (a b : Int) (letter : 65 ≤ a ∧ a ≤ 122) (other : 0 ≤ b ∧ b ≤ 255) :
+    -2 < (-1:Int) ∧ -1 < (0:Int) ∧ 0 < a ∧ a < b+256 := by omega
+
+theorem fileVersion (a b : Ordering) :
+    (if a = .eq then b else a) = a.then b := by cases a <;> rfl
+
+theorem order (fallback key : Nat) :
+    (if key = 0 then fallback else key) = (if key ≠ 0 then key else fallback) := by
+  split <;> simp_all
+
+theorem prefixKey (a b x y : Nat) (dx : x < 256) (dy : y < 256) :
+    (a*256 + x < b*256 + y) ↔ a < b ∨ a = b ∧ x < y := by omega
+
+theorem compareRows (stable unique : Bool) :
+    (!stable && !unique) = !(stable || unique) := by
+  cases stable <;> cases unique <;> decide
+
+theorem comm (a b both : Nat) :
+    (a+both)+(b+both) = (a+b+both)+both := by omega
+
+theorem row (i start n : Nat) (hit : start ≤ i ∧ i < n) :
+    (i-start)+1+(n-(i+1)) = n-start := by omega
+
+theorem joinOutput (columns : Nat) (h : columns > 0) :
+    columns-1+1 = columns := by omega
+
+theorem joinField (x : Option Nat) :
+    x.getD 0 = (match x with | none => 0 | some n => n) := by cases x <;> rfl
+
+theorem advance (rows : List Nat) (h : 0 < rows.length) :
+    rows.tail.length + 1 = rows.length := by simp; omega
+
+theorem join (left right : Nat) :
+    (left+1)*right = left*right+right := by simp [Nat.add_mul]
+
+theorem rightRun (f : Nat → Nat) (key : Nat) (x : Nat) (h : compare (f x) key = .eq) :
+    f x = key := by simpa using h
+
+theorem leftRun (f : Nat → Nat) (key x : Nat) (h : f x = key) :
+    compare (f x) key = .eq := by simp [h]
+
+theorem readRun (lo hi cap got : Nat) (ok : 0 < got ∧ got ≤ min cap (hi-lo)) :
+    lo+got ≤ hi ∧ hi-(lo+got) < hi-lo := by omega
+
+theorem batch (base len total : Nat) (slice : base+len ≤ total) :
+    base ≤ total ∧ len ≤ total-base ∧ base+len-base = len := by omega
+
+theorem batchUnique (present equal : Bool) :
+    (!present || !equal) = !(present && equal) := by
+  cases present <;> cases equal <;> decide
+
+theorem merge (leaves i k : Nat) (valid : i < k ∧ k ≤ leaves ∧ leaves ≤ 32) :
+    leaves ≤ leaves+i ∧ leaves+i < 64 := by omega
+
+theorem winner (low high : Nat) (earlier : low < high) (o : Ordering) (same : o = .eq) :
+    (if o = .gt then high else low) < high := by simp [same,earlier]
+
+theorem mergeUnique (p c : Nat) :
+    (compare p c ≠ .eq) ↔ p ≠ c := by simp
+
+theorem budget (n : Nat) :
+    n * 1048576 ≤ 18446744073709551615 ↔ n < 17592186044416 := by omega
+
+theorem runSort (ok : Bool) :
+    ((if ok then 0 else 2) = (0:Nat)) ↔ ok := by cases ok <;> decide
+
+theorem sort (o : Ordering) (unique : Bool) :
+    ¬(o = .gt ∨ unique ∧ o = .eq) ↔ (o = .lt ∨ ¬unique ∧ o = .eq) := by
+  cases o <;> cases unique <;> decide
+
+theorem useScratch (runs : Nat) (multi : runs > 32) :
+    0 < (runs+31)/32 ∧ (runs+31)/32 < runs := by omega
+
+theorem scratchRef (e : String) :
+    (Except.error e : Except String Nat).map (fun n => n+1) = Except.error e := by rfl
+
+theorem topo (incoming : Nat) (live : incoming > 0) :
+    incoming - 1 = 0 ↔ incoming = 1 := by omega
+
+theorem uniqKey (skip n width : Nat) :
+    min width (n - min skip n) = min width (n-skip) := by omega
+
+theorem runUniq (count all groups : Bool) :
+    (count && all || groups && (count || all)) =
+    (all && count || groups && count || groups && all) := by
+  cases count <;> cases all <;> cases groups <;> decide
+
+theorem groupUniq (n : Nat) (pos : 0 < n) :
+    ¬(n = 1) ↔ n > 1 := by omega
+
+theorem emitUniq (bytes : List UInt8) (delim : UInt8) :
+    (bytes ++ [delim]).length = bytes.length + 1 := by simp

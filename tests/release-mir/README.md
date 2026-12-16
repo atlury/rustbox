@@ -43,13 +43,13 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,312 | 14,312 |
-| Blocks | 275,648 | 275,630 |
-| Blocks in bodies with functional checks | 126,083 | 126,061 |
-| Acyclic bodies | 12,448 | 12,449 |
+| Function bodies | 14,313 | 14,313 |
+| Blocks | 275,638 | 275,620 |
+| Blocks in bodies with functional checks | 128,823 | 128,801 |
+| Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,437 | 1,437 |
-| Cyclic without functional checks | 1,021 | 1,021 |
+| Acyclic without functional checks | 1,416 | 1,416 |
+| Cyclic without functional checks | 993 | 993 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,30 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Sorting and grouping
+
+The [reader](ordertools.py) checks [50 graphs](OrderTools.mir.in) and
+[58 promoted constants](OrderConstants.in). The [Lean claims](OrderTools.lean.in)
+include linear probing progress toward an empty slot, slot accounting,
+key projections, byte filtering, prefix order, tie breaking, merge pass
+progress and duplicate counts. The graph correspondence is manual.
+These claims leave full comparator correctness and whole-command
+refinement open.
+
+The ordinary and prefix comparisons now share one byte transform.
+On Apple ARM64 the old and new comparators agreed on 2,097,152 pairs
+across 32 flag combinations. The prefix shortcut agreed with full
+comparison on the same inputs. A size-optimized build with full LTO
+kept the median times of five local samples within 2.3% of baseline
+across nine repetitions each. Installed executable sizes were unchanged.
+
+Each Linux installation passed 160 comparisons with GNU sort, comm,
+join, uniq and tsort. These included all 32 filter combinations with
+stable and unique ordering, scratch runs and merges of 1 to 65 streams.
+Each also repeated 35 AWK, 169 ed and 131 sed checks. Both targets
+rejected 2,740 block deletions and 13,104 other graph edits each.
+Lean rejected 50 altered claims.
 
 ## Civil time and date formatting
 
