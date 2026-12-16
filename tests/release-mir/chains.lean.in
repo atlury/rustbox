@@ -1186,3 +1186,27 @@ theorem tarEndBlocks {R : Type} (sink : List UInt8 → R) :
       sink (List.replicate 512 0 ++ List.replicate 512 0) := by
   rw [List.replicate_append_replicate]
 #print axioms tarEndBlocks
+
+theorem wordTab (pre pos post tab : Nat) (h : 0 < tab)
+    (fit : pre + pos + tab + post < 2^64) :
+    let stop := ((pre + pos) / tab + 1) * tab
+    post + stop < 2^64 ∧ pos < stop ∧
+    post + stop - pos = post + pre + (tab - (pre + pos) % tab) := by
+  dsimp only
+  have limits := nextTab (pre + pos) tab h
+  have eq := Nat.div_add_mod (pre + pos) tab
+  have lt := Nat.mod_lt (pre + pos) h
+  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm ((pre + pos) / tab)] at limits ⊢
+  omega
+#print axioms wordTab
+
+theorem distanceSlot (d : Nat) (lo : 1 ≤ d) (hi : d ≤ 32768) :
+    let i := if d - 1 < 256 then d - 1 else 256 + ((d - 1) >>> 7)
+    (i &&& 511) = i ∧ i < 512 ∧
+      (if i < 256 then i + 1 = d else (i - 256) * 128 < d ∧ d ≤ (i - 255) * 128) := by
+  dsimp only
+  rw [show 511 = 2^9-1 from rfl, Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+  split
+  · omega
+  · split <;> omega
+#print axioms distanceSlot

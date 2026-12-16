@@ -566,7 +566,9 @@ def versions(steps, regs, types, number):
             raise KeyError(x)
         # Never rename a quoted token, a projected place, an address or a borrow.
         for r in steps:
-            if '"' in r or re.search(r"(?<!copy )(?<!move )\b"+x+r"\b(?! = )", r):
+            if '"' in r and not re.fullmatch(r'assert\([^"]+, "[^"_]+", [^"]+\)', r):
+                raise KeyError(x)
+            if re.search(r"(?<!copy )(?<!move )\b"+x+r"\b(?! = )", r):
                 raise KeyError(x)
     names, out = {}, []
     written = set(regs)
@@ -681,11 +683,22 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if dest and re.fullmatch(r"&?\[u\d+; \d+\]", types[dest]):
             if m := re.fullmatch(r"const ((?:\w+::)*[A-Z_][A-Z_0-9]*)", x):
                 return named_array(m[1], types[dest]), types[dest]
-        if cast := re.fullmatch(r"copy (_\d+) as (&mut dyn (?:for<[^>]+> )?(?:core::ops::)?FnMut\(.+\) -> .+) "
-                                r"\(PointerCoercion\(Unsize, Implicit\)\)", x):
-            if types.get(dest) != cast[2] or not re.fullmatch(r"&mut \{closure@[^}]+\}", types.get(cast[1], "")):
+        if cast := re.fullmatch(r"copy (_\d+) as (&(?:mut )?dyn .+) \(PointerCoercion\(Unsize, Implicit\)\)", x):
+            value, source = regs[cast[1]]
+            target = cast[2]
+            if types.get(dest) != target:
                 raise KeyError(x)
-            return regs[cast[1]][0], cast[2]
+            if target == "&mut dyn core::fmt::Write" and source == "&mut Formatter<'_>":
+                return value, target
+            if target == "&dyn core::fmt::Debug" and re.fullmatch(
+                    r"&(?:usize|core::option::Option<zrip_core::(?:Compress|Decompress)Error>)", types.get(cast[1], "")):
+                return value, target
+            if target == "&mut dyn for<'a> core::ops::FnMut(&'a [u8]) -> core::option::Option<alloc::vec::Vec<u8>>" and source == "&mut F":
+                return value, target
+            if (re.fullmatch(r"&mut dyn (?:for<[^>]+> )?(?:core::ops::)?FnMut\(.+\) -> .+", target) and
+                    re.fullmatch(r"&mut \{closure@[^}]+\}", types.get(cast[1], ""))):
+                return value, target
+            raise KeyError(x)
         if string := re.fullmatch(r"const \{(alloc\d+): &&str\}", x):
             name, ty, n = constants[string[1]]
             if ty != "str":
@@ -2651,6 +2664,22 @@ def store_rules(candidates, hits):
         if len(keys) != 1 or candidates[keys[0]][0] != paths:
             raise ValueError(("field transition", crate, sig, keys))
 
+    tab = "arg0.opts.tabwidth"
+    width = [("#when false", ["arg3"])]
+    require("rustbox_primitives", "::compute_width(_1: &BreakArgs", [
+        (width+[("#option 0", ["arg1.before_tab"])], "arg1.after_tab"),
+        (width+[("#option 1", ["arg1.before_tab"]), ("Add", ["%1", "arg2"]),
+                ("#case other 0", [tab]), ("Div", ["%2", tab]), ("Add", ["%4", "1"]),
+                ("Mul", ["%5", tab]), ("Add", ["arg1.after_tab", "%6"]), ("Sub", ["%7", "arg2"])], "%8"),
+        ([("#when true", ["arg3"])], "0")])
+    dist = [("Sub", ["arg0", "1"]), ("Lt", ["%0", "256"])]
+    codes = "$deflate::encoder::DIST_CODE"
+    require("compcol", "fn dist_code(", [
+        (dist+[("#when false", ["%1"]), ("Shr", ["%0", "7"]), ("Add", ["256", "%3"]),
+               ("BitAnd", ["%4", "511"]), ("#index", [codes, "%5"]), ("as_usize", ["%6"])], "%7"),
+        (dist+[("#when true", ["%1"]), ("BitAnd", ["%0", "511"]),
+               ("#index", [codes, "%3"]), ("as_usize", ["%4"])], "%5")])
+
     for crate, method, first, field, err in (
             ("rustbox_flex", "::pop(_1: &mut pattern::Parser", "split_first", "s",
              ("ok_or", ["%0", '"incomplete scanner pattern"'])),
@@ -3338,7 +3367,7 @@ def validate(arch, files, out, checked, pool=None):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "cpioEndSpec", "visitEntries", "periodicBytes", "hashRotate", "windowLead", "splitLength", "splitRow", "baudSlot", "byteDigits", "tarEndBlocks", "wordTab", "distanceSlot", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 43:
         raise ValueError("missing inline arithmetic")

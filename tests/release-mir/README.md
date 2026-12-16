@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 53,679 | 53,685 |
+| Blocks in bodies with functional checks | 53,708 | 53,714 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,165 | 2,166 |
+| Acyclic without functional checks | 2,159 | 2,160 |
 | Cyclic without functional checks | 1,646 | 1,645 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1543,6 +1543,27 @@ conversion and zero tests and enough space for the result.
 
 ## Ordered expressions
 
+The reader tracks borrowed values through implicit conversions to
+formatting traits and a time-zone loader. The associated traces cover
+jq display, pending output and error reporting in both Zstandard
+directions, and forwarding the six date-parser arguments. The contracts
+assume Rust dispatches to the corresponding trait implementation.
+
+For scalar rewrites, a checked assertion can include a diagnostic
+string free of register names. Lean proves that each valid DEFLATE
+distance maps inside the 512-entry table and into the correct distance
+bucket. For a positive tab width with room for the intermediate sums,
+the formatter's quotient formula advances to the next stop and adds
+the trailing width. Both proofs require the matching source and MIR
+paths. Lean rejected nine altered results per target.
+
+Each Linux guest checked all 32,768 distance codes by symbol span,
+278,528 widths by stepping columns, 1,025 JSON renderings, 258 date
+cases including the zoneinfo lookup order and 128 streaming frames.
+The probes used the actual jq value module, extracted distance and
+width functions, and linked release date and codec libraries. Probe
+overflow checks ran both enabled and disabled.
+
 The reader separates earlier writes to the scalar return place
 from the final value along each path. It excludes borrowed and
 projected writes. The x86 generic decoder reloads its error field
@@ -1867,7 +1888,7 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 303 bodies the reader checks 682 index operations across all paths.
+For 304 bodies the reader checks 684 index operations across all paths.
 These include 113 element selections, 361 guarded loads or fixed array
 projections and 208 slice ranges. A range must
 be built immediately before use with matching start and end operands.
@@ -2038,11 +2059,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,878 | 1,878 |
+| Functions | 1,884 | 1,884 |
 | Closures | 1,213 | 1,215 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,975 | 2,978 |
+| Distinct trace and arithmetic theorems | 2,981 | 2,984 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2837,7 +2858,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,556 paths through 1,001 bodies and
+Each architecture covers 4,561 paths through 1,003 bodies and
 305 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
