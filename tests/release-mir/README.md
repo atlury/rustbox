@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 152,477 | 152,455 |
+| Blocks in bodies with functional checks | 154,260 | 154,238 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,122 | 1,122 |
-| Cyclic without functional checks | 913 | 913 |
+| Acyclic without functional checks | 1,104 | 1,104 |
+| Cyclic without functional checks | 900 | 900 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,32 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Init configuration
+
+[The reader](initconfig.py) checks the remaining 31 rustbox-init-core
+graphs with 1,783 blocks, 29 promoted constants and nine layouts. It
+follows string comparisons to the return values for the two named boot
+levels and fourteen signal spellings. It also checks the five cron field
+ranges and equality between the three numeric fallback values and the
+corresponding defaults. [Lean](InitConfig.lean.in) covers selected
+properties including the decrease in pending logger work, strictly
+later minutes, Sunday folding, name filtering, option order, octal
+round trips and the upper bound for whole days. The correspondence
+of these local models to the complete routines still needs proof.
+All 31 altered claims and 9,503 graph edits per target were rejected.
+
+[The guest test](init_config.rs) links the validated release library
+with a standalone test driver. On each Linux architecture, all 13,824
+three-service logger graphs agreed with transitive closure, including
+cycles and disabled targets. The test checked twelve schedules for every
+minute of January 1970 against a backward scan, comparing next wakeups
+when the reference had a later match in January. It also exercised
+32,768 ordered mount option sequences, all 256 octal byte escapes,
+in-memory accounts, unit overrides, duration limits, quoted arguments
+and repeated readiness. These are library checks. PID 1 event handling
+and the platform bindings are separate. All installed binaries matched
+the previous release.
 
 ## x86 decoder and output
 

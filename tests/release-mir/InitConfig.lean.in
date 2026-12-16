@@ -1,0 +1,127 @@
+import Std
+namespace Checked
+
+theorem validName (n : Nat) : (1 ≤ n ∧ n ≤ 32) ↔ n ≠ 0 ∧ n < 33 := by omega
+
+-- Duplicate entries do not change the set tested by the allocator.
+theorem ids (left right : List Nat) (v id : Nat) :
+    id ∈ left ++ v :: right ↔ id = v ∨ id ∈ left ++ right := by
+  simp only [List.mem_append, List.mem_cons]; grind
+
+theorem member (s row len : Nat) (inRow : row+len ≤ s) (comma : Bool) :
+    row+len+(if comma then 1 else 0) ≤ s+(if comma then 1 else 0) := by
+  cases comma <;> simp <;> omega
+
+theorem freeId (n : Nat) :
+    1000 ≤ n ∧ n ≤ 60000 ↔ 1000 ≤ n ∧ n-1000 < 59001 := by omega
+
+theorem plan (user primary uid gid : Bool) :
+    ((!user || !uid) && (primary || !gid)) = true ↔
+    ¬(user ∧ uid) ∧ ¬(¬ primary ∧ gid) := by
+  cases user <;> cases primary <;> cases uid <;> cases gid <;> decide
+
+theorem systemId (n : Nat) :
+    100 ≤ n ∧ n ≤ 999 ↔ 100 ≤ n ∧ n-100 < 900 := by omega
+
+theorem groups (primary id : Nat) (tail : List Nat) :
+    id ∉ primary :: tail ↔ id ≠ primary ∧ id ∉ tail := by simp
+
+theorem append (len : Nat) (newline : Bool) :
+    (if len ≠ 0 ∧ ¬ newline then 1 else 0) = 0 ↔ len = 0 ∨ newline := by
+  cases newline <;> simp
+
+theorem cronField (curr step last : Nat) (inc : step > 0) (fit : curr+step ≤ last) (h : last ≤ 59) :
+    curr+step < 256 ∧ last-(curr+step) < last-curr := by omega
+
+-- Folding bit seven into bit zero preserves both encodings of Sunday.
+theorem fiveFields (mask : Nat) (h : mask < 256) :
+    (mask%128%2 = 1 ∨ mask/128%2 = 1) ↔ mask%2 = 1 ∨ mask ≥ 128 := by omega
+
+theorem cronMatch (day week starDay starWeek : Bool)
+    (d : starDay → day) (w : starWeek → week) :
+    (if starDay || starWeek then day && week else day || week) =
+    (if starDay then week else if starWeek then day else day || week) := by
+  cases starDay <;> cases starWeek <;> simp_all
+
+theorem nextAfter (sec m : Nat) :
+    sec/60+1 ≤ m ↔ sec < m*60 := by omega
+
+theorem decode (a b c : Nat) (ha : a < 4) (hb : b < 8) (hc : c < 8) :
+    let v := a*64+b*8+c
+    v < 256 ∧ v/64 = a ∧ v/8%8 = b ∧ v%8 = c := by dsimp; omega
+
+-- Last-writer wins for one option bit, independently of earlier options.
+def update (bit set clear : Bool) := (bit && !clear) || set
+
+theorem fstab (bit set clear last : Bool) :
+    update (update bit set clear) last (!last) = last := by
+  cases last <;> simp [update]
+
+theorem validate (bind remount extra data : Bool) :
+    (!(bind && !remount && (extra || data))) =
+    (!bind || remount || (!extra && !data)) := by
+  cases bind <;> cases remount <;> cases extra <;> cases data <;> decide
+
+theorem sourcePath (dir id : List Nat) :
+    (dir ++ 47 :: id).drop (dir.length+1) = id := by simp
+
+theorem entries (rows : List Nat) (keep : Nat → Bool) :
+    (rows.filter keep).length ≤ rows.length := List.length_filter_le _ _
+
+-- Services and timers are separate namespaces even if names coincide.
+def overlay (enabled : Bool) (incoming prior : Option Nat) : Option Nat :=
+  if enabled then incoming.or prior else prior
+
+theorem units (old newer : Option Nat) (enabled : Bool) :
+    (overlay enabled newer old, overlay enabled none old) =
+    (if enabled then newer.or old else old, old) := by
+  cases enabled <;> simp [overlay]
+
+theorem apply (before after : List Nat) (old value : Nat) :
+    (before ++ value :: after).length = (before ++ old :: after).length := by simp
+
+theorem signal (n : Int) : (1 ≤ n ∧ n ≤ 31) ↔ 0 < n ∧ n < 32 := by omega
+
+theorem rank (a b : Bool) :
+    (if a then 0 else if b then 1 else 2) < 2 ↔ a ∨ b := by
+  cases a <;> cases b <;> decide
+
+-- A strict promotion pays for pushing a new pending logger, even in a cycle.
+theorem promote (old new rest pending : Nat) (h : new < old) :
+    2*(rest+new) + (pending+1) < 2*(rest+old) + pending := by omega
+
+theorem defaults (tail : List String) :
+    (["/etc"] ++ tail).head? = some "/etc" := by simp
+
+-- Flushing pending services on a section change and at EOF gives the
+-- same order as taking the named services in file order.
+def flush (pending : Option String) (out : List String) : List String :=
+  match pending with
+  | some name => if name.isEmpty then out else out ++ [name]
+  | none => out
+
+theorem parse (rows : List String) (a b : String) (ha : a.isEmpty = false) (hb : b.isEmpty = false) :
+    flush (some b) (flush (some a) rows) = rows ++ [a,b] := by simp [flush, ha, hb]
+
+theorem backupLimit (v : Option Nat) (h : v = none) :
+    v.getD 3 = 3 := by simp [h]
+
+theorem restartDelay (v : Option Nat) (h : v = none) :
+    v.getD 1 = 1 := by simp [h]
+
+theorem maxDelay (v : Option Nat) (h : v = none) :
+    v.getD 60 = 60 := by simp [h]
+
+theorem configNames (rows : List String) (valid : String → Bool) (name : String) :
+    name ∈ rows.filter valid ↔ name ∈ rows ∧ valid name = true := by simp
+
+theorem argv (single double : Bool) (h : ¬ (single ∧ double)) :
+    ¬ ((if double then single else !single) ∧ double) := by
+  cases single <;> cases double <;> simp_all
+
+theorem duration (n : Nat) :
+    n*86400 ≤ 18446744073709551615 ↔ n ≤ 213503982334601 := by omega
+
+theorem receive (before seen : Bool) :
+    ((before || seen) && !before) = (seen && !before) := by
+  cases before <;> cases seen <;> decide
