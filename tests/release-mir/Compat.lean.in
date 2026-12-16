@@ -1,0 +1,257 @@
+import Std
+namespace Checked
+abbrev Span := Nat × Nat
+abbrev State := Nat × List (Option Span)
+abbrev Step := State → List State
+abbrev Bytes := List UInt8
+
+-- A parse node is classified as a literal byte or a non-literal.
+private def gather : List (Option UInt8) → Option Bytes
+  | [] => some []
+  | none :: _ => none
+  | some b :: xs => (gather xs).map (b :: ·)
+
+private theorem allBytes (xs : List (Option UInt8)) (bs : Bytes) :
+    gather xs = some bs ↔ xs = bs.map some := by
+  induction xs generalizing bs with
+  | nil => cases bs <;> simp [gather]
+  | cons x xs ih => cases x <;> cases bs <;> simp [gather,ih] <;> grind
+
+private def fast (icase : Bool) (xs : List (List (Option UInt8))) :=
+  if icase then none else match xs with
+  | [x] => if x.isEmpty then none else gather x
+  | _ => none
+
+theorem compiler (mode : Fin 4) (icase : Bool) (xs : List (List (Option UInt8))) (bs : Bytes) :
+    ((mode.val = 2 ∨ mode.val = 3) ↔ mode.val ≥ 2) ∧
+    ((mode.val = 1 ∨ mode.val = 2) ↔ mode.val ≠ 0 ∧ mode.val ≠ 3) ∧
+    (fast icase xs = some bs ↔ ¬icase ∧ bs ≠ [] ∧ xs = [bs.map some]) := by
+  refine ⟨by omega,by omega,?_⟩
+  cases icase
+  · match xs with
+    | [] | _::_::_ => simp [fast]
+    | [x] => cases x <;> cases bs <;> simp [fast,allBytes]
+  · simp [fast]
+
+-- The bound is on the distinct states after each node, before truncation.
+private def layer (op : Step) (front : List State) :=
+  ((front.flatMap op).eraseDups).take 4096
+
+private def walk : List Step → List State → List State
+  | [],front => front
+  | op::ops,front =>
+    let next := layer op front
+    if next.isEmpty then [] else walk ops next
+
+private def fits : List Step → List State → Prop
+  | [],_ => True
+  | op::ops,front =>
+    (front.flatMap op).eraseDups.length ≤ 4096 ∧ fits ops (layer op front)
+
+private def via : List Step → State → State → Prop
+  | [],s,t => t = s
+  | op::ops,s,t => ∃ u ∈ op s, via ops u t
+
+private theorem reach (ops : List Step) (front : List State) (h : fits ops front) (t : State) :
+    t ∈ walk ops front ↔ ∃ s ∈ front, via ops s t := by
+  induction ops generalizing front with
+  | nil => simp [walk,via]
+  | cons op ops ih =>
+    rw [fits] at h
+    have eq (u : State) : u ∈ layer op front ↔ ∃ s ∈ front, u ∈ op s := by
+      rw [layer,List.take_of_length_le h.1,List.mem_eraseDups,List.mem_flatMap]
+    have r := ih _ h.2
+    simp only [walk]
+    split
+    · rename_i empty
+      simp only [via,List.not_mem_nil, false_iff]
+      rintro ⟨s,a,u,b,_⟩
+      have q := (eq u).mpr ⟨s,a,b⟩
+      simp_all
+    · rw [r]
+      simp only [eq,via]; grind
+
+theorem sequence (ops : List Step) (s t : State) (h : fits ops [s]) :
+    t ∈ walk ops [s] ↔ via ops s t := by simp [reach ops [s] h t]
+
+-- The first state in enumeration order wins equal-length ties.
+private def update (old : Option State) (s : State) :=
+  match old with
+  | none => some s
+  | some best => if s.1 > best.1 then some s else old
+
+private def Best (xs : List State) : Option State → Prop
+  | none => xs = []
+  | some s => ∃ l r, xs = l ++ s::r ∧ (∀ t ∈ l, t.1 < s.1) ∧ (∀ t ∈ r, t.1 ≤ s.1)
+
+private theorem keepBest (xs : List State) (old : Option State) (s : State)
+    (h : Best xs old) : Best (xs++[s]) (update old s) := by
+  cases old with
+  | none => exact ⟨xs,[],rfl,by rw [show xs = [] from h]; simp,by simp⟩
+  | some t =>
+    obtain ⟨l,r,rfl,before,after⟩ := h
+    rw [update]
+    split
+    · refine ⟨_,[],rfl,?_,by simp⟩
+      intro u hu
+      rcases List.mem_append.mp hu with a|a
+      · have := before _ a; omega
+      · rcases List.mem_cons.mp a with rfl|a
+        · omega
+        · have := after _ a; omega
+    · refine ⟨l,r++[s],by simp,before,?_⟩
+      intro u hu
+      rcases List.mem_append.mp hu with a|a
+      · exact after _ a
+      · have := List.mem_singleton.mp a; subst u; omega
+
+private theorem result (xs : List State) : Best xs (xs.foldl update none) := by
+  rw [← List.reverse_reverse xs]
+  generalize xs.reverse = ys
+  induction ys with
+  | nil => rfl
+  | cons x ys ih => rw [List.reverse_cons,List.foldl_append]; exact keepBest _ _ _ ih
+
+theorem longest (branches : List (List State)) :
+    Best branches.flatten (branches.foldl (fun old states => states.foldl update old) none) := by
+  have eq (old : Option State) :
+      branches.foldl (fun old states => states.foldl update old) old =
+      branches.flatten.foldl update old := by
+    induction branches generalizing old <;> simp_all
+  rw [eq]; exact result _
+
+private def scan (atPos : Nat → Option State) (index : Nat → Nat) : Nat → Nat → Option (Nat × State)
+  | 0,_ => none
+  | fuel+1,i => match atPos (index i) with
+    | some s => some (index i,s)
+    | none => scan atPos index fuel (i+1)
+
+private theorem ordered (atPos : Nat → Option State) (index : Nat → Nat) (fuel i : Nat) :
+    match scan atPos index fuel i with
+    | none => ∀ j, i ≤ j → j < i+fuel → atPos (index j) = none
+    | some (p,s) => ∃ j, i ≤ j ∧ j < i+fuel ∧ p = index j ∧ atPos p = some s ∧
+        ∀ l, i ≤ l → l < j → atPos (index l) = none := by
+  induction fuel generalizing i with
+  | zero => simp [scan]; omega
+  | succ f ih =>
+    rw [scan]
+    cases e : atPos (index i) with
+    | some s => exact ⟨i,by omega,by omega,rfl,e,fun _ _ _ => by omega⟩
+    | none =>
+      specialize ih (i+1)
+      simp only
+      cases h : scan atPos index f (i+1) with
+      | none =>
+        rw [h] at ih
+        intro l lo hi
+        by_cases eq : l = i
+        · exact eq.symm ▸ e
+        · exact ih _ (by omega) (by omega)
+      | some x =>
+        rw [h] at ih
+        obtain ⟨j,lo,hi,p,v,prev⟩ := ih
+        refine ⟨j,by omega,by omega,p,v,?_⟩
+        intro l _ _
+        by_cases eq : l = i
+        · exact eq.symm ▸ e
+        · exact prev _ (by omega) (by omega)
+
+private def forward (atPos : Nat → Option State) (start n : Nat) :=
+  if n < start then none else scan atPos (start+·) (n-start+1) 0
+
+private def First (atPos : Nat → Option State) (start n : Nat) : Option (Nat × State) → Prop
+  | none => ∀ i, start ≤ i → i ≤ n → atPos i = none
+  | some (p,s) => start ≤ p ∧ p ≤ n ∧ atPos p = some s ∧
+      ∀ i, start ≤ i → i < p → atPos i = none
+
+private theorem fromPos (atPos : Nat → Option State) (start n : Nat) :
+    First atPos start n (forward atPos start n) := by
+  unfold forward
+  split
+  · simp only [First]; intro; omega
+  · have h := ordered atPos (start+·) (n-start+1) 0
+    cases e : scan atPos (start+·) (n-start+1) 0 with
+    | none =>
+      rw [e] at h
+      intro i lo hi
+      simpa only [show start+(i-start) = i by omega] using h (i-start) (by omega) (by omega)
+    | some x =>
+      rw [e] at h
+      obtain ⟨j,lo,hi,u,v,k⟩ := h
+      refine ⟨by omega,by omega,v,?_⟩
+      intro i _ _
+      simpa only [show start+(i-start) = i by omega] using k (i-start) (by omega) (by omega)
+
+private def literal (hit : Nat → Prop) [DecidablePred hit] (len i : Nat) : Option State :=
+  if hit i then some (i+len,[]) else none
+
+private def direct (start len : Nat) (pos : Option Nat) :=
+  pos.map (fun rel => (start+rel,start+rel+len,([] : List (Option Span))))
+
+-- The relative first-hit contract is supplied by byte search.
+theorem captures (atPos : Nat → Option State) (start n len : Nat) (rel : Option Nat)
+    (hit : Nat → Prop) [DecidablePred hit]
+    (scanOK : match rel with
+      | none => ∀ i, start+i ≤ n → ¬hit (start+i)
+      | some i => start+i+len ≤ n ∧ hit (start+i) ∧ ∀ j < i, ¬hit (start+j)) :
+    First atPos start n (forward atPos start n) ∧
+    First (literal hit len) start n (direct start len rel) := by
+  refine ⟨fromPos ..,?_⟩
+  cases rel with
+  | none =>
+    intro i lo hi
+    have h := scanOK (i-start) (by omega)
+    rw [show start+(i-start) = i by omega] at h
+    simp [literal,h]
+  | some j =>
+    obtain ⟨hi,h,e⟩ := scanOK
+    simp only [direct,Option.map_some,First,literal,h,ite_true]
+    refine ⟨by omega,by omega,trivial,?_⟩
+    intro i a b
+    have neq := e (i-start) (by omega)
+    rw [show start+(i-start) = i by omega] at neq
+    simp [neq]
+
+theorem has (atPos : Nat → Option State) (n : Nat) (result : Option (Nat × State))
+    (ok : First atPos 0 n result) :
+    result.isSome ↔ ∃ i ≤ n, (atPos i).isSome := by
+  cases result with
+  | none => simp; intro i hi; simp [ok i (by omega) hi]
+  | some x =>
+    obtain ⟨_,hi,h,_⟩ := ok
+    simp only [Option.isSome_some,true_iff]
+    exact ⟨_,hi,by rw [h]; rfl⟩
+
+theorem anchored (s : Option State) :
+    s.map (fun t => (t.1,t.2.head?.join)) =
+      s.map (fun t => (t.1,t.2[0]?.getD none)) := by
+  cases s with
+  | none => rfl
+  | some t => cases t with | mk p caps => cases caps <;> rfl
+
+private def reverseScan (atPos : Nat → Option State) (n lim : Nat) :=
+  if lim = 0 ∨ n < lim then none else scan atPos (fun i => lim-1-i) lim 0
+
+theorem backwards (atPos : Nat → Option State) (n lim : Nat) :
+    match reverseScan atPos n lim with
+    | none => n < lim ∨ ∀ i < lim, atPos i = none
+    | some (p,s) => p < lim ∧ lim ≤ n ∧ atPos p = some s ∧
+      ∀ i, p < i → i < lim → atPos i = none := by
+  unfold reverseScan
+  by_cases bad : lim = 0 ∨ n < lim
+  · rw [ite_eq_left bad]; rcases bad with h|h
+    · exact .inr (fun _ _ => by omega)
+    · exact .inl h
+  rw [ite_eq_right bad]
+  have h := ordered atPos (fun i => lim-1-i) lim 0
+  cases e : scan atPos (fun i => lim-1-i) lim 0 with
+  | none =>
+    rw [e] at h
+    refine .inr (fun i _ => ?_)
+    simpa only [show lim-1-(lim-1-i) = i by omega] using h (lim-1-i) (by omega) (by omega)
+  | some x =>
+    rw [e] at h
+    obtain ⟨j,lo,hi,u,v,k⟩ := h
+    refine ⟨by omega,by omega,v,?_⟩
+    intro i _ _
+    simpa only [show lim-1-(lim-1-i) = i by omega] using k (lim-1-i) (by omega) (by omega)

@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,838 | 55,844 |
+| Blocks in bodies with functional checks | 55,991 | 55,997 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,019 | 2,020 |
-| Cyclic without functional checks | 1,625 | 1,624 |
+| Acyclic without functional checks | 2,017 | 2,018 |
+| Cyclic without functional checks | 1,620 | 1,619 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,34 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Capture selection
+
+The [reader](compat.py) checks the [seven graphs](Compat.mir.in), parser
+fields, literal tags and UTF-8 constant. [Lean](Compat.lean.in) checks
+the syntax decisions for extended expressions and newline matching,
+and characterizes selection of the case-sensitive literal path from a
+successful parse. The sequence proof uses a relation for each node.
+When at most 4,096 distinct states arise at each step, removing duplicates
+and stopping on an empty frontier preserves reachability.
+
+The longest end position wins. On a tie, the first enumerated state
+retains its captures. Forward search includes the final position.
+Backward search uses the truncated subject and excludes its upper
+endpoint. Separate claims cover the first capture projection, existence
+and absolute offsets from a relative literal hit. These rely on the
+per-position matcher and first-hit byte search. They do not establish
+the node semantics, POSIX subexpression disambiguation or completeness
+after truncating a larger state set.
+
+Each guest in each harness mode checked 7,056 existence and anchored
+queries plus 43,008 forward and backward queries against literal
+alternatives with capture positions. The first oracle wrongly rejected
+an unmatched closing parenthesis. POSIX.1-2024 XBD 9, archived clause
+`V1_chap09#76`, requires a preceding opening parenthesis for its special
+meaning in an ERE. Both guests matched the literal `a)` and rejected
+unclosed openings. The graph checks rejected all 153 block deletions
+and 699 other changes per target. Nine altered models failed in Lean.
 
 ## Scanner derivatives
 
