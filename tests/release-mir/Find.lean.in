@@ -1,0 +1,17 @@
+def need (xs : List α) (p : Nat) (error : β) : Nat × Except β α :=
+  match xs[p]? with
+  | some a => (p+1, .ok a)
+  | none => (p, .error error)
+
+theorem needArg (xs : List α) (p : Nat) (error : β) (bound : xs.length < 2^64) :
+    (∀ h : p < xs.length, need xs p error = (p+1, .ok xs[p]) ∧ p+1 < 2^64) ∧
+    (xs.length ≤ p → need xs p error = (p, .error error)) := by
+  constructor
+  · intro h
+    rw [need, List.getElem?_eq_getElem h]
+    exact ⟨rfl, by omega⟩
+  · intro h
+    rw [need, List.getElem?_eq_none h]
+#print axioms needArg
+
+set_option maxRecDepth 3000

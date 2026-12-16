@@ -1,12 +1,17 @@
 import Std
 namespace Checked
 
--- The accepted template fragment has short literal runs and plain Display slots.
+-- The accepted template fragment has literal runs and plain Display slots.
 -- The final zero terminates the program, never a literal run.
 def render (read : String → List Nat) : Nat → List Nat → List String → Option (List Nat)
   | 0, _, _ => none
   | _+1, [0], [] => some []
   | n+1, 192 :: rest, x :: xs => (render read n rest xs).map (read x ++ ·)
+  | n+1, 128 :: lo :: hi :: rest, xs =>
+    let len := lo + 256*hi
+    if 128 ≤ len && len ≤ rest.length then
+      (render read n (rest.drop len) xs).map (rest.take len ++ ·)
+    else none
   | n+1, len :: rest, xs =>
     if 0 < len && len < 128 && len ≤ rest.length then
       (render read n (rest.drop len) xs).map (rest.take len ++ ·)

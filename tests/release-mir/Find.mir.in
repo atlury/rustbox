@@ -1,0 +1,56 @@
+slice
+_12 = no_retag copy ((*_1).0: &[u8]); _13 = no_retag copy ((*_1).1: &[u8]); _8 = alloc::string::String::from_utf8_lossy(move _13) =>
+_7 = &_8; _10 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(move _7) =>
+_9 = [move _10]; _11 = &_9; _6 = Arguments::<'_>::new::<@size@, 1>(const @raw@, move _11) =>
+_5 = alloc::fmt::format(move _6) =>
+drop(_8) =>
+_4 = must_use::<alloc::string::String>(move _5) =>
+_3 = &_4; _2 = <alloc::string::String as Deref>::deref(move _3) =>
+_0 = find_err(move _12, move _2) =>
+drop(_4) =>
+return;
+
+owned
+_13 = no_retag copy (_1.0: &alloc::vec::Vec<u8>); _2 = <alloc::vec::Vec<u8> as Deref>::deref(move _13) =>
+_14 = no_retag copy (_1.1: &[u8]); _9 = alloc::string::String::from_utf8_lossy(move _14) =>
+_8 = &_9; _11 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(move _8) =>
+_10 = [move _11]; _12 = &_10; _7 = Arguments::<'_>::new::<@size@, 1>(const @raw@, move _12) =>
+_6 = alloc::fmt::format(move _7) =>
+drop(_9) =>
+_5 = must_use::<alloc::string::String>(move _6) =>
+_4 = &_5; _3 = <alloc::string::String as Deref>::deref(move _4) =>
+_0 = find_err(move _2, move _3) =>
+drop(_5) =>
+return;
+
+pair
+_15 = no_retag copy (_1.0: &[u8]); _16 = no_retag copy (_1.1: &[u8]); _8 = alloc::string::String::from_utf8_lossy(move _16) =>
+_7 = &_8; _17 = no_retag copy (_1.2: &[u8]); _10 = alloc::string::String::from_utf8_lossy(move _17) =>
+_9 = &_10; _12 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(move _7) =>
+_13 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(move _9) =>
+_11 = [move _12, move _13]; _14 = &_11; _6 = Arguments::<'_>::new::<@size@, 2>(const @raw@, move _14) =>
+_5 = alloc::fmt::format(move _6) =>
+drop(_10) =>
+drop(_8) =>
+_4 = must_use::<alloc::string::String>(move _5) =>
+_3 = &_4; _2 = <alloc::string::String as Deref>::deref(move _3) =>
+_0 = find_err(move _15, move _2) =>
+drop(_4) =>
+return;
+
+need
+_18 = copy (*_2); _17 = core::slice::<impl [&[u8]]>::get::<usize>(move _1, move _18) -> [return: bb9, unwind unreachable];
+_11 = &_12; _14 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(move _11) =>
+_13 = [move _14]; _15 = &_13; _10 = Arguments::<'_>::new::<@size@, 1>(const @raw@, move _15) =>
+_9 = alloc::fmt::format(move _10) =>
+drop(_12) =>
+_8 = must_use::<alloc::string::String>(move _9) =>
+_7 = &_8; _6 = <alloc::string::String as Deref>::deref(move _7) =>
+_5 = find_err(move _4, move _6) =>
+_0 = core::result::Result::<&[u8], alloc::vec::Vec<u8>>::Err(move _5); drop(_8) -> [return: bb12, unwind unreachable];
+_19 = discriminant(_17); switchInt(move _19) -> [1: bb10, 0: bb11, otherwise: bb14];
+_20 = no_retag copy ((_17 as Some).0: &&[u8]); _16 = copy (*_20); (*_2) = Add(copy (*_2), const 1_usize); _0 = core::result::Result::<&[u8], alloc::vec::Vec<u8>>::Ok(copy _16); goto -> bb13;
+_12 = alloc::string::String::from_utf8_lossy(move _3) -> [return: bb1, unwind unreachable];
+goto -> bb13;
+return;
+unreachable;

@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 52,080 | 52,086 |
+| Blocks in bodies with functional checks | 52,208 | 52,214 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,227 | 2,228 |
+| Acyclic without functional checks | 2,216 | 2,217 |
 | Cyclic without functional checks | 1,676 | 1,675 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1357,6 +1357,29 @@ and 17 constant changes and all 96 single-block deletions. Lean
 rejected eleven incorrect examples. In each overflow mode each guest
 compared the Rust factor engine with Python integers on 4,096 cases
 and all powers of ten from exponent zero through 1,023.
+
+## Find arguments
+
+The [reader](find_args.py) matches the [argument fetch and ten
+diagnostic closures](Find.mir.in) in find. The [cursor proof](Find.lean.in)
+shows that a present token is returned with exactly one increment
+within the word bound. An absent token leaves the position unchanged.
+The [format interpreter](display.lean.in) checks the argument order,
+literal bytes and end marker against a separate message list. It
+accepts a two-byte little-endian length after marker 128 for long
+literals, used here by the list of supported regular expressions.
+All 60 earlier template proofs ran again with the extended interpreter.
+
+The contracts assume the declared captures and ordinary lossy UTF-8
+conversion, allocation, formatting and drops. The outer program name
+and newline use the existing find_err check. The choice of predicate
+or failure at the call site remains outside these local claims.
+
+Per target Lean rejected a changed literal in each of eleven messages.
+The matcher rejected 367 register, 118 edge, 93 operation, 23 capture
+and one increment change plus 128 single-block deletions. Both full
+and compact Linux installations returned the expected statuses and
+diagnostics in eleven failure cases and one successful argument fetch.
 
 ## Ordered expressions
 
