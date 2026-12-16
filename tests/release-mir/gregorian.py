@@ -1,4 +1,4 @@
-"""Exact release graphs for Gregorian month lengths and the cron CTFE copy."""
+"""Exact release graphs for Gregorian month lengths and signed civil date conversions."""
 from values import bodies, check_lean, here, instructions
 
 
@@ -50,6 +50,11 @@ graphs = {
         "goto -> bb20;", "return;")),
 }
 
+forward, reverse = (tuple(s.splitlines()) for s in (here/"Civil.mir.in").read_text().strip().split("\n\n"))
+for crate in (cron, core):
+    graphs[crate, "fn days_from_civil(_1: i64, _2: i64, _3: i64) -> i64 {", False] = "calendar", forward
+    graphs[crate, "fn civil_from_days(_1: i64) -> (i64, i64, i64) {", False] = "reconstruct", reverse
+
 
 def validate(arch, files, out):
     seen, claims = set(), {}
@@ -71,4 +76,8 @@ def validate(arch, files, out):
     dest = out / (arch+"-calendar.lean")
     dest.write_text((here/"calendar.lean.in").read_text())
     check_lean(dest, ["leap", "month"])
+    dest = out / (arch+"-civil.lean")
+    dest.write_text((here/"Civil.lean.in").read_text())
+    check_lean(dest, ["yearMono", "edge", "yearBounds", "monthBounds", "era", "yearLength",
+                      "reconstruct", "calendar", "encodeBounds", "decodeBounds", "startMono", "recover"])
     return claims

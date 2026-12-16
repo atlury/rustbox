@@ -22,30 +22,9 @@ pub fn days_in_month(y: i64, m: i64) -> i64 {
     }
 }
 
-/// Convert civil `(year, month 1..=12, day 1..=31)` to days since `1970-01-01`
-/// using Howard Hinnant's algorithm.
-pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = y - if m <= 2 { 1 } else { 0 };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// Convert days since `1970-01-01` to UTC `(year, month 1..=12, day 1..=31)`.
-pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    (y + if m <= 2 { 1 } else { 0 }, m, d)
-}
+#[path = "../../init/src/civil.rs"]
+mod civil;
+pub use civil::{civil_from_days, days_from_civil};
 
 pub fn utc_year_from_epoch(sec: i64) -> i64 {
     civil_from_days(sec.div_euclid(86_400)).0

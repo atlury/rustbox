@@ -119,29 +119,9 @@ const fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
-#[inline]
-const fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = y - if m <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-#[inline]
-const fn civil_from_days(z: i64) -> (i64, u8, u8) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    (y + if m <= 2 { 1 } else { 0 }, m as u8, d as u8)
-}
+#[path = "civil.rs"]
+mod civil;
+use civil::{civil_from_days, days_from_civil};
 
 impl CronMask {
     pub fn parse_five_fields(fields: [&str; 5]) -> Result<Self, ()> {
@@ -192,7 +172,8 @@ impl CronMask {
     /// Exact Unix timestamp (seconds) of the next matching minute strictly after `unix_sec`.
     pub fn next_after(&self, unix_sec: u64) -> Option<u64> {
         let start_min = unix_sec.checked_div(60)?.checked_add(1)?;
-        let (mut y, mut m, mut d) = civil_from_days((start_min / 1440) as i64);
+        let (mut y, m, d) = civil_from_days((start_min / 1440) as i64);
+        let (mut m, mut d) = (m as u8, d as u8);
         let mut h = ((start_min % 1440) / 60) as u8;
         let mut min = (start_min % 60) as u8;
         let y_limit = y.checked_add(8)?;

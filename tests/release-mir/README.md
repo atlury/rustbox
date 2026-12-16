@@ -31,12 +31,12 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,349 | 14,349 |
-| Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 39,802 | 39,814 |
-| Acyclic bodies | 12,480 | 12,481 |
+| Function bodies | 14,347 | 14,347 |
+| Blocks | 276,436 | 276,418 |
+| Blocks in bodies with functional checks | 39,838 | 39,850 |
+| Acyclic bodies | 12,478 | 12,479 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,140 | 3,139 |
+| Acyclic without functional checks | 3,134 | 3,133 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -564,7 +564,7 @@ the surrounding commands or verify the error types' Display methods.
 
 ## Gregorian month lengths
 
-The [four release graphs](gregorian.py) include cron's constant-evaluation
+The [four month-length graphs](gregorian.py) include cron's constant-evaluation
 copy. [Lean](calendar.lean.in) checks signed remainder tests against
 divisibility, the century exception and the alternating month lengths
 on either side of July. Invalid months return zero. Both graphs for
@@ -576,8 +576,28 @@ Python calendar results, including days since the epoch, day of year
 and ISO week and year. They checked all 65,536 packed ZIP date values
 and all 65,536 time values separately. The earlier and shared helpers
 agreed in both assertion modes on both targets. Each installed profile
-also passed 80 date and 32 ZIP timestamp checks. General conversion
-between civil dates and epoch days remains open.
+also passed 80 date and 32 ZIP timestamp checks.
+
+The [shared conversions](../../engines/init/src/civil.rs) use
+[Hinnant’s March-based calendar](https://howardhinnant.github.io/date_algorithms.html).
+The reader checks [both graphs](Civil.mir.in) in each crate.
+[Lean](Civil.lean.in) compares encoding with a cumulative month table
+and counts leap years by divisibility. It checks all 399 internal
+year boundaries, proves monotonicity within an era and proves that
+re-encoding a decoded day recovers the input. It proves the reverse
+identity for dates bounded by the next month and the next March.
+The signed bounds cover
+epochs within 10^15 days and valid dates within 3 × 10^12 years of year
+zero. This assumes Rust Euclidean division and remainder. Proving every
+caller stays in range remains open.
+
+Per target the reader rejected a change to each of the 36 blocks.
+Lean rejected four changes to epoch, month and century arithmetic.
+Each Linux guest compared both conversions with enumeration over
+2,921,940 days starting in year −2030 and checked 730,520 cron wakeups
+against the previous implementation in each overflow mode.
+Sharing the conversions removed two private constant-evaluation copies
+and saved 16 ARM64 bytes and 96 x86_64 bytes in rust-init.
 
 ## Byte string dictionaries
 

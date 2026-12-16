@@ -1,0 +1,228 @@
+import Std
+namespace Checked
+set_option maxHeartbeats 3000000
+def yearIndex (n : Int) := (n - n/1460 + n/36524 - n/146096)/365
+def start (y : Int) := y*365 + y/4 - y/100 + y/400
+def monthIndex (n : Int) := (5*n+2)/153
+def offset (m : Int) := (153*m+2)/5
+
+theorem yearMono (a b : Int) (lo : 0 ≤ a) (ab : a ≤ b) (_hi : b < 146097) :
+    yearIndex a ≤ yearIndex b := by
+  unfold yearIndex
+  have : a/36524 - a/146096 ≤ b/36524 - b/146096 := by
+    by_cases last : b = 146096 <;> omega
+  omega
+#print axioms yearMono
+
+theorem edge (i : Fin 399) :
+    yearIndex (start (i.val+1)-1) = i.val ∧ yearIndex (start (i.val+1)) = i.val+1 := by
+  revert i
+  decide +kernel
+#print axioms edge
+
+theorem yearBounds (n : Int) (a : 0 ≤ n) (b : n < 146097) :
+    let y := yearIndex n
+    0 ≤ y ∧ y < 400 ∧ start y ≤ n ∧ n < start (y+1) := by
+  let y := yearIndex n
+  have z : 0 ≤ y ∧ y < 400 := by unfold y yearIndex; omega
+  refine ⟨z.1, z.2, ?_, ?_⟩
+  · change start y ≤ n
+    by_cases h : y = 0
+    · rw [h]; exact a
+    have e := (edge ⟨(y-1).toNat, by omega⟩).1
+    simp only [show (↑(y-1).toNat : Int) = y-1 by omega, Int.sub_add_cancel] at e
+    apply Classical.byContradiction; intro bad
+    have bound : start y - 1 < 146097 := by unfold start; omega
+    have := yearMono _ _ a (show n ≤ start y-1 by omega) bound
+    omega
+  · change n < start (y+1)
+    by_cases h : y = 399
+    · rw [h]; exact b
+    have e := (edge ⟨y.toNat, by omega⟩).2
+    simp only [show (↑y.toNat : Int) = y by omega] at e
+    apply Classical.byContradiction; intro bad
+    have bound : 0 ≤ start (y+1) := by unfold start; omega
+    have := yearMono _ _ bound (Int.le_of_not_gt bad) b
+    omega
+#print axioms yearBounds
+
+theorem monthBounds (d : Int) (a : 0 ≤ d) (b : d < 366) :
+    let m := monthIndex d
+    0 ≤ m ∧ m < 12 ∧ offset m ≤ d ∧ d < offset (m+1) := by
+  simp only [monthIndex,offset]
+  omega
+#print axioms monthBounds
+
+-- Each start is a count of completed March years since year zero.
+theorem era (a : Int) :
+    start a = a/400*146097 + (a%400)*365 + (a%400)/4 - (a%400)/100 := by
+  unfold start
+  omega
+#print axioms era
+
+def encode (y m d : Int) : Int :=
+  let a := y - if m ≤ 2 then 1 else 0
+  let i := a%400
+  let n := (153*(m + if m > 2 then -3 else 9)+2)/5 + d-1
+  a/400*146097 + (i*365 + i/4 - i/100 + n) - 719468
+
+def decode (z : Int) : Int × Int × Int :=
+  let x := z + 719468
+  let i := yearIndex (x%146097)
+  let y := i + x/146097 * 400
+  let n := x%146097 - (365*i + i/4 - i/100)
+  let k := monthIndex n
+  let d := n - offset k + 1
+  let m := k + if k < 10 then 3 else -9
+  (y + if m ≤ 2 then 1 else 0, m, d)
+
+theorem yearLength (i : Int) :
+    365 ≤ start (i+1) - start i ∧ start (i+1) - start i ≤ 366 := by
+  unfold start
+  omega
+#print axioms yearLength
+
+theorem reconstruct (z : Int) :
+    let (y,m,d) := decode z
+    encode y m d = z ∧ 1 ≤ m ∧ m ≤ 12 ∧ 1 ≤ d ∧ d ≤ 31 := by
+  let x := z + 719468
+  let a := x / 146097
+  let r := x % 146097
+  let i := yearIndex r
+  have h : 0 ≤ i ∧ i < 400 ∧ start i ≤ r ∧ r < start (i+1) :=
+    yearBounds r (by unfold r; omega) (by unfold r; omega)
+  have len := yearLength i
+  let n := r - (365*i + i/4 - i/100)
+  have nd : 0 ≤ n ∧ n < 366 := by
+    have hi : start i = 365*i + i/4 - i/100 := by unfold start; omega
+    unfold n; omega
+  let k := monthIndex n
+  have ms : 0 ≤ k ∧ k < 12 ∧ offset k ≤ n ∧ n < offset (k+1) := monthBounds n nd.1 nd.2
+  let m := k + if k < 10 then 3 else -9
+  let d := n - offset k + 1
+  have mr : 1 ≤ m ∧ m ≤ 12 ∧ m + (if m > 2 then -3 else 9) = k := by
+    unfold m
+    split <;> split <;> omega
+  have dr : 1 ≤ d ∧ d ≤ 31 := by
+    unfold d; unfold offset at *; omega
+  change encode (i+a*400 + if m ≤ 2 then 1 else 0) m d = z ∧ _
+  refine ⟨?_,mr.1,mr.2.1,dr.1,dr.2⟩
+  have q : (i+a*400)/400 = a := by omega
+  have l : (i+a*400)%400 = i := by omega
+  simp only [encode, Int.add_sub_cancel, q, l, mr.2.2]
+  change a * 146097 + (i*365 + i/4 - i/100 + (offset k + d - 1)) - 719468 = z
+  unfold d n
+  unfold a r x
+  omega
+#print axioms reconstruct
+
+-- Cumulative lengths from March through the end of January.
+def daysBefore (m : Int) : Int :=
+  if m = 3 then 0 else if m = 4 then 31 else if m = 5 then 61 else
+  if m = 6 then 92 else if m = 7 then 122 else if m = 8 then 153 else
+  if m = 9 then 184 else if m = 10 then 214 else if m = 11 then 245 else
+  if m = 12 then 275 else if m = 1 then 306 else 337
+
+theorem calendar (y m d : Int) (lo : 1 ≤ m) (hi : m ≤ 12) :
+    encode y m d = start (if m ≤ 2 then y-1 else y) + daysBefore m + d-1-719468 := by
+  have months : (153*(m + if m > 2 then -3 else 9)+2)/5 = daysBefore m := by
+    unfold daysBefore
+    grind (splits := 18)
+  unfold encode
+  simp only [months]
+  rw [era]
+  split <;> omega
+#print axioms calendar
+
+-- Bounds include all signed epoch seconds and nonnegative u64 cron timestamps.
+theorem encodeBounds (y m d : Int) (year : -3000000000000 ≤ y ∧ y ≤ 3000000000000)
+    (month : 1 ≤ m ∧ m ≤ 12) (day : 1 ≤ d ∧ d ≤ 31) :
+    let a := y - if m ≤ 2 then 1 else 0
+    let k := m + if m > 2 then -3 else 9;
+    -3000000000001 ≤ a ∧ a ≤ 3000000000000 ∧
+    -2^62 ≤ a/400*146097 ∧ a/400*146097 ≤ 2^62 ∧
+    0 ≤ 153*k+2 ∧ 153*k+2 ≤ 1685 ∧
+    0 ≤ a%400 ∧ a%400 < 400 ∧ -2^62 ≤ encode y m d ∧ encode y m d ≤ 2^62 := by
+  simp only [encode]
+  split <;> split <;> omega
+#print axioms encodeBounds
+
+theorem decodeBounds (z : Int) (days : -10^15 ≤ z ∧ z ≤ 10^15) :
+    let x := z + 719468
+    let r := x%146097
+    let i := yearIndex r
+    let y := i+x/146097*400;
+    -2^62 ≤ x ∧ x ≤ 2^62 ∧ 0 ≤ r ∧ r < 146097 ∧
+    0 ≤ r-r/1460+r/36524-r/146096 ∧ 0 ≤ i ∧ i < 400 ∧
+    0 ≤ r-(365*i+i/4-i/100) ∧ r-(365*i+i/4-i/100) < 366 ∧
+    -3000000000000 ≤ y ∧ y < 3000000000000 := by
+  let r := (z+719468)%146097
+  have h := yearBounds r (by unfold r; omega) (by unfold r; omega)
+  have len := yearLength (yearIndex r)
+  unfold start at h len
+  unfold r at h len
+  dsimp only
+  omega
+#print axioms decodeBounds
+
+theorem startMono (a b : Int) (h : a ≤ b) : start a ≤ start b := by
+  by_cases eq : a = b
+  · simp [eq]
+  unfold start
+  omega
+#print axioms startMono
+
+-- A valid date cannot run into the next month or the next March.
+theorem recover (y m d : Int) (lo : 1 ≤ m) (hi : m ≤ 12) (day : 1 ≤ d)
+    (monthEnd : offset (m + if m > 2 then -3 else 9) + d ≤
+      offset ((m + if m > 2 then -3 else 9)+1))
+    (yearEnd : encode y m d + 719468 < start ((y - if m ≤ 2 then 1 else 0)+1)) :
+    decode (encode y m d) = (y,m,d) := by
+  let a := y - if m ≤ 2 then 1 else 0
+  let k := m + if m > 2 then -3 else 9
+  let n := offset k + d - 1
+  let x := encode y m d + 719468
+  have eq : x = start a + n := by
+    rw [era]
+    simp only [x, encode, n, offset, a, k]
+    omega
+  have km : 0 ≤ k ∧ k < 12 := by unfold k; split <;> omega
+  have pos : 0 ≤ n := by unfold n offset; omega
+  have endYear : x < start (a+1) := yearEnd
+  have span := yearLength a
+  let i := yearIndex (x%146097)
+  have yr : 0 ≤ i ∧ i < 400 ∧ start i ≤ x%146097 ∧ x%146097 < start (i+1) :=
+    yearBounds _ (by omega) (by omega)
+  let b := i + x/146097*400
+  have decomp (j : Int) : start (j+x/146097*400) = start j + x/146097*146097 := by
+    unfold start
+    omega
+  have bounds : start b ≤ x ∧ x < start (b+1) := by
+    unfold b
+    rw [show i+x/146097*400+1 = (i+1)+x/146097*400 by omega, decomp, decomp]
+    omega
+  have same : b = a := by
+    by_cases lt : b < a
+    · have := startMono (b+1) a lt; omega
+    by_cases gt : a < b
+    · have := startMono (a+1) b gt; omega
+    omega
+  have rem : x%146097 - (365*i + i/4 - i/100) = n := by
+    have part : start i = 365*i + i/4 - i/100 := by unfold start; omega
+    have e : start b = start i + x/146097*146097 := decomp i
+    rw [same] at e
+    omega
+  have index : monthIndex n = k := by
+    have range : offset k ≤ n ∧ n < offset (k+1) := by
+      change offset k + d ≤ offset (k+1) at monthEnd
+      unfold n; omega
+    unfold offset at range
+    unfold monthIndex
+    omega
+  have month : k + (if k < 10 then 3 else -9) = m := by unfold k; split <;> split <;> omega
+  change (b + if _ then 1 else 0, _, _) = _
+  rw [rem, index, month, same]
+  unfold a n
+  simp only [Int.sub_add_cancel, Prod.mk.injEq, true_and]
+  omega
+#print axioms recover
