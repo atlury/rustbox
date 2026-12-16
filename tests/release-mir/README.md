@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 46,647 | 46,653 |
+| Blocks in bodies with functional checks | 46,711 | 46,717 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,533 | 2,534 |
+| Acyclic without functional checks | 2,522 | 2,523 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1416,10 +1416,10 @@ bodies with the same register operations can require different widths.
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 1,638 | 1,638 |
-| Closures | 1,158 | 1,160 |
+| Closures | 1,169 | 1,171 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,679 | 2,682 |
+| Distinct trace and arithmetic theorems | 2,690 | 2,693 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1827,6 +1827,17 @@ stores and loss of one callback link. In both overflow modes on both
 Linux guests the library passed 63 sets of item, entry and nesting
 checks, 32,805 expansion ratio cases and 20,490 raw path checks.
 
+Eleven closures capture another zero-sized closure by reference.
+The reader checks field order at construction, the projected slot,
+the reference type and the call target. Each target rejected 11 wrong
+slots and 11 wrong callees in MIR. Removing any of 11 links also failed.
+Lean rejected 16 changes each to receivers, argument tuples and tuple
+elements. The `initialRun` theorem relates the first negative predicate
+to prefix length and the remaining suffix. The source paths require
+negation of the captured predicate in `pkgconf` and `uniq`. Per target
+and overflow mode Linux probes of those Rust functions passed 12,276
+operator sequences and 234,372 field selections.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -1849,8 +1860,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 429 ARM64 callers to 565 callback references
-and 430 x86_64 callers to 567 references.
+`ARCH-callbacks.tsv` index links 440 ARM64 callers to 576 callback references
+and 441 x86_64 callers to 578 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -1926,8 +1937,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 2,481 paths through 814 bodies and
-271 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 2,488 paths through 817 bodies and
+274 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

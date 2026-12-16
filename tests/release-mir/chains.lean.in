@@ -912,3 +912,17 @@ theorem ratioSpec (input output ratio : Nat) (h : output < 2^64) :
     (ratio ≠ 0 ∧ output > max 1048576 (max input 1 * ratio)) := by
   omega
 #print axioms ratioSpec
+
+-- Scanning for the first nonmember returns exactly the initial run.
+theorem initialRun {α : Type} (member : α → Bool) (xs : List α) :
+    xs.findIdx (fun x => !(member x)) = (xs.takeWhile member).length ∧
+    xs.takeWhile member ++ xs.dropWhile member = xs ∧
+    (∀ x ∈ xs.takeWhile member, member x = true) ∧
+    (∀ x ∈ (xs.dropWhile member).head?, member x = false) := by
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    cases h : member a <;> simp [List.findIdx_cons, List.takeWhile, List.dropWhile, h, ih.1,
+      ih.2.1]
+    simpa using ih.2.2
+#print axioms initialRun

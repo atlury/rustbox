@@ -509,6 +509,20 @@ def sum_literal(rhs, ty, table):
         return tag, x
 
 
+def callback_fields(sig, body):
+    """A captured zero-sized callback has a debug constant instead of a place."""
+    if not closure.search(sig):
+        return {}
+    fields = {}
+    for name, path, loc in re.findall(r"^    debug (\w+) => const ZeroSized: "+site+";", body, re.M):
+        ty = "{closure@"+path+":"+loc+"}"
+        slots = set(re.findall(r"no_retag copy (\((?:\(\*_1\)|_1)\.(\d+): &"+re.escape(ty)+r"\));", body))
+        if len(slots) == 1:
+            place, i = slots.pop()
+            fields[place] = (int(i), name, ty)
+    return fields
+
+
 def translate(sig, body, table, tables, spans, constants, widths=None, path=None):
     if closure.search(sig) and sig.endswith(" -> () {") and instructions(body) == [["return;"]]:
         return [], "()", [], []
@@ -517,6 +531,12 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         return
     regs, operand, steps, start = parsed
     types = dict(re.findall(r"^\s+let (?:mut )?(_\d+): (.*);$", body.partition("    bb0:")[0], re.M))
+
+    for place, (_, name, ty) in callback_fields(sig, body).items():
+        for dest in re.findall(r"(_\d+) = no_retag copy "+re.escape(place)+";", body):
+            if types.get(dest) != "&"+ty:
+                return
+        regs[place] = "$"+name, "&"+ty
 
     # A mutable borrow can invalidate a scalar local's existing value.
     # Its post-call value cannot be recovered from the original binding.
@@ -863,6 +883,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             return
         index = re.fullmatch(r"<(\[.+\]|(?:alloc::vec::)?Vec<.+>) as (?:core::ops::)?"
                              r"Index(Mut)?<((?:(?:core::ops::)?Range(?:To|From)?<usize>)|usize)>>::index(_mut)?", name)
+        if call_site := re.fullmatch(r"<(\{closure@[^}]+\}) as (?:core::ops::)?Fn<.+>>::call", name):
+            ref = re.match(r"(?:move|copy) (_\d+), ", args)
+            if not ref or types.get(ref[1]) != "&"+call_site[1]:
+                return
         if index:
             if bool(index[2]) != bool(index[4]) or bool(index[2]) != types[reg].startswith("&mut "):
                 return
@@ -1565,6 +1589,9 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     scopes = scope_rules()
     for f in files:
         text = f.read_text()
+        constructed = {}
+        for path, loc, fields in re.findall(" = "+site+r" \{ ([^\n]+) \};", text):
+            constructed.setdefault((path, loc), []).append([x.partition(": ")[0] for x in fields.split(", ")])
         constants = promotions(text)
         constants.update(static_arrays(f, text))
         literals[f.name] = literal_values(text, tables[f.stem], claims)
@@ -1577,6 +1604,13 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 paths.add(m[1])
                 sites.setdefault((f.name, m.groups()), []).append(key)
                 layouts[key] = [(int(i), name) for name, _, i, _ in bindings.captures(body)]
+                extra = callback_fields(sig, body)
+                if extra:
+                    order = layouts[key]+[(i, name) for i, name, _ in extra.values()]
+                    if not constructed.get(m.groups()) or any(sorted(order) != list(enumerate(names))
+                                                               for names in constructed[m.groups()]):
+                        continue
+                    layouts[key] = order
             if key in checked:
                 continue
             if (f.name.startswith("rustbox_primitives-") and sig.startswith("fn test_applet::<impl at ")
@@ -2426,6 +2460,11 @@ def store_rules(candidates, hits):
              for p, n in ((enabled, 8), (large, 11), (ratio, 18))]+[
                 (ratio+[("#when true", ["%18"]), ("Err", ["$LimitError::ExpansionRatioExceeded"])], "%20")])
 
+    for crate, sig, pred in (
+        ("rustbox_pkgconf", "fn requirements::{closure#1}::{closure#0}::{closure#1}(", "$op"),
+        ("rustbox_primitives", ">::slice::{closure#1}(_1: &mut {closure@applets/primitives/src/uniq.rs:", "$blank")):
+        require(crate, sig, ([("#tuple", ["arg0"]), ("#apply", [pred, "%0"]), ("Not", ["%1"])], "%2"))
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2654,10 +2693,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1638, closure=1158+2*extra, arithmetic=90+extra,
-                       branching=814, paths=2481, callbacks=429+extra, cleanup=99, captures=145,
+    required = Counter(function=1638, closure=1169+2*extra, arithmetic=90+extra,
+                       branching=817, paths=2488, callbacks=440+extra, cleanup=99, captures=145,
                        scalar=244, indices=566, indexed=281)
-    required.update({"#try Option": 70, "#try Result": 201})
+    required.update({"#try Option": 70, "#try Result": 204})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2668,7 +2707,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
