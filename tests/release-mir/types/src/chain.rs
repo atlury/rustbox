@@ -37,6 +37,22 @@ impl Chain {
         Some(yes)
     }
 
+    fn some(&mut self, owner: &str, pat: &Pat, init: &Expr) -> Option<bool> {
+        let Pat::TupleStruct(t) = pat else { return None };
+        if t.qself.is_some() || !t.path.is_ident("Some") || t.elems.len() != 1 {
+            return None;
+        }
+        let value = self.expr(owner, init)?;
+        self.at += 1;
+        self.alternatives = 2;
+        let tag = *self.choices.get(self.at - 1)?;
+        let payload = self.call(format!("#option {tag}"), vec![value]);
+        if tag == 1 {
+            self.bind(&t.elems[0], payload)?;
+        }
+        Some(tag == 1)
+    }
+
     fn bind(&mut self, p: &Pat, value: String) -> Option<()> {
         match p {
             Pat::Type(t) => self.bind(&t.pat, value)?,
@@ -170,6 +186,18 @@ impl Chain {
             Expr::Try(t) => {
                 let value = self.expr(owner, &t.expr)?;
                 self.call("#try".into(), vec![value])
+            }
+            Expr::If(i) if let Expr::Let(l) = &*i.cond => {
+                let saved = self.names.len();
+                if self.some(owner, &l.pat, &l.expr)? {
+                    let value = self.block(owner, &i.then_branch)?;
+                    self.names.truncate(saved);
+                    value
+                } else if let Some((_, other)) = &i.else_branch {
+                    self.expr(owner, other)?
+                } else {
+                    "()".into()
+                }
             }
             Expr::If(i) => {
                 if self.choose(owner, &i.cond)? {
@@ -392,7 +420,14 @@ impl Chain {
                     let x = self.expr(owner, e)?;
                     if term.is_some() { "()".into() } else { x }
                 }
-                Stmt::Local(l) if l.init.as_ref()?.diverge.is_none() => {
+                Stmt::Local(l) if let Some((_, other)) = &l.init.as_ref()?.diverge => {
+                    if !self.some(owner, &l.pat, &l.init.as_ref()?.expr)? {
+                        self.expr(owner, other)?;
+                        return None;
+                    }
+                    "()".into()
+                }
+                Stmt::Local(l) => {
                     let x = self.expr(owner, &l.init.as_ref()?.expr)?;
                     self.bind(&l.pat, x)?;
                     "()".into()

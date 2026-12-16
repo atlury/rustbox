@@ -206,6 +206,18 @@ def branches(graph, limit, start=0, before=None, covered=None):
                 n = int(guard[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
+            elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[1: bb(\d+), 0: bb(\d+), otherwise: bb(\d+)\];", edge):
+                # Only Option has this contract. Check its type during translation.
+                discr = ops and re.fullmatch(tag[1]+r" = discriminant\((_\d+)\);", ops[-1])
+                if (not discr or graph[int(tag[4])] != ["unreachable;"]
+                        or len(paths)+len(pending)+2 > limit):
+                    return
+                seen.add(int(tag[4]))
+                steps.pop()
+                pair = f" {tag[1]} {discr[1]}"
+                pending.append((int(tag[2]), visited.copy(), steps+["option 1"+pair]))
+                steps.append("option 0"+pair)
+                n = int(tag[3])
             elif test := re.fullmatch(r"switchInt\((.+)\) -> \[(\d+): bb(\d+), otherwise: bb(\d+)\];", edge):
                 if len(paths)+len(pending)+2 > limit:
                     return
@@ -627,6 +639,18 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 regs[f"({reg} as {kind})"] = x, "(payload)"
             calls.append((guard, [x]))
             targets.append(None)
+            continue
+        if path and stmt.startswith("option "):
+            _, tag, dst, reg = stmt.split()
+            x, ty = operand("copy "+reg)
+            payload = re.fullmatch(r"(?:core::option::)?Option<(.+)>", ty)
+            if not payload or types[dst] != "isize" or dst in regs:
+                return
+            # The tag is dead on both edges. Only Some binds a payload.
+            if tag == "1":
+                regs[f"(({reg} as Some).0: {payload[1]})"] = "%"+str(len(calls)), payload[1]
+            targets.append(dst)
+            calls.append(("#option "+tag, [x]))
             continue
         if path and stmt.startswith(("equal ", "other ")):
             side, literal, arg = stmt.split(" ", 2)
@@ -1174,7 +1198,7 @@ def selections(sig, graph, spec, table, tables):
 def cases(spec, code, invert=False):
     """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
-        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ", "#default ")))
+        return tuple(op for op, _ in ops if op.startswith(("#when ", "#case ", "#option ", "#default ")))
 
     def path(ops, result):
         names, out = {}, []
@@ -1555,7 +1579,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                     spec = byte_aliases(spec, table, sig)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
-                    if any(name.startswith("#case ") for c in code for name, _ in c[0]):
+                    if any(name.startswith(("#case ", "#option ")) for c in code for name, _ in c[0]):
                         spec, code = cases(spec, code)
                     if not matches(spec, code) and any(name == "Not" for s in spec for name, _ in s[0]):
                         spec, code = cases(spec, code, invert=True)
@@ -1590,6 +1614,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
 # owners to release. Integers are zero-based source expression results.
 def error_owners(hits):
     rules = {
+        ("rustbox_awk", "generated.rs:35:1: 35:15>::flush"): {4: ["arg2"]},
         ("rustbox_awk_syntax", "parse_pattern"): {5: [1], 7: [1], 9: [1]},
         ("rustbox_awk_syntax", "parse_ternary"): {5: [1], 7: [1], 9: [7, 1], 11: [7, 1]},
         ("rustbox_init_core", "entries::{closure#2}"): {
@@ -1636,7 +1661,7 @@ def theorem(spec, code, drop=None, errors=None):
         elif name.startswith("%"):
             n = int(name[1:])
             v = ".reg "+targets[n][1:] if mir else f"v{n}.2"
-            if not mir and want[n][0] == "#try":
+            if not mir and want[n][0] in ("#try", "#option 1"):
                 v = f"_ok{n}"
         else:
             v = (".read " if mir else "read ")+quote(name)
@@ -1681,11 +1706,21 @@ def theorem(spec, code, drop=None, errors=None):
         src, xs = want[i]
         values = [value(x, False) for x in xs]
         args = ", ".join(values)
-        if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#default ")):
+        if src in ("#try", "#index") or src.startswith(("#when ", "#case ", "#option ", "#default ")):
             for e in events:
                 source.append(f"prepend {e} (")
                 closing.append(")")
             events.clear()
+            if src.startswith("#option "):
+                instructions.append(f".option {targets[i][1:]} {str(op == '#option 1').lower()} {actual}")
+                source.append(f'(match split "Option" {args} with')
+                if src == "#option 1":
+                    source.append(f"| .error _ => none | .ok _ok{i} => (")
+                    closing.append("))")
+                else:
+                    source.append("| .error _ => (")
+                    closing.append(") | .ok _ => none)")
+                continue
             if src.startswith("#default "):
                 if not views:
                     views = "(num : V → Nat) "
@@ -2114,6 +2149,27 @@ def store_rules(candidates, hits):
                ("as_u8", ["%5"]), ("push", ["arg0", "%6"]), ("as_u8", ["arg1"]), ("push", ["arg0", "%8"])], "()"),
         (short+[("#when true", ["%0"]), ("as_u8", ["arg1"]), ("push", ["arg0", "%2"])], "()")])
 
+    plus = [("strip_prefix", ["arg0", 'b"+"'])]
+    minus = plus+[("#option 0", ["%0"]), ("strip_prefix", ["arg0", 'b"-"'])]
+    require("rustbox_primitives", "fn parse_cmp_prefix(", [
+        (minus+[("#option 0", ["%2"]), ("#tuple", ["$CmpKind::Eq", "arg0"])], "%4"),
+        (minus+[("#option 1", ["%2"]), ("#tuple", ["$CmpKind::Lt", "%3"])], "%4"),
+        (plus+[("#option 1", ["%0"]), ("#tuple", ["$CmpKind::Gt", "%1"])], "%2")])
+
+    paths = []
+    for width, prefix in (("%3", [("#case other 0", ["arg1"]), ("leading_zeros", ["arg1"]),
+                                  ("Sub", ["64", "%1"]), ("as_usize", ["%2"])]),
+                          ("0", [("#case equal 0", ["arg1"])])):
+        def ref(n):
+            return "%"+str(len(prefix)+n)
+        mul = prefix+[("Add", [width, "1"]), ("as_u64", [ref(0)]), ("as_u64", ["arg0"]),
+                      ("checked_mul", [ref(1), ref(2)])]
+        paths.append((mul+[("#option 0", [ref(3)])], "$usize::MAX"))
+        paths.append((mul+[("#option 1", [ref(3)]), ("Div", [ref(4), "8"]), ("Rem", [ref(4), "8"]),
+                           ("Ne", [ref(6), "0"]), ("u64::from", [ref(7)]), ("Add", [ref(5), ref(8)]),
+                           ("usize::try_from", [ref(9)]), ("unwrap_or", [ref(10), "$usize::MAX"])], ref(11)))
+    require("rustbox_primitive_core", "fn randperm_bound(", paths)
+
     gap = [("Gt", ["arg0.lo", "arg1.hi"])]
     require("rustbox_primitives", "fn ranges::{closure#3}(", [
         (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
@@ -2317,10 +2373,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1481, closure=1138+2*extra, arithmetic=90+extra,
-                       branching=659, paths=2003, callbacks=386+extra, cleanup=99, captures=129,
-                       scalar=222, indices=521, indexed=266)
-    required.update({"#try Option": 69, "#try Result": 140})
+    required = Counter(function=1505, closure=1140+2*extra, arithmetic=90+extra,
+                       branching=685, paths=2087, callbacks=396+extra, cleanup=99, captures=137,
+                       scalar=227, indices=525, indexed=268)
+    required.update({"#try Option": 69, "#try Result": 146})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2331,7 +2387,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

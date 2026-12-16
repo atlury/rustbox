@@ -21,6 +21,7 @@ inductive Instr (V S : Type) where
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
+  | option (dst : Nat) (present : Bool) (x : Ref)
   | attempt (dst : Nat) (kind : String) (x : Ref) (onError : List Ref := [])
   | index (view : V → List V) (num : V → Nat) (dst : Nat) (base key : Ref) (kind : Index)
   | caseOf (num : V → Nat) (equal : Bool) (tag : Nat) (x : Ref)
@@ -120,6 +121,14 @@ def execute (drop : List Ref) (read : String → V) (get : V → String → V) (
     let xs ← args.mapM (load read get regs)
     let a ← assemble shape xs
     execute drop read get pack test split put f ret (fun i => if i == dst then some (pack a) else regs i) s rest
+  | .option dst present x :: rest => do
+    let v ← load read get regs x
+    match split "Option" v with
+    | .error _ => if present then none else execute drop read get pack test split put f ret regs s rest
+    | .ok y =>
+      if present then
+        execute drop read get pack test split put f ret (fun i => if i == dst then some y else regs i) s rest
+      else none
   | .attempt dst kind x onError :: rest => do
     let v ← load read get regs x
     match split kind v with
@@ -583,3 +592,36 @@ theorem seqRoundTrip (n : Nat) (rest : List Nat) (h : n < 32512 + 65536) :
   · simp [readCount, Nat.mod_eq_of_lt (show (n - 32512) / 256 < 256 by omega)]
     omega
 #print axioms seqRoundTrip
+
+-- find compares the unsigned part after removing at most one sign.
+private def stripSign (sign : UInt8) : List UInt8 → Option (List UInt8)
+  | [] => none
+  | c :: rest => if c = sign then some rest else none
+
+theorem comparePrefix (xs : List UInt8) :
+    (match stripSign 43 xs with
+     | some rest => (Ordering.gt, rest)
+     | none => match stripSign 45 xs with
+       | some rest => (.lt, rest)
+       | none => (.eq, xs)) =
+    (if xs.head? = some 45 then (.lt, xs.tail)
+     else if xs.head? = some 43 then (.gt, xs.tail) else (.eq, xs)) := by
+  cases xs with
+  | nil => rfl
+  | cons x xs =>
+    by_cases plus : x = 43 <;> by_cases minus : x = 45 <;> simp_all [stripSign]
+
+-- The caller supplies the bit width. The checked product is in bits.
+theorem permutationBytes (width count : Nat) :
+    (match (if (width+1)*count < 2^64 then some ((width+1)*count) else none) with
+     | some bits => bits / 8 + (if bits % 8 ≠ 0 then 1 else 0)
+     | none => 2^64 - 1) =
+    (if (width+1)*count ≥ 2^64 then 2^64 - 1 else ((width+1)*count + 7) / 8) := by
+  generalize (width+1)*count = bits
+  by_cases h : bits < 2^64
+  · simp only [h, ite_true, Nat.not_le.mpr h, ite_false]
+    change bits / 8 + (if bits % 8 ≠ 0 then 1 else 0) = (bits + 7) / 8
+    split <;> omega
+  · simp [h, Nat.le_of_not_lt h]
+#print axioms comparePrefix
+#print axioms permutationBytes
