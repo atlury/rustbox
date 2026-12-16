@@ -69,7 +69,10 @@ impl Visit<'_> for Shapes {
                             _ => String::new(),
                         }
                     }
-                    (syn::Type::Path(t), syn::Expr::Binary(_) | syn::Expr::Path(_)) => t
+                    (
+                        syn::Type::Path(t),
+                        syn::Expr::Binary(_) | syn::Expr::Path(_) | syn::Expr::Unary(_) | syn::Expr::Cast(_),
+                    ) => t
                         .path
                         .get_ident()
                         .zip(chain::constant(&c.expr))

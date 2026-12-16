@@ -1604,15 +1604,8 @@ def local_values(sig, table, values, spec, code):
         for x in [ret, *(v for _, xs in ops for v in xs)]:
             if not re.fullmatch(r"\$[A-Z_][A-Z_0-9]*", x):
                 continue
-            local = scope+x[1:]
-            rows = table.get("$use"+scope+"/"+x[1:])
-            if rows and len(rows) == 1 and local not in table:
-                origin, = rows[0]
-                if origin.startswith("super::") and scope:
-                    local = scope[:-2].rpartition("::")[0]+"::"+origin[7:]
-                elif origin.startswith("crate::"):
-                    local = origin[7:]
-            if pair := values.get("$"+local):
+            local = folded.origin(table, scope, x[1:])
+            if local and (pair := values.get("$"+local)):
                 result.setdefault(x, pair)
     return values | result if result else values
 
@@ -2783,6 +2776,33 @@ def store_rules(candidates, hits):
         (fields+[("#when true", ["%8"]), corrupt], "%10"),
         ([fields[0], ("#when true", ["%0"]), corrupt], "%2")])
 
+    header = []
+    valid = []
+    for j, value in enumerate((31, 139, 8, 0)):
+        valid.append(("#index", ["arg0.header_bytes", str(j)]))
+        if j == 3:
+            valid.append(("BitAnd", ["%6", "224"]))
+        i = len(valid)
+        error = "BadHeader" if j < 2 else "Unsupported"
+        header.append((valid+[(f"#case other {value}", [f"%{i-1}"]),
+                               ("poison", ["arg0", "$error::Error::"+error]),
+                               ("Err", [f"%{i+1}"])], f"%{i+2}"))
+        valid.append((f"#case equal {value}", [f"%{i-1}"]))
+    header.append((valid+[("#store arg0.flg", ["%6"]), ("Ok", ["()"])], "%10"))
+    require("compcol", ">::validate_fixed_header(", header[::-1])
+    enc, = [candidates[k][0] for k in hits if k[0].startswith("compcol-") and
+            ">::with_config(_1: deflate::encoder::EncoderConfig) -> deflate::encoder::Encoder" in k[2]]
+    ops, result = enc
+    if (ops[:6] != [("clamp", ["arg0.mem_level", "1", "9"]), ("min", ["arg0.level", "9"]),
+                    ("Vec::with_capacity", ["65536"]), ("as_u32", ["%0"]), ("Add", ["%3", "7"]),
+                    ("MatchFinder::with_hash_bits", ["arg0.max_distance", "%4"])]
+            or ops[11:14] != [("as_usize", ["%0"]), ("Add", ["%11", "6"]), ("Shl", ["1", "%12"])]
+            or result != "%23" or not ops[23][0].startswith("#record Encoder ")):
+        raise ValueError("DEFLATE configuration")
+    fields = dict(zip(ops[23][0].split()[2:], ops[23][1]))
+    if fields["block_size"] != "%13" or fields["window"] != "%2":
+        raise ValueError("DEFLATE sizing")
+
     used = "arg0.bits_consumed"
     require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
         ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
@@ -3030,9 +3050,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1792, closure=1174+2*extra, arithmetic=94+extra,
-                       branching=951, paths=4328, callbacks=448+extra, cleanup=99, captures=149,
-                       scalar=361, indices=626, indexed=294)
+    required = Counter(function=1796, closure=1175+2*extra, arithmetic=94+extra,
+                       branching=953, paths=4336, callbacks=448+extra, cleanup=99, captures=149,
+                       scalar=363, indices=641, indexed=296)
     required.update({"#try Option": 71, "#try Result": 207})
     missing = required - counts
     if missing:
@@ -3044,7 +3064,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 41:
         raise ValueError("missing inline arithmetic")

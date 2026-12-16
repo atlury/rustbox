@@ -5,6 +5,21 @@ from bindings import scalar
 from values import check_lean, here
 
 
+def origin(table, scope, name):
+    """Resolve a same-module declaration or an explicit crate or parent import."""
+    uses = table.get("$use"+scope+"/"+name)
+    if not uses:
+        return scope+name
+    if len(uses) != 1 or any(r[0] == scope+name for r in table.get("$literal"+name, [])):
+        return
+    path, = uses[0]
+    if path.startswith("super::") and scope:
+        parent, sep, _ = scope[:-2].rpartition("::")
+        return parent+sep+path[7:]
+    if path.startswith("crate::"):
+        return path[7:]
+
+
 def local(text, table, claims):
     emitted = set(re.findall(
         r"^const ((?:\w+::)*\w+): ("+scalar+r") = const (-?\d+)_\2;$", text, re.M))
@@ -13,7 +28,9 @@ def local(text, table, claims):
         r"^const ((?:\w+::)*\w+): (u(?:8|16|32|64|128|size)) = (?:const \2::MAX;|\{\s+let mut _0: \2;"
         r"\s+bb0: \{\s+_0 = const core::num::<impl \2>::MAX;\s+return;\s+\}\s+\})$", text, re.M))
 
-    def numeric(full, ty, *terms):
+    def numeric(full, ty, *terms, visited=()):
+        if full in visited or len(visited) > 8:
+            return
         if not re.fullmatch(scalar, ty):
             return
         width = 64 if ty.endswith("size") else int(ty[1:])
@@ -29,35 +46,65 @@ def local(text, table, claims):
             if any((name, ty, n) in emitted for name in names):
                 return n
             return
-        if ty.startswith("i") or len(terms) not in (4, 7) or terms[-1] != f"=%{len(terms)//3-1}":
+        if ty.startswith("i") or len(terms) < 3 or len(terms) > 40:
             return
-        value = 0
-        for i in range(0, len(terms)-1, 3):
-            op, a, b = terms[i:i+3]
-            if i:
-                if a != "%0":
+        scope = full.removesuffix(full.split("::")[-1])
+        slots = {}
+
+        def read(arg, types):
+            if arg.startswith("$"):
+                name = arg[1:]
+                src = origin(table, scope, name)
+                rows = [r for r in table.get("$literal"+name, []) if r[0] == src]
+                if len(rows) != 1 or rows[0][1] not in types:
                     return
-                a = str(value)
-            if b.startswith("$"):
-                rows = table.get("$literal"+b[1:])
-                if not rows or len(rows) != 1 or len(rows[0]) != 3 or rows[0][1] != "u32":
-                    return
-                b = numeric(*rows[0])
-            if not b or not a.isdigit() or not b.isdigit() or op not in ("!Mul", "!Shl", "!Sub"):
+                return numeric(*rows[0], visited=(*visited, full))
+            return slots.get(arg, arg)
+
+        if (len(terms) == 6 and terms[0] == "!Div" and terms[1].startswith("$")
+                and terms[2].isdecimal() and terms[3:] == ("!as_"+ty, "%0", "=%1")):
+            n = read(terms[1], ("u32",))
+            b = int(terms[2])
+            if n and n.isdecimal() and 0 < b < 1 << 32 and (value := int(n)//b) < 1 << width:
+                claims.add(f"{b} > 0 ∧ {n} / {b} = {value} ∧ {value} < 2^{width}")
+                return str(value)
+            return
+
+        pos = 0
+        while pos < len(terms)-1:
+            op = terms[pos]
+            length = 2 if op == "!Not" else 3
+            if op not in ("!Mul", "!Shl", "!Sub", "!BitOr", "!Not") or pos+length >= len(terms):
                 return
-            left, right = int(a), int(b)
-            if (op == "!Shl" and right >= width) or (op == "!Sub" and left < right):
+            operands = [read(terms[pos+1], (ty,))]
+            if length == 3:
+                operands.append(read(terms[pos+2], (ty, "u32") if op == "!Shl" else (ty,)))
+            if not all(x and x.isdecimal() and int(x) < 1 << width for x in operands):
                 return
+            left = int(operands[0])
+            right = int(operands[-1])
+            guard = ""
             if op == "!Shl":
+                if right >= width:
+                    return
                 value, expr, guard = left << right, f"{left} * 2^{right}", f"{right} < {width} ∧ "
             elif op == "!Sub":
+                if left < right:
+                    return
                 value, expr, guard = left - right, f"{left} - {right}", f"{right} ≤ {left} ∧ "
+            elif op == "!Mul":
+                value, expr = left * right, f"{left} * {right}"
+            elif op == "!BitOr":
+                value, expr = left | right, f"{left} ||| {right}"
             else:
-                value, expr, guard = left * right, f"{left} * {right}", ""
-            if max(left, right, value) >= 1 << width:
+                value, expr = (1 << width)-1-left, f"2^{width} - 1 - {left}"
+            if value >= 1 << width:
                 return
             claims.add(f"{guard}{expr} = {value} ∧ {value} < 2^{width}")
-        return str(value)
+            slots[f"%{len(slots)}"] = str(value)
+            pos += length
+        if terms[-1] == f"=%{len(slots)-1}":
+            return str(value)
 
     result = {}
     for key, rows in table.items():

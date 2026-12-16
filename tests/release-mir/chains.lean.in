@@ -1055,3 +1055,20 @@ theorem lzmaProperties (b : Nat) :
   · rintro ⟨lc, lp, pb, h, hpb, he, hl, hp, hb⟩
     omega
 #print axioms lzmaProperties
+
+-- The three reserved bits are the high bits of FLG (RFC 1952 §2.3.1).
+theorem gzipFlags (flg : BitVec 8) :
+    (flg &&& 224 = 0 ↔ flg.toNat < 32) ∧
+    (flg &&& 224 = 0 → flg &&& 31 = flg) := by
+  revert flg
+  decide +kernel
+#print axioms gzipFlags
+
+theorem deflateSizes (level : Nat) :
+    let m := min 9 (max 1 level)
+    128 ≤ 2^(m+6) ∧ 2^(m+6) ≤ 32768 ∧ 2^(m+7) ≤ 65536 ∧ 2^(m+7) = 2*2^(m+6) := by
+  have aux : ∀ k : Fin 10, 1 ≤ k.val →
+      128 ≤ 2^(k.val+6) ∧ 2^(k.val+6) ≤ 32768 ∧ 2^(k.val+7) ≤ 65536 ∧
+      2^(k.val+7) = 2*2^(k.val+6) := by decide +kernel
+  exact aux ⟨min 9 (max 1 level), by omega⟩ (by simp; omega)
+#print axioms deflateSizes
