@@ -10,7 +10,11 @@ python3 tests/release-mir/check.py --full target/release-proofs
 In a full run, `--jobs 5` allows five independent proof families to
 run concurrently. The default is one. The checker merges results in
 the same order, rejects overlap and waits for all results before
-linking call traces. Each worker may start a separate Lean process.
+linking call traces. The same worker pool then checks the independent
+Lean files for the ordered expression proofs. Results are collected in
+file order and every file must pass. For each architecture the six
+expression logs from the parallel replay matched the serial logs byte
+for byte. Each worker may start a separate Lean process.
 The serial and five-worker runs agreed on 223 artifacts per target,
 including all MIR, declarations, proof inputs, inventories and release
 binaries. Only the build directory prefix in the type index was normalized.
@@ -41,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 50,568 | 50,574 |
+| Blocks in bodies with functional checks | 50,613 | 50,619 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,359 | 2,360 |
+| Acyclic without functional checks | 2,352 | 2,353 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1419,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,796 | 1,796 |
-| Closures | 1,175 | 1,177 |
+| Functions | 1,799 | 1,799 |
+| Closures | 1,179 | 1,181 |
 | Also checked as decisions | 24 | 24 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,855 | 2,858 |
+| Distinct trace and arithmetic theorems | 2,862 | 2,865 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -2002,6 +2006,21 @@ In each overflow mode on each Linux guest, the linked engine matched
 a bit-at-a-time reference for 2,242,064 reads per method. Another
 197,296 short reads reported exhaustion without consuming input.
 
+For guarded unsigned division and remainder the reader checks the
+zero test, diagnostic operand and operation on the success edge.
+The source divisor must agree with the guard and operation. A zero
+divisor is outside the successful trace. The check leaves the caller
+responsible for nonzero inputs and does not prove panic behavior.
+The reader rejected 216 incompatible guard and operation combinations.
+
+`nextTab` bounds the next indentation stop for any positive tab width.
+`rateNearest` checks rounding of the two vmstat ratios with ties upward
+when the numerator fits 128 bits. `padShare` bounds the product and
+the cumulative padding assigned to each field in od, including the
+exact total at the last field. Each Linux guest checked the extracted
+expressions against 524,416 indentation, 1,049,600 rate and 2,154,688
+padding cases per overflow mode.
+
 For 48 bodies the owners to release depend on which `?` fails.
 For thin archives the same step number represents two distinct
 fallible calls on different paths. The rule also names the preceding
@@ -2101,7 +2120,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,336 paths through 953 bodies and
+Each architecture covers 4,341 paths through 955 bodies and
 278 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

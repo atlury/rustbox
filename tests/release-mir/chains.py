@@ -269,8 +269,15 @@ def checked_reads(steps):
             op = "Div" if guard[2].startswith("divide") else "Rem"
             step = next(rows, "")
             m = re.fullmatch(r"_\d+ = "+op+r"\(move "+guard[3]+r", const ([1-9]\d*)_(u\d+|usize)\);", step)
-            if not m or not result or result.pop() != f"{guard[1]} = Eq(const {m[1]}_{m[2]}, const 0_{m[2]});":
-                raise KeyError(row)
+            if m:
+                if not result or result.pop() != f"{guard[1]} = Eq(const {m[1]}_{m[2]}, const 0_{m[2]});":
+                    raise KeyError(row)
+            else:
+                div = re.fullmatch(r"_\d+ = "+op+r"\((?:copy|move) "+guard[3]+r", (?:copy|move) (_\d+)\);", step)
+                if not div or not result or not re.fullmatch(
+                        guard[1]+r" = Eq\(copy "+div[1]+r", const 0_u(?:8|16|32|64|128|size)\);", result.pop()):
+                    raise KeyError(row)
+                result.append("other 0 copy "+div[1])
             result.append(step)
             continue
         test = re.fullmatch(r'assert\((?:move|copy) (_\d+), "index out of bounds: the length is \{\} '
@@ -1409,6 +1416,21 @@ def unpack_tuple(spec):
     return out, project(result)
 
 
+def nonzero(spec):
+    """On the success edge, each dynamic divisor must be nonzero."""
+    if isinstance(spec, list):
+        return [nonzero(s) for s in spec]
+    ops, result = spec
+    names, out = {}, []
+    for i, (name, args) in enumerate(ops):
+        xs = [rename(names, x) for x in args]
+        if name in ("Div", "Rem") and not xs[1].isdecimal():
+            out.append(("#case other 0", [xs[1]]))
+        names[f"%{i}"] = f"%{len(out)}"
+        out.append((name, xs))
+    return out, rename(names, result)
+
+
 def cases(spec, code, invert=False):
     """Normalize Eq/Ne/Not and the immediate guard. Match paths by guard sequence only."""
     def labels(ops):
@@ -1869,6 +1891,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                 spec = declaration_names(expand(spec, values, body), table)
                 if not matches(spec, code):
                     spec = byte_aliases(spec, table, sig)
+            if code and "assert(!move " in body and re.search(r" = (Div|Rem)\([^,]+, (copy|move) _", body):
+                spec = nonzero(spec)
             if isinstance(spec, list) and code and all(code) and all(spec) and (not selection or not matches(spec, code)):
                 try:
                     if any(name.startswith(("#case ", "#option ", "#result ")) for c in code for name, _ in c[0]):
@@ -2803,6 +2827,19 @@ def store_rules(candidates, hits):
     if fields["block_size"] != "%13" or fields["window"] != "%2":
         raise ValueError("DEFLATE sizing")
 
+    require("rustbox_primitives", "fn advance_indent(", [
+        ([("#case other 9", ["arg1"]), ("Add", ["arg0", "1"])], "%1"),
+        ([("#case equal 9", ["arg1"]), ("#case other 0", ["arg2"]), ("Div", ["arg0", "arg2"]),
+          ("Add", ["%2", "1"]), ("Mul", ["%3", "arg2"])], "%4")])
+    for i, d in enumerate(("$elapsed", "$sum"), 6):
+        require("rustbox_primitives", f"fn vm_report::{{closure#{i}}}(", ([
+            ("Mul", ["100", "arg0"]), ("Div", [d, "2"]), ("Add", ["%0", "%1"]),
+            ("#case other 0", [d]), ("Div", ["%2", d])], "%4"))
+    require("rustbox_primitives", ">::block::{closure#1}(_1: &{closure@applets/primitives/src/od.rs", ([
+        ("as_u128", ["$total"]), ("as_u128", ["arg0"]), ("Mul", ["%0", "%1"]),
+        ("as_u128", ["$fields"]), ("#case other 0", ["%3"]), ("Div", ["%2", "%3"]),
+        ("as_usize", ["%5"])], "%6"))
+
     used = "arg0.bits_consumed"
     require("zrip_core", ">::read_bits_branchless(_1: &mut ReverseBitReader", ([
         ("BitAnd", [used, "63"]), ("Shl", ["arg0.container", "%0"]), ("Shr", ["%1", "1"]),
@@ -2912,7 +2949,7 @@ def tag_rules(candidates, formulas):
         raise ValueError(("ELF or ACL comparisons", found))
 
 
-def validate(arch, files, out, checked):
+def validate(arch, files, out, checked, pool=None):
     hits, proofs, counts, formulas = {}, {}, Counter(), []
     reader = out/"reader/debug/release-types"
     links, drops, literals = {}, {}, {}
@@ -3050,9 +3087,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1796, closure=1175+2*extra, arithmetic=94+extra,
-                       branching=953, paths=4336, callbacks=448+extra, cleanup=99, captures=149,
-                       scalar=363, indices=641, indexed=296)
+    required = Counter(function=1799, closure=1179+2*extra, arithmetic=94+extra,
+                       branching=955, paths=4341, callbacks=448+extra, cleanup=99, captures=149,
+                       scalar=365, indices=641, indexed=296)
     required.update({"#try Option": 71, "#try Result": 207})
     missing = required - counts
     if missing:
@@ -3064,7 +3101,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "decimalDigits", "macroPop", "getoptPrefix", "chunkChoice", "chargeSpec", "ratioSpec", "initialRun", "historyAppend", "decodeBytes", "blockHeader", "deflateLevel", "regexSuffix", "firstArm", "ntpParts", "hcIndex", "reverseField", "lzmaProperties", "gzipFlags", "deflateSizes", "nextTab", "rateNearest", "padShare", "spawnFailure"]
     equations = sorted({term for k in reductions.keys() & hits.keys() for term in reductions[k]})
     if len(equations) < 41:
         raise ValueError("missing inline arithmetic")
@@ -3073,6 +3110,7 @@ def validate(arch, files, out, checked):
         for i, term in enumerate(equations):
             print(f"theorem fold{i} : {term} := by decide +kernel\n#print axioms fold{i}", file=f)
     check_lean(out/(arch+"-inline.lean"), [f"fold{i}" for i in range(len(equations))])
+    pending = []
     items = list(proofs.items())
     start = 0
     while start < len(items):
@@ -3090,8 +3128,14 @@ def validate(arch, files, out, checked):
                 if claim.count("\n") > 4000:
                     f.write("set_option maxHeartbeats 500000 in\n")
                 f.write(f"theorem {proof} {claim}\n#print axioms {proof}\n")
-        check_lean(dest, shared+[proof for _, proof in batch])
+        names = shared+[proof for _, proof in batch]
+        if pool is None:
+            check_lean(dest, names)
+        else:
+            pending.append(pool.submit(check_lean, dest, names))
         start = stop
+    for job in pending:
+        job.result()
     print(arch, len(hits)-2, "ordered expressions and two test cursor contracts", counts, len(proofs), "certificates")
     for key, proof in patch_reverse.validate(arch, out, files, candidates, hits).items():
         if key in checked:

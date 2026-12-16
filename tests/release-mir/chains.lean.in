@@ -1072,3 +1072,31 @@ theorem deflateSizes (level : Nat) :
       2^(k.val+7) = 2*2^(k.val+6) := by decide +kernel
   exact aux ⟨min 9 (max 1 level), by omega⟩ (by simp; omega)
 #print axioms deflateSizes
+
+theorem nextTab (n d : Nat) (h : 0 < d) :
+    n < (n / d + 1) * d ∧ (n / d + 1) * d ≤ n + d := by
+  have eq := Nat.div_add_mod n d
+  have lt := Nat.mod_lt n h
+  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm (n/d)]
+  omega
+#print axioms nextTab
+
+-- Round positive rates to the closest integer, breaking ties upward.
+theorem rateNearest (n d : Nat) (h : 0 < d) (fit : 100*n+d/2 < 2^128) :
+    let q := (100*n+d/2)/d
+    100*n < 2^128 ∧ 2*(d*q) ≤ 200*n+d ∧ 200*n < 2*(d*q)+d := by
+  have eq := Nat.div_add_mod (100*n+d/2) d
+  have lt := Nat.mod_lt (100*n+d/2) h
+  dsimp
+  omega
+#print axioms rateNearest
+
+theorem padShare (total n count : Nat) (h : 0 < count) (hn : n ≤ count)
+    (lim : count < 2^64) (bound : total < 2^64) :
+    total*n < 2^128 ∧ total*n/count ≤ total ∧ total*count/count = total := by
+  have a := Nat.mul_le_mul_left total hn
+  have b := Nat.mul_lt_mul_of_lt_of_lt bound lim
+  have c : total*n/count ≤ total*count/count := Nat.div_le_div_right a
+  rw [Nat.mul_div_cancel _ h] at c
+  exact ⟨by omega, c, Nat.mul_div_cancel _ h⟩
+#print axioms padShare
