@@ -584,7 +584,17 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         except KeyError:
             pass
         callback = item = None
-        if fixed := re.fullmatch(r"copy (.+)\[(\d+) of (\d+)\]", rhs):
+        if unit := re.fullmatch(r"const (?:core::result::)?Result::<([^,]+), ([^,]+)>::(Ok|Err)\(\(\)\)", rhs):
+            # Match the constructor against its declared local. rustc may
+            # shorten type paths in the initializer.
+            if unit[1 if unit[3] == "Ok" else 2] != "()":
+                return
+            args = re.escape(f"<{unit[1]}, {unit[2]}>")
+            args = re.sub(r"(?<![\w:])([A-Z]\w*)(?![\w:])", r"(?:\\w+::)*\1", args)
+            if not re.fullmatch("core::result::Result"+args, types[reg]):
+                return
+            name, args = "#unit "+unit[3], "const ()"
+        elif fixed := re.fullmatch(r"copy (.+)\[(\d+) of (\d+)\]", rhs):
             base, index, bound = fixed.groups()
             _, ty = operand("copy "+base)
             size = re.fullmatch(r"\[(.+); (\d+)\]", ty.lstrip("&").removeprefix("mut "))
@@ -708,6 +718,8 @@ def callee(name, op):
         return True
     if op.startswith("<") and primitive(op) == name:
         return True
+    if op.startswith("#unit "):
+        return name in ("Ok", "Err") and op == "#unit "+name
     if name == "#apply":
         m = re.fullmatch(r"<.+ as (?:core::ops::)?(Fn|FnMut|FnOnce)<\(.*\)>>::(\w+)", op)
         return m is not None and {"Fn": "call", "FnMut": "call_mut", "FnOnce": "call_once"}[m[1]] == m[2]
@@ -1422,6 +1434,12 @@ def theorem(spec, code, drop=None, errors=None):
             state = f"v{i}.1"
             rewrites.add("store_spec")
             continue
+        if op.startswith("#unit "):
+            tag = quote("Result::"+op.split()[1])
+            instructions.append(f'.build {targets[i][1:]} (.record {tag} ["0"]) [{actual}]')
+            label = quote("Result::"+src)
+            source.append(f'let v{i} := ({state}, pack (.record {label} [("0", {args})]));')
+            continue
         if src.startswith(("#record ", "#repeat ")) or src == "#array":
             if src.startswith("#record "):
                 _, name, *keys = op.split()
@@ -1812,10 +1830,10 @@ def validate(arch, files, out, checked):
         for row in formulas:
             print(*row, sep="\t", file=table)
     extra = int(arch == "x86_64")
-    required = Counter(function=1331, closure=1067+2*extra, arithmetic=91+extra,
-                       branching=579, paths=1787, callbacks=365+extra, cleanup=84, captures=119,
-                       scalar=205, indices=393, indexed=214)
-    required.update({"#try Option": 55, "#try Result": 111})
+    required = Counter(function=1342, closure=1071+2*extra, arithmetic=91+extra,
+                       branching=586, paths=1803, callbacks=365+extra, cleanup=84, captures=119,
+                       scalar=206, indices=395, indexed=215)
+    required.update({"#try Option": 55, "#try Result": 115})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

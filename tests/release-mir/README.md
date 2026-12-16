@@ -33,10 +33,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,349 | 14,349 |
 | Blocks | 276,484 | 276,466 |
-| Blocks in bodies with functional checks | 39,705 | 39,717 |
+| Blocks in bodies with functional checks | 39,802 | 39,814 |
 | Acyclic bodies | 12,480 | 12,481 |
 | Cyclic bodies | 1,869 | 1,868 |
-| Acyclic without functional checks | 3,155 | 3,154 |
+| Acyclic without functional checks | 3,140 | 3,139 |
 | Cyclic without functional checks | 1,751 | 1,750 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -771,6 +771,18 @@ excluded its caller. Lean rejected 204 distinct altered claims from
 208 argument and alias changes. Linux guests checked 100,620 table
 decisions and 65,536 path and string cases per compiler mode.
 
+For constant Ok and Err returns with a unit payload, the reader
+checks the declared Result type and the payload position. Lean
+assembles the selected variant and its unit field without a call.
+The check applies to 16 bodies including SystemTime::duration_since,
+which already had a decision proof. This adds 15 distinct bodies.
+
+Per target the reader rejected 72 changes to the constructor type,
+payload and declared local. Lean rejected all 38 distinct altered
+claims from 40 tag and argument changes. The Linux probes checked
+17,157 bounded writes, 258 delimiter writes, 257 split byte streams
+and 144 pairs of timestamps in each overflow mode.
+
 For 109 additional methods the reader uses the file and span of the
 `impl` header, method name and arity to recover the owner and expression.
 It requires the same expression in the expanded declaration table.
@@ -806,9 +818,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 214 bodies the reader checks 393 index operations across all paths.
+For 215 bodies the reader checks 395 index operations across all paths.
 These include 62 element selections, 188 guarded loads or fixed array
-projections and 143 slice ranges. A range must
+projections and 145 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -928,11 +940,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,331 | 1,331 |
-| Closures | 1,067 | 1,069 |
-| Also checked as decisions | 20 | 20 |
+| Functions | 1,343 | 1,343 |
+| Closures | 1,071 | 1,073 |
+| Also checked as decisions | 21 | 21 |
 | With additional arithmetic proof | 91 | 92 |
-| Distinct trace and arithmetic theorems | 2,284 | 2,287 |
+| Distinct trace and arithmetic theorems | 2,299 | 2,302 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1155,8 +1167,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,787 paths through 579 bodies and
-166 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,805 paths through 587 bodies and
+170 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
