@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 42,811 | 42,817 |
+| Blocks in bodies with functional checks | 42,931 | 42,937 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,833 | 2,834 |
+| Acyclic without functional checks | 2,814 | 2,815 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -867,16 +867,18 @@ overflow-check modes.
 
 ## Diagnostic templates
 
-For 56 closures per target, [the reader](display.py) obtains literal bytes
-and argument names from plain Rust `format!` expressions. Separately it
-follows MIR borrows, field projections and Display arguments in order,
+For 75 closures per target, [the reader](display.py) obtains literal bytes
+and argument names from Rust `format!` expressions. Separately it
+follows MIR borrows, field projections and Display or Debug arguments in order,
 checks the length and slot counts and requires the result to reach the
-return place, including 13 conversions to bytes. It checks the final drop
-of an owned argument in 29 bodies. [Lean](display.lean.in) interprets the
-encoded program through its exact terminator. The 46 distinct proofs hold
-for arbitrary rendered byte lists indexed by argument name. They assume
+return place, including 13 byte conversions and four
+`ControlError::Unavailable` constructors. It checks the final drop of an
+owned argument in 38 bodies. Five also require a borrowed path, a call
+to `Path::display` and cleanup of the temporary after formatting. [Lean](display.lean.in) interprets the
+encoded program through its exact terminator. The 60 distinct proofs hold
+for arbitrary rendered byte lists indexed by argument and formatter. They assume
 correct type and capture metadata, stable formatting per argument,
-successful allocation and returning Display and Drop implementations.
+successful allocation and returning Display, Debug and Drop implementations.
 
 On each target Lean rejected 221 distinct changes to literals, argument
 names, ordering and termination. The reader rejected an extra jump in each
@@ -885,6 +887,12 @@ of 358 blocks and deletion of each required drop. Linux guests ran the
 values against the MIR bytes in both overflow-check modes. Those 224 cases
 per mode exercise formatting with substitute arguments. They do not run
 the surrounding commands or verify the error types' Display methods.
+
+For the 19 additional closures, each target rejected 19 wrong lengths,
+14 changed drops, five changed path calls and four wrong constructors.
+Lean rejected 19 changed literals, 19 formatter swaps and four changed
+error variants. Each Linux guest compared 114 outputs per overflow mode
+against expected prefixes and distinct Display and Debug substitutions.
 
 ## Gregorian month lengths
 

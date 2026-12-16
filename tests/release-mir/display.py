@@ -9,14 +9,25 @@ def spec(sig):
     if not (pair := bindings.expression(sig)):
         return
     text, value = pair
-    fmt = re.match(r'(?:alloc::)?format!\("([ -!#-\[\]-~]*)"((?:, *\w+(?:\.\w+)*)*)\)(\.into_bytes\(\))?\s*[,);}]', text)
-    if not fmt or not re.fullmatch(r"(?:[^{}]|\{\w*\})+", fmt[1]):
+    wrapper = "ControlError::Unavailable"
+    tagged = text.startswith(wrapper+"(")
+    if tagged:
+        text = text[len(wrapper)+1:]
+    fmt = re.match(r'(?:alloc::)?format!\("([ -!#-\[\]-~]*)"((?:, *\w+(?:\.\w+)*(?:\(\))?)*)\)(\.into_bytes\(\))?\s*[,);}]', text)
+    if not fmt or not re.fullmatch(r"(?:[^{}]|\{\w*(?::\?)?\})+", fmt[1]):
         return
-    parts = re.split(r"\{(\w*)\}", fmt[1])
+    if tagged and (fmt[3] or text[fmt.end()-1] != ")"):
+        return
+    parts = re.split(r"\{(\w*(?::\?)?)\}", fmt[1])
     positional = iter(re.findall(r", *(\S+?)(?=,|$)", fmt[2]))
-    args = [value(x or next(positional, "")) for x in parts[1::2]]
-    if args and "$" not in args and next(positional, None) is None:
-        return parts[::2], args, bool(fmt[3])
+    args = []
+    for slot in parts[1::2]:
+        name = slot.removesuffix(":?") or next(positional, "")
+        if not name or "(" in name and not name.endswith(".display()"):
+            return
+        args.append(("debug " if slot.endswith(":?") else "")+value(name))
+    if args and all(arg not in ("$", "debug $") for arg in args) and next(positional, None) is None:
+        return parts[::2], args, wrapper if tagged else bool(fmt[3])
 
 
 def program(sig, body, table, tables):
@@ -34,20 +45,37 @@ def program(sig, body, table, tables):
         steps.pop()
     end = "_0"
     byte = re.fullmatch(r"_0 = (?:alloc::string::)?String::into_bytes\(move (_\d+)\);", steps[-1])
-    if not re.fullmatch(r"(?:alloc::vec::)?Vec<u8>" if byte else r"(?:alloc::string::)?String", types["_0"]):
+    tagged = re.fullmatch(r"_0 = ControlError::Unavailable\(move (_\d+)\);", steps[-1])
+    if tagged:
+        if types["_0"] != "signal::ControlError" or types[tagged[1]] != "alloc::string::String":
+            return
+        end = tagged[1]
+        steps.pop()
+    elif not re.fullmatch(r"(?:alloc::vec::)?Vec<u8>" if byte else r"(?:alloc::string::)?String", types["_0"]):
         return
     if byte:
         end = byte[1]
         steps.pop()
+    temp = None
     while steps:
         stmt = steps[0]
-        if m := re.fullmatch(r"(_\d+) = (?:core::)?fmt::rt::Argument::<'_>::new_display::<(.+)>\(move (_\d+)\);", stmt):
-            slot, ty, ref = m.groups()
-            if ty == "ParseIntError":
-                ty = "core::num::ParseIntError"
+        if m := re.fullmatch(r"(_\d+) = (?:core::)?fmt::rt::Argument::<'_>::new_(display|debug)::<(.+)>\(move (_\d+)\);", stmt):
+            slot, kind, ty, ref = m.groups()
+            ty = {"ParseIntError": "core::num::ParseIntError", "CompressError": "zrip_core::CompressError",
+                  "DecompressError": "zrip_core::DecompressError",
+                  "TlsError": "rustbox_fetch::tls13::TlsError", "HttpError": "rustbox_fetch::http_client::HttpError",
+                  "Cow<'_, str>": "alloc::borrow::Cow<'_, str>"}.get(ty, ty)
             if slot in shown or slot in regs or types[ref] != "&"+ty:
                 return
-            shown[slot] = regs[ref][0]
+            shown[slot] = ("debug " if kind == "debug" else "")+regs[ref][0]
+        elif m := re.fullmatch(r"(_\d+) = Path::display\(move (_\d+)\);", stmt):
+            if temp:
+                return
+            temp, ref = m.groups()
+            if (shown or temp in regs or types[temp] != "alloc::borrow::Cow<'_, str>" or
+                    types[ref] != "&rustbox_init_abi::fs::Path"):
+                return
+            regs[temp] = regs[ref][0]+".display()", types[temp]
         elif m := re.fullmatch(r"(_\d+) = ((?:no_retag copy |copy |&).+);", stmt):
             if m[1] in regs or m[1] in shown:
                 return
@@ -55,6 +83,9 @@ def program(sig, body, table, tables):
         else:
             break
         steps.pop(0)
+    if temp:
+        if len(steps) != 6 or steps.pop(-2) != f"drop({temp});":
+            return
     if not shown or len(steps) != 5:
         return
     tail = re.fullmatch(
@@ -71,7 +102,7 @@ def program(sig, body, table, tables):
     raw = ast.literal_eval(tail[7])
     if slots != list(shown) or (len(raw), len(slots)) != (int(tail[5]), int(tail[6])):
         return
-    return list(raw), list(shown.values()), bool(byte)
+    return list(raw), list(shown.values()), "ControlError::Unavailable" if tagged else bool(byte)
 
 
 def theorem(want, got):
@@ -82,6 +113,10 @@ def theorem(want, got):
     result = str(list(pieces[-1].encode()))
     for literal, name in reversed(list(zip(pieces, names))):
         result = f"{list(literal.encode())} ++ (read {quote(name)} ++ ({result}))"
+    if isinstance(converted, str):
+        return (f"(read : String → List Nat) : (render read {len(raw)} {raw} "
+                f"[{', '.join(map(quote, actual))}]).map (Prod.mk {quote(converted)}) = "
+                f"some ({quote(to_bytes)}, {result}) := by rfl")
     return (f"(read : String → List Nat) : render read {len(raw)} {raw} "
             f"[{', '.join(map(quote, actual))}] = some ({result}) := by rfl")
 
@@ -96,7 +131,7 @@ def discover(arch, files, out, checked):
             line += text.count("\n", last, pos)
             last = pos
             key = f.name, line, sig
-            if key in checked or "new_display" not in body or "closure@" not in sig:
+            if key in checked or not ("new_display" in body or "new_debug" in body) or "closure@" not in sig:
                 continue
             if want := spec(sig):
                 try:
@@ -117,7 +152,7 @@ def validate(arch, files, out, checked):
         print((here/"display.lean.in").read_text(), file=lean)
         for claim, name in claims.items():
             print(f"theorem {name} {claim}\n#print axioms {name}", file=lean)
-    if len(hits) < 56:
+    if len(hits) < 75 or len(claims) < 60:
         raise ValueError(("lost display closures", len(hits)))
     check_lean(proof, claims.values())
     print(arch, len(hits), "format closures", len(claims), "template proofs")
