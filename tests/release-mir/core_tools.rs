@@ -1,0 +1,148 @@
+// Standalone comparisons for the release rustbox_primitive_core library.
+use rustbox_primitive_core::{
+    expr_eval::{BigInt, strintcmp}, extfloat80::*, factor::{BigUint, factorize},
+    fnmatch_glob::fnmatch_noflags, locale::LocaleKind::Utf8, mcel, signal, wc_core::*,
+};
+
+fn numbers() {
+    for bits in 0..=u16::MAX {
+        let (exp, frac) = ((bits >> 10) & 31, bits & 1023);
+        let x = f16_to_f32(bits);
+        assert_eq!(x.is_sign_negative(), bits >= 32768);
+        if exp == 31 {
+            assert_eq!(x.is_nan(), frac != 0);
+            assert_eq!(x.is_infinite(), frac == 0);
+        } else {
+            let mag = f32::from(frac + if exp == 0 { 0 } else { 1024 });
+            assert_eq!(x.abs(), mag * 2f32.powi(i32::from(exp.max(1))-25));
+        }
+    }
+    for exp in 0..2047 {
+        for sig in [0, 1, (1 << 51) - 1, (1 << 52) - 1] {
+            for sign in [0, 1u64 << 63] {
+                let raw = sign | exp << 52 | sig;
+                let s = dtoastr(f64::from_bits(raw), b'.');
+                assert_eq!(std::str::from_utf8(&s).unwrap().parse::<f64>().unwrap().to_bits(),raw);
+            }
+        }
+    }
+    for a in -100..=100 {
+        let lhs = format!("{a:05}");
+        let x = BigInt::from_expr_bytes(lhs.as_bytes()).unwrap();
+        for b in -100..=100 {
+            let rhs = b.to_string();
+            let y = BigInt::from_expr_bytes(rhs.as_bytes()).unwrap();
+            let mut sum = vec![];
+            x.add(&y).append_decimal(&mut sum);
+            assert_eq!(sum, (a+b).to_string().as_bytes());
+            assert_eq!(strintcmp(lhs.as_bytes(),rhs.as_bytes()),a.cmp(&b));
+        }
+    }
+    for n in (1..=10000u64).chain([2047,1373653,4759123141,2152302898747,u64::MAX]) {
+        let mut rem = n;
+        let mut d = 2;
+        let mut expected = vec![];
+        while d <= rem/d {
+            while rem%d == 0 { expected.push(d); rem /= d; }
+            d += 1;
+        }
+        if rem > 1 { expected.push(rem); }
+        let got = factorize(&BigUint::from_u64(n));
+        assert_eq!(got.iter().map(|x| x.to_u64().unwrap()).collect::<Vec<_>>(),expected);
+    }
+    let big = BigUint::from_u128((1u128<<64)+1);
+    assert_eq!(factorize(&big), [274177,67280421310721].map(BigUint::from_u64));
+}
+
+fn text() {
+    for c in (0..=0x10ffff).filter_map(char::from_u32) {
+        let mut buf = [0;4];
+        let s = c.encode_utf8(&mut buf).as_bytes();
+        assert_eq!(mcel::decode_utf8_char(s), Some((c,s.len())));
+        assert_eq!(mcel::scan_mcel(s,Utf8).len,s.len());
+        for i in 1..s.len() { assert!(incomplete_utf8_tail(&s[..i])); }
+    }
+    let bytes = " a\u{0301} 界\t🙂\nhello\n".as_bytes();
+    for i in 0..=bytes.len() {
+        for j in i..=bytes.len() {
+            let mut stream = WcStream::new();
+            for chunk in [&bytes[..i],&bytes[i..j],&bytes[j..]] {
+                stream.feed(chunk,Utf8,false,true);
+            }
+            let got = stream.finish(Utf8,false,true);
+            assert_eq!(got,count_wc_slice(bytes,Utf8,false,true));
+            assert_eq!((got.words,got.lines,got.max_line_length),(4,2,10));
+        }
+    }
+    for n in (1..=31).chain(34..=64) {
+        let name = signal::sig2str(n).unwrap();
+        assert_eq!(signal::operand2sig(&name),Some(n));
+    }
+}
+
+// Exhaustive small glob language. Reachable consumed lengths are the reference.
+fn globs() {
+    for len in 0..=5 {
+        for mut n in 0..4usize.pow(len) {
+            let p: Vec<_> = (0..len).map(|_| {let c = b"ab?*"[n%4]; n /= 4; c}).collect();
+            for k in 1usize..64 {
+                let t: Vec<_> = (0..k.ilog2()).map(|i| b"ab"[k>>i & 1]).collect();
+                let mut reachable = 1usize;
+                for &c in &p {
+                    if c == b'*' {
+                        for i in 0..t.len() { reachable |= (reachable & (1 << i)) << 1; }
+                    } else {
+                        let mut next = 0;
+                        for (i,&b) in t.iter().enumerate() {
+                            if c == b'?' || c == b { next |= (reachable & (1 << i)) << 1; }
+                        }
+                        reachable = next;
+                    }
+                }
+                assert_eq!(fnmatch_noflags(&p,&t),reachable >> t.len() != 0);
+            }
+        }
+    }
+}
+fn main() {
+    numbers();
+    text();
+    globs();
+    options();
+    println!("CORE_TOOLS_OK");
+}
+
+fn options() {
+    use rustbox_primitive_core::{argmatch::*, diag, echo, getopt::*, locale, quote, sleep, utmp, yes};
+    assert_eq!(locale::detect_locale(Some(b""),Some(b"C.UTF-8"),Some(b"C")),Utf8);
+    assert!(diag::format_version("app",&["a","b","c","d"]).ends_with(b"a, b, c,\nand d.\n"));
+    let mut msg = Vec::new();
+    diag::append_strerror(&mut msg,2);
+    assert_eq!(msg,b"No such file or directory");
+    let choices: &[(&[u8],usize)] = &[(b"abc",1),(b"abd",1),(b"ae",2)];
+    assert_eq!(argmatch(b"ab",choices),Ok(1));
+    assert_eq!(argmatch(b"a",choices),Err(ArgMatchError::Ambiguous));
+    let diagnostic = format_argmatch_error(b"app",b"key",b"a",choices,ArgMatchError::Ambiguous,Utf8);
+    assert_eq!(diagnostic.split(|&c|c==b'\n').filter(|s|s.starts_with(b"  - ")).count(),2);
+    let specs = [OptSpec::long_req("value",7)];
+    for option in [b"--val=42".as_slice(),b"--value=42"] {
+        let got = parse_getopt_long(b"app",&[b"a",option,b"--",b"--val"],&specs,GetoptMode::Permute,false,Utf8).unwrap();
+        assert_eq!(got.operands,[b"a".as_slice(),b"--val"]);
+        assert_eq!(got.events,[OptEvent::Option{val:7,arg:Some(b"42")}]);
+    }
+    for n in 0..=255u8 {
+        let arg = format!("\\0{n:03o}");
+        assert_eq!(echo::render_echo(&[b"-en",arg.as_bytes()],false),[n]);
+    }
+    assert_eq!(quote::quote_with_style(b"a\nb",quote::QuotingStyle::C,Utf8),b"\"a\\nb\"");
+    assert_eq!(utmp::parse_proc_loadavg(b"2 0.5 3.141 1/20"),Some([200,50,314]));
+    assert_eq!(sleep::parse_sleep_duration(b"1.5m"),Some((90,0)));
+    assert_eq!(sleep::add_sleep_durations((7,987654321),(2,123456789)),(10,111111110));
+    assert_eq!(sleep::add_sleep_durations((u64::MAX,999999999),(0,1)),(u64::MAX,999999999));
+    for n in [1,2,3,4095,4096,4097,8191,8192,8193] {
+        let row = vec![b'x';n-1];
+        let got = yes::build_yes_buffer(&[&row]);
+        assert_eq!(got.len(),(8192/n).max(1)*n);
+        assert!(got.chunks(n).all(|c| c.last()==Some(&b'\n') && c[..n-1]==row));
+    }
+}

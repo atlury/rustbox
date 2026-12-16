@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,607 | 275,589 |
-| Blocks in bodies with functional checks | 154,260 | 154,238 |
+| Blocks in bodies with functional checks | 157,536 | 157,514 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,104 | 1,104 |
-| Cyclic without functional checks | 900 | 900 |
+| Acyclic without functional checks | 1,076 | 1,076 |
+| Cyclic without functional checks | 867 | 867 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1372,6 +1372,36 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Shared numeric and text operations
+
+[The checker](coretools.py) matches 61 rustbox-primitive-core graphs
+with 3,276 blocks and 39 promoted constants. It extracts the early
+trial divisors from the release MIR and compares every decision from
+2 through 1,680 with an independent sieve. Replacing each of the
+twelve primes by 41 changed the result. [Lean](CoreTools.lean.in)
+shows that, given a proper divisor and a stack of factors ≥ 2 with
+product below 2⁶⁴, a split preserves the product and leaves fewer
+than 64 pending values. It also checks progress within each bounded
+Brent batch. These claims assume a successful search. They leave
+termination of retries and primality above the trial range open.
+
+Other local properties include decimal alignment, exponent rebiasing,
+UTF-8 carry length, time normalization and signal offsets. The models
+are manually related to the matched bodies. Full floating-point
+rounding and complete option parsing are outside these proofs.
+Lean rejected 61 altered statements. On each target 20,107 graph edits
+including individual block deletions changed the certificate input.
+
+[The Linux test](core_tools.rs) linked each validated release library.
+Both guests passed all 65,536 binary16 bit patterns, 16,376 finite
+binary64 print and parse cases, 40,401 signed integer pairs, 10,005
+trial division comparisons and a factorization of 2⁶⁴+1. They also
+checked all Unicode scalars and their nonempty proper UTF-8 prefixes,
+85,995 short glob pairs against a reachable-length calculation, all
+three-way splits of a multilingual word count fixture, all octal byte
+escapes and option, signal, sleep and output boundaries. The installation
+hashes did not change.
 
 ## Init configuration
 

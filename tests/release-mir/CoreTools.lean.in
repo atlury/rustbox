@@ -1,0 +1,225 @@
+import Std
+namespace Checked
+
+theorem authors (i : Nat) : (i+1)%3 = 0 ↔ i%3 = 2 := by omega
+
+theorem version (xs : List (String × String)) (utf : Bool) :
+    (xs.map fun p => if utf then p.1 else p.2).length = xs.length := by simp
+
+theorem errno (s msg : List Nat) : (s ++ msg).drop s.length = msg := by simp
+
+theorem echoFlag (n : Nat) : 1+n ≥ 2 ↔ n > 0 := by omega
+
+theorem echo (a b c : Nat) (hb : b < 8) (hc : c < 8) :
+    (a*64+b*8+c)%256 = a%4*64+b*8+c := by omega
+
+def signed (neg : Bool) (x : Nat) : Int := if neg then -(x : Int) else x
+
+theorem fromBytes (neg : Bool) (m : Nat) :
+    signed (neg && m != 0) m = signed neg m := by
+  cases neg <;> by_cases h : m = 0 <;> simp [signed, h]
+
+theorem add (a b : Nat) :
+    (if b < a then ((a-b : Nat) : Int) else - ((b-a : Nat) : Int)) = (a : Int) - b := by
+  split <;> omega
+
+theorem size (n : Nat) :
+    (if n < 18446744073709551615 then n else 18446744073709551614) =
+    min n 18446744073709551614 := by split <;> omega
+
+theorem parseInt (n i : Nat) (h : i < n) :
+    n-(i+1) < n-i := by omega
+
+theorem compare (a b : Nat) :
+    -(a : Int) < -(b : Int) ↔ b < a := by omega
+
+-- Normal binary16 to binary32 keeps the unbiased exponent and fraction.
+theorem half (e f : Nat) (lo : 1 ≤ e) (hi : e ≤ 30) (hf : f < 1024) :
+    let v := (e+112)*8388608 + f*8192
+    v/8388608 + 15 = e+127 ∧ v%8388608/8192 = f ∧ 0 < v ∧ v < 2139095040 := by
+  dsimp; omega
+
+theorem sign (v s : Nat) :
+    (v%9223372036854775808 + s*9223372036854775808) / 9223372036854775808 = s := by omega
+
+theorem significand (k : Nat) :
+    (k + (if k%2 = 1 then 1 else 0))%2 = 0 := by split <;> omega
+
+-- These bounds concern binary precision, not all rounding operations.
+theorem unsigned (v : Nat) (h : v < 2^53) :
+    v / 2^52 < 2 ∧ v/2^52 * 2^52 + v%2^52 = v := by omega
+
+theorem extended (se : Nat) (h : se < 65536) :
+    se/32768 < 2 ∧ se%32768 + se/32768*32768 = se := by omega
+
+theorem single (f : Nat) (h : f < 8388608) :
+    f*536870912 < 2^52 ∧ (f*536870912)/536870912 = f := by omega
+
+theorem zero (v : Nat) (h : v < 2^64) :
+    v%9223372036854775808 = 0 ↔ v = 0 ∨ v = 9223372036854775808 := by omega
+
+theorem parseExtended (p n : Nat) (fit : p ≤ n) :
+    p + (n-p) = n := by omega
+
+theorem parseSingle (f : Nat → Nat) (v consumed : Nat) :
+    ((f v,consumed) : Nat × Nat).2 = consumed := by rfl
+
+theorem exponent (digits width : Nat) :
+    (width-digits)+digits = max width digits := by omega
+
+theorem hexFloat (i : Nat) (h : i ≤ 13) :
+    (52-4*i) + 4*i = 52 ∧ (52-4*i)%4 = 0 := by omega
+
+theorem formatExtended (width n : Nat) :
+    n + (if n < width then width-n else 0) = max width n := by split <;> omega
+
+theorem common (precision bound : Nat) (h : precision < bound) :
+    precision+1 ≤ bound ∧ bound-(precision+1) < bound-precision := by omega
+
+theorem shortestSingle (start : Nat) (h : start = 1 ∨ start = 6) :
+    9-start+1 ≤ 9 ∧ 9-start+1 ≥ 4 := by omega
+
+theorem shortestDouble (start : Nat) (h : start = 1 ∨ start = 15) :
+    17-start+1 ≤ 17 ∧ 17-start+1 ≥ 3 := by omega
+
+-- If both factors exceed the trial range there is no composite below 41².
+theorem prime (a b : Nat) (ha : 41 ≤ a) (hb : 41 ≤ b) :
+    1681 ≤ a*b := Nat.mul_le_mul ha hb
+
+theorem pollard (k r : Nat) (h : k < r) :
+    k < k + min 128 (r-k) ∧ k + min 128 (r-k) ≤ min r (k+128) := by omega
+
+private theorem lower (xs : List Nat) (h : ∀ x ∈ xs, 2 ≤ x) : 2^xs.length ≤ xs.prod := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.length_cons, Nat.pow_succ, List.prod_cons, Nat.mul_comm _ 2]
+    exact Nat.mul_le_mul (h x (by simp)) (ih fun y hy => h y (by simp [hy]))
+
+-- A successful split replaces n by d and n/d. Bound the stack AFTER both pushes.
+theorem factors (xs : List Nat) (n d : Nat) (h : ∀ x ∈ xs, 2 ≤ x)
+    (lo : 2 ≤ d) (proper : d < n) (div : d ∣ n) (fit : n * xs.prod < 2^64) :
+    (d :: n/d :: xs).prod = n * xs.prod ∧ xs.length + 2 < 64 := by
+  have eq : (d :: n/d :: xs).prod = n * xs.prod := by
+    simp only [List.prod_cons, ← Nat.mul_assoc, Nat.mul_div_cancel' div]
+  refine ⟨eq, ?_⟩
+  have q : 2 ≤ n/d := by
+    have hh := Nat.mul_div_cancel' div
+    apply Classical.byContradiction; intro bad
+    have := Nat.mul_le_mul_left d (show n/d ≤ 1 by omega)
+    rw [Nat.mul_one, hh] at this
+    omega
+  have bound := lower (d :: n/d :: xs) (by simp [lo,q]; exact h)
+  rw [eq,List.length_cons,List.length_cons] at bound
+  apply Classical.byContradiction; intro bad
+  have hh : 2^64 ≤ 2^(xs.length+1+1) := Nat.pow_le_pow_right (by decide) (by omega)
+  omega
+
+theorem largePrime (modulus one : Nat) (h : one < modulus) :
+    modulus-one+one = modulus := by omega
+
+theorem divisor (idx r : Nat) (h : idx < r) :
+    idx < idx + min 32 (r-idx) ∧ idx + min 32 (r-idx) ≤ min r (idx+32) := by omega
+
+theorem factor (n p : Nat) (hn : 0 < n) (hp : 1 < p) (h : p ∣ n) :
+    p*(n/p) = n ∧ n/p < n := ⟨Nat.mul_div_cancel' h,Nat.div_lt_self hn hp⟩
+
+theorem specialBracket (start stop n : Nat) (a : start+2 < stop) (b : stop+1 < n) :
+    start + 5 ≤ n ∧ stop+2 ≤ n := by omega
+
+theorem atom (i n : Nat) (h : i < n) (escape : Bool) (fit : escape → i+1 < n) :
+    let next := if escape then i+2 else i+1
+    next ≤ n ∧ n-next < n-i := by cases escape <;> simp_all <;> omega
+
+theorem bracket (negated matched : Bool) :
+    (if negated then !matched else matched) = (negated != matched) := by
+  cases negated <;> cases matched <;> decide
+
+theorem glob (p t : Nat) (h : t > 0) :
+    -- A wildcard either skips itself or consumes a character.
+    p + (t-1) < p+t ∧ p+t < p+1+t := by omega
+
+theorem errorChar (v : Nat) (h : v < 256) :
+    v/64 ≤ 3 ∧ v/64*64 + v/8%8*8 + v%8 = v := by omega
+
+theorem getopt (i n : Nat) (h : i < n) :
+    i+1 < n ↔ n-i ≥ 2 := by omega
+
+theorem asciiContains (start needle n : Nat) (fit : needle ≤ n) :
+    start ≤ n-needle ↔ start+needle ≤ n := by omega
+
+theorem nonempty (xs : List Nat) :
+    (if xs.isEmpty then none else some xs) = none ↔ xs.length = 0 := by cases xs <;> simp
+
+theorem locale (ctype lang : Option Nat) (all : Nat) :
+    ((some all).or ctype).or lang = some all := by rfl
+
+theorem utf8 (v b : Nat) (lo : 128 ≤ b) (hi : b < 192) :
+    let next := v*64+b%64
+    next/64 = v ∧ next%64 = b-128 := by dsimp; omega
+
+theorem scan (lead : Nat) (h : lead < 128) :
+    lead = 0 ∨ (0 < lead ∧ lead ≤ 127) := by omega
+
+theorem classify (width : Option Nat) (valid : ∀ w, width = some w → 0 < w ∧ w ≤ 4) :
+    width.getD 1 ∈ [1,2,3,4] := by
+  cases width with
+  | none => decide
+  | some w => have := valid w rfl; simp; omega
+
+theorem quote (n i w : Nat) (h : 0 < w) (fit : i+w ≤ n) :
+    n-(i+w) < n-i := by omega
+
+theorem sleep (ns : Nat) (h : ns ≥ 1000000000) :
+    1000000000 + (ns-1000000000) = ns := by omega
+
+theorem sumDuration (a b : Nat) (ha : a < 1000000000) (hb : b < 1000000000) :
+    let total := a+b
+    total < 2^32 ∧ total/1000000000 ≤ 1 ∧
+    (total/1000000000)*1000000000 + total%1000000000 = total := by dsimp; omega
+
+theorem width (combining wide : Bool) :
+    (if combining then 0 else if wide then 2 else 1) ≤ 2 := by
+  cases combining <;> cases wide <;> decide
+
+theorem tail (n expected : Nat) (short : n < expected) (size : expected ≤ 4) :
+    n ≤ 3 := by omega
+
+theorem process (col : Nat) :
+    col+(8-col%8) = (col/8+1)*8 := by omega
+
+theorem feed (carry input used : Nat) (fit : used ≤ input) :
+    carry+used+(input-used) = carry+input := by omega
+
+theorem finish (pending : List Nat) (n : Nat) (h : pending.length = n) (fit : n ≤ 3) :
+    (pending.take 3).length = n := by simp; omega
+
+theorem count (a b : List Nat) : (a++b).length = a.length + b.length := by simp
+
+theorem repeated (n : Nat) (h : 0 < n) :
+    n * (8192/n) ≤ 8192 ∧ 8192 < n * (8192/n + 1) :=
+  ⟨Nat.mul_div_le _ _, Nat.lt_mul_div_succ _ h⟩
+
+theorem argmatch (exact other : Nat) :
+    (some exact).or (some other) = some exact := by rfl
+
+theorem choices (a b c : Nat) (ab : a = b) (bc : b = c) :
+    a = c := by omega
+
+theorem loadavg (whole d e : Nat) (hd : d < 10) (he : e < 10) :
+    (whole*100 + d*10 + e)/100 = whole ∧ (whole*100 + d*10 + e)%100 = d*10+e := by omega
+
+theorem signalName (n : Nat) (lo : 34 ≤ n) (hi : n ≤ 64) :
+    (if n ≤ 49 then n-34 else 64-n) = min (n-34) (64-n) := by split <;> omega
+
+theorem signalMessage (n : Nat) (lo : 34 ≤ n) (hi : n ≤ 64) :
+    n-34 ≤ 30 ∧ 34+(n-34) = n := by omega
+
+theorem signalNumber (delta : Int) :
+    (34 ≤ 64+delta ∧ 64+delta ≤ 64) ↔ -30 ≤ delta ∧ delta ≤ 0 := by omega
+
+theorem rtOffset (v d : Nat) (hd : d < 10) :
+    v*10+d ≤ 2147483647 ↔ v < 214748364 ∨ v = 214748364 ∧ d ≤ 7 := by omega
+
+theorem signalOperand (n : Nat) (lo : 128 ≤ n) (hi : n < 255) :
+    n%128 = n-128 := by omega
