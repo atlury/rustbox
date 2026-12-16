@@ -1235,7 +1235,7 @@ def matches(spec, code):
     for i, (op, args) in enumerate([*want, ("return", [result])]):
         if i < len(got) and got[i][0].startswith("#transfer "):
             # A final call consumes the receiver. No later projections.
-            if (i != len(want)-1 or result not in ("()", "%"+str(i)) or not args
+            if (i != len(want)-1 or result not in ("()", "true", "false", "%"+str(i)) or not args
                     or not any(k.startswith(args[0]+".") for k in written)):
                 return False
             args = args[1:]
@@ -3252,9 +3252,9 @@ def validate(arch, files, out, checked, pool=None):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1823, closure=1185+2*extra, arithmetic=94+extra,
-                       branching=964, paths=4441, callbacks=455+extra, cleanup=99, captures=155,
-                       scalar=368, indices=676, indexed=301)
+    required = Counter(function=1837, closure=1185+2*extra, arithmetic=94+extra,
+                       branching=970, paths=4458, callbacks=457+extra, cleanup=99, captures=155,
+                       scalar=369, indices=681, indexed=302)
     required.update({"#try Option": 72, "#try Result": 211})
     missing = required - counts
     if missing:
