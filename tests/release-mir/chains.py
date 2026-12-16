@@ -204,6 +204,9 @@ def branches(graph, limit, start=0, before=None, covered=None):
             elif guard := re.fullmatch(r"(assert\(.+\)) -> \[success: bb(\d+), unwind unreachable\];", edge):
                 steps.append(guard[1])
                 n = int(guard[2])
+            elif release := re.fullmatch(r"drop\((_\d+)\) -> \[return: bb(\d+), unwind unreachable\];", edge):
+                steps.append(f"drop({release[1]});")
+                n = int(release[2])
             elif jump := re.fullmatch(r"goto -> bb(\d+);", edge):
                 n = int(jump[1])
             elif tag := re.fullmatch(r"switchInt\(move (_\d+)\) -> \[([01]): bb(\d+), ([01]): bb(\d+), otherwise: bb(\d+)\];", edge):
@@ -586,6 +589,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         steps = checked_reads(steps)
     for stmt in steps:
         if stmt.startswith("// DBG: "):
+            continue
+        if release := re.fullmatch(r"drop\((_\d+)\);", stmt):
+            calls.append(("#drop", [regs[release[1]][0]]))
+            targets.append(None)
             continue
         if write := re.fullmatch(r"(\(\(\*(_\d+)\)\.\d+: .+\)) = (.+);", stmt):
             if not regs[write[2]][1].startswith("&mut "):
@@ -1409,6 +1416,38 @@ def expand(spec, values, body):
     return [(op, list(map(resolve, xs))) for op, xs in ops], resolve(result)
 
 
+def scope_rules():
+    rows = (here/"scopes.tsv").read_text().splitlines()
+    rules = {}
+    for row in rows:
+        crate, name, op, owner = row.split("\t")
+        rules[crate, "fn "+name] = op, owner
+    if len(rows) != len(rules):
+        raise ValueError("duplicate scope rule")
+    return rules
+
+
+def scoped(spec, trigger, owner):
+    """Release a discarded result after N more operations or an owner at scope exit."""
+    if isinstance(spec, list):
+        return [scoped(s, trigger, owner) for s in spec]
+    ops, result = spec
+    positions = [i for i, (name, _) in enumerate(ops) if name == trigger]
+    if not positions:
+        return spec
+    i, = positions
+    at = len(ops)
+    if not owner.startswith("arg"):
+        if owner != "-1":
+            at = i+1+int(owner)
+        owner = f"%{i}"
+    if not i < at <= len(ops):
+        raise ValueError((ops, trigger, at))
+    ids = {f"%{j}": f"%{j+int(j >= at)}" for j in range(len(ops))}
+    tail = [(name, [rename(ids, x) for x in args]) for name, args in ops[at:]]
+    return ops[:at]+[("#drop", [owner])]+tail, rename(ids, result)
+
+
 def cleanup_rules():
     # Each remaining column names an argument, source call or
     # record in release order. [n] selects call n, .n projects a field.
@@ -1478,6 +1517,7 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
     paths = set()
     sites, layouts = {}, {}
     rules = cleanup_rules()
+    scopes = scope_rules()
     for f in files:
         text = f.read_text()
         constants = promotions(text)
@@ -1591,6 +1631,8 @@ def discover(arch, files, out, checked, reader, typed=False, links=None, drops=N
                         spec, code = cases(spec, code, invert=True)
                 except KeyError:
                     continue
+            if rule := scopes.get((key[0].rsplit("-", 1)[0], sig.split("(", 1)[0])):
+                spec = scoped(spec, *rule)
             if code and links is not None:
                 refs = re.findall("(?:const ZeroSized: | = )"+site, body)
                 if refs:
@@ -1850,7 +1892,11 @@ def theorem(spec, code, drop=None, errors=None):
             instructions.append(f".build {targets[i][1:]} ({shape}) [{actual}]")
             source.append(f"let v{i} := ({state}, pack ({aggregate}));")
             continue
-        instructions.append(f".call {targets[i][1:]} {quote(op)} [{actual}]")
+        if src == "#drop":
+            op = "drop"
+            instructions.append(f".discard {actual}")
+        else:
+            instructions.append(f".call {targets[i][1:]} {quote(op)} [{actual}]")
         source.append(f"let a{i} := [{args}]; let v{i} := f {state} {quote(op)} a{i};")
         events.append(f"({quote(op)}, a{i}, v{i})")
         state = f"v{i}.1"
@@ -2232,6 +2278,12 @@ def store_rules(candidates, hits):
         (wait+[("#when true", ["%4"])]+listen(6), "$None"),
         ([("#when true", ["arg0.1.started"])], "$None")])
 
+    search = [("binary_search", ["arg0", "arg1"])]
+    for crate in ("rustbox_sys", "rustbox_init_core"):
+        require(crate, "fn set_insert(", [
+            (search+[("#result 0", ["%0"]), ("#drop", ["arg1"])], "false"),
+            (search+[("#result 1", ["%0"]), ("insert", ["arg0", "%1", "arg1"])], "true")])
+
     scan = [("iter", ["arg0"]), ("position", ["%0", r'closure1"!Eq\targ0\t0\t=%0"'])]
     require("rustbox_tar", "fn cstr(", [
         (scan+[("#option 0", ["%1"])], "arg0"),
@@ -2348,6 +2400,12 @@ def validate(arch, files, out, checked):
     expected = Counter(cleanup_rules().keys())
     if covered != expected:
         raise ValueError(("cleanup coverage", expected-covered, covered-expected))
+    scoped_keys = Counter((k[0].rsplit("-", 1)[0], k[2].split("(", 1)[0])
+                          for k, (_, code, _) in candidates.items() if k in ready and
+                          any(op == "#drop" for trace in (code if isinstance(code, list) else [code])
+                              for op, _ in trace[0]))
+    if scoped_keys != Counter(scope_rules().keys()):
+        raise ValueError(("scope coverage", scoped_keys, scope_rules().keys()))
     for key, (spec, code, widths) in candidates.items():
         if key not in ready:
             continue
@@ -2453,10 +2511,10 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1538, closure=1145+2*extra, arithmetic=90+extra,
-                       branching=723, paths=2213, callbacks=403+extra, cleanup=99, captures=138,
-                       scalar=234, indices=548, indexed=276)
-    required.update({"#try Option": 69, "#try Result": 152})
+    required = Counter(function=1564, closure=1151+2*extra, arithmetic=90+extra,
+                       branching=748, paths=2265, callbacks=408+extra, cleanup=99, captures=140,
+                       scalar=236, indices=552, indexed=278)
+    required.update({"#try Option": 69, "#try Result": 161})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -2467,7 +2525,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "comparePrefix", "permutationBytes", "tarName", "wordTail", "searchInsert", "servicePool", "bufferedRead", "listenerWait", "season", "windowLog", "checksumWord", "setInsert", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

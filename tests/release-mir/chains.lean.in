@@ -18,6 +18,7 @@ inductive Index where
 inductive Instr (V S : Type) where
   | reload (dst : Nat) (project : S → V)
   | copy (dst : Nat) (x : Ref)
+  | discard (x : Ref)
   | call (dst : Nat) (name : String) (args : List Ref)
   | build (dst : Nat) (shape : Shape) (args : List Ref)
   | store (key : String) (x : Ref)
@@ -184,6 +185,10 @@ def execute (drop : List Ref) (read : String → V) (get : V → String → V) (
     let v ← load read get regs x
     let y := (put s key v, v)
     prepend (key, [v], y) (execute drop read get pack test split put f ret regs y.1 rest)
+  | .discard x :: rest => do
+    let v ← load read get regs x
+    let z := f s "drop" [v]
+    prepend ("drop", [v], z) (execute drop read get pack test split put f ret regs z.1 rest)
   | .call dst name args :: rest => do
     let xs ← args.mapM (load read get regs)
     let y := f s name xs
@@ -743,3 +748,28 @@ theorem checksumWord (x : UInt64) :
 #print axioms season
 #print axioms windowLog
 #print axioms checksumWord
+
+-- Under the binary-search contract, an equal item is discarded. A
+-- missing item joins the set and all previous members remain present.
+theorem setInsert (xs : List α) (x : α) (r : Except Nat Nat)
+    (h : match r with
+      | .ok i => xs[i]? = some x
+      | .error i => i ≤ xs.length ∧ x ∉ xs) :
+    let (ys, added, discarded) := match r with
+      | .ok _ => (xs, false, [x])
+      | .error i => (xs.insertIdx i x, true, [])
+    (added = true ↔ x ∉ xs) ∧
+      ys.length + discarded.length = xs.length + 1 ∧
+      (∀ y, y ∈ ys ↔ y = x ∨ y ∈ xs) := by
+  cases r with
+  | ok i =>
+    change xs[i]? = some x at h
+    have hx := List.mem_of_getElem? h
+    simp only
+    refine ⟨by simp [hx], rfl, ?_⟩
+    intro y
+    exact ⟨Or.inr, fun h => h.elim (fun e => e.symm ▸ hx) id⟩
+  | error i =>
+    change i ≤ xs.length ∧ x ∉ xs at h
+    simp [h.2, List.length_insertIdx_of_le_length h.1, List.mem_insertIdx h.1]
+#print axioms setInsert

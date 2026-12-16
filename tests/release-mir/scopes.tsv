@@ -1,0 +1,32 @@
+compcol	deflate::encoder::<impl at engines/compcol/src/deflate/encoder.rs:632:1: 632:13>::maybe_slide	drain	0
+rust_init	service::<impl at applets/rust-init/src/service.rs:77:1: 77:20>::close_notify_pipe	crate::syscall::close_fd	0
+rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:121:1: 121:25>::drop	crate::syscall::close_fd	0
+rust_init	wait_selfpipe_or_sleep	crate::syscall::poll_fds	0
+rust_init	wait_poll	crate::syscall::poll_fds	0
+rust_init	database::<impl at applets/rust-init/src/database.rs:33:1: 33:22>::drop	fs::remove_file	0
+rust_init	unit_entry	#result 0	arg1
+rustbox_accounts	database::<impl at applets/accounts/src/../../rust-init/src/database.rs:33:1: 33:22>::drop	fs::remove_file	0
+rustbox_awk	machine::<impl at applets/awk/src/machine.rs:407:1: 407:12>::set_var	#when true	arg2
+rustbox_awk	matcher::<impl at applets/awk/src/matcher.rs:17:1: 17:13>::find	#try	-1
+rustbox_bc	parser::<impl at applets/bc/src/parser.rs:334:1: 334:22>::chain	#when true	arg1
+rustbox_fetch	build_http11_request	host_header_value	1
+rustbox_grep	tree::{closure#4}	#try	-1
+rustbox_init_abi	fs::<impl at crates/rustbox-init-abi/src/fs.rs:71:1: 71:10>::with_extension	PathBuf	arg1
+rustbox_init_abi	process::<impl at crates/rustbox-init-abi/src/process.rs:87:1: 87:13>::status	#try	-1
+rustbox_init_core	set_insert	#result 0	arg1
+rustbox_jq	eval_sink::{closure#14}	#when false	arg0
+rustbox_jq	value::<impl at applets/jq/src/value.rs:86:1: 86:12>::remove_at	remove	0
+rustbox_primitives	timeout::run::{closure#0}	format_verbose_signal	-1
+rustbox_primitives	run_checksum_applet::{closure#4}::{closure#7}	encode_base64_std	-1
+rustbox_primitives	processes::run::{closure#8}	#apply	arg0
+rustbox_sed	exec::<impl at applets/sed/src/exec.rs:93:1: 93:11>::closedown	#option 1	2
+rustbox_sedes	regex::<impl at engines/sedes/src/regex.rs:65:1: 65:11>::loose	relax	-1
+rustbox_sys	resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::download::{closure#2}::{closure#2}	#when true	arg0
+rustbox_sys	environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:232:1: 232:14>::disable_stdin	#try	-1
+rustbox_sys	removal::<impl at crates/rustbox-sys/src/primitives/removal.rs:47:1: 47:9>::rm_parent_stat	#try	0
+rustbox_sys	attributes::<impl at crates/rustbox-sys/src/primitives/attributes.rs:271:1: 271:9>::reference_stat	#try	-1
+rustbox_sys	entries::<impl at crates/rustbox-sys/src/primitives/entries.rs:73:1: 73:9>::create_private_file	#try	-1
+rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:77:1: 77:19>::or_insert_with	#result 0	arg2
+rustbox_sys	set_insert	#result 0	arg1
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::read_operand	#try	-1
+zrip_encode	table::<impl at engines/zrip-encode/src/table.rs:25:1: 25:16>::clear_slots	#when true	arg1
