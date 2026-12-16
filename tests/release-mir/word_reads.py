@@ -1,6 +1,6 @@
 """Check the guard interval and positional byte weights independently of source expressions."""
 import re
-from values import check_lean
+from values import check_lean, declarations
 
 
 def horner(xs, order):
@@ -47,21 +47,38 @@ def claim(code, width, order, fixed):
             f"{tactic}split <;> split <;> first | omega | apply congrArg some; omega | rfl")
 
 
-def packet_word(paths):
-    guard = [("Add", ["arg1", "2"]), ("len", ["arg0"]), ("Gt", ["%0", "%1"])]
-    ok = [("#index", ["arg0", "arg1"]), ("Add", ["arg1", "1"]), ("#index", ["arg0", "%5"]),
-          ("#array", ["%4", "%6"]), ("u16::from_be_bytes", ["%7"]), ("Ok", ["%8"])]
-    if paths != [(guard+[("#when false", ["%2"])]+ok, "%9"),
-                 (guard+[("#when true", ["%2"]), ("Err", ["()"])], "%4")]:
-        raise ValueError(paths)
-    return """(b : Nat → Fin 256) (n i : Nat) (hi : i ≤ n) (hn : n < 2^63) :
-  (if (i+2) % 2^64 > n then none else
-    if i < n ∧ (i+1) % 2^64 < n then
-      some ((b i).val * 256 + (b ((i+1) % 2^64)).val) else none) =
-  (if 2 ≤ n-i then some (256 * (b i).val + (b (i+1)).val) else none) := by
-  rw [Nat.mod_eq_of_lt (show i+2 < 2^64 by omega), Nat.mod_eq_of_lt (show i+1 < 2^64 by omega)]
-  simp only [Nat.mul_comm (b i).val]
-  split <;> split <;> first | rfl | omega | split <;> first | rfl | omega"""
+def checked_word(spec, code, width):
+    # The two Try exits propagate None. The successful suffix must use
+    # precisely the fixed-size chunk requested by the result type.
+    fetch = [("#record RangeFrom start", ["arg1"]), ("get", ["arg0", "%0"]), ("#try", ["%1"]),
+             ("first_chunk", ["%2"]), ("#try", ["%3"]), ("is_little", ["arg2"])]
+    results = []
+    for i, order in enumerate(("be", "le")):
+        arm = [("#when "+str(bool(i)).lower(), ["%5"]), (f"u{width*8}::from_{order}_bytes", ["%4"]),
+               ("Some", ["%7"])]
+        if (len(spec) != 2 or spec[i] != (fetch+arm, "%8") or
+                code[i][0][3][0] != f"core::slice::<impl [u8]>::first_chunk::<{width}>"):
+            raise ValueError(spec)
+        xs = [f"(b (i+{j})).val" for j in range(width)]
+        value = horner(xs, order)
+        weights = " + ".join(f"{v} * {256**(j if i else width-1-j)}" for j,v in enumerate(xs))
+        results.append(f"""((if i ≤ n then (if {width} ≤ n-i then some ({value}) else none) else none) =
+     (if i+{width} ≤ n then some ({weights}) else none))""")
+    return ("(b : Nat → Fin 256) (n i : Nat) :\n  "+" ∧\n  ".join(results)+
+            f" := by\n  by_cases h : i+{width} ≤ n\n"
+            f"  · simp only [ite_eq_left h, ite_eq_left (show i ≤ n by omega), ite_eq_left (show {width} ≤ n-i by omega)]\n"
+            "    constructor <;> apply congrArg some <;> omega\n"
+            f"  · simp [h, show ¬ {width} ≤ n-i by omega]")
+
+
+def packet_word(spec):
+    if spec != ([("crate::byte_io::get_u16", ["arg0", "arg1", "$Endian::Big"]),
+                 ("ok_or", ["%0", "()"])], "%1"):
+        raise ValueError(spec)
+    return """(v : Option Nat) :
+  let result : Except Unit Nat := match v with | some x => .ok x | none => .error ()
+  (result = .ok (v.getD 0) ↔ v.isSome) ∧ (result = .error () ↔ v = none) := by
+  cases v <;> simp"""
 
 
 def copied(spec, width, order):
@@ -127,6 +144,13 @@ def written(spec, order, fixed):
 
 def validate(arch, out, candidates, hits):
     proof = out/(arch+"-reads.lean")
+    core, = [t for k,t in declarations(out/(arch+".types")).items() if k.startswith("rustbox_primitive_core-")]
+    if core["byte_io::Endian"] != [["Little", "0", "unit"], ["Big", "1", "unit"]]:
+        raise ValueError("byte order tags")
+    endian = [candidates[k][0] for k in hits if k[0].startswith("rustbox_primitive_core-")
+              and "::is_little(_1: Endian)" in k[2]]
+    if endian != [[([("#case equal 0", ["arg0"])], "true"), ([("#default 0", ["arg0"])], "false")]]*2:
+        raise ValueError(("byte order", endian))
     names = ["masked", "range4", "overwrite4"]
     with proof.open("w") as lean, proof.with_suffix(".tsv").open("w") as rows:
         print("import Std\nnamespace Checked", file=lean)
@@ -179,6 +203,8 @@ theorem overwrite4 (xs data : List Nat) (i : Nat) (h : i + 4 ≤ xs.length) (hd 
                              r"\(_1: &\[u8\](, _2: usize)?\) -> u(16|32|64) \{", key[2])
             if crate == "rustbox_primitives" and key[2] == "fn process_more::efi::word(_1: &[u8]) -> u16 {":
                 name, spec = "efiWord", claim(candidates[key][1], 2, "le", True)
+            elif crate == "rustbox_primitive_core" and (getter := re.match(r"fn (get_u(16|32|64))\(", key[2])):
+                name, spec = getter[1], checked_word(*candidates[key][:2], int(getter[2])//8)
             elif crate == "rustbox_primitive_core" and key[2].startswith("fn dns::read_u16_be("):
                 name, spec = "packetWord", packet_word(candidates[key][0])
             elif m and crate in ("compcol", "rustbox_archive", "rustbox_primitive_core", "rustbox_core"):
@@ -198,6 +224,6 @@ theorem overwrite4 (xs data : List Nat) (i : Nat) (h : i + 4 ≤ xs.length) (hd 
             names.append(name)
             print(f"theorem {name} {spec}\n#print axioms {name}", file=lean)
             print(*key[:2], trace, name, sep="\t", file=rows)
-    if len(names) != 21 or not {"read_u16_be", "packetWord", "efiWord"} <= set(names):
+    if len(names) != 24 or not {"get_u16", "get_u32", "get_u64", "read_u16_be", "packetWord", "efiWord"} <= set(names):
         raise ValueError(names)
     check_lean(proof, names)

@@ -399,3 +399,9 @@ theorem windowBudget (x src : Nat) :
 #print axioms tickOrder
 #print axioms hashBudget
 #print axioms windowBudget
+
+theorem tagResult (tag selected : Nat) (equal : Bool) :
+    (if equal then tag == selected else tag != selected) =
+    (if tag = selected then equal else !equal) := by
+  by_cases h : tag = selected <;> cases equal <;> simp [h]
+#print axioms tagResult

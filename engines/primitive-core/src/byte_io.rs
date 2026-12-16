@@ -17,29 +17,20 @@ impl Endian {
 
 #[inline]
 pub fn get_u16(b: &[u8], off: usize, endian: Endian) -> Option<u16> {
-    let s = b.get(off..off.checked_add(2)?)?;
-    Some(match endian {
-        Endian::Little => u16::from_le_bytes([s[0], s[1]]),
-        Endian::Big => u16::from_be_bytes([s[0], s[1]]),
-    })
+    let bytes = *b.get(off..)?.first_chunk()?;
+    Some(if endian.is_little() { u16::from_le_bytes(bytes) } else { u16::from_be_bytes(bytes) })
 }
 
 #[inline]
 pub fn get_u32(b: &[u8], off: usize, endian: Endian) -> Option<u32> {
-    let s = b.get(off..off.checked_add(4)?)?;
-    Some(match endian {
-        Endian::Little => u32::from_le_bytes([s[0], s[1], s[2], s[3]]),
-        Endian::Big => u32::from_be_bytes([s[0], s[1], s[2], s[3]]),
-    })
+    let bytes = *b.get(off..)?.first_chunk()?;
+    Some(if endian.is_little() { u32::from_le_bytes(bytes) } else { u32::from_be_bytes(bytes) })
 }
 
 #[inline]
 pub fn get_u64(b: &[u8], off: usize, endian: Endian) -> Option<u64> {
-    let s = b.get(off..off.checked_add(8)?)?;
-    Some(match endian {
-        Endian::Little => u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]),
-        Endian::Big => u64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]),
-    })
+    let bytes = *b.get(off..)?.first_chunk()?;
+    Some(if endian.is_little() { u64::from_le_bytes(bytes) } else { u64::from_be_bytes(bytes) })
 }
 
 #[inline]

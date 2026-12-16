@@ -32,11 +32,11 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
-| Blocks | 275,746 | 275,728 |
-| Blocks in bodies with functional checks | 42,464 | 42,470 |
+| Blocks | 275,711 | 275,693 |
+| Blocks in bodies with functional checks | 42,513 | 42,519 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,884 | 2,885 |
+| Acyclic without functional checks | 2,879 | 2,880 |
 | Cyclic without functional checks | 1,723 | 1,722 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1209,8 +1209,8 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 226 bodies the reader checks 415 index operations across all paths.
-These include 62 element selections, 194 guarded loads or fixed array
+For 225 bodies the reader checks 413 index operations across all paths.
+These include 62 element selections, 192 guarded loads or fixed array
 projections and 159 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
@@ -1277,12 +1277,28 @@ Linux guest runs of the extracted helpers checked 655,360 values and
 and off on each architecture.
 
 Three further word checks cover the 16-bit big-endian helper, an EFI
-little-endian reader and the DNS reader. The DNS theorem assumes an
+little-endian reader and the DNS reader. At `022d0a93` the DNS theorem assumed an
 offset no greater than the packet length, so adding two cannot wrap.
 On both architectures and in each overflow mode the extracted functions
 passed all 65,536 values per reader and 21 DNS length and offset pairs.
 Each guest run also checked 65,536 ext block counts, 131,072 RAID reads
 and 7,684 exFAT checksum comparisons across four sector sizes.
+
+The DNS reader now delegates its two loads to the checked big-endian
+16-bit reader and converts a missing word to an error. For all natural
+offsets, the 16-, 32- and 64-bit readers succeed exactly when the
+whole word fits. The checks tie the slice start, chunk width and both
+failure exits to the traced operations. Lean compares each successful
+byte fold with its positional base-256 sum. A separate lemma checks
+the polarity of folded enum tag comparisons. Both emitted versions of
+the byte-order selector must agree with the declared tags.
+
+Each Linux guest checked 920,717 reads with overflow checks on and
+again with them off. Both installations matched the previous `file`
+output on 134 inputs and 110 independent PE expectations. Per target
+the reader rejected 74 altered operands, widths, orders or selectors.
+Lean rejected six changed bounds or byte weights. Each installation
+shrank by 160 bytes in `rustbox-primitives`.
 
 Twelve more bodies use implicit conversion of a mutable array reference
 to a slice of the same element type. The trace checks the buffer identity
@@ -1339,11 +1355,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,394 | 1,394 |
+| Functions | 1,399 | 1,399 |
 | Closures | 1,072 | 1,074 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 88 | 89 |
-| Distinct trace and arithmetic theorems | 2,354 | 2,357 |
+| Distinct trace and arithmetic theorems | 2,358 | 2,361 |
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1566,8 +1582,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,883 paths through 620 bodies and
-178 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 1,891 paths through 624 bodies and
+181 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

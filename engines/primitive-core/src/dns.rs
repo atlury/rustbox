@@ -3,6 +3,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use crate::byte_io::Endian;
 
 pub const QTYPE_A: u16 = 1;
 pub const QTYPE_CNAME: u16 = 5;
@@ -318,10 +319,7 @@ pub fn encode_dns_query(id: u16, name: &[u8], qtype: u16) -> Result<Vec<u8>, ()>
 }
 
 fn read_u16_be(pkt: &[u8], off: usize) -> Result<u16, ()> {
-    if off + 2 > pkt.len() {
-        return Err(());
-    }
-    Ok(u16::from_be_bytes([pkt[off], pkt[off + 1]]))
+    crate::byte_io::get_u16(pkt, off, Endian::Big).ok_or(())
 }
 
 fn decode_dns_name(pkt: &[u8], start: usize) -> Result<(Vec<u8>, usize), ()> {

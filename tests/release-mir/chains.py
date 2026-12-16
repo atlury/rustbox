@@ -927,6 +927,15 @@ def selections(sig, graph, spec, table, tables):
     """Pair simple match arms by their scalar labels, before comparing the returned expressions."""
     if not graph or not graph[0] or not all(spec):
         raise KeyError(sig)
+    # rustc folds a two-way tag test to a single comparison. Expand
+    # only that complete body and keep the observed tag and polarity.
+    if len(graph) == 1 and len(graph[0]) == 3 and graph[0][-1] == "return;":
+        d, cmp, _ = graph[0]
+        tag = re.fullmatch(r"_0 = (Eq|Ne)\(copy _2, const (\d+)_isize\);", cmp)
+        if d == "_2 = discriminant(_1);" and tag and sig.endswith(" -> bool {"):
+            yes, no = ("true", "false") if tag[1] == "Eq" else ("false", "true")
+            graph = [[d, f"switchInt(move _2) -> [{tag[2]}: bb1, otherwise: bb2];"],
+                     [f"_0 = const {yes};", "return;"], [f"_0 = const {no};", "return;"]]
     *prefix, end = graph[0]
     switch = re.fullmatch(r"switchInt\(((?:copy|move) .+)\) -> \[((?:\d+: bb\d+, )+)otherwise: bb(\d+)\];", end)
     if not switch:
@@ -1976,10 +1985,11 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn resolve_gid::{closure#0}(") and kind == "binding_invoke"
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
-    required = Counter(function=1394, closure=1072+2*extra, arithmetic=88+extra,
-                       branching=620, paths=1883, callbacks=368+extra, cleanup=84, captures=119,
-                       scalar=213, indices=415, indexed=226)
-    required.update({"#try Option": 57, "#try Result": 121})
+    # Two DNS loads now use the checked get_u16 contract in word_reads.
+    required = Counter(function=1399, closure=1072+2*extra, arithmetic=88+extra,
+                       branching=624, paths=1891, callbacks=368+extra, cleanup=84, captures=119,
+                       scalar=215, indices=413, indexed=225)
+    required.update({"#try Option": 60, "#try Result": 121})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))
@@ -1989,7 +1999,7 @@ def validate(arch, files, out, checked):
     shared = ["slice_spec", "element_spec", "interval", "branch", "negatedBranch", "scalarBranch", "signedZero", "dispatch", "blockCeiling",
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
-              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "spawnFailure"]
+              "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]
