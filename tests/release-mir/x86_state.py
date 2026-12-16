@@ -1,5 +1,6 @@
 """Decoder field updates, including the invalid-input and no-op paths."""
 import re
+from abi import capture, graph
 from values import bodies, check_lean, declarations, here, instructions, lookup, quote
 
 # Each rule gives a selector, the accepted byte values and the fallback writes.
@@ -139,6 +140,33 @@ def base_writes(sig, body, state, helpers):
     return name
 
 
+def error_table(types, text):
+    errors = lookup(types, "DecodeError")
+    if len(errors) != 14 or any(row[1:] != [str(i), "unit"] for i, row in enumerate(errors, 1)):
+        raise ValueError("error discriminants")
+    init = [f"_{i} = DecodeError::{row[0]};" for i, row in enumerate(errors, 1)]
+    init += ["_0 = ["+", ".join(f"move _{i}" for i in range(1, 15))+"];", "return;"]
+    for name, ty, steps in [
+        ("ALL", "", init),
+        (r"from_code::promoted\[0\]", "&", ["_1 = const error::DecodeError::ALL;", "_0 = &_1;", "return;"])
+    ]:
+        body, = re.findall(r"^const error::<impl at [^>]+>::"+name+": "+ty+r"\[DecodeError; 14\] = \{\n(.*?)^}", text, re.M | re.S)
+        if instructions(body) != [steps]:
+            raise ValueError(name)
+
+
+def prefix_graphs(state, fields):
+    def project(m):
+        layout = state if m[2] == "_1" else fields
+        return m[1]+layout[int(m[3])]+m[4]
+
+    def normalize(body):
+        return re.sub(r"(\(\(\*(_[13])\)\.)(\d+)(: u8\))", project, graph(body))
+
+    patterns = dict(row.split("\n", 1) for row in (here/"x86_state.mir.in").read_text().strip().split("\n\n"))
+    return patterns, normalize
+
+
 def validate(arch, files, out):
     path, = [p for p in files if p.name.startswith("binbun_x86-")]
     types = declarations(out/(arch+".types"))[path.stem]
@@ -152,10 +180,23 @@ def validate(arch, files, out):
         raise ValueError("decoder layout")
     text = path.read_text()
     checks, accessors, claims = {}, set(), {"preserve": None}
+    error_table(types, text)
+    patterns, normalize = prefix_graphs(state, fields)
+    extra = {"from_code": "readError", "fail": "writeError", "set_vex_prefix": "prefixBits", "vex3_payload": "payloadBits"}
+    if {key.partition("(")[0] for key in patterns} != extra.keys() | {"mode64"}:
+        raise ValueError("incomplete decoder patterns")
+    claims.update(dict.fromkeys(extra.values()))
     helpers = {"nt_vsib_base", "nt_uisa_vsib_base", "run_base_tab", "apply_final_seg",
                "nt_memdisp32", "nt_sib", "nt_sib_base0"}
     seen = []
     for pos, sig, body in bodies(text):
+        if m := re.fullmatch(r"fn (error|ild)::<impl at [^>]+>::(.+)", sig):
+            if m[2] in patterns:
+                name = m[2].partition("(")[0]
+                if (m[1] == "error") != (name == "from_code") or capture(patterns.pop(m[2]), normalize(body)) is None:
+                    raise ValueError(sig)
+                if name in extra:
+                    checks[path.name, text.count("\n", 0, pos)+1, sig] = "x86_state", extra[name]
         if name := base_writes(sig, body, state, helpers):
             seen.append(name)
         if sig.startswith("fn state::<impl ") and (m := re.search(r"::deref(_mut)?\(_1: &(mut )?State\)", sig)):
@@ -171,7 +212,7 @@ def validate(arch, files, out):
                 raise ValueError(sig)
             claims[name] = theorem(rules[m[1]], decode(instructions(body), state, fields))
             checks[path.name, text.count("\n", 0, pos)+1, sig] = "x86_state", name
-    if sorted(seen) != sorted(helpers) or len(checks) != len(rules) or accessors != {"", "mut "}:
+    if patterns or sorted(seen) != sorted(helpers) or len(checks) != len(rules)+len(extra) or accessors != {"", "mut "}:
         raise ValueError((rules.keys()-{k[3:] for k in claims}, accessors))
     dest = out/(arch+"-x86-state.lean")
     with dest.open("w") as f:
@@ -180,5 +221,5 @@ def validate(arch, files, out):
             if claim:
                 print(f"theorem {name} {claim}\n#print axioms {name}", file=f)
     check_lean(dest, claims)
-    print(arch, len(checks), "x86 field updates and frame proof")
+    print(arch, len(checks), "x86 decoder state checks and frame proof")
     return checks

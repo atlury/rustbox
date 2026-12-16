@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 54,052 | 54,058 |
+| Blocks in bodies with functional checks | 54,073 | 54,079 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,110 | 2,111 |
+| Acyclic without functional checks | 2,106 | 2,107 |
 | Cyclic without functional checks | 1,644 | 1,643 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -883,6 +883,22 @@ out of line saved 1,376 ARM64 and 1,728 x86_64 bytes overall. Inlining
 it with the same tables had increased ARM64 size.
 
 ## x86 decoder state
+
+Four further checks cover the two VEX payload bytes, prefix selection
+and error recording and lookup. The [graphs](x86_state.mir.in) also
+recheck the already counted mode predicate. The reader resolves the
+fields, verifies all fourteen consecutive discriminants and matches
+their order in the promoted lookup table. Lean proves the error
+round trip, rejection outside 1 through 14 and the equivalence of
+the masks and shifts to byte division and remainder. The mode
+predicate reads a field untouched by the preceding writes.
+
+The reader rejected 217 changes per target, including 30 changes to
+the table or promoted borrow and 14 to the discriminants. Lean rejected
+nine altered claims. Each Linux guest per overflow mode checked all
+256 error bytes, 3,584 error writes and all 65,536 payload byte pairs
+in each of modes 0, 1, 2 and 255. These tests ran the private methods
+in a separately compiled copy of the decoder.
 
 The full installation includes the x86 decoder in `objdump` on both targets.
 [Independent rules](x86_state.py) specify 38 updates to operand widths,

@@ -1,0 +1,32 @@
+from_code(_1: u8) -> Option<DecodeError> {
+_3 = const error::DecodeError::from_code::promoted[0] as &[error::DecodeError] (PointerCoercion(Unsize, Implicit)); _6 = <usize as From<u8>>::from(move _1) =>
+_5 = core::num::<impl usize>::checked_sub(move _6, const 1_usize) =>
+_4 = <Option<usize> as Try>::branch(move _5) =>
+_7 = discriminant(_4); switchInt(move _7) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_8 = copy ((_4 as Continue).0: usize); _2 = slice::<impl [DecodeError]>::get::<usize>(move _3, move _8) -> [return: bb8, unwind unreachable];
+_0 = <Option<DecodeError> as FromResidual<Option<Infallible>>>::from_residual(const Option::<Infallible>::None) =>
+goto -> bb10;
+_0 = Option::<&DecodeError>::copied(move _2) =>
+goto -> bb10;
+return;
+
+mode64(_1: &State) -> bool {
+_3 = <State as Deref>::deref(move _1) =>
+_2 = copy ((*_3).mode: u8); _0 = Eq(move _2, const 2_u8); return;
+
+fail(_1: &mut State, _2: DecodeError) -> () {
+_3 = discriminant(_2); ((*_1).error: u8) = move _3; return;
+
+set_vex_prefix(_1: &mut State, _2: u8) -> () {
+_3 = BitAnd(copy _2, const 3_u8); switchInt(copy _3) -> [2: bb3, 3: bb2, otherwise: bb1];
+goto -> bb4;
+_3 = const 2_u8; goto -> bb4;
+_3 = const 3_u8; goto -> bb4;
+((*_1).vex_prefix: u8) = move _3; return;
+
+vex3_payload(_1: &mut State, _2: u8, _3: u8) -> () {
+_5 = Not(copy _2); _4 = Shr(copy _5, const 7_i32); ((*_1).rexr: u8) = BitAnd(move _4, const 1_u8); _6 = Shr(copy _5, const 6_i32); ((*_1).rexx: u8) = BitAnd(move _6, const 1_u8); _9 = &(*_1); _8 = ild::<impl State>::mode64(move _9) =>
+_7 = <u8 as From<bool>>::from(move _8) =>
+_11 = Shr(copy _5, const 5_i32); _10 = BitAnd(move _11, const 1_u8); ((*_1).rexb: u8) = BitAnd(move _7, move _10); ((*_1).rexw: u8) = Shr(copy _3, const 7_i32); _12 = Shr(copy _3, const 6_i32); ((*_1).vexdest3: u8) = BitAnd(move _12, const 1_u8); _13 = Shr(copy _3, const 3_i32); ((*_1).vexdest210: u8) = BitAnd(move _13, const 7_u8); _14 = Shr(copy _3, const 2_i32); ((*_1).vl: u8) = BitAnd(move _14, const 1_u8); _15 = ild::<impl State>::set_vex_prefix(move _1, move _3) =>
+return;
