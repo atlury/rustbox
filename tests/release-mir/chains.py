@@ -229,6 +229,7 @@ def checked_reads(steps):
     written = Counter(r.split(" ", 1)[0] for r in steps if r.startswith("_"))
     if any(n != 1 for n in written.values()):
         raise KeyError("reused guard registers")
+    guards = {}
     rows = iter(steps)
     for row in rows:
         if meta := re.fullmatch(r"(_\d+) = PtrMetadata\(copy (_\d+)\);", row):
@@ -253,6 +254,20 @@ def checked_reads(steps):
         alias = re.fullmatch(r"(_\d+) = no_retag copy (\((?:\(\*_\d+\)|_\d+)\.\d+: &\[.+\]\));", step)
         if alias:
             step = next(rows, "")
+        boxed = []
+        if core := re.fullmatch(r"(_\d+) = no_retag copy \(\(\*_\d+\)\.\d+: &lzma::engine::LzmaEncCore\);", step):
+            box = re.fullmatch(r"(_\d+) = no_retag copy \(\(\(\*"+core[1]+r"\)\.(\d+): alloc::boxed::Box<"
+                               r"(\[u16; (?:12|192)\])>\)\.0: core::ptr::Unique<\3>\);", next(rows, ""))
+            if not box:
+                raise KeyError(row)
+            ptr = re.fullmatch(r"(_\d+) = copy "+box[1]+r" as \*const "+re.escape(box[3])+r" \(BoxDerefTransmute\);",
+                               next(rows, ""))
+            if not ptr:
+                raise KeyError(row)
+            boxed = [step, f"{ptr[1]} = #box {core[1]} {box[2]} {box[3]} {box[1]};"]
+            step = next(rows, "")
+            if not re.fullmatch(r"_\d+ = copy \(\*"+ptr[1]+r"\)\[_\d+\];", step):
+                raise KeyError(row)
         projection = re.fullmatch(r"(_\d+) = (?:copy |&)\((.+\])(\.\d+: .+)\);", step)
         if projection:
             step = f"{projection[1]} = copy {projection[2]};"
@@ -260,8 +275,13 @@ def checked_reads(steps):
         if not test or not load or not result:
             raise KeyError(row)
         cond, bound, index = test.groups()
-        if result.pop() != f"{cond} = Lt({index}, {bound.replace('move ', 'copy ')});":
+        proof = f"{cond} = Lt({index}, {bound.replace('move ', 'copy ')});"
+        if cond not in guards:
+            if result.pop() != proof:
+                raise KeyError(row)
+        elif guards[cond] != proof:
             raise KeyError(row)
+        guards[cond] = proof if row.startswith("assert(copy ") else None
         dest, base, offset = load.groups()
         if alias and base != f"(*{alias[1]})":
             raise KeyError(row)
@@ -283,6 +303,7 @@ def checked_reads(steps):
         if alias:
             result.append(alias[0])
         suffix = " #field "+projection[3] if projection else ""
+        result.extend(boxed)
         result.append(f"{dest} = #checked {size}({index}, {base}){suffix};")
     # Keep metadata when source also uses len().
     used = set(re.findall(r"_\d+\b", "\n".join(x for x in result if " = PtrMetadata(" not in x)))
@@ -564,7 +585,7 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 targets.append(fresh())
                 if widths is not None:
                     widths.append((["bool"], ty))
-            elif update := re.fullmatch(r"(Add|Sub|BitXor)\((.+), ((?:copy|move|const) .+)\)", write[3]):
+            elif update := re.fullmatch(r"(Add|Sub|BitXor|BitAnd)\((.+), ((?:copy|move|const) .+)\)", write[3]):
                 if not re.fullmatch(bindings.scalar, ty):
                     return
                 left, right = atom(update[2]), atom(update[3])
@@ -575,6 +596,15 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
                 if widths is not None:
                     widths.append(([left[1], right[1]], ty))
                 targets.append(fresh())
+            elif ty == "bool" and (neg := re.fullmatch(r"Not\((copy _\d+)\)", write[3])):
+                arg, kind = atom(neg[1])
+                if kind != ty:
+                    return
+                x = "%"+str(len(calls))
+                calls.append(("Not", [arg]))
+                targets.append(fresh())
+                if widths is not None:
+                    widths.append(([ty], ty))
             else:
                 x, _ = atom(write[3])
             if not re.fullmatch(r"arg\d+\.\w+", key):
@@ -615,6 +645,15 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         if not m or m[1] in regs or m[1] == "_1" and start == 2:
             return
         reg, rhs = m.groups()
+        if box := re.fullmatch(r"#box (_\d+) (\d+) (\[u16; (?:12|192)\]) (_\d+)", rhs):
+            if (tables.get("compcol") is not table or types[reg] != "*const "+box[3] or
+                    types[box[1]] != "&lzma::engine::LzmaEncCore" or
+                    types[box[4]] != "core::ptr::Unique<"+box[3]+">" or box[4] in regs):
+                return
+            value, _ = operand(f"copy ((*{box[1]}).{box[2]}: alloc::boxed::Box<{box[3]}>)")
+            aliases.append((len(calls), reg, value))
+            regs[reg] = "@"+reg, "&"+box[3]
+            continue
         if promoted := re.fullmatch(r"const (.+)(::promoted\[\d+\]) as &\[(.+)\] \(PointerCoercion\(Unsize, Implicit\)\)", rhs):
             arr = promotion(promoted)
             if not isinstance(arr, tuple) or len(arr) != 2 or arr[0] != promoted[3] or types[reg] != "&["+arr[0]+"]":
@@ -1325,6 +1364,10 @@ def expand(spec, values, body):
         return [expand(s, values, body) for s in spec]
 
     def resolve(x):
+        if x == "255" and re.search(r"\bconst u8::MAX\b", body):
+            return "$u8::MAX"
+        if x == r'b"\0"' and r'const b"\x00"' in body:
+            return r'b"\x00"'
         if x == "$usize::BITS":
             return "64"
         if x not in values:
@@ -2052,6 +2095,25 @@ def store_rules(candidates, hits):
         success = path+[("Some", [flag]), ("#store arg0.contiguous", ["%"+str(len(path))]), ("Ok", ["()"])]
         require("compcol", "::enter_"+mode+"(_1: &mut OutputMode", [(success, "%"+str(len(success)-1)), *reversed(failures)])
 
+    # Low four REX bits, from most to least significant.
+    rex = [("#store arg0.rex", ["1"])]
+    for shift, field in zip(range(3, -1, -1), "wrxb"):
+        if shift:
+            rex.append(("Shr", ["arg1", str(shift)]))
+        rex.append(("BitAnd", ["%"+str(len(rex)-1) if shift else "arg1", "1"]))
+        rex.append(("#store arg0.rex"+field, ["%"+str(len(rex)-1)]))
+    require("binbun_x86", "::set_rex(_1: &mut State", (rex, "()"))
+
+    short = [("Lt", ["arg1", "128"])]
+    long = short+[("#when false", ["%0"]), ("Lt", ["arg1", "32512"])]
+    require("zrip_encode", "fn write_seq_count(", [
+        (long+[("#when false", ["%2"]), ("push", ["arg0", "$u8::MAX"]), ("Sub", ["arg1", "32512"]),
+               ("as_u8", ["%5"]), ("push", ["arg0", "%6"]), ("Shr", ["%5", "8"]),
+               ("as_u8", ["%8"]), ("push", ["arg0", "%9"])], "()"),
+        (long+[("#when true", ["%2"]), ("Shr", ["arg1", "8"]), ("Add", ["%4", "128"]),
+               ("as_u8", ["%5"]), ("push", ["arg0", "%6"]), ("as_u8", ["arg1"]), ("push", ["arg0", "%8"])], "()"),
+        (short+[("#when true", ["%0"]), ("as_u8", ["arg1"]), ("push", ["arg0", "%2"])], "()")])
+
     gap = [("Gt", ["arg0.lo", "arg1.hi"])]
     require("rustbox_primitives", "fn ranges::{closure#3}(", [
         (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
@@ -2255,9 +2317,9 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1473, closure=1134+2*extra, arithmetic=90+extra,
-                       branching=656, paths=1989, callbacks=386+extra, cleanup=99, captures=129,
-                       scalar=221, indices=509, indexed=259)
+    required = Counter(function=1481, closure=1138+2*extra, arithmetic=90+extra,
+                       branching=659, paths=2003, callbacks=386+extra, cleanup=99, captures=129,
+                       scalar=222, indices=521, indexed=266)
     required.update({"#try Option": 69, "#try Result": 140})
     missing = required - counts
     if missing:
@@ -2269,7 +2331,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "rexNibble", "seqRoundTrip", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

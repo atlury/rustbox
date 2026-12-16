@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,844 | 43,850 |
+| Blocks in bodies with functional checks | 43,899 | 43,905 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,722 | 2,723 |
+| Acyclic without functional checks | 2,710 | 2,711 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1244,9 +1244,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 259 bodies the reader checks 509 index operations across all paths.
-These include 68 element selections, 272 guarded loads or fixed array
-projections and 169 slice ranges. A range must
+For 266 bodies the reader checks 521 index operations across all paths.
+These include 68 element selections, 283 guarded loads or fixed array
+projections and 170 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -1415,11 +1415,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,473 | 1,473 |
-| Closures | 1,134 | 1,136 |
+| Functions | 1,481 | 1,481 |
+| Closures | 1,138 | 1,140 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,491 | 2,494 |
+| Distinct trace and arithmetic theorems | 2,503 | 2,506 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -1438,6 +1438,24 @@ names using extracted code in both overflow modes. The linked scanner
 also matched all 65,537 empty, one-bit and two-bit set inputs including
 ordered duplicates. The Ed25519 check covers the sequence of operations
 and zero-array comparisons under callee contracts.
+
+A copied bounds comparison can serve multiple array reads only with the
+same index and bound. A moved comparison cannot be reused. For four
+LZMA price reads the reader follows the box field, unique pointer and
+array view through to the load. This assumes the compiler's box layout.
+The reader rejected 64 guard and projection changes and four invalid
+reuses per target. Lean rejected 41 operand and binding changes.
+
+The `rexNibble` theorem checks reconstruction from the W, R, X and B
+fields. The `seqRoundTrip` theorem covers all three Zstandard sequence
+count encodings from 0 through 98,047 and preserves any trailing bytes.
+It assumes callers stay in that range. The reader checks the masks,
+thresholds, shifts and byte order against the expression traces.
+Each Linux guest exercised the extracted writer and parser on all
+98,048 counts and every truncated prefix in both overflow modes.
+Additional probes exercised 104,448 price reads, 256 REX bytes, 3,072
+ARM64 addressing choices and four unit settings using just the
+required state fields.
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1767,7 +1785,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,989 paths through 656 bodies and
+Each architecture covers 2,003 paths through 659 bodies and
 209 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
