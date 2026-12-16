@@ -1,0 +1,97 @@
+import Std
+namespace Checked
+
+theorem spacing : ∀ uniform newline start punct : Bool,
+    (if uniform || newline then (if start || (newline && punct) then 2 else 1) else 0) =
+    (if newline && punct then 2 else if !uniform && !newline then 0 else 1+start.toNat) := by
+  decide +kernel
+
+theorem finalWord : ∀ hasNext start newline punct : Bool,
+    (if hasNext then (if start then true else if newline then punct else false) else true) =
+    (!hasNext || start || (punct && newline)) := by decide +kernel
+
+theorem restart (indent width : Nat) (fresh : Bool)
+    (fits : indent+width < 2^64) :
+    let before := !fresh
+    let len := if fresh then indent else indent+width
+    let ratio : Int := if before then 1 else -1
+    len < 2^64 ∧ len-indent = (if before then width else 0) ∧
+    (!before) = fresh ∧ (ratio < 0 ↔ fresh) := by
+  cases fresh <;> simp <;> omega
+
+-- The links point at earlier slots. A missing word terminates the path.
+abbrev Mark := Nat × Bool
+abbrev Links := Nat → Option (Mark × Nat)
+def valid (next : Links) (size : Nat) :=
+  ∀ i m j, i < size → next i = some (m,j) → j < i
+
+def walk (next : Links) (i : Nat) (out : List Mark) : List Mark :=
+  match next i with
+  | none => out
+  | some (m,j) => if j < i then walk next j (out ++ [m]) else out
+termination_by i
+
+inductive Forward (next : Links) : Nat → List Mark → Prop
+  | root (i : Nat) (stop : next i = none) : Forward next i []
+  | link (i j : Nat) (m : Mark) (xs : List Mark) (step : next i = some (m,j))
+      (prior : Forward next j xs) : Forward next i (xs ++ [m])
+
+theorem backtrack (next : Links) (size : Nat) (h : valid next size)
+    (i : Nat) (ok : i < size) (acc : List Mark) :
+    ∃ xs, Forward next i xs ∧ xs.length ≤ i ∧ walk next i acc = acc ++ xs.reverse := by
+  rw [walk]
+  cases e : next i with
+  | none => exact ⟨[],.root i e,by simp,by simp⟩
+  | some p =>
+    obtain ⟨m,j⟩ := p
+    have lt := h i m j ok e
+    obtain ⟨xs,v,b,w⟩ := backtrack next size h j (by omega) (acc ++ [m])
+    exact ⟨xs ++ [m],.link i j m xs e v,by simp; omega,by simp [lt,w]⟩
+termination_by i
+
+-- A tie goes to the first active entry.
+def best (cost : Nat → Int) (i : Nat) : List Nat → Nat
+  | [] => i
+  | j::js => best cost (if cost j < cost i then j else i) js
+
+theorem demerits (cost : Nat → Int) (i : Nat) (tail : List Nat) :
+    let k := best cost i tail
+    k ∈ i::tail ∧ (∀ j ∈ i::tail, cost k ≤ cost j) ∧ (cost k = cost i → k = i) := by
+  induction tail generalizing i with
+  | nil => simp [best]
+  | cons j js ih =>
+    simp only [best]
+    split
+    · rename_i hj
+      obtain ⟨mem,l,_⟩ := ih j
+      have low := l j (by simp)
+      exact ⟨List.mem_cons_of_mem _ mem,fun x hx => by
+        rcases List.mem_cons.mp hx with rfl|h
+        · omega
+        · exact l x h,by omega⟩
+    · rename_i hj
+      obtain ⟨mem,l,t⟩ := ih i
+      have low := l i (by simp)
+      refine ⟨by simp at mem ⊢; exact mem.imp_right Or.inr,?_,t⟩
+      intro x hx
+      simp at hx
+      rcases hx with rfl|rfl|h
+      · exact low
+      · omega
+      · exact l x (by simp [h])
+
+theorem bestPath (next : Links) (size : Nat) (h : valid next size)
+    (cost : Nat → Int) (active : List Nat) (ok : ∀ i ∈ active, i < size) :
+    let out := match active with
+      | [] => []
+      | i::tail => walk next (best cost i tail) []
+    (active = [] ∧ out = []) ∨
+      ∃ k ∈ active, (∀ j ∈ active, cost k ≤ cost j) ∧
+        Forward next k out.reverse ∧ out.length < size := by
+  cases active with
+  | nil => simp
+  | cons i tail =>
+    obtain ⟨mem,l,_⟩ := demerits cost i tail
+    have bound := ok _ mem
+    obtain ⟨xs,v,b,w⟩ := backtrack next size h _ bound []
+    exact Or.inr ⟨_,mem,l,by simpa [w] using v,by simp [w]; omega⟩

@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,411 | 54,417 |
+| Blocks in bodies with functional checks | 54,450 | 54,456 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,070 | 2,071 |
-| Cyclic without functional checks | 1,640 | 1,639 |
+| Acyclic without functional checks | 2,065 | 2,066 |
+| Cyclic without functional checks | 1,639 | 1,638 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1314,6 +1314,26 @@ tested the extracted helpers against independent field arithmetic
 and mnemonic construction. Each overflow mode covered the 384
 shift cases, 1,536 structure selections, 392 pair and multiply
 selections and 192 increment or decrement selections.
+
+## fmt path selection
+
+The [reader](linebreak.py) binds six [release graphs](Linebreak.mir.in)
+to the declared fields. [Lean](Linebreak.lean.in) checks sentence
+boundaries, spacing and restart width and flags given a fitting sum.
+Lean proves the selected entry has minimum cost. Starting at index
+`i`, the loop follows at most `i` links and returns the path in
+reverse order. The empty active list returns no breaks.
+This assumes valid indices, strictly earlier predecessors, the
+first-minimum iterator contract and successful allocation. The
+construction and scoring of candidate breaks remain open.
+
+Each Linux guest in each overflow mode compared 184,320 selections
+across all 720 predecessor trees on seven ordered slots, every active
+subset and both iteration orders. Extracted functions also checked
+128 spacing cases, 72 sentence boundaries and both restart states.
+The reader rejected deletion of 39 blocks and changes to 124 registers,
+44 edges, 18 operations, 16 fields and five constants per architecture.
+Lean rejected six altered claims.
 
 ## Named variant checks
 

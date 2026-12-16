@@ -1,0 +1,50 @@
+spacing fn linebreak::<impl at applets/primitives/src/fmt/linebreak.rs:29:1: 29:19>::compute_slen(_1: &BreakArgs<'_>, _2: bool, _3: bool, _4: bool) -> usize {
+_5 = copy ((*_1).4: bool); switchInt(move _5) -> [0: bb1, otherwise: bb2];
+switchInt(copy _2) -> [0: bb7, otherwise: bb9];
+switchInt(copy _3) -> [0: bb3, otherwise: bb5];
+switchInt(copy _2) -> [0: bb6, otherwise: bb4];
+switchInt(copy _4) -> [0: bb6, otherwise: bb5];
+_0 = const 2_usize; goto -> bb8;
+_0 = const 1_usize; goto -> bb8;
+_0 = const 0_usize; goto -> bb8;
+return;
+switchInt(copy _3) -> [0: bb4, otherwise: bb5];
+
+finalWord fn is_word_sentence_final(_1: &WordInfo<'_>, _2: core::option::Option<&WordInfo<'_>>) -> bool {
+_3 = discriminant(_2); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+_4 = copy ((_2 as Some).0: &fmt::parasplit::WordInfo<'_>); _5 = copy ((*_4).5: bool); switchInt(move _5) -> [0: bb5, otherwise: bb4];
+_0 = const true; goto -> bb10;
+_0 = const true; goto -> bb9;
+_6 = copy ((*_4).7: bool); switchInt(move _6) -> [0: bb7, otherwise: bb6];
+_0 = copy ((*_1).6: bool); goto -> bb8;
+_0 = const false; goto -> bb8;
+goto -> bb9;
+goto -> bb10;
+return;
+
+restart fn restart_active_breaks(_1: &BreakArgs<'_>, _2: &LineBreak<'_>, _3: usize, _4: &WordInfo<'_>) -> LineBreak<'_> {
+_5 = copy ((*_2).6: bool); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+_6 = copy ((*_1).3: usize); _12 = const false; _9 = core::option::Option::<&WordInfo<'_>>::Some(copy _4); _10 = const -1f32; goto -> bb3;
+_7 = copy ((*_1).3: usize); _8 = copy ((*_4).2: usize); _6 = Add(move _7, move _8); _12 = const true; _9 = core::option::Option::<&WordInfo<'_>>::Some(copy _4); _10 = const 1f32; goto -> bb3;
+_11 = Not(copy _12); _0 = LineBreak::<'_> { prev: copy _3, linebreak: move _9, break_before: copy _12, demerits: const 0_i64, prev_rat: move _10, length: copy _6, fresh: move _11 }; return;
+
+demerits fn build_best_path::{closure#0}(_1: &mut {closure@applets/primitives/src/fmt/linebreak.rs:301:21: 301:26}, _2: &&usize) -> i64 {
+_6 = no_retag copy (*_2); _3 = copy (*_6); _7 = no_retag copy ((*_1).0: &[fmt::linebreak::LineBreak<'_>]); _4 = PtrMetadata(copy _7); _5 = Lt(copy _3, copy _4); assert(move _5, "index out of bounds: the length is {} but the index is {}", move _4, copy _3) -> [success: bb1, unwind unreachable];
+_8 = no_retag copy ((*_1).0: &[fmt::linebreak::LineBreak<'_>]); _0 = copy ((*_8)[_3].3: i64); return;
+
+backtrack fn build_best_path::{closure#1}(_1: {closure@applets/primitives/src/fmt/linebreak.rs:302:14: 302:31}, _2: &usize) -> alloc::vec::Vec<(&WordInfo<'_>, bool)> {
+_13 = copy (*_2); _3 = alloc::vec::Vec::<(&WordInfo<'_>, bool)>::new() -> [return: bb1, unwind unreachable];
+_14 = no_retag copy (_1.0: &[fmt::linebreak::LineBreak<'_>]); _5 = PtrMetadata(copy _14); _6 = Lt(copy _13, copy _5); assert(move _6, "index out of bounds: the length is {} but the index is {}", move _5, copy _13) -> [success: bb2, unwind unreachable];
+_4 = &(*_14)[_13]; _7 = discriminant(((*_4).1: core::option::Option<&fmt::parasplit::WordInfo<'_>>)); switchInt(move _7) -> [0: bb5, 1: bb4, otherwise: bb3];
+unreachable;
+_8 = copy ((((*_4).1: core::option::Option<&fmt::parasplit::WordInfo<'_>>) as Some).0: &fmt::parasplit::WordInfo<'_>); _10 = &mut _3; _12 = copy ((*_4).2: bool); _11 = (copy _8, move _12); _9 = alloc::vec::Vec::<(&WordInfo<'_>, bool)>::push(move _10, move _11) -> [return: bb6, unwind unreachable];
+_0 = move _3; return;
+_13 = copy ((*_4).0: usize); goto -> bb1;
+
+bestPath fn build_best_path(_1: &[LineBreak<'_>], _2: &[usize]) -> alloc::vec::Vec<(&WordInfo<'_>, bool)> {
+_5 = core::slice::<impl [usize]>::iter(move _2) -> [return: bb1, unwind unreachable];
+_6 = {closure@applets/primitives/src/fmt/linebreak.rs:301:21: 301:26} { paths: copy _1 }; _4 = <core::slice::Iter<'_, usize> as Iterator>::min_by_key::<i64, {closure@applets/primitives/src/fmt/linebreak.rs:301:21: 301:26}>(move _5, move _6) -> [return: bb2, unwind unreachable];
+_7 = {closure@applets/primitives/src/fmt/linebreak.rs:302:14: 302:31} { paths: copy _1 }; _3 = core::option::Option::<&usize>::map::<alloc::vec::Vec<(&WordInfo<'_>, bool)>, {closure@applets/primitives/src/fmt/linebreak.rs:302:14: 302:31}>(move _4, move _7) -> [return: bb3, unwind unreachable];
+_0 = core::option::Option::<alloc::vec::Vec<(&WordInfo<'_>, bool)>>::unwrap_or_default(move _3) -> [return: bb4, unwind unreachable];
+return;
