@@ -5,6 +5,7 @@ Trust rustc scalar types, core leading_zeros, and erasure of lifetime markers.
 Nat represents unsigned values, including words interpreted as bit patterns.
 """
 import re
+from abi import graph
 from values import bodies, check_lean, here, instructions
 
 
@@ -218,6 +219,47 @@ def codec(name, g, path):
 """
 
 
+def file_fields(files, hits, proofs):
+    # GNU dd 9.12 conv=ibm on bytes 0..255, including duplicate outputs.
+    ibm = bytes.fromhex(
+        "00010203372d2e2f1605250b0c0d0e0f101112133c3d322618193f271c1d1e1f405a7f7b5b6c507d4d5d5c4e6b604b61"
+        "f0f1f2f3f4f5f6f7f8f97a5e4c7e6e6f7cc1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9ade0bd5f6d"
+        "79818283848586878889919293949596979899a2a3a4a5a6a7a8a9c04fd0a107202122232415061728292a2b2c090a1b"
+        "30311a333435360838393a3b04143ee14142434445464748495152535455565758596263646566676869707172737475"
+        "767778808a8b8c8d8e8f909a9b9c9d9e9fa0aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfcacbcccdcecfdadb"
+        "dcdddedfeaebecedeeeffafbfcfdfeff"
+    )
+    pending, codes = {}, []
+    for item in (here/"FileFields.mir.in").read_text().strip().split("\n\n"):
+        crate, name, raw = item.split(" ", 2)
+        sig, pattern = raw.split("\n", 1)
+        pending[crate, sig] = name, pattern
+    for path in files:
+        crate = path.name.partition("-")[0]
+        if not any(c == crate for c, _ in pending):
+            continue
+        text = path.read_text()
+        for pos, sig, body in bodies(text):
+            if (crate, sig) not in pending:
+                continue
+            name, pattern = pending.pop((crate, sig))
+            actual = graph(body)
+            if name == "ibmByte":
+                actual = re.sub(r"DefId\(0:\d+ ~ rustbox_primitives\[[0-9a-f]+\]::ports::dd::ASCII_TO_EBCDIC\)",
+                                "ports::dd::ASCII_TO_EBCDIC", actual)
+                init, = re.findall(r"^static ASCII_TO_EBCDIC: \[u8; 256\] = \{\n(.*?)^}", text, re.S | re.M)
+                init = init.replace("const u8::MAX", "const 255_u8")
+                codes = list(map(int, re.findall(r"const (\d+)_u8", init)))
+                seq = ", ".join(f"const {b}_u8" for b in codes)
+                require(len(codes) == 256 and graph(init) == f"_0 = [{seq}]; return;", name)
+            require(actual == pattern, sig)
+            hits[path.name, text.count("\n", 0, pos)+1, sig] = "packed", name
+    require(not pending and codes, pending)
+    proofs.extend(("ibmByte", "factorClamp", "sectionNumber", "sectionOverlap",
+                   "addressCHS", "zipMode", "dotPart", "squeezeSlash"))
+    return (here/"FileFields.lean.in").read_text().replace("@codes@", str(codes)).replace("@ibm@", str(list(ibm)))
+
+
 def validate(arch, files, out):
     files = sorted(files)
     paths = {p.name.split("-")[0]: p for p in files}
@@ -285,6 +327,7 @@ theorem packed_narrow_magic :
             proofs.append(theorem)
             source += f"\ntheorem {theorem} {cert}"
     require(len(hits) == len(signatures)+len(masks)+len(ctfe_names) == len(set(proofs))-1, proofs)
+    source += file_fields(files, hits, proofs)
     dest = out / (arch + "-packed.lean")
     dest.write_text(source + "".join(f"#print axioms {p}\n" for p in proofs) + "end Checked\n")
     check_lean(dest, proofs)

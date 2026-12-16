@@ -1,0 +1,68 @@
+rustbox_primitives addressCHS fn partitions::chs_from_lba_255_63(_1: u32) -> [u8; 3] {
+_2 = Div(copy _1, const 16065_u32); _3 = Gt(copy _2, const 1023_u32); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_0 = [const 254_u8, const u8::MAX, const u8::MAX]; goto -> bb3;
+_4 = Rem(copy _1, const 16065_u32); _6 = Div(copy _4, const 63_u32); _5 = move _6 as u8 (IntToInt); _9 = Rem(copy _4, const 63_u32); _8 = Add(move _9, const 1_u32); _7 = move _8 as u8 (IntToInt); _14 = Shr(copy _2, const 8_i32); _13 = move _14 as u8 (IntToInt); _12 = BitAnd(move _13, const 3_u8); _11 = Shl(move _12, const 6_i32); _15 = BitAnd(copy _7, const 63_u8); _10 = BitOr(move _11, move _15); _16 = copy _2 as u8 (IntToInt); _0 = [copy _5, move _10, move _16]; goto -> bb3;
+return;
+
+rustbox_primitives ibmByte fn ascii_to_ibm(_1: u8) -> u8 {
+switchInt(copy _1) -> [94: bb6, 126: bb5, 203: bb4, 213: bb3, 229: bb2, otherwise: bb1];
+_2 = const <static(ports::dd::ASCII_TO_EBCDIC)>; _3 = copy _1 as usize (IntToInt); _4 = Lt(copy _3, const 256_usize); assert(move _4, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _3) -> [success: bb7, unwind unreachable];
+_0 = const 189_u8; goto -> bb8;
+_0 = const 173_u8; goto -> bb8;
+_0 = const 154_u8; goto -> bb8;
+_0 = const 161_u8; goto -> bb8;
+_0 = const 95_u8; goto -> bb8;
+_0 = copy (*_2)[_3]; goto -> bb8;
+return;
+
+rustbox_primitives factorClamp fn parse_dd_single_factor::{closure#1}(_1: &{closure@applets/primitives/src/../ports/dd.rs:208:17: 208:35}, _2: bool, _3: u64) -> (u64, IntParseErr) {
+switchInt(copy _2) -> [0: bb1, otherwise: bb2];
+_4 = Gt(copy _3, const 9223372036854775807_u64); switchInt(move _4) -> [0: bb3, otherwise: bb2];
+_0 = const (9223372036854775807_u64, IntParseErr::Overflow); goto -> bb4;
+_0 = (copy _3, const IntParseErr::Ok); goto -> bb4;
+return;
+
+rustbox_primitives dotPart fn ldconfig::run::{closure#4}(_1: &mut {closure@applets/primitives/src/ldconfig.rs:302:44: 302:47}, _2: &[u8]) -> bool {
+_3 = PtrMetadata(copy _2); switchInt(copy _3) -> [1: bb2, otherwise: bb3];
+_0 = const false; goto -> bb6;
+_4 = no_retag copy (*_2)[0 of 1]; _0 = Eq(copy _4, const 46_u8); goto -> bb6;
+switchInt(copy _3) -> [2: bb4, otherwise: bb1];
+switchInt(copy (*_2)[0 of 2]) -> [46: bb5, otherwise: bb1];
+_5 = no_retag copy (*_2)[1 of 2]; _0 = Eq(copy _5, const 46_u8); goto -> bb6;
+return;
+
+rustbox_core sectionNumber fn convert::{closure#4}(_1: &mut {closure@crates/rustbox-core/src/edit.rs:462:14: 462:20}, _2: &bool) -> u32 {
+_3 = copy (*_2); switchInt(copy _3) -> [0: bb2, otherwise: bb1];
+_4 = no_retag copy ((*_1).0: &mut u32); _0 = copy (*_4); _5 = no_retag copy ((*_1).0: &mut u32); _6 = no_retag copy ((*_1).0: &mut u32); (*_5) = Add(copy (*_6), const 1_u32); goto -> bb3;
+_0 = const 0_u32; goto -> bb3;
+return;
+
+rustbox_core sectionOverlap fn convert::{closure#6}(_1: &mut {closure@crates/rustbox-core/src/edit.rs:577:22: 577:25}, _2: &core::ops::Range<usize>) -> bool {
+_12 = no_retag copy ((*_1).0: &u64); _4 = copy (*_12); _6 = copy ((*_2).1: usize); _5 = move _6 as u64 (IntToInt); _3 = Lt(move _4, move _5); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_8 = copy ((*_2).0: usize); _7 = move _8 as u64 (IntToInt); _13 = no_retag copy ((*_1).0: &u64); _10 = copy (*_13); _14 = no_retag copy ((*_1).1: &u64); _11 = copy (*_14); _9 = Add(move _10, move _11); _0 = Lt(move _7, move _9); goto -> bb3;
+_0 = const false; goto -> bb3;
+return;
+
+rustbox_archive zipMode fn entry_mode(_1: u16, _2: u32, _3: bool) -> u32 {
+_5 = Shr(copy _1, const 8_i32); _4 = move _5 as u8 (IntToInt); switchInt(copy _4) -> [3: bb3, 19: bb3, 0: bb2, 10: bb2, 11: bb2, 14: bb2, otherwise: bb1];
+_0 = const 420_u32; goto -> bb13;
+_8 = BitAnd(copy _2, const 16_u32); switchInt(copy _8) -> [0: bb8, otherwise: bb7];
+_6 = Shr(copy _2, const 16_i32); _0 = BitAnd(copy _6, const 4095_u32); _7 = BitAnd(copy _6, const 61440_u32); switchInt(copy _7) -> [24576: bb5, 8192: bb5, 16384: bb5, 4096: bb5, 40960: bb5, 49152: bb5, otherwise: bb4];
+_7 = const 32768_u32; goto -> bb6;
+goto -> bb6;
+_0 = BitOr(copy _0, move _7); goto -> bb13;
+_0 = const 16895_u32; goto -> bb12;
+_9 = BitAnd(copy _2, const 1_u32); switchInt(copy _9) -> [0: bb10, otherwise: bb9];
+_0 = const 33060_u32; goto -> bb11;
+_0 = const 33206_u32; goto -> bb11;
+goto -> bb12;
+goto -> bb13;
+switchInt(copy _3) -> [0: bb15, otherwise: bb14];
+_10 = BitAnd(move _0, const 4294905855_u32); _0 = BitOr(move _10, const 16384_u32); goto -> bb15;
+return;
+
+rustbox_pkgconf squeezeSlash fn normalize_path::{closure#0}(_1: &mut {closure@applets/pkgconf/src/lib.rs:663:21: 663:25}, _2: &char) -> bool {
+_3 = copy (*_2); _6 = no_retag copy ((*_1).0: &mut bool); _5 = copy (*_6); switchInt(move _5) -> [0: bb2, otherwise: bb1];
+_4 = Eq(copy _3, const '/'); goto -> bb3;
+_4 = const false; goto -> bb3;
+_7 = no_retag copy ((*_1).0: &mut bool); (*_7) = Eq(copy _3, const '/'); _0 = Not(move _4); return;

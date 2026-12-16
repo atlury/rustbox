@@ -45,10 +45,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,717 | 275,699 |
-| Blocks in bodies with functional checks | 54,450 | 54,456 |
+| Blocks in bodies with functional checks | 54,503 | 54,509 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,065 | 2,066 |
+| Acyclic without functional checks | 2,057 | 2,058 |
 | Cyclic without functional checks | 1,639 | 1,638 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -3294,12 +3294,29 @@ altered results. Of 56 single-block deletions the reader rejected 54
 and two produced changed traces. Both installed profiles on both
 architectures matched 17 command output and status cases each.
 
-[37 packed operations](packed.py) include three constant-evaluation copies.
+[45 packed operations](packed.py) include three constant-evaluation copies.
 Four bit reversal bodies check every output position and the decreasing loop
 bound. Other checks include masks, ACL roles and the exponent of the highest
 set bit. They assume standard leading-zero counts, nonzero inputs for
 `high_bit` and `of_code`, offset symbols below 32 and representable bit counts.
 The reader also checks a mutation that narrows the recognized magic range.
+
+For eight [file operations](FileFields.mir.in), [Lean](FileFields.lean.in)
+checks all 256 IBM byte translations against GNU dd 9.12, the dd
+factor clamp, CHS reconstruction below the cylinder cutoff and ZIP
+type and permission bits for each host class. It checks one ELF
+renumbering step and overlap of nonempty half-open ranges with
+representable endpoints. It also checks ldconfig's dot component
+test and one pkgconf slash suppression step. Caller ranges, whole
+paths and publication remain separate.
+
+Per architecture the reader rejected 53 block deletions and changes
+to 166 registers, 74 edges, 44 operations, 36 constants and ten fields.
+Lean rejected eight altered claims. Each guest in each overflow mode
+checked the extracted Rust on all 256 bytes, ten clamps, 917,504 ZIP
+mode cases, all 16,450,560 representable CHS addresses and two larger
+inputs. Tests also covered 4,096 section maps and slash sequences,
+18,496 pairs of intervals and 65,536 two-byte path components.
 
 ## ELF records
 
