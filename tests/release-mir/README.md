@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,313 | 14,313 |
 | Blocks | 275,638 | 275,620 |
-| Blocks in bodies with functional checks | 136,173 | 136,151 |
+| Blocks in bodies with functional checks | 138,123 | 138,101 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 1,354 | 1,354 |
-| Cyclic without functional checks | 956 | 956 |
+| Acyclic without functional checks | 1,340 | 1,340 |
+| Cyclic without functional checks | 929 | 929 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,23 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Numbers and encodings
+
+The [reader](numbertools.py) checks [41 graphs](NumberTools.mir.in) and
+[22 promoted constants](NumberConstants.in). The [Lean proofs](NumberTools.lean.in)
+include filename escape round trips, radix reconstruction, padding,
+progress even when the line wrapper emits only a newline, tab alignment,
+truncate bounds, saturated rounding and component slicing. The correspondence
+to release MIR is manual. These local claims leave whole parser and
+formatter refinement open.
+
+Each full and compact Linux install passed 142 encoding checks against
+Python and a whole-number Base58 converter, plus 12 tab, 30 path and 35
+numeric comparisons with GNU utilities. These included 4,020 signed
+inputs across four divisors and five rounding modes. All 24 file-size
+checks passed on each install. Lean rejected 41 altered claims. Both
+targets rejected 1,950 block deletions and 9,758 other graph edits each.
 
 ## Archive commands
 

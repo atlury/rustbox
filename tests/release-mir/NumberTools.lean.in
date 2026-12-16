@@ -1,0 +1,223 @@
+import Std
+namespace Checked
+
+def escaped : List Nat → List Nat
+  | [] => []
+  | h :: t => (if h = 92 then [92,92] else if h = 10 then [92,110] else
+               if h = 13 then [92,114] else [h]) ++ escaped t
+
+def restored : List Nat → Option (List Nat)
+  | [] => some []
+  | 92 :: 92 :: t => (restored t).map (92 :: ·)
+  | 92 :: 110 :: t => (restored t).map (10 :: ·)
+  | 92 :: 114 :: t => (restored t).map (13 :: ·)
+  | 92 :: _ => none
+  | h :: t => (restored t).map (h :: ·)
+
+theorem unescape (name : List Nat) : restored (escaped name) = some name := by
+  induction name with
+  | nil => rfl
+  | cons h t ih =>
+    by_cases a : h = 92
+    · simp [a, escaped, restored, ih]
+    by_cases b : h = 10
+    · simp [b, escaped, restored, ih]
+    by_cases c : h = 13
+    · simp [c, escaped, restored, ih]
+    simp [a,b,c,escaped]
+    rw [restored, ih] <;> simp_all
+
+theorem hexPair (h l : Nat) (hi : h < 16) (lo : l < 16) :
+    let b := 16*h+l
+    b < 256 ∧ b/16 = h ∧ b%16 = l := by dsimp; omega
+
+theorem encode64 (x : Nat) (fits : x < 2^24) :
+    (x/262144)%64*262144 + (x/4096)%64*4096 + (x/64)%64*64 + x%64 = x := by omega
+
+theorem exact64 (a b c d : Nat) (valid : a < 64 ∧ b < 64 ∧ c < 64 ∧ d < 64) :
+    let word := a*262144 + b*4096 + c*64 + d
+    word/65536 = 4*a+b/16 ∧ (word/256)%256 = b%16*16+c/4 ∧
+    word%256 = c%4*64+d := by dsimp; omega
+
+theorem encode32 (n : Nat) :
+    let k := (n+4)/5
+    n ≤ k*5 ∧ (0 < n → (k-1)*5 < n) := by dsimp; omega
+
+theorem group32 (n : Nat) (valid : 0 < n ∧ n ≤ 5) :
+    let symbols := (n*8+4)/5
+    symbols ≤ 8 ∧ symbols*5/8 = n ∧
+    (8-symbols = 6 ∨ 8-symbols = 4 ∨ 8-symbols = 3 ∨ 8-symbols = 1 ∨ 8-symbols = 0) := by
+  dsimp
+  omega
+
+theorem feed32 (pending n : Nat) :
+    let after := (pending+n)%8
+    after < 8 ∧ 8*((pending+n)/8) + after = pending+n := by dsimp; omega
+
+theorem emit32 (n : Nat) (valid : n ≤ 8) :
+    let bytes := n*5/8
+    bytes ≤ 5 ∧ (bytes > 0 ∧ (bytes*8+4)/5 = n ↔
+      n = 2 ∨ n = 4 ∨ n = 5 ∨ n = 7 ∨ n = 8) := by dsimp; omega
+
+theorem wrapLines (col width left : Nat) (h : 0 < width ∧ col ≤ width ∧ 0 < left) :
+    let n := min (width-col) left
+    let rank := fun c l : Nat => 2*l + (if c = width then 1 else 0)
+    rank (if n = 0 then 0 else col+n) (left-n) < rank col left := by
+  dsimp
+  (repeat' split) <;> omega
+
+theorem chunk64 (x y z : Nat) (valid : x < 256 ∧ y < 256 ∧ z < 256) :
+    let b := (x%4)*16 + y/16
+    let c := (y%16)*4 + z/64
+    (x/4)*4+b/16 = x ∧ b%16*16+c/4 = y ∧ c%4*64 + z%64 = z := by dsimp; omega
+
+theorem feed64 (n : Nat) :
+    let next := if n%4 + 1 = 4 then 0 else n%4 + 1
+    next = (n+1)%4 := by dsimp; split <;> omega
+
+theorem finish64 (pending : Nat) (h : 0 < pending ∧ pending < 4) :
+    let padCount := 4-pending
+    (pending ≥ 2 ↔ padCount = 1 ∨ padCount = 2) ∧ pending+padCount = 4 := by dsimp; omega
+
+theorem tabWidth (prior width : Nat) (ok : prior < 2^63) :
+    ¬(prior < width ∧ width > 9223372036854775807) ↔ max prior width < 2^63 := by omega
+
+theorem stops (n digit : Nat) (ok : digit < 10) :
+    10*n+digit < 2^64 ↔ n ≤ (18446744073709551615-digit)/10 := by omega
+
+theorem finalizeStops (extend increment : Nat) (valid : extend = 0 ∨ increment = 0) :
+    let width := if extend ≠ 0 then extend else if increment ≠ 0 then increment else 8
+    0 < width ∧ (extend+increment ≠ 0 → width = extend+increment) := by
+  dsimp
+  (repeat' split) <;> omega
+
+theorem nextStop (col anchor step : Nat) (a : anchor ≤ col) (h : 0 < step) :
+    let dist := step - (col-anchor)%step
+    col < col+dist ∧ col+dist ≤ col+step ∧
+      col+dist = anchor + step*((col-anchor)/step + 1) := by
+  dsimp
+  rw [Nat.mul_add, Nat.mul_one]
+  have := Nat.mod_lt (col-anchor) h
+  have := Nat.mod_add_div (col-anchor) step
+  omega
+
+theorem groupDecimal (n i : Nat) (valid : 0 < i ∧ i < n) :
+    (n-i)%3 = 0 ↔ ∃ k, 0 < k ∧ n = i + 3*k := by
+  constructor
+  · intro h; exact ⟨(n-i)/3, by omega, by omega⟩
+  · rintro ⟨k,_,_⟩; omega
+
+theorem autoSize (idx : Nat) (h : idx < 10) :
+    (idx+1 < 10 ↔ idx ≤ 8) ∧ (idx+1 < 10 → 9-(idx+1) < 9-idx) := by omega
+
+theorem unsignedSize (acc base digit : Nat) (valid : 0 < base ∧ digit < base) :
+    (acc*base+digit)/base = acc ∧ (acc*base+digit)%base = digit := by
+  rw [Nat.add_comm]
+  simp [Nat.add_mul_div_right _ _ valid.1, Nat.div_eq_of_lt valid.2, Nat.mod_eq_of_lt valid.2]
+
+theorem digitValue (c : Nat) (range : 65 ≤ c ∧ c ≤ 70) :
+    c-65+10 = (c+32)-97+10 ∧ c-65+10 < 16 := by omega
+
+theorem truncateSize (mag : Int) (positive : 0 ≤ mag) (neg : Bool) :
+    let value := if neg then -mag else mag
+    (-9223372036854775808 ≤ value ∧ value ≤ 9223372036854775807) ↔
+    mag ≤ (if neg then 9223372036854775808 else 9223372036854775807) := by
+  cases neg <;> simp <;> omega
+
+theorem fileLength (base block : Nat) (h : 0 < block) :
+    let r := base%block
+    let down := base-r
+    let up := if r = 0 then base else base+(block-r)
+    down ≤ base ∧ base ≤ up ∧ up-base < block ∧
+      down = block*(base/block) ∧ (up = down ∨ up = down+block) := by
+  have := Nat.mod_lt base h
+  have := Nat.mod_add_div base block
+  dsimp
+  split <;> omega
+
+theorem containsCI (hay needle : Nat) (h : 0 < needle ∧ needle ≤ hay) :
+    let slots := hay-needle+1
+    ∀ i, i < slots ↔ i+needle ≤ hay := by dsimp; intro; omega
+
+theorem locale (turkish posix : Bool) :
+    (if turkish then true else !posix) = (turkish || !posix) := by
+  cases turkish <;> cases posix <;> decide
+
+theorem numFormat (scanned escapedPairs n : Nat) (ok : escapedPairs ≤ scanned ∧ scanned < n) :
+    let dest := scanned - escapedPairs
+    dest < n ∧ dest + escapedPairs = scanned := by dsimp; omega
+
+theorem unit (n factor : Nat) (ok : n > 0 ∧ factor > 0) :
+    0 < n*factor ∧ (n*factor)/factor = n := by
+  exact ⟨Nat.mul_pos ok.1 ok.2, Nat.mul_div_cancel _ ok.2⟩
+
+theorem blank (sep nbsp latin raw : Bool) :
+    (sep || nbsp || latin && raw) = !(!sep && !nbsp && (!latin || !raw)) := by
+  cases sep <;> cases nbsp <;> cases latin <;> cases raw <;> decide
+
+theorem skipBlank (pos n size : Nat) (h : pos < size ∧ 1 ≤ n ∧ n ≤ size-pos) :
+    pos+n ≤ size ∧ size-(pos+n) < size-pos := by omega
+
+theorem integral (acc digit : Nat) (valid : digit ≤ 9) :
+    (10*acc+digit)/10 = acc ∧ (10*acc+digit)%10 = digit := by omega
+
+theorem human (scale fromUnit : Nat) (pos : 0 < fromUnit) :
+    scale*fromUnit ≤ 340282366920938463463374607431768211455 ↔
+    scale ≤ 340282366920938463463374607431768211455/fromUnit := by
+  rw [Nat.le_div_iff_mul_le pos]
+
+theorem roundDiv (rem den : Nat) (ok : rem < den ∧ den < 2^128) :
+    min (rem*2) (2^128-1) ≥ den ↔ rem ≥ (den+1)/2 := by omega
+
+theorem groupDigits (n : Nat) (pos : n > 0) :
+    let first := if n%3 = 0 then 3 else n%3
+    1 ≤ first ∧ first ≤ 3 ∧ first + 3*((n-1)/3) = n := by
+  dsimp
+  split <;> omega
+
+theorem scaled (width digits sign frac : Nat) :
+    let used := digits+sign+frac
+    let zeros := width-used
+    sign+zeros+digits+frac = max width used := by dsimp; omega
+
+theorem formatOne (rounded divisor : Nat) (pos : 0 < divisor) :
+    let whole := rounded/divisor
+    let frac := rounded%divisor
+    frac < divisor ∧ frac + divisor*whole = rounded := by
+  exact ⟨Nat.mod_lt rounded pos, Nat.mod_add_div rounded divisor⟩
+
+theorem zeroPad (width : Nat) :
+    let n := min width 2147483647
+    n < 2^31 ∧ (width < 2^31 → n = width) := by dsimp; omega
+
+theorem pad (width target : Nat) (right : Bool) :
+    let spaces := target-width
+    (if right then width+spaces else spaces+width) = max width target := by
+  dsimp; split <;> omega
+
+theorem baseName (parent leaf trailing : List UInt8) :
+    ((parent ++ leaf ++ trailing).take (parent.length+leaf.length)).drop parent.length =
+    leaf := by
+  rw [← List.length_append, List.take_left, List.drop_left]
+
+theorem withSuffix (stem ending : List UInt8) (nonempty : stem ≠ []) :
+    let name := stem ++ ending
+    ending.length < name.length ∧ name.take (name.length-ending.length) = stem := by
+  have h := List.length_pos_iff.mpr nonempty
+  dsimp
+  rw [List.length_append, Nat.add_sub_cancel, List.take_left]
+  exact ⟨by omega, rfl⟩
+
+theorem dirName (dir tailBytes : List UInt8) :
+    let path := dir ++ tailBytes
+    (if dir.length = 0 then [46] else path.take dir.length) =
+    (if dir = [] then [46] else dir) := by simp
+
+theorem update58 (limb carry : Nat) (low : limb < 656356768) (digit : carry < 256) :
+    let cur := limb*256 + carry
+    cur < 2^64 ∧ cur/656356768 < 256 ∧
+      cur%656356768 + 656356768*(cur/656356768) = cur := by dsimp; omega
+
+theorem finish58 (limb : Nat) (ok : limb < 58^5) :
+    limb%58 + (limb/58)%58*58 + (limb/3364)%58*3364 + (limb/195112)%58*195112 +
+    (limb/11316496)%58*11316496 = limb := by omega
