@@ -380,6 +380,27 @@ def array_literal(body, rows):
         return
 
 
+def promoted_value(body, init):
+    """Check the value, element widths, borrow and destination type together."""
+    if m := re.fullmatch(r"_1 = (?:core::option::)?Option::<bool>::Some\(const (true|false)\);", init):
+        ty, op, vals = "core::option::Option<bool>", "Some", [m[1]]
+    elif m := re.fullmatch(r"_1 = Option::<u64>::Some\(const (\d+)_u64\);", init):
+        ty, op, vals = "core::option::Option<u64>", "Some", [m[1]]
+    elif m := re.fullmatch(r'_3 = const ("[a-zA-Z0-9_-]+"); _2 = &\(\*_3\); _1 = Option::<&str>::Some\(move _2\);', init):
+        if "let mut _2: &str;\n    let mut _3: &str;" not in body:
+            return
+        ty, op, vals = "core::option::Option<&str>", "Some", [m[1]]
+    elif m := re.fullmatch(r"_1 = \(const (\d+)_(u8|u32|i64), const (true|false|\d+_\2)\);", init):
+        other = m[2] if "_" in m[3] else "bool"
+        ty, op, vals = f"({m[2]}, {other})", "#tuple", [m[1], m[3].split("_")[0]]
+    elif m := re.fullmatch(r"_1 = \[const (\d+)_(u8|u64); (\d+)\];", init):
+        ty, op, vals = f"[{m[2]}; {m[3]}]", "#repeat "+m[3], [m[1]]
+    else:
+        return
+    if f"let mut _0: &{ty};\n    let mut _1: {ty};" in body:
+        return op, vals, "&"+ty
+
+
 def promotions(text):
     """Accept a checked initializer followed by returning its reference."""
     data = {}
@@ -388,7 +409,9 @@ def promotions(text):
         tail = ["_0 = &_1;", "return;"]
         ty = "("+bindings.scalar+")"
         if len(graph) == 1 and graph[0][-2:] == tail:
-            if arr := array_literal(m[2], graph[0][:-2]):
+            if value := promoted_value(m[2], " ".join(graph[0][:-2])):
+                data[m[1]] = value
+            elif arr := array_literal(m[2], graph[0][:-2]):
                 data[m[1]] = arr
         if len(graph) == 1 and graph[0][1:] == tail:
             if val := re.fullmatch(r"_1 = (const .+|(?:\w+::)+\w+);", graph[0][0]):
@@ -534,7 +557,14 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
             if not regs[write[2]][1].startswith("&mut "):
                 return
             key, ty = operand("copy "+write[1])
-            if update := re.fullmatch(r"(Add|Sub|BitXor)\((.+), ((?:copy|move|const) .+)\)", write[3]):
+            if (ty == "core::option::Option<bool>" and
+                    (bit := re.fullmatch(r"const core::option::Option::<bool>::Some\((true|false)\)", write[3]))):
+                x = "%"+str(len(calls))
+                calls.append(("Some", [bit[1]]))
+                targets.append(fresh())
+                if widths is not None:
+                    widths.append((["bool"], ty))
+            elif update := re.fullmatch(r"(Add|Sub|BitXor)\((.+), ((?:copy|move|const) .+)\)", write[3]):
                 if not re.fullmatch(bindings.scalar, ty):
                     return
                 left, right = atom(update[2]), atom(update[3])
@@ -631,7 +661,10 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         except KeyError:
             pass
         callback = item = field = None
-        if unit := re.fullmatch(r"const (?:core::result::)?Result::<([^,]+), ([^,]+)>::(Ok|Err)\(\(\)\)", rhs):
+        if (rhs == "const Result::<(), error::Error>::Err(error::Error::Unsupported)" and
+                tables.get("compcol") is table and types[reg] == "core::result::Result<(), error::Error>"):
+            name, args = "Err", "const Error::Unsupported"
+        elif unit := re.fullmatch(r"const (?:core::result::)?Result::<([^,]+), ([^,]+)>::(Ok|Err)\(\(\)\)", rhs):
             # Match the constructor against its declared local. rustc may
             # shorten type paths in the initializer.
             if unit[1 if unit[3] == "Ok" else 2] != "()":
@@ -727,7 +760,11 @@ def translate(sig, body, table, tables, spans, constants, widths=None, path=None
         operands = []
         for token in re.split(r", (?=(?:move |copy |const |no_retag copy |&))", args) if args else []:
             # rustc may fold a single byte tuple or half-open range into an argument.
-            if one := re.fullmatch(r"const \((\d+)_u8,\)", token):
+            if (prom := re.fullmatch(r"const (.+)(::promoted\[\d+\])", token)) and (
+                    isinstance(v := promotion(prom), tuple) and len(v) == 3):
+                op, vals, ty = v
+                elem = "literal"
+            elif one := re.fullmatch(r"const \((\d+)_u8,\)", token):
                 if int(one[1]) > 255 or not name.endswith(" as Fn<(u8,)>>::call"):
                     return
                 op, vals, ty, elem = "#tuple", [one[1]], "(u8,)", "u8"
@@ -1998,6 +2035,23 @@ def store_rules(candidates, hits):
         require(crate, method, ([(first, [key] if field == "s" else [key, "arg1"]), err,
                 ("#try", ["%1"]), ("#store "+key, ["%2.1"]), ("Ok", ["%2.0"])], "%4"))
 
+    require("rust_init", "::process_pending_restarts::{closure#0}(", ([
+        ("retry_in_ms", ["arg0.2", "$now"]), ("Some", ["0"]), ("Eq", ["%0", "%1"])], "%2"))
+    for mode, flag in (("streaming", "false"), ("contiguous", "true")):
+        tests = [("Some", ["true" if mode == "streaming" else "false"]), ("Eq", ["arg0.contiguous", "%0"])]
+        if mode == "streaming":
+            require("compcol", "::is_contiguous(_1: &OutputMode)", (tests.copy(), "%1"))
+        else:
+            tests.extend([("Gt", ["arg2", "arg1"]), ("Ne", ["arg2", "arg0.written"])])
+        failures, path = [], tests[:1]
+        for test in tests[1:]:
+            path.append(test)
+            guard = ["%"+str(len(path)-1)]
+            failures.append((path+[("#when true", guard), ("Err", ["$Error::Unsupported"])], "%"+str(len(path)+1)))
+            path.append(("#when false", guard))
+        success = path+[("Some", [flag]), ("#store arg0.contiguous", ["%"+str(len(path))]), ("Ok", ["()"])]
+        require("compcol", "::enter_"+mode+"(_1: &mut OutputMode", [(success, "%"+str(len(success)-1)), *reversed(failures)])
+
     gap = [("Gt", ["arg0.lo", "arg1.hi"])]
     require("rustbox_primitives", "fn ranges::{closure#3}(", [
         (gap+[("#when false", ["%0"]), ("max", ["arg1.hi", "arg0.hi"]), ("#store arg1.hi", ["%2"])], "true"),
@@ -2201,8 +2255,8 @@ def validate(arch, files, out, checked):
                for (_, _, sig), (kind, _) in checked.items()):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
-    required = Counter(function=1468, closure=1128+2*extra, arithmetic=90+extra,
-                       branching=652, paths=1979, callbacks=386+extra, cleanup=99, captures=129,
+    required = Counter(function=1473, closure=1134+2*extra, arithmetic=90+extra,
+                       branching=656, paths=1989, callbacks=386+extra, cleanup=99, captures=129,
                        scalar=221, indices=509, indexed=259)
     required.update({"#try Option": 69, "#try Result": 140})
     missing = required - counts
@@ -2215,7 +2269,7 @@ def validate(arch, files, out, checked):
               "dayParts", "tabs", "sizeEstimate", "blockRead", "decoderFields", "baseIndex", "sizePoint",
               "tailParts", "stopDeadline", "cutUnion", "eatByte", "readyGate",
               "latestField", "chargeBound", "tickOrder", "hashBudget", "windowBudget", "tagResult", "releaseResult", "stepSpec", "unarySpec",
-              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "spawnFailure"]
+              "disjointWindows", "distinctWindows", "extensionSpec", "consumeSpec", "popSpec", "outputMode", "dueNow", "spawnFailure"]
     items = list(proofs.items())
     for start in range(0, len(items), 800):
         batch = items[start:start+800]

@@ -41,10 +41,10 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 43,789 | 43,795 |
+| Blocks in bodies with functional checks | 43,844 | 43,850 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,733 | 2,734 |
+| Acyclic without functional checks | 2,722 | 2,723 |
 | Cyclic without functional checks | 1,719 | 1,718 |
 
 The block subtotal counts whole bodies with at least one functional claim.
@@ -1415,11 +1415,29 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,468 | 1,468 |
-| Closures | 1,128 | 1,130 |
+| Functions | 1,473 | 1,473 |
+| Closures | 1,134 | 1,136 |
 | Also checked as decisions | 23 | 23 |
 | With additional arithmetic proof | 90 | 91 |
-| Distinct trace and arithmetic theorems | 2,480 | 2,483 |
+| Distinct trace and arithmetic theorems | 2,491 | 2,494 |
+
+For eleven more bodies the reader follows promoted values to their
+initializers, checking the type, value and returned borrow. The
+`outputMode` theorem checks that a successful first LZMA2 request commits
+the delivery mode and a failure preserves it. Contiguous output must
+resume at the recorded offset within capacity. The reader checks the
+comparisons, stores and returns on each path. The `dueNow` theorem
+distinguishes zero remaining delay from an absent retry time. It assumes
+the result of the scheduler's delay calculation.
+
+Per target, the reader rejected 48 changes to initializer types, writes
+and borrows. Lean rejected 23 changed literals and two wrong stores.
+Each Linux guest exercised 235,824 LZMA2 cases, 65,538 retry decisions,
+131,072 device and time pairs, 512 translation markers and 30 command
+names using extracted code in both overflow modes. The linked scanner
+also matched all 65,537 empty, one-bit and two-bit set inputs including
+ordered duplicates. The Ed25519 check covers the sequence of operations
+and zero-array comparisons under callee contracts.
 
 A match arm can contain multiple guarded paths. The reader resolves
 unit variants through unambiguous local aliases and checks the full
@@ -1749,7 +1767,7 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 1,979 paths through 652 bodies and
+Each architecture covers 1,989 paths through 656 bodies and
 209 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on

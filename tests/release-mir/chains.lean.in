@@ -523,3 +523,29 @@ theorem popSpec (xs : List UInt8) :
   cases xs <;> simp [consume]
 #print axioms consumeSpec
 #print axioms popSpec
+
+-- OutputMode is uncommitted until the first successful request.
+-- Subsequent requests must agree with the existing delivery mode.
+private def enterMode (old : Option Bool) (written : Nat) (contiguous : Bool)
+    (capacity filled : Nat) : Bool × Option Bool :=
+  if contiguous then
+    if old == some false || filled > capacity || filled != written then (false, old)
+    else (true, some true)
+  else if old == some true then (false, old)
+  else (true, some false)
+
+theorem outputMode (old : Option Bool) (written : Nat) (requested : Bool)
+    (capacity filled : Nat) :
+    enterMode old written requested capacity filled =
+      if (old = none ∨ old = some requested) ∧
+          (requested = true → filled = written ∧ written ≤ capacity)
+      then (true, some requested) else (false, old) := by
+  cases requested <;> cases old with
+  | none => simp [enterMode] <;> split <;> split <;> simp_all <;> omega
+  | some b => cases b <;> simp [enterMode] <;> split <;> split <;> simp_all <;> omega
+
+theorem dueNow (remaining : Option Nat) :
+    (remaining == some 0) = true ↔ ∃ delay, remaining = some delay ∧ delay < 1 := by
+  simp [Nat.lt_one_iff]
+#print axioms outputMode
+#print axioms dueNow
