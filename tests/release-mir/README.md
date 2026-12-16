@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
 | Blocks | 275,711 | 275,693 |
-| Blocks in bodies with functional checks | 51,984 | 51,990 |
+| Blocks in bodies with functional checks | 52,080 | 52,086 |
 | Acyclic bodies | 12,455 | 12,456 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,230 | 2,231 |
-| Cyclic without functional checks | 1,680 | 1,679 |
+| Acyclic without functional checks | 2,227 | 2,228 |
+| Cyclic without functional checks | 1,676 | 1,675 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1334,6 +1334,29 @@ Per target the reader rejected 194 register, 51 edge, 34 operation and
 examples. In each overflow mode the Linux guests compared the extracted
 operations to individual bits for 21,120 DEFLATE writes, 16,640
 Zstandard writes with repeated flush and 34,125 refill and drain pairs.
+
+## Multiword integers
+
+The [reader](limbs.py) checks the limb layout and the [seven release
+graphs](Limbs.mir.in). [Lean](Limbs.lean.in) interprets the vector
+as a little-endian base 2^64 integer. It checks the one-word and
+two-word constructors and shows that trimming drops only high zeros,
+preserves the value and leaves a nonzero top word or the empty vector.
+
+Induction over arbitrary word lists establishes multiply-add, including
+the final carry, and the quotient and remainder identity for positive
+one-word divisors. Products and the partial dividends fit in 128 bits.
+Decimal powers use the 128-bit path through exponent 38. The proof
+checks the bound, halving and squaring invariant and final scaling by
+a power of two. It assumes correct multiword multiplication and left
+shift there. All checks assume ordinary vector and iterator operations,
+successful allocation and sufficient capacity.
+
+Per target the matcher rejected 263 register, 105 edge, 44 operation
+and 17 constant changes and all 96 single-block deletions. Lean
+rejected eleven incorrect examples. In each overflow mode each guest
+compared the Rust factor engine with Python integers on 4,096 cases
+and all powers of ten from exponent zero through 1,023.
 
 ## Ordered expressions
 

@@ -1,0 +1,199 @@
+import Std
+namespace Checked
+abbrev B : Nat := 2^64
+def value : List Nat → Nat
+  | [] => 0
+  | x::xs => x + B * value xs
+
+def word (x : Nat) := if x = 0 then [] else [x]
+def wide (x : Nat) :=
+  if x = 0 then [] else
+  let hi := (x >>> 64) % B
+  if hi = 0 then [x%B] else [x%B, hi]
+
+def normal (xs : List Nat) := xs.getLast? ≠ some 0
+def small (xs : List Nat) := ∀ x ∈ xs, x < B
+
+theorem one : value [1] = 1 ∧ normal [1] ∧ small [1] := by
+  simp [value, normal, small, B]
+
+theorem fromWord (x : Nat) (fit : x < B) :
+    value (word x) = x ∧ normal (word x) ∧ small (word x) := by
+  unfold word; split <;> simp_all [value, normal, small]
+
+theorem fromWide (x : Nat) (fit : x < 2^128) :
+    value (wide x) = x ∧ normal (wide x) ∧ small (wide x) := by
+  have hi : x / B < B := by unfold B; omega
+  simp only [wide, Nat.shiftRight_eq_div_pow, show 2^64 = B from rfl, Nat.mod_eq_of_lt hi]
+  split
+  · subst x; simp [value,normal,small]
+  split
+  · have h : x % B = x := Nat.mod_eq_of_lt (by unfold B at *; omega)
+    simp [h,value,normal,small]; unfold B at *; omega
+  · simp [value,normal,small, *]
+    unfold B at *; omega
+
+def trim : List Nat → List Nat
+  | [] => []
+  | x::xs => match trim xs with
+    | [] => word x
+    | y::ys => x::y::ys
+
+theorem trimSpec (xs : List Nat) :
+    value (trim xs) = value xs ∧ normal (trim xs) ∧
+    ∃ k, xs = trim xs ++ List.replicate k 0 := by
+  induction xs with
+  | nil => exact ⟨rfl, by simp [normal,trim], 0, rfl⟩
+  | cons x xs ih =>
+    obtain ⟨v, norm, k, tail⟩ := ih
+    rw [trim]
+    cases t : trim xs with
+    | nil =>
+      rw [t] at v tail
+      by_cases h : x = 0
+      · refine ⟨by simp [word, h, value, ← v], by simp [word,h,normal], k+1, ?_⟩
+        simp [word,h,tail,List.replicate_succ]
+      · refine ⟨by simp [word, h, value, ← v], by simp [word,h,normal], k, ?_⟩
+        simp [word,h,tail]
+    | cons y ys =>
+      rw [t] at v norm tail
+      exact ⟨by simp [value, ← v], by simpa [normal] using norm, k, by simp [tail]⟩
+
+theorem trimmed (xs : List Nat) (fit : small xs) : small (trim xs) := by
+  obtain ⟨_,_,k,e⟩ := trimSpec xs
+  unfold small at fit
+  rw [e] at fit
+  exact fun x h => fit x (List.mem_append_left _ h)
+
+def products (m : Nat) : List Nat → Nat → List Nat
+  | [], c => word c
+  | x::xs, c =>
+    let p := x*m+c
+    p%B :: products m xs (p >>> 64)
+
+theorem carry (x m c : Nat) (hx : x < B) (hm : m < B) (hc : c < B) :
+    x*m+c < 2^128 ∧ (x*m+c) >>> 64 < B := by
+  have upper := Nat.mul_le_mul (show x ≤ B-1 by omega) (show m ≤ B-1 by omega)
+  rw [Nat.shiftRight_eq_div_pow]
+  unfold B at *
+  omega
+
+theorem productSpec (xs : List Nat) (m c : Nat) (fit : small xs) (hm : m < B) (hc : c < B) :
+    value (products m xs c) = value xs*m+c ∧ small (products m xs c) := by
+  induction xs generalizing c with
+  | nil =>
+    obtain ⟨v,_,s⟩ := fromWord c hc
+    simpa [products,value] using And.intro v s
+  | cons x xs ih =>
+    obtain ⟨hx,tail⟩ := List.forall_mem_cons.mp fit
+    obtain ⟨v,s⟩ := ih _ tail (carry x m c hx hm hc).2
+    rw [products]
+    refine ⟨?_, List.forall_mem_cons.mpr ⟨Nat.mod_lt _ (by decide),s⟩⟩
+    rw [value, v, value, Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.shiftRight_eq_div_pow]
+    unfold B
+    omega
+
+def mulAdd (xs : List Nat) (m c : Nat) :=
+  if xs = [] ∨ m = 0 then word c else trim (products m xs c)
+
+theorem mulAddSpec (xs : List Nat) (m c : Nat) (fit : small xs) (hm : m < B) (hc : c < B) :
+    value (mulAdd xs m c) = value xs*m+c ∧ normal (mulAdd xs m c) ∧ small (mulAdd xs m c) := by
+  rw [mulAdd]
+  split
+  · rename_i h
+    rcases h with rfl|rfl <;> simpa [value] using fromWord c hc
+  · obtain ⟨v,s⟩ := productSpec xs m c fit hm hc
+    obtain ⟨t,n,_⟩ := trimSpec (products m xs c)
+    exact ⟨t.trans v, n, trimmed _ s⟩
+
+def divide (d : Nat) : List Nat → List Nat × Nat
+  | [] => ([],0)
+  | x::xs =>
+    let (q,r) := divide d xs
+    let y := (r <<< 64) ||| x
+    ((y/d)%B :: q, y%d)
+
+theorem divideStep (x r d : Nat) (hx : x < B) (hr : r < d) (hd : d < B) :
+    let y := (r <<< 64) ||| x
+    y = B*r+x ∧ y < 2^128 ∧ y/d < B := by
+  simp only [← Nat.shiftLeft_add_eq_or_of_lt (i := 64) hx]
+  simp only [Nat.shiftLeft_eq]
+  have lim := Nat.mul_le_mul_right B hr
+  rw [Nat.succ_mul] at lim
+  have upper := Nat.mul_le_mul_right B (Nat.le_of_lt hd)
+  refine ⟨by rw [Nat.mul_comm], ?_, ?_⟩
+  · unfold B at *; omega
+  · rw [Nat.div_lt_iff_lt_mul (by omega), Nat.mul_comm B d]
+    unfold B at *; omega
+
+theorem divideSpec (xs : List Nat) (d : Nat) (fit : small xs) (pos : d > 0) (hd : d < B) :
+    let (q,r) := divide d xs
+    value xs = d * value q + r ∧ r < d ∧ small q ∧ q.length = xs.length := by
+  induction xs with
+  | nil => simp [divide,value,small,pos]
+  | cons x xs ih =>
+    obtain ⟨hx,tail⟩ := List.forall_mem_cons.mp fit
+    obtain ⟨v,h,s,l⟩ := ih tail
+    obtain ⟨e,_,lt⟩ := divideStep x _ d hx h hd
+    simp only [divide, Nat.mod_eq_of_lt lt, List.length_cons]
+    refine ⟨?_,Nat.mod_lt _ pos,List.forall_mem_cons.mpr ⟨lt,s⟩, by omega⟩
+    rw [value, v, value, Nat.mul_add, Nat.mul_add, Nat.mul_left_comm B d]
+    have z := Nat.mod_add_div (((divide d xs).2 <<< 64) ||| x) d
+    omega
+
+theorem divRem (xs : List Nat) (d : Nat) (fit : small xs) (pos : d > 0) (hd : d < B) :
+    let (q,r) := divide d xs
+    value xs = d * value (trim q) + r%B ∧ r%B < d ∧ normal (trim q) ∧ small (trim q) := by
+  obtain ⟨eq,h,s,_⟩ := divideSpec xs d fit pos hd
+  obtain ⟨v,n,_⟩ := trimSpec (divide d xs).1
+  simp only [v, Nat.mod_eq_of_lt (Nat.lt_trans h hd)]
+  exact ⟨eq,h,n,trimmed _ s⟩
+
+def power (acc b e : Nat) : Nat :=
+  if e > 0 then
+    let next := e >>> 1
+    power (if e &&& 1 = 0 then acc else acc*b) (if next > 0 then b*b else b) next
+  else acc
+termination_by e
+decreasing_by rw [Nat.shiftRight_eq_div_pow]; omega
+
+theorem powerSpec (acc b e : Nat) : power acc b e = acc * b^e := by
+  rw [power]
+  split
+  · have h : e &&& 1 = e % 2 := Nat.and_two_pow_sub_one_eq_mod e 1
+    rw [powerSpec, h, Nat.shiftRight_eq_div_pow]
+    have sq : (if e/2 > 0 then b*b else b)^(e/2) = b^(2*(e/2)) := by
+      split
+      · rw [Nat.pow_mul, Nat.pow_two]
+      · simp [show e/2 = 0 by omega]
+    change (if e%2 = 0 then acc else acc*b) * (if e/2 > 0 then b*b else b)^(e/2) = _
+    rw [sq]
+    split
+    · rw [show 2*(e/2) = e by omega]
+    · rw [Nat.mul_assoc, ← Nat.pow_succ', show (2*(e/2)).succ = e by omega]
+  · simp [show e = 0 by omega]
+termination_by e
+decreasing_by rw [Nat.shiftRight_eq_div_pow]; omega
+
+theorem pow10 (e : Nat) :
+    (e ≤ 38 → e < 2^32 ∧ 10^e < 2^128) ∧
+    (power 1 5 e <<< e) = 10^e := by
+  constructor
+  · intro h
+    exact ⟨by omega, Nat.lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) h) (by decide)⟩
+  · rw [powerSpec, Nat.one_mul, Nat.shiftLeft_eq, ← Nat.mul_pow]
+
+#print axioms one
+#print axioms fromWord
+#print axioms fromWide
+#print axioms trimSpec
+#print axioms trimmed
+#print axioms carry
+#print axioms productSpec
+#print axioms mulAddSpec
+#print axioms divideStep
+#print axioms divideSpec
+#print axioms divRem
+#print axioms powerSpec
+#print axioms pow10
+end Checked
