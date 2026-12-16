@@ -1,0 +1,349 @@
+import Std
+namespace Checked
+abbrev Word := List UInt8
+abbrev Lang := Word → Prop
+abbrev Class := UInt8 → Bool
+
+inductive R where
+  | zero
+  | eps
+  | atom (s : Class)
+  | cat (rs : List R)
+  | alt (rs : List R)
+  | star (r : R)
+open R
+
+def mult (A B : Lang) : Lang := fun w => ∃ u v, w = u++v ∧ A u ∧ B v
+def seq (ls : List Lang) := ls.foldr mult (fun w => w = [])
+def union (ls : List Lang) : Lang := fun w => ∃ A ∈ ls, A w
+inductive Many (A : Lang) : Lang where
+  | done : Many A []
+  | more : A u → Many A v → Many A (u++v)
+
+def accepts : R → Lang
+  | zero => fun _ => False
+  | eps => fun w => w = []
+  | atom s => fun w => ∃ b, w = [b] ∧ s b
+  | cat rs => seq (rs.map accepts)
+  | alt rs => union (rs.map accepts)
+  | star r => Many (accepts r)
+
+def repeatR : R → R
+  | zero | eps => eps
+  | star r => star r
+  | r => star r
+
+private theorem flatten {A : Lang} {w : Word} (h : Many (Many A) w) : Many A w := by
+  induction h with
+  | done => exact .done
+  | more fst _ tail =>
+    induction fst with
+    | done => exact tail
+    | more h _ ih => rw [List.append_assoc]; exact .more h ih
+
+theorem starLaw (r : R) (w : Word) : accepts (repeatR r) w ↔ Many (accepts r) w := by
+  cases r with
+  | star r =>
+    simp only [repeatR,accepts]
+    exact ⟨fun h => by simpa using Many.more h (Many.done (A:=Many (accepts r))),flatten⟩
+  | zero | eps =>
+    simp only [repeatR,accepts]
+    constructor
+    · rintro rfl; exact .done
+    · intro h; induction h <;> simp_all
+  | _ => simp [repeatR,accepts]
+
+private theorem app (xs ys : List Lang) : seq (xs++ys) = mult (seq xs) (seq ys) := by
+  induction xs with
+  | nil => funext w; simp [seq,mult]; grind
+  | cons x xs ih =>
+    funext w
+    change mult x (seq (xs++ys)) w = mult (mult x (seq xs)) (seq ys) w
+    rw [ih]; apply propext
+    constructor
+    · rintro ⟨a,_,rfl,ha,b,c,rfl,hb,hc⟩
+      exact ⟨a++b,c,(List.append_assoc ..).symm,⟨a,b,rfl,ha,hb⟩,hc⟩
+    · rintro ⟨_,c,rfl,⟨a,b,rfl,ha,hb⟩,hc⟩
+      exact ⟨a,b++c,List.append_assoc ..,ha,b,c,rfl,hb,hc⟩
+
+private def pieces : R → List R
+  | eps => []
+  | cat rs => rs
+  | r => [r]
+
+private def packC : List R → R
+  | [] => eps
+  | [r] => r
+  | rs => cat rs
+
+private theorem pack (rs : List R) : accepts (packC rs) = seq (rs.map accepts) := by
+  match rs with
+  | [] => simp [packC,accepts,seq]
+  | [r] => funext w; simp [packC,seq,mult]
+  | _::_::_ => simp [packC,accepts]
+
+def concat (rs : List R) :=
+  if rs.any (fun r => match r with | zero => true | _ => false) then zero
+  else packC (rs.flatMap pieces)
+
+theorem catLaw (rs : List R) : accepts (concat rs) = seq (rs.map accepts) := by
+  induction rs with
+  | nil => simp [concat,pack]
+  | cons r rs ih =>
+    change _ = mult (accepts r) (seq (rs.map accepts))
+    rw [← ih]
+    unfold concat
+    rw [List.any_cons]
+    cases r with
+    | zero => funext w; simp [accepts,mult]
+    | _ =>
+      simp only [Bool.false_or]
+      split
+      · funext w; simp [accepts,mult]
+      · simp only [pack,List.flatMap_cons,List.map_append,app]
+        congr 1
+        funext w
+        simp [pieces,accepts,seq,mult]
+
+private def leaves : R → List R
+  | zero => []
+  | alt xs => xs.flatMap leaves
+  | r => [r]
+
+private def keep : R → Bool
+  | atom _ => false
+  | _ => true
+
+private def merged (rs : List R) (b : UInt8) :=
+  rs.any (fun r => match r with | atom s => s b | _ => false)
+
+private def gather (rs : List R) :=
+  let others := rs.filter keep
+  if (List.finRange 256).any (fun i => merged rs (UInt8.ofNat i.val)) then
+    others ++ [atom (merged rs)]
+  else others
+
+private theorem choice (rs : List R) (w : Word) :
+    union (rs.map accepts) w ↔ ∃ r ∈ rs, accepts r w := by
+  simp [union]
+  constructor
+  · rintro ⟨_,⟨r,h,rfl⟩,e⟩; exact ⟨_,h,e⟩
+  · rintro ⟨r,h,e⟩; exact ⟨_,⟨r,h,rfl⟩,e⟩
+
+private theorem expand (r : R) (w : Word) :
+    (∃ a ∈ leaves r, accepts a w) ↔ accepts r w := by
+  induction r using R.rec (motive_2 := fun rs => (∃ a ∈ rs.flatMap leaves, accepts a w) ↔ ∃ a ∈ rs, accepts a w) with
+  | alt rs ih => rw [leaves,accepts,choice]; exact ih
+  | cons x xs h ih => simp only [List.flatMap_cons,List.mem_append,List.mem_cons,or_and_right,exists_or,h,ih]; simp
+  | _ => simp [leaves,accepts]
+
+private theorem mergeEq (rs : List R) (b : UInt8) :
+    merged rs b ↔ ∃ s, atom s ∈ rs ∧ s b := by
+  simp only [merged,List.any_eq_true]
+  constructor
+  · rintro ⟨r,h,v⟩
+    cases r <;> simp_all
+    exact ⟨_,h,v⟩
+  · rintro ⟨s,h,v⟩
+    exact ⟨_,h,v⟩
+
+private theorem combine (rs : List R) (w : Word) :
+    (∃ r ∈ gather rs, accepts r w) ↔ ∃ r ∈ rs, accepts r w := by
+  unfold gather
+  simp only
+  split
+  · simp only [List.mem_append,List.mem_singleton,or_and_right,exists_or,List.mem_filter,
+      exists_eq_left,accepts,mergeEq]
+    constructor
+    · rintro (⟨r,⟨h,_⟩,a⟩|⟨b,rfl,s,h,m⟩)
+      · exact ⟨r,h,a⟩
+      · exact ⟨atom s,h,by rw [accepts]; exact ⟨_,rfl,m⟩⟩
+    · rintro ⟨r,h,a⟩
+      cases r with
+      | atom s =>
+        rw [accepts] at a
+        obtain ⟨b,rfl,m⟩ := a
+        exact .inr ⟨_,rfl,s,h,m⟩
+      | _ => exact .inl ⟨_,⟨h,rfl⟩,a⟩
+  · rename_i empty
+    simp only [List.mem_filter]
+    constructor
+    · rintro ⟨r,⟨h,_⟩,a⟩; exact ⟨r,h,a⟩
+    · rintro ⟨r,h,a⟩
+      cases r with
+      | atom s =>
+        rw [accepts] at a
+        obtain ⟨b,rfl,m⟩ := a
+        apply False.elim; apply empty; rw [List.any_eq_true]
+        refine ⟨⟨b.toNat,b.toNat_lt⟩,by simp,?_⟩
+        simp only [UInt8.ofNat_toNat]
+        exact (mergeEq _ _).mpr ⟨s,h,m⟩
+      | _ => exact ⟨_,⟨h,rfl⟩,a⟩
+
+private def packA : List R → R
+  | [] => zero
+  | [r] => r
+  | rs => alt rs
+
+-- Sorting and deduplication preserve membership.
+structure Order where
+  sort : List R → List R
+  law : ∀ rs r, r ∈ sort rs ↔ r ∈ rs
+
+def choose (o : Order) (rs : List R) := packA (o.sort (gather (rs.flatMap leaves)))
+
+theorem altLaw (o : Order) (rs : List R) (w : Word) :
+    accepts (choose o rs) w ↔ ∃ r ∈ rs, accepts r w := by
+  have h (l : List R) : accepts (packA l) w ↔ ∃ r ∈ l, accepts r w := by
+    match l with
+    | [] => simp [packA,accepts]
+    | [_] => simp [packA]
+    | _::_::_ => simp only [packA,accepts,choice]
+  simp only [choose,h,o.law,combine,List.mem_flatMap]
+  constructor
+  · rintro ⟨_,⟨r,h,e⟩,a⟩; exact ⟨r,h,(expand r w).mp ⟨_,e,a⟩⟩
+  · rintro ⟨r,h,a⟩; obtain ⟨u,e,v⟩ := (expand r w).mpr a; exact ⟨u,⟨r,h,e⟩,v⟩
+
+private def nullable : R → Bool
+  | zero | atom _ => false
+  | eps | star _ => true
+  | cat xs => xs.all nullable
+  | alt xs => xs.any nullable
+
+private theorem nullEq (r : R) : nullable r ↔ accepts r [] := by
+  induction r using R.rec (motive_2 := fun rs =>
+      (rs.all nullable ↔ seq (rs.map accepts) []) ∧
+      (rs.any nullable ↔ union (rs.map accepts) [])) with
+  | nil => simp [seq,union]
+  | cons x xs ih h =>
+    rw [List.map_cons]
+    change (_ ↔ mult (accepts x) (seq (xs.map accepts)) []) ∧ _
+    simp [ih,h.1,h.2,mult,show ∀ A as', union (A::as') [] ↔ A [] ∨ union as' [] by
+      intro A l; simp [union]]; grind
+  | cat rs ih => rw [nullable,accepts]; exact ih.1
+  | alt rs ih => rw [nullable,accepts]; exact ih.2
+  | star r ih => simp [nullable,accepts]; exact .done
+  | _ => simp [nullable,accepts]
+
+private def prepend (d : R) (rs : List R) :=
+  match d with
+  | zero => []
+  | r => [concat (r::rs)]
+
+private def skipZeros (xs : List R) := xs.filter (fun r => match r with | zero => false | _ => true)
+
+mutual
+def derive (o : Order) (b : UInt8) : R → R
+  | zero | eps => zero
+  | atom s => if s b then eps else zero
+  | star r => match derive o b r with
+    | zero => zero
+    | d => concat [d,star r]
+  | alt xs => choose o (skipZeros (xs.map (derive o b)))
+  | cat xs => choose o (products o b xs)
+def products (o : Order) (b : UInt8) : List R → List R
+  | [] => []
+  | r::rs => prepend (derive o b r) rs ++ (if nullable r then products o b rs else [])
+end
+
+private theorem stripStar (A : Lang) (b : UInt8) (w : Word) :
+    Many A (b::w) ↔ mult (fun x => A (b::x)) (Many A) w := by
+  constructor
+  · intro h
+    generalize e : b::w = v at h
+    induction h with
+    | done => contradiction
+    | @more x y a rest ih =>
+      cases x with
+      | nil => exact ih e
+      | cons c cs => cases e; exact ⟨_,_,rfl,a,rest⟩
+  · rintro ⟨l,r,rfl,h,t⟩; exact .more h t
+
+private theorem stripCat (A B : Lang) (b : UInt8) (w : Word) :
+    mult A B (b::w) ↔ mult (fun x => A (b::x)) B w ∨ A [] ∧ B (b::w) := by
+  constructor
+  · rintro ⟨l,r,e,h,k⟩
+    cases l with
+    | nil => exact .inr ⟨h,by rw [e]; exact k⟩
+    | cons a tail => cases e; exact .inl ⟨_,_,rfl,h,k⟩
+  · rintro (⟨l,r,rfl,h,k⟩ | ⟨h,k⟩)
+    · exact ⟨b::l,r,rfl,h,k⟩
+    · exact ⟨[],_,rfl,h,k⟩
+
+private theorem prep (d : R) (rs : List R) (w : Word) :
+    (∃ r ∈ prepend d rs, accepts r w) ↔ mult (accepts d) (seq (rs.map accepts)) w := by
+  cases d with
+  | zero => simp [prepend,accepts,mult]
+  | _ => simp only [prepend,List.mem_singleton,exists_eq_left,catLaw,List.map_cons]; rfl
+
+private theorem noZeros (xs : List R) (w : Word) :
+    (∃ r ∈ skipZeros xs, accepts r w) ↔ ∃ r ∈ xs, accepts r w := by
+  simp only [skipZeros,List.mem_filter]
+  constructor
+  · rintro ⟨r,⟨h,_⟩,e⟩; exact ⟨r,h,e⟩
+  · rintro ⟨r,h,e⟩
+    cases r with
+    | zero => simp [accepts] at e
+    | _ => exact ⟨_,⟨h,rfl⟩,e⟩
+
+theorem derivative (o : Order) (b : UInt8) (r : R) :
+    accepts (derive o b r) = fun w => accepts r (b::w) := by
+  induction r using R.rec (motive_2 := fun rs =>
+    (∀ r ∈ rs, accepts (derive o b r) = fun w => accepts r (b::w)) ∧
+    ∀ w, (∃ t ∈ products o b rs, accepts t w) ↔ seq (rs.map accepts) (b::w)) with
+  | nil => simp [products,seq]
+  | cons x xs ih h =>
+    refine ⟨by simp [ih]; exact h.1,fun w => ?_⟩
+    change _ ↔ mult (accepts x) (seq (xs.map accepts)) (b::w)
+    simp only [products,List.mem_append,or_and_right,exists_or,prep,ih,stripCat]
+    by_cases n : nullable x <;> simp [n,h.2,← nullEq]
+  | zero | eps => funext w; simp [derive,accepts]
+  | atom s =>
+    funext w
+    by_cases e : s b <;> simp [derive,accepts,e] <;> grind
+  | star x ih =>
+    funext w
+    rw [derive,accepts,stripStar,← ih]
+    cases derive o b x with
+    | zero => simp [accepts,mult]
+    | _ =>
+      rw [catLaw]
+      change mult _ (seq [accepts (star x)]) w = _
+      have eq : seq [accepts (star x)] = Many (accepts x) := by
+        have h := pack [star x]; rw [packC,accepts] at h; exact h.symm
+      rw [eq]
+  | alt xs h =>
+    funext w
+    apply propext
+    rw [derive,altLaw,noZeros,accepts,choice]
+    simp only [List.mem_map]
+    constructor
+    · rintro ⟨_,⟨t,m,rfl⟩,v⟩; rw [h.1 t m] at v; exact ⟨_,m,v⟩
+    · rintro ⟨t,m,v⟩; exact ⟨_,⟨t,m,rfl⟩,by rw [h.1 t m]; exact v⟩
+  | cat xs h =>
+    funext w; apply propext
+    rw [derive,altLaw,accepts]
+    exact h.2 w
+
+private def collect : R → List Class
+  | zero | eps => []
+  | atom s => [s]
+  | cat xs | alt xs => xs.flatMap collect
+  | star x => collect x
+
+theorem setsLaw (o : Order) (r : R) (b c : UInt8) :
+    (∀ s ∈ collect r, s b = s c) → derive o b r = derive o c r := by
+  induction r using R.rec (motive_2 := fun rs =>
+    (∀ s ∈ rs.flatMap collect, s b = s c) →
+    rs.map (derive o b) = rs.map (derive o c) ∧ products o b rs = products o c rs) with
+  | nil => simp [products]
+  | cons x xs ih th h =>
+    rw [List.flatMap_cons] at h
+    have f := ih (fun s m => h s (List.mem_append_left _ m))
+    have ⟨u,v⟩ := th (fun s m => h s (List.mem_append_right _ m))
+    simp only [List.map_cons,products,f,u,v]; simp
+  | atom s => intro h; rw [derive,derive,h s (by simp [collect])]
+  | star x ih => intro h; rw [derive,derive,ih (by simpa [collect] using h)]
+  | cat xs ih => intro h; rw [derive,derive,(ih (by simpa [collect] using h)).2]
+  | alt xs ih => intro h; rw [derive,derive,(ih (by simpa [collect] using h)).1]
+  | _ => simp [derive]

@@ -45,11 +45,11 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
 | Blocks | 275,623 | 275,605 |
-| Blocks in bodies with functional checks | 55,251 | 55,257 |
+| Blocks in bodies with functional checks | 55,418 | 55,424 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 2,020 | 2,021 |
-| Cyclic without functional checks | 1,630 | 1,629 |
+| Acyclic without functional checks | 2,019 | 2,020 |
+| Cyclic without functional checks | 1,626 | 1,625 |
 
 The block subtotal counts whole bodies with at least one functional claim.
 It measures their size and says nothing about individual block execution.
@@ -1369,6 +1369,35 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Scanner derivatives
+
+Use the language derivative from [Owens, Reppy and Turon, JFP 2009](https://doi.org/10.1017/S0956796808007090).
+For any byte b and word w, the derivative accepts w exactly when the
+original expression accepts b followed by w. The [proof](Scanner.lean.in)
+starts with languages of byte strings and finite repetition. It checks
+simplification of stars, flattening concatenations, merging sets and
+removing empty alternatives. It derives nullability and handles every
+nullable prefix, including repeated empty matches. Two bytes that agree
+on the collected sets produce the same derivative.
+
+The [reader](scanner.py) checks the expression variants and five
+[graphs](Scanner.mir.in) covering 167 blocks. The model assumes the
+sort and deduplication step preserves membership, represents sets by
+Boolean predicates and models the stack of alternatives as recursive
+flattening. This leaves the stack translation, allocations, machine
+bounds and table construction separate. On each architecture 709
+operand, operation and edge changes and all 167 single-block deletions
+were rejected. Eight model changes failed in Lean.
+
+Link [scanner.rs](scanner.rs) like [search.rs](#two-way-search) against
+the release library. Its independent matcher propagates sets of input
+positions. Both guests in both harness overflow modes passed 4,096
+generated rule lists on every word of length zero through four over
+bytes 0, 97 and 255. Each run compared 495,616 winning labels, 1,486,848
+normalizations, 491,520 nonempty derivative cases and 1,048,576
+single-byte queries. The generated labels deliberately differ from rule
+order. The table must choose the first matching rule.
 
 ## Regex byte parsing
 
