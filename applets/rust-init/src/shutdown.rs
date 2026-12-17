@@ -113,17 +113,21 @@ pub fn perform_pid1_shutdown(reboot: bool) -> ! {
     crate::logging::log("  Sending SIGTERM to remaining processes...");
     signal_all_except_self(crate::syscall::SIGTERM);
     signal_all_except_self(crate::syscall::SIGCONT);
-    reap_remaining_until(Duration::from_secs(5), None);
+    let _ = reap_remaining_until(Duration::from_secs(5), None);
     crate::watchdog::tick();
 
-    // Phase 2: Send SIGKILL via a forked helper so D-state tasks cannot block PID 1,
-    // and wait for/reap the helper before spawning umount so it cannot race umount.
+    // Never signal a reaped PID or start umount while the broadcast helper
+    // can still run. A failed fork performs the broadcast synchronously.
     crate::logging::log("  Sending SIGKILL to remaining processes...");
-    let helper_pid = crate::syscall::fork_sigkill_all();
-    reap_remaining_until(Duration::from_secs(1), helper_pid);
-    if let Some(pid) = helper_pid {
-        let _ = crate::syscall::kill_process(pid, crate::syscall::SIGKILL);
-        reap_remaining_until(Duration::from_millis(200), None);
+    let mut helper_done = true;
+    if let Some(pid) = crate::syscall::fork_sigkill_all() {
+        if reap_remaining_until(Duration::from_secs(1), Some(pid)).is_err() {
+            let _ = crate::syscall::kill_process(pid, crate::syscall::SIGKILL);
+            helper_done = reap_remaining_until(Duration::from_millis(200), Some(pid)).is_ok();
+        }
+    }
+    if helper_done {
+        let _ = reap_remaining_until(Duration::from_millis(200), None);
     }
     crate::watchdog::tick();
 
@@ -135,7 +139,11 @@ pub fn perform_pid1_shutdown(reboot: bool) -> ! {
 
     crate::logging::log("  Unmounting filesystems...");
     crate::logging::release_for_shutdown();
-    run_bounded_umount(Duration::from_secs(5));
+    if helper_done {
+        run_bounded_umount(Duration::from_secs(5));
+    } else {
+        crate::logging::log("  WARNING: kill helper still pending, skipping umount");
+    }
     let _ = crate::syscall::remount_root_ro();
     crate::watchdog::force_pet();
     crate::syscall::sync_filesystems();
@@ -175,82 +183,41 @@ fn run_bounded_umount(timeout: Duration) {
         return;
     };
     let pid = child.id() as i32;
-    let deadline = Instant::now() + timeout;
-    loop {
-        crate::watchdog::tick();
-        let mut exited = false;
-        loop {
-            let mut status: i32 = 0;
-            match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
-                Ok(reaped) if reaped > 0 => {
-                    if reaped == pid {
-                        if status != 0 {
-                            crate::logging::log("  WARNING: umount -a -r failed");
-                        } else {
-                            crate::logging::log("  Unmount helper completed");
-                        }
-                        exited = true;
-                    }
-                }
-                Ok(_) => break,
-                Err(ref e) if e.raw_os_error() == Some(10 /* ECHILD */) => {
-                    exited = true;
-                    break;
-                }
-                Err(_) => break,
-            }
-        }
-        if exited {
-            return;
-        }
-        let now = Instant::now();
-        if now >= deadline {
-            crate::logging::log("  WARNING: umount -a -r timed out; force-killing and continuing");
+    match reap_remaining_until(timeout, Some(pid)) {
+        Ok(Some(0)) => crate::logging::log("  Unmount helper completed"),
+        Ok(_) => crate::logging::log("  WARNING: umount -a -r failed"),
+        Err(()) => {
+            crate::logging::log("  WARNING: umount -a -r timed out, force-killing and continuing");
             let _ = crate::syscall::kill_process(pid, crate::syscall::SIGKILL);
-            reap_remaining_until(Duration::from_millis(200), None);
-            return;
+            let _ = reap_remaining_until(Duration::from_millis(200), None);
         }
-        let rem_ms = (deadline - now).as_millis().clamp(1, 200) as i32;
-        wait_poll(rem_ms);
     }
 }
 
-/// Actively reap children via `waitpid(-1, WNOHANG)` + self-pipe `poll` until either
-/// no user children remain (`ECHILD`) or `timeout` elapses.
-fn reap_remaining_until(timeout: Duration, wait_helper: Option<i32>) {
+// A successful wait reports the target status or ECHILD. Check the deadline
+// even during a continuous stream of unrelated child exits.
+fn reap_remaining_until(timeout: Duration, target: Option<i32>) -> Result<Option<i32>, ()> {
     let deadline = Instant::now() + timeout;
-    let mut helper_exited = wait_helper.is_none();
     loop {
         crate::watchdog::tick();
-        let mut saw_echild = false;
-        loop {
-            let mut status: i32 = 0;
-            match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
-                Ok(pid) if pid > 0 => {
-                    if Some(pid) == wait_helper {
-                        helper_exited = true;
-                    }
+        let mut status = 0;
+        let idle = match crate::syscall::wait_for_pid(-1, &mut status, crate::syscall::WNOHANG) {
+            Ok(pid) if pid > 0 => {
+                if Some(pid) == target {
+                    return Ok(Some(status));
                 }
-                Ok(_) => break,
-                Err(ref e) if e.raw_os_error() == Some(10 /* ECHILD */) => {
-                    saw_echild = true;
-                    helper_exited = true;
-                    break;
-                }
-                Err(_) => break,
+                false
             }
-        }
-
-        if saw_echild && helper_exited {
-            break;
-        }
-
+            Err(e) if e.raw_os_error() == Some(10) => return Ok(None), // ECHILD
+            _ => true,
+        };
         let now = Instant::now();
         if now >= deadline {
-            break;
+            return Err(());
         }
-        let rem_ms = (deadline - now).as_millis().clamp(1, 200) as i32;
-        wait_poll(rem_ms);
+        if idle {
+            wait_poll((deadline - now).as_millis().clamp(1, 200) as i32);
+        }
     }
 }
 

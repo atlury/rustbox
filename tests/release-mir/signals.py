@@ -48,7 +48,7 @@ def validate(arch, files, out):
     patterns = (folder/"Signals.mir.in").read_text().strip().split("\n\n")
     entries = [(p.splitlines()[0], p.splitlines()[1:]) for p in patterns]
     constants, hits = {}, {}
-    for crate, count in [("rust_init", 17), ("rustbox_sys", 4), ("rustbox_init_abi", 6)]:
+    for crate, count in [("rust_init", 18), ("rustbox_sys", 4), ("rustbox_init_abi", 6)]:
         path, = [p for p in files if p.name.startswith(crate+"-")]
         text = path.read_text()
         if crate == "rust_init":
@@ -68,7 +68,7 @@ def validate(arch, files, out):
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "signal", "signal_"+fn
         need(not group, group)
     proofs = [n for _, n in hits.values()]
-    need(len(set(proofs)) == len(hits) == 27 and not entries, proofs)
+    need(len(set(proofs)) == len(hits) == 28 and not entries, proofs)
     lean = (folder/"Signals.lean.in").read_text()
     for key in ("cases", "limit"):
         lean = lean.replace("$"+key, constants[key])

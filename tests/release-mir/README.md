@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,347 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,342 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -206,12 +206,64 @@ descriptor setup and normally returning calls. It does not prove that
 mounts, permissions or signal installation succeed. The graph reader,
 operand translation, allocation, library and Linux contracts are trusted.
 
-Each target has 825 applet, 152 init-core and 367 init ABI bodies with
-local checks. Of these, 353 use the shared graph reader, including
+Each target has 826 applet, 152 init-core and 367 init ABI bodies with
+local checks. Of these, 348 use the shared graph reader, including
 run_init, whose initial segment also has the composed proof above.
 The rest of the boot sequence, supervisor interleavings and shutdown
 still lack a single proof connecting executable behavior to a PID 1
 specification.
+
+### Supervisor shutdown
+
+[The reader](shutdown_path.py) follows actual release successors for five
+bodies (205 blocks) and uses six surrounding service graphs from the
+event reader. [Thirteen Lean theorems](Shutdown.lean.in) check the resulting
+tables. Replay the generated ARCH-shutdown.lean file with Lean 4.36.
+The same reader changes copies of nine paths and requires nine failed
+observations at the intended lines. The Python translation, mapping of
+block effects and discriminants, iterator contracts, signal delivery,
+clock and Linux calls remain trusted.
+
+* The supervisor drains inotify before sampling the shutdown file. In
+  the first revision an x86_64 guest stalled when a file appeared between
+  sampling and draining. The new order leaves either a visible file or
+  a pending wakeup. With a missing control socket, watch or signal pipe,
+  PID 1 caps the requested poll delay at one second. The timing argument
+  assumes a persistent file and working notifications on registered fds.
+* The control check follows shutdown and reboot through the peer UID
+  decision, flag write and attempted reply. Once the flag is set the
+  server rejects the remaining batch. This allows work already admitted
+  to finish. A reply attempt need not reach its client.
+* Given occupied slots after stop_all marks them stopped and clears
+  pending actions, any finite list of setup, run and finish exits reaches
+  finalization without starting another phase. The finish case preserves
+  the recorded run status. This assumes the PID index identified the
+  correct service and finalization returns normally.
+* The wait checks its deadline even after an unrelated child exit. A
+  target exit or ECHILD wins over a simultaneous timeout. Only a timeout
+  can request a kill of the helper. A second timeout skips umount. The
+  umount cases distinguish missing tool, failed spawn, missing status,
+  zero and nonzero status and timeout. The model covers requested sync,
+  read-only remount and the restart, power-off, halt and park sequence if
+  every call returns. It cannot force a blocking kernel operation to finish.
+
+[TLC checks the trigger](../../proofs/InitWake.tla) and
+[shutdown interleavings](../../proofs/InitShutdown.tla) under weak fairness
+of supervisor progress. It explored 16 and 146 states respectively.
+Reversing the drain and sample order violated NoLostWake. Dispatching
+later work, signaling a reaped helper and starting umount before accounting
+for the helper violated the other safety invariants in separate runs.
+
+Run `python3 tests/release-mir/shutdown_cases.py STAGE PACKAGES LOGS`
+with the same trees as restart_cases.py. Each installed profile on both
+targets passed three offline QEMU boots. A CLI shutdown, paired reboot
+and shutdown files, and SIGTERM exercise a successful, failed and stalled
+umount fixture respectively. Each fixture checks the argument vector,
+its parent and the disappearance of the supervised process. The driver
+requires actual guest exit, ordered serial markers through the kernel
+power or restart message and no kernel panic.
+The test substitutes the unmount executable to control its result. These
+boots do not test physical disks, firmware or an uninterruptible helper.
 
 ### From output requests to process status
 
@@ -297,11 +349,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,316 | 14,316 |
-| Blocks | 275,641 | 275,623 |
-| Blocks in bodies with local checks | 275,641 | 275,623 |
-| Acyclic bodies | 12,451 | 12,452 |
-| Cyclic bodies | 1,865 | 1,864 |
+| Function bodies | 14,317 | 14,317 |
+| Blocks | 275,650 | 275,632 |
+| Blocks in bodies with local checks | 275,650 | 275,632 |
+| Acyclic bodies | 12,453 | 12,454 |
+| Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -1986,8 +2038,8 @@ Only these two MIR bodies changed. Each lost one block. Installed
 rust-init stayed at 455,376 bytes on ARM64 and shrank by 32 bytes
 to 538,848 on x86_64 in both profiles.
 
-This group covers 95 bodies, 4,640 blocks and 40 promoted constants.
-Lean rejected 95 altered claims and graph comparison detected
+This group covers 92 bodies, 4,456 blocks and 39 promoted constants.
+Before separating shutdown, Lean rejected 95 altered claims and graph comparison detected
 22,303 edits per target. The [boot probe](init_events.py) also checked
 that both guests generated a module index and loaded crc32c_generic
 and libcrc32c, honored an fstab mount and noauto exclusion, applied
@@ -2021,12 +2073,12 @@ bounds. Installed binaries were byte-identical.
 
 ## PID 1 service events
 
-[The reader](initevents.py) checks 89 rust-init bodies, 4,138 blocks,
+[The reader](initevents.py) checks 87 rust-init bodies, 4,124 blocks,
 64 promoted constants and the ordered recipients on five paths for
 service signals. One crontab graph differs between targets.
 [Lean](InitEvents.lean.in) checks selected service, timer and logging
 invariants, including the possible 63-byte overshoot on the last
-notification read. It rejected all 89 altered claims. Graph comparison
+notification read. Before the split, it rejected 89 altered claims. Graph comparison
 detected 22,602 edits per target. TLC completed InitRestart (30 distinct
 states) and InitCondition (10). These finite models and manually
 mapped properties leave full event-loop refinement open.
@@ -5893,7 +5945,7 @@ validity, asynchronous delivery and progress require separate evidence.
 
 ## Signals, triggers and guards
 
-The [reader](signals.py) checks 194 blocks in 27 bodies against the
+The [reader](signals.py) checks 196 blocks in 28 bodies against the
 [fixed graphs](Signals.mir.in). It resolves atomic allocations by static
 name and initial bytes and checks the trigger paths, control reply tags
 and missing-file case. The signal switch and read limit feed the
@@ -5904,6 +5956,7 @@ the other fixed blocks and their local models is manually reviewed.
   and restores the saved errno. Drain stops after an empty or failed
   read or 1,024 reads of at most 64 bytes. An existing trigger counts
   even when removal fails, so the next poll can see it again.
+  The shutdown flag stays set after the first observation.
   The client uses files only for an unavailable control request.
   The reply parser classifies a busy server as unavailable. The client
   attempts the reboot file before the shutdown file.
@@ -5918,7 +5971,7 @@ the other fixed blocks and their local models is manually reviewed.
   spurious failures and stale polling. TLC explored 266 and 20 states.
   A split read and clear lost an event. Removing the acquisition check
   allowed simultaneous guards. These are abstract interleavings.
-* On each target the reader rejected 267 statement deletions and 21
+* Before the shutdown change the reader rejected 267 statement deletions and 21
   changed atomic references. Lean rejected three wrong routes and a
   shorter drain loop. Linux guest tests with overflow checks and debug
   assertions enabled and disabled covered 1,292 signal selections,

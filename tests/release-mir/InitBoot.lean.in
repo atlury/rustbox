@@ -221,17 +221,6 @@ theorem symbol (addr ty name : Nat) (rest : List Nat) :
 theorem tryBoot (model symbol : Bool) :
     (!model || !symbol) = false ↔ model ∧ symbol := by simp
 
-theorem pidShutdown (reboot trial : Bool) :
-    (reboot && trial) = true → reboot := by simp; grind
-
-theorem unmount (ms : Nat) :
-    let t := min (max 1 ms) 200
-    1 ≤ t ∧ t ≤ 200 := by dsimp; omega
-
-theorem reap (noneLeft done : Bool) :
-    !(noneLeft && done) = (!noneLeft || !done) := by
-  cases noneLeft <;> cases done <;> decide
-
 theorem signalAll (pid self : Nat) :
     ¬(pid ≤ 2 ∨ pid = self ∨ pid > 2147483647) ↔
     3 ≤ pid ∧ pid < 2147483648 ∧ pid ≠ self := by omega

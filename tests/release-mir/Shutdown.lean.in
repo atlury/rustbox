@@ -1,0 +1,164 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+set_option maxRecDepth 4096
+
+inductive Event where
+  | bind | step | stop | release | mode | finish | commit | poll | reject | dispatch
+  | marker | remove | term | cont | grace | broadcast | wait | kill | retry | drain
+  | sync | unmount | skip | readonly | trial | restart | power | halt | park
+  | launch | saved | current
+  | spawn | failed | timeout | ok | powerFlag | rebootFlag | ack
+  deriving DecidableEq
+
+abbrev Trace := List Event
+
+def row (rows : List Trace) (bits : List Bool) :=
+  rows[bits.foldl (fun i b => 2*i + b.toNat) 0]?.getD []
+
+def iteration := row @supervise@
+def request := row @server@
+def control := row @control@
+def shutdown := row @shutdown@
+def tool := row @unmount@
+
+def fallback (bits : List Bool) : Option Nat :=
+  (@fallback@ : List (Option Nat))[bits.foldl (fun i b => 2*i+b.toNat) 0]?.join
+
+def stopped (phase : Fin 3) (failed empty hook : Bool) : Trace :=
+  (@stopped@ : List Trace)[8*phase.val + 4*failed.toNat + 2*empty.toNat + hook.toNat]?.getD []
+
+theorem supervise : ∀ missing stop commit : Bool,
+    iteration [missing,stop,commit] =
+      (if missing then [.bind] else []) ++ [.step] ++
+      (if stop then [.stop,.release,.mode,.finish]
+       else if commit then [.commit,.poll] else [.poll]) := by decide
+
+-- Posting a persistent trigger either precedes its sample or follows
+-- the inotify drain. In the latter case the next poll has a wakeup.
+theorem wake (posted : Nat) : posted ≤ @sample@ ∨ @drain@ < posted := by omega
+
+theorem fallbackBound : ∀ ctl watch pipe init : Bool,
+    fallback [ctl,watch,pipe,init] =
+      if init && (ctl || watch || pipe) then some 1000 else none := by decide
+
+-- Each input records whether the dispatched command or an intervening
+-- signal latches shutdown before the next request is considered.
+def serve (pending : Bool) : List Bool → Trace
+  | [] => []
+  | x :: xs => request [pending] ++ serve (pending || x) xs
+
+theorem server (xs : List Bool) : serve true xs = List.replicate xs.length .reject := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [serve, ih, List.replicate_succ, request, row]
+
+-- Acknowledgement denotes the reply attempt. Its delivery is not assumed.
+theorem controlOrder (nonroot reboot : Bool) (rest : List Bool) :
+    let accepted := control [nonroot,reboot]
+    accepted ++ serve (accepted.contains .ack) rest =
+      if nonroot then [.reject] ++ serve false rest
+      else [if reboot then .rebootFlag else .powerFlag, .ack] ++ List.replicate rest.length .reject := by
+  cases nonroot <;> cases reboot <;> simp [control, row, server]
+
+theorem afterAck (pre suffix : List Bool) (openBatch : true ∉ pre) :
+    serve false (pre ++ true :: suffix) =
+      List.replicate (pre.length+1) .dispatch ++ List.replicate suffix.length .reject := by
+  induction pre with
+  | nil => simp [serve, server, request, row]
+  | cons x xs ih =>
+    simp at openBatch
+    rw [List.cons_append, serve, openBatch.1]
+    simp [ih openBatch.2, List.replicate_succ, request, row]
+
+-- Setup and main process exits pass their current status. The finish
+-- phase retains the main process status. No phase starts a new process.
+theorem stopping : ∀ phase : Fin 3, ∀ failed empty hook : Bool,
+    stopped phase failed empty hook = [if phase.val = 2 then .saved else .current] := by decide +kernel
+
+theorem noNewPhase (exits : List (Fin 3 × Bool × Bool × Bool)) :
+    exits.flatMap (fun (p,f,e,h) => stopped p f e h) =
+      exits.map (fun x => if x.1.val = 2 then Event.saved else Event.current) := by
+  induction exits with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨p,f,e,h⟩ := x
+    rw [List.flatMap_cons, ih]
+    simp [stopping]
+
+-- Returned reboot calls (both Ok and Err) must end in halt and park.
+-- A non-returning kernel call observes only a prefix of this trace.
+theorem pidShutdown : ∀ reboot trial helper expired finished : Bool,
+    shutdown [reboot,trial,helper,expired,finished] =
+      (if reboot then [.marker] else []) ++ [.remove,.term,.cont,.grace,.broadcast] ++
+      (if !helper then [] else if expired then [.wait,.kill,.retry] else [.wait]) ++
+      (if helper && expired && !finished then [.sync,.release,.skip]
+       else [.drain,.sync,.release,.unmount]) ++ [.readonly,.sync] ++
+      (if !reboot then [.power] else if trial then [.trial,.restart] else [.restart]) ++
+      [.halt,.park] := by decide +kernel
+
+theorem unmount : ∀ found spawned expired status bad : Bool,
+    tool [found,spawned,expired,status,bad] =
+      if !found then [] else if !spawned then [.spawn,.failed]
+      else if expired then [.spawn,.wait,.timeout,.kill,.drain]
+      else [.spawn,.wait, if status && !bad then .ok else .failed] := by decide +kernel
+
+inductive Action where
+  | exit | empty | timeout | again | pause
+  deriving DecidableEq
+inductive Reply where
+  | target (status : Int) | other | idle | noChildren | error
+  deriving DecidableEq
+def code : Reply → Nat
+  | .target _ => 0 | .other => 1 | .idle => 2 | .noChildren => 3 | .error => 4
+def action (r : Reply) (expired : Bool) : Action :=
+  (@wait@ : List Action)[2 * code r + expired.toNat]?.getD .empty
+
+theorem reap (r : Reply) (expired : Bool) :
+    action r expired = match r with
+    | .target _ => .exit
+    | .noChildren => .empty
+    | .other => if expired then .timeout else .again
+    | _ => if expired then .timeout else .pause := by
+  cases r <;> cases expired <;> rfl
+
+-- End of the observed prefix means pending. The wait cannot lose a
+-- target result to a simultaneous deadline or re-signal a reaped child.
+abbrev Sample := Reply × Bool
+def run : List Sample → Option Sample
+  | [] => none
+  | (r,d) :: xs => match action r d with
+    | .again | .pause => run xs
+    | _ => some (r,d)
+
+def terminal : Sample → Bool
+  | (.target _,_) | (.noChildren,_) => true
+  | (_,d) => d
+
+theorem firstResult (xs : List Sample) : run xs = xs.find? terminal := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨r,d⟩ := x
+    rw [run, reap]
+    cases r <;> cases d <;> simp [terminal, ih, List.find?_cons]
+
+def timedOut : Option Sample → Bool
+  | some (.target _,_) | some (.noChildren,_) | none => false
+  | some (_,expired) => expired
+
+theorem noLateKill (pre suffix : List Sample) (h : ∀ x ∈ pre, terminal x = false)
+    (status : Int) (expired reboot trial finished : Bool) :
+    let result := run (pre ++ (.target status,expired) :: suffix)
+    result = some (.target status,expired) ∧
+    .kill ∉ shutdown [reboot,trial,true,timedOut result,finished] := by
+  have done : run (pre ++ (.target status,expired) :: suffix) = some (.target status,expired) := by
+    induction pre with
+    | nil => cases expired <;> rfl
+    | cons x xs ih =>
+      obtain ⟨r,d⟩ := x
+      have next := ih (fun y hy => h y (by simp [hy]))
+      have prior := h (r,d) (by simp)
+      rw [List.cons_append, run, reap]
+      cases r <;> cases d <;> simp_all [terminal]
+  exact ⟨done, by rw [done, pidShutdown]; cases reboot <;> cases trial <;> simp [timedOut]⟩

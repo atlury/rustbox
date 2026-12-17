@@ -22,7 +22,6 @@ rust_init send_control_request_to::promoted[0] _1 = const "busy"; _0 = &_1; retu
 rust_init send_control_request_to::promoted[1] _1 = const "OK"; _0 = &_1; return;
 rust_init kallsyms_has_symbol::promoted[0] _1 = rustbox_init_abi::io::ErrorKind::Interrupted; _0 = &_1; return;
 rust_init perform_pid1_shutdown::promoted[0] _3 = const "0 tryboot"; _2 = &(*_3); _1 = Option::<&str>::Some(move _2); _0 = &_1; return;
-rust_init run_bounded_umount::promoted[0] _1 = Option::<i32>::Some(const 10_i32); _0 = &_1; return;
 rust_init reap_remaining_until::promoted[0] _1 = Option::<i32>::Some(const 10_i32); _0 = &_1; return;
 rust_init check_rescue_mode::promoted[0] _3 = const "/usr/bin/brush"; _2 = &(*_3); _5 = const "/bin/bash"; _4 = &(*_5); _7 = const "/usr/bin/bash"; _6 = &(*_7); _9 = const "/bin/sh"; _8 = &(*_9); _1 = [const "/bin/brush", move _2, move _4, move _6, move _8]; _0 = &_1; return;
 rust_init reap_until_pid_exits::promoted[0] _1 = Option::<i32>::Some(const 10_i32); _0 = &_1; return;

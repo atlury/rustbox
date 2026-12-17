@@ -182,7 +182,7 @@ pub fn shutdown_requested() -> bool {
     if take_trigger(SHUTDOWN_FILE) {
         SHUTDOWN.store(true, Ordering::Release);
     }
-    SHUTDOWN.swap(false, Ordering::Acquire)
+    shutdown_pending()
 }
 
 pub fn reboot_requested() -> bool {
@@ -689,4 +689,9 @@ mod tests {
             assert!(super::reload_requested());
         }
     }
+}
+
+// Acknowledged shutdown is terminal. Event handling must never clear it.
+pub fn shutdown_pending() -> bool {
+    SHUTDOWN.load(Ordering::Acquire)
 }

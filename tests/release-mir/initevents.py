@@ -71,7 +71,7 @@ def validate(arch, files, out):
              "hook setup start commandOption finish env exit insert new intern sorted bindControl allocate "
              "schedule register pipes pipeFilter prune closePipes drainChanges launch advance dependencies "
              "settled failed conflict conflictFilter reap processExit finalize cleanup applyEvents pollPipe "
-             "step supervise poll timeout timeoutItem server dispatch stop startRequest restart "
+             "step poll timeout timeoutItem dispatch stop startRequest restart "
              "pollConditions restarts triggers formatStatus writeStatus reloadCheck reload stopAll waitGroup "
              "reply bindAt nextTimeout deadline acceptPending collectReady writeFirst writeClosure reserve "
              "writeSecond init log registerSocket clearSockets triggered backoff newTimers addTimer sync "

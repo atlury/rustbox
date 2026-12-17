@@ -107,8 +107,11 @@ theorem signal_take_trigger (path : String) (e ok : Bool) :
 
 def pollFlag (path : String) (p e ok : Bool) :=
   consume (if (takeFile path e ok).2 then true else p)
+def pending (p : Bool) := (p,p)
+theorem signal_shutdown_pending (p : Bool) : (pending p).1 = p ∧ (pending p).2 = p := ⟨rfl,rfl⟩
 theorem signal_shutdown_requested (p e ok : Bool) :
-    pollFlag "/run/rust-init/shutdown" p e ok = (p || e,false) := by cases e <;> simp [pollFlag,takeFile,consume]
+    pending (if (takeFile "/run/rust-init/shutdown" e ok).2 then true else p) =
+      (p || e,p || e) := by cases e <;> simp [takeFile,pending]
 theorem signal_reboot_requested (p e ok : Bool) :
     pollFlag "/run/rust-init/reboot" p e ok = (p || e,false) := by cases e <;> simp [pollFlag,takeFile,consume]
 theorem signal_commit_requested (e ok : Bool) :

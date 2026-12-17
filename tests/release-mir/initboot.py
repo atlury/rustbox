@@ -29,7 +29,7 @@ def validate(arch, files, out):
              "triggers commitChild childArg logCycle eligible adopt adoptFilter fingerprint paths "
              "snapshotName upper commit snapshot rollback diff walk media wipe backups byDate hooks "
              "byName timestamp human ttyPath consoles interactive resolveTty handlers writeSlices "
-             "control shutdown symbols symbol tryBoot pidShutdown unmount reap signalAll release "
+             "control shutdown symbols symbol tryBoot signalAll release "
              "configure logDir cmdline rescue rescueMatch shell reapShell detect bootMedia getSetting "
              "initramfs restore extract modloop cache overlay state upperDir inject system sysctl "
              "sysctlOrder formatBytes").split()
@@ -53,7 +53,7 @@ def validate(arch, files, out):
              "sysctl_files system_setup validate_name validate_upper_path visit_units walk wipe_dir "
              "write_slices_nonblock").split()
     hits = certify(arch, out, files, "initboot", "InitBoot", "InitBootConstants",
-                   crates, 40, names, scope=scope)
+                   crates, 39, names, scope=scope)
     path, = [p for p in files if p.name.startswith("rust_init-")]
     scales = {"human": 1 << 20, "formatBytes": 1 << 30}
     selected = {sig: scales[n] for (_, _, sig), (_, n) in hits.items() if n in scales}

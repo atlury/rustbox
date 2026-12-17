@@ -163,10 +163,6 @@ theorem pollPipe (seen n : Nat) (more : seen < 4096) (read : 0 < n ∧ n ≤ 64)
 theorem step (watch dirty : Bool) :
     (!watch || dirty) = false ↔ watch ∧ ¬dirty := by simp
 
-theorem supervise (shutdown commit : Bool) :
-    (if shutdown then 2 else if commit then 1 else 0) = 1 ↔
-    ¬shutdown ∧ commit := by cases shutdown <;> cases commit <;> decide
-
 theorem poll (fds tags : List Nat) (fd tag : Nat) (h : fds.length = tags.length) :
     (fds ++ [fd]).length = (tags ++ [tag]).length := by simp [h]
 
@@ -180,9 +176,6 @@ theorem timeout (wait : Option Nat) :
   cases wait <;> simp [sleepMs] <;> omega
 
 theorem timeoutItem (a b c : Nat) : min (min a b) c ≤ b := by omega
-
-theorem server (reqs : List Nat) (i : Nat) (h : i < reqs.length) :
-    reqs.length - (i+1) < reqs.length - i := by omega
 
 theorem dispatch (ping ps : Bool) (uid : Nat) :
     ¬ (ping ∨ ps ∨ uid = 0) ↔ ¬ping ∧ ¬ps ∧ uid ≥ 1 := by grind

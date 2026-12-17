@@ -1290,6 +1290,10 @@ impl Supervisor {
 
     pub(crate) fn step_once(&mut self) {
         crate::signal::drain_selfpipe();
+        self.drain_trigger_inotify();
+        if crate::signal::shutdown_requested() {
+            return;
+        }
         crate::watchdog::tick();
         self.reap_children();
 
@@ -1297,7 +1301,9 @@ impl Supervisor {
             self.poll_control_server();
         }
 
-        self.drain_trigger_inotify();
+        if crate::signal::shutdown_pending() {
+            return;
+        }
         let check_fs_triggers = self.trigger_inotify_fd.is_none() || self.triggers_dirty;
         if check_fs_triggers {
             self.triggers_dirty = false;
@@ -1357,8 +1363,7 @@ impl Supervisor {
         loop {
             self.step_once();
 
-            if crate::signal::shutdown_requested() {
-                self.shutdown_requested = true;
+            if crate::signal::shutdown_pending() {
                 crate::logging::log("Shutdown requested. Stopping services...");
                 self.stop_all();
                 self.release_fds_for_shutdown();
@@ -1456,6 +1461,9 @@ impl Supervisor {
             }
         };
 
+        if crate::signal::shutdown_pending() {
+            return;
+        }
         if ready <= 0 {
             if let Some(ref mut ctl) = self.ctl_server {
                 ctl.expire_idle_clients();
@@ -1620,7 +1628,9 @@ impl Supervisor {
             if let Some(ms) = ctl.next_timeout_ms() {
                 clamp(ms);
             }
-        } else if linux::process::id() == 1 {
+        }
+        if (self.ctl_server.is_none() || self.trigger_inotify_fd.is_none()
+            || crate::signal::selfpipe_read_fd().is_none()) && linux::process::id() == 1 {
             clamp(1_000);
         }
 
@@ -1664,7 +1674,11 @@ impl Supervisor {
             None => return,
         };
         for req in reqs {
-            self.dispatch_control_request(req);
+            if crate::signal::shutdown_pending() {
+                req.reply(false, "shutting down");
+            } else {
+                self.dispatch_control_request(req);
+            }
         }
     }
 

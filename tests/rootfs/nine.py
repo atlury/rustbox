@@ -53,7 +53,7 @@ def fixture(pkgs, root, arch, extra=()):
     (root.parent / "kernel").write_bytes(data)
 
 
-def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True):
+def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True, until_exit=False):
     root = work / "guest"
     if prepare:
         prepare(root, arch, stage, packages)
@@ -99,6 +99,7 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_
         try:
             for _ in range(900):
                 time.sleep(.2)
+                status = proc.poll()
                 data = log.read_bytes()
                 if password in data or other in data:
                     raise SystemExit("guest echoed password")
@@ -111,10 +112,12 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_
                 if prompts and data.endswith(prompts[0][0]):
                     proc.stdin.write(prompts.pop(0)[1] + b"\n")
                     proc.stdin.flush()
-                if not prompts and marker in data.splitlines():
+                if until_exit and (b"WAVE_FAIL" in data or b"Kernel panic" in data or status not in (None, 0)):
+                    break
+                if not prompts and marker in data.splitlines() and (not until_exit or status == 0):
                     print(arch, marker.decode())
                     return
-                if proc.poll() is not None or b"NINE_FAIL" in data or b"WAVE_FAIL" in data or b"Kernel panic" in data:
+                if status is not None or b"NINE_FAIL" in data or b"WAVE_FAIL" in data or b"Kernel panic" in data:
                     break
             raise SystemExit(f"guest failed, see {log}")
         finally:

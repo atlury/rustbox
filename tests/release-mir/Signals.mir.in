@@ -109,7 +109,7 @@ _1 = take_trigger(const signal::SHUTDOWN_FILE) -> [return: bb1, unwind unreachab
 switchInt(move _1) -> [0: bb3, otherwise: bb2];
 _2 = Atomic::<bool>::store(const {SHUTDOWN: &Atomic<bool>}, const true, const core::sync::atomic::Ordering::Release) -> [return: bb4, unwind unreachable];
 goto -> bb4;
-_0 = Atomic::<bool>::swap(const {SHUTDOWN: &Atomic<bool>}, const false, const core::sync::atomic::Ordering::Acquire) -> [return: bb5, unwind unreachable];
+_0 = shutdown_pending() -> [return: bb5, unwind unreachable];
 return;
 
 fn reboot_requested() -> bool {
@@ -193,6 +193,10 @@ unreachable;
 
 fn send_control_request(_1: &str) -> core::result::Result<alloc::string::String, ControlError> {
 _0 = send_control_request_to(const signal::CTL_SOCKET, move _1) -> [return: bb1, unwind unreachable];
+return;
+
+fn shutdown_pending() -> bool {
+_0 = Atomic::<bool>::load(const {SHUTDOWN: &Atomic<bool>}, const core::sync::atomic::Ordering::Acquire) -> [return: bb1, unwind unreachable];
 return;
 
 fn stop_pager(_1: i32) -> () {
