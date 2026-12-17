@@ -1,0 +1,146 @@
+import Std
+namespace Checked
+
+inductive E where
+  | read | error | update | length | probe | excess | finish | crc | accept
+  | init | check | copy | take | visit | locate | next | bad | insert | full
+  | unsupported | advance | parse | scan | inspect | strip | short | wide | narrow | add | list | inflate | stored | count
+  deriving DecidableEq
+
+def count (room left : Nat) := @op@ room left
+def chunk (readOK over empty short exact probeOK eof badCRC : Bool) : List E := @chunk@
+def member (empty pass verify fresh : Bool) : List E := @member@
+def start (loaded located : Bool) : List E := @start@
+def directory (short wrong fits single extra offset size : Bool) : List E := @directory@
+def names (clean empty slash fresh full : Bool) : List E := @names@
+def stored (kind flags : Bool) : List E := @stored@
+def deflated (kind flags : Bool) : List E := @deflated@
+def other (kind flags : Bool) : List E := @other@
+def scan (more found : Bool) : List E := @scan@
+def header (overflow wrong start stop name method flags dir zero : Bool) : List E := @header@
+def extra (localFlag packed plain valid : Bool) : List E := @extra@
+def descriptor (desc central local64 short64 short32 crc packed plain : Bool) : List E := @descriptor@
+def deliver (selected fits listing deflate pass : Bool) : List E := @deliver@
+def finish (more mismatch : Bool) : List E := @finish@
+
+theorem zipChunk : ∀ readOK over empty short exact probeOK eof badCRC : Bool,
+    chunk readOK over empty short exact probeOK eof badCRC =
+    if !readOK then [.read,.error] else if over || (empty && short) then [.read,.update,.length]
+    else if !exact then [.read,.update,.accept]
+    else [.read,.update,.probe] ++
+      (if !probeOK then [.error] else if !eof then [.excess]
+       else if badCRC then [.finish,.crc] else [.finish,.accept]) := by decide +kernel
+
+theorem zipMember : ∀ empty pass verify fresh : Bool,
+    member empty pass verify fresh =
+    if empty && !pass then [.init,.check,.error] else
+    (if empty then [.init,.check] else [.init]) ++
+      (if verify then [.copy] else if fresh then [.take,.visit] else [.take,.error]) := by decide +kernel
+
+abbrev Bytes := List UInt8
+
+theorem zipSummary (xs : Bytes) (room : Nat) :
+    let n := count room xs.length
+    n ≤ room ∧ (xs.take n).length = n ∧ xs.take n ++ xs.drop n = xs ∧
+    (room > 0 → xs ≠ [] → (xs.drop n).length < xs.length) := by
+  simp [count, Nat.min_assoc]
+  constructor
+  · omega
+  intro h ne
+  have := List.length_pos_iff.mpr ne
+  omega
+
+theorem setup : ∀ loaded located : Bool, start loaded located =
+    if !loaded then [.read,.error] else if !located then [.read,.locate,.error]
+    else [.read,.locate,.init,.next] := by decide +kernel
+
+theorem recordBounds : ∀ a b c d e f g : Bool, directory a b c d e f g =
+    if !a && !b && c && d && e && f && g then [.next] else [.bad] := by decide +kernel
+
+theorem unique : ∀ clean empty slash fresh full : Bool, names clean empty slash fresh full =
+    if !clean then [.error] else if empty || slash then [.bad] else if !fresh then [.insert,.bad]
+    else if full then [.insert,.full] else [.insert,.next] := by decide +kernel
+
+theorem format : ∀ kind flags : Bool,
+    stored kind flags = (if kind && flags then [.stored,.next] else [.bad]) ∧
+    deflated kind flags = (if kind && flags then [.inflate,.next] else [.bad]) ∧
+    other kind flags = (if kind && flags then [.unsupported] else [.bad]) := by decide +kernel
+
+theorem scanStep : ∀ more found : Bool, scan more found =
+    if !more then [.narrow,.next] else if found then [.wide,.next] else [.advance] := by decide +kernel
+
+theorem localHeader : ∀ a b c d e f g dir zero : Bool, header a b c d e f g dir zero =
+    if a || b || !c || !d || e || f || g || (dir && !zero) then [.bad] else [.next] := by decide +kernel
+
+theorem extraChoice : ∀ a b c d : Bool, extra a b c d =
+    if !a && b && c then [.scan,.inspect] else if d then [.parse,.next] else [.parse,.bad] := by decide +kernel
+
+theorem checks : ∀ desc cd lh short64 short32 crc packed plain : Bool,
+    descriptor desc cd lh short64 short32 crc packed plain =
+    let result : List E := if crc || packed || plain then [.bad] else [.next]
+    if !desc then result else if (if cd || lh then short64 else short32) then [.strip,.short]
+    else [.strip, if cd || lh then .wide else .narrow] ++ result := by decide +kernel
+
+theorem readZip : ∀ selected fits listing deflate pass : Bool,
+    deliver selected fits listing deflate pass =
+    if !selected then [.next] else if !fits then [.add,.full]
+    else [.add,if listing then .list else if deflate then .inflate else .stored,
+          if pass then .next else .error] := by decide +kernel
+
+-- checked_add and the selected-size filter. An accepted member's cursor
+-- plus any legal slice length cannot wrap the release u64 accumulator.
+theorem expansion (total size pos n : Nat) (seen : pos ≤ size) (slice : n < 2^63) :
+    let fits := decide (total + size < 2^64 ∧ total + size ≤ 4294967296)
+    deliver true fits false false true = [.add,.stored,.next] ↔
+      total + size ≤ 4 * 2^30 ∧ pos + n < 2^64 := by
+  simp [readZip]
+  omega
+
+theorem finalCount : ∀ more mismatch : Bool, finish more mismatch =
+    if more then [.next] else if mismatch then [.count,.error] else [.count,.accept] := by decide +kernel
+
+-- The input is a sequence of positive reads up to an EOF or error. Assume
+-- update extends the CRC by exactly the bytes read, and the caller continues
+-- until size or failure. For an empty member the first read is mandatory.
+def testChunk (size : Nat) (crc : Bytes → UInt32) (want : UInt32)
+    (seen : Bytes) (empty last cleanEnd : Bool) : Bool :=
+  let n := seen.length
+  let events := chunk (!empty || cleanEnd) (decide (size < n)) empty (decide (n < size))
+    (n == size) (!last || cleanEnd) last (crc seen != want)
+  if last then decide (events = [.read,.update,.probe,.finish,.accept])
+  else decide (events = [.read,.update,.accept])
+
+def stream (size : Nat) (crc : Bytes → UInt32) (want : UInt32) (cleanEnd : Bool) :
+    Bytes → List Bytes → Bool
+  | seen, [] => testChunk size crc want seen true true cleanEnd
+  | seen, b :: bs =>
+    testChunk size crc want (seen ++ b) false bs.isEmpty cleanEnd &&
+    (bs.isEmpty || stream size crc want cleanEnd (seen ++ b) bs)
+
+theorem lastRead (n : Nat) (crc : Bytes → UInt32) (want : UInt32) (xs : Bytes) (empty ok : Bool) :
+    testChunk n crc want xs empty true ok = true ↔ xs.length = n ∧ ok ∧ crc xs = want := by
+  simp only [testChunk,zipChunk]
+  by_cases eq : xs.length = n
+  · cases empty <;> cases ok <;> by_cases h : crc xs = want <;> simp [eq,h]
+  · cases empty <;> cases ok <;> simp [eq] <;> split <;> simp
+
+theorem allChunks (n : Nat) (crc : Bytes → UInt32) (want : UInt32) (ok : Bool)
+    (seen : Bytes) (bs : List Bytes) (positive : ∀ b ∈ bs, b ≠ []) :
+    stream n crc want ok seen bs = true ↔
+      (seen ++ bs.flatten).length = n ∧ ok ∧ crc (seen ++ bs.flatten) = want := by
+  induction bs generalizing seen with
+  | nil => simp [stream,lastRead]
+  | cons b bs ih =>
+    rw [stream]
+    cases bs with
+    | nil => simp [lastRead]
+    | cons x tail =>
+      have pos := List.length_pos_iff.mpr (positive x (by simp))
+      have more (ys : Bytes) : testChunk n crc want ys false false ok = true ↔ ys.length < n := by
+        simp [testChunk,zipChunk]
+        repeat' split
+        all_goals simp <;> omega
+      have h := ih (seen ++ b) fun y hy => positive y (List.mem_cons_of_mem _ hy)
+      simp only [List.isEmpty_cons, Bool.false_or, Bool.and_eq_true, more, h]
+      simp only [List.flatten_cons,List.append_assoc,List.length_append]
+      exact ⟨fun h => h.2, fun h => ⟨by omega,h⟩⟩

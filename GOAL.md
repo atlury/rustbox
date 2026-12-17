@@ -54,10 +54,10 @@ The native install includes getconf, pidof, renice and run-parts in rustbox-prim
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 309 | 13 | 5,130,312 | 6,105,856 |
-| Full | 310 | 14 | 5,595,616 | 6,597,360 |
+| Compact | 309 | 13 | 5,130,312 | 6,105,872 |
+| Full | 310 | 14 | 5,595,616 | 6,597,376 |
 
-The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the readiness changes. Earlier workload results below apply to the revisions tested.
+The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the ZIP64 bounds correction. Earlier workload results below apply to the revisions tested.
 
 The [optional overlay](tests/rootfs/admin/README.md) contains 48 additional names across bin, sbin, usr/bin and usr/sbin, including aliases and a PAM helper. Upstream tools are outside the native counts and Rust proofs. The combined tar.gz is 8,207,654 bytes on ARM64 and 7,912,112 bytes on x86_64. Both profiles on both targets passed the [signed zpk install and removal check](tests/rootfs/admin/transaction.py). The test compared original executable hashes and symlink targets after removal.
 
@@ -547,11 +547,13 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 42 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 43 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
 
 [Composed paths](tests/release-mir/README.md#composed-release-paths) include 14 initial theorems and seven negative checks per architecture. The [next pass](tests/release-mir/README.md#dispatch-file-errors-restarts-and-decoder-failures) adds 26 theorems and 15 negative checks on each target. It checks dispatch for 226 primitives, selected file errors through exit status, PID 1 restart attempts and Zstandard publication failures. Direct and grouped ginstall now use the same install handler and ownership profile. The [PID 1 guest](tests/release-mir/restart_cases.py) exercises manual restart, loss and restoration of a mandatory condition and on-demand activation on the same Unix socket. These checks deepen existing coverage without increasing the body count. Whole-command refinement, the general MIR translation and arbitrary concurrency and failure interleavings remain open.
+
+[ZIP extraction and publication](tests/release-mir/README.md#zip-extraction-and-publication) adds 61 theorems and 64 isolated mutations per architecture across 19 already inventoried bodies and the shared CRC proof. ZIP64 now bounds the fixed record before indexing and checks the variable length without an intermediate wrap. All four installations passed the boundary, collision and concurrent writer tests. Relative to `512c222f`, installed size increased by 16 bytes on x86_64 and stayed unchanged on ARM64.
 
 [Compression execution](tests/release-mir/README.md#driver-drain-and-worker-paths) adds 69 Lean theorems and 67 individually rejected mutations per architecture. The path checks cover all 14 compression driver graphs, exact reads, tail drains and selected worker operations. Both installation profiles on both targets passed the reference stream and failed replacement checks. The 32 independently decoded outputs include four parallel streams. This adds no installed bytes. Codec correctness, pthread behavior and Linux effects remain assumptions.
 

@@ -838,6 +838,7 @@ if __name__ == "__main__":
             archive_io.validate(arch, files, out)
             worker_path.validate(arch, files, out)
             init_paths.validate(arch, files, out)
+            init_paths.archives(arch, files, out)
             availability.validate(arch, files, out)
             assertions.validate(arch, files, out)
         altered = regression(arch, *texts)

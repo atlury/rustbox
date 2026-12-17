@@ -1,0 +1,103 @@
+import Std
+namespace Delivery
+@delivery@
+end Delivery
+namespace Writer
+@writer@
+end Writer
+
+namespace Checked
+inductive Kind where
+  | file | link | other
+  deriving DecidableEq
+inductive Op where
+  | create | reject | finish | commitIfOk | unlink | result | retry | stdout | publish
+  deriving DecidableEq
+
+def admit (kind : Kind) (empty slash dot error absent replace : Bool) : Bool :=
+  match kind with
+  | .file => @regular@
+  | .link => @link@
+  | .other => @other@
+def step (more bad busy failed : Bool) : List Op := @step@
+def route (pipe : Bool) : List Op := @output@
+def budget : Nat := @last@ + 1 - @first@
+def effects : List (Bool × Bool × Bool) := @staged@
+
+theorem stage (k : Kind) : ∀ e s d err absent replace : Bool,
+    admit k e s d err absent replace =
+    (!(e || s || d) && (if err then absent else replace && k != .other)) := by
+  cases k <;> decide +kernel
+
+theorem output : ∀ pipe, route pipe = [if pipe then .stdout else .publish] := by decide
+
+theorem attempt : budget = 256 ∧ ∀ more bad busy failed, step more bad busy failed =
+    if !more then [.reject] else if bad then [.create,if busy then .retry else .reject]
+    else [.create,.finish,.commitIfOk] ++ (if failed then [.unlink] else []) ++ [.result] := by
+  decide +kernel
+
+-- Count attempts and identify the first acquired slot. Only EEXIST retries.
+inductive Reply where
+  | existsAlready | fatal | acquired
+  deriving DecidableEq
+def search (reply : Nat → Reply) : Nat → Nat → Nat × Option Nat
+  | _, 0 => (0,none)
+  | i, fuel+1 =>
+    let r := reply i
+    match step true (r != .acquired) (r == .existsAlready) false with
+    | [.create,.retry] =>
+      let later := search reply (i+1) fuel
+      (1+later.1,later.2)
+    | [.create,.finish,.commitIfOk,.result] => (1,some i)
+    | _ => (1,none)
+
+theorem collisions (reply : Nat → Reply) (i n k : Nat) (within : k ≤ n)
+    (busy : ∀ j < k, reply (i+j) = .existsAlready)
+    (first : k < n → reply (i+k) ≠ .existsAlready) :
+    search reply i n =
+      if k = n then (n,none) else (k+1, if reply (i+k) = .acquired then some (i+k) else none) := by
+  induction k generalizing i n with
+  | zero =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      have h := first (by omega)
+      cases hr : reply i <;> simp [search,hr,step] at *
+  | succ k ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      have head : reply i = .existsAlready := by simpa using busy 0 (by omega)
+      have tail := ih (i+1) n (by omega)
+        (fun j hj => by rw [show i+1+j = i+(j+1) by omega]; exact busy (j+1) (by omega))
+        (fun h => by rw [show i+1+k = i+(k+1) by omega]; exact first (by omega))
+      simp [search,head,step,tail,show i+1+k = i+(k+1) by omega]
+      split <;> simp <;> omega
+
+-- Apply the existing first-failure table to a regular member. The first
+-- four failures are body, close, timestamp and mode. Rename is fifth.
+def applySlot (slot : Option Nat) (failure : Nat) : Bool × Bool × Bool :=
+  match slot with
+  | none => (false,false,false)
+  | some _ => effects[failure]?.getD (false,false,false)
+
+-- An error from the checked reader reaches the normal file body before
+-- any data operation for this read. Other I/O errors can also abort it.
+def bodyFailed (accepted : Bool) :=
+  Writer.read (!accepted) false false == [.read,.reject]
+
+theorem rejectedMember (n : Nat) (crc : Delivery.Bytes → UInt32) (want : UInt32)
+    (ok : Bool) (bs : List Delivery.Bytes) (positive : ∀ b ∈ bs, b ≠ [])
+    (invalid : bs.flatten.length ≠ n ∨ ok = false ∨ crc bs.flatten ≠ want)
+    (slot : Option Nat) (later : Fin 6) :
+    let accepted := Delivery.stream n crc want ok [] bs
+    let result := applySlot slot (if bodyFailed accepted then 0 else later.val)
+    result = (false,false,slot.isSome) ∧
+      Writer.publish false (!result.2.1) = [.stat,.publish,.reject] ∧
+      (slot.isSome → (step true false false (!result.2.1)).contains .unlink = true) := by
+  have rejected : Delivery.stream n crc want ok [] bs ≠ true := by
+    rw [Ne, Delivery.allChunks n crc want ok [] bs positive]
+    simp
+    grind
+  rw [Bool.eq_false_iff.mpr rejected]
+  cases slot <;> simp [bodyFailed,Writer.read,Writer.publish,applySlot,effects,step]

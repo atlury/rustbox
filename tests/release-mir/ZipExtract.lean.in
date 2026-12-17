@@ -1,0 +1,76 @@
+import Std
+namespace Checked
+inductive Op where
+  | readZip | decode | visit | stat | publish | reject | insert | read | endFile
+  | advance | seek | hole | write | again | back | pad | done
+  deriving DecidableEq
+abbrev Trace := List Op
+def select (zip : Bool) : Trace := @select@
+def forward : Trace := @forward@
+def publish (same failed : Bool) : Trace := @publish@
+def read (bad eof over : Bool) : Trace := @read@
+def data (cpio large zeros seek bad : Bool) : Trace := @data@
+def finish (mismatch gap badSeek badWrite : Bool) : Trace := @finish@
+def threshold := @threshold@
+
+theorem deferred : ∀ z : Bool, select z = [if z then .readZip else .decode] := by decide
+theorem linkTarget : forward = [.visit] := by decide
+theorem unpackCpio : ∀ same failed, publish same failed =
+    if same then [.stat,.reject] else [.stat,.publish,if failed then .reject else .insert] := by decide
+theorem linkGroup : ∀ bad eof over, read bad eof over =
+    [.read, if bad || (!eof && over) then .reject else if eof then .endFile else .advance] := by decide
+theorem store : threshold = 4096 ∧ ∀ cpio large zeros seek bad, data cpio large zeros seek bad =
+    let sparse := !cpio && large && zeros
+    (if sparse then [.seek] else []) ++
+    (if sparse && seek then [.hole,.again] else [.write,if bad then .reject else .again]) := by decide
+theorem extend : ∀ mismatch gap badSeek badWrite, finish mismatch gap badSeek badWrite =
+    if mismatch then [.reject] else if !gap then [.done] else
+      if badSeek then [.back,.reject] else [.back,.pad,if badWrite then .reject else .done] := by decide
+
+-- A successful seek advances the offset, without extending file size.
+-- A later successful write zero-fills the intervening gap.
+abbrev Bytes := List UInt8
+structure File where
+  bytes : Bytes
+  gap : Nat
+def logical (f : File) := f.bytes ++ List.replicate f.gap 0
+
+def append (f : File) (b : Bytes) (cpio seek : Bool) : File :=
+  let ops := data cpio (decide (threshold ≤ b.length)) (b.all (· == 0)) seek false
+  if ops.contains .hole then ⟨f.bytes,f.gap+b.length⟩ else ⟨logical f ++ b,0⟩
+
+theorem appended (f : File) (b : Bytes) (cpio seek : Bool) :
+    logical (append f b cpio seek) = logical f ++ b := by
+  by_cases h : b.all (· == 0) = true
+  · have zeros : List.replicate b.length 0 = b := by
+      clear f
+      induction b with
+      | nil => rfl
+      | cons x xs ih =>
+        simp at h
+        simp [List.replicate_succ, h.1, ih (by simpa using h.2)]
+    dsimp only [append]
+    split <;> simp [logical]
+    generalize f.gap = n
+    induction n with
+    | zero => simp [zeros]
+    | succ n ih => simp [Nat.succ_add,List.replicate_succ,ih]
+  · have no := Bool.eq_false_iff.mpr h
+    simp [append,no,data,logical]
+
+def flush (f : File) : Bytes :=
+  if (finish false (f.gap != 0) false false).contains .pad then
+    f.bytes ++ List.replicate (f.gap-1) 0 ++ [0]
+  else f.bytes
+
+theorem trailing (f : File) : flush f = logical f := by
+  cases f with
+  | mk bytes gap =>
+    cases gap <;> simp [flush,finish,logical,List.replicate_succ']
+
+theorem sequence (f : File) (cpio : Bool) (seek : Bytes → Bool) (bs : List Bytes) :
+    flush (bs.foldl (fun s b => append s b cpio (seek b)) f) = logical f ++ bs.flatten := by
+  rw [trailing]
+  induction bs generalizing f with
+  | nil => simp
+  | cons b bs ih => simp [ih,appended]

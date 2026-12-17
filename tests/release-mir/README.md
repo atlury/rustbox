@@ -523,8 +523,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
-| Blocks | 275,623 | 275,605 |
-| Blocks in bodies with local checks | 275,623 | 275,605 |
+| Blocks | 275,624 | 275,606 |
+| Blocks in bodies with local checks | 275,624 | 275,606 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
@@ -2803,6 +2803,54 @@ The [Rust tests](../../engines/compression/tests/streams.rs) inject sink
 and source failures and exercise DEFLATE reuse after errors. Run them with
 `cargo test --frozen --release -p rustbox-compression` on a native host.
 The three unit and two integration tests passed in each Linux guest architecture.
+
+### ZIP extraction and publication
+
+The [archive join](init_paths.py) checks the 13 ZIP graphs and six shared
+archive graphs against the release inventory. See `ARCH-archive-paths.tsv`.
+These are additional properties of existing entries. Per architecture
+the 61 theorems include four checksum compositions. All 64 mutated
+observations first passed on the release, then failed in isolation.
+
+| Reader | Theorems | Mutations | Scope |
+| --- | ---: | ---: | --- |
+| [Commands](zip_command.py) | 3 | 8 | Option bytes by command, operands and final operation |
+| [Directory](zip_directory.py) | 13 | 11 | End record, ZIP64 fields and bounds, timestamp decisions |
+| [Writer](zip_writer.py) | 11 | 10 | Entry policy, sizes, output failure and directory writes |
+| [Delivery](zip_delivery.py) | 16 | 14 | Header agreement, delivery, length, EOF and checksum |
+| [Extraction](zip_extract.py) | 9 | 12 | Read errors, file publication, writes and sparse extension |
+| [Staging](archive_stage.py) | 5 | 9 | Destination policy, name collisions, failure and cleanup requests |
+| [Checksum composition](ZipCrc.lean.in) | 4 | 0 | Incremental IEEE CRC-32, stream acceptance and rejection before rename |
+
+The ZIP64 reader now measures space before accessing the 56-byte fixed
+record. It adds the variable length with checked arithmetic after proving
+the 12-byte prefix fits. The old expressions could wrap before validation.
+The [bounds proof](ZipDirectory.lean.in) covers both layout constraints
+and overflow. The checksum proof uses the generated numeric proof and
+the archive projections. Grouped updates over any finite fragmentation
+give the same checksum as byte-wise processing. Assuming the visitor
+continues reading and propagates failures, an invalid member cannot
+authorize a rename. An acquired staging path incurs a cleanup request.
+
+The [guest test](zip_cases.py) takes the same arguments as stream_cases.py.
+Both profiles on each architecture read classic and ZIP64 fixtures, checked
+empty files and three zero-filled layouts, exhausted all 256 temporary
+names and then used the last available name. Four invalid ZIP64 records
+and a bad CRC failed validation and extraction without replacing the old
+file. Two simultaneous writers produced one successful result without
+overwrite and two with overwrite. The final file matched a complete input.
+
+[ArchiveSlots](../../proofs/ArchiveSlots.tla) models two writers and two
+temporary names, including pre-existing names, failed cleanup and both
+replacement policies. TLC visited 860 distinct states. Allowing occupied
+names, ignoring the replacement policy or publishing the previous value
+each violated an invariant in separate temporary copies of the model.
+
+The projections rely on the event mapping, successful allocations,
+reader and codec contracts, and Linux seek, write and rename semantics.
+They cover selected effects of regular files. They leave complete byte
+serialization, the entire ZIP grammar, crash recovery, unrelated writers
+and the full Linux implementation outside the proof.
 
 ### Skippable frame detection
 

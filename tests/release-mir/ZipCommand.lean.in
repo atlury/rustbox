@@ -1,0 +1,39 @@
+import Std
+namespace Checked
+inductive Cmd where
+  | zip | unzip | zipinfo
+  deriving DecidableEq
+inductive Action where
+  | stop | directory | reject | flags | archive | member | ignore | recursive | store | names
+  | listing | test | pipe | overwrite | suffix | create | unpack
+  deriving DecidableEq
+
+def flag (cmd : Cmd) (b : Nat) (z1 : Bool) : Action := match cmd with
+@flags@
+def token (opts stop dest unzip missing long dash first : Bool) : Action := @operand@
+def drive (missing create empty named dot info listing extract pipe : Bool) : Action := @run@
+
+theorem zipRun : ∀ miss create empty named dot info list extract pipe : Bool,
+    drive miss create empty named dot info list extract pipe =
+    if miss then .reject else if create then
+      (if empty then .reject else if named && !dot then .suffix else .create)
+    else if (info && !list) || (!extract && pipe) then .reject else .unpack := by decide +kernel
+
+theorem operand : ∀ opts stop dest unzip missing long dash first : Bool,
+    token opts stop dest unzip missing long dash first =
+    if opts && stop then .stop else if opts && unzip && dest then
+      (if missing then .reject else .directory)
+    else if opts && long && dash then .flags else if first then .archive else .member := by decide +kernel
+
+def option (cmd : Cmd) (b : Nat) (z1 : Bool) : Action :=
+  if b = 'q'.toNat then .ignore else
+  match cmd with
+  | .zip => if b = 'r'.toNat then .recursive else if b = '0'.toNat then .store else .reject
+  | .zipinfo => if b = '1'.toNat then .names else .reject
+  | .unzip =>
+    if b = 'Z'.toNat ∧ z1 then .ignore else if b = '1'.toNat ∧ z1 then .names else
+    if b = 'l'.toNat then .listing else if b = 't'.toNat then .test else
+    if b = 'p'.toNat then .pipe else if b = 'o'.toNat then .overwrite else .reject
+
+theorem flags (cmd : Cmd) (b : Nat) (z1 : Bool) : flag cmd b z1 = option cmd b z1 := by
+  cases cmd <;> cases z1 <;> simp [flag,option,Char.toNat] <;> grind

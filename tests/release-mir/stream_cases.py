@@ -119,12 +119,16 @@ exec $B sleep 100
 """)
 
 
-if __name__=="__main__":
+def guests(label,prepare,verify):
     stage,pkgs,out = map(Path,sys.argv[1:])
     for arch in ("aarch64","x86_64"):
         for mode in ("full","compact"):
             with tempfile.TemporaryDirectory(dir=out) as tmp:
-                log = out/f"{arch}-{mode}-stream.log"
+                log = out/f"{arch}-{mode}-{label}.log"
                 boot(Path(tmp),arch,stage/arch/mode/"usr/bin",pkgs/("virt-"+arch),
                      log,prepare,lan=False)
                 verify(log)
+
+
+if __name__=="__main__":
+    guests("stream",prepare,verify)

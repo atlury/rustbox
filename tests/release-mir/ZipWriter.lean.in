@@ -1,0 +1,113 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | fail | sink | ok | member | skip | insert | slash | limits | account
+  | plain | choose | descriptor | zero | utf | store | method8 | localHeader
+  | loop | little | extend | body | header | name | pool | codec | crc | marker | info
+  | central | common | lengths | directory | regular | mode | offset | endRecord
+  | diskCount | count | length | comment
+  deriving DecidableEq, BEq
+
+-- Both targets use 64-bit usize. Counters advance before attempting I/O.
+def write (offset n : Nat) (bad : Bool) : Nat × List Op :=
+  let next := (offset + n) % 18446744073709551616
+  let path : List Op := @write@
+  (next, if path = [.sink] then path ++ [if bad then .fail else .ok] else path)
+
+def pooled (s n : Nat) := (s @pooled@ (n % 4294967296)) % 4294967296
+def other (s n : Nat) := (s @other@ (n % 4294967296)) % 4294967296
+
+def admit (dir file invalid empty slash fresh : Bool) : List Op := @admit@
+def limits (count path size expanded : Nat) : List Op := @limits@
+def flags (data ascii utf plain : Bool) : List Op := @flags@
+def field (more : Bool) : List Op := @field@
+def body (pool data : Bool) (bad : Op → Bool) : List Op := @body@
+def central (dir : Bool) (offset length : Nat) : List Op := @central@
+def finish (nonempty : Bool) (bad : Op → Bool) : List Op := @finish@
+
+-- Independent short-circuit spec, retaining the failed attempt.
+def send (bad : Op → Bool) (tail : List Op) : List Op → List Op
+  | [] => tail
+  | x::xs => x :: if bad x then [.fail] else send bad tail xs
+
+theorem zipRead (offset n : Nat) (bad : Bool) (start : offset ≤ 134217728)
+    (slice : n < 9223372036854775808) :
+    write offset n bad = (offset+n, if offset+n ≤ 134217728 then
+      [.sink,if bad then .fail else .ok] else [.fail]) := by
+  by_cases h : offset+n ≤ 134217728
+  · simp [write,Nat.mod_eq_of_lt (show offset+n < 18446744073709551616 by omega),h,Nat.not_lt.mpr h]
+  · simp [write,Nat.mod_eq_of_lt (show offset+n < 18446744073709551616 by omega),h,Nat.lt_of_not_ge h]
+
+-- Both encoding callbacks forward the same slice to write. A successful
+-- offset check bounds the compressed count even after the u32 casts.
+theorem zipEncode (s n offset : Nat) (prev : s ≤ offset) (fits : offset+n ≤ 134217728) :
+    pooled s n = s+n ∧ pooled s n ≤ offset+n := by
+  unfold pooled
+  rw [Nat.mod_eq_of_lt (show n < 4294967296 by omega),Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem zipCommit (s n : Nat) : other s n = pooled s n := by rfl
+
+theorem admission : ∀ dir file invalid empty slash fresh,
+    admit dir file invalid empty slash fresh =
+    if !dir && !file then [.fail] else .member ::
+      if invalid then [.fail] else if dir && empty then [.skip] else
+      if empty || slash then [.fail] else .insert ::
+        if !fresh then [.fail] else if dir then [.slash,.limits] else [.limits] := by decide
+
+theorem sizeLimits (count path size expanded : Nat) :
+    limits count path size expanded =
+    if count < 65535 ∧ path ≤ 65535 ∧ size < 4294967295 ∧ expanded+size ≤ 4294967296
+    then [.account] else [.fail] := by
+  unfold limits
+  grind
+
+theorem header : ∀ data ascii utf plain more,
+    flags data ascii utf plain = [if data then .choose else .plain,
+      if data then .descriptor else .zero, if !ascii && utf then .utf else .zero,
+      if plain then .store else .method8,.localHeader,.loop] ∧
+    field more = (if more then [.little,.extend,.loop] else [.body]) := by decide
+
+theorem pushZip (pool data : Bool) (bad : Op → Bool) :
+    body pool data bad =
+      send bad (.crc :: send bad [.central] (if data then [.marker,.info] else []))
+        [.header,.name,if pool then .pool else .codec] := by
+  cases pool <;> cases data <;> rfl
+
+theorem centralRecord (dir : Bool) (offset length : Nat) :
+    central dir offset length =
+      [.central,.common,.info,.lengths,.zero,if dir then .directory else .regular,
+       .mode,.offset,.name,if offset+length+22 ≤ 134217728 then .ok else .fail] := by
+  cases dir <;> simp [central] <;> grind
+
+theorem finishZip (nonempty : Bool) (bad : Op → Bool) :
+    finish nonempty bad = if nonempty then
+      send bad [.ok] [.central,.endRecord,.diskCount,.count,.length,.offset,.comment]
+    else [.fail] := by rfl
+
+-- Only successfully forwarded buffers contribute to a published size.
+theorem compressedSize (pool : Bool) (ns : List Nat) (s : Nat) (fits : s+ns.sum ≤ 134217728) :
+    ns.foldl (if pool then pooled else other) s = s+ns.sum := by
+  induction ns generalizing s with
+  | nil => simp
+  | cons n ns ih =>
+    simp only [List.sum_cons] at fits
+    have step := (zipEncode s n s (Nat.le_refl _) (by omega)).1
+    cases pool <;> simp only [List.foldl_cons,List.sum_cons,ite_true,Bool.false_eq_true,
+      ite_false,zipCommit,step,← Nat.add_assoc] <;> exact ih _ (by omega)
+
+theorem publication (nonempty : Bool) (bad : Op → Bool) :
+    .ok ∈ finish nonempty bad ↔ nonempty = true ∧
+      ∀ x ∈ [Op.central,.endRecord,.diskCount,.count,.length,.offset,.comment], bad x = false := by
+  have sent (xs : List Op) (h : Op.ok ∉ xs) :
+      .ok ∈ send bad [.ok] xs ↔ ∀ x ∈ xs, bad x = false := by
+    induction xs with
+    | nil => simp [send]
+    | cons x xs ih =>
+      simp at h
+      cases hx : bad x <;> simp [send,hx,h.1,ih h.2]
+  rw [finishZip]
+  cases nonempty
+  · simp
+  · exact (sent _ (by simp)).trans (by simp)

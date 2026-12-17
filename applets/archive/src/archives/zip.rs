@@ -248,11 +248,11 @@ fn locate_cd(bytes: &[u8]) -> Result<(u64, usize, usize)> {
             return Err("ZIP: multi-disk Zip64 unsupported".into());
         }
         let z64 = usize::try_from(u64_le(bytes, i - 12)).map_err(|_| "ZIP: bad Zip64 offset")?;
-        if z64 + 56 > i - 20 || &bytes[z64..z64 + 4] != b"PK\x06\x06" {
+        if (i - 20).saturating_sub(z64) < 56 || &bytes[z64..z64 + 4] != b"PK\x06\x06" {
             return Err("ZIP: invalid Zip64 EOCD".into());
         }
         let rec_sz = u64_le(bytes, z64 + 4);
-        if rec_sz < 44 || z64.checked_add(12 + rec_sz as usize).is_none_or(|e| e > i - 20) {
+        if rec_sz < 44 || (z64 + 12).checked_add(rec_sz as usize).is_none_or(|e| e > i - 20) {
             return Err("ZIP: truncated Zip64 EOCD".into());
         }
         if u32_le(bytes, z64 + 16) != 0 || u32_le(bytes, z64 + 20) != 0 {

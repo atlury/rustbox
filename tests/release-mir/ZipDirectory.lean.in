@@ -1,0 +1,115 @@
+import Std
+namespace Checked
+inductive Event where
+  | again | error | field | endList | ok | unpacked | packed | offset
+  | ut | unix | nt | found | signature | wide | classic
+  deriving DecidableEq
+
+def extra (header over zip64 : Bool) : List Event := @extra@
+def missing (u c o : Bool) : List Event := @missing@
+def slots (u c o : Bool) (len : Nat) : List Event :=
+  let width := @width@
+  let shortU := decide (len < width)
+  let shortC := decide (len < width * (u.toNat + 1))
+  let shortO := decide (len < width * (u.toNat + c.toNat + 1))
+  @slots@
+def timeField (header over : Bool) : List Event := @time@
+def stamp (id len : Nat) (flag attr long modern : Bool) : List Event :=
+  let utLen := decide (len ≥ 5)
+  let unixLen := decide (len ≥ 8)
+  let ntLen := decide (len ≥ 32)
+  match id with
+  | 21589 => @ut@
+  | 22613 => @unix@
+  | 10 => @nt@
+  | _ => @unknown@
+def probe (tiny more signature fits : Bool) : List Event := @find@
+def locator (space magic : Bool) : List Event := @select@
+def plain (disk other unequal countMax sizeMax offsetMax past : Bool) : List Event := @plain@
+def wide (disk multi short badMagic small past other startDisk unequal outside : Bool) :
+    List Event := @wide@
+
+-- checked_add followed by is_none_or(end > limit), on both 64-bit targets.
+def pastEnd (n limit : Nat) := decide (n ≥ 2^64 ∨ n > limit)
+def record (limit z size off len : Nat) :=
+  wide false false (decide (limit - z < @fixed@)) false (decide (size < @size@))
+    (pastEnd (z + @base@ + size) limit) false false false (pastEnd (off + len) z)
+
+theorem extra64 : (∀ h b z, extra h b z =
+    if !h then [.endList] else if b then [.error] else if z then [.field] else [.again]) ∧
+    (∀ u c o, missing u c o = if u || c || o then [.error] else [.ok]) := by decide +kernel
+
+def fields (u c o : Bool) : List Event :=
+  (if u then [.unpacked] else []) ++ (if c then [.packed] else []) ++ (if o then [.offset] else [])
+
+theorem slotOrder (u c o : Bool) (n : Nat) :
+    slots u c o n = fields u c o ++ [.ok] ↔ 8 * (fields u c o).length ≤ n := by
+  cases u <;> cases c <;> cases o <;> simp [slots,fields] <;> (repeat' split) <;> simp_all <;> omega
+
+theorem required (a b : Nat) (offset : Option Nat) :
+    missing (a == @sentinel@) (b == 4294967295) (offset == some 4294967295) = [.ok] ↔
+      a ≠ 2^32-1 ∧ b ≠ 2^32-1 ∧ offset ≠ some (2^32-1) := by
+  simp [extra64.2,and_assoc]
+
+theorem central :
+    (∀ t m s f, probe t m s f = if t then [.error] else if !m then []
+      else if s && f then [.found] else [.again]) ∧
+    (∀ a b, locator a b = if a && b then [.wide] else [.classic]) ∧
+    (∀ a b c d e f g, plain a b c d e f g = if a || b || c || d || e || f || g then [.error] else [.ok]) :=
+  by decide +kernel
+
+theorem window (n i : Nat) (h : @minimum@ ≤ n) :
+    n - @window@ ≤ i ∧ i ≤ n - 22 ↔ i + 22 ≤ n ∧ n - (i+22) ≤ 65535 := by omega
+
+theorem bounds (limit z size off len : Nat) (h : limit < 2^64) :
+    record limit z size off len = [.signature,.ok] ↔
+    44 ≤ size ∧ z + 12 + size ≤ limit ∧ off + len ≤ z := by
+  simp [record,wide,pastEnd]
+  (repeat' split) <;> simp_all <;> omega
+
+theorem safeBase (limit z : Nat) (h : limit < 2^64) (guard : ¬limit - z < 56) :
+    z + 56 ≤ limit ∧ z + 12 < 2^64 := by omega
+
+theorem mtime (n : Nat) (f a l e : Bool) :
+    stamp 21589 n f a l e = (if n ≥ 5 ∧ f then [.ut] else []) ∧
+    stamp 22613 n f a l e = (if n ≥ 8 then [.unix] else []) ∧
+    stamp 10 n f a l e = (if n ≥ 32 ∧ a ∧ l ∧ e then [.nt] else []) := by
+  simp [stamp]
+  constructor <;> (repeat' split) <;> simp_all
+
+theorem filetime (n : Nat) (h : n ≥ @epoch@) :
+    let s := (n - 116444736000000000) / @scale@
+    s * 10000000 + 116444736000000000 ≤ n ∧ n < (s+1) * 10000000 + 116444736000000000 := by
+  dsimp only
+  omega
+
+-- Caller supplies the reverse inclusive range from window. The comment
+-- length must consume the entire suffix, even when another signature occurs.
+def search (hasMagic fits : Nat → Bool) : List Nat → Option Nat
+  | [] => none
+  | i :: rest => if probe false true (hasMagic i) (fits i) = [.found]
+      then some i else search hasMagic fits rest
+
+theorem nearest (hasMagic fits : Nat → Bool) (candidates : List Nat) :
+    search hasMagic fits candidates = candidates.find? (fun i => hasMagic i && fits i) := by
+  induction candidates with
+  | nil => rfl
+  | cons i rest ih => cases a : hasMagic i <;> cases b : fits i <;> simp [search,List.find?,a,b,probe,ih]
+
+theorem framing (p len n : Nat) (bounded : n < 2^63) (valid : p ≤ n) (size : len ≤ 65535) :
+    p + 4 + len < 2^64 ∧
+    (timeField (decide (p+4 ≤ n)) (decide (p+4+len > n)) = [.field] ↔
+      p < p + 4 + len ∧ p + 4 + len ≤ n) := by
+  simp [timeField]
+  (repeat' split) <;> simp_all <;> omega
+
+theorem signatureRead (limit z size off len : Nat) :
+    Event.signature ∈ record limit z size off len ↔ z + 56 ≤ limit := by
+  simp [record,wide]
+  (repeat' split) <;> simp_all <;> omega
+
+theorem diskChecks (disk multi short magic small past other start mismatch outside : Bool) :
+    wide disk multi short magic small past other start mismatch outside = [.signature,.ok] ↔
+      (disk || multi || short || magic || small || past || other || start || mismatch || outside) = false := by
+  simp [wide]
+  (repeat' split) <;> simp_all

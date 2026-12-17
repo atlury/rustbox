@@ -1,0 +1,31 @@
+open RustboxCore.Cksum
+open Numeric
+
+def update (s : W) (xs : Delivery.Bytes) := grouped false crc32_ieee_rawRows (xs.map UInt8.toBitVec) s
+def ieee (xs : Delivery.Bytes) : UInt32 :=
+  UInt32.ofBitVec (crc32Finalize ((xs.map UInt8.toBitVec).foldl crc32IeeeByteStep 0xffffffff))
+
+theorem fragmented (bs : List Delivery.Bytes) (s : W) :
+    bs.foldl update s = (bs.flatten.map UInt8.toBitVec).foldl crc32IeeeByteStep s := by
+  induction bs generalizing s with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [List.foldl_cons,List.flatten_cons,List.map_append,List.foldl_append,ih]
+    rw [update,(crc32_ieee_raw _ _).1]
+
+theorem verified (n : Nat) (want : UInt32) (ok : Bool)
+    (bs : List Delivery.Bytes) (positive : ∀ b ∈ bs, b ≠ []) :
+    Delivery.stream n ieee want ok [] bs = true ↔
+      bs.flatten.length = n ∧ ok ∧ UInt32.ofBitVec (~~~(bs.foldl update 0xffffffff)) = want := by
+  rw [Delivery.allChunks n ieee want ok [] bs positive, fragmented,List.nil_append]
+  rfl
+
+theorem retained (n : Nat) (want : UInt32) (ok : Bool) (bs : List Delivery.Bytes)
+    (positive : ∀ b ∈ bs, b ≠ []) (mismatch : UInt32.ofBitVec (~~~(bs.foldl update 0xffffffff)) ≠ want)
+    (i : Nat) (later : Fin 6) :
+    let accepted := Delivery.stream n ieee want ok [] bs
+    applySlot (some i) (if bodyFailed accepted then 0 else later.val) = (false,false,true) := by
+  rw [fragmented] at mismatch
+  exact (rejectedMember n ieee want ok bs positive (.inr (.inr mismatch)) (some i) later).1
+
+theorem vector : ieee [49,50,51,52,53,54,55,56,57] = 0xcbf43926 := by decide +kernel
