@@ -14,9 +14,9 @@ def extract(code):
     return dict(
         source=project(prep,{9:'failed',13:'links'},{11:'grant'},7,{16:side(16),18:'[]'}),
         target=project(prep,{57:'failed',61:'links'},{59:'grant'},55,{65:side(65),67:'[]'}),
-        decision=project(slot,{59:'present',60:'sameRole',63:'sameName'},{},59,
-                         {61:'.fallback',64:'.saved',67:'.next'}),
-        denied=re.search(r'Err\(const (\d+)_i32\)',slot[61][0])[1])
+        decision=project(slot,{50:'present',51:'sameRole',54:'sameName'},{},50,
+                         {52:'.fallback',55:'.saved',58:'.next'}),
+        denied=re.search(r'Err\(const (\d+)_i32\)',slot[52][0])[1])
 
 
 def validate(arch,files,out):
@@ -39,8 +39,8 @@ def validate(arch,files,out):
         ('prepare',61,'bb62','bb63','target true true = [.save true]'),
         ('prepare',(16,0),'const false','const true','source true true = [.save false]'),
         ('prepare',(65,0),'const true','const false','target true true = [.save true]'),
-        ('slotMiss',59,'bb60','bb61','lookup true 5 [(5,true,2)] = 2'),
-        ('slotMiss',60,'bb66','bb62','lookup false 5 [(5,true,2)] = 13'),
-        ('slotMiss',63,'bb65','bb64','lookup true 5 [(4,true,2),(5,true,20)] = 20'),
-        ('slotMiss',(61,0),'13_i32','2_i32','lookup true 5 [] = 13'),
+        ('slotMiss',50,'bb51','bb52','lookup true 5 [(5,true,2)] = 2'),
+        ('slotMiss',51,'bb57','bb53','lookup false 5 [(5,true,2)] = 13'),
+        ('slotMiss',54,'bb56','bb55','lookup true 5 [(4,true,2),(5,true,20)] = 20'),
+        ('slotMiss',(52,0),'13_i32','2_i32','lookup true 5 [] = 13'),
     ))

@@ -39,7 +39,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3749),('compact',3737)]:
+    for mode,count in [('full',3761),('compact',3749)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -188,6 +188,10 @@ for name,group in sorted(rows.items()):
             required.update('entry-'+label for label in ('tree','empty','exchange','mix','tree-mix'))
             required.update('mixed-'+first+'-'+mode for first in ('local','foreign')
                             for mode in ('copy','refuse'))
+            required.update('limit-'+first+'-'+case for first in ('local','foreign')
+                            for case in ('write','tree','tree-refuse'))
+            required.update('mixed-rebind-'+parent+'-'+answer for parent in ('source','destination','both')
+                            for answer in ('accept','decline'))
             required.update('rebind-'+parent+'-'+answer for parent in ('source','destination','both')
                             for answer in ('accept','decline'))
             required.update('exchange-'+label for label in
@@ -270,7 +274,7 @@ for name,group in sorted(rows.items()):
         if name=='mv':
             race += ' + parent replacement during confirmation and two-caller exchange model'
             fault += ' + cross-device refusal with --no-copy and --exchange'
-            progress += ' + fair MoveExchange model'
+            progress += ' + fair MoveExchange and MoveBatch models'
         progress += ' + fair StageFailure model'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
@@ -317,7 +321,7 @@ for name,group in sorted(rows.items()):
         race += ' + one slot, two callers and replacement during diagnostic'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
-    regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','nonblock-','prefix-')))
+    regular = sorted(k for k in cases - pairs if not k.startswith(('pair-','write-','close-first-','drain-first-','nonblock-','prefix-')))
     if name in lexical.usage:
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,

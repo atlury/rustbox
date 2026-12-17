@@ -168,7 +168,7 @@ theorem mkdirCorrect (w : World) (p : Bytes) (m : Nat) :
 
 theorem removeCorrect (w : World) (fd : Nat) (p : Bytes) (dir : Bool) :
     rb_unlink_at w fd p dir =
-      if fd = 2^32 - 100 then withKey (rb_entry w p true)
+      if fd = 2^32 - 100 then withKey (rb_entry w p (!w.layout.moving))
         (fun k => issue w (.unlink k.1 k.2 (if dir then 512 else 0)))
       else failed 1 := by
   cases dir <;> rfl
@@ -192,7 +192,7 @@ theorem linkCorrect (w : World) (src dst : Bytes) (follow : Bool) :
 
 theorem renameCorrect (w : World) (src dst : Bytes) (flags : Nat) :
     rb_rename_flags w src dst flags =
-      pair w (rb_entry w src true) (rb_entry w dst true)
+      pair w (rb_entry w src (!w.layout.moving)) (rb_entry w dst true)
         (fun a b => .rename a.1 a.2 b.1 b.2 flags) := by rfl
 
 theorem renameKinds (w : World) (s d : Bytes) (no : Bool) :
@@ -288,7 +288,7 @@ theorem dotRejected (w : World) (p : Bytes) (h : bounded w p true)
     cases w.slot p true <;> simp [dot]
   obtain ⟨e, he⟩ := rejected
   rw [createCorrect, renameCorrect, he]
-  cases rb_entry w src true <;> constructor <;> rfl
+  cases rb_entry w src (!w.layout.moving) <;> constructor <;> rfl
 
 -- Linux premise for a stable regular destination in the resolved slot.
 -- It concerns only kernel operations on names ending in slash. No premise
@@ -357,10 +357,10 @@ theorem noSlotNoMutation (w : World) (p src : Bytes) (e mode flags : Nat) (trunc
     rw [entryCorrect w p true h]
     simp [resolveKey, denied]
   rw [createCorrect, renameCorrect, bad]
-  cases rb_entry w src true <;> simp [create, pair, withKey, failed, refused]
+  cases rb_entry w src (!w.layout.moving) <;> simp [create, pair, withKey, failed, refused]
 
 theorem regularOutputSafe (w : World) (p src : Bytes) (h : bounded w p true)
-    (requires : requiresDir p.reverse) (fixed : w.layout.moving = false)
+    (requires : requiresDir p.reverse)
     (regular : ∀ s ∈ w.layout.outputs, ∀ r,
       relative s (canonical p) w.layout.suffix w.layout.ancestors = some r →
         regularDestination w s.dir r)
@@ -373,7 +373,7 @@ theorem regularOutputSafe (w : World) (p src : Bytes) (h : bounded w p true)
     rw [creation]
     exact ⟨by simp [refused, failed], rename⟩
   | ok k =>
-    obtain ⟨s, member, dir, hit⟩ := writeUsesOutput w p k fixed (by rw [slotCorrect, slot])
+    obtain ⟨s, member, dir, hit⟩ := writeUsesOutput w p k (by rw [slotCorrect, slot])
     have premise := regular s member _ hit
     rw [dir] at premise
     exact regularDestinationRefused w p src k.1 k.2 h slot requires premise mode flags trunc excl

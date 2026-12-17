@@ -95,19 +95,19 @@ theorem selectCorrect (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) 
   simp only [out]
   cases t.sealed with
   | false => rfl
-  | true => cases write <;> cases t.moving <;>
+  | true => cases write <;>
     simp [List.head?_append, List.head?_filterMap] <;> grind [Option.or]
 
 theorem slotCorrect (w : World) (p : Bytes) (write : Bool) :
     rb_slot w p write = w.slot p write := selectCorrect _ _ _ _
 
-theorem writeUsesOutput (w : World) (p : Bytes) (k : Key) (fixed : w.layout.moving = false)
+theorem writeUsesOutput (w : World) (p : Bytes) (k : Key)
     (found : rb_slot w p true = .ok k) :
     ∃ s ∈ w.layout.outputs, s.dir = k.1 ∧
       relative s (canonical p) w.layout.suffix w.layout.ancestors = some k.2 := by
   rw [slotCorrect] at found
   unfold World.slot select candidates at found
-  simp only [fixed, Bool.not_false, Bool.and_self, ite_true] at found
+  simp only [ite_true] at found
   split at found
   · contradiction
   split at found

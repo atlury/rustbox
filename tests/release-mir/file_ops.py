@@ -188,6 +188,15 @@ def translate(name, graph, lit, arch):
         if name == "data" and node == "bb5":
             require("_13" in env, node)
             lines = lines[2:]
+        # Only a move may use the input search for removal or the source
+        # of a rename. Job::Move is discriminant 3 in the checked layout.
+        if (name, node) in (("unlink_at","bb2"), ("rename_flags","bb0")):
+            require(lines[:3] == [
+                "_11 = discriminant(((*_1).1: primitives::files::Job));",
+                "_10 = Eq(copy _11, const 3_isize);",
+                "_9 = Not(move _10);"], lines)
+            env["_9"] = "(!w.layout.moving)"
+            lines = lines[3:]
         for index, line in enumerate(lines):
             last = index == len(lines)-1
             if last and line == "return;":

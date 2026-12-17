@@ -102,6 +102,22 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--copy-link-metadata']:
+    standard_cli.copy_link_metadata(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=6:
+        raise ValueError(('incomplete link metadata review',len(seen)))
+    print('COPY_LINK_METADATA',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--move-tree-batch']:
+    standard_cli.move_tree_batch(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=10:
+        raise ValueError(('incomplete tree batch review',len(seen)))
+    print('MOVE_TREE_BATCH',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--move-mixed-limits']:
     standard_cli.move_mixed_limits(stage,workspace,files,snapshot,record,env)
     if len(seen)!=6:
@@ -683,6 +699,8 @@ standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_p
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env, batches=True)
 standard_cli.move_mixed(stage, workspace, files, snapshot, record, env)
+standard_cli.move_mixed_limits(stage, workspace, files, snapshot, record, env)
+standard_cli.move_rebind(stage, workspace, files, snapshot, record, env, mixed=True)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env)
 standard_cli.move_exchange(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_peer(stage, workspace, files, snapshot, record, env)

@@ -328,7 +328,10 @@ impl<'a> Files<'a> {
                 return Ok((&s.dir, r));
             }
         }
-        if !write || self.job == Job::Move {
+        // A move may remove or rename an input, never create under it
+        // solely because it has a source pin. Keep all destination lookups
+        // on the output slots, even for a mixed-mount batch.
+        if !write {
             for (_, cleaned, pin) in &self.source_pins {
                 if let Some(child) = under(&p, cleaned)
                     && !child.is_empty()
@@ -337,8 +340,6 @@ impl<'a> Files<'a> {
                     return Ok((&pin.0, child.to_vec()));
                 }
             }
-        }
-        if !write || self.job == Job::Move {
             for s in &self.inputs {
                 if let Some(child) = under(&p, &s.path)
                     && within(child)
@@ -555,7 +556,7 @@ impl<'a> Files<'a> {
         if fd != AT_FDCWD {
             return Err(libc::EPERM);
         }
-        let (d, n) = self.entry(p, true)?;
+        let (d, n) = self.entry(p, !matches!(self.job, Job::Move))?;
         raw(unsafe { libc::unlinkat(d.0, n.as_ptr(), if dir { libc::AT_REMOVEDIR } else { 0 }) })
             .map(drop)
     }
@@ -584,7 +585,7 @@ impl<'a> Files<'a> {
         .map(drop)
     }
     fn rename_flags(&self, src: &[u8], dst: &[u8], flags: u32) -> Result<(), i32> {
-        let (a, s) = self.entry(src, true)?;
+        let (a, s) = self.entry(src, !matches!(self.job, Job::Move))?;
         let (b, d) = self.entry(dst, true)?;
         raw(unsafe {
             libc::syscall(libc::SYS_renameat2, a.0, s.as_ptr(), b.0, d.as_ptr(), flags) as i32

@@ -23,7 +23,7 @@ def extract(code,arch):
     carried = ('_119 = copy _25;' in client[106] and 'set_exchange(copy _12, move _119)' in client[106][-1]
                and '_176 = copy _25;' in client[144] and 'rename_exchange(' in client[145][-1]
                and '((*_1).10: bool) = move _3;' in setter[3] and '((*_1).10: bool)' in pin[122][1]
-               and 'move _160)' in pin[122][-1] and 'Files(copy _1, copy _5, move _13, move _6)' in files[113][2])
+               and 'move _160)' in pin[122][-1] and 'Files(copy _1, copy _5, move _13, move _6)' in files[114][2])
     # x86_64 has an extra syscall branch before the file policy.
     d,nr = (0,276) if arch=='aarch64' else (1,316)
     swap = f'const {nr}_i64, const 48_u32, const 2_u32' in policy[338+d][-1]
@@ -32,11 +32,14 @@ def extract(code,arch):
     same_pin = (all('_34 = const Option::<u64>::None;' in files[k] for k in (8,9)) and
                 '_34 = Option::<u64>::Some(copy _30);' in files[26] and
                 '_49 = const 4_u64;' in files[37] and
-                '_53 = copy ((_34 as Some).0: u64);' in files[46] and
-                '_120 = no_retag copy (*_41);' in files[46] and
-                'pinned_mount_id(move _120)' in files[46][-1] and
-                'Eq(copy _59, copy _53)' in files[49][1] and
-                '_121 = no_retag copy (*_41);' in files[56] and 'move _49,' in files[56][-1])
+                '_48 = Eq(copy _42, const 16384_u32);' in files[37] and
+                'switchInt(copy _48)' in files[44][-1] and 'switchInt(copy _48)' in files[53][-1] and
+                all(files[k][0].startswith('_49 = BitOr(copy _49,') for k in (40,41,53,55)) and
+                '_53 = copy ((_34 as Some).0: u64);' in files[47] and
+                '_120 = no_retag copy (*_41);' in files[47] and
+                'pinned_mount_id(move _120)' in files[47][-1] and
+                'Eq(copy _59, copy _53)' in files[50][1] and
+                '_121 = no_retag copy (*_41);' in files[57] and 'move _49,' in files[57][-1])
     # Project the flags from the emitted openat filter, including the
     # O_EXCL branch that precedes the descriptor-directory reopen.
     job = '_882' if d else '_880'
@@ -63,7 +66,7 @@ def extract(code,arch):
         default=truth('_25 = const false;' in client[12]),
         option=project(client,{45:258},{},45,{38:'false',39:truth('_25 = const true;' in client[39]),40:'false'}),
         flag=number(code['wrapper'][0],'u32'),
-        forwarded=truth(f'syscall(const {nr}_i64, move _20, move _21, move _24, move _25, move _4)'
+        forwarded=truth(f'syscall(const {nr}_i64, move _23, move _24, move _27, move _28, move _4)'
                         in code['syscall'][15][-1]),
         request=project(setter,{0:'requested'},{},0,{1:'job == '+number(setter[1],'isize'),2:'false'}),
         exchange=project(client,{144:'swap'},{},144,{145:'true',155:'false'}),
@@ -74,14 +77,16 @@ def extract(code,arch):
         step=project(files,{16:'more',19:'failed',20:'saved',23:'different'},{},15,
                      {28:'.narrow',21:'.error',24:'.copy' if 'const false' in files[24][0] else '.narrow',
                       26:'.remember',25:'.again'}),
-        src=project(files,{34:3,64:'swap'},{},34,{pc:bits(pc) for pc in (62,63,65,66)}),
+        src=project(files,{34:3,65:'swap'},{},34,{pc:bits(pc) for pc in (63,64,66,67)}),
         pin=project(files,{37:('dir',16384,0),40:'narrow'},{},37,{42:'0',43:'0',41:bits(41)}),
-        dst=project(files,{81:3,84:'swap',91:'narrow',92:'tree'},{},81,
-                    {**{pc:bits(pc) for pc in (83,85,86,87,90)},
-                     **{pc:'('+bits(96)+' ||| '+bits(pc)+')' for pc in (94,95)}}),
-        pinId=truth(same_pin),
-        matchPin=project(files,{43:'narrow',44:('regular',32768,0),45:'saved',48:'failed',49:'same'},
-                         {},43,{55:'some 0',50:'none',52:'some '+bits(52)}),
+        dst=project(files,{82:3,85:'swap',92:'narrow',93:'tree'},{},82,
+                    {**{pc:bits(pc) for pc in (84,86,87,88,91)},
+                     **{pc:'('+bits(97)+' ||| '+bits(pc)+')' for pc in (95,96)}}),
+        pinId=truth(same_pin), dirRead=bits(40),
+        matchPin=project(files,{43:'narrow',44:'dir',45:('regular',32768,0),46:'saved',49:'failed',
+                                50:'same',53:'dir'}, {},43,
+                         {57:'some 0',51:'none',54:'some 0',56:'some '+bits(53),
+                          55:'some ('+bits(53)+' ||| '+bits(55)+')'}),
         exclusive=number(policy[693+d],'u32'),
         create=truth(create),
         creation=project(policy,{689+d:'readOnly',691+d:'notLink'},{},689+d,
@@ -133,8 +138,8 @@ def validate(arch,files,out):
         ('move',144,'bb145','bb155','exchanges true'),
         ('forFiles',(37,-3),'BitOr','BitAnd','tracksTree'),
         ('forFiles',40,'bb41','bb42','extra true true = 8128'),
-        ('forFiles',64,'bb65','bb66','source true = 16368'),
-        ('forFiles',64,'bb66','bb65','source false = 8240'),
+        ('forFiles',65,'bb66','bb67','source true = 16368'),
+        ('forFiles',65,'bb67','bb66','source false = 8240'),
         ('forFiles',8,'bb10','bb29','gate true false'),
         ('forFiles',10,'bb29','bb11','gate true true = false'),
         ('forFiles',12,'copy _2','copy _3','bothParents'),
@@ -144,20 +149,26 @@ def validate(arch,files,out):
         ('forFiles',(23,1),'Ne(','Eq(','comparesIDs'),
         ('forFiles',23,'bb24','bb25','step true false true true = .copy'),
         ('forFiles',(24,0),'false','true','step true false true true = .copy'),
-        ('forFiles',84,'bb90','bb91','rights true true false = 16368'),
-        ('forFiles',91,'bb92','bb93','rights false true false = 16248'),
-        ('forFiles',91,'bb93','bb92','rights false false true = 32766'),
-        ('forFiles',92,'bb94','bb95','rights false true true = 16376'),
+        ('forFiles',85,'bb91','bb92','rights true true false = 16368'),
+        ('forFiles',92,'bb93','bb94','rights false true false = 16248'),
+        ('forFiles',92,'bb94','bb93','rights false false true = 32766'),
+        ('forFiles',93,'bb95','bb96','rights false true true = 16376'),
         ('forFiles',11,'copy _3','copy _2','bothParents'),
-        ('forFiles',43,'bb55','bb44','pinBits true true true false true = some 0'),
-        ('forFiles',44,'32768','16384','pinBits false true true false true = some 16386'),
-        ('forFiles',45,'bb55','bb46','pinBits false true false false true = some 0'),
-        ('forFiles',(46,1),'_41','_25','samePin'),
-        ('forFiles',48,'bb50','bb49','pinBits false true true true true = none'),
-        ('forFiles',(49,1),'Eq(','Ne(','samePin'),
-        ('forFiles',49,'bb53','bb52','pinBits false true true false false = some 0'),
-        ('forFiles',(52,0),'16386','2','pinBits false true true false true = some 16386'),
-        ('forFiles',56,'move _49','move _66','samePin'),
+        ('forFiles',43,'bb57','bb44','pinBits true false true true false true = some 0'),
+        ('forFiles',44,'bb46','bb45','pinBits false true false true false true = some 24514'),
+        ('forFiles',45,'32768','16384','pinBits false false true true false true = some 16386'),
+        ('forFiles',46,'bb57','bb47','pinBits false false true false false true = some 0'),
+        ('forFiles',(47,1),'_41','_25','samePin'),
+        ('forFiles',49,'bb51','bb50','pinBits false false true true true true = none'),
+        ('forFiles',(50,1),'Eq(','Ne(','samePin'),
+        ('forFiles',50,'bb54','bb53','pinBits false false true true false false = some 0'),
+        ('forFiles',(53,0),'16386','2','pinBits false false true true false true = some 16386'),
+        ('forFiles',53,'bb55','bb56','pinBits false true false true false true = some 24514'),
+        ('forFiles',53,'bb56','bb55','pinBits false false true true false true = some 16386'),
+        ('forFiles',(55,0),'8128','8000','pinBits false true false true false true = some 24514'),
+        ('forFiles',(55,0),'BitOr','BitAnd','samePin'),
+        ('forFiles',(40,0),'8_u64','0_u64','dirRead = 8'),
+        ('forFiles',57,'move _49','move _66','samePin'),
         ('forFiles',(8,0),'None','Some(0)','samePin'),
         ('forFiles',(37,-2),'4_u64','0_u64','samePin'),
         ('filter',689+d,f'bb{697+d}',f'bb{690+d}','creation true true = false'),

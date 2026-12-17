@@ -740,12 +740,12 @@ def regression(arch, core, abi, app, files):
     end = files.index("\n}", begin)
     files = files[:begin] + replace(files[begin:end], 'const b"/"', 'const b""') + files[end:]
     # Send the source name twice, retry creation on ENOENT, and unlink a directory as a file.
-    files = replace(files, "move _20, move _21, move _24, move _25, move _4)",
-                    "move _20, copy _21, move _24, move _21, move _4)")
+    files = replace(files, "move _23, move _24, move _27, move _28, move _4)",
+                    "move _23, copy _24, move _27, move _24, move _4)")
     files = replace(files, "((_19 as Err).0: i32)) -> [17: bb14", "((_19 as Err).0: i32)) -> [2: bb14")
     begin = re.search("^fn " + file_ops.impl + "unlink_at[(]", files, re.M).start()
     end = files.index("\n}", begin)
-    files = files[:begin] + replace(files[begin:end], "_17 = const 512_i32;", "_17 = const 0_i32;") + files[end:]
+    files = files[:begin] + replace(files[begin:end], "_20 = const 512_i32;", "_20 = const 0_i32;") + files[end:]
     begin = re.search("^fn " + file_ops.impl + "reopen_data", files, re.M).start()
     end = files.index("\n}", begin)
     files = files[:begin] + replace(files[begin:end], "_19 = const 1_i32;", "_19 = const 0_i32;") + files[end:]
@@ -758,7 +758,7 @@ def regression(arch, core, abi, app, files):
     begin = re.search("^fn " + file_ops.impl + "slot[(]", files, re.M).start()
     end = files.index("\n}", begin)
     slot = replace(files[begin:end], "Err(const 1_i32)", "Err(const 13_i32)")
-    slot = replace(slot, "_47 = &((*_1).5:", "_47 = &((*_1).6:")
+    slot = replace(slot, "_43 = &((*_1).5:", "_43 = &((*_1).6:")
     files = files[:begin] + slot + files[end:]
     files = replace(files, "switchInt(copy ((_14 as Err).0: i32)) -> [2: bb19, otherwise: bb18];",
                     "switchInt(copy ((_14 as Err).0: i32)) -> [20: bb19, otherwise: bb18];")

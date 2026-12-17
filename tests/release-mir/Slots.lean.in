@@ -49,7 +49,7 @@ def rb_relative (s : Slot) (p suffix : Bytes) (parents : Bool) : Option Bytes :=
 
 def rb_inputSlots (t : Layout) := t.$inputs
 
--- slot bb5, bb20 and bb41 each consume one iterator until the first hit.
+-- slot bb5, bb17 and bb33 each consume one iterator until the first hit.
 def rb_pin (p : Bytes) (pin : Pin) : Option Key :=
   match rb_under p pin.$pinPath with
   | none => none
@@ -67,8 +67,8 @@ def rb_select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key 
       match rb_relative s name t.suffix t.ancestors with
       | some x => some (s.dir,x)
       | none => none
-    let pinned := if !write || t.moving then pins.findSome? (rb_pin name) else none
-    let inputs := if !write || t.moving then (rb_inputSlots t).findSome? (rb_input name) else none
+    let pinned := if !write then pins.findSome? (rb_pin name) else none
+    let inputs := if !write then (rb_inputSlots t).findSome? (rb_input name) else none
     match outputs with
     | some k => .ok k
     | none => match pinned with

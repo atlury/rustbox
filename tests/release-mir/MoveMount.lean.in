@@ -33,7 +33,8 @@ def source (swap : Bool) : Nat := @src@
 def rights (swap narrow tree : Bool) : Nat := @dst@
 
 def samePin : Bool := @pinId@
-def pinBits (narrow regular saved failed same : Bool) : Option Nat := @matchPin@
+def dirRead : Nat := @dirRead@
+def pinBits (narrow dir regular saved failed same : Bool) : Option Nat := @matchPin@
 def checkedOpen : Bool := @ro@
 def checkedCreate : Bool := @create@
 def creation (readOnly notLink : Bool) : Bool := @creation@
@@ -78,14 +79,23 @@ theorem treeRights : ∀ dir narrow : Bool,
     (rights false true dir &&& 16390) = 0 ∧
     (source false ||| extra true true ||| 8) = rights false true true := by decide
 
-theorem mixedPin : samePin ∧ ∀ narrow regular saved failed same : Bool,
-    pinBits narrow regular saved failed same =
-      if narrow || !regular || !saved then some 0 else if failed then none
-      else if same then some 16386 else some 0 := by decide
+theorem mixedPin : samePin ∧ ∀ narrow dir regular saved failed same : Bool,
+    pinBits narrow dir regular saved failed same =
+      if narrow || !(dir || regular) || !saved then some 0 else if failed then none
+      else if !same then some 0 else if dir then some 24514 else some 16386 := by decide
 
 theorem localFile : ∀ tree : Bool,
-    pinBits false true true false true = some ((rights false false tree &&& 16390) - 4) ∧
+    pinBits false false true true false true = some ((rights false false tree &&& 16390) - 4) ∧
     (4 ||| 16386) = (rights false false tree &&& 16390) := by decide
+
+-- Only the local directory pin needs the extra creation rights.
+-- Foreign trees and non-move jobs must not receive them.
+theorem localTree : dirRead = 8 ∧
+    pinBits false true false true false true = some 24514 ∧
+    (source false ||| 4 ||| dirRead ||| 24514) = rights false false true ∧
+    pinBits false true false true false false = some 0 ∧
+    pinBits false true false false false true = some 0 ∧
+    pinBits false true false true true true = none := by decide
 
 -- The only writable creation flags include both O_CREAT and O_EXCL.
 -- Reopening through the descriptor directory must stay read-only on moves.

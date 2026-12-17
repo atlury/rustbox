@@ -948,3 +948,126 @@ def move_mixed_limits(stage,workspace,files,snapshot,record,env):
                 label = 'limit-'+('foreign-' if foreign_first else 'local-')+case
                 record('mv',label,intact and p.returncode==int(bool(err)) and not p.stdout and p.stderr==err,
                        (p.returncode,p.stdout,p.stderr,intact))
+
+
+def copy_link_metadata(stage,workspace,files,snapshot,record,env):
+    """Check the link itself, its referent and both operand directories."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    cases = [('cp',['-a'],'archive'),('cp',['-P','--preserve=ownership,timestamps'],'preserve'),
+             ('mv',[],'cross-mount')]
+    for name,flags,label in cases:
+        for live in (True,False):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                target = Path('src' if live else 'missing').absolute()
+                src = Path(other if name=='mv' else '.')/'original'
+                os.symlink(target,src)
+                os.chown(src,123,456,follow_symlinks=False)
+                os.utime(src,ns=(984321001234567890,984321009876543210),follow_symlinks=False)
+                info = src.lstat()
+                expected = snapshot()
+                p = subprocess.run([stage/name,*flags,src,'result'],input=b'',env=env,
+                                   capture_output=True,timeout=8)
+                after = snapshot()
+                copied = after.pop('result',None)
+                metadata = (1,info.st_mode,info.st_uid,info.st_gid,info.st_mtime_ns,str(target))
+                intact = after==expected and not list(Path(other).iterdir())
+                ok = intact and copied is not None and copied[1:]==metadata
+                record(name,'link-meta-'+label+('-live' if live else '-dangling'),
+                       ok and p.returncode==0 and not p.stdout and not p.stderr,
+                       (p.returncode,intact,copied,p.stdout,p.stderr))
+
+
+def move_tree_batch(stage,workspace,files,snapshot,record,env):
+    """Pin a nested tree, then move it beside a separate filesystem operand."""
+    import boundary
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    def tree():
+        files()
+        Path('empty/nested').mkdir()
+        os.link('src','empty/nested/child')
+        os.symlink('missing','empty/dangling')
+
+    for foreign_first in (False,True):
+        for write in (True,False):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                tree()
+                remote = stage_source('mv',other)
+                if write:
+                    original = source_state(remote)
+                    os.link('dst','dir/input')
+                else:
+                    remote.unlink()
+                    remote.mkdir()
+                    (remote/'data').write_bytes(b'other')
+                    os.link(remote/'data',remote/'alias')
+                    os.symlink('data',remote/'sym')
+                os.rename('empty','dir/empty')
+                expected = snapshot()
+                os.rename('dir/empty','empty')
+                args = [remote,'empty'] if foreign_first else ['empty',remote]
+                p = subprocess.run([stage/'mv',*args,'dir'],env=env,input=b'',capture_output=True,
+                                   timeout=8,preexec_fn=short_file if write else None)
+                after = snapshot()
+                if write:
+                    intact = remote.exists() and source_state(remote)==original
+                    err = b"mv: error writing 'dir/input': File too large\n"
+                else:
+                    target = Path('dir/input')
+                    intact = (not remote.exists() and target.is_dir() and (target/'data').is_file()
+                              and (target/'data').read_bytes()==b'other' and (target/'alias').is_file()
+                              and (target/'data').samefile(target/'alias') and (target/'data').stat().st_nlink==2
+                              and (target/'sym').is_symlink() and os.readlink(target/'sym')=='data')
+                    for leaf in ('','/data','/alias','/sym'):
+                        after.pop('dir/input'+leaf,None)
+                    parent = expected['dir']
+                    expected['dir'] = (parent[0],parent[1]+1,*parent[2:])
+                    err = b''
+                label = 'tree-batch-'+('foreign-' if foreign_first else 'local-')+('write' if write else 'copy')
+                intact = intact and stage_intact(b'dir/',expected,after)
+                record('mv',label,intact and p.returncode==int(write) and not p.stdout and p.stderr==err,
+                       (p.returncode,p.stdout,p.stderr,intact))
+
+    for which,parents in [('source',['in']),('target',['dir']),('both',['in','dir'])]:
+        for accept in (True,False):
+            label = 'tree-batch-'+which+('-accept' if accept else '-decline')
+            with workspace(),TemporaryDirectory(dir='/dev') as other,boundary.deadline(label) as stack:
+                tree()
+                remote = stage_source('mv',other)
+                Path('in').mkdir()
+                os.rename('empty','in/tree')
+                Path('dir/tree').mkdir()
+                task = stack.enter_context(subprocess.Popen(
+                    [stage/'mv','-i','in/tree',remote,'dir'],env=env,stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                stack.callback(task.kill)
+                prompt = b"mv: overwrite 'dir/tree'? "
+                if task.stderr.read(len(prompt))!=prompt:
+                    raise ValueError((label,'missing prompt'))
+                for parent in parents:
+                    os.rename(parent,'saved-'+parent)
+                    Path(parent,'tree').mkdir(parents=True)
+                    Path(parent,'tree','peer').write_bytes(b'untouched')
+                    Path(parent,'input').write_bytes(b'untouched')
+                src = 'saved-in' if 'in' in parents else 'in'
+                dst = 'saved-dir' if 'dir' in parents else 'dir'
+                expected = snapshot()
+                if accept:
+                    for name in ('tree','tree/nested','tree/nested/child','tree/dangling'):
+                        expected[dst+'/'+name] = expected.pop(src+'/'+name)
+                    parent = expected[src]
+                    expected[src] = (parent[0],parent[1]-1,*parent[2:])
+                out,err = task.communicate(b'y\n' if accept else b'n\n')
+                after = snapshot()
+                copied = (not remote.exists() and Path(dst,'input').is_file()
+                          and after.pop(dst+'/input')[-1]==b'new')
+                for parent in ([src,dst] if accept else [dst]):
+                    if parent in after:
+                        st = expected[parent]
+                        expected[parent] = (*st[:5],after[parent][5],st[6])
+                changed = sorted(k for k in expected.keys()|after.keys() if expected.get(k)!=after.get(k))
+                record('mv',label,copied and not changed and task.returncode==int(not accept) and not out and not err,
+                       (task.returncode,out,err,changed,copied))

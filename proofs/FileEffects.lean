@@ -100,7 +100,7 @@ def relative (s : Slot) (p suffix : Bytes) (parents : Bool) : Option Bytes :=
 
 abbrev Pin := Bytes × Bytes × Nat
 
--- Candidates are ordered. Writes outside Move jobs can only use outputs.
+-- Candidates are ordered. Destination lookups can only use outputs, including for moves.
 def candidates (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : List Key :=
   let name := canonical p
   let outs := t.outputs.filterMap fun s =>
@@ -109,7 +109,7 @@ def candidates (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : List 
     ((below name pin.2.1).filter (fun x => x != [] && childOK x)).map (pin.2.2, ·)
   let ins := t.inputs.filterMap fun s =>
     ((below name s.path).filter childOK).map (fun x => (s.dir, joinName s.rel x))
-  if write && !t.moving then outs else outs ++ pinned ++ ins
+  if write then outs else outs ++ pinned ++ ins
 
 def select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key :=
   if !t.sealed then .error 1 else

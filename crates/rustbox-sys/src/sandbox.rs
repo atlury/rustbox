@@ -268,13 +268,18 @@ pub(super) fn for_files(
                 // without granting them on its parent or other source entries.
                 access |= MAKE_DIR | MAKE_NON_DIR;
             }
-        } else if !rename_only && kind == libc::S_IFREG {
+        }
+        if !rename_only && (dir || kind == libc::S_IFREG) {
             if let Some(target) = mount {
-                // A mixed batch needs writable new files at the destination.
-                // Match those bits on the pinned local inode for REFER. The
-                // move filter permits writable opens only with O_CREAT|O_EXCL.
+                // Match the destination on the local pin alone. A tree must
+                // also carry the entry creation bits across the rename.
+                // Creation resolves only through output slots and writable
+                // opens require O_CREAT|O_EXCL in the move filter.
                 if pinned_mount_id(f)? == target {
                     access |= WRITE | TRUNCATE;
+                    if dir {
+                        access |= MAKE_DIR | MAKE_NON_DIR;
+                    }
                 }
             }
         }

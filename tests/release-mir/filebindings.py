@@ -47,4 +47,4 @@ def validate(arch, files, out):
     sigs = [('rustbox_sys', 'fn empty_path() -> *const u8 {', 'fn empty_path() -> *const i8 {'), ('rustbox_sys', 'fn attr_path() -> *const u8 {', 'fn attr_path() -> *const i8 {')]
     files = [p for p in files if p.name.startswith("rustbox_sys-") and "fn paths::" in p.read_text()]
     return certify(arch, out, files, "filebindings", "FileBindings", "FileBindingsConstants",
-                   crates, 61, names, x86, scope, sigs)
+                   crates, 59, names, x86, scope, sigs)

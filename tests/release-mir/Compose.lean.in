@@ -14,8 +14,8 @@ def selected (src dst : Bytes) (noTarget : Bool) :=
 theorem operand (src dst : Bytes) (noTarget : Bool) :
     selected src dst noTarget = dst := by cases noTarget <;> rfl
 
--- Use the first matching candidate even for Move, which can also use
--- pinned directories and input slots. No slot at all is also legal.
+-- Every destination uses the first matching output slot, even for Move.
+-- A destination with no slot is also legal.
 theorem attempts (w : World) (src dst : Bytes) (noTarget : Bool)
     (bound : bounded w dst true) (needed : requiresDir dst.reverse)
     (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)

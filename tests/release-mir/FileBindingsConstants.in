@@ -15,8 +15,6 @@ rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 20
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::prepare::promoted[1] _1 = Job::Link; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::prepare::promoted[2] _1 = Job::Extract; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::prepare::promoted[3] _1 = Job::Link; _0 = &_1; return;
-rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::slot::promoted[0] _1 = Job::Move; _0 = &_1; return;
-rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::slot::promoted[1] _1 = Job::Move; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::entry::promoted[0] _1 = const b"/."; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::entry::promoted[1] _1 = const b".."; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:200:1: 200:19>::entry::promoted[2] _1 = const b"."; _0 = &_1; return;
