@@ -61,6 +61,15 @@ def files():
     os.link('dst','alias')
 
 
+# Standalone regression while these diagnostics are still under review.
+if sys.argv[2:]==['--copy-parents']:
+    standard_cli.copy_parent_errors(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=28:
+        raise ValueError(('incomplete parent review',len(seen)))
+    print('COPY_PARENTS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 def reject(cmd, label, args):
     with workspace():
         files()

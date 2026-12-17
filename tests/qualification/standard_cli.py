@@ -321,3 +321,53 @@ def parent_errors(stage,workspace,files,snapshot,record,env):
             rc = task.wait()
             record('link','parent-'+('close' if close else 'resume'),intact and
                    rc==1 and task.stdout.read()==b'' and snapshot()==expected,rc)
+
+
+def copy_parent_errors(stage,workspace,files,snapshot,record,env):
+    import boundary
+    for name in ('cp','mv','install','ginstall'):
+        applet = 'install' if name=='ginstall' else name
+        for parent,reason in [('missing','No such file or directory'),('dst','Not a directory')]:
+            path = parent+'/item'
+            for output in (False,True):
+                src,dst = ('src',path) if output else (path,'new')
+                cmd = [stage/name,src,dst]
+                label = 'parent-'+('out-' if output else 'in-')+parent
+                with workspace():
+                    files()
+                    before = snapshot()
+                    p = subprocess.run(cmd,stdin=subprocess.DEVNULL,capture_output=True,env=env,timeout=8)
+                    msg = p.stderr
+                    correct = (msg.startswith((applet+': ').encode()) and
+                               msg.endswith((': '+reason+'\n').encode()) and
+                               ("'"+path+"'").encode() in msg and b'.rb-' not in msg and msg.count(b'\n')==1)
+                    record(name,label,correct and p.returncode==1 and not p.stdout and before==snapshot(),
+                           (p.returncode,p.stdout,msg,before==snapshot()))
+        for close in (False,True):
+            with workspace(),boundary.deadline((name,close)) as stack:
+                files()
+                before = snapshot()
+                reader,writer,pad = boundary.filled(stack)
+                task = stack.enter_context(subprocess.Popen([stage/name,'src','missing/new'],env=env,
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=writer,restore_signals=False))
+                stack.callback(task.kill)
+                writer.close()
+                boundary.stalled(task,name,2)
+                intact = before==snapshot()
+                os.mkdir('missing')
+                with open('missing/new','xb') as f:
+                    f.write(b'peer')
+                expected = snapshot()
+                boundary.stalled(task,name,2)
+                if close:
+                    reader.close()
+                    msg = b''
+                else:
+                    msg = boundary.drain(reader,pad)
+                rc = task.wait()
+                label = 'parent-'+('close' if close else 'resume')
+                record(name,label+'-state',intact and rc==1 and task.stdout.read()==b'' and snapshot()==expected,rc)
+                if not close:
+                    record(name,label+'-message',msg.startswith((applet+': ').encode()) and
+                           msg.endswith(b': No such file or directory\n') and
+                           b"'missing/new'" in msg and b'.rb-' not in msg and msg.count(b'\n')==1,msg)
