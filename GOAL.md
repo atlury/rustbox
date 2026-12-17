@@ -1,5 +1,20 @@
 # Rustbox goal
 
+## Correctness release criteria
+
+Feature and applet expansion is frozen at `6ae902cd`. The [installed inventory](tests/qualification/README.md#installed-command-sweep) covers 310 full and 309 compact command names. Qualify the operations those commands already advertise, including options, aliases and supported combinations. Keep the following roadmap subordinate to this freeze.
+
+**Close one bug** when a permanent regression reproduces the original failure on the affected build and passes on the fix. Record the independent expected behavior, failing revision, fix revision and test. Check status, output, diagnostics and resulting state, including what must stay unchanged. Exercise the same failure through other callers of the affected code. Run the applicable cases in both profiles on ARM64 and x86_64. For timing-dependent failures, retain a controlled interleaving or fault injection. Update the relevant implementation proof or model and demonstrate that it rejects the broken decision. Reopen on recurrence.
+
+**Qualify the release** only when all of these conditions hold for the same candidate.
+
+1. Every advertised operation has a reviewed contract and evidence for success, limits, failure and applicable interactions. Record the total, passed, failed and untested contracts per family. An unknown total blocks qualification.
+2. Zero known violations of those contracts remain. Zero failures, skips or timeouts remain unexplained. Keep the original [archive results](tests/qualification/README.md#linux-fixture-profile) visible. A disputed expectation needs a written rationale and an independent passing test of the chosen behavior. A changed fixture alone cannot close a bug.
+3. The applicable fault, concurrency, differential and implementation checks pass. Record proof assumptions, model bounds and the exact campaigns run. Any unproved guarantee stays open. In particular, test preservation after failed writes and progress after worker or service failure.
+4. Both architectures pass the installed checks and required boot and [toolchain workloads](tests/toolchain/README.md#production-qualification) from clean builds. Tie results to executable hashes and identify external providers. Repeat affected checks after any change.
+
+**Current decision — blocked.** The name sweep passed. The complete operation inventory and end-to-end proofs remain open. The historical suite has 28 differences per installation, tracked separately from confirmed defects. Close individual defects as evidence arrives, without waiting for unrelated release work.
+
 ## Delivery order
 
 1. Complete the boot, toolchain and applet workloads below one step at a time. Keep both release builds, focused regression tests and checks with real consumers active. Record exactly which workload passed on each target.
