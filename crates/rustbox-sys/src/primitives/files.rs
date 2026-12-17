@@ -745,6 +745,36 @@ impl<'a> Files<'a> {
         let st = self.fstat_fd(parent.0)?;
         Ok((st.st_dev, st.st_ino, name))
     }
+    /// Register one destination and its staging sibling before prepare seals the job.
+    /// Both slots must use the same open directory, even if its name is replaced.
+    pub fn stage_pair(&mut self, dst: &[u8], tmp: &[u8], parents: bool) -> Result<(), i32> {
+        if self.sealed || !matches!(self.job, Job::Copy | Job::Install | Job::Move) {
+            return Err(libc::EPERM);
+        }
+        let output = Slot::new(dst, parents)?;
+        let path = clean(tmp);
+        let (parent, leaf) = parts(&path);
+        if leaf.is_empty() || leaf == b".." || leaf == b"." || path == output.path {
+            return Err(libc::EINVAL);
+        }
+        // A directory-only operand ending in /. already covers its children.
+        if parent == output.path {
+            self.outputs.push(output);
+            return Ok(());
+        }
+        if parent != parts(&output.path).0 {
+            return Err(libc::EXDEV);
+        }
+        let rel = under(&path, &output.base).ok_or(libc::EXDEV)?;
+        if !within(rel) {
+            return Err(libc::EXDEV);
+        }
+        let dir = Fd(raw(unsafe { libc::fcntl(output.dir.0, libc::F_DUPFD_CLOEXEC, 3) })?);
+        let sibling = Slot { rel: rel.to_vec(), path, base: output.base.clone(), dir };
+        self.outputs.push(output);
+        self.outputs.push(sibling);
+        Ok(())
+    }
 }
 fn take(fd: Fd) -> i32 {
     let raw = fd.0;

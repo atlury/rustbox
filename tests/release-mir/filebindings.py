@@ -39,7 +39,7 @@ def validate(arch, files, out):
              "splitWrite splitFinish shred shredArg finishData checkedParent rename shredUnlink output "
              "resize resizeArg resizeMode descriptor resizeFinish resizeOpen transfer flags valid data "
              "openWrite openInput setFlags clearDirect partialWrite read boottime sync installSignal "
-             "ignoreSignal poll syncParent outputKey").split()
+             "ignoreSignal poll syncParent outputKey stagePair").split()
     scope = ("at2 attr_bytes attr_path attributes data_fd directory_records empty_path entries "
              "environment files flags flush handle list listing lookup_arg lookup_page part_with "
              "password pin_at pin_operand removal resize shred split transfer valid").split()
@@ -47,4 +47,4 @@ def validate(arch, files, out):
     sigs = [('rustbox_sys', 'fn empty_path() -> *const u8 {', 'fn empty_path() -> *const i8 {'), ('rustbox_sys', 'fn attr_path() -> *const u8 {', 'fn attr_path() -> *const i8 {')]
     files = [p for p in files if p.name.startswith("rustbox_sys-") and "fn paths::" in p.read_text()]
     return certify(arch, out, files, "filebindings", "FileBindings", "FileBindingsConstants",
-                   crates, 59, names, x86, scope, sigs)
+                   crates, 61, names, x86, scope, sigs)

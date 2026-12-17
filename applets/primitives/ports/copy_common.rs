@@ -315,6 +315,7 @@ pub enum InteractiveMode {
 
 // Declare the sibling names before sealing the existing file profile.
 // A short independent leaf also works for NAME_MAX destinations.
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_staged(
     sys: &mut Files,
     srcs: &[&[u8]],
@@ -322,12 +323,14 @@ pub fn prepare_staged(
     suffix: &[u8],
     parents: bool,
     anchor: Option<&[u8]>,
-) -> Result<Vec<Vec<u8>>, alloc::string::String> {
+    program_name: &[u8],
+    locale: LocaleKind,
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
     let count = dsts.len();
     for i in 0..count {
         let mut id = [0; 12];
         sys.random_bytes(&mut id)
-            .map_err(|_| "cannot name staging file")?;
+            .map_err(|_| format_error(program_name, None, b"cannot name staging file"))?;
         let (dir, _) = split_parent_and_base(&dsts[i]);
         let mut leaf = b".rb-".to_vec();
         for x in id {
@@ -336,11 +339,27 @@ pub fn prepare_staged(
         }
         let path = join_path(dir, &leaf);
         if path == dsts[i] {
-            return Err("staging name conflict".into());
+            return Err(format_error(program_name, None, b"staging name conflict"));
         }
         dsts.push(path);
     }
-    sys.prepare(srcs, &dsts, suffix, parents, anchor)?;
+    // A directory target already binds every child to the selected directory.
+    // A literal target has one sibling. Bind both before any staging write.
+    let outputs = if anchor.is_none() {
+        if count != 1 {
+            return Err(format_error(program_name, None, b"expected one destination"));
+        }
+        if let Err(errno) = sys.stage_pair(&dsts[0], &dsts[1], parents) {
+            let mut msg = b"cannot prepare output ".to_vec();
+            msg.extend_from_slice(&quote_shell_escape_always(&dsts[0], locale));
+            return Err(format_error(program_name, Some(errno), &msg));
+        }
+        &[][..]
+    } else {
+        dsts.as_slice()
+    };
+    sys.prepare(srcs, outputs, suffix, parents, anchor)
+        .map_err(alloc::string::String::into_bytes)?;
     Ok(dsts.split_off(count))
 }
 

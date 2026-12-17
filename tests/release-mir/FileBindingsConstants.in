@@ -28,6 +28,8 @@ rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 19
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 199:19>::xattr_list::promoted[0] _1 = FileKind::Symlink; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 199:19>::xattr_set::promoted[0] _1 = FileKind::Symlink; _0 = &_1; return;
 rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 199:19>::xattr_remove::promoted[0] _1 = FileKind::Symlink; _0 = &_1; return;
+rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 199:19>::stage_pair::promoted[0] _1 = const b"."; _0 = &_1; return;
+rustbox_sys files::<impl at crates/rustbox-sys/src/primitives/files.rs:199:1: 199:19>::stage_pair::promoted[1] _1 = const b".."; _0 = &_1; return;
 rustbox_sys removal::<impl at crates/rustbox-sys/src/primitives/removal.rs:47:1: 47:9>::rm_at::promoted[0] _1 = const b".."; _0 = &_1; return;
 rustbox_sys removal::<impl at crates/rustbox-sys/src/primitives/removal.rs:47:1: 47:9>::rm_at::promoted[1] _1 = const b"."; _0 = &_1; return;
 rustbox_sys removal::<impl at crates/rustbox-sys/src/primitives/removal.rs:47:1: 47:9>::rm_at::promoted[2] _1 = const 47_u8; _0 = &_1; return;

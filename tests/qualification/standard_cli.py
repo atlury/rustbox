@@ -371,3 +371,143 @@ def copy_parent_errors(stage,workspace,files,snapshot,record,env):
                     record(name,label+'-message',msg.startswith((applet+': ').encode()) and
                            msg.endswith(b': No such file or directory\n') and
                            b"'missing/new'" in msg and b'.rb-' not in msg and msg.count(b'\n')==1,msg)
+
+
+def stage_open(stage,workspace,files,snapshot,record,env):
+    """A failure opening the temporary output must identify the requested file."""
+    import resource
+    def restrict():
+        resource.setrlimit(resource.RLIMIT_NOFILE,(9,9))
+    for name in ('cp','mv','install','ginstall'):
+        with workspace():
+            files()
+            before = snapshot()
+            p = subprocess.run([stage/name,'src','dir/new'],env=env,input=b'',capture_output=True,
+                               timeout=8,preexec_fn=restrict)
+            prog = 'install' if name=='ginstall' else name
+            action = "cannot move 'src' to" if name=='mv' else 'cannot open output'
+            err = f"{prog}: {action} 'dir/new': Too many open files\n".encode()
+            record(name,'stage-open',p.returncode==1 and not p.stdout and p.stderr==err
+                   and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
+
+
+def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
+    """Literal outputs, target directories, descriptor pressure and renaming."""
+    import boundary
+    import resource
+    from pathlib import Path
+    for name in ('cp','mv','install','ginstall'):
+        prog = 'install' if name=='ginstall' else name
+        if cross_parent and name!='mv':
+            continue
+
+        def call(args,limit=None):
+            def restrict():
+                resource.setrlimit(resource.RLIMIT_NOFILE,(limit,limit))
+            return subprocess.run([stage/name,*args],env=env,input=b'',capture_output=True,
+                                  timeout=8,preexec_fn=restrict if limit else None)
+
+        if not cross_parent:
+            for limit in (4,5):
+                with workspace():
+                    files()
+                    before = snapshot()
+                    p = call(['src','dir/new'],limit)
+                    err = f"{prog}: cannot prepare output 'dir/new': Too many open files\n".encode()
+                    record(name,'stage-fd-'+str(limit),p.returncode==1 and not p.stdout and p.stderr==err
+                           and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
+            with workspace():
+                files()
+                before = snapshot()
+                p = call(['-T','src',b'dir/not\xff/item'])
+                err = prog.encode()+b": cannot prepare output 'dir/not'$'\\377''/item': No such file or directory\n"
+                record(name,'stage-raw',p.returncode==1 and not p.stdout and p.stderr==err
+                       and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
+        sibling = name=='mv' and not cross_parent
+        src = 'dir/old' if sibling else 'src'
+        cases = {
+            'dots':([src,'./dir//./new'],'dir/new'),
+            'absolute':(['-T',src,'dir/new'],'dir/new'),
+            'symlink':([src,'target/new'],'dir/new'),
+        }
+        if sibling:
+            cases['sibling'] = ([src,'dir/new'],'dir/new')
+        else:
+            cases['directory'] = (['-t','dir',src],'dir/src')
+        if prog=='install':
+            cases['leading'] = (['-D',src,'a/b/c'],'a/b/c')
+        for case,(args,dst) in cases.items():
+            with workspace():
+                files()
+                os.symlink('dir','target')
+                if sibling:
+                    os.rename('src',src)
+                if name=='mv':
+                    os.link(src,'survivor')
+                before = snapshot()
+                if case=='absolute':
+                    args = ['-T',src,str(Path(dst).absolute())]
+                p = call(args)
+                after = snapshot()
+                expected = set(before)|{dst}
+                if name=='mv':
+                    expected.remove(src)
+                if case=='leading':
+                    expected.update({'a','a/b'})
+                unchanged = all(after.get(k)==before[k] for k in before if k not in ('dir',src))
+                source = (after.get('src')==before['src'] if name!='mv'
+                          else dst in after and after[dst][0]==before[src][0])
+                ok = (not p.returncode and not p.stdout and not p.stderr and set(after)==expected
+                      and unchanged and source and after[dst][-1]==b'new' and after['dir'][0]==before['dir'][0])
+                record(name,'stage-'+case,ok,(p.returncode,p.stdout,p.stderr,sorted(after),unchanged,source))
+
+        if cross_parent:
+            for flag in ('-v','--no-copy'):
+                with workspace():
+                    files()
+                    os.link('src','survivor')
+                    # Require that a same-mount rename works in this fixture.
+                    os.rename('src','dir/check')
+                    os.rename('dir/check','src')
+                    before = snapshot()
+                    p = call([flag,'src','dir/new'])
+                    after = snapshot()
+                    out = b"renamed 'src' -> 'dir/new'\n" if flag=='-v' else b''
+                    expected = dict(before)
+                    expected['dir/new'] = expected.pop('src')
+                    intact = (after['dir'][0]==before['dir'][0] and
+                              dict(after,dir=before['dir'])==expected)
+                    record(name,'identity'+flag,not p.returncode and p.stdout==out and not p.stderr and intact,
+                           (p.returncode,p.stdout,p.stderr,intact))
+            continue
+
+        if name not in ('cp','mv'):
+            continue
+        # The prompt is emitted after both slots have been registered.
+        for accept in (True,False):
+            with workspace(),boundary.deadline((name,accept)) as stack:
+                files()
+                task = stack.enter_context(subprocess.Popen([stage/name,'-i','src','dir/file'],env=env,
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                stack.callback(task.kill)
+                prompt = f"{name}: overwrite 'dir/file'? ".encode()
+                if task.stderr.read(len(prompt))!=prompt:
+                    raise ValueError((name,'missing prompt'))
+                os.rename('dir','saved')
+                os.mkdir('dir')
+                Path('dir/file').write_bytes(b'peer')
+                before = snapshot()
+                out,err = task.communicate(b'y\n' if accept else b'n\n')
+                after = snapshot()
+                if accept:
+                    allowed = {'saved','saved/file'}
+                    if name=='mv':
+                        allowed.add('src')
+                    changed = {k for k in before.keys()|after.keys() if before.get(k)!=after.get(k)}
+                    intact = (changed<=allowed and after['saved'][0]==before['saved'][0] and
+                              after['saved/file'][-1]==b'new' and ('src' in after)==(name=='cp'))
+                else:
+                    intact = before==after
+                record(name,'stage-rebind-'+('accept' if accept else 'decline'),
+                       intact and task.returncode==int(not accept) and not out and not err,
+                       (intact,task.returncode,out,err,sorted(after)))

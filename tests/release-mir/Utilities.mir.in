@@ -2458,11 +2458,11 @@ _111 = <Map<core::slice::Iter<'_, &[u8]>, {closure@applets/primitives/src/../por
 _120 = copy _105; _122 = &_89; _121 = <alloc::vec::Vec<u8> as Deref>::deref(move _122) -> [return: bb107, unwind unreachable];
 _125 = &_96; _124 = <alloc::vec::Vec<u8> as Deref>::deref(move _125) -> [return: bb108, unwind unreachable];
 _123 = core::bool::<impl bool>::then_some::<&[u8]>(copy _95, move _124) -> [return: bb109, unwind unreachable];
-_119 = prepare_staged(copy _12, move _120, move _111, move _121, const false, move _123) -> [return: bb110, unwind unreachable];
+_119 = prepare_staged(copy _12, move _120, move _111, move _121, const false, move _123, copy _1, copy _13) -> [return: bb110, unwind unreachable];
 _126 = discriminant(_119); switchInt(move _126) -> [0: bb112, 1: bb111, otherwise: bb2];
-_128 = move ((_119 as Err).0: alloc::string::String); _130 = <Files<'_> as DerefMut>::deref_mut(move _12) -> [return: bb113, unwind unreachable];
+_128 = move ((_119 as Err).0: alloc::vec::Vec<u8>); _130 = <Files<'_> as DerefMut>::deref_mut(move _12) -> [return: bb113, unwind unreachable];
 _127 = move ((_119 as Ok).0: alloc::vec::Vec<alloc::vec::Vec<u8>>); _118 = move _127; _133 = FxSet::<(u64, u64, alloc::vec::Vec<u8>)>::new() -> [return: bb116, unwind unreachable];
-_132 = &_128; _131 = alloc::string::String::as_bytes(move _132) -> [return: bb114, unwind unreachable];
+_132 = &_128; _131 = alloc::vec::Vec::<u8>::as_slice(move _132) -> [return: bb114, unwind unreachable];
 _129 = emit_stderr(move _130, move _131) -> [return: bb115, unwind unreachable];
 _0 = const 1_i32; drop(_128) -> [return: bb456, unwind unreachable];
 _134 = FxMap::<(u64, u64), alloc::vec::Vec<u8>>::new() -> [return: bb117, unwind unreachable];

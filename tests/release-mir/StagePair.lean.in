@@ -1,0 +1,43 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Event where
+  | pin | pinError | invalid | valid | outside | dup | dupError | dst | tmp | ok
+  | pair | error | errno | diagnose | empty | all | seal | split | reject | ready | other
+  deriving DecidableEq
+
+def gate (sealedJob : Bool) : List Bool := @gate@
+def pin (pinErr empty up dot same : Bool) : List Event := @pin@
+def duplicate : Nat × Nat := (@command@,@minimum@)
+def publish (child wrong outside withinBase dupErr : Bool) : List Event := @publish@
+def client (literal single failed sealError : Bool) : List Event := @client@
+
+theorem stagePair : gate true = List.replicate 9 false ∧
+    gate false = [true,true,false,true,false,false,false,false,false] ∧
+    duplicate = (1030,3) := by decide
+
+theorem lookupResult : ∀ failed empty up dot same : Bool,
+    pin failed empty up dot same =
+      if failed then [.pin,.pinError]
+      else if empty || up || dot || same then [.pin,.invalid]
+      else [.pin,.valid] := by decide
+
+theorem publication : ∀ child wrong outside withinBase dupErr : Bool,
+    publish child wrong outside withinBase dupErr =
+      if child then [.dst,.ok]
+      else if wrong || outside || !withinBase then [.outside]
+      else if dupErr then [.dup,.dupError]
+      else [.dup,.dst,.tmp,.ok] := by decide
+
+theorem stageNames : ∀ literal single failed sealError : Bool,
+    client literal single failed sealError =
+      if literal && !single then [.reject]
+      else if literal && failed then [.dst,.tmp,.pair,.error,.dst,.errno,.diagnose,.reject]
+      else (if literal then [.dst,.tmp,.pair,.empty] else [.all]) ++
+        (if sealError then [.seal,.reject] else [.seal,.split,.ready]) := by decide
+
+theorem pairFailure (sealError : Bool) :
+    client true true true sealError = [.dst,.tmp,.pair,.error,.dst,.errno,.diagnose,.reject] := by
+  rw [stageNames]
+  rfl

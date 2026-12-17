@@ -61,12 +61,29 @@ def files():
     os.link('dst','alias')
 
 
-# Standalone regression while these diagnostics are still under review.
+# Also allow focused runs of the parent checks in disposable guests.
 if sys.argv[2:]==['--copy-parents']:
     standard_cli.copy_parent_errors(stage,workspace,files,snapshot,record,env)
     if len(seen)!=28:
         raise ValueError(('incomplete parent review',len(seen)))
     print('COPY_PARENTS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--stage-open']:
+    standard_cli.stage_open(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=4:
+        raise ValueError(('incomplete stage open review',len(seen)))
+    print('STAGE_OPEN',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:] in (['--stage-pairs'],['--move-identity']):
+    cross = sys.argv[2]=='--move-identity'
+    standard_cli.stage_pairs(stage,workspace,files,snapshot,record,env,cross_parent=cross)
+    if len(seen)!=(6 if cross else 34):
+        raise ValueError(('incomplete staging review',len(seen)))
+    print('STAGE_PAIRS',len(seen),failed)
     sys.exit(int(failed!=0))
 
 
@@ -587,6 +604,8 @@ for path in sorted(stage.iterdir()):
 standard_cli.exercise(stage, workspace, files, snapshot, record, env)
 standard_cli.entries(stage, workspace, files, snapshot, record, env)
 standard_cli.parent_errors(stage, workspace, files, snapshot, record, env)
+standard_cli.copy_parent_errors(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env)
 lexical.exercise(stage, workspace, files, snapshot, run, record, env)
 lexical.grammar(stage, workspace, files, snapshot, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)

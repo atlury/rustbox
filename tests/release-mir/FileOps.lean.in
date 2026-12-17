@@ -266,3 +266,8 @@ theorem stageNames {α : Type} (dst tmp : List α) :
 -- Failed exclusive creation never grants ownership of the temporary entry.
 theorem stageBytes (failed created : Bool) (old : Option Nat) (h : created = false) :
     (if failed && created then none else old) = old := by simp [h]
+
+-- A failed name request stops before passing either name to the file layer.
+theorem stageRandom (request : Except Int (List UInt8)) (err : Int)
+    (h : request = .error err) (next : List UInt8 → Except Int Unit) :
+    request.bind next = .error err := by simp [h, Except.bind]

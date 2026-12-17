@@ -21,7 +21,7 @@ def validate(arch, files, out):
              "backupType argBackup envBackup suffix splitName backupPath backup sparse copyStream hole "
              "maxVersion willNumber tree missing target justCreated justLink backupSrc sameEntry sameFile writable prompt "
              "metadata xattrs preserve parents restore copyOne skipped cp idValue identical mkdirs "
-             "install stripFile pid signals send kill stageNames stageBytes").split()
+             "install stripFile pid signals send kill stageNames stageBytes stageRandom").split()
     scope = ("acl_tools apply_chmod_recursive apply_ownership apply_preserve_attr check_backup_not_src "
              "check_missing_operands check_not_just_created check_not_just_created_symlink chmod "
              "chown_common copy_attr_and_mode copy_one prepare_staged copy_reg_bytes copy_reg_stream copy_xattrs cp describe_change "
@@ -45,7 +45,7 @@ def validate(arch, files, out):
                 "missing justCreated justLink backupSrc sameEntry sameFile writable prompt metadata "
                 "parents restore copyOne cp mkdirs install stageBytes").split()
     hits = certify(arch, out, files, "fileops", "FileOps", "FileOpsConstants",
-                   crates, 116, names, variants, scope, stat)
+                   crates, 117, names, variants, scope, stat)
     # On the non-directory path, the returned bytes must come directly
     # from the destination argument, before any source path processing.
     target, = [graph(b).splitlines() for _, s, b in bodies(text) if s.startswith("fn target_path_for(")]

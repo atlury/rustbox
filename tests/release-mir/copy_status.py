@@ -144,7 +144,7 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 return a[1]
             if fn == "prepare_staged":
                 require(a[:3], ["sys", [SOURCE], [DEST]])
-                require(a[4:], [False, NONE])
+                require(a[4:], [False, NONE, tool, "locale"])
                 events.append("prepare")
                 return (int(fail == 1), [STAGE])
             if fn == "stat":

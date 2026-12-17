@@ -144,6 +144,7 @@ import macros
 import predicates
 import xargs_path
 import backup_path
+import stage_path
 import link_trace, link_parents
 import removal_path
 import follow
@@ -849,6 +850,7 @@ if __name__ == "__main__":
             restart_path.validate(arch, out)
             xargs_path.validate(arch, files, out)
             backup_path.validate(arch, files, out)
+            stage_path.validate(arch, files, out)
             link_trace.validate(arch, files, out)
             link_parents.validate(arch, files, out)
             removal_path.validate(arch, files, out)

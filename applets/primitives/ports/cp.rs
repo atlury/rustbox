@@ -1491,11 +1491,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         dsts,
         &opts.backup_suffix,
         opts.parents,
-        dst_is_dir.then_some(&dst_arg),
+        dst_is_dir.then_some(&dst_arg), program_name, locale,
     ) {
         Ok(stages) => stages,
         Err(e) => {
-            emit_stderr(sys, e.as_bytes());
+            emit_stderr(sys, e.as_slice());
             return 1;
         }
     };

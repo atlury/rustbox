@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3614),('compact',3602)]:
+    for mode,count in [('full',3676),('compact',3664)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -169,6 +169,17 @@ for name,group in sorted(rows.items()):
     pressure = sorted(k for k in cases if k.startswith('pair-') and k.endswith(('-stdout','-stderr')))
     if len(primary)!=1 or not pressure:
         sys.exit('missing output or diagnostic pressure for '+name)
+    if name in ('cp','mv','install','ginstall'):
+        required = {'parent-'+side+'-'+part for side in ('in','out') for part in ('missing','dst')}
+        required.update(('parent-close-state','parent-resume-state','parent-resume-message',
+                         'stage-fd-4','stage-fd-5','stage-raw','stage-dots','stage-absolute','stage-symlink',
+                         'stage-sibling' if name=='mv' else 'stage-directory'))
+        if name in ('cp','mv'):
+            required.update(('stage-rebind-accept','stage-rebind-decline'))
+        else:
+            required.add('stage-leading')
+        if not required <= cases:
+            sys.exit('incomplete staging cases for '+name)
     if name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod','id','ls','dir','vdir'):
         flags = {'-Z','--context'}
         if name!='mv':

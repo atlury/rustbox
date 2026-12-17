@@ -31,6 +31,10 @@ with TemporaryDirectory() as tmp:
     (root/'effects.csv').write_bytes(table)
     for key,reason in (
             ('STANDARD uname 226 17','incomplete standard option checks'),
+            ('EFFECT mv parent-resume-state pass','missing guest case'),
+            ('EFFECT install parent-out-dst pass','missing guest case'),
+            ('EFFECT ginstall stage-fd-5 pass','missing guest case'),
+            ('EFFECT cp stage-rebind-accept pass','missing guest case'),
             ('EFFECT link parent-resume pass','missing guest case'),
             ('EFFECT ln parent-sT-in-dst pass','missing guest case'),
             ('EFFECT ln parent-T-out-missing pass','missing guest case'),
@@ -88,4 +92,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 31 incomplete or misattributed reports rejected')
+print('310 rows verified and 35 incomplete or misattributed reports rejected')

@@ -346,3 +346,9 @@ theorem syncParent (lookup opened synced : Bool) :
 
 theorem outputKey (d i d' i' : Nat) (n n' : List UInt8) :
     (d,i,n) = (d',i',n') ↔ d = d' ∧ i = i' ∧ n = n' := by simp
+
+-- The destination directory and its duplicate denote the same open object.
+theorem stagePair (parent sibling : Nat) (same : sibling = parent)
+    (before : List Nat) :
+    (before ++ [parent,sibling]).drop before.length = [parent,parent] := by
+  simp [same]
