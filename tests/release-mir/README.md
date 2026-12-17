@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,320 | 14,320 |
-| Blocks | 276,077 | 276,059 |
-| Blocks in bodies with local checks | 276,077 | 276,059 |
+| Blocks | 276,094 | 276,076 |
+| Blocks in bodies with local checks | 276,094 | 276,076 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,9 +623,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,320 | 14,320 |
-| Block and flag combinations | 291,617 | 291,599 |
-| Explicit non-consuming uses including value returns | 234,344 | 234,156 |
-| Consuming uses including whole drops | 225,918 | 225,908 |
+| Block and flag combinations | 291,634 | 291,616 |
+| Explicit non-consuming uses including value returns | 234,357 | 234,169 |
+| Consuming uses including whole drops | 225,926 | 225,916 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,766-body subset | 69,726 | 69,713 |
 | Independently rejected mutations in that subset | 1,766 | 1,766 |
@@ -701,19 +701,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,420 ARM64 and 7,418 x86_64
+[The error reader](residual.py) checks all 7,421 ARM64 and 7,419 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,323 and 5,322 cases respectively. The remaining successful
+Continue in 5,324 and 5,323 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,406
-conversions on ARM64 and 7,404 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,407
+conversions on ARM64 and 7,405 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2075,8 +2075,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 179 graphs, 7,434 ARM64 blocks and
-7,435 x86_64 blocks, with 69 x86_64 graph variants. Of 93 promoted
+The [reader](sysplatform.py) checks 179 graphs, 7,451 ARM64 blocks and
+7,452 x86_64 blocks, with 69 x86_64 graph variants. Of 94 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -7209,9 +7209,10 @@ argument of the Linux syscall. The constant check binds the job to
 `Job::Move` and the ordinary rename filter to zero and
 `RENAME_NOREPLACE`.
 
-[Fourteen Lean theorems](MoveMount.lean.in) check the decisions. The
-ordinary move scan consumes one parent per back edge. An arbitrary
-finite prefix of equal mount IDs preserves the first ID. Exhaustion
+[Seventeen Lean theorems](MoveMount.lean.in) check the decisions. The
+ordinary move scan starts with destination parents and consumes one
+parent per back edge. An arbitrary finite prefix of equal mount IDs
+preserves the first ID. Exhaustion
 keeps the narrow mask. A failed lookup stops preparation. A mismatch
 selects the copy mask without consulting later parents. Consequently
 a mismatch can prevent observation of a later lookup failure.
@@ -7223,9 +7224,23 @@ ordinary source parent rights matches the directory destination mask.
 Exchange skips the scan, uses the same entry mask on both parents
 and selects the filter branch that requests flag 2. The reader checks
 the projected filter arguments. Kernel enforcement and emitted filter
-execution are separate assumptions. Each target rejected 39 changed
-decisions, including asymmetric rights, losing the directory bit,
-ignoring the exchange option and selecting the ordinary rename flags.
+execution are separate assumptions.
+
+For a mixed batch, the first ID belongs to the shared destination.
+The non-directory projection requires a regular file, a saved ID and
+a matching ID on that file's own pin. A failed lookup aborts preparation.
+Adding 16,386 to the read bit gives the same read, write and truncate
+mask as at the destination. The move filter emits the writable open
+flags only for exclusive creation. Reopening through the descriptor
+directory uses the read-only flags even when copying is enabled.
+These checks cover the selected arguments and branches. They assume
+a sealed filter, no inherited writable source descriptor, the open flag
+ABI and an unchanged binding between the pin and the entry being moved.
+
+Each target rejected 60 changed decisions. These include reading source
+mounts first, using a different pin, ignoring a lookup error, losing
+the directory bit, ignoring exchange, permitting non-exclusive creation
+and enabling writable descriptor reopens.
 
 Assume the Linux ABI, valid pinned descriptors, returning calls,
 reported file types and mount IDs, the decoded option number, iteration

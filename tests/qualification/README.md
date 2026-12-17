@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,744 | 3,732 |
+| Direct checks in [effects.py](effects.py) | 3,749 | 3,737 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -170,7 +170,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `15d4529a`, all four installations passed the direct checks and
+At `83b729d7`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
@@ -253,7 +253,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 58 incomplete or misattributed reports.
+to check rejection of 66 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -296,8 +296,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 76 proof results
-on each architecture. All 159 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 79 proof results
+on each architecture. All 165 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -317,12 +317,12 @@ on each architecture. All 159 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `15d4529a` executable set, 64 contracts pass all four checks.
+On the `83b729d7` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. Seven partial rows cover [staged outputs](#staged-outputs) for
-`cp`, `mv`, `install` and `ginstall`, plus three [move operations](#move-identity)
-for non-directories, directories and exchange.
+41. Eight partial rows cover [staged outputs](#staged-outputs) for
+`cp`, `mv`, `install` and `ginstall`, plus four [move operations](#move-identity)
+for non-directories, directories, mixed-mount regular files and exchange.
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
@@ -523,18 +523,20 @@ the disposable guest. Repeat with `/compact/usr/bin`. The table gives
 failures per installation on both architectures and profiles. A dash
 means this campaign did not run that option on the older build.
 
-| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` |
-| --- | ---: | ---: | ---: | ---: |
-| `--move-identity` | 12 | 8 | 0 | 0 |
-| `--move-entries` | 8 | 6 | 0 | 0 |
-| `--move-rebind` | 6 | 3 | 0 | 0 |
-| `--move-batches` | 5 | 5 | 5 | 1 |
-| `--move-exchange` | 6 | — | 4 | 0 |
-| `--move-peers` | 8 | — | 8 | 0 |
-| `--move-mixed` | 4 | — | 4 | 4 |
+| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` | `83b729d7` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `--move-identity` | 12 | 8 | 0 | 0 | 0 |
+| `--move-entries` | 8 | 6 | 0 | 0 | 0 |
+| `--move-rebind` | 6 | 3 | 0 | 0 | 0 |
+| `--move-batches` | 5 | 5 | 5 | 1 | 0 |
+| `--move-exchange` | 6 | — | 4 | 0 | 0 |
+| `--move-mixed` | 4 | — | 4 | 4 | 0 |
+| `--move-peers` | 8 | — | 8 | 0 | 0 |
+| `--move-mixed-limits` | 6 | — | — | 6 | 4 |
+| `--move-mixed-rebind` | 6 | — | — | 3 | 0 |
 
-The direct sweep includes 36 cases from the first five rows. The one
-mixed-mount case in `--move-batches` and the last two rows run separately.
+The direct sweep includes all 41 cases from the first six rows. The
+last three rows run separately on each installation.
 
 The first six identity cases failed at `1176bd2e`. The expanded
 identity tests also failed eight times at `81627c36`. Check relative,
@@ -601,14 +603,58 @@ violate preservation. Waiting forever on a closed pipe deadlocks.
 This bound excludes unresponsive peers and changes to individual
 leaf entries by other callers.
 
-**Open mixed-mount failure.** The batch can still select copy permissions
-for all entries when only one source crosses mounts. In addition to the
-one failing batch case, `--move-mixed` tests both operand orders, keeping
-a second link to the local file. The verbose case copies the local file
-and loses its identity. With `--no-copy` both sources are refused. Only
-the foreign source should be refused and the local rename should still
-succeed. All five failures per installation remain outside the direct
-counts and block qualification.
+**Regular files across mounts.** At `15d4529a` one failing batch case
+and four `--move-mixed` cases showed that a foreign source could force
+an unrelated local file through the copy path. Test both operand orders
+and keep a second link to the local inode. The verbose case must report
+a rename for the local source and a copy for the foreign source in order.
+With `--no-copy`, refuse only the foreign source and preserve it. In
+both cases the local inode must reach its destination.
+
+At `83b729d7` the mount scan starts with the pinned target directory.
+For a mixed batch, the [move policy](../release-mir/README.md#move-parent-mounts)
+matches the destination's file access bits on each pinned local regular
+inode. A writable open during a move requires exclusive creation. Assume
+the move starts with no writable data descriptors for those inodes.
+The five cases now pass and are required by the direct sweep.
+
+**Parent replacement in a mixed batch.** In `--move-mixed-rebind`,
+ask about the local overwrite first. Replace the source parent, target
+parent or both while blocked on the answer. Put peer entries at the
+original paths, including the intended foreign copy name when replacing
+the destination parent. Accepting must transfer the original inode and
+preserve both other hard links. Declining must preserve the local entries.
+Either answer must copy the foreign input into the pinned target directory,
+remove its original and leave the peer entries intact. Check the prompt,
+status, both streams and the directory snapshot. All three acceptances
+lost the source link at `15d4529a`. All six schedules now pass.
+
+[MoveBatch](../../proofs/MoveBatch.tla) explores 112 states with one
+local and one foreign regular file, distinct destination names, both
+processing orders and at most one replacement of each parent. TLC checks
+local identity, peer preservation, no loss of the foreign source on
+failure and eventual exit under weak fairness. It assumes a returning
+copy, an answered prompt, atomic local rename and returning diagnostics.
+Copying the local file, redirecting to a replacement and dropping a
+failed source each violate the invariant. Withholding completion after
+a failed write deadlocks. This model omits leaf replacements, failed
+cleanup and directory moves.
+
+**Write failure and remaining directory failure.** In the first case
+of each order in `--move-mixed-limits`, cap file size at one byte
+and ignore SIGXFSZ. Require a single write error for the foreign
+destination, status 1 and no stdout. Preserve the foreign source, the
+previous destination and all hard links. The independent local rename
+must still succeed. Both orders now pass. Previously the command also
+reported a failed write for the local file.
+
+The other four cases mix a local directory and a foreign file. Perform
+and reverse a native rename to establish the expected state, including
+the child's hard link and the target parent's link count. In either
+order the default command returns success with different inode state.
+With `--no-copy` it refuses both sources. The mixed move policy covers
+only pinned regular files. All four directory failures per installation
+remain open and block qualification.
 
 ### Directory-only removal
 
@@ -787,7 +833,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,952 direct checks,
+The two architectures and two profiles contribute 14,972 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
