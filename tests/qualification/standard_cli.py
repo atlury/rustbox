@@ -706,3 +706,44 @@ def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
                 record(name,'stage-rebind-'+('accept' if accept else 'decline'),
                        intact and task.returncode==int(not accept) and not out and not err,
                        (intact,task.returncode,out,err,sorted(after)))
+
+
+def move_rebind(stage,workspace,files,snapshot,record,env):
+    """Replace a parent at the overwrite prompt, keeping links to both entries."""
+    import boundary
+    from pathlib import Path
+    for which,parents in [('source',['empty']),('destination',['dir']),('both',['empty','dir'])]:
+        for accept in (True,False):
+            with workspace(),boundary.deadline(('mv',which,accept)) as stack:
+                files()
+                os.rename('src','empty/src')
+                os.link('empty/src','source-link')
+                os.link('dir/file','destination-link')
+                task = stack.enter_context(subprocess.Popen(
+                    [stage/'mv','-i','empty/src','dir/file'],env=env,
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                stack.callback(task.kill)
+                prompt = b"mv: overwrite 'dir/file'? "
+                if task.stderr.read(len(prompt))!=prompt:
+                    raise ValueError(('mv',which,'missing prompt'))
+                for parent in parents:
+                    os.rename(parent,'saved-'+parent)
+                    os.mkdir(parent)
+                    Path(parent,'src' if parent=='empty' else 'file').write_bytes(b'peer')
+                old = 'saved-empty' if 'empty' in parents else 'empty'
+                new = 'saved-dir' if 'dir' in parents else 'dir'
+                expected = snapshot()
+                out,err = task.communicate(b'y\n' if accept else b'n\n')
+                after = snapshot()
+                if accept:
+                    expected[new+'/file'] = expected.pop(old+'/src')
+                    link = expected['destination-link']
+                    expected['destination-link'] = (link[0],link[1]-1,*link[2:])
+                    for parent in (old,new):
+                        if parent in after:
+                            st = expected[parent]
+                            expected[parent] = (*st[:5],after[parent][5],st[6])
+                changed = sorted(k for k in expected.keys()|after.keys() if expected.get(k)!=after.get(k))
+                record('mv','rebind-'+which+('-accept' if accept else '-decline'),
+                       task.returncode==int(not accept) and not out and not err and not changed,
+                       (task.returncode,out,err,changed))
