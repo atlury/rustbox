@@ -547,9 +547,11 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 36 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 37 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
+
+[Composed paths](tests/release-mir/README.md#composed-release-paths) add 14 theorems and seven negative checks per architecture across 17 existing bodies. The checks connect selected filesystem, process, supervisor, decoder, publication and storage decisions. They do not increase the body count. Whole-command refinement, the general MIR translation and arbitrary concurrency and failure interleavings remain open.
 
 Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds after the ls extension correction each emitted 14,314 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 

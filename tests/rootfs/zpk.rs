@@ -213,6 +213,15 @@ oneshot = true
         let package = format!("/packages/{v}/rb-test-{v}.0-r0.apk");
         run(&["verify", &package])?;
         if boot == 0 {
+            if v == 2 {
+                // An interrupted local copy must leave the old payload and owner intact.
+                let short = "/run/rb-test-2.0-r0.apk";
+                let data = fs::read(&package)?;
+                fs::write(short, &data[..data.len() / 2])?;
+                run(&["add", "--upgrade", short]).expect_err("incomplete local upgrade");
+                inspect(1)?;
+                fs::remove_file(short)?;
+            }
             run(&["add", "--upgrade", &package])?;
         } else if remote {
             let transfer = |cut, args: &[&str]| crate::repository::transfer(v, cut, || run(args));

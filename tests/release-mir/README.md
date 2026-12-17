@@ -42,6 +42,59 @@ callee contracts. The inventory counts bodies with a check of any of
 these kinds. It cannot measure the fraction of behaviors proved or
 establish whole-command refinement.
 
+## Composed release paths
+
+The full run also runs [compose.py](compose.py) on 17 bodies per target.
+It follows MIR branches with concrete discriminants, checks bounds
+assertions and records selected results and calls. An unresolved switch,
+unexpected call or loop on these paths fails the run. The reader
+specializes calls to a finite set of outcomes. It checks agreement within
+each group before emitting a table for Lean. For example, all combinations
+with the same first failing sort operation must produce the same row.
+
+[Fourteen theorems](Compose.lean.in) use those tables and the focused
+init and filesystem proofs. Replay with `lean target/release-proofs/aarch64-compose.lean`
+or the x86_64 equivalent. Seven changes to copies of MIR after graph
+matching must cause the intended proofs to fail on both targets.
+
+| Operation | Inputs checked per target | Observation and limit |
+| --- | --- | --- |
+| Destination | Two operands, default or `-T`, destination stat failed | Both paths return the second operand literally. A directory requirement on a regular file implies failed create and rename requests across all eligible slots, including Move. The state proof assumes failed actions leave state unchanged. Applet dispatch and final exit status are tested separately. |
+| Wrapper startup | 18 paths through Execute and Niceness | First failed guard or entry to stdio. Neither path closes extra descriptors or changes resource limits. Credential comparisons are inputs. This assumes stdio preserves descriptors above 2 and leaves the later exec path open. |
+| PID 1 | Eight manual restart combinations | Exit status zero or nonzero, manually stopped or active, oneshot or persistent. For active persistent services, the retained request is immediately due exactly when all blocking conditions pass, including socket services. This assumes normal cleanup and a subsequent retry check. |
+| Zstandard | 44 decoder states | Eleven unit tags, empty or nonempty staging and a saved error or none. Finish returns the saved error first and otherwise accepts only an empty stage awaiting a new frame. |
+| Archive publication | 128 combinations | A plain, missing output and first successful temporary creation. Failure of the body, close, timestamp or mode prevents rename. Failed publication attempts cleanup. The connection to decoder failure assumes the sink propagates that error. |
+| Sort publication | 256 combinations | Eight operations through rename, with drop on all caller-owned temporary paths. For any finite sequence of atomic renames using private staging names, the last successful writer determines the target. Cleanup may itself fail. |
+| Disk replacement | 384 combinations | At offset 512 for 512-byte and 16,384-byte buffers. Prior read, fit, write, sync and readback govern success. Short transfers use length minus one. Comparison results are inputs. A write followed by an error may have changed the image. |
+
+The [two-writer model](../../proofs/SortPublish.tla) separates rename,
+cleanup and acknowledgement. TLC visited 148 distinct states. A changed
+model that left the target untouched on success violated LastWriter.
+This model abstracts locking and excludes crashes.
+
+The Python reader, opaque callees listed in the reader, library contracts,
+Linux effects and mapping from MIR operands to abstract outcomes remain
+trusted. The projection covers selected effects. It does not prove every
+instruction, callee, scheduler interleaving or complete command.
+
+For [executable observations](compose_cases.py), install host zstd and
+use the same offline guest inputs as the other case drivers.
+
+```sh
+python3 tests/release-mir/compose_cases.py "$stage" "$packages" "$logs" .
+python3 tests/release-mir/volume_cases.py "$stage" "$packages" "$logs" .
+```
+
+Repeat with the compact installation staged at the same location. Each
+guest checked 72 rejected cp, mv and install invocations, inherited pipe
+and resource-limit observations for four wrappers, sort output on failure
+and success, four truncated Zstandard streams and one complete stream.
+Volume tests compare the full GPT image with an independent byte fixture.
+Separate Linux unit runs exercised manual restart, condition loss and
+idle socket activation. The [package probe](../rootfs/zpk.rs) checks a
+failed partial local upgrade between two signed versions. The external
+provider is outside the Rustbox release MIR inventory.
+
 ## Control flow
 
 The full run joins every emitted `fn` by artifact, line and signature to

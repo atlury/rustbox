@@ -78,6 +78,7 @@ import records
 import system_io
 import vectors
 import flow
+import compose
 import fs_ops
 import help_text
 import numeric
@@ -815,6 +816,7 @@ if __name__ == "__main__":
         if args.full:
             inventory(arch, inputs, files, args.jobs)
             flow.validate(arch, files, out)
+            compose.validate(arch, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

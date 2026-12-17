@@ -1,0 +1,160 @@
+namespace Checked
+open InitRelease FileEffects BuildContracts
+set_option autoImplicit false
+
+abbrev Flags := Bool × Bool × Bool
+inductive EndResult | saved | short | ok deriving DecidableEq
+
+-- PROJECTIONS
+
+-- First stat failed, with exactly two operands. Row one selects -T.
+def selected (src dst : Bytes) (noTarget : Bool) :=
+  [src,dst][destinations[noTarget.toNat]?.getD 2]?.getD []
+
+theorem operand (src dst : Bytes) (noTarget : Bool) :
+    selected src dst noTarget = dst := by cases noTarget <;> rfl
+
+-- Use the first matching candidate even for Move, which can also use
+-- pinned directories and input slots. No slot at all is also legal.
+theorem attempts (w : World) (src dst : Bytes) (noTarget : Bool)
+    (bound : bounded w dst true) (needed : requiresDir dst.reverse)
+    (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)
+    (mode flags : Nat) (trunc excl : Bool) :
+    let d := selected src dst noTarget
+    refused w (rb_open_create_mode w d mode trunc excl) ∧
+    refused w (rb_rename_flags w src d flags) := by
+  simp only [operand]
+  cases slot : w.slot dst true with
+  | error e =>
+    obtain ⟨creation, rename, _⟩ := noSlotNoMutation w dst src e mode flags trunc excl bound slot
+    rw [creation]
+    exact ⟨by simp [refused, failed], rename⟩
+  | ok k =>
+    have member : k ∈ candidates w.layout w.pins dst true := by
+      unfold World.slot select at slot
+      split at slot
+      · contradiction
+      split at slot
+      next h => cases slot; exact List.mem_of_mem_head? h
+      · contradiction
+    exact regularDestinationRefused w dst src k.1 k.2 bound slot needed
+      (regular k member) mode flags trunc excl
+
+-- The state can include contents, metadata and the source binding.
+-- Only the kernel's failed-action frame condition is assumed.
+theorem unchanged {S : Type} (w : World) (step : S → Action → S)
+    (frame : ∀ s a e, w.run a = .error e → step s a = s)
+    (r : Report) (bad : refused w r) (initial : S) :
+    (∃ e, r.2 = .error e) ∧ r.1.foldl step initial = initial := by
+  refine ⟨bad.1, ?_⟩
+  have failed := bad.2
+  generalize r.1 = xs at *
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    obtain ⟨e, h⟩ := failed a (by simp)
+    rw [List.foldl_cons, frame _ _ _ h]
+    exact ih (fun x hx => failed x (by simp [hx]))
+
+-- Execute and Niceness, with the first failing guard or all eight passed.
+-- Fields denote close_extra_fds, limit_resources, and entry to init_stdio.
+theorem wrapperPaths : ∀ i : Fin 18,
+    startup[i.val]? = some (false, false, decide (i.val % 9 = 8)) := by decide
+
+theorem inherited (i : Fin 18) (c : Child) (r w : Nat) (live : usable c r w) :
+    let calls := startup[i.val]?.getD (true,true,false)
+    let child := start (!(calls.1 || calls.2.1)) c
+    usable child r w ∧ child.cpu = c.cpu ∧ child.memory = c.memory := by
+  simp [wrapperPaths, start, live]
+
+-- handle_exit with pending Restart. Index by stopped, oneshot and nonzero
+-- status. Columns are return, Starting and retention of the manual request.
+theorem restartPaths : ∀ i : Fin 8, exits[i.val]? =
+    some (decide (i.val < 2), decide (i.val < 2), decide (i.val < 2)) := by decide
+
+theorem manualAfterExit (fixed before after : List InitGate.Sample)
+    (socket : Option String) (nonzero : Bool) (seconds : Nat) (last now : Int)
+    (hs : seconds < 2^64) :
+    let x := exits[nonzero.toNat]?.getD (false,false,false)
+    let gate := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after).1
+    x.1 ∧ retry x.2.1 none false x.2.2.toNat gate socket seconds last now = some 0 ↔
+      ∀ s ∈ fixed ++ after, s.blocking = true → s.met = true := by
+  cases nonzero <;> exact (and_iff_right rfl).trans (manualDue fixed before after socket seconds last now hs)
+
+-- The Zstandard decoder has eleven unit tags. An earlier error wins
+-- over the frame boundary test, including when the stage is empty.
+theorem decoderEnd : ∀ saved : Bool, ∀ unit : Fin 11, ∀ empty : Bool,
+    finishes[saved.toNat * 22 + unit.val * 2 + empty.toNat]? =
+    some (if saved then .saved else if unit.val = 0 ∧ empty then .ok else .short) := by decide
+
+-- First failure in name, path, lock, prepare, write, chmod, close, rename.
+-- Row eight is success. The last bit is attempted cleanup by this caller.
+theorem sortPaths : ∀ i : Fin 9, plans[i.val]? =
+    some (decide (7 ≤ i.val), decide (i.val = 8), decide (4 ≤ i.val ∧ i.val < 8)) := by decide
+
+-- Disjoint private temporary names and atomic rename. A cleanup failure
+-- may leave a private file, but cannot alter the destination binding.
+def publish {A : Type} (old : A) (job : Fin 9 × A) : A :=
+  let p := plans[job.1.val]?.getD (false,false,false)
+  if p.1 && decide (job.1.val ≠ 7) then job.2 else old
+
+theorem lastWriter {A : Type} (old : A) (jobs : List (Fin 9 × A)) :
+    jobs.foldl publish old =
+    ((jobs.filter (fun j => j.1.val == 8)).getLast?.map Prod.snd).getD old := by
+  induction jobs generalizing old with
+  | nil => rfl
+  | cons job jobs ih =>
+    rw [List.foldl_cons, ih]
+    have step : publish old job = if job.1.val = 8 then job.2 else old := by
+      unfold publish
+      rw [sortPaths]
+      simp
+      split <;> split <;> first | rfl | omega
+    rw [step, List.filter_cons]
+    by_cases ok : job.1.val = 8
+    · simp only [ok, beq_self_eq_true, ite_true]
+      cases jobs.filter (fun j => j.1.val == 8) <;> rfl
+    · simp [ok]
+
+-- First failing body, close, timestamp, mode, rename, or no failure.
+-- Once a private file exists, exactly one cleanup is attempted on error.
+theorem archivePaths : ∀ i : Fin 6, staged[i.val]? =
+    some (decide (4 ≤ i.val), decide (i.val = 5), decide (i.val < 5)) := by decide
+
+-- Under the sink contract a failed decoder is a body error. Even a
+-- successful close cannot authorize a rename after such an error.
+theorem incompleteFrame (saved : Bool) (unit : Fin 11) (empty : Bool)
+    (bad : saved ∨ unit.val ≠ 0 ∨ empty = false) :
+    let endState := finishes[saved.toNat * 22 + unit.val * 2 + empty.toNat]?
+    let firstFailure := if endState = some .ok then 5 else 0
+    staged[firstFailure]? = some (false, false, true) := by
+  rw [decoderEnd]
+  cases saved <;> cases empty <;> simp_all <;> rfl
+
+-- GPT-sized buffers. First failure in prior read/comparison, range check,
+-- write, fsync, or readback/comparison. Row five is complete success.
+-- An error after pwrite need not preserve the previous disk contents.
+theorem updatePaths : ∀ i : Fin 6, updates[i.val]? =
+    some (decide (2 ≤ i.val), decide (3 ≤ i.val), decide (4 ≤ i.val), decide (5 = i.val)) := by decide
+
+-- Project the failed request onto the caller's two file observations.
+-- The status is the model's error convention. Mapping the applet's final
+-- return value onto this convention is checked separately in the guest.
+theorem rejectedFiles {A : Type} (w : World) (src dst : Bytes) (noTarget : Bool)
+    (bound : bounded w dst true) (needed : requiresDir dst.reverse)
+    (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)
+    (mode flags : Nat) (trunc excl : Bool)
+    (step : (A × A) → Action → (A × A))
+    (frame : ∀ s a e, w.run a = .error e → step s a = s)
+    (files : A × A) (tool : Tool) :
+    let d := selected src dst noTarget
+    let r := if tool == .mv then rb_rename_flags w src d flags
+             else rb_open_create_mode w d mode trunc excl
+    let after := r.1.foldl step files
+    (∃ e, r.2 = .error e) ∧
+    Outcome.mk 1 (some after.1) after.2 = expected tool (requiresDir dst.reverse) files.1 files.2 := by
+  have h := attempts w src dst noTarget bound needed regular mode flags trunc excl
+  have create := unchanged w step frame _ h.1 files
+  have rename := unchanged w step frame _ h.2 files
+  cases tool <;> simp [expected, needed, create.2, rename.2, create.1, rename.1]
