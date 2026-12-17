@@ -64,21 +64,19 @@ def validate(arch, files, out):
         "timer::TimerEntry": "named config last_run",
         "timer::TimerManager": "named timers cron boot_time",
         "cron::Schedule": "named jobs last",
-        "notify::NotifyEvent": "named service_name ready main_pid",
         "notify::NotifyManager": "named sockets",
     })
     names = ("conditionParse conditionCheck conditions serviceNew stopSignal killSignal signalPid "
              "commandOption env insert new intern sorted bindControl allocate "
-             "schedule register pipes pipeFilter drainChanges advance dependencies "
-             "settled failed conflict conflictFilter reap applyEvents pollPipe "
+             "schedule register pipes pipeFilter advance dependencies "
+             "settled failed conflict conflictFilter reap "
              "step poll timeout timeoutItem dispatch stop startRequest restart "
              "pollConditions restarts triggers formatStatus writeStatus reloadCheck reload stopAll waitGroup "
              "reply bindAt nextTimeout deadline acceptPending collectReady writeFirst writeClosure reserve "
              "writeSecond init log registerSocket clearSockets triggered backoff newTimers addTimer sync "
-             "wakeup wakeupItem tick readCron reloadCron tickCron registerNotify drainNotify unregister "
-             "clearNotify").split()
+             "wakeup wakeupItem tick readCron reloadCron tickCron").split()
     scope = "condition service supervisor signal logging socket timer cron notify".split()
-    hits = certify(arch, out, files, "initevents", "InitEvents", "InitEventsConstants", crates, 63, names, ("readCron",), scope)
+    hits = certify(arch, out, files, "initevents", "InitEvents", "InitEventsConstants", crates, 62, names, ("readCron",), scope)
     path, = [p for p in files if p.name.startswith("rust_init-")]
     name = {s: pair[1] for (_, _, s), pair in hits.items()}
     for _, sig, body in bodies(path.read_text()):

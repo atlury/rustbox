@@ -53,11 +53,11 @@ def validate(arch, files, out):
         "Config": "named hostname timezone boot_mode parallel auto_reload modules commit_include commit_exclude commit_media commit_backup_limit log_target log_directory services timers",
         "TimerEntry": "named name exec interval calendar on_boot user",
         "ServiceConfig": "named name runlevel exec oneshot oneshot_timeout restart depends after before wants requires conflicts user group env condition memory_limit cpu_limit socket ready_cmd restart_delay restart_max_delay tty log_service service_dir setup_exec finish_exec down_signal notification_fd notify disabled_by_default",
-        "Notification": "named ready status",
+        "Notification": "named status",
     })
     names = ("validName ids member freeId plan systemId groups append cronField fiveFields cronMatch "
              "nextAfter decode fstab validate sourcePath entries units apply signal rank promote defaults "
-             "parse backupLimit restartDelay maxDelay configNames argv duration receive").split()
+             "parse backupLimit restartDelay maxDelay configNames argv duration").split()
     hits = certify(arch, out, files, "initconfig", "InitConfig", "InitConfigConstants", crates, 29, names)
     path, = [p for p in files if p.name.startswith("rustbox_init_core-")]
     keys = {sig: key for (_, _, sig), (_, key) in hits.items()}

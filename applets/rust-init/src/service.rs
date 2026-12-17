@@ -119,9 +119,9 @@ impl RunningService {
     }
 
     pub fn mark_ready(&mut self) {
-        self.ready = true;
-        self.start_deadline = None;
         if self.state == ServiceState::Starting && !self.config.oneshot && self.phase == ServicePhase::Run {
+            self.ready = true;
+            self.start_deadline = None;
             self.state = ServiceState::Running;
         }
     }

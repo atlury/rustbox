@@ -78,9 +78,6 @@ theorem pipes (tty disabled : Bool) :
 theorem pipeFilter (i : Option Nat) (config : Nat → Nat) :
     (i.map config).isSome = i.isSome := by cases i <;> rfl
 
-theorem drainChanges (n : Nat) (h : 0 < n) (fits : n ≤ 512) :
-    n-1 < 512 := by omega
-
 theorem advance (rank : Nat) : min rank 2 < 3 := by omega
 
 theorem dependencies (after rev : List Nat) (logger : Option Nat) (id : Nat) :
@@ -104,14 +101,6 @@ theorem conflictFilter (active : Nat → Bool) (svc : Option Nat) :
   cases svc <;> simp
 
 theorem reap (p : Int) : ¬ (p ≤ 0) ↔ p.toNat ≥ 1 := by omega
-
-theorem applyEvents (pid self : Nat) :
-    ¬(pid ≤ 2 ∨ pid > 2147483647 ∨ pid = self) ↔
-    (3 ≤ pid ∧ pid < 2147483648 ∧ pid ≠ self) := by omega
-
--- The final read can cross the stop threshold by up to 63 bytes.
-theorem pollPipe (seen n : Nat) (more : seen < 4096) (read : 0 < n ∧ n ≤ 64) :
-    seen+n ≤ 4159 ∧ 4096-(seen+n) < 4096-seen := by omega
 
 theorem step (watch dirty : Bool) :
     (!watch || dirty) = false ↔ watch ∧ ¬dirty := by simp
@@ -271,18 +260,3 @@ theorem reloadCron (old : List Nat) (result : Option (List Nat)) (h : result = n
 
 theorem tickCron (seconds last : Nat) :
     last < seconds/60 ↔ seconds ≥ (last+1)*60 := by omega
-
-theorem registerNotify (l r : List Nat) (name : Nat) :
-    (l ++ name :: r)[l.length]? = some name := by simp
-
-theorem drainNotify (packets : Nat) :
-    min packets 64 + (if packets > 64 then 1 else 0) = min packets 65 := by
-  split <;> omega
-
-theorem unregister (l r : List Nat) (name : Nat) (h : name ∉ l ++ r) :
-    (l ++ name :: r).erase name = l ++ r := by
-  simp at h
-  rw [List.erase_append_right _ h.1]; simp
-
-theorem clearNotify (sockets : List Nat) (n : Nat) (i : n < sockets.length) :
-    sockets.length-(n+1) < sockets.length-n := by omega

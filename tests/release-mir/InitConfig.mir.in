@@ -1811,34 +1811,3 @@ _30 = &_3; _29 = {closure@engines/init/src/lib.rs:574:19: 574:22} { multiplier: 
 _0 = Option::<u64>::map::<Duration, fn(u64) -> Duration {Duration::from_secs}>(move _25, Duration::from_secs) -> [return: bb27, unwind unreachable];
 goto -> bb28;
 return;
-
-rustbox_init_core receive fn <impl at engines/init/src/lib.rs:623:1: 623:18>::receive(_1: &mut Notification, _2: &str) -> (bool, Option<u32>) {
-_3 = copy ((*_1).0: bool); _4 = const Option::<u32>::None; _6 = core::str::<impl str>::lines(move _2) -> [return: bb1, unwind unreachable];
-_5 = <core::str::Lines<'_> as IntoIterator>::into_iter(move _6) -> [return: bb2, unwind unreachable];
-_7 = move _5; goto -> bb3;
-_9 = &mut _7; _8 = <core::str::Lines<'_> as Iterator>::next(move _9) -> [return: bb4, unwind unreachable];
-_10 = discriminant(_8); switchInt(move _10) -> [0: bb7, 1: bb6, otherwise: bb5];
-unreachable;
-_11 = copy ((_8 as Some).0: &str); _13 = &_11; _12 = <&str as PartialEq>::eq(move _13, const Notification::receive::promoted[0]) -> [return: bb8, unwind unreachable];
-_29 = copy ((*_1).0: bool); switchInt(move _29) -> [0: bb27, otherwise: bb26];
-switchInt(move _12) -> [0: bb10, otherwise: bb9];
-((*_1).0: bool) = const true; goto -> bb25;
-_14 = core::str::<impl str>::strip_prefix::<&str>(copy _11, const "STATUS=") -> [return: bb11, unwind unreachable];
-_15 = discriminant(_14); switchInt(move _15) -> [1: bb12, 0: bb17, otherwise: bb5];
-_16 = copy ((_14 as Some).0: &str); _20 = core::str::<impl str>::chars(move _16) -> [return: bb13, unwind unreachable];
-_19 = <Chars<'_> as Iterator>::take(move _20, const 256_usize) -> [return: bb14, unwind unreachable];
-_18 = <core::iter::Take<Chars<'_>> as Iterator>::collect::<String>(move _19) -> [return: bb15, unwind unreachable];
-_17 = Option::<String>::Some(move _18); drop(((*_1).1: core::option::Option<alloc::string::String>)) -> [return: bb16, unwind unreachable];
-((*_1).1: core::option::Option<alloc::string::String>) = move _17; goto -> bb25;
-_21 = core::str::<impl str>::strip_prefix::<&str>(copy _11, const "MAINPID=") -> [return: bb18, unwind unreachable];
-_22 = discriminant(_21); switchInt(move _22) -> [1: bb19, 0: bb24, otherwise: bb5];
-_23 = copy ((_21 as Some).0: &str); _27 = core::str::<impl str>::trim(move _23) -> [return: bb20, unwind unreachable];
-_26 = core::str::<impl str>::parse::<u32>(move _27) -> [return: bb21, unwind unreachable];
-_25 = Result::<u32, ParseIntError>::ok(move _26) -> [return: bb22, unwind unreachable];
-_24 = Option::<u32>::or(move _25, move _4) -> [return: bb23, unwind unreachable];
-_4 = move _24; goto -> bb25;
-goto -> bb25;
-goto -> bb3;
-_28 = Not(copy _3); goto -> bb28;
-_28 = const false; goto -> bb28;
-_0 = (move _28, move _4); return;

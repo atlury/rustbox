@@ -3229,14 +3229,14 @@ def store_rules(candidates, hits):
             (head+[("#when true", ["%2"]), ("#record RangeFrom start", ["1"]),
                    ("#index", ["arg0.s", "%4"]), ("#store arg0.s", ["%5"])], "true")])
 
-    marked = [("#store arg0.ready", ["true"]), ("#store arg0.start_deadline", ["$None"]),
-              ("Eq", ["arg0.state", "$ServiceState::Starting"])]
-    starting = marked+[("#when true", ["%2"])]
+    marked = [("Eq", ["arg0.state", "$ServiceState::Starting"])]
+    starting = marked+[("#when true", ["%0"])]
     daemon = starting+[("#when false", ["arg0.config.oneshot"]), ("Eq", ["arg0.phase", "$ServicePhase::Run"])]
     require("rust_init", "::mark_ready(_1: &mut RunningService)", [
-        (marked+[("#when false", ["%2"])], "()"), (starting+[("#when true", ["arg0.config.oneshot"])], "()"),
-        (daemon+[("#when false", ["%5"])], "()"),
-        (daemon+[("#when true", ["%5"]), ("#store arg0.state", ["$ServiceState::Running"])], "()")])
+        (marked+[("#when false", ["%0"])], "()"), (starting+[("#when true", ["arg0.config.oneshot"])], "()"),
+        (daemon+[("#when false", ["%3"])], "()"),
+        (daemon+[("#when true", ["%3"]), ("#store arg0.ready", ["true"]),
+                ("#store arg0.start_deadline", ["$None"]), ("#store arg0.state", ["$ServiceState::Running"])], "()")])
 
     charge = [("saturating_add", ["arg0.nodes", "arg1"]), ("#store arg0.nodes", ["%0"]),
               ("#load arg0.nodes", []), ("Gt", ["%2", "16384"])]

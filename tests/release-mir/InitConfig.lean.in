@@ -121,7 +121,3 @@ theorem argv (single double : Bool) (h : ¬ (single ∧ double)) :
 
 theorem duration (n : Nat) :
     n*86400 ≤ 18446744073709551615 ↔ n ≤ 213503982334601 := by omega
-
-theorem receive (before seen : Bool) :
-    ((before || seen) && !before) = (seen && !before) := by
-  cases before <;> cases seen <;> decide

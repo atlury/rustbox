@@ -612,27 +612,26 @@ impl TimerEntry {
     }
 }
 
-/// Readiness is latched per registration. Status replaces the previous text
-/// and valid PID requests are forwarded for runtime ownership checks.
+/// Parse each datagram independently. Only the supervisor can latch readiness
+/// after it has checked the associated PID request.
 #[derive(Default)]
 pub struct Notification {
-    pub ready: bool,
     pub status: Option<String>,
 }
 
 impl Notification {
     pub fn receive(&mut self, msg: &str) -> (bool, Option<u32>) {
-        let was_ready = self.ready;
+        let mut ready = false;
         let mut pid = None;
         for line in msg.lines() {
             if line == "READY=1" {
-                self.ready = true;
+                ready = true;
             } else if let Some(value) = line.strip_prefix("STATUS=") {
                 self.status = Some(value.chars().take(256).collect());
             } else if let Some(value) = line.strip_prefix("MAINPID=") {
                 pid = value.trim().parse().ok().or(pid);
             }
         }
-        (self.ready && !was_ready, pid)
+        (ready, pid)
     }
 }

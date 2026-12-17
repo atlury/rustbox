@@ -26,7 +26,7 @@ def validate(arch, files, out):
     names = ("config configError runtime services serviceError scripts smallFile quote logLink units "
              "tomls enabled defaultRoute procEarly virtualFs stdio fstab mountOption point mounted add "
              "fromCmdline load features loadModules gpu pci fallback files credentials user group "
-             "triggers commitChild childArg logCycle eligible adopt adoptFilter fingerprint paths "
+             "triggers commitChild childArg logCycle fingerprint paths "
              "snapshotName upper commit snapshot rollback diff walk media wipe backups byDate hooks "
              "byName timestamp human ttyPath consoles interactive resolveTty handlers writeSlices "
              "control shutdown symbols symbol tryBoot signalAll release "

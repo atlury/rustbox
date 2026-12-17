@@ -24,7 +24,7 @@ const STATUS_TMP_FILE: &str = "/run/rust-init/.status.tmp";
 const RELOAD_TRIGGER: &str = "/run/rust-init/reload";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct ServiceId(usize);
+pub(crate) struct ServiceId(pub(crate) usize);
 
 #[derive(Default)]
 struct NameTable {
@@ -502,7 +502,7 @@ impl Supervisor {
                     break;
                 }
                 Ok(_) => self.triggers_dirty = true,
-                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if matches!(e.kind(), linux::io::ErrorKind::WouldBlock | linux::io::ErrorKind::Interrupted) => break,
                 Err(_) => {
                     let _ = crate::syscall::close_fd(fd);
                     self.trigger_inotify_fd = None;
@@ -1157,25 +1157,30 @@ impl Supervisor {
         self.status_dirty = true;
     }
 
-    fn apply_notify_events(&mut self, events: Vec<crate::notify::NotifyEvent>) {
+    fn apply_notify_events(&mut self) {
         let self_pid = linux::process::id();
-        for event in events {
-            let Some(svc_id) = self.name_table.lookup(&event.service_name) else { continue };
-            if let Some(pid) = event.main_pid {
+        for &(svc_id, ready, main_pid) in &self.poll_notifications {
+            let Some(svc) = self.slots[svc_id.0].as_ref() else { continue };
+            if svc.phase != ServicePhase::Run || svc.pid.is_none()
+                || !matches!(svc.state, ServiceState::Starting | ServiceState::Running)
+            {
+                continue;
+            }
+            let name = self.name_table.get(svc_id);
+            if let Some(pid) = main_pid {
                 if pid <= 2 || pid > i32::MAX as u32 || pid == self_pid {
                     crate::logging::log(&format!(
                         "  WARNING: rejecting unsafe MAINPID={} for '{}'",
-                        pid, event.service_name
+                        pid, name
                     ));
                     continue;
                 }
-                let owned_by_other = self
-                    .iter_sorted()
+                let owned_by_other = self.iter_sorted()
                     .any(|(oid, _, s)| oid != svc_id && s.pid == Some(pid));
                 if owned_by_other {
                     crate::logging::log(&format!(
                         "  WARNING: rejecting MAINPID={} for '{}' (already owned by another service)",
-                        pid, event.service_name
+                        pid, name
                     ));
                     continue;
                 }
@@ -1183,7 +1188,7 @@ impl Supervisor {
                 if !can_adopt(svc, pid) {
                     crate::logging::log(&format!(
                         "  Rejecting MAINPID={pid} for '{}'",
-                        event.service_name
+                        name
                     ));
                     continue;
                 }
@@ -1204,15 +1209,15 @@ impl Supervisor {
                         .and_then(|f| f.write_all(pid.to_string().as_bytes()));
                     crate::logging::log(&format!(
                         "  Service '{}' adopted MAINPID {pid}",
-                        event.service_name
+                        name
                     ));
                 }
             }
-            if event.ready {
-                if let Some(svc) = self.slots[svc_id.0].as_mut() {
-                    svc.mark_ready();
-                    self.status_dirty = true;
-                }
+            let Some(svc) = self.slots[svc_id.0].as_mut() else { continue };
+            if ready && !svc.ready {
+                svc.mark_ready();
+                self.status_dirty = true;
+                crate::logging::log(&format!("  Service '{name}' is ready (notify)"));
             }
         }
     }
@@ -1230,7 +1235,8 @@ impl Supervisor {
         let mut saw_eof_or_err = false;
 
         while cumulative < MAX_NOTIFY_PIPE_BYTES {
-            match crate::syscall::read_raw(rd_fd, &mut buf) {
+            let limit = (MAX_NOTIFY_PIPE_BYTES - cumulative).min(buf.len());
+            match crate::syscall::read_raw(rd_fd, &mut buf[..limit]) {
                 Ok(0) => {
                     saw_eof_or_err = true;
                     break;
@@ -1242,7 +1248,7 @@ impl Supervisor {
                         break;
                     }
                 }
-                Err(ref e) if e.kind() == linux::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if matches!(e.kind(), linux::io::ErrorKind::WouldBlock | linux::io::ErrorKind::Interrupted) => break,
                 Err(_) => {
                     saw_eof_or_err = true;
                     break;
@@ -1256,15 +1262,16 @@ impl Supervisor {
         }
         if saw_newline {
             if let Some(svc) = self.slots[id.0].as_mut() {
-                svc.mark_ready();
                 svc.close_notify_pipe();
+                if !svc.ready {
+                    svc.mark_ready();
+                    self.status_dirty = true;
+                }
             }
-            self.status_dirty = true;
-            crate::logging::log(&format!("  Service '{name}' is ready (notification-fd)"));
         } else if saw_eof_or_err || cumulative >= MAX_NOTIFY_PIPE_BYTES {
             if cumulative >= MAX_NOTIFY_PIPE_BYTES {
                 crate::logging::log(&format!(
-                    "  WARNING: closing flooded notification-fd for '{name}' (> {MAX_NOTIFY_PIPE_BYTES} bytes without newline)"
+                    "  WARNING: closing flooded notification-fd for '{name}' ({MAX_NOTIFY_PIPE_BYTES} bytes without newline)"
                 ));
             }
             if let Some(svc) = self.slots[id.0].as_mut() {
@@ -1502,7 +1509,7 @@ impl Supervisor {
                 }
                 PollTag::NotifySocket(id) => {
                     if has_in {
-                        self.notify.drain(self.name_table.get(id), &mut self.poll_notifications);
+                        self.notify.drain(self.name_table.get(id), id, &mut self.poll_notifications);
                     } else if has_err {
                         self.poll_ids.push((0, id));
                     }
@@ -1542,9 +1549,7 @@ impl Supervisor {
         }
 
         if !self.poll_notifications.is_empty() {
-            let mut events = core::mem::take(&mut self.poll_notifications);
-            self.apply_notify_events(events.drain(..).collect());
-            self.poll_notifications = events;
+            self.apply_notify_events();
         }
         for i in 0..self.poll_ids.len() {
             if self.poll_ids[i].0 == 3 {
@@ -2388,7 +2393,6 @@ mod tests {
     use crate::prelude::*;
     use super::Supervisor;
     use crate::config::ServiceConfig;
-    use crate::notify::NotifyEvent;
     use crate::service::{RunningService, ServiceState};
     use rustbox_init_abi::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -2602,9 +2606,11 @@ mod tests {
     fn apply_notify_events_adopts_valid_child_mainpid_and_rejects_unsafe_pids() {
         let mut sup = Supervisor::new();
         let cfg = svc("notifyd");
-        let running = RunningService::new(&cfg);
-        let id = sup.intern_slot("notifyd");
-        sup.slots[id.0] = Some(running);
+        let mut running = RunningService::new(&cfg);
+        // The test launcher and its direct child share a session.
+        running.pid = Some(std::process::id());
+        let target = sup.intern_slot("notifyd");
+        sup.slots[target.0] = Some(running);
 
         let mut child = std::process::Command::new("/bin/sleep")
             .arg("5")
@@ -2627,26 +2633,18 @@ mod tests {
             std::process::id(),
             valid_pid,
         ] {
-            sup.apply_notify_events(vec![NotifyEvent {
-                service_name: "notifyd".into(),
-                ready: false,
-                main_pid: Some(bad_pid),
-            }]);
+            sup.poll_notifications = vec![(target, true, Some(bad_pid))];
+            sup.apply_notify_events();
             assert_eq!(
-                sup.get_svc("notifyd").and_then(|s| s.pid),
-                None,
+                sup.get_svc("notifyd").map(|s| (s.pid, s.ready)),
+                Some((Some(std::process::id()), false)),
                 "unsafe MAINPID={bad_pid} must be rejected"
             );
         }
 
         sup.slots[id.0] = None;
-        // The test launcher and its direct child share a session.
-        sup.svc_mut(sup.name_table.lookup("notifyd").unwrap()).unwrap().pid = Some(std::process::id());
-        sup.apply_notify_events(vec![NotifyEvent {
-            service_name: "notifyd".into(),
-            ready: true,
-            main_pid: Some(valid_pid),
-        }]);
+        sup.poll_notifications = vec![(target, true, Some(valid_pid))];
+        sup.apply_notify_events();
         assert_eq!(
             sup.get_svc("notifyd").and_then(|svc| svc.pid),
             Some(valid_pid)

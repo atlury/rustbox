@@ -110,8 +110,21 @@ fn main() {
             assert_eq!(parse_duration(&format!("{n}{suffix}")).map(|d| d.as_secs()), n.checked_mul(mul).filter(|&x| x>0));
         }
     }
-    let mut status = Notification::default();
-    assert_eq!(status.receive("READY=1\nMAINPID=22\nMAINPID=bad"),(true,Some(22)));
-    assert_eq!(status.receive("READY=1"),(false,None));
+    // Only status persists across datagrams. Select the last valid PID
+    // and status independently of the parser's forward traversal.
+    let fields = ["", "READY=1", "READY=10", "MAINPID=22", "MAINPID=bad",
+                  "MAINPID= 33 ", "STATUS=busy", "STATUS="];
+    let mut state = Notification::default();
+    let mut status = None;
+    for code in 0..4096 {
+        let words = [0,3,6,9].map(|shift| fields[(code >> shift) & 7]);
+        let pid = words.iter().rev().find_map(|w| match *w {
+            "MAINPID=22" => Some(22), "MAINPID= 33 " => Some(33), _ => None,
+        });
+        status = words.iter().rev().find_map(|w| w.strip_prefix("STATUS=")).or(status);
+        let msg = words.join(if code % 2 == 0 { "\r\n" } else { "\n" });
+        assert_eq!(state.receive(&msg), (words.contains(&"READY=1"), pid));
+        assert_eq!(state.status.as_deref(), status);
+    }
     println!("INIT_CONFIG_OK");
 }

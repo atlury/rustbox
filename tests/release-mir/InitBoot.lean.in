@@ -116,17 +116,6 @@ theorem childArg (fallback : Nat) : (none : Option Nat).getD fallback = fallback
 
 theorem logCycle (i : Nat) (h : i < 16) : 1+i < 17 := by omega
 
-theorem eligible (ids : List Nat) (uid : Nat) :
-    (ids.length = 4 ∧ ∀ v ∈ ids, v = uid) ↔ ids = List.replicate 4 uid := by
-  exact List.eq_replicate_iff.symm
-
-theorem adopt (serviceSid newSid parent pid : Nat) (currentOk otherOk : Bool) :
-    (currentOk ∧ otherOk ∧ newSid = serviceSid ∧ parent = pid) →
-    parent = pid ∧ newSid = serviceSid := by grind
-
-theorem adoptFilter (pid : Nat) (h : pid ≤ 2147483647) :
-    pid < 10000000000 := by omega
-
 theorem fingerprint (children leaves : Nat) (h : leaves ≤ 3*children) :
     4+children+leaves ≤ 4+4*children := by omega
 

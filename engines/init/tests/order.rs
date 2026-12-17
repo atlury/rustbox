@@ -168,11 +168,12 @@ fn retry_boundaries() {
 }
 
 #[test]
-fn notifications_latch_readiness_and_bound_status() {
+fn notifications_report_each_request_and_bound_status() {
     let mut state = Notification::default();
     assert_eq!(state.receive("READY=10\nMAINPID=-1"), (false, None));
     assert_eq!(state.receive("READY=1\r\nMAINPID=7\nMAINPID=oops"), (true, Some(7)));
-    assert_eq!(state.receive("READY=1\nMAINPID=9\nMAINPID=11"), (false, Some(11)));
+    assert_eq!(state.receive("READY=1\nMAINPID=9\nMAINPID=11"), (true, Some(11)));
+    assert_eq!(state.receive("STATUS=waiting"), (false, None));
     state.receive(&format!("STATUS={}", "λ".repeat(257)));
     assert_eq!(state.status.unwrap(), "λ".repeat(256));
 }

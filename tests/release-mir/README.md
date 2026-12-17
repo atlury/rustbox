@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,330 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,319 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -206,12 +206,50 @@ descriptor setup and normally returning calls. It does not prove that
 mounts, permissions or signal installation succeed. The graph reader,
 operand translation, allocation, library and Linux contracts are trusted.
 
-Each target has 825 applet, 152 init-core and 367 init ABI bodies with
-local checks. Of these, 336 use the shared graph reader, including
+Each target has 823 applet, 152 init-core and 367 init ABI bodies with
+local checks. Of these, 325 use the shared graph reader, including
 run_init, whose initial segment also has the composed proof above.
 The rest of the boot sequence, supervisor interleavings and shutdown
 still lack a single proof connecting executable behavior to a PID 1
 specification.
+
+### Readiness and PID handoff
+
+At `93c79996` the ARM64 guest left two services starting. A rejected
+MAINPID consumed the first READY, so the next valid message had no
+effect. An early newline canceled the deadline of a sleeping oneshot.
+The parser now reports each datagram independently. The supervisor
+latches readiness only for a starting daemon in its run phase. A
+rejected handoff skips the accompanying READY. The poll loop reuses
+its vector of service IDs and payloads across batches.
+
+[The reader](notify_path.py) follows selected effects in 11 release
+bodies with 447 blocks, plus the mark_ready stores checked by
+[the expression reader](chains.py). [Lean](Notify.lean.in) checks
+20 claims per target, including the order of PID index updates,
+recovery after rejection, duplicate suppression and the deadline
+guard. The batch proof covers any finite sequence for a live daemon
+with in-range, unclaimed PID requests and supplied adoption results.
+Interrupted reads preserve the pipe or trigger watch.
+The last read requests at most the remaining space up to 4,096 bytes.
+Fourteen changed branch targets each invalidate a concrete observation.
+The mapping of tests and effects to MIR blocks, valid service IDs,
+stable slots during dispatch, library calls, process metadata and
+successful descriptor operations remain assumptions. Loop projections
+cover one iteration. PID file operations are requests and can fail.
+
+[InitNotify](../../proofs/InitNotify.tla) interleaves three messages
+with the oneshot newline and timeout. TLC checked 30 states under weak
+fairness. Accepting the rejected request, counting a duplicate, canceling
+the deadline or suppressing subsequent readiness each broke a check.
+This finite model assumes live services and ordered message delivery.
+
+Run `python3 tests/release-mir/notify_cases.py STAGE PACKAGES LOGS` with
+the same offline fixtures as the restart probe. Both installation profiles
+on both architectures passed the rejection, recovery, timeout and pipe
+boundary checks. An earlier shell writer failed once on ARM64 at the
+boundary. The revised guest checks the exact write length and the observed
+service state on both sides of the limit.
 
 ### Service launch and recovery
 
@@ -419,10 +457,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,316 | 14,316 |
-| Blocks | 275,635 | 275,617 |
-| Blocks in bodies with local checks | 275,635 | 275,617 |
-| Acyclic bodies | 12,452 | 12,453 |
+| Function bodies | 14,314 | 14,314 |
+| Blocks | 275,623 | 275,605 |
+| Blocks in bodies with local checks | 275,623 | 275,605 |
+| Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -2108,7 +2146,7 @@ Only these two MIR bodies changed. Each lost one block. Installed
 rust-init stayed at 455,376 bytes on ARM64 and shrank by 32 bytes
 to 538,848 on x86_64 in both profiles.
 
-This group covers 92 bodies, 4,456 blocks and 39 promoted constants.
+This group covers 89 bodies, 4,379 blocks and 39 promoted constants.
 Before separating shutdown, Lean rejected 95 altered claims and graph comparison detected
 22,303 edits per target. The [boot probe](init_events.py) also checked
 that both guests generated a module index and loaded crc32c_generic
@@ -2143,12 +2181,11 @@ bounds. Installed binaries were byte-identical.
 
 ## PID 1 service events
 
-[The reader](initevents.py) checks 75 rust-init bodies, 3,352 blocks,
-63 promoted constants and the ordered recipients on five paths for
+[The reader](initevents.py) checks 68 rust-init bodies, 3,005 blocks,
+62 promoted constants and the ordered recipients on five paths for
 service signals. One crontab graph differs between targets.
 [Lean](InitEvents.lean.in) checks selected service, timer and logging
-invariants, including the possible 63-byte overshoot on the last
-notification read. Before the split, it rejected 89 altered claims. Graph comparison
+invariants. Before the split, it rejected 89 altered claims. Graph comparison
 detected 22,602 edits per target. TLC completed InitRestart (30 distinct
 states) and InitCondition (10). These finite models and manually
 mapped properties leave full event-loop refinement open.
@@ -2222,8 +2259,8 @@ hashes did not change.
 
 ## Init configuration
 
-[The reader](initconfig.py) checks the remaining 31 rustbox-init-core
-graphs with 1,783 blocks, 29 promoted constants and nine layouts. It
+[The reader](initconfig.py) checks the remaining 30 rustbox-init-core
+graphs with 1,754 blocks, 29 promoted constants and nine layouts. It
 follows string comparisons to the return values for the two named boot
 levels and fourteen signal spellings. It also checks the five cron field
 ranges and equality between the three numeric fallback values and the
@@ -2232,7 +2269,8 @@ properties including the decrease in pending logger work, strictly
 later minutes, Sunday folding, name filtering, option order, octal
 round trips and the upper bound for whole days. The correspondence
 of these local models to the complete routines still needs proof.
-All 31 altered claims and 9,503 graph edits per target were rejected.
+Before moving notification parsing, the checker rejected 31 altered
+claims and 9,503 graph edits per target.
 
 [The guest test](init_config.rs) links the validated release library
 with a standalone test driver. On each Linux architecture, all 13,824
@@ -2242,9 +2280,8 @@ minute of January 1970 against a backward scan, comparing next wakeups
 when the reference had a later match in January. It also exercised
 32,768 ordered mount option sequences, all 256 octal byte escapes,
 in-memory accounts, unit overrides, duration limits, quoted arguments
-and repeated readiness. These are library checks. PID 1 event handling
-and the platform bindings are separate. All installed binaries matched
-the previous release.
+and 4,096 sequences of notification fields against a reverse scan.
+The guest checks PID 1 delivery separately.
 
 ## x86 decoder and output
 
@@ -6149,7 +6186,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 The expanded declaration reader separately records automatically derived
 methods on named types. The inventory must match the multiset of crate,
 short type name and method, and every match must have a functional check.
-Both targets have 1,592 such methods. These comprise 531 Clone, 343 Debug,
+Both targets have 1,590 such methods. These comprise 530 Clone, 342 Debug,
 280 PartialEq, 266 Eq markers, 106 Default, 32 Hash, 17 PartialOrd and 17 Ord.
 These counts overlap the tables above. [Ord](ordering.py) checks operand
 order for eight wrappers and tag comparisons for nine enums, including

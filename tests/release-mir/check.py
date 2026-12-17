@@ -23,6 +23,7 @@ import routes
 import signals
 import shutdown_path
 import launch_path
+import notify_path
 import linux_io
 import startup as startup_checks
 import bindings
@@ -641,7 +642,7 @@ def inventory(arch, inputs, files, jobs=1):
     fields("applets/primitives/src/partitions.rs", "MbrHeader", {1: "entries"})
     fields("crates/rustbox-sys/src/sandbox.rs", "SandboxSpec<'a>", dict(enumerate(records.fields)))
     families = (patch_search, prefix, diff_spans, emission, trie, gregorian, x86_state, arm_operand, sets, enum_eq, arm_fields, arm_gp, scalar, routes,
-                   signals, shutdown_path, launch_path, linux_io, startup_checks, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, arm_switch, variants, local_state, callbacks, transfer, cursors, range_coder, bit_tree, reservoir, limbs, find_args, roots, tokens, help_text, budget,
+                   signals, shutdown_path, launch_path, notify_path, linux_io, startup_checks, codec_calls, codec_state, fixed, codebooks, indexed, pools, selectors_arm, arm_switch, variants, local_state, callbacks, transfer, cursors, range_coder, bit_tree, reservoir, limbs, find_args, roots, tokens, help_text, budget,
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, names, linebreak, sedes, arm_tables, two_way, regex_bytes, scanner, compat, archives, objects, libraries, dwarf, diffs, generators, calculator, pkgconfig, awktools, jqtools, compressiontools, zstddecode, zstdencode, compcoltools, filemagic, timetools, ordertools, archivecmd, numbertools, armslices, armoutput, x86output, initconfig, coretools, coredata, initevents, initplatform, initboot, initadmin, macros, predicates, textstreams, operands, fileops, listings, utilities, volumes, systemtools, consoletools, interfaces, systemcalls, filebindings, sysplatform, fetchaccounts, runs, sed_script, sys_init,
                    byte_rules, digits, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, trim, byte_iter, radix, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,

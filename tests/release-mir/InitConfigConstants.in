@@ -26,4 +26,4 @@ rustbox_init_core parse_config::promoted[1] _1 = const "true"; _0 = &_1; return;
 rustbox_init_core parse_config::promoted[2] _1 = const "load"; _0 = &_1; return;
 rustbox_init_core parse_config::promoted[3] _1 = const "true"; _0 = &_1; return;
 rustbox_init_core parse_config::promoted[4] _1 = const "true"; _0 = &_1; return;
-rustbox_init_core <impl at engines/init/src/lib.rs:623:1: 623:18>::receive::promoted[0] _1 = const "READY=1"; _0 = &_1; return;
+rustbox_init_core <impl at engines/init/src/lib.rs:622:1: 622:18>::receive::promoted[0] _1 = const "READY=1"; _0 = &_1; return;

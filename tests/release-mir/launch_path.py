@@ -9,26 +9,26 @@ from graph_group import check_layouts
 from values import bodies, check_lean, here, instructions
 
 
-def read(files):
-    path, = [p for p in files if p.name.startswith("rust_init-")]
-    text = path.read_text()
+def read(files, title="Launch", count=13, extra=("::record_spawn_failure(", "failure")):
     templates, code, hits = {}, {}, {}
-    for item in (here/"Launch.mir.in").read_text().strip().split("\n\n"):
+    for item in (here/(title+".mir.in")).read_text().strip().split("\n\n"):
         head, body = item.split("\n",1)
         crate, name, sig = head.split(" ",2)
-        require(crate,"rust_init")
-        templates[sig] = name, body
-    for pos, sig, b in bodies(text):
-        if sig in templates:
-            name, expected = templates.pop(sig)
-            require(graph(b),expected)
-            hits[path.name,text.count("\n",0,pos)+1,sig] = "launch",name
-        elif "::record_spawn_failure(" in sig:
-            name = "failure"  # also checked by chains.spawn_failure
-        else:
-            continue
-        code[name] = instructions(b)
-    require((templates,len(hits),len(code)),({},13,14))
+        templates[crate,sig] = name, body
+    for crate in sorted({k for k,_ in templates}):
+        path, = [p for p in files if p.name.startswith(crate+"-")]
+        text = path.read_text()
+        for pos, sig, b in bodies(text):
+            if (crate,sig) in templates:
+                name, expected = templates.pop((crate,sig))
+                require(graph(b),expected)
+                hits[path.name,text.count("\n",0,pos)+1,sig] = title.lower(),name
+            elif crate == "rust_init" and extra[0] in sig:
+                name = extra[1]  # also checked by chains
+            else:
+                continue
+            code[name] = instructions(b)
+    require((templates,len(hits),len(code)),({},count,count+1))
     return code,hits
 
 
@@ -143,24 +143,7 @@ def validate(arch,files,out):
         "service::ServiceState": "Pending Starting Running Stopping Stopped Failed Oneshot",
     })
     c,hits = read(files)
-    template = (here/"Launch.lean.in").read_text()
-    names = re.findall(r"^theorem (\w+)",template,re.M)
-    require({n for _,n in hits.values()} <= set(names),True)
-
-    def emit():
-        source = template
-        for key,value in extract(c).items():
-            require(source.count("@"+key+"@"),1)
-            source = source.replace("@"+key+"@",value)
-        return source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n"
-
-    path = out/(arch+"-launch.lean")
-    path.write_text(emit())
-    check_lean(path,names)
-    # In-memory edge mutations must fail on concrete observations, without
-    # relying on the exact graph comparison to reject the modified release.
-    witnesses = []
-    for name,pc,old,new,witness in (
+    verify(arch,out,"Launch",c,hits,extract,"validName",(
         ("validName",2,"0: bb4","0: bb3","checkedName false = [.error]"),
         ("hook",8,"otherwise: bb9","otherwise: bb10","build false true false = [.skip]"),
         ("setup",0,"0: bb2","0: bb1","beginSetup false true false true false = [.run]"),
@@ -184,21 +167,42 @@ def validate(arch,files,out):
          "discard true true = [.unlink,.cgroup,.unlisten,.unregister,.take,.unindex,.prune,.dirty]"),
         ("prune",12,"otherwise: bb13","otherwise: bb14","sweep true true true false true true = [.next]"),
         ("closePipes",12,"otherwise: bb13","otherwise: bb16",
-         "release true true false true = [.take,.closeWriter,.next]")):
+         "release true true false true = [.take,.closeWriter,.next]")))
+    return hits
+
+
+def verify(arch,out,title,c,hits,extract,first,changes):
+    template = (here/(title+".lean.in")).read_text()
+    names = re.findall(r"^theorem (\w+)",template,re.M)
+    require({n for _,n in hits.values()} <= set(names),True)
+
+    def emit():
+        source = template
+        for key,value in extract(c).items():
+            require(source.count("@"+key+"@"),1)
+            source = source.replace("@"+key+"@",value)
+        return source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n"
+
+    path = out/(arch+"-"+title.lower()+".lean")
+    path.write_text(emit())
+    check_lean(path,names)
+    # In-memory edge mutations must fail on concrete observations, without
+    # relying on the exact graph comparison to reject the modified release.
+    witnesses = []
+    for name,pc,old,new,witness in changes:
         block = c[name][pc]
         require(block[-1].count(old),1)
         block[-1] = block[-1].replace(old,new)
         witnesses.append(witness)
-    changed = emit().split("theorem validName")[0]
+    changed = emit().split("theorem "+first)[0]
     lines = []
     for witness in witnesses:
         lines.append(str(changed.count("\n")+1))
         changed += "example : "+witness+" := by decide +kernel\n"
-    bad = out/(arch+"-launch-negative.lean")
+    bad = out/(arch+"-"+title.lower()+"-negative.lean")
     bad.write_text(changed+"end Checked\n")
     p = subprocess.run(["lean","-j2",str(bad)],text=True,capture_output=True,timeout=120)
     bad.with_suffix(".log").write_text(p.stdout+p.stderr)
     errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.",p.stdout)
     require((p.returncode,p.stderr,p.stdout.count("error:"),errors),(1,"",len(lines),lines))
-    print(arch,len(names),"launch theorems and",len(lines),"changed paths rejected")
-    return hits
+    print(arch,len(names),title,"theorems and",len(lines),"changed paths rejected")

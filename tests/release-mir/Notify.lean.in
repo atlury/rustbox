@@ -1,0 +1,120 @@
+import Std
+namespace Checked
+inductive Event where
+  | reset | flag | status | pid | next | result | bind | configure | success | error
+  | chown | replace | insert | read | parse | queue | unregister | remove | unlink
+  | take | close | reject | endIds | format | metadata | old | candidate | check
+  | admit | store | adopt | dirty | pidfile | accept | mark | cancel | running
+  | limit | endPipe | count | publish | disable
+  deriving DecidableEq, BEq
+
+def packet : List Event := @packet@
+def line (more ready status pid : Bool) : List Event := @line@
+def listen (valid bound owner converted nonblock present : Bool) : List Event := @listen@
+def beginDrain (present : Bool) : List Event := @begin@
+def drain (more received ready pid extra : Bool) : List Event := @drain@
+def discard (present : Bool) : List Event := @discard@
+def clear (more : Bool) : List Event := @clear@
+def check (uid tgid parent session live four : Bool) : List Event := @check@
+def proc : List Event := @proc@
+def adoption (current credentials configured metadata old session : Bool) : List Event := @adopt@
+def gate (more slot wrongPhase missing active : Bool) : List Event := @gate@
+def pid (supplied low high own busy eligible changed : Bool) : List Event := @pid@
+def signal (ready seen : Bool) : List Event := @signal@
+def mark (starting oneshot run : Bool) : List Event := @mark@
+def pipe (opened : Bool) : List Event := @pipe@
+def chunk (room success eof newline retry : Bool) : List Event := @chunk@
+def publish (ready seen closed full : Bool) : List Event := @publish@
+def watch (opened success eof retry : Bool) : List Event := @watch@
+
+theorem receive : packet = [.reset] ∧ ∀ m r s p : Bool, line m r s p =
+    (if !m then [.result] else if r then [.flag,.next] else if s then [.status,.next]
+     else if p then [.pid,.next] else [.next]) := by decide +kernel
+
+theorem registerNotify : ∀ v b o c n e : Bool, listen v b o c n e =
+    (if !v then [.error] else if !b then [.bind,.error] else
+     [.bind] ++ (if o && c then [.chown] else []) ++ [.configure] ++
+     (if !n then [.error] else [if e then .replace else .insert, .success])) := by decide +kernel
+
+theorem drainNotify : ∀ m r f p x : Bool, beginDrain m = (if m then [.next] else []) ∧
+    drain m r f p x = .read :: (if !m then (if x then [.unregister] else [])
+      else if !r then [] else [.parse] ++ (if f || p then [.queue] else []) ++ [.next]) := by decide +kernel
+
+theorem unregister : ∀ e : Bool, discard e = (if e then [.remove] else []) ++ [.unlink] := by decide +kernel
+theorem clearNotify : ∀ m : Bool, clear m = .take :: (if m then [.close,.unlink,.next] else []) := by decide +kernel
+
+theorem eligible : ∀ u t p s l f : Bool, check u t p s l f =
+    (if u && t && p && s && l && f then [.endIds] else [.reject]) := by decide +kernel
+
+theorem adoptFilter : proc = [.format,.read] := by decide +kernel
+
+theorem adopt : ∀ c r f m o s : Bool, adoption c r f m o s =
+    (if c && r && !f then [.metadata] else []) ++
+    (if c && r && (f || m) then [.old] else []) ++
+    (if c && r && (f || m) && o && s then [.candidate,.check] else []) := by decide +kernel
+
+theorem applyEvents : ∀ m s w p a : Bool, gate m s w p a =
+    (if !m then [] else if s && !w && !p && a then [.admit] else [.next]) := by decide +kernel
+
+theorem handoff : ∀ s l h o b e c : Bool, pid s l h o b e c =
+    (if s && (l || h || o || b || !e) then [.next] else
+    (if s && c then [.remove,.store,.insert,.adopt,.dirty,.pidfile] else []) ++ [.accept]) := by decide +kernel
+
+theorem single : ∀ r s : Bool, signal r s = (if r && !s then [.mark,.dirty,.next] else [.next]) := by decide +kernel
+theorem deadline : ∀ s o r : Bool, mark s o r =
+    (if s && !o && r then [.flag,.cancel,.running] else []) := by decide +kernel
+
+theorem pollPipe : ∀ r s e n t : Bool, pipe r = (if r then [.next] else []) ∧
+    chunk r s e n t = (if !r then [.publish] else [.limit,.read] ++
+      (if !s && t then [.publish] else if !s || e then [.endPipe,.publish]
+       else if n then [.count,.flag,.publish] else [.count,.next])) := by decide +kernel
+
+theorem pipeClose : ∀ r s c f : Bool, publish r s c f =
+    [.store] ++ (if r || c || f then [.close] else []) ++ (if r && !s then [.mark,.dirty] else []) := by decide +kernel
+
+theorem drainChanges : ∀ o s e t : Bool, watch o s e t =
+    (if !o then [] else if !s && t then [.read] else if s && !e then [.read,.dirty,.next]
+     else [.read,.close,.disable,.dirty]) := by decide +kernel
+
+theorem progress (seen n : Nat) (more : seen < 4096) (read : 0 < n ∧ n ≤ min (4096-seen) 64) :
+    seen+n ≤ 4096 ∧ 4096-(seen+n) < 4096-seen := by omega
+
+-- A rejected combined message cannot consume readiness. A subsequent valid
+-- READY without a handoff still reaches the service, and a duplicate is inert.
+def deliver (seen supplied low high own busy allowed : Bool) : Bool :=
+  let decision := pid supplied low high own busy allowed false
+  seen || (decision.contains .accept && (signal true seen).contains .mark)
+
+theorem recovery : ∀ l h o b a : Bool, (l || h || o || b || !a) = true →
+    let before := deliver false true l h o b a
+    let after := deliver before false false false false false false
+    before = false ∧ after = true ∧ signal true after = [.next] := by decide +kernel
+
+theorem uidFields (ids : List Nat) (uid : Nat) :
+    (ids.length = 4 ∧ ∀ v ∈ ids, v = uid) ↔ ids = List.replicate 4 uid :=
+  List.eq_replicate_iff.symm
+
+-- Fixed live daemon, with in-range unclaimed PID requests. Each pair
+-- carries the READY bit and the result of the adoption check.
+def step (seen : Bool) (request : Bool × Bool) : Bool :=
+  let queued := (drain true true request.1 true false).contains .queue
+  let accepted := (pid true false false false false request.2 false).contains .accept
+  let called := (signal request.1 seen).contains .mark
+  seen || (queued && accepted && called && (mark (!seen) false true).contains .running)
+
+theorem batch (xs : List (Bool × Bool)) (seen : Bool) :
+    xs.foldl step seen = (seen || xs.any (fun p => p.1 && p.2)) := by
+  induction xs generalizing seen with
+  | nil => simp
+  | cons p xs ih =>
+    rw [List.foldl_cons, ih, List.any_cons]
+    have one : ∀ a b c : Bool, step a (b,c) = (a || (b && c)) := by decide +kernel
+    rw [show step seen p = _ from one seen p.1 p.2, Bool.or_assoc]
+
+-- Feed the actual positive-read path through publication and the deadline
+-- guard. Even a newline on the last byte must leave a oneshot armed.
+theorem pipeDeadline : ∀ newline full seen oneshot : Bool,
+    let noticed := (chunk true true false newline false).contains .flag
+    let called := (publish noticed seen false full).contains .mark
+    (called && (mark true oneshot true).contains .cancel) =
+      (newline && !seen && !oneshot) := by decide +kernel

@@ -1,18 +1,14 @@
 use crate::prelude::*;
 /// Readiness notification protocol — systemd-compatible NOTIFY_SOCKET.
 use alloc::ffi::CString;
+use crate::supervisor::ServiceId;
 use linux::RawFd;
 use linux::net::UnixDatagram;
 
 const NOTIFY_DIR: &str = "/run/rust-init/notify";
 const MAX_DATAGRAMS_PER_POLL: usize = 64;
 
-#[derive(Debug, Clone)]
-pub struct NotifyEvent {
-    pub service_name: String,
-    pub ready: bool,
-    pub main_pid: Option<u32>,
-}
+pub type NotifyEvent = (ServiceId, bool, Option<u32>);
 
 pub struct NotifyManager {
     sockets: Vec<(String, UnixDatagram, rustbox_init_core::Notification)>,
@@ -70,18 +66,15 @@ impl NotifyManager {
         self.sockets.iter().map(|(name, socket, _)| (name.as_str(), socket.0.as_raw_fd()))
     }
 
-    pub fn drain(&mut self, name: &str, events: &mut Vec<NotifyEvent>) {
+    pub fn drain(&mut self, name: &str, id: ServiceId, events: &mut Vec<NotifyEvent>) {
         let Ok(idx) = self.find(name) else { return };
         let mut buf = [0u8; 4096];
         for _ in 0..MAX_DATAGRAMS_PER_POLL {
             let Ok(n) = self.sockets[idx].1.recv(&mut buf) else { return };
             let (ready, main_pid) =
                 self.sockets[idx].2.receive(&String::from_utf8_lossy(&buf[..n]));
-            if ready {
-                crate::logging::log(&format!("  Service '{name}' is ready (notify)"));
-            }
             if ready || main_pid.is_some() {
-                events.push(NotifyEvent { service_name: name.into(), ready, main_pid });
+                events.push((id, ready, main_pid));
             }
         }
         if self.sockets[idx].1.recv(&mut buf).is_ok() {
@@ -121,17 +114,16 @@ mod tests {
             senders.push(tx);
         }
         let mut events = Vec::new();
-        manager.drain("a", &mut events);
-        assert_eq!(events.len(), 1);
-        assert!(events[0].ready);
+        manager.drain("a", ServiceId(0), &mut events);
+        assert_eq!(events, [(ServiceId(0), true, None)]);
         assert_eq!(manager.sockets[0].2.status.as_deref(), Some("busy"));
         assert_eq!(manager.sockets[1].2.status.as_deref(), None);
         senders[0].0.write(b"READY=1\nSTATUS=idle").unwrap();
-        manager.drain("a", &mut events);
-        assert_eq!(events.len(), 1);
+        manager.drain("a", ServiceId(0), &mut events);
+        assert_eq!(events[1], (ServiceId(0), true, None));
         assert_eq!(manager.sockets[0].2.status.as_deref(), Some("idle"));
-        manager.drain("b", &mut events);
-        assert_eq!(events[1].service_name, "b");
+        manager.drain("b", ServiceId(1), &mut events);
+        assert_eq!(events[2], (ServiceId(1), true, None));
         manager.sockets.clear();
     }
 }
