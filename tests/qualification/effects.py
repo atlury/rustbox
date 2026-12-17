@@ -90,12 +90,46 @@ for name in 'cp mv install ginstall link'.split():
 
 
 def change(name, args, check, data=b''):
+    def valid(p):
+        return (p.returncode==0 and not p.stderr and
+                (name in ('tee','mktemp') or not p.stdout) and check(p))
+    cmd = [name,*args]
     with workspace():
         files()
-        p = run([name,*args],data)
-        record(name,'success',p.returncode==0 and not p.stderr and
-               (name in ('tee','mktemp') or not p.stdout) and check(p),
-               (p.returncode,p.stdout,p.stderr))
+        p = run(cmd,data)
+        record(name,'success',valid(p),(p.returncode,p.stdout,p.stderr))
+    if name=='sync':
+        return
+    # The denied caller must not hold up publication or undo it on exit.
+    for close in (False,True):
+        with workspace(), boundary.deadline(cmd) as stack:
+            files()
+            os.chmod('.',0o755)
+            before = snapshot()
+            reader,writer,pad = boundary.filled(stack)
+            denied = stack.enter_context(subprocess.Popen(
+                [stage/name,*args],env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=writer,
+                user=65534,group=65534,extra_groups=[],restore_signals=False))
+            stack.callback(denied.kill)
+            writer.close()
+            denied.stdin.write(data)
+            denied.stdin.close()
+            boundary.stalled(denied,name,2)
+            intact = before==snapshot()
+            p = run(cmd,data)
+            after = snapshot()
+            boundary.stalled(denied,name,2)
+            if close:
+                reader.close()
+                message = b''
+            else:
+                message = boundary.drain(reader,pad)
+            rc,out = denied.wait(),denied.stdout.read()
+            reason = any(text in message for text in (b'Permission denied',b'Operation not permitted',b'errno 13'))
+            ok = (intact and valid(p) and after==snapshot() and (close or reason)
+                  and rc==1 and out==(data if name=='tee' else b''))
+            record(name,'denied-close' if close else 'denied-resume',ok,
+                   (rc,out,message,p.returncode,p.stdout,p.stderr))
 
 
 src, dst, result = map(Path, ('src','dst','result'))
@@ -127,10 +161,22 @@ change('mktemp',['item.XXXXXX'],lambda p: Path(p.stdout.decode().strip()).stat()
 change('sync',['src'],lambda p: eq(src,b'new') and not p.stdout)
 
 def full_output(args, data, label, want=None, pattern=None):
-    normal,broken = boundary.paired([stage/args[0],*args[1:]],data,env,1,True)
-    valid = normal[1]==want if pattern is None else re.search(pattern,normal[1],re.M)
-    ok = normal[0]==0 and valid and broken[0]>0 and not broken[1] and broken[2]
-    record(args[0],'write-pair-'+label,ok,(normal[0],normal[1][:64],broken))
+    name = args[0]
+    cmd = [stage/name,*args[1:]]
+    expected = {'ls':2,'dir':2,'vdir':2,'sort':2,'expr':3,'printenv':2,'env':125,
+                'sed':4,'awk':2,'gawk':2,'grep':2,'fgrep':2,'egrep':2,'xargs':123,
+                'getopt':3}.get(name,1)
+    for order in boundary.schedules(True):
+        key = 'write-'+order+'-'+label
+        normal,broken = boundary.paired(cmd,data,env,1,True,order)
+        valid = normal[1]==want if pattern is None else re.search(pattern,normal[1],re.M)
+        ok = normal[0]==0 and valid and broken[0]==expected and not broken[1] and broken[2]
+        record(name,key,ok,(normal[0],normal[1][:64],broken))
+        print('PRESSURE',name,key,normal[0],broken[0],shlex.join(args))
+    result = boundary.partial(cmd,data,env,1,normal[1])
+    valid,code,stdout,stderr,prefix = result
+    record(name,'write-prefix-'+label,valid and code==expected and not stdout and stderr,result)
+    print('PREFIX',name,'write-'+label,code,len(prefix))
 
 
 def exact(cmd, want, data=b'', status=0, label='output'):

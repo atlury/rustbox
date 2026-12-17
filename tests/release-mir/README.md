@@ -459,7 +459,12 @@ claim, even when the mutated graph still translates.
   each request with its reply recovers exactly the accepted bytes. A
   terminal error leaves a proper prefix. A pending write retains the
   exact unaccepted suffix and has seen fewer non-EINTR replies than the
-  original byte length. An invalid outcome requires a count greater than
+  original byte length. For both extracted loops, the number of attempts
+  is bounded by input length plus interruptions in the replies actually
+  consumed. After arbitrary positive chunks and interruptions that leave
+  a proper prefix, the first permanent error is returned unchanged with
+  exactly one final request, regardless of later replies.
+  An invalid outcome requires a count greater than
   the corresponding request. Infinite interruption need never terminate.
 * The init formatter preserves bytes for any segmentation into fragments.
   After a failed stdout request it suppresses later stdout fragments.

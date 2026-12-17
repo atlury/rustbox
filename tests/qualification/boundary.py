@@ -1,96 +1,137 @@
 """Extra failure or boundary case for every installed name in the Linux guest."""
-from contextlib import ExitStack
-import fcntl, os, shlex, signal, subprocess, tempfile, time
+from contextlib import ExitStack, contextmanager
+import fcntl, os, resource, shlex, signal, subprocess, tempfile, time
 
 
-def blocked(pid,number,fd):
+def waiting(pid, syscall, fd=None):
     try:
         with open(f'/proc/{pid}/syscall') as state:
-            return state.read().split()[:2]==[number,hex(fd)]
+            args = state.read().split()
+        return args[:1]==[syscall] and (fd is None or args[1]==hex(fd))
     except (FileNotFoundError, ProcessLookupError):
         return False
 
 
-def paired(cmd, data, env, fault, emits):
-    """Release two copies in one workspace. Fail a selected sink on the second."""
-    gate, release = os.pipe()
-    pending, outputs = [], []
+def stalled(task, name, fd, lock=False):
+    write, flock = ('64','32') if os.uname().machine=='aarch64' else ('1','73')
+    while task.poll() is None:
+        if waiting(task.pid,flock if lock else write,None if lock else fd):
+            return
+        if name in ('timeout','xargs'):
+            with open(f'/proc/{task.pid}/task/{task.pid}/children') as children:
+                if any(waiting(pid,write,fd) for pid in children.read().split()):
+                    return
+        time.sleep(.001)
+    raise RuntimeError(('missing blocked syscall',task.args,task.returncode,lock))
+
+
+@contextmanager
+def deadline(cmd):
     def timeout(*_):
         raise TimeoutError(cmd)
     old = signal.signal(signal.SIGALRM,timeout)
     try:
-        with open('/dev/full','wb') as full, ExitStack() as stack:
-            if emits:
-                reader,writer = (stack.enter_context(os.fdopen(fd,mode,0))
-                                 for fd,mode in zip(os.pipe(),('rb','wb')))
-                pad = bytes(fcntl.fcntl(writer,fcntl.F_SETPIPE_SZ,4096))
-                writer.write(pad)
-            for copy in range(2):
-                out,err = (stack.enter_context(tempfile.TemporaryFile()) for _ in range(2))
-                outputs.append((out,err))
-                inp, feed = os.pipe()
-                if len(data)>fcntl.fcntl(feed,fcntl.F_GETPIPE_SZ) or os.write(feed,data)!=len(data):
-                    raise ValueError("fixture input exceeds pipe capacity")
-                os.close(feed)
-                pid = os.fork()
-                if not pid:
-                    try:
-                        os.close(release)
-                        os.dup2(inp,0)
-                        os.dup2(full.fileno() if cmd[0].name=='yes' or copy and fault==1 else out.fileno(),1)
-                        os.dup2(full.fileno() if copy and fault==2 else err.fileno(),2)
-                        if emits and not copy:
-                            os.dup2(writer.fileno(),fault)
-                        os.read(gate,1)
-                        os.execve(cmd[0],cmd,env)
-                    finally:
-                        os._exit(250)
-                pending.append(pid)
-                os.close(inp)
-            os.close(release)
-            release = None
-            signal.alarm(8)
-            if emits:
-                # Observe a blocked write before letting the consumer drain the pipe.
-                writer.close()
-                number = '64' if os.uname().machine=='aarch64' else '1'
-                while True:
-                    pid = pending[0]
-                    if blocked(pid,number,fault):
-                        break
-                    if os.waitid(os.P_PID,pid,os.WEXITED|os.WNOHANG|os.WNOWAIT):
-                        raise RuntimeError(('missing blocked write',cmd))
-                    if cmd[0].name in ('timeout','xargs'):
-                        # Launchers may delegate the diagnostic to a direct child.
-                        with open(f'/proc/{pid}/task/{pid}/children') as children:
-                            tasks = children.read().split()
-                        if any(blocked(child,number,fault) for child in tasks):
-                            break
-                    time.sleep(.001)
-                if reader.read(len(pad))!=pad:
-                    raise RuntimeError('lost pipe prefix')
-                captured = reader.read()
-            rc = []
-            while pending:
-                _,status = os.waitpid(pending[0],0)
-                pending.pop(0)
-                rc.append(os.waitstatus_to_exitcode(status))
-            def read(f):
-                f.seek(0)
-                return f.read()
-            result = [[code,read(out),read(err)] for code,(out,err) in zip(rc,outputs)]
-            if emits:
-                result[0][fault] = captured
-            return result
+        signal.alarm(8)
+        with ExitStack() as stack:
+            yield stack
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
-        if release is not None:
-            os.close(release)
-        os.close(gate)
-        for pid in pending:
-            os.kill(pid,signal.SIGKILL)
-            os.waitpid(pid,0)
+
+
+def pipe(stack):
+    return [stack.enter_context(os.fdopen(fd,mode,0)) for fd,mode in zip(os.pipe(),('rb','wb'))]
+
+
+def filled(stack):
+    reader,writer = pipe(stack)
+    pad = bytes(fcntl.fcntl(writer,fcntl.F_SETPIPE_SZ,4096))
+    if writer.write(pad)!=len(pad):
+        raise RuntimeError('incomplete pipe fill')
+    return reader,writer,pad
+
+
+def drain(reader,pad):
+    if reader.read(len(pad))!=pad:
+        raise RuntimeError('lost pipe prefix')
+    return reader.read()
+
+
+def paired(cmd, data, env, fault, emits, order):
+    """Hold one caller in write while its peer starts. Join in launch order."""
+    with deadline((cmd,order)) as stack:
+        full = stack.enter_context(open('/dev/full','wb'))
+        name = cmd[0].name
+        calls = []
+        for broken in ([True,False] if order=='close-first' else [False,True]):
+            streams = [None]+[stack.enter_context(tempfile.TemporaryFile()) for _ in range(2)]
+            if name=='yes':
+                streams[1] = full
+            reader = None
+            if broken and order=='pair':
+                streams[fault] = full
+            elif emits:
+                reader,writer,pad = filled(stack)
+                streams[fault] = writer
+            inp,feed = pipe(stack)
+            if len(data)>fcntl.fcntl(feed,fcntl.F_GETPIPE_SZ) or feed.write(data)!=len(data):
+                raise ValueError('fixture input exceeds pipe capacity')
+            feed.close()
+            task = stack.enter_context(subprocess.Popen(cmd,env=env,stdin=inp,
+                    stdout=streams[1],stderr=streams[2],restore_signals=False))
+            stack.callback(task.kill)
+            if reader:
+                writer.close()
+                stalled(task,name,fault,lock=bool(calls) and name=='flock')
+            calls.append((task,streams,broken,reader))
+
+        if emits and order!='pair':
+            # Both waits must coexist before either reader is released.
+            stalled(calls[0][0],name,fault)
+        results = [None,None]
+        for task,streams,broken,reader in calls:
+            captured = b''
+            if reader:
+                if name=='flock' and task!=calls[0][0]:
+                    stalled(task,name,fault)
+                if broken:
+                    reader.close()
+                else:
+                    captured = drain(reader,pad)
+            def read(f):
+                if f is full:
+                    return b''
+                if f.closed:
+                    return captured
+                f.seek(0)
+                return f.read()
+            results[broken] = [task.wait(),read(streams[1]),read(streams[2])]
+        return results
+
+
+def partial(cmd,data,env,fault,reference):
+    """Leave one byte before the size limit. Other streams stay independent."""
+    def limit():
+        signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE,(65536,65536))
+    if len(reference)<2:
+        raise ValueError(('short-write case needs two bytes',cmd))
+    with tempfile.TemporaryFile() as target, open('/dev/full','wb') as full:
+        target.seek(65535)
+        stdout = full if cmd[0].name=='yes' else subprocess.PIPE
+        p = subprocess.run(cmd,env=env,input=data,timeout=8,preexec_fn=limit,
+                           stdout=target if fault==1 else stdout,
+                           stderr=target if fault==2 else subprocess.PIPE)
+        target.seek(65535)
+        prefix = target.read()
+    valid = prefix==reference[:1]
+    if cmd[0].name in ('mcookie','uuidgen') and fault==1:
+        valid = len(prefix)==1 and prefix[0] in b'0123456789abcdef'
+    return valid,p.returncode,p.stdout or b'',p.stderr or b'',prefix
+
+
+def schedules(emits):
+    return ('pair','close-first','drain-first') if emits else ('pair',)
 
 
 def exercise(stage, workspace, files, snapshot, run, record, env):
@@ -131,11 +172,9 @@ def exercise(stage, workspace, files, snapshot, run, record, env):
                 if name=='flock':
                     argv.remove('-n')  # Both waiters must acquire the lock and release it on failed exec.
                 fault = 2 if diag else 1
-                normal,broken = paired([stage/name,*argv],data,env,fault,diag or want)
-                code,stdout,stderr = normal
-                valid = diag in stderr if isinstance(diag,bytes) else bool(stderr)==diag
-                ok = code==rc and stdout==want and valid
-                code,stdout,stderr = broken
+                kind = 'stderr' if diag else 'stdout' if want else 'silent'
+                if label!='boundary':
+                    kind = label+'-'+kind
                 # Keep an existing error on diagnostic loss. For printenv and tty,
                 # distinguish write failure from an unset variable or non-terminal.
                 expected = rc
@@ -143,13 +182,24 @@ def exercise(stage, workspace, files, snapshot, run, record, env):
                     expected = rc or 1
                 elif want:
                     expected = {'printenv':2,'tty':3}.get(name,1)
-                kind = 'stderr' if diag else 'stdout' if want else 'silent'
-                if label!='boundary':
-                    kind = label+'-'+kind
-                ok &= code==expected and stdout==(want if diag else b'') and bool(stderr)==bool(not diag and want)
-                record(name,'pair-'+kind,ok and before==snapshot(),(normal,broken))
+                for order in schedules(diag or want):
+                    key = order+'-'+kind
+                    normal,broken = paired([stage/name,*argv],data,env,fault,diag or want,order)
+                    code,stdout,stderr = normal
+                    valid = diag in stderr if isinstance(diag,bytes) else bool(stderr)==diag
+                    ok = code==rc and stdout==want and valid
+                    code,stdout,stderr = broken
+                    ok &= code==expected and stdout==(want if diag else b'') and bool(stderr)==bool(not diag and want)
+                    record(name,key,ok and before==snapshot(),(normal,broken))
+                    if diag or want:
+                        print('PRESSURE',name,key,normal[0],broken[0],shlex.join([name,*argv]))
+
                 if diag or want:
-                    print('PRESSURE',name,'pair-'+kind,normal[0],broken[0],shlex.join([name,*argv]))
+                    result = partial([stage/name,*argv],data,env,fault,p.stderr if diag else want)
+                    valid,code,outbuf,errbuf,prefix = result
+                    record(name,'prefix-'+kind,valid and code==expected and outbuf==(want if diag else b'')
+                           and bool(errbuf)==(not diag) and before==snapshot(),result)
+                    print('PREFIX',name,kind,code,len(prefix))
 
     check('yes','value')
     check('cat tac rev head tail wc nl hexdump xxd shuf uniq fmt fold pr paste expand unexpand less more column tsort cksum sum md5sum b2sum sha1sum sha224sum sha256sum sha384sum sha512sum base32 base64', 'missing')

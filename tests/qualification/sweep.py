@@ -110,12 +110,21 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (1223,156) if mode=='full' else (1219,155)
+        count, writes = (2677,156) if mode=='full' else (2667,155)
         if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
             raise ValueError((log,mode,'missing command boundary'))
         stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}
         if stalled!={n for n,k in checks if k=='boundary'}:
             raise ValueError((log,mode,'missing blocked writer'))
+        owners = {n for n,k in checks if k=='success'} - {'sync'}
+        if len(owners)!=22 or any({n for n,k in checks if k==label}!=owners
+                                  for label in ('denied-resume','denied-close')):
+            raise ValueError((log,mode,'missing denied caller'))
+        for n,k in checks:
+            if k.startswith('write-pair-') or (k.startswith('pair-') and k.endswith(('-stdout','-stderr'))):
+                for schedule in ('close-first','drain-first','prefix'):
+                    if (n,k.replace('pair-',schedule+'-',1)) not in checks:
+                        raise ValueError((log,mode,n,k,schedule))
         if (sum(k.startswith('write-pair-') for _,k in checks)!=writes
                 or len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
                 or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):
@@ -134,7 +143,7 @@ def direct(arch):
             if rc=='1':
                 alternatives.append(f'{call} false true = .request :: reject')
             claims.append('example : ('+' ∨ '.join(alternatives)+') := by decide +kernel')
-        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,22)
+        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,26)
         rows[mode] = checks
     return rows
 

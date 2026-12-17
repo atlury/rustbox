@@ -128,7 +128,7 @@ def raw(g, write):
 
 
 def validate(arch, files, out):
-    hits, proofs = {}, {}
+    hits, proofs, progress = {}, {}, {}
     files = tuple(files)
     for crate in ("rustbox_sys", "rustbox_init_abi"):
         path, = [p for p in files if p.name.startswith(crate + "-")]
@@ -148,6 +148,13 @@ def validate(arch, files, out):
         expect = "(.os 5)" if sys else '(.other "short write")'
         proofs[proof] = (f"(rs : List Reply) (input : Bytes) : writeLoop {retry} {zero} rs input = "
                          f"writeSpec {expect} input rs 0 := by simpa using write_offset {expect} input rs 0 (Nat.zero_le _)")
+        progress[proof+"_bound"] = (
+            f"(rs : List Reply) (b : Bytes) : let calls := (writeLoop {retry} {zero} rs b).1.length; "
+            f"calls ≤ b.length + interrupts (rs.take calls) := write_budget {zero} rs b")
+        progress[proof+"_failure"] = (
+            f"(e : Int) (h : e ≠ 4) (extra rs : List Reply) (n : Nat) (p : WritePrefix rs n) "
+            f"(b : Bytes) (lt : n < b.length) : let r := writeLoop {retry} {zero} (rs ++ .error e :: extra) b; "
+            f"r.2 = .failed (.os e) ∧ r.1.length = rs.length + 1 := prefix_error {zero} e h extra p b lt")
         if sys:
             stream(take, text, proofs)
             bad, zero = sys_write(instructions(body.replace("4: bb10,", "5: bb10,")))
@@ -172,6 +179,7 @@ def validate(arch, files, out):
         proofs["zero_transfer"] = f": {bad} 0 9 ≠ expected 0 9 := by decide"
     names = [n for _, n in hits.values()]
     check(len(hits) == len(set(names)) == 13 and set(names) == proofs.keys() - {"rejects_at_limit", "lost_retry", "zero_transfer"}, names)
+    proofs.update(progress)
     proof = out / (arch + "-file-results.lean")
     source = (here / "file_results.lean.in").read_text() + "".join(f"theorem {n} {s}\n" for n, s in proofs.items())
     proof.write_text(source + "".join(f"#print axioms {n}\n" for n in proofs) + "end Checked\n")

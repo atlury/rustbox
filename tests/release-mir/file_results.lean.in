@@ -66,6 +66,67 @@ theorem write_offset (zero : Failure) (input : Bytes) (rs : List Reply)
         · have full : input.length - pos < n+1 := by omega
           simp [Nat.not_le.mpr full, Nat.lt_of_not_ge room]
 
+-- Each attempted write consumes at least one byte, one interruption, or the
+-- last reply before a permanent error. No assumption bounds syscall latency.
+def interrupts : List Reply → Nat
+  | [] => 0
+  | .error e :: rs => if e = 4 then interrupts rs + 1 else interrupts rs
+  | .count _ :: rs => interrupts rs
+
+theorem write_budget (zero : Failure) (rs : List Reply) (b : Bytes) :
+    let calls := (writeLoop 4 zero rs b).1.length
+    calls ≤ b.length + interrupts (rs.take calls) := by
+  induction rs generalizing b with
+  | nil => simp [writeLoop]
+  | cons r rs ih =>
+    cases b with
+    | nil => simp [writeLoop]
+    | cons x xs =>
+      cases r with
+      | error e =>
+        by_cases h : e = 4
+        · have bound := ih (x :: xs)
+          simp [writeLoop, h, attempt, interrupts]
+          simp only [List.length_cons] at bound
+          omega
+        · simp [writeLoop, h, attempt, interrupts]
+      | count n =>
+        cases n with
+        | zero => simp [writeLoop, attempt, interrupts]
+        | succ k =>
+          by_cases fits : k ≤ xs.length
+          · have bound := ih (xs.drop k)
+            simp [writeLoop, attempt, interrupts, fits]
+            simp only [List.length_drop] at bound
+            omega
+          · simp [writeLoop, attempt, interrupts, fits]
+
+-- A sink may accept a prefix in any fragmentation, interrupted any number
+-- of times. Once a permanent error arrives the rest must never be retried.
+inductive WritePrefix : List Reply → Nat → Prop
+  | empty : WritePrefix [] 0
+  | retry {rs n} : WritePrefix rs n → WritePrefix (.error 4 :: rs) n
+  | part {rs n} (k : Nat) : WritePrefix rs n → WritePrefix (.count (k+1) :: rs) (k+1+n)
+
+theorem prefix_error (zero : Failure) (e : Int) (fatal : e ≠ 4)
+    (extra : List Reply) {rs : List Reply} {n : Nat} (good : WritePrefix rs n)
+    (b : Bytes) (short : n < b.length) :
+    let report := writeLoop 4 zero (rs ++ .error e :: extra) b
+    report.2 = .failed (.os e) ∧ report.1.length = rs.length + 1 := by
+  induction good generalizing b with
+  | empty =>
+    cases b with
+    | nil => simp at short
+    | cons => simp [writeLoop, attempt, fatal]
+  | retry _ ih =>
+    have nonempty : b.isEmpty = false := by cases b <;> simp_all
+    simpa [writeLoop, nonempty, attempt] using ih b short
+  | part k _ ih =>
+    have nonempty : b.isEmpty = false := by cases b <;> simp_all
+    have fits : k+1 ≤ b.length := by omega
+    simpa [writeLoop, nonempty, attempt, fits] using
+      ih (b.drop (k+1)) (by simp only [List.length_drop]; omega)
+
 -- Bytes in a read event are exactly the prefix filled by Reader::read.
 -- No event is a pending request. An empty chunk is EOF.
 inductive Read where

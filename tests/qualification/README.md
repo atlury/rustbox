@@ -156,9 +156,11 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 1,223 | 1,219 |
-| Boundary pairs with an observed blocked write | 314 | 313 |
-| Successful output cases replayed in pairs | 156 | 155 |
+| Direct checks in [effects.py](effects.py) | 2,677 | 2,667 |
+| Boundary cases replayed in three pairs each | 314 | 313 |
+| Successful output cases replayed in three pairs each | 156 | 155 |
+| One-byte short-write cases | 470 | 468 |
+| Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
 | Distinct names with [boundary checks](boundary.py) | 310 | 309 |
@@ -179,11 +181,11 @@ temporary directory and cannot detect changes reversed before exit.
 For repeatable output checks, first require the expected bytes or output
 pattern. Replay the operation with two callers. After the reader resumes,
 the delayed writer must still succeed and meet the same output expectation.
-Its peer gets `/dev/full` on stdout and must report a nonzero exit code,
-empty stdout and a diagnostic. The same name can have two cases.
+For a full or disconnected sink, require the exact failure status, empty
+stdout and a diagnostic. The same name can have two cases.
 This caught a silent status 3 from `getopt` and a false success from
 `ldd` when the system loader lost its listing. The checks cover those
-operations and leave other flags and partially accepting sinks open.
+operations. Arbitrary failure offsets remain open.
 
 The 65 filesystem rejection cases compare status, diagnostic presence, empty
 stdout and before/after directory snapshots. Snapshots include inode, link
@@ -204,10 +206,13 @@ Run `python3 tests/qualification/review.py "$out" "$models" >review.csv`
 with the installed sweep directory and the fresh output directory of
 [check-proofs.py](../check-proofs.py) for the same revision. The report
 tracks each installed spelling separately across both architectures.
-The positive output column lists replayed cases. A blank means only the
-boundary tests observed a blocked write for this name (156 names in each
-profile). The final column gives the boundary command and two exit codes, first with
-a delayed reader and then with a failed sink. Input bytes and the workspace
+Both command columns give exit codes for a delayed reader and a failed
+sink. The latter must agree across all four failures. A blank positive
+output column means that the paired writer checks used only the boundary
+workload (156 names per profile). Other checks still exercise successful
+operations, including silent commands. The `pgrep` parent PID varies
+between boots. Compare its numeric value within each run, then replace it
+with `PARENT_PID` for cross-run comparisons. Input bytes and the workspace
 come from [the cases](boundary.py). The reader checks the observations
 against the corresponding passed cases on every applicable installation.
 A partial result supports only the indicated behavior.
@@ -232,15 +237,25 @@ calls remain open.
 
 ### Blocked and failed writes
 
-In a two-CPU guest, two copies start behind a pipe gate in the same
-workspace. The first has a full output or diagnostic pipe. The test observes
-the Linux write syscall and descriptor in `/proc` before removing the
-padding. A launcher can delegate that write to its child. The second copy
-gets `/dev/full` on that stream. Require both statuses, the expected stdout,
-the diagnostic rule and unchanged workspace within eight seconds. The
-`flock` pair waits for the same lock instead of using the single caller's
-`-n`. The gate permits serial schedules. It cannot force both callers to
-enter the same critical section.
+Each emitting case uses the same command, input and workspace in a
+two-CPU guest. Observe a blocked Linux write and its exact descriptor in
+`/proc` before starting the peer. A launcher can delegate the write to its
+child. Inputs must fit the guest pipe. Each pair has an eight-second limit.
+
+1. Resume one writer and give the other `/dev/full`.
+2. Block both writers on separate full pipes. Close the first reader,
+   wait for that writer to exit, then drain the second pipe through EOF.
+3. Repeat with the draining reader first. Both pipe tests inherit ignored
+   SIGPIPE so the writer can handle the error.
+4. Separately allow exactly one byte before a 64 KiB file limit with
+   SIGXFSZ ignored. Require the expected first byte and failure status.
+   Random identifiers must start with a lowercase hexadecimal digit.
+
+Both waits must coexist before releasing either pipe. For `flock` the
+second caller instead waits in the kernel for the first caller's lock.
+After the first exits, observe the second blocked in write before releasing
+it. This establishes overlap at those waits. It cannot force every internal
+critical section to overlap.
 
 Full has 297 stderr and 17 stdout boundary pairs. Compact omits
 `objdump` on stderr. Nineteen silent boundaries get separate emitting
@@ -249,17 +264,35 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-Including successful output replays, the two architectures exercise
-1,876 blocked writes across 4,884 direct checks. Each input must fit the
-guest pipe capacity. Drain the resumed writer through EOF before waiting
-for it to exit, since its output may exceed that capacity.
+The two architectures and two profiles contribute 10,688 direct checks,
+including 5,628 writer pairs and 1,876 one-byte failures. The
+[write proofs](../release-mir/README.md#from-output-requests-to-process-status)
+bound attempts and cover errors after arbitrary proper prefixes in the
+two extracted loops. They assume returning calls.
 
-[WriterProgress](../../proofs/WriterProgress.tla) checks a finite abstraction
-of the two sinks with partial delivery and at most one interruption per
-writer. TLC visited 432 states. Waiting for completion before draining
-must deadlock. The model assumes weak fairness, independent sinks, a
-responsive reader and finite requests. It does not cover all application
-locks, helper lifetimes, shared output or permanent loss of the reader.
+[WriterProgress](../../proofs/WriterProgress.tla) checks three units of
+output, partial delivery, optional locking and at most one interruption per
+writer. TLC visited 1,191 states. Waiting for exit before draining and
+withholding a lock after exit must each produce a deadlock. The model
+assumes weak fairness, independent sinks and a responsive reader. Shared
+sinks, arbitrary helper lifetimes and unreturning calls remain open.
+
+### Permission failure during a successful change
+
+For 22 filesystem commands, start an unprivileged caller and block its
+diagnostic. Check the original workspace, run the same command as root,
+snapshot the result and confirm the first caller is still waiting.
+Drain or disconnect the reader in separate runs. The denied caller must
+exit 1 without changing the result. Require a permission diagnostic when
+draining. `tee` must still deliver the input to stdout. The 176 pairs check
+operations in [change](effects.py), excluding `sync`.
+
+[DeniedPeer](../../proofs/DeniedPeer.tla) treats the permitted change as an
+atomic commit. It checks preservation and eventual completion with a
+cooperating reader under weak fairness. A late rollback must violate
+preservation. Holding an exclusive lock while reporting denial must deadlock
+when the reader waits for commit. The model leaves the actual mutation
+algorithm, device failures and persistence after power loss open.
 
 At `fecbdfac` the focused cases reproduced 14 failures across 13 commands
 on each installation. The following are the required results when stderr

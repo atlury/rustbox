@@ -60,7 +60,7 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
-    flags = {"BackupRace":"NoReplace", "EntryRace":"Atomic", "FollowAppend":"Pinned",
+    flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "EntryRace":"Atomic", "FollowAppend":"Pinned",
              "StagedReplace":"Staged"}
     if name in flags:
         flag = flags[name]
@@ -70,13 +70,16 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
-    if name == "WriterProgress":
+    waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit")],
+             "DeniedPeer":[("Stuck","DropBeforeWrite")]}
+    if name in waits:
         config = (work / (name+".cfg")).read_text()
-        (work / "Stuck.cfg").write_text(config.replace("DrainBeforeJoin = TRUE","DrainBeforeJoin = FALSE"))
-        trace = run(work, [*command,"-config","Stuck.cfg",name],
-                    out / "WriterProgress.Stuck.log", expected=11)
-        if "Deadlock reached" not in trace:
-            raise RuntimeError("missing blocked writer deadlock")
+        for tag,flag in waits[name]:
+            (work / "Stuck.cfg").write_text(config.replace(flag+" = TRUE",flag+" = FALSE"))
+            trace = run(work, [*command,"-config","Stuck.cfg",name],
+                        out / f"{name}.{tag}.log", expected=11)
+            if "Deadlock reached" not in trace:
+                raise RuntimeError("missing blocked writer deadlock "+flag)
     if name == "EntryRace":
         # Withhold completion after an I/O fault. Progress must fail independently.
         spec = (work / "EntryRace.tla").read_text()

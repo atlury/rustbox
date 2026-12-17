@@ -4,49 +4,105 @@ from pathlib import Path
 import sys
 
 sweep, proofs = map(Path, sys.argv[1:])
-for model in ('EntryRace','WriterProgress'):
+for model in ('EntryRace','WriterProgress','DeniedPeer'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
             sys.exit('stale model '+src.name)
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
-    if model=='EntryRace':
+    if model=='WriterProgress':
+        logs['Held'] = 'Deadlock reached'
+    else:
         logs['Replace'] = 'Invariant Preserved is violated'
     for tag,expected in logs.items():
         if expected not in (proofs/f'{model}.{tag}.log').read_text():
             sys.exit('missing model result '+model+' '+tag)
 
 # Cross-check the blocked and failing processes against each other and the sweep.
-observed, replayed = {},set()
+observed, prefixes, passed = {},{},set()
 for arch in ('aarch64','x86_64'):
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode in ('full','compact'):
-        section = log[log.index('BEGIN '+mode):log.index('END '+mode)]
-        passed = {s.rstrip() for s in section}
+    for mode,count in [('full',2677),('compact',2667)]:
+        begin,end = 'BEGIN '+mode,'END '+mode
+        if log.count(begin)!=1 or log.count(end)!=1:
+            sys.exit('missing or duplicate guest section')
+        section = log[log.index(begin)+1:log.index(end)]
+        if not section or section[-1]!=f'EFFECTS {count} failed 0':
+            sys.exit('incomplete section '+arch+' '+mode)
+        if section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1:
+            sys.exit('missing DNS results '+arch+' '+mode)
+        for suite in ('nine','wave','kernel','archive','interface'):
+            path = (sweep/mode/f'{arch}-interface.log' if suite=='interface'
+                    else sweep/f'{arch}-{mode}-{suite}.log')
+            marker = 'NINE_PASS' if suite=='nine' else 'WAVE_PASS'
+            if not path.is_file() or path.read_text().splitlines().count(marker)!=1:
+                sys.exit('missing or duplicate guest result '+str(path))
+        before = len(passed)
         for line in section:
-            if line.startswith('EFFECT ') and ' write-pair-' in line:
-                _,name,label,result = line.split()
-                key = arch,mode,name,label
-                if result!='pass' or key in replayed:
-                    sys.exit('invalid output replay '+line)
-                replayed.add(key)
-            if not line.startswith('PRESSURE '):
+            if not line.startswith(('EFFECT ','PRESSURE ','PREFIX ')):
                 continue
-            _,name,label,normal,broken,cmd = line.split(maxsplit=5)
+            tag,name,label,*values = line.split(maxsplit=5)
             key = arch,mode,name,label
-            code = int(normal)
-            wanted = {'printenv':2,'tty':3}.get(name,1) if label.endswith('-stdout') else code or 1
-            if (key in observed or shlex.split(cmd)[0]!=name or not 0<=code<=255
-                    or int(broken)!=wanted or f'EFFECT {name} {label} pass' not in passed):
-                sys.exit('invalid observation '+line)
-            observed[key] = f'{cmd} ({normal}/{broken})'
+            if tag=='EFFECT':
+                if values!=['pass'] or key in passed:
+                    sys.exit('invalid case '+line)
+                passed.add(key)
+            elif tag=='PREFIX':
+                if key in prefixes or len(values)!=2 or values[1]!='1':
+                    sys.exit('invalid prefix '+line)
+                prefixes[key] = values[0]
+            else:
+                if key in observed or len(values)!=3 or not all(
+                        v.isdecimal() and 0<=int(v)<=255 for v in values[:2]):
+                    sys.exit('invalid pressure result '+line)
+                observed[key] = tuple(values)
+        if len(passed)-before!=count:
+            sys.exit('missing guest case '+arch+' '+mode)
+
+
+def outcome(arch,mode,name,label):
+    key = arch,mode,name
+    item = observed.pop((*key,label),None)
+    if not item:
+        sys.exit('missing writer result '+str((*key,label)))
+    normal,broken,cmd = item
+    for order in ('close-first','drain-first'):
+        if observed.pop((*key,label.replace('pair-',order+'-',1)),None)!=item:
+            sys.exit('inconsistent release order '+name)
+    if prefixes.pop((*key,label.replace('pair-','',1)),None)!=broken:
+        sys.exit('inconsistent short write '+name)
+    try:
+        args = shlex.split(cmd)
+    except ValueError:
+        sys.exit('malformed command '+cmd)
+    if not args or args[0]!=name or int(broken)==0:
+        sys.exit('invalid writer result '+cmd)
+    if label.startswith('write-'):
+        if normal!='0':
+            sys.exit('failed control '+cmd)
+        if name=='pgrep' and len(args)==5 and args[2].isdecimal():
+            cmd = shlex.join([*args[:2],'PARENT_PID',*args[3:]])
+    else:
+        wanted = {'printenv':2,'tty':3}.get(name,1) if label.endswith('-stdout') else int(normal) or 1
+        if int(broken)!=wanted:
+            sys.exit('lost failure '+cmd)
+    return f'{cmd} ({normal}/{broken})'
+
 
 rows = {}
 with (sweep/'effects.csv').open() as f:
     for r in csv.DictReader(f):
         key = r['arch'],r['profile']
         name = r['name']
-        cases = set(r['checks'].split())
+        labels = r['checks'].split()
+        cases = set(labels)
+        if len(cases)!=len(labels):
+            sys.exit('duplicate case '+name)
+        for case in cases - {'dns','wave','nine','archive','kernel','interface'}:
+            visit = (*key,name,case)
+            if visit not in passed:
+                sys.exit('missing direct evidence '+str(visit))
+            passed.remove(visit)
         group = rows.setdefault(name,{})
         if key in group or 'boundary' not in cases or len(cases)<2:
             sys.exit(f'duplicate or incomplete evidence {name} {key}')
@@ -67,12 +123,13 @@ for name,group in sorted(rows.items()):
     pressure = sorted(k for k in cases if k.startswith('pair-') and k.endswith(('-stdout','-stderr')))
     if len(primary)!=1 or not pressure:
         sys.exit('missing output or diagnostic pressure for '+name)
-    outcomes = []
-    for case in pressure:
-        items = {observed.pop((a,m,name,case),None) for a,m in group}
-        if None in items or len(items)!=1:
+    replays = sorted(k for k in cases if k.startswith('write-pair-'))
+    outcomes, positive = [],[]
+    for case in pressure+replays:
+        items = {outcome(a,m,name,case) for a,m in group}
+        if len(items)!=1:
             sys.exit('inconsistent observed command or status for '+name)
-        outcomes.append(items.pop())
+        (positive if case in replays else outcomes).append(items.pop())
     if name in ('true','false'):
         for flag in ('--help','--version'):
             if not {'pair-info'+flag+'-stdout','pair-ignored'+flag+'-silent'} <= cases:
@@ -81,33 +138,34 @@ for name,group in sorted(rows.items()):
         sys.exit('missing timing result')
     if name=='blkid' and 'pair-ambiguous-stderr' not in cases:
         sys.exit('missing ambiguous disk')
-    replays = {k for k in cases if k.startswith('write-pair-')}
-    for a,m in group:
-        for label in replays:
-            key = a,m,name,label
-            if key not in replayed:
-                sys.exit('missing output replay for '+name)
-            replayed.remove(key)
-    race = 'partial: two callers in one directory'
+    race = 'partial: concurrent blocked writers' if name!='flock' else 'partial: writer and lock waiter'
     sinks = {k.split('-')[-1] for k in pressure}
-    if replays or name=='yes':
+    if replays:
         sinks.add('stdout')
-    fault = 'partial: rejected '+' and '.join(sorted(sinks))
-    progress = 'partial: blocked write resumed and both exited'
+    fault = 'partial: full, disconnected and one-byte '+' and '.join(sorted(sinks))
+    if name=='yes':
+        fault += ', full stdout'
+    progress = 'partial: both release orders exited within 8 s'
+    if 'success' in cases and name!='sync':
+        if not {'denied-close','denied-resume'} <= cases:
+            sys.exit('missing denied caller for '+name)
+        race += ' + permitted peer committed during denial'
+        fault += ' + permission denial'
+        progress += ' + fair DeniedPeer model'
     if name in ('link','unlink'):
         if not pairs <= cases:
             sys.exit('missing interleavings for '+name)
         for a,m in group:
             if f"'Checked.{name}' depends on axioms:" not in (sweep/f'{a}-{m}.proof').read_text():
                 sys.exit(f'missing {name} trace for {a} {m}')
-        race = 'partial: one slot, two callers'
+        race += ' + one slot, two callers'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
-    regular = sorted(k for k in cases if k not in replays and not k.startswith(('pair-','mixed-','contend')))
+    regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','prefix-')))
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
-                   ' '.join(sorted(k.removeprefix('write-pair-') for k in replays)),' | '.join(outcomes)))
+                   ' | '.join(positive),' | '.join(outcomes)))
 
-if observed or replayed:
+if observed or prefixes or passed:
     sys.exit('unexpected pressure observations')
 if sum(bool(r[-2]) for r in report)!=154:
     sys.exit('incomplete successful-output coverage')
