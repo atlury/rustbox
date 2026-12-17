@@ -371,7 +371,7 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
                 if ident(&fs.stat(path, false).map_err(err)?) != ident(st) {
                     return Err("input changed".into());
                 }
-                fs.unlink(path).map_err(err)?;
+                retire(&fs, path, st)?;
             }
             Ok(())
         })
@@ -418,4 +418,30 @@ fn decode_limited(fmt: Option<F>, opts: &codec::Options, read: &mut Source, writ
     })?;
     write(&prefix)?;
     Ok((packed.get(), total))
+}
+
+// Claim the name before checking identity. A writer may recreate path at
+// any time. As with output staging, the acquired sibling must stay private.
+fn retire(fs: &Files, path: &[u8], st: &FileStat) -> Result {
+    for i in 1..=256 {
+        let held = [path, format!(".~{i}~").as_bytes()].concat();
+        match fs.rename_noreplace(path, &held, true) {
+            Err(libc::EEXIST) => continue,
+            Err(e) => return Err(err(e)),
+            Ok(()) => {}
+        }
+        let failure = match fs.stat(&held, false) {
+            Ok(s) if ident(&s) == ident(st) && s.st_nlink == 1 => match fs.unlink(&held) {
+                Ok(()) => return Ok(()),
+                Err(e) => err(e),
+            },
+            Ok(_) => "input changed".into(),
+            Err(e) => err(e),
+        };
+        if let Err(e) = fs.rename_noreplace(&held, path, true) {
+            return Err(label(&held, format!("{failure}, restore failed (Linux errno {e}), check this path")));
+        }
+        return Err(failure);
+    }
+    Err("no unused input staging name".into())
 }

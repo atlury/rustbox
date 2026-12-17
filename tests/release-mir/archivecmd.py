@@ -17,10 +17,10 @@ def validate(arch, files, out):
              "createWalk createData createEnd operands argList sources walk childOrder readNames nameEntry "
              "member directory unpack readMember unpackCpio linkGroup linkOrder deferred linkTarget hardLink "
              "symlinkPath selectedNewc decideNewc deliverNewc stageNewc flushNewc finishLinks releaseLink "
-             "threads encodeFrame parallel worker destination compressRun optionLevel job launch sink "
+             "threads encodeFrame parallel worker destination compressRun optionLevel job launch retire sink "
              "decodeLimited decodeChunk readModule moduleData moduleChunk moduleParse fields root lsmod "
              "lookup aliases info modinfo scan acyclic closureOrder depmod moduleSort moduleAlias active "
              "matchActive validPath component parameters manage manageEach command startup combined contains "
              "limit err label input inputReader inputChunk stage output version").split()
-    variants = ("tree", "create", "walk", "unpack", "readMember", "job", "launch", "moduleData", "scan", "stage")
+    variants = ("tree", "create", "walk", "unpack", "readMember", "job", "launch", "retire", "moduleData", "scan", "stage")
     return certify(arch, out, files, "archivecmd", "ArchiveTools", "ArchiveCmdConstants", crates, 130, names, variants)

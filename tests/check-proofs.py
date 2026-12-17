@@ -61,13 +61,23 @@ def tlc(name):
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
     if name == "ArchiveVisibility":
-        # Check that the final stat and unlink remain distinct in the model.
         config = (work / (name+".cfg")).read_text()
-        (work/"unstable.cfg").write_text(config.replace("StableUnlink = TRUE","StableUnlink = FALSE"))
-        log = out / (name+".unstable.log")
-        trace = run(work,[*command,"-config","unstable.cfg",name],log,expected=12)
-        if "Invariant Retention is violated" not in trace or '"lost"' not in trace:
-            raise RuntimeError(f"missing source replacement counterexample in {log}")
+        # Isolate both risks. Each trace must reach actual deletion of
+        # the replacement, not merely allow a change to a directory entry.
+        for flag, rebind in (("PrivateHeld", 'held = "alien"'), ("ClaimFirst", 'src = "other"')):
+            changed = config.replace(flag+" = TRUE", flag+" = FALSE")
+            (work / (flag+".cfg")).write_text(changed)
+            log = out / (name+"."+flag+".log")
+            trace = run(work, [*command,"-config",flag+".cfg",name], log, expected=12)
+            if "Invariant Retention is violated" not in trace or rebind not in trace or '"lost"' not in trace:
+                raise RuntimeError(f"missing replacement deletion counterexample in {log}")
+        model = work / (name+".tla")
+        stuck = model.read_text().replace(r"\/ Claim" + "\n", r"\/ FALSE /\ Claim" + "\n")
+        (work / "Stuck.tla").write_text(stuck.replace("MODULE ArchiveVisibility", "MODULE Stuck"))
+        log = out / "ArchiveVisibility.stuck.log"
+        trace = run(work, [*command,"-config",name+".cfg","Stuck"], log, expected=11)
+        if "Deadlock reached" not in trace or 'pc = <<"claim"' not in trace:
+            raise RuntimeError(f"missing stalled input claim in {log}")
 
 
 with ThreadPoolExecutor(max_workers=3) as pool:

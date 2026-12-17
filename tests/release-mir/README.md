@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,319 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,320 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 2,994 belong to 38 other
-groups, including [99 archive command bodies](#archive-command-paths)
+checks](#pid-1-graph-contracts). The remaining 2,995 belong to 38 other
+groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,759 outside the PID 1 and Try subsets
+43 groups and reports the 1,760 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -523,11 +523,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,314 | 14,314 |
-| Blocks | 275,624 | 275,606 |
-| Blocks in bodies with local checks | 275,624 | 275,606 |
+| Function bodies | 14,315 | 14,315 |
+| Blocks | 275,682 | 275,664 |
+| Blocks in bodies with local checks | 275,682 | 275,664 |
 | Acyclic bodies | 12,450 | 12,451 |
-| Cyclic bodies | 1,864 | 1,863 |
+| Cyclic bodies | 1,865 | 1,864 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -581,16 +581,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,314 | 14,314 |
-| Block and flag combinations | 291,290 | 291,272 |
-| Explicit non-consuming uses including value returns | 233,917 | 233,732 |
-| Consuming uses including whole drops | 225,505 | 225,495 |
+| Functions | 14,315 | 14,315 |
+| Block and flag combinations | 291,349 | 291,331 |
+| Explicit non-consuming uses including value returns | 233,972 | 233,786 |
+| Consuming uses including whole drops | 225,557 | 225,547 |
 | Tracked Boolean slots in 285 functions | 473 | 473 |
-| Blocks in the 1,759-body subset | 69,634 | 69,621 |
-| Independently rejected mutations in that subset | 1,759 | 1,759 |
+| Blocks in the 1,760-body subset | 69,693 | 69,680 |
+| Independently rejected mutations in that subset | 1,760 | 1,760 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,235 other
-bodies with Try paths and 1,759 with neither. Of the latter, 1,755 have a
+bodies with Try paths and 1,760 with neither. Of the latter, 1,756 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -630,7 +630,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,068 | 1,067 |
 
-The 1,759-body subset contributes 2,049 sites in 431 bodies on each
+The 1,760-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -640,7 +640,7 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,626 bodies per target, `Flow.result` checks that the return place
+For 12,627 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
@@ -2592,8 +2592,8 @@ targets rejected 1,950 block deletions and 9,758 other graph edits each.
 
 ## Archive commands
 
-The [reader](archivecmd.py) checks [99 graphs](ArchiveTools.mir.in),
-[10 x86_64 variants](ArchiveTools.x86_64.mir.in) and
+The [reader](archivecmd.py) checks [100 graphs](ArchiveTools.mir.in),
+[11 x86_64 variants](ArchiveTools.x86_64.mir.in) and
 [130 promoted constants](ArchiveCmdConstants.in). The [Lean claims](ArchiveTools.lean.in)
 include ZIP bounds, directory traversal order, segment changes, worker
 counts, frame concatenation and module index properties. For one CPIO
@@ -2610,8 +2610,8 @@ Nine more command checks covered module metadata, dependency and alias
 indices and an invalid worker count. The dependency plan respected a
 diamond graph over data-only ELF objects. Python recovered all 2,097,920
 bytes in order from gzip with two and four workers. No live module
-operations were exercised in these checks. Each target rejected 7,350
-block deletions. ARM64 rejected 33,710 other graph edits and x86_64
+operations were exercised in these checks. The earlier 99-graph run rejected 7,350
+block deletions per target. ARM64 rejected 33,710 other graph edits and x86_64
 rejected 33,682. Lean rejected 99 altered claims.
 
 ## Sorting and grouping
@@ -2834,21 +2834,41 @@ of initialized prefixes, valid history, allocation and representable
 index arithmetic. Frame parsing, speculative writes past the logical end,
 the complete decoder and the encoder still need independent refinement.
 
-[ArchiveVisibility](../../proofs/ArchiveVisibility.tla) explores two
-writers sharing a destination and one reader holding a descriptor.
-It follows [rename](https://man7.org/linux/man-pages/man2/rename.2.html)
-and [unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) on
-a local filesystem. TLC checked 9,696 states including failure, cleanup
-and no-replace cases. It assumes exclusive staging names, distinct
-single-link inputs, no external destination edits, crashes or inode reuse.
+[ArchiveVisibility](../../proofs/ArchiveVisibility.tla) models two writers
+sharing a destination and a reader holding a descriptor. Only the first
+writer removes its input. Linux [rename](https://man7.org/linux/man-pages/man2/rename.2.html)
+with RENAME_NOREPLACE claims an unused sibling before Rustbox checks its
+device, inode and link count. [Unlink](https://man7.org/linux/man-pages/man2/unlink.2.html)
+then acts on that sibling. A failed check or unlink triggers a no-replace
+restore. A collision during restore leaves the captured file at the
+reported sibling and the new occupant at the original name. The diagnostic
+uses lossy UTF-8 for non-UTF-8 names. The move can temporarily hide a
+replacement. Unsupported renames, overlong names or 256 collisions can
+leave the output committed and the input in place with a failure status.
 
-**Source removal remains conditional.** If another process replaces the
-source after its final identity check, unlink can delete the replacement.
-The [suite](../check-proofs.py) also runs with StableUnlink disabled and
-requires TLC to reject Retention with a lost source. The counterexample
-is a model result. The tests do not close that race. Use keep mode when
-the source path may change. A second forced rename can supersede the
-first successful publication. Cleanup failure can leave a partial sibling.
+TLC explored 330,084 states to depth 269. Only completed states admit
+an explicit idle step. Deadlock checking is enabled. Eventual completion
+assumes weak fairness of the next action and returning operations.
+The [suite](../check-proofs.py) also requires a deadlock with the claim
+disabled and lost-file traces for direct unlink and for replacement of
+the claimed sibling after inspection.
+
+**The acquired sibling must remain private.** Use keep mode for inputs
+in directories where other writers can change these names. The model
+assumes local filesystem operations, disjoint inputs, private output
+staging and no outside destination edits, crashes, inode reuse or
+in-place changes. A second forced publication can supersede the first.
+Cleanup failure can leave a partial output sibling.
+
+Run `python3 tests/release-mir/retire_cases.py` for 94 deterministic
+fault and replacement schedules over the production helper. Append
+`BUILD PACKAGES LOGS` to replay three interleavings in Linux guests
+on both architectures. BUILD holds the full release target directories.
+The guest probe uses Rustbox filesystem operations and inserts renames
+just before the claim and just after inspection. It checks restoration,
+deletion with a new occupant and a conflicting restore. Both guests
+also passed the 94 schedules. The installed binaries exercised all
+256 occupied slots and success with only the final slot free.
 
 Run these from the repository root with the same directories as stream_cases.py.
 
@@ -2879,10 +2899,10 @@ consumers explicitly. These observations are specific to the tested kernels.
 ### Archive command paths
 
 The [archive join](init_paths.py) requires one path reader for each of the
-99 archivecmd rows per target. It checks the artifact, line, signature,
+100 archivecmd rows per target. It checks the artifact, line, signature,
 family and claim, rejects overlap and writes `ARCH-archive-paths.tsv`.
 The 19 ZIP and shared staging rows below retain their previous mappings.
-Three more rows reuse the [worker proof](worker_path.py). The other 77
+Three more rows reuse the [worker proof](worker_path.py). The other 78
 rows have the following checks on each architecture.
 
 | Reader | Rows | Theorems | Rejected mutations | Selected behavior |
@@ -2890,7 +2910,7 @@ rows have the following checks on each architecture.
 | [Dispatch and input](archive_front.py) | 12 | 15 | 16 | Name switches, status, retries and buffered byte order |
 | [Creation](arch_create.py) | 21 | 27 | 24 | Member selection, traversal decisions, name stripping, counts and finalization |
 | [Extraction](newc_path.py) | 12 | 26 | 20 | Hard-link delivery, replay, segment reset and deferred links |
-| [Compression jobs](compression_job.py) | 8 | 20 | 19 | LZ4 operands, conflicts, dictionary limits, commit and source removal |
+| [Compression jobs](compression_job.py) | 9 | 26 | 34 | LZ4 operands, conflicts, dictionary limits, commit, input removal and restore |
 | [Modules](module_path.py) | 24 | 30 | 27 | Metadata, dependency ordering, index publication and inspection mode |
 
 The [newc proof](NewcPath.lean.in) compares the visitor counts for a
@@ -2900,7 +2920,12 @@ and successful reads and visits. The [compression proof](CompressionJob.lean.in)
 uses the compiled publication outcomes for a named, limited decode once
 a temporary file is acquired. A source unlink attempt requires successful
 decode, final write, close, metadata and rename, requested removal and a
-matching identity check. The [module proof](ModulePath.lean.in) derives
+matching identity check. The reader follows path operands through their
+borrows to check which name each rename, stat and unlink uses. The
+claims also cover the 256-attempt bound,
+the second identity and single-link checks and preservation of a new
+occupant during recovery under the private sibling assumption.
+The [module proof](ModulePath.lean.in) derives
 reverse postorder for finite DFS derivations with valid indices and fresh
 visit stamps. These results rely on the mapping of MIR operands and calls
 to events and on library, codec and Linux contracts. They leave full

@@ -2,7 +2,7 @@ import Std
 namespace Checked
 inductive Op where
   | tar | again | strip | reject | append | collect | stat | fail | next | read | setDict
-  | fstat | ok | output | unlink | done | direct | limited | parallel | encode
+  | fstat | ok | output | claim | moveAside | inspect | unlinkHeld | restore | report | done | direct | limited | parallel | encode
   | visit | flush | exceptLegacy | copy
   deriving DecidableEq
 abbrev Trace := List Op
@@ -20,7 +20,15 @@ def dictionary (regular sized alias io : Bool) : Trace := @dictionary@
 def terminal (pipe test decode force tty : Bool) : Bool := @terminal@
 def canRemove (remove single bad regular : Bool) : Bool := @guard@
 def target (pipe regular same : Bool) : Trace := @target@
-def publish (failed remove bad changed unlinkErr : Bool) : Trace := @publish@
+def publish (failed remove bad changed retireErr : Bool) : Trace := @publish@
+inductive NameRef where | source | sibling deriving DecidableEq
+def retirePaths : List NameRef := @paths@
+def follow : Bool := @follow@
+def slots : Nat := @slots@
+def claimExclusive : Bool := @claimFlag@
+def restoreExclusive : Bool := @restoreFlag@
+def attempt (more failed occupied bad same single unlinkErr restoreErr : Bool) : Trace := @attempt@
+def recover := attempt true false false
 def route (decode display listing ratioMax itemMax parallel : Bool) : Op := @sink@
 def bodyFailed (error : Bool) : Bool := @body@
 def effects : List (Bool × Bool × Bool) := @effects@
@@ -58,8 +66,8 @@ theorem identical : ∀ p r s, target p r s =
     [if p then .fstat else .stat, if r && s then .fail else .ok] := by decide +kernel
 theorem launch : ∀ f r b c u, publish f r b c u =
     if f then [.output,.fail] else if !r then [.output,.done] else
-    if b || c then [.output,.stat,.fail] else [.output,.stat,.unlink,if u then .fail else .done] := by decide +kernel
-theorem removal : ∀ f r b c u, .unlink ∈ publish f r b c u ↔
+    if b || c then [.output,.stat,.fail] else [.output,.stat,.claim,if u then .fail else .done] := by decide +kernel
+theorem removal : ∀ f r b c u, .claim ∈ publish f r b c u ↔
     (!f && r && !b && !c) = true := by decide +kernel
 theorem sink : ∀ d cat ls ratio item p, route d cat ls ratio item p =
     if !d then (if p then .parallel else .encode)
@@ -84,8 +92,88 @@ theorem commit (bad io : Bool) (later : Fin 5) :
 
 theorem preserve (bad io rm stale changed err : Bool) (later : Fin 5) :
     let flags := result bad io later
-    (.unlink ∈ publish (!flags.2.1) rm stale changed err ↔
+    (.claim ∈ publish (!flags.2.1) rm stale changed err ↔
       bad = false ∧ io = false ∧ later.val = 4 ∧ rm ∧ stale = false ∧ changed = false) := by
   dsimp only
   rw [removal]
   simp only [Bool.not_not,Bool.and_eq_true,Bool.not_eq_true',(commit bad io later).1,and_assoc]
+
+-- Claim, inspect without following links, unlink, restore.
+theorem namesUsed : follow = false ∧
+    retirePaths = [.source,.sibling, .sibling, .sibling, .sibling,.source] := by decide +kernel
+
+theorem retire : slots = 256 ∧ claimExclusive ∧ restoreExclusive ∧
+    ∀ more failed occupied bad same single unlinkErr restoreErr,
+    attempt more failed occupied bad same single unlinkErr restoreErr =
+      if !more then [.fail] else if failed then [.moveAside,if occupied then .again else .fail]
+      else [.moveAside,.inspect] ++
+        (if !bad && same && single then [.unlinkHeld] else []) ++
+        (if !bad && same && single && !unlinkErr then [.done]
+         else if restoreErr then [.restore,.report,.fail] else [.restore,.fail]) := by decide +kernel
+
+theorem checkedIdentity : ∀ b s one u r, .unlinkHeld ∈ recover b s one u r ↔
+    b = false ∧ s ∧ one := by decide +kernel
+
+-- Model the actual retry edge. No advance on any error except EEXIST.
+def search (busy : Nat → Bool) (i : Nat) : Nat → Option Nat
+  | 0 => none
+  | n+1 => if (attempt true (busy i) true false true true false false).contains .again
+           then search busy (i+1) n else some i
+
+theorem bounded (busy : Nat → Bool) (i n : Nat) :
+    search busy i n = none ↔ ∀ j < n, busy (i+j) = true := by
+  induction n generalizing i with
+  | zero => simp [search]
+  | succ n ih =>
+    rw [search]
+    cases h : busy i
+    · simp [attempt]
+      exact ⟨0,by omega,h⟩
+    · simp [attempt,ih]
+      constructor
+      · intro rest j hj
+        cases j with
+        | zero => exact h
+        | succ k => rw [show i+k.succ = i+1+k by omega]; exact rest k (by omega)
+      · intro rest j hj
+        rw [show i+1+j = i+(j+1) by omega]
+        exact rest (j+1) (by omega)
+
+-- The caller may see an entirely new occupant at the original name.
+-- After a successful claim the sibling is private. Interpret the projected
+-- operations with the non-overwriting rename and unlink error contracts.
+abbrev Names := Option Nat × Option Nat
+
+def applyEffects (unlinkErr restoreErr : Bool) : Trace → Names → Names
+  | [], names => names
+  | event :: rest, names =>
+    let after := match event with
+      | .unlinkHeld => if unlinkErr then names else (names.1,none)
+      | .restore => if restoreErr then names else (names.2,none)
+      | _ => names
+    applyEffects unlinkErr restoreErr rest after
+
+theorem retained (expected captured : Nat) (current : Option Nat)
+    (bad single unlinkErr restoreErr : Bool)
+    (exclusive : current.isSome → restoreErr = true) :
+    let ops := recover bad (expected == captured) single unlinkErr restoreErr
+    let after := applyEffects unlinkErr restoreErr ops (current,some captured)
+    (current.isSome → after.1 = current) ∧
+    (expected ≠ captured ∨ bad ∨ single = false ∨ unlinkErr →
+      (after.1 = some captured ∨ after.2 = some captured) ∧ .fail ∈ ops) ∧
+    (.report ∈ ops → after = (current,some captured)) := by
+  by_cases eq : expected = captured <;> cases current <;> cases bad <;> cases single <;> cases unlinkErr <;> cases restoreErr <;>
+    simp_all [recover,attempt,applyEffects]
+
+theorem committedBeforeRemoval (bad io rm stale changed err : Bool) (later : Fin 5)
+    (failed occupied statErr same single unlinkErr restoreErr : Bool) :
+    let flags := result bad io later
+    let ops := if (publish (!flags.2.1) rm stale changed err).contains .claim
+      then attempt true failed occupied statErr same single unlinkErr restoreErr else []
+    .unlinkHeld ∈ ops ↔
+      bad = false ∧ io = false ∧ later.val = 4 ∧ rm ∧ stale = false ∧ changed = false ∧
+        failed = false ∧ statErr = false ∧ same ∧ single := by
+  have check : ∀ f o s e n u r,
+      .unlinkHeld ∈ attempt true f o s e n u r ↔ f = false ∧ s = false ∧ e ∧ n := by decide +kernel
+  simp only [List.contains_iff_mem,preserve]
+  split <;> simp [check] <;> grind

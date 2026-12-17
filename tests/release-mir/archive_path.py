@@ -192,9 +192,9 @@ def paths(code, arch, limited, broken, flush, dictionary):
         "<&[u8] as PartialEq<&[u8; 1]>>::eq(move _8, const output::<impl FnOnce(i32, &[u8]) -> Result>::promoted[0])": False,
         "publish::<impl FnOnce(i32, &[u8]) -> Result>(move _1, copy _2, move _3, move _4, move _5, move _6)": replacement})
     failed, trace = run(JOB, {"_11": True,
-        "...(copy _76, move _36, move _37, move _29, move _38, move _41)": published,
+        "...(copy _75, move _36, move _37, move _29, move _38, move _41)": published,
         "core::result::Result::<(), alloc::string::String>::Ok(const ())": 0}, 50)
-    require(any("unlink(" in s for s in trace), False)
+    require(any("retire(" in s or "unlink(" in s for s in trace), False)
 
     # Successful open/fstat of a named input, and both close outcomes.
     # Continue through the loop's job call and the compressor arm of
@@ -239,7 +239,7 @@ def validate(arch, out):
     # independently to prevent one counterexample masking the others.
     terms = []
     for key, block, old, new in ((READ, 39, "1: bb41", "1: bb40"), (COPY, 8, "1: bb11", "1: bb15"),
-                                 ("decode_limited", 11, "1: bb13", "1: bb12"), (JOB, 52, "1: bb54", "1: bb75")):
+                                 ("decode_limited", 11, "1: bb13", "1: bb12"), (JOB, 52, "1: bb54", "1: bb74")):
         ops = code[key][block]
         term = ops[-1]
         require(term.count(old), 1)

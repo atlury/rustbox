@@ -381,3 +381,11 @@ theorem version (cmd ver : String) :
   have b : ")\n".length = 2 := by decide
   simp [a,b]
   omega
+
+-- A failed restore never overwrites a new occupant. A captured file
+-- that could not be removed remains at one of the two names.
+theorem retire (held : Nat) (occupant : Option Nat) (canRestore : Bool) :
+    let after := if occupant.isNone && canRestore then (some held,none) else (occupant,some held)
+    (after.1 = some held ∨ after.2 = some held) ∧
+      (occupant.isSome → after = (occupant,some held)) := by
+  cases occupant <;> cases canRestore <;> simp

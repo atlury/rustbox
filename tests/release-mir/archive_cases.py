@@ -68,8 +68,18 @@ if RUSTBOX_MAX_ITEM_BYTES=65536 /rb/gzip -df a.gz; then exit 1; fi
 $B cmp a.gz .tgz
 $B cmp b.ref a
 test ! -e a.~1~
+# Occupied removal slots must survive both exhaustion and a successful retry.
+for i in $($B seq 1 256); do echo "$i" >"a.gz.~$i~"; done
+if /rb/gzip -df a.gz; then exit 1; fi
+$B cmp a.ref a
+$B cmp a.gz .tgz
+for i in $($B seq 1 256); do test "$($B cat "a.gz.~$i~")" = "$i"; done
+$B rm a.gz.~256~
 /rb/gzip -df a.gz
 test ! -e a.gz
+test ! -e a.gz.~256~
+test "$($B cat a.gz.~255~)" = 255
+echo RETIRE_OK
 $B cmp a.ref a
 if /rb/gzip -f -o a a; then exit 1; fi
 $B cmp a.ref a
@@ -126,7 +136,7 @@ exec $B sleep 100
 
 def verify(log):
     lines = log.read_text().splitlines()
-    for key in ("OPERANDS_OK","TAR_OK","SEGMENTS_OK","INDEX_OK","WAVE_PASS"):
+    for key in ("RETIRE_OK","OPERANDS_OK","TAR_OK","SEGMENTS_OK","INDEX_OK","WAVE_PASS"):
         if lines.count(key)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,key))
 
