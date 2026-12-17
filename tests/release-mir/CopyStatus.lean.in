@@ -2,7 +2,7 @@ namespace Checked
 open BuildContracts FileEffects InitRelease
 set_option autoImplicit false
 
-inductive FileCall | prepare | src | dst | kind | read | fstat | create | rename | close | diagnostic
+inductive FileCall | prepare | src | dst | kind | read | fstat | create | stage | rename | close | diagnostic
   deriving DecidableEq
 
 -- ROWS
@@ -25,7 +25,7 @@ def permitted (tool : Tool) (scenario : Fin 5) : List FileCall :=
   | n => [.prepare, .src, .dst] ++ (match tool with
     | .cp => if n = 3 then [] else [.kind, .read, .fstat, .create, .close]
     | .mv => if n = 3 then [] else [.rename]
-    | .install => [.read, .fstat, .create, .close]) ++ [.diagnostic]
+    | .install => [.read, .fstat, .stage, .close]) ++ [.diagnostic]
 
 theorem copyReturn (tool : Tool) (scenario : Fin 5) :
     (copyRow tool scenario).1 = 1 := by
@@ -35,10 +35,11 @@ theorem copyCalls (tool : Tool) (scenario : Fin 5) :
     (copyRow tool scenario).2 = permitted tool scenario := by
   cases tool <;> revert scenario <;> decide
 
-def fileAttempt (tool : Tool) (scenario : Fin 5) (w : World) (src dst : Bytes) : List Action :=
+def fileAttempt (tool : Tool) (scenario : Fin 5) (w : World) (src dst tmp : Bytes) : List Action :=
   (copyRow tool scenario).2.flatMap fun
     | .rename => (rb_rename_noreplace w src dst false).1
-    | .create => (rb_open_create_mode w dst (if tool == .cp then 420 else 384) false true).1
+    | .create => (rb_open_create_mode w dst 420 false true).1
+    | .stage => if tool = .install then (rb_open_create_mode w tmp 384 false true).1 else []
     | _ => []
 
 -- A projected trace with no modifying call has an empty action list.
@@ -48,12 +49,18 @@ theorem copyState {A : Type} (w : World) (src dst : Bytes) (noTarget : Bool)
     (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)
     (step : (A × A) → Action → (A × A))
     (frame : ∀ s a e, w.run a = .error e → step s a = s)
-    (files : A × A) (tool : Tool) (scenario : Fin 5) :
+    (files : A × A) (tool : Tool) (scenario : Fin 5) (tmp : Bytes)
+    (rejected : tool = .install → refused w (rb_open_create_mode w tmp 384 false true)) :
     let d := selected src dst noTarget
-    let after := (fileAttempt tool scenario w src d).foldl step files
+    let after := (fileAttempt tool scenario w src d tmp).foldl step files
     Outcome.mk (copyRow tool scenario).1 (some after.1) after.2 =
       expected tool (requiresDir dst.reverse) files.1 files.2 := by
-  have h := attempts w src dst noTarget bound needed regular (if tool == .cp then 420 else 384) false.toNat false true
+  have h := attempts w src dst noTarget bound needed regular 420 false.toNat false true
+  have stage : (if tool = .install then (rb_open_create_mode w tmp 384 false true).1
+                else []).foldl step files = files := by
+    split
+    next h => exact (unchanged w step frame _ (rejected h) files).2
+    next => rfl
   have create := (unchanged w step frame _ h.1 files).2
   have rename := (unchanged w step frame _ h.2 files).2
   simp only [fileAttempt, copyReturn, expected, needed, ↓reduceIte]
@@ -62,4 +69,12 @@ theorem copyState {A : Type} (w : World) (src dst : Bytes) (noTarget : Bool)
   | nil => rfl
   | cons a rest ih =>
     cases a <;> simp only [List.flatMap_cons, List.foldl_append,
-      rb_rename_noreplace, prepend, List.nil_append, create, rename] <;> exact ih
+      rb_rename_noreplace, prepend, List.nil_append, create, stage, rename] <;> exact ih
+
+-- A successful temporary copy does not relax a directory-only operand.
+theorem publishRefused (w : World) (tmp dst : Bytes) (noTarget noReplace : Bool)
+    (bound : bounded w dst true) (needed : requiresDir dst.reverse)
+    (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2) :
+    refused w (rb_rename_noreplace w tmp dst noReplace) := by
+  have h := (attempts w tmp dst noTarget bound needed regular 384 noReplace.toNat false true).2
+  simpa only [operand, rb_rename_noreplace, prepend, List.nil_append] using h

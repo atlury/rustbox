@@ -13,9 +13,70 @@ def run(cmd, data=b'', rc=0, out=b'', err=False, **kw):
     global count
     args = cmd.split() if isinstance(cmd,str) else cmd
     p = subprocess.run([stage/args[0],*args[1:]],input=data,capture_output=True,timeout=6,env=env,**kw)
-    assert p.returncode==rc and bool(p.stderr)==err and (out is None or p.stdout==out), (args,p)
+    assert p.returncode==rc and bool(p.stderr)==bool(err) and (out is None or p.stdout==out), (args,p)
+    if isinstance(err, bytes):
+        assert err in p.stderr, (args, p.stderr)
     count += 1
     return p.stdout
+
+
+def publication():
+    import resource, signal
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+    src, root = Path('input'), Path('other')
+    data = b'new'*8192
+    src.write_bytes(data)
+    root.mkdir()
+    subprocess.run(['/bin/busybox','mount','-t','tmpfs','tmpfs',root],check=True)
+    try:
+        assert src.stat().st_dev != root.stat().st_dev
+        for tool in ('install', 'install -s', 'mv'):
+            for option in ('', '-b', '--backup=numbered'):
+                for kind in ('missing', 'file', 'symlink'):
+                    with tempfile.TemporaryDirectory(dir=root) as td:
+                        d = Path(td)
+                        dst, old = d/'dst', d/'old'
+                        old.write_bytes(b'old')
+                        if kind == 'file':
+                            os.link(old,dst)
+                        elif kind == 'symlink':
+                            dst.symlink_to('old')
+                        before = {f.name:f.lstat().st_ino for f in d.iterdir()}
+                        run([*(tool+' '+option).split(),src,dst],rc=1,
+                            err=b'Invalid Magic Bytes' if '-s' in tool else b'File too large',
+                            preexec_fn=None if '-s' in tool else limit)
+                        assert before == {f.name:f.lstat().st_ino for f in d.iterdir()}, (tool, option, kind)
+                        assert src.read_bytes()==data and old.read_bytes()==b'old'
+        dst = root/'dst'
+        dst.write_bytes(b'old')
+        os.link(dst, root/'peer')
+        run(['cp','-b',src,dst],rc=1,err=b'File too large',preexec_fn=limit)
+        assert dst.samefile(root/'peer') and dst.read_bytes()==b'old'
+        assert not (root/'dst~').exists() and src.read_bytes()==data
+        # Allow creation but deny ownership changes to the unprivileged child.
+        os.chmod(".",0o711)
+        root.chmod(0o777)
+        run(['install','-b','-o','1',src,dst],rc=1,err=b'cannot set installation metadata',user=65534,group=65534,extra_groups=[])
+        os.chmod(".",0o700)
+        assert dst.samefile(root/'peer') and dst.read_bytes()==b'old'
+        assert sorted(p.name for p in root.iterdir())==['dst','peer']
+        (root/'peer').unlink()
+        run(['mv','-n',src,dst])
+        assert src.read_bytes()==data and dst.read_bytes()==b'old'
+        run(['install','-bm','0640',src,dst])
+        assert dst.read_bytes()==data and dst.stat().st_mode & 0o7777 == 0o640
+        assert (root/'dst~').read_bytes()==b'old'
+        os.link(src,'alias')
+        run(['mv',src,'alias',root])
+        assert not src.exists() and not Path('alias').exists()
+        assert (root/'alias').samefile(root/src) and (root/src).read_bytes()==data
+        assert sorted(p.name for p in root.iterdir()) == ['alias','dst','dst~','input']
+    finally:
+        subprocess.run(['/bin/busybox','umount',root],check=True)
 
 
 def follow():
@@ -126,6 +187,7 @@ def processes():
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
     os.mkfifo('pipe')
+    publication()
     follow()
     ownership()
     processes()

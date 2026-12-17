@@ -21,10 +21,10 @@ def validate(arch, files, out):
              "backupType argBackup envBackup suffix splitName backupPath backup sparse copyStream hole "
              "maxVersion willNumber tree missing target justCreated justLink backupSrc sameEntry sameFile writable prompt "
              "metadata xattrs preserve parents restore copyOne skipped cp idValue identical mkdirs "
-             "install stripFile pid signals send kill").split()
+             "install stripFile pid signals send kill stageNames stageBytes").split()
     scope = ("acl_tools apply_chmod_recursive apply_ownership apply_preserve_attr check_backup_not_src "
              "check_missing_operands check_not_just_created check_not_just_created_symlink chmod "
-             "chown_common copy_attr_and_mode copy_one copy_reg_stream copy_xattrs cp describe_change "
+             "chown_common copy_attr_and_mode copy_one prepare_staged copy_reg_bytes copy_reg_stream copy_xattrs cp describe_change "
              "emit_preserve_root_fail emit_verbose_arrow encode_attr_val files_have_identical_content "
              "finalize_acl_entries find_max_backup_version will_make_numbered_backup find_backup_path format_acl_standard format_short_acl "
              "format_spec_names install install_mkdir_parents is_dash_mode is_writable_dest "
@@ -43,7 +43,7 @@ def validate(arch, files, out):
             sig[3:].split("(",1)[0] in scope]
     variants = ("readAcl getAcl setAcl chacl getAttr modeTree chmod ownership chown copyStream tree "
                 "missing justCreated justLink backupSrc sameEntry sameFile writable prompt metadata "
-                "parents restore copyOne cp mkdirs install").split()
+                "parents restore copyOne cp mkdirs install stageBytes").split()
     hits = certify(arch, out, files, "fileops", "FileOps", "FileOpsConstants",
                    crates, 118, names, variants, scope, stat)
     # On the non-directory path, the returned bytes must come directly

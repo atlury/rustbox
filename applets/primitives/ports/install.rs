@@ -540,18 +540,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, false))
         .collect();
-    if let Err(e) = sys.prepare(
+    let stages = match super::copy_common::prepare_staged(
+        sys,
         srcs,
-        &dsts,
+        dsts,
         &backup_suffix,
         create_leading,
         dst_is_dir.then_some(&dst_arg),
     ) {
-        emit_stderr(sys, e.as_bytes());
-        return 1;
-    }
+        Ok(paths) => paths,
+        Err(e) => {
+            emit_stderr(sys, e.as_bytes());
+            return 1;
+        }
+    };
     let mut created_set = FxSet::new();
-    for &src in srcs {
+    for (&src, tmp) in srcs.iter().zip(&stages) {
         let src_st = match sys.stat(src, true) {
             Ok(st) => st,
             Err(errno) => {
@@ -682,48 +686,108 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 }
             }
         }
-        let mut bkp_note = None;
-        let mut removed_existing = false;
-        if dst_lstat.is_some() {
-            if backup_type != BackupType::None {
-                match make_backup(
-                    &dst_path,
-                    backup_type,
-                    &backup_suffix,
-                    program_name,
-                    locale,
+        let backup = dst_lstat.is_some() && backup_type != BackupType::None;
+        if backup
+            && !super::copy_common::check_backup_not_src(
+                src,
+                &src_st,
+                &dst_path,
+                backup_type,
+                &backup_suffix,
+                false,
+                program_name,
+                locale,
+                sys,
+            )
+        {
+            ok = false;
+            continue;
+        }
+        if copy_reg_bytes(src, &src_st, tmp, program_name, locale, sys).is_err() {
+            ok = false;
+            continue;
+        }
+        if strip_files {
+            if let Err(e) = strip_installed(sys, tmp) {
+                let _ = sys.unlink(tmp);
+                emit_stderr(sys, e.as_bytes());
+                ok = false;
+                continue;
+            }
+        }
+        if preserve_timestamps {
+            if let Err(errno) = sys.utimensat_path(
+                None,
+                Some(tmp),
+                Some([
+                    (src_st.st_atime, src_st.st_atime_nsec),
+                    (src_st.st_mtime, src_st.st_mtime_nsec),
+                ]),
+                false,
+            ) {
+                emit_path_err(
                     sys,
-                ) {
-                    Ok(b) => bkp_note = b,
-                    Err(()) => {
-                        ok = false;
-                        continue;
-                    }
-                }
-            } else if let Err(errno) = sys.unlink(&dst_path) {
-                if errno != 2 {
-                    emit_path_err(
-                        sys,
-                        program_name,
-                        b"cannot remove ",
-                        &dst_path,
-                        Some(errno),
-                        locale,
-                    );
+                    program_name,
+                    b"cannot set timestamps for ",
+                    &dst_path,
+                    Some(errno),
+                    locale,
+                );
+                let _ = sys.unlink(tmp);
+                ok = false;
+                continue;
+            }
+        }
+        if let Err(errno) = sys.install_metadata(tmp, owner_uid, group_gid, mode) {
+            let _ = sys.unlink(tmp);
+            emit_path_err(
+                sys,
+                program_name,
+                b"cannot set installation metadata of ",
+                &dst_path,
+                Some(errno),
+                locale,
+            );
+            ok = false;
+            continue;
+        }
+        let mut bkp_note = None;
+        if backup {
+            match make_backup(
+                &dst_path,
+                backup_type,
+                &backup_suffix,
+                program_name,
+                locale,
+                sys,
+            ) {
+                Ok(b) => bkp_note = b,
+                Err(()) => {
+                    let _ = sys.unlink(tmp);
                     ok = false;
                     continue;
                 }
-            } else {
-                removed_existing = true;
             }
         }
-        if copy_reg_bytes(src, &dst_path, 0o600, false, false, program_name, locale, sys).is_err() {
+        if let Err(errno) = sys.rename_noreplace(tmp, &dst_path, bkp_note.is_some()) {
+            if let Some(ref old) = bkp_note {
+                let _ = sys.rename_noreplace(old, &dst_path, true);
+            }
+            let _ = sys.unlink(tmp);
+            emit_path_err(
+                sys,
+                program_name,
+                b"cannot install ",
+                &dst_path,
+                Some(errno),
+                locale,
+            );
             ok = false;
             continue;
         }
         record_just_created(&mut created_set, &dst_path, sys);
         if verbose {
-            if removed_existing {
+            if dst_lstat.is_some() && !backup {
                 push_bytes!(
                     verbose_out,
                     b"removed ",
@@ -744,48 +808,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 return code;
             }
             verbose_out.clear();
-        }
-        if strip_files {
-            if let Err(e) = strip_installed(sys, &dst_path) {
-                let _ = sys.unlink(&dst_path);
-                emit_stderr(sys, e.as_bytes());
-                ok = false;
-                continue;
-            }
-        }
-        if preserve_timestamps {
-            if let Err(errno) = sys.utimensat_path(
-                None,
-                Some(&dst_path),
-                Some([
-                    (src_st.st_atime, src_st.st_atime_nsec),
-                    (src_st.st_mtime, src_st.st_mtime_nsec),
-                ]),
-                false,
-            ) {
-                emit_path_err(
-                    sys,
-                    program_name,
-                    b"cannot set timestamps for ",
-                    &dst_path,
-                    Some(errno),
-                    locale,
-                );
-                ok = false;
-                continue;
-            }
-        }
-        if let Err(errno) = sys.install_metadata(&dst_path, owner_uid, group_gid, mode) {
-            let _ = sys.unlink(&dst_path);
-            emit_path_err(
-                sys,
-                program_name,
-                b"cannot set installation metadata of ",
-                &dst_path,
-                Some(errno),
-                locale,
-            );
-            ok = false;
         }
     }
 

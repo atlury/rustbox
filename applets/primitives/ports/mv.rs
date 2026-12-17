@@ -132,6 +132,7 @@ fn copy_move_fallback(
     locale: LocaleKind,
     sys: &mut Files,
     verbose_out: &mut Vec<u8>,
+    staged: Option<&mut bool>,
 ) -> bool {
     let ftype = st.st_mode & 0o170000;
     if ftype != 0o040000 {
@@ -139,6 +140,9 @@ fn copy_move_fallback(
         if let Some(prev_dst) = seen_links.get(&key) {
             return match sys.linkat_follow(prev_dst, dst, false) {
                 Ok(()) => {
+                    if let Some(flag) = staged {
+                        *flag = true;
+                    }
                     if verbose {
                         emit_verbose_arrow(
                             verbose_out,
@@ -168,7 +172,9 @@ fn copy_move_fallback(
                 }
             };
         }
-        seen_links.insert(key, dst.to_vec());
+        if staged.is_none() {
+            seen_links.insert(key, dst.to_vec());
+        }
     }
 
     match ftype {
@@ -234,6 +240,7 @@ fn copy_move_fallback(
                             locale,
                             sys,
                             verbose_out,
+                            None,
                         ) {
                             ok = false;
                         }
@@ -288,10 +295,13 @@ fn copy_move_fallback(
                 );
                 return false;
             }
+            if let Some(flag) = staged {
+                *flag = true;
+            }
             if verbose {
                 emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", dst, bkp_note, locale);
             }
-            let _ = finish_mv_attrs(
+            finish_mv_attrs(
                 src,
                 st,
                 dst,
@@ -304,8 +314,7 @@ fn copy_move_fallback(
                 program_name,
                 locale,
                 sys,
-            );
-            true
+            )
         }
         0o100000 => {
             let omitted = st.st_mode & 0o077;
@@ -331,6 +340,7 @@ fn copy_move_fallback(
                 locale,
                 sys,
                 verbose_out,
+                staged.unwrap_or(&mut false),
             ) else {
                 return false;
             };
@@ -374,6 +384,9 @@ fn copy_move_fallback(
                     locale,
                 );
                 return false;
+            }
+            if let Some(flag) = staged {
+                *flag = true;
             }
             if verbose {
                 emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", dst, None, locale);
@@ -539,16 +552,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, false))
         .collect();
-    if let Err(e) = sys.prepare(
+    let stages = match super::copy_common::prepare_staged(
+        sys,
         srcs,
-        &dsts,
+        dsts,
         &backup_suffix,
         false,
         dst_is_dir.then_some(&dst_arg),
     ) {
-        emit_stderr(sys, e.as_bytes());
-        return 1;
-    }
+        Ok(paths) => paths,
+        Err(e) => {
+            emit_stderr(sys, e.as_bytes());
+            return 1;
+        }
+    };
     let mut created_set = FxSet::new();
     let mut seen_src_dirs: FxMap<(u64, u64), Vec<u8>> = FxMap::new();
     let mut seen_links: FxMap<(u64, u64), Vec<u8>> = FxMap::new();
@@ -805,17 +822,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
 
         let noreplace = matches!(update, UpdateMode::None | UpdateMode::NoneFail)
             && backup_type == BackupType::None;
-        let rename_res = match sys.rename_noreplace(src, dst_clean, noreplace) {
-            Err(22 | 38) if noreplace && !src_is_dir => {
-                if dst_existing.is_some() {
-                    Err(17)
-                } else {
-                    sys.rename_noreplace(src, dst_clean, false)
-                }
-            }
-            other => other,
-        };
-        match rename_res {
+        match sys.rename_noreplace(src, dst_clean, noreplace || bkp_note.is_some()) {
             Ok(()) => {
                 if !src_is_dir {
                     seen_links
@@ -858,50 +865,98 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 ok = false;
             }
             Err(18) if !no_copy => {
-                if let Err(errno) = sys.unlink_at(AT_FDCWD, dst_clean, src_is_dir) {
-                    if errno != 2 {
-                        emit_pair_err(
-                            sys,
-                            program_name,
-                            b"inter-device move failed: ",
-                            src,
-                            b" to ",
-                            dst_clean,
-                            b"; unable to remove target",
-                            Some(errno),
-                            locale,
-                        );
-                        if let Some(ref bkp) = bkp_note {
-                            let _ = sys.rename_noreplace(bkp, dst_clean, false);
-                        }
-                        ok = false;
-                        continue;
-                    }
-                }
                 let src_clean = strip_trailing_slashes_slice(src);
-                if !copy_move_fallback(
+                let mut made = false;
+                let target = if src_is_dir {
+                    if let Err(errno) = sys.unlink_at(AT_FDCWD, dst_clean, true) {
+                        if errno != 2 {
+                            emit_path_err(
+                                sys,
+                                program_name,
+                                b"cannot remove ",
+                                dst_clean,
+                                Some(errno),
+                                locale,
+                            );
+                            if let Some(ref bkp) = bkp_note {
+                                let _ = sys.rename_noreplace(bkp, dst_clean, true);
+                            }
+                            ok = false;
+                            continue;
+                        }
+                    }
+                    dst_clean
+                } else {
+                    &stages[idx]
+                };
+                let mut ready = copy_move_fallback(
                     src_clean,
-                    dst_clean,
+                    target,
                     &src_st,
                     &mut seen_links,
-                    verbose,
+                    verbose && src_is_dir,
                     bkp_note.as_deref(),
                     umask,
                     program_name,
                     locale,
                     sys,
                     &mut verbose_out,
-                ) {
+                    if src_is_dir { None } else { Some(&mut made) },
+                );
+                if ready && !src_is_dir {
+                    if let Err(errno) =
+                        sys.rename_noreplace(target, dst_clean, noreplace || bkp_note.is_some())
+                    {
+                        emit_path_err(
+                            sys,
+                            program_name,
+                            b"cannot publish ",
+                            dst_clean,
+                            Some(errno),
+                            locale,
+                        );
+                        ready = false;
+                    }
+                }
+                if !ready {
+                    if made {
+                        let _ = sys.unlink(target);
+                    }
                     if let Some(ref bkp) = bkp_note {
-                        let _ = sys.rename_noreplace(bkp, dst_clean, false);
+                        let _ = sys.rename_noreplace(bkp, dst_clean, !src_is_dir);
                     }
                     ok = false;
                     continue;
                 }
+                if !src_is_dir {
+                    seen_links.insert((src_st.st_dev, src_st.st_ino), dst_clean.to_vec());
+                    if verbose {
+                        emit_verbose_arrow(
+                            &mut verbose_out,
+                            b"copied ",
+                            src,
+                            b" -> ",
+                            dst_clean,
+                            bkp_note.as_deref(),
+                            locale,
+                        );
+                    }
+                }
                 if !last_file {
                     record_just_created(&mut created_set, dst_clean, sys);
                 }
-                if let Err(errno) = remove_tree(src_clean, sys) {
+                // A long copy must never turn into recursive deletion of a replacement.
+                let removed = match sys.stat(src_clean, false) {
+                    Ok(now) if (now.st_dev, now.st_ino) == (src_st.st_dev, src_st.st_ino) => {
+                        if src_is_dir {
+                            remove_tree(src_clean, sys)
+                        } else {
+                            sys.unlink(src_clean)
+                        }
+                    }
+                    _ => Err(116),
+                };
+                if let Err(errno) = removed {
                     emit_path_err(
                         sys,
                         program_name,
@@ -937,7 +992,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                     );
                 }
                 if let Some(ref bkp) = bkp_note {
-                    let _ = sys.rename_noreplace(bkp, dst_clean, false);
+                    let _ = sys.rename_noreplace(bkp, dst_clean, true);
                 }
                 ok = false;
             }

@@ -40,13 +40,40 @@ expectation changes, with no new credit against the original assertions.
 
 A Rust test can exit successfully without checking the result. For example,
 the archive's `tail -f` test only creates a file. [Additional checks](obligations.py)
-require 57 command outcomes and a running file follower in each guest.
+require 89 command outcomes and a running file follower in each guest.
 They exercise prompt refusal, ownership and permission failures, timestamps,
 process selection and priorities, signals, pipes and terminals. The follower
 must stay on the original descriptor across a rename, emit appended bytes
 and restart at zero after an observed shrink. The checks also reject a
 missing input to `tail -n0` and `tail -c0`. This work does not establish
 that every assertion elsewhere in the archive is sufficient.
+
+Thirty-two of these outcomes cover file publication on a separate tmpfs.
+For `install` and `mv`, set a 4 KiB file limit on the child writing 24 KiB
+and check for the file-size error. For `install -s`, use invalid object
+bytes and require a strip error. Cross these failures with three destination
+states (absent, hard link, symbolic link) and three backup policies (none,
+simple, numbered). Compare directory entries, inode numbers and file
+contents after each command. Also require rollback with `cp -b` and
+unchanged entries when an unprivileged installation can create the
+temporary file but cannot set its owner. The three controls check `mv -n`, installation
+with mode and backup, and moving two names for the same inode.
+
+In the disposable Linux guest, run
+`python3 publication.py /full/usr/bin` and repeat with `/compact/usr/bin`.
+[The interleaving check](publication.py) stops the first process once
+its private file appears and verifies the window again after SIGSTOP.
+A second install must publish complete contents before the first resumes.
+A competing creator must survive `mv -n`. A new source inode must survive
+the old inode's transfer. Four missed windows fail the run. Each profile
+and architecture passed three runs. The final source lookup and unlink
+are separate calls, so this test leaves a narrower race open.
+
+In a separate 4 KiB write-limit comparison, Rustbox and GNU coreutils 9.1
+both exited 1 and left 4 KiB visible through both hard links with plain
+`cp`. With `--remove-destination` only the destination changed. With
+`-b` both restored the original inode. Treat an ordinary failed copy
+as a potentially modified destination.
 
 Prepare the two Linux binaries from the repository root with the same
 toolchain and linkers used for the archived driver below.

@@ -49,7 +49,6 @@ rustbox_primitives	ssh::line	blob	2
 rustbox_primitives	format_date_full_depth	DateSink::Vec	-1
 rustbox_primitives	findutils::<impl at applets/primitives/src/../ports/findutils.rs:2716:1: 2716:11>::open	rustbox_sys::stream::Operand::explicit	-1
 rustbox_primitives	expr::<impl at applets/primitives/src/../ports/expr.rs:23:1: 23:11>::into_string_bytes	#case equal 0	arg0.0
-rustbox_primitives	copy_reg_bytes	Vec::new	-1
 rustbox_primitives	reports::attr	trim_ascii	%4
 rustbox_primitives	primary	Err	%3
 rustbox_primitives	filter_input	Err	%1

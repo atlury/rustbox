@@ -66,12 +66,13 @@ theorem fileExit {A : Type} (argc : Int) (args : CRT.Checked.Args)
     (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)
     (step : (A × A) → Action → (A × A))
     (frame : ∀ s a e, w.run a = .error e → step s a = s)
-    (files : A × A) (tool : Tool) (scenario : Fin 5) :
+    (files : A × A) (tool : Tool) (scenario : Fin 5) (tmp : Bytes)
+    (rejected : tool = .install → refused w (rb_open_create_mode w tmp 384 false true)) :
     let d := selected src dst noTarget
-    let after := (fileAttempt tool scenario w src d).foldl step files
+    let after := (fileAttempt tool scenario w src d tmp).foldl step files
     let rc := (copyRow tool scenario).1
     port rc = passthrough ∧
     Outcome.mk (finishPort argc args policy msg rc (port rc)) (some after.1) after.2 =
       expected tool (requiresDir dst.reverse) files.1 files.2 := by
   have h : port (copyRow tool scenario).1 = passthrough := by rw [copyReturn]; exact portNonzero
-  exact ⟨h, by simp only [h, finishPort]; exact copyState w src dst noTarget bound needed regular step frame files tool scenario⟩
+  exact ⟨h, by simp only [h, finishPort]; exact copyState w src dst noTarget bound needed regular step frame files tool scenario tmp rejected⟩

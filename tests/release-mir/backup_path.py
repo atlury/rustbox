@@ -19,7 +19,24 @@ def extract(c):
     require("From<bool>>::from(move _4)" in c["wrapper"][0][-1],True)
     require("move _5)" in c["wrapper"][1][-1],True)
     tag, = re.findall(r"const (\d+)_isize",c["justCreated"][5][1])
+    # Project the non-directory EXDEV branch. The fallback result is
+    # overwritten only on rename failure, before deciding on source removal.
+    mv = c["move"]
+    require(mv[363][0], "_433 = const false;")
+    require("::unlink(move _499, copy _412)" in mv[394][-1],True)
+    require("::unlink(move _460, move _430)" in mv[367][-1],True)
     return {
+        "cleanup":project(c["stageBytes"],{5:"failed",6:"owned"},{7:"clean"},5),
+        "install":project(c["install"],
+            {372:"failed",374:"strip",377:"stripErr",385:"times",388:"timeErr",
+             398:"attrErr",405:"backup",409:"backupErr",419:"renameErr",420:"saved"},
+            {379:"clean",393:"clean",400:"clean",408:"reserve",413:"clean",
+             418:"publish",423:"restore",426:"clean",432:"record"},
+            370,{459:"[]",461:"[]",462:"[]",433:"[]"}),
+        "move":project(mv,{353:"ready",354:0,360:"renameErr",365:"ready",
+            366:"owned",369:"saved",374:0,387:"statErr",390:"same",391:0},
+            {359:"publish",367:"clean",371:"restore",386:"inspect",394:"remove"},
+            352,{415:"[]",396:"[]",397:"[]"}),
         "tag":tag,
         "duplicate":project(c["justCreated"],{0:("directory",16384,0),3:"seen",5:"forced"},{8:"reject"}),
         "limit":byte(25,2), "step":byte(26,0), "zero":byte(27,0), "one":byte(30,-1),
@@ -40,11 +57,14 @@ def validate(arch,files,out):
     })
     paths = [p for p in files if p.name.startswith("rustbox_primitives-")
              and "fn find_backup_path(" in p.read_text()]
-    names = {"backupPath","backup","maxVersion","cp","justCreated"}
-    c,hits = group(paths,arch,"FileOps",5,__name__,names.__contains__)
+    names = {"backupPath","backup","maxVersion","cp","justCreated","stageBytes","install"}
+    c,hits = group(paths,arch,"FileOps",7,__name__,names.__contains__)
     code,links = group(paths,arch,"Listings",1,__name__,lambda n:n=="linkOne")
     c.update(code)
     hits.update(links)
+    code,moves = group(paths,arch,"Utilities",1,__name__,lambda n:n=="move")
+    c.update(code)
+    hits.update(moves)
     for p in files:
         if p.name.startswith("rustbox_sys-"):
             for _,sig,b in bodies(p.read_text()):
@@ -65,5 +85,10 @@ def validate(arch,files,out):
         ("linkOne",103,"move _111","const false","protect true true = true"),
         ("syscall",15,"move _4","const false","protect false true = true"),
         ("backup",5,"bb6","bb9","finish true = [.reject]"),
+        ("stageBytes",6,"bb10","bb7","cleanOnError true false = []"),
+        ("install",398,"bb399","bb405","installOps false false false false false true false false false false = [.clean]"),
+        ("install",419,"bb420","bb431","installOps false false false false false false true false true true = [.reserve,.publish,.restore,.clean]"),
+        ("move",363,"bb366","bb374","moveOps true true true false false true = [.publish,.clean]"),
+        ("move",390,"bb392","bb391","moveOps true false true false false false = [.publish,.inspect]"),
         ("cp",224,"bb225","bb226","sameFile true = [.reject]"),
     ))

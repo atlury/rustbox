@@ -257,3 +257,12 @@ theorem maxVersion (best : Nat) (seen : List Nat) :
 theorem willNumber (force existing found : Bool) :
     (force || (existing && found)) = true ↔
       force = true ∨ existing = true ∧ found = true := by simp
+
+-- The first half stays in operand order while sibling names are appended.
+theorem stageNames {α : Type} (dst tmp : List α) :
+    (dst ++ tmp).take dst.length = dst ∧ (dst ++ tmp).drop dst.length = tmp := by
+  simp
+
+-- Failed exclusive creation never grants ownership of the temporary entry.
+theorem stageBytes (failed created : Bool) (old : Option Nat) (h : created = false) :
+    (if failed && created then none else old) = old := by simp [h]

@@ -12,10 +12,10 @@ TOOLS = ("cp", "mv", "install")
 MAP = dict(zip(TOOLS, ("cp::{closure#1}", "mv::{closure#0}", "install::{closure#7}")))
 ROLLBACK = "copy_one::{closure#2}"
 NONE = (0, None)
-SOURCE, DEST = "src", "dst"
+SOURCE, DEST, STAGE = "src", "dst", "temporary"
 PURE = {
     "len": len, "PtrMetadata": len, "from": int, "iter": iter, "into_iter": iter,
-    "enumerate": enumerate, "Eq": operator.eq, "eq": operator.eq, "Ne": operator.ne,
+    "zip": zip, "enumerate": enumerate, "Eq": operator.eq, "eq": operator.eq, "Ne": operator.ne,
     "ne": operator.ne, "BitAnd": operator.and_, "Add": operator.add, "Sub": operator.sub,
     "Not": lambda x: not x if type(x) is bool else x ^ 0xffff_ffff,
     "Some": lambda x: (1, x), "then_some": lambda test, x: (1, x) if test else NONE,
@@ -131,7 +131,10 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
             if fn in PURE:
                 return PURE[fn](*a)
             if fn in ("copy_one", "copy_reg_stream", "copy_reg_bytes"):
-                require(a[:2], operands)
+                if fn == "copy_reg_bytes":
+                    require(a[:3], [SOURCE, stat, STAGE])
+                else:
+                    require(a[:2], [SOURCE, STAGE] if tool == "install" else operands)
                 return run(fn, a)
             if fn == "check_missing_operands":
                 require(a[:3], [operands, NONE, no_target])
@@ -139,11 +142,12 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
             if fn == "target_path_for":
                 require(a, [SOURCE, DEST, False, False])
                 return a[1]
-            if fn == "prepare":
+            if fn in ("prepare", "prepare_staged"):
+                require(fn, "prepare" if tool == "cp" else "prepare_staged")
                 require(a[:3], ["sys", [SOURCE], [DEST]])
                 require(a[4:], [False, NONE])
                 events.append("prepare")
-                return (int(fail == 1), None)
+                return (int(fail == 1), None if tool == "cp" else [STAGE])
             if fn == "stat":
                 require(a[0], "sys")
                 require(a[2], tool != "mv" if a[1] == SOURCE else tool == "cp")
@@ -165,8 +169,8 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 events.append("fstat")
                 return (0, stat)
             if fn == "open_create_mode":
-                require(a, ["sys", DEST, 0o644 if tool == "cp" else 0o600, False, True])
-                events.append("create")
+                require(a, ["sys", STAGE if tool == "install" else DEST, 0o644 if tool == "cp" else 0o600, False, True])
+                events.append("stage" if tool == "install" else "create")
                 return (1, errno)
             if fn == "rename_noreplace":
                 require(a, ["sys", SOURCE, DEST, False])
@@ -201,8 +205,8 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 require(a[1], [1])
                 return a[0][:1]
             if fn == "ends_with":
-                require(a, [DEST, 'b"/" as &[u8] (PointerCoercion(Unsize, Implicit))'])
-                return slash
+                require(a, [STAGE if tool == "install" else DEST, 'b"/" as &[u8] (PointerCoercion(Unsize, Implicit))'])
+                return slash and tool != "install"
             raise ValueError((name, pc, fn, x))
 
         for _ in range(len(code)+3):
@@ -253,12 +257,12 @@ def validate(arch, out):
     parent = (out/(arch+"-compose.lean")).read_text()
     template = (here/"CopyStatus.lean.in").read_text()
     names = re.findall(r"^theorem (\w+)", template, re.M)
-    require(len(names), 3)
+    require(len(names), 4)
     body = parent + "\n" + template + "".join("#print axioms "+n+"\n" for n in names) + "end Checked\n"
     proof = out/(arch+"-copy-status.lean")
     proof.write_text(body.replace("-- ROWS", rows(graph, bindings, arch)))
     check_lean(proof, re.findall(r"^#print axioms (\w+)$", body, re.M))
-    print(arch, "600 copy inputs, 15 traces and three proofs checked")
+    print(arch, "600 copy inputs, 15 traces and four proofs checked")
 
     # Change the failure accumulator on cp's copy_one rejection, and
     # bypass the source-descriptor close on failed creation. These affect

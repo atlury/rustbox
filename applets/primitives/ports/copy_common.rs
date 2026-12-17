@@ -313,36 +313,61 @@ pub enum InteractiveMode {
     AlwaysSkip,
 }
 
-#[allow(clippy::too_many_arguments)]
+// Declare the sibling names before sealing the existing file profile.
+// A short independent leaf also works for NAME_MAX destinations.
+pub fn prepare_staged(
+    sys: &mut Files,
+    srcs: &[&[u8]],
+    mut dsts: Vec<Vec<u8>>,
+    suffix: &[u8],
+    parents: bool,
+    anchor: Option<&[u8]>,
+) -> Result<Vec<Vec<u8>>, alloc::string::String> {
+    let count = dsts.len();
+    for i in 0..count {
+        let mut id = [0; 12];
+        sys.random_bytes(&mut id)
+            .map_err(|_| "cannot name staging file")?;
+        let (dir, _) = split_parent_and_base(&dsts[i]);
+        let mut leaf = b".rb-".to_vec();
+        for x in id {
+            leaf.push(b"0123456789abcdef"[(x >> 4) as usize]);
+            leaf.push(b"0123456789abcdef"[(x & 15) as usize]);
+        }
+        let path = join_path(dir, &leaf);
+        if path == dsts[i] {
+            return Err("staging name conflict".into());
+        }
+        dsts.push(path);
+    }
+    sys.prepare(srcs, &dsts, suffix, parents, anchor)?;
+    Ok(dsts.split_off(count))
+}
+
 pub fn copy_reg_bytes(
     src: &[u8],
-    dst: &[u8],
-    dst_mode: u32,
-    sparse_always: bool,
-    force: bool,
+    st: &FileStat,
+    tmp: &[u8],
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut Files,
 ) -> Result<(), ()> {
     let params = CopyRegParams {
         data_copy_required: true,
-        open_mode: dst_mode,
-        sparse: if sparse_always {
-            SparseMode::Always
-        } else {
-            SparseMode::Auto
-        },
+        open_mode: 0o600,
+        sparse: SparseMode::Auto,
         reflink: ReflinkMode::Auto,
-        unlink_after_fail: force,
-        move_mode: false,
+        unlink_after_fail: false,
+        move_mode: true,
         open_dangling_dest_symlink: false,
         verbose: false,
         debug: false,
-        expected_src_dev_ino: None,
+        expected_src_dev_ino: Some((st.st_dev, st.st_ino)),
     };
-    copy_reg_stream(
+    let mut created = false;
+    let result = copy_reg_stream(
         src,
-        dst,
+        tmp,
         true,
         false,
         &params,
@@ -350,8 +375,13 @@ pub fn copy_reg_bytes(
         locale,
         sys,
         &mut Vec::new(),
+        &mut created,
     )
-    .map(drop)
+    .map(drop);
+    if result.is_err() && created {
+        let _ = sys.unlink(tmp);
+    }
+    result
 }
 
 fn write_sparse_chunked(
@@ -419,6 +449,7 @@ pub fn copy_reg_stream(
     locale: LocaleKind,
     sys: &mut Files,
     verbose_lines: &mut Vec<u8>,
+    created: &mut bool,
 ) -> Result<CopyRegResult, ()> {
     let sfd = match sys.open_file_read(src) {
         Ok(fd) => fd,
@@ -500,7 +531,10 @@ pub fn copy_reg_stream(
 
     if new_dst {
         match sys.open_create_mode(dst, params.open_mode, false, true) {
-            Ok(fd) => dst_fd_opt = Some(fd),
+            Ok(fd) => {
+                *created = true;
+                dst_fd_opt = Some(fd);
+            }
             Err(17) if !params.move_mode && sys.lstat_kind(dst) == Ok(FileKind::Symlink) => {
                 if params.open_dangling_dest_symlink {
                     match sys.open_create_mode(dst, params.open_mode, false, false) {

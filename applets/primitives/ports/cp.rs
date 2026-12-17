@@ -1315,6 +1315,7 @@ fn copy_one(
             locale,
             sys,
             verbose_out,
+            &mut false,
         ) else {
             rollback(
                 sys,

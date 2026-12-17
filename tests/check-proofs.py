@@ -60,7 +60,8 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
-    flags = {"BackupRace":"NoReplace", "EntryRace":"Atomic", "FollowAppend":"Pinned"}
+    flags = {"BackupRace":"NoReplace", "EntryRace":"Atomic", "FollowAppend":"Pinned",
+             "StagedReplace":"Staged"}
     if name in flags:
         flag = flags[name]
         cfg = (work / (name+".cfg")).read_text()

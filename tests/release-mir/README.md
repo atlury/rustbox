@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,324 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,326 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 2,999 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 3,001 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,761 outside the PID 1 and Try subsets
+43 groups and reports the 1,762 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -130,7 +130,10 @@ handler or startup policy. Replay a proof with Lean 4.36.0 on the generated
   observes source close on failed creation. It assumes parsed ordinary
   options, a regular 0644 source when lookup succeeds, and the earlier
   failed-action frame condition. The option parser between dispatch
-  and this loop, successful mutations and EXDEV fallback remain open.
+  and this loop remains open. A failed exclusive create in `install` is
+  modeled on a private name with a separate failed-action assumption.
+  The directory requirement applies to the eventual rename. See
+  [staged replacement](#staged-replacement) for the publication branches.
 * [Restart](restart_path.py) follows seven bodies through queue construction,
   launch and listener reset. [Lean](RestartPath.lean.in) checks attempted
   IDs in order for finite snapshots, including earlier failed attempts,
@@ -523,11 +526,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,318 | 14,318 |
-| Blocks | 275,935 | 275,917 |
-| Blocks in bodies with local checks | 275,935 | 275,917 |
-| Acyclic bodies | 12,451 | 12,452 |
-| Cyclic bodies | 1,867 | 1,866 |
+| Function bodies | 14,320 | 14,320 |
+| Blocks | 276,047 | 276,029 |
+| Blocks in bodies with local checks | 276,047 | 276,029 |
+| Acyclic bodies | 12,452 | 12,453 |
+| Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -581,16 +584,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,318 | 14,318 |
-| Block and flag combinations | 291,602 | 291,584 |
-| Explicit non-consuming uses including value returns | 234,157 | 233,970 |
-| Consuming uses including whole drops | 225,773 | 225,763 |
+| Functions | 14,320 | 14,320 |
+| Block and flag combinations | 291,714 | 291,696 |
+| Explicit non-consuming uses including value returns | 234,264 | 234,077 |
+| Consuming uses including whole drops | 225,916 | 225,906 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,761-body subset | 69,717 | 69,704 |
-| Independently rejected mutations in that subset | 1,761 | 1,761 |
+| Blocks in the 1,762-body subset | 69,786 | 69,773 |
+| Independently rejected mutations in that subset | 1,762 | 1,762 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,238 other
-bodies with Try paths and 1,761 with neither. Of the latter, 1,757 have a
+The original graph groups partition into 325 PID 1 bodies, 1,239 other
+bodies with Try paths and 1,762 with neither. Of the latter, 1,758 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -623,14 +626,14 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,838 | 3,831 |
+| Bounds | 3,840 | 3,833 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 4,003 | 3,996 |
+| Total | 4,005 | 3,998 |
 | Comparison defined in a different block | 401 | 396 |
-| Distinct bodies | 1,068 | 1,067 |
+| Distinct bodies | 1,069 | 1,068 |
 
-The 1,761-body subset contributes 2,049 sites in 431 bodies on each
+The 1,762-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -640,7 +643,7 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,630 bodies per target, `Flow.result` checks that the return place
+For 12,632 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
@@ -660,7 +663,7 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,420 ARM64 and 7,418 x86_64
+[The error reader](residual.py) checks all 7,422 ARM64 and 7,420 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
@@ -671,8 +674,8 @@ blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,809 bodies on each target there are 7,406
-conversions on ARM64 and 7,404 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,408
+conversions on ARM64 and 7,406 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2166,7 +2169,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,816 blocks and 163 promoted
+The [reader](utilities.py) checks 109 graphs, 8,855 blocks and 163 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2211,8 +2214,8 @@ Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
 
 ## File operations and attributes
 
-The [reader](fileops.py) matches 81 graphs, 7,155 blocks and 118 promoted
-constants. Twenty-six graphs have separate x86_64 forms. For non-directory
+The [reader](fileops.py) matches 83 graphs, 7,235 blocks and 118 promoted
+constants. Twenty-seven graphs have separate x86_64 forms. For non-directory
 destinations the reader checks that target_path_for branches directly to
 a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
 cover individual facts about suffix preservation, directory entries,
@@ -2232,6 +2235,31 @@ numeric ownership, user attributes and named ACLs. Setting a user attribute
 on a test file just transferred to uid 200 failed with EACCES. The passing
 attribute round trips use files owned by the caller. Cross-owner writes,
 copy races and physical extent layout remain outside this result.
+
+### Staged replacement
+
+The [publication reader](backup_path.py) uses the two target graphs of
+`install` and `mv` and the common copy wrapper. [Lean](Backup.lean.in)
+checks cleanup after failed exclusive creation, the order of optional
+stripping, timestamps, required metadata, backup and rename, and the
+source unlink guard after EXDEV. Inputs represent callee outcomes.
+A cleanup or restore event means an attempt. The proof leaves its result
+open. [The operand proof](CopyStatus.lean.in) separately rejects final
+rename to a directory-only spelling of a stable regular destination.
+
+[StagedReplace](../../proofs/StagedReplace.tla) explores 58 states for two
+writers, distinct private names and a shared destination. Given atomic
+rename, terminating calls and weak fairness, every writer finishes and
+only complete output can replace the old entry. Exposing partial output
+violates preservation. This model excludes backups and external unlink.
+
+The Linux tests retain the old file on a failed regular-file write or
+strip. Limits include ordinary in-place `cp`, recursive directory moves,
+a process killed with a temporary file outstanding, crash durability,
+and concurrent replacement of a name between checks and actions. On
+tmpfs, both this build and `35a28574` moved a symlink with metadata
+warnings and failed to move a FIFO. The new failure path retained the
+previous regular destination where the old build left a FIFO.
 
 ### Following an open file
 
@@ -2293,8 +2321,8 @@ input to replace that result.
 The [reader](backup_path.py) follows selected compiled branches, constants,
 the numbering flag passed to rename and its Linux syscall argument.
 [Lean](Backup.lean.in) proves decimal increment for every length of valid
-ASCII digits and checks the mode distinction. Six theorems passed and
-eleven altered paths were rejected per target. [BackupRace](../../proofs/BackupRace.tla)
+ASCII digits and checks the mode distinction. Nine theorems passed and
+sixteen altered paths were rejected per target. [BackupRace](../../proofs/BackupRace.tla)
 checks two competing moves with a fixed parent under atomic no-replace
 semantics. TLC explored 14 states. Allowing replacement violated preservation.
 The proof assumes correct directory enumeration, byte comparison and kernel
