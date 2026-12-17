@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3532),('compact',3520)]:
+    for mode,count in [('full',3546),('compact',3534)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -43,6 +43,9 @@ for arch in ('aarch64','x86_64'):
             sys.exit('incomplete section '+arch+' '+mode)
         if section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1:
             sys.exit('missing DNS results '+arch+' '+mode)
+        grammar = [line for line in section if line.startswith('GRAMMAR ')]
+        if sorted(grammar)!=['GRAMMAR basename 255 71 9','GRAMMAR dirname 255 36 7']:
+            sys.exit('incomplete path option checks '+arch+' '+mode)
         limits = [line for line in section if line.startswith('LIMITS ')]
         if sorted(limits)!=['LIMITS false --help 482','LIMITS false --version 300',
                             'LIMITS true --help 478','LIMITS true --version 299']:

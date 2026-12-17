@@ -14,7 +14,8 @@ import lexical
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
-import abi, components, diagnostic_status, file_results, linux_io, output_path, port_paths, primitive_bytes, startup
+import abi, components, diagnostic_status, file_results, linux_io, option_steps
+import output_path, port_paths, primitive_bytes, startup
 import boolean_messages
 
 
@@ -25,7 +26,7 @@ def implementation(arch):
     bins = [stage/arch/m/'usr/bin' for m in ('full','compact')]
     subprocess.run([sys.executable,here.parent/'release-mir/installed.py',arch,base,compact/arch,*bins],check=True)
     files = sorted((base/'build'/(arch+'-unknown-linux-musl/release/deps')).glob('*.mir'))
-    for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
+    for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
@@ -69,16 +70,22 @@ def contracts(name,covered):
                     ('pass','boolRun boolStatus booleanStreams'),('pass','booleanIsolation'),
                     ('pass','write_all_sys_failure booleanStreams'),('pass','write_all_sys_bound servicedWrite'))
     elif name in lexical.usage:
+        parsing = 'options priority longOption shortOption rawArgument commandLine literalTail separateSuffix pathEntry'
         for op,_,_ in lexical.cases(name):
-            value = 'returnedWrite'
-            if op not in ('help','version'):
+            value = parsing+' returnedWrite'
+            if op in ('help','version'):
+                value += ' info'
+            else:
                 value += ' pathPart ordered maximal '
                 value += 'baseName removeEnding withSuffix' if name=='basename' else 'dirName'
             yield op,'Lexical paths',(
-                ('partial',value),('partial','booleanIsolation returnedWrite'),
-                ('partial','returnedWrite booleanStreams'),('partial','servicedWrite write_all_sys_bound'))
+                ('pass',value),('pass','booleanIsolation returnedWrite'),
+                ('pass','returnedWrite booleanStreams write_all_sys_failure attachedValue'),
+                ('pass','remaining servicedWrite write_all_sys_bound'))
         yield 'invalid arguments','Lexical paths',(
-            ('partial','crtOutput'),('open',''),('partial','crtOutput'),('partial','servicedWrite'))
+            ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
+            ('pass','errorResult write_all_sys_failure attachedValue'),
+            ('pass','remaining servicedWrite write_all_sys_bound'))
     else:
         yield 'inventory open','Per-applet review',(('open',''),)*4
 
@@ -89,7 +96,7 @@ def write_reports(names,surfaces,covered):
     verified = {}
     for arch in arches:
         verified[arch] = set()
-        for part in ('ports','output','components','diagnosticstatus','file-results'):
+        for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             verified[arch].update(re.findall(r"^'Checked\.(\w+)' ",log,re.M))

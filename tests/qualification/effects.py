@@ -568,6 +568,7 @@ for path in sorted(stage.iterdir()):
         print('ADVERTISE',json.dumps([path.name,p.returncode,p.stdout.decode(),p.stderr.decode()]))
 
 lexical.exercise(stage, workspace, files, snapshot, run, record, env)
+lexical.grammar(stage, workspace, files, snapshot, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)
 boundary.exercise(stage, workspace, files, snapshot, run, record, env)
 print('EFFECTS',len(seen),'failed',failed)

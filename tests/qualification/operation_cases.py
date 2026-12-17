@@ -38,14 +38,19 @@ families = rows('families.csv')
 cases = rows('operations.csv')
 keys = {(r['applet'],r['operation']) for r in cases}
 covered = {(name,op) for name in ('true','false') for op in ('silent','--help','--version')}
+passed = covered | {(name,op) for name,ops in (
+        ('basename','help version single zero suffix multiple attached repeated literal invalid'),
+        ('dirname','help version single zero multiple interspersed invalid'))
+        for op in ops.split()}
+passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
         or len(keys)!=len(cases) or len(keys)!=329 or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=6 or counts(families,'partial')!=17
-        or sum(r['total']=='unknown' for r in families)!=32):
+        or counts(families,'passed')!=23 or counts(families,'partial')!=0
+        or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
     for dimension in ('correctness','races','faults','deadlocks'):
-        if (row[dimension]=='pass')!=((row['applet'],row['operation']) in covered):
+        if (row[dimension]=='pass')!=((row['applet'],row['operation']) in passed):
             sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
 reject('unaccounted family names',operations.families,names-{'objdump'})
 with TemporaryDirectory() as tmp:
@@ -60,7 +65,9 @@ with TemporaryDirectory() as tmp:
     for arch in operations.arches:
         for part,claim in [('ports','boolStatus'),('diagnosticstatus','boolRun'),
                            ('output','booleanIsolation'),('output','booleanStreams'),
-                           ('file-results','write_all_sys_bound'),('components','ordered')]:
+                           ('file-results','write_all_sys_bound'),('components','ordered'),
+                           ('optionsteps','commandLine'),('optionsteps','separateSuffix'),
+                           ('output','scheduledReplies'),('output','errorResult')]:
             path = root/arch/(arch+'-'+part+'.log')
             data = path.read_text()
             path.write_text(data.replace("'Checked."+claim+"'", "'Checked.other'"))
@@ -72,4 +79,4 @@ with TemporaryDirectory() as tmp:
     for name in ('families.csv','operations.csv','advertisements.json'):
         if (source/name).read_bytes()!=(root/name).read_bytes():
             sys.exit('inconsistent report '+name)
-print('33 families verified and 19 incomplete operation reviews rejected')
+print('33 families verified and 27 incomplete operation reviews rejected')

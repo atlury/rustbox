@@ -1,0 +1,277 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Action where
+  | rest | operand | next | finish | long | bundle | exactKey | first | value
+  | unknown | ambiguous | save | flag | missing | unexpected | tail | take
+  | bad | again | send | error | info | confine | compute
+  deriving DecidableEq
+
+inductive Kind | none | help | version deriving DecidableEq
+
+def classify (endMarker dash starts stop longName : Bool) : List Action := @classify@
+def select (exact found second : Bool) : List Action := @select@
+def longStep (k : Nat) (needs attached following : Bool) : List Action := @long@
+def shortStep (ascii known needs attached following : Bool) : List Action := @short@
+def position (i : Nat) := i + @offset@
+def kind (present help : Bool) : Kind := @kind@
+def unrelated : Kind := @other@
+def report (denied failed : Bool) : List Action := @send@
+def descriptor : Nat := @fd@
+def early (invalid failed printed denied : Bool) : List Action := @early@
+
+theorem options : ∀ marker dash starts stop longName,
+    classify marker dash starts stop longName =
+      if marker then [.rest,.finish] else
+      if dash || !starts then [.operand,if stop then .rest else .next] ++ (if stop then [.finish] else [])
+      else if longName then [.long] else [.bundle] := by decide
+
+theorem priority : ∀ exact found second,
+    select exact found second =
+      if exact then [.exactKey,.value] else if !found then [.unknown] else
+      if second then [.ambiguous] else [.first,.value] := by decide
+
+theorem longOption (k : Nat) (needs attached following : Bool) :
+    longStep k needs attached following =
+      if needs && !(attached || following) then [.missing] else
+      if !needs && attached then [.unexpected] else
+      (if needs then [.save] else []) ++ [.flag,if k = 63 ∨ k = 254 then .finish else .next] := by
+  unfold longStep
+  cases needs <;> cases attached <;> cases following <;> simp <;> grind
+
+theorem shortOption : ∀ ascii known needs attached following,
+    shortStep ascii known needs attached following =
+      if !ascii || !known then [.bad] else
+      if !needs then [.flag,.again] else
+      if attached then [.flag,.tail,.save,.next] else
+      if following then [.flag,.take,.save,.next] else [.flag,.take,.missing] := by decide
+
+-- An enumerated bundle excludes the leading dash. Where there is
+-- no attached value, advancing past the key lands exactly at the end.
+theorem attachedValue (n i : Nat) (entered : i < n-1) (bound : n ≤ 2^63-1) :
+    position i ≤ n ∧ position i < 2^64 ∧
+    (position i < n ↔ i+1 < n-1) ∧ (¬ position i < n → position i = n) := by
+  unfold position
+  omega
+
+theorem info :
+    (∀ present help, kind present help =
+      if present then (if help then .help else .version) else .none) ∧
+    unrelated = .none ∧ descriptor = 1 ∧
+    ∀ denied failed, report denied failed =
+      if denied then [.error] else [.send,if failed then .error else .finish] := by decide
+
+theorem pathEntry : ∀ invalid failed printed denied,
+    early invalid failed printed denied =
+      if invalid then [.error] else if failed then [.info,.error] else
+      if printed then [.info,.finish] else [.info,.confine,if denied then .error else .compute] := by decide
+
+-- An arbitrary argv entry keeps its original bytes even when it would
+-- name an option. A pending suffix consumes that entry literally.
+abbrev Bytes := List UInt8
+inductive Token where
+  | marker
+  | operand
+  | short (keys : Bytes)
+  | long (key : Option Nat) (attached : Option Bytes)
+structure Arg where
+  raw : Bytes
+  token : Token
+
+inductive Directive where
+  | reject | next | consume | help | version
+  deriving DecidableEq
+structure Change where
+  flags : List Nat
+  values : List Bytes
+  command : Directive
+  deriving DecidableEq
+
+abbrev Short := Bool → Bool → Bool → Bool → Bool → List Action
+
+def bundle (step : Short) (base : Bool) : Bytes → Change
+  | [] => ⟨[],[],.next⟩
+  | k :: ks =>
+    let b := k.toNat
+    let known := b == 122 || (base && (b == 97 || b == 115))
+    -- A following word is requested symbolically. Missing values are
+    -- rejected at the outer iterator, before committing the change.
+    match step (b < 128) known (b == 115) (!ks.isEmpty) true with
+    | [.flag,.again] =>
+      let more := bundle step base ks
+      ⟨b :: more.flags,more.values,more.command⟩
+    | [.flag,.tail,.save,.next] => ⟨[b],[ks],.next⟩
+    | [.flag,.take,.save,.next] => ⟨[b],[],.consume⟩
+    | _ => ⟨[],[],.reject⟩
+
+-- The independent short grammar recognizes -z on both commands.
+-- Only basename accepts -a and a final -s consuming the rest or next word.
+def requiredBundle (base : Bool) : Bytes → Change
+  | [] => ⟨[],[],.next⟩
+  | k :: ks =>
+    let b := k.toNat
+    if b = 122 ∨ (base ∧ b = 97) then
+      let more := requiredBundle base ks
+      ⟨b :: more.flags,more.values,more.command⟩
+    else if base ∧ b = 115 then
+      if ks.isEmpty then ⟨[115],[],.consume⟩ else ⟨[115],[ks],.next⟩
+    else ⟨[],[],.reject⟩
+
+theorem bundles (base : Bool) (keys : Bytes) :
+    bundle shortStep base keys = requiredBundle base keys := by
+  induction keys with
+  | nil => rfl
+  | cons k ks ih =>
+    rw [bundle,requiredBundle,shortOption,ih]
+    by_cases z : k.toNat = 122
+    · simp [z]
+    by_cases a : k.toNat = 97
+    · cases base <;> simp [a]
+    by_cases s : k.toNat = 115
+    · cases base <;> cases ks <;> simp [s]
+    simp [z,a,s]
+
+def longWord (key : Option Nat) (value : Option Bytes) : Change :=
+  match key with
+  | none => ⟨[],[],.reject⟩
+  | some k =>
+    match longStep k (k == 115) value.isSome true with
+    | [.flag,.next] => ⟨[k],[],.next⟩
+    | [.flag,.finish] => ⟨[k],[],if k = 63 then .help else .version⟩
+    | [.save,.flag,.next] =>
+      match value with
+      | none => ⟨[k],[],.consume⟩
+      | some v => ⟨[k],[v],.next⟩
+    | _ => ⟨[],[],.reject⟩
+
+def requiredLong (key : Option Nat) (value : Option Bytes) : Change :=
+  match key with
+  | none => ⟨[],[],.reject⟩
+  | some k =>
+    if k = 115 then
+      match value with
+      | none => ⟨[115],[],.consume⟩
+      | some v => ⟨[115],[v],.next⟩
+    else if value.isSome then ⟨[],[],.reject⟩
+    else if k = 63 then ⟨[k],[],.help⟩
+    else if k = 254 then ⟨[k],[],.version⟩
+    else ⟨[k],[],.next⟩
+
+theorem longWords (key : Option Nat) (v : Option Bytes) : longWord key v = requiredLong key v := by
+  cases key with
+  | none => rfl
+  | some k =>
+    by_cases s : k = 115
+    · cases v <;> simp [longWord,requiredLong,longStep,s]
+    by_cases h : k = 63
+    · cases v <;> simp [longWord,requiredLong,longStep,h]
+    by_cases ver : k = 254
+    · cases v <;> simp [longWord,requiredLong,longStep,ver]
+    cases v <;> simp [longWord,requiredLong,longStep,s,h,ver]
+
+-- After classification, the parser accumulates flags, values and literal
+-- operands in order. Each iteration consumes a word before it may consume
+-- a separate value. No work depends on the contents of that value.
+structure State where
+  flags : List Nat
+  values : List Bytes
+  operands : List Bytes
+  deriving DecidableEq
+
+def parse (base : Bool) (short : Bytes → Change)
+    (long : Option Nat → Option Bytes → Change) (s : State) : List Arg → Option State
+  | [] => some s
+  | a :: rest =>
+    match a.token with
+    | .marker => some { s with operands := s.operands ++ rest.map Arg.raw }
+    | .operand =>
+      let t := { s with operands := s.operands ++ [a.raw] }
+      if base then some { t with operands := t.operands ++ rest.map Arg.raw }
+      else parse base short long t rest
+    | token =>
+      let c := match token with
+        | .short keys => short keys
+        | .long k v => long k v
+        | _ => ⟨[],[],.reject⟩
+      let t := { s with flags := s.flags ++ c.flags, values := s.values ++ c.values }
+      match c.command with
+      | .reject => none
+      | .consume =>
+        match rest with
+        | [] => none
+        | b :: bs => parse base short long {t with values := t.values ++ [b.raw]} bs
+      | .next => parse base short long t rest
+      | _ => some t
+
+theorem arguments (base : Bool) (s : State) (xs : List Arg) :
+    parse base (bundle shortStep base) longWord s xs =
+    parse base (requiredBundle base) requiredLong s xs := by
+  rw [show bundle shortStep base = requiredBundle base from funext (bundles base),
+      show longWord = requiredLong from funext (fun k => funext (longWords k))]
+
+-- A separator and a first operand in stop mode copy the remaining
+-- arguments unchanged, including words which resemble options.
+def reader (base : Bool) := parse base (bundle shortStep base) longWord
+
+theorem literalTail (base : Bool) (s : State) (xs : List Arg) (x : Bytes) :
+    reader base s (⟨[45,45],.marker⟩ :: xs) =
+      some {s with operands := s.operands ++ xs.map Arg.raw} ∧
+    reader true s (⟨x,.operand⟩ :: xs) =
+      some {s with operands := s.operands ++ (x :: xs.map Arg.raw)} ∧
+    reader false s (⟨x,.operand⟩ :: xs) =
+      reader false {s with operands := s.operands ++ [x]} xs := by
+  simp [reader,parse]
+
+theorem separateSuffix (s : State) (x : Arg) (xs : List Arg) (flag : Bytes) :
+    let next := {s with flags := s.flags ++ [115], values := s.values ++ [x.raw]}
+    reader true s (⟨flag,.long (some 115) none⟩ :: x :: xs) = reader true next xs ∧
+    reader true s (⟨[45,115],.short [115]⟩ :: x :: xs) = reader true next xs ∧
+    reader true s [⟨flag,.long (some 115) none⟩] = none ∧
+    reader true s [⟨[45,115],.short [115]⟩] = none := by
+  simp [reader,parse,longWords,requiredLong,bundles,requiredBundle]
+
+-- Both loops terminate on finite input. A separate argument may shorten
+-- the remaining list further. No callback is required for any reduction.
+theorem remaining (x : Arg) (xs : List Arg) :
+    xs.length < (x :: xs).length ∧ xs.tail.length < (x :: xs).length := by simp; omega
+
+-- The resolver splits at the first '=' and finds a unique nonempty
+-- prefix in the command's table. Its finite domain is checked separately.
+def decode (base : Bool) (resolve : Bytes → Token) (x : Bytes) : Arg :=
+  let action := classify (x == [45,45]) (x == [45]) (x.head? == some 45)
+      base (x.take 2 == [45,45])
+  let word := match action with
+    | [.rest,.finish] => Token.marker
+    | [.bundle] => .short x.tail
+    | [.long] => resolve (x.drop 2)
+    | _ => .operand
+  ⟨x,word⟩
+
+def token (resolve : Bytes → Token) : Bytes → Token
+  | [45,45] => .marker
+  | 45 :: 45 :: x :: xs => resolve (x :: xs)
+  | 45 :: k :: ks => .short (k :: ks)
+  | _ => .operand
+
+theorem rawArgument (base : Bool) (resolve : Bytes → Token) (x : Bytes) :
+    decode base resolve x = ⟨x,token resolve x⟩ := by
+  cases x with
+  | nil => cases base <;> rfl
+  | cons a xs =>
+    by_cases h : a = 45
+    · subst a
+      cases xs with
+      | nil => cases base <;> rfl
+      | cons b tail =>
+        by_cases j : b = 45
+        · subst b; cases tail <;> rfl
+        · cases tail <;> simp [decode,classify,j,token]
+    · cases base <;> cases xs <;> simp [decode,classify,h,token]
+
+theorem commandLine (base : Bool) (resolve : Bytes → Token) (s : State) (argv : List Bytes) :
+    reader base s (argv.map (decode base resolve)) =
+    parse base (requiredBundle base) requiredLong s
+      (argv.map (fun x => ⟨x,token resolve x⟩)) := by
+  rw [show decode base resolve = fun x => ⟨x,token resolve x⟩ from funext (rawArgument base resolve)]
+  exact arguments _ _ _

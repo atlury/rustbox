@@ -30,6 +30,9 @@ with TemporaryDirectory() as tmp:
     table = (sweep/'effects.csv').read_bytes()
     (root/'effects.csv').write_bytes(table)
     for key,reason in (
+            ('GRAMMAR dirname 255 36 7','incomplete path option checks'),
+            ('EFFECT basename route-rustbox-fs pass','missing guest case'),
+            ('EFFECT dirname rejected-writes pass','missing guest case'),
             ('DIAGNOSTIC false --help 45','incomplete Boolean diagnostic limits'),
             ('EFFECT basename lexical-repeated-limit pass','missing guest case'),
             ('EFFECT dirname batch1 pass','missing guest case'),
@@ -75,4 +78,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 18 incomplete or misattributed reports rejected')
+print('310 rows verified and 21 incomplete or misattributed reports rejected')

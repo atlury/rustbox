@@ -156,11 +156,12 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,532 | 3,520 |
+| Direct checks in [effects.py](effects.py) | 3,546 | 3,534 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
-| One-byte short-write cases including lexical outputs | 522 | 520 |
+| Extra lexical errors replayed in four pairs each | 16 | 16 |
+| One-byte short-write cases including lexical outputs and errors | 538 | 536 |
 | Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
@@ -244,7 +245,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 18 incomplete or misattributed reports.
+to check rejection of 21 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -287,8 +288,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses six proof results
-on each architecture. All 19 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses ten proof results
+on each architecture. All 27 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -309,9 +310,8 @@ on each architecture. All 19 incomplete reviews must be rejected.
   count and failure count unknown. No unknown is treated as zero.
 
 On the `10a24448` executable set, the two Boolean commands have six scoped
-passes. Path components have 17 partial cases. The remaining 306 names
-have open operation inventories. All 32 families outside Boolean status
-still need complete contract counts. The installed results and requested
+passes. The two path commands have 17 scoped passes. The remaining 306
+names in 31 families still need complete contract counts. The installed results and requested
 claims are separate from the historical fixture results.
 
 ### Directory-only removal
@@ -401,17 +401,56 @@ produce 16 batches for `basename` and two delimiter batches for `dirname`.
 Check nine and seven invalid argument lists respectively. For nine and
 six valid commands, check exact bytes, status, unchanged workspace and
 the diagnostic for a full sink, both reader release orders, a nonblocking
-sink and a one-byte limit. This gives 70 and 39 checks per installation.
+sink and a one-byte limit. Also replay each invalid list with the same four
+schedules and a one-byte diagnostic limit. Require exit 1, no stdout and
+only the accepted diagnostic prefix. In each profile the 16 invalid lists
+contribute 64 pairs and 16 partial writes.
+
+Count the following contracts independently for each command. They can
+overlap on a single invocation. All applicable modifiers and combinations
+belong to the contract, including repetition, short bundles, unique long
+prefixes, attached and separate arguments, and the end-of-options marker.
+
+| Contract | Required behavior | Names |
+| --- | --- | --- |
+| `single` | Select the byte component described above. | Both |
+| `zero` | Replace every line terminator with NUL. | Both |
+| `multiple` | Process all names in order. For basename use `-a` or `--multiple`. | Both |
+| `help`, `version` | Stop parsing at the information flag. Write exactly the selected response. | Both |
+| Invalid arguments | Reject malformed options, missing values or paths and excess operands before output. | Both |
+| `suffix` | Interpret the second ordinary operand as a suffix. | basename |
+| `attached` | `-s` or `--suffix` consumes the attached or next value, even if empty or option-like. This implies multiple mode. | basename |
+| `repeated` | Use the last explicit suffix for every operand. | basename |
+| `literal` | Stop interpreting options at the first operand. | basename |
+| `interspersed` | Accept options after operands until the marker. | dirname |
+
+With stdin held open, check those commands through the direct name,
+`rustbox-primitives`, `rustbox-fs` and both prefixes. Test all 255 non-NUL
+bytes inside a bundle and 71 and 36 spelling and combination cases.
+Including the rejection replays gives 77 and 46 grouped checks respectively.
 
 The [release projections](../release-mir/components.py) and
-[Lean checks](../release-mir/Components.lean.in) cover the five countdown
-loops, proper suffix removal, the operand count decision, delimiter, order
-and descriptor after parsing and confinement succeed. Seven theorems and
-16 negative witnesses run per architecture. The [returned write](../release-mir/Output.lean.in)
-check covers passing the result through the runtime. The same service
-and allocation assumptions as for Boolean output apply. Keep the complete
-option grammar, interaction coverage, failure before output and composition
-from raw arguments open.
+[Lean checks](../release-mir/Components.lean.in) cover five countdown
+loops, proper suffix removal, operand counts, delimiter, order and
+descriptor after parsing. Seven theorems and 16 negative witnesses run
+per architecture. [The parser reader](../release-mir/option_steps.py)
+checks the wrapper, helper bodies, version and usage constants, and all
+29 and 15 nonempty long prefixes. Each command's keys have distinct
+initials. [Fifteen theorems](../release-mir/OptionSteps.lean.in) check
+parser decisions, arbitrary bundles, offset bounds, consumption of a
+separate value and the transition to literal operands. Fourteen changed
+decisions must fail per architecture.
+
+The [output proof](../release-mir/Output.lean.in) covers the normal
+returned write and diagnostic-only failure. These contracts use the
+Boolean operating assumptions above. They also assume standard iterator,
+slice and vector semantics, correct first-equals splitting and prefix
+matching, and integer display. Lean uses the same outer parser traversal
+for the extracted and independent option rules. It checks those rules
+for arbitrary argument lists. The traversal and resolver rely on the
+complete compiled graphs, the finite table check and guest observations.
+The decisions cover the installed path commands. They confer no parser
+credit on another caller with a different option table.
 
 ### Blocked and failed writes
 
@@ -446,8 +485,8 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,104 direct checks,
-including 8,336 writer pairs and 2,084 one-byte failures. The
+The two architectures and two profiles contribute 14,160 direct checks,
+including 8,592 writer pairs and 2,148 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
 two extracted loops. They assume returning calls.

@@ -444,7 +444,7 @@ boots do not test physical disks, firmware or an uninterruptible helper.
 
 ### From output requests to process status
 
-[Fifteen composition theorems](Output.lean.in) reuse the generated
+[Seventeen composition theorems](Output.lean.in) reuse the generated
 dispatch, CRT, Linux adapter and file proofs. Replay them with
 `lean "$out/aarch64-output.lean"` and the x86_64 equivalent.
 [The reader](output_path.py) also binds the errno load, the forwarding
@@ -493,7 +493,10 @@ claim, even when the mutated graph still translates.
   prefix after failure. `returnedWrite` relates returning a write_fd result
   to the same status calculation, with the runtime supplying one newline.
   The reader checks the error formatter and its original i32 argument.
-  `booleanIsolation` permits
+  `errorResult` checks the diagnostic-only path under the service
+  assumption. All requests go to descriptor 2 and termination preserves
+  exit code 1. `scheduledReplies` preserves each descriptor's own replies
+  while a peer runs. `booleanIsolation` permits
   any interleaving of a peer's replies while preserving the local
   stdout and stderr replies. It proves the same accepted bytes and status
   for the selected caller. This assumes separate processes and independent

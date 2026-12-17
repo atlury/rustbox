@@ -326,6 +326,35 @@ inductive Schedule (who : Bool) : List ReplyEvent → List ReplyEvent → Prop
       e.caller ≠ who → Schedule who localEvents allEvents →
       Schedule who localEvents (e :: allEvents)
 
+theorem scheduledReplies (who : Bool) (localEvents allEvents : List ReplyEvent)
+    (h : Schedule who localEvents allEvents) (diag : Bool) :
+    replies who diag allEvents = replies who diag localEvents := by
+    induction h with
+    | nil => rfl
+    | own _ _ ih =>
+      simp only [replies, List.filterMap_cons] at ih ⊢
+      rw [ih]
+    | peer he _ ih => simp_all [replies]
+
+-- Error paths which never request stdout use this specialization.
+theorem errorResult (n : Int) (args : Args) (policy : Args → String)
+    (msg : Bytes) (rs : List Reply) (present : 0 < n)
+    (valid : ∀ x ∈ args, 0 ∉ x) (service : serves (msg ++ [10]) rs) :
+    let response := diagnostic (CRT.Checked.launch CRT.Checked.actual n false args
+      policy (fun _ _ => .ok ()) (fun _ => .error msg)) rs
+    response.2 = .exit 1 ∧
+    (∀ call ∈ response.1, call.1 = 2) ∧
+    ∃ tail, accepted (response.1.map Prod.snd) rs ++ tail = msg ++ [10] := by
+  have h : ¬n ≤ 0 := by omega
+  rw [crtOutput n false args valid]
+  simp only [Bool.false_eq_true,h,or_self,↓reduceIte,Except.bind]
+  have fd (bs : List Bytes) : ∀ call ∈ bs.map (2, ·), call.1 = (2 : Nat) := by simp
+  have bytes (bs : List Bytes) : (bs.map ((2 : Nat), ·)).map Prod.snd = bs := by
+    simp [Function.comp_def]
+  rcases servicedWrite (msg ++ [10]) rs service with ⟨ok,full⟩ | ⟨e,tail,bad,part,_⟩
+  · exact ⟨by simp [ok,completed],fd _,[],by simp [bytes,full]⟩
+  · exact ⟨by simp [bad,completed],fd _,tail,by rw [bytes]; exact part⟩
+
 theorem booleanIsolation (who truth : Bool) (b : Bytes) (format : Failure → Bytes)
     (finish : Termination → Nat) (localEvents allEvents : List ReplyEvent)
     (h : Schedule who localEvents allEvents) :
@@ -335,14 +364,7 @@ theorem booleanIsolation (who truth : Bool) (b : Bytes) (format : Failure → By
       (accepted (writeLoop 4 (.os 5) out b).1 out,
        diagnosticBytes b format out err, booleanOutput truth b format out err finish)
     observe allEvents = observe localEvents := by
-  have same (diag : Bool) : replies who diag allEvents = replies who diag localEvents := by
-    induction h with
-    | nil => rfl
-    | own _ _ ih =>
-      simp only [replies, List.filterMap_cons] at ih ⊢
-      rw [ih]
-    | peer he _ ih => simp_all [replies]
-  simp only [same]
+  simp only [scheduledReplies who localEvents allEvents h]
 
 -- A command returning the result of write_fd reports errors through
 -- the CRT. Compare both terminal and unfinished outcomes with the

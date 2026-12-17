@@ -1,0 +1,106 @@
+"""Project one parser transition at each iterator head for the two path commands."""
+import ast
+import re
+
+from compose import require
+from fragments import mir_text
+from launch_path import group,project,verify
+from primitive_bytes import constant
+
+
+def extract(c):
+    opt = c['options']
+    info = c['info']
+    def key(pc):
+        return re.search(r'\[(\d+): bb',opt[pc][-1])[1]
+    def number(pc):
+        value, = re.findall(r'const (\d+)_usize',' '.join(opt[pc]))
+        return value
+    def action(pc,tests,marks,ends):
+        return project(opt,tests,marks,pc,{i:'[.'+v+']' for i,v in ends.items()})
+    # Optional argument slices are both empty on this route.
+    return dict(
+        classify=action(9,{9:'endMarker',13:'dash',16:'starts',20:'stop',23:'longName'},
+                        {19:'operand',10:'rest',21:'rest'},{6:'next',119:'finish',24:'long',76:'bundle'}),
+        select=action(33,{33:'exact',38:'(!found)',44:'second'},{34:'exactKey',47:'first'},
+                      {48:'value',41:'unknown',45:'ambiguous'}),
+        long=action(49,{49:'needs',53:'(!(attached || following))',59:0,64:'attached',
+                        70:(f'k = {key(70)}',int(key(70)),0),72:(f'k = {key(72)}',int(key(72)),0)},
+                    {54:'save',69:'flag'},{55:'missing',65:'unexpected',119:'finish',6:'next'}),
+        short=action(84,{84:'ascii',88:'known',94:0,99:'needs',100:'attached',106:'(!following)'},
+                     {89:'flag',101:'tail',103:'take',110:'save'},
+                     {91:'bad',81:'again',108:'missing',6:'next'}),
+        offset=number(100),
+        kind=project(info,{2:'present',4:('help',63,254)},{},2,{3:'.none',5:'.version',6:'.help'}),
+        other=project(info,{2:1,4:0},{},2,{3:'.none',5:'.version',6:'.help'}),
+        send=project(info,{9:'denied',16:'failed'},{14:'send'},7,{12:'[.error]',18:'[.error]',17:'[.finish]'}),
+        fd=re.search(r'const (\d+)_i32',info[14][-1])[1],
+        early=project(c['pathPart'],{13:'invalid',19:'failed',20:'printed',26:'denied'},
+                      {15:'info',24:'confine'},12,{16:'[.error]',21:'[.error]',23:'[.finish]',28:'[.error]',27:'[.compute]'}))
+
+
+def constants(text,sys):
+    for i in (0,1):
+        require(constant(text,f'options::promoted[{i}]','&[u8; 0]'),[['_1 = [];','_0 = &_1;','return;']])
+    for i in (1,2):
+        require(constant(text,f'parse_options::promoted[{i}]',f'&&[u8; {i}]'),
+                [[f'_1 = const b"{"-"*i}";','_0 = &_1;','return;']])
+    entries = constant(text,'parse_options::promoted[0]','&[(u8, &[u8]); 2]')
+    cast = ' as &[u8] (PointerCoercion(Unsize, Implicit));'
+    require(entries,[['_5 = const b"help";','_4 = &(*_5);','_3 = move _4'+cast,'_2 = (const 63_u8, move _3);',
+                      '_9 = const b"version";','_8 = &(*_9);','_7 = move _8'+cast,'_6 = (const 254_u8, move _7);',
+                      '_1 = [move _2, move _6];','_0 = &_1;','return;']])
+    require(constant(text,'<impl at applets/primitives/src/lib.rs:194:1: 194:17>::info::promoted[0]','&[&[u8]; 0]'),
+            [['_1 = [];','_0 = &_1;','return;']])
+    # The constant evaluator includes a cleanup block. Require the exact
+    # successful conversion and immutable byte view.
+    body, = re.findall(r'^const VERSION: &\[u8\] = \{\n(.*?)^}',sys,re.S|re.M)
+    lines = [l.strip() for l in body.splitlines() if l.strip() and not l.strip().startswith(('let ','Storage'))]
+    require(lines,['bb0: {','_3 = const "Rustbox 0.1.0\\n";','_2 = &(*_3);','ConstEvalCounter;',
+                   '_1 = core::str::<impl str>::as_bytes(move _2) -> [return: bb1, unwind: bb2];','}',
+                   'bb1: {','_0 = &(*_1);','return;','}','bb2 (cleanup): {','resume;','}'])
+
+
+def validate(arch,files,out):
+    app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn run_path_part(' in p.read_text()]
+    sys, = [p for p in files if p.name.startswith('rustbox_sys-')]
+    constants(app.read_text(),sys.read_text())
+    c,hits = group([app],None,'ConsoleTools',3,__name__,{'options','info','pathPart'}.__contains__)
+    hits = {site:(reader,'pathEntry' if name=='pathPart' else name)
+            for site,(reader,name) in hits.items()}
+    group([app],None,'OptionSteps',6,__name__)
+    # All five long keys in the largest table have distinct initials.
+    # A match must be a nonempty prefix of one of these five names.
+    path = c['pathPart']
+    def strings(pc):
+        return [ast.literal_eval(x) for x in re.findall(r'const (b'+mir_text+')',' '.join(path[pc]))]
+    require(strings(0)+strings(1)[:2]+strings(11),[b'zero',b'multiple',b'suffix',b's'])
+    require(strings(1)[2:]+strings(9),[b'basename [-z] NAME [SUFFIX]\nbasename [-az] [-s SUFFIX] NAME...\n',
+                                     b'dirname [-z] NAME...\n'])
+    keys = [int(k) for pc in (0,1) for k in re.findall(r'const (\d+)_u8',' '.join(path[pc]))]
+    require(keys,[122,97,115])
+    # All table matches must occur in this finite set. Require the
+    # independent abbreviation sets for each key and reject collisions.
+    for base in (True,False):
+        table = list(zip(strings(0)+strings(1)[:2],keys))[:3 if base else 1]+[(b'help',63),(b'version',254)]
+        prefixes = [(word[:i],key) for word,key in table for i in range(1,len(word)+1)]
+        require(len(dict(prefixes)),len(prefixes))
+        require(len(prefixes),29 if base else 15)
+        for prefix,key in prefixes:
+            require([k for word,k in table if word.startswith(prefix)],[key])
+    verify(arch,out,'OptionSteps',c,hits,extract,'options',(
+        ('options',9,'0: bb12','0: bb10','classify false true true false false = [.operand,.next]'),
+        ('options',20,'0: bb115','0: bb21','classify false false false false false = [.operand,.next]'),
+        ('options',44,'0: bb47','0: bb45','select false true false = [.first,.value]'),
+        ('options',49,'0: bb58','0: bb50','longStep 122 false false false = [.flag,.next]'),
+        ('options',64,'0: bb67','0: bb65','longStep 63 false false true = [.flag,.finish]'),
+        ('options',72,'254:','255:','longStep 254 false false false = [.flag,.finish]'),
+        ('options',88,'0: bb90','0: bb89','shortStep true false false false false = [.bad]'),
+        ('options',100,'0: bb103','0: bb101','shortStep true true true false false = [.flag,.take,.missing]'),
+        ('options',(100,1),'2_usize','1_usize','position 1 = 3'),
+        ('info',4,'63: bb6','63: bb5','kind true true = .help'),
+        ('info',14,'1_i32','2_i32','descriptor = 1'),
+        ('info',16,'1: bb18','1: bb17','report false true = [.send,.error]'),
+        ('pathPart',20,'0: bb24','0: bb23','early false false false false = [.info,.confine,.compute]'),
+        ('pathPart',19,'1: bb21','1: bb20','early false true true false = [.info,.error]'),
+    ))

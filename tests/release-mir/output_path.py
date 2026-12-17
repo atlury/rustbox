@@ -137,7 +137,7 @@ def validate(arch, out):
     for key, value in fields.items():
         source = source.replace("@"+key+"@", value)
     names = re.findall(r"^theorem (\w+)", source, re.M)
-    require(len(names), 15)
+    require(len(names), 17)
     path = out/(arch+"-output.lean")
     path.write_text("import Std"+proof("ports")+"\nnamespace Buf\n"+proof("linux")+"\nend Buf\n"
                     +"\nnamespace CLI\n"+proof("startup")+"\nend CLI\n"

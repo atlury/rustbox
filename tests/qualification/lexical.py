@@ -97,7 +97,94 @@ def exercise(stage,workspace,files,snapshot,run,record,env):
 
 
 def labels(name):
-    return ({'batch'+str(i) for i in range(16 if name=='basename' else 2)}
+    return ({'route-direct','route-rustbox-primitives','route-rustbox-fs','route-rustbox-primitives-rustbox-fs',
+             'long-names','short-bytes','rejected-writes'}
+            | {'batch'+str(i) for i in range(16 if name=='basename' else 2)}
             | {'invalid'+str(i) for i,_ in enumerate(errors(name))}
             | {'lexical-'+k+'-'+order for k,_,_ in cases(name)
                for order in ('pair','close-first','drain-first','nonblock','limit')})
+
+
+def spellings(name):
+    base = name=='basename'
+    one = b'x.rs' if base else b'dir'
+    words = ['zero','help','version']+(['suffix','multiple'] if base else [])
+    for word in words:
+        for n in range(1,len(word)+1):
+            flag = '--'+word[:n]
+            if word=='help':
+                yield [flag,'-x'],usage[name],b''
+            elif word=='version':
+                yield [flag,'--help'],version,b''
+            elif word=='zero':
+                yield [flag,'dir/x.rs'],one+b'\0',b''
+            elif word=='multiple':
+                yield [flag,'x.rs','.rs'],b'x.rs\n.rs\n',b''
+            else:
+                yield [flag,'--help','x--help'],b'x\n',b''
+                yield [flag+'=.rs','x.rs','.rs'],b'x\n.rs\n',b''
+            if word!='suffix':
+                yield [flag+'=','x'],b'',b'unexpected option argument\n'
+        yield ['--'+word+'x','x'],b'',b'unknown long option\n'
+    yield ['--=','x'],b'',b'unknown long option\n'
+    yield ['--','-z','--help'],b'-z\n' if base else b'.\n.\n',b''
+    yield ['-','--version'],b'-\n' if base else version,b''
+    if base:
+        yield ['--suffix==x','p=x'],b'p\n',b''
+        yield ['-s','--','p--'],b'p\n',b''
+        yield ['-zs-az','a-az','-az'],b'a\0-az\0',b''
+        yield ['-a','a','--version'],b'a\n--version\n',b''
+        yield ['--suffix=.rs','-s.c','a.rs','b.c'],b'a.rs\nb\n',b''
+
+
+def grammar(stage,workspace,files,snapshot,record,env):
+    import boundary
+    import os
+    import subprocess
+    for name in usage:
+        with workspace():
+            files()
+            before = snapshot()
+            r,w = os.pipe()
+            with os.fdopen(r,'rb') as reader, os.fdopen(w,'wb'):
+                def check(args,out,err=b'',prefix=()):
+                    cmd = [*prefix,name,*args]
+                    p = subprocess.run([stage/cmd[0],*cmd[1:]],env=env,stdin=reader,
+                                       capture_output=True,timeout=8)
+                    if (p.returncode,p.stdout,p.stderr)!=(int(bool(err)),out,err):
+                        raise ValueError((cmd,p.returncode,p.stdout,p.stderr,out,err))
+
+                for prefix in ([],['rustbox-primitives'],['rustbox-fs'],['rustbox-primitives','rustbox-fs']):
+                    for _,args,expected in cases(name):
+                        check(args,expected,prefix=prefix)
+                    for args,error in errors(name):
+                        check(args,b'',(error+'\n').encode(),prefix)
+                    record(name,'route-'+'-'.join(prefix or ['direct']),snapshot()==before,prefix)
+                for args,out,err in spellings(name):
+                    check(args,out,err)
+                record(name,'long-names',snapshot()==before,name)
+
+                # Every possible byte after a short flag. Here '-' is part
+                # of a bundle, so it cannot be the end-of-options token.
+                for b in range(1,256):
+                    flag = b'-z'+bytes([b])
+                    if b==ord('z') or name=='basename' and b==ord('a'):
+                        check([flag,'d/x'],b'x\0' if name=='basename' else b'd\0')
+                    elif name=='basename' and b==ord('s'):
+                        check([flag,'a','xa'],b'x\0')
+                    else:
+                        check([flag,'d/x'],b'',b'unknown short option\n')
+                record(name,'short-bytes',snapshot()==before,name)
+
+            for args,error in errors(name):
+                message = (error+'\n').encode()
+                cmd = [stage/name,*args]
+                for order in boundary.schedules(True):
+                    good,bad = boundary.paired(cmd,b'',env,2,True,order)
+                    if good!=[1,b'',message] or bad!=[1,b'',b''] or snapshot()!=before:
+                        raise ValueError((cmd,order,good,bad))
+                result = boundary.partial(cmd,b'',env,2,message)
+                if result!=(True,1,b'',b'',message[:1]) or snapshot()!=before:
+                    raise ValueError((cmd,result))
+            record(name,'rejected-writes',True,name)
+            print('GRAMMAR',name,255,len(list(spellings(name))),len(list(errors(name))))
