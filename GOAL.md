@@ -573,7 +573,7 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 
 [Control flow](tests/release-mir/README.md#control-flow) passed for every inventoried function body. Lean checks the bound on local transfers between loop visits. A separate rustc validation build matched every function body and all 28 full-profile executable hashes. The counts below exclude control-flow-only results. Each body counts once in the distinct total regardless of how much of its behavior the local claim covers.
 
-The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) cover whole result assignment on normal return in 12,626 bodies per target. They also follow 7,406 ARM64 and 7,404 x86_64 Try branches and check result preservation after 7,392 ARM64 and 7,390 x86_64 error conversions across 1,808 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
+The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,626 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,406 ARM64 and 7,404 x86_64 Try branches and check result preservation after 7,392 ARM64 and 7,390 x86_64 error conversions across 1,808 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
 
 | Functional checks on release MIR | ARM64 | x86_64 |
 | --- | ---: | ---: |

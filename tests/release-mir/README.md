@@ -497,7 +497,7 @@ Depth-first traversal marks the targets of back edges. Each other step
 must strictly decrease the remaining rank. [Lean](Flow.lean) proves that
 a trace from entry stays inside the graph and takes fewer than
 `(header visits + 1) × blocks` local steps. The kernel checks the general
-proofs and six examples. The Lean interpreter evaluates the predicates on
+proofs and nine examples. The Lean interpreter evaluates the predicates on
 every serialized graph. This trusts the reader, serialization and Lean
 execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
@@ -531,14 +531,25 @@ the diagnostic formatting or overall correctness of the caller.
 
 ### Result assignments and error returns
 
-For 12,626 bodies per target, `Flow.result` requires a whole assignment to
-the MIR return place on every path to normal return. A call writes its
-destination on the normal successor edge. Each graph starts with the
-result mode, followed by block records containing rank, loop header,
-possible arrival before a write, whole write, normal return and successor
-indices. The 1,688 unit or unit-like results are excluded from this check.
-See `result_mode` in `ARCH-flow.tsv`. An assignment alone says nothing
-about the assigned value or later changes.
+For 12,626 bodies per target, `Flow.result` checks that the return place
+is live at every normal return and every explicit read, borrow, move or
+projected update. Execution starts without a value. A whole assignment
+makes it live. A move consumes it, including on a back edge. The reader
+orders right-hand operands before the store. A call writes its destination
+on the normal edge. The verifier rejects a read added before the first
+assignment and a move inserted before return. Of these bodies, 12,609
+have an explicit assignment. The remaining 17 have no normal return
+instruction. The 1,688 unit or unit-like bodies are excluded.
+
+Each graph starts with the result mode, followed by blocks recording
+rank, loop header, possible arrival without a live result, ordered
+operations (`r` requires a value, `m` consumes, `w` assigns, `-` means
+none), normal return and successor indices. Each architecture has 501
+non-consuming uses and 54 moves across the checked bodies. See
+`result_mode` in `ARCH-flow.tsv`. This checks explicit MIR operations on
+the return place under the reader's interpretation. It does not establish
+the value's correctness, other locals' initialization or memory safety
+through aliases.
 
 [The error reader](residual.py) checks all 7,406 ARM64 and 7,404 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call

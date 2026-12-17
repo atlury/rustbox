@@ -10,7 +10,7 @@ structure Block where
   header : Bool
   targets : List Nat
   pending : Bool
-  writes : Bool
+  actions : List Char
   returns : Bool
   deriving Inhabited
 
@@ -52,49 +52,78 @@ theorem entry {g : Graph} (ok : valid g = true) {j n h : Nat}
   exact ⟨hj, by omega⟩
 
 -- Bad target, unmarked cycle and legal loop, respectively.
-example : valid #[⟨0, false, [1], false,false,false⟩] = false := by decide +kernel
-example : valid #[⟨1, false, [1], false,false,false⟩, ⟨0, false, [0], false,false,false⟩] = false := by decide +kernel
-example : valid #[⟨1, true, [1], false,false,false⟩, ⟨0, false, [0], false,false,false⟩] = true := by decide +kernel
+example : valid #[⟨0, false, [1], false,[],false⟩] = false := by decide +kernel
+example : valid #[⟨1, false, [1], false,[],false⟩, ⟨0, false, [0], false,[],false⟩] = false := by decide +kernel
+example : valid #[⟨1, true, [1], false,[],false⟩, ⟨0, false, [0], false,[],false⟩] = true := by decide +kernel
 
--- Every entry reachable before a result write must be pending.
+-- Each block records result-place operations in evaluation order.
+def transfer : List Char → Bool → Option Bool
+  | [], live => some live
+  | 'w' :: rest, _ => transfer rest true
+  | 'r' :: rest, true => transfer rest true
+  | 'm' :: rest, true => transfer rest false
+  | _, _ => none
+
+def safe (g : Graph) (i : Nat) (live : Bool) : Bool :=
+  match transfer g[i]!.actions live with
+  | none => false
+  | some out =>
+      (!g[i]!.returns || out) &&
+      g[i]!.targets.all fun j => j < g.size && (out || g[j]!.pending)
+
 def assigned (g : Graph) : Bool :=
   0 < g.size && g[0]!.pending && (List.range g.size).all fun i =>
-    !g[i]!.pending || g[i]!.writes ||
-      (!g[i]!.returns && g[i]!.targets.all fun j => j < g.size && g[j]!.pending)
+    safe g i true && (!g[i]!.pending || safe g i false)
 
-inductive Unwritten (g : Graph) : Nat → Prop where
-  | start : Unwritten g 0
-  | step {i j} : Unwritten g i → g[i]!.writes = false → j ∈ g[i]!.targets → Unwritten g j
+inductive Reach (g : Graph) : Nat → Bool → Prop where
+  | start : Reach g 0 false
+  | step {i j live out} : Reach g i live → transfer g[i]!.actions live = some out →
+      j ∈ g[i]!.targets → Reach g j out
 
-theorem result {g : Graph} (ok : assigned g = true) {i}
-    (path : Unwritten g i) (done : g[i]!.returns = true) : g[i]!.writes = true := by
+theorem result {g : Graph} (ok : assigned g = true) {i live}
+    (path : Reach g i live) :
+    ∃ out, transfer g[i]!.actions live = some out ∧ (g[i]!.returns = true → out = true) := by
   simp only [assigned, Bool.and_eq_true, List.all_eq_true, List.mem_range,
-    decide_eq_true_eq, Bool.or_eq_true] at ok
-  have reach : i < g.size ∧ g[i]!.pending = true := by
-    clear done
+    decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at ok
+  have ready {k b} (hk : k < g.size) (hb : b = true ∨ g[k]!.pending = true) :
+      safe g k b = true := by
+    have both := ok.2 k hk
+    cases b
+    · simp at hb
+      exact both.2.resolve_left (by simp [hb])
+    · exact both.1
+  have reach : safe g i live = true := by
     induction path with
-    | start => exact ok.1
-    | @step i j _ no edge ih =>
-      have step := ok.2 i ih.1
-      simp [ih.2,no] at step
-      exact step.2 j edge
-  have last := ok.2 i reach.1
-  simpa [reach.2,done] using last
+    | start => exact ready ok.1.1 (.inr ok.1.2)
+    | @step i j live out _ run edge ih =>
+      simp only [safe, run, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true] at ih
+      exact ready (ih.2 j edge).1 (ih.2 j edge).2
+  unfold safe at reach
+  split at reach
+  · contradiction
+  next out run =>
+    refine ⟨out, run, fun ret => ?_⟩
+    simpa [ret] using (Bool.and_eq_true_iff.mp reach).1
 
--- A bypassed assignment, a false annotation and a loop writing on exit.
-example : assigned #[⟨0,false,[1,2],true,false,false⟩, ⟨0,false,[2],true,true,false⟩,
-                    ⟨0,false,[],true,false,true⟩] = false := by decide +kernel
-example : assigned #[⟨0,false,[1],true,false,false⟩, ⟨0,false,[],false,false,true⟩] = false := by decide +kernel
-example : assigned #[⟨0,true,[0,1],true,false,false⟩, ⟨0,false,[],true,true,true⟩] = true := by decide +kernel
+-- No bypass, stale move, or read before assignment, even through a loop.
+example : assigned #[⟨0,false,[1,2],true,[],false⟩, ⟨0,false,[2],true,['w'],false⟩,
+                    ⟨0,false,[],true,[],true⟩] = false := by decide +kernel
+example : assigned #[⟨0,false,[1],true,[],false⟩, ⟨0,false,[],false,[],true⟩] = false := by decide +kernel
+example : assigned #[⟨0,true,[0,1],true,[],false⟩, ⟨0,false,[],true,['w'],true⟩] = true := by decide +kernel
+example : assigned #[⟨0,false,[],true,['w','m'],true⟩] = false := by decide +kernel
+example : assigned #[⟨0,false,[],true,['r','w'],true⟩] = false := by decide +kernel
+example : assigned #[⟨0,false,[],true,['w','m','w','r'],true⟩] = true := by decide +kernel
 
 #print axioms result
 #print axioms bound
 #print axioms entry
 
 def parseBlock (s : String) : Option Block := do
-  let r :: h :: b :: w :: t :: js ← (s.splitOn " ").mapM String.toNat? | none
-  guard (h ≤ 1 && b ≤ 1 && w ≤ 1 && t ≤ 1)
-  return ⟨r, h == 1, js, b == 1, w == 1, t == 1⟩
+  let r :: h :: b :: ops :: t :: js := s.splitOn " " | none
+  let [rank,header,pending,returns] ← [r,h,b,t].mapM String.toNat? | none
+  guard (header ≤ 1 && pending ≤ 1 && returns ≤ 1 && !ops.isEmpty)
+  let actions := if ops == "-" then [] else ops.toList
+  return ⟨rank, header == 1, ← js.mapM String.toNat?, pending == 1, actions, returns == 1⟩
 
 end Flow
 
@@ -111,7 +140,7 @@ def main (args : List String) : IO Unit := do
       | throw (IO.userError s!"bad graph {count}")
     unless Flow.valid rows.toArray do throw (IO.userError s!"invalid graph {count}")
     unless mode == "unit" || (mode == "value" && Flow.assigned rows.toArray) do
-      throw (IO.userError s!"missing result write in graph {count}")
+      throw (IO.userError s!"invalid result use in graph {count}")
     count := count + 1
     blocks := blocks + rows.length
   IO.println s!"{count} bodies, {blocks} blocks"

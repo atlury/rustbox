@@ -54,19 +54,46 @@ def order(graph):
     return rank, headers
 
 
+def effects(block):
+    # MIR evaluates the right hand side before storing the destination.
+    # Copies, borrows, discriminants and projected updates need a live result.
+    result = ""
+    for op in block:
+        if "_0" not in op:
+            continue
+        rhs = op.removeprefix("_0 = ")
+        for m in re.finditer(r"\b_0\b",rhs):
+            before, after = rhs[:m.start()],rhs[m.end():]
+            if before.endswith("move ") and after.startswith((";", ",", ")", " as ")):
+                result += "m"
+            elif (re.search(r"(?:copy |discriminant\()\(*$",before) or
+                  (before in ("","(") and " = " in after) or
+                  before.endswith((" = &","["))):
+                result += "r"
+            else:
+                raise ValueError(("unexpected result use",op))
+        if rhs != op:
+            result += "w"
+    return result or "-"
+
+
 def certificate(graph, code):
     rank, headers = order(graph)
-    # A call destination is assigned only on its normal edge.
-    writes = [any(op.startswith("_0 = ") for op in block) for block in code]
+    actions = list(map(effects,code))
+    # Mark possible arrivals without a live value. A move consumes even
+    # an already assigned result, including one on a loop back edge.
     pending, stack = set(), [0]
+    for ops, targets in zip(actions, graph):
+        if ops.rstrip("r").endswith("m"):
+            stack.extend(targets)
     while stack:
         i = stack.pop()
         if i not in pending:
             pending.add(i)
-            if not writes[i]:
+            if "w" not in actions[i]:
                 stack.extend(graph[i])
     rows = [" ".join(map(str, (rank[i], int(i in headers), int(i in pending),
-            int(writes[i]), int(code[i][-1] == "return;"), *js))) for i, js in enumerate(graph)]
+            actions[i], int(code[i][-1] == "return;"), *js))) for i, js in enumerate(graph)]
     return ";".join(rows), len(headers), rank[0]
 
 
@@ -91,6 +118,8 @@ def validate(arch, files, out):
     report = out / f"{arch}-flow.tsv"
     tables = values.declarations(out / (arch+".types"))
     count = blocks = acyclic = pending = results = 0
+    bad = out / f"{arch}-result-negative.graphs"
+    mutants = []
     with (out / f"{arch}.tsv").open() as table, data.open("w") as payload, report.open("w") as log:
         inventory = csv.DictReader(table, delimiter="\t")
         print("mir", "line", "body_sha256", "blocks", "headers", "entry_rank", "checked_here", "result_mode",
@@ -109,6 +138,11 @@ def validate(arch, files, out):
                 mode = result_mode(path.stem.split("-")[0], tables[path.stem], sig)
                 results += mode == "value"
                 encoding, headers, rank = certificate(graph, code)
+                if not mutants and mode == "value" and code[0][-1] == "return;":
+                    # Mutate a real entry block, independently recomputing its annotations.
+                    ops = code[0]
+                    for change in (["_1 = copy _0;", *ops], [*ops[:-1], "_1 = move _0;", "return;"]):
+                        mutants.append("value;" + certificate(graph, [change, *code[1:]])[0])
                 digest = sha256((sig + "\n" + body + "}").encode()).hexdigest()
                 print(mode, encoding, sep=";", file=payload)
                 print(path.name, line, digest, len(graph), headers, rank, row["checked_here"], mode,
@@ -119,12 +153,21 @@ def validate(arch, files, out):
                 pending += not headers and row["checked_here"] == "0"
         if next(inventory, None) or not count:
             raise ValueError("incomplete graph inventory")
-    result = sp.run(["lean", "--run", str(values.here / "Flow.lean"), str(data)],
+    command = ["lean", "--run", str(values.here / "Flow.lean")]
+    result = sp.run([*command, str(data)],
                     text=True, capture_output=True, timeout=120)
     summary = f"{count} bodies, {blocks} blocks"
     expected = [f"'Flow.{name}' depends on axioms: [propext, Quot.sound]" for name in ("result", "bound", "entry")]
     if result.returncode or result.stderr or result.stdout.splitlines() != [*expected, summary]:
         raise ValueError((result.stdout, result.stderr))
-    print(arch, results, "result assignment checks")
+    if len(mutants) != 2:
+        raise ValueError("missing result mutation")
+    for changed in mutants:
+        bad.write_text(changed + "\n")
+        run = sp.run([*command, str(bad)], text=True, capture_output=True, timeout=30)
+        if run.returncode != 1 or "invalid result use in graph 0" not in run.stderr:
+            raise ValueError((run.stdout, run.stderr))
+    bad.write_text("\n".join(mutants)+"\n")
+    print(arch, results, "result lifetime checks, premature read and consumed result rejected")
     print(arch, summary, "checked for control flow,", acyclic, "acyclic including", pending,
           "without functional checks")
