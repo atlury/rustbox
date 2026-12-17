@@ -168,7 +168,7 @@ const FS_PORTS: &[(&[u8], Access, Main)] = &[
     (b"du", Access::NamedInputs, du::run),
     (b"getfacl", Access::NamedInputs, acl_tools::run_getfacl),
     (b"getfattr", Access::NamedInputs, attr_tools::run_getfattr),
-    (b"ginstall", Access::NamedInputs, install::run),
+    // command() resolves ginstall before both startup and dispatch.
     (b"install", Access::NamedInputs, install::run),
     (b"link", Access::NamedInputs, link::run),
     (b"ln", Access::NamedInputs, ln::run),

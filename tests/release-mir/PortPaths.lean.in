@@ -1,0 +1,77 @@
+namespace Checked
+open BuildContracts FileEffects InitRelease
+set_option autoImplicit false
+
+-- Normal results reach the CRT adapter. A direct _exit never returns to it.
+inductive Termination | ok | error | immediate (code : Nat) | passthrough
+  deriving DecidableEq
+open Termination
+
+-- OUTCOMES
+
+def finishPort (n : Int) (args : CRT.Checked.Args)
+    (policy : CRT.Checked.Args → String) (msg : CRT.Checked.Bytes)
+    (rc : Nat) (t : Termination) : Nat :=
+  match t with
+  | immediate k => k
+  | passthrough => rc
+  | _ => (CRT.Checked.launch CRT.Checked.actual n false args policy
+          (fun _ _ => .ok ()) (fun _ => if t == ok then .ok () else .error msg)).2
+
+theorem normalExit (n : Int) (args : CRT.Checked.Args)
+    (policy : CRT.Checked.Args → String) (msg : CRT.Checked.Bytes)
+    (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x) (rc : Nat) (bad : Bool) :
+    finishPort n args policy msg rc (normal bad) = bad.toNat := by
+  have h : ¬n ≤ 0 := by omega
+  cases bad <;> simp only [normal, finishPort, CRT.Checked.abi_enter_with_policy _ _ _ valid]
+    <;> simp [CRT.Checked.contract, h]
+
+theorem portDenied : deny = error := by decide
+
+theorem portExit (n : Int) (args : CRT.Checked.Args)
+    (policy : CRT.Checked.Args → String) (msg : CRT.Checked.Bytes)
+    (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x) (rc : Nat) :
+    finishPort n args policy msg rc (port rc) = rc := by
+  by_cases h : rc = 0
+  · subst rc
+    exact normalExit n args policy msg present valid 0 false
+  · simp [port, finishPort, h]
+
+theorem portNonzero : port 1 = passthrough := by decide
+
+theorem boolExit : ∀ truth info writeFailed : Bool,
+    boolean truth info writeFailed =
+      (if truth && !(info && writeFailed) then ok else immediate 1) := by decide
+
+-- With successful startup, only a single help or version option asks
+-- these two commands to write. Failure to write makes either exit 1.
+theorem boolStatus (n : Int) (args : CRT.Checked.Args)
+    (policy : CRT.Checked.Args → String) (msg : CRT.Checked.Bytes)
+    (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x) (truth failed : Bool) :
+    let info := args.tail == ["--help".toUTF8.data.toList] ||
+                args.tail == ["--version".toUTF8.data.toList]
+    finishPort n args policy msg 0 (boolean truth info failed) =
+      if !truth || (info && failed) then 1 else 0 := by
+  have success := normalExit n args policy msg present valid 0 false
+  simp only [normal, Bool.false_eq_true, ↓reduceIte, Bool.toNat] at success
+  generalize (args.tail == ["--help".toUTF8.data.toList] ||
+              args.tail == ["--version".toUTF8.data.toList]) = info
+  cases truth <;> cases failed <;> cases info <;>
+    first | exact success | rfl
+
+theorem fileExit {A : Type} (argc : Int) (args : CRT.Checked.Args)
+    (policy : CRT.Checked.Args → String) (msg : CRT.Checked.Bytes)
+    (w : World) (src dst : Bytes) (noTarget : Bool)
+    (bound : bounded w dst true) (needed : requiresDir dst.reverse)
+    (regular : ∀ k ∈ candidates w.layout w.pins dst true, regularDestination w k.1 k.2)
+    (step : (A × A) → Action → (A × A))
+    (frame : ∀ s a e, w.run a = .error e → step s a = s)
+    (files : A × A) (tool : Tool) (scenario : Fin 5) :
+    let d := selected src dst noTarget
+    let after := (fileAttempt tool scenario w src d).foldl step files
+    let rc := (copyRow tool scenario).1
+    port rc = passthrough ∧
+    Outcome.mk (finishPort argc args policy msg rc (port rc)) (some after.1) after.2 =
+      expected tool (requiresDir dst.reverse) files.1 files.2 := by
+  have h : port (copyRow tool scenario).1 = passthrough := by rw [copyReturn]; exact portNonzero
+  exact ⟨h, by simp only [h, finishPort]; exact copyState w src dst noTarget bound needed regular step frame files tool scenario⟩

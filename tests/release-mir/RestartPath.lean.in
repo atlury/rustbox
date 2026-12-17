@@ -1,0 +1,130 @@
+
+-- The snapshot is in iter_sorted order. Each row contains its ServiceId and
+-- the retry result at one shared monotonic instant, before any launches.
+abbrev Request := Nat × Option Nat
+abbrev StartResult := Bool × Bool × Bool × Bool
+
+-- RELEASE
+
+theorem dueOnly : threshold = 0 := by decide
+theorem afterAttempt : keepGoing = (true, true) := by decide
+
+def launchIds (rows : List Request) :=
+  (rows.filter (fun r => r.2 == some threshold)).map Prod.fst
+
+-- Results can vary on every call, even for repeated IDs.
+def drain (failure : Nat → Nat → Bool) (i : Nat) : List Nat → List Nat
+  | [] => []
+  | id :: ids =>
+    let more := if failure i id then keepGoing.2 else keepGoing.1
+    id :: if more then drain failure (i+1) ids else []
+
+theorem attemptEveryId (failure : Nat → Nat → Bool) (i : Nat) (ids : List Nat) :
+    drain failure i ids = ids := by
+  induction ids generalizing i with
+  | nil => rfl
+  | cons id ids ih => simp [drain, afterAttempt, ih]
+
+-- Independent specification. Consume each service in encounter order,
+-- including repeats, skipping both absent timers and positive delays.
+def dueIds : List Request → List Nat
+  | [] => []
+  | (id, some 0) :: rest => id :: dueIds rest
+  | _ :: rest => dueIds rest
+
+theorem restartSweep (failure : Nat → Nat → Bool) (rows : List Request) :
+    drain failure 0 (launchIds rows) = dueIds rows := by
+  rw [attemptEveryId]
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    obtain ⟨id, delay⟩ := row
+    unfold launchIds at *
+    rw [dueOnly] at ih
+    cases delay with
+    | none => simp [dueIds, dueOnly, ih]
+    | some n => cases n <;> simp [dueIds, dueOnly, ih]
+
+theorem attemptAt (left right : List Request) (id : Nat) (failure : Nat → Nat → Bool)
+    (timer : Option Nat) :
+    drain failure 0 (launchIds (left ++ (id, timer) :: right)) =
+      dueIds left ++ (if timer = some 0 then [id] else []) ++ dueIds right := by
+  have ids (rows) : dueIds rows = launchIds rows := by
+    rw [← restartSweep failure rows, attemptEveryId]
+  rw [attemptEveryId, ids left, ids right]
+  simp only [launchIds, List.filter_append, List.map_append, List.filter_cons, dueOnly,
+    beq_iff_eq]
+  split <;> simp
+
+-- A retained manual restart contributes exactly one attempt at its
+-- position if every blocking condition holds, regardless of earlier errors.
+theorem manualAttempt (left right : List Request) (id : Nat) (failure : Nat → Nat → Bool)
+    (fixed before after : List InitGate.Sample) (socket : Option String)
+    (nonzero : Bool) (seconds : Nat) (last now : Int) (hs : seconds < 2^64) :
+    let x := exits[nonzero.toNat]?.getD (false,false,false)
+    let gate := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after).1
+    let timer := retry x.2.1 none false x.2.2.toNat gate socket seconds last now
+    drain failure 0 (launchIds (left ++ (id, timer) :: right)) =
+      dueIds left ++ (if ∀ s ∈ fixed ++ after, s.blocking = true → s.met = true
+        then [id] else []) ++ dueIds right := by
+  have due := manualAfterExit fixed before after socket nonzero seconds last now hs
+  have retained : (exits[nonzero.toNat]?.getD (false,false,false)).1 := by
+    cases nonzero <;> rfl
+  dsimp only at due ⊢
+  rw [and_iff_right retained] at due
+  rw [attemptAt]
+  simp only [due]
+
+-- Automatic retries require all conditions and an elapsed cooldown.
+-- The exact deadline counts as elapsed.
+theorem automaticAttempt (left right : List Request) (id : Nat) (failure : Nat → Nat → Bool)
+    (fixed before after : List InitGate.Sample)
+    (p c initial count : Nat) (last now : Int) (m w : Int × Int)
+    (hm : sample m) (hc : c < 2^64) :
+    let next := schedule false p c initial count last m w
+    let g := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) after).1
+    let timer := retry true none false 0 g none next.1 next.2.2 now
+    drain failure 0 (launchIds (left ++ (id, timer) :: right)) =
+      dueIds left ++ (if (∀ x ∈ fixed ++ after, x.met = true) ∧
+        stamp m + InitRetry.delay p c * 1000000000 ≤ now then [id] else []) ++ dueIds right := by
+  have due := automaticDue fixed before after p c initial count last now m w hm hc
+  dsimp only at due ⊢
+  rw [attemptAt]
+  simp only [due]
+
+-- Absent service, blocking condition and active conflict, respectively.
+-- Columns record start, socket trigger and transition to Failed.
+theorem noLaunch : guards =
+    [(false,false,false), (false,false,false), (false,false,true)] := by decide
+
+-- Columns are manual action cleared, PID indexed, backoff increased and
+-- socket reset requested. Start is opaque. pid and socket are sampled
+-- after a successful or failed start respectively.
+def launched (manual socket failed pid : Bool) :=
+  decisions[8 * manual.toNat + 4 * socket.toNat + 2 * failed.toNat + pid.toNat]?
+
+theorem startEffects : ∀ manual socket failed pid : Bool,
+    launched manual socket failed pid =
+      some (manual, !failed && pid, failed && socket, failed && socket) := by decide
+
+-- Rows are positive and zero backoff. Columns are the started flag and
+-- presence of a cooldown timestamp on the matching listener.
+theorem resetEffects : resets = [(false,true), (false,false)] := by decide
+
+-- The delay at start failure may have changed in the callee. For any
+-- such delay, the requested reset uses the capped backoff and clears
+-- the started flag, provided that the listener lookup succeeds.
+theorem failedListener (manual pid : Bool) (p c : Nat) (hc : c < 2^64) :
+    let backoff := increase p c
+    let effect := launched manual true true pid
+    let listener := effect.bind fun result =>
+      if result.2.2.1 && result.2.2.2 then
+        resets[(decide (backoff.2 = 0)).toNat]? else none
+    backoff.2 = InitRetry.delay p c * 1000000000 ∧
+      listener = some (false, decide (InitRetry.delay p c ≠ 0)) := by
+  rw [increaseCorrect _ _ hc, startEffects, resetEffects]
+  have h : (InitRetry.delay p c * 1000000000 = 0) ↔ InitRetry.delay p c = 0 := by omega
+  simp only [Bool.true_and, ↓reduceIte, Option.bind_some, h]
+  by_cases z : InitRetry.delay p c = 0 <;> simp [z]

@@ -79,6 +79,7 @@ import system_io
 import vectors
 import flow
 import compose
+import copy_status, port_paths, restart_path, archive_path
 import fs_ops
 import help_text
 import numeric
@@ -651,6 +652,9 @@ def inventory(arch, inputs, files, jobs=1):
             check(checked.keys().isdisjoint(additions), f"overlapping {family.__name__} proofs")
             checked.update(additions)
         checked.update(bindings.validate(arch, files, out, checked))
+        selection = port_paths.command_contract(arch, files, out)
+        check(checked.keys().isdisjoint(selection), "overlapping command proof")
+        checked.update(selection)
         calls = chains.validate(arch, files, out, checked, pool)
     check(checked.keys().isdisjoint(calls), "overlapping call traces")
     checked.update(calls)
@@ -817,6 +821,10 @@ if __name__ == "__main__":
             inventory(arch, inputs, files, args.jobs)
             flow.validate(arch, files, out)
             compose.validate(arch, out)
+            copy_status.validate(arch, out)
+            port_paths.validate(arch, out)
+            restart_path.validate(arch, out)
+            archive_path.validate(arch, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

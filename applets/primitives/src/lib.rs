@@ -78,14 +78,14 @@ mod wc;
 fn command<'a>(argv: &'a [&'a [u8]], family: &[u8]) -> Result<(&'a [u8], &'a [&'a [u8]]), String> {
     let (invocation, args) = argv.split_first().ok_or("missing command")?;
     let name = invocation.rsplit(|&b| b == b'/').next().unwrap_or_default();
-    if name == b"ginstall" && family == b"rustbox-fs" {
-        Ok((b"install", args))
-    } else if name == family {
-        let (name, args) = args.split_first().ok_or("missing applet name")?;
-        Ok((name, args))
+    let (name, args) = if name == family {
+        let (&name, args) = args.split_first().ok_or("missing applet name")?;
+        (name, args)
     } else {
-        Ok((name, args))
-    }
+        (name, args)
+    };
+    let name = if name == b"ginstall" && family == b"rustbox-fs" { b"install" } else { name };
+    Ok((name, args))
 }
 
 // GNU short bundles and unambiguous long names. Keep arguments in encounter order for last-option-wins behavior.

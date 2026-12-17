@@ -1,0 +1,50 @@
+namespace Checked
+
+-- Rows from a terminal read, indexed by limit mode, finish failure,
+-- final prefix write failure and dictionary presence. Last column
+-- separately records the outer job's response to a failed publication.
+def terminalRows : List (Bool × Bool × Bool × Bool) := @terminal@
+
+def terminalRow (limited broken flush dict : Bool) :=
+  terminalRows[limited.toNat * 8 + broken.toNat * 4 + flush.toNat * 2 + dict.toNat]?
+
+theorem terminalContract : ∀ limited broken flush dict : Bool,
+    terminalRow limited broken flush dict =
+      some (broken || limited && flush, !broken, limited && !broken, true) :=
+  by decide
+
+-- Start at nonempty Zstandard format selection and the final copy read.
+-- A failed body chooses row zero of the named staging proof even if
+-- close and all later operations would have succeeded.
+theorem framePublication (saved : Bool) (unit : Fin 11) (empty limited flush dict : Bool)
+    (bad : saved ∨ unit.val ≠ 0 ∨ empty = false) :
+    let state := finishes[saved.toNat * 22 + unit.val * 2 + empty.toNat]?
+    let row := terminalRow limited (decide (state ≠ some .ok)) flush dict
+    let bodyFailed := (row.getD (false,true,true,false)).1
+    row = some (true, false, false, true) ∧
+      staged[if bodyFailed then 0 else 5]? = some (false, false, true) := by
+  rw [decoderEnd]
+  cases saved <;> cases empty <;> simp_all [terminalContract] <;> rfl
+
+theorem finalFlushFailure (dict : Bool) :
+    let row := terminalRow true false true dict
+    let failed := (row.getD (false,false,false,false)).1
+    row = some (true, true, true, true) ∧
+      staged[if failed then 0 else 5]? = some (false, false, true) := by
+  simp [terminalContract]
+  rfl
+-- The last column is the combined compressor arm's error result for
+-- zstd after the failed publish. Compose it with the checked CRT adapter.
+theorem frameStatus (saved : Bool) (unit : Fin 11) (empty limited flush dict : Bool)
+    (bad : saved ∨ unit.val ≠ 0 ∨ empty = false)
+    (args : Args) (valid : ∀ x ∈ args, 0 ∉ x) (n : Int) (pos : 0 < n)
+    (policy : Args → String) (message : Bytes) :
+    let state := finishes[saved.toNat * 22 + unit.val * 2 + empty.toNat]?
+    let row := terminalRow limited (decide (state ≠ some .ok)) flush dict
+    let failed := (row.getD (false,true,true,false)).2.2.2
+    (launch actual n false args policy (fun _ _ => .ok ())
+      (fun _ => if failed then .error message else .ok ())).2 = 1 := by
+  have reject := (framePublication saved unit empty limited flush dict bad).1
+  simp only [reject, abi_enter_with_policy n false args valid, contract]
+  simp [show ¬n ≤ 0 by omega]
+end Checked

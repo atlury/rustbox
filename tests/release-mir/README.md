@@ -44,7 +44,7 @@ establish whole-command refinement.
 
 ## Composed release paths
 
-The full run also runs [compose.py](compose.py) on 17 bodies per target.
+The first composition pass runs [compose.py](compose.py) on 17 bodies per target.
 It follows MIR branches with concrete discriminants, checks bounds
 assertions and records selected results and calls. An unresolved switch,
 unexpected call or loop on these paths fails the run. The reader
@@ -59,11 +59,11 @@ matching must cause the intended proofs to fail on both targets.
 
 | Operation | Inputs checked per target | Observation and limit |
 | --- | --- | --- |
-| Destination | Two operands, default or `-T`, destination stat failed | Both paths return the second operand literally. A directory requirement on a regular file implies failed create and rename requests across all eligible slots, including Move. The state proof assumes failed actions leave state unchanged. Applet dispatch and final exit status are tested separately. |
+| Destination | Two operands, default or `-T`, destination stat failed | Both paths return the second operand literally. A directory requirement on a regular file implies failed create and rename requests across all eligible slots, including Move. The state proof assumes failed actions leave state unchanged. The next pass checks dispatch and error propagation separately. |
 | Wrapper startup | 18 paths through Execute and Niceness | First failed guard or entry to stdio. Neither path closes extra descriptors or changes resource limits. Credential comparisons are inputs. This assumes stdio preserves descriptors above 2 and leaves the later exec path open. |
 | PID 1 | Eight manual restart combinations | Exit status zero or nonzero, manually stopped or active, oneshot or persistent. For active persistent services, the retained request is immediately due exactly when all blocking conditions pass, including socket services. This assumes normal cleanup and a subsequent retry check. |
 | Zstandard | 44 decoder states | Eleven unit tags, empty or nonempty staging and a saved error or none. Finish returns the saved error first and otherwise accepts only an empty stage awaiting a new frame. |
-| Archive publication | 128 combinations | A plain, missing output and first successful temporary creation. Failure of the body, close, timestamp or mode prevents rename. Failed publication attempts cleanup. The connection to decoder failure assumes the sink propagates that error. |
+| Archive publication | 128 combinations | A plain, missing output and first successful temporary creation. Failure of the body, close, timestamp or mode prevents rename. Failed publication attempts cleanup. The next pass follows the Zstandard terminal error through this callback. |
 | Sort publication | 256 combinations | Eight operations through rename, with drop on all caller-owned temporary paths. For any finite sequence of atomic renames using private staging names, the last successful writer determines the target. Cleanup may itself fail. |
 | Disk replacement | 384 combinations | At offset 512 for 512-byte and 16,384-byte buffers. Prior read, fit, write, sync and readback govern success. Short transfers use length minus one. Comparison results are inputs. A write followed by an error may have changed the image. |
 
@@ -77,21 +77,94 @@ Linux effects and mapping from MIR operands to abstract outcomes remain
 trusted. The projection covers selected effects. It does not prove every
 instruction, callee, scheduler interleaving or complete command.
 
+### Dispatch, file errors, restarts and decoder failures
+
+Four further checks add 26 theorems on each target. The checker changes
+copies of MIR after matching the original graphs. Thirteen changes must
+fail at specific Lean claims. Two further changes must alter the observed
+handler or startup policy. Replay a proof with Lean 4.36.0 on the generated
+`ARCH-ports.lean`, `ARCH-copy-status.lean`, `ARCH-restart.lean` or
+`ARCH-archive-path.lean`. The adjacent `-negative.lean` files must fail.
+
+* [Dispatch](port_paths.py) evaluates the seven compiled tables and
+  follows the selectors from `primitives` to the expected handler. The
+  pinned mapping covers 226 command names and five family names from
+  the Makefile. It records the intended bindings after reviewing the
+  existing tables. It cannot establish correctness of the handlers.
+  Direct and outer multicall forms are checked, plus family forms for
+  171 names. Fifteen argument classes distinguish no arguments, help,
+  version, each first mismatch in a nine-byte argument, other singleton
+  arguments, two and longer lists. A symbolic mismatch permits only
+  comparisons justified by its class. The reader checks 28,860 cases
+  including handler outcomes, denied access and output errors. Some
+  combinations share a path. It also compares 11,610 startup choices
+  for 220 commands and 36 concrete argument vectors for the other six.
+  The [exit proof](PortPaths.lean.in) distinguishes a normal return to
+  the CRT from immediate exit and follows `true` and `false` through
+  their write results. It assumes successful process setup, returning
+  drops, standard slice and result operations, formatting and the
+  platform write contract. It checks status supplied to exit before
+  the operating system reduces it to a byte.
+  The local `commandSelection` proof replaces one ordered expression.
+  It checks direct and grouped invocation, alias and ordinary names,
+  filesystem and other families. The reader observes every reachable
+  block in `command`, both missing-name errors and an unchanged argument
+  tail. The Lean theorem applies the recovered alias decision to arbitrary
+  names and tails. The classification of names by the reader is trusted.
+  Previously, grouped ginstall reached the install handler with ordinary
+  startup. The new guest case checks owner, group and size for each form.
+* [File errors](copy_status.py) starts at the operand check in `cp`,
+  `mv` and `install`. The [proof](CopyStatus.lean.in) and `fileExit`
+  use fifteen grouped traces from 600 input combinations, including
+  inactive fields. Setup, preparation and source lookup failures,
+  ENOTDIR and ENOENT destination lookup, and selected failed creates
+  or renames reach status 1. The check follows the one-source loop and
+  observes source close on failed creation. It assumes parsed ordinary
+  options, a regular 0644 source when lookup succeeds, and the earlier
+  failed-action frame condition. The option parser between dispatch
+  and this loop, successful mutations and EXDEV fallback remain open.
+* [Restart](restart_path.py) follows six bodies through queue construction,
+  launch and listener reset. [Lean](RestartPath.lean.in) checks attempted
+  IDs in order for finite snapshots, including earlier failed attempts,
+  manual and automatic eligibility, launch guards and backoff. The
+  reader checks 512 admitted combinations. This trusts the sorted input,
+  stable identities and configuration, and the supplied start outcomes.
+  It leaves future polls and actual process creation open.
+* [Archive](archive_path.py) follows 17 bodies including the shared
+  staging path. [Lean](ArchivePath.lean.in) connects Zstandard finish
+  failure to failed publication and status 1. Sixteen terminal read
+  combinations cover bounded and direct paths, dictionary presence,
+  finish and final write results. Four further checks cover existing
+  regular and symlink destinations and cleanup outcomes. The input
+  reached the modeled EOF state, the first temporary file was acquired
+  and named output was selected. Earlier decoding, stdout and crash
+  recovery remain outside the claim.
+
 For [executable observations](compose_cases.py), install host zstd and
 use the same offline guest inputs as the other case drivers.
 
 ```sh
+python3 tests/release-mir/port_cases.py "$stage" "$packages" "$logs" .
+python3 tests/release-mir/restart_cases.py "$stage" "$packages" "$logs"
 python3 tests/release-mir/compose_cases.py "$stage" "$packages" "$logs" .
 python3 tests/release-mir/volume_cases.py "$stage" "$packages" "$logs" .
 ```
 
 Repeat with the compact installation staged at the same location. Each
-guest checked 72 rejected cp, mv and install invocations, inherited pipe
+guest ran [four invocation forms](port_cases.py) for Boolean status,
+failed output to /dev/full, file preservation, successful writes and
+explicit ownership via install and ginstall. Each guest also checked 72
+rejected cp, mv and install invocations, inherited pipe
 and resource-limit observations for four wrappers, sort output on failure
 and success, four truncated Zstandard streams and one complete stream.
 Volume tests compare the full GPT image with an independent byte fixture.
-Separate Linux unit runs exercised manual restart, condition loss and
-idle socket activation. The [package probe](../rootfs/zpk.rs) checks a
+The [restart guest](restart_cases.py) boots the installed rust-init as PID 1.
+A worker with an unmet optional condition and a required file inherits
+the same socket on descriptor 3 after manual restart. The observer checks
+the old and new PIDs disappear on restart and condition loss respectively.
+After restoring the condition, the service stays idle for the two-second
+observation and runs again on a local client connection. Only the test
+image contains the Rust standard-library client. The [package probe](../rootfs/zpk.rs) checks a
 failed partial local upgrade between two signed versions. The external
 provider is outside the Rustbox release MIR inventory.
 
@@ -3928,11 +4001,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,899 | 1,899 |
+| Functions | 1,898 | 1,898 |
 | Closures | 1,225 | 1,227 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 3,002 | 3,005 |
+| Distinct trace and arithmetic theorems | 3,001 | 3,004 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -4650,8 +4723,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 491 ARM64 callers to 644 callback references
-and 492 x86_64 callers to 646 references.
+`ARCH-callbacks.tsv` index links 490 ARM64 callers to 643 callback references
+and 491 x86_64 callers to 645 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -4727,8 +4800,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,588 paths through 1,012 bodies and
-308 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,583 paths through 1,011 bodies and
+307 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
