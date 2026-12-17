@@ -70,6 +70,14 @@ if sys.argv[2:]==['--copy-parents']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--stage-peer']:
+    standard_cli.stage_peer(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=8:
+        raise ValueError(('incomplete stage peer review',len(seen)))
+    print('STAGE_PEER',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--stage-write']:
     standard_cli.stage_write(stage,workspace,files,snapshot,record,env)
     if len(seen)!=16:

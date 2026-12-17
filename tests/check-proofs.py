@@ -62,7 +62,7 @@ def tlc(name):
     print(name, "TLC passed", match[1], "states", flush=True)
     flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
              "EntryRace":"Atomic", "FollowAppend":"Pinned",
-             "StagedReplace":"Staged"}
+             "StagedReplace":"Staged", "StageFailure":"CleanupSibling"}
     if name in flags:
         flag = flags[name]
         cfg = (work / (name+".cfg")).read_text()
@@ -71,6 +71,12 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
+    if name == "StageFailure":
+        (work / "Private.cfg").write_text(cfg.replace("ReportOperand = TRUE","ReportOperand = FALSE"))
+        trace = run(work, [*command,"-config","Private.cfg",name],
+                    out / "StageFailure.Private.log", expected=12)
+        if "Invariant Preserved is violated" not in trace:
+            raise RuntimeError("missing private-name diagnostic failure")
     if name == "DirectoryOperand":
         (work / "Guard.cfg").write_text(cfg.replace("Guard = TRUE","Guard = FALSE"))
         trace = run(work, [*command,"-config","Guard.cfg",name],
@@ -80,6 +86,7 @@ def tlc(name):
     waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],
              "DirectoryOperand":[("Stuck","FinishError")],
+             "StageFailure":[("Stuck","ReturnOnClose")],
              "DeniedPeer":[("Stuck","DropBeforeWrite")]}
     if name in waits:
         config = (work / (name+".cfg")).read_text()

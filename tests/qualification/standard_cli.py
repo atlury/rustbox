@@ -384,37 +384,90 @@ def stage_intact(dst,before,after):
     return before==after
 
 
-def stage_write(stage,workspace,files,snapshot,record,env):
-    """Force a short write and EFBIG while an existing output must survive."""
-    from pathlib import Path
-    from tempfile import TemporaryDirectory
+def short_file():
     import resource
     import signal
+    signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE,(1,1))
 
-    def restrict():
-        signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE,(1,1))
 
-    def source_state(src):
-        st = src.stat()
-        return st.st_ino,st.st_nlink,st.st_mode,st.st_uid,st.st_gid,st.st_mtime_ns,src.read_bytes()
+def stage_source(name,other):
+    from pathlib import Path
+    if name!='mv':
+        return Path('src')
+    # Require EXDEV independently of any same-mount rename policy.
+    src = Path(other)/'input'
+    src.write_bytes(b'new')
+    if src.stat().st_dev==os.stat('.').st_dev:
+        raise ValueError('move test needs a separate filesystem')
+    return src
 
+
+def source_state(src):
+    st = src.stat()
+    return st.st_ino,st.st_nlink,st.st_mode,st.st_uid,st.st_gid,st.st_mtime_ns,src.read_bytes()
+
+
+def stage_peer(stage,workspace,files,snapshot,record,env):
+    """Publish a peer's output while the failed writer is blocked on stderr."""
+    import boundary
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    for name in ('cp','mv','install','ginstall'):
+        prog = 'install' if name=='ginstall' else name
+        for close in (False,True):
+            with workspace(),TemporaryDirectory(dir='/dev') as other,boundary.deadline((name,close)) as stack:
+                files()
+                src = stage_source(name,other)
+                original = source_state(src)
+                os.link('dir/file','survivor')
+                before = snapshot()
+                reader,writer,pad = boundary.filled(stack)
+                task = stack.enter_context(subprocess.Popen([stage/name,src,'dir/file'],env=env,
+                    stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=writer,
+                    preexec_fn=short_file,restore_signals=False))
+                stack.callback(task.kill)
+                writer.close()
+                boundary.stalled(task,name,2)
+                pending = snapshot()
+                sibling, = set(pending)-set(before)
+                data = pending.pop(sibling)[-1]
+                intact = (sibling.startswith('dir/.rb-') and data==b'n'
+                          and stage_intact(b'dir/file',before,pending) and source_state(src)==original)
+                Path('dir/replacement').write_bytes(b'peer')
+                os.replace('dir/replacement','dir/file')
+                expected = snapshot()
+                del expected[sibling]
+                boundary.stalled(task,name,2)
+                if close:
+                    reader.close()
+                    msg = b''
+                else:
+                    msg = boundary.drain(reader,pad)
+                rc = task.wait()
+                err = prog.encode()+b": error writing 'dir/file': File too large\n"
+                after = snapshot()
+                intact = (intact and stage_intact(b'dir/file',expected,after) and
+                          src.exists() and source_state(src)==original and
+                          after['survivor'][-1]==b'keep' and after['dir/file'][-1]==b'peer')
+                record(name,'stage-peer-'+('close' if close else 'drain'),
+                       rc==1 and not task.stdout.read() and (close or msg==err) and intact,
+                       (rc,msg,data,intact))
+
+
+def stage_write(stage,workspace,files,snapshot,record,env):
+    """Force a short write and EFBIG while an existing output must survive."""
+    from tempfile import TemporaryDirectory
     for name in ('cp','mv','install','ginstall'):
         prog = 'install' if name=='ginstall' else name
         for label,dst,quoted in STAGE_CASES:
             with workspace(),TemporaryDirectory(dir='/dev') as other:
                 files()
-                src = Path('src')
-                if name=='mv':
-                    # Require EXDEV independently of any same-mount rename policy.
-                    src = Path(other)/'input'
-                    src.write_bytes(b'new')
-                    if src.stat().st_dev==os.stat('.').st_dev:
-                        raise ValueError('move test needs a separate filesystem')
+                src = stage_source(name,other)
                 original = source_state(src)
                 before = snapshot()
                 p = subprocess.run([stage/name,src,dst],env=env,input=b'',capture_output=True,
-                                   timeout=8,preexec_fn=restrict)
+                                   timeout=8,preexec_fn=short_file)
                 intact = (stage_intact(dst,before,snapshot()) and src.exists()
                           and source_state(src)==original)
                 err = prog.encode()+b": error writing "+quoted+b": File too large\n"

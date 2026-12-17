@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','StageFailure'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -20,6 +20,8 @@ for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         logs['WouldBlock'] = 'Deadlock reached'
     else:
         logs['Replace'] = 'Invariant Preserved is violated'
+    if model=='StageFailure':
+        logs['Private'] = 'Invariant Preserved is violated'
     if model=='DirectoryOperand':
         logs['Guard'] = 'Invariant Preserved is violated'
     for tag,expected in logs.items():
@@ -244,6 +246,12 @@ for name,group in sorted(rows.items()):
         race += ' + blocked peers for every output class'
         fault += ' + exact output failures and unchanged workspace'
         progress += ' + four dispatch routes with stdin held open'
+    if name in ('cp','mv','install','ginstall'):
+        race += ' + pinned destination parent and private staging model'
+        fault += ' + destination lookup, descriptor limit and short write'
+        if name=='cp':
+            fault += ' + forced clone failure'
+        progress += ' + fair StageFailure model'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
                     for kind in ('file','hardlink','symlink','missing','directory')}

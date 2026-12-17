@@ -8,18 +8,36 @@ from tempfile import TemporaryDirectory
 
 sweep,models,stage = (Path(p).resolve(strict=True) for p in sys.argv[1:])
 review = Path(__file__).with_name('review.py')
+rejected = 0
 
 
-def check(folder,reason=None):
-    p = subprocess.run([sys.executable,review,folder,models,stage],capture_output=True,text=True,timeout=30)
+def check(folder,reason=None,proofs=models):
+    global rejected
+    p = subprocess.run([sys.executable,review,folder,proofs,stage],capture_output=True,text=True,timeout=30)
     if reason:
         if p.returncode!=1 or p.stdout or not p.stderr.startswith(reason):
             sys.exit(f'expected rejection for {reason}, received {p.returncode} {p.stderr}')
+        rejected += 1
     elif p.returncode or p.stderr or len(list(csv.DictReader(StringIO(p.stdout))))!=310:
         sys.exit('invalid baseline '+p.stderr)
 
 
 check(sweep)
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for name in ('StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+        (root/name).symlink_to(models/name)
+        for log in models.glob(name+'.*.log'):
+            if name=='StageFailure':
+                (root/log.name).write_bytes(log.read_bytes())
+            else:
+                (root/log.name).symlink_to(log)
+    for tag in ('tlc','Private','Replace','Stuck'):
+        log = root/('StageFailure.'+tag+'.log')
+        valid = log.read_bytes()
+        log.write_text('missing evidence')
+        check(sweep,'missing model result StageFailure '+tag,root)
+        log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     log = 'aarch64-effects.log'
@@ -96,4 +114,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 39 incomplete or misattributed reports rejected')
+print(f'310 rows verified and {rejected} incomplete or misattributed reports rejected')
