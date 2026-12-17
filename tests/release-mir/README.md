@@ -2409,8 +2409,9 @@ The [reader](removal_path.py) matches the release graphs for `rm_stat` and
 error code and flags from the paths after successful parent lookup and,
 for the type decision, a successful stat. [Lean](RemovalPath.lean.in)
 requires a directory type for a nonempty operand ending in byte 47. A
-file-only request for such a name returns ENOTDIR before the syscall.
-The only permitted removal flag is AT_REMOVEDIR. Six altered decisions
+failed directory check reports ENOTDIR. A file-only request after a
+successful directory lookup returns EISDIR before the syscall. Only
+AT_REMOVEDIR can reach the kernel for a slash operand. Seven altered decisions
 must fail on each target, including bypasses of each check.
 
 This assumes correct resolution of the parent and leaf, the stat layout

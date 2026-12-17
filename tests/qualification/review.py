@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3546),('compact',3534)]:
+    for mode,count in [('full',3550),('compact',3538)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -229,7 +229,7 @@ for name,group in sorted(rows.items()):
     if name=='find' and not {'delete-sym','delete-empty/'} <= cases:
         sys.exit('missing find removal controls')
     if name=='unlink':
-        if 'slash-dir' not in cases:
+        if not {'slash-dir','slash-nonempty','slash-file','slash-link','slash-missing'} <= cases:
             sys.exit('missing unlink directory refusal')
         fault += ' + directory-only operand'
         progress += ' + fair DirectoryOperand model'

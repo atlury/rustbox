@@ -122,10 +122,10 @@ impl Sys {
     }
     pub fn rm_unlink(&self, fd: i32, name: &[u8], dir: bool) -> Result<(), i32> {
         let (d, n) = self.rm_at(fd, name)?;
-        // A file-only request (including unlink) must never consume a
-        // directory operand. Directory requests use the kernel's type check.
+        // part_with already rejected non-directories with ENOTDIR.
+        // Reject the prepared directory without touching a replacement.
         if !dir && matches!(name, [.., b'/']) {
-            return Err(libc::ENOTDIR);
+            return Err(libc::EISDIR);
         }
         let rc = unsafe { libc::unlinkat(d, n.as_ptr(), if dir { libc::AT_REMOVEDIR } else { 0 }) };
         if rc < 0 { Err(errno()) } else { Ok(()) }

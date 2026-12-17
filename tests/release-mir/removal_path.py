@@ -36,7 +36,8 @@ def validate(arch,files,out):
         ('rmStat',21,'otherwise: bb22','otherwise: bb25','lookup 1 47 32768 = 20'),
         ('rmStat',(22,1),'61440_u32','0_u32','lookup 2 47 16877 = 0'),
         ('rmStat',22,'16384:','32768:','lookup 1 47 32768 = 20'),
-        ('unlink',9,'otherwise: bb10','otherwise: bb23','request 1 47 false = .reject 20'),
+        ('unlink',9,'otherwise: bb10','otherwise: bb23','request 1 47 false = .reject 21'),
+        ('unlink',(10,0),'21_i32','20_i32','request 1 47 false = .reject 21'),
         ('unlink',(22,0),'512_i32','0_i32','request 1 47 true = .call 512'),
         ('unlink',(25,0),'0_i32','512_i32','request 1 97 false = .call 0'),
     ))

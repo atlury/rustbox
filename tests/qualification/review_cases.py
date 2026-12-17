@@ -41,6 +41,7 @@ with TemporaryDirectory() as tmp:
             ('EFFECT rm late-di pass','missing guest case'),
             ('EFFECT find delete-empty/ pass','missing guest case'),
             ('EFFECT unlink slash-dir pass','missing guest case'),
+            ('EFFECT unlink slash-file pass','missing guest case'),
             ('EFFECT false dispatch-direct pass','missing guest case'),
             ('PRESSURE sort nonblock-stderr 2 2 sort missing','inconsistent release order')):
         if key not in source:
@@ -78,4 +79,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 21 incomplete or misattributed reports rejected')
+print('310 rows verified and 22 incomplete or misattributed reports rejected')

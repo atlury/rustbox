@@ -19,7 +19,7 @@ theorem rmStat (len byte mode : Nat) :
 
 theorem unlink (len byte : Nat) (dir : Bool) :
     request len byte dir =
-      if dir then .call 512 else if len ≠ 0 ∧ byte = 47 then .reject 20 else .call 0 := by
+      if dir then .call 512 else if len ≠ 0 ∧ byte = 47 then .reject 21 else .call 0 := by
   unfold request
   grind
 

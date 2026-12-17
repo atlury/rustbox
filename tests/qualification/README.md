@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,546 | 3,534 |
+| Direct checks in [effects.py](effects.py) | 3,550 | 3,538 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -245,7 +245,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 21 incomplete or misattributed reports.
+to check rejection of 22 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -326,8 +326,13 @@ removed only in the latter two modes. Check exact messages, status and
 a workspace snapshot that includes inode numbers, contents and link counts.
 
 Two more cases change the entry after the directory prompt. The replacement
-hard link must survive. Three controls cover `unlink` refusing a directory
-operand and `find -delete` removing a symlink or an empty directory.
+hard link must survive. At `5ede30d2`, `unlink empty/` and `unlink dir///`
+incorrectly reported ENOTDIR on all four installations. A verified
+directory requires EISDIR. Five `unlink` cases check the complete
+diagnostic, failure status, empty stdout and unchanged tree for empty
+and nonempty directories, a regular file, a symlink to a file and an
+absent name. Two controls check `find -delete` removing a symlink or an
+empty directory.
 The [compiled decisions](../release-mir/README.md#directory-requirements-during-removal)
 and [model](../../proofs/DirectoryOperand.tla) distinguish lookup from the
 kernel type check. TLC visited 768 states for one prepared slash operand,
@@ -485,7 +490,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,160 direct checks,
+The two architectures and two profiles contribute 14,176 direct checks,
 including 8,592 writer pairs and 2,148 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

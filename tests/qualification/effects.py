@@ -129,9 +129,17 @@ for option in ('-di','-ri'):
 with workspace():
     files()
     expected = snapshot()
-    p = run(['unlink','empty/'])
-    record('unlink','slash-dir',p.returncode==1 and not p.stdout and
-           b'empty/' in p.stderr and snapshot()==expected,(p.returncode,p.stdout,p.stderr))
+    # A successfully prepared slash operand was a directory. Distinguish
+    # it from a non-directory that was rejected during preparation.
+    for marker,operand,reason in (('dir','empty/','Is a directory'),
+                                  ('nonempty','dir///','Is a directory'),
+                                  ('file','src/','Not a directory'),
+                                  ('link','sym/','Not a directory'),
+                                  ('missing','missing/','No such file or directory')):
+        p = run(['unlink',operand])
+        message = f"unlink: cannot unlink '{operand}': {reason}\n".encode()
+        record('unlink','slash-'+marker,(p.returncode,p.stdout,p.stderr)==(1,b'',message)
+               and snapshot()==expected,(p.returncode,p.stdout,p.stderr))
     for path in ('sym','empty/'):
         p = run(['find',path,'-delete'])
         del expected[path.rstrip('/')]

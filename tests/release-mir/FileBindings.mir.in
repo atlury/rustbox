@@ -1628,7 +1628,7 @@ goto -> bb19;
 _11 = PtrMetadata(copy _3); _12 = Ge(copy _11, const 1_usize); switchInt(move _12) -> [0: bb8, otherwise: bb9];
 goto -> bb23;
 _22 = no_retag copy (*_3)[-1 of 1]; _10 = Eq(copy _22, const 47_u8); switchInt(move _10) -> [0: bb23, otherwise: bb10];
-_0 = const Result::<(), i32>::Err(20_i32); drop(_5) -> [return: bb18, unwind unreachable];
+_0 = const Result::<(), i32>::Err(21_i32); drop(_5) -> [return: bb18, unwind unreachable];
 _13 = unlinkat(move _20, move _14, move _17) -> [return: bb12, unwind unreachable];
 _18 = Lt(copy _13, const 0_i32); switchInt(move _18) -> [0: bb15, otherwise: bb13];
 _19 = errno() -> [return: bb14, unwind unreachable];
