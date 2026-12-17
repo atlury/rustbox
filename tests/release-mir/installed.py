@@ -39,12 +39,14 @@ subset = set(artifacts(small).values())
 excluded = Counter(item[0] for item in set(inputs.values()) - subset)
 if not subset < set(inputs.values()) or excluded != Counter(("rustbox_objdump", "objdump", "binbun_x86", "fARM64")):
     sys.exit("compact compiler inputs differ from full proof build")
-expected = sum(1 for name, item in inputs.items() if item in subset
-               for line in (full / "deps" / name).read_bytes().splitlines() if line.startswith(b"fn "))
+expected = Counter((name, line, sig.rstrip(), "1") for name, item in inputs.items() if item in subset
+                   for line, sig in enumerate((full / "deps" / name).read_text().splitlines(), 1)
+                   if sig.startswith("fn "))
 with (proof / (arch + ".tsv")).open() as table:
-    counts = Counter(int(row["checked_here"]) for row in csv.DictReader(table, delimiter="\t")
-                     if inputs[row["mir"]] in subset)
-if not counts[1] or not counts[0] or sum(counts.values()) != expected:
-    sys.exit("incomplete full inventory")
-print(arch, len(subset), "matching compact artifact pairs,", counts[1], "of",
-      sum(counts.values()), "emitted bodies checked")
+    actual = Counter((r["mir"], int(r["line"]), r["signature"], r["checked_here"])
+                     for r in csv.DictReader(table, delimiter="\t", quoting=csv.QUOTE_NONE)
+                     if inputs[r["mir"]] in subset)
+if not expected or actual != expected:
+    sys.exit("incomplete compact coverage in full inventory")
+print(arch, len(subset), "matching compact artifact pairs,", len(actual), "of",
+      len(expected), "emitted bodies checked")

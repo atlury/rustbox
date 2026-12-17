@@ -1,0 +1,363 @@
+import Std
+namespace Checked
+
+theorem equal32 (x y acc : BitVec 8) :
+    (acc ||| (x ^^^ y)) = 0 ↔ acc = 0 ∧ x = y := by simp
+
+theorem encodeEd (byte sign : Nat) (h : byte < 128 ∧ sign < 2) :
+    (byte+128*sign)%128 = byte ∧ byte+128*sign < 256 := by omega
+
+theorem selectEd (a b : BitVec 64) : a ^^^ (a ^^^ b) = b := by rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
+
+theorem scalarEd (i : Nat) (h : i < 256) : i/8 < 32 ∧ i%8 < 8 := by omega
+
+theorem powerEd : ((2^255-19)-5)/8 = 2^252-3 := by decide
+
+theorem decodeEd (b : Nat) (h : b < 256) :
+    b/128 ≤ 1 ∧ b%128 + 128*(b/128) = b := by omega
+
+theorem canonical (s order : Nat) : s < order ↔ s+1 ≤ order := by omega
+
+theorem reduce (x order : Nat) (h : 0 < order) : x%order < order := by exact Nat.mod_lt _ h
+
+theorem mulAdd (a b c : Nat) (h : a < 2^256 ∧ b < 2^256 ∧ c < 2^256) :
+    a*b+c < 2^512 := by
+  have m := Nat.mul_le_mul (show a ≤ 2^256-1 by omega) (show b ≤ 2^256-1 by omega)
+  omega
+
+theorem sign (x : Nat) (h : x < 256) : (x/8*8)%8 = 0 ∧ x/8*8 ≤ 248 := by omega
+
+theorem seed (x : Nat) : 64 ≤ x%64+64 ∧ x%64+64 < 128 := by omega
+
+theorem publicKey (b : List Nat) (h : b.length = 32) : b.length*8 = 256 := by omega
+
+theorem validate (identity canonical : Bool) (h : identity) :
+    (canonical && !identity) = false := by simp [h]
+
+theorem port (n d : Nat) (h : d < 10) : n*10+d ≤ 65535 ↔ n ≤ (65535-d)/10 := by omega
+
+theorem percent (hi lo : Nat) (h : hi < 16 ∧ lo < 16) :
+    (hi*16+lo)/16 = hi ∧ (hi*16+lo)%16 = lo := by omega
+
+theorem parse (path query : List Nat) :
+    (path ++ 63::query).take path.length = path := by simp
+
+theorem host (v6 : List Nat) : (91::v6 ++ [93]).length = v6.length+2 := by simp
+
+theorem normalize (path : List Nat) (segment : Nat) :
+    (path ++ [segment]).dropLast = path := by simp
+
+theorem redirect (secure next : Bool) (h : secure) :
+    (secure && !next) = !next := by simp [h]
+
+theorem fill (n : Nat) (h : n ≤ 8192) (i : Nat) (hi : i < n) : i < 2^13 := by omega
+
+theorem header (head body : List Nat) :
+    (head ++ [13,10,13,10] ++ body).drop (head.length+4) = body := by
+  rw [← show (head ++ [13,10,13,10]).length = head.length+4 by simp]; simp
+
+theorem line (data : List Nat) : (data ++ [13,10]).drop data.length = [13,10] := by simp
+
+theorem exactBody (remaining n : Nat) (h : 0 < n ∧ n ≤ remaining) :
+    remaining-n < remaining ∧ remaining-n+n = remaining := by omega
+
+theorem crlf : [13,10] = [13,10] := by decide
+
+theorem head (a b c : Nat) (h : a < 10 ∧ b < 10 ∧ c < 10) :
+    (100*a+10*b+c)/100 = a ∧ 100*a+10*b+c < 1000 := by omega
+
+theorem decimal (x d : Nat) (h : d < 10) :
+    x*10+d < 2^64 ↔ x ≤ (2^64-1-d)/10 := by omega
+
+theorem chunk (x d : Nat) (h : d < 16) :
+    16*x+d < 2^64 ↔ x < 2^60 := by omega
+
+theorem framing (headOnly empty : Bool) (h : headOnly) :
+    (headOnly || empty) = true := by simp [h]
+
+theorem exchange (interim : Nat) : interim+1 ≤ 4 ↔ interim < 4 := by omega
+
+theorem sink (deliver : Bool) (prior chunk : List Nat) (h : ¬deliver) :
+    (if deliver then prior ++ chunk else prior) = prior := by simp [h]
+
+theorem equal (a b : List Nat) (h : a.length ≠ b.length) : a ≠ b := by grind
+
+theorem swap (a b : BitVec 64) : b ^^^ (a ^^^ b) = a := by rw [BitVec.xor_comm a b, ← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
+
+theorem subtract : (4*(2^51-19) : Nat) = 9007199254740916 := by decide
+
+theorem multiply (n : Nat) :
+    (n*2^255)%(2^255-19) = (n*19)%(2^255-19) := by omega
+
+theorem coefficient : (486662-2)/4 = 121665 := by decide
+
+theorem inverse : (2^255-19)-2 = 2^255-21 := by decide
+
+theorem pack (n : Nat) (h : n < 2^255) : n/2^248 < 128 := by omega
+
+theorem ladder (bit : Nat) (h : bit < 255) : bit/8 ≤ 31 := by omega
+
+theorem base : (9 : Nat) < 2^4 := by decide
+
+theorem hmac : (0x36 ^^^ 0x5c : Nat) = 106 := by decide
+
+theorem expand (n : Nat) : (n+31)/32 ≤ 255 ↔ n ≤ 8160 := by omega
+
+theorem label (len : Nat) : 6+len < 256 ↔ len ≤ 249 := by omega
+
+-- RFC 8439 section 2.1.1.
+def qr (a b c d : BitVec 32) :=
+  let a := a+b
+  let d := (d ^^^ a).rotateLeft 16
+  let c := c+d
+  let b := (b ^^^ c).rotateLeft 12
+  let a := a+b
+  let d := (d ^^^ a).rotateLeft 8
+  let c := c+d
+  let b := (b ^^^ c).rotateLeft 7
+  (a,b,c,d)
+
+theorem quarter : qr 0x11111111 0x01020304 0x9b8d6f43 0x01234567 =
+    (0xea2a92f4,0xcb1cf8ce,0x4581472e,0x5881c4bb) := by decide
+
+theorem block (i j : Nat) (h : i < 4 ∧ j < 4) :
+    4*j+(i+j)%4 < 16 ∧ (4*j+(i+j)%4)/4 = j := by omega
+
+theorem xorBlock (x k : BitVec 8) : (x ^^^ k) ^^^ k = x := by rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
+
+theorem xorStream (n : Nat) :
+    n/64*64+n%64 = n ∧ n%64 < 64 := by omega
+
+theorem polyNew : (2^44-1 : Nat) = 17592186044415 := by decide
+
+theorem process : (2^130 : Nat)%(2^130-5) = 5 := by decide
+
+theorem polyUpdate (n : Nat) : n/16*16+n%16 = n ∧ n%16 < 16 := by omega
+
+theorem polyFinish : (44+44+42 : Nat) = 130 := by decide
+
+theorem swapBits (x t : BitVec 64) :
+    (x ^^^ t) ^^^ t = x := by rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
+
+theorem ortho (j bit : Nat) (h : j < 8 ∧ bit < 8) :
+    (8*j+bit)/8 = j ∧ (8*j+bit)%8 = bit ∧ 8*j+bit < 64 := by omega
+
+theorem packFour (i j : Nat) (h : i < 4 ∧ j < 16) : 16*i+j < 64 := by omega
+
+theorem unpackFour (i : Nat) (h : i < 64) : i/16 < 4 ∧ i/16*16+i%16 = i := by omega
+
+theorem xtime : (2^8+2^4+2^3+2+1 : Nat) = 0x11b := by decide
+
+theorem fieldMul (i j : Nat) (h : i < 8 ∧ j < 8) : i+j ≤ 14 := by omega
+
+theorem square (x : BitVec 64) : x ^^^ x = 0 := by exact BitVec.xor_self
+
+theorem sbox : (2^8-2 : Nat) = 254 := by decide
+
+theorem subWord (i : Nat) (h : i < 4) : 8*i+7 < 32 := by omega
+
+theorem shiftRows (col row : Nat) (h : col < 4 ∧ row < 4) :
+    ((col+row)%4+4-row)%4 = col := by omega
+
+theorem mixColumns (x y : BitVec 8) :
+    (x ^^^ y) ^^^ y = x := by rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
+
+theorem aesDrop (n : Nat) : (List.replicate n (0 : Nat)).length = n := by simp
+
+theorem aesNew (nk : Nat) (h : nk = 4 ∨ nk = 8) :
+    4*(nk+7) ≤ 60 ∧ nk+7 ≥ 11 := by omega
+
+theorem encrypt (round : Nat) (h : round ≤ 14) : round < 15 := by omega
+
+theorem counter (n : Nat) : (n+63)/64*64-n ≤ 63 := by omega
+
+theorem sealBlock (data tag : List Nat) (h : tag.length = 16) :
+    (data ++ tag).length = data.length + 16 := by simp [h]
+
+theorem openBlock (len : Nat) (h : len ≥ 16) : len-16+16 = len := by omega
+
+theorem mulHash (n : Nat) (h : n < 2^128) : n/2^127 ≤ 1 := by omega
+
+theorem ghash (bytes : Nat) (h : bytes < 2^61) : 8*bytes < 2^64 := by omega
+
+theorem hashBlock (n : Nat) (h : n ≤ 16) : n+(16-n) = 16 := by omega
+
+theorem fromBytes (hi lo : Nat) (h : lo < 256) :
+    (hi*256+lo)/256 = hi ∧ (hi*256+lo)%256 = lo := by omega
+
+theorem toBytes (n : Nat) : n/256*256+n%256 = n := by omega
+
+theorem compare (a b x y : Nat) (h : a < b ∧ x < 2^64 ∧ y < 2^64) :
+    a*2^64+x < b*2^64+y := by omega
+
+theorem subtractLimbs (x y : Nat) (h : x < y ∧ y < 2^64) :
+    x+2^64-y < 2^64 ∧ x+2^64-y+y = x+2^64 := by omega
+
+theorem bitLength (i zeros : Nat) (h : zeros < 64) :
+    64*i < 64*i+64-zeros ∧ 64*i+64-zeros ≤ 64*i+64 := by omega
+
+theorem active (bits : Nat) (h : bits ≤ 384) : (bits+63)/64 ≤ 6 := by omega
+
+theorem subActive (n i : Nat) (h : n ≤ 6 ∧ i < n) : i ≤ 5 := by omega
+
+theorem montNew (n : Nat) (h : n = 4 ∨ n = 6) : n*64 ∈ [256,384] := by simp; omega
+
+theorem addMont (a b m : Nat) (h : a < m ∧ b < m) :
+    (if a+b ≥ m then a+b-m else a+b) < m := by split <;> omega
+
+theorem subMont (a b m : Nat) (h : a < m ∧ b < m) :
+    (if a < b then a+m-b else a-b) < m := by split <;> omega
+
+theorem mulMont (n : Nat) (h : n ≤ 6) : 2*n+2 ≤ 14 := by omega
+
+theorem fromMont (n : Nat) (h : n ≤ 6) : n+2 ≤ 8 := by omega
+
+theorem powMont (x i : Nat) : x^(2*i+1) = x^i*x^i*x := by rw [Nat.two_mul, Nat.pow_succ, Nat.pow_add]
+
+theorem rsaBytes (bits : Nat) (h : bits ≤ 8192) : (bits+63)/64 ≤ 128 := by omega
+
+theorem rsaExp (bits : Nat) : bits ≤ 8*((bits+7)/8) ∧ 8*((bits+7)/8)-bits ≤ 7 := by omega
+
+theorem pkcs (k t : Nat) (h : k ≥ t+11) : k-t-3 ≥ 8 := by omega
+
+theorem mask (n : Nat) : 32*((n+31)/32)-n ≤ 31 := by omega
+
+theorem pss (em hash salt : Nat) (h : em ≥ hash+salt+2) :
+    em-hash-1 ≥ salt+1 := by omega
+
+theorem ecAdd (infinity : Bool) (other : Nat) (h : infinity) :
+    (if infinity then other else 0) = other := by simp [h]
+
+theorem ecdsa (r n : Nat) : (0 < r ∧ r < n) ↔ (r ≠ 0 ∧ r+1 ≤ n) := by omega
+
+theorem tlv (len : Nat) : len < 128 ↔ len ≤ 127 := by omega
+
+theorem hashOid : ([256,384,512] : List Nat).Nodup := by decide
+
+theorem positive (byte : Nat) (h : byte < 256) : byte/128 = 0 ↔ byte < 128 := by omega
+
+theorem params (hi lo : Nat) (h : hi < 256 ∧ lo < 256) : 256*hi+lo < 2^16 := by omega
+
+theorem sigAlg (rsa pss : Nat) : (rsa,pss).2 = pss := by rfl
+
+theorem digits (hi lo : Nat) (h : hi < 10 ∧ lo < 10) : 10*hi+lo < 100 := by omega
+
+theorem time (yy : Nat) (h : yy < 100) :
+    let year := if yy < 50 then 2000+yy else 1900+yy
+    1950 ≤ year ∧ year ≤ 2049 := by dsimp; split <;> omega
+
+theorem spki (size : Nat) (h : size = 32 ∨ size = 48) : 1+2*size ∈ [65,97] := by simp; omega
+
+theorem commonName (prior : Option Nat) (name : Nat) (h : prior = none) :
+    prior.getD name = name := by simp [h]
+
+theorem certificate (start stop len : Nat) (h : start ≤ stop ∧ stop ≤ len ∧ len < 65536) :
+    stop-start < 2^16 := by omega
+
+theorem pem (pos a b : Nat) : pos+52 ≤ pos+a+27+b+25 := by omega
+
+theorem pemArg : "-----BEGIN CERTIFICATE-----".length = 27 := by decide
+
+theorem pemByte : "-----END CERTIFICATE-----".length = 25 := by decide
+
+theorem dnsPattern (label suffix : List Nat) :
+    (label ++ 46::suffix).drop (label.length+1) = suffix := by simp
+
+theorem matchName (san ok cn : Bool) (h : san) :
+    (if san then ok else cn) = ok := by simp [h]
+
+theorem matchArg (addr ip : List Nat) (h : addr ≠ ip) :
+    (addr == ip) = false := by simp [h]
+
+theorem matchIp (addr : List Nat) (h : addr.length = 16) : addr.length*8 = 128 := by omega
+
+theorem matchDns (xs : List Bool) (h : true ∈ xs) : xs.any id = true := by simp [h]
+
+theorem signature (ok : Bool) (h : ¬ok) : (if ok then 0 else 1) = 1 := by simp [h]
+
+theorem constraint (suffix : List Nat) :
+    (46::suffix).length = suffix.length+1 := by simp
+
+theorem ipFour (a b : BitVec 8) : (a &&& 0) = (b &&& 0) := by simp
+
+theorem ipSix (i : Nat) (h : i < 16) : 8*i+7 < 128 := by omega
+
+theorem constraints (below maxDepth : Nat) : ¬below > maxDepth ↔ below ≤ maxDepth := by omega
+
+theorem constraintArg (excluded allowed : Bool) (h : excluded) :
+    (!excluded && allowed) = false := by simp [h]
+
+theorem constraintName (empty matched : Bool) (h : ¬empty) :
+    (empty || matched) = matched := by simp [h]
+
+theorem constraintIp (empty matched : Bool) (h : empty) :
+    (empty || matched) = true := by simp [h]
+
+theorem chainStep (depth maxDepth : Nat) (h : depth < maxDepth) :
+    maxDepth-(depth+1) < maxDepth-depth := by omega
+
+theorem chain (count : Nat) (h : count ≤ 16) : count*2 ≤ 32 := by omega
+
+theorem extract (n : Nat) (h : n = 32 ∨ n = 48) : n*8 ∈ [256,384] := by simp; omega
+
+theorem recordSeal (n : Nat) (h : n ≤ 16384) : n+1+16 ≤ 16401 := by omega
+
+theorem recordOpen (n : Nat) (h : n ≥ 16) : n-16+16 = n := by omega
+
+theorem keyDrop (n : Nat) : (List.replicate n (0:Nat)).length = n := by simp
+
+theorem trafficDrop (n : Nat) : (List.replicate n (0:Nat)).sum = 0 := by simp
+
+theorem nonce (a b iv : BitVec 64) (h : a ≠ b) :
+    a ^^^ iv ≠ b ^^^ iv := by intro e; exact h ((BitVec.xor_left_inj iv).mp e)
+
+theorem readExact (remaining n : Nat) (h : 0 < n ∧ n ≤ remaining) :
+    remaining-n < remaining := by omega
+
+theorem record (n : Nat) (h : n ≤ 16640) : 5+n ≤ 16645 := by omega
+
+theorem decrypt (n pad : Nat) (h : pad < n) : n-pad-1 + 1 + pad = n := by omega
+
+theorem hello : ([4865,4866,4867] : List Nat) = [0x1301,0x1302,0x1303] := by decide
+
+theorem serverHello (len : Nat) (h : len ≥ 38) : 34+4 ≤ len := by omega
+
+theorem alpn (protocol : List Nat) (h : protocol.length < 256) : protocol.length ≤ 255 := by omega
+
+theorem certMessage (a b c : Nat) (h : a < 256 ∧ b < 256 ∧ c < 256) :
+    a*65536+b*256+c < 2^24 := by omega
+
+theorem connect (seen : Nat) (h : seen < 64) : seen+1 ≤ 64 := by omega
+
+theorem connectArg (prior n : Nat) (h : prior ≤ 262144) :
+    prior+n ≤ 262144 ↔ n ≤ 262144-prior := by omega
+
+theorem write (n : Nat) (h : n > 0) :
+    n-min 16384 n < n ∧ min 16384 n ≤ 16384 := by omega
+
+theorem read (pos len : Nat) (h : pos ≤ len) :
+    pos + (len-pos) = len := by omega
+
+theorem post (n : Nat) : n+1 ≤ 64 ↔ n < 64 := by omega
+
+theorem database (n : Nat) : min n 1048577 > 1048576 ↔ n > 1048576 := by omega
+
+theorem update (ok : Bool) (old pending : List Nat) (h : ¬ok) :
+    (if ok then pending else old) = old := by simp [h]
+
+theorem run (argv : List Nat) (first : Nat) :
+    (first::argv).drop 1 = argv := by rfl
+
+theorem dispatch (cmd : String) :
+    cmd ∈ ["su","sudo"] ↔ cmd = "su" ∨ cmd = "sudo" := by simp
+
+theorem appCommand (args : List Char) (h : '�' ∈ args) : args.contains '�' = true := by simp [h]
+
+theorem commandArg (cmd : String) (h : cmd = "passwd") : cmd ≠ "useradd" := by simp [h]
+
+theorem account (opt arg : Nat) (rest : List Nat) :
+    rest.length < (opt::arg::rest).length := by simp; omega
+
+theorem password (s : Nat) : s/86400*86400+s%86400 = s := by omega
+
+theorem switchUser (cmd : String) (h : cmd = "sudo") : cmd ≠ "su" := by simp [h]

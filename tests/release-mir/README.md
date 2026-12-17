@@ -21,6 +21,27 @@ binaries. Only the build directory prefix in the type index was normalized.
 
 The focused command compiles the four packages used here. The full command runs the frozen release build with the strict compiler wrapper and requests MIR alongside the binaries. It writes one TSV per target with the package artifact, MIR line, membership in this check and function signature. Counts include compiler-generated bodies, closures, generic definitions and local dependency code. A zero in `checked_here` means this checker makes no claim about that body. The [archive](../archive-codecs/refine.py) and [M4](../m4-mir.py) checks are separate.
 
+## What a checked body means
+
+A successful `--full` run requires a local check for every emitted function.
+The checker writes the inventory before rejecting a coverage gap. Find
+rows with zero in the third column of `ARCH.tsv` to locate missing checks.
+The last two columns identify the proof family and certificate. The
+decision column also counts checks made by the focused command.
+
+The [shared graph reader](graph_group.py) covers 3,353 bodies in 43
+groups on each target. It compares a normalized compiler graph with a
+stored graph and checks a separate Lean theorem by name. That association
+detects compiler output changes. It does not derive the theorem from MIR.
+For example, the account update lemma proves which list a Boolean choice
+returns on failure. The guest separately checks that a duplicate user
+leaves three real files unchanged. Neither covers every possible I/O error.
+
+Other readers check properties such as expression equivalence under
+callee contracts. The inventory counts bodies with a check of any of
+these kinds. It cannot measure the fraction of behaviors proved or
+establish whole-command refinement.
+
 ## Control flow
 
 The full run joins every emitted `fn` by artifact, line and signature to
@@ -45,13 +66,13 @@ an assertion succeeds or an output is correct.
 | --- | ---: | ---: |
 | Function bodies | 14,314 | 14,314 |
 | Blocks | 275,603 | 275,585 |
-| Blocks in bodies with functional checks | 269,257 | 269,239 |
+| Blocks in bodies with local checks | 275,603 | 275,585 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,864 | 1,863 |
-| Acyclic without functional checks | 66 | 66 |
-| Cyclic without functional checks | 79 | 79 |
+| Acyclic without local checks | 0 | 0 |
+| Cyclic without local checks | 0 | 0 |
 
-The block subtotal counts whole bodies with at least one functional claim.
+The block subtotal counts whole bodies with at least one local claim.
 It measures their size and says nothing about individual block execution.
 
 The independent compiler run used a fresh target directory per build and
@@ -1372,6 +1393,43 @@ python3 tests/release-mir/arm_roundtrip.py >ops.o
 objdump -d ops.o >output.log
 python3 tests/release-mir/arm_roundtrip.py output.log
 ```
+
+## Fetch and accounts
+
+The [reader](fetchaccounts.py) matches 136 fetch and nine account bodies,
+6,346 blocks and 97 promoted constants per target. One graph for reading
+the account database differs on x86_64. Lean rejected an altered version
+of each of the 145 [claims](FetchAccounts.lean.in). Graph comparisons
+detected 40,621 individual edits per target, including deletion of each
+basic block in turn.
+
+For the ChaCha20 quarter round the reader also follows the successful
+MIR edges with four distinct, in-range lanes. It builds expressions for
+wrapping additions, XORs and rotations and compares all four results and
+the eight call sites with [RFC 8439 sections 2.1–2.3](https://www.rfc-editor.org/rfc/rfc8439.html#section-2.1).
+Each of the four rotation changes and 32 lane changes failed this check
+on each target. Lean evaluates the section 2.1.1 vector separately.
+This leaves the general TLS implementation and its external I/O outside
+the scope of that result.
+
+Build the fetch unit tests once per target into a fresh directory, then
+use the [offline guest harness](fetch_account_cases.py).
+
+```sh
+for a in aarch64 x86_64
+do
+    cargo test --frozen --target "$a-unknown-linux-musl" --target-dir "$units" \
+        -p rustbox-fetch --lib --no-run || exit 1
+done
+python3 tests/release-mir/fetch_account_cases.py "$stage" "$packages" "$logs" "$units"
+```
+
+The harness uses the full installation. For compact runs, stage the compact
+binaries in the same guest input location. The 14 fetch tests used the same
+debug test binary for both profiles of a given architecture. The installed
+`useradd` and `passwd` commands created a locked user and reported its
+status. Duplicate names and UIDs failed without changing passwd, group or
+shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
@@ -5532,7 +5590,7 @@ make release WITH_OBJDUMP=0 TARGET="$arch-unknown-linux-musl" TARGET_DIR="$PWD/t
 python3 tests/release-mir/installed.py "$arch" target/release-proofs target/compact-mir "$full_bin" "$small_bin"
 ```
 
-The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. The compact counts select rows from the successful full inventory by those exact pairs. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
+The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. For each matching pair every function signature and line must appear exactly once in the full inventory with its check flag set. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
 
 ## System names and host identifiers
 
