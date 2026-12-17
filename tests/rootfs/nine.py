@@ -53,7 +53,7 @@ def fixture(pkgs, root, arch, extra=()):
     (root.parent / "kernel").write_bytes(data)
 
 
-def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True, until_exit=False, record_disk=False, cpus=1):
+def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True, until_exit=False, record_disk=False, cpus=1, timeout=180):
     root = work / "guest"
     if prepare:
         prepare(root, arch, stage, packages)
@@ -104,7 +104,7 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_
     with log.open("wb") as serial:
         proc = sp.Popen(cmd, cwd=work, stdin=sp.PIPE, stdout=serial)
         try:
-            for _ in range(900):
+            for _ in range(5*timeout):
                 time.sleep(.2)
                 status = proc.poll()
                 data = log.read_bytes()

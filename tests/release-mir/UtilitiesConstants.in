@@ -14,7 +14,7 @@ rustbox_primitives shred::run::promoted[5] _1 = RemoveMethod::None; _0 = &_1; re
 rustbox_primitives shred::run::promoted[6] _1 = const ports::shred::SPECS; _0 = &_1; return;
 rustbox_primitives mknod::run::promoted[0] _3 = const "David MacKenzie"; _2 = &(*_3); _1 = [move _2]; _0 = &_1; return;
 rustbox_primitives mknod::run::promoted[1] _4 = const 112_u8; _3 = &_4; _2 = &(*_3); _1 = core::option::Option::<&u8>::Some(move _2); _0 = &_1; return;
-rustbox_primitives mknod::run::promoted[2] _1 = const common::MODE_AND_CONTEXT_SPECS; _0 = &_1; return;
+rustbox_primitives mknod::run::promoted[2] _1 = const common::MODE_SPECS; _0 = &_1; return;
 rustbox_primitives timeout::run::promoted[0] _1 = const ports::timeout::AUTHORS; _0 = &_1; return;
 rustbox_primitives timeout::run::promoted[1] _1 = const ports::timeout::SPECS; _0 = &_1; return;
 rustbox_primitives nice::run::promoted[0] _3 = const "David MacKenzie"; _2 = &(*_3); _1 = [move _2]; _0 = &_1; return;

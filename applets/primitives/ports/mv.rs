@@ -29,7 +29,7 @@ const NO_COPY_VAL: i32 = 259;
 const STRIP_SLASHES_VAL: i32 = 260;
 const UPDATE_VAL: i32 = 261;
 
-const SPECS: [OptSpec<'static>; 16] = [
+const SPECS: [OptSpec<'static>; 14] = [
     OptSpec::long_opt("backup", BACKUP_VAL),
     OptSpec::short_flag(b'b'),
     OptSpec::long_flag("debug", DEBUG_VAL),
@@ -44,8 +44,6 @@ const SPECS: [OptSpec<'static>; 16] = [
     OptSpec::flag("no-target-directory", b'T'),
     OptSpec::new("update", Some(b'u'), OptArgKind::Optional, UPDATE_VAL),
     OptSpec::flag("verbose", b'v'),
-    OptSpec::long_flag("context", b'Z' as i32),
-    OptSpec::short_flag(b'Z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -73,8 +71,7 @@ If you specify more than one of -i, -f, -n, only the final one takes effect.\n\
   -T, --no-target-directory\n         treat DEST as a normal file\n\
       --update[=UPDATE]\n         control which existing files are updated;\n         UPDATE={all,none,none-fail,older(default)}\n\
   -u\n         equivalent to --update[=older].  See below\n\
-  -v, --verbose\n         explain what is being done\n\
-  -Z, --context\n         set SELinux security context of destination file to default type\n",
+  -v, --verbose\n         explain what is being done\n",
         &tail,
         "mv",
     )

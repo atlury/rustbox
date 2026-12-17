@@ -531,10 +531,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,319 | 14,319 |
-| Blocks | 275,951 | 275,933 |
-| Blocks in bodies with local checks | 275,951 | 275,933 |
-| Acyclic bodies | 12,451 | 12,452 |
+| Function bodies | 14,318 | 14,318 |
+| Blocks | 275,933 | 275,915 |
+| Blocks in bodies with local checks | 275,933 | 275,915 |
+| Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -589,12 +589,12 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,319 | 14,319 |
-| Block and flag combinations | 291,496 | 291,478 |
-| Explicit non-consuming uses including value returns | 234,203 | 234,015 |
-| Consuming uses including whole drops | 225,773 | 225,763 |
+| Functions | 14,318 | 14,318 |
+| Block and flag combinations | 291,478 | 291,460 |
+| Explicit non-consuming uses including value returns | 234,188 | 234,000 |
+| Consuming uses including whole drops | 225,761 | 225,751 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,763-body subset | 69,726 | 69,713 |
+| Blocks in the 1,763-body subset | 69,717 | 69,704 |
 | Independently rejected mutations in that subset | 1,763 | 1,763 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,238 other
@@ -2231,7 +2231,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,855 blocks and 163 promoted
+The [reader](utilities.py) checks 109 graphs, 8,852 blocks and 163 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2253,7 +2253,7 @@ not measure deadline races or physical media erasure.
 
 ## Listings and filesystem usage
 
-The [reader](listings.py) matches 83 graphs, 5,897 blocks and 136
+The [reader](listings.py) matches 83 graphs, 5,891 blocks and 136
 promoted constants, with three x86_64 variants. It checks that ext_of
 uses the last match directly as the start of the suffix and that df
 branches on zero total before rounding usage upward. The [Lean
@@ -2273,6 +2273,23 @@ agreed on forward and reverse order. Guest checks also covered links,
 FIFO mode, du hard-link accounting, dircolors and df at zero and 13%
 usage. Only ext_of changed in the release MIR, from ten blocks to eight.
 Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
+
+## Security label options
+
+[The reader](label_options.py) extracts the short option bytes and long
+names from the emitted tables for cp, mv, install, mkdir and the common
+mkfifo/mknod options. It includes the standard options. Six Lean checks
+exclude byte 90 and the prefixes `context` and `preserve-context` where
+applicable, including `context` in cp's preservation list. Restoring a
+forbidden spelling in each table made all six claims fail on both targets.
+
+The reader also follows the error successors of the six commands, the
+shared CLI parser and cp's preservation handler through status assignment
+and cleanup. Returning success from the latter failed this check. This
+assumes the option parser uses the extracted names with exact short and
+prefix long matching. It does not prove the parser, the absence of earlier
+side effects or the kernel's label policy. The [guest tests](../qualification/README.md#unsupported-security-labels)
+cover concrete arguments, exit codes and visible state.
 
 ## File operations and attributes
 

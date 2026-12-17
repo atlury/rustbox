@@ -156,10 +156,10 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 2,677 | 2,667 |
-| Boundary cases replayed in three pairs each | 314 | 313 |
+| Direct checks in [effects.py](effects.py) | 2,816 | 2,806 |
+| Boundary cases replayed in three pairs each | 339 | 338 |
 | Successful output cases replayed in three pairs each | 156 | 155 |
-| One-byte short-write cases | 470 | 468 |
+| One-byte short-write cases | 495 | 493 |
 | Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
@@ -177,6 +177,24 @@ transcript creation error with devpts mounted. A failure to open the terminal
 would otherwise pass a generic rejection check. Most cases check only the
 presence or absence of stderr. The snapshots exclude state outside the
 temporary directory and cannot detect changes reversed before exit.
+
+### Unsupported security labels
+
+At `28a0e599`, 22 of 25 explicit label requests exited successfully and
+changed the workspace on each installation. The affected names were
+`cp`, `mv`, `install`, `ginstall`, `mkfifo` and `mknod`. The three
+`mkdir` invocations already failed. All seven help texts advertised
+unsupported behavior.
+
+[The boundary checks](boundary.py) require exit 1, a diagnostic, empty
+stdout and an unchanged snapshot for the 25 requests, including a mixed
+`--preserve=mode,context` list. They repeat each diagnostic under output
+pressure. Each command must also accept a literal `-Z` after `--` and
+omit the unsupported switches from help. The [compiled checks](../release-mir/README.md#security-label-options)
+cover the option tables and selected error exits. These tests do not
+inspect security labels on a live SELinux or SMACK filesystem.
+
+### Output checks
 
 For repeatable output checks, first require the expected bytes or output
 pattern. Replay the operation with two callers. After the reader resumes,
@@ -257,15 +275,15 @@ After the first exits, observe the second blocked in write before releasing
 it. This establishes overlap at those waits. It cannot force every internal
 critical section to overlap.
 
-Full has 297 stderr and 17 stdout boundary pairs. Compact omits
+Full has 322 stderr and 17 stdout boundary pairs. Compact omits
 `objdump` on stderr. Nineteen silent boundaries get separate emitting
 cases. For `true` and `false` test both information options, ignored
 extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 10,688 direct checks,
-including 5,628 writer pairs and 1,876 one-byte failures. The
+The two architectures and two profiles contribute 11,244 direct checks,
+including 5,928 writer pairs and 1,976 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
 two extracted loops. They assume returning calls.

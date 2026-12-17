@@ -43,17 +43,15 @@ enum PreserveAttr {
     Timestamps,
     Ownership,
     Links,
-    Context,
     Xattr,
     All,
 }
 
-const PRESERVE_ENTRIES: [(&[u8], PreserveAttr); 7] = [
+const PRESERVE_ENTRIES: [(&[u8], PreserveAttr); 6] = [
     (b"mode", PreserveAttr::Mode),
     (b"timestamps", PreserveAttr::Timestamps),
     (b"ownership", PreserveAttr::Ownership),
     (b"links", PreserveAttr::Links),
-    (b"context", PreserveAttr::Context),
     (b"xattr", PreserveAttr::Xattr),
     (b"all", PreserveAttr::All),
 ];
@@ -83,7 +81,6 @@ const REMOVE_DEST_VAL: i32 = 265;
 const SPARSE_VAL: i32 = 266;
 const STRIP_SLASHES_VAL: i32 = 267;
 const UPDATE_VAL: i32 = 268;
-const CONTEXT_VAL: i32 = 269;
 
 const SPECS: &[OptSpec<'static>] = &[
     OptSpec::flag("archive", b'a'),
@@ -118,8 +115,6 @@ const SPECS: &[OptSpec<'static>] = &[
     OptSpec::new("update", Some(b'u'), OptArgKind::Optional, UPDATE_VAL),
     OptSpec::flag("verbose", b'v'),
     OptSpec::flag("one-file-system", b'x'),
-    OptSpec::long_opt("context", CONTEXT_VAL),
-    OptSpec::short_flag(b'Z'),
     OptSpec::long_flag("path", PARENTS_VAL),
 ];
 
@@ -129,9 +124,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         tail,
         b"\nATTR_LIST is a comma-separated list of attributes. Attributes are 'mode' for\n\
 permissions (including any ACL and xattr permissions), 'ownership' for user\n\
-and group, 'timestamps' for file timestamps, 'links' for hard links, 'context'\n\
-for security context, 'xattr' for extended attributes, and 'all' for all\n\
-attributes.\n\n\
+and group, 'timestamps' for file timestamps, 'links' for hard links, 'xattr'\n\
+for extended attributes, and 'all' for all supported attributes.\n\
+Security labels are not supported.\n\n\
 By default, sparse SOURCE files are detected by a crude heuristic and the\n\
 corresponding DEST file is made sparse as well.  That is the behavior\n\
 selected by --sparse=auto.  Specify --sparse=always to create a sparse DEST\n\
@@ -185,9 +180,7 @@ Mandatory arguments to long options are mandatory for short options too.\n\
       --update[=UPDATE]\n         control which existing files are updated;\n         UPDATE={all,none,none-fail,older(default)}\n\
   -u\n         equivalent to --update[=older].  See below\n\
   -v, --verbose\n         explain what is being done\n\
-  -x, --one-file-system\n         stay on this file system\n\
-  -Z\n         set SELinux security context of destination file to default type\n\
-      --context[=CTX]\n         like -Z, or if CTX is specified then set the\n         SELinux or SMACK security context to CTX\n",
+  -x, --one-file-system\n         stay on this file system\n",
         &tail,
         "cp",
     )
@@ -287,7 +280,6 @@ fn apply_preserve_attr(
             Ok(PreserveAttr::Timestamps) => opts.preserve_timestamps = val,
             Ok(PreserveAttr::Ownership) => opts.preserve_ownership = val,
             Ok(PreserveAttr::Links) => opts.preserve_links = val,
-            Ok(PreserveAttr::Context) => {}
             Ok(PreserveAttr::Xattr) => {
                 opts.preserve_xattr = val;
                 opts.require_preserve_xattr = val;

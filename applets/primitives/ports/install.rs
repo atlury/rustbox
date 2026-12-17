@@ -23,10 +23,8 @@ use crate::common::{
 const BACKUP_VAL: i32 = 256;
 const DEBUG_VAL: i32 = 257;
 const STRIP_PROG_VAL: i32 = 258;
-const PRESERVE_CTX_VAL: i32 = 259;
-const CONTEXT_VAL: i32 = 260;
 
-const SPECS: [OptSpec<'static>; 20] = [
+const SPECS: [OptSpec<'static>; 17] = [
     OptSpec::long_opt("backup", BACKUP_VAL),
     OptSpec::short_flag(b'b'),
     OptSpec::short_flag(b'c'),
@@ -44,9 +42,6 @@ const SPECS: [OptSpec<'static>; 20] = [
     OptSpec::req("target-directory", b't'),
     OptSpec::flag("no-target-directory", b'T'),
     OptSpec::flag("verbose", b'v'),
-    OptSpec::long_flag("preserve-context", PRESERVE_CTX_VAL),
-    OptSpec::long_opt("context", CONTEXT_VAL),
-    OptSpec::short_flag(b'Z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -80,10 +75,7 @@ Mandatory arguments to long options are mandatory for short options too.\n\
   -S, --suffix=SUFFIX\n         override the usual backup suffix\n\
   -t, --target-directory=DIRECTORY\n         copy all SOURCE arguments into DIRECTORY\n\
   -T, --no-target-directory\n         treat DEST as a normal file\n\
-  -v, --verbose\n         print the name of each created file or directory\n\
-      --preserve-context\n         preserve SELinux security context\n\
-  -Z\n         set SELinux security context of destination file\n         and each created directory, to default type\n\
-      --context[=CTX]\n         like -Z, or if CTX is specified then set the\n         SELinux or SMACK security context to CTX\n",
+  -v, --verbose\n         print the name of each created file or directory\n",
         BACKUP_SUFFIX_NOTE,
         "install",
     )

@@ -8,10 +8,7 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_sys::primitives::{EntryOp, Sys};
 
-use crate::common::{
-    MODE_AND_CONTEXT_HELP, MODE_AND_CONTEXT_SPECS, current_locale, emit_stderr,
-    resolve_creation_mode, warn_ignoring_context,
-};
+use crate::common::{MODE_HELP, MODE_SPECS, current_locale, emit_stderr, resolve_creation_mode};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -25,7 +22,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     );
     push_bytes!(
         out,
-        MODE_AND_CONTEXT_HELP,
+        MODE_HELP,
         HELP_OPTION_DESCRIPTION,
         VERSION_OPTION_DESCRIPTION
     );
@@ -38,7 +35,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let parsed = parse_cli_or_ret!(
         program_name,
         args,
-        &MODE_AND_CONTEXT_SPECS,
+        &MODE_SPECS,
         GetoptMode::Permute,
         locale,
         1,
@@ -50,9 +47,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         match *ev {
             OptEvent::Option { val, arg } if val == b'm' as i32 => {
                 specified_mode = arg;
-            }
-            OptEvent::Option { val, arg } if val == b'Z' as i32 => {
-                warn_ignoring_context(program_name, arg, sys);
             }
             OptEvent::Help => {
                 return crate::common::emit_stdout_exit(

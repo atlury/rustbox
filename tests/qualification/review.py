@@ -22,7 +22,7 @@ for model in ('EntryRace','WriterProgress','DeniedPeer'):
 observed, prefixes, passed = {},{},set()
 for arch in ('aarch64','x86_64'):
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',2677),('compact',2667)]:
+    for mode,count in [('full',2816),('compact',2806)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -77,6 +77,11 @@ def outcome(arch,mode,name,label):
         sys.exit('malformed command '+cmd)
     if not args or args[0]!=name or int(broken)==0:
         sys.exit('invalid writer result '+cmd)
+    if label.startswith('pair-label'):
+        flag = label[len('pair-label'):-len('-stderr')]
+        operands = {'mkdir':['new'],'mkfifo':['new'],'mknod':['new','p']}
+        if args[1:]!=[flag,*operands.get(name,['src','dst'])] or normal!='1':
+            sys.exit('wrong label rejection '+cmd)
     if label.startswith('write-'):
         if normal!='0':
             sys.exit('failed control '+cmd)
@@ -123,6 +128,19 @@ for name,group in sorted(rows.items()):
     pressure = sorted(k for k in cases if k.startswith('pair-') and k.endswith(('-stdout','-stderr')))
     if len(primary)!=1 or not pressure:
         sys.exit('missing output or diagnostic pressure for '+name)
+    if name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod'):
+        flags = {'-Z','--context'}
+        if name!='mv':
+            flags.add('--context=label')
+        if name in ('install','ginstall'):
+            flags.add('--preserve-context')
+        if name=='cp':
+            flags.update(('--preserve=context','--preserve=mode,context','--no-preserve=context'))
+        required = {'label-help','literal-label'}
+        for flag in flags:
+            required.update(('label'+flag,'pair-label'+flag+'-stderr'))
+        if not required <= cases:
+            sys.exit('missing label checks for '+name)
     replays = sorted(k for k in cases if k.startswith('write-pair-'))
     outcomes, positive = [],[]
     for case in pressure+replays:

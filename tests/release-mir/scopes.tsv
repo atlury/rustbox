@@ -43,7 +43,6 @@ rustbox_primitives	disk	pop	%2
 rustbox_primitives	findfs::{closure#2}	concat	-1
 rustbox_primitives	write_stdout_checked	format_error	-1
 rustbox_primitives	parse_cli	#result 1	-1
-rustbox_primitives	warn_ignoring_context	format_error	-1
 rustbox_primitives	is_next_word_sentence_final	next	arg0
 rustbox_primitives	ssh::line	blob	2
 rustbox_primitives	format_date_full_depth	DateSink::Vec	-1

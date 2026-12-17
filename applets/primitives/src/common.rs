@@ -630,37 +630,14 @@ pub fn parse_sig_or_err(
     }
 }
 
-pub const MODE_AND_CONTEXT_SPECS: [OptSpec<'static>; 3] = [
-    OptSpec::req("mode", b'm'),
-    OptSpec::long_opt("context", b'Z' as i32),
-    OptSpec::short_flag(b'Z'),
-];
+pub const MODE_SPECS: [OptSpec<'static>; 1] = [OptSpec::req("mode", b'm')];
 
-pub const MODE_AND_CONTEXT_HELP: &[u8] = concat!(
+pub const MODE_HELP: &[u8] = concat!(
     "Mandatory arguments to long options are mandatory for short options too.\n",
     "  -m, --mode=MODE\n",
     "         set file permission bits to MODE, not a=rw - umask\n",
-    "  -Z\n",
-    "         set the SELinux security context to default type\n",
-    "      --context[=CTX]\n",
-    "         like -Z, or if CTX is specified then set the\n",
-    "         SELinux or SMACK security context to CTX\n",
 )
 .as_bytes();
-
-/// No-SELinux builds warn when an explicit `--context=CTX` value is given.
-pub fn warn_ignoring_context(program_name: &[u8], arg: Option<&[u8]>, sys: &mut Sys) {
-    if arg.is_some() {
-        emit_stderr(
-            sys,
-            &format_error(
-                program_name,
-                None,
-                b"warning: ignoring --context; it requires an SELinux/SMACK-enabled kernel",
-            ),
-        );
-    }
-}
 
 /// Compile and resolve `-m MODE` against `MODE_RW_UGO` and the process umask.
 pub fn resolve_creation_mode(

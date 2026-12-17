@@ -1,6 +1,6 @@
 """Extra failure or boundary case for every installed name in the Linux guest."""
 from contextlib import ExitStack, contextmanager
-import fcntl, os, resource, shlex, signal, subprocess, tempfile, time
+import fcntl, os, resource, shlex, signal, stat, subprocess, tempfile, time
 
 
 def waiting(pid, syscall, fd=None):
@@ -200,6 +200,38 @@ def exercise(stage, workspace, files, snapshot, run, record, env):
                     record(name,'prefix-'+kind,valid and code==expected and outbuf==(want if diag else b'')
                            and bool(errbuf)==(not diag) and before==snapshot(),result)
                     print('PREFIX',name,kind,code,len(prefix))
+
+    # A requested label must never be silently dropped. Include existing
+    # hard-linked targets, creation and a mixed preservation list.
+    for name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod'):
+        create = name in ('mkdir','mkfifo','mknod')
+        args = 'new p' if name=='mknod' else 'new' if create else 'src dst'
+        flags = ['-Z','--context']
+        if name!='mv':
+            flags.append('--context=label')
+        if name in ('install','ginstall'):
+            flags.append('--preserve-context')
+        if name=='cp':
+            flags.extend(['--preserve=context','--preserve=mode,context','--no-preserve=context'])
+        for flag in flags:
+            check(name,flag+' '+args,label='label'+flag)
+        with workspace():
+            p = run([name,'--help'])
+            ok = p.returncode==0 and p.stdout and not p.stderr and not any(
+                opt in p.stdout for opt in (b'--context',b'-Z',b'--preserve-context'))
+            record(name,'label-help',ok,p.stderr)
+            # Option rejection must stop at the operand separator.
+            files()
+            operands = ['-Z','p'] if name=='mknod' else ['-Z'] if create else ['src','-Z']
+            p = run([name,'--',*operands])
+            valid = os.path.lexists('-Z') and (os.path.isdir('-Z') if name=='mkdir' else
+                     stat.S_ISFIFO(os.lstat('-Z').st_mode) if create else
+                     stat.S_ISREG(os.lstat('-Z').st_mode) and os.path.exists('src')==(name!='mv'))
+            if valid and not create:
+                with open('-Z','rb') as f:
+                    valid = f.read()==b'new'
+            record(name,'literal-label',p.returncode==0 and not p.stdout and not p.stderr and valid,
+                   (p.returncode,p.stderr))
 
     check('yes','value')
     check('cat tac rev head tail wc nl hexdump xxd shuf uniq fmt fold pr paste expand unexpand less more column tsort cksum sum md5sum b2sum sha1sum sha224sum sha256sum sha384sum sha512sum base32 base64', 'missing')

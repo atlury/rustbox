@@ -133,4 +133,4 @@ rustbox_primitives run_with_personality::promoted[33] _1 = const ports::ls::SPEC
 rustbox_primitives mkdir::run::promoted[0] _3 = const "David MacKenzie"; _2 = &(*_3); _1 = [move _2]; _0 = &_1; return;
 rustbox_primitives mkdir::run::promoted[1] _1 = const ports::mkdir::SPECS; _0 = &_1; return;
 rustbox_primitives mkfifo::run::promoted[0] _3 = const "David MacKenzie"; _2 = &(*_3); _1 = [move _2]; _0 = &_1; return;
-rustbox_primitives mkfifo::run::promoted[1] _1 = const common::MODE_AND_CONTEXT_SPECS; _0 = &_1; return;
+rustbox_primitives mkfifo::run::promoted[1] _1 = const common::MODE_SPECS; _0 = &_1; return;

@@ -11,7 +11,7 @@ from fragments import literal_text, mir_text
 from values import bodies, check_lean, instructions, root
 
 constants = {("rustbox_primitive_core::diag::" if s.endswith("DESCRIPTION") else "common::") + s: s
-             for s in ("HELP_OPTION_DESCRIPTION", "VERSION_OPTION_DESCRIPTION", "MODE_AND_CONTEXT_HELP",
+             for s in ("HELP_OPTION_DESCRIPTION", "VERSION_OPTION_DESCRIPTION", "MODE_HELP",
                        "UPDATE_PARAMETERS_NOTE", "BACKUP_SUFFIX_NOTE")}
 append = r"(append_ancillary_info|append_usage_builtin_warning|append_exec_status)"
 lean = """import Std

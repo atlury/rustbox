@@ -10,12 +10,10 @@ use rustbox_sys::primitives::{EntryOp, Sys};
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 5] = [
+const SPECS: [OptSpec<'static>; 3] = [
     OptSpec::req("mode", b'm'),
     OptSpec::flag("parents", b'p'),
     OptSpec::flag("verbose", b'v'),
-    OptSpec::long_opt("context", b'Z' as i32),
-    OptSpec::short_flag(b'Z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -32,12 +30,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         with their file modes unaffected by any -m option\n",
             "  -v, --verbose\n",
             "         print a message for each created directory\n",
-            "  -Z\n",
-            "         set SELinux security context of each created directory\n",
-            "         to the default type\n",
-            "      --context[=CTX]\n",
-            "         like -Z, or if CTX is specified then set the\n",
-            "         SELinux or SMACK security context to CTX\n",
         )
         .as_bytes(),
         b"",
@@ -83,10 +75,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 x if x == b'm' as i32 => mode_str = arg,
                 x if x == b'p' as i32 => parents = true,
                 x if x == b'v' as i32 => verbose = true,
-                x if x == b'Z' as i32 => {
-                    emit_stderr(sys, b"mkdir: security contexts are unsupported\n");
-                    return 1;
-                }
                 _ => {}
             },
         }
