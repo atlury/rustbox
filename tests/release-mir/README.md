@@ -228,13 +228,13 @@ share the same original group.
 
 | Compiled properties per target | Bodies | Theorems | Rejected changes |
 | --- | ---: | ---: | ---: |
-| [Control requests, admission and prerequisites](admin_path.py) | 93 | 103 | 93 |
+| [Control requests, admission and prerequisites](admin_path.py) | 93 | 104 | 93 |
 | [Boot, mounts and service setup](boot_path.py) | 89 | 111 | 93 |
 | [Option masks, validation and parsing](config_path.py) | 30 | 37 | 26 |
 | [Events, sockets, signals and restart decisions](event_path.py) | 59 | 69 | 13 |
 | [Timer and reload decisions](timer_path.py) | 9 | 21 | 10 |
 | [Platform calls, credentials, clocks and descriptors](platform_path.py) | 45 | 48 | 12 |
-| Total | 325 | 389 | 247 |
+| Total | 325 | 390 | 247 |
 
 The readers project selected branches, constants and calls from release
 MIR. For example, the configuration reader follows byte comparisons for
@@ -244,6 +244,17 @@ check that a destination cannot be reached after removing required edges,
 including paths through loops. They say nothing about whether execution
 will reach the destination. The negative runs change the projected paths
 and require Lean to reject the corresponding claims.
+
+The [client proof](AdminPath.lean.in) composes the projected CLI branches
+for start, stop and restart with the argument check, name validation and
+control request. For all six Boolean inputs it checks the nested effects
+and the choice of diagnostic exit or normal return. Only unavailability
+allows a trigger write. A rejected request or failed write must produce
+an error. This treats the socket reply and filesystem outcomes as inputs.
+It does not establish delivery or exactly-once handling. The
+[restart guest](restart_cases.py) checks all three commands against a
+live PID 1, then temporarily moves the socket inside the disposable guest
+to exercise fallback success and failure. All four installations passed.
 
 The labels assigned to calls, argument interpretation, iterator steps and
 the relation between Rust and MIR remain trusted. These local properties
@@ -529,8 +540,16 @@ indices. The 1,688 unit or unit-like results are excluded from this check.
 See `result_mode` in `ARCH-flow.tsv`. An assignment alone says nothing
 about the assigned value or later changes.
 
-[The error reader](residual.py) checks every emitted
-`::from_residual(` call in these functions. The conversion must target
+[The error reader](residual.py) checks all 7,406 ARM64 and 7,404 x86_64
+`Try::branch` sites. It matches the tested discriminant to the call
+destination, identifies the conversion by its instructions and checks
+both switch targets. The first success instruction projects from
+Continue in 5,310 and 5,309 cases respectively. The remaining successful
+values have unit-like types. The error path uses the same source local
+or a checked constant. The `try_blocks` column lists the originating MIR
+blocks because some paths share an error conversion.
+
+The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
 constant Err or None. In 1,808 bodies on each target there are 7,392
 conversions on ARM64 and 7,390 on x86_64. Of these, 200 use constant Err
@@ -541,8 +560,10 @@ entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
 [Residual.preserved](Residual.lean) checks strictly decreasing ranks and
 preservation of an arbitrary converted value through cleanup. The reader
 examines all normal successors without pruning switch arms and rejects
-explicit uses of the return place. A new write inserted before a real
-return fails this check. This assumes correct conversion, normal destructor
+explicit uses of the return place. The `Residual.propagate` theorem connects the tag choices and source
+locals to preservation and a cleanup length below the graph size. Swapping
+the success and failure targets and inserting a result write before return
+each fail independently. This assumes Rust's Try and conversion contracts, normal destructor
 behavior and no aliased writes to the result. It proves neither which
 input triggers an error nor its final process status. These checks overlap
 the body inventory and do not add new bodies.

@@ -135,7 +135,30 @@ def rule_option : Edges := @rule_option@
 def rule_init : Edges := @rule_init@
 def rule_top : Edges := @rule_top@
 
+-- Compose the CLI's argument and status branches with the nested request.
+def client (cmd : Bool → Bool → List Event) (verb : Event)
+    (arity named valid failed unavailable io : Bool) : List Event × List Event :=
+  let invalid := decide ((if arity then accept named else deny) ≠ [.check,.ok])
+  let service := if invalid then [] else
+    control false (decide (name valid ≠ [.ok])) failed unavailable
+      (decide (verb = .stop)) (decide (verb = .start)) (decide (verb = .restart)) io
+  (cmd invalid (decide (service.getLast? = some .error)), service)
+
+def requestSpec (verb : Event) (arity named valid failed unavailable io : Bool) :
+    List Event × List Event :=
+  if !(arity && named) then ([.validate,.stderr,.exit1], []) else
+  let fallback := failed && unavailable
+  let error := !valid || (failed && (!unavailable || io))
+  ([.validate,verb] ++ (if error then [.stderr,.exit1] else [.ok]),
+   [.check] ++ (if valid then [.send] else []) ++
+   (if valid && fallback then [verb,.write] else []) ++ [if error then .error else .ok])
+
 theorem validName : ∀ v : Bool, name v = [if v then .ok else .error] := by decide
+
+theorem clientResult : ∀ a n v f u w : Bool,
+    client cmdStart .start a n v f u w = requestSpec .start a n v f u w ∧
+    client cmdStop .stop a n v f u w = requestSpec .stop a n v f u w ∧
+    client cmdRestart .restart a n v f u w = requestSpec .restart a n v f u w := by decide +kernel
 
 theorem service : ∀ m i f u a b c w : Bool, control m i f u a b c w =
     (if m then [.error] else if i then [.check,.error] else [.check,.send] ++

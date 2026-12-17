@@ -169,6 +169,33 @@ $B grep -qx "worker $activated" /run/messages
 $B grep -q '^observer .*running' /run/after
 if $B grep -q '^worker ' /run/after; then exit 1; fi
 copies 0
+reject() {
+    rc=0
+    /init "$@" >/run/out 2>/run/err || rc=$?
+    test "$rc" = 1 && test ! -s /run/out && test -s /run/err || exit 1
+}
+ctl=/run/rust-init/ctl.sock
+wait_for test -S "$ctl"
+for verb in start stop restart; do
+    reject "$verb"
+    reject "$verb" -bad
+    reject "$verb" a/b
+    reject "$verb" absent extra
+    reject "$verb" absent
+    $B grep -q 'unknown service' /run/err
+    test ! -e "/run/rust-init/svc-$verb/absent"
+done
+$B mv "$ctl" "$ctl.saved"
+for verb in start stop restart; do
+    dir=/run/rust-init/svc-$verb
+    $B mkdir -p "$dir/blocked"
+    reject "$verb" blocked
+    $B rmdir "$dir/blocked"
+    /init "$verb" absent >/run/out
+    $B grep -q "requested for 'absent'" /run/out
+done
+$B mv "$ctl.saved" "$ctl"
+echo "CONTROL_CASES_OK"
 echo "Logger reached EOF and PID 1 released both ends of $pipe"
 echo "PID 1 restarted $old as $new, reaped both, then activated $activated on $listener"
 trap - EXIT

@@ -557,7 +557,7 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 [Startup](tests/release-mir/README.md#startup-and-pid-1) adds eight local theorems, two composed proofs and six negative checks per architecture. The entry proof distinguishes PID 1 from CLI dispatch. The boot proof follows both virtual mount results through signal setup. Of 1,342 locally checked bodies across rust-init, init-core and the init ABI, 325 use the shared graph reader. Complete PID 1 refinement remains open.
 
-The [PID 1 path readers](tests/release-mir/README.md#pid-1-graph-contracts) now check selected compiled behavior for all 325 of those bodies. On each architecture, 389 theorems cover control requests, boot, configuration, events, timers and platform calls. Lean rejected 247 altered paths. The checks range from required branch ordering to option masks and timer decisions. They do not establish the entire supervisor state machine.
+The [PID 1 path readers](tests/release-mir/README.md#pid-1-graph-contracts) now check selected compiled behavior for all 325 of those bodies. On each architecture, 390 theorems cover control requests, boot, configuration, events, timers and platform calls. Lean rejected 247 altered paths. The checks range from required branch ordering to option masks and timer decisions. The start, stop and restart checks compose validation, the control request, trigger fallback and the CLI result. All four installations passed live rejection and unavailable-socket tests. These checks do not establish the entire supervisor state machine.
 
 A closed stdout previously allowed rust-init --version, printf and cat to silently discard output and exit 0. Both CLI runtimes now reserve an unwritable slot that closes on exec. All 68 offline suite runs passed across both profiles and targets. Compared with `29c98214`, full and compact grew by 240 and 208 bytes on ARM64 and 456 and 424 bytes on x86_64.
 
@@ -573,7 +573,7 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 
 [Control flow](tests/release-mir/README.md#control-flow) passed for every inventoried function body. Lean checks the bound on local transfers between loop visits. A separate rustc validation build matched every function body and all 28 full-profile executable hashes. The counts below exclude control-flow-only results. Each body counts once in the distinct total regardless of how much of its behavior the local claim covers.
 
-The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) cover whole result assignment on normal return in 12,626 bodies per target. They also check result preservation after 7,392 ARM64 and 7,390 x86_64 error conversions across 1,808 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
+The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) cover whole result assignment on normal return in 12,626 bodies per target. They also follow 7,406 ARM64 and 7,404 x86_64 Try branches and check result preservation after 7,392 ARM64 and 7,390 x86_64 error conversions across 1,808 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
 
 | Functional checks on release MIR | ARM64 | x86_64 |
 | --- | ---: | ---: |
